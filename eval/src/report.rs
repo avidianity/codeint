@@ -385,7 +385,7 @@ fn write_audit(out: &mut String, summary: &EvaluationSummary) {
     let _ = writeln!(out, "## Audit sample\n");
     let _ = writeln!(
         out,
-        "Each sample is drawn with a seed derived from the pinned commits, so the same corpus gives the same sample."
+        "Each sample is deterministically stratified across participating languages and repositories with a per-repository cap, using a seed derived from the pinned commits."
     );
     write_audit_review(out, summary.audit_review.as_ref());
     for sample in &summary.audit {

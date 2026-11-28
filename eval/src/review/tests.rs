@@ -49,3 +49,115 @@ fn a_review_counts_false_positives_and_unreviewed_items_per_category() {
     assert_eq!((orphans.sampled, orphans.reviewed), (1, 0));
     assert_eq!(orphans.false_positive_percent, 0.0);
 }
+
+fn write_verdict_file(verdicts: Vec<Verdict>) -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("verdicts.json");
+    let file = VerdictFile {
+        reviewer: "agent".to_owned(),
+        verdicts,
+    };
+    std::fs::write(&path, serde_json::to_string(&file).expect("json")).expect("write");
+    (dir, path)
+}
+
+#[test]
+fn load_verdicts_rejects_empty_and_trivially_short_notes() {
+    for bad_note in ["", "   ", "ok", "looks fine"] {
+        let (_dir, path) = write_verdict_file(vec![Verdict {
+            category: AuditCategory::OrphanFiles,
+            item: "owner/repo src/a.py unreferenced".to_owned(),
+            verdict: Judgement::FalsePositive,
+            note: bad_note.to_owned(),
+        }]);
+        let error =
+            load_verdicts(&path).expect_err(&format!("expected rejection for `{bad_note}`"));
+        assert!(matches!(error, EvaluationError::Manifest { .. }));
+    }
+}
+
+#[test]
+fn load_verdicts_rejects_mass_duplicated_boilerplate_notes() {
+    let boilerplate = "File belongs to a framework convention or dynamic loader.";
+    let verdicts = (0..10)
+        .map(|index| Verdict {
+            category: AuditCategory::OrphanFiles,
+            item: format!("owner/repo src/f{index}.py unreferenced"),
+            verdict: Judgement::FalsePositive,
+            note: if index % 2 == 0 {
+                boilerplate.to_owned()
+            } else {
+                format!("  {}  ", boilerplate.to_uppercase())
+            },
+        })
+        .collect();
+    let (_dir, path) = write_verdict_file(verdicts);
+    let error = load_verdicts(&path).expect_err("duplicated boilerplate must fail");
+    assert!(matches!(error, EvaluationError::Manifest { .. }));
+}
+
+#[test]
+fn load_verdicts_rejects_high_duplicate_ratio_in_smaller_category() {
+    let repeated = "Generic framework entrypoint not modeled statically.";
+    let verdicts = vec![
+        Verdict {
+            category: AuditCategory::FlaggedLines,
+            item: "owner/repo src/a.py:1 rule".to_owned(),
+            verdict: Judgement::FalsePositive,
+            note: repeated.to_owned(),
+        },
+        Verdict {
+            category: AuditCategory::FlaggedLines,
+            item: "owner/repo src/b.py:2 rule".to_owned(),
+            verdict: Judgement::FalsePositive,
+            note: repeated.to_owned(),
+        },
+        Verdict {
+            category: AuditCategory::FlaggedLines,
+            item: "owner/repo src/c.py:3 rule".to_owned(),
+            verdict: Judgement::FalsePositive,
+            note: repeated.to_owned(),
+        },
+        Verdict {
+            category: AuditCategory::FlaggedLines,
+            item: "owner/repo src/d.py:4 rule".to_owned(),
+            verdict: Judgement::Correct,
+            note: "Confirmed redundant else after early return in handler.".to_owned(),
+        },
+    ];
+    let (_dir, path) = write_verdict_file(verdicts);
+    let error = load_verdicts(&path).expect_err("3 of 4 identical notes must fail");
+    assert!(matches!(error, EvaluationError::Manifest { .. }));
+}
+
+#[test]
+fn load_verdicts_rejects_stale_published_boilerplate_verdicts() {
+    let stale =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/evaluation-audit.json");
+    let error = load_verdicts(&stale).expect_err("stale boilerplate audit file must fail");
+    assert!(matches!(error, EvaluationError::Manifest { .. }));
+}
+
+#[test]
+fn load_verdicts_accepts_varied_concrete_notes() {
+    let notes = [
+        "Loaded dynamically via importlib in cli/plugins.py.",
+        "Registered as a Django migration discovered by filename.",
+        "Entry point declared in pyproject.toml console_scripts.",
+        "Unused legacy helper removed from imports in commit abc123.",
+        "Next.js App Router page discovered by filesystem routing.",
+    ];
+    let verdicts = notes
+        .into_iter()
+        .enumerate()
+        .map(|(index, note)| Verdict {
+            category: AuditCategory::OrphanFiles,
+            item: format!("owner/repo src/f{index}.py unreferenced"),
+            verdict: Judgement::FalsePositive,
+            note: note.to_owned(),
+        })
+        .collect();
+    let (_dir, path) = write_verdict_file(verdicts);
+    let loaded = load_verdicts(&path).expect("concrete notes should pass");
+    assert_eq!(loaded.verdicts.len(), 5);
+}

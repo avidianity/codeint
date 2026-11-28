@@ -261,7 +261,13 @@ fn measure_repository(
         &lowered,
     )?;
     if entry.panel.is_none() {
-        population.add_repository(&entry.name, &entry.commit, &check.report, &lowered);
+        population.add_repository(
+            &entry.language,
+            &entry.name,
+            &entry.commit,
+            &check.report,
+            &lowered,
+        );
     }
     Ok(())
 }

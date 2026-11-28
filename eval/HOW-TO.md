@@ -115,7 +115,10 @@ Each function is `[first line, last line, decision points]`.
 ## Audit sample and verdicts
 
 - The runner samples up to `--audit-sample-size` Findings in each of three categories: Source sets, Flagged lines, and Orphan files.
-- The seed comes from the sorted pinned commits, so the same corpus always yields the same sample.
+- Each candidate records its Language plugin and repository identity so drawing stratifies round-robin across participating languages and repositories instead of drawing from one flat pool.
+  The seed comes from the sorted pinned commits, so the same corpus always yields the same sample.
+  When more than one repository contributes to a category, each repository is capped at `min(ceil(size / unique_repositories), 5)` items (with `MAX_ITEMS_PER_REPOSITORY = 5`) so one large repository cannot dominate the sample.
+  Single-repository runs draw up to `--audit-sample-size` items without the multi-repository cap.
 - Source set items use the Language plugin's Source set with the core Generated and Vendored rules; Framework profile paths are not applied.
 - The audit sample is a list of items for a reviewer to judge, not a verdict.
   The committed verdicts in [../docs/evaluation-audit.json](../docs/evaluation-audit.json) come from an agent review, so the report labels the rates agent-reviewed.
@@ -126,6 +129,8 @@ Each function is `[first line, last line, decision points]`.
 ```
 
 - Each `verdict` is `correct` or `false_positive`.
+  Verdict ingestion rejects any verdict whose `note` is empty or has fewer than 12 non-whitespace characters.
+  It also rejects mass-duplicated boilerplate notes within a category (case- and whitespace-normalized): more than 4 identical notes, or 3 or more identical notes exceeding 25% of a category with at least 4 verdicts.
   The report counts, per category, the sampled items, the reviewed items, the false positives, and the rate over the reviewed items.
   A verdict whose item is no longer in the sample is ignored, and a sampled item without a verdict counts as not reviewed.
 
