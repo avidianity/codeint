@@ -25,6 +25,7 @@ pub enum ReportSchemaKind {
     RatchetUpdate,
     BaselineUpdate,
     PluginTest,
+    StateCheck,
 }
 
 struct ReportSchemaSpec {
@@ -32,7 +33,7 @@ struct ReportSchemaSpec {
     relative_path: &'static str,
 }
 
-const REPORT_SCHEMA_SPECS: [ReportSchemaSpec; 16] = [
+const REPORT_SCHEMA_SPECS: [ReportSchemaSpec; 17] = [
     ReportSchemaSpec {
         name: "check",
         relative_path: "schema/codeint-report.schema.json",
@@ -97,10 +98,14 @@ const REPORT_SCHEMA_SPECS: [ReportSchemaSpec; 16] = [
         name: "plugin-test",
         relative_path: "schema/reports/plugin-test.schema.json",
     },
+    ReportSchemaSpec {
+        name: "state-check",
+        relative_path: "schema/reports/state-check.schema.json",
+    },
 ];
 
 impl ReportSchemaKind {
-    pub const ALL: [ReportSchemaKind; 16] = [
+    pub const ALL: [ReportSchemaKind; 17] = [
         ReportSchemaKind::Check,
         ReportSchemaKind::Diff,
         ReportSchemaKind::Trend,
@@ -117,6 +122,7 @@ impl ReportSchemaKind {
         ReportSchemaKind::RatchetUpdate,
         ReportSchemaKind::BaselineUpdate,
         ReportSchemaKind::PluginTest,
+        ReportSchemaKind::StateCheck,
     ];
 
     pub const fn name(self) -> &'static str {

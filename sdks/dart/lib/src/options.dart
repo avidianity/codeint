@@ -67,17 +67,23 @@ class CheckOptions {
 class DiffOptions {
   const DiffOptions({
     this.headRef,
+    this.renameThreshold,
     this.all = false,
     this.package,
     this.owner,
     this.resultCache,
+    this.format,
+    this.output,
   });
 
   final String? headRef;
+  final int? renameThreshold;
   final bool all;
   final String? package;
   final String? owner;
   final String? resultCache;
+  final ReportRenderFormat? format;
+  final String? output;
 }
 
 class TrendOptions {
@@ -227,6 +233,18 @@ class StateUpdateOptions {
 
 typedef RatchetUpdateOptions = StateUpdateOptions;
 typedef BaselineUpdateOptions = StateUpdateOptions;
+
+class StateCheckOptions {
+  const StateCheckOptions({
+    this.path,
+    this.headRef,
+    this.renameThreshold,
+    this.output,
+  });
+
+  final String? path, headRef, output;
+  final int? renameThreshold;
+}
 
 class PluginTestOptions {
   const PluginTestOptions({

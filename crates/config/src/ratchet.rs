@@ -286,90 +286,23 @@ impl Ratchet {
         reset: bool,
         path_label: &str,
     ) -> Result<(Ratchet, RatchetUpdateSummary), Vec<RatchetViolation>> {
-        let mut next = Ratchet::default();
-        let mut regressions = Vec::new();
-        let mut tightened = 0usize;
-        let mut loosened = 0usize;
-        let mut refreshed = 0usize;
-        let mut added = 0usize;
-        let mut unchanged = 0usize;
-
+        let mut next = if reset {
+            Ratchet::default()
+        } else {
+            let mut seeded = existing.cloned().unwrap_or_default();
+            seeded.schema_version = RATCHET_SCHEMA_VERSION;
+            seeded
+        };
+        let mut acc = RatchetUpdateAccumulator::default();
         for item in measured {
-            let current = round_ratchet_ratio(item.ratio);
-            let new_entry =
-                match existing.and_then(|prev| prev.entry(item.source_set, &item.metric)) {
-                    None => {
-                        added += 1;
-                        RatchetEntry {
-                            ceiling: current,
-                            metric_version: item.metric_version,
-                        }
-                    }
-                    Some(stored) if stored.metric_version != item.metric_version => {
-                        refreshed += 1;
-                        RatchetEntry {
-                            ceiling: current,
-                            metric_version: item.metric_version,
-                        }
-                    }
-                    Some(stored) => {
-                        let stored_ceiling = round_ratchet_ratio(stored.ceiling);
-                        if current < stored_ceiling {
-                            tightened += 1;
-                            RatchetEntry {
-                                ceiling: current,
-                                metric_version: item.metric_version,
-                            }
-                        } else if current == stored_ceiling {
-                            unchanged += 1;
-                            RatchetEntry {
-                                ceiling: stored_ceiling,
-                                metric_version: item.metric_version,
-                            }
-                        } else if reset {
-                            loosened += 1;
-                            RatchetEntry {
-                                ceiling: current,
-                                metric_version: item.metric_version,
-                            }
-                        } else {
-                            regressions.push(RatchetViolation {
-                                source_set: item.source_set,
-                                metric: item.metric.clone(),
-                                ratio: current,
-                                ceiling: stored_ceiling,
-                            });
-                            RatchetEntry {
-                                ceiling: stored_ceiling,
-                                metric_version: item.metric_version,
-                            }
-                        }
-                    }
-                };
+            let previous = existing.and_then(|prev| prev.entry(item.source_set, &item.metric));
+            let new_entry = acc.record(item, previous, reset);
             next.insert(item.source_set, item.metric.clone(), new_entry);
         }
-
-        if !regressions.is_empty() {
-            return Err(regressions);
+        if !acc.regressions.is_empty() {
+            return Err(acc.regressions);
         }
-
-        let previous_total = existing.map_or(0, Ratchet::total_entries);
-        let retained_from_existing = tightened + loosened + refreshed + unchanged;
-        let removed = previous_total.saturating_sub(retained_from_existing);
-        let total_entries = next.total_entries();
-        let summary = RatchetUpdateSummary {
-            path: path_label.to_owned(),
-            created: existing.is_none(),
-            reset,
-            replaced_invalid: false,
-            tightened,
-            loosened,
-            refreshed,
-            added,
-            unchanged,
-            removed,
-            total_entries,
-        };
+        let summary = acc.into_summary(existing, &next, reset, path_label);
         Ok((next, summary))
     }
 
@@ -438,4 +371,101 @@ fn validate_entry(
         });
     }
     Ok(())
+}
+
+#[derive(Default)]
+struct RatchetUpdateAccumulator {
+    regressions: Vec<RatchetViolation>,
+    tightened: usize,
+    loosened: usize,
+    refreshed: usize,
+    added: usize,
+    unchanged: usize,
+}
+
+impl RatchetUpdateAccumulator {
+    fn record(
+        &mut self,
+        item: &MeasuredRatchetMetric,
+        previous: Option<RatchetEntry>,
+        reset: bool,
+    ) -> RatchetEntry {
+        let current = round_ratchet_ratio(item.ratio);
+        let Some(stored) = previous else {
+            self.added += 1;
+            return RatchetEntry {
+                ceiling: current,
+                metric_version: item.metric_version,
+            };
+        };
+        if stored.metric_version != item.metric_version {
+            self.refreshed += 1;
+            return RatchetEntry {
+                ceiling: current,
+                metric_version: item.metric_version,
+            };
+        }
+        self.record_same_version(item, current, round_ratchet_ratio(stored.ceiling), reset)
+    }
+
+    fn record_same_version(
+        &mut self,
+        item: &MeasuredRatchetMetric,
+        current: f64,
+        stored_ceiling: f64,
+        reset: bool,
+    ) -> RatchetEntry {
+        let ceiling = if current < stored_ceiling {
+            self.tightened += 1;
+            current
+        } else if current == stored_ceiling {
+            self.unchanged += 1;
+            stored_ceiling
+        } else if reset {
+            self.loosened += 1;
+            current
+        } else {
+            self.regressions.push(RatchetViolation {
+                source_set: item.source_set,
+                metric: item.metric.clone(),
+                ratio: current,
+                ceiling: stored_ceiling,
+            });
+            stored_ceiling
+        };
+        RatchetEntry {
+            ceiling,
+            metric_version: item.metric_version,
+        }
+    }
+
+    fn into_summary(
+        self,
+        existing: Option<&Ratchet>,
+        next: &Ratchet,
+        reset: bool,
+        path_label: &str,
+    ) -> RatchetUpdateSummary {
+        let previous_total = existing.map_or(0, Ratchet::total_entries);
+        let retained = self.tightened + self.loosened + self.refreshed + self.unchanged;
+        let unmeasured = previous_total.saturating_sub(retained);
+        let (removed, unchanged) = if reset {
+            (unmeasured, self.unchanged)
+        } else {
+            (0, self.unchanged + unmeasured)
+        };
+        RatchetUpdateSummary {
+            path: path_label.to_owned(),
+            created: existing.is_none(),
+            reset,
+            replaced_invalid: false,
+            tightened: self.tightened,
+            loosened: self.loosened,
+            refreshed: self.refreshed,
+            added: self.added,
+            unchanged,
+            removed,
+            total_entries: next.total_entries(),
+        }
+    }
 }

@@ -24,29 +24,49 @@ function buildSpawnEnv(options, cwd) {
   };
 }
 
-async function runCommand(args, options) {
+async function runCommand(args, options, stdin) {
   const opts = options || {};
   const binary = resolveBinary(opts.binaryPath);
   const cwd = opts.cwd || process.cwd();
   const env = buildSpawnEnv(opts, cwd);
+  const hasStdin = stdin !== undefined;
   return new Promise((resolve, reject) => {
     const child = spawn(binary, args, {
       cwd,
       env,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: [hasStdin ? "pipe" : "ignore", "pipe", "pipe"],
     });
     const outChunks = [];
     const errChunks = [];
+    let stdinError;
+    if (hasStdin) {
+      child.stdin.on("error", (err) => {
+        if (err.code !== "EPIPE" && err.code !== "ERR_STREAM_DESTROYED") {
+          stdinError = err;
+        }
+      });
+      child.stdin.end(String(stdin), "utf8");
+    }
     child.stdout.on("data", (chunk) => outChunks.push(chunk));
     child.stderr.on("data", (chunk) => errChunks.push(chunk));
     child.on("error", (err) => {
       reject(new CodeintError(`failed to execute ${binary}: ${err.message}`, 2, "", { cause: err }));
     });
     child.on("close", (code) => {
+      const exitCode = code ?? 2;
+      const stderr = Buffer.concat(errChunks).toString("utf8");
+      if (stdinError && exitCode === 0) {
+        reject(
+          new CodeintError(`failed to write stdin for ${binary}: ${stdinError.message}`, 2, stderr, {
+            cause: stdinError,
+          })
+        );
+        return;
+      }
       resolve({
-        exitCode: code ?? 2,
+        exitCode,
         stdout: Buffer.concat(outChunks).toString("utf8"),
-        stderr: Buffer.concat(errChunks).toString("utf8"),
+        stderr,
       });
     });
   });
@@ -89,18 +109,26 @@ function parseJsonReport(payload, stderr, exitCode) {
   }
 }
 
-async function runGatedCommand(args, options) {
+async function runGatedCommandWithRaw(args, options) {
   const result = await runCommand(args, options);
   if (result.exitCode !== 0 && result.exitCode !== 1) {
     throw operationalError(result);
   }
   const payload = readOutputPayload(result, options);
   return {
-    passed: result.exitCode === 0,
-    exitCode: result.exitCode,
-    failures: result.exitCode === 1 ? parseFailureLines(result.stderr) : [],
-    report: parseJsonReport(payload, result.stderr, result.exitCode),
+    raw: payload,
+    result: {
+      passed: result.exitCode === 0,
+      exitCode: result.exitCode,
+      failures: result.exitCode === 1 ? parseFailureLines(result.stderr) : [],
+      report: parseJsonReport(payload, result.stderr, result.exitCode),
+    },
   };
+}
+
+async function runGatedCommand(args, options) {
+  const { result } = await runGatedCommandWithRaw(args, options);
+  return result;
 }
 
 async function runJsonCommand(args, options) {
@@ -112,8 +140,8 @@ async function runJsonCommand(args, options) {
   return parseJsonReport(payload, result.stderr, result.exitCode);
 }
 
-async function runTextCommand(args, options) {
-  const result = await runCommand(args, options);
+async function runTextCommand(args, options, stdin) {
+  const result = await runCommand(args, options, stdin);
   if (result.exitCode !== 0) {
     throw operationalError(result);
   }
@@ -166,6 +194,7 @@ module.exports = {
   operationalError,
   runCommand,
   runGatedCommand,
+  runGatedCommandWithRaw,
   runJsonCommand,
   runTextCommand,
 };

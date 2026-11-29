@@ -1,7 +1,9 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use codeint_config::{Baseline, FindingAnchor, FindingsShown, match_anchors};
-use codeint_model::{Metric, SourceSet};
+use codeint_config::{
+    AnchorMatch, Baseline, FindingAnchor, FindingsShown, match_anchors, remap_anchor_paths,
+};
+use codeint_model::{Metric, SourceSet, StableHasher};
 
 use super::types::{
     CloneFamilyChanges, DependenciesChanges, DuplicationChanges, ExternalMetricChanges,
@@ -13,7 +15,7 @@ use crate::measurement::{
 };
 use crate::ownership::{OwnedFinding, OwnershipOptions};
 use crate::{
-    BoundaryFindingRow, CloneGroupFinding, CognitiveComplexityFinding, Decimal,
+    BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding, Decimal,
     ErodedFunctionFinding, ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow,
     ImportCycleFinding, ImportedDependencyRow, OrphanFileRow, UnusedDependencyRow,
     clustered_clone_group_ids, unlisted_clone_family_group_ids,
@@ -23,6 +25,61 @@ trait FileAttributed {
     fn visit_files(&self, visit: &mut dyn FnMut(&str));
 }
 
+trait RenamePaths {
+    fn rename_paths(&self) -> Vec<&str>;
+
+    fn sort_rename_paths(&self) -> bool {
+        false
+    }
+}
+
+struct FindingWithBody<T> {
+    finding: T,
+    body_hash: Option<u64>,
+}
+
+impl<T: OwnedFinding> OwnedFinding for FindingWithBody<T> {
+    fn owners(&self) -> &[String] {
+        self.finding.owners()
+    }
+
+    fn assign_owners(&mut self, codeowners: &codeint_config::Codeowners) {
+        self.finding.assign_owners(codeowners);
+    }
+}
+
+fn attach_body_hashes<T: Identified>(
+    findings: Vec<T>,
+    anchors: Vec<FindingAnchor>,
+    body_hashes: Vec<Option<u64>>,
+) -> Vec<FindingWithBody<T>> {
+    let rehydrated = rehydrate_anchors(findings, anchors);
+    let has_hashes = rehydrated.len() == body_hashes.len();
+    if has_hashes {
+        rehydrated
+            .into_iter()
+            .zip(body_hashes)
+            .map(|(finding, body_hash)| FindingWithBody { finding, body_hash })
+            .collect()
+    } else {
+        rehydrated
+            .into_iter()
+            .map(|finding| FindingWithBody {
+                finding,
+                body_hash: None,
+            })
+            .collect()
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ClassifyContext<'a> {
+    shown: FindingsShown,
+    ownership: OwnershipOptions<'a>,
+    baseline: Option<BaselineScope<'a>>,
+    renames: &'a BTreeMap<String, String>,
+}
+
 pub(super) fn source_set_changes(
     source_set: SourceSet,
     mut base: SourceSetMeasurement,
@@ -30,11 +87,17 @@ pub(super) fn source_set_changes(
     shown: FindingsShown,
     ownership: OwnershipOptions<'_>,
     baseline: Option<&Baseline>,
+    renames: &BTreeMap<String, String>,
 ) -> SourceSetChanges {
-    let baseline_scope = baseline.map(|baseline| BaselineScope {
-        baseline,
-        source_set: Some(source_set),
-    });
+    let context = ClassifyContext {
+        shown,
+        ownership,
+        baseline: baseline.map(|baseline| BaselineScope {
+            baseline,
+            source_set: Some(source_set),
+        }),
+        renames,
+    };
     let keys: BTreeSet<String> = base
         .external_metrics
         .keys()
@@ -62,9 +125,7 @@ pub(super) fn source_set_changes(
             metric_version,
             base_measurement,
             head_measurement,
-            shown,
-            ownership,
-            baseline_scope,
+            context,
         );
         external_metrics.insert(
             key,
@@ -80,59 +141,56 @@ pub(super) fn source_set_changes(
         Metric::ImportCycles.version(),
         base.import_cycles,
         head.import_cycles,
-        shown,
-        ownership,
-        baseline_scope,
+        context,
     );
     let boundaries = classify_optional(
         Metric::Boundaries.key(),
         Metric::Boundaries.version(),
         base.boundaries,
         head.boundaries,
-        shown,
-        ownership,
-        baseline_scope,
+        context,
     );
     let orphan_files = classify_optional(
         Metric::OrphanFiles.key(),
         Metric::OrphanFiles.version(),
         base.orphan_files,
         head.orphan_files,
-        shown,
-        ownership,
-        baseline_scope,
+        context,
     );
     let hazards = classify_optional(
         Metric::Hazards.key(),
         Metric::Hazards.version(),
         base.hazards,
         head.hazards,
-        shown,
-        ownership,
-        baseline_scope,
+        context,
     );
     let duplication_groups = classify(
         Metric::Duplication.key(),
         Metric::Duplication.version(),
         base.duplication,
         head.duplication,
-        shown,
-        ownership,
-        baseline_scope,
+        context,
     );
-    let base_families = ownership.apply(rehydrate_anchors(
+    let base_families = ownership.apply(attach_body_hashes(
         base.clone_families,
         base.clone_family_anchors,
+        base.clone_family_body_hashes,
     ));
-    let head_families = ownership.apply(rehydrate_anchors(
+    let head_families = ownership.apply(attach_body_hashes(
         head.clone_families,
         head.clone_family_anchors,
+        head.clone_family_body_hashes,
     ));
     let clone_families = if base_families.is_empty() && head_families.is_empty() {
         None
     } else {
-        let all_clustered = clustered_clone_group_ids(&head_families);
-        let (new_items, resolved_items, unchanged) = partition_diff(base_families, head_families);
+        let head_family_rows: Vec<CloneFamilyFinding> = head_families
+            .iter()
+            .map(|item| item.finding.clone())
+            .collect();
+        let all_clustered = clustered_clone_group_ids(&head_family_rows);
+        let (new_items, resolved_items, unchanged) =
+            partition_diff("clone_families", base_families, head_families, renames);
         let new = Findings::worst_first(new_items.into_iter(), shown);
         let resolved = Findings::worst_first(resolved_items.into_iter(), shown);
         let unlisted_clone_family_group_ids = unlisted_clone_family_group_ids(
@@ -153,18 +211,14 @@ pub(super) fn source_set_changes(
             Metric::Erosion.version(),
             base.erosion,
             head.erosion,
-            shown,
-            ownership,
-            baseline_scope,
+            context,
         ),
         cognitive_complexity: classify(
             Metric::CognitiveComplexity.key(),
             Metric::CognitiveComplexity.version(),
             base.cognitive_complexity,
             head.cognitive_complexity,
-            shown,
-            ownership,
-            baseline_scope,
+            context,
         ),
         duplication: DuplicationChanges {
             groups: duplication_groups,
@@ -175,9 +229,7 @@ pub(super) fn source_set_changes(
             Metric::Verbosity.version(),
             base.verbosity,
             head.verbosity,
-            shown,
-            ownership,
-            baseline_scope,
+            context,
         ),
         import_cycles,
         boundaries,
@@ -193,14 +245,20 @@ pub(super) fn dependencies_changes(
     shown: FindingsShown,
     ownership: OwnershipOptions<'_>,
     baseline: Option<&Baseline>,
+    renames: &BTreeMap<String, String>,
 ) -> Option<DependenciesChanges> {
     if base.is_none() && head.is_none() {
         return None;
     }
-    let baseline_scope = baseline.map(|baseline| BaselineScope {
-        baseline,
-        source_set: None,
-    });
+    let context = ClassifyContext {
+        shown,
+        ownership,
+        baseline: baseline.map(|baseline| BaselineScope {
+            baseline,
+            source_set: None,
+        }),
+        renames,
+    };
     let base = base.unwrap_or_default();
     let head = head.unwrap_or_default();
     Some(DependenciesChanges {
@@ -209,61 +267,63 @@ pub(super) fn dependencies_changes(
             Metric::UnusedDependencies.version(),
             base.unused_dependencies,
             head.unused_dependencies,
-            shown,
-            ownership,
-            baseline_scope,
+            context,
         ),
         unlisted_dependencies: classify(
             Metric::UnlistedDependencies.key(),
             Metric::UnlistedDependencies.version(),
             base.unlisted_dependencies,
             head.unlisted_dependencies,
-            shown,
-            ownership,
-            baseline_scope,
+            context,
         ),
         dev_in_production_dependencies: classify(
             Metric::DevInProductionDependencies.key(),
             Metric::DevInProductionDependencies.version(),
             base.dev_in_production_dependencies,
             head.dev_in_production_dependencies,
-            shown,
-            ownership,
-            baseline_scope,
+            context,
         ),
     })
 }
 
-fn classify<T: Identified + OwnedFinding + FileAttributed + BaselineWeight>(
+fn classify<T: Identified + OwnedFinding + FileAttributed + RenamePaths + BaselineWeight>(
     metric_key: &str,
     metric_version: u32,
     base: MetricMeasurement<T>,
     head: MetricMeasurement<T>,
-    shown: FindingsShown,
-    ownership: OwnershipOptions<'_>,
-    baseline: Option<BaselineScope<'_>>,
+    context: ClassifyContext<'_>,
 ) -> MetricChanges<T> {
     let base_ratio = Decimal::rounded(base.ratio);
     let head_ratio = Decimal::rounded(head.ratio);
     let base_numerator = Decimal::rounded(base.numerator);
     let head_numerator = Decimal::rounded(head.numerator);
-    let base_file_numerators = rounded_file_numerators(base.file_numerators);
+    let base_file_numerators = remap_file_numerators(
+        rounded_file_numerators(base.file_numerators),
+        context.renames,
+    );
     let head_file_numerators = rounded_file_numerators(head.file_numerators);
-    let base_findings = ownership.apply(rehydrate_anchors(
+    let base_findings_all = attach_body_hashes(
         base.findings_worst_first,
         base.finding_anchors,
-    ));
-    let head_findings_all = rehydrate_anchors(head.findings_worst_first, head.finding_anchors);
-    let head_budgeted_ratio =
-        match baseline.and_then(|scope| scope.retained_share(metric_key, &head_findings_all)) {
-            Some(share) => BudgetedRatio {
-                ratio: Decimal::rounded(head_ratio.0 * share).0,
-                non_baselined: true,
-            },
-            None => BudgetedRatio::from(head_ratio.0),
-        };
-    let head_findings = ownership.apply(head_findings_all);
-    let (new_items, resolved_items, unchanged) = partition_diff(base_findings, head_findings);
+        base.finding_body_hashes,
+    );
+    let head_findings_all = attach_body_hashes(
+        head.findings_worst_first,
+        head.finding_anchors,
+        head.finding_body_hashes,
+    );
+    let head_budgeted_ratio = head_budgeted_ratio(
+        metric_key,
+        head_ratio,
+        &base_findings_all,
+        &head_findings_all,
+        context.baseline,
+        context.renames,
+    );
+    let base_findings = context.ownership.apply(base_findings_all);
+    let head_findings = context.ownership.apply(head_findings_all);
+    let (new_items, resolved_items, unchanged) =
+        partition_diff(metric_key, base_findings, head_findings, context.renames);
     let new_findings_by_file = count_findings_by_file(&new_items);
     MetricChanges {
         metric_version,
@@ -276,39 +336,195 @@ fn classify<T: Identified + OwnedFinding + FileAttributed + BaselineWeight>(
         head_file_numerators,
         new_findings_by_file,
         unchanged,
-        new: Findings::worst_first(new_items.into_iter(), shown),
-        resolved: Findings::worst_first(resolved_items.into_iter(), shown),
+        new: Findings::worst_first(new_items.into_iter(), context.shown),
+        resolved: Findings::worst_first(resolved_items.into_iter(), context.shown),
     }
 }
 
-fn partition_diff<T: Identified>(base: Vec<T>, head: Vec<T>) -> (Vec<T>, Vec<T>, usize) {
-    let base_anchors: Vec<FindingAnchor> = base.iter().map(Identified::anchor).collect();
-    let head_anchors: Vec<FindingAnchor> = head.iter().map(Identified::anchor).collect();
-    let matched = match_anchors(&base_anchors, &head_anchors);
+impl<T: Identified> Identified for FindingWithBody<T> {
+    fn id(&self) -> &str {
+        self.finding.id()
+    }
+
+    fn anchor(&self) -> FindingAnchor {
+        self.finding.anchor()
+    }
+
+    fn set_anchor(&mut self, anchor: FindingAnchor) {
+        self.finding.set_anchor(anchor);
+    }
+}
+
+impl<T: BaselineWeight> BaselineWeight for FindingWithBody<T> {
+    fn weight(rows: &[&Self]) -> f64 {
+        let inner: Vec<&T> = rows.iter().map(|row| &row.finding).collect();
+        T::weight(&inner)
+    }
+}
+
+fn head_budgeted_ratio<T: Identified + RenamePaths + BaselineWeight>(
+    metric_key: &str,
+    head_ratio: Decimal,
+    base_findings: &[FindingWithBody<T>],
+    head_findings: &[FindingWithBody<T>],
+    baseline: Option<BaselineScope<'_>>,
+    renames: &BTreeMap<String, String>,
+) -> BudgetedRatio {
+    let Some(scope) = baseline else {
+        return BudgetedRatio::from(head_ratio.0);
+    };
+    let retained = if renames.is_empty() {
+        scope.retained_share(metric_key, head_findings)
+    } else {
+        let matched =
+            match_findings_with_renames(metric_key, base_findings, head_findings, renames);
+        let mut aliases: Vec<Option<FindingAnchor>> = vec![None; head_findings.len()];
+        for (base_index, head_index) in matched.matched_pairs {
+            aliases[head_index] = Some(base_findings[base_index].finding.anchor());
+        }
+        scope.retained_share_with_renames(metric_key, head_findings, &aliases, renames)
+    };
+    match retained {
+        Some(share) => BudgetedRatio {
+            ratio: Decimal::rounded(head_ratio.0 * share).0,
+            non_baselined: true,
+        },
+        None => BudgetedRatio::from(head_ratio.0),
+    }
+}
+
+fn partition_diff<T: Identified + RenamePaths>(
+    metric_key: &str,
+    base: Vec<FindingWithBody<T>>,
+    head: Vec<FindingWithBody<T>>,
+    renames: &BTreeMap<String, String>,
+) -> (Vec<T>, Vec<T>, usize) {
+    let matched = match_findings_with_renames(metric_key, &base, &head, renames);
     let unchanged = matched.matched_pairs.len();
     let base_matched = matched.matched_references(base.len());
     let head_matched = matched.matched_candidates(head.len());
     let new_items: Vec<T> = head
         .into_iter()
         .zip(head_matched)
-        .filter_map(|(finding, is_matched)| (!is_matched).then_some(finding))
+        .filter_map(|(item, is_matched)| (!is_matched).then_some(item.finding))
         .collect();
     let resolved_items: Vec<T> = base
         .into_iter()
         .zip(base_matched)
-        .filter_map(|(finding, is_matched)| (!is_matched).then_some(finding))
+        .filter_map(|(item, is_matched)| (!is_matched).then_some(item.finding))
         .collect();
     (new_items, resolved_items, unchanged)
 }
 
-fn classify_optional<T: Identified + OwnedFinding + FileAttributed + BaselineWeight>(
+fn match_findings_with_renames<T: Identified + RenamePaths>(
+    metric_key: &str,
+    base: &[FindingWithBody<T>],
+    head: &[FindingWithBody<T>],
+    renames: &BTreeMap<String, String>,
+) -> AnchorMatch {
+    if renames.is_empty() {
+        let base_anchors: Vec<FindingAnchor> =
+            base.iter().map(|item| item.finding.anchor()).collect();
+        let head_anchors: Vec<FindingAnchor> =
+            head.iter().map(|item| item.finding.anchor()).collect();
+        return match_anchors(&base_anchors, &head_anchors);
+    }
+    let destinations: HashSet<&str> = renames.values().map(String::as_str).collect();
+    let base_anchors: Vec<FindingAnchor> = base
+        .iter()
+        .map(|item| base_anchor_for_rename(metric_key, item, renames))
+        .collect();
+    let head_anchors: Vec<FindingAnchor> = head
+        .iter()
+        .map(|item| head_anchor_for_rename(metric_key, item, &destinations))
+        .collect();
+    match_anchors(&base_anchors, &head_anchors)
+}
+
+fn base_anchor_for_rename<T: Identified + RenamePaths>(
+    metric_key: &str,
+    item: &FindingWithBody<T>,
+    renames: &BTreeMap<String, String>,
+) -> FindingAnchor {
+    let paths = item.finding.rename_paths();
+    let touches_rename = paths.iter().any(|path| renames.contains_key(*path));
+    if !touches_rename {
+        return item.finding.anchor();
+    }
+    let mut anchor = item.finding.anchor();
+    if let Some(body_hash) = item.body_hash {
+        let mut remapped_paths: Vec<String> = paths
+            .into_iter()
+            .map(|path| {
+                renames
+                    .get(path)
+                    .cloned()
+                    .unwrap_or_else(|| path.to_owned())
+            })
+            .collect();
+        if item.finding.sort_rename_paths() {
+            remapped_paths.sort();
+        }
+        anchor.content = Some(rename_matched_content_hash(
+            metric_key,
+            &remapped_paths,
+            body_hash,
+        ));
+        anchor
+    } else {
+        remap_anchor_paths(&anchor, renames)
+    }
+}
+
+fn head_anchor_for_rename<T: Identified + RenamePaths>(
+    metric_key: &str,
+    item: &FindingWithBody<T>,
+    destinations: &HashSet<&str>,
+) -> FindingAnchor {
+    let paths = item.finding.rename_paths();
+    let touches_rename = paths.iter().any(|path| destinations.contains(path));
+    if !touches_rename {
+        return item.finding.anchor();
+    }
+    let mut anchor = item.finding.anchor();
+    if let Some(body_hash) = item.body_hash {
+        let mut head_paths: Vec<String> = paths.into_iter().map(str::to_owned).collect();
+        if item.finding.sort_rename_paths() {
+            head_paths.sort();
+        }
+        anchor.content = Some(rename_matched_content_hash(
+            metric_key,
+            &head_paths,
+            body_hash,
+        ));
+    }
+    anchor
+}
+
+fn rename_matched_content_hash(metric_key: &str, paths: &[String], body_hash: u64) -> String {
+    let mut hasher = StableHasher::new()
+        .write_u64(metric_key.len() as u64)
+        .write_bytes(metric_key.as_bytes());
+    for path in paths {
+        hasher = hasher
+            .write_u64(path.len() as u64)
+            .write_bytes(path.as_bytes());
+    }
+    let digest = hasher
+        .write_u64(paths.len() as u64)
+        .write_u64(body_hash)
+        .finish();
+    format!("renamed:{digest:016x}")
+}
+
+fn classify_optional<
+    T: Identified + OwnedFinding + FileAttributed + RenamePaths + BaselineWeight,
+>(
     metric_key: &str,
     metric_version: u32,
     base: Option<MetricMeasurement<T>>,
     head: Option<MetricMeasurement<T>>,
-    shown: FindingsShown,
-    ownership: OwnershipOptions<'_>,
-    baseline: Option<BaselineScope<'_>>,
+    context: ClassifyContext<'_>,
 ) -> Option<MetricChanges<T>> {
     match (base, head) {
         (None, None) => None,
@@ -317,9 +533,7 @@ fn classify_optional<T: Identified + OwnedFinding + FileAttributed + BaselineWei
             metric_version,
             base_metric.unwrap_or_default(),
             head_metric.unwrap_or_default(),
-            shown,
-            ownership,
-            baseline,
+            context,
         )),
     }
 }
@@ -327,6 +541,22 @@ fn classify_optional<T: Identified + OwnedFinding + FileAttributed + BaselineWei
 fn rounded_file_numerators(raw: BTreeMap<String, f64>) -> BTreeMap<String, Decimal> {
     raw.into_iter()
         .map(|(path, value)| (path, Decimal::rounded(value)))
+        .collect()
+}
+
+fn remap_file_numerators(
+    numerators: BTreeMap<String, Decimal>,
+    renames: &BTreeMap<String, String>,
+) -> BTreeMap<String, Decimal> {
+    if renames.is_empty() {
+        return numerators;
+    }
+    numerators
+        .into_iter()
+        .map(|(path, value)| {
+            let key = renames.get(&path).cloned().unwrap_or(path);
+            (key, value)
+        })
         .collect()
 }
 
@@ -384,5 +614,70 @@ impl FileAttributed for ImportedDependencyRow {
         for importer in &self.importers {
             visit(importer.as_str());
         }
+    }
+}
+
+macro_rules! impl_single_rename_path {
+    ($ty:ty, $field:ident) => {
+        impl RenamePaths for $ty {
+            fn rename_paths(&self) -> Vec<&str> {
+                vec![self.$field.as_str()]
+            }
+        }
+    };
+}
+
+impl_single_rename_path!(ErodedFunctionFinding, path);
+impl_single_rename_path!(CognitiveComplexityFinding, path);
+impl_single_rename_path!(FlaggedLineRow, path);
+impl_single_rename_path!(ExternalMetricFinding, path);
+impl_single_rename_path!(UnusedDependencyRow, manifest);
+impl_single_rename_path!(ImportedDependencyRow, manifest);
+impl_single_rename_path!(OrphanFileRow, path);
+impl_single_rename_path!(HazardLineRow, path);
+
+impl RenamePaths for CloneGroupFinding {
+    fn rename_paths(&self) -> Vec<&str> {
+        self.locations
+            .iter()
+            .map(|location| location.path.as_str())
+            .collect()
+    }
+
+    fn sort_rename_paths(&self) -> bool {
+        true
+    }
+}
+
+impl RenamePaths for CloneFamilyFinding {
+    fn rename_paths(&self) -> Vec<&str> {
+        self.locations
+            .iter()
+            .map(|location| location.path.as_str())
+            .collect()
+    }
+
+    fn sort_rename_paths(&self) -> bool {
+        true
+    }
+}
+
+impl RenamePaths for ImportCycleFinding {
+    fn rename_paths(&self) -> Vec<&str> {
+        self.modules.iter().map(String::as_str).collect()
+    }
+
+    fn sort_rename_paths(&self) -> bool {
+        true
+    }
+}
+
+impl RenamePaths for BoundaryFindingRow {
+    fn rename_paths(&self) -> Vec<&str> {
+        let mut paths = vec![self.importer.as_str()];
+        if let Some(target) = self.target.as_deref() {
+            paths.push(target);
+        }
+        paths
     }
 }

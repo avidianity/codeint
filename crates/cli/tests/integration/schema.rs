@@ -158,6 +158,7 @@ fn schema_matches_live_cli_commands_flags_metrics_formats_mcp_tools_version_and_
             "--output".to_owned(),
             "--owner".to_owned(),
             "--package".to_owned(),
+            "--rename-threshold".to_owned(),
         ])
     );
     assert_eq!(diff_cmd["arguments"][0]["value_name"], "BASE_REF");

@@ -14,6 +14,7 @@ use gix::index::fs::Metadata as IndexMetadata;
 mod changed_lines;
 mod churn;
 mod history;
+mod rename;
 mod result_cache;
 #[cfg(test)]
 mod tests;
@@ -21,6 +22,7 @@ mod tests;
 pub use changed_lines::LineRange;
 pub use churn::{ChurnRange, CoChangeSummary, FileChurnSummary};
 pub use history::{CommitRange, HistoryCommit};
+pub use rename::{DEFAULT_RENAME_THRESHOLD, MAX_RENAME_THRESHOLD, RenameMap};
 pub use result_cache::{ResultCache, ResultCacheError};
 
 #[derive(Debug, thiserror::Error)]

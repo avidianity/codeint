@@ -19,7 +19,7 @@ pub(crate) struct TempRepo {
 }
 
 impl TempRepo {
-    fn init() -> TempRepo {
+    pub(crate) fn init() -> TempRepo {
         let unique = NEXT_REPO_ID.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
             "codeint-git-skew-test-{}-{unique}",
@@ -38,11 +38,23 @@ impl TempRepo {
         &self.path
     }
 
+    pub(crate) fn write_bytes(&self, relative: &str, bytes: &[u8]) {
+        let dest = self.path.join(relative);
+        fs::create_dir_all(dest.parent().expect("file parent")).expect("mkdir");
+        fs::write(dest, bytes).expect("write file");
+    }
+
+    pub(crate) fn remove(&self, relative: &str) {
+        fs::remove_file(self.path.join(relative)).expect("remove file");
+    }
+
+    pub(crate) fn commit_head(&self, message: &str) -> CommitId {
+        self.commit(&[], message, "2026-05-01T00:00:00Z")
+    }
+
     fn commit(&self, files: &[(&str, &str)], message: &str, committer_date: &str) -> CommitId {
         for (relative, content) in files {
-            let dest = self.path.join(relative);
-            fs::create_dir_all(dest.parent().expect("file parent")).expect("mkdir");
-            fs::write(dest, content).expect("write file");
+            self.write_bytes(relative, content.as_bytes());
         }
         self.git(&["add", "-A"], committer_date);
         self.git(&["commit", "-q", "-m", message], committer_date);
@@ -82,7 +94,7 @@ impl Drop for TempRepo {
     }
 }
 
-fn repo_path(path: &str) -> RepoPath {
+pub(crate) fn repo_path(path: &str) -> RepoPath {
     RepoPath::new(path).expect("valid repo path")
 }
 

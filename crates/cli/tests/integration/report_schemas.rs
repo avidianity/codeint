@@ -165,6 +165,13 @@ fn live_cli_json_outputs_conform_to_published_report_schemas() {
     let baseline_json = run_cli_json(root, &["baseline", "update", "--format", "json"], &[0]);
     assert_conforms(ReportSchemaKind::BaselineUpdate, &baseline_json);
 
+    let state_check_json = run_cli_json(
+        root,
+        &["state", "check", "HEAD~1", "--format", "json"],
+        &[0, 1],
+    );
+    assert_conforms(ReportSchemaKind::StateCheck, &state_check_json);
+
     let plugin_path = crate::wasm_fixtures::wasm_fixture_path("sample_mini_plugin.wasm");
     let plugin_json = run_cli_json(
         root,

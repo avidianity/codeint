@@ -41,6 +41,8 @@ Future<void> main() async {
 }
 ```
 
+`client.diff(baseRef, const DiffOptions(format: ReportRenderFormat.markdown, renameThreshold: 50))` runs `codeint diff` once, parses the typed `DiffReport`, and pipes the raw JSON into `codeint report -` so `GatedOutcome.rendered` holds the formatted output alongside `report`.
+`client.stateCheck(baseRef, const StateCheckOptions(path: ..., headRef: ..., renameThreshold: 50))` returns `GatedOutcome<StateCheckReport>` with typed `StateCheckViolation` entries on exit `0` or `1` and throws `CodeintError` on exit `2`.
 `client.trend(const TrendOptions(last: N))` forwards `--commits N` directly to the CLI and throws `CodeintError` for non-positive `last` or when combined with `since`.
 `client.report(input, const ReportOptions(output: path))` resolves relative output paths against `cwd`, reads back the written file, and returns the rendered report text (throwing `CodeintError` if reading fails).
 

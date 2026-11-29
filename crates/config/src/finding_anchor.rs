@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
+use codeint_model::StableHasher;
 use serde::{Deserialize, Serialize};
 
 #[cfg(test)]
@@ -18,6 +19,10 @@ pub struct FindingAnchor {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<String>,
@@ -30,6 +35,8 @@ impl FindingAnchor {
         FindingAnchor {
             id: id.into(),
             content: None,
+            body: None,
+            paths: Vec::new(),
             before: None,
             after: None,
             line: None,
@@ -46,11 +53,36 @@ impl FindingAnchor {
         FindingAnchor {
             id,
             content: Some(format!("{content:016x}")),
+            body: None,
+            paths: Vec::new(),
             before: before.map(|value| format!("{value:016x}")),
             after: after.map(|value| format!("{value:016x}")),
             line,
         }
     }
+
+    pub fn with_body_and_paths(mut self, body: Option<u64>, paths: Vec<String>) -> FindingAnchor {
+        self.body = body
+            .filter(|&value| value != 0)
+            .map(|value| format!("{value:016x}"));
+        let mut hashed: Vec<String> = paths
+            .into_iter()
+            .map(|path| hash_anchor_path(&path))
+            .collect();
+        hashed.sort();
+        hashed.dedup();
+        self.paths = hashed;
+        self
+    }
+}
+
+fn hash_anchor_path(path: &str) -> String {
+    let digest = StableHasher::new()
+        .write_bytes(b"codeint.anchor.path.v1")
+        .write_u64(path.len() as u64)
+        .write_bytes(path.as_bytes())
+        .finish();
+    format!("{digest:016x}")
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -74,6 +106,311 @@ impl AnchorMatch {
         }
         matched
     }
+}
+
+pub fn remap_anchor_paths(
+    anchor: &FindingAnchor,
+    renames: &BTreeMap<String, String>,
+) -> FindingAnchor {
+    if renames.is_empty() {
+        return anchor.clone();
+    }
+    let mut remapped = anchor.clone();
+    remapped.id = remap_paths_in_id(&anchor.id, renames);
+    remapped
+}
+
+pub fn match_anchors_with_renames(
+    references: &[FindingAnchor],
+    candidates: &[FindingAnchor],
+    renames: &BTreeMap<String, String>,
+) -> AnchorMatch {
+    if renames.is_empty() {
+        return match_anchors(references, candidates);
+    }
+    let remapped_references: Vec<FindingAnchor> = references
+        .iter()
+        .map(|reference| remap_anchor_paths(reference, renames))
+        .collect();
+    let direct = match_anchors(&remapped_references, candidates);
+    let max_matches = references.len().min(candidates.len());
+    if direct.matched_pairs.len() == max_matches {
+        return direct;
+    }
+    let mut used_references = direct.matched_references(references.len());
+    let mut used_candidates = direct.matched_candidates(candidates.len());
+    let mut matched_pairs = direct.matched_pairs;
+    match_remapped_ids(
+        references,
+        &remapped_references,
+        candidates,
+        &mut used_references,
+        &mut used_candidates,
+        &mut matched_pairs,
+    );
+    if matched_pairs.len() < max_matches {
+        match_renamed_body_groups(
+            references,
+            candidates,
+            renames,
+            &used_references,
+            &used_candidates,
+            &mut matched_pairs,
+        );
+    }
+    matched_pairs.sort_unstable();
+    AnchorMatch { matched_pairs }
+}
+
+fn match_candidates_by_id<'a>(
+    candidates: &'a [FindingAnchor],
+    used_references: &mut [bool],
+    used_candidates: &mut [bool],
+    matched_pairs: &mut Vec<(usize, usize)>,
+    reference_ids: impl Iterator<Item = (usize, &'a str)>,
+) {
+    let mut candidates_by_id: HashMap<&str, VecDeque<usize>> = HashMap::new();
+    for (index, candidate) in candidates.iter().enumerate() {
+        if !used_candidates[index] {
+            candidates_by_id
+                .entry(candidate.id.as_str())
+                .or_default()
+                .push_back(index);
+        }
+    }
+    for (ref_index, target_id) in reference_ids {
+        if let Some(queue) = candidates_by_id.get_mut(target_id)
+            && let Some(cand_index) = queue.pop_front()
+        {
+            used_references[ref_index] = true;
+            used_candidates[cand_index] = true;
+            matched_pairs.push((ref_index, cand_index));
+        }
+    }
+}
+
+fn match_remapped_ids(
+    references: &[FindingAnchor],
+    remapped_references: &[FindingAnchor],
+    candidates: &[FindingAnchor],
+    used_references: &mut [bool],
+    used_candidates: &mut [bool],
+    matched_pairs: &mut Vec<(usize, usize)>,
+) {
+    let targets: Vec<(usize, &str)> = references
+        .iter()
+        .zip(remapped_references.iter())
+        .enumerate()
+        .filter(|&(index, (original, remapped))| {
+            !used_references[index] && original.id != remapped.id
+        })
+        .map(|(index, (_, remapped))| (index, remapped.id.as_str()))
+        .collect();
+    match_candidates_by_id(
+        candidates,
+        used_references,
+        used_candidates,
+        matched_pairs,
+        targets.into_iter(),
+    );
+}
+
+fn canonical_paths(paths: &[String], renames: Option<&HashMap<String, String>>) -> Vec<String> {
+    let mut normalized: Vec<String> = paths
+        .iter()
+        .map(|path| match renames.and_then(|map| map.get(path)) {
+            Some(renamed) => renamed.clone(),
+            None => path.clone(),
+        })
+        .collect();
+    normalized.sort();
+    normalized.dedup();
+    normalized
+}
+
+fn build_rename_lookup(renames: &BTreeMap<String, String>) -> HashMap<String, String> {
+    let mut lookup = HashMap::with_capacity(renames.len() * 2);
+    for (old_path, new_path) in renames {
+        lookup.insert(old_path.clone(), new_path.clone());
+        lookup.insert(hash_anchor_path(old_path), hash_anchor_path(new_path));
+    }
+    lookup
+}
+
+fn group_anchors_by_body_and_paths<'a>(
+    anchors: &'a [FindingAnchor],
+    used: &[bool],
+    rename_lookup: Option<&HashMap<String, String>>,
+) -> BTreeMap<(&'a str, Vec<String>), Vec<usize>> {
+    let mut groups: BTreeMap<(&'a str, Vec<String>), Vec<usize>> = BTreeMap::new();
+    for (index, anchor) in anchors.iter().enumerate() {
+        if used[index] || anchor.paths.is_empty() {
+            continue;
+        }
+        let Some(body) = anchor.body.as_deref() else {
+            continue;
+        };
+        if let Some(lookup) = rename_lookup
+            && !anchor.paths.iter().any(|path| lookup.contains_key(path))
+        {
+            continue;
+        }
+        let key = (body, canonical_paths(&anchor.paths, rename_lookup));
+        groups.entry(key).or_default().push(index);
+    }
+    groups
+}
+
+fn match_renamed_body_groups(
+    references: &[FindingAnchor],
+    candidates: &[FindingAnchor],
+    renames: &BTreeMap<String, String>,
+    used_references: &[bool],
+    used_candidates: &[bool],
+    matched_pairs: &mut Vec<(usize, usize)>,
+) {
+    let rename_lookup = build_rename_lookup(renames);
+    let reference_groups =
+        group_anchors_by_body_and_paths(references, used_references, Some(&rename_lookup));
+    if reference_groups.is_empty() {
+        return;
+    }
+    let candidate_groups = group_anchors_by_body_and_paths(candidates, used_candidates, None);
+    for (key, ref_indices) in reference_groups {
+        let Some(cand_indices) = candidate_groups.get(&key) else {
+            continue;
+        };
+        match_content_group(
+            references,
+            candidates,
+            &ref_indices,
+            cand_indices,
+            matched_pairs,
+        );
+    }
+}
+
+pub fn match_anchors_with_aliases(
+    references: &[FindingAnchor],
+    candidates: &[FindingAnchor],
+    candidate_aliases: &[Option<FindingAnchor>],
+    renames: &BTreeMap<String, String>,
+) -> AnchorMatch {
+    let direct = match_anchors_with_renames(references, candidates, renames);
+    if candidate_aliases.is_empty()
+        || direct.matched_pairs.len() == references.len().min(candidates.len())
+    {
+        return direct;
+    }
+    let ref_used = direct.matched_references(references.len());
+    let cand_used = direct.matched_candidates(candidates.len());
+
+    let unmatched_ref_indices: Vec<usize> = ref_used
+        .iter()
+        .enumerate()
+        .filter_map(|(index, &used)| (!used).then_some(index))
+        .collect();
+    let unmatched_alias_entries: Vec<(usize, FindingAnchor)> = candidate_aliases
+        .iter()
+        .enumerate()
+        .filter_map(|(index, alias)| {
+            if index < candidates.len() && !cand_used[index] {
+                alias.clone().map(|anchor| (index, anchor))
+            } else {
+                None
+            }
+        })
+        .collect();
+    if unmatched_ref_indices.is_empty() || unmatched_alias_entries.is_empty() {
+        return direct;
+    }
+
+    let unmatched_refs: Vec<FindingAnchor> = unmatched_ref_indices
+        .iter()
+        .map(|&index| references[index].clone())
+        .collect();
+    let unmatched_aliases: Vec<FindingAnchor> = unmatched_alias_entries
+        .iter()
+        .map(|(_, anchor)| anchor.clone())
+        .collect();
+    let alias_match = match_anchors(&unmatched_refs, &unmatched_aliases);
+    if alias_match.matched_pairs.is_empty() {
+        return direct;
+    }
+
+    let mut matched_pairs = direct.matched_pairs;
+    for (local_ref, local_alias) in alias_match.matched_pairs {
+        matched_pairs.push((
+            unmatched_ref_indices[local_ref],
+            unmatched_alias_entries[local_alias].0,
+        ));
+    }
+    matched_pairs.sort_unstable();
+    AnchorMatch { matched_pairs }
+}
+
+fn remap_paths_in_id(id: &str, renames: &BTreeMap<String, String>) -> String {
+    if let Some(exact) = renames.get(id) {
+        return exact.clone();
+    }
+    let mut ordered: Vec<(&str, &str)> = renames
+        .iter()
+        .filter(|(old_path, _)| !old_path.is_empty() && id.contains(old_path.as_str()))
+        .map(|(old_path, new_path)| (old_path.as_str(), new_path.as_str()))
+        .collect();
+    if ordered.is_empty() {
+        return id.to_owned();
+    }
+    ordered.sort_by(|left, right| {
+        right
+            .0
+            .len()
+            .cmp(&left.0.len())
+            .then_with(|| left.0.cmp(right.0))
+    });
+    let mut result = id.to_owned();
+    for (old_path, new_path) in ordered {
+        result = replace_path_bounded(&result, old_path, new_path);
+    }
+    result
+}
+
+fn replace_path_bounded(text: &str, old_path: &str, new_path: &str) -> String {
+    let mut output = String::with_capacity(text.len());
+    let mut rest = text;
+    let mut offset = 0usize;
+    while let Some(pos) = rest.find(old_path) {
+        let abs_start = offset + pos;
+        let abs_end = abs_start + old_path.len();
+        let left_ok = abs_start == 0
+            || text[..abs_start]
+                .chars()
+                .next_back()
+                .is_some_and(is_path_delimiter);
+        let right_ok = abs_end == text.len()
+            || text[abs_end..]
+                .chars()
+                .next()
+                .is_some_and(is_path_delimiter);
+        output.push_str(&rest[..pos]);
+        if left_ok && right_ok {
+            output.push_str(new_path);
+        } else {
+            output.push_str(old_path);
+        }
+        let advance = pos + old_path.len();
+        rest = &rest[advance..];
+        offset += advance;
+    }
+    output.push_str(rest);
+    output
+}
+
+fn is_path_delimiter(ch: char) -> bool {
+    matches!(
+        ch,
+        ':' | ',' | ' ' | '\t' | '|' | '[' | ']' | '(' | ')' | '#' | '@' | ';'
+    )
 }
 
 pub fn match_anchors(references: &[FindingAnchor], candidates: &[FindingAnchor]) -> AnchorMatch {
@@ -134,25 +471,18 @@ fn match_id_only_references(
     used_candidates: &mut [bool],
     matched_pairs: &mut Vec<(usize, usize)>,
 ) {
-    let mut candidates_by_id: HashMap<&str, VecDeque<usize>> = HashMap::new();
-    for (index, candidate) in candidates.iter().enumerate() {
-        candidates_by_id
-            .entry(candidate.id.as_str())
-            .or_default()
-            .push_back(index);
-    }
-    for (ref_index, reference) in references.iter().enumerate() {
-        if reference.content.is_some() {
-            continue;
-        }
-        if let Some(queue) = candidates_by_id.get_mut(reference.id.as_str())
-            && let Some(cand_index) = queue.pop_front()
-        {
-            used_references[ref_index] = true;
-            used_candidates[cand_index] = true;
-            matched_pairs.push((ref_index, cand_index));
-        }
-    }
+    let targets = references
+        .iter()
+        .enumerate()
+        .filter(|(_, reference)| reference.content.is_none())
+        .map(|(index, reference)| (index, reference.id.as_str()));
+    match_candidates_by_id(
+        candidates,
+        used_references,
+        used_candidates,
+        matched_pairs,
+        targets,
+    );
 }
 
 fn match_content_group(

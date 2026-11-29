@@ -23,6 +23,7 @@ import {
   report,
   resolveBinary,
   schema,
+  stateCheck,
   trace,
   trend,
 } from "../lib/index.mjs";
@@ -392,5 +393,203 @@ test("binary resolution failures throw and asynchronously reject with CodeintErr
       `p.then(() => { process.exit(1); }, (err) => { assert.ok(err instanceof CodeintError && err.exitCode === 2 && err.cause instanceof Error); });`,
     ].join("\n");
     execFileSync(process.execPath, ["-e", probeScript], { env: childEnv, stdio: "pipe" });
+  });
+});
+
+test("diff format renders all 5 formats with typed report, supports output, and omits rendered when format is absent", async () => {
+  await withRepo(async (repo) => {
+    const cleanDiff = await diff("HEAD", { cwd: repo, binaryPath });
+    assert.equal(cleanDiff.passed, true);
+    assert.equal(cleanDiff.exitCode, 0);
+    assert.equal(cleanDiff.rendered, undefined);
+
+    fs.writeFileSync(
+      path.join(repo, "codeint.jsonc"),
+      JSON.stringify({ budgets: { production: { verbosity: 0 } } })
+    );
+    fs.writeFileSync(
+      path.join(repo, "src/app.ts"),
+      "import { value } from './leaf';\nexport function bad(x: boolean): boolean {\n  if (value(x)) {\n    return true;\n  } else {\n    return false;\n  }\n}\n"
+    );
+
+    const unformatted = await diff("HEAD", { cwd: repo, binaryPath, all: true });
+    assert.equal(unformatted.passed, false);
+    assert.equal(unformatted.exitCode, 1);
+    assert.equal(unformatted.rendered, undefined);
+
+    for (const format of ["toon", "text", "json", "sarif", "markdown"]) {
+      const formatted = await diff("HEAD", { cwd: repo, binaryPath, format, all: true });
+      assert.equal(formatted.passed, false);
+      assert.equal(formatted.exitCode, 1);
+      assert.ok(formatted.failures.length >= 1);
+      assert.equal(formatted.report.base.ref, "HEAD");
+      assert.equal(typeof formatted.rendered, "string");
+      assert.ok(formatted.rendered.trim().length > 0);
+      if (format === "json") {
+        const parsed = JSON.parse(formatted.rendered);
+        assert.equal(parsed.base.ref, "HEAD");
+      } else if (format === "sarif") {
+        const sarif = JSON.parse(formatted.rendered);
+        assert.equal(sarif.version, "2.1.0");
+      } else if (format === "markdown") {
+        assert.ok(formatted.rendered.includes("#") || formatted.rendered.includes("|"));
+      }
+    }
+
+    const written = await diff("HEAD", {
+      cwd: repo,
+      binaryPath,
+      format: "markdown",
+      output: "diff-report.md",
+      all: true,
+    });
+    assert.equal(written.passed, false);
+    assert.equal(written.exitCode, 1);
+    assert.equal(written.report.base.ref, "HEAD");
+    assert.equal(written.rendered, fs.readFileSync(path.join(repo, "diff-report.md"), "utf8"));
+  });
+});
+
+test("diff forwards renameThreshold to match or split renamed files", async () => {
+  await withRepo(async (repo) => {
+    fs.writeFileSync(
+      path.join(repo, "src/legacy.ts"),
+      [
+        "export function legacyCheck(a: boolean, b: boolean): boolean {",
+        "  if (a) {",
+        "    return true;",
+        "  } else {",
+        "    return false;",
+        "  }",
+        "}",
+        "export function helperOne(x: number): number {",
+        "  return x + 1;",
+        "}",
+        "export function helperTwo(x: number): number {",
+        "  return x + 2;",
+        "}",
+      ].join("\n") + "\n"
+    );
+    git(repo, ["add", "src/legacy.ts"]);
+    git(repo, ["commit", "-m", "add legacy file"]);
+
+    fs.renameSync(path.join(repo, "src/legacy.ts"), path.join(repo, "src/renamed.ts"));
+
+    const matched = await diff("HEAD", { cwd: repo, binaryPath, renameThreshold: 50, all: true });
+    const matchedVerbosity = matched.report.source_sets.production.verbosity;
+    assert.equal(matchedVerbosity.new.length, 0);
+    assert.equal(matchedVerbosity.resolved.length, 0);
+    assert.ok(matchedVerbosity.unchanged >= 1);
+
+    const disabled = await diff("HEAD", { cwd: repo, binaryPath, renameThreshold: 0, all: true });
+    const disabledVerbosity = disabled.report.source_sets.production.verbosity;
+    assert.ok(disabledVerbosity.new.length >= 1);
+    assert.ok(disabledVerbosity.resolved.length >= 1);
+  });
+});
+
+test("stateCheck passes, detects violations, supports headRef, renameThreshold, output, and rejects exit 2", async () => {
+  await withRepo(async (repo) => {
+    const branches = Array.from({ length: 12 }, (_, i) => `  if (n === ${i}) return ${i + 1};`);
+    fs.writeFileSync(
+      path.join(repo, "src/legacy.ts"),
+      `export function legacyEroded(n: number): number {\n${branches.join("\n")}\n  return 0;\n}\n`
+    );
+    git(repo, ["add", "src/legacy.ts"]);
+    git(repo, ["commit", "-m", "add legacy"]);
+
+    await ratchetUpdate({ cwd: repo, binaryPath });
+    fs.writeFileSync(
+      path.join(repo, ".codeint/baseline.json"),
+      JSON.stringify(
+        {
+          schema_version: 2,
+          source_sets: {
+            production: {
+              erosion: {
+                metric_version: 1,
+                findings: [{ id: "src/legacy.ts:1:legacyEroded", content: "0000000000001111", line: 1 }],
+              },
+            },
+          },
+        },
+        null,
+        2
+      )
+    );
+    git(repo, ["add", ".codeint"]);
+    git(repo, ["commit", "-m", "commit state"]);
+
+    const clean = await stateCheck("main", { cwd: repo, binaryPath });
+    assert.equal(clean.passed, true);
+    assert.equal(clean.exitCode, 0);
+    assert.equal(clean.report.passed, true);
+    assert.equal(clean.report.base.ref, "main");
+    assert.equal(clean.report.head.kind, "working_tree");
+    assert.equal(clean.report.violations.length, 0);
+
+    const saved = await stateCheck("main", {
+      cwd: repo,
+      binaryPath,
+      output: "state-check.json",
+    });
+    assert.equal(saved.passed, true);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(repo, "state-check.json"), "utf8")).passed, true);
+
+    fs.renameSync(path.join(repo, "src/legacy.ts"), path.join(repo, "src/legacy-renamed.ts"));
+    fs.writeFileSync(
+      path.join(repo, ".codeint/baseline.json"),
+      JSON.stringify(
+        {
+          schema_version: 2,
+          source_sets: {
+            production: {
+              erosion: {
+                metric_version: 1,
+                findings: [
+                  { id: "src/legacy-renamed.ts:1:legacyEroded", content: "0000000000002222", line: 1 },
+                ],
+              },
+            },
+          },
+        },
+        null,
+        2
+      )
+    );
+
+    const renameMatched = await stateCheck("main", { cwd: repo, binaryPath, renameThreshold: 50 });
+    assert.equal(renameMatched.passed, true);
+    assert.equal(renameMatched.exitCode, 0);
+
+    const renameDisabled = await stateCheck("main", { cwd: repo, binaryPath, renameThreshold: 0 });
+    assert.equal(renameDisabled.passed, false);
+    assert.equal(renameDisabled.exitCode, 1);
+    assert.ok(renameDisabled.report.violations.some((v) => v.kind === "baseline_findings_added"));
+
+    const ratchetFile = path.join(repo, ".codeint/ratchet.json");
+    const ratchetData = JSON.parse(fs.readFileSync(ratchetFile, "utf8"));
+    ratchetData.source_sets.production.erosion.ceiling = 1;
+    fs.writeFileSync(ratchetFile, JSON.stringify(ratchetData, null, 2));
+    git(repo, ["add", "-A"]);
+    git(repo, ["commit", "-m", "weaken ratchet"]);
+
+    const weakened = await stateCheck("HEAD~1", {
+      cwd: repo,
+      binaryPath,
+      headRef: "HEAD",
+      renameThreshold: 50,
+    });
+    assert.equal(weakened.passed, false);
+    assert.equal(weakened.exitCode, 1);
+    assert.equal(weakened.report.passed, false);
+    assert.equal(weakened.report.head.kind, "commit");
+    assert.equal(weakened.report.head.ref, "HEAD");
+    assert.ok(weakened.report.violations.some((v) => v.kind === "ratchet_ceiling_raised"));
+
+    await assert.rejects(
+      () => stateCheck("nonexistent-ref-for-state-check", { cwd: repo, binaryPath }),
+      (err) => err instanceof CodeintError && err.exitCode === 2
+    );
   });
 });

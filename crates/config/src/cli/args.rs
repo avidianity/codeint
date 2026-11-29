@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 
 use crate::PluginKind;
 use crate::calendar_day::CalendarDay;
@@ -8,8 +8,9 @@ use crate::churn::{ChurnFormat, ChurnSince};
 use crate::command::{
     AgentClient, AgentFormat, BaselineFormat, CheckRunConclusionMode, ConfigFormat,
     DEFAULT_CHECK_RUN_MAX_ANNOTATIONS, DEFAULT_CHECK_RUN_NAME, DEFAULT_MAX_TRACE_PATHS,
-    DoctorFormat, GuardFormat, ImpactFormat, InitFormat, PluginTestFormat, RatchetFormat,
-    ReportFormat, ReportRenderFormat, SchemaFormat, TraceFormat, TrendFormat,
+    DEFAULT_RENAME_THRESHOLD, DoctorFormat, GuardFormat, ImpactFormat, InitFormat,
+    MAX_RENAME_THRESHOLD, PluginTestFormat, RatchetFormat, ReportFormat, ReportRenderFormat,
+    SchemaFormat, StateCheckFormat, TraceFormat, TrendFormat,
 };
 use crate::config_file::{
     MAX_PLUGIN_MEMORY_MB, MAX_PLUGIN_TIMEOUT_MS, MIN_PLUGIN_MEMORY_MB, MIN_PLUGIN_TIMEOUT_MS,
@@ -54,17 +55,8 @@ pub(super) enum CommandArguments {
         about = "Compare the working tree, or a head Git ref, with the merge-base of a base Git ref and classify each Finding as new, resolved, or unchanged"
     )]
     Diff {
-        #[arg(
-            value_name = "BASE_REF",
-            help = "The base Git ref, such as main or origin/main; codeint measures its merge-base with the head"
-        )]
-        base_ref: String,
-        #[arg(
-            long = "head",
-            value_name = "REF",
-            help = "Measure this Git ref from Git objects instead of the working tree; the merge-base is then taken with this ref instead of HEAD"
-        )]
-        head_ref: Option<String>,
+        #[command(flatten)]
+        target: DiffTargetArguments,
         #[command(flatten)]
         report: ReportArguments,
     },
@@ -263,6 +255,13 @@ pub(super) enum CommandArguments {
     Baseline {
         #[command(subcommand)]
         command: BaselineSubcommandArguments,
+    },
+    #[command(
+        about = "Check repository Ratchet and Baseline state files against a base Git ref without weakening"
+    )]
+    State {
+        #[command(subcommand)]
+        command: StateSubcommandArguments,
     },
     #[command(
         about = "Rank eroded and duplicated files alongside their Git commit churn independently per Metric"
@@ -472,34 +471,94 @@ pub(super) enum PluginSubcommandArguments {
     },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub(super) enum StateUpdateFormat {
+    Text,
+    Toon,
+    Json,
+}
+
+impl From<StateUpdateFormat> for RatchetFormat {
+    fn from(value: StateUpdateFormat) -> RatchetFormat {
+        match value {
+            StateUpdateFormat::Text => RatchetFormat::Text,
+            StateUpdateFormat::Toon => RatchetFormat::Toon,
+            StateUpdateFormat::Json => RatchetFormat::Json,
+        }
+    }
+}
+
+impl From<StateUpdateFormat> for BaselineFormat {
+    fn from(value: StateUpdateFormat) -> BaselineFormat {
+        match value {
+            StateUpdateFormat::Text => BaselineFormat::Text,
+            StateUpdateFormat::Toon => BaselineFormat::Toon,
+            StateUpdateFormat::Json => BaselineFormat::Json,
+        }
+    }
+}
+
+#[derive(Debug, Args)]
+pub(super) struct DiffTargetArguments {
+    #[arg(
+        value_name = "BASE_REF",
+        help = "The base Git ref, such as main or origin/main; codeint measures its merge-base with the head"
+    )]
+    pub(super) base_ref: String,
+    #[arg(
+        long = "head",
+        value_name = "REF",
+        help = "Measure this Git ref from Git objects instead of the working tree; the merge-base is then taken with this ref instead of HEAD"
+    )]
+    pub(super) head_ref: Option<String>,
+    #[command(flatten)]
+    pub(super) rename: RenameThresholdArgument,
+}
+
+#[derive(Debug, Args)]
+pub(super) struct RenameThresholdArgument {
+    #[arg(
+        long = "rename-threshold",
+        value_name = "PERCENT",
+        default_value_t = DEFAULT_RENAME_THRESHOLD,
+        value_parser = clap::value_parser!(u8).range(0..=i64::from(MAX_RENAME_THRESHOLD)),
+        help = "Minimum similarity percentage (0 to 100) to treat a deleted and added file pair as a rename; 0 disables rename detection"
+    )]
+    pub(super) rename_threshold: u8,
+}
+
+#[derive(Debug, Args)]
+pub(super) struct StateUpdateTargetArguments {
+    #[arg(help = "A folder inside the Git repository to measure; the current folder by default")]
+    pub(super) path: Option<PathBuf>,
+    #[arg(
+        long = "coverage-report",
+        value_name = "PATH",
+        help = "Path to an LCOV or Cobertura XML Coverage report; may repeat, and replaces coverage_reports in the configuration file"
+    )]
+    pub(super) coverage_reports: Vec<PathBuf>,
+    #[arg(
+        long,
+        value_enum,
+        default_value_t = StateUpdateFormat::Text,
+        help = "The format of the output"
+    )]
+    pub(super) format: StateUpdateFormat,
+}
+
 #[derive(Debug, Subcommand)]
 pub(super) enum RatchetSubcommandArguments {
     #[command(
         about = "Create or monotonically tighten .codeint/ratchet.json from the current working tree"
     )]
     Update {
-        #[arg(
-            help = "A folder inside the Git repository to measure; the current folder by default"
-        )]
-        path: Option<PathBuf>,
+        #[command(flatten)]
+        target: StateUpdateTargetArguments,
         #[arg(
             long,
             help = "Allow loosening Ratchet ceilings for Metrics whose Metric version has not changed"
         )]
         reset: bool,
-        #[arg(
-            long = "coverage-report",
-            value_name = "PATH",
-            help = "Path to an LCOV or Cobertura XML Coverage report; may repeat, and replaces coverage_reports in the configuration file"
-        )]
-        coverage_reports: Vec<PathBuf>,
-        #[arg(
-            long,
-            value_enum,
-            default_value_t = RatchetFormat::Text,
-            help = "The format of the output"
-        )]
-        format: RatchetFormat,
     },
 }
 
@@ -509,28 +568,48 @@ pub(super) enum BaselineSubcommandArguments {
         about = "Create .codeint/baseline.json, or remove fixed Findings from it, from the current working tree"
     )]
     Update {
-        #[arg(
-            help = "A folder inside the Git repository to measure; the current folder by default"
-        )]
-        path: Option<PathBuf>,
+        #[command(flatten)]
+        target: StateUpdateTargetArguments,
         #[arg(
             long,
             help = "Replace every Metric's Findings with the current Findings, including new ones"
         )]
         reset: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub(super) enum StateSubcommandArguments {
+    #[command(
+        about = "Verify that .codeint/ratchet.json and .codeint/baseline.json were not weakened relative to a base Git ref"
+    )]
+    Check {
         #[arg(
-            long = "coverage-report",
-            value_name = "PATH",
-            help = "Path to an LCOV or Cobertura XML Coverage report; may repeat, and replaces coverage_reports in the configuration file"
+            value_name = "BASE_REF",
+            help = "The base Git ref, such as main or origin/main; codeint compares against its merge-base with the head"
         )]
-        coverage_reports: Vec<PathBuf>,
+        base_ref: String,
+        #[arg(
+            help = "A folder inside the Git repository to inspect; the current folder by default"
+        )]
+        path: Option<PathBuf>,
+        #[arg(
+            long = "head",
+            value_name = "REF",
+            help = "Read head state files from this Git ref instead of the working tree; the merge-base is then taken with this ref instead of HEAD"
+        )]
+        head_ref: Option<String>,
+        #[command(flatten)]
+        rename: RenameThresholdArgument,
+        #[command(flatten)]
+        output: OutputArgument,
         #[arg(
             long,
             value_enum,
-            default_value_t = BaselineFormat::Text,
-            help = "The format of the output"
+            default_value_t = StateCheckFormat::Toon,
+            help = "The format of the report"
         )]
-        format: BaselineFormat,
+        format: StateCheckFormat,
     },
 }
 

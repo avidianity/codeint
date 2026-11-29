@@ -19,6 +19,7 @@ export const {
   report,
   resolveBinary,
   schema,
+  stateCheck,
   trace,
   trend,
 } = api;

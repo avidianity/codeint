@@ -28,6 +28,8 @@ docs/verification/verify.sh doctor "$RUN_DIR"
 | `corrupt_refused` | `.codeint/ratchet.json` holds invalid JSON, then `codeint ratchet update` | `2` | Standard error reports invalid Ratchet JSON |
 | `corrupt_reset` | `codeint ratchet update --reset --format json` on the corrupt file | `0` | JSON reports `replaced_invalid: true`; `.codeint/ratchet.json` is valid JSON again |
 | `package_skipped` | Workspace repo copy with `.codeint/ratchet.json`, `codeint check --package packages/a --format json` | `0` | JSON includes non-empty `ratchet_note` explaining why single-package runs skip the Ratchet |
+| `preserve_unmeasured` | Repo copy with `test_gap` ceiling created via `--coverage-report`, then `codeint ratchet update --format json` without `--coverage-report` | `0` | JSON reports `removed: 0` and unchanged `total_entries`; `.codeint/ratchet.json` preserves `source_sets.production.test_gap` |
+| `preserve_reset_prune` | Same repo copy, `codeint ratchet update --reset --format json` without `--coverage-report` | `0` | JSON reports `reset: true` and `removed: 1`; `.codeint/ratchet.json` prunes `source_sets.production.test_gap` |
 
 ## Drive and Assert
 

@@ -18,6 +18,7 @@ mod plugin_test;
 mod ratchet;
 mod remedy;
 mod report;
+mod state;
 mod trace;
 mod trend;
 mod update;
@@ -30,9 +31,10 @@ use std::process::ExitCode;
 
 use codeint_config::{
     AgentCommand, BaselineCommand, Command, ConfigError, ConfigFileKind, DEFAULT_MAX_TRACE_PATHS,
-    MAX_PLUGIN_MEMORY_MB, MAX_PLUGIN_TIMEOUT_MS, MIN_PLUGIN_MEMORY_MB, MIN_PLUGIN_TIMEOUT_MS,
-    OutputFormat, PluginCommand, RatchetCommand, ReportDestination, ReportInput, ReportMode,
-    cli_schema, read_configuration, read_invocation,
+    DEFAULT_RENAME_THRESHOLD, MAX_PLUGIN_MEMORY_MB, MAX_PLUGIN_TIMEOUT_MS, MAX_RENAME_THRESHOLD,
+    MIN_PLUGIN_MEMORY_MB, MIN_PLUGIN_TIMEOUT_MS, OutputFormat, PluginCommand, RatchetCommand,
+    ReportDestination, ReportInput, ReportMode, StateCommand, cli_schema, read_configuration,
+    read_invocation,
 };
 use codeint_git::{GitError, Repository, ResultCache};
 use codeint_report::{ExitCodeSchema, ReportError};
@@ -43,15 +45,16 @@ pub use codeint_config::{
     ChurnFormat, ChurnSince, ChurnWindow, ConfigFormat, ConfigOverrides, CouplingRatio,
     CouplingRatioError, CouplingSettings, DoctorFormat, FindingsShown, GuardFormat, ImpactFormat,
     InitFormat, PluginHostConfig, PluginKind, PluginLimits, PluginTestFormat, RatchetFormat,
-    ReportFormat, ReportRenderFormat, SchemaFormat, SourceSetOverride, TraceFormat, TrendFormat,
-    TrendRange,
+    ReportFormat, ReportRenderFormat, SchemaFormat, SourceSetOverride, StateCheckComparison,
+    StateCheckFormat, StateCheckViolation, TraceFormat, TrendFormat, TrendRange,
 };
 pub use codeint_report::{
     AgentInstallAction, AgentInstallEntry, AgentInstallReport, AgentStatusEntry, AgentStatusReport,
     ChurnReport, ConfigReport, CouplingReport, DiffReport, DoctorCheck, DoctorReport, DoctorStatus,
     DoctorSummary, GuardReport, ImpactReport, PluginTestCheck, PluginTestReport, PluginTestStatus,
-    PluginTestSummary, RatchetFailure, RatchetUpdateReport, Report, ReportSchemaKind, SavedReport,
-    SchemaReport, TraceReport, TrendReport, all_report_schemas, render_baseline_update,
+    PluginTestSummary, RatchetFailure, RatchetUpdateReport, Report, ReportSchemaKind,
+    STATE_CHECK_SCHEMA_VERSION, SavedReport, SchemaReport, StateCheckBase, StateCheckHead,
+    StateCheckReport, TraceReport, TrendReport, all_report_schemas, render_baseline_update,
     report_schema, schema_for,
 };
 
@@ -77,14 +80,31 @@ impl CheckOptions {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiffOptions {
     pub head_ref: Option<String>,
+    pub rename_threshold: u8,
     pub findings: FindingsShown,
+    pub format: Option<ReportRenderFormat>,
     pub package: Option<String>,
     pub owner: Option<String>,
     pub result_cache: Option<PathBuf>,
     pub plugin_host: PluginHostConfig,
+}
+
+impl Default for DiffOptions {
+    fn default() -> DiffOptions {
+        DiffOptions {
+            head_ref: None,
+            rename_threshold: DEFAULT_RENAME_THRESHOLD,
+            findings: FindingsShown::default(),
+            format: None,
+            package: None,
+            owner: None,
+            result_cache: None,
+            plugin_host: PluginHostConfig::default(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -158,6 +178,21 @@ pub struct StateUpdateOptions {
 pub type RatchetUpdateOptions = StateUpdateOptions;
 pub type BaselineUpdateOptions = StateUpdateOptions;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StateCheckOptions {
+    pub head_ref: Option<String>,
+    pub rename_threshold: u8,
+}
+
+impl Default for StateCheckOptions {
+    fn default() -> StateCheckOptions {
+        StateCheckOptions {
+            head_ref: None,
+            rename_threshold: DEFAULT_RENAME_THRESHOLD,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RerenderReportOptions {
     pub format: Option<ReportRenderFormat>,
@@ -185,15 +220,25 @@ pub struct GatedOutcome<T> {
     pub passed: bool,
     pub failures: Vec<String>,
     pub report: T,
+    pub rendered: Option<String>,
 }
 
 impl<T> GatedOutcome<T> {
     fn from_report(report: T, failures: Vec<String>) -> GatedOutcome<T> {
+        Self::from_report_with_rendered(report, failures, None)
+    }
+
+    fn from_report_with_rendered(
+        report: T,
+        failures: Vec<String>,
+        rendered: Option<String>,
+    ) -> GatedOutcome<T> {
         let passed = failures.is_empty();
         GatedOutcome {
             passed,
             failures,
             report,
+            rendered,
         }
     }
 }
@@ -202,6 +247,7 @@ pub type CheckOutcome = GatedOutcome<Report>;
 pub type DiffOutcome = GatedOutcome<DiffReport>;
 pub type DoctorOutcome = GatedOutcome<DoctorReport>;
 pub type PluginTestOutcome = GatedOutcome<PluginTestReport>;
+pub type StateCheckOutcome = GatedOutcome<StateCheckReport>;
 
 #[derive(Debug)]
 pub struct CodeintError {
@@ -262,11 +308,30 @@ pub fn diff(
     base_ref: &str,
     options: &DiffOptions,
 ) -> Result<DiffOutcome, CodeintError> {
+    if options.rename_threshold > MAX_RENAME_THRESHOLD {
+        return Err(CodeintError::invalid_option(
+            format!(
+                "rename threshold {} is out of range (0..={MAX_RENAME_THRESHOLD})",
+                options.rename_threshold
+            ),
+            format!("Set rename_threshold to an integer from 0 to {MAX_RENAME_THRESHOLD}."),
+        ));
+    }
     validate_plugin_host(&options.plugin_host)?;
     let report = measure_diff(folder, base_ref, options)
         .map_err(|err| CodeintError::from_cli_error(CliError::Check(err)))?;
+    let rendered = match options.format {
+        Some(format) => Some(
+            report
+                .render(format.as_report_format())
+                .map_err(|err| CodeintError::from_cli_error(CliError::Report(err)))?,
+        ),
+        None => None,
+    };
     let failures = report.failure_messages();
-    Ok(GatedOutcome::from_report(report, failures))
+    Ok(GatedOutcome::from_report_with_rendered(
+        report, failures, rendered,
+    ))
 }
 
 fn measure_diff(
@@ -282,9 +347,12 @@ fn measure_diff(
     diff::diff(
         folder,
         refs,
-        options.findings,
-        options.package.as_deref(),
-        options.owner.as_deref(),
+        diff::DiffScope {
+            findings: options.findings,
+            package: options.package.as_deref(),
+            owner: options.owner.as_deref(),
+            rename_threshold: options.rename_threshold,
+        },
         cache.as_ref(),
         &options.plugin_host,
     )
@@ -350,6 +418,22 @@ pub fn init(folder: &Path, options: &InitOptions) -> Result<InitOutcome, Codeint
 
 pub fn guard(folder: &Path, target: &Path) -> Result<GuardReport, CodeintError> {
     guard::guard(folder, target).map_err(|err| CodeintError::from_cli_error(CliError::Guard(err)))
+}
+
+pub fn state_check(
+    folder: &Path,
+    base_ref: &str,
+    options: &StateCheckOptions,
+) -> Result<StateCheckOutcome, CodeintError> {
+    let report = state::check(
+        folder,
+        base_ref,
+        options.head_ref.as_deref(),
+        options.rename_threshold,
+    )
+    .map_err(|err| CodeintError::from_cli_error(CliError::State(err)))?;
+    let failures = report.failure_messages();
+    Ok(GatedOutcome::from_report(report, failures))
 }
 
 pub fn schema() -> SchemaReport {
@@ -613,6 +697,8 @@ pub(crate) enum CliError {
     #[error(transparent)]
     Guard(#[from] guard::GuardError),
     #[error(transparent)]
+    State(#[from] state::StateCheckError),
+    #[error(transparent)]
     Agent(#[from] agent::AgentError),
     #[error(transparent)]
     Ratchet(#[from] ratchet::RatchetError),
@@ -661,12 +747,12 @@ fn exit_codes() -> Vec<ExitCodeSchema> {
         ExitCodeSchema {
             code: SUCCESS,
             name: "success",
-            description: "The run succeeded, and no Budget, Ratchet, Regression, codeint doctor blocking error, or codeint plugin test check failed.",
+            description: "The run succeeded, and no Budget, Ratchet, Regression, codeint state check violation, codeint doctor blocking error, or codeint plugin test check failed.",
         },
         ExitCodeSchema {
             code: BUDGET_OR_REGRESSION_FAILED,
             name: "budget_or_regression_failed",
-            description: "The run succeeded, and at least one Budget, Ratchet, Regression, codeint doctor blocking error, or codeint plugin test check failed.",
+            description: "The run succeeded, and at least one Budget, Ratchet, Regression, codeint state check violation, codeint doctor blocking error, or codeint plugin test check failed.",
         },
         ExitCodeSchema {
             code: OPERATIONAL_ERROR,
@@ -738,6 +824,7 @@ fn run_command(command: Command) -> Result<Outcome, CliError> {
             folder,
             base_ref,
             head_ref,
+            rename_threshold,
             destination,
             findings,
             format,
@@ -748,7 +835,9 @@ fn run_command(command: Command) -> Result<Outcome, CliError> {
         } => {
             let options = DiffOptions {
                 head_ref,
+                rename_threshold,
                 findings,
+                format: None,
                 package,
                 owner,
                 result_cache,
@@ -872,6 +961,7 @@ fn run_subcommand_group(command: Command) -> Result<Outcome, CliError> {
         Command::Ratchet(command) => run_ratchet(command),
         Command::Plugin(command) => run_plugin(command),
         Command::Baseline(command) => run_baseline(command),
+        Command::State(command) => run_state(command),
         other => run_history_command(other),
     }
 }
@@ -952,38 +1042,54 @@ fn run_agent(command: AgentCommand) -> Result<Outcome, CliError> {
     }
 }
 
+fn run_state_update<F>(
+    update: codeint_config::StateUpdateCommand<F>,
+    render: impl FnOnce(
+        &check::WorkspaceContext,
+        &codeint_report::Report,
+        bool,
+        F,
+    ) -> Result<String, CliError>,
+) -> Result<Outcome, CliError> {
+    let (context, measured) = check::load_and_measure_whole_repo(
+        &update.folder,
+        &update.coverage_reports,
+        &update.plugin_host,
+    )?;
+    let rendered = render(&context, &measured, update.reset, update.format)?;
+    print_report(&format!("{rendered}\n"))?;
+    Ok(Outcome::Passed)
+}
+
 fn run_ratchet(command: RatchetCommand) -> Result<Outcome, CliError> {
-    match command {
-        RatchetCommand::Update {
-            folder,
-            reset,
-            coverage_reports,
-            format,
-            plugin_host,
-        } => {
-            let (context, measured) =
-                check::load_and_measure_whole_repo(&folder, &coverage_reports, &plugin_host)?;
-            let report = ratchet::update_from_report(&context, &measured, reset)?;
-            print_report(&format!("{}\n", report.render(format)?))?;
-            Ok(Outcome::Passed)
-        }
-    }
+    let RatchetCommand::Update(update) = command;
+    run_state_update(update, |context, measured, reset, format| {
+        let report = ratchet::update_from_report(context, measured, reset)?;
+        Ok(report.render(format)?)
+    })
 }
 
 fn run_baseline(command: BaselineCommand) -> Result<Outcome, CliError> {
+    let BaselineCommand::Update(update) = command;
+    run_state_update(update, |context, measured, reset, format| {
+        let summary = baseline::update_from_report(context, measured, reset)?;
+        Ok(render_baseline_update(&summary, format)?)
+    })
+}
+
+fn run_state(command: StateCommand) -> Result<Outcome, CliError> {
     match command {
-        BaselineCommand::Update {
+        StateCommand::Check {
             folder,
-            reset,
-            coverage_reports,
+            base_ref,
+            head_ref,
+            rename_threshold,
+            destination,
             format,
-            plugin_host,
         } => {
-            let (context, measured) =
-                check::load_and_measure_whole_repo(&folder, &coverage_reports, &plugin_host)?;
-            let summary = baseline::update_from_report(&context, &measured, reset)?;
-            print_report(&format!("{}\n", render_baseline_update(&summary, format)?))?;
-            Ok(Outcome::Passed)
+            let report = state::check(&folder, &base_ref, head_ref.as_deref(), rename_threshold)?;
+            write_report(&report.render(format)?, &destination)?;
+            Ok(Outcome::from_failures(report.failure_messages()))
         }
     }
 }

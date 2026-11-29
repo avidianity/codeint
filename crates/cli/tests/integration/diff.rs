@@ -181,7 +181,7 @@ impl Fixture {
 
     fn with_erosion_finding_moved_to_another_file() -> Fixture {
         let fixture = Fixture::with_committed_function_of_11_conditions();
-        fixture.remove("src/a.ts");
+        fixture.put("src/a.ts", "export const moved = 1;\n");
         fixture.put("src/b.ts", &function_with_conditions_on_one_line("a", 11));
         fixture
     }
@@ -1584,60 +1584,73 @@ fn read_cached_settings_and_result(cache_folder: &Path) -> (Value, Value) {
     (settings, stored["result"].clone())
 }
 
-#[test]
-fn a_result_cached_under_plugin_interface_0_2_0_or_cache_version_7_is_not_reused_and_recomputes() {
+fn seed_cache_and_diff_json(
+    fixture: &Fixture,
+    commit: codeint_git::CommitId,
+    settings: &Value,
+    cached_result: &Value,
+) -> (tempfile::TempDir, Value) {
+    let seeded_cache = tempfile::tempdir().expect("create seeded result cache folder");
+    codeint_git::ResultCache::in_folder(seeded_cache.path().to_path_buf())
+        .write(commit, settings, cached_result)
+        .expect("seed cache entry");
+    let output =
+        fixture.codeint_diff_with_result_cache(seeded_cache.path(), &["main", "--format", "json"]);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "codeint diff failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).expect("the report is JSON");
+    (seeded_cache, report)
+}
+
+fn cached_main_fixture() -> (Fixture, codeint_git::CommitId, Value, Value) {
     let fixture = Fixture::with_an_eroded_file_removed_since_main();
     let _initial = fixture.diff_json("main");
-    let (current_settings, mut stale_result) =
-        read_cached_settings_and_result(fixture.result_cache.path());
+    let (settings, result) = read_cached_settings_and_result(fixture.result_cache.path());
+    let repository = codeint_git::Repository::discover(fixture.root()).expect("open fixture repo");
+    let commit = repository.resolve("main").expect("resolve main commit");
+    (fixture, commit, settings, result)
+}
+
+fn with_cache_version(base_settings: &Value, version: u32) -> Value {
+    let mut settings = base_settings.clone();
+    settings
+        .as_object_mut()
+        .expect("settings is a JSON object")
+        .insert("cache_version".to_owned(), json!(version));
+    settings
+}
+
+#[test]
+fn a_result_cached_under_plugin_interface_0_2_0_or_cache_version_7_is_not_reused_and_recomputes() {
+    let (fixture, commit, current_settings, mut stale_result) = cached_main_fixture();
     stale_result["production"]["erosion"]["findings_worst_first"][0]["path"] =
         json!("src/stale-from-0-2-0.ts");
 
-    let mut pre_step_v0_2_0_settings = current_settings.clone();
-    let pre_step_map = pre_step_v0_2_0_settings
+    let mut pre_step_v0_2_0_settings = with_cache_version(&current_settings, 5);
+    pre_step_v0_2_0_settings
         .as_object_mut()
-        .expect("settings is a JSON object");
-    pre_step_map.insert("cache_version".to_owned(), json!(5));
-    pre_step_map.remove("plugin_interface_version");
+        .expect("settings is a JSON object")
+        .remove("plugin_interface_version");
 
     let mut explicit_v0_2_0_settings = current_settings.clone();
-    let explicit_map = explicit_v0_2_0_settings
+    explicit_v0_2_0_settings
         .as_object_mut()
-        .expect("settings is a JSON object");
-    explicit_map.insert("plugin_interface_version".to_owned(), json!("0.2.0"));
-
-    let repository = codeint_git::Repository::discover(fixture.root()).expect("open fixture repo");
-    let commit = repository.resolve("main").expect("resolve main commit");
-
-    let with_cache_version = |version: u32| {
-        let mut settings = current_settings.clone();
-        settings
-            .as_object_mut()
-            .expect("settings is a JSON object")
-            .insert("cache_version".to_owned(), json!(version));
-        settings
-    };
+        .expect("settings is a JSON object")
+        .insert("plugin_interface_version".to_owned(), json!("0.2.0"));
 
     for legacy_settings in [
         pre_step_v0_2_0_settings,
         explicit_v0_2_0_settings,
-        with_cache_version(7),
-        with_cache_version(8),
+        with_cache_version(&current_settings, 7),
+        with_cache_version(&current_settings, 8),
+        with_cache_version(&current_settings, 9),
     ] {
-        let seeded_cache = tempfile::tempdir().expect("create seeded result cache folder");
-        codeint_git::ResultCache::in_folder(seeded_cache.path().to_path_buf())
-            .write(commit, &legacy_settings, &stale_result)
-            .expect("seed 0.2.0 cache entry");
-
-        let output = fixture
-            .codeint_diff_with_result_cache(seeded_cache.path(), &["main", "--format", "json"]);
-        assert_eq!(
-            output.status.code(),
-            Some(0),
-            "codeint diff failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let report: Value = serde_json::from_slice(&output.stdout).expect("the report is JSON");
+        let (seeded_cache, report) =
+            seed_cache_and_diff_json(&fixture, commit, &legacy_settings, &stale_result);
         assert_eq!(
             paths_of(&report["source_sets"]["production"]["erosion"]["resolved"]),
             ["src/removed.ts"]
@@ -1649,7 +1662,55 @@ fn a_result_cached_under_plugin_interface_0_2_0_or_cache_version_7_is_not_reused
     }
 
     assert_eq!(current_settings["plugin_interface_version"], json!("0.5.0"));
-    assert_eq!(current_settings["cache_version"], json!(9));
+    assert_eq!(current_settings["cache_version"], json!(10));
+}
+
+#[test]
+fn stale_cache_version_9_misses_and_re_measures_with_body_hashes_and_anchor_fields() {
+    let (fixture, commit, current_settings, mut stale_v9_result) = cached_main_fixture();
+    stale_v9_result["production"]["erosion"]
+        .as_object_mut()
+        .expect("erosion measurement is an object")
+        .remove("finding_body_hashes");
+    let v9_settings = with_cache_version(&current_settings, 9);
+    let (seeded_cache, _) =
+        seed_cache_and_diff_json(&fixture, commit, &v9_settings, &stale_v9_result);
+
+    let mut fresh_entries = Vec::new();
+    for entry in fs::read_dir(seeded_cache.path()).expect("list seeded cache") {
+        let raw = fs::read_to_string(entry.expect("entry").path()).expect("read cache entry");
+        let parsed: Value = serde_json::from_str(&raw).expect("parse cache entry");
+        let settings: Value = serde_json::from_str(
+            parsed["settings"]
+                .as_str()
+                .expect("settings string in cache entry"),
+        )
+        .expect("parse settings");
+        if settings["cache_version"] == json!(10) {
+            fresh_entries.push(parsed["result"].clone());
+        }
+    }
+    assert_eq!(fresh_entries.len(), 1);
+    let body_hashes = fresh_entries[0]["production"]["erosion"]["finding_body_hashes"]
+        .as_array()
+        .expect("re-measured cache entry has finding_body_hashes");
+    assert!(
+        body_hashes.iter().any(Value::is_u64),
+        "re-measured erosion finding_body_hashes must be populated"
+    );
+    let anchors = fresh_entries[0]["production"]["erosion"]["finding_anchors"]
+        .as_array()
+        .expect("re-measured cache entry has finding_anchors");
+    assert!(
+        anchors.iter().any(|anchor| {
+            anchor.get("body").and_then(Value::as_str).is_some()
+                && anchor
+                    .get("paths")
+                    .and_then(Value::as_array)
+                    .is_some_and(|paths| !paths.is_empty())
+        }),
+        "re-measured finding_anchors must populate anchor.body and anchor.paths"
+    );
 }
 
 #[test]

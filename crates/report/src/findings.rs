@@ -8,7 +8,7 @@ use codeint_metrics::{
 use codeint_model::{ExternalFinding, RepoPath, SkippedFile};
 use serde::{Deserialize, Serialize};
 
-use crate::baseline::id_and_anchor;
+use crate::baseline::{id_and_anchor, single_path_id_and_anchor};
 use crate::dependencies::{ImportedDependencyRow, UnusedDependencyRow};
 use crate::ownership::OwnedFinding;
 use crate::render::{Decimal, FindingKind};
@@ -263,10 +263,11 @@ macro_rules! impl_line_rule_row {
     ($from:ty, $to:ident) => {
         impl From<&$from> for $to {
             fn from(finding: &$from) -> $to {
-                let (id, anchor) = id_and_anchor(finding.id, finding.context);
+                let path = finding.path.to_string();
+                let (id, anchor) = id_and_anchor(finding.id, finding.context, vec![path.clone()]);
                 $to {
                     id,
-                    path: finding.path.to_string(),
+                    path,
                     line: finding.line,
                     rule: finding.rule.clone(),
                     owners: Vec::new(),
@@ -284,10 +285,11 @@ macro_rules! impl_function_finding {
     ($from:ty, $to:ident, |$arg:ident| { $($extra_field:ident: $extra_expr:expr,)* }) => {
         impl From<&$from> for $to {
             fn from($arg: &$from) -> $to {
-                let (id, anchor) = id_and_anchor($arg.id, $arg.context);
+                let path = $arg.path.to_string();
+                let (id, anchor) = id_and_anchor($arg.id, $arg.context, vec![path.clone()]);
                 $to {
                     id,
-                    path: $arg.path.to_string(),
+                    path,
                     line: $arg.line,
                     end_line: $arg.end_line,
                     name: $arg.name.clone(),
@@ -308,22 +310,34 @@ impl_function_finding!(ErodedFunction, ErodedFunctionFinding, |function| {
 });
 impl_function_finding!(ComplexFunction, CognitiveComplexityFinding, |function| {});
 
-fn clone_locations(fragments: &[Fragment]) -> Vec<CloneLocation> {
-    fragments.iter().map(CloneLocation::new).collect()
+fn clone_locations_and_anchor(
+    id: codeint_metrics::FindingId,
+    context: codeint_metrics::FindingContext,
+    fragments: &[Fragment],
+) -> (String, Vec<CloneLocation>, Option<FindingAnchor>) {
+    let locations: Vec<CloneLocation> = fragments.iter().map(CloneLocation::new).collect();
+    let paths = locations.iter().map(|loc| loc.path.clone()).collect();
+    let (id, anchor) = id_and_anchor(id, context, paths);
+    (id, locations, anchor)
+}
+
+fn to_strings<T: ToString>(items: &[T]) -> Vec<String> {
+    items.iter().map(ToString::to_string).collect()
 }
 
 fn repo_path_strings(paths: &[RepoPath]) -> Vec<String> {
-    paths.iter().map(RepoPath::to_string).collect()
+    to_strings(paths)
 }
 
 impl From<&CloneGroup> for CloneGroupFinding {
     fn from(group: &CloneGroup) -> CloneGroupFinding {
-        let (id, anchor) = id_and_anchor(group.id, group.context);
+        let (id, locations, anchor) =
+            clone_locations_and_anchor(group.id, group.context, &group.fragments);
         CloneGroupFinding {
             id,
             tokens: group.tokens,
             similarity: group.similarity.map(Decimal::rounded),
-            locations: clone_locations(&group.fragments),
+            locations,
             owners: Vec::new(),
             anchor,
         }
@@ -332,16 +346,13 @@ impl From<&CloneGroup> for CloneGroupFinding {
 
 impl From<&CloneFamily> for CloneFamilyFinding {
     fn from(family: &CloneFamily) -> CloneFamilyFinding {
-        let (id, anchor) = id_and_anchor(family.id, family.context);
+        let (id, locations, anchor) =
+            clone_locations_and_anchor(family.id, family.context, &family.fragments);
         CloneFamilyFinding {
             id,
             duplicated_lines: family.duplicated_lines,
-            clone_group_ids: family
-                .clone_group_ids
-                .iter()
-                .map(ToString::to_string)
-                .collect(),
-            locations: clone_locations(&family.fragments),
+            clone_group_ids: to_strings(&family.clone_group_ids),
+            locations,
             owners: Vec::new(),
             anchor,
         }
@@ -389,10 +400,11 @@ pub(crate) fn unlisted_clone_family_group_ids(
 
 impl From<&TestGapFinding> for TestGapFindingRow {
     fn from(finding: &TestGapFinding) -> TestGapFindingRow {
-        let (id, anchor) = id_and_anchor(finding.id, finding.context);
+        let path = finding.path.to_string();
+        let (id, anchor) = id_and_anchor(finding.id, finding.context, vec![path.clone()]);
         TestGapFindingRow {
             id,
-            path: finding.path.to_string(),
+            path,
             line: finding.line,
             end_line: finding.end_line,
             name: finding.name.clone(),
@@ -406,10 +418,11 @@ impl From<&TestGapFinding> for TestGapFindingRow {
 
 impl From<&ImportCycle> for ImportCycleFinding {
     fn from(cycle: &ImportCycle) -> ImportCycleFinding {
-        let (id, anchor) = id_and_anchor(cycle.id(), cycle.context());
+        let modules = repo_path_strings(cycle.modules());
+        let (id, anchor) = id_and_anchor(cycle.id(), cycle.context(), modules.clone());
         ImportCycleFinding {
             id,
-            modules: repo_path_strings(cycle.modules()),
+            modules,
             owners: Vec::new(),
             anchor,
         }
@@ -418,12 +431,18 @@ impl From<&ImportCycle> for ImportCycleFinding {
 
 impl From<&BoundaryFinding> for BoundaryFindingRow {
     fn from(finding: &BoundaryFinding) -> BoundaryFindingRow {
-        let (id, anchor) = id_and_anchor(finding.id, finding.context);
+        let importer = finding.importer.to_string();
+        let target = finding.target.as_ref().map(RepoPath::to_string);
+        let mut paths = vec![importer.clone()];
+        if let Some(target_path) = target.as_ref() {
+            paths.push(target_path.clone());
+        }
+        let (id, anchor) = id_and_anchor(finding.id, finding.context, paths);
         BoundaryFindingRow {
             id,
             kind: finding.kind.key().to_owned(),
-            importer: finding.importer.to_string(),
-            target: finding.target.as_ref().map(RepoPath::to_string),
+            importer,
+            target,
             external_package: finding.external_package.clone(),
             specifier: finding.specifier.clone(),
             source_zone: finding.source_zone.clone(),
@@ -446,14 +465,23 @@ impl From<&SkippedFile> for SkippedEntry {
 }
 
 impl From<&OrphanFileFinding> for OrphanFileRow {
-    fn from(finding: &OrphanFileFinding) -> OrphanFileRow {
-        let (id, anchor) = id_and_anchor(finding.id, finding.context);
+    fn from(
+        OrphanFileFinding {
+            id,
+            context,
+            path,
+            kind,
+            test_importers,
+            message,
+        }: &OrphanFileFinding,
+    ) -> OrphanFileRow {
+        let (id, path, anchor) = single_path_id_and_anchor(*id, *context, path);
         OrphanFileRow {
             id,
-            path: finding.path.to_string(),
-            kind: finding.kind.key().to_owned(),
-            test_importers: repo_path_strings(&finding.test_importers),
-            message: finding.message.clone(),
+            path,
+            kind: kind.key().to_owned(),
+            test_importers: repo_path_strings(test_importers),
+            message: message.clone(),
             owners: Vec::new(),
             anchor,
         }
@@ -465,6 +493,8 @@ impl From<&ExternalFinding> for ExternalMetricFinding {
         let anchor = Some(FindingAnchor {
             id: finding.id.clone(),
             content: None,
+            body: None,
+            paths: Vec::new(),
             before: None,
             after: None,
             line: Some(finding.line),

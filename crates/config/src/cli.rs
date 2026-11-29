@@ -11,8 +11,8 @@ use crate::command::{
     AgentCommand, BaselineCommand, CheckRunConfig, Command, ConfigError, ConfigFormat,
     DEFAULT_PLUGIN_DOWNLOAD_TIMEOUT_SECONDS, DEFAULT_PLUGIN_MAX_DOWNLOAD_BYTES, FindingsShown,
     Invocation, MAX_PLUGIN_DOWNLOAD_MIB, PluginCommand, PluginHostConfig, RatchetCommand,
-    ReportDestination, ReportInput, ReportMode, ReportRenderFormat, SchemaFormat, TrendFormat,
-    TrendRange, WORST_FINDINGS_PER_METRIC,
+    ReportDestination, ReportInput, ReportMode, ReportRenderFormat, SchemaFormat, StateCommand,
+    TrendFormat, TrendRange, WORST_FINDINGS_PER_METRIC,
 };
 use crate::coupling::{CouplingRatio, CouplingSettings};
 use crate::resolved::ConfigOverrides;
@@ -27,7 +27,7 @@ pub(crate) use args::Arguments;
 use args::{
     AgentSubcommandArguments, BaselineSubcommandArguments, CheckRunArguments, CommandArguments,
     HistoryReportArguments, ImpactArguments, PluginSubcommandArguments, RatchetSubcommandArguments,
-    ReportArguments, TraceArguments,
+    ReportArguments, StateSubcommandArguments, TraceArguments,
 };
 
 const TEST_CA_CERT_VARIABLE: &str = "CODEINT_TEST_CA_CERT";
@@ -62,11 +62,13 @@ fn build_command(
             },
             report,
         ),
-        CommandArguments::Diff {
-            base_ref,
-            head_ref,
+        CommandArguments::Diff { target, report } => build_diff_command(
+            current_folder,
+            target.base_ref,
+            target.head_ref,
+            target.rename.rename_threshold,
             report,
-        } => build_diff_command(current_folder, base_ref, head_ref, report),
+        ),
         CommandArguments::Trend {
             since,
             commits,
@@ -179,6 +181,7 @@ fn build_management_command(
         CommandArguments::Ratchet { command } => build_ratchet_command(current_folder, command),
         CommandArguments::Plugin { command } => Ok(build_plugin_command(current_folder, command)),
         CommandArguments::Baseline { command } => build_baseline_command(current_folder, command),
+        CommandArguments::State { command } => build_state_command(current_folder, command),
         CommandArguments::Check { .. }
         | CommandArguments::Diff { .. }
         | CommandArguments::Trend { .. }
@@ -323,23 +326,28 @@ fn build_plugin_command(current_folder: &Path, arguments: PluginSubcommandArgume
     }
 }
 
+fn build_state_update_command<F: From<args::StateUpdateFormat>>(
+    current_folder: &Path,
+    target: args::StateUpdateTargetArguments,
+    reset: bool,
+) -> Result<crate::command::StateUpdateCommand<F>, ConfigError> {
+    Ok(crate::command::StateUpdateCommand {
+        folder: existing_folder(current_folder, target.path)?,
+        reset,
+        coverage_reports: target.coverage_reports,
+        format: target.format.into(),
+        plugin_host: plugin_host_config_of_this_process(current_folder)?,
+    })
+}
+
 fn build_ratchet_command(
     current_folder: &Path,
     arguments: RatchetSubcommandArguments,
 ) -> Result<Command, ConfigError> {
     match arguments {
-        RatchetSubcommandArguments::Update {
-            path,
-            reset,
-            coverage_reports,
-            format,
-        } => Ok(Command::Ratchet(RatchetCommand::Update {
-            folder: existing_folder(current_folder, path)?,
-            reset,
-            coverage_reports,
-            format,
-            plugin_host: plugin_host_config_of_this_process(current_folder)?,
-        })),
+        RatchetSubcommandArguments::Update { target, reset } => Ok(Command::Ratchet(
+            RatchetCommand::Update(build_state_update_command(current_folder, target, reset)?),
+        )),
     }
 }
 
@@ -348,17 +356,31 @@ fn build_baseline_command(
     arguments: BaselineSubcommandArguments,
 ) -> Result<Command, ConfigError> {
     match arguments {
-        BaselineSubcommandArguments::Update {
+        BaselineSubcommandArguments::Update { target, reset } => Ok(Command::Baseline(
+            BaselineCommand::Update(build_state_update_command(current_folder, target, reset)?),
+        )),
+    }
+}
+
+fn build_state_command(
+    current_folder: &Path,
+    arguments: StateSubcommandArguments,
+) -> Result<Command, ConfigError> {
+    match arguments {
+        StateSubcommandArguments::Check {
+            base_ref,
             path,
-            reset,
-            coverage_reports,
+            head_ref,
+            rename,
+            output,
             format,
-        } => Ok(Command::Baseline(BaselineCommand::Update {
+        } => Ok(Command::State(StateCommand::Check {
             folder: existing_folder(current_folder, path)?,
-            reset,
-            coverage_reports,
+            base_ref,
+            head_ref,
+            rename_threshold: rename.rename_threshold,
+            destination: report_destination(current_folder, output.output)?,
             format,
-            plugin_host: plugin_host_config_of_this_process(current_folder)?,
         })),
     }
 }
@@ -459,12 +481,14 @@ fn build_diff_command(
     current_folder: &Path,
     base_ref: String,
     head_ref: Option<String>,
+    rename_threshold: u8,
     report: ReportArguments,
 ) -> Result<Command, ConfigError> {
     Ok(Command::Diff {
         folder: current_folder.to_path_buf(),
         base_ref,
         head_ref,
+        rename_threshold,
         destination: report_destination(current_folder, report.output.output)?,
         findings: findings_shown(report.all),
         format: report.format,

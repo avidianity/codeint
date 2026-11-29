@@ -23,6 +23,7 @@ mod regression_limits;
 mod repo_state;
 mod resolved;
 mod result_cache_folder;
+mod state_check;
 
 pub use baseline::{
     BASELINE_PATH, BASELINE_SCHEMA_VERSION, Baseline, BaselineEntry, BaselineFileError,
@@ -46,12 +47,13 @@ pub use command::{
     CheckRunConfig, CheckRunPublishConfig, Command, ConfigError, ConfigFormat,
     DEFAULT_CHECK_RUN_CONNECT_TIMEOUT_SECONDS, DEFAULT_CHECK_RUN_MAX_ANNOTATIONS,
     DEFAULT_CHECK_RUN_MAX_TIME_SECONDS, DEFAULT_CHECK_RUN_NAME, DEFAULT_GITHUB_API_URL,
-    DEFAULT_MAX_TRACE_PATHS, DEFAULT_PLUGIN_MAX_DOWNLOAD_BYTES,
+    DEFAULT_MAX_TRACE_PATHS, DEFAULT_PLUGIN_MAX_DOWNLOAD_BYTES, DEFAULT_RENAME_THRESHOLD,
     DEFAULT_UPDATE_CONNECT_TIMEOUT_SECONDS, DEFAULT_UPDATE_DOWNLOAD_MAX_TIME_SECONDS,
     DEFAULT_UPDATE_METADATA_MAX_TIME_SECONDS, DoctorFormat, FindingsShown, GuardFormat,
-    ImpactFormat, InitFormat, Invocation, PluginCommand, PluginHostConfig, PluginTestFormat,
-    RatchetCommand, RatchetFormat, ReportDestination, ReportFormat, ReportInput, ReportMode,
-    ReportRenderFormat, SchemaFormat, TraceFormat, TrendFormat, TrendRange,
+    ImpactFormat, InitFormat, Invocation, MAX_RENAME_THRESHOLD, PluginCommand, PluginHostConfig,
+    PluginTestFormat, RatchetCommand, RatchetFormat, ReportDestination, ReportFormat, ReportInput,
+    ReportMode, ReportRenderFormat, SchemaFormat, StateCheckFormat, StateCommand,
+    StateUpdateCommand, TraceFormat, TrendFormat, TrendRange,
 };
 pub use config_error::{
     ConfigFileKind, ConfigSyntax, ConfigurationFileError, JsonType, JsoncError, KeyPath, KeySegment,
@@ -75,7 +77,10 @@ pub use coupling::{
 };
 pub use dependencies::DependenciesConfig;
 pub use dialects::{DialectConflict, DialectRules, validate_dialects};
-pub use finding_anchor::{AnchorMatch, FindingAnchor, match_anchors};
+pub use finding_anchor::{
+    AnchorMatch, FindingAnchor, match_anchors, match_anchors_with_aliases,
+    match_anchors_with_renames, remap_anchor_paths,
+};
 pub use framework_profiles::{FrameworkProfilesConfig, display_package_key};
 pub use hazards::HazardsConfig;
 pub use ratchet::{
@@ -91,3 +96,4 @@ pub use resolved::{
     BudgetOverride, ConfigOverrides, ConfigProvenance, ResolvedConfiguration, ResolvedSetting,
     SourceSetOverride,
 };
+pub use state_check::{StateCheckComparison, StateCheckViolation, compare_state};

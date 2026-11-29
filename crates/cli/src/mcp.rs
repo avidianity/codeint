@@ -548,9 +548,12 @@ fn call_diff(
         diff::diff_with_workspace(
             workspace,
             refs,
-            findings,
-            package.as_deref(),
-            None,
+            diff::DiffScope {
+                findings,
+                package: package.as_deref(),
+                owner: None,
+                rename_threshold: codeint_config::DEFAULT_RENAME_THRESHOLD,
+            },
             cache.as_ref(),
         )
     });

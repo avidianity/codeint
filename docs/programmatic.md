@@ -6,17 +6,17 @@ codeint provides Wave 1 client SDKs in three languages so tools and scripts can 
 - **Rust** (`codeint-cli` in `crates/cli`): in-process typed Rust library for workspace and Git dependencies (`publish = false` while [ADR 0006](./adr/0006-exact-dependency-pins.md) enforces exact workspace pins).
 - **Dart** (`codeint` on pub.dev, `sdks/dart`): pure Dart package (`sdk: ^3.6.0`, zero Flutter dependency) with a 4-step SHA-256-verified binary resolver and `dart run codeint` CLI forwarding.
 
-Every Wave 1 client SDK exposes all 18 non-interactive operations across 17 commands: `check`, `diff`, `trend`, `impact`, `trace`, `init` (with `format` and `adopt`), `guard`, `schema`, `config`, `report`, `doctor`, `agent status`, `agent install`, `churn`, `coupling`, `ratchet update`, `baseline update`, and `plugin test`.
+Every Wave 1 client SDK exposes all 19 non-interactive operations across 18 commands: `check`, `diff`, `trend`, `impact`, `trace`, `init` (with `format` and `adopt`), `guard`, `schema`, `config`, `report`, `doctor`, `agent status`, `agent install`, `churn`, `coupling`, `ratchet update`, `baseline update`, `state check`, and `plugin test`.
 `codeint mcp` and `codeint update` remain CLI-only.
 
 ## Uniform exit-code and failure semantics
 
 All three client SDKs share the same failure model:
 
-- **Gated operations** (`check`, `diff`, `doctor`, and `plugin test`) return a structured pass/fail outcome on both exit `0` (passed) and exit `1` (Budget, Ratchet, Regression, `doctor` blocking error, or `plugin test` failure).
-  - TypeScript/JavaScript resolves to `GatedResult<TReport>` (`{ passed, exitCode, failures, report }`).
-  - Rust returns `Ok(GatedOutcome<T>)` (`passed`, `failures`, `report`).
-  - Dart resolves to `GatedOutcome<T>` (`passed`, `exitCode`, `failures`, `report`).
+- **Gated operations** (`check`, `diff`, `state check`, `doctor`, and `plugin test`) return a structured pass/fail outcome on both exit `0` (passed) and exit `1` (Budget, Ratchet, Regression, state-check violation, `doctor` blocking error, or `plugin test` failure).
+  - TypeScript/JavaScript resolves to `GatedResult<TReport>` (`{ passed, exitCode, failures, report, rendered? }`, with `rendered` populated by `diff` when `format` is set).
+  - Rust returns `Ok(GatedOutcome<T>)` (`passed`, `failures`, `report`, and optional `rendered` populated by `diff` when `DiffOptions.format` is set).
+  - Dart resolves to `GatedOutcome<T>` (`passed`, `exitCode`, `failures`, `report`, and optional `rendered` populated by `diff` when `DiffOptions.format` is set).
 - **Operational errors** (exit `2`, such as an invalid configuration file, a missing folder, an unknown Git ref, a directory outside Git, or a binary-resolution failure) fail loudly:
   - TypeScript/JavaScript rejects asynchronously with `CodeintError` (`message`, `exitCode`, `stderr`, and `cause`), including when binary resolution fails on an unsupported platform, a missing optional platform package, or a missing binary file.
   - Rust returns `Err(CodeintError)` with `message()` and `remedy()`.
@@ -30,7 +30,7 @@ See [docs/reference.md](./reference.md) for the exact semantics of each command 
 | CLI command | TypeScript / JS | Rust (`codeint-cli`) | Dart (`CodeintClient`) | Gated | Key options |
 | ----------- | --------------- | -------------------- | ---------------------- | ----- | ----------- |
 | `check` | `check(options?)` | `check(folder, &CheckOptions)` | `check([CheckOptions])` | Yes | `path`, `all`, `package`, `owner`, `coverageReports` / `coverage_reports`, `ignoreBaseline` / `ignore_baseline` |
-| `diff` | `diff(baseRef, options?)` | `diff(folder, base_ref, &DiffOptions)` | `diff(baseRef, [DiffOptions])` | Yes | `headRef` / `head_ref`, `all`, `package`, `owner`, `resultCache` / `result_cache` |
+| `diff` | `diff(baseRef, options?)` | `diff(folder, base_ref, &DiffOptions)` | `diff(baseRef, [DiffOptions])` | Yes | `headRef` / `head_ref`, `renameThreshold` / `rename_threshold`, `format`, `all`, `package`, `owner`, `output` (TypeScript, Dart), `resultCache` / `result_cache` |
 | `trend` | `trend(options?)` | `trend(folder, &TrendOptions)` | `trend([TrendOptions])` | No | `since`, `commits` (CLI, TypeScript) / `last` (Dart) / `range` (Rust), `resultCache` / `result_cache` |
 | `impact` | `impact(options)` | `impact(folder, &ImpactOptions)` | `impact([ImpactOptions])` | No | `paths`, `changed`, `depth`, `package` |
 | `trace` | `trace(from, to, options?)` | `trace(folder, from, to, &TraceOptions)` | `trace(from, to, [TraceOptions])` | No | `all`, `maxPaths` / `max_paths`, `package` |
@@ -46,11 +46,12 @@ See [docs/reference.md](./reference.md) for the exact semantics of each command 
 | `coupling` | `coupling(options?)` | `coupling(folder, &CouplingOptions)` | `coupling([CouplingOptions])` | No | `since`, `commits`, `all`, `maxCommitFiles` / `max_commit_files`, `minCoChanges` / `min_co_changes`, `minRatio` / `min_ratio`, `includeTests` / `include_tests` |
 | `ratchet update` | `ratchetUpdate(options?)` | `ratchet_update(folder, &RatchetUpdateOptions)` | `ratchetUpdate([RatchetUpdateOptions])` | No | `path`, `reset`, `coverageReports` / `coverage_reports` |
 | `baseline update` | `baselineUpdate(options?)` | `baseline_update(folder, &BaselineUpdateOptions)` | `baselineUpdate([BaselineUpdateOptions])` | No | `path`, `reset`, `coverageReports` / `coverage_reports` |
+| `state check` | `stateCheck(baseRef, options?)` | `state_check(folder, base_ref, &StateCheckOptions)` | `stateCheck(baseRef, [StateCheckOptions])` | Yes | `path` (TypeScript, Dart), `headRef` / `head_ref`, `renameThreshold` / `rename_threshold`, `output` (TypeScript, Dart) |
 | `plugin test` | `pluginTest(pluginPath, options?)` | `plugin_test(path, &PluginTestOptions)` | `pluginTest(wasmPath, [PluginTestOptions])` | Yes | `kind` (`language`, `metric`), `sources`, `pluginMemoryMb` / `limits.memory_mb`, `pluginTimeoutMs` / `limits.timeout_ms` |
 
 Subprocess SDKs also accept common execution options:
 
-- TypeScript/JavaScript accepts `cwd` and `binaryPath` on every options object, plus `output` on report-producing operations (`check`, `diff`, `trend`, `impact`, `trace`, `schema`, `report`, `churn`, `coupling`).
+- TypeScript/JavaScript accepts `cwd` and `binaryPath` on every options object, plus `output` on report-producing operations (`check`, `diff`, `trend`, `impact`, `trace`, `schema`, `report`, `churn`, `coupling`, `stateCheck`).
 - Dart configures `cwd`, `binaryPath`, `allowDownload`, `releaseBaseUrl`, `cacheDir`, and `environment` on `CodeintClient`.
 - When `report` receives a non-empty `output` path in TypeScript/JavaScript or Dart, relative paths resolve against `cwd`, the client reads back and returns the written report text instead of empty stdout, and reading failures throw `CodeintError` with the original cause.
 - Rust accepts `PluginHostConfig` on measurement options (`check`, `diff`, `trend`, `impact`, `trace`, `init`, `doctor`, `churn`, `coupling`, `ratchet_update`, `baseline_update`).
@@ -69,11 +70,11 @@ External WebAssembly Metric plugins appear alongside built-in Metrics in an exte
 - Rust emits custom Metric plugin keys in serialized report output from `.render(...)` (such as `ReportFormat::Json` or `TrendFormat::Json`), matching the exported report JSON Schemas.
 - Dart exposes `externalMetrics` getters on `SourceSetReport`, `SourceSetChanges`, and `TrendRow`.
 
-codeint exports 16 JSON Schemas for all JSON report payloads from `codeint-report` (`all_report_schemas()`, `report_schema()`, `schema_for()`):
+codeint exports 17 JSON Schemas for all JSON report payloads from `codeint-report` (`all_report_schemas()`, `report_schema()`, `schema_for()`):
 
 - [schema/codeint-report.schema.json](../schema/codeint-report.schema.json) for `codeint check`.
-- 15 command schemas under `schema/reports/`:
-  [diff.schema.json](../schema/reports/diff.schema.json), [trend.schema.json](../schema/reports/trend.schema.json), [impact.schema.json](../schema/reports/impact.schema.json), [trace.schema.json](../schema/reports/trace.schema.json), [guard.schema.json](../schema/reports/guard.schema.json), [schema.schema.json](../schema/reports/schema.schema.json), [config.schema.json](../schema/reports/config.schema.json), [doctor.schema.json](../schema/reports/doctor.schema.json), [agent-status.schema.json](../schema/reports/agent-status.schema.json), [agent-install.schema.json](../schema/reports/agent-install.schema.json), [churn.schema.json](../schema/reports/churn.schema.json), [coupling.schema.json](../schema/reports/coupling.schema.json), [ratchet-update.schema.json](../schema/reports/ratchet-update.schema.json), [baseline-update.schema.json](../schema/reports/baseline-update.schema.json), and [plugin-test.schema.json](../schema/reports/plugin-test.schema.json).
+- 16 command schemas under `schema/reports/`:
+  [diff.schema.json](../schema/reports/diff.schema.json), [trend.schema.json](../schema/reports/trend.schema.json), [impact.schema.json](../schema/reports/impact.schema.json), [trace.schema.json](../schema/reports/trace.schema.json), [guard.schema.json](../schema/reports/guard.schema.json), [schema.schema.json](../schema/reports/schema.schema.json), [config.schema.json](../schema/reports/config.schema.json), [doctor.schema.json](../schema/reports/doctor.schema.json), [agent-status.schema.json](../schema/reports/agent-status.schema.json), [agent-install.schema.json](../schema/reports/agent-install.schema.json), [churn.schema.json](../schema/reports/churn.schema.json), [coupling.schema.json](../schema/reports/coupling.schema.json), [ratchet-update.schema.json](../schema/reports/ratchet-update.schema.json), [baseline-update.schema.json](../schema/reports/baseline-update.schema.json), [state-check.schema.json](../schema/reports/state-check.schema.json), and [plugin-test.schema.json](../schema/reports/plugin-test.schema.json).
 
 ## JavaScript and TypeScript (`codeint`)
 
@@ -83,7 +84,8 @@ Install the `codeint` npm package, which ships dual ESM and CommonJS modules, Ty
 npm install --save-dev codeint
 ```
 
-The package exports all 18 operations (`check`, `diff`, `trend`, `impact`, `trace`, `init`, `guard`, `schema`, `config`, `report`, `doctor`, `agentStatus`, `agentInstall`, `churn`, `coupling`, `ratchetUpdate`, `baselineUpdate`, and `pluginTest`), plus `CodeintError` and `resolveBinary`.
+The package exports all 19 operations (`check`, `diff`, `trend`, `impact`, `trace`, `init`, `guard`, `schema`, `config`, `report`, `doctor`, `agentStatus`, `agentInstall`, `churn`, `coupling`, `ratchetUpdate`, `baselineUpdate`, `stateCheck`, and `pluginTest`), plus `CodeintError` and `resolveBinary`.
+Pass `format` (`"toon"`, `"text"`, `"json"`, `"sarif"`, or `"markdown"`) to `diff` to populate `result.rendered` alongside the typed `result.report`, and pass `renameThreshold` (`0` to `100`) to `diff` or `stateCheck` to control rename detection.
 
 ```ts
 import {
@@ -104,6 +106,7 @@ import {
   report,
   resolveBinary,
   schema,
+  stateCheck,
   trace,
   trend,
 } from "codeint";
@@ -119,9 +122,25 @@ try {
   }
   console.log("Production erosion:", checked.report.source_sets.production?.erosion.ratio);
 
-  const diffed = await diff("origin/main", { cwd: process.cwd(), package: "packages/web" });
+  const diffed = await diff("origin/main", {
+    cwd: process.cwd(),
+    package: "packages/web",
+    renameThreshold: 50,
+    format: "markdown",
+  });
   if (!diffed.passed) {
     console.error("Regressions:", diffed.failures);
+  }
+  if (diffed.rendered) {
+    console.log(diffed.rendered);
+  }
+
+  const stateChecked = await stateCheck("origin/main", {
+    cwd: process.cwd(),
+    renameThreshold: 50,
+  });
+  if (!stateChecked.passed) {
+    console.error("State violations:", stateChecked.report.violations);
   }
 
   const diagnosed = await doctor({ cwd: process.cwd() });
@@ -192,9 +211,10 @@ use codeint_cli::{
     BaselineUpdateOptions, CheckOptions, ChurnOptions, ConfigOverrides, CouplingOptions,
     DiffOptions, ImpactOptions, InitFormat, InitOptions, PluginHostConfig, PluginKind,
     PluginTestOptions, RatchetUpdateOptions, ReportFormat, ReportRenderFormat,
-    RerenderReportOptions, TraceOptions, TrendOptions, agent_install, agent_status,
-    baseline_update, check, churn, coupling, diff, doctor, guard, impact, init, plugin_test,
-    ratchet_update, rerender_report, resolved_config, schema, trace, trend,
+    RerenderReportOptions, StateCheckOptions, TraceOptions, TrendOptions, agent_install,
+    agent_status, baseline_update, check, churn, coupling, diff, doctor, guard, impact, init,
+    plugin_test, ratchet_update, rerender_report, resolved_config, schema, state_check, trace,
+    trend,
 };
 
 fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
@@ -206,7 +226,17 @@ fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
     }
     let _json = checked.report.render(ReportFormat::Json)?;
 
-    let _diffed = diff(folder, "origin/main", &DiffOptions::default())?;
+    let diffed = diff(
+        folder,
+        "origin/main",
+        &DiffOptions {
+            format: Some(ReportRenderFormat::Markdown),
+            rename_threshold: 50,
+            ..DiffOptions::default()
+        },
+    )?;
+    let _diff_markdown = diffed.rendered.as_deref();
+    let _state = state_check(folder, "origin/main", &StateCheckOptions::default())?;
     let _history = trend(folder, &TrendOptions::default())?;
     let _blast_radius = impact(
         folder,
@@ -278,7 +308,7 @@ dart run codeint diff origin/main
 
 ### Programmatic usage in Dart
 
-`CodeintClient` exposes all 18 operations with typed option classes and typed report models:
+`CodeintClient` exposes all 19 operations with typed option classes and typed report models:
 
 ```dart
 import 'package:codeint/codeint.dart';
@@ -300,9 +330,21 @@ Future<void> main() async {
     print('Production erosion: ${production?.erosion.ratio}');
     print('Custom metrics: ${production?.externalMetrics.keys.join(', ')}');
 
-    final diffed = await client.diff('origin/main');
+    final diffed = await client.diff(
+      'origin/main',
+      const DiffOptions(
+        format: ReportRenderFormat.markdown,
+        renameThreshold: 50,
+      ),
+    );
     if (!diffed.passed) {
       print('Regressions: ${diffed.failures.join(', ')}');
+    }
+    print('Diff markdown length: ${diffed.rendered?.length}');
+
+    final stateChecked = await client.stateCheck('origin/main');
+    if (!stateChecked.passed) {
+      print('State violations: ${stateChecked.report.violations.length}');
     }
 
     final diagnosed = await client.doctor();

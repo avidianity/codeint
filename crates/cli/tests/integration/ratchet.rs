@@ -566,3 +566,70 @@ fn ratchet_update_reset_regenerates_an_invalid_ratchet_file() {
         run_codeint_text(repo.path(), &["check"], 0);
     }
 }
+
+#[test]
+fn ratchet_update_preserves_unmeasured_test_gap_unless_reset() {
+    let app_source = "export function covered(step: number): number {\n  return step + 1;\n}\nexport function uncovered(step: number): number {\n  const doubled = step * 2;\n  return doubled + 1;\n}\n";
+    let lcov_content = "SF:src/app.ts\nDA:2,1\nDA:5,0\nDA:6,0\nend_of_record\n";
+    let repo = init_git_repo(&[
+        ("src/app.ts", app_source),
+        ("coverage/lcov.info", lcov_content),
+    ]);
+    let ratchet_path = repo.path().join(".codeint/ratchet.json");
+
+    let (create_out, _) = run_codeint_text(
+        repo.path(),
+        &[
+            "ratchet",
+            "update",
+            "--coverage-report",
+            "coverage/lcov.info",
+            "--format",
+            "json",
+        ],
+        0,
+    );
+    let create_summary: Value = serde_json::from_str(&create_out).expect("create summary json");
+    let initial_total = create_summary["total_entries"]
+        .as_u64()
+        .expect("initial total_entries");
+    let created = read_json_file(&ratchet_path);
+    let initial_test_gap = created["source_sets"]["production"]["test_gap"].clone();
+    assert!(
+        initial_test_gap["ceiling"]
+            .as_f64()
+            .is_some_and(|ratio| ratio > 0.0),
+        "expected positive test_gap ceiling, got: {initial_test_gap}"
+    );
+    assert_eq!(initial_test_gap["metric_version"], 2);
+
+    let preserve_summary = ratchet_update_json(repo.path(), &[]);
+    assert_eq!(preserve_summary["removed"], 0);
+    assert_eq!(preserve_summary["unchanged"], initial_total);
+    assert_eq!(preserve_summary["total_entries"], initial_total);
+    let preserved = read_json_file(&ratchet_path);
+    assert_eq!(
+        preserved["source_sets"]["production"]["test_gap"],
+        initial_test_gap
+    );
+
+    let reset_summary = ratchet_update_json(repo.path(), &["--reset"]);
+    assert_eq!(reset_summary["reset"], true);
+    assert_eq!(reset_summary["removed"], 1);
+    assert_eq!(reset_summary["total_entries"], initial_total - 1);
+    let pruned = read_json_file(&ratchet_path);
+    assert!(
+        pruned["source_sets"]["production"]
+            .get("test_gap")
+            .is_none(),
+        "expected test_gap removed on --reset, got: {pruned}"
+    );
+}
+
+fn ratchet_update_json(dir: &Path, extra_args: &[&str]) -> Value {
+    let mut args = vec!["ratchet", "update"];
+    args.extend_from_slice(extra_args);
+    args.extend_from_slice(&["--format", "json"]);
+    let (stdout, _) = run_codeint_text(dir, &args, 0);
+    serde_json::from_str(&stdout).expect("ratchet update summary json")
+}

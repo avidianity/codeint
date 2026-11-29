@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use codeint_config::{BASELINE_PATH, Baseline, FindingAnchor};
 use codeint_metrics::{FindingContext, FindingId};
@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 pub(crate) fn id_and_anchor(
     id: FindingId,
     context: FindingContext,
+    paths: Vec<String>,
 ) -> (String, Option<FindingAnchor>) {
     let rendered = id.to_string();
     let anchor = FindingAnchor::from_hashes(
@@ -16,8 +17,19 @@ pub(crate) fn id_and_anchor(
         context.before,
         context.after,
         context.line,
-    );
+    )
+    .with_body_and_paths(Some(context.body_hash), paths);
     (rendered, Some(anchor))
+}
+
+pub(crate) fn single_path_id_and_anchor(
+    id: FindingId,
+    context: FindingContext,
+    path: &codeint_model::RepoPath,
+) -> (String, String, Option<FindingAnchor>) {
+    let path_str = path.to_string();
+    let (id, anchor) = id_and_anchor(id, context, vec![path_str.clone()]);
+    (id, path_str, anchor)
 }
 
 pub(crate) trait Identified {
@@ -105,12 +117,41 @@ impl BaselineScope<'_> {
         rows: &[R],
     ) -> Option<f64> {
         let (is_hidden, _) = self.hidden_mask(metric, rows)?;
-        let (hidden, visible): (Vec<_>, Vec<_>) =
-            rows.iter().zip(is_hidden).partition(|(_, hide)| *hide);
-        let hidden_rows: Vec<&R> = hidden.into_iter().map(|(row, _)| row).collect();
-        let visible_rows: Vec<&R> = visible.into_iter().map(|(row, _)| row).collect();
-        Some(retained_weight_share(&visible_rows, &hidden_rows))
+        Some(retained_share_from_mask(rows, &is_hidden))
     }
+
+    pub(crate) fn retained_share_with_renames<R: Identified + BaselineWeight>(
+        &self,
+        metric: &str,
+        rows: &[R],
+        aliases: &[Option<FindingAnchor>],
+        renames: &BTreeMap<String, String>,
+    ) -> Option<f64> {
+        let anchors: Vec<FindingAnchor> = rows.iter().map(Identified::anchor).collect();
+        let matched = self.baseline.match_findings_with_aliases(
+            self.source_set,
+            metric,
+            &anchors,
+            aliases,
+            renames,
+        );
+        let hidden_count = matched.matched_pairs.len();
+        if hidden_count == 0 {
+            return None;
+        }
+        let is_hidden = matched.matched_candidates(rows.len());
+        Some(retained_share_from_mask(rows, &is_hidden))
+    }
+}
+
+fn retained_share_from_mask<R: BaselineWeight>(rows: &[R], is_hidden: &[bool]) -> f64 {
+    let (hidden, visible): (Vec<_>, Vec<_>) = rows
+        .iter()
+        .zip(is_hidden.iter().copied())
+        .partition(|(_, hide)| *hide);
+    let hidden_rows: Vec<&R> = hidden.into_iter().map(|(row, _)| row).collect();
+    let visible_rows: Vec<&R> = visible.into_iter().map(|(row, _)| row).collect();
+    retained_weight_share(&visible_rows, &hidden_rows)
 }
 
 fn retained_weight_share<R: BaselineWeight>(visible: &[&R], hidden: &[&R]) -> f64 {

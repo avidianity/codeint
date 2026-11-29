@@ -16,15 +16,33 @@ impl fmt::Display for FindingId {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FindingContext {
     pub content_hash: u64,
+    pub body_hash: u64,
     pub before: Option<u64>,
     pub after: Option<u64>,
     pub line: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FindingHashes {
+    pub(crate) content_hash: u64,
+    pub(crate) body_hash: u64,
 }
 
 impl FindingContext {
     pub fn content_only(content_hash: u64) -> FindingContext {
         FindingContext {
             content_hash,
+            body_hash: 0,
+            before: None,
+            after: None,
+            line: None,
+        }
+    }
+
+    pub(crate) fn from_hashes(hashes: FindingHashes) -> FindingContext {
+        FindingContext {
+            content_hash: hashes.content_hash,
+            body_hash: hashes.body_hash,
             before: None,
             after: None,
             line: None,
@@ -32,14 +50,15 @@ impl FindingContext {
     }
 
     pub(crate) fn for_span(
-        content_hash: u64,
+        hashes: FindingHashes,
         tokens: &[Token],
         start_line: u32,
         end_line: u32,
     ) -> FindingContext {
         let (before, after) = surrounding_line_hashes(tokens, start_line, end_line);
         FindingContext {
-            content_hash,
+            content_hash: hashes.content_hash,
+            body_hash: hashes.body_hash,
             before,
             after,
             line: (start_line > 0).then_some(start_line),
@@ -47,7 +66,7 @@ impl FindingContext {
     }
 
     pub(crate) fn for_spans<'a>(
-        content_hash: u64,
+        hashes: FindingHashes,
         spans: impl IntoIterator<Item = (&'a [Token], u32, u32)>,
     ) -> FindingContext {
         let mut before_hashes = Vec::new();
@@ -62,7 +81,8 @@ impl FindingContext {
             after_hashes.push(after);
         }
         FindingContext {
-            content_hash,
+            content_hash: hashes.content_hash,
+            body_hash: hashes.body_hash,
             before: combine_optional_hashes(&before_hashes),
             after: combine_optional_hashes(&after_hashes),
             line: first_line,
@@ -148,30 +168,60 @@ impl FindingIds {
         &mut self,
         paths: impl IntoIterator<Item = &'path RepoPath>,
         content: impl IntoIterator<Item = u64>,
-    ) -> (FindingId, u64) {
+    ) -> (FindingId, FindingHashes) {
+        let content_values: Vec<u64> = content.into_iter().collect();
         let with_metric = length_prefixed(StableHasher::new(), self.metric_key.as_bytes());
         let mut path_count = 0;
         let with_paths = paths.into_iter().fold(with_metric, |hasher, path| {
             path_count += 1;
             length_prefixed(hasher, path.as_str().as_bytes())
         });
-        let mut content_count = 0;
-        let with_content =
-            content
-                .into_iter()
-                .fold(with_paths.write_u64(path_count), |hasher, value| {
-                    content_count += 1;
-                    hasher.write_u64(value)
-                });
-        let same_content = with_content.write_u64(content_count).finish();
+        let content_count = content_values.len() as u64;
+        let same_content = content_values
+            .iter()
+            .copied()
+            .fold(with_paths.write_u64(path_count), StableHasher::write_u64)
+            .write_u64(content_count)
+            .finish();
+        let body_hash = hash_body_values(self.metric_key, &content_values);
         let occurrence = self.occurrences.entry(same_content).or_insert(0);
         let id = StableHasher::new()
             .write_u64(same_content)
             .write_u64(*occurrence)
             .finish();
         *occurrence += 1;
-        (FindingId(id), same_content)
+        (
+            FindingId(id),
+            FindingHashes {
+                content_hash: same_content,
+                body_hash,
+            },
+        )
     }
+
+    pub(crate) fn next_with_body_hash<'path>(
+        &mut self,
+        paths: impl IntoIterator<Item = &'path RepoPath>,
+        content: impl IntoIterator<Item = u64>,
+        body: impl IntoIterator<Item = u64>,
+    ) -> (FindingId, FindingHashes) {
+        let (id, mut hashes) = self.next_with_content_hash(paths, content);
+        let body_values: Vec<u64> = body.into_iter().collect();
+        hashes.body_hash = hash_body_values(self.metric_key, &body_values);
+        (id, hashes)
+    }
+}
+
+fn hash_body_values(metric_key: &str, values: &[u64]) -> u64 {
+    values
+        .iter()
+        .copied()
+        .fold(
+            length_prefixed(StableHasher::new(), metric_key.as_bytes()),
+            StableHasher::write_u64,
+        )
+        .write_u64(values.len() as u64)
+        .finish()
 }
 
 fn length_prefixed(hasher: StableHasher, bytes: &[u8]) -> StableHasher {
