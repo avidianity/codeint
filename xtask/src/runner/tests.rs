@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use super::{affected_packages, repeated_flag};
+use super::{affected_packages, affected_test_commands, repeated_flag};
 
 fn packages(root: &Path) -> Vec<(String, PathBuf, BTreeSet<String>)> {
     [
@@ -77,4 +77,22 @@ fn repeated_flag_collects_zero_or_more_values_and_rejects_dangling_flag() {
         Ok(vec!["CodeQL".to_string(), "codeint".to_string()])
     );
     assert!(repeated_flag(&to_args(&["--exclude-workflow"]), "--exclude-workflow").is_err());
+}
+
+#[test]
+fn affected_tests_run_nextest_then_doctests_for_the_same_packages() {
+    let affected = names(&["metrics", "model"]);
+    let package_args = ["--package", "metrics", "--package", "model"];
+    let expected: Vec<Vec<String>> = [
+        [
+            &["nextest", "run", "--locked", "--no-tests", "warn"][..],
+            &package_args[..],
+        ]
+        .concat(),
+        [&["test", "--doc", "--locked"][..], &package_args[..]].concat(),
+    ]
+    .iter()
+    .map(|command| command.iter().map(|arg| (*arg).to_string()).collect())
+    .collect();
+    assert_eq!(affected_test_commands(&affected), expected);
 }

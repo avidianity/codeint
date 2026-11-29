@@ -381,19 +381,53 @@ fn affected_tests(root: &Path, args: &[String]) -> Result<Violations, String> {
         println!("No affected crates; nothing to test.");
         return Ok(Vec::new());
     }
-    let mut args = vec!["test", "--locked"];
-    for name in &affected {
-        args.push("--package");
-        args.push(name);
+    require_cargo_nextest(root)?;
+    for command in affected_test_commands(&affected) {
+        let args: Vec<&str> = command.iter().map(String::as_str).collect();
+        if !run_command(root, "cargo", &args)? {
+            return Ok(vec![format!(
+                "[affected-tests] tests failed in {}.",
+                affected.iter().cloned().collect::<Vec<_>>().join(", ")
+            )]);
+        }
     }
-    Ok(if run_command(root, "cargo", &args)? {
-        Vec::new()
-    } else {
-        vec![format!(
-            "[affected-tests] tests failed in {}.",
-            affected.iter().cloned().collect::<Vec<_>>().join(", ")
-        )]
+    Ok(Vec::new())
+}
+
+fn affected_test_commands(affected: &BTreeSet<String>) -> Vec<Vec<String>> {
+    let package_args: Vec<String> = affected
+        .iter()
+        .flat_map(|name| ["--package".to_string(), name.clone()])
+        .collect();
+    [
+        &["nextest", "run", "--locked", "--no-tests", "warn"][..],
+        &["test", "--doc", "--locked"][..],
+    ]
+    .iter()
+    .map(|command| {
+        command
+            .iter()
+            .map(|arg| (*arg).to_string())
+            .chain(package_args.iter().cloned())
+            .collect()
     })
+    .collect()
+}
+
+fn require_cargo_nextest(root: &Path) -> Result<(), String> {
+    let installed = Command::new("cargo")
+        .args(["nextest", "--version"])
+        .current_dir(root)
+        .output()
+        .is_ok_and(|output| output.status.success());
+    if installed {
+        Ok(())
+    } else {
+        Err(
+            "affected-tests needs cargo-nextest; install the version that docs/agents/stack.md pins"
+                .to_string(),
+        )
+    }
 }
 
 fn feedback_loop_seconds(root: &Path, args: &[String]) -> Result<f64, String> {
