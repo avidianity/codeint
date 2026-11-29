@@ -8,12 +8,12 @@ import 'package:crypto/crypto.dart';
 String resolveTestCodeintBinary() {
   final fromEnv = Platform.environment['CODEINT_BIN'];
   if (fromEnv != null && fromEnv.isNotEmpty && File(fromEnv).existsSync()) {
-    return File(fromEnv).absolute.path;
+    return File(fromEnv).absolute.uri.toFilePath();
   }
   final binaryName = Platform.isWindows ? 'codeint.exe' : 'codeint';
   final candidate = File('../../target/debug/$binaryName');
   if (candidate.existsSync()) {
-    return candidate.absolute.path;
+    return candidate.absolute.uri.toFilePath();
   }
   throw StateError(
     'codeint binary not found. Set CODEINT_BIN or build target/debug/codeint.',
