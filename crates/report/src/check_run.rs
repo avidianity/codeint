@@ -304,34 +304,11 @@ fn format_title(total_findings: usize, annotated: usize, gate_failures: usize) -
 }
 
 fn format_summary(input: &SummaryInput<'_>) -> String {
-    let empty_line = match input.scope {
-        ReportScope::Diff => "codeint diff found no new Findings.",
-        ReportScope::Check => "codeint check found no Findings.",
-    };
+    let mut summary = format_lead_line(input);
     if input.total_findings == 0 && input.gate_failures.is_empty() {
-        return empty_line.to_owned();
+        return summary;
     }
-    let lead = if input.total_findings == 0 {
-        empty_line.to_owned()
-    } else {
-        let verb = if input.annotated == 1 { "is" } else { "are" };
-        match input.scope {
-            ReportScope::Diff => format!(
-                "codeint diff found {} new {}; {} {verb} annotated on changed lines.",
-                input.total_findings,
-                finding_noun(input.total_findings),
-                input.annotated
-            ),
-            ReportScope::Check => format!(
-                "codeint check found {} {}; {} {verb} annotated on changed lines.",
-                input.total_findings,
-                finding_noun(input.total_findings),
-                input.annotated
-            ),
-        }
-    };
 
-    let mut summary = lead;
     let gate_entries: Vec<String> = input
         .gate_failures
         .iter()
@@ -341,15 +318,12 @@ fn format_summary(input: &SummaryInput<'_>) -> String {
         "Additional Findings on changed lines (above the {}-annotation limit):",
         input.max_annotations
     );
-    let capped_entries: Vec<String> = input
-        .capped
-        .iter()
-        .map(|finding| format_bullet(finding))
-        .collect();
+    let capped_entries: Vec<String> = input.capped.iter().copied().map(format_bullet).collect();
     let unannotated_entries: Vec<String> = input
         .unannotated
         .iter()
-        .map(|finding| format_bullet(finding))
+        .copied()
+        .map(format_bullet)
         .collect();
 
     let sections: [(&str, &[String]); 3] = [
@@ -362,25 +336,53 @@ fn format_summary(input: &SummaryInput<'_>) -> String {
     ];
 
     for (heading, entries) in sections {
-        if entries.is_empty() {
-            continue;
-        }
-        let header_block = format!("\n\n{heading}\n");
-        if !can_append(&summary, header_block.len()) {
-            append_truncated(&mut summary);
+        if !append_section(&mut summary, heading, entries) {
             return summary;
-        }
-        summary.push_str(&header_block);
-        for entry in entries {
-            let line = format!("\n{entry}");
-            if !can_append(&summary, line.len()) {
-                append_truncated(&mut summary);
-                return summary;
-            }
-            summary.push_str(&line);
         }
     }
     summary
+}
+
+fn format_lead_line(input: &SummaryInput<'_>) -> String {
+    if input.total_findings == 0 {
+        return match input.scope {
+            ReportScope::Diff => "codeint diff found no new Findings.".to_owned(),
+            ReportScope::Check => "codeint check found no Findings.".to_owned(),
+        };
+    }
+    let verb = if input.annotated == 1 { "is" } else { "are" };
+    let noun = finding_noun(input.total_findings);
+    match input.scope {
+        ReportScope::Diff => format!(
+            "codeint diff found {} new {noun}; {} {verb} annotated on changed lines.",
+            input.total_findings, input.annotated
+        ),
+        ReportScope::Check => format!(
+            "codeint check found {} {noun}; {} {verb} annotated on changed lines.",
+            input.total_findings, input.annotated
+        ),
+    }
+}
+
+fn append_section(summary: &mut String, heading: &str, entries: &[String]) -> bool {
+    if entries.is_empty() {
+        return true;
+    }
+    let header_block = format!("\n\n{heading}\n");
+    if !can_append(summary, header_block.len()) {
+        append_truncated(summary);
+        return false;
+    }
+    summary.push_str(&header_block);
+    for entry in entries {
+        let line = format!("\n{entry}");
+        if !can_append(summary, line.len()) {
+            append_truncated(summary);
+            return false;
+        }
+        summary.push_str(&line);
+    }
+    true
 }
 
 fn format_bullet(finding: &LocatedFinding) -> String {

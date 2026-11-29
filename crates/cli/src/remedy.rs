@@ -119,11 +119,7 @@ fn tooling_remedy(error: &CliError) -> Cow<'static, str> {
         Ratchet(error) => ratchet_remedy(error),
         Init(error) => init_remedy(error),
         Update(error) => Cow::Borrowed(update_remedy(error)),
-        Report(_) => Cow::Borrowed(
-            "This is a defect in codeint; report it at https://github.com/avidianity/codeint/issues.",
-        ),
-        Rerender(error) => Cow::Borrowed(rerender_remedy(error)),
-        CheckRun(error) => Cow::Borrowed(check_run_remedy(error)),
+        Report(_) | Rerender(_) | CheckRun(_) => Cow::Borrowed(report_output_remedy(error)),
         Output(_) => Cow::Borrowed("Keep standard output open until codeint exits."),
         OutputFile { .. } => Cow::Borrowed(
             "Pass --output a file path that you have permission to write, not a folder.",
@@ -137,6 +133,17 @@ fn tooling_remedy(error: &CliError) -> Cow<'static, str> {
         | UnsupportedConfiguredFormat { .. } => {
             unreachable!("handled by remedy")
         }
+    }
+}
+
+fn report_output_remedy(error: &CliError) -> &'static str {
+    match error {
+        CliError::Report(_) => {
+            "This is a defect in codeint; report it at https://github.com/avidianity/codeint/issues."
+        }
+        CliError::Rerender(error) => rerender_remedy(error),
+        CliError::CheckRun(error) => check_run_remedy(error),
+        _ => unreachable!("handled by tooling_remedy"),
     }
 }
 
@@ -955,6 +962,12 @@ fn check_run_remedy(error: &CheckRunError) -> &'static str {
             "Pass --check-run-repo owner/repo or set GITHUB_REPOSITORY."
         }
         CheckRunError::InsecureApiUrl { .. } => "Set GITHUB_API_URL to an https:// endpoint.",
+        other => check_run_transport_remedy(other),
+    }
+}
+
+fn check_run_transport_remedy(error: &CheckRunError) -> &'static str {
+    match error {
         CheckRunError::Serialize(_) => {
             "This is a defect in codeint; report it at https://github.com/avidianity/codeint/issues."
         }
@@ -976,6 +989,7 @@ fn check_run_remedy(error: &CheckRunError) -> &'static str {
         CheckRunError::InvalidResponse(_) => {
             "Verify GITHUB_API_URL points to a GitHub Checks API endpoint and retry."
         }
+        _ => unreachable!("handled by check_run_remedy"),
     }
 }
 

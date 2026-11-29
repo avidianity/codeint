@@ -325,9 +325,8 @@ pub(crate) struct MockGitHubServer {
 
 impl MockGitHubServer {
     pub(crate) fn spawn(responses: Vec<(u16, Value)>) -> MockGitHubServer {
-        use std::io::{BufRead, BufReader, Read};
         use std::net::TcpListener;
-        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::atomic::AtomicBool;
         use std::sync::{Arc, Mutex};
         use std::thread;
 
@@ -338,64 +337,7 @@ impl MockGitHubServer {
         let recorded = Arc::new(Mutex::new(Vec::new()));
         let recorded_clone = Arc::clone(&recorded);
         let handle = thread::spawn(move || {
-            for (status, body) in responses {
-                let Ok((mut stream, _)) = listener.accept() else {
-                    break;
-                };
-                if stop_clone.load(Ordering::SeqCst) {
-                    break;
-                }
-                let mut reader = BufReader::new(&mut stream);
-                let mut request_line = String::new();
-                reader.read_line(&mut request_line).expect("request line");
-                let mut parts = request_line.split_whitespace();
-                let method = parts.next().unwrap_or_default().to_owned();
-                let path = parts.next().unwrap_or_default().to_owned();
-                let mut content_length = 0usize;
-                let mut authorization = None;
-                loop {
-                    let mut line = String::new();
-                    reader.read_line(&mut line).expect("header line");
-                    let trimmed = line.trim();
-                    if trimmed.is_empty() {
-                        break;
-                    }
-                    if let Some((name, value)) = trimmed.split_once(':') {
-                        let lower = name.trim().to_ascii_lowercase();
-                        let val = value.trim().to_owned();
-                        if lower == "content-length" {
-                            content_length = val.parse().unwrap_or(0);
-                        } else if lower == "authorization" {
-                            authorization = Some(val);
-                        }
-                    }
-                }
-                let mut body_bytes = vec![0u8; content_length];
-                reader.read_exact(&mut body_bytes).expect("body bytes");
-                let parsed = serde_json::from_slice(&body_bytes).unwrap_or(Value::Null);
-                recorded_clone
-                    .lock()
-                    .expect("lock recorded")
-                    .push(RecordedHttpRequest {
-                        method,
-                        path,
-                        authorization,
-                        body: parsed,
-                    });
-                let payload = serde_json::to_string(&body).expect("serialize mock body");
-                let reason = match status {
-                    200 => "OK",
-                    201 => "Created",
-                    403 => "Forbidden",
-                    500 => "Internal Server Error",
-                    _ => "Status",
-                };
-                let response = format!(
-                    "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
-                    payload.len()
-                );
-                let _ = stream.write_all(response.as_bytes());
-            }
+            serve_mock_responses(listener, responses, &stop_clone, &recorded_clone);
         });
         MockGitHubServer {
             addr,
@@ -421,6 +363,88 @@ impl MockGitHubServer {
             let _ = handle.join();
         }
     }
+}
+
+fn serve_mock_responses(
+    listener: std::net::TcpListener,
+    responses: Vec<(u16, Value)>,
+    stop: &std::sync::atomic::AtomicBool,
+    recorded: &std::sync::Mutex<Vec<RecordedHttpRequest>>,
+) {
+    for (status, body) in responses {
+        let Ok((mut stream, _)) = listener.accept() else {
+            break;
+        };
+        if stop.load(std::sync::atomic::Ordering::SeqCst) {
+            break;
+        }
+        let req = read_mock_http_request(&mut stream);
+        recorded.lock().expect("lock recorded").push(req);
+        write_mock_http_response(&mut stream, status, &body);
+    }
+}
+
+fn read_mock_http_request(stream: &mut std::net::TcpStream) -> RecordedHttpRequest {
+    use std::io::{BufRead, BufReader, Read};
+
+    let mut reader = BufReader::new(stream);
+    let mut request_line = String::new();
+    reader.read_line(&mut request_line).expect("request line");
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or_default().to_owned();
+    let path = parts.next().unwrap_or_default().to_owned();
+    let (content_length, authorization) = read_mock_http_headers(&mut reader);
+    let mut body_bytes = vec![0u8; content_length];
+    reader.read_exact(&mut body_bytes).expect("body bytes");
+    let body = serde_json::from_slice(&body_bytes).unwrap_or(Value::Null);
+    RecordedHttpRequest {
+        method,
+        path,
+        authorization,
+        body,
+    }
+}
+
+fn read_mock_http_headers(
+    reader: &mut std::io::BufReader<&mut std::net::TcpStream>,
+) -> (usize, Option<String>) {
+    use std::io::BufRead;
+
+    let mut content_length = 0usize;
+    let mut authorization = None;
+    loop {
+        let mut line = String::new();
+        reader.read_line(&mut line).expect("header line");
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            return (content_length, authorization);
+        }
+        if let Some((name, value)) = trimmed.split_once(':') {
+            let lower = name.trim().to_ascii_lowercase();
+            let val = value.trim().to_owned();
+            if lower == "content-length" {
+                content_length = val.parse().unwrap_or(0);
+            } else if lower == "authorization" {
+                authorization = Some(val);
+            }
+        }
+    }
+}
+
+fn write_mock_http_response(stream: &mut std::net::TcpStream, status: u16, body: &Value) {
+    let payload = serde_json::to_string(body).expect("serialize mock body");
+    let reason = match status {
+        200 => "OK",
+        201 => "Created",
+        403 => "Forbidden",
+        500 => "Internal Server Error",
+        _ => "Status",
+    };
+    let response = format!(
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+        payload.len()
+    );
+    let _ = stream.write_all(response.as_bytes());
 }
 
 impl Drop for MockGitHubServer {

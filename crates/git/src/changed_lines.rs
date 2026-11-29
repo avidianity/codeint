@@ -105,34 +105,53 @@ fn myers_inserted_lines(old: &[&[u8]], new: &[&[u8]], prefix: usize) -> Option<V
     let m = new.len();
     let max_d = (n + m).min(MAX_MYERS_EDIT_DISTANCE);
     let offset = max_d as isize;
-    let width = 2 * max_d + 1;
-    let mut v = vec![0usize; width];
+    let mut v = vec![0usize; 2 * max_d + 1];
     let mut trace: Vec<Vec<usize>> = Vec::new();
 
     for d in 0..=max_d {
         trace.push(v.clone());
-        let d_isize = d as isize;
-        let mut k = -d_isize;
-        while k <= d_isize {
-            let index = (k + offset) as usize;
-            let mut x = if k == -d_isize || (k != d_isize && v[index - 1] < v[index + 1]) {
-                v[index + 1]
-            } else {
-                v[index - 1] + 1
-            };
-            let mut y = (x as isize - k) as usize;
-            while x < n && y < m && old[x] == new[y] {
-                x += 1;
-                y += 1;
-            }
-            v[index] = x;
-            if x >= n && y >= m {
-                return Some(backtrack_inserted_lines(&trace, n, m, offset, prefix));
-            }
-            k += 2;
+        if advance_myers_round(old, new, d as isize, offset, &mut v) {
+            return Some(backtrack_inserted_lines(&trace, n, m, offset, prefix));
         }
     }
     None
+}
+
+fn advance_myers_round(
+    old: &[&[u8]],
+    new: &[&[u8]],
+    d: isize,
+    offset: isize,
+    v: &mut [usize],
+) -> bool {
+    let mut k = -d;
+    while k <= d {
+        let index = (k + offset) as usize;
+        let start_x = choose_diagonal_x(v, k, d, index);
+        let (x, y) = follow_snake(old, new, start_x, (start_x as isize - k) as usize);
+        v[index] = x;
+        if x >= old.len() && y >= new.len() {
+            return true;
+        }
+        k += 2;
+    }
+    false
+}
+
+fn choose_diagonal_x(v: &[usize], k: isize, d: isize, index: usize) -> usize {
+    if k == -d || (k != d && v[index - 1] < v[index + 1]) {
+        v[index + 1]
+    } else {
+        v[index - 1] + 1
+    }
+}
+
+fn follow_snake(old: &[&[u8]], new: &[&[u8]], mut x: usize, mut y: usize) -> (usize, usize) {
+    while x < old.len() && y < new.len() && old[x] == new[y] {
+        x += 1;
+        y += 1;
+    }
+    (x, y)
 }
 
 fn backtrack_inserted_lines(

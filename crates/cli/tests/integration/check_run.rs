@@ -33,6 +33,53 @@ fn verbose_functions(count: usize) -> String {
     text
 }
 
+fn save_diff_json(cwd: &Path, output_file: &str, all: bool, expected_code: i32) {
+    let mut args = vec!["diff", "main"];
+    if all {
+        args.push("--all");
+    }
+    args.extend(["--format", "json", "--output", output_file]);
+    let diff = invoke_codeint(cwd, &args, &[]);
+    assert_eq!(
+        diff.status.code(),
+        Some(expected_code),
+        "diff stderr={}",
+        String::from_utf8_lossy(&diff.stderr)
+    );
+}
+
+fn preview_requests(cwd: &Path, report_file: &str, extra_args: &[&str]) -> Vec<Value> {
+    let mut args = vec!["report", report_file, "--check-run"];
+    args.extend_from_slice(extra_args);
+    let preview = invoke_codeint(cwd, &args, &[]);
+    assert_eq!(
+        preview.status.code(),
+        Some(0),
+        "stderr={}",
+        String::from_utf8_lossy(&preview.stderr)
+    );
+    serde_json::from_slice(&preview.stdout).expect("valid check-run JSON")
+}
+
+fn publish_check_run(
+    cwd: &Path,
+    report_file: &str,
+    head_sha: &str,
+    envs: &[(&str, &str)],
+) -> Output {
+    invoke_codeint(
+        cwd,
+        &[
+            "report",
+            report_file,
+            "--publish-check-run",
+            "--check-run-head-sha",
+            head_sha,
+        ],
+        envs,
+    )
+}
+
 #[test]
 fn report_check_run_offline_preview_annotates_changed_lines_and_applies_conclusion_rules() {
     let repo = init_git_repo(&[
@@ -43,13 +90,7 @@ fn report_check_run_offline_preview_annotates_changed_lines_and_applies_conclusi
         ),
     ]);
     run_git(repo.path(), &["checkout", "-q", "-b", "feature"]);
-
-    let diff_clean = invoke_codeint(
-        repo.path(),
-        &["diff", "main", "--format", "json", "--output", "clean.json"],
-        &[],
-    );
-    assert_eq!(diff_clean.status.code(), Some(0));
+    save_diff_json(repo.path(), "clean.json", false, 0);
 
     let stray_base = invoke_codeint(
         repo.path(),
@@ -58,25 +99,7 @@ fn report_check_run_offline_preview_annotates_changed_lines_and_applies_conclusi
     );
     assert_eq!(stray_base.status.code(), Some(2));
 
-    let clean_preview = invoke_codeint(
-        repo.path(),
-        &[
-            "report",
-            "clean.json",
-            "--check-run",
-            "--check-run-head-sha",
-            "HEAD",
-        ],
-        &[],
-    );
-    assert_eq!(
-        clean_preview.status.code(),
-        Some(0),
-        "stderr={}",
-        String::from_utf8_lossy(&clean_preview.stderr)
-    );
-    let clean_reqs: Vec<Value> =
-        serde_json::from_slice(&clean_preview.stdout).expect("valid check-run JSON");
+    let clean_reqs = preview_requests(repo.path(), "clean.json", &["--check-run-head-sha", "HEAD"]);
     assert_eq!(clean_reqs.len(), 1);
     assert_eq!(clean_reqs[0]["method"], "POST");
     assert_eq!(clean_reqs[0]["body"]["name"], "codeint");
@@ -93,39 +116,13 @@ fn report_check_run_offline_preview_annotates_changed_lines_and_applies_conclusi
     write_repo_files(repo.path(), &[("src/added.ts", &verbose_functions(1))]);
     run_git(repo.path(), &["add", "src/added.ts"]);
     run_git(repo.path(), &["commit", "-q", "-m", "add flagged line"]);
+    save_diff_json(repo.path(), "findings.json", false, 0);
 
-    let diff_findings = invoke_codeint(
+    let auto_reqs = preview_requests(
         repo.path(),
-        &[
-            "diff",
-            "main",
-            "--format",
-            "json",
-            "--output",
-            "findings.json",
-        ],
-        &[],
+        "findings.json",
+        &["--check-run-head-sha", "HEAD"],
     );
-    assert_eq!(diff_findings.status.code(), Some(0));
-
-    let auto_preview = invoke_codeint(
-        repo.path(),
-        &[
-            "report",
-            "findings.json",
-            "--check-run",
-            "--check-run-head-sha",
-            "HEAD",
-        ],
-        &[],
-    );
-    assert_eq!(
-        auto_preview.status.code(),
-        Some(0),
-        "stderr={}",
-        String::from_utf8_lossy(&auto_preview.stderr)
-    );
-    let auto_reqs: Vec<Value> = serde_json::from_slice(&auto_preview.stdout).expect("json");
     assert_eq!(auto_reqs[0]["body"]["conclusion"], "neutral");
     let annotations = auto_reqs[0]["body"]["output"]["annotations"]
         .as_array()
@@ -135,21 +132,16 @@ fn report_check_run_offline_preview_annotates_changed_lines_and_applies_conclusi
     assert_eq!(annotations[0]["annotation_level"], "notice");
     assert_eq!(annotations[0]["title"], "verbosity");
 
-    let fail_preview = invoke_codeint(
+    let fail_reqs = preview_requests(
         repo.path(),
+        "findings.json",
         &[
-            "report",
-            "findings.json",
-            "--check-run",
             "--check-run-head-sha",
             "HEAD",
             "--check-run-conclusion",
             "failure",
         ],
-        &[],
     );
-    assert_eq!(fail_preview.status.code(), Some(0));
-    let fail_reqs: Vec<Value> = serde_json::from_slice(&fail_preview.stdout).expect("json");
     assert_eq!(fail_reqs[0]["body"]["conclusion"], "failure");
 
     write_repo_files(
@@ -161,99 +153,53 @@ fn report_check_run_offline_preview_annotates_changed_lines_and_applies_conclusi
     );
     run_git(repo.path(), &["add", "."]);
     run_git(repo.path(), &["commit", "-q", "-m", "trigger gate failure"]);
+    save_diff_json(repo.path(), "gate.json", false, 1);
 
-    let diff_gate = invoke_codeint(
-        repo.path(),
-        &["diff", "main", "--format", "json", "--output", "gate.json"],
-        &[],
-    );
-    assert_eq!(diff_gate.status.code(), Some(1));
-
-    let gate_auto = invoke_codeint(
-        repo.path(),
-        &[
-            "report",
-            "gate.json",
-            "--check-run",
-            "--check-run-head-sha",
-            "HEAD",
-        ],
-        &[],
-    );
-    assert_eq!(gate_auto.status.code(), Some(0));
-    let gate_auto_reqs: Vec<Value> = serde_json::from_slice(&gate_auto.stdout).expect("json");
-    assert_eq!(gate_auto_reqs[0]["body"]["conclusion"], "failure");
+    let gate_auto = preview_requests(repo.path(), "gate.json", &["--check-run-head-sha", "HEAD"]);
+    assert_eq!(gate_auto[0]["body"]["conclusion"], "failure");
     assert!(
-        gate_auto_reqs[0]["body"]["output"]["summary"]
+        gate_auto[0]["body"]["output"]["summary"]
             .as_str()
             .expect("summary")
             .contains("Gate failures:")
     );
 
-    let gate_neutral = invoke_codeint(
+    let gate_neutral = preview_requests(
         repo.path(),
+        "gate.json",
         &[
-            "report",
-            "gate.json",
-            "--check-run",
             "--check-run-head-sha",
             "HEAD",
             "--check-run-conclusion",
             "neutral",
         ],
-        &[],
     );
-    assert_eq!(gate_neutral.status.code(), Some(0));
-    let gate_neutral_reqs: Vec<Value> = serde_json::from_slice(&gate_neutral.stdout).expect("json");
-    assert_eq!(gate_neutral_reqs[0]["body"]["conclusion"], "neutral");
+    assert_eq!(gate_neutral[0]["body"]["conclusion"], "neutral");
+}
+
+fn setup_flagged_branch(count: usize) -> (tempfile::TempDir, String) {
+    let repo = init_git_repo(&[("src/base.ts", "export const base = 1;\n")]);
+    run_git(repo.path(), &["checkout", "-q", "-b", "feature"]);
+    write_repo_files(repo.path(), &[("src/many.ts", &verbose_functions(count))]);
+    run_git(repo.path(), &["add", "src/many.ts"]);
+    run_git(repo.path(), &["commit", "-q", "-m", "add flagged lines"]);
+    save_diff_json(repo.path(), "many.json", true, 1);
+    let head_sha = git_head_sha(repo.path());
+    (repo, head_sha)
 }
 
 #[test]
 fn report_publish_check_run_batches_50_annotations_per_request_and_never_leaks_token() {
-    let repo = init_git_repo(&[("src/base.ts", "export const base = 1;\n")]);
-    run_git(repo.path(), &["checkout", "-q", "-b", "feature"]);
-    write_repo_files(repo.path(), &[("src/many.ts", &verbose_functions(65))]);
-    run_git(repo.path(), &["add", "src/many.ts"]);
-    run_git(repo.path(), &["commit", "-q", "-m", "add 65 flagged lines"]);
+    let (repo, head_sha) = setup_flagged_branch(65);
 
-    let diff = invoke_codeint(
-        repo.path(),
-        &[
-            "diff",
-            "main",
-            "--all",
-            "--format",
-            "json",
-            "--output",
-            "many.json",
-        ],
-        &[],
-    );
-    assert_eq!(diff.status.code(), Some(1));
-    let head_sha = git_head_sha(repo.path());
-
-    let server = MockGitHubServer::spawn(vec![
-        (
-            201,
-            json!({"id": 707, "html_url": "https://github.com/acme/demo/runs/707"}),
-        ),
-        (
-            200,
-            json!({"id": 707, "html_url": "https://github.com/acme/demo/runs/707"}),
-        ),
-    ]);
+    let run_707 = json!({"id": 707, "html_url": "https://github.com/acme/demo/runs/707"});
+    let server = MockGitHubServer::spawn(vec![(201, run_707.clone()), (200, run_707)]);
     let api_url = server.url();
-
     let secret = "ghs_secret_token_never_print_12345";
-    let publish = invoke_codeint(
+    let publish = publish_check_run(
         repo.path(),
-        &[
-            "report",
-            "many.json",
-            "--publish-check-run",
-            "--check-run-head-sha",
-            &head_sha,
-        ],
+        "many.json",
+        &head_sha,
         &[
             ("GITHUB_TOKEN", secret),
             ("GITHUB_REPOSITORY", "acme/demo"),
@@ -308,27 +254,7 @@ fn report_publish_check_run_batches_50_annotations_per_request_and_never_leaks_t
 
 #[test]
 fn report_publish_check_run_completes_on_patch_failure_and_exits_2_on_missing_token_or_403() {
-    let repo = init_git_repo(&[("src/base.ts", "export const base = 1;\n")]);
-    run_git(repo.path(), &["checkout", "-q", "-b", "feature"]);
-    write_repo_files(repo.path(), &[("src/many.ts", &verbose_functions(55))]);
-    run_git(repo.path(), &["add", "src/many.ts"]);
-    run_git(repo.path(), &["commit", "-q", "-m", "add 55 flagged lines"]);
-
-    let diff = invoke_codeint(
-        repo.path(),
-        &[
-            "diff",
-            "main",
-            "--all",
-            "--format",
-            "json",
-            "--output",
-            "many.json",
-        ],
-        &[],
-    );
-    assert_eq!(diff.status.code(), Some(1));
-    let head_sha = git_head_sha(repo.path());
+    let (repo, head_sha) = setup_flagged_branch(55);
 
     let missing_token = invoke_codeint(
         repo.path(),
@@ -346,28 +272,17 @@ fn report_publish_check_run_completes_on_patch_failure_and_exits_2_on_missing_to
     assert_eq!(missing_token.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&missing_token.stderr).contains("GITHUB_TOKEN"));
 
+    let run_808 = json!({"id": 808, "html_url": "https://github.com/acme/demo/runs/808"});
     let server = MockGitHubServer::spawn(vec![
-        (
-            201,
-            json!({"id": 808, "html_url": "https://github.com/acme/demo/runs/808"}),
-        ),
+        (201, run_808.clone()),
         (500, json!({"message": "Internal error"})),
-        (
-            200,
-            json!({"id": 808, "html_url": "https://github.com/acme/demo/runs/808"}),
-        ),
+        (200, run_808),
     ]);
     let api_url = server.url();
-
-    let failed_patch = invoke_codeint(
+    let failed_patch = publish_check_run(
         repo.path(),
-        &[
-            "report",
-            "many.json",
-            "--publish-check-run",
-            "--check-run-head-sha",
-            &head_sha,
-        ],
+        "many.json",
+        &head_sha,
         &[
             ("GH_TOKEN", "ghp_fallback_token"),
             ("GITHUB_REPOSITORY", "acme/demo"),
@@ -394,15 +309,10 @@ fn report_publish_check_run_completes_on_patch_failure_and_exits_2_on_missing_to
         json!({"message": "Resource not accessible by integration"}),
     )]);
     let api_403 = server_403.url();
-    let forbidden = invoke_codeint(
+    let forbidden = publish_check_run(
         repo.path(),
-        &[
-            "report",
-            "many.json",
-            "--publish-check-run",
-            "--check-run-head-sha",
-            &head_sha,
-        ],
+        "many.json",
+        &head_sha,
         &[
             ("GITHUB_TOKEN", "ghs_no_checks_perm"),
             ("GITHUB_REPOSITORY", "acme/demo"),
@@ -462,34 +372,18 @@ fn report_check_run_excludes_shifted_files_and_caps_total_annotations() {
         &["checkout", "-q", "-b", "synthetic-merge", &pr_head_sha],
     );
     run_git(repo.path(), &["merge", "-q", "--no-edit", "main"]);
+    save_diff_json(repo.path(), "merge.json", false, 1);
 
-    let diff = invoke_codeint(
+    let reqs = preview_requests(
         repo.path(),
-        &["diff", "main", "--format", "json", "--output", "merge.json"],
-        &[],
-    );
-    assert_eq!(diff.status.code(), Some(1));
-
-    let preview = invoke_codeint(
-        repo.path(),
+        "merge.json",
         &[
-            "report",
-            "merge.json",
-            "--check-run",
             "--check-run-head-sha",
             &pr_head_sha,
             "--check-run-limit",
             "2",
         ],
-        &[],
     );
-    assert_eq!(
-        preview.status.code(),
-        Some(0),
-        "stderr={}",
-        String::from_utf8_lossy(&preview.stderr)
-    );
-    let reqs: Vec<Value> = serde_json::from_slice(&preview.stdout).expect("json");
     let annotations = reqs[0]["body"]["output"]["annotations"]
         .as_array()
         .expect("annotations");

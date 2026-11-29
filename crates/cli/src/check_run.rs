@@ -116,59 +116,7 @@ pub(crate) fn run(
         .map(validate_publish_config)
         .transpose()?;
 
-    let repository = Repository::discover(folder)?;
-    let base_ref = config
-        .base_ref
-        .as_deref()
-        .or_else(|| saved.diff_base_merge_base())
-        .or(config.env_base_ref.as_deref())
-        .ok_or(CheckRunError::MissingBaseRef)?;
-
-    let (head_sha, target_commit) = resolve_head_sha(
-        &repository,
-        config
-            .head_sha
-            .as_deref()
-            .or_else(|| saved.diff_head_commit()),
-    )?;
-
-    let (base_snapshot, measured_snapshot, measured_commit) = match saved.diff_head_commit() {
-        Some(diff_commit) => {
-            let merge_base = repository.merge_base(base_ref, diff_commit)?;
-            let commit_id = repository.resolve(diff_commit)?;
-            (
-                repository.commit(merge_base)?,
-                repository.commit(commit_id)?,
-                commit_id,
-            )
-        }
-        None => {
-            let merge_base = repository.merge_base_with_head(base_ref)?;
-            let head_commit = repository.resolve("HEAD")?;
-            (
-                repository.commit(merge_base)?,
-                repository.working_tree()?,
-                head_commit,
-            )
-        }
-    };
-
-    let shifted_paths = compute_shifted_paths(&repository, measured_commit, target_commit)?;
-    let raw_changed = measured_snapshot.changed_line_ranges_from(&base_snapshot, &shifted_paths)?;
-    let changed_lines: BTreeMap<String, Vec<CheckRunLineRange>> = raw_changed
-        .into_iter()
-        .map(|(path, ranges)| {
-            let converted = ranges
-                .into_iter()
-                .map(|range| CheckRunLineRange {
-                    start: range.start,
-                    end: range.end,
-                })
-                .collect();
-            (path, converted)
-        })
-        .collect();
-
+    let (head_sha, changed_lines) = load_changed_lines(folder, &saved, config)?;
     let plan = saved.check_run_plan(&CheckRunRequestOptions {
         name: &config.name,
         head_sha: &head_sha,
@@ -181,6 +129,82 @@ pub(crate) fn run(
         None => serde_json::to_string_pretty(&plan.as_requests()).map_err(CheckRunError::Serialize),
         Some(publish) => publish_plan(&publish, &config.name, &plan),
     }
+}
+
+fn load_changed_lines(
+    folder: &Path,
+    saved: &codeint_report::SavedReport,
+    config: &CheckRunConfig,
+) -> Result<(String, BTreeMap<String, Vec<CheckRunLineRange>>), CheckRunError> {
+    let repository = Repository::discover(folder)?;
+    let base_ref = resolve_base_ref(saved, config)?;
+    let explicit_head = config
+        .head_sha
+        .as_deref()
+        .or_else(|| saved.diff_head_commit());
+    let (head_sha, target_commit) = resolve_head_sha(&repository, explicit_head)?;
+    let (base_snapshot, measured_snapshot, measured_commit) =
+        resolve_snapshots(&repository, base_ref, saved.diff_head_commit())?;
+    let shifted_paths = compute_shifted_paths(&repository, measured_commit, target_commit)?;
+    let raw_changed = measured_snapshot.changed_line_ranges_from(&base_snapshot, &shifted_paths)?;
+    Ok((head_sha, convert_changed_lines(raw_changed)))
+}
+
+fn resolve_base_ref<'a>(
+    saved: &'a codeint_report::SavedReport,
+    config: &'a CheckRunConfig,
+) -> Result<&'a str, CheckRunError> {
+    config
+        .base_ref
+        .as_deref()
+        .or_else(|| saved.diff_base_merge_base())
+        .or(config.env_base_ref.as_deref())
+        .ok_or(CheckRunError::MissingBaseRef)
+}
+
+fn resolve_snapshots(
+    repository: &Repository,
+    base_ref: &str,
+    diff_head_commit: Option<&str>,
+) -> Result<(codeint_git::Snapshot, codeint_git::Snapshot, CommitId), CheckRunError> {
+    match diff_head_commit {
+        Some(diff_commit) => {
+            let merge_base = repository.merge_base(base_ref, diff_commit)?;
+            let commit_id = repository.resolve(diff_commit)?;
+            Ok((
+                repository.commit(merge_base)?,
+                repository.commit(commit_id)?,
+                commit_id,
+            ))
+        }
+        None => {
+            let merge_base = repository.merge_base_with_head(base_ref)?;
+            let head_commit = repository.resolve("HEAD")?;
+            Ok((
+                repository.commit(merge_base)?,
+                repository.working_tree()?,
+                head_commit,
+            ))
+        }
+    }
+}
+
+fn convert_changed_lines(
+    raw_changed: BTreeMap<String, Vec<codeint_git::LineRange>>,
+) -> BTreeMap<String, Vec<CheckRunLineRange>> {
+    raw_changed
+        .into_iter()
+        .map(|(path, ranges)| {
+            let converted = ranges
+                .into_iter()
+                .map(|range| CheckRunLineRange {
+                    start: range.start,
+                    end: range.end,
+                })
+                .collect();
+            (path, converted)
+        })
+        .collect()
 }
 
 fn resolve_head_sha(
@@ -375,14 +399,23 @@ fn send_json_request<T: Serialize>(
     url: &str,
     body: &T,
 ) -> Result<CheckRunApiResponse, CheckRunError> {
+    let temp_file = write_payload_file(body)?;
+    let args = build_curl_args(publish, method, url, temp_file.path());
+    let output = invoke_curl(&args, publish.token)?;
+    parse_curl_response(method, &output)
+}
+
+fn write_payload_file<T: Serialize>(body: &T) -> Result<NamedTempFile, CheckRunError> {
     let payload = serde_json::to_vec(body).map_err(CheckRunError::Serialize)?;
     let mut temp_file = NamedTempFile::new().map_err(CheckRunError::TempFile)?;
     temp_file
         .write_all(&payload)
         .and_then(|()| temp_file.flush())
         .map_err(CheckRunError::TempFile)?;
+    Ok(temp_file)
+}
 
-    let args = build_curl_args(publish, method, url, temp_file.path());
+fn invoke_curl(args: &[OsString], token: &str) -> Result<std::process::Output, CheckRunError> {
     let mut child = Command::new("curl")
         .args(args)
         .stdin(Stdio::piped())
@@ -392,13 +425,19 @@ fn send_json_request<T: Serialize>(
         .map_err(CheckRunError::CurlSpawn)?;
 
     if let Some(mut stdin) = child.stdin.take() {
-        let auth_config = build_curl_auth_config(publish.token);
+        let auth_config = build_curl_auth_config(token);
         stdin
             .write_all(auth_config.as_bytes())
             .map_err(CheckRunError::CurlWrite)?;
     }
 
-    let output = child.wait_with_output().map_err(CheckRunError::CurlSpawn)?;
+    child.wait_with_output().map_err(CheckRunError::CurlSpawn)
+}
+
+fn parse_curl_response(
+    method: HttpMethod,
+    output: &std::process::Output,
+) -> Result<CheckRunApiResponse, CheckRunError> {
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
         let detail = if stderr.is_empty() {
