@@ -5,13 +5,14 @@ use clap::Parser;
 use crate::PluginLimits;
 use crate::agent_home;
 use crate::calendar_day::CalendarDay;
+use crate::check_run_env;
 use crate::churn::{ChurnSince, ChurnWindow};
 use crate::command::{
-    AgentCommand, BaselineCommand, Command, ConfigError, ConfigFormat,
+    AgentCommand, BaselineCommand, CheckRunConfig, Command, ConfigError, ConfigFormat,
     DEFAULT_PLUGIN_DOWNLOAD_TIMEOUT_SECONDS, DEFAULT_PLUGIN_MAX_DOWNLOAD_BYTES, FindingsShown,
     Invocation, MAX_PLUGIN_DOWNLOAD_MIB, PluginCommand, PluginHostConfig, RatchetCommand,
-    ReportDestination, ReportInput, ReportRenderFormat, SchemaFormat, TrendFormat, TrendRange,
-    WORST_FINDINGS_PER_METRIC,
+    ReportDestination, ReportInput, ReportMode, ReportRenderFormat, SchemaFormat, TrendFormat,
+    TrendRange, WORST_FINDINGS_PER_METRIC,
 };
 use crate::coupling::{CouplingRatio, CouplingSettings};
 use crate::resolved::ConfigOverrides;
@@ -24,7 +25,7 @@ mod tests;
 pub(crate) use args::Arguments;
 
 use args::{
-    AgentSubcommandArguments, BaselineSubcommandArguments, CommandArguments,
+    AgentSubcommandArguments, BaselineSubcommandArguments, CheckRunArguments, CommandArguments,
     HistoryReportArguments, ImpactArguments, PluginSubcommandArguments, RatchetSubcommandArguments,
     ReportArguments, TraceArguments,
 };
@@ -160,7 +161,8 @@ fn build_tooling_command(
             output,
             all,
             format,
-        } => build_report_command(current_folder, input, output.output, all, format),
+            check_run,
+        } => build_report_command(current_folder, input, output.output, all, format, check_run),
         CommandArguments::Doctor { path, format } => {
             build_doctor_command(current_folder, path, format)
         }
@@ -224,18 +226,32 @@ fn build_report_command(
     output: Option<PathBuf>,
     all: bool,
     format: Option<ReportRenderFormat>,
+    check_run: CheckRunArguments,
 ) -> Result<Command, ConfigError> {
     let source = if input.as_os_str() == "-" {
         ReportInput::StandardInput
     } else {
         ReportInput::File(input)
     };
+    let mode = if check_run.check_run || check_run.publish_check_run {
+        let resolved_env = check_run_env::from_process(check_run.head_sha, check_run.repository);
+        ReportMode::CheckRun(CheckRunConfig {
+            name: check_run.name,
+            base_ref: check_run.base_ref,
+            env_base_ref: resolved_env.env_base_ref,
+            head_sha: resolved_env.head_sha,
+            conclusion: check_run.conclusion,
+            max_annotations: check_run.max_annotations,
+            publish: check_run.publish_check_run.then_some(resolved_env.publish),
+        })
+    } else {
+        ReportMode::Render { all, format }
+    };
     Ok(Command::Report {
         folder: current_folder.to_path_buf(),
         input: source,
         destination: report_destination(current_folder, output)?,
-        all,
-        format,
+        mode,
     })
 }
 

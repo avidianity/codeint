@@ -3,6 +3,7 @@
 mod agent;
 mod baseline;
 mod check;
+mod check_run;
 mod churn;
 mod commit_measurement;
 mod config;
@@ -30,8 +31,8 @@ use std::process::ExitCode;
 use codeint_config::{
     AgentCommand, BaselineCommand, Command, ConfigError, ConfigFileKind, DEFAULT_MAX_TRACE_PATHS,
     MAX_PLUGIN_MEMORY_MB, MAX_PLUGIN_TIMEOUT_MS, MIN_PLUGIN_MEMORY_MB, MIN_PLUGIN_TIMEOUT_MS,
-    OutputFormat, PluginCommand, RatchetCommand, ReportDestination, ReportInput, cli_schema,
-    read_configuration, read_invocation,
+    OutputFormat, PluginCommand, RatchetCommand, ReportDestination, ReportInput, ReportMode,
+    cli_schema, read_configuration, read_invocation,
 };
 use codeint_git::{GitError, Repository, ResultCache};
 use codeint_report::{ExitCodeSchema, ReportError};
@@ -629,6 +630,8 @@ pub(crate) enum CliError {
     Report(#[from] ReportError),
     #[error(transparent)]
     Rerender(#[from] report::RerenderError),
+    #[error(transparent)]
+    CheckRun(#[from] check_run::CheckRunError),
     #[error(
         "codeint {command} does not support configured format \"{format}\" in {config_file}; supported formats for codeint {command}: {}",
         supported.join(", ")
@@ -852,9 +855,8 @@ fn run_tooling_command(command: Command) -> Result<Outcome, CliError> {
             folder,
             input,
             destination,
-            all,
-            format,
-        } => run_report(&folder, &input, &destination, all, format),
+            mode,
+        } => run_report(&folder, &input, &destination, mode),
         Command::Doctor {
             folder,
             format,
@@ -1047,11 +1049,15 @@ fn run_report(
     folder: &Path,
     input: &ReportInput,
     destination: &ReportDestination,
-    all: bool,
-    format: Option<ReportRenderFormat>,
+    mode: ReportMode,
 ) -> Result<Outcome, CliError> {
-    let format = resolve_report_format(folder, format)?;
-    let rendered = report::rerender(input, format, all)?;
+    let rendered = match mode {
+        ReportMode::Render { all, format } => {
+            let format = resolve_report_format(folder, format)?;
+            report::rerender(input, format, all)?
+        }
+        ReportMode::CheckRun(config) => check_run::run(folder, input, &config)?,
+    };
     write_report(&rendered, destination)?;
     Ok(Outcome::Passed)
 }

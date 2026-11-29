@@ -8,6 +8,7 @@ mod action;
 mod agent;
 mod baseline;
 mod boundaries;
+mod check_run;
 mod churn;
 mod codeowners;
 mod config;

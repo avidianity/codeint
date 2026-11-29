@@ -119,6 +119,17 @@ impl DiffReport {
         }
     }
 
+    pub fn base_merge_base(&self) -> &str {
+        &self.base.merge_base
+    }
+
+    pub fn head_commit(&self) -> Option<&str> {
+        match &self.head {
+            HeadEntry::WorkingTree(_) => None,
+            HeadEntry::Commit { commit, .. } => Some(commit.as_str()),
+        }
+    }
+
     pub fn over_new_file_budget(&self) -> &[NewFileBudgetFailure] {
         &self.over_new_file_budget
     }
@@ -188,7 +199,7 @@ impl DiffReport {
         }
     }
 
-    fn new_findings_as_sarif(&self) -> SarifLog {
+    pub(crate) fn new_findings_as_sarif(&self) -> SarifLog {
         let dependencies = match &self.dependencies {
             Some(deps) => ListedDependencies {
                 unused: &deps.unused_dependencies.new.listed,

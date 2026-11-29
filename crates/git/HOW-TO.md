@@ -65,6 +65,17 @@ let head = repository.commit(repository.resolve("feature")?)?;
 - `merge_base` resolves both refs and returns their best merge-base; HEAD plays no part.
 - Both `merge_base` and `merge_base_with_head` fail with `GitError::NoMergeBase` when the two sides share no commit; the error names both refs, and the head ref is `HEAD` for `merge_base_with_head`.
 
+## Compute changed line ranges between snapshots
+
+```rust
+use std::collections::BTreeSet;
+
+let ranges = head.changed_line_ranges_from(&base, &BTreeSet::new())?;
+```
+
+- `Snapshot::changed_line_ranges_from` returns 1-indexed inclusive `LineRange { start, end }` hunks on the head side for every file that differs from `base`, skipping any path in `excluded_paths` (such as files shifted between a pull request head commit and a synthetic merge commit).
+- Pure deletions emit no head-side ranges; newly added non-empty files emit one range covering `1..=line_count`.
+
 ## Walk the main line of HEAD
 
 ```rust
