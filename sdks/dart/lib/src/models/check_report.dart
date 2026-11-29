@@ -12,6 +12,7 @@ const Set<String> _knownSourceSetKeys = <String>{
   'boundaries',
   'orphan_files',
   'test_gap',
+  'file_size',
   'hazards',
   'packages',
 };
@@ -35,6 +36,7 @@ typedef PackageTestGap = ({
   double untestedFunctionMass,
   double totalFunctionMass,
 });
+typedef PackageFileSize = ({double ratio, int excessLines, int sourceLines});
 typedef PackageHazards = ({double ratio, int hazardLines, int sourceLines});
 
 class MetricSection<F> extends JsonModel {
@@ -59,6 +61,7 @@ typedef ImportCyclesSection = MetricSection<ImportCycleFinding>;
 typedef BoundariesSection = MetricSection<BoundaryFinding>;
 typedef OrphanFilesSection = MetricSection<OrphanFileFinding>;
 typedef TestGapSection = MetricSection<TestGapFinding>;
+typedef FileSizeSection = MetricSection<OversizedFileFinding>;
 typedef ExternalMetricSummary = MetricSection<ExternalMetricFinding>;
 typedef UnusedDependenciesSection = MetricSection<UnusedDependencyFinding>;
 
@@ -105,6 +108,12 @@ extension OrphanFilesSectionFields on OrphanFilesSection {
   int get entryPoints => intOf('entry_points');
   int get unreferenced => intOf('unreferenced');
   int get testOnly => intOf('test_only');
+}
+
+extension FileSizeSectionFields on FileSizeSection {
+  int get maxSourceLines => intOf('max_source_lines');
+  int get excessLines => intOf('excess_lines');
+  int get sourceLines => intOf('source_lines');
 }
 
 extension TestGapSectionFields on TestGapSection {
@@ -233,6 +242,14 @@ class PackageSection extends JsonModel {
           totalFunctionMass: readDouble(m, 'total_function_mass'),
         ),
       );
+  PackageFileSize? get fileSize => optObj(
+        'file_size',
+        (m) => (
+          ratio: readDouble(m, 'ratio'),
+          excessLines: readInt(m, 'excess_lines'),
+          sourceLines: readInt(m, 'source_lines'),
+        ),
+      );
   PackageHazards? get hazards => optObj(
         'hazards',
         (m) => (
@@ -262,6 +279,8 @@ class SourceSetReport extends JsonModel {
   OrphanFilesSection? get orphanFiles =>
       _optional('orphan_files', parseOrphanFileFinding);
   TestGapSection? get testGap => _optional('test_gap', parseTestGapFinding);
+  FileSizeSection? get fileSize =>
+      _optional('file_size', parseOversizedFileFinding);
   HazardsSection? get hazards => optObj('hazards', HazardsSection.fromJson);
   List<PackageSection> get packages =>
       optList('packages', PackageSection.fromJson);

@@ -6,8 +6,8 @@ use crate::{
     BoundaryFindingRow, BudgetFailure, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, DependenciesSection, ErodedFunctionFinding, ExternalMetricFinding,
     FileDiagnosticEntry, Findings, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
-    ImportedDependencyRow, MeasuredSection, OrphanFileRow, PackageSection, RatchetFailure,
-    ReferenceRangeEntry, Report, ScopeSummaryEntry, SkippedEntry, SourceSetSection,
+    ImportedDependencyRow, MeasuredSection, OrphanFileRow, OversizedFileRow, PackageSection,
+    RatchetFailure, ReferenceRangeEntry, Report, ScopeSummaryEntry, SkippedEntry, SourceSetSection,
     TestGapFindingRow, UnusedDependencyRow,
 };
 
@@ -182,6 +182,13 @@ pub(crate) fn format_boundary_finding(finding: &BoundaryFindingRow) -> String {
 
 pub(crate) fn format_orphan_file(finding: &OrphanFileRow) -> String {
     format!("{}  ({})", finding.path, finding.kind)
+}
+
+pub(crate) fn format_oversized_file(finding: &OversizedFileRow) -> String {
+    format!(
+        "{}  source_lines={}  excess={}",
+        finding.path, finding.source_lines, finding.excess_lines
+    )
 }
 
 pub(crate) fn format_test_gap(finding: &TestGapFindingRow) -> String {
@@ -753,6 +760,15 @@ fn push_optional_source_set_findings(
             &test_gap.findings,
             show_all,
             format_test_gap,
+        );
+    }
+    if let Some(file_size) = &section.file_size {
+        push_findings_lines(
+            blocks,
+            &format!("{name} File size findings"),
+            &file_size.findings,
+            show_all,
+            format_oversized_file,
         );
     }
     if let Some(hazards) = &section.hazards {

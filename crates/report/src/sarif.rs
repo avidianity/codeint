@@ -10,7 +10,7 @@ use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
     HazardLineRow, ImportCycleFinding, ImportedDependencyRow, NewFileBudgetFailure, OrphanFileRow,
-    RatchetFailure, Report, ReportBaseline, SourceSetSection, TestGapFindingRow,
+    OversizedFileRow, RatchetFailure, Report, ReportBaseline, SourceSetSection, TestGapFindingRow,
     UnusedDependencyRow,
 };
 
@@ -237,6 +237,7 @@ pub(crate) struct ListedFindings<'findings> {
     pub(crate) import_cycles: &'findings [ImportCycleFinding],
     pub(crate) boundaries: &'findings [BoundaryFindingRow],
     pub(crate) orphan_files: &'findings [OrphanFileRow],
+    pub(crate) file_size: &'findings [OversizedFileRow],
     pub(crate) test_gap: &'findings [TestGapFindingRow],
     pub(crate) hazards: &'findings [HazardLineRow],
     pub(crate) external_metrics: Vec<ListedExternalMetric<'findings>>,
@@ -296,6 +297,10 @@ impl SarifLog {
             .iter()
             .any(|(_, listed)| !listed.test_gap.is_empty())
             .then(|| push_rule(&mut rules, descriptor(Metric::TestGap)));
+        let file_size_rule_index = collected
+            .iter()
+            .any(|(_, listed)| !listed.file_size.is_empty())
+            .then(|| push_rule(&mut rules, descriptor(Metric::FileSize)));
         let dependency_rules = register_dependency_rules(&mut rules, &dependencies);
         let hazard_rule_indices = register_hazard_rules(&mut rules, &collected);
         let external_rule_indices = register_external_rules(&mut rules, &collected);
@@ -303,6 +308,7 @@ impl SarifLog {
             boundaries: boundaries_rule_index,
             orphan_files: orphan_files_rule_index,
             test_gap: test_gap_rule_index,
+            file_size: file_size_rule_index,
             hazards: &hazard_rule_indices,
             external: &external_rule_indices,
         };
@@ -471,6 +477,7 @@ struct OptionalRuleIndices<'a> {
     boundaries: Option<usize>,
     orphan_files: Option<usize>,
     test_gap: Option<usize>,
+    file_size: Option<usize>,
     hazards: &'a BTreeMap<String, usize>,
     external: &'a BTreeMap<String, usize>,
 }
@@ -737,6 +744,10 @@ impl<'findings> ListedFindings<'findings> {
                 .orphan_files
                 .as_ref()
                 .map_or(&[], |orphans| orphans.findings.listed.as_slice()),
+            file_size: section
+                .file_size
+                .as_ref()
+                .map_or(&[], |file_size| file_size.findings.listed.as_slice()),
             test_gap: section
                 .test_gap
                 .as_ref()
@@ -870,6 +881,22 @@ fn results(
             finding.line,
         )
     });
+    let file_size = listed.file_size.iter().map(|finding| {
+        function_metric_result(
+            Metric::FileSize.key(),
+            indices.file_size.unwrap_or_default(),
+            source_set,
+            &finding.id,
+            format!(
+                "Oversized file: {} source lines, {} over the File size limit of {}.",
+                finding.source_lines,
+                finding.excess_lines,
+                finding.source_lines - finding.excess_lines
+            ),
+            &finding.path,
+            1,
+        )
+    });
     let hazards = listed.hazards.iter().map(|finding| {
         let rule_index = indices
             .hazards
@@ -923,6 +950,7 @@ fn results(
         .chain(boundaries)
         .chain(orphan_files)
         .chain(test_gap)
+        .chain(file_size)
         .chain(hazards)
         .chain(external_findings)
         .collect()

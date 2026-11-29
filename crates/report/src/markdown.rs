@@ -2,16 +2,16 @@ use codeint_model::Metric;
 
 use crate::ownership::OwnedFinding;
 use crate::sections::{
-    BoundariesSection, DependencyMetricSummary, OrphanFilesSection, SourceSetMetricSummary,
-    TestGapSection,
+    BoundariesSection, DependencyMetricSummary, FileSizeSection, OrphanFilesSection,
+    SourceSetMetricSummary, TestGapSection,
 };
 use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, DependenciesSection, ErodedFunctionFinding, ExternalMetricFinding,
     FileDiagnosticEntry, Findings, FlaggedLineRow, HazardLineRow, HazardsSection,
     ImportCycleFinding, ImportCyclesSection, ImportedDependencyRow, MeasuredSection, OrphanFileRow,
-    PackageSection, ReferenceRangeEntry, Report, ScopeSummaryEntry, SourceSetSection,
-    TestGapFindingRow, UnresolvedImportRow, UnusedDependencyRow,
+    OversizedFileRow, PackageSection, ReferenceRangeEntry, Report, ScopeSummaryEntry,
+    SourceSetSection, TestGapFindingRow, UnresolvedImportRow, UnusedDependencyRow,
 };
 
 #[cfg(test)]
@@ -61,6 +61,7 @@ pub(crate) const UNUSED_DEPENDENCY_COLUMNS: [&str; 4] =
 pub(crate) const IMPORTED_DEPENDENCY_COLUMNS: [&str; 4] =
     ["Package", "Manifest", "Dependency", "Importers"];
 pub(crate) const ORPHAN_FILE_COLUMNS: [&str; 3] = ["File", "Kind", "Details"];
+pub(crate) const OVERSIZED_FILE_COLUMNS: [&str; 3] = ["File", "Source lines", "Excess lines"];
 const TEST_GAP_COLUMNS: [&str; 3] = ["Function", "Function mass", "Untested share"];
 const UNRESOLVED_IMPORT_COLUMNS: [&str; 3] = ["Importer", "Specifier", "Reason"];
 
@@ -128,6 +129,14 @@ pub(crate) const FINDING: Noun = Noun {
 pub(crate) const ORPHAN_FILE: Noun = Noun {
     one: "orphan file",
     many: "orphan files",
+};
+pub(crate) const OVERSIZED_FILE: Noun = Noun {
+    one: "Oversized file",
+    many: "Oversized files",
+};
+const EXCESS_LINE: Noun = Noun {
+    one: "excess line",
+    many: "excess lines",
 };
 const UNRESOLVED_IMPORT: Noun = Noun {
     one: "unresolved import",
@@ -562,6 +571,10 @@ fn optional_metric_behind_the_value(section: &SourceSetSection, metric: Metric) 
             .test_gap
             .as_ref()
             .map_or_else(String::new, test_gap_behind_the_value),
+        Metric::FileSize => section
+            .file_size
+            .as_ref()
+            .map_or_else(String::new, file_size_behind_the_value),
         Metric::Hazards => section
             .hazards
             .as_ref()
@@ -607,6 +620,15 @@ fn orphan_files_behind_the_value(orphan_files: &OrphanFilesSection) -> String {
         orphan_files.evaluated_files,
         orphan_files.unreferenced,
         orphan_files.test_only
+    )
+}
+
+fn file_size_behind_the_value(file_size: &FileSizeSection) -> String {
+    format!(
+        "{} of {} over {} per file",
+        EXCESS_LINE.counted(file_size.excess_lines),
+        SOURCE_LINE.counted(file_size.source_lines),
+        file_size.max_source_lines
     )
 }
 
@@ -729,6 +751,15 @@ fn findings_blocks(section: &SourceSetSection) -> Vec<String> {
             &test_gap.findings,
             &UNTESTED_FUNCTION,
             |listed| findings_table(&TEST_GAP_COLUMNS, listed, test_gap_row),
+        );
+    }
+    if let Some(file_size) = &section.file_size {
+        push_findings(
+            &mut blocks,
+            "File size",
+            &file_size.findings,
+            &OVERSIZED_FILE,
+            |listed| findings_table(&OVERSIZED_FILE_COLUMNS, listed, oversized_file_row),
         );
     }
     if let Some(hazards) = &section.hazards {
@@ -1013,6 +1044,14 @@ pub(crate) fn imported_dependency_row(row: &ImportedDependencyRow) -> Vec<String
         code(&row.manifest),
         code(&row.dependency),
         importers.join(", "),
+    ]
+}
+
+pub(crate) fn oversized_file_row(row: &OversizedFileRow) -> Vec<String> {
+    vec![
+        code(&row.path),
+        row.source_lines.to_string(),
+        row.excess_lines.to_string(),
     ]
 }
 

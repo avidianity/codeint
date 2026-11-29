@@ -1,18 +1,19 @@
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 use std::path::PathBuf;
 
 use codeint_model::{Metric, SourceSet};
 use serde_json::{Value, json};
 
 use super::schema::{
-    Budget, ConfigurationFile, DuplicationConfigFile, LanguageGlobs, OutputFormat, PluginEntry,
-    SourceSetBudgets, SourceSetGlobs,
+    Budget, ConfigurationFile, DuplicationConfigFile, FileSizeConfigFile, LanguageGlobs,
+    OutputFormat, PluginEntry, SourceSetBudgets, SourceSetGlobs,
 };
 use super::shape;
 use super::types::{
     Budgets, Configuration, DEFAULT_PLUGIN_MEMORY_MB, DEFAULT_PLUGIN_TIMEOUT_MS, DuplicationConfig,
-    EntryPoints, PluginLimits, SourceSetOverrides, budgets, entry_points, languages,
-    new_file_budgets, source_set_overrides,
+    EntryPoints, FileSizeConfig, PluginLimits, SourceSetOverrides, budgets, entry_points,
+    languages, new_file_budgets, source_set_overrides,
 };
 use super::validation::{
     allowed_regression_limit_metric_keys, coverage_reports, duplication_config,
@@ -54,25 +55,33 @@ struct ParsedFeatureSections {
     boundaries: Option<Boundaries>,
     dependencies: DependenciesConfig,
     duplication: DuplicationConfig,
+    file_size: FileSizeConfig,
     entry_points: EntryPoints,
     coverage_reports: Vec<String>,
 }
 
+struct FeatureSectionFiles {
+    boundaries: Option<BoundariesFile>,
+    dependencies: DependenciesFile,
+    duplication: DuplicationConfigFile,
+    file_size: FileSizeConfigFile,
+}
+
 fn parse_feature_sections(
     raw: Option<&Value>,
-    boundaries_file: Option<BoundariesFile>,
-    dependencies_file: DependenciesFile,
-    duplication_file: DuplicationConfigFile,
+    files: FeatureSectionFiles,
     entry_points_globs: &[String],
     coverage_report_paths: &[String],
     settings: &mut Vec<ResolvedSetting>,
 ) -> Result<ParsedFeatureSections, ConfigurationFileError> {
-    let boundaries = boundaries_file.map(Boundaries::from_file).transpose()?;
+    let boundaries = files.boundaries.map(Boundaries::from_file).transpose()?;
     append_boundaries_settings(raw, boundaries.as_ref(), settings);
-    let dependencies = DependenciesConfig::from_file(dependencies_file)?;
+    let dependencies = DependenciesConfig::from_file(files.dependencies)?;
     append_dependencies_settings(raw, &dependencies, settings);
-    let duplication = duplication_config(duplication_file)?;
+    let duplication = duplication_config(files.duplication)?;
     append_duplication_settings(raw, duplication, settings);
+    let file_size = file_size_config(files.file_size);
+    append_file_size_settings(file_size, settings);
     let entry_points = entry_points(entry_points_globs)?;
     append_string_list_setting(raw, "entry_points", entry_points_globs, settings);
     let coverage_reports = coverage_reports(coverage_report_paths)?;
@@ -81,6 +90,7 @@ fn parse_feature_sections(
         boundaries,
         dependencies,
         duplication,
+        file_size,
         entry_points,
         coverage_reports,
     })
@@ -119,9 +129,12 @@ pub(super) fn parse_value_with_overrides(
     let plugin_limits = merge_plugin_limits(&mut effective, overrides, &mut settings);
     let features = parse_feature_sections(
         raw.as_ref(),
-        sections.boundaries,
-        sections.dependencies,
-        sections.duplication,
+        FeatureSectionFiles {
+            boundaries: sections.boundaries,
+            dependencies: sections.dependencies,
+            duplication: sections.duplication,
+            file_size: sections.file_size,
+        },
         effective.entry_points(),
         effective.coverage_reports(),
         &mut settings,
@@ -153,6 +166,7 @@ pub(super) fn parse_value_with_overrides(
         boundaries: features.boundaries,
         dependencies: features.dependencies,
         duplication: features.duplication,
+        file_size: features.file_size,
         entry_points: features.entry_points,
         coverage_reports: features.coverage_reports,
         dialects,
@@ -308,6 +322,23 @@ fn append_duplication_settings(
         json!(duplication.min_similarity.ratio()),
         min_similarity_source,
     );
+}
+
+fn file_size_config(file: FileSizeConfigFile) -> FileSizeConfig {
+    FileSizeConfig {
+        max_source_lines: file.max_source_lines().and_then(NonZeroU32::new),
+    }
+}
+
+fn append_file_size_settings(file_size: FileSizeConfig, settings: &mut Vec<ResolvedSetting>) {
+    if let Some(limit) = file_size.max_source_lines {
+        push_setting(
+            settings,
+            "file_size.max_source_lines",
+            json!(limit.get()),
+            ConfigProvenance::File,
+        );
+    }
 }
 
 fn has_json_path(raw: Option<&Value>, path: &[&str]) -> bool {

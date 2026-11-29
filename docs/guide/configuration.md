@@ -96,6 +96,10 @@ If your config file pins an official schema tag newer than the running binary, c
     "near_clones": true,
     "min_similarity": 0.85,
   },
+  // Opt-in File size limit: Production source lines beyond 800 per file count toward File size
+  "file_size": {
+    "max_source_lines": 800,
+  },
   // Additional Production entry points for Orphan files detection
   "entry_points": ["src/cli.ts", "src/workers/*.ts"],
   // LCOV or Cobertura XML Coverage reports for Test gap
@@ -145,7 +149,7 @@ If your config file pins an official schema tag newer than the running binary, c
 - **`format`**: default output format (`toon`, `text`, `json`, `sarif`, or `markdown`; defaults to `toon`) for `check`, `diff`, `trend`, `report`, `impact`, `trace`, `churn`, and `coupling`.
   CLI `--format` always overrides configured `format`, utility commands (`doctor`, `guard`, `config`, `ratchet`, `baseline`, `agent`, `plugin test`), `schema`, and MCP tools ignore it, and running a command that does not support the configured format exits with code `2` naming the supported formats.
 - **`source_sets`**: globs that override built-in classification into `production`, `test`, `generated`, or `vendored`.
-- **`budgets`**: hard maximum ratios (`0` to `1`) per Source set (`erosion`, `cognitive_complexity`, `duplication`, `verbosity`, `import_cycles`, `boundaries`, `hazards`, plus `orphan_files` and `test_gap` under `production` only and external Metric keys) and top-level Dependency hygiene Metrics (`unused_dependencies`, `unlisted_dependencies`, `dev_in_production_dependencies`).
+- **`budgets`**: hard maximum ratios (`0` to `1`) per Source set (`erosion`, `cognitive_complexity`, `duplication`, `verbosity`, `import_cycles`, `boundaries`, `hazards`, plus `orphan_files`, `test_gap`, and `file_size` under `production` only and external Metric keys) and top-level Dependency hygiene Metrics (`unused_dependencies`, `unlisted_dependencies`, `dev_in_production_dependencies`).
   `codeint check` and `codeint diff` exit `1` when any Budget is exceeded.
   A `hazards` Budget passes when Hazards is absent because no measured language defines Hazard line rules.
   Setting `budgets.production.test_gap` without a matching Coverage report stops the run with exit code `2`; setting `orphan_files` or `test_gap` under another Source set also stops with exit code `2`.
@@ -172,6 +176,7 @@ If your config file pins an official schema tag newer than the running binary, c
 - **`boundaries`**: architectural import zones, optional `preset` (`layered` or `hexagonal`), `public_files` encapsulation, directional internal `allow` or `deny` rules, external package `allow_external` or `deny_external` globs with optional `reason`, `strict_zones`, and `source_sets` (default `["production"]`).
   See [Import boundaries](./import-boundaries.md).
 - **`duplication`**: set `near_clones: true` to enable shingle-based near-duplicate detection alongside exact Clone groups, and tune `min_similarity` in `(0, 1]` (default `0.85`).
+- **`file_size`**: set `max_source_lines` (an integer from 1 to 1000000) to measure **File size**, the share of Production source lines beyond that limit in their file; File size is not measured when the key is unset ([ADR 0040](../adr/0040-file-size-metric.md)).
 - **`entry_points`**: repository-relative globs treated as additional Production entry points for Orphan files detection, combined with manifest-discovered entry points; listing a Tooling file under `entry_points` overrides its default exclusion from Orphan files.
 - **`dependencies.ignore`**: canonical external package names excluded from `unused_dependencies`, `unlisted_dependencies`, and `dev_in_production_dependencies` Findings.
 - **`languages`**: restrict built-in or external Language plugins to specific folders and exclusions.

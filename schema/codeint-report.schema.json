@@ -495,6 +495,9 @@
         "test_gap": {
           "$ref": "#/$defs/TestGapSection"
         },
+        "file_size": {
+          "$ref": "#/$defs/FileSizeSection"
+        },
         "hazards": {
           "$ref": "#/$defs/HazardsSection"
         },
@@ -547,6 +550,7 @@
           "$ref": "#/$defs/BoundariesSection"
         },
         "test_gap": false,
+        "file_size": false,
         "hazards": {
           "$ref": "#/$defs/HazardsSection"
         },
@@ -1237,6 +1241,87 @@
       },
       "additionalProperties": false
     },
+    "FileSizeSection": {
+      "type": "object",
+      "required": [
+        "ratio",
+        "metric_version",
+        "max_source_lines",
+        "excess_lines",
+        "source_lines",
+        "findings"
+      ],
+      "properties": {
+        "ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "metric_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_source_lines": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "excess_lines": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "source_lines": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OversizedFileFinding"
+          }
+        },
+        "findings_left_out": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "OversizedFileFinding": {
+      "type": "object",
+      "required": [
+        "id",
+        "path",
+        "source_lines",
+        "excess_lines"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "source_lines": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "excess_lines": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "ExternalMetricSection": {
       "type": "object",
       "required": [
@@ -1557,6 +1642,9 @@
         "test_gap": {
           "$ref": "#/$defs/PackageTestGap"
         },
+        "file_size": {
+          "$ref": "#/$defs/PackageFileSize"
+        },
         "hazards": {
           "$ref": "#/$defs/PackageHazards"
         }
@@ -1764,6 +1852,30 @@
           "items": {
             "type": "string"
           }
+        }
+      },
+      "additionalProperties": false
+    },
+    "PackageFileSize": {
+      "type": "object",
+      "required": [
+        "ratio",
+        "excess_lines",
+        "source_lines"
+      ],
+      "properties": {
+        "ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "excess_lines": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "source_lines": {
+          "type": "integer",
+          "minimum": 0
         }
       },
       "additionalProperties": false

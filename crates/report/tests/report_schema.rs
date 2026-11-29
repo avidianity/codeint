@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use codeint_config::{
-    Budgets, CalendarDay, DependenciesConfig, FindingsShown, RegressionLimits, ReportFormat,
-    TrendFormat,
+    Budgets, CalendarDay, DependenciesConfig, FileSizeConfig, FindingsShown, RegressionLimits,
+    ReportFormat, TrendFormat,
 };
 use codeint_model::language::Function;
 use codeint_model::{
@@ -188,6 +188,38 @@ fn published_report_schema_matches_generated_and_validates_reports_with_and_with
             .is_none()
     );
     assert!(without_gap_json["test_gap_note"].is_string());
+}
+
+#[test]
+fn report_schema_validates_a_report_with_a_file_size_section() {
+    let schema: Value = serde_json::from_str(&report_schema()).expect("report schema is JSON");
+    let budgets = Budgets::default();
+    let options = ReportOptions {
+        file_size: FileSizeConfig {
+            max_source_lines: std::num::NonZeroU32::new(4),
+        },
+        ..ReportOptions::new(FindingsShown::default(), &budgets)
+    };
+
+    let report = Report::summarize_with_options(
+        vec![MeasuredLanguage::new(
+            "typescript-javascript",
+            sample_model(false, false),
+            ReferenceRanges::default(),
+            true,
+        )],
+        Vec::new(),
+        options,
+    )
+    .expect("report with File size");
+
+    let json: Value =
+        serde_json::from_str(&report.render(ReportFormat::Json).expect("json")).expect("JSON");
+    validate_against_schema(&json, &schema);
+    let file_size = &json["source_sets"]["production"]["file_size"];
+    assert_eq!(file_size["max_source_lines"], 4);
+    assert_eq!(file_size["excess_lines"], 2);
+    assert_eq!(file_size["findings"][0]["path"], "packages/api/src/app.ts");
 }
 
 #[test]

@@ -8,7 +8,7 @@ use crate::dependencies::{ImportedDependencyRow, UnusedDependencyRow};
 use crate::findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
     ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
-    ImportCycleFinding, OrphanFileRow, TestGapFindingRow, UnresolvedImportRow,
+    ImportCycleFinding, OrphanFileRow, OversizedFileRow, TestGapFindingRow, UnresolvedImportRow,
 };
 use crate::render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,
@@ -113,6 +113,8 @@ crate_structs! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         test_gap: Option<TestGapSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        file_size: Option<FileSizeSection>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         hazards: Option<HazardsSection>,
         #[serde(default, flatten)]
         external_metrics: BTreeMap<String, ExternalMetricSection>,
@@ -139,6 +141,17 @@ crate_structs! {
         measured_functions: usize,
         #[serde(flatten)]
         findings: Findings<TestGapFindingRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct FileSizeSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        max_source_lines: u32,
+        excess_lines: u64,
+        source_lines: u64,
+        #[serde(flatten)]
+        findings: Findings<OversizedFileRow>,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -227,7 +240,16 @@ crate_structs! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         test_gap: Option<PackageTestGap>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        file_size: Option<PackageFileSize>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         hazards: Option<PackageHazards>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct PackageFileSize {
+        ratio: Decimal,
+        excess_lines: u64,
+        source_lines: u64,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -424,6 +446,7 @@ impl SourceSetSection {
         push_opt!(self.boundaries, Metric::Boundaries, "Boundaries");
         push_opt!(self.orphan_files, Metric::OrphanFiles, "Orphan files");
         push_opt!(self.test_gap, Metric::TestGap, "Test gap");
+        push_opt!(self.file_size, Metric::FileSize, "File size");
         push_opt!(self.hazards, Metric::Hazards, "Hazards");
         for (key, item) in &self.external_metrics {
             summaries.push(summary_with_reference(
