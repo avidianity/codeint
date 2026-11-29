@@ -19,6 +19,7 @@ struct TokenContext {
     enclosing_delim: Vec<Option<u8>>,
     switch_expr_arrows: Vec<bool>,
     switch_expr_arm_counts: Vec<u32>,
+    in_pattern: Vec<bool>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -27,22 +28,27 @@ enum DartBoolOp {
     Or,
 }
 
-const NON_FN_PAREN_KEYWORDS: [&str; 13] = [
-    "if", "for", "while", "switch", "catch", "assert", "new", "const", "case", "super", "this",
-    "on", "when",
+const NON_FN_PAREN_KEYWORDS: [&str; 12] = [
+    "if", "for", "while", "switch", "catch", "assert", "const", "case", "super", "this", "on",
+    "when",
 ];
 
 pub(crate) fn extract(tokens: &[DartToken], code_lines: &BTreeSet<u32>) -> Vec<Function> {
     let ctx = analyze_token_context(tokens);
+    let ternary_mask = compute_ternary_mask(tokens, &ctx);
     let mut spans = Vec::new();
     let mut claimed_block_bodies = BTreeSet::new();
     for (idx, tok) in tokens.iter().enumerate() {
         let found = match (tok.kind, tok.text.as_str()) {
             (DartKind::Punct, "(") => {
-                try_paren_function(tokens, idx, &ctx, &mut claimed_block_bodies)
+                try_paren_function(tokens, idx, &ctx, &ternary_mask, &mut claimed_block_bodies)
             }
             (DartKind::Keyword, "get") => {
-                try_getter_function(tokens, idx, &ctx, &mut claimed_block_bodies)
+                try_getter_function(tokens, idx, &ctx, &ternary_mask, &mut claimed_block_bodies)
+            }
+            (DartKind::Keyword, "this") => {
+                claim_primary_ctor_body(tokens, idx, &ctx, &mut claimed_block_bodies);
+                None
             }
             _ => None,
         };
@@ -55,13 +61,13 @@ pub(crate) fn extract(tokens: &[DartToken], code_lines: &BTreeSet<u32>) -> Vec<F
         .iter()
         .map(|s| (s.body_start, s.body_end, s.start_line, s.end_line))
         .collect();
-    let ternary_mask = compute_ternary_mask(tokens, &ctx);
     let mut functions = score_function_spans(tokens, code_lines, &raw_spans, |toks, idx| {
         decision_weight(toks, idx, &ternary_mask, &ctx)
     });
     for (owner, func) in functions.iter_mut().enumerate() {
         func.name = spans[owner].name.clone();
-        func.cognitive_complexity = compute_dart_cognitive(tokens, &spans, owner, &ternary_mask);
+        func.cognitive_complexity =
+            compute_dart_cognitive(tokens, &spans, owner, &ternary_mask, &ctx);
     }
     functions
 }
@@ -70,19 +76,54 @@ fn analyze_token_context(tokens: &[DartToken]) -> TokenContext {
     let enclosing_delim = compute_enclosing_delims(tokens);
     let mut switch_expr_arrows = vec![false; tokens.len()];
     let mut switch_expr_arm_counts = vec![0u32; tokens.len()];
+    let mut in_pattern = vec![false; tokens.len()];
     for (idx, tok) in tokens.iter().enumerate() {
+        if is_dart_member_access(tokens, idx) {
+            continue;
+        }
         if is_kw(tok, "switch")
-            && !is_dart_member_access(tokens, idx)
             && let Some((_, _, open_brace, close_brace)) = paren_then_brace(tokens, idx)
         {
-            switch_expr_arm_counts[idx] =
-                scan_switch_expr_arms(tokens, open_brace, close_brace, &mut switch_expr_arrows);
+            switch_expr_arm_counts[idx] = scan_switch_expr_arms(
+                tokens,
+                open_brace,
+                close_brace,
+                &mut switch_expr_arrows,
+                &mut in_pattern,
+            );
+        } else if is_kw(tok, "case") && matches!(enclosing_delim[idx], Some(b'{') | Some(b'(')) {
+            mark_case_pattern(tokens, idx + 1, &mut in_pattern);
         }
     }
     TokenContext {
         enclosing_delim,
         switch_expr_arrows,
         switch_expr_arm_counts,
+        in_pattern,
+    }
+}
+
+fn mark_case_pattern(tokens: &[DartToken], start: usize, in_pattern: &mut [bool]) {
+    let mut depth = 0usize;
+    let mut idx = start;
+    while idx < tokens.len() {
+        let tok = &tokens[idx];
+        let text = tok.text.as_str();
+        if is_open_delim(text) {
+            depth += 1;
+        } else if is_close_delim(text) {
+            if depth == 0 {
+                break;
+            }
+            depth -= 1;
+        } else if depth == 0
+            && (matches!(text, ":" | ";")
+                || (is_kw(tok, "when") && !is_dart_member_access(tokens, idx)))
+        {
+            break;
+        }
+        in_pattern[idx] = true;
+        idx += 1;
     }
 }
 
@@ -107,6 +148,9 @@ fn compute_enclosing_delims(tokens: &[DartToken]) -> Vec<Option<u8>> {
 
 struct SwitchArmScan {
     arm_arrows: Vec<usize>,
+    pattern_ranges: Vec<(usize, usize)>,
+    arm_start: usize,
+    arm_when: Option<usize>,
     level: usize,
     seen_arrow_in_arm: bool,
 }
@@ -121,9 +165,13 @@ fn scan_switch_expr_arms(
     open_brace: usize,
     close_brace: usize,
     switch_expr_arrows: &mut [bool],
+    in_pattern: &mut [bool],
 ) -> u32 {
     let mut scan = SwitchArmScan {
         arm_arrows: Vec::new(),
+        pattern_ranges: Vec::new(),
+        arm_start: open_brace + 1,
+        arm_when: None,
         level: 0,
         seen_arrow_in_arm: false,
     };
@@ -136,6 +184,11 @@ fn scan_switch_expr_arms(
     }
     for arrow_idx in &scan.arm_arrows {
         switch_expr_arrows[*arrow_idx] = true;
+    }
+    for &(start, end) in &scan.pattern_ranges {
+        for flag in &mut in_pattern[start..end] {
+            *flag = true;
+        }
     }
     u32::try_from(scan.arm_arrows.len())
         .unwrap_or(u32::MAX)
@@ -180,11 +233,17 @@ fn step_switch_expr_top_level(
     {
         return SwitchArmStep::Advance(after.min(close_brace));
     }
-    if text == "=>" && !scan.seen_arrow_in_arm {
+    if is_kw(tok, "when") && !scan.seen_arrow_in_arm && scan.arm_when.is_none() {
+        scan.arm_when = Some(idx);
+    } else if text == "=>" && !scan.seen_arrow_in_arm {
         scan.arm_arrows.push(idx);
+        scan.pattern_ranges
+            .push((scan.arm_start, scan.arm_when.unwrap_or(idx)));
         scan.seen_arrow_in_arm = true;
     } else if text == "," {
         scan.seen_arrow_in_arm = false;
+        scan.arm_start = idx + 1;
+        scan.arm_when = None;
     }
     SwitchArmStep::Advance(idx + 1)
 }
@@ -197,6 +256,7 @@ fn try_paren_function(
     tokens: &[DartToken],
     open_paren: usize,
     ctx: &TokenContext,
+    ternary_mask: &[bool],
     claimed_block_bodies: &mut BTreeSet<usize>,
 ) -> Option<DartFunctionSpan> {
     if open_paren > 0 {
@@ -205,15 +265,20 @@ fn try_paren_function(
             return None;
         }
     }
-    if is_extension_type_header(tokens, open_paren) {
+    if is_type_decl_header(tokens, open_paren) {
         return None;
     }
     let close_paren = find_matching_delim(tokens, open_paren)?;
     let (name, header_start) = extract_paren_name(tokens, open_paren);
     let can_have_initializer = name.as_deref().is_some_and(|n| !n.starts_with("operator "))
         && is_valid_ctor_prefix(tokens, header_start);
-    let (body_start, body_end, is_block) =
-        locate_body_after_params(tokens, close_paren + 1, can_have_initializer, ctx)?;
+    let (body_start, body_end, is_block) = locate_body_after_params(
+        tokens,
+        close_paren + 1,
+        can_have_initializer,
+        ctx,
+        ternary_mask,
+    )?;
     if is_block && !claimed_block_bodies.insert(body_start) {
         return None;
     }
@@ -228,7 +293,27 @@ fn try_paren_function(
     })
 }
 
-fn is_extension_type_header(tokens: &[DartToken], open_paren: usize) -> bool {
+fn claim_primary_ctor_body(
+    tokens: &[DartToken],
+    this_idx: usize,
+    ctx: &TokenContext,
+    claimed_block_bodies: &mut BTreeSet<usize>,
+) {
+    if ctx.enclosing_delim[this_idx] != Some(b'{')
+        || is_dart_member_access(tokens, this_idx)
+        || !is_valid_ctor_prefix(tokens, this_idx)
+    {
+        return;
+    }
+    if tokens.get(this_idx + 1).is_some_and(|t| t.text == ":")
+        && looks_like_initializer_list_start(tokens, this_idx + 2)
+        && let Some(body_open) = skip_initializer_list(tokens, this_idx + 2)
+    {
+        claimed_block_bodies.insert(body_open);
+    }
+}
+
+fn is_type_decl_header(tokens: &[DartToken], open_paren: usize) -> bool {
     let cursor = strip_named_ctor_suffix(tokens, skip_trailing_type_params(tokens, open_paren));
     let Some(before_name) = cursor
         .checked_sub(1)
@@ -237,12 +322,12 @@ fn is_extension_type_header(tokens: &[DartToken], open_paren: usize) -> bool {
         return false;
     };
     let prefix_end = strip_optional_kw_before(tokens, before_name, "const");
-    has_extension_type_prefix(tokens, prefix_end)
+    has_extension_type_prefix(tokens, prefix_end) || has_class_or_enum_prefix(tokens, prefix_end)
 }
 
 fn strip_named_ctor_suffix(tokens: &[DartToken], cursor: usize) -> usize {
     if cursor >= 2
-        && is_ident_or_contextual_kw(&tokens[cursor - 1])
+        && (is_ident_or_contextual_kw(&tokens[cursor - 1]) || is_kw(&tokens[cursor - 1], "new"))
         && tokens[cursor - 2].text == "."
     {
         return skip_trailing_type_params(tokens, cursor - 2);
@@ -264,8 +349,15 @@ fn has_extension_type_prefix(tokens: &[DartToken], cursor: usize) -> bool {
         && is_kw(&tokens[cursor - 2], "extension")
 }
 
+fn has_class_or_enum_prefix(tokens: &[DartToken], cursor: usize) -> bool {
+    cursor >= 1 && (is_kw(&tokens[cursor - 1], "class") || is_kw(&tokens[cursor - 1], "enum"))
+}
+
 fn is_valid_ctor_prefix(tokens: &[DartToken], header_start: usize) -> bool {
     let mut start = header_start;
+    if start > 0 && is_kw(&tokens[start - 1], "new") {
+        start -= 1;
+    }
     if start > 0 && is_kw(&tokens[start - 1], "const") {
         start -= 1;
     }
@@ -354,14 +446,14 @@ fn extract_ident_name(tokens: &[DartToken], cursor: usize) -> Option<(Option<Str
     }
     if cursor >= 3
         && tokens[cursor - 2].text == "."
-        && is_ident_or_contextual_kw(&tokens[cursor - 1])
+        && (is_ident_or_contextual_kw(&tokens[cursor - 1]) || is_kw(&tokens[cursor - 1], "new"))
         && is_ident_or_contextual_kw(&tokens[cursor - 3])
     {
         let full = format!("{}.{}", tokens[cursor - 3].text, tokens[cursor - 1].text);
         return Some((Some(full), cursor - 3));
     }
     let tok = &tokens[cursor - 1];
-    if is_callable_name_token(tok) {
+    if is_callable_name_token(tok) || is_kw(tok, "new") {
         return Some((Some(tok.text.clone()), cursor - 1));
     }
     None
@@ -408,6 +500,7 @@ fn try_getter_function(
     tokens: &[DartToken],
     get_idx: usize,
     ctx: &TokenContext,
+    ternary_mask: &[bool],
     claimed_block_bodies: &mut BTreeSet<usize>,
 ) -> Option<DartFunctionSpan> {
     if is_dart_member_access(tokens, get_idx) {
@@ -418,7 +511,7 @@ fn try_getter_function(
         return None;
     }
     let (body_start, body_end, is_block) =
-        locate_body_after_params(tokens, get_idx + 2, false, ctx)?;
+        locate_body_after_params(tokens, get_idx + 2, false, ctx, ternary_mask)?;
     if is_block && !claimed_block_bodies.insert(body_start) {
         return None;
     }
@@ -438,6 +531,7 @@ fn locate_body_after_params(
     start: usize,
     can_have_initializer: bool,
     ctx: &TokenContext,
+    ternary_mask: &[bool],
 ) -> Option<(usize, usize, bool)> {
     let pos = skip_modifiers_and_initializers(tokens, start, can_have_initializer)?;
     let tok = tokens.get(pos)?;
@@ -448,7 +542,7 @@ fn locate_body_after_params(
         let body_start = pos + 1;
         return Some((
             body_start,
-            find_dart_arrow_expr_end(tokens, body_start),
+            find_dart_arrow_expr_end(tokens, body_start, ternary_mask),
             false,
         ));
     }
@@ -486,25 +580,49 @@ fn looks_like_initializer_list_start(tokens: &[DartToken], pos: usize) -> bool {
     is_ident_or_contextual_kw(first) && tokens.get(pos + 1).is_some_and(|t| t.text == "=")
 }
 
+enum InitListStep {
+    Advance(usize),
+    FoundBody(usize),
+    Abort,
+}
+
 fn skip_initializer_list(tokens: &[DartToken], mut pos: usize) -> Option<usize> {
     let mut depth = 0usize;
     while pos < tokens.len() {
-        match tokens[pos].text.as_str() {
-            "(" | "[" => depth += 1,
-            ")" | "]" => depth = depth.saturating_sub(1),
-            "{" if depth == 0 => {
-                if is_embedded_initializer_brace(tokens, pos) {
-                    pos = find_matching_delim(tokens, pos)? + 1;
-                    continue;
-                }
-                return Some(pos);
-            }
-            ";" if depth == 0 => return None,
-            _ => {}
+        match step_initializer_token(tokens, pos, &mut depth) {
+            InitListStep::Advance(next) => pos = next,
+            InitListStep::FoundBody(body) => return Some(body),
+            InitListStep::Abort => return None,
         }
-        pos += 1;
     }
     None
+}
+
+fn step_initializer_token(tokens: &[DartToken], pos: usize, depth: &mut usize) -> InitListStep {
+    match tokens[pos].text.as_str() {
+        "(" | "[" => {
+            *depth += 1;
+            InitListStep::Advance(pos + 1)
+        }
+        ")" | "]" if *depth == 0 => InitListStep::Abort,
+        ")" | "]" => {
+            *depth -= 1;
+            InitListStep::Advance(pos + 1)
+        }
+        "{" if *depth == 0 => step_initializer_open_brace(tokens, pos),
+        ";" | "}" if *depth == 0 => InitListStep::Abort,
+        _ => InitListStep::Advance(pos + 1),
+    }
+}
+
+fn step_initializer_open_brace(tokens: &[DartToken], pos: usize) -> InitListStep {
+    if !is_embedded_initializer_brace(tokens, pos) {
+        return InitListStep::FoundBody(pos);
+    }
+    match find_matching_delim(tokens, pos) {
+        Some(close) => InitListStep::Advance(close + 1),
+        None => InitListStep::Abort,
+    }
 }
 
 fn is_embedded_initializer_brace(tokens: &[DartToken], brace_idx: usize) -> bool {
@@ -515,24 +633,25 @@ fn is_embedded_initializer_brace(tokens: &[DartToken], brace_idx: usize) -> bool
         return true;
     };
     tokens.get(close_idx + 1).is_some_and(|next| {
-        matches!(
-            next.text.as_str(),
-            "," | ";"
-                | "."
-                | "?."
-                | ".."
-                | ")"
-                | "]"
-                | "??"
-                | "as"
-                | "is"
-                | "=="
-                | "!="
-                | "&&"
-                | "||"
-                | "?"
-                | ":"
-        )
+        next.kind == DartKind::StringLit
+            || matches!(
+                next.text.as_str(),
+                "," | ";"
+                    | "."
+                    | "?."
+                    | ".."
+                    | ")"
+                    | "]"
+                    | "??"
+                    | "as"
+                    | "is"
+                    | "=="
+                    | "!="
+                    | "&&"
+                    | "||"
+                    | "?"
+                    | ":"
+            )
     })
 }
 
@@ -554,11 +673,12 @@ enum ArrowExprStep {
     End(usize),
 }
 
-fn find_dart_arrow_expr_end(tokens: &[DartToken], start: usize) -> usize {
+fn find_dart_arrow_expr_end(tokens: &[DartToken], start: usize, ternary_mask: &[bool]) -> usize {
     let mut depth = 0usize;
+    let mut nested_ternary = 0usize;
     let mut idx = start;
     while idx < tokens.len() {
-        match step_arrow_expr_token(tokens, idx, &mut depth) {
+        match step_arrow_expr_token(tokens, idx, ternary_mask, &mut depth, &mut nested_ternary) {
             ArrowExprStep::Advance(next) => idx = next,
             ArrowExprStep::End(end) => return end,
         }
@@ -566,7 +686,13 @@ fn find_dart_arrow_expr_end(tokens: &[DartToken], start: usize) -> usize {
     tokens.len().saturating_sub(1)
 }
 
-fn step_arrow_expr_token(tokens: &[DartToken], idx: usize, depth: &mut usize) -> ArrowExprStep {
+fn step_arrow_expr_token(
+    tokens: &[DartToken],
+    idx: usize,
+    ternary_mask: &[bool],
+    depth: &mut usize,
+    nested_ternary: &mut usize,
+) -> ArrowExprStep {
     let text = tokens[idx].text.as_str();
     if is_open_delim(text) {
         *depth += 1;
@@ -580,6 +706,27 @@ fn step_arrow_expr_token(tokens: &[DartToken], idx: usize, depth: &mut usize) ->
         return ArrowExprStep::Advance(idx + 1);
     }
     if *depth > 0 {
+        return ArrowExprStep::Advance(idx + 1);
+    }
+    step_arrow_expr_top_level(tokens, idx, text, ternary_mask[idx], nested_ternary)
+}
+
+fn step_arrow_expr_top_level(
+    tokens: &[DartToken],
+    idx: usize,
+    text: &str,
+    is_ternary: bool,
+    nested_ternary: &mut usize,
+) -> ArrowExprStep {
+    if is_ternary {
+        *nested_ternary += 1;
+        return ArrowExprStep::Advance(idx + 1);
+    }
+    if text == ":" {
+        if *nested_ternary == 0 {
+            return ArrowExprStep::End(idx.saturating_sub(1));
+        }
+        *nested_ternary -= 1;
         return ArrowExprStep::Advance(idx + 1);
     }
     if matches!(text, ";" | ",") {
@@ -697,7 +844,8 @@ fn decision_weight(
         (DartKind::Keyword, "if" | "for" | "while" | "catch") => 1,
         (DartKind::Keyword, "case") => u32::from(ctx.enclosing_delim[idx] == Some(b'{')),
         (DartKind::Keyword, "switch") => ctx.switch_expr_arm_counts[idx],
-        (DartKind::Punct, "&&" | "||" | "??") => 1,
+        (DartKind::Punct, "&&" | "||") if !ctx.in_pattern[idx] => 1,
+        (DartKind::Punct, "??") => 1,
         (DartKind::Punct, "?") if ternary_mask[idx] => 1,
         _ => 0,
     }
@@ -726,18 +874,34 @@ fn is_ternary_operator(
     ternary_mask: &[bool],
     ctx: &TokenContext,
 ) -> bool {
-    if tokens.get(q_idx + 1).is_some_and(|tok| tok.text == ":") {
+    if ctx.in_pattern[q_idx]
+        || is_prefix_question_mark(tokens, q_idx)
+        || tokens.get(q_idx + 1).is_some_and(|tok| tok.text == ":")
+    {
         return false;
     }
     match case_header_context(tokens, q_idx, ctx) {
         CaseHeaderContext::Pattern => false,
         CaseHeaderContext::Guard => {
-            has_required_ternary_colons(tokens, q_idx, 2, true, ternary_mask)
+            has_required_ternary_colons(tokens, q_idx, 2, true, ternary_mask, ctx)
         }
         CaseHeaderContext::Outside => {
-            has_required_ternary_colons(tokens, q_idx, 1, false, ternary_mask)
+            has_required_ternary_colons(tokens, q_idx, 1, false, ternary_mask, ctx)
         }
     }
+}
+
+fn is_prefix_question_mark(tokens: &[DartToken], q_idx: usize) -> bool {
+    let Some(prev) = q_idx.checked_sub(1).map(|i| &tokens[i]) else {
+        return true;
+    };
+    if matches!(prev.text.as_str(), "{" | "[" | "," | ":" | "else") {
+        return true;
+    }
+    prev.text == ")"
+        && matching_open_paren(tokens, q_idx - 1).is_some_and(|open| {
+            open > 0 && (is_kw(&tokens[open - 1], "if") || is_kw(&tokens[open - 1], "for"))
+        })
 }
 
 fn case_header_context(
@@ -812,11 +976,17 @@ fn classify_case_header_token(
 
 struct TernaryColonScan<'a> {
     ternary_mask: &'a [bool],
+    ctx: &'a TokenContext,
     depth: usize,
     nested: usize,
     colons: usize,
     required_colons: usize,
     stop_on_stmt_kw: bool,
+}
+
+enum TernaryColonStep {
+    Advance(usize),
+    Done(bool),
 }
 
 fn has_required_ternary_colons(
@@ -825,18 +995,22 @@ fn has_required_ternary_colons(
     required_colons: usize,
     stop_on_stmt_kw: bool,
     ternary_mask: &[bool],
+    ctx: &TokenContext,
 ) -> bool {
     let mut scan = TernaryColonScan {
         ternary_mask,
+        ctx,
         depth: 0,
         nested: 0,
         colons: 0,
         required_colons,
         stop_on_stmt_kw,
     };
-    for idx in (q_idx + 1)..tokens.len() {
-        if let Some(done) = step_ternary_colon_scan(tokens, idx, &mut scan) {
-            return done;
+    let mut idx = q_idx + 1;
+    while idx < tokens.len() {
+        match step_ternary_colon_scan(tokens, idx, &mut scan) {
+            TernaryColonStep::Advance(next) => idx = next,
+            TernaryColonStep::Done(done) => return done,
         }
     }
     false
@@ -846,45 +1020,63 @@ fn step_ternary_colon_scan(
     tokens: &[DartToken],
     idx: usize,
     scan: &mut TernaryColonScan<'_>,
-) -> Option<bool> {
+) -> TernaryColonStep {
     let text = tokens[idx].text.as_str();
     if is_open_delim(text) {
         scan.depth += 1;
-        return None;
+        return TernaryColonStep::Advance(idx + 1);
     }
     if is_close_delim(text) {
         if scan.depth == 0 {
-            return Some(false);
+            return TernaryColonStep::Done(false);
         }
         scan.depth -= 1;
-        return None;
+        return TernaryColonStep::Advance(idx + 1);
     }
     if scan.depth > 0 {
-        return None;
+        return TernaryColonStep::Advance(idx + 1);
+    }
+    if text == "<"
+        && let Some(after) = match_expr_type_args(tokens, idx)
+    {
+        return TernaryColonStep::Advance(after);
     }
     if scan.ternary_mask[idx] {
         scan.nested += 1;
-        return None;
+        return TernaryColonStep::Advance(idx + 1);
     }
     if text == ":" {
-        return step_ternary_colon_hit(scan);
+        return step_ternary_colon_hit(idx, scan);
     }
-    is_ternary_colon_boundary(tokens, idx, scan.stop_on_stmt_kw).then_some(false)
+    if is_ternary_colon_boundary(tokens, idx, scan.stop_on_stmt_kw, scan.ctx) {
+        return TernaryColonStep::Done(false);
+    }
+    TernaryColonStep::Advance(idx + 1)
 }
 
-fn step_ternary_colon_hit(scan: &mut TernaryColonScan<'_>) -> Option<bool> {
+fn step_ternary_colon_hit(idx: usize, scan: &mut TernaryColonScan<'_>) -> TernaryColonStep {
     if scan.nested > 0 {
         scan.nested -= 1;
-        return None;
+        return TernaryColonStep::Advance(idx + 1);
     }
     scan.colons += 1;
-    (scan.colons >= scan.required_colons).then_some(true)
+    if scan.colons >= scan.required_colons {
+        TernaryColonStep::Done(true)
+    } else {
+        TernaryColonStep::Advance(idx + 1)
+    }
 }
 
-fn is_ternary_colon_boundary(tokens: &[DartToken], idx: usize, stop_on_stmt_kw: bool) -> bool {
+fn is_ternary_colon_boundary(
+    tokens: &[DartToken],
+    idx: usize,
+    stop_on_stmt_kw: bool,
+    ctx: &TokenContext,
+) -> bool {
     let tok = &tokens[idx];
     let text = tok.text.as_str();
-    matches!(text, ";" | "," | "=>" | "=")
+    matches!(text, ";" | ",")
+        || (text == "=>" && ctx.switch_expr_arrows[idx])
         || (is_kw(tok, "when") && !is_dart_member_access(tokens, idx))
         || (stop_on_stmt_kw && is_case_body_boundary_kw(tok))
 }
@@ -928,6 +1120,7 @@ fn compute_dart_cognitive(
     spans: &[DartFunctionSpan],
     owner: usize,
     ternary_mask: &[bool],
+    ctx: &TokenContext,
 ) -> u32 {
     let span = &spans[owner];
     let simple_name = span
@@ -938,6 +1131,7 @@ fn compute_dart_cognitive(
         tokens,
         spans,
         ternary_mask,
+        ctx,
         owner,
         simple_name,
         complexity: 0,
@@ -999,6 +1193,7 @@ struct DartCognitiveAnalyzer<'a> {
     tokens: &'a [DartToken],
     spans: &'a [DartFunctionSpan],
     ternary_mask: &'a [bool],
+    ctx: &'a TokenContext,
     owner: usize,
     simple_name: Option<&'a str>,
     complexity: u32,
@@ -1132,12 +1327,12 @@ impl DartCognitiveAnalyzer<'_> {
         tracker: &mut DartBoolTracker,
     ) -> bool {
         match text {
-            "&&" => {
+            "&&" if !self.ctx.in_pattern[cursor] => {
                 self.complexity = self
                     .complexity
                     .saturating_add(tracker.track(DartBoolOp::And));
             }
-            "||" => {
+            "||" if !self.ctx.in_pattern[cursor] => {
                 self.complexity = self
                     .complexity
                     .saturating_add(tracker.track(DartBoolOp::Or));
@@ -1206,13 +1401,16 @@ impl DartCognitiveAnalyzer<'_> {
     }
 
     fn consume_ternary(&mut self, start: usize, to: usize, depth: u32) -> usize {
-        let Some(colon) = find_dart_ternary_colon(self.tokens, self.ternary_mask, start, to) else {
+        let Some(colon) =
+            find_dart_ternary_colon(self.tokens, self.ternary_mask, self.ctx, start, to)
+        else {
             return start;
         };
         if start < colon {
             self.analyze_span(start, colon, depth + 1);
         }
-        let alt_end = find_dart_ternary_alt_end(self.tokens, self.ternary_mask, colon + 1, to);
+        let alt_end =
+            find_dart_ternary_alt_end(self.tokens, self.ternary_mask, self.ctx, colon + 1, to);
         if colon + 1 < alt_end {
             self.analyze_span(colon + 1, alt_end, depth + 1);
         }
@@ -1358,40 +1556,85 @@ fn is_dart_continuation(next: Option<&DartToken>) -> bool {
     })
 }
 
+enum TernarySegmentEnd {
+    Colon(usize),
+    Boundary(usize),
+}
+
 fn find_dart_ternary_colon(
     tokens: &[DartToken],
     ternary_mask: &[bool],
+    ctx: &TokenContext,
     start: usize,
     to: usize,
 ) -> Option<usize> {
+    match scan_ternary_segment(tokens, ternary_mask, ctx, start, to) {
+        TernarySegmentEnd::Colon(idx) => Some(idx),
+        TernarySegmentEnd::Boundary(_) => None,
+    }
+}
+
+fn find_dart_ternary_alt_end(
+    tokens: &[DartToken],
+    ternary_mask: &[bool],
+    ctx: &TokenContext,
+    start: usize,
+    to: usize,
+) -> usize {
+    match scan_ternary_segment(tokens, ternary_mask, ctx, start, to) {
+        TernarySegmentEnd::Colon(idx) | TernarySegmentEnd::Boundary(idx) => idx,
+    }
+}
+
+fn scan_ternary_segment(
+    tokens: &[DartToken],
+    ternary_mask: &[bool],
+    ctx: &TokenContext,
+    start: usize,
+    to: usize,
+) -> TernarySegmentEnd {
     let mut depth = 0usize;
     let mut nested = 0usize;
     let mut idx = start;
     while idx < to {
         let text = tokens[idx].text.as_str();
-        if let Some(hit) = step_ternary_scan(ternary_mask[idx], idx, text, &mut depth, &mut nested)
+        if depth == 0
+            && text == "<"
+            && let Some(after) = match_expr_type_args(tokens, idx)
         {
-            return hit;
+            idx = after.min(to);
+            continue;
+        }
+        if let Some(end) = step_ternary_segment(
+            text,
+            ternary_mask[idx],
+            ctx.switch_expr_arrows[idx],
+            idx,
+            &mut depth,
+            &mut nested,
+        ) {
+            return end;
         }
         idx += 1;
     }
-    None
+    TernarySegmentEnd::Boundary(to)
 }
 
-fn step_ternary_scan(
-    is_ternary: bool,
-    idx: usize,
+fn step_ternary_segment(
     text: &str,
+    is_ternary: bool,
+    is_switch_arrow: bool,
+    idx: usize,
     depth: &mut usize,
     nested: &mut usize,
-) -> Option<Option<usize>> {
-    if matches!(text, "(" | "[" | "{") {
+) -> Option<TernarySegmentEnd> {
+    if is_open_delim(text) {
         *depth += 1;
         return None;
     }
-    if matches!(text, ")" | "]" | "}") {
+    if is_close_delim(text) {
         if *depth == 0 {
-            return Some(None);
+            return Some(TernarySegmentEnd::Boundary(idx));
         }
         *depth -= 1;
         return None;
@@ -1401,70 +1644,14 @@ fn step_ternary_scan(
     }
     if is_ternary {
         *nested += 1;
-    } else if text == ":" {
-        if *nested == 0 {
-            return Some(Some(idx));
-        }
-        *nested -= 1;
-    } else if matches!(text, ";" | "," | "=>") {
-        return Some(None);
-    }
-    None
-}
-
-fn find_dart_ternary_alt_end(
-    tokens: &[DartToken],
-    ternary_mask: &[bool],
-    start: usize,
-    to: usize,
-) -> usize {
-    let mut depth = 0usize;
-    let mut nested_ternary = 0usize;
-    let mut idx = start;
-    while idx < to {
-        if step_ternary_alt_end(
-            tokens[idx].text.as_str(),
-            ternary_mask[idx],
-            &mut depth,
-            &mut nested_ternary,
-        ) {
-            return idx;
-        }
-        idx += 1;
-    }
-    to
-}
-
-fn step_ternary_alt_end(
-    text: &str,
-    is_ternary: bool,
-    depth: &mut usize,
-    nested_ternary: &mut usize,
-) -> bool {
-    if is_open_delim(text) {
-        *depth += 1;
-        return false;
-    }
-    if is_close_delim(text) {
-        if *depth == 0 {
-            return true;
-        }
-        *depth -= 1;
-        return false;
-    }
-    if *depth > 0 {
-        return false;
-    }
-    if is_ternary {
-        *nested_ternary += 1;
-        return false;
+        return None;
     }
     if text == ":" {
-        if *nested_ternary == 0 {
-            return true;
+        if *nested == 0 {
+            return Some(TernarySegmentEnd::Colon(idx));
         }
-        *nested_ternary -= 1;
-        return false;
+        *nested -= 1;
+        return None;
     }
-    matches!(text, ";" | "," | "=>")
+    (matches!(text, ";" | ",") || is_switch_arrow).then_some(TernarySegmentEnd::Boundary(idx))
 }

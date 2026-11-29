@@ -858,3 +858,191 @@ int evaluate(Result r, bool flag) {
     let clean_model = lower("lib/clean.dart", clean).unwrap();
     assert!(clean_model.flagged_lines.is_empty());
 }
+
+#[test]
+fn dart_parser_accuracy_regressions_rc1_through_rc8() {
+    type DecisionCase<'a> = (&'a str, &'a str, &'a [(Option<&'a str>, u32)]);
+    let cases: &[DecisionCase<'_>] = &[
+        (
+            "lib/interp_decisions.dart",
+            "\
+String formatSummary(bool ok, int? count, List<int> items) {
+  final header = 'status: ${ok && count != null ? count : 0} (${count ?? -1})';
+  final nested = 'items: ${items.map((x) => x > 0 ? '$x' : '0').join(', ')}';
+  final simple = 'plain $ok $count';
+  return '$header $nested $simple';
+}
+class InterpolatedInit {
+  final String label;
+  InterpolatedInit(int? n) : label = 'v=${n ?? 0}' {
+    if (label.isNotEmpty) {
+      label.length;
+    }
+  }
+}
+",
+            &[
+                (Some("formatSummary"), 3),
+                (None, 1),
+                (Some("InterpolatedInit"), 1),
+            ],
+        ),
+        (
+            "lib/primary_ctors.dart",
+            "\
+class Rank._(int value) {
+  int doubled() => value * 2;
+}
+abstract class Pile() {
+  bool get isEmpty => true;
+}
+enum FlowerPaint() {
+  red,
+  blue;
+  String label() => name;
+}
+class CollisionDetection<T extends Object>({required T seed}) {
+  T current() => seed;
+}
+",
+            &[
+                (Some("doubled"), 0),
+                (Some("isEmpty"), 0),
+                (Some("label"), 0),
+                (Some("current"), 0),
+            ],
+        ),
+        (
+            "lib/logical_patterns.dart",
+            "\
+int classifySwitch(int x, bool a, bool b) {
+  switch (x) {
+    case 1 || 2 || 3:
+      return 1;
+    case >= 4 && <= 10 when a && b:
+      return 2;
+    default:
+      return 0;
+  }
+}
+int classifyExpr(int x, bool a, bool b) {
+  return switch (x) {
+    1 || 2 => 10,
+    >= 3 && <= 9 when a || b => 20,
+    _ => 0,
+  };
+}
+int classifyIfCase(int x, bool a, bool b) {
+  if (x case 1 || 2 when a && b) {
+    return 1;
+  }
+  if (x case (3 || 4)) {
+    return 2;
+  }
+  return 0;
+}
+",
+            &[
+                (Some("classifySwitch"), 3),
+                (Some("classifyExpr"), 3),
+                (Some("classifyIfCase"), 3),
+            ],
+        ),
+        (
+            "lib/new_ctors.dart",
+            "\
+class Node {
+  final int value;
+  new(int v) : value = v {
+    if (value > 0) {
+      value.toString();
+    }
+  }
+  new condition(int v, bool flag) : value = flag ? v : 0 {
+    if (value < 0) {
+      value.abs();
+    }
+  }
+}
+",
+            &[(Some("new"), 1), (Some("condition"), 1)],
+        ),
+        (
+            "lib/primary_ctor_body.dart",
+            "\
+class Component() {
+  final Object transform;
+  final Object color;
+  this
+      : transform = Transform2D(),
+        color = Color(0xFF000000) {
+    final helper = (int x) => x > 0 ? x : 0;
+    helper(1);
+  }
+  int render() => 1;
+}
+",
+            &[(None, 1), (Some("render"), 0)],
+        ),
+        (
+            "lib/ternary_generics_assign.dart",
+            "\
+Map<String, dynamic> buildMap(bool flag, Map<String, int> target, String k, int v) {
+  flag ? target[k] = v : target[k] = 0;
+  return flag ? <String, dynamic>{k: v} : <String, dynamic>{};
+}
+",
+            &[(Some("buildMap"), 2)],
+        ),
+        (
+            "lib/null_aware_elements.dart",
+            "\
+Map<String, Object> buildConfig(String? key, Object? val, bool flag, String? extra) {
+  return {
+    ?key: val ?? 'default',
+    'fixed': ?val,
+    if (flag) ?extra: 1 else ?key: 2,
+    for (final k in <String?>[key, extra]) ?k: 3,
+  };
+}
+",
+            &[(Some("buildConfig"), 3)],
+        ),
+    ];
+    for &(path, src, expected) in cases {
+        assert_fn_decisions(path, src, expected);
+    }
+
+    let ternary_arrow_src = "\
+int Function(int) pickHandler(bool fast, bool clamp) {
+  final fn = fast
+      ? (int x) => clamp ? (x > 0 ? x : 0) : x
+      : (int x) => x + 1;
+  return fn;
+}
+Map<String, int> Function(int) pickMap(bool flag) {
+  return flag ? (int x) => {'a': x} : (int x) => {'b': x};
+}
+";
+    let model = lower("lib/ternary_arrow.dart", ternary_arrow_src).unwrap();
+    let expected_spans: &[(Option<&str>, u32, u32, u32)] = &[
+        (Some("pickHandler"), 1, 6, 1),
+        (None, 3, 3, 2),
+        (None, 4, 4, 0),
+        (Some("pickMap"), 7, 9, 1),
+        (None, 8, 8, 0),
+        (None, 8, 8, 0),
+    ];
+    assert_eq!(model.functions.len(), expected_spans.len());
+    for (func, &(name, line, end_line, decisions)) in model.functions.iter().zip(expected_spans) {
+        assert_eq!(
+            (
+                func.name.as_deref(),
+                func.line,
+                func.end_line,
+                func.decision_points
+            ),
+            (name, line, end_line, decisions)
+        );
+    }
+}
