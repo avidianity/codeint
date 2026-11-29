@@ -12,7 +12,7 @@ use crate::{
     BoundaryFindingRow, BudgetFailure, CloneFamilyFinding, CloneGroupFinding,
     CognitiveComplexityFinding, Decimal, ErodedFunctionFinding, ExternalMetricFinding, Findings,
     FlaggedLineRow, HazardLineRow, ImportCycleFinding, ImportedDependencyRow, OrphanFileRow,
-    PerSourceSet, RatchetFailure, UnusedDependencyRow,
+    OversizedFileRow, PerSourceSet, RatchetFailure, UnusedDependencyRow,
 };
 
 pub struct BaseCommit {
@@ -158,6 +158,8 @@ pub(super) struct SourceSetChanges {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) orphan_files: Option<MetricChanges<OrphanFileRow>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) file_size: Option<MetricChanges<OversizedFileRow>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) hazards: Option<MetricChanges<HazardLineRow>>,
     #[serde(default, flatten)]
     pub(super) external_metrics: BTreeMap<String, ExternalMetricChanges>,
@@ -261,6 +263,9 @@ impl SourceSetChanges {
         }
         if let Some(item) = &self.orphan_files {
             summaries.push(item.summary(Metric::OrphanFiles.key(), "Orphan files"));
+        }
+        if let Some(item) = &self.file_size {
+            summaries.push(item.summary(Metric::FileSize.key(), "File size"));
         }
         if let Some(item) = &self.hazards {
             summaries.push(item.summary(Metric::Hazards.key(), "Hazards"));

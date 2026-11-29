@@ -912,6 +912,7 @@ const METRIC_PACKAGE_JSON: &str = r#"{
 "#;
 
 const METRIC_CODEINT_JSON: &str = r#"{
+  "file_size": { "max_source_lines": 40 },
   "boundaries": {
     "zones": {
       "ui": { "patterns": ["src/ui/**"] },
@@ -935,6 +936,7 @@ import { nested, nestedClean } from "./nested";
 import { total } from "./total";
 import { sum } from "./sum";
 import { covered, untested } from "./covered";
+import { size0 } from "./oversized";
 
 export const schema = z.string();
 export const banner = chalk.bold(merge({}, { title: "planted" }).title);
@@ -950,6 +952,7 @@ export const results = [
   sum([2]),
   covered(3),
   untested(4),
+  size0,
 ];
 "#;
 
@@ -1098,6 +1101,50 @@ export function untested(value: number): number {
 }
 ";
 
+const METRIC_OVERSIZED: &str = r"export const size0 = 0;
+export const size1 = 1;
+export const size2 = 2;
+export const size3 = 3;
+export const size4 = 4;
+export const size5 = 5;
+export const size6 = 6;
+export const size7 = 7;
+export const size8 = 8;
+export const size9 = 9;
+export const size10 = 10;
+export const size11 = 11;
+export const size12 = 12;
+export const size13 = 13;
+export const size14 = 14;
+export const size15 = 15;
+export const size16 = 16;
+export const size17 = 17;
+export const size18 = 18;
+export const size19 = 19;
+export const size20 = 20;
+export const size21 = 21;
+export const size22 = 22;
+export const size23 = 23;
+export const size24 = 24;
+export const size25 = 25;
+export const size26 = 26;
+export const size27 = 27;
+export const size28 = 28;
+export const size29 = 29;
+export const size30 = 30;
+export const size31 = 31;
+export const size32 = 32;
+export const size33 = 33;
+export const size34 = 34;
+export const size35 = 35;
+export const size36 = 36;
+export const size37 = 37;
+export const size38 = 38;
+export const size39 = 39;
+export const size40 = 40;
+export const size41 = 41;
+";
+
 const METRIC_FILES: &[(&str, &str)] = &[
     ("package.json", METRIC_PACKAGE_JSON),
     ("codeint.json", METRIC_CODEINT_JSON),
@@ -1113,6 +1160,7 @@ const METRIC_FILES: &[(&str, &str)] = &[
     ("src/total.ts", METRIC_TOTAL),
     ("src/sum.ts", METRIC_SUM),
     ("src/covered.ts", METRIC_COVERED),
+    ("src/oversized.ts", METRIC_OVERSIZED),
 ];
 
 const UNTESTED_LINES: (&str, u32, u32) = ("src/covered.ts", 5, 7);
@@ -1124,6 +1172,7 @@ const METRIC_PLANTS: &[(&str, &str)] = &[
     ("import_cycles", "src/cycle/first.ts src/cycle/second.ts"),
     ("boundaries", "src/ui/view.ts -> src/db/store.ts"),
     ("orphan_files", "src/orphan.ts"),
+    ("file_size", "src/oversized.ts"),
     ("test_gap", "src/covered.ts:5"),
     ("unused_dependencies", "left-pad"),
     ("unlisted_dependencies", "lodash"),
@@ -1176,7 +1225,7 @@ fn metric_finding_identity(metric: &str, finding: &Value) -> String {
             finding["importer"].as_str().unwrap_or_default(),
             finding["target"].as_str().unwrap_or_default()
         ),
-        "orphan_files" => finding["path"].as_str().unwrap_or_default().to_owned(),
+        "orphan_files" | "file_size" => finding["path"].as_str().unwrap_or_default().to_owned(),
         "unused_dependencies" | "unlisted_dependencies" | "dev_in_production_dependencies" => {
             finding["dependency"]
                 .as_str()

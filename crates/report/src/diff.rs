@@ -243,6 +243,10 @@ impl DiffReport {
                             .orphan_files
                             .as_ref()
                             .map_or(&[], |orphans| orphans.new.listed.as_slice()),
+                        file_size: changes
+                            .file_size
+                            .as_ref()
+                            .map_or(&[], |file_size| file_size.new.listed.as_slice()),
                         test_gap: &[],
                         hazards: changes
                             .hazards

@@ -3,7 +3,8 @@ use std::collections::{BTreeMap, HashSet};
 use codeint_config::{Codeowners, FindingAnchor};
 use codeint_metrics::{
     BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, ErodedFunction, FlaggedLineFinding,
-    Fragment, HazardLineFinding, ImportCycle, OrphanFileFinding, TestGapFinding, UnresolvedImport,
+    Fragment, HazardLineFinding, ImportCycle, OrphanFileFinding, OversizedFile, TestGapFinding,
+    UnresolvedImport,
 };
 use codeint_model::{ExternalFinding, RepoPath, SkippedFile};
 use serde::{Deserialize, Serialize};
@@ -146,6 +147,13 @@ crate_structs! {
         end_line: Option<u32>,
         message: String,
     }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct OversizedFileRow {
+        path: String,
+        source_lines: u32,
+        excess_lines: u32,
+    }
 }
 
 crate_structs! {
@@ -192,6 +200,7 @@ impl_finding_kind!(
     UnusedDependencyRow,
     ImportedDependencyRow,
     OrphanFileRow,
+    OversizedFileRow,
     TestGapFindingRow,
     HazardLineRow,
 );
@@ -246,6 +255,7 @@ impl_single_path_owner!(UnresolvedImportRow, importer);
 impl_single_path_owner!(ExternalMetricFinding, path);
 impl_single_path_owner!(BoundaryFindingRow, importer);
 impl_single_path_owner!(OrphanFileRow, path);
+impl_single_path_owner!(OversizedFileRow, path);
 impl_single_path_owner!(TestGapFindingRow, path);
 impl_single_path_owner!(HazardLineRow, path);
 
@@ -482,6 +492,21 @@ impl From<&OrphanFileFinding> for OrphanFileRow {
             kind: kind.key().to_owned(),
             test_importers: repo_path_strings(test_importers),
             message: message.clone(),
+            owners: Vec::new(),
+            anchor,
+        }
+    }
+}
+
+impl From<&OversizedFile> for OversizedFileRow {
+    fn from(finding: &OversizedFile) -> OversizedFileRow {
+        let (id, path, anchor) =
+            single_path_id_and_anchor(finding.id, finding.context, &finding.path);
+        OversizedFileRow {
+            id,
+            path,
+            source_lines: finding.source_lines,
+            excess_lines: finding.excess_lines,
             owners: Vec::new(),
             anchor,
         }

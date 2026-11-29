@@ -27,7 +27,7 @@ pub(super) fn render(report: &TrendReport) -> String {
 }
 
 fn source_set_trend_table(name: &str, rows: &[TrendRow]) -> String {
-    let (show_cycles, show_hazards, external_keys) = TrendReport::column_flags(rows);
+    let columns = TrendReport::columns(rows);
     let mut headers: Vec<&str> = vec![
         "Commit",
         "Date",
@@ -38,28 +38,17 @@ fn source_set_trend_table(name: &str, rows: &[TrendRow]) -> String {
         "Verbosity",
     ];
     let mut right_align = vec![false, false, true, true, true, true, true];
-    if show_cycles {
-        headers.push("Cycles");
+    for (header, _) in columns.optional_headers() {
+        headers.push(header);
         right_align.push(true);
     }
-    if show_hazards {
-        headers.push("Hazards");
-        right_align.push(true);
-    }
-    for key in &external_keys {
+    for key in &columns.external_keys {
         headers.push(key.as_str());
         right_align.push(true);
     }
     let table_rows: Vec<Vec<String>> = rows
         .iter()
-        .map(|row| {
-            row.metric_cells(
-                short_hash(&row.commit).to_owned(),
-                show_cycles,
-                show_hazards,
-                &external_keys,
-            )
-        })
+        .map(|row| row.metric_cells(short_hash(&row.commit).to_owned(), &columns))
         .collect();
     let mut lines = vec![name.to_owned()];
     lines.extend(align_table(&headers, &table_rows, &right_align));

@@ -76,6 +76,10 @@
       "$ref": "#/$defs/DuplicationConfigFile",
       "description": "Settings for Duplication detection, including opt-in shingle-based near-clone detection. Exact Clone groups remain the default when omitted."
     },
+    "file_size": {
+      "$ref": "#/$defs/FileSizeConfigFile",
+      "description": "Settings for the File size Metric. Codeint measures File size only when max_source_lines is set."
+    },
     "entry_points": {
       "type": "array",
       "items": {
@@ -284,6 +288,13 @@
           "description": "The highest Test gap ratio, from 0 to 1. Applies to the Production Source set only.",
           "minimum": 0,
           "maximum": 1
+        },
+        "file_size": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest File size ratio, from 0 to 1. Applies to the Production Source set only.",
+          "minimum": 0,
+          "maximum": 1
         }
       },
       "additionalProperties": {
@@ -414,6 +425,10 @@
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Orphan files in the Production Source set."
         },
+        "file_size": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of File size in the Production Source set."
+        },
         "hazards": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Hazards in every Source set."
@@ -511,6 +526,10 @@
         "orphan_files": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Orphan files. Applies to the Production Source set only."
+        },
+        "file_size": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of File size. Applies to the Production Source set only."
         }
       },
       "additionalProperties": {
@@ -793,6 +812,19 @@
           "description": "Minimum Jaccard shingle similarity in (0, 1] required for two blocks to match as a near-clone; 0.85 by default.",
           "maximum": 1,
           "exclusiveMinimum": 0
+        }
+      }
+    },
+    "FileSizeConfigFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_source_lines": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1,
+          "description": "The File size limit: the most source lines one Production file may hold before its further lines count toward File size, from 1 to 1000000. File size is not measured when omitted.",
+          "maximum": 1000000
         }
       }
     },

@@ -545,7 +545,7 @@ A Regression is a Metric that got worse from the merge-base to the head side by 
 - A ratio rise over 0.01 is a Regression.
   codeint compares the ratios as the report shows them, rounded to four decimal places, so a rise of exactly 0.01 passes when the numerator does not rise.
 - Any numerator rise (rounded to four decimal places) is a Regression (`numerator_rise`), even when no new Finding identifier appeared.
-  The numerator is `eroded_function_mass`, `complex_cognitive_complexity`, `clone_lines`, `verbose_lines`, `modules_in_import_cycles`, `boundary_findings`, `orphan_files`, `hazard_lines`, `unused`, `unlisted`, or `dev_in_production`.
+  The numerator is `eroded_function_mass`, `complex_cognitive_complexity`, `clone_lines`, `verbose_lines`, `modules_in_import_cycles`, `boundary_findings`, `orphan_files`, `excess_lines`, `hazard_lines`, `unused`, `unlisted`, or `dev_in_production`.
   A Finding that only moves to another file, so the numerator stays the same, is not a Regression under `numerator_rise`.
 - When `regression_limits.per_file` is `true` (`false` by default), `codeint diff` also compares file-level Metric numerators and Findings for every modified file.
   If any individual modified file worsens, `codeint diff` reports a per-file Regression naming that file, Metric, base value, and head value even when another file shrank enough to keep the repository total flat or lower.
@@ -1202,6 +1202,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `budgets.production.orphan_files` | number from 0 to 1 | The highest Orphan files ratio in the Production Source set; setting `orphan_files` under any other Source set stops the run with exit code 2 |
 | `budgets.{source_set}.hazards` | number from 0 to 1 | The highest Hazards ratio in this Source set; passes when Hazards is absent; see [Hazards](#hazards) |
 | `budgets.production.test_gap` | number from 0 to 1 | The highest Test gap ratio in the Production Source set; setting `test_gap` under any other Source set stops the run with exit code 2 |
+| `budgets.production.file_size` | number from 0 to 1 | The highest File size ratio in the Production Source set; setting `file_size` under any other Source set stops the run with exit code 2; see [File size](#file-size) |
 | `budgets.{dependency_metric}` | number from 0 to 1 | The highest ratio of this Dependency hygiene Metric across workspace packages |
 | `new_file_budgets` | object | The Budgets enforced across newly added files in `codeint diff`, per Source set; see [New-file Budgets](#new-file-budgets) |
 | `new_file_budgets.{source_set}` | object | The new-file Budgets of this Source set; empty by default |
@@ -1210,6 +1211,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `new_file_budgets.production.orphan_files` | number from 0 to 1 | The highest Orphan files ratio across newly added Production files; setting `orphan_files` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.{source_set}.hazards` | number from 0 to 1 | The highest Hazards ratio across newly added files in this Source set; passes when Hazards is absent; see [Hazards](#hazards) |
 | `new_file_budgets.production.test_gap` | number from 0 to 1 | The highest Test gap ratio across newly added Production files; setting `test_gap` under any other Source set stops the run with exit code 2 |
+| `new_file_budgets.production.file_size` | number from 0 to 1 | The highest File size ratio across newly added Production files; setting `file_size` under any other Source set stops the run with exit code 2 |
 | `regression_limits` | object | How much each Metric may get worse in `codeint diff`; see [Regression limits](#regression-limits) |
 | `regression_limits.per_file` | boolean | When `true`, `codeint diff` compares file-level Metric numerators and Findings for every modified file and fails if any modified file worsens; `false` by default |
 | `regression_limits.{metric}` | object | The Regression limit of this Metric in every Source set |
@@ -1237,6 +1239,12 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `regression_limits.production.orphan_files` | object | The Regression limit of Orphan files in the Production Source set; setting `orphan_files` under any other Source set stops the run with exit code 2 |
 | `regression_limits.production.orphan_files.ratio_rise` | number from 0 to 1 | The highest Orphan files ratio rise that passes |
 | `regression_limits.production.orphan_files.new_findings` | string | When new Orphan files Findings or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
+| `regression_limits.file_size` | object | The Regression limit of File size in the Production Source set; see [File size](#file-size) |
+| `regression_limits.file_size.ratio_rise` | number from 0 to 1 | The highest File size ratio rise that passes; `0.01` by default |
+| `regression_limits.file_size.new_findings` | string | When new Oversized files or a numerator rise are a Regression: `any_new_finding`, `numerator_rise` (default), or `never` |
+| `regression_limits.production.file_size` | object | The Regression limit of File size in the Production Source set; setting `file_size` under any other Source set stops the run with exit code 2 |
+| `regression_limits.production.file_size.ratio_rise` | number from 0 to 1 | The highest File size ratio rise that passes |
+| `regression_limits.production.file_size.new_findings` | string | When new Oversized files or a numerator rise are a Regression: `any_new_finding`, `numerator_rise` (default), or `never` |
 | `regression_limits.{source_set}.hazards` | object | The Regression limit of Hazards in this Source set; see [Hazards](#hazards) |
 | `regression_limits.{source_set}.hazards.ratio_rise` | number from 0 to 1 | The highest Hazards ratio rise that passes in this Source set |
 | `regression_limits.{source_set}.hazards.new_findings` | string | When new Hazards Findings or a numerator rise are a Regression in this Source set: `any_new_finding` (default), `numerator_rise`, or `never` |
@@ -1270,6 +1278,8 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `duplication` | object | Settings for Duplication detection, including opt-in shingle-based near-clone detection; see [Duplication](#duplication) |
 | `duplication.near_clones` | boolean | When `true`, detect near-duplicate code blocks using shingle similarity in addition to exact Clone groups; `false` by default |
 | `duplication.min_similarity` | number in (0, 1] | Minimum Jaccard shingle similarity required for two blocks to match as a near-clone; `0.85` by default |
+| `file_size` | object | Settings for the File size Metric; File size is measured only when `max_source_lines` is set; see [File size](#file-size) |
+| `file_size.max_source_lines` | integer from 1 to 1000000 | The File size limit: the most source lines one Production file may hold before its further lines count toward File size; unset by default |
 | `entry_points` | list of strings | Globs of repository-relative paths treated as additional Production entry points for Orphan files detection, including overriding the Orphan files exclusion (not `dev_in_production_dependencies`) for matching Tooling files; empty by default |
 | `coverage_reports` | list of strings | Paths relative to the repository root of LCOV or Cobertura XML Coverage reports used to measure Test gap; empty by default; see [Test gap](#test-gap) |
 | `dialects` | object | Per-language Dialect mappings keyed by Language plugin name (such as `dialects.sql`), where each entry lists a `dialect` accepted by that plugin's `known-dialects` export (for `sql`: `postgresql`, `mysql`, `sqlite`, or `duckdb`; unconfigured SQL files use generic SQL) and `include` globs of repository-relative folders or files; empty by default; see [SQL](#sql) |
@@ -1294,7 +1304,7 @@ codeint check
 ```
 
 ```text stderr
-codeint: codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, duplication, entry_points, coverage_reports, dialects, hazards, framework_profiles, packages, ratchet
+codeint: codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, duplication, file_size, entry_points, coverage_reports, dialects, hazards, framework_profiles, packages, ratchet
 Remove the key, or correct its spelling to one of the allowed keys.
 ```
 
@@ -1389,6 +1399,8 @@ When no measured language has imports, those repository totals are absent and Bu
 For Hazards, repository totals and Budgets count only languages whose Language plugin defines Hazard line rules; when Hazards is absent, a Hazards Budget passes.
 `budgets.production.orphan_files` applies to the Production Source set only; setting `orphan_files` under `budgets.test`, `budgets.generated`, or `budgets.vendored` stops the run with exit code 2 and names the key.
 `budgets.production.test_gap` applies to the Production Source set only; setting `test_gap` under `budgets.test`, `budgets.generated`, or `budgets.vendored` stops the run with exit code 2 and names the key.
+`budgets.production.file_size` applies to the Production Source set only; setting `file_size` under `budgets.test`, `budgets.generated`, or `budgets.vendored` stops the run with exit code 2 and names the key.
+Without `file_size.max_source_lines`, a File size Budget stops the run with exit code 2 and names both keys, because File size measures nothing without a limit.
 When `budgets.production.test_gap` is set and Test gap is absent (no Coverage report applies), codeint stops the run with exit code 2 and reports that the Budget needs a Coverage report; with no Test gap Budget, an absent Test gap changes no exit code.
 codeint compares each Budget with the ratio as the report shows it, rounded to four decimal places, so a ratio equal to its Budget passes.
 
@@ -1744,6 +1756,82 @@ Near-clone mode honors the same `import-or-export`, minimum token, and minimum d
   "duplication": {
     "near_clones": true,
     "min_similarity": 0.85
+  }
+}
+```
+
+```sh exit=0
+codeint check
+```
+
+### File size
+
+**File size** (`file_size`) is the share of Production source lines that lie beyond the File size limit in their file ([ADR 0041](./adr/0041-file-size-metric.md)).
+Ratio Metrics such as Erosion improve when a change splits complex functions into many small ones, even when the file nearly doubles; File size catches that growth.
+Set the File size limit with `file_size.max_source_lines`, an integer from 1 to 1000000.
+codeint measures File size only when that key is set, so without it reports, diffs, Budgets, the Baseline, and the Ratchet stay unchanged.
+A File size Budget, new-file Budget, or Regression limit, or `--budget production.file_size`, without that key stops the run with exit code 2 and names both keys.
+
+Each Production file adds its excess lines: its source lines minus the File size limit, or 0 when the file is at or below the limit.
+`excess_lines` is the sum of excess lines over all Production files, and the ratio is `excess_lines` divided by all Production source lines.
+A file one line over the limit adds one excess line, so crossing the limit never counts the whole file at once.
+Each file with excess lines is one Oversized file Finding, listed largest excess first, with its `path`, `source_lines`, and `excess_lines`.
+The `id` of an Oversized file depends on its path only, so a growing file keeps its `id` and a Baseline entry stays matched.
+
+File size covers the Production Source set only.
+`budgets.production.file_size` and `new_file_budgets.production.file_size` set its Budgets, and `file_size` under any other Source set stops the run with exit code 2.
+In `codeint diff`, File size fails on a direct numerator rise by default (`new_findings: "numerator_rise"`), so a Production file that gains excess lines fails even when every ratio Metric improves.
+With `regression_limits.per_file: true`, `codeint diff` also fails when one modified file gains excess lines while another file shrinks.
+To adopt File size in a repository that already holds Oversized files, run `codeint baseline update` after you add the key, or start with a loose Budget.
+In a workspace, each package under `packages` carries its own `file_size` object with `ratio`, `excess_lines`, and `source_lines`, and the package values add up to the Source set.
+`codeint diff` lists new and resolved Oversized files under `file_size`, and `codeint trend` adds a File size column whenever a measured commit has a File size limit.
+SARIF output holds one `file_size` result for each Oversized file, at line 1 of the file.
+
+```json codeint.json
+{
+  "file_size": {
+    "max_source_lines": 10
+  },
+  "budgets": {
+    "production": {
+      "file_size": 0
+    }
+  }
+}
+```
+
+```sh exit=1
+codeint check
+```
+
+```text stderr
+codeint: the production file_size ratio 0.2308 is over its Budget 0
+```
+
+To hold new files to the File size limit and tune the Regression limits, set the keys in one configuration file:
+
+```json codeint.json
+{
+  "file_size": {
+    "max_source_lines": 1000
+  },
+  "new_file_budgets": {
+    "production": {
+      "file_size": 0
+    }
+  },
+  "regression_limits": {
+    "per_file": true,
+    "file_size": {
+      "ratio_rise": 0.01,
+      "new_findings": "numerator_rise"
+    },
+    "production": {
+      "file_size": {
+        "ratio_rise": 0,
+        "new_findings": "numerator_rise"
+      }
+    }
   }
 }
 ```
@@ -2307,9 +2395,9 @@ Each Metric object has these fields:
 - `metric_version`: positive integer Metric version identifying the calculation rules of this Metric (`codeint diff` includes `metric_version` on each Metric change object, and `codeint trend` includes a top-level `metric_versions` map).
 - `reference_range`: either an object with `low`, `high`, and `source`, or a string that says why no Reference range is shown.
   The top-level Source sets show a Reference range only when one Language plugin measured every file; a section under `languages` always shows its own plugin's ranges.
-  `test_gap` and `hazards` have no published Reference range.
+  `test_gap`, `file_size`, and `hazards` have no published Reference range.
 - The counts behind the ratio:
-  `eroded_function_mass` and `total_function_mass` for Erosion, `complex_cognitive_complexity` and `total_cognitive_complexity` for Cognitive complexity, `untested_function_mass` and `total_function_mass` for Test gap, `clone_lines` for Duplication, `verbose_lines` for Verbosity, `hazard_lines` and `source_lines` for Hazards, and `modules_in_import_cycles` and `modules` for Import cycles.
+  `eroded_function_mass` and `total_function_mass` for Erosion, `complex_cognitive_complexity` and `total_cognitive_complexity` for Cognitive complexity, `untested_function_mass` and `total_function_mass` for Test gap, `clone_lines` for Duplication, `verbose_lines` for Verbosity, `hazard_lines` and `source_lines` for Hazards, `excess_lines` and `source_lines` for File size, and `modules_in_import_cycles` and `modules` for Import cycles.
   Duplication and Verbosity divide by the `source_lines` of the Source set; Hazards divides by the `source_lines` of languages with Hazard line rules in that Source set.
   Verbosity reports both `verbose_lines` and `flagged_lines`, equal to the distinct Flagged lines in that Source set (independent of Duplication, [ADR 0024](./adr/0024-verbosity-decoupling.md)).
 - The Findings, worst first:
@@ -2536,6 +2624,7 @@ The tool lists one rule per Metric, and each result names its Metric in `ruleId`
 | `erosion` | An eroded function | The line where the function starts |
 | `cognitive_complexity` | A function with cognitive complexity over 15 | The line where the function starts |
 | `test_gap` | An untested or partly tested Production function | The line where the function starts; the message names the Function mass and the untested share (omitted when Test gap is absent) |
+| `file_size` | An Oversized file | Line 1 of the file; the message names its source lines, its excess lines, and the File size limit (omitted when File size is absent) |
 | `duplication` | A Clone group or Clone family | The first fragment or canonical location, from its start line to its end line; the other fragments or locations are related locations |
 | `verbosity` | A Flagged line | The line; the message names the Flagged-line rule |
 | `<hazard-rule>` | A Hazard line | The line; one SARIF rule per matched Hazard line rule name; the message is `Hazard line: rule <rule>.` and never prints source text |

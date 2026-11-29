@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 use std::path::PathBuf;
 
 use codeint_model::{Metric, RepoPath, SourceSet};
@@ -70,6 +71,11 @@ impl Default for DuplicationConfig {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FileSizeConfig {
+    pub max_source_lines: Option<NonZeroU32>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PluginLimits {
     pub memory_mb: u64,
@@ -104,6 +110,7 @@ pub struct Configuration {
     pub boundaries: Option<Boundaries>,
     pub dependencies: DependenciesConfig,
     pub duplication: DuplicationConfig,
+    pub file_size: FileSizeConfig,
     pub entry_points: EntryPoints,
     pub coverage_reports: Vec<String>,
     pub dialects: BTreeMap<String, DialectRules>,

@@ -2,7 +2,8 @@ import 'package:codeint/codeint.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('CheckReport parses all 12 built-in metrics, diagnostics, and custom metrics',
+  test(
+      'CheckReport parses all 12 built-in metrics, diagnostics, and custom metrics',
       () {
     final report = CheckReport.fromJson(<String, Object?>{
       'files': 10,
@@ -198,44 +199,36 @@ void main() {
     );
   });
 
-  test('DiffReport and TrendReport parse custom external metrics and clone families',
+  test(
+      'DiffReport and TrendReport parse custom external metrics and clone families',
       () {
-    final diff = DiffReport.fromJson(<String, Object?>{
-      'base': <String, Object?>{'ref': 'main', 'merge_base': 'abc123'},
-      'head': <String, Object?>{'ref': 'feat', 'commit': 'def456'},
-      'source_sets': <String, Object?>{
-        'production': <String, Object?>{
-          'erosion': _emptyChangeJson(2),
-          'cognitive_complexity': _emptyChangeJson(1),
-          'duplication': <String, Object?>{
-            ..._emptyChangeJson(2),
-            'clone_families': <String, Object?>{
-              'new': <Object?>[
+    final diff = DiffReport.fromJson(_productionDiffJson(<String, Object?>{
+      'duplication': <String, Object?>{
+        ..._emptyChangeJson(2),
+        'clone_families': <String, Object?>{
+          'new': <Object?>[
+            <String, Object?>{
+              'id': 'cf-1',
+              'duplicated_lines': 12,
+              'clone_group_ids': const <String>['cg-1'],
+              'locations': <Object?>[
                 <String, Object?>{
-                  'id': 'cf-1',
-                  'duplicated_lines': 12,
-                  'clone_group_ids': const <String>['cg-1'],
-                  'locations': <Object?>[
-                    <String, Object?>{
-                      'path': 'lib/a.dart',
-                      'start_line': 1,
-                      'end_line': 12,
-                    },
-                  ],
+                  'path': 'lib/a.dart',
+                  'start_line': 1,
+                  'end_line': 12,
                 },
               ],
-              'new_left_out': 2,
-              'resolved': const <Object?>[],
-              'resolved_left_out': 1,
-              'unchanged': 3,
-              'unlisted_clone_family_group_ids': const <String>['cg-9'],
             },
-          },
-          'verbosity': _emptyChangeJson(1),
-          'custom_plugin_metric': _emptyChangeJson(1),
+          ],
+          'new_left_out': 2,
+          'resolved': const <Object?>[],
+          'resolved_left_out': 1,
+          'unchanged': 3,
+          'unlisted_clone_family_group_ids': const <String>['cg-9'],
         },
       },
-    });
+      'custom_plugin_metric': _emptyChangeJson(1),
+    }));
 
     final prodChanges = diff.sourceSets['production']!;
     expect(diff.head.commit, equals('def456'));
@@ -252,27 +245,97 @@ void main() {
       isTrue,
     );
 
-    final trend = TrendReport.fromJson(<String, Object?>{
-      'commits': 1,
-      'source_sets': <String, Object?>{
-        'production': <Object?>[
-          <String, Object?>{
-            'commit': 'abc123',
-            'committed_on': '2026-11-28',
-            'files': 5,
-            'erosion': 0.0,
-            'cognitive_complexity': 0.0,
-            'duplication': 0.0,
-            'verbosity': 0.0,
-            'custom_plugin_metric': 0.12,
-          },
-        ],
-      },
-    });
+    final trend = TrendReport.fromJson(
+      _productionTrendJson(<String, Object?>{'custom_plugin_metric': 0.12}),
+    );
     expect(
-      trend.sourceSets['production']!.single.externalMetrics['custom_plugin_metric'],
+      trend.sourceSets['production']!.single
+          .externalMetrics['custom_plugin_metric'],
       equals(0.12),
     );
+  });
+  test('File size parses as a typed built-in Metric in check, diff, and trend',
+      () {
+    final oversized = <String, Object?>{
+      'id': 'bf14ac90f9c8c75e',
+      'path': 'lib/growing.dart',
+      'source_lines': 1248,
+      'excess_lines': 448,
+    };
+    final check = CheckReport.fromJson(<String, Object?>{
+      'files': 1,
+      'source_lines': 1248,
+      'source_sets': <String, Object?>{
+        'production': <String, Object?>{
+          'files': 1,
+          'source_lines': 1248,
+          'file_size': <String, Object?>{
+            'ratio': 0.359,
+            'metric_version': 1,
+            'reference_range': 'no published Reference range',
+            'max_source_lines': 800,
+            'excess_lines': 448,
+            'source_lines': 1248,
+            'findings': <Object?>[oversized],
+          },
+          'packages': <Object?>[
+            <String, Object?>{
+              'path': 'packages/api',
+              'files': 1,
+              'source_lines': 1248,
+              'erosion': <String, Object?>{
+                'ratio': 0.0,
+                'eroded_function_mass': 0.0,
+                'total_function_mass': 0.0,
+              },
+              'cognitive_complexity': <String, Object?>{
+                'ratio': 0.0,
+                'complex_cognitive_complexity': 0,
+                'total_cognitive_complexity': 0,
+              },
+              'duplication': <String, Object?>{'ratio': 0.0, 'clone_lines': 0},
+              'verbosity': <String, Object?>{'ratio': 0.0, 'verbose_lines': 0},
+              'file_size': <String, Object?>{
+                'ratio': 0.359,
+                'excess_lines': 448,
+                'source_lines': 1248,
+              },
+            },
+          ],
+        },
+      },
+    });
+    final production = check.sourceSets['production']!;
+    final fileSize = production.fileSize!;
+    expect(fileSize.ratio, equals(0.359));
+    expect(fileSize.maxSourceLines, equals(800));
+    expect(fileSize.excessLines, equals(448));
+    expect(fileSize.sourceLines, equals(1248));
+    expect(fileSize.findings.single.path, equals('lib/growing.dart'));
+    expect(fileSize.findings.single.sourceLines, equals(1248));
+    expect(fileSize.findings.single.excessLines, equals(448));
+    expect(production.externalMetrics.containsKey('file_size'), isFalse);
+    final package = production.packages.single.fileSize!;
+    expect(package.excessLines, equals(448));
+    expect(package.sourceLines, equals(1248));
+
+    final diff = DiffReport.fromJson(_productionDiffJson(<String, Object?>{
+      'file_size': <String, Object?>{
+        ..._emptyChangeJson(1),
+        'head_ratio': 0.359,
+        'new': <Object?>[oversized],
+      },
+    }));
+    final changes = diff.sourceSets['production']!;
+    expect(changes.fileSize!.added.single.excessLines, equals(448));
+    expect(changes.externalMetrics.containsKey('file_size'), isFalse);
+
+    final trend = TrendReport.fromJson(
+      _productionTrendJson(<String, Object?>{'file_size': 0.359}),
+    );
+    final row = trend.sourceSets['production']!.single;
+    expect(row.fileSize, equals(0.359));
+    expect(row.externalMetrics.containsKey('file_size'), isFalse);
   });
 }
 
@@ -283,4 +346,38 @@ Map<String, Object?> _emptyChangeJson(int metricVersion) => <String, Object?>{
       'new': const <Object?>[],
       'resolved': const <Object?>[],
       'unchanged': 0,
+    };
+
+Map<String, Object?> _productionDiffJson(Map<String, Object?> changes) =>
+    <String, Object?>{
+      'base': <String, Object?>{'ref': 'main', 'merge_base': 'abc123'},
+      'head': <String, Object?>{'ref': 'feat', 'commit': 'def456'},
+      'source_sets': <String, Object?>{
+        'production': <String, Object?>{
+          'erosion': _emptyChangeJson(2),
+          'cognitive_complexity': _emptyChangeJson(1),
+          'duplication': _emptyChangeJson(2),
+          'verbosity': _emptyChangeJson(1),
+          ...changes,
+        },
+      },
+    };
+
+Map<String, Object?> _productionTrendJson(Map<String, Object?> metrics) =>
+    <String, Object?>{
+      'commits': 1,
+      'source_sets': <String, Object?>{
+        'production': <Object?>[
+          <String, Object?>{
+            'commit': 'abc123',
+            'committed_on': '2026-11-29',
+            'files': 1,
+            'erosion': 0.0,
+            'cognitive_complexity': 0.0,
+            'duplication': 0.0,
+            'verbosity': 0.0,
+            ...metrics,
+          },
+        ],
+      },
     };

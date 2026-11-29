@@ -43,5 +43,5 @@ test("CommonJS require exports all 19 operations, CodeintError, and resolveBinar
   const manifest = await api.schema();
   assert.equal(manifest.name, "codeint");
   assert.ok(Array.isArray(manifest.metrics));
-  assert.equal(manifest.metrics.length, 11);
+  assert.equal(manifest.metrics.length, 12);
 });
