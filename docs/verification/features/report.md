@@ -23,6 +23,8 @@ docs/verification/verify.sh doctor "$RUN_DIR"
 | `check_to_text_all` | Saved `check` JSON re-rendered with `--format text --all` | `0` | Standard output matches `codeint check --all --format text` concise monochrome output without ANSI escapes |
 | `diff_to_toon` | Saved `diff` JSON re-rendered with `--format toon` | `0` | Standard output contains non-empty TOON diff report |
 | `diff_to_json` | Saved `diff` JSON re-rendered with `--format json` | `0` | Valid JSON diff payload matching the saved report |
+| `diff_check_run_preview` | Saved `diff` JSON rendered with `--check-run` inside the Git repo | `0` | Valid JSON array of Checks API requests with `POST` body, `codeint` name, and changed-line annotations |
+| `publish_missing_token` | Saved `diff` JSON with `--publish-check-run` and no `GITHUB_TOKEN`/`GH_TOKEN` | `2` | Standard error requires `GITHUB_TOKEN` or `GH_TOKEN` without making a network call |
 | `missing_input` | Input file that does not exist | `2` | Standard error reports the unreadable file |
 | `malformed_json` | Input file holding invalid JSON | `2` | Standard error reports invalid JSON |
 | `unsupported_schema` | Input file with `{"schema_version": 999}` | `2` | Standard error rejects the unsupported schema version |

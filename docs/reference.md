@@ -35,7 +35,7 @@ It also holds a `plugins` folder with four Wasm Plugin files built from the test
 | `guard` | Show the architectural boundary zone, allowed and denied target zones, `public_files` constraints, allowed importers, and external-package rules for a file path; see [`codeint guard`](#codeint-guard) |
 | `schema` | Print a machine-readable capability manifest of CLI commands, flags, built-in Metrics, output formats, MCP tools, and exit codes; see [`codeint schema`](#codeint-schema) |
 | `config` | Inspect the effective active configuration and where each setting came from; see [`codeint config`](#codeint-config) |
-| `report` | Re-render a saved `check` or `diff` JSON report into another format without re-running analysis; see [`codeint report`](#codeint-report) |
+| `report` | Re-render a saved `check` or `diff` JSON report into another format or publish a GitHub Checks API check run without re-running analysis; see [`codeint report`](#codeint-report) |
 | `doctor` | Run read-only diagnostics on the configuration file, Git repository status, detected languages, Workspace packages, and external Wasm Plugins; see [`codeint doctor`](#codeint-doctor) |
 | `agent` | Inspect and configure codeint MCP integration for local coding agents; see [`codeint agent`](#codeint-agent) |
 | `plugin` | Check an external Wasm Plugin against the codeint Plugin contract; see [`codeint plugin`](#codeint-plugin) |
@@ -841,12 +841,22 @@ codeint config --resolved --format json --budget production.erosion=0.25 --sourc
 | `--output <FILE>` | Write the report to this file instead of standard output |
 | `--all` | List every Finding in text output instead of capping at 5 per Metric (and include passing Workspace packages on `check` and resolved Findings on `diff`) |
 | `--format <FORMAT>` | The format of the report: `toon`, the default, `text`, `json`, `sarif`, or `markdown`; overrides `format` in the configuration file |
+| `--check-run` | Render GitHub Checks API check run requests as JSON without calling the network |
+| `--publish-check-run` | Publish a GitHub Checks API check run using `GITHUB_TOKEN` or `GH_TOKEN` from the environment |
+| `--check-run-base <REF>` | Base Git ref used to find changed lines for check run annotations (defaults to the saved diff report's `base.merge_base` or `origin/$GITHUB_BASE_REF`) |
+| `--check-run-head-sha <SHA>` | Commit SHA or Git ref to attach the check run to (defaults to `GITHUB_SHA`, the diff report's head commit, or `HEAD`) |
+| `--check-run-name <NAME>` | Name of the GitHub check run (`codeint` by default) |
+| `--check-run-conclusion <MODE>` | Check run conclusion when Findings or gate failures exist: `auto` (the default: `neutral` for Findings with passing gates, `failure` when a gate fails), `neutral`, or `failure`; clean runs always conclude `success` |
+| `--check-run-limit <COUNT>` | Maximum total line annotations across all 50-annotation Checks API requests (`250` by default); overflow Findings appear in the summary |
+| `--check-run-repo <REPO>` | GitHub repository (`owner/repo`) for `--publish-check-run` (defaults to `GITHUB_REPOSITORY`) |
 | `-h, --help` | Print the help of `codeint report` |
 
-`codeint report` re-renders a saved `codeint check --format json` or `codeint diff --format json` payload into another format without re-running analysis.
+`codeint report` re-renders a saved `codeint check --format json` or `codeint diff --format json` payload into another format without re-running analysis, or builds and optionally publishes a GitHub Checks API check run ([ADR 0040](./adr/0040-github-checks-api-check-run.md)).
 Pass `-` as `<INPUT>` to read the JSON payload from standard input.
 `--format text` prints the same concise monochrome text summary as `codeint check --format text` and `codeint diff --format text`, and `--all` matches `check --all --format text` and `diff --all --format text` byte for byte.
 When `--format` is omitted inside a Git working tree, `codeint report` reads `format` from the repository's configuration; outside any Git repository or inside a bare Git repository, it falls back to `toon`.
+Offline mode stays the default: `--check-run` prints the batched Checks API `POST` and `PATCH` requests (50 annotations per request) as JSON with no network calls, annotating only Findings on lines changed against the base ref and listing remaining Findings, overflow Findings, and gate failures in the summary.
+`--publish-check-run` sends those requests to GitHub using `GITHUB_TOKEN` or `GH_TOKEN` from the environment (never as a CLI argument) and requires `checks: write` permission.
 
 ```sh exit=0
 codeint report report.json --format toon
@@ -855,12 +865,16 @@ codeint report report.json --format sarif --output report.sarif
 codeint report report.json --format markdown
 codeint report report.json --format text
 codeint report report.json --format text --all
+codeint report report.json --check-run --check-run-base main --check-run-head-sha HEAD --check-run-name codeint --check-run-conclusion auto --check-run-limit 50
+codeint report report.json --check-run --check-run-base main --check-run-conclusion neutral
+codeint report report.json --check-run --check-run-base main --check-run-conclusion failure
 ```
 
-An input file that does not exist, malformed JSON, or an unsupported report schema version stops the run with exit code 2:
+An input file that does not exist, malformed JSON, an unsupported report schema version, or `--publish-check-run` without `GITHUB_TOKEN` or `GH_TOKEN` stops the run with exit code 2:
 
 ```sh exit=2
 codeint report missing.json --format sarif
+GITHUB_TOKEN= GH_TOKEN= codeint report report.json --publish-check-run --check-run-base main --check-run-repo owner/repo
 ```
 
 ### `codeint doctor`
