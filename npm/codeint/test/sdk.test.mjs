@@ -146,6 +146,31 @@ test("check, diff, trend, report, ratchetUpdate, baselineUpdate, and operational
   });
 });
 
+test("check parses the File size section only when a limit is configured", async () => {
+  await withRepo(async (repo) => {
+    const unlimited = await check({ cwd: repo, binaryPath });
+    assert.equal(unlimited.report.source_sets.production.file_size, undefined);
+
+    fs.writeFileSync(
+      path.join(repo, "codeint.json"),
+      JSON.stringify({ file_size: { max_source_lines: 2 } })
+    );
+    const limited = await check({ cwd: repo, binaryPath });
+    const fileSize = limited.report.source_sets.production.file_size;
+    assert.equal(fileSize.max_source_lines, 2);
+    assert.equal(fileSize.metric_version, 1);
+    assert.equal(fileSize.source_lines, 7);
+    assert.equal(fileSize.excess_lines, 3);
+    assert.deepEqual(
+      fileSize.findings.map(({ path: file, source_lines, excess_lines }) => [file, source_lines, excess_lines]),
+      [
+        ["src/app.ts", 4, 2],
+        ["src/leaf.ts", 3, 1],
+      ]
+    );
+  }, "codeint-js-sdk-file-size-");
+});
+
 test("init supports jsonc, json, toml, yaml, and adopt without hardcoded fallback", async () => {
   const cases = [
     ["jsonc", "codeint.jsonc"],

@@ -331,7 +331,6 @@ export interface OversizedFileFinding {
 export interface FileSizeSection {
   ratio: number;
   metric_version: number;
-  reference_range?: ReferenceRangeEntry;
   max_source_lines: number;
   excess_lines: number;
   source_lines: number;
