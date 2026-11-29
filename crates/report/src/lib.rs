@@ -92,6 +92,7 @@ mod agent;
 mod baseline;
 mod baseline_listing;
 mod baseline_rows;
+mod check_run;
 mod churn;
 mod config;
 mod coupling;
@@ -125,6 +126,11 @@ pub use agent::{
     AgentInstallAction, AgentInstallEntry, AgentInstallReport, AgentStatusEntry, AgentStatusReport,
 };
 pub use baseline_listing::render_baseline_update;
+pub use check_run::{
+    CheckRunAnnotation, CheckRunAnnotationLevel, CheckRunConclusion, CheckRunLineRange,
+    CheckRunOutput, CheckRunPlan, CheckRunRequest, CheckRunRequestOptions, CheckRunStatus,
+    CreateCheckRunBody, UpdateCheckRunBody,
+};
 pub use churn::{ChurnHistoryInput, ChurnReport};
 pub use codeint_metrics::TraceError;
 pub use config::ConfigReport;

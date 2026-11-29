@@ -1,6 +1,8 @@
 use codeint_config::ReportRenderFormat;
 use serde_json::{Map, Value};
 
+use crate::check_run::{CheckRunPlan, CheckRunRequestOptions, ReportScope, build_check_run_plan};
+use crate::sarif::SarifLog;
 use crate::{DiffReport, Report, ReportError};
 
 #[cfg(test)]
@@ -75,6 +77,35 @@ impl SavedReport {
         match self {
             SavedReport::Check(report) => report.render(report_format),
             SavedReport::Diff(report) => report.render(report_format),
+        }
+    }
+
+    pub fn diff_base_merge_base(&self) -> Option<&str> {
+        match self {
+            SavedReport::Check(_) => None,
+            SavedReport::Diff(report) => Some(report.base_merge_base()),
+        }
+    }
+
+    pub fn diff_head_commit(&self) -> Option<&str> {
+        match self {
+            SavedReport::Check(_) => None,
+            SavedReport::Diff(report) => report.head_commit(),
+        }
+    }
+
+    pub fn check_run_plan(&self, options: &CheckRunRequestOptions<'_>) -> CheckRunPlan {
+        match self {
+            SavedReport::Check(report) => {
+                let findings = SarifLog::new(report).located_findings();
+                let failures = report.failure_messages();
+                build_check_run_plan(ReportScope::Check, &findings, &failures, options)
+            }
+            SavedReport::Diff(report) => {
+                let findings = report.new_findings_as_sarif().located_findings();
+                let failures = report.failure_messages();
+                build_check_run_plan(ReportScope::Diff, &findings, &failures, options)
+            }
         }
     }
 }

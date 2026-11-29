@@ -15,7 +15,9 @@ let configuration = read_configuration(repository.root())?;
   Leading schema comment directives (`#:schema <url>` in TOML and `# yaml-language-server: $schema=<url>` in YAML) and top-level `$schema` keys are both recognized for version checks and `rewrite_schema_tag`; conflicting URLs between them fail with `ConfigurationFileError::ConflictingSchemaDirectives` (exit code 2).
 - `read_resolved_configuration` runs the same merge pipeline with `ConfigOverrides` and returns both the merged `Configuration` and per-field `ResolvedSetting` entries with `ConfigProvenance` (`default`, `file`, or `cli`).
 - `configuration.format` holds the configured `OutputFormat` (`Toon` by default, or `Text`, `Json`, `Sarif`, `Markdown`), used as the fallback when CLI `--format` is omitted on `check`, `diff`, `trend`, `report`, `impact`, `trace`, `churn`, and `coupling`.
-- `Command::{Check, Diff, Trend, Report, Impact, Trace, Churn, Coupling}` carry `format: Option<...>` so callers distinguish an explicit CLI `--format` override from an omitted flag.
+- `Command::{Check, Diff, Trend, Impact, Trace, Churn, Coupling}` carry `format: Option<...>` so callers distinguish an explicit CLI `--format` override from an omitted flag.
+- `Command::Report` carries `mode: ReportMode`: `ReportMode::Render { all, format }` for standard re-rendering, or `ReportMode::CheckRun(CheckRunConfig)` when `--check-run` (offline preview, `publish: None`) or `--publish-check-run` (`publish: Some(CheckRunPublishConfig)`) is passed.
+  `CheckRunConfig` resolves `GITHUB_SHA` (`head_sha`) and `GITHUB_BASE_REF` (`env_base_ref`), while `CheckRunPublishConfig` holds `repository` (`GITHUB_REPOSITORY`), `api_url` (`GITHUB_API_URL`), `token` (`GITHUB_TOKEN`, then `GH_TOKEN`, redacted in `Debug`), and curl timeouts strictly inside `crates/config`.
 - It returns `Configuration::default()` when no configuration file is present; codeint runs with defaults.
 - Every other failure is a `ConfigurationFileError`, which stops the run with exit code 2.
   Its message names the key with its path, such as `source_sets.test[1]`, and the expected JSON type.

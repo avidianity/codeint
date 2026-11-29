@@ -185,6 +185,31 @@ struct PhysicalLocation {
 struct ArtifactLocation {
     uri: String,
     uri_base_id: &'static str,
+    #[serde(skip)]
+    raw_path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FindingLocation {
+    pub(crate) path: String,
+    pub(crate) start_line: u32,
+    pub(crate) end_line: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SarifLevel {
+    Note,
+    Warning,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LocatedFinding {
+    pub(crate) rule_id: String,
+    pub(crate) level: SarifLevel,
+    pub(crate) message: String,
+    pub(crate) primary: FindingLocation,
+    pub(crate) related: Vec<FindingLocation>,
 }
 
 #[derive(Debug, Serialize)]
@@ -346,6 +371,28 @@ impl SarifLog {
         self
     }
 
+    pub(crate) fn located_findings(&self) -> Vec<LocatedFinding> {
+        self.runs
+            .iter()
+            .flat_map(|run| &run.results)
+            .map(|result| LocatedFinding {
+                rule_id: result.rule_id.clone(),
+                level: match result.level {
+                    "error" => SarifLevel::Error,
+                    "warning" => SarifLevel::Warning,
+                    _ => SarifLevel::Note,
+                },
+                message: result.message.text.clone(),
+                primary: finding_location_of(&result.locations[0]),
+                related: result
+                    .related_locations
+                    .iter()
+                    .map(finding_location_of)
+                    .collect(),
+            })
+            .collect()
+    }
+
     pub(crate) fn with_per_file_regressions(mut self, regressions: &[Regression]) -> SarifLog {
         let per_file: Vec<SarifPerFileRegression> = regressions
             .iter()
@@ -396,6 +443,21 @@ impl From<&RatchetFailure> for SarifRatchetFailure {
             ceiling: failure.ceiling.0,
             message: failure.to_string(),
         }
+    }
+}
+
+fn finding_location_of(location: &Location) -> FindingLocation {
+    let physical = &location.physical_location;
+    let start_line = physical.region.start_line.max(1);
+    let end_line = physical
+        .region
+        .end_line
+        .unwrap_or(start_line)
+        .max(start_line);
+    FindingLocation {
+        path: physical.artifact_location.raw_path.clone(),
+        start_line,
+        end_line,
     }
 }
 
@@ -637,6 +699,7 @@ impl Location {
                 artifact_location: ArtifactLocation {
                     uri: relative_uri(path),
                     uri_base_id: SOURCE_ROOT,
+                    raw_path: path.to_owned(),
                 },
                 region: Region {
                     start_line,

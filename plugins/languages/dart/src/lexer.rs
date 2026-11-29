@@ -232,19 +232,62 @@ impl<'a> Scanner<'a> {
         let quote = self.bytes[self.idx];
         let triple = self.is_triple_quote(quote);
         self.idx += if triple { 3 } else { 1 };
-        self.consume_string_body(start_line, quote, triple, true)?;
+        self.consume_raw_string_body(start_line, quote, triple)?;
         self.emit_multiline_string(start, start_line);
         Ok(())
     }
 
     fn read_string(&mut self) -> Result<(), LowerError> {
-        let start = self.idx;
-        let start_line = self.line;
+        let open_line = self.line;
         let quote = self.bytes[self.idx];
         let triple = self.is_triple_quote(quote);
+        let mut seg_start = self.idx;
+        let mut seg_start_line = self.line;
         self.idx += if triple { 3 } else { 1 };
-        self.consume_string_body(start_line, quote, triple, false)?;
-        self.emit_multiline_string(start, start_line);
+        while self.idx < self.bytes.len() {
+            if self.try_consume_string_escape() {
+                continue;
+            }
+            if self.bytes[self.idx] == b'$' && self.bytes.get(self.idx + 1) == Some(&b'{') {
+                self.emit_multiline_string(seg_start, seg_start_line);
+                self.read_interpolation(open_line)?;
+                seg_start = self.idx;
+                seg_start_line = self.line;
+                continue;
+            }
+            if self.matches_string_end(quote, triple) {
+                self.idx += if triple { 3 } else { 1 };
+                self.emit_multiline_string(seg_start, seg_start_line);
+                return Ok(());
+            }
+            self.advance_string_char(open_line, triple)?;
+        }
+        Err(LowerError::Unparsable(format!(
+            "unterminated string literal at line {open_line}"
+        )))
+    }
+
+    fn try_consume_string_escape(&mut self) -> bool {
+        if self.bytes[self.idx] != b'\\' || self.idx + 1 >= self.bytes.len() {
+            return false;
+        }
+        if self.bytes[self.idx + 1] == b'\n' {
+            self.line += 1;
+        }
+        self.idx += 2;
+        true
+    }
+
+    fn advance_string_char(&mut self, open_line: u32, triple: bool) -> Result<(), LowerError> {
+        if self.bytes[self.idx] == b'\n' {
+            if !triple {
+                return Err(LowerError::Unparsable(format!(
+                    "unterminated string literal at line {open_line}"
+                )));
+            }
+            self.line += 1;
+        }
+        self.idx += 1;
         Ok(())
     }
 
@@ -252,50 +295,41 @@ impl<'a> Scanner<'a> {
         self.bytes.get(self.idx + 1) == Some(&quote) && self.bytes.get(self.idx + 2) == Some(&quote)
     }
 
-    fn consume_string_body(
+    fn consume_raw_string_body(
         &mut self,
         start_line: u32,
         quote: u8,
         triple: bool,
-        raw: bool,
     ) -> Result<(), LowerError> {
         while self.idx < self.bytes.len() {
-            if !raw && self.try_escape_or_interp(start_line)? {
-                continue;
-            }
             if self.matches_string_end(quote, triple) {
                 self.idx += if triple { 3 } else { 1 };
                 return Ok(());
             }
-            if self.bytes[self.idx] == b'\n' {
-                if !triple {
-                    return Err(LowerError::Unparsable(format!(
-                        "unterminated string literal at line {start_line}"
-                    )));
-                }
-                self.line += 1;
-            }
-            self.idx += 1;
+            self.advance_string_char(start_line, triple)?;
         }
         Err(LowerError::Unparsable(format!(
             "unterminated string literal at line {start_line}"
         )))
     }
 
-    fn try_escape_or_interp(&mut self, start_line: u32) -> Result<bool, LowerError> {
-        let b = self.bytes[self.idx];
-        if b == b'\\' && self.idx + 1 < self.bytes.len() {
-            if self.bytes[self.idx + 1] == b'\n' {
-                self.line += 1;
+    fn read_interpolation(&mut self, open_line: u32) -> Result<(), LowerError> {
+        self.idx += 2;
+        self.delims.push((b'{', self.line));
+        self.push_tok(DartKind::Punct, "{");
+        let base_depth = self.delims.len();
+        while self.idx < self.bytes.len() {
+            if self.delims.len() == base_depth && self.bytes[self.idx] == b'}' {
+                self.delims.pop();
+                self.push_tok(DartKind::Punct, "}");
+                self.idx += 1;
+                return Ok(());
             }
-            self.idx += 2;
-            return Ok(true);
+            self.next_unit()?;
         }
-        if b == b'$' && self.bytes.get(self.idx + 1) == Some(&b'{') {
-            self.skip_interpolation(start_line)?;
-            return Ok(true);
-        }
-        Ok(false)
+        Err(LowerError::Unparsable(format!(
+            "unterminated string interpolation at line {open_line}"
+        )))
     }
 
     fn matches_string_end(&self, quote: u8, triple: bool) -> bool {
@@ -315,76 +349,6 @@ impl<'a> Scanner<'a> {
             line: start_line,
             end_line: self.line,
         });
-    }
-
-    fn skip_interpolation(&mut self, start_line: u32) -> Result<(), LowerError> {
-        self.idx += 2;
-        let mut depth = 1usize;
-        while self.idx < self.bytes.len() && depth > 0 {
-            depth = self.step_interpolation_byte(depth, start_line)?;
-        }
-        if depth != 0 {
-            return Err(LowerError::Unparsable(format!(
-                "unterminated string interpolation at line {start_line}"
-            )));
-        }
-        Ok(())
-    }
-
-    fn step_interpolation_byte(
-        &mut self,
-        depth: usize,
-        start_line: u32,
-    ) -> Result<usize, LowerError> {
-        if self.try_skip_interp_comment()? || self.try_skip_interp_string(start_line)? {
-            return Ok(depth);
-        }
-        let b = self.bytes[self.idx];
-        self.idx += 1;
-        match b {
-            b'{' => Ok(depth + 1),
-            b'}' => Ok(depth - 1),
-            b'\n' => {
-                self.line += 1;
-                Ok(depth)
-            }
-            _ => Ok(depth),
-        }
-    }
-
-    fn try_skip_interp_string(&mut self, start_line: u32) -> Result<bool, LowerError> {
-        if matches!(self.bytes[self.idx], b'\'' | b'"') {
-            self.skip_embedded_string(start_line, false)?;
-            return Ok(true);
-        }
-        if self.is_raw_string_start() {
-            self.skip_embedded_string(start_line, true)?;
-            return Ok(true);
-        }
-        Ok(false)
-    }
-
-    fn try_skip_interp_comment(&mut self) -> Result<bool, LowerError> {
-        let rest = &self.bytes[self.idx..];
-        if rest.starts_with(b"//") {
-            self.skip_to_eol();
-            return Ok(true);
-        }
-        if rest.starts_with(b"/*") {
-            self.skip_block_comment()?;
-            return Ok(true);
-        }
-        Ok(false)
-    }
-
-    fn skip_embedded_string(&mut self, start_line: u32, raw: bool) -> Result<(), LowerError> {
-        if raw {
-            self.idx += 1;
-        }
-        let quote = self.bytes[self.idx];
-        let triple = self.is_triple_quote(quote);
-        self.idx += if triple { 3 } else { 1 };
-        self.consume_string_body(start_line, quote, triple, raw)
     }
 
     fn read_word(&mut self) {

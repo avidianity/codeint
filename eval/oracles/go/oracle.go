@@ -69,8 +69,8 @@ func describe(path string) fileReport {
 		if !ok || function.Body == nil {
 			continue
 		}
-		start := files.Position(function.Pos()).Line
-		end := files.Position(function.End()).Line
+		start := files.PositionFor(function.Pos(), false).Line
+		end := files.PositionFor(function.End(), false).Line
 		report.Functions = append(report.Functions, [3]int{start, end, decisions(function.Body)})
 	}
 	return report

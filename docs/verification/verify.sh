@@ -849,6 +849,8 @@ drive_report() {
   run_case "$work" "$dir/check_to_text_all" "$BIN_PATH" report "$work/check.json" --format text --all
   run_case "$work" "$dir/diff_to_toon" "$BIN_PATH" report "$work/diff.json" --format toon
   run_case "$work" "$dir/diff_to_json" "$BIN_PATH" report "$work/diff.json" --format json
+  run_case "$FIXTURE_REPO" "$dir/diff_check_run_preview" "$BIN_PATH" report "$work/diff.json" --check-run --check-run-head-sha HEAD
+  run_case "$FIXTURE_REPO" "$dir/publish_missing_token" env -u GITHUB_TOKEN -u GH_TOKEN "$BIN_PATH" report "$work/diff.json" --publish-check-run --check-run-repo owner/repo
   run_case "$work" "$dir/missing_input" "$BIN_PATH" report "$work/no-such.json" --format sarif
   run_case "$work" "$dir/malformed_json" "$BIN_PATH" report "$work/malformed.json" --format toon
   run_case "$work" "$dir/unsupported_schema" "$BIN_PATH" report "$work/unsupported.json" --format toon
@@ -1655,6 +1657,13 @@ if "report" in features:
     check("report.diff_to_json.exit", read_exit("report/diff_to_json") == 0, str(read_exit("report/diff_to_json")))
     rdj = read_json("report/diff_to_json.stdout")
     check("report.diff_to_json.payload", isinstance(rdj, dict) and "_parse_error" not in rdj and "source_sets" in rdj, str(rdj))
+
+    check("report.diff_check_run_preview.exit", read_exit("report/diff_check_run_preview") == 0, str(read_exit("report/diff_check_run_preview")))
+    rcr = read_json("report/diff_check_run_preview.stdout")
+    check("report.diff_check_run_preview.payload", isinstance(rcr, list) and len(rcr) >= 1 and rcr[0].get("method") == "POST" and rcr[0].get("body", {}).get("name") == "codeint", str(rcr))
+
+    check("report.publish_missing_token.exit", read_exit("report/publish_missing_token") == 2, str(read_exit("report/publish_missing_token")))
+    check("report.publish_missing_token.stderr", "GITHUB_TOKEN" in (read_text("report/publish_missing_token.stderr") or ""), read_text("report/publish_missing_token.stderr") or "")
 
     check("report.missing_input.exit", read_exit("report/missing_input") == 2, str(read_exit("report/missing_input")))
     check("report.malformed_json.exit", read_exit("report/malformed_json") == 2, str(read_exit("report/malformed_json")))
