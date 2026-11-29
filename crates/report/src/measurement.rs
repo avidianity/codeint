@@ -8,7 +8,7 @@ use codeint_metrics::{
     BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, DependencyHygiene,
     DevInProductionDependencyFinding, Duplication, ErodedFunction, FlaggedLineFinding,
     HazardLineFinding, ImportCycle, MinimumCloneTokens, MinimumDistinctTokens, OrphanFileFinding,
-    OrphanFiles, UnlistedDependencyFinding, UnusedDependencyFinding,
+    OrphanFiles, OversizedFile, UnlistedDependencyFinding, UnusedDependencyFinding,
 };
 use codeint_model::{
     CodeModel, MetricPlugin, MetricPluginError, RepoPath, SourceSet, SourceSetModel, SourceSets,
@@ -196,6 +196,7 @@ impl_metric_body_hash!(
     FlaggedLineFinding,
     BoundaryFinding,
     OrphanFileFinding,
+    OversizedFile,
     HazardLineFinding,
     UnusedDependencyFinding,
     UnlistedDependencyFinding,

@@ -33,10 +33,10 @@ impl FileSize {
                 continue;
             }
             excess_lines += u64::from(excess);
-            let (id, content_hash) = ids.next_with_content_hash([&file.path], []);
+            let (id, hashes) = ids.next_with_content_hash([&file.path], []);
             oversized_files.push(OversizedFile {
                 id,
-                context: FindingContext::content_only(content_hash),
+                context: FindingContext::from_hashes(hashes),
                 path: file.path.clone(),
                 source_lines: lines,
                 excess_lines: excess,

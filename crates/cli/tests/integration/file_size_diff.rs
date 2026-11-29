@@ -481,3 +481,64 @@ fn shrinking_an_oversized_file_to_the_limit_lists_it_as_resolved_and_passes() {
     assert_eq!(changes["resolved"][0]["excess_lines"], 100);
     assert_eq!(changes["new"].as_array().map(Vec::len), Some(0));
 }
+
+fn file_size_classification(root: &Path, args: &[&str], expected_code: i32) -> String {
+    let output = run_codeint_output(root, args);
+    let stdout = String::from_utf8(output.stdout).expect("utf8 stdout");
+    assert_eq!(
+        output.status.code(),
+        Some(expected_code),
+        "stdout: {stdout}\nstderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_str(&stdout).expect("diff JSON");
+    let changes = &report["source_sets"]["production"]["file_size"];
+    let paths = |key: &str| -> Vec<String> {
+        changes[key]
+            .as_array()
+            .expect("changes list")
+            .iter()
+            .map(|finding| finding["path"].as_str().expect("path").to_owned())
+            .collect()
+    };
+    format!(
+        "new {:?} resolved {:?} unchanged {}",
+        paths("new"),
+        paths("resolved"),
+        changes["unchanged"]
+    )
+}
+
+#[test]
+fn moving_an_oversized_file_keeps_its_finding_unchanged_unless_rename_detection_is_off() {
+    let repo = repo_with_growing_file(
+        r#"{"file_size": {"max_source_lines": 600}, "new_file_budgets": {"production": {"file_size": 0}}}"#,
+    );
+    write(
+        repo.path(),
+        "src/moved/growing.ts",
+        &ts_source_lines("growing", GROWING_BASE_LINES),
+    );
+    std::fs::remove_file(repo.path().join(GROWING_PATH)).expect("remove moved file");
+    commit_all(repo.path(), "move file");
+
+    let detected = file_size_classification(repo.path(), &["diff", "main", "--format", "json"], 0);
+    let disabled = file_size_classification(
+        repo.path(),
+        &[
+            "diff",
+            "main",
+            "--rename-threshold",
+            "0",
+            "--format",
+            "json",
+        ],
+        1,
+    );
+
+    assert_eq!(detected, "new [] resolved [] unchanged 1");
+    assert_eq!(
+        disabled,
+        r#"new ["src/moved/growing.ts"] resolved ["src/query/growing.ts"] unchanged 0"#
+    );
+}

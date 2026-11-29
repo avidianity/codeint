@@ -500,10 +500,11 @@ impl From<&OrphanFileFinding> for OrphanFileRow {
 
 impl From<&OversizedFile> for OversizedFileRow {
     fn from(finding: &OversizedFile) -> OversizedFileRow {
-        let (id, anchor) = id_and_anchor(finding.id, finding.context);
+        let (id, path, anchor) =
+            single_path_id_and_anchor(finding.id, finding.context, &finding.path);
         OversizedFileRow {
             id,
-            path: finding.path.to_string(),
+            path,
             source_lines: finding.source_lines,
             excess_lines: finding.excess_lines,
             owners: Vec::new(),

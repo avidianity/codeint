@@ -162,9 +162,7 @@ pub(super) fn source_set_changes(
         Metric::FileSize.version(),
         base.file_size,
         head.file_size,
-        shown,
-        ownership,
-        baseline_scope,
+        context,
     );
     let hazards = classify_optional(
         Metric::Hazards.key(),
@@ -645,6 +643,7 @@ impl_single_rename_path!(ExternalMetricFinding, path);
 impl_single_rename_path!(UnusedDependencyRow, manifest);
 impl_single_rename_path!(ImportedDependencyRow, manifest);
 impl_single_rename_path!(OrphanFileRow, path);
+impl_single_rename_path!(OversizedFileRow, path);
 impl_single_rename_path!(HazardLineRow, path);
 
 impl RenamePaths for CloneGroupFinding {

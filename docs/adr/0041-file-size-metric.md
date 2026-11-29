@@ -35,7 +35,7 @@ Function mass is cyclomatic complexity times the square root of source lines, so
 - Each file with excess lines is one Oversized file Finding, carrying its `source_lines` and `excess_lines`.
 - The Finding id hashes the Metric key and the file path, and no file content.
   A growing Oversized file keeps its Finding id, so a Baseline entry stays matched while `codeint diff` still fails on numerator rise.
-  Path-only Finding ids rely on the rename-aware Baseline matching that issue #631 builds, so a renamed Oversized file stays matched once #631 lands.
+  Path-only Finding ids rely on the rename-aware diff that issue #631 built, so `codeint diff` keeps a moved Oversized file unchanged and out of `new_file_budgets`.
   This decision builds no rename handling of its own.
 - The Metric key is `file_size`, its Metric version is 1, its kind is Software entropy, and its scope is the Production Source set only.
 - File size takes part in every existing gate without new rules:
