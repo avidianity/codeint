@@ -27,7 +27,7 @@ function textAt(array $tokens, int $index): string
 
 function depthChange(PhpToken $token): int
 {
-    if (in_array($token->text, ['{', '(', '[', '${'], true)) {
+    if (in_array($token->text, ['{', '(', '[', '#[', '${'], true)) {
         return 1;
     }
     return in_array($token->text, ['}', ')', ']'], true) ? -1 : 0;

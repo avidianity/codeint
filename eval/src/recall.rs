@@ -5,24 +5,39 @@ use serde::{Deserialize, Serialize};
 use crate::lowering::{LoweredFile, LoweredOutcome};
 
 pub const RECALL_BAR: f64 = 0.98;
+pub const PRECISION_BAR: f64 = RECALL_BAR;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RecallCount {
     pub matched: u64,
     pub total: u64,
+    #[serde(default)]
+    pub actual: u64,
 }
 
 impl RecallCount {
     pub fn ratio(&self) -> f64 {
+        self.recall()
+    }
+
+    pub fn recall(&self) -> f64 {
         if self.total == 0 {
             return 1.0;
         }
         self.matched as f64 / self.total as f64
     }
 
+    pub fn precision(&self) -> f64 {
+        if self.actual == 0 {
+            return 1.0;
+        }
+        self.matched as f64 / self.actual as f64
+    }
+
     fn add(&mut self, other: &RecallCount) {
         self.matched += other.matched;
         self.total += other.total;
+        self.actual += other.actual;
     }
 }
 
@@ -67,7 +82,7 @@ impl LanguageRecall {
         self.unexpected_unparsable_files.is_empty()
             && [&self.functions, &self.decision_points, &self.imports]
                 .iter()
-                .all(|count| count.ratio() >= RECALL_BAR)
+                .all(|count| count.recall() >= RECALL_BAR && count.precision() >= PRECISION_BAR)
     }
 
     pub(crate) fn compare(oracle: &[OracleFile], lowered: &[LoweredFile]) -> LanguageRecall {
@@ -107,22 +122,12 @@ impl LanguageRecall {
     }
 
     fn compare_functions(&mut self, oracle: &[[u32; 3]], codeint: &[[u32; 3]]) {
-        let mut oracle_spans: BTreeMap<(u32, u32), Vec<u32>> = BTreeMap::new();
-        for [line, end_line, decisions] in oracle {
-            self.functions.total += 1;
-            self.decision_points.total += u64::from(*decisions);
-            oracle_spans
-                .entry((*line, *end_line))
-                .or_default()
-                .push(*decisions);
-        }
-        let mut codeint_spans: BTreeMap<(u32, u32), Vec<u32>> = BTreeMap::new();
-        for [line, end_line, decisions] in codeint {
-            codeint_spans
-                .entry((*line, *end_line))
-                .or_default()
-                .push(*decisions);
-        }
+        let (oracle_spans, expected_fns, expected_decisions) = group_functions(oracle);
+        let (mut codeint_spans, actual_fns, actual_decisions) = group_functions(codeint);
+        self.functions.total += expected_fns;
+        self.decision_points.total += expected_decisions;
+        self.functions.actual += actual_fns;
+        self.decision_points.actual += actual_decisions;
         for (span, mut expected) in oracle_spans {
             let Some(mut actual) = codeint_spans.remove(&span) else {
                 continue;
@@ -139,6 +144,7 @@ impl LanguageRecall {
     fn compare_imports(&mut self, oracle: &[String], codeint: &BTreeSet<String>) {
         let expected: BTreeSet<&String> = oracle.iter().collect();
         self.imports.total += expected.len() as u64;
+        self.imports.actual += codeint.len() as u64;
         self.imports.matched += expected
             .iter()
             .filter(|import| codeint.contains(**import))
@@ -163,6 +169,19 @@ impl LanguageRecall {
         self.unmeasured_files
             .extend(prefixed(&other.unmeasured_files));
     }
+}
+
+fn group_functions(functions: &[[u32; 3]]) -> (BTreeMap<(u32, u32), Vec<u32>>, u64, u64) {
+    let mut spans: BTreeMap<(u32, u32), Vec<u32>> = BTreeMap::new();
+    let mut decisions_total = 0;
+    for [line, end_line, decisions] in functions {
+        decisions_total += u64::from(*decisions);
+        spans
+            .entry((*line, *end_line))
+            .or_default()
+            .push(*decisions);
+    }
+    (spans, functions.len() as u64, decisions_total)
 }
 
 #[cfg(test)]

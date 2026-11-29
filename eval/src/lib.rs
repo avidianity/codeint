@@ -21,7 +21,7 @@ pub use audit::{AuditCategory, AuditSample, MAX_ITEMS_PER_REPOSITORY};
 pub use ceilings::Ceilings;
 pub use corpus::{CaseStudy, Corpus, CorpusEntry, SizeBucket, load_corpus};
 pub use error::EvaluationError;
-pub use recall::{LanguageRecall, RECALL_BAR, RecallCount};
+pub use recall::{LanguageRecall, PRECISION_BAR, RECALL_BAR, RecallCount};
 pub use review::{
     AuditReview, CategoryReview, Judgement, Verdict, VerdictFile, load_verdicts, validate_verdicts,
 };

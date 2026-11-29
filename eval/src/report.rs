@@ -28,19 +28,27 @@ fn seconds(value: Option<f64>) -> String {
     or_dash(value.map(|seconds| format!("{seconds:.3} s")))
 }
 
-fn percent(count: &RecallCount) -> String {
-    let hundredths = if count.total == 0 {
+fn format_percent(matched: u64, denominator: u64) -> String {
+    let hundredths = if denominator == 0 {
         10_000
     } else {
-        u128::from(count.matched) * 10_000 / u128::from(count.total)
+        u128::from(matched) * 10_000 / u128::from(denominator)
     };
     format!(
         "{}.{:02}% ({}/{})",
         hundredths / 100,
         hundredths % 100,
-        count.matched,
-        count.total
+        matched,
+        denominator
     )
+}
+
+fn recall_percent(count: &RecallCount) -> String {
+    format_percent(count.matched, count.total)
+}
+
+fn precision_percent(count: &RecallCount) -> String {
+    format_percent(count.matched, count.actual)
 }
 
 fn bucket_label(bucket: SizeBucket) -> String {
@@ -209,13 +217,16 @@ fn write_case_studies(out: &mut String, studies: &[CaseStudyResult]) {
 
 fn recall_cells(recall: Option<&LanguageRecall>) -> String {
     recall.map_or_else(
-        || "- | - | - | - | - | -".to_owned(),
+        || "- | - | - | - | - | - | - | - | -".to_owned(),
         |recall| {
             format!(
-                "{} | {} | {} | {} | {} | {}",
-                percent(&recall.functions),
-                percent(&recall.decision_points),
-                percent(&recall.imports),
+                "{} | {} | {} | {} | {} | {} | {} | {} | {}",
+                recall_percent(&recall.functions),
+                precision_percent(&recall.functions),
+                recall_percent(&recall.decision_points),
+                precision_percent(&recall.decision_points),
+                recall_percent(&recall.imports),
+                precision_percent(&recall.imports),
                 recall.oracle_unparsable_files.len(),
                 recall.unexpected_unparsable_files.len(),
                 recall.unmeasured_files.len()
@@ -233,19 +244,20 @@ fn oracle_label(language: &LanguageSummary) -> String {
 }
 
 fn write_recall(out: &mut String, summary: &EvaluationSummary) {
-    let _ = writeln!(out, "## Native-parser recall\n");
+    let _ = writeln!(out, "## Native-parser recall and precision\n");
     let _ = writeln!(
         out,
-        "Each bar is {:.0}% recall on functions, decision points, and static imports, with no unexpected unparsable files.\nA file that the oracle parses and codeint did not measure counts as a miss on every function, decision point, and import in it.\n",
-        summary.recall_bar * 100.0
+        "Each bar is {:.0}% recall and {:.0}% precision on functions, decision points, and static imports, with no unexpected unparsable files.\nA file that the oracle parses and codeint did not measure counts as a miss on every function, decision point, and import in it.\n",
+        summary.recall_bar * 100.0,
+        summary.precision_bar * 100.0
     );
     let _ = writeln!(
         out,
-        "| Language | Oracle | Functions | Decision points | Static imports | Oracle-unparsable files | Unexpected unparsable files | Unmeasured files | Result |"
+        "| Language | Oracle | Functions recall | Functions precision | Decision points recall | Decision points precision | Static imports recall | Static imports precision | Oracle-unparsable files | Unexpected unparsable files | Unmeasured files | Result |"
     );
     let _ = writeln!(
         out,
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
     );
     for language in &summary.languages {
         let _ = writeln!(

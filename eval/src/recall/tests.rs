@@ -50,21 +50,24 @@ fn recall_matches_functions_by_span_and_caps_decision_points_at_the_oracle_count
         recall.functions,
         RecallCount {
             matched: 2,
-            total: 3
+            total: 3,
+            actual: 2,
         }
     );
     assert_eq!(
         recall.decision_points,
         RecallCount {
             matched: 3,
-            total: 5
+            total: 5,
+            actual: 4,
         }
     );
     assert_eq!(
         recall.imports,
         RecallCount {
             matched: 1,
-            total: 2
+            total: 2,
+            actual: 2,
         }
     );
     assert_eq!(recall.oracle_unparsable_files, vec!["c.py".to_owned()]);
@@ -78,6 +81,7 @@ fn recall_meets_the_bar_at_ninety_eight_percent_with_no_unexpected_unparsable_fi
         functions: RecallCount {
             matched: 98,
             total: 100,
+            actual: 98,
         },
         ..LanguageRecall::default()
     };
@@ -85,6 +89,7 @@ fn recall_meets_the_bar_at_ninety_eight_percent_with_no_unexpected_unparsable_fi
     recall.functions.matched = 97;
     assert!(!recall.meets_bar());
     assert_eq!(RecallCount::default().ratio(), 1.0);
+    assert_eq!(RecallCount::default().precision(), 1.0);
 }
 
 #[test]
@@ -106,21 +111,24 @@ fn recall_counts_oracle_items_in_unmeasured_files_as_misses() {
         recall.functions,
         RecallCount {
             matched: 1,
-            total: 2
+            total: 2,
+            actual: 1,
         }
     );
     assert_eq!(
         recall.decision_points,
         RecallCount {
             matched: 1,
-            total: 3
+            total: 3,
+            actual: 1,
         }
     );
     assert_eq!(
         recall.imports,
         RecallCount {
             matched: 0,
-            total: 1
+            total: 1,
+            actual: 0,
         }
     );
     assert!(!recall.meets_bar());
@@ -158,4 +166,131 @@ fn a_shared_span_with_fewer_codeint_functions_matches_only_what_codeint_has() {
     let scores = shared_span_scores(vec![[1, 1, 1]], vec![[1, 1, 0], [1, 1, 1]]);
 
     assert_eq!(scores, [1, 2, 1, 1]);
+}
+
+fn compare_single(
+    expected_fns: Vec<[u32; 3]>,
+    expected_imports: &[&str],
+    actual_fns: Vec<[u32; 3]>,
+    actual_imports: &[&str],
+) -> LanguageRecall {
+    LanguageRecall::compare(
+        &[oracle_file("a.py", expected_fns, expected_imports)],
+        &[measured("a.py", actual_fns, actual_imports)],
+    )
+}
+
+fn assert_scores(recall: &LanguageRecall, expected: [(f64, f64); 3], passes: bool) {
+    let actual = [
+        (recall.functions.recall(), recall.functions.precision()),
+        (
+            recall.decision_points.recall(),
+            recall.decision_points.precision(),
+        ),
+        (recall.imports.recall(), recall.imports.precision()),
+    ];
+    assert_eq!(actual, expected);
+    assert_eq!(recall.meets_bar(), passes);
+}
+
+#[test]
+fn extra_functions_extra_imports_and_inflated_decision_points_fail_the_precision_bar() {
+    let extra_function = compare_single(
+        vec![[1, 3, 1]],
+        &["os"],
+        vec![[1, 3, 1], [5, 7, 1]],
+        &["os"],
+    );
+    assert_scores(&extra_function, [(1.0, 0.5), (1.0, 0.5), (1.0, 1.0)], false);
+
+    let extra_import = compare_single(vec![[1, 3, 1]], &["os"], vec![[1, 3, 1]], &["os", "sys"]);
+    assert_scores(&extra_import, [(1.0, 1.0), (1.0, 1.0), (1.0, 0.5)], false);
+
+    let inflated_decisions = compare_single(vec![[1, 3, 1]], &["os"], vec![[1, 3, 3]], &["os"]);
+    assert_scores(
+        &inflated_decisions,
+        [(1.0, 1.0), (1.0, 1.0 / 3.0), (1.0, 1.0)],
+        false,
+    );
+}
+
+#[test]
+fn exact_agreement_and_under_counting_score_recall_and_precision() {
+    let exact = compare_single(
+        vec![[1, 4, 2]],
+        &["os", "sys"],
+        vec![[1, 4, 2]],
+        &["os", "sys"],
+    );
+    assert_scores(&exact, [(1.0, 1.0), (1.0, 1.0), (1.0, 1.0)], true);
+
+    let under = compare_single(
+        vec![[1, 4, 2], [6, 9, 2]],
+        &["os", "sys"],
+        vec![[1, 4, 1]],
+        &["os"],
+    );
+    assert_scores(&under, [(0.5, 1.0), (0.25, 1.0), (0.5, 1.0)], false);
+}
+
+#[test]
+fn empty_expected_files_score_one_when_actual_is_empty_and_zero_when_actual_is_positive() {
+    let both_empty = compare_single(Vec::new(), &[], Vec::new(), &[]);
+    assert_scores(&both_empty, [(1.0, 1.0), (1.0, 1.0), (1.0, 1.0)], true);
+
+    let extra_on_empty = compare_single(Vec::new(), &[], vec![[1, 2, 1]], &["os"]);
+    assert_scores(&extra_on_empty, [(1.0, 0.0), (1.0, 0.0), (1.0, 0.0)], false);
+}
+
+#[test]
+fn precision_enforces_the_ninety_eight_percent_boundary_for_all_three_dimensions() {
+    let at_bar = RecallCount {
+        matched: 98,
+        total: 98,
+        actual: 100,
+    };
+    let below_bar = RecallCount {
+        matched: 97,
+        total: 97,
+        actual: 100,
+    };
+    let passing = LanguageRecall {
+        functions: at_bar.clone(),
+        decision_points: at_bar.clone(),
+        imports: at_bar.clone(),
+        ..LanguageRecall::default()
+    };
+    assert!(passing.meets_bar());
+
+    for mut failing in [
+        LanguageRecall {
+            functions: below_bar.clone(),
+            ..passing.clone()
+        },
+        LanguageRecall {
+            decision_points: below_bar.clone(),
+            ..passing.clone()
+        },
+        LanguageRecall {
+            imports: below_bar,
+            ..passing
+        },
+    ] {
+        assert!(!failing.meets_bar());
+        failing.absorb("repo", &LanguageRecall::default());
+        assert!(!failing.meets_bar());
+    }
+}
+
+#[test]
+fn legacy_recall_count_json_without_actual_field_deserializes() {
+    let parsed: RecallCount = serde_json::from_str(r#"{"matched":98,"total":100}"#).expect("json");
+    assert_eq!(
+        parsed,
+        RecallCount {
+            matched: 98,
+            total: 100,
+            actual: 0,
+        }
+    );
 }
