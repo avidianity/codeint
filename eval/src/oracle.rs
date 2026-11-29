@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -239,15 +239,23 @@ fn invoke_oracle(
         .collect()
 }
 
+fn contains_xml_prolog(checkout: &Path, relative_path: &str) -> bool {
+    std::fs::read(checkout.join(relative_path)).is_ok_and(|bytes| {
+        bytes
+            .windows(5)
+            .any(|window| window.eq_ignore_ascii_case(b"<?xml"))
+    })
+}
+
 fn replace_recovered(records: &mut [OracleFile], retried: Vec<OracleFile>) {
-    let mut recovered: BTreeMap<String, OracleFile> = retried
+    let recovered: BTreeMap<String, OracleFile> = retried
         .into_iter()
         .filter(|record| !record.is_unparsable())
         .map(|record| (record.path.clone(), record))
         .collect();
     for record in records {
         if record.is_unparsable()
-            && let Some(replacement) = recovered.remove(&record.path)
+            && let Some(replacement) = recovered.get(&record.path).cloned()
         {
             *record = replacement;
         }
@@ -270,10 +278,12 @@ pub(crate) fn run_oracle(
     let Some(fallback_args) = &oracle.fallback_args else {
         return Ok(records);
     };
+    let mut seen = BTreeSet::new();
     let retry_paths: Vec<&str> = records
         .iter()
         .filter(|record| record.is_unparsable())
         .map(|record| record.path.as_str())
+        .filter(|path| seen.insert(*path) && contains_xml_prolog(checkout, path))
         .collect();
     if retry_paths.is_empty() {
         return Ok(records);

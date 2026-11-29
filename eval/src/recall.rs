@@ -37,7 +37,7 @@ pub struct LanguageRecall {
     pub unmeasured_files: Vec<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 pub(crate) struct OracleFile {
     pub(crate) path: String,
     #[serde(default)]

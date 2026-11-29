@@ -95,3 +95,28 @@ fn php_oracle_fallback_replaces_only_recovered_files_in_a_mixed_batch() {
     assert_eq!(records[2].path, "broken.php");
     assert!(records[2].is_unparsable(), "{records:?}");
 }
+
+#[test]
+fn php_oracle_does_not_mask_broken_short_open_tag_files() {
+    let Some(records) = run_php_oracle_on(&[("broken_short.php", "<? function broken( {\n")])
+    else {
+        return;
+    };
+    assert_eq!(records.len(), 1);
+    assert!(records[0].is_unparsable(), "{records:?}");
+}
+
+#[test]
+fn php_oracle_fallback_recovers_duplicate_xml_prolog_paths() {
+    let source = "<?xml version=\"1.0\"?>\n<?php function f() { return 1; }\n";
+    let Some(records) = run_php_oracle_on(&[("template.php", source), ("template.php", source)])
+    else {
+        return;
+    };
+    assert_eq!(records.len(), 2);
+    for record in &records {
+        assert_eq!(record.path, "template.php");
+        assert!(!record.is_unparsable(), "{records:?}");
+        assert_eq!(record.functions(), &[[2, 2, 0]]);
+    }
+}
