@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use super::{affected_packages, repeated_flag};
+use super::{affected_packages, affected_test_commands, repeated_flag};
 
 fn packages(root: &Path) -> Vec<(String, PathBuf, BTreeSet<String>)> {
     [
@@ -77,4 +77,58 @@ fn repeated_flag_collects_zero_or_more_values_and_rejects_dangling_flag() {
         Ok(vec!["CodeQL".to_string(), "codeint".to_string()])
     );
     assert!(repeated_flag(&to_args(&["--exclude-workflow"]), "--exclude-workflow").is_err());
+}
+
+fn command(args: &[&str]) -> Vec<String> {
+    args.iter().map(|arg| (*arg).to_string()).collect()
+}
+
+#[test]
+fn affected_tests_run_nextest_then_doctests_for_affected_library_packages() {
+    assert_eq!(
+        affected_test_commands(
+            &names(&["metrics", "model", "xtask"]),
+            &names(&["cli", "metrics", "model"])
+        ),
+        vec![
+            command(&[
+                "nextest",
+                "run",
+                "--locked",
+                "--no-tests",
+                "warn",
+                "--package",
+                "metrics",
+                "--package",
+                "model",
+                "--package",
+                "xtask",
+            ]),
+            command(&[
+                "test",
+                "--doc",
+                "--locked",
+                "--package",
+                "metrics",
+                "--package",
+                "model",
+            ]),
+        ]
+    );
+}
+
+#[test]
+fn affected_tests_skip_doctests_when_no_affected_package_has_a_library() {
+    assert_eq!(
+        affected_test_commands(&names(&["xtask"]), &names(&["model"])),
+        vec![command(&[
+            "nextest",
+            "run",
+            "--locked",
+            "--no-tests",
+            "warn",
+            "--package",
+            "xtask",
+        ])]
+    );
 }

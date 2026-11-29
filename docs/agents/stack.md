@@ -53,6 +53,10 @@ The only exception is `crates/plugin-sdk`: its crate root holds no `unsafe`, its
   Write each fixture yourself; never copy one from another repository.
 - `cargo test --workspace --locked` runs every test.
   `cargo xtask affected-tests` runs the tests of the crates that the branch changed and of every crate that depends on them.
+  It runs them with cargo-nextest, then runs the doctests of those crates that have a library with `cargo test --doc`, because nextest skips doctests.
+- Install cargo-nextest 0.9.152, the version that CI pins in the `budget` job, before you run `cargo xtask affected-tests`.
+  Use `cargo install --locked cargo-nextest@0.9.152`, or the prebuilt archive from the [nextest install page](https://nexte.st/docs/installation/pre-built-binaries/).
+  nextest runs each test in its own process, so tests of different test programs share the CPUs instead of running one program after another.
 
 ## Mandatory: errors and output
 
