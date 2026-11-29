@@ -4,6 +4,7 @@ mod agent_home;
 mod baseline;
 mod boundaries;
 mod calendar_day;
+mod check_run_env;
 mod churn;
 mod cli;
 mod cli_schema;
@@ -39,12 +40,17 @@ pub use cli_schema::{
 };
 pub use codeowners::{Codeowners, CodeownersError, OwnerFilter};
 pub use command::{
-    AgentClient, AgentCommand, AgentFormat, BaselineCommand, BaselineFormat, Command, ConfigError,
-    ConfigFormat, DEFAULT_MAX_TRACE_PATHS, DEFAULT_PLUGIN_MAX_DOWNLOAD_BYTES,
+    AgentClient, AgentCommand, AgentFormat, BaselineCommand, BaselineFormat,
+    CHECK_RUN_ANNOTATION_MESSAGE_MAX_BYTES, CHECK_RUN_ANNOTATIONS_PER_REQUEST,
+    CHECK_RUN_API_ERROR_MAX_CHARS, CHECK_RUN_SUMMARY_MAX_BYTES, CheckRunConclusionMode,
+    CheckRunConfig, CheckRunPublishConfig, Command, ConfigError, ConfigFormat,
+    DEFAULT_CHECK_RUN_CONNECT_TIMEOUT_SECONDS, DEFAULT_CHECK_RUN_MAX_ANNOTATIONS,
+    DEFAULT_CHECK_RUN_MAX_TIME_SECONDS, DEFAULT_CHECK_RUN_NAME, DEFAULT_GITHUB_API_URL,
+    DEFAULT_MAX_TRACE_PATHS, DEFAULT_PLUGIN_MAX_DOWNLOAD_BYTES,
     DEFAULT_UPDATE_CONNECT_TIMEOUT_SECONDS, DEFAULT_UPDATE_DOWNLOAD_MAX_TIME_SECONDS,
     DEFAULT_UPDATE_METADATA_MAX_TIME_SECONDS, DoctorFormat, FindingsShown, GuardFormat,
     ImpactFormat, InitFormat, Invocation, PluginCommand, PluginHostConfig, PluginTestFormat,
-    RatchetCommand, RatchetFormat, ReportDestination, ReportFormat, ReportInput,
+    RatchetCommand, RatchetFormat, ReportDestination, ReportFormat, ReportInput, ReportMode,
     ReportRenderFormat, SchemaFormat, TraceFormat, TrendFormat, TrendRange,
 };
 pub use config_error::{

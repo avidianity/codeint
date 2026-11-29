@@ -531,3 +531,149 @@ fn action_install_latest_uses_latest_release_with_codeint_version_unset() {
         "latest",
     );
 }
+
+#[test]
+fn action_check_run_script_publishes_via_codeint_report_and_skips_forks() {
+    use crate::common::{MockGitHubServer, git_head_sha};
+
+    let action = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../action.yml"))
+        .expect("read action.yml");
+    assert!(
+        action.contains("bash \"$ACTION_PATH/scripts/action-check-run.sh\""),
+        "action.yml does not run scripts/action-check-run.sh"
+    );
+    assert!(
+        action.contains("check-run:"),
+        "action.yml is missing check-run input"
+    );
+
+    let workspace = init_git_repo(&[("pkg/src/tidy.ts", "export const tidy = 1;\n")]);
+    run_git(workspace.path(), &["checkout", "-q", "-b", "feature"]);
+    write_repo_files(
+        workspace.path(),
+        &[("pkg/src/worse.ts", &eroded_ts("worse", 16))],
+    );
+    run_git(workspace.path(), &["add", "."]);
+    run_git(workspace.path(), &["commit", "-q", "-m", "add eroded"]);
+    let head_sha = git_head_sha(workspace.path());
+
+    let tools = TempDir::new().expect("tool folder");
+    let launcher = tools.path().join("codeint");
+    stage_codeint_for_packaging(&launcher);
+    let diff_output_file = tools.path().join("diff-output");
+    fs::write(&diff_output_file, "").expect("create diff GITHUB_OUTPUT");
+    let search_path = format!("{}:/usr/bin:/bin", tools.path().display());
+
+    let diff_out = Command::new("bash")
+        .arg(action_script())
+        .current_dir(workspace.path())
+        .env("PATH", &search_path)
+        .env("INPUT_BASE_REF", "main")
+        .env("INPUT_PATH", "pkg")
+        .env("INPUT_UPLOAD_SARIF", "true")
+        .env("INPUT_CHECK_RUN", "true")
+        .env("GITHUB_BASE_REF", "")
+        .env("GITHUB_OUTPUT", &diff_output_file)
+        .output()
+        .expect("run action-diff.sh with check-run");
+    assert!(
+        diff_out.status.success(),
+        "action-diff.sh failed: {}",
+        String::from_utf8_lossy(&diff_out.stderr)
+    );
+    let diff_outputs = fs::read_to_string(&diff_output_file).expect("read diff GITHUB_OUTPUT");
+    assert!(diff_outputs.contains("exit-code=1\n"));
+    assert!(diff_outputs.contains("json-file=codeint-diff.json\n"));
+    assert!(diff_outputs.contains("markdown-file=codeint-report.md\n"));
+    assert!(diff_outputs.contains("sarif-file=codeint.sarif\n"));
+    assert!(diff_outputs.contains("base-ref=main\n"));
+
+    let check_run_script = script_path("action-check-run.sh");
+
+    for fork_head_repo in ["contributor/demo", ""] {
+        let fork_out = Command::new("bash")
+            .arg(&check_run_script)
+            .current_dir(workspace.path())
+            .env("PATH", &search_path)
+            .env("GITHUB_EVENT_NAME", "pull_request")
+            .env("GITHUB_REPOSITORY", "acme/demo")
+            .env("HEAD_REPO", fork_head_repo)
+            .env("HEAD_SHA", &head_sha)
+            .env("INPUT_PATH", "pkg")
+            .env("JSON_FILE", "codeint-diff.json")
+            .env("BASE_REF", "main")
+            .env_remove("GITHUB_TOKEN")
+            .env_remove("GH_TOKEN")
+            .output()
+            .expect("run action-check-run.sh for fork");
+        assert!(fork_out.status.success());
+        assert!(
+            String::from_utf8_lossy(&fork_out.stdout)
+                .contains("skipping check run on pull request from fork")
+        );
+    }
+
+    let ok_response = (
+        201,
+        serde_json::json!({"id": 909, "html_url": "https://github.com/acme/demo/runs/909"}),
+    );
+    let server =
+        MockGitHubServer::spawn(vec![ok_response.clone(), ok_response.clone(), ok_response]);
+    let api_url = server.url();
+    let cases = [
+        ("neutral", "true", "failure"),
+        ("neutral", "false", "neutral"),
+        ("failure", "false", "neutral"),
+    ];
+    for (index, (conclusion_input, fail_on_reg, _expected)) in cases.iter().enumerate() {
+        let cr_output_file = tools.path().join(format!("cr-out-{index}"));
+        fs::write(&cr_output_file, "").expect("create cr GITHUB_OUTPUT");
+        let out = Command::new("bash")
+            .arg(&check_run_script)
+            .current_dir(workspace.path())
+            .env("PATH", &search_path)
+            .env("GITHUB_TOKEN", "ghs_action_test_token")
+            .env("GITHUB_REPOSITORY", "acme/demo")
+            .env("GITHUB_API_URL", &api_url)
+            .env("GITHUB_EVENT_NAME", "pull_request")
+            .env("HEAD_REPO", "acme/demo")
+            .env("HEAD_SHA", &head_sha)
+            .env("INPUT_PATH", "pkg")
+            .env("INPUT_CHECK_RUN_NAME", "codeint")
+            .env("INPUT_CHECK_RUN_CONCLUSION", conclusion_input)
+            .env("FAIL_ON_REGRESSION", fail_on_reg)
+            .env("DIFF_EXIT_CODE", "1")
+            .env("BASE_REF", "main")
+            .env("JSON_FILE", "codeint-diff.json")
+            .env("GITHUB_OUTPUT", &cr_output_file)
+            .output()
+            .expect("run action-check-run.sh");
+        assert!(
+            out.status.success(),
+            "case {index} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let cr_outputs = fs::read_to_string(&cr_output_file).expect("read cr GITHUB_OUTPUT");
+        assert!(cr_outputs.contains("url=https://github.com/acme/demo/runs/909\n"));
+    }
+    let recorded = server.finish();
+    assert_eq!(recorded.len(), 3);
+    for (index, (_, _, expected_conclusion)) in cases.iter().enumerate() {
+        assert_eq!(recorded[index].body["conclusion"], *expected_conclusion);
+        assert_eq!(recorded[index].body["name"], "codeint");
+        assert_eq!(
+            recorded[index].body["output"]["annotations"][0]["path"],
+            "pkg/src/worse.ts"
+        );
+    }
+
+    let invalid = Command::new("bash")
+        .arg(&check_run_script)
+        .current_dir(workspace.path())
+        .env("PATH", &search_path)
+        .env("INPUT_CHECK_RUN_CONCLUSION", "bogus")
+        .env("JSON_FILE", "codeint-diff.json")
+        .output()
+        .expect("run invalid conclusion");
+    assert_eq!(invalid.status.code(), Some(2));
+}

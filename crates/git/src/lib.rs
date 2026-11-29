@@ -11,12 +11,14 @@ use gix::dir::walk::delegate::Collect;
 use gix::index::entry::{Flags, Mode, Stage, Stat, stat::Options as StatOptions};
 use gix::index::fs::Metadata as IndexMetadata;
 
+mod changed_lines;
 mod churn;
 mod history;
 mod result_cache;
 #[cfg(test)]
 mod tests;
 
+pub use changed_lines::LineRange;
 pub use churn::{ChurnRange, CoChangeSummary, FileChurnSummary};
 pub use history::{CommitRange, HistoryCommit};
 pub use result_cache::{ResultCache, ResultCacheError};
@@ -344,7 +346,7 @@ impl Snapshot {
         }
     }
 
-    fn contains_file(&self, path: &RepoPath) -> bool {
+    pub(crate) fn contains_file(&self, path: &RepoPath) -> bool {
         match &self.contents {
             Contents::Commit { blobs, .. } => blobs.contains_key(path),
             Contents::WorkingTree { .. } => self.files.binary_search(path).is_ok(),

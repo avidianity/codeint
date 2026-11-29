@@ -13,6 +13,7 @@ use codeint_report::{SavedReportError, TraceError};
 use crate::CliError;
 use crate::agent::AgentError;
 use crate::check::CheckError;
+use crate::check_run::CheckRunError;
 use crate::config::ConfigCommandError;
 use crate::guard::GuardError;
 use crate::impact::ImpactCommandError;
@@ -122,6 +123,7 @@ fn tooling_remedy(error: &CliError) -> Cow<'static, str> {
             "This is a defect in codeint; report it at https://github.com/avidianity/codeint/issues.",
         ),
         Rerender(error) => Cow::Borrowed(rerender_remedy(error)),
+        CheckRun(error) => Cow::Borrowed(check_run_remedy(error)),
         Output(_) => Cow::Borrowed("Keep standard output open until codeint exits."),
         OutputFile { .. } => Cow::Borrowed(
             "Pass --output a file path that you have permission to write, not a folder.",
@@ -930,6 +932,49 @@ fn rerender_remedy(error: &RerenderError) -> &'static str {
         },
         RerenderError::Render(_) => {
             "This is a defect in codeint; report it at https://github.com/avidianity/codeint/issues."
+        }
+    }
+}
+
+fn check_run_remedy(error: &CheckRunError) -> &'static str {
+    match error {
+        CheckRunError::Report(report_error) => rerender_remedy(report_error),
+        CheckRunError::Git(_) => {
+            "Run codeint report inside the Git working tree with full commit history (fetch-depth: 0) and pass a valid --check-run-base ref."
+        }
+        CheckRunError::MissingBaseRef => {
+            "Pass --check-run-base <REF>, set GITHUB_BASE_REF, or supply a saved codeint diff --format json report."
+        }
+        CheckRunError::MissingToken => {
+            "Set GITHUB_TOKEN or GH_TOKEN in the environment with checks: write permission, or use --check-run for offline preview."
+        }
+        CheckRunError::InvalidToken => {
+            "Provide a single-line GitHub token without control characters in GITHUB_TOKEN or GH_TOKEN."
+        }
+        CheckRunError::MissingRepository | CheckRunError::InvalidRepository { .. } => {
+            "Pass --check-run-repo owner/repo or set GITHUB_REPOSITORY."
+        }
+        CheckRunError::InsecureApiUrl { .. } => "Set GITHUB_API_URL to an https:// endpoint.",
+        CheckRunError::Serialize(_) => {
+            "This is a defect in codeint; report it at https://github.com/avidianity/codeint/issues."
+        }
+        CheckRunError::TempFile(_) => {
+            "Check that the system temporary folder is writable, then try again."
+        }
+        CheckRunError::CurlSpawn(_) | CheckRunError::CurlWrite(_) => {
+            "Install curl and make sure it is on PATH, then try again."
+        }
+        CheckRunError::CurlFailed { .. } => {
+            "Check network access to the GitHub API endpoint and retry."
+        }
+        CheckRunError::ApiStatus { status: 403, .. } => {
+            "Grant checks: write permission to the job token (fork pull requests cannot write check runs)."
+        }
+        CheckRunError::ApiStatus { .. } => {
+            "Check the GitHub Checks API status message, repository name, commit SHA, and token permissions."
+        }
+        CheckRunError::InvalidResponse(_) => {
+            "Verify GITHUB_API_URL points to a GitHub Checks API endpoint and retry."
         }
     }
 }

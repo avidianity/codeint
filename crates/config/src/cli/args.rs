@@ -6,9 +6,10 @@ use crate::PluginKind;
 use crate::calendar_day::CalendarDay;
 use crate::churn::{ChurnFormat, ChurnSince};
 use crate::command::{
-    AgentClient, AgentFormat, BaselineFormat, ConfigFormat, DEFAULT_MAX_TRACE_PATHS, DoctorFormat,
-    GuardFormat, ImpactFormat, InitFormat, PluginTestFormat, RatchetFormat, ReportFormat,
-    ReportRenderFormat, SchemaFormat, TraceFormat, TrendFormat,
+    AgentClient, AgentFormat, BaselineFormat, CheckRunConclusionMode, ConfigFormat,
+    DEFAULT_CHECK_RUN_MAX_ANNOTATIONS, DEFAULT_CHECK_RUN_NAME, DEFAULT_MAX_TRACE_PATHS,
+    DoctorFormat, GuardFormat, ImpactFormat, InitFormat, PluginTestFormat, RatchetFormat,
+    ReportFormat, ReportRenderFormat, SchemaFormat, TraceFormat, TrendFormat,
 };
 use crate::config_file::{
     MAX_PLUGIN_MEMORY_MB, MAX_PLUGIN_TIMEOUT_MS, MIN_PLUGIN_MEMORY_MB, MIN_PLUGIN_TIMEOUT_MS,
@@ -203,7 +204,7 @@ pub(super) enum CommandArguments {
         source_sets: Vec<SourceSetOverride>,
     },
     #[command(
-        about = "Re-render a saved check or diff JSON report into another format without re-running analysis"
+        about = "Re-render a saved check or diff JSON report into another format or publish a GitHub Checks API check run without re-running analysis"
     )]
     Report {
         #[arg(
@@ -224,6 +225,8 @@ pub(super) enum CommandArguments {
             help = "The format of the report; overrides format in the configuration file (defaults to toon)"
         )]
         format: Option<ReportRenderFormat>,
+        #[command(flatten)]
+        check_run: CheckRunArguments,
     },
     #[command(
         about = "Run read-only diagnostics on the configuration file, Git repository status, detected languages, Workspace packages, and external Wasm Plugins"
@@ -301,6 +304,70 @@ pub(super) enum CommandArguments {
         )]
         include_tests: bool,
     },
+}
+
+#[derive(Debug, clap::Args)]
+pub(super) struct CheckRunArguments {
+    #[arg(
+        long = "check-run",
+        group = "check_run_mode",
+        conflicts_with_all = ["format", "all", "publish_check_run"],
+        help = "Render GitHub Checks API check run requests as JSON without calling the network"
+    )]
+    pub(super) check_run: bool,
+    #[arg(
+        long = "publish-check-run",
+        group = "check_run_mode",
+        conflicts_with_all = ["format", "all", "check_run"],
+        help = "Publish a GitHub Checks API check run using GITHUB_TOKEN or GH_TOKEN from the environment"
+    )]
+    pub(super) publish_check_run: bool,
+    #[arg(
+        long = "check-run-base",
+        value_name = "REF",
+        requires = "check_run_mode",
+        help = "Base Git ref used to find changed lines for check run annotations"
+    )]
+    pub(super) base_ref: Option<String>,
+    #[arg(
+        long = "check-run-head-sha",
+        value_name = "SHA",
+        requires = "check_run_mode",
+        help = "Commit SHA or Git ref to attach the check run to"
+    )]
+    pub(super) head_sha: Option<String>,
+    #[arg(
+        long = "check-run-name",
+        value_name = "NAME",
+        default_value = DEFAULT_CHECK_RUN_NAME,
+        requires = "check_run_mode",
+        help = "Name of the GitHub check run"
+    )]
+    pub(super) name: String,
+    #[arg(
+        long = "check-run-conclusion",
+        value_name = "MODE",
+        value_enum,
+        default_value_t = CheckRunConclusionMode::Auto,
+        requires = "check_run_mode",
+        help = "Check run conclusion when Findings or gate failures exist"
+    )]
+    pub(super) conclusion: CheckRunConclusionMode,
+    #[arg(
+        long = "check-run-limit",
+        value_name = "COUNT",
+        default_value_t = DEFAULT_CHECK_RUN_MAX_ANNOTATIONS,
+        requires = "check_run_mode",
+        help = "Maximum total line annotations across all 50-annotation Checks API requests"
+    )]
+    pub(super) max_annotations: usize,
+    #[arg(
+        long = "check-run-repo",
+        value_name = "REPO",
+        requires = "publish_check_run",
+        help = "GitHub repository (owner/repo) for --publish-check-run (defaults to GITHUB_REPOSITORY)"
+    )]
+    pub(super) repository: Option<String>,
 }
 
 #[derive(Debug, clap::Args)]

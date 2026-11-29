@@ -35,12 +35,16 @@ jobs:
 | `version` | `latest` | Release tag (for example `v0.9.0`) or `latest`. Pinned tags download that tag's installer, checksums, and archive via `CODEINT_VERSION` and verify `codeint --version` matches the tag. |
 | `comment` | `true` | Post or update one sticky pull-request summary comment. |
 | `upload-sarif` | `false` | Upload `codeint.sarif` to GitHub code scanning (requires `security-events: write`). Unexpected SARIF pass exit codes always fail the Action. |
+| `check-run` | `false` | Publish a GitHub Checks API check run with inline annotations on changed lines (requires `checks: write`; needs no code scanning or GitHub Advanced Security). Skips cleanly on pull requests from forks. |
+| `check-run-name` | `codeint` | Name of the GitHub check run published when `check-run` is `true`. |
+| `check-run-conclusion` | `neutral` | Check run conclusion when Findings exist and every gate passes (`neutral` or `failure`). Clean runs always conclude `success`. Gate failures conclude `failure` unless `fail-on-regression` is `false`, which maps gate failures to `neutral`. |
 | `fail-on-regression` | `true` | Fail the step when `codeint diff` exits `1`. Exit code `0` always passes, exit code `1` passes only when `false`, and every other exit status (including crashes, missing values, or non-numeric values) always fails. |
-| `token` | `${{ github.token }}` | Token used to post or update the pull-request comment. |
+| `token` | `${{ github.token }}` | Token used to post or update the pull-request comment and publish the GitHub check run. |
 
-## Single-scan multi-format workflow with `codeint report`
+### Pull request annotations without code scanning (Checks API)
 
-To emit Markdown, SARIF, and terminal output in one CI run without analyzing the repository twice, save `codeint diff --format json` once and re-render it losslessly with `codeint report`:
+Private repositories without GitHub Advanced Security cannot use SARIF code scanning uploads.
+Enable `check-run: true` and grant `checks: write` to publish inline annotations on changed lines through the GitHub Checks API using the default `GITHUB_TOKEN`:
 
 ```yaml
 name: codeint
@@ -50,7 +54,37 @@ on:
 
 permissions:
   contents: read
-  security-events: write
+  checks: write
+  pull-requests: write
+
+jobs:
+  codeint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - uses: avidianity/codeint@main
+        with:
+          check-run: true
+```
+
+On pull requests from forks, where GitHub's default token cannot write check runs, the Action skips publishing cleanly with an informational note.
+On same-repository API errors (such as missing `checks: write`), the check-run step fails with exit code `2`; set `continue-on-error: true` on a custom step if you want check-run publishing to remain advisory.
+
+## Single-scan multi-format workflow with `codeint report`
+
+To emit Markdown, SARIF, a GitHub Checks API check run, and terminal output in one CI run without analyzing the repository twice, save `codeint diff --format json` once and re-render or publish it losslessly with `codeint report`:
+
+```yaml
+name: codeint
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  checks: write
 
 jobs:
   codeint:
@@ -69,22 +103,26 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           set +e
-          codeint diff "origin/$BASE_REF" --format json --output codeint-diff.json
+          codeint diff "origin/$BASE_REF" --all --format json --output codeint-diff.json
           echo "exit_code=$?" >> "$GITHUB_OUTPUT"
-      - name: Render Markdown summary and SARIF
+      - name: Render Markdown summary
         if: always() && hashFiles('codeint-diff.json') != ''
         run: |
           codeint report codeint-diff.json --format markdown >> "$GITHUB_STEP_SUMMARY"
-          codeint report codeint-diff.json --format sarif --output codeint.sarif
-      - name: Upload SARIF
-        if: always() && hashFiles('codeint.sarif') != ''
-        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea
-        with:
-          sarif_file: codeint.sarif
+      - name: Publish GitHub check run
+        if: always() && github.event.pull_request.head.repo.full_name == github.repository && hashFiles('codeint-diff.json') != ''
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          codeint report codeint-diff.json --publish-check-run --check-run-head-sha "$HEAD_SHA"
       - name: Enforce exit code
         if: steps.measure.outputs.exit_code != '0'
         run: exit "${{ steps.measure.outputs.exit_code }}"
 ```
+
+Pass `--check-run-conclusion neutral` in the publish step if you want the check run itself to remain advisory (`neutral`) even when a Budget, Ratchet, or Regression gate fails.
 
 ## Scoping by `CODEOWNERS` and Workspace packages
 
@@ -110,5 +148,5 @@ jobs:
 ## Notes
 
 - `fetch-depth: 0` fetches full branch history so `codeint diff` can compute the Git merge-base.
-- Grant `pull-requests: write` for sticky pull-request comments, and `security-events: write` when uploading SARIF.
+- Grant `pull-requests: write` for sticky pull-request comments, `checks: write` for GitHub Checks API line annotations (`check-run: true` or `codeint report --publish-check-run`), and `security-events: write` when uploading SARIF.
 - To tune Budgets, Regression limits, Ratchet paths, or boundaries, edit `codeint.{json,jsonc,toml,yaml,yml}` or `.codeint/config.{json,jsonc,toml,yaml,yml}`; see [Configuration](./configuration.md).

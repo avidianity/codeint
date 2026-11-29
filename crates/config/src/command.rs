@@ -16,6 +16,15 @@ pub const DEFAULT_MAX_TRACE_PATHS: usize = 10;
 pub const DEFAULT_UPDATE_CONNECT_TIMEOUT_SECONDS: u64 = 15;
 pub const DEFAULT_UPDATE_METADATA_MAX_TIME_SECONDS: u64 = 30;
 pub const DEFAULT_UPDATE_DOWNLOAD_MAX_TIME_SECONDS: u64 = 300;
+pub const DEFAULT_CHECK_RUN_NAME: &str = "codeint";
+pub const CHECK_RUN_ANNOTATIONS_PER_REQUEST: usize = 50;
+pub const DEFAULT_CHECK_RUN_MAX_ANNOTATIONS: usize = 250;
+pub const CHECK_RUN_SUMMARY_MAX_BYTES: usize = 65_535;
+pub const CHECK_RUN_ANNOTATION_MESSAGE_MAX_BYTES: usize = 65_535;
+pub const CHECK_RUN_API_ERROR_MAX_CHARS: usize = 200;
+pub const DEFAULT_CHECK_RUN_CONNECT_TIMEOUT_SECONDS: u64 = 15;
+pub const DEFAULT_CHECK_RUN_MAX_TIME_SECONDS: u64 = 30;
+pub const DEFAULT_GITHUB_API_URL: &str = "https://api.github.com";
 const LATEST_COMMITS_OF_A_TREND: usize = 20;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,6 +139,72 @@ pub enum ReportFormat {
 }
 
 impl_full_output_format!(ReportFormat);
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, clap::ValueEnum)]
+pub enum CheckRunConclusionMode {
+    #[default]
+    Auto,
+    Neutral,
+    Failure,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct CheckRunPublishConfig {
+    pub repository: Option<String>,
+    pub api_url: String,
+    pub token: Option<String>,
+    pub connect_timeout_seconds: u64,
+    pub max_time_seconds: u64,
+}
+
+impl CheckRunPublishConfig {
+    pub fn new(
+        repository: Option<String>,
+        api_url: String,
+        token: Option<String>,
+    ) -> CheckRunPublishConfig {
+        CheckRunPublishConfig {
+            repository,
+            api_url,
+            token,
+            connect_timeout_seconds: DEFAULT_CHECK_RUN_CONNECT_TIMEOUT_SECONDS,
+            max_time_seconds: DEFAULT_CHECK_RUN_MAX_TIME_SECONDS,
+        }
+    }
+}
+
+impl std::fmt::Debug for CheckRunPublishConfig {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("CheckRunPublishConfig")
+            .field("repository", &self.repository)
+            .field("api_url", &self.api_url)
+            .field("token", &self.token.as_ref().map(|_| "[REDACTED]"))
+            .field("connect_timeout_seconds", &self.connect_timeout_seconds)
+            .field("max_time_seconds", &self.max_time_seconds)
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckRunConfig {
+    pub name: String,
+    pub base_ref: Option<String>,
+    pub env_base_ref: Option<String>,
+    pub head_sha: Option<String>,
+    pub conclusion: CheckRunConclusionMode,
+    pub max_annotations: usize,
+    pub publish: Option<CheckRunPublishConfig>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReportMode {
+    Render {
+        all: bool,
+        format: Option<ReportRenderFormat>,
+    },
+    CheckRun(CheckRunConfig),
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum ReportRenderFormat {
@@ -459,8 +534,7 @@ pub enum Command {
         folder: PathBuf,
         input: ReportInput,
         destination: ReportDestination,
-        all: bool,
-        format: Option<ReportRenderFormat>,
+        mode: ReportMode,
     },
     Doctor {
         folder: PathBuf,

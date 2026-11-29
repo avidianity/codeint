@@ -25,9 +25,13 @@ pub(crate) fn rerender(
     format: ReportRenderFormat,
     show_all: bool,
 ) -> Result<String, RerenderError> {
-    let text = read_input(input)?;
-    let report = SavedReport::from_json(&text)?.with_show_all(show_all);
+    let report = read_saved_report(input)?.with_show_all(show_all);
     Ok(report.render(format)?)
+}
+
+pub(crate) fn read_saved_report(input: &ReportInput) -> Result<SavedReport, RerenderError> {
+    let text = read_input(input)?;
+    Ok(SavedReport::from_json(&text)?)
 }
 
 fn read_input(input: &ReportInput) -> Result<String, RerenderError> {
