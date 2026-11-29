@@ -36,6 +36,8 @@ mod package_filter;
 mod planted_defects;
 mod plugin_test;
 mod ratchet;
+#[cfg(unix)]
+mod release_verify;
 mod report;
 mod report_schemas;
 mod schema;
