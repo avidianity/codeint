@@ -1766,7 +1766,7 @@ codeint check
 
 ### File size
 
-**File size** (`file_size`) is the share of Production source lines that lie beyond the File size limit in their file ([ADR 0040](./adr/0040-file-size-metric.md)).
+**File size** (`file_size`) is the share of Production source lines that lie beyond the File size limit in their file ([ADR 0041](./adr/0041-file-size-metric.md)).
 Ratio Metrics such as Erosion improve when a change splits complex functions into many small ones, even when the file nearly doubles; File size catches that growth.
 Set the File size limit with `file_size.max_source_lines`, an integer from 1 to 1000000.
 codeint measures File size only when that key is set, so without it reports, diffs, Budgets, the Baseline, and the Ratchet stay unchanged.
