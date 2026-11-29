@@ -4,7 +4,10 @@ use codeint_config::{
     Boundaries as BoundariesConfig, DependenciesConfig, DuplicationConfig, FindingAnchor,
 };
 use codeint_metrics::{
-    DependencyHygiene, Duplication, MinimumCloneTokens, MinimumDistinctTokens, OrphanFiles,
+    BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, DependencyHygiene,
+    DevInProductionDependencyFinding, Duplication, ErodedFunction, FlaggedLineFinding,
+    HazardLineFinding, ImportCycle, MinimumCloneTokens, MinimumDistinctTokens, OrphanFileFinding,
+    OrphanFiles, UnlistedDependencyFinding, UnusedDependencyFinding,
 };
 use codeint_model::{
     CodeModel, MetricPlugin, MetricPluginError, RepoPath, SourceSet, SourceSetModel, SourceSets,
@@ -48,6 +51,8 @@ pub(crate) struct SourceSetMeasurement {
     pub(crate) clone_families: Vec<CloneFamilyFinding>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) clone_family_anchors: Vec<FindingAnchor>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) clone_family_body_hashes: Vec<Option<u64>>,
     pub(crate) verbosity: MetricMeasurement<FlaggedLineRow>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) import_cycles: Option<MetricMeasurement<ImportCycleFinding>>,
@@ -88,8 +93,54 @@ pub(crate) struct MetricMeasurement<T> {
     pub(crate) findings_worst_first: Vec<T>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) finding_anchors: Vec<FindingAnchor>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) finding_body_hashes: Vec<Option<u64>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) file_numerators: BTreeMap<String, f64>,
+}
+
+impl<T> MetricMeasurement<T> {
+    fn has_missing_body_hashes(&self) -> bool {
+        !self.findings_worst_first.is_empty()
+            && self.finding_body_hashes.len() != self.findings_worst_first.len()
+    }
+}
+
+impl SourceSetMeasurement {
+    fn has_missing_body_hashes(&self) -> bool {
+        self.erosion.has_missing_body_hashes()
+            || self.cognitive_complexity.has_missing_body_hashes()
+            || self.duplication.has_missing_body_hashes()
+            || (!self.clone_families.is_empty()
+                && self.clone_family_body_hashes.len() != self.clone_families.len())
+            || self.verbosity.has_missing_body_hashes()
+            || self
+                .import_cycles
+                .as_ref()
+                .is_some_and(MetricMeasurement::has_missing_body_hashes)
+            || self
+                .boundaries
+                .as_ref()
+                .is_some_and(MetricMeasurement::has_missing_body_hashes)
+            || self
+                .orphan_files
+                .as_ref()
+                .is_some_and(MetricMeasurement::has_missing_body_hashes)
+            || self
+                .hazards
+                .as_ref()
+                .is_some_and(MetricMeasurement::has_missing_body_hashes)
+    }
+}
+
+impl DependenciesMeasurement {
+    fn has_missing_body_hashes(&self) -> bool {
+        self.unused_dependencies.has_missing_body_hashes()
+            || self.unlisted_dependencies.has_missing_body_hashes()
+            || self
+                .dev_in_production_dependencies
+                .has_missing_body_hashes()
+    }
 }
 
 impl<T> Default for MetricMeasurement<T> {
@@ -99,6 +150,7 @@ impl<T> Default for MetricMeasurement<T> {
             numerator: 0.0,
             findings_worst_first: Vec::new(),
             finding_anchors: Vec::new(),
+            finding_body_hashes: Vec::new(),
             file_numerators: BTreeMap::new(),
         }
     }
@@ -116,7 +168,59 @@ pub(crate) fn rehydrate_anchors<T: Identified>(
     findings
 }
 
+trait MetricBodyHash {
+    fn body_hash(&self) -> Option<u64>;
+}
+
+macro_rules! impl_metric_body_hash {
+    ($($ty:ty),+ $(,)?) => {
+        $(
+            impl MetricBodyHash for $ty {
+                fn body_hash(&self) -> Option<u64> {
+                    Some(self.context.body_hash)
+                }
+            }
+        )+
+    };
+}
+
+impl_metric_body_hash!(
+    ErodedFunction,
+    ComplexFunction,
+    CloneGroup,
+    CloneFamily,
+    FlaggedLineFinding,
+    BoundaryFinding,
+    OrphanFileFinding,
+    HazardLineFinding,
+    UnusedDependencyFinding,
+    UnlistedDependencyFinding,
+    DevInProductionDependencyFinding,
+);
+
+impl MetricBodyHash for ImportCycle {
+    fn body_hash(&self) -> Option<u64> {
+        Some(self.context().body_hash)
+    }
+}
+
 impl CommitMeasurement {
+    pub fn has_missing_body_hashes(&self) -> bool {
+        let sets_missing = [
+            &self.production,
+            &self.test,
+            &self.generated,
+            &self.vendored,
+        ]
+        .into_iter()
+        .any(SourceSetMeasurement::has_missing_body_hashes);
+        let deps_missing = self
+            .dependencies
+            .as_ref()
+            .is_some_and(DependenciesMeasurement::has_missing_body_hashes);
+        sets_missing || deps_missing
+    }
+
     pub fn with_manifest_warnings(mut self, warnings: Vec<String>) -> CommitMeasurement {
         self.manifest_warnings = warnings;
         self
@@ -351,6 +455,7 @@ impl SourceSetMeasurement {
                             numerator: result.numerator,
                             findings_worst_first,
                             finding_anchors,
+                            finding_body_hashes: Vec::new(),
                             file_numerators,
                         },
                     },
@@ -364,6 +469,12 @@ impl SourceSetMeasurement {
             .map(CloneFamilyFinding::from)
             .collect();
         let clone_family_anchors = clone_families.iter().map(Identified::anchor).collect();
+        let clone_family_body_hashes = measured
+            .duplication
+            .clone_families
+            .iter()
+            .map(MetricBodyHash::body_hash)
+            .collect();
         Ok(SourceSetMeasurement {
             files: model.files.len(),
             erosion: MetricMeasurement::from_items(
@@ -407,6 +518,7 @@ impl SourceSetMeasurement {
             )),
             clone_families,
             clone_family_anchors,
+            clone_family_body_hashes,
             verbosity: MetricMeasurement::from_items(
                 measured.verbosity.ratio(),
                 measured.verbosity.verbose_lines() as f64,
@@ -443,7 +555,7 @@ impl SourceSetMeasurement {
 }
 
 impl<F: Identified> MetricMeasurement<F> {
-    fn from_items<'a, T>(
+    fn from_items<'a, T: MetricBodyHash>(
         ratio: f64,
         numerator: f64,
         items: &'a [T],
@@ -454,11 +566,13 @@ impl<F: Identified> MetricMeasurement<F> {
             .iter()
             .map(Identified::anchor)
             .collect();
+        let finding_body_hashes = items.iter().map(MetricBodyHash::body_hash).collect();
         MetricMeasurement {
             ratio,
             numerator,
             findings_worst_first,
             finding_anchors,
+            finding_body_hashes,
             file_numerators: BTreeMap::new(),
         }
     }
@@ -495,7 +609,7 @@ fn presence_file_numerators<'a>(
     paths.map(|path| (path.to_string(), 1.0)).collect()
 }
 
-fn finding_measurement<'a, T: 'a, R: From<&'a T> + Identified>(
+fn finding_measurement<'a, T: 'a + MetricBodyHash, R: From<&'a T> + Identified>(
     ratio: f64,
     findings: &'a [T],
 ) -> MetricMeasurement<R> {

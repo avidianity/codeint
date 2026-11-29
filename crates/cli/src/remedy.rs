@@ -21,6 +21,7 @@ use crate::init::InitError;
 use crate::plugin_test::PluginTestError;
 use crate::ratchet::RatchetError;
 use crate::report::RerenderError;
+use crate::state::StateCheckError;
 use crate::trace::TraceCommandError;
 use crate::update::UpdateError;
 
@@ -31,6 +32,7 @@ pub(crate) fn remedy(error: &CliError) -> Cow<'static, str> {
         ConfigCommand(error) => config_command_remedy(error),
         Check(error) => check_remedy(error),
         Guard(error) => guard_remedy(error),
+        State(error) => state_check_remedy(error),
         Impact(error) => impact_remedy(error),
         Trace(error) => trace_remedy(error),
         UnsupportedConfiguredFormat {
@@ -128,6 +130,7 @@ fn tooling_remedy(error: &CliError) -> Cow<'static, str> {
         | ConfigCommand(_)
         | Check(_)
         | Guard(_)
+        | State(_)
         | Impact(_)
         | Trace(_)
         | UnsupportedConfiguredFormat { .. } => {
@@ -327,6 +330,23 @@ fn guard_remedy(error: &GuardError) -> Cow<'static, str> {
         ),
         GuardError::NonUtf8Path { .. } | GuardError::InvalidPath { .. } => {
             Cow::Borrowed("Pass a valid UTF-8 file path inside the Git repository.")
+        }
+    }
+}
+
+fn state_check_remedy(error: &StateCheckError) -> Cow<'static, str> {
+    match error {
+        StateCheckError::Git(error) => Cow::Borrowed(git_remedy(error)),
+        StateCheckError::Configuration(error) => configuration_file_remedy(error),
+        StateCheckError::StateFile(error) => state_file_remedy(error),
+        StateCheckError::InvalidRenameThreshold { .. } => {
+            Cow::Borrowed("Pass an integer from 0 to 100 for --rename-threshold.")
+        }
+        StateCheckError::InvalidStateFilePath { file, .. } => Cow::Owned(format!(
+            "Set a valid relative {file} path inside the repository in codeint configuration."
+        )),
+        StateCheckError::NonUtf8StateFile { file, .. } => {
+            Cow::Owned(format!("Replace the {file} file with valid UTF-8 JSON."))
         }
     }
 }

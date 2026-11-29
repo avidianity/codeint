@@ -103,6 +103,7 @@ codeint ratchet update
 ```
 
 The command only tightens ceilings.
+It preserves recorded ceilings for Metrics not measured in the current run (such as Test gap when no Coverage report is passed) unless you pass `--reset`.
 It refuses to loosen a ceiling for an unchanged Metric version, unless you pass `--reset`.
 When a codeint upgrade changes a Metric version, `codeint check` fails and names the command that re-records that Metric.
 See [`codeint ratchet`](../reference.md#codeint-ratchet).
@@ -111,6 +112,7 @@ See [`codeint ratchet`](../reference.md#codeint-ratchet).
 
 The Baseline stores each existing Finding's identifier and hashed surrounding-line context anchors (never raw source text), with the Metric version that produced it.
 `codeint check` hides those Findings and both `codeint check` and `codeint diff` evaluate Budgets on the Findings that remain, pairing duplicate Findings by surrounding-line context so inserting an identical Finding above legacy code reports the new line.
+When a pull request renames or moves files, `codeint diff` detects those renames in process (controlled by `--rename-threshold`, defaulting to `50`) so moved files keep pre-existing Findings unchanged and baselined, skip `new_file_budgets`, and compare `per_file` numerators against their previous path.
 This lets you set a strict Budget, such as `"erosion": 0`, on day one without failing on legacy code; `codeint init --adopt` writes those zero Budgets for you.
 
 Remove fixed Findings after you clean up:
@@ -171,6 +173,18 @@ See [Regression limits](../reference.md#regression-limits).
 3. When you fix legacy code, run `codeint ratchet update` and `codeint baseline update`, and commit both files in the same pull request.
 
 Both files only shrink over time, so the legacy debt trends to zero.
+
+## Guard against state file weakening in CI
+
+To prevent a pull request from raising Ratchet ceilings, deleting `.codeint/ratchet.json`, or adding new Findings to `.codeint/baseline.json`, run `codeint state check` against your base branch in CI:
+
+```sh
+codeint state check origin/main
+```
+
+The command reads only Git state and `.codeint/` JSON files without parsing source files.
+It exits `0` for first-time adoption, tightening, Baseline removal, rename-matched moves, and Metric version upgrades, and exits `1` on any weakening.
+See [`codeint state`](../reference.md#codeint-state).
 
 ## Related pages
 

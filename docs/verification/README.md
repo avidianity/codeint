@@ -63,7 +63,7 @@ Doctor exits `1` and refuses the run when the binary is stale, `HEAD` moved, or 
 
 ### Drive
 
-Run the real `codeint` binary against the isolated fixture repositories for all mapped features or one named feature (`check`, `diff`, `trend`, `init`, `ratchet`, `baseline`, `plugin-test`, `impact`, `trace`, `guard`, `churn`, `coupling`, `report`, `config`, `schema`, `doctor`, `agent`, `mcp`, or `update`):
+Run the real `codeint` binary against the isolated fixture repositories for all mapped features or one named feature (`check`, `diff`, `trend`, `init`, `ratchet`, `baseline`, `state`, `plugin-test`, `impact`, `trace`, `guard`, `churn`, `coupling`, `report`, `config`, `schema`, `doctor`, `agent`, `mcp`, or `update`):
 
 ```sh
 docs/verification/verify.sh drive "$RUN_DIR" all
@@ -131,7 +131,7 @@ Run Launch, Doctor, Drive, Assert, and Cleanup in one command:
 docs/verification/verify.sh all
 ```
 
-Pass a feature name (`check`, `diff`, `trend`, `init`, `ratchet`, `baseline`, `plugin-test`, `impact`, `trace`, `guard`, `churn`, `coupling`, `report`, `config`, `schema`, `doctor`, `agent`, `mcp`, or `update`) to verify one Feature map:
+Pass a feature name (`check`, `diff`, `trend`, `init`, `ratchet`, `baseline`, `state`, `plugin-test`, `impact`, `trace`, `guard`, `churn`, `coupling`, `report`, `config`, `schema`, `doctor`, `agent`, `mcp`, or `update`) to verify one Feature map:
 
 ```sh
 docs/verification/verify.sh all check

@@ -65,6 +65,22 @@ let head = repository.commit(repository.resolve("feature")?)?;
 - `merge_base` resolves both refs and returns their best merge-base; HEAD plays no part.
 - Both `merge_base` and `merge_base_with_head` fail with `GitError::NoMergeBase` when the two sides share no commit; the error names both refs, and the head ref is `HEAD` for `merge_base_with_head`.
 
+## Detect renames between two snapshots
+
+```rust
+use codeint_git::DEFAULT_RENAME_THRESHOLD;
+
+let renames = head.detect_renames_from(&base, DEFAULT_RENAME_THRESHOLD)?;
+if let Some(old_path) = renames.old_path_for(&new_path) {
+    let _ = old_path;
+}
+```
+
+- `Snapshot::detect_renames_from(&base, threshold)` detects exact and line-similarity renames in process with zero `git` subprocesses, working identically for working-tree and commit `Snapshot` values.
+- `DEFAULT_RENAME_THRESHOLD` is `50`, `MAX_RENAME_THRESHOLD` is `100`, and `threshold == 0` returns an empty `RenameMap` without reading blobs.
+- Exact non-empty byte matches pair first (preferring identical basenames deterministically), followed by byte-weighted line-chunk similarity matches for remaining non-binary text files above `threshold`.
+- `RenameMap` stores a 1-to-1 bijection with `new_path_for`, `old_path_for`, `is_renamed_source`, `is_renamed_destination`, `iter`, and `as_string_map`.
+
 ## Compute changed line ranges between snapshots
 
 ```rust

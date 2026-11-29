@@ -115,6 +115,7 @@ mod sarif;
 mod saved;
 mod schema;
 mod sections;
+mod state_check;
 mod summary;
 #[cfg(test)]
 mod tests;
@@ -151,6 +152,9 @@ pub use report_schema::{
 };
 pub use saved::{SavedReport, SavedReportError};
 pub use schema::{ExitCodeSchema, LanguageSchema, McpToolSchema, MetricSchema, SchemaReport};
+pub use state_check::{
+    STATE_CHECK_SCHEMA_VERSION, StateCheckBase, StateCheckHead, StateCheckReport,
+};
 pub use trace::{TraceMultiFileImport, TraceReport};
 pub use trend::{TrendPoint, TrendReport};
 

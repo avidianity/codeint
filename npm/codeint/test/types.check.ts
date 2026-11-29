@@ -17,6 +17,7 @@ import api, {
   report,
   resolveBinary,
   schema,
+  stateCheck,
   trace,
   trend,
 } from "codeint";
@@ -39,6 +40,9 @@ import type {
   RatchetUpdateReport,
   SchemaReport,
   SourceSetReport,
+  StateCheckReport,
+  StateCheckResult,
+  StateCheckViolation,
   TraceReport,
   TrendReport,
 } from "codeint";
@@ -82,13 +86,39 @@ async function verifyCoreTypes(): Promise<void> {
 
   const diffed: DiffResult = await diff("HEAD", {
     headRef: "HEAD",
+    renameThreshold: 50,
+    format: "markdown",
     all: true,
     package: ".",
     owner: "@team",
     resultCache: ".cache",
   });
+  const diffRendered: string | undefined = diffed.rendered;
+  void diffRendered;
   void diffed.report.over_new_file_budget;
   void diffed.report.regressions;
+
+  const stateChecked: StateCheckResult = await stateCheck("HEAD", {
+    headRef: "HEAD",
+    renameThreshold: 50,
+    output: "state-check.json",
+    path: ".",
+  });
+  const stateReport: StateCheckReport = stateChecked.report;
+  const headInfo = stateReport.head.kind === "commit" ? stateReport.head.commit : stateReport.head.kind;
+  const violationKinds: string[] = stateReport.violations.map((v: StateCheckViolation) => {
+    switch (v.kind) {
+      case "ratchet_file_deleted":
+        return v.path;
+      case "ratchet_entry_removed":
+        return `${v.metric}:${v.base_ceiling}`;
+      case "ratchet_ceiling_raised":
+        return `${v.metric}:${v.base_ceiling}->${v.head_ceiling}`;
+      case "baseline_findings_added":
+        return `${v.metric}:${v.added_count}:${v.added_ids.join(",")}`;
+    }
+  });
+  void [headInfo, violationKinds, api.stateCheck];
 
   const history: TrendReport = await trend({ since: "2026-01-01", resultCache: ".cache" });
   const recentHistory: TrendReport = await trend({ commits: 25, resultCache: ".cache" });

@@ -3072,5 +3072,252 @@
         }
       }
     }
+  },
+  "state-check": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "codeint state check JSON report",
+    "description": "The JSON output of `codeint state check --format json`.",
+    "type": "object",
+    "required": [
+      "schema_version",
+      "base",
+      "head",
+      "ratchet_path",
+      "baseline_path",
+      "passed",
+      "violations"
+    ],
+    "properties": {
+      "schema_version": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "base": {
+        "$ref": "#/$defs/StateCheckBase"
+      },
+      "head": {
+        "$ref": "#/$defs/StateCheckHead"
+      },
+      "ratchet_path": {
+        "type": "string"
+      },
+      "baseline_path": {
+        "type": "string"
+      },
+      "passed": {
+        "type": "boolean"
+      },
+      "violations": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/StateCheckViolation"
+        }
+      }
+    },
+    "additionalProperties": false,
+    "$defs": {
+      "StateCheckBase": {
+        "type": "object",
+        "required": [
+          "ref",
+          "merge_base"
+        ],
+        "properties": {
+          "ref": {
+            "type": "string"
+          },
+          "merge_base": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "StateCheckHead": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "working_tree"
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "ref",
+              "commit"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "commit"
+                ]
+              },
+              "ref": {
+                "type": "string"
+              },
+              "commit": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        ]
+      },
+      "StateCheckViolation": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "path"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "ratchet_file_deleted"
+                ]
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "metric",
+              "base_ceiling",
+              "metric_version"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "ratchet_entry_removed"
+                ]
+              },
+              "source_set": {
+                "type": "string"
+              },
+              "metric": {
+                "type": "string"
+              },
+              "base_ceiling": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "metric_version": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "metric",
+              "base_ceiling",
+              "head_ceiling",
+              "metric_version"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "ratchet_ceiling_raised"
+                ]
+              },
+              "source_set": {
+                "type": "string"
+              },
+              "metric": {
+                "type": "string"
+              },
+              "base_ceiling": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "head_ceiling": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "metric_version": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "metric",
+              "base_count",
+              "head_count",
+              "added_count",
+              "added_ids",
+              "metric_version"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "baseline_findings_added"
+                ]
+              },
+              "source_set": {
+                "type": "string"
+              },
+              "metric": {
+                "type": "string"
+              },
+              "base_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "head_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "added_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "added_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "metric_version": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "additionalProperties": false
+          }
+        ]
+      }
+    }
   }
 }

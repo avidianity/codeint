@@ -451,11 +451,13 @@ fn dependency_finding_identity(
     package_root: &str,
     dependency: &str,
 ) -> (FindingId, FindingContext) {
-    let (id, content_hash) = ids.next_with_content_hash(
+    let dependency_hash = token_text_hash(dependency);
+    let (id, hashes) = ids.next_with_body_hash(
         [manifest],
-        [token_text_hash(package_root), token_text_hash(dependency)],
+        [token_text_hash(package_root), dependency_hash],
+        [dependency_hash],
     );
-    (id, FindingContext::content_only(content_hash))
+    (id, FindingContext::from_hashes(hashes))
 }
 
 struct DependencyTables<'a> {

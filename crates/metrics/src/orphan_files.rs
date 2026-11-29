@@ -597,10 +597,10 @@ fn assign_finding_ids(mut pending: Vec<PendingOrphan>) -> Vec<OrphanFileFinding>
     pending
         .into_iter()
         .map(|item| {
-            let (id, content_hash) = ids.next_with_content_hash([&item.path], []);
+            let (id, hashes) = ids.next_with_content_hash([&item.path], []);
             OrphanFileFinding {
                 id,
-                context: FindingContext::content_only(content_hash),
+                context: FindingContext::from_hashes(hashes),
                 path: item.path,
                 kind: item.kind,
                 test_importers: item.test_importers,

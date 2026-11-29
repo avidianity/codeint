@@ -1,6 +1,6 @@
 # Feature map: `codeint diff`
 
-Verifies comparison against a base Git ref, `--head`, Regression detection, per-file Regression limits (`regression_limits.per_file`), new-file Budgets (`new_file_budgets`), result cache reuse, and operational errors.
+Verifies comparison against a base Git ref, `--head`, `--rename-threshold`, Regression detection, per-file Regression limits (`regression_limits.per_file`), new-file Budgets (`new_file_budgets`), result cache reuse, and operational errors.
 See [codeint diff](../../reference.md#codeint-diff), [Regression limits](../../reference.md#regression-limits), and [New-file Budgets](../../reference.md#new-file-budgets) for the command specification.
 
 ## Preconditions
@@ -29,6 +29,8 @@ docs/verification/verify.sh doctor "$RUN_DIR"
 | `new_file_budget_fail` | `new_file_budgets.production.erosion: 0` with a new eroded file `src/added.ts` | `1` | JSON report lists `over_new_file_budget` for `production` `erosion`; SARIF includes `newFileBudgetFailures`; standard error names the new-file Budget failure |
 | `new_file_budget_clean` | `new_file_budgets.production.erosion: 0` modifying only an existing file with no new files added | `0` | Valid JSON comparison with no `over_new_file_budget` |
 | `new_file_budget_invalid` | `new_file_budgets.test.orphan_files: 0` (allowed under `production` only) | `2` | Standard error rejects `orphan_files` under `new_file_budgets.test` |
+| `rename_default_pass` | Eroded `src/legacy.ts` moved to `src/moved.ts` with `new_file_budgets.production.erosion: 0` at default `--rename-threshold 50` | `0` | JSON reports `new: []`, `resolved: []`, `unchanged >= 1`, and no `over_new_file_budget` or `regressions` |
+| `rename_disabled_fail` | Same moved file with `--rename-threshold 0` | `1` | JSON reports `over_new_file_budget` for `production` `erosion`, `src/moved.ts` in `new`, and `src/legacy.ts` in `resolved` |
 | `bad_ref` | Unknown base ref `no-such-branch` | `2` | Standard error reports the unknown ref |
 | `unborn_head` | Empty repository with unborn `HEAD` | `2` | Standard error reports the missing ref |
 

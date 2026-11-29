@@ -41,6 +41,7 @@ It also holds a `plugins` folder with four Wasm Plugin files built from the test
 | `plugin` | Check an external Wasm Plugin against the codeint Plugin contract; see [`codeint plugin`](#codeint-plugin) |
 | `ratchet` | Manage the repository Ratchet ceilings in `.codeint/ratchet.json`; see [`codeint ratchet`](#codeint-ratchet) |
 | `baseline` | Manage the repository Baseline of existing Findings in `.codeint/baseline.json`; see [`codeint baseline`](#codeint-baseline) |
+| `state` | Check repository Ratchet and Baseline state files against a base Git ref without weakening; see [`codeint state`](#codeint-state) |
 | `churn` | Rank eroded and duplicated files alongside their Git commit churn independently per Metric; see [`codeint churn`](#codeint-churn) |
 | `coupling` | Detect pairs of files that repeatedly change together in the same commits and flag direct runtime imports; see [`codeint coupling`](#codeint-coupling) |
 | `help` | Print the help of codeint, or of the command that follows it |
@@ -348,6 +349,7 @@ codeint check --package packages/missing
 | Option | Meaning |
 | ------ | ------- |
 | `--head <REF>` | Measure this Git ref from Git objects instead of the working tree; the merge-base is then taken with this ref instead of HEAD |
+| `--rename-threshold <PERCENT>` | Minimum similarity percentage (`0` to `100`, default `50`) to treat a deleted and added file pair as a rename; `0` disables rename detection |
 | `--package <PATH>` | Scope measurement and output to this Workspace package |
 | `--output <FILE>` | Write the report to this file instead of standard output |
 | `--all` | List every Finding instead of the 20 worst per Metric |
@@ -422,7 +424,9 @@ Both sides use the configuration file of the working tree, so the comparison sho
 Both sides follow the same file rules as `codeint check`.
 `codeint diff` computes Test gap for neither side; when a Coverage report is named, it prints one line stating that Test gap is left out because a Coverage report exists only for the code under measurement.
 
-The report classifies each Finding by its `id`: new when only the head side has it, resolved when only the merge-base has it, and unchanged when both have it.
+The report classifies each Finding by its `id`, surrounding-line context anchors, and detected file renames: new when only the head side has it, resolved when only the merge-base has it, and unchanged when both have it.
+By default (`--rename-threshold 50`), `codeint diff` detects exact and similar file renames in process (for both the working tree and `--head`), keeps pre-existing Findings in renamed files classified as unchanged and hidden by `.codeint/baseline.json`, excludes rename destinations from `new_file_budgets`, and remaps `per_file` base numerators across renames.
+Pass `--rename-threshold 0` to disable rename detection, or a higher percentage up to `100` to require closer similarity; values above `100` fail with exit code 2.
 For each Metric of each Source set, it shows the ratio on both sides, the new and the resolved Findings, worst first, and the number of unchanged Findings.
 It lists at most 20 new and 20 resolved Findings per Metric, and counts the rest in `new_left_out` and `resolved_left_out`; `--all` lists every one.
 `--format text`, `--format json`, and `--format markdown` print the same comparison.
@@ -430,6 +434,7 @@ It lists at most 20 new and 20 resolved Findings per Metric, and counts the rest
 
 ```sh exit=1
 codeint diff origin/main --all
+codeint diff main --rename-threshold 50
 codeint diff main --format text
 codeint diff main --format json
 codeint diff main --format markdown
@@ -1021,6 +1026,8 @@ codeint plugin test plugins/missing.wasm
 
 `codeint ratchet update` measures the whole repository and writes each measured Metric's ceiling ratio (rounded to 4 decimal places) alongside its positive integer Metric version to `.codeint/ratchet.json` (or the configured `ratchet.path`).
 It creates the Ratchet file on the first run, lowers ceilings whenever a Metric improves, keeps equal ceilings unchanged, and automatically refreshes entries whose Metric version changed.
+Without `--reset`, it preserves existing entries for Metrics not measured in the current run (such as Production Test gap when no Coverage report is passed) and counts them in `unchanged` with `removed` equal to `0`.
+With `--reset`, it prunes unmeasured entries and reports them in `removed`.
 When any unchanged-version Metric has risen above its stored ceiling, `codeint ratchet update` stops with exit code 2 without modifying the file unless you pass `--reset`.
 When the existing Ratchet file is not valid JSON or fails validation, `codeint ratchet update --reset` replaces it with a regenerated file and says so; without `--reset` it stops with exit code 2.
 `codeint ratchet update` accepts an optional `[PATH]` folder inside the repository, `--reset`, `--coverage-report <PATH>` (repeatable), and `--format <text|toon|json>` (`text` by default).
@@ -1082,6 +1089,30 @@ Zero Budgets written by `codeint init --adopt` therefore pass on clean pull requ
 When a Baseline Metric version differs from the current Metric version, `codeint diff` stops with exit code 2 and names `codeint baseline update`.
 Base-versus-head Finding classification, Regressions, per-file checks, new-file Budgets, and Ratchet enforcement stay unchanged.
 
+### `codeint state`
+
+| Command | Meaning |
+| ------- | ------- |
+| `check` | Verify that `.codeint/ratchet.json` and `.codeint/baseline.json` were not weakened relative to a base Git ref |
+| `help` | Print the help of `codeint state`, or of the subcommand that follows it |
+
+| Option | Meaning |
+| ------ | ------- |
+| `-h, --help` | Print the help of `codeint state` |
+
+`codeint state check <BASE_REF> [PATH]` compares `.codeint/ratchet.json` (or configured `ratchet.path`) and `.codeint/baseline.json` in the working tree, or at `--head <REF>`, against the merge-base of `<BASE_REF>` without parsing source files or loading Plugins.
+It passes with exit code 0 when state files are adopted for the first time, unchanged, tightened, upgraded across a Metric version change, or when `.codeint/baseline.json` is deleted.
+It fails with exit code 1 when `.codeint/ratchet.json` is deleted, a recorded Ratchet entry is removed, a Ratchet ceiling is raised at the same Metric version, or `.codeint/baseline.json` adds unmatched Findings at the same Metric version.
+When both base and head Baselines exist and `--rename-threshold` is greater than `0` (`50` by default; `0` disables rename detection), `codeint state check` detects renamed files in process so moved Baseline Findings stay matched.
+`codeint state check` accepts `--head <REF>`, `--rename-threshold <PERCENT>` (`0` to `100`, default `50`), `--output <FILE>`, and `--format <toon|text|json>` (`toon` by default).
+
+```sh exit=0
+codeint state check main
+codeint state check main --format json
+codeint state check main --head feature --format text
+codeint state help
+```
+
 ### `codeint churn`
 
 | Option | Meaning |
@@ -1136,8 +1167,8 @@ codeint coupling --format markdown
 
 | Exit code | Meaning |
 | --------- | ------- |
-| `0` | The run succeeded, and no Budget, Ratchet, Regression, blocking doctor error, or failed `codeint plugin test` check occurred |
-| `1` | The run succeeded, and at least one Budget, Ratchet, Regression, blocking doctor error, or `codeint plugin test` check failed; codeint still writes the whole report and names each failure on standard error |
+| `0` | The run succeeded, and no Budget, Ratchet, Regression, `codeint state check` violation, blocking doctor error, or failed `codeint plugin test` check occurred |
+| `1` | The run succeeded, and at least one Budget, Ratchet, Regression, `codeint state check` violation, blocking doctor error, or `codeint plugin test` check failed; codeint still writes the whole report and names each failure on standard error |
 | `2` | An operational error stopped the run, such as an unknown option, a Git ref that names no commit, a Ratchet or Baseline Metric version mismatch, or an invalid configuration file; codeint names the error on standard error |
 
 ## `codeint.json`
@@ -2139,7 +2170,7 @@ The output of `codeint check` [above](#codeint-check) is a TOON report.
 
 `--format json` prints one JSON object with the same fields and values as the TOON report.
 Tools can build on this shape: the [compatibility rule](#compatibility-rule) says how it may change.
-JSON Schemas for `codeint check` live in [schema/codeint-report.schema.json](../schema/codeint-report.schema.json), and schemas for the other 15 JSON report commands live in `schema/reports/*.schema.json` (see [docs/programmatic.md](./programmatic.md)).
+JSON Schemas for `codeint check` live in [schema/codeint-report.schema.json](../schema/codeint-report.schema.json), and schemas for the other 16 JSON report commands live in `schema/reports/*.schema.json` (see [docs/programmatic.md](./programmatic.md)).
 
 ```sh exit=0
 codeint check --format json

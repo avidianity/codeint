@@ -18,30 +18,19 @@ class RawCommandResult {
   final String stderr;
 }
 
-Future<RawCommandResult> runCodeintProcess(
-  List<String> args,
-  CommonOptions options, {
+Future<RawCommandResult> _executeCodeintProcess(
+  CommonOptions options,
   Map<String, String>? extraEnv,
-}) async {
+  Future<RawCommandResult> Function(String binary, Map<String, String> env)
+  run,
+) async {
   final binary = await ensureBinary(options.toResolverOptions());
   final env = <String, String>{
     ...(options.environment ?? Platform.environment),
     if (extraEnv != null) ...extraEnv,
   };
   try {
-    final result = await Process.run(
-      binary,
-      args,
-      workingDirectory: options.cwd,
-      environment: env,
-      stdoutEncoding: utf8,
-      stderrEncoding: utf8,
-    );
-    return RawCommandResult(
-      exitCode: result.exitCode,
-      stdout: result.stdout.toString(),
-      stderr: result.stderr.toString(),
-    );
+    return await run(binary, env);
   } on ProcessException catch (error) {
     throw CodeintError(
       'Failed to execute codeint binary "$binary": ${error.message}',
@@ -49,6 +38,48 @@ Future<RawCommandResult> runCodeintProcess(
     );
   }
 }
+
+Future<RawCommandResult> runCodeintProcess(
+  List<String> args,
+  CommonOptions options, {
+  Map<String, String>? extraEnv,
+}) => _executeCodeintProcess(options, extraEnv, (binary, env) async {
+  final result = await Process.run(
+    binary,
+    args,
+    workingDirectory: options.cwd,
+    environment: env,
+    stdoutEncoding: utf8,
+    stderrEncoding: utf8,
+  );
+  return RawCommandResult(
+    exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
+  );
+});
+
+Future<RawCommandResult> runCodeintProcessWithStdin(
+  List<String> args,
+  CommonOptions options,
+  String stdinPayload, {
+  Map<String, String>? extraEnv,
+}) => _executeCodeintProcess(options, extraEnv, (binary, env) async {
+  final process = await Process.start(
+    binary,
+    args,
+    workingDirectory: options.cwd,
+    environment: env,
+  );
+  final stdoutFuture = utf8.decodeStream(process.stdout);
+  final stderrFuture = utf8.decodeStream(process.stderr);
+  process.stdin.add(utf8.encode(stdinPayload));
+  await process.stdin.close();
+  final exitCode = await process.exitCode;
+  final stdout = await stdoutFuture;
+  final stderr = await stderrFuture;
+  return RawCommandResult(exitCode: exitCode, stdout: stdout, stderr: stderr);
+});
 
 Future<T> runJsonCommand<T>(
   List<String> args,
@@ -60,7 +91,7 @@ Future<T> runJsonCommand<T>(
   if (raw.exitCode != 0) {
     throw _errorFromRawResult(args, raw);
   }
-  return parse(_decodeJsonObject(raw, args));
+  return parse(_decodeJsonString(raw.stdout, raw, args));
 }
 
 Future<GatedOutcome<T>> runGatedJsonCommand<T>(
@@ -68,12 +99,16 @@ Future<GatedOutcome<T>> runGatedJsonCommand<T>(
   CommonOptions options,
   T Function(Map<String, Object?>) parse, {
   Map<String, String>? extraEnv,
+  String? outputPath,
+  Future<String> Function(String rawJson)? renderPayload,
 }) async {
   final raw = await runCodeintProcess(args, options, extraEnv: extraEnv);
   if (raw.exitCode != 0 && raw.exitCode != 1) {
     throw _errorFromRawResult(args, raw);
   }
-  final report = parse(_decodeJsonObject(raw, args));
+  final payload = await _readOutputPayload(raw, options, outputPath);
+  final report = parse(_decodeJsonString(payload, raw, args));
+  final rendered = renderPayload == null ? null : await renderPayload(payload);
   final failures = raw.exitCode == 1
       ? _parseFailureLines(raw.stderr)
       : const <String>[];
@@ -82,7 +117,20 @@ Future<GatedOutcome<T>> runGatedJsonCommand<T>(
     exitCode: raw.exitCode,
     failures: failures,
     report: report,
+    rendered: rendered,
   );
+}
+
+Future<String> _finishTextCommand(
+  List<String> args,
+  RawCommandResult raw,
+  CommonOptions options,
+  String? outputPath,
+) {
+  if (raw.exitCode != 0) {
+    throw _errorFromRawResult(args, raw);
+  }
+  return _readOutputPayload(raw, options, outputPath);
 }
 
 Future<String> runTextCommand(
@@ -90,13 +138,30 @@ Future<String> runTextCommand(
   CommonOptions options, {
   Map<String, String>? extraEnv,
   String? outputPath,
-}) async {
-  final raw = await runCodeintProcess(args, options, extraEnv: extraEnv);
-  if (raw.exitCode != 0) {
-    throw _errorFromRawResult(args, raw);
-  }
-  return _readOutputPayload(raw, options, outputPath);
-}
+}) async => _finishTextCommand(
+  args,
+  await runCodeintProcess(args, options, extraEnv: extraEnv),
+  options,
+  outputPath,
+);
+
+Future<String> runTextCommandWithStdin(
+  List<String> args,
+  CommonOptions options,
+  String stdinPayload, {
+  Map<String, String>? extraEnv,
+  String? outputPath,
+}) async => _finishTextCommand(
+  args,
+  await runCodeintProcessWithStdin(
+    args,
+    options,
+    stdinPayload,
+    extraEnv: extraEnv,
+  ),
+  options,
+  outputPath,
+);
 
 Future<String> _readOutputPayload(
   RawCommandResult raw,
@@ -127,12 +192,13 @@ String _resolveOutputPath(String? cwd, String outputPath) {
   return Directory(baseDir).uri.resolveUri(Uri.file(outputPath)).toFilePath();
 }
 
-Map<String, Object?> _decodeJsonObject(
+Map<String, Object?> _decodeJsonString(
+  String payload,
   RawCommandResult raw,
   List<String> args,
 ) {
   try {
-    final decoded = jsonDecode(raw.stdout);
+    final decoded = jsonDecode(payload);
     return requireJsonMap(decoded, 'codeint ${args.join(' ')}');
   } on CodeintError catch (error) {
     throw CodeintError(

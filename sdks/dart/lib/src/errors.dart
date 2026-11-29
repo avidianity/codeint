@@ -24,10 +24,12 @@ class GatedOutcome<T> {
     required this.exitCode,
     required this.failures,
     required this.report,
+    this.rendered,
   });
 
   final bool passed;
   final int exitCode;
   final List<String> failures;
   final T report;
+  final String? rendered;
 }

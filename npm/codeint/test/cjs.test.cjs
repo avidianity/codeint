@@ -24,11 +24,12 @@ const EXPECTED_EXPORTS = [
   "report",
   "resolveBinary",
   "schema",
+  "stateCheck",
   "trace",
   "trend",
 ];
 
-test("CommonJS require exports all 18 operations, CodeintError, and resolveBinary", async () => {
+test("CommonJS require exports all 19 operations, CodeintError, and resolveBinary", async () => {
   const binaryPath = process.env.CODEINT_BIN;
   assert.ok(binaryPath, "CODEINT_BIN must point to built codeint binary");
   for (const name of EXPECTED_EXPORTS) {

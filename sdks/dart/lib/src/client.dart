@@ -7,6 +7,7 @@ import 'models/check_report.dart';
 import 'models/diff_report.dart';
 import 'models/history_reports.dart';
 import 'models/navigation_reports.dart';
+import 'models/state_check_report.dart';
 import 'models/tooling_reports.dart';
 import 'options.dart';
 import 'process_runner.dart';
@@ -66,17 +67,42 @@ class CodeintClient {
   ]) {
     final args = <String>['diff', baseRef];
     _addOpt(args, '--head', options.headRef);
+    _addOpt(args, '--rename-threshold', options.renameThreshold);
     _appendReportArgs(
       args,
       package: options.package,
       owner: options.owner,
       all: options.all,
     );
+    final format = options.format;
+    if (format == null) {
+      _addOpt(args, '--output', options.output);
+      return runGatedJsonCommand(
+        args,
+        _common,
+        DiffReport.fromJson,
+        extraEnv: _resultCacheEnv(options.resultCache),
+        outputPath: options.output,
+      );
+    }
     return runGatedJsonCommand(
       args,
       _common,
       DiffReport.fromJson,
       extraEnv: _resultCacheEnv(options.resultCache),
+      renderPayload: (rawJson) {
+        final reportArgs = <String>['report', '-', '--format', format.cliValue];
+        if (options.all) {
+          reportArgs.add('--all');
+        }
+        _addOpt(reportArgs, '--output', options.output);
+        return runTextCommandWithStdin(
+          reportArgs,
+          _common,
+          rawJson,
+          outputPath: options.output,
+        );
+      },
     );
   }
 
@@ -259,6 +285,26 @@ class CodeintClient {
     _common,
     parseBaselineUpdateReport,
   );
+
+  Future<GatedOutcome<StateCheckReport>> stateCheck(
+    String baseRef, [
+    StateCheckOptions options = const StateCheckOptions(),
+  ]) {
+    final args = <String>['state', 'check', baseRef];
+    if (options.path != null) {
+      args.add(options.path!);
+    }
+    args.addAll(const <String>['--format', 'json']);
+    _addOpt(args, '--head', options.headRef);
+    _addOpt(args, '--rename-threshold', options.renameThreshold);
+    _addOpt(args, '--output', options.output);
+    return runGatedJsonCommand(
+      args,
+      _common,
+      StateCheckReport.fromJson,
+      outputPath: options.output,
+    );
+  }
 
   Future<GatedOutcome<PluginTestReport>> pluginTest(
     String wasmPath, [

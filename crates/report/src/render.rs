@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use codeint_config::{
     AgentFormat, BaselineFormat, ConfigFormat, DoctorFormat, FindingsShown, GuardFormat,
-    ImpactFormat, RatchetFormat, TraceFormat,
+    ImpactFormat, RatchetFormat, StateCheckFormat, TraceFormat,
 };
 use codeint_model::{ReferenceRange, ReferenceRanges, SourceSet};
 use serde::ser::SerializeMap;
@@ -396,6 +396,7 @@ impl_text_report_format!(
     GuardFormat,
     ImpactFormat,
     RatchetFormat,
+    StateCheckFormat,
     TraceFormat,
 );
 

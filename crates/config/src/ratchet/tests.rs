@@ -2,7 +2,7 @@ use codeint_model::SourceSet;
 
 use super::{
     DEFAULT_RATCHET_PATH, MeasuredRatchetMetric, RATCHET_SCHEMA_VERSION, Ratchet, RatchetConfig,
-    RatchetConfigFile, RatchetFileError, round_ratchet_ratio,
+    RatchetConfigFile, RatchetEntry, RatchetFileError, round_ratchet_ratio,
 };
 use crate::ConfigurationFileError;
 
@@ -173,4 +173,60 @@ fn ratchet_parse_rejects_invalid_schema_ceiling_version_and_dependency_key() {
         ),
         Err(RatchetFileError::UnknownDependencyMetric { .. })
     ));
+}
+
+#[test]
+fn ratchet_update_preserves_unmeasured_metrics_unless_reset() {
+    let initial = vec![
+        metric(Some(SourceSet::Production), "erosion", 0.12, 1),
+        metric(Some(SourceSet::Production), "test_gap", 0.35, 2),
+        metric(None, "unused_dependencies", 0.25, 1),
+    ];
+    let (created, _) =
+        Ratchet::update(None, &initial, false, DEFAULT_RATCHET_PATH).expect("create");
+
+    let without_test_gap = vec![
+        metric(Some(SourceSet::Production), "erosion", 0.1, 1),
+        metric(None, "unused_dependencies", 0.25, 1),
+    ];
+    let (preserved, preserve_summary) = Ratchet::update(
+        Some(&created),
+        &without_test_gap,
+        false,
+        DEFAULT_RATCHET_PATH,
+    )
+    .expect("preserve unmeasured metrics");
+    assert_eq!(preserved.schema_version, RATCHET_SCHEMA_VERSION);
+    assert_eq!(
+        preserved.entry(Some(SourceSet::Production), "test_gap"),
+        Some(RatchetEntry {
+            ceiling: 0.35,
+            metric_version: 2,
+        })
+    );
+    assert_eq!(
+        preserved.entry(Some(SourceSet::Production), "erosion"),
+        Some(RatchetEntry {
+            ceiling: 0.1,
+            metric_version: 1,
+        })
+    );
+    assert_eq!(preserve_summary.tightened, 1);
+    assert_eq!(preserve_summary.unchanged, 2);
+    assert_eq!(preserve_summary.removed, 0);
+    assert_eq!(preserve_summary.total_entries, 3);
+    assert_eq!(preserved.total_entries(), 3);
+
+    let (pruned, reset_summary) = Ratchet::update(
+        Some(&preserved),
+        &without_test_gap,
+        true,
+        DEFAULT_RATCHET_PATH,
+    )
+    .expect("prune unmeasured metrics on reset");
+    assert_eq!(pruned.entry(Some(SourceSet::Production), "test_gap"), None);
+    assert_eq!(reset_summary.removed, 1);
+    assert_eq!(reset_summary.unchanged, 2);
+    assert_eq!(reset_summary.total_entries, 2);
+    assert_eq!(pruned.total_entries(), 2);
 }

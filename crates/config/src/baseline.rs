@@ -5,7 +5,9 @@ use codeint_model::SourceSet;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::finding_anchor::{AnchorMatch, FindingAnchor, match_anchors};
+use crate::finding_anchor::{
+    AnchorMatch, FindingAnchor, match_anchors, match_anchors_with_aliases,
+};
 use crate::repo_state::{
     DEPENDENCY_METRIC_KEYS, LoadedForUpdate, MetricVersionMismatch, RepoStateFile,
     SourceSetEntries, StateFileError, StateFileFault, metric_label, read_state_file,
@@ -196,10 +198,31 @@ impl Baseline {
         metric: &str,
         candidates: &[FindingAnchor],
     ) -> AnchorMatch {
+        self.match_findings_with_aliases(source_set, metric, candidates, &[], &BTreeMap::new())
+    }
+
+    pub fn match_findings_with_renames(
+        &self,
+        source_set: Option<SourceSet>,
+        metric: &str,
+        candidates: &[FindingAnchor],
+        renames: &BTreeMap<String, String>,
+    ) -> AnchorMatch {
+        self.match_findings_with_aliases(source_set, metric, candidates, &[], renames)
+    }
+
+    pub fn match_findings_with_aliases(
+        &self,
+        source_set: Option<SourceSet>,
+        metric: &str,
+        candidates: &[FindingAnchor],
+        candidate_aliases: &[Option<FindingAnchor>],
+        renames: &BTreeMap<String, String>,
+    ) -> AnchorMatch {
         let Some(entry) = self.entry(source_set, metric) else {
             return AnchorMatch::default();
         };
-        match_anchors(&entry.findings, candidates)
+        match_anchors_with_aliases(&entry.findings, candidates, candidate_aliases, renames)
     }
 
     pub fn total_findings(&self) -> usize {

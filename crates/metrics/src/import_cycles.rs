@@ -92,10 +92,10 @@ impl ImportCycles {
         let cycles = cycle_modules
             .into_iter()
             .map(|modules| {
-                let (id, content_hash) = ids.next_with_content_hash(&modules, []);
+                let (id, hashes) = ids.next_with_content_hash(&modules, []);
                 ImportCycle {
                     id,
-                    context: FindingContext::content_only(content_hash),
+                    context: FindingContext::from_hashes(hashes),
                     modules,
                 }
             })

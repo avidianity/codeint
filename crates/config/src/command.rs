@@ -13,6 +13,8 @@ pub const DEFAULT_PLUGIN_MAX_DOWNLOAD_BYTES: u64 = 50 * 1024 * 1024;
 pub(crate) const MAX_PLUGIN_DOWNLOAD_MIB: u64 = (i64::MAX as u64) / (1024 * 1024);
 pub(crate) const WORST_FINDINGS_PER_METRIC: usize = 20;
 pub const DEFAULT_MAX_TRACE_PATHS: usize = 10;
+pub const DEFAULT_RENAME_THRESHOLD: u8 = 50;
+pub const MAX_RENAME_THRESHOLD: u8 = 100;
 pub const DEFAULT_UPDATE_CONNECT_TIMEOUT_SECONDS: u64 = 15;
 pub const DEFAULT_UPDATE_METADATA_MAX_TIME_SECONDS: u64 = 30;
 pub const DEFAULT_UPDATE_DOWNLOAD_MAX_TIME_SECONDS: u64 = 300;
@@ -317,6 +319,13 @@ pub enum BaselineFormat {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum StateCheckFormat {
+    Toon,
+    Text,
+    Json,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum DoctorFormat {
     Text,
     Json,
@@ -413,24 +422,33 @@ pub enum PluginCommand {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StateUpdateCommand<F> {
+    pub folder: PathBuf,
+    pub reset: bool,
+    pub coverage_reports: Vec<PathBuf>,
+    pub format: F,
+    pub plugin_host: PluginHostConfig,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RatchetCommand {
-    Update {
-        folder: PathBuf,
-        reset: bool,
-        coverage_reports: Vec<PathBuf>,
-        format: RatchetFormat,
-        plugin_host: PluginHostConfig,
-    },
+    Update(StateUpdateCommand<RatchetFormat>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BaselineCommand {
-    Update {
+    Update(StateUpdateCommand<BaselineFormat>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StateCommand {
+    Check {
         folder: PathBuf,
-        reset: bool,
-        coverage_reports: Vec<PathBuf>,
-        format: BaselineFormat,
-        plugin_host: PluginHostConfig,
+        base_ref: String,
+        head_ref: Option<String>,
+        rename_threshold: u8,
+        destination: ReportDestination,
+        format: StateCheckFormat,
     },
 }
 
@@ -463,6 +481,7 @@ pub enum Command {
         folder: PathBuf,
         base_ref: String,
         head_ref: Option<String>,
+        rename_threshold: u8,
         destination: ReportDestination,
         findings: FindingsShown,
         format: Option<ReportFormat>,
@@ -545,6 +564,7 @@ pub enum Command {
     Ratchet(RatchetCommand),
     Plugin(PluginCommand),
     Baseline(BaselineCommand),
+    State(StateCommand),
     Churn {
         folder: PathBuf,
         window: ChurnWindow,

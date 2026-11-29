@@ -10,6 +10,8 @@ fn anchor(
     FindingAnchor {
         id: id.to_owned(),
         content: Some(content.to_owned()),
+        body: None,
+        paths: Vec::new(),
         before: before.map(str::to_owned),
         after: after.map(str::to_owned),
         line: Some(line),

@@ -390,7 +390,7 @@ fn assign_finding_ids(mut pending: Vec<PendingFinding>) -> Vec<BoundaryFinding> 
         .into_iter()
         .map(|item| {
             let kind_hash = token_text_hash(item.kind.key());
-            let (id, content_hash) = match (&item.target, &item.external_package) {
+            let (id, hashes) = match (&item.target, &item.external_package) {
                 (Some(target), _) => {
                     ids.next_with_content_hash([&item.importer, target], [kind_hash])
                 }
@@ -402,7 +402,7 @@ fn assign_finding_ids(mut pending: Vec<PendingFinding>) -> Vec<BoundaryFinding> 
             };
             BoundaryFinding {
                 id,
-                context: FindingContext::content_only(content_hash),
+                context: FindingContext::from_hashes(hashes),
                 kind: item.kind,
                 importer: item.importer,
                 target: item.target,

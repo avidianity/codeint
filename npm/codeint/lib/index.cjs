@@ -6,6 +6,7 @@ const {
   CodeintError,
   buildArgs,
   runGatedCommand,
+  runGatedCommandWithRaw,
   runJsonCommand,
   runTextCommand,
 } = require("./runner.cjs");
@@ -47,7 +48,18 @@ const CHECK_SPECS = [
   ["pos", "", "path"],
 ];
 
-const DIFF_SPECS = [["opt", "--head", "headRef"], ...REPORT_SCOPE_SPECS];
+const DIFF_SPECS = [
+  ["opt", "--head", "headRef"],
+  ["opt", "--rename-threshold", "renameThreshold"],
+  ...REPORT_SCOPE_SPECS,
+];
+
+const STATE_CHECK_SPECS = [
+  ["opt", "--head", "headRef"],
+  ["opt", "--rename-threshold", "renameThreshold"],
+  ["opt", "--output", "output"],
+  ["pos", "", "path"],
+];
 
 const TREND_SPECS = [
   ["opt", "--since", "since"],
@@ -101,11 +113,23 @@ function check(options) {
   return runGatedCommand(buildArgs(["check", "--format", "json"], options, CHECK_SPECS), options);
 }
 
-function diff(baseRef, options) {
-  return runGatedCommand(
-    buildArgs(["diff", baseRef, "--format", "json"], options, DIFF_SPECS),
-    options
+async function diff(baseRef, options) {
+  const opts = options || {};
+  const hasFormat = opts.format !== undefined && opts.format !== null;
+  const diffOptions = hasFormat ? { ...opts, output: undefined } : opts;
+  const { raw, result } = await runGatedCommandWithRaw(
+    buildArgs(["diff", baseRef, "--format", "json"], diffOptions, DIFF_SPECS),
+    diffOptions
   );
+  if (!hasFormat) {
+    return result;
+  }
+  const rendered = await runTextCommand(
+    buildArgs(["report", "-"], opts, REPORT_SPECS),
+    opts,
+    raw
+  );
+  return { ...result, rendered };
 }
 
 function trend(options) {
@@ -195,6 +219,13 @@ function baselineUpdate(options) {
   );
 }
 
+function stateCheck(baseRef, options) {
+  return runGatedCommand(
+    buildArgs(["state", "check", baseRef, "--format", "json"], options, STATE_CHECK_SPECS),
+    options
+  );
+}
+
 function pluginTest(pluginPath, options) {
   return runGatedCommand(
     buildArgs(["plugin", "test", pluginPath, "--format", "json"], options, PLUGIN_TEST_SPECS),
@@ -221,6 +252,7 @@ module.exports = {
   report,
   resolveBinary,
   schema,
+  stateCheck,
   trace,
   trend,
 };

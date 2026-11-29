@@ -1,8 +1,8 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
 use codeint_config::{Baseline, FindingsShown, PluginHostConfig};
-use codeint_git::{CommitId, GitError, Repository, ResultCache, Snapshot};
+use codeint_git::{CommitId, GitError, RenameMap, Repository, ResultCache, Snapshot};
 use codeint_model::RepoPath;
 use codeint_report::{
     BaseCommit, CommitMeasurement, DiffReport, DiffReportOptions, Head, HeadCommit,
@@ -21,10 +21,17 @@ pub(crate) struct Refs<'a> {
     pub(crate) head: Option<&'a str>,
 }
 
-struct Sides {
-    merge_base: CommitId,
-    head: Head,
-    head_commit: Option<CommitId>,
+pub(crate) struct DiffScope<'a> {
+    pub(crate) findings: FindingsShown,
+    pub(crate) package: Option<&'a str>,
+    pub(crate) owner: Option<&'a str>,
+    pub(crate) rename_threshold: u8,
+}
+
+pub(crate) struct Sides {
+    pub(crate) merge_base: CommitId,
+    pub(crate) head: Head,
+    pub(crate) head_commit: Option<CommitId>,
 }
 
 struct MeasuredHead {
@@ -32,53 +39,43 @@ struct MeasuredHead {
     measurement: CommitMeasurement,
     new_files: Option<CommitMeasurement>,
     changed_files: BTreeSet<String>,
+    renames: BTreeMap<String, String>,
     base_snapshot: Option<Snapshot>,
 }
 
 pub(crate) fn diff(
     folder: &Path,
     refs: Refs<'_>,
-    findings: FindingsShown,
-    package: Option<&str>,
-    owner: Option<&str>,
+    scope: DiffScope<'_>,
     result_cache: Option<&ResultCache>,
     plugin_host: &PluginHostConfig,
 ) -> Result<DiffReport, CheckError> {
     let context = WorkspaceContext::load(folder, plugin_host)?;
-    diff_with_workspace(
-        context.as_ref(),
-        refs,
-        findings,
-        package,
-        owner,
-        result_cache,
-    )
+    diff_with_workspace(context.as_ref(), refs, scope, result_cache)
 }
 
 pub(crate) fn diff_with_workspace(
     workspace: WorkspaceRef<'_>,
     refs: Refs<'_>,
-    findings: FindingsShown,
-    package: Option<&str>,
-    owner: Option<&str>,
+    scope: DiffScope<'_>,
     result_cache: Option<&ResultCache>,
 ) -> Result<DiffReport, CheckError> {
+    let DiffScope {
+        findings,
+        package,
+        owner,
+        rename_threshold,
+    } = scope;
     let ownership = PreparedOwnership::load(workspace.repository.root(), owner)?;
     let Sides {
         merge_base,
-        head,
+        head: head_label,
         head_commit,
     } = sides(workspace.repository, &refs)?;
     let check_new_file_budgets = !workspace.configuration.new_file_budgets.is_empty();
     let check_per_file = workspace.configuration.regression_limits.per_file();
     let lowering_cache = LoweringCache::new();
-    let MeasuredHead {
-        selected,
-        measurement: head_measurement,
-        new_files: new_files_measurement,
-        changed_files,
-        base_snapshot,
-    } = measure_head(
+    let mut head = measure_head(
         workspace,
         MeasureHeadRequest {
             merge_base,
@@ -88,48 +85,42 @@ pub(crate) fn diff_with_workspace(
             lowering_cache: &lowering_cache,
             check_new_file_budgets,
             check_per_file,
+            rename_threshold,
         },
     )?;
-    let base_measurer = CommitMeasurer::new(
-        workspace.repository,
-        workspace.configuration,
-        workspace.plugins,
+    remeasure_head_if_missing_body_hashes(workspace, head_commit, &lowering_cache, &mut head)?;
+    let base_measurement = measure_commit_with_cache_fallback(
+        workspace,
+        merge_base,
+        head.selected.as_ref(),
+        head.base_snapshot.as_ref(),
         result_cache,
-        Some(&lowering_cache),
-    )
-    .with_package(selected.as_ref().map(|pkg| pkg.as_str()));
-    let base_measurement =
-        base_measurer.measure_with(merge_base, selected.as_ref(), base_snapshot.as_ref())?;
+        &lowering_cache,
+        !head.renames.is_empty(),
+    )?;
     let baseline = Baseline::load_optional(workspace.repository.root())?;
     let mut report = DiffReport::compare_with_options(
         BaseCommit {
             git_ref: refs.base.to_owned(),
             merge_base: merge_base.to_string(),
         },
-        head,
+        head_label,
         base_measurement,
-        head_measurement,
+        head.measurement,
         DiffReportOptions {
             findings,
             budgets: &workspace.configuration.budgets,
             new_file_budgets: Some(&workspace.configuration.new_file_budgets),
-            new_files: new_files_measurement,
-            changed_files,
+            new_files: head.new_files,
+            changed_files: head.changed_files,
+            renames: head.renames,
             limits: &workspace.configuration.regression_limits,
             ownership: ownership.options(),
             baseline: baseline.as_ref(),
             include_test_gap_note: !workspace.configuration.coverage_reports.is_empty(),
         },
     );
-    if let Some(baseline) = baseline.as_ref() {
-        let mismatches = baseline.version_mismatches(&report.head_baseline_metrics());
-        if !mismatches.is_empty() {
-            return Err(CheckError::BaselineVersionMismatch {
-                mismatches,
-                supports_ignore_baseline: false,
-            });
-        }
-    }
+    check_baseline_version_mismatches(baseline.as_ref(), &report)?;
     crate::ratchet::enforce_if_present(
         workspace.repository.root(),
         &workspace.configuration.ratchet.path,
@@ -139,6 +130,79 @@ pub(crate) fn diff_with_workspace(
         DiffReport::apply_ratchet,
     )?;
     Ok(report)
+}
+
+fn remeasure_head_if_missing_body_hashes(
+    workspace: WorkspaceRef<'_>,
+    head_commit: Option<CommitId>,
+    lowering_cache: &LoweringCache,
+    head: &mut MeasuredHead,
+) -> Result<(), CheckError> {
+    if head.renames.is_empty() || !head.measurement.has_missing_body_hashes() {
+        return Ok(());
+    }
+    if let Some(commit) = head_commit {
+        head.measurement = measure_commit_with_cache_fallback(
+            workspace,
+            commit,
+            head.selected.as_ref(),
+            None,
+            None,
+            lowering_cache,
+            false,
+        )?;
+    }
+    Ok(())
+}
+
+fn measure_commit_with_cache_fallback(
+    workspace: WorkspaceRef<'_>,
+    commit: CommitId,
+    selected: Option<&SelectedPackage>,
+    snapshot: Option<&Snapshot>,
+    result_cache: Option<&ResultCache>,
+    lowering_cache: &LoweringCache,
+    require_body_hashes: bool,
+) -> Result<CommitMeasurement, CheckError> {
+    let package = selected.map(|pkg| pkg.as_str());
+    let measurer = CommitMeasurer::new(
+        workspace.repository,
+        workspace.configuration,
+        workspace.plugins,
+        result_cache,
+        Some(lowering_cache),
+    )
+    .with_package(package);
+    let measurement = measurer.measure_with(commit, selected, snapshot)?;
+    if require_body_hashes && measurement.has_missing_body_hashes() {
+        let fresh = CommitMeasurer::new(
+            workspace.repository,
+            workspace.configuration,
+            workspace.plugins,
+            None,
+            Some(lowering_cache),
+        )
+        .with_package(package);
+        return fresh.measure_with(commit, selected, snapshot);
+    }
+    Ok(measurement)
+}
+
+fn check_baseline_version_mismatches(
+    baseline: Option<&Baseline>,
+    report: &DiffReport,
+) -> Result<(), CheckError> {
+    let Some(baseline) = baseline else {
+        return Ok(());
+    };
+    let mismatches = baseline.version_mismatches(&report.head_baseline_metrics());
+    if !mismatches.is_empty() {
+        return Err(CheckError::BaselineVersionMismatch {
+            mismatches,
+            supports_ignore_baseline: false,
+        });
+    }
+    Ok(())
 }
 
 struct NewFilesHeadMeasurement {
@@ -155,70 +219,76 @@ struct MeasureHeadRequest<'a> {
     lowering_cache: &'a LoweringCache,
     check_new_file_budgets: bool,
     check_per_file: bool,
+    rename_threshold: u8,
 }
 
 fn measure_head(
     context: WorkspaceRef<'_>,
     request: MeasureHeadRequest<'_>,
 ) -> Result<MeasuredHead, CheckError> {
-    let MeasureHeadRequest {
-        merge_base,
-        head_commit,
-        package,
-        result_cache,
-        lowering_cache,
-        check_new_file_budgets,
-        check_per_file,
-    } = request;
-    if !check_new_file_budgets && !check_per_file {
+    if !request.check_new_file_budgets && !request.check_per_file && request.rename_threshold == 0 {
         let (selected, measurement) = measure_head_without_new_files(
             context,
-            head_commit,
+            request.head_commit,
             None,
-            package,
-            result_cache,
-            lowering_cache,
+            request.package,
+            request.result_cache,
+            request.lowering_cache,
         )?;
         return Ok(MeasuredHead {
             selected,
             measurement,
             new_files: None,
             changed_files: BTreeSet::new(),
+            renames: BTreeMap::new(),
             base_snapshot: None,
         });
     }
-    let head_snapshot = open_head_snapshot(context.repository, head_commit)?;
-    let base_snapshot = context.repository.commit(merge_base)?;
-    let changed_files = collect_changed_files(&base_snapshot, &head_snapshot, check_per_file)?;
+    measure_head_with_snapshots(context, request)
+}
+
+fn measure_head_with_snapshots(
+    context: WorkspaceRef<'_>,
+    request: MeasureHeadRequest<'_>,
+) -> Result<MeasuredHead, CheckError> {
+    let head_snapshot = open_head_snapshot(context.repository, request.head_commit)?;
+    let base_snapshot = context.repository.commit(request.merge_base)?;
+    let rename_map = head_snapshot.detect_renames_from(&base_snapshot, request.rename_threshold)?;
+    let renames = rename_map.as_string_map();
+    let changed_files =
+        collect_changed_files(&base_snapshot, &head_snapshot, request.check_per_file)?;
     if let Some(measured) = measure_head_if_new_files(
         context,
         &base_snapshot,
         &head_snapshot,
-        package,
-        lowering_cache,
-        check_new_file_budgets,
+        &rename_map,
+        request.package,
+        request.lowering_cache,
+        request.check_new_file_budgets,
     )? {
         return Ok(MeasuredHead {
             selected: measured.selected,
             measurement: measured.measurement,
             new_files: measured.new_files,
             changed_files,
+            renames,
             base_snapshot: Some(base_snapshot),
         });
     }
     let (selected, measurement) = measure_head_without_new_files(
         context,
-        head_commit,
+        request.head_commit,
         Some(&head_snapshot),
-        package,
-        result_cache,
-        lowering_cache,
+        request.package,
+        request.result_cache,
+        request.lowering_cache,
     )?;
     Ok(MeasuredHead {
         selected,
         measurement,
         new_files: None,
         changed_files,
+        renames,
         base_snapshot: Some(base_snapshot),
     })
 }
@@ -242,6 +312,7 @@ fn measure_head_if_new_files(
     context: WorkspaceRef<'_>,
     base_snapshot: &Snapshot,
     head_snapshot: &Snapshot,
+    renames: &RenameMap,
     package: Option<&str>,
     lowering_cache: &LoweringCache,
     enabled: bool,
@@ -249,7 +320,7 @@ fn measure_head_if_new_files(
     if !enabled {
         return Ok(None);
     }
-    let new_files = newly_added_files(base_snapshot, head_snapshot);
+    let new_files = newly_added_files(base_snapshot, head_snapshot, renames);
     if new_files.is_empty() {
         return Ok(None);
     }
@@ -278,12 +349,16 @@ fn open_head_snapshot(
     }
 }
 
-fn newly_added_files(base_snapshot: &Snapshot, head_snapshot: &Snapshot) -> HashSet<RepoPath> {
+fn newly_added_files(
+    base_snapshot: &Snapshot,
+    head_snapshot: &Snapshot,
+    renames: &RenameMap,
+) -> HashSet<RepoPath> {
     let base_files: HashSet<&RepoPath> = base_snapshot.files().iter().collect();
     head_snapshot
         .files()
         .iter()
-        .filter(|path| !base_files.contains(path))
+        .filter(|path| !base_files.contains(path) && !renames.is_renamed_destination(path))
         .cloned()
         .collect()
 }
@@ -327,7 +402,7 @@ fn measure_head_without_new_files(
     }
 }
 
-fn sides(repository: &Repository, refs: &Refs<'_>) -> Result<Sides, GitError> {
+pub(crate) fn sides(repository: &Repository, refs: &Refs<'_>) -> Result<Sides, GitError> {
     match refs.head {
         None => Ok(Sides {
             merge_base: repository.merge_base_with_head(refs.base)?,

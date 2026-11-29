@@ -6,7 +6,7 @@ use codeint_metrics::{
 use codeint_model::RepoPath;
 use serde::{Deserialize, Serialize};
 
-use crate::baseline::id_and_anchor;
+use crate::baseline::{id_and_anchor, single_path_id_and_anchor};
 use crate::ownership::OwnedFinding;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -72,11 +72,12 @@ fn imported_row(
     dependency: &str,
     importers: &[RepoPath],
 ) -> ImportedDependencyRow {
-    let (id, anchor) = id_and_anchor(id, context);
+    let manifest_path = manifest.to_string();
+    let (id, anchor) = id_and_anchor(id, context, vec![manifest_path.clone()]);
     ImportedDependencyRow {
         id,
         package: package_label(package_root),
-        manifest: manifest.to_string(),
+        manifest: manifest_path,
         dependency: dependency.to_owned(),
         importers: importers.iter().map(ToString::to_string).collect(),
         owners: Vec::new(),
@@ -86,11 +87,12 @@ fn imported_row(
 
 impl From<&UnusedDependencyFinding> for UnusedDependencyRow {
     fn from(finding: &UnusedDependencyFinding) -> UnusedDependencyRow {
-        let (id, anchor) = id_and_anchor(finding.id, finding.context);
+        let (id, manifest, anchor) =
+            single_path_id_and_anchor(finding.id, finding.context, &finding.manifest);
         UnusedDependencyRow {
             id,
             package: package_label(&finding.package_root),
-            manifest: finding.manifest.to_string(),
+            manifest,
             dependency: finding.dependency.clone(),
             kind: finding.kind.key().to_owned(),
             owners: Vec::new(),

@@ -11,6 +11,7 @@ Every Feature map uses the operations in [docs/verification/README.md](../README
 | Starter configuration and adoption | `codeint init` | [init.md](./init.md) |
 | Metric ceiling enforcement | `codeint ratchet` | [ratchet.md](./ratchet.md) |
 | Finding Baseline management | `codeint baseline` | [baseline.md](./baseline.md) |
+| State file governance check | `codeint state` | [state.md](./state.md) |
 | Wasm Plugin Conformance runner | `codeint plugin test` | [plugin-test.md](./plugin-test.md) |
 | Reverse-dependency blast radius | `codeint impact` | [impact.md](./impact.md) |
 | Shortest import path tracing | `codeint trace` | [trace.md](./trace.md) |

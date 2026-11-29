@@ -69,6 +69,7 @@ impl DiffReport {
                     options.findings,
                     options.ownership,
                     options.baseline,
+                    &options.renames,
                 ));
             }
         }
@@ -78,6 +79,7 @@ impl DiffReport {
             options.findings,
             options.ownership,
             options.baseline,
+            &options.renames,
         );
         let mut over_budget_failures = regressions::over_budget(&source_sets, options.budgets);
         if let Some(deps) = &dependencies {

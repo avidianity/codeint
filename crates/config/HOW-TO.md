@@ -136,7 +136,7 @@ for declaration in &configuration.plugins {
 - `configuration.ratchet.path` holds the repository-relative Ratchet file path (`".codeint/ratchet.json"` by default) and rejects empty, absolute, and `..` paths with `ConfigurationFileError` (exit code 2).
 - `Ratchet::exists` and `Ratchet::load_optional` verify repository containment (including symlinks) before reading, returning `Ok(None)` when the Ratchet file is absent.
 - `Ratchet::check` compares each measured Metric's `metric_version` first (returning `Err(Vec<RatchetVersionMismatch>)`, an alias of `MetricVersionMismatch`, on any mismatch) and then checks each rounded 4-decimal ratio against its stored ceiling.
-- `Ratchet::update` creates on first run, monotonically lowers ceilings on improvement, auto-refreshes version-changed Metrics, and refuses to loosen unchanged-version Metrics unless `reset` is `true`; `Ratchet::write_atomic` creates parent directories and writes via a sibling temporary file rename.
+- `Ratchet::update` creates on first run, monotonically lowers ceilings on improvement, auto-refreshes version-changed Metrics, preserves entries of unmeasured Metrics (counting them in `unchanged` with `removed == 0`), and refuses to loosen unchanged-version Metrics unless `reset` is `true` (which loosens regressed ceilings and prunes unmeasured entries into `removed`); `Ratchet::write_atomic` creates parent directories and writes via a sibling temporary file rename.
 
 ## Read and update the Baseline
 
@@ -149,9 +149,35 @@ updated.write_atomic(repository.root())?;
 ```
 
 - The Baseline always lives at `BASELINE_PATH` (`.codeint/baseline.json`); `Baseline::load_optional` returns `Ok(None)` when it is absent and shares the Ratchet's repository-containment rules.
-- `Baseline::parse` accepts `schema_version` `2` (structured `FindingAnchor` entries with hashed surrounding-line context anchors) and `schema_version` `1` (id-only strings, falling back to exact `id` matching).
+- `Baseline::parse` accepts `schema_version` `2` (structured `FindingAnchor` entries with hashed surrounding-line context anchors plus optional path-free `body` hashes and sorted hashed `paths` for rename-aware matching on opaque hashed IDs without storing raw source paths) and `schema_version` `1` (id-only strings, falling back to exact `id` matching).
 - `Baseline::match_findings(source_set, metric, candidates)` and `match_anchors(references, candidates)` match Findings by occurrence-free content hash and context anchors (exact `id` matching for id-only entries); pass `None` as the Source set for Dependency hygiene Metrics.
+- `remap_anchor_paths`, `match_anchors_with_renames`, `match_anchors_with_aliases`, `Baseline::match_findings_with_renames`, and `Baseline::match_findings_with_aliases` preserve both `schema_version` `1` and `schema_version` `2` Baseline matches across detected file renames (`old_path -> new_path`), matching opaque hashed anchors via `body` plus remapped `paths` and context-anchor disambiguation without parsing source files.
 - `Baseline::update` always writes `schema_version` `2`, records every Finding on the first run, later only removes fixed Findings (refreshing matched anchors and counting new ones in `skipped_new`), refreshes Metrics whose Metric version changed, replaces every measured Metric's Findings when `reset` is `true`, and keeps entries of unmeasured Metrics.
+
+## Compare Ratchet and Baseline state files
+
+```rust
+use codeint_config::compare_state;
+
+let comparison = compare_state(
+    &configuration.ratchet.path,
+    base_ratchet.as_ref(),
+    head_ratchet.as_ref(),
+    base_baseline.as_ref(),
+    head_baseline.as_ref(),
+    &renames,
+);
+if !comparison.passed() {
+    for violation in &comparison.violations {
+        eprintln!("{violation}");
+    }
+}
+```
+
+- `compare_state` verifies that neither `.codeint/ratchet.json` (or configured `ratchet.path`) nor `.codeint/baseline.json` was weakened between base and head without parsing any source files.
+- First-time adoption (`base` absent) passes for both files, and deleting `.codeint/baseline.json` passes because it drops exemptions.
+- Deleting the Ratchet file (`RatchetFileDeleted`), removing a recorded Ratchet entry (`RatchetEntryRemoved`), raising a Ratchet ceiling at the same Metric version (`RatchetCeilingRaised`), or adding unmatched Baseline Findings at the same Metric version (`BaselineFindingsAdded`, matching moved files via `match_anchors_with_renames`) produces structured `StateCheckViolation` entries.
+- Entries whose Metric version changed between base and head are allowed as Metric version upgrades.
 
 ## Add a setting
 

@@ -33,6 +33,8 @@ export interface CheckOptions extends CommonOptions, OutputOptions {
 
 export interface DiffOptions extends CommonOptions, OutputOptions, ResultCacheOptions {
   headRef?: string;
+  renameThreshold?: number;
+  format?: ReportRenderFormat;
   all?: boolean;
   package?: string;
   owner?: string;
@@ -106,6 +108,12 @@ export interface StateUpdateOptions extends CommonOptions {
   path?: string;
   reset?: boolean;
   coverageReports?: string[];
+}
+
+export interface StateCheckOptions extends CommonOptions, OutputOptions {
+  headRef?: string;
+  renameThreshold?: number;
+  path?: string;
 }
 
 export type RatchetUpdateOptions = StateUpdateOptions;
@@ -1067,17 +1075,69 @@ export interface PluginTestReport {
   checks: PluginTestCheck[];
 }
 
+export interface StateCheckBase {
+  ref: string;
+  merge_base: string;
+}
+
+export type StateCheckHead =
+  | { kind: "working_tree" }
+  | { kind: "commit"; ref: string; commit: string };
+
+export type StateCheckViolation =
+  | {
+      kind: "ratchet_file_deleted";
+      path: string;
+    }
+  | {
+      kind: "ratchet_entry_removed";
+      source_set?: string;
+      metric: string;
+      base_ceiling: number;
+      metric_version: number;
+    }
+  | {
+      kind: "ratchet_ceiling_raised";
+      source_set?: string;
+      metric: string;
+      base_ceiling: number;
+      head_ceiling: number;
+      metric_version: number;
+    }
+  | {
+      kind: "baseline_findings_added";
+      source_set?: string;
+      metric: string;
+      base_count: number;
+      head_count: number;
+      added_count: number;
+      added_ids: string[];
+      metric_version: number;
+    };
+
+export interface StateCheckReport {
+  schema_version: number;
+  base: StateCheckBase;
+  head: StateCheckHead;
+  ratchet_path: string;
+  baseline_path: string;
+  passed: boolean;
+  violations: StateCheckViolation[];
+}
+
 export interface GatedResult<TReport> {
   passed: boolean;
   exitCode: 0 | 1;
   failures: string[];
   report: TReport;
+  rendered?: string;
 }
 
 export type CheckResult = GatedResult<CheckReport>;
 export type DiffResult = GatedResult<DiffReport>;
 export type DoctorResult = GatedResult<DoctorReport>;
 export type PluginTestResult = GatedResult<PluginTestReport>;
+export type StateCheckResult = GatedResult<StateCheckReport>;
 
 export declare class CodeintError extends Error {
   readonly exitCode: number;
@@ -1103,6 +1163,7 @@ export declare function churn(options?: ChurnOptions): Promise<ChurnReport>;
 export declare function coupling(options?: CouplingOptions): Promise<CouplingReport>;
 export declare function ratchetUpdate(options?: RatchetUpdateOptions): Promise<RatchetUpdateReport>;
 export declare function baselineUpdate(options?: BaselineUpdateOptions): Promise<BaselineUpdateReport>;
+export declare function stateCheck(baseRef: string, options?: StateCheckOptions): Promise<StateCheckResult>;
 export declare function pluginTest(pluginPath: string, options?: PluginTestOptions): Promise<PluginTestResult>;
 
 declare const api: {
@@ -1124,6 +1185,7 @@ declare const api: {
   report: typeof report;
   resolveBinary: typeof resolveBinary;
   schema: typeof schema;
+  stateCheck: typeof stateCheck;
   trace: typeof trace;
   trend: typeof trend;
 };

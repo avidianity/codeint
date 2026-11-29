@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ALL_FEATURES=(check diff trend init ratchet baseline plugin-test impact trace guard churn coupling report config schema doctor agent mcp update)
+ALL_FEATURES=(check diff trend init ratchet baseline state plugin-test impact trace guard churn coupling report config schema doctor agent mcp update)
 
 sha256_file() {
   if command -v shasum >/dev/null 2>&1; then
@@ -410,6 +410,16 @@ drive_diff() {
   printf '{"new_file_budgets":{"test":{"orphan_files":0}}}\n' > "$work_nfb_bad/codeint.json"
   run_case "$work_nfb_bad" "$dir/new_file_budget_invalid" "$BIN_PATH" diff main
 
+  local work_rename="$RUN_DIR/work-diff-rename"
+  fresh_work_copy "$INIT_REPO" "$work_rename"
+  write_eroded_ts "$work_rename/src/legacy.ts" "legacy" 14
+  printf '{"new_file_budgets":{"production":{"erosion":0}}}\n' > "$work_rename/codeint.json"
+  git -C "$work_rename" add .
+  git_commit_deterministic "$work_rename" "2026-11-17T12:00:00Z" "Add legacy eroded and new_file_budgets"
+  mv "$work_rename/src/legacy.ts" "$work_rename/src/moved.ts"
+  run_case "$work_rename" "$dir/rename_default_pass" "$BIN_PATH" diff main --format json
+  run_case "$work_rename" "$dir/rename_disabled_fail" "$BIN_PATH" diff main --rename-threshold 0 --format json
+
   run_case "$FIXTURE_REPO" "$dir/bad_ref" "$BIN_PATH" diff no-such-branch
   run_case "$EMPTY_REPO" "$dir/unborn_head" "$BIN_PATH" diff main
 }
@@ -596,6 +606,26 @@ PY
   git_commit_deterministic "$work_ws" "2026-11-17T12:00:00Z" "Workspace init"
   run_case "$work_ws" "$dir/package_ratchet_create" "$BIN_PATH" ratchet update
   run_case "$work_ws" "$dir/package_skipped" "$BIN_PATH" check --package packages/a --format json
+
+  local work_preserve="$RUN_DIR/work-ratchet-preserve"
+  fresh_work_copy "$INIT_REPO" "$work_preserve"
+  printf 'export function covered(step: number): number {\n  return step + 1;\n}\nexport function uncovered(step: number): number {\n  const doubled = step * 2;\n  return doubled + 1;\n}\n' > "$work_preserve/src/app.ts"
+  mkdir -p "$work_preserve/coverage"
+  printf 'SF:src/app.ts\nDA:2,1\nDA:5,0\nDA:6,0\nend_of_record\n' > "$work_preserve/coverage/lcov.info"
+  git -C "$work_preserve" add .
+  git_commit_deterministic "$work_preserve" "2026-11-17T12:00:00Z" "Add coverage fixture"
+  run_case "$work_preserve" "$dir/preserve_create" "$BIN_PATH" ratchet update --coverage-report coverage/lcov.info --format json
+  if [ -f "$work_preserve/.codeint/ratchet.json" ]; then
+    cp "$work_preserve/.codeint/ratchet.json" "$dir/ratchet.preserve_created.json"
+  fi
+  run_case "$work_preserve" "$dir/preserve_unmeasured" "$BIN_PATH" ratchet update --format json
+  if [ -f "$work_preserve/.codeint/ratchet.json" ]; then
+    cp "$work_preserve/.codeint/ratchet.json" "$dir/ratchet.preserve_after.json"
+  fi
+  run_case "$work_preserve" "$dir/preserve_reset_prune" "$BIN_PATH" ratchet update --reset --format json
+  if [ -f "$work_preserve/.codeint/ratchet.json" ]; then
+    cp "$work_preserve/.codeint/ratchet.json" "$dir/ratchet.preserve_pruned.json"
+  fi
 }
 
 drive_baseline() {
@@ -647,6 +677,80 @@ PY
   if [ -f "$work/.codeint/baseline.json" ]; then
     cp "$work/.codeint/baseline.json" "$dir/baseline.recovered.json"
   fi
+}
+
+drive_state() {
+  local dir="$EVIDENCE_DIR/state"
+  mkdir -p "$dir"
+
+  local work_base="$RUN_DIR/work-state-base"
+  fresh_work_copy "$INIT_REPO" "$work_base"
+  write_eroded_ts "$work_base/src/legacy.ts" "legacy" 14
+  write_eroded_ts "$work_base/src/extra.ts" "extra" 12
+  printf 'export function cleanA(n: number): number { return n + 1; }\nexport function cleanB(n: number): number { return n + 2; }\nexport function cleanC(n: number): number { return n + 3; }\n' > "$work_base/src/clean.ts"
+  git -C "$work_base" add .
+  git_commit_deterministic "$work_base" "2026-11-17T12:00:00Z" "Add eroded and clean sources"
+  run_case "$work_base" "$dir/setup_ratchet" "$BIN_PATH" ratchet update
+  run_case "$work_base" "$dir/setup_baseline" "$BIN_PATH" baseline update
+  git -C "$work_base" add .codeint/ratchet.json .codeint/baseline.json
+  git_commit_deterministic "$work_base" "2026-11-17T12:05:00Z" "Commit initial state files"
+
+  run_case "$work_base" "$dir/clean_pass" "$BIN_PATH" state check main --format json
+
+  local work_tight="$RUN_DIR/work-state-tighten"
+  fresh_work_copy "$work_base" "$work_tight"
+  printf 'export function extra(code: number): number { return code + 1; }\n' > "$work_tight/src/extra.ts"
+  run_case "$work_tight" "$dir/tighten_ratchet" "$BIN_PATH" ratchet update
+  run_case "$work_tight" "$dir/tighten_baseline" "$BIN_PATH" baseline update
+  run_case "$work_tight" "$dir/tighten_pass_json" "$BIN_PATH" state check main --format json
+  run_case "$work_tight" "$dir/tighten_pass_text" "$BIN_PATH" state check main --format text
+
+  local work_raised="$RUN_DIR/work-state-raised"
+  fresh_work_copy "$work_base" "$work_raised"
+  python3 - "$work_raised/.codeint/ratchet.json" <<'PY'
+import json, sys
+p = sys.argv[1]
+with open(p, "r", encoding="utf-8") as f:
+    data = json.load(f)
+data["source_sets"]["production"]["erosion"]["ceiling"] = 0.99
+with open(p, "w", encoding="utf-8") as f:
+    json.dump(data, f, indent=2)
+PY
+  run_case "$work_raised" "$dir/ratchet_raised" "$BIN_PATH" state check main --format json
+
+  local work_removed="$RUN_DIR/work-state-removed"
+  fresh_work_copy "$work_base" "$work_removed"
+  python3 - "$work_removed/.codeint/ratchet.json" <<'PY'
+import json, sys
+p = sys.argv[1]
+with open(p, "r", encoding="utf-8") as f:
+    data = json.load(f)
+del data["source_sets"]["production"]["erosion"]
+with open(p, "w", encoding="utf-8") as f:
+    json.dump(data, f, indent=2)
+PY
+  run_case "$work_removed" "$dir/ratchet_entry_removed" "$BIN_PATH" state check main --format json
+
+  local work_added="$RUN_DIR/work-state-baseline-added"
+  fresh_work_copy "$work_base" "$work_added"
+  write_eroded_ts "$work_added/src/fresh.ts" "fresh" 14
+  run_case "$work_added" "$dir/baseline_add_reset" "$BIN_PATH" baseline update --reset
+  run_case "$work_added" "$dir/baseline_added" "$BIN_PATH" state check main --format json
+
+  local work_rename="$RUN_DIR/work-state-rename"
+  fresh_work_copy "$INIT_REPO" "$work_rename"
+  write_eroded_ts "$work_rename/src/legacy.ts" "legacy" 14
+  git -C "$work_rename" add .
+  git_commit_deterministic "$work_rename" "2026-11-17T12:00:00Z" "Add legacy eroded source"
+  run_case "$work_rename" "$dir/rename_setup_baseline" "$BIN_PATH" baseline update
+  git -C "$work_rename" add .codeint/baseline.json
+  git_commit_deterministic "$work_rename" "2026-11-17T12:05:00Z" "Commit real rename baseline"
+  git -C "$work_rename" mv src/legacy.ts src/moved.ts
+  run_case "$work_rename" "$dir/rename_reset_baseline" "$BIN_PATH" baseline update --reset
+  run_case "$work_rename" "$dir/rename_default_pass" "$BIN_PATH" state check main --format json
+  run_case "$work_rename" "$dir/rename_disabled_fail" "$BIN_PATH" state check main --rename-threshold 0 --format json
+
+  run_case "$work_base" "$dir/bad_ref" "$BIN_PATH" state check no-such-branch
 }
 
 drive_plugin_test() {
@@ -1104,6 +1208,7 @@ all_features = [
     "init",
     "ratchet",
     "baseline",
+    "state",
     "plugin-test",
     "impact",
     "trace",
@@ -1291,6 +1396,32 @@ if "diff" in features:
     check("diff.new_file_budget_invalid.exit", read_exit("diff/new_file_budget_invalid") == 2, str(read_exit("diff/new_file_budget_invalid")))
     check("diff.new_file_budget_invalid.stderr", "orphan_files" in (read_text("diff/new_file_budget_invalid.stderr") or ""), read_text("diff/new_file_budget_invalid.stderr") or "")
 
+    check("diff.rename_default_pass.exit", read_exit("diff/rename_default_pass") == 0, str(read_exit("diff/rename_default_pass")))
+    rdp = read_json("diff/rename_default_pass.stdout")
+    rdp_erosion = rdp.get("source_sets", {}).get("production", {}).get("erosion", {}) if isinstance(rdp, dict) else {}
+    check(
+        "diff.rename_default_pass.payload",
+        isinstance(rdp, dict)
+        and not rdp.get("over_new_file_budget")
+        and not rdp.get("regressions")
+        and len(rdp_erosion.get("new", [])) == 0
+        and len(rdp_erosion.get("resolved", [])) == 0
+        and rdp_erosion.get("unchanged", 0) >= 1,
+        str(rdp),
+    )
+
+    check("diff.rename_disabled_fail.exit", read_exit("diff/rename_disabled_fail") == 1, str(read_exit("diff/rename_disabled_fail")))
+    rdf_ren = read_json("diff/rename_disabled_fail.stdout")
+    rdf_ren_nfb = rdf_ren.get("over_new_file_budget", []) if isinstance(rdf_ren, dict) else []
+    rdf_ren_erosion = rdf_ren.get("source_sets", {}).get("production", {}).get("erosion", {}) if isinstance(rdf_ren, dict) else {}
+    check(
+        "diff.rename_disabled_fail.payload",
+        any(item.get("source_set") == "production" and item.get("metric") == "erosion" for item in rdf_ren_nfb)
+        and any(item.get("path") == "src/moved.ts" for item in rdf_ren_erosion.get("new", []))
+        and any(item.get("path") == "src/legacy.ts" for item in rdf_ren_erosion.get("resolved", [])),
+        str(rdf_ren),
+    )
+
     check("diff.bad_ref.exit", read_exit("diff/bad_ref") == 2, str(read_exit("diff/bad_ref")))
     check("diff.unborn_head.exit", read_exit("diff/unborn_head") == 2, str(read_exit("diff/unborn_head")))
 
@@ -1453,6 +1584,40 @@ if "ratchet" in features:
     rps = read_json("ratchet/package_skipped.stdout")
     check("ratchet.package_skipped.note", isinstance(rps, dict) and bool(rps.get("ratchet_note")), str(rps))
 
+    check("ratchet.preserve_create.exit", read_exit("ratchet/preserve_create") == 0, str(read_exit("ratchet/preserve_create")))
+    rpc = read_json("ratchet/preserve_create.stdout")
+    rpc_total = rpc.get("total_entries", 0) if isinstance(rpc, dict) else 0
+    rf_pcreate = read_json("ratchet/ratchet.preserve_created.json")
+    rf_ptest_gap = rf_pcreate.get("source_sets", {}).get("production", {}).get("test_gap") if isinstance(rf_pcreate, dict) else None
+    check("ratchet.preserve_create.file", isinstance(rf_ptest_gap, dict) and rf_ptest_gap.get("ceiling", 0) > 0, str(rf_pcreate))
+
+    check("ratchet.preserve_unmeasured.exit", read_exit("ratchet/preserve_unmeasured") == 0, str(read_exit("ratchet/preserve_unmeasured")))
+    rpu = read_json("ratchet/preserve_unmeasured.stdout")
+    rf_pafter = read_json("ratchet/ratchet.preserve_after.json")
+    rf_pafter_gap = rf_pafter.get("source_sets", {}).get("production", {}).get("test_gap") if isinstance(rf_pafter, dict) else None
+    check(
+        "ratchet.preserve_unmeasured.payload",
+        isinstance(rpu, dict)
+        and rpu.get("removed") == 0
+        and rpu.get("total_entries") == rpc_total
+        and rf_pafter_gap == rf_ptest_gap,
+        f"summary={rpu} after={rf_pafter_gap}",
+    )
+
+    check("ratchet.preserve_reset_prune.exit", read_exit("ratchet/preserve_reset_prune") == 0, str(read_exit("ratchet/preserve_reset_prune")))
+    rpr = read_json("ratchet/preserve_reset_prune.stdout")
+    rf_ppruned = read_json("ratchet/ratchet.preserve_pruned.json")
+    rf_ppruned_prod = rf_ppruned.get("source_sets", {}).get("production", {}) if isinstance(rf_ppruned, dict) else {}
+    check(
+        "ratchet.preserve_reset_prune.payload",
+        isinstance(rpr, dict)
+        and rpr.get("reset") is True
+        and rpr.get("removed") == 1
+        and rpr.get("total_entries") == rpc_total - 1
+        and "test_gap" not in rf_ppruned_prod,
+        f"summary={rpr} prod={rf_ppruned_prod}",
+    )
+
 if "baseline" in features:
     check("baseline.create_json.exit", read_exit("baseline/create_json") == 0, str(read_exit("baseline/create_json")))
     bc = read_json("baseline/create_json.stdout")
@@ -1492,6 +1657,59 @@ if "baseline" in features:
     bcr = read_json("baseline/corrupt_reset.stdout")
     bf_rec = read_json("baseline/baseline.recovered.json")
     check("baseline.corrupt_reset.payload", isinstance(bcr, dict) and bcr.get("replaced_invalid") is True and isinstance(bf_rec, dict) and bf_rec.get("schema_version") == 2, str(bcr))
+
+if "state" in features:
+    check("state.clean_pass.exit", read_exit("state/clean_pass") == 0, str(read_exit("state/clean_pass")))
+    scp = read_json("state/clean_pass.stdout")
+    check("state.clean_pass.payload", isinstance(scp, dict) and scp.get("passed") is True and scp.get("violations") == [], str(scp))
+
+    check("state.tighten_pass_json.exit", read_exit("state/tighten_pass_json") == 0, str(read_exit("state/tighten_pass_json")))
+    stp = read_json("state/tighten_pass_json.stdout")
+    check("state.tighten_pass_json.payload", isinstance(stp, dict) and stp.get("passed") is True and stp.get("violations") == [], str(stp))
+    check("state.tighten_pass_text.exit", read_exit("state/tighten_pass_text") == 0, str(read_exit("state/tighten_pass_text")))
+    stp_text = read_text("state/tighten_pass_text.stdout") or ""
+    check("state.tighten_pass_text.shape", "PASS" in stp_text and "\x1b" not in stp_text, stp_text)
+
+    check("state.ratchet_raised.exit", read_exit("state/ratchet_raised") == 1, str(read_exit("state/ratchet_raised")))
+    srr = read_json("state/ratchet_raised.stdout")
+    srr_viols = srr.get("violations", []) if isinstance(srr, dict) else []
+    check("state.ratchet_raised.payload", isinstance(srr, dict) and srr.get("passed") is False and any(v.get("kind") == "ratchet_ceiling_raised" and v.get("metric") == "erosion" for v in srr_viols), str(srr))
+
+    check("state.ratchet_entry_removed.exit", read_exit("state/ratchet_entry_removed") == 1, str(read_exit("state/ratchet_entry_removed")))
+    sre = read_json("state/ratchet_entry_removed.stdout")
+    sre_viols = sre.get("violations", []) if isinstance(sre, dict) else []
+    check("state.ratchet_entry_removed.payload", isinstance(sre, dict) and sre.get("passed") is False and any(v.get("kind") == "ratchet_entry_removed" and v.get("metric") == "erosion" for v in sre_viols), str(sre))
+
+    check("state.baseline_added.exit", read_exit("state/baseline_added") == 1, str(read_exit("state/baseline_added")))
+    sba = read_json("state/baseline_added.stdout")
+    sba_viols = sba.get("violations", []) if isinstance(sba, dict) else []
+    check(
+        "state.baseline_added.payload",
+        isinstance(sba, dict)
+        and sba.get("passed") is False
+        and any(v.get("kind") == "baseline_findings_added" and v.get("added_count", 0) >= 1 and len(v.get("added_ids", [])) >= 1 for v in sba_viols),
+        str(sba),
+    )
+
+    check("state.rename_setup_baseline.exit", read_exit("state/rename_setup_baseline") == 0, str(read_exit("state/rename_setup_baseline")))
+    check("state.rename_reset_baseline.exit", read_exit("state/rename_reset_baseline") == 0, str(read_exit("state/rename_reset_baseline")))
+    check("state.rename_default_pass.exit", read_exit("state/rename_default_pass") == 0, str(read_exit("state/rename_default_pass")))
+    srp = read_json("state/rename_default_pass.stdout")
+    check("state.rename_default_pass.payload", isinstance(srp, dict) and srp.get("passed") is True and srp.get("violations") == [], str(srp))
+
+    check("state.rename_disabled_fail.exit", read_exit("state/rename_disabled_fail") == 1, str(read_exit("state/rename_disabled_fail")))
+    srf = read_json("state/rename_disabled_fail.stdout")
+    srf_viols = srf.get("violations", []) if isinstance(srf, dict) else []
+    check(
+        "state.rename_disabled_fail.payload",
+        isinstance(srf, dict)
+        and srf.get("passed") is False
+        and any(v.get("kind") == "baseline_findings_added" and v.get("added_count", 0) >= 1 for v in srf_viols),
+        str(srf),
+    )
+
+    check("state.bad_ref.exit", read_exit("state/bad_ref") == 2, str(read_exit("state/bad_ref")))
+    check("state.bad_ref.stderr", len((read_text("state/bad_ref.stderr") or "").strip()) > 0, "stderr empty on bad_ref")
 
 if "plugin-test" in features:
     check("plugin-test.language_json.exit", read_exit("plugin-test/language_json") == 0, str(read_exit("plugin-test/language_json")))
