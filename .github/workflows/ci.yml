@@ -304,12 +304,15 @@ jobs:
           cargo xtask feedback-budget --loop hook --seconds "$seconds" "${report[@]}"
       - name: Relevant tier loop
         run: |
+          nproc
           start=$(date +%s.%N)
-          cargo xtask affected-tests --base "$BASE"
+          /usr/bin/time -v cargo xtask affected-tests --base "$BASE"
           seconds=$(echo "$(date +%s.%N) - $start" | bc)
           report=()
           if [ "$SAME_REPOSITORY" = true ]; then report=(--report); fi
           cargo xtask feedback-budget --loop relevant --seconds "$seconds" "${report[@]}"
+      - name: Probe per-test timings
+        run: RUSTC_BOOTSTRAP=1 cargo test --locked -p codeint-cli -p codeint-plugin-host --test integration --test plugins --test load --test check -- -Z unstable-options --report-time
       - name: CI gate loop
         env:
           RUN_ID: ${{ github.run_id }}
