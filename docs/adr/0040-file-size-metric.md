@@ -43,6 +43,7 @@ Function mass is cyclomatic complexity times the square root of source lines, so
   - `new_file_budgets.production.file_size` sets its new-file Budget in `codeint diff`.
   - Its default Regression rule is `numerator_rise`, as for the other core Metrics in [ADR 0026](./0026-regression-and-ratchet.md).
   - With `regression_limits.per_file: true`, `codeint diff` also compares each modified file's excess lines against its base.
+  - A File size Budget, new-file Budget, or Regression limit without `file_size.max_source_lines` stops the run with exit code 2 and names both keys, as a Test gap Regression limit does (#296), because a gate on a Metric that is never measured would always pass.
   - The Baseline records Oversized file Findings, and the Ratchet records the File size ratio.
     A Ratchet file written before File size existed has no `file_size` entry, and the Ratchet skips a Metric it has no entry for.
 - Language plugins already report source lines for every file in the Code model, so the Plugin contract and its WIT files do not change.

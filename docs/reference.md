@@ -1400,7 +1400,7 @@ For Hazards, repository totals and Budgets count only languages whose Language p
 `budgets.production.orphan_files` applies to the Production Source set only; setting `orphan_files` under `budgets.test`, `budgets.generated`, or `budgets.vendored` stops the run with exit code 2 and names the key.
 `budgets.production.test_gap` applies to the Production Source set only; setting `test_gap` under `budgets.test`, `budgets.generated`, or `budgets.vendored` stops the run with exit code 2 and names the key.
 `budgets.production.file_size` applies to the Production Source set only; setting `file_size` under `budgets.test`, `budgets.generated`, or `budgets.vendored` stops the run with exit code 2 and names the key.
-Without `file_size.max_source_lines`, File size is absent and a File size Budget passes.
+Without `file_size.max_source_lines`, a File size Budget stops the run with exit code 2 and names both keys, because File size measures nothing without a limit.
 When `budgets.production.test_gap` is set and Test gap is absent (no Coverage report applies), codeint stops the run with exit code 2 and reports that the Budget needs a Coverage report; with no Test gap Budget, an absent Test gap changes no exit code.
 codeint compares each Budget with the ratio as the report shows it, rounded to four decimal places, so a ratio equal to its Budget passes.
 
@@ -1770,6 +1770,7 @@ codeint check
 Ratio Metrics such as Erosion improve when a change splits complex functions into many small ones, even when the file nearly doubles; File size catches that growth.
 Set the File size limit with `file_size.max_source_lines`, an integer from 1 to 1000000.
 codeint measures File size only when that key is set, so without it reports, diffs, Budgets, the Baseline, and the Ratchet stay unchanged.
+A File size Budget, new-file Budget, or Regression limit, or `--budget production.file_size`, without that key stops the run with exit code 2 and names both keys.
 
 Each Production file adds its excess lines: its source lines minus the File size limit, or 0 when the file is at or below the limit.
 `excess_lines` is the sum of excess lines over all Production files, and the ratio is `excess_lines` divided by all Production source lines.

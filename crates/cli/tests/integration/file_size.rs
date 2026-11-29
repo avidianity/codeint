@@ -168,6 +168,53 @@ fn an_invalid_file_size_limit_stops_the_run_and_names_the_key() {
 }
 
 #[test]
+fn a_file_size_gate_without_a_limit_stops_the_run_and_names_both_keys() {
+    let cases = [
+        (
+            r#"{"budgets": {"production": {"file_size": 0}}}"#,
+            "budgets.production.file_size",
+        ),
+        (
+            r#"{"new_file_budgets": {"production": {"file_size": 0}}}"#,
+            "new_file_budgets.production.file_size",
+        ),
+        (
+            r#"{"regression_limits": {"file_size": {"ratio_rise": 0}}}"#,
+            "regression_limits.file_size",
+        ),
+        (
+            r#"{"regression_limits": {"production": {"file_size": {"new_findings": "never"}}}}"#,
+            "regression_limits.production.file_size",
+        ),
+    ];
+    for (config, key) in cases {
+        let repo = sized_repo(config);
+
+        let (_, stderr) = run_codeint_text(repo.path(), &["check"], 2);
+
+        assert!(stderr.contains(key), "{config}: {stderr}");
+        assert!(
+            stderr.contains("file_size.max_source_lines"),
+            "{config}: {stderr}"
+        );
+    }
+}
+
+#[test]
+fn a_file_size_budget_flag_without_a_limit_stops_the_run() {
+    let repo = sized_repo("{}");
+
+    let (_, stderr) = run_codeint_text(
+        repo.path(),
+        &["config", "--resolved", "--budget", "production.file_size=0"],
+        2,
+    );
+
+    assert!(stderr.contains("--budget production.file_size"), "{stderr}");
+    assert!(stderr.contains("file_size.max_source_lines"), "{stderr}");
+}
+
+#[test]
 fn an_unknown_key_under_file_size_stops_the_run() {
     let repo = sized_repo(r#"{"file_size": {"max_lines": 10}}"#);
 
