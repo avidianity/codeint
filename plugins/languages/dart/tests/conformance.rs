@@ -1046,3 +1046,76 @@ Map<String, int> Function(int) pickMap(bool flag) {
         );
     }
 }
+
+#[test]
+fn nullable_type_question_and_when_identifier_precision() {
+    type ExpectedMetrics<'a> = (Option<&'a str>, u32, u32);
+    let cases: &[(&str, &str, &[ExpectedMetrics<'_>])] = &[
+        (
+            "lib/ternary_nullable_generics.dart",
+            "\
+int callGeneric(bool flag) => flag ? foo<int?>() : 0;
+int listLiteral(bool flag) => flag ? <int?>[1].length : 0;
+int mapLiteral(bool flag) => flag ? <String, int?>{'a': 1}.length : 0;
+bool isGeneric(bool flag, Object? x) => flag ? x is List<int?> : false;
+List<int?>? asGeneric(bool flag, Object? x) => flag ? x as List<int?> : null;
+int nestedGeneric(bool flag) => flag ? foo<List<int?>>() : 0;
+int fnTypeGeneric(bool flag) => flag ? foo<int? Function()>() : 0;
+",
+            &[
+                (Some("callGeneric"), 1, 1),
+                (Some("listLiteral"), 1, 1),
+                (Some("mapLiteral"), 1, 1),
+                (Some("isGeneric"), 1, 1),
+                (Some("asGeneric"), 1, 1),
+                (Some("nestedGeneric"), 1, 1),
+                (Some("fnTypeGeneric"), 1, 1),
+            ],
+        ),
+        (
+            "lib/switch_expr_member_when.dart",
+            "\
+enum Mode { when, now }
+int classify(Mode m) => switch (m) {
+  Mode.when || Mode.now => 1,
+  _ => 0,
+};
+",
+            &[(Some("classify"), 1, 1)],
+        ),
+        (
+            "lib/ternary_when_ident.dart",
+            "int pickWhen(int when, bool flag) => flag ? when : 0;\n",
+            &[(Some("pickWhen"), 1, 1)],
+        ),
+    ];
+    for &(path, src, expected) in cases {
+        let model = lower(path, src).unwrap();
+        let actual: Vec<(Option<&str>, u32, u32)> = model
+            .functions
+            .iter()
+            .map(|f| (f.name.as_deref(), f.decision_points, f.cognitive_complexity))
+            .collect();
+        assert_eq!(actual, expected, "mismatch in {path}");
+    }
+
+    let nullable_is_arrow_src = "\
+bool Function(Object?, bool) pick(bool outer) {
+  return outer ? (Object? x, bool y) => x is int? && y : (Object? x, bool y) => false;
+}
+";
+    let model = lower(
+        "lib/nullable_is_in_ternary_arrow.dart",
+        nullable_is_arrow_src,
+    )
+    .unwrap();
+    let actual: Vec<(Option<&str>, u32, u32, u32)> = model
+        .functions
+        .iter()
+        .map(|f| (f.name.as_deref(), f.line, f.end_line, f.decision_points))
+        .collect();
+    assert_eq!(
+        actual,
+        vec![(Some("pick"), 1, 3, 1), (None, 2, 2, 1), (None, 2, 2, 0),]
+    );
+}

@@ -20,6 +20,7 @@ struct TokenContext {
     switch_expr_arrows: Vec<bool>,
     switch_expr_arm_counts: Vec<u32>,
     in_pattern: Vec<bool>,
+    in_type_args: Vec<bool>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -95,12 +96,30 @@ fn analyze_token_context(tokens: &[DartToken]) -> TokenContext {
             mark_case_pattern(tokens, idx + 1, &mut in_pattern);
         }
     }
+    let in_type_args = compute_type_arg_mask(tokens);
     TokenContext {
         enclosing_delim,
         switch_expr_arrows,
         switch_expr_arm_counts,
         in_pattern,
+        in_type_args,
     }
+}
+
+fn compute_type_arg_mask(tokens: &[DartToken]) -> Vec<bool> {
+    let mut in_type_args = vec![false; tokens.len()];
+    let mut idx = 0;
+    while idx < tokens.len() {
+        if tokens[idx].text == "<"
+            && let Some(after) = match_expr_type_args(tokens, idx)
+        {
+            in_type_args[(idx + 1)..after].fill(true);
+            idx = after;
+            continue;
+        }
+        idx += 1;
+    }
+    in_type_args
 }
 
 fn mark_case_pattern(tokens: &[DartToken], start: usize, in_pattern: &mut [bool]) {
@@ -116,10 +135,7 @@ fn mark_case_pattern(tokens: &[DartToken], start: usize, in_pattern: &mut [bool]
                 break;
             }
             depth -= 1;
-        } else if depth == 0
-            && (matches!(text, ":" | ";")
-                || (is_kw(tok, "when") && !is_dart_member_access(tokens, idx)))
-        {
+        } else if depth == 0 && (matches!(text, ":" | ";") || is_guard_when(tokens, idx)) {
             break;
         }
         in_pattern[idx] = true;
@@ -233,7 +249,7 @@ fn step_switch_expr_top_level(
     {
         return SwitchArmStep::Advance(after.min(close_brace));
     }
-    if is_kw(tok, "when") && !scan.seen_arrow_in_arm && scan.arm_when.is_none() {
+    if is_guard_when(tokens, idx) && !scan.seen_arrow_in_arm && scan.arm_when.is_none() {
         scan.arm_when = Some(idx);
     } else if text == "=>" && !scan.seen_arrow_in_arm {
         scan.arm_arrows.push(idx);
@@ -250,6 +266,10 @@ fn step_switch_expr_top_level(
 
 fn is_switch_stmt_label(tokens: &[DartToken], idx: usize, tok: &DartToken) -> bool {
     (is_kw(tok, "case") || is_kw(tok, "default")) && !is_dart_member_access(tokens, idx)
+}
+
+fn is_guard_when(tokens: &[DartToken], idx: usize) -> bool {
+    is_kw(&tokens[idx], "when") && !is_dart_member_access(tokens, idx)
 }
 
 fn try_paren_function(
@@ -786,10 +806,20 @@ fn step_type_arg_token(
     if closes > 0 {
         return step_type_arg_angle_close(tokens, idx, closes, angle_depth, *group_depth);
     }
+    if text == "?" && !is_valid_type_arg_question(tokens, idx, *group_depth) {
+        return TypeArgStep::Invalid;
+    }
     if is_type_arg_token(tok) {
         return TypeArgStep::Continue;
     }
     TypeArgStep::Invalid
+}
+
+fn is_valid_type_arg_question(tokens: &[DartToken], idx: usize, group_depth: usize) -> bool {
+    group_depth > 0
+        || tokens.get(idx + 1).is_some_and(|next| {
+            next.text == "," || angle_close_count(&next.text) > 0 || is_kw(next, "Function")
+        })
 }
 
 fn step_type_arg_angle_close(
@@ -875,8 +905,9 @@ fn is_ternary_operator(
     ctx: &TokenContext,
 ) -> bool {
     if ctx.in_pattern[q_idx]
+        || ctx.in_type_args[q_idx]
         || is_prefix_question_mark(tokens, q_idx)
-        || tokens.get(q_idx + 1).is_some_and(|tok| tok.text == ":")
+        || tokens.get(q_idx + 1).is_some_and(is_non_ternary_follower)
     {
         return false;
     }
@@ -902,6 +933,53 @@ fn is_prefix_question_mark(tokens: &[DartToken], q_idx: usize) -> bool {
         && matching_open_paren(tokens, q_idx - 1).is_some_and(|open| {
             open > 0 && (is_kw(&tokens[open - 1], "if") || is_kw(&tokens[open - 1], "for"))
         })
+}
+
+fn is_non_ternary_follower(tok: &DartToken) -> bool {
+    tok.kind == DartKind::Punct
+        && matches!(
+            tok.text.as_str(),
+            ":" | ","
+                | ";"
+                | ")"
+                | "]"
+                | "}"
+                | ">"
+                | ">>"
+                | ">>>"
+                | "?"
+                | "&&"
+                | "||"
+                | "??"
+                | "=="
+                | "!="
+                | "<="
+                | ">="
+                | "=>"
+                | "="
+                | "+="
+                | "-="
+                | "*="
+                | "/="
+                | "%="
+                | "~/="
+                | "??="
+                | "&="
+                | "|="
+                | "^="
+                | "<<="
+                | ">>="
+                | ">>>="
+                | "+"
+                | "*"
+                | "/"
+                | "%"
+                | "~/"
+                | "<<"
+                | "&"
+                | "|"
+                | "^"
+        )
 }
 
 fn case_header_context(
@@ -957,7 +1035,7 @@ fn classify_case_header_token(
     if matches!(tok.text.as_str(), ";" | ":") {
         return Some(CaseHeaderContext::Outside);
     }
-    if is_kw(tok, "when") {
+    if is_guard_when(tokens, idx) {
         *saw_when = true;
         return None;
     }
@@ -1077,7 +1155,6 @@ fn is_ternary_colon_boundary(
     let text = tok.text.as_str();
     matches!(text, ";" | ",")
         || (text == "=>" && ctx.switch_expr_arrows[idx])
-        || (is_kw(tok, "when") && !is_dart_member_access(tokens, idx))
         || (stop_on_stmt_kw && is_case_body_boundary_kw(tok))
 }
 
