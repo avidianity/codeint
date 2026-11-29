@@ -118,22 +118,30 @@ impl SourceSetMeasurement {
             || (!self.clone_families.is_empty()
                 && self.clone_family_body_hashes.len() != self.clone_families.len())
             || self.verbosity.has_missing_body_hashes()
-            || self
-                .import_cycles
+            || self.optional_metrics_missing_body_hashes()
+    }
+
+    fn optional_metrics_missing_body_hashes(&self) -> bool {
+        [
+            self.import_cycles
                 .as_ref()
-                .is_some_and(MetricMeasurement::has_missing_body_hashes)
-            || self
-                .boundaries
+                .map(MetricMeasurement::has_missing_body_hashes),
+            self.boundaries
                 .as_ref()
-                .is_some_and(MetricMeasurement::has_missing_body_hashes)
-            || self
-                .orphan_files
+                .map(MetricMeasurement::has_missing_body_hashes),
+            self.orphan_files
                 .as_ref()
-                .is_some_and(MetricMeasurement::has_missing_body_hashes)
-            || self
-                .hazards
+                .map(MetricMeasurement::has_missing_body_hashes),
+            self.file_size
                 .as_ref()
-                .is_some_and(MetricMeasurement::has_missing_body_hashes)
+                .map(MetricMeasurement::has_missing_body_hashes),
+            self.hazards
+                .as_ref()
+                .map(MetricMeasurement::has_missing_body_hashes),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|missing| missing)
     }
 }
 
