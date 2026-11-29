@@ -86,7 +86,8 @@ After the version pull request merges into `main`:
 4. Pushing `v{version}` starts `.github/workflows/release.yml`:
    - `verify` runs `cargo xtask version-sync --tag v{version}` and refuses to publish when the tag, manifests, `codeintVersion`, or SDK changelogs disagree.
    - `verify` drafts `RELEASE_NOTES.md` from Conventional Commit subjects since the previous `v*` tag.
-   - `build` compiles and verifies all six target archives.
+   - `build` compiles and verifies all six target archives in parallel: both `aarch64-apple-darwin` and cross-compiled `x86_64-apple-darwin` run on Apple Silicon `macos-15` runners with target-isolated Rust caches, while Linux (`ubuntu-24.04`, `ubuntu-24.04-arm`) and Windows (`windows-2025`, `windows-11-arm`) build natively.
+     `scripts/verify-release-binary.sh` confirms exact Mach-O CPU architecture (`arm64` or `x86_64`) on macOS, runs the Intel macOS `--version` smoke test under Rosetta 2 (`arch -x86_64`), checks static linking on Linux musl targets, and asserts that every target reports `codeint {version}` matching the verified workspace version.
    - `checksums-and-attestations` writes `SHA256SUMS` and generates build provenance attestations.
    - `stage-npm` packs the six `@avidian/codeint-{os}-{arch}` platform tarballs and the `codeint` wrapper tarball.
    - `stage-dart` runs `dart pub get`, `dart analyze --fatal-infos`, and `dart pub publish --dry-run` in `sdks/dart` on both `workflow_dispatch` and `v*` tags, gating all publish jobs.
