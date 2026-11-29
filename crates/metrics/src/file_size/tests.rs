@@ -65,16 +65,17 @@ fn an_empty_model_has_a_zero_ratio() {
 
 #[test]
 fn the_finding_id_depends_on_the_path_only() {
-    let small = FileSize::measure(&model_of(&[("a.ts", 11)]), limit(10));
-    let grown = FileSize::measure(&model_of(&[("a.ts", 900)]), limit(10));
-    let other = FileSize::measure(&model_of(&[("b.ts", 11)]), limit(10));
+    let only_finding = |path: &str, lines: u32| {
+        let size = FileSize::measure(&model_of(&[(path, lines)]), limit(10));
+        let [finding] = size.oversized_files() else {
+            panic!("one Oversized file expected in {size:?}");
+        };
+        (finding.id, finding.context)
+    };
 
-    assert_eq!(small.oversized_files()[0].id, grown.oversized_files()[0].id);
-    assert_ne!(small.oversized_files()[0].id, other.oversized_files()[0].id);
-    assert_eq!(
-        small.oversized_files()[0].context,
-        grown.oversized_files()[0].context
-    );
+    let small = only_finding("a.ts", 11);
+    assert_eq!(small, only_finding("a.ts", 900));
+    assert_ne!(small.0, only_finding("b.ts", 11).0);
 }
 
 #[test]

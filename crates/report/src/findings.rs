@@ -129,13 +129,6 @@ crate_structs! {
     }
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
-    struct OversizedFileRow {
-        path: String,
-        source_lines: u32,
-        excess_lines: u32,
-    }
-
-    #[derive(Debug, Clone, Serialize, Deserialize)]
     struct TestGapFindingRow {
         path: String,
         line: u32,
@@ -153,6 +146,13 @@ crate_structs! {
         #[serde(skip_serializing_if = "Option::is_none")]
         end_line: Option<u32>,
         message: String,
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct OversizedFileRow {
+        path: String,
+        source_lines: u32,
+        excess_lines: u32,
     }
 }
 

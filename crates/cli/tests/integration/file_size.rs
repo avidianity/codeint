@@ -121,11 +121,15 @@ fn check_fails_when_file_size_is_over_its_production_budget() {
 
     let report = run_codeint_json(repo.path(), &["check"], 1);
 
-    let failures = report["over_budget"].as_array().expect("over_budget");
-    assert_eq!(failures.len(), 1);
-    assert_eq!(failures[0]["metric"], "file_size");
-    assert_eq!(failures[0]["source_set"], "production");
-    assert_eq!(failures[0]["ratio"], 0.125);
+    assert_eq!(
+        report["over_budget"],
+        serde_json::json!([{
+            "source_set": "production",
+            "metric": "file_size",
+            "ratio": 0.125,
+            "budget": 0.1
+        }])
+    );
 }
 
 #[test]
@@ -328,22 +332,24 @@ fn each_workspace_package_shows_its_own_file_size_and_the_packages_add_up() {
     let report = run_codeint_json(repo.path(), &["check"], 0);
 
     let production = &report["source_sets"]["production"];
-    let packages = production["packages"].as_array().expect("packages");
-    let package = |path: &str| {
-        packages
-            .iter()
-            .find(|package| package["path"] == path)
-            .unwrap_or_else(|| panic!("package {path} in {packages:#?}"))
-    };
-    assert_eq!(package("packages/api")["file_size"]["excess_lines"], 6);
-    assert_eq!(package("packages/api")["file_size"]["source_lines"], 16);
-    assert_eq!(package("packages/web")["file_size"]["excess_lines"], 3);
-    assert_eq!(package("packages/web")["file_size"]["source_lines"], 17);
-    let summed: u64 = packages
+    let package_file_sizes: Vec<String> = production["packages"]
+        .as_array()
+        .expect("packages")
         .iter()
-        .map(|package| package["file_size"]["excess_lines"].as_u64().unwrap_or(0))
-        .sum();
-    assert_eq!(production["file_size"]["excess_lines"], summed);
+        .filter(|package| package["files"].as_u64() > Some(0))
+        .map(|package| {
+            let file_size = &package["file_size"];
+            format!(
+                "{} {} {}",
+                package["path"], file_size["excess_lines"], file_size["source_lines"]
+            )
+        })
+        .collect();
+    assert_eq!(
+        package_file_sizes,
+        vec![r#""packages/api" 6 16"#, r#""packages/web" 3 17"#]
+    );
+    assert_eq!(production["file_size"]["excess_lines"], 6 + 3);
 }
 
 #[test]

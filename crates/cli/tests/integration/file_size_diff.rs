@@ -134,12 +134,20 @@ fn per_file_regression_names_the_grown_file_even_when_another_file_shrinks() {
         1,
     );
 
-    let regressions = file_size_regressions(&report);
-    assert_eq!(regressions.len(), 1, "{report:#}");
-    assert_eq!(regressions[0]["rule"], "per_file_numerator_rise");
-    assert_eq!(regressions[0]["file"], "src/grows.ts");
-    assert_eq!(regressions[0]["base"], 50.0);
-    assert_eq!(regressions[0]["head"], 60.0);
+    let regressions: Vec<String> = file_size_regressions(&report)
+        .iter()
+        .map(|regression| {
+            format!(
+                "{} {} {} {}",
+                regression["rule"], regression["file"], regression["base"], regression["head"]
+            )
+        })
+        .collect();
+    assert_eq!(
+        regressions,
+        vec![r#""per_file_numerator_rise" "src/grows.ts" 50.0 60.0"#],
+        "{report:#}"
+    );
 }
 
 #[test]

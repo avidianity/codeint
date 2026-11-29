@@ -10,15 +10,6 @@ use crate::line_share::{LineShare, line_shares_by_package};
 mod tests;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OversizedFile {
-    pub id: FindingId,
-    pub context: FindingContext,
-    pub path: RepoPath,
-    pub source_lines: u32,
-    pub excess_lines: u32,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileSize {
     max_source_lines: NonZeroU32,
     source_lines: u64,
@@ -105,4 +96,13 @@ impl FileSize {
     ) -> BTreeMap<Package<'model>, LineShare> {
         line_shares_by_package(model, self.excess_lines_by_file())
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OversizedFile {
+    pub id: FindingId,
+    pub context: FindingContext,
+    pub path: RepoPath,
+    pub source_lines: u32,
+    pub excess_lines: u32,
 }

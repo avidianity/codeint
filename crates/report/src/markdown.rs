@@ -61,7 +61,6 @@ pub(crate) const UNUSED_DEPENDENCY_COLUMNS: [&str; 4] =
 pub(crate) const IMPORTED_DEPENDENCY_COLUMNS: [&str; 4] =
     ["Package", "Manifest", "Dependency", "Importers"];
 pub(crate) const ORPHAN_FILE_COLUMNS: [&str; 3] = ["File", "Kind", "Details"];
-pub(crate) const OVERSIZED_FILE_COLUMNS: [&str; 3] = ["File", "Source lines", "Excess lines"];
 const TEST_GAP_COLUMNS: [&str; 3] = ["Function", "Function mass", "Untested share"];
 const UNRESOLVED_IMPORT_COLUMNS: [&str; 3] = ["Importer", "Specifier", "Reason"];
 
@@ -726,50 +725,25 @@ fn findings_blocks(section: &SourceSetSection) -> Vec<String> {
             |listed| findings_table(&UNRESOLVED_IMPORT_COLUMNS, listed, unresolved_import_row),
         );
     }
-    if let Some(boundaries) = &section.boundaries {
-        push_findings(
-            &mut blocks,
-            "Boundaries",
-            &boundaries.findings,
-            &FINDING,
-            |listed| findings_table(&BOUNDARY_FINDING_COLUMNS, listed, boundary_finding_row),
-        );
+    macro_rules! push_metric_findings {
+        ($($field:ident: $heading:literal, $noun:ident, $columns:ident => $row:path),* $(,)?) => {
+            $(if let Some(metric_section) = &section.$field {
+                push_findings(
+                    &mut blocks,
+                    $heading,
+                    &metric_section.findings,
+                    &$noun,
+                    |listed| findings_table(&$columns, listed, $row),
+                );
+            })*
+        };
     }
-    if let Some(orphan_files) = &section.orphan_files {
-        push_findings(
-            &mut blocks,
-            "Orphan files",
-            &orphan_files.findings,
-            &ORPHAN_FILE,
-            |listed| findings_table(&ORPHAN_FILE_COLUMNS, listed, orphan_file_row),
-        );
-    }
-    if let Some(test_gap) = &section.test_gap {
-        push_findings(
-            &mut blocks,
-            "Test gap",
-            &test_gap.findings,
-            &UNTESTED_FUNCTION,
-            |listed| findings_table(&TEST_GAP_COLUMNS, listed, test_gap_row),
-        );
-    }
-    if let Some(file_size) = &section.file_size {
-        push_findings(
-            &mut blocks,
-            "File size",
-            &file_size.findings,
-            &OVERSIZED_FILE,
-            |listed| findings_table(&OVERSIZED_FILE_COLUMNS, listed, oversized_file_row),
-        );
-    }
-    if let Some(hazards) = &section.hazards {
-        push_findings(
-            &mut blocks,
-            "Hazards",
-            &hazards.findings,
-            &HAZARD_LINE,
-            |listed| findings_table(&HAZARD_LINE_COLUMNS, listed, hazard_line_row),
-        );
+    push_metric_findings! {
+        boundaries: "Boundaries", FINDING, BOUNDARY_FINDING_COLUMNS => boundary_finding_row,
+        orphan_files: "Orphan files", ORPHAN_FILE, ORPHAN_FILE_COLUMNS => orphan_file_row,
+        test_gap: "Test gap", UNTESTED_FUNCTION, TEST_GAP_COLUMNS => test_gap_row,
+        file_size: "File size", OVERSIZED_FILE, OVERSIZED_FILE_COLUMNS => oversized_file_row,
+        hazards: "Hazards", HAZARD_LINE, HAZARD_LINE_COLUMNS => hazard_line_row,
     }
     for external in section.external_metrics.values() {
         push_findings(
@@ -1046,6 +1020,8 @@ pub(crate) fn imported_dependency_row(row: &ImportedDependencyRow) -> Vec<String
         importers.join(", "),
     ]
 }
+
+pub(crate) const OVERSIZED_FILE_COLUMNS: [&str; 3] = ["File", "Source lines", "Excess lines"];
 
 pub(crate) fn oversized_file_row(row: &OversizedFileRow) -> Vec<String> {
     vec![

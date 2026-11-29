@@ -328,12 +328,14 @@ impl TestGapSection {
 
 impl FileSizeSection {
     fn new(file_size: &FileSize, view: FindingsView<'_>) -> FileSizeSection {
+        let findings = view.map_baselined(Metric::FileSize.key(), file_size.oversized_files());
+        let header = MetricRatioHeader::new(file_size.ratio(), Metric::FileSize);
         FileSizeSection {
-            header: MetricRatioHeader::new(file_size.ratio(), Metric::FileSize),
             max_source_lines: file_size.max_source_lines().get(),
             excess_lines: file_size.excess_lines(),
             source_lines: file_size.source_lines(),
-            findings: view.map_baselined(Metric::FileSize.key(), file_size.oversized_files()),
+            header,
+            findings,
         }
     }
 }
