@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::num::NonZeroU32;
 use std::path::PathBuf;
 
 use codeint_model::{Metric, SourceSet};
@@ -326,7 +325,7 @@ fn append_duplication_settings(
 
 fn file_size_config(file: FileSizeConfigFile) -> FileSizeConfig {
     FileSizeConfig {
-        max_source_lines: file.max_source_lines().and_then(NonZeroU32::new),
+        max_source_lines: file.max_source_lines(),
     }
 }
 

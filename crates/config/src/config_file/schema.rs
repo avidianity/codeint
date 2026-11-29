@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 
 use codeint_model::{Metric, SourceSet};
 use schemars::JsonSchema;
@@ -320,7 +321,7 @@ pub(super) struct FileSizeConfigFile {
         range(min = 1, max = 1000000),
         description = "The File size limit: the most source lines one Production file may hold before its further lines count toward File size, from 1 to 1000000. File size is not measured when omitted."
     )]
-    max_source_lines: Option<u32>,
+    max_source_lines: Option<NonZeroU32>,
 }
 
 impl FileSizeConfigFile {
@@ -328,7 +329,7 @@ impl FileSizeConfigFile {
         self.max_source_lines.is_none()
     }
 
-    pub(super) fn max_source_lines(self) -> Option<u32> {
+    pub(super) fn max_source_lines(self) -> Option<NonZeroU32> {
         self.max_source_lines
     }
 }

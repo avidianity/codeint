@@ -278,7 +278,7 @@ void main() {
       () {
     final oversized = <String, Object?>{
       'id': 'bf14ac90f9c8c75e',
-      'path': 'lib/grain.dart',
+      'path': 'lib/growing.dart',
       'source_lines': 1248,
       'excess_lines': 448,
     };
@@ -331,7 +331,7 @@ void main() {
     expect(fileSize.maxSourceLines, equals(800));
     expect(fileSize.excessLines, equals(448));
     expect(fileSize.sourceLines, equals(1248));
-    expect(fileSize.findings.single.path, equals('lib/grain.dart'));
+    expect(fileSize.findings.single.path, equals('lib/growing.dart'));
     expect(fileSize.findings.single.sourceLines, equals(1248));
     expect(fileSize.findings.single.excessLines, equals(448));
     expect(production.externalMetrics.containsKey('file_size'), isFalse);

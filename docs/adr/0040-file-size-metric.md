@@ -24,7 +24,8 @@ Function mass is cyclomatic complexity times the square root of source lines, so
 
 **Add a built-in, opt-in, Production-only Metric named File size: the share of Production source lines that lie beyond the File size limit in their file.**
 
-- The user sets the File size limit with `file_size.max_source_lines`, a positive integer.
+- The user sets the File size limit with `file_size.max_source_lines`, an integer from 1 to 1,000,000.
+  The upper bound rejects values that can only be typing mistakes.
   codeint measures File size only when that key is set, so existing reports, diffs, Budgets, Baselines, and Ratchets do not change.
   There is no default File size limit.
 - Each file adds its excess lines: its source lines minus the File size limit, or 0 when the file is at or below the limit.
@@ -50,7 +51,7 @@ Function mass is cyclomatic complexity times the square root of source lines, so
 ## Considered options
 
 - **Function mass per file.**
-  Rejected: splitting one complex function into many small ones lowers total Function mass, so the grain.ts case would still pass.
+  Rejected: splitting one complex function into many small ones lowers total Function mass, so the case in Context would still pass.
 - **A per-file Regression rule on absolute size, outside the Metric registry.**
   Rejected: it would need its own configuration, report fields, Baseline and Ratchet handling, and client SDK types, while a Metric reuses every existing gate.
 - **Count every source line of an Oversized file.**

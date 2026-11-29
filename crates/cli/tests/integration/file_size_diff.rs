@@ -8,15 +8,18 @@ use tempfile::TempDir;
 use crate::common::{init_git_repo, run_codeint_output, run_codeint_text, run_git};
 use crate::file_size::{init_workspace_repo, ts_source_lines};
 
-const GRAIN_PATH: &str = "src/modules/data-processor/services/query/grain.ts";
-const GRAIN_BASE_LINES: usize = 720;
-const GRAIN_HEAD_LINES: usize = 1_248;
+const GROWING_PATH: &str = "src/query/growing.ts";
+const GROWING_BASE_LINES: usize = 720;
+const GROWING_HEAD_LINES: usize = 1_248;
 const LIMIT_800: &str = r#"{"file_size": {"max_source_lines": 800}}"#;
 
-fn repo_with_grain(config: &str) -> TempDir {
+fn repo_with_growing_file(config: &str) -> TempDir {
     init_git_repo(&[
         ("codeint.json", config),
-        (GRAIN_PATH, &ts_source_lines("grain", GRAIN_BASE_LINES)),
+        (
+            GROWING_PATH,
+            &ts_source_lines("growing", GROWING_BASE_LINES),
+        ),
         ("src/other.ts", &ts_source_lines("other", 300)),
     ])
 }
@@ -57,12 +60,12 @@ fn file_size_regressions(report: &Value) -> Vec<&Value> {
         .unwrap_or_default()
 }
 
-fn split_grain_across_new_files(root: &Path) {
-    write(root, GRAIN_PATH, &ts_source_lines("grain", 400));
+fn split_growing_file_across_new_files(root: &Path) {
+    write(root, GROWING_PATH, &ts_source_lines("growing", 400));
     for (index, lines) in [(1, 300), (2, 300), (3, 248)] {
         write(
             root,
-            &format!("src/modules/data-processor/services/query/grain_part{index}.ts"),
+            &format!("src/query/growing_part{index}.ts"),
             &ts_source_lines(&format!("part{index}_"), lines),
         );
     }
@@ -70,13 +73,13 @@ fn split_grain_across_new_files(root: &Path) {
 
 #[test]
 fn a_file_growing_from_720_to_1248_source_lines_fails_diff_under_a_limit_of_800() {
-    let repo = repo_with_grain(LIMIT_800);
+    let repo = repo_with_growing_file(LIMIT_800);
     write(
         repo.path(),
-        GRAIN_PATH,
-        &ts_source_lines("grain", GRAIN_HEAD_LINES),
+        GROWING_PATH,
+        &ts_source_lines("growing", GROWING_HEAD_LINES),
     );
-    commit_all(repo.path(), "grow grain");
+    commit_all(repo.path(), "grow file");
 
     let report = diff_json(repo.path(), 1);
 
@@ -90,17 +93,17 @@ fn a_file_growing_from_720_to_1248_source_lines_fails_diff_under_a_limit_of_800(
     assert_eq!(numerator_rise["head"], 448.0);
     let changes = &report["source_sets"]["production"]["file_size"];
     assert_eq!(changes["base_ratio"], 0.0);
-    assert_eq!(changes["new"][0]["path"], GRAIN_PATH);
+    assert_eq!(changes["new"][0]["path"], GROWING_PATH);
     assert_eq!(changes["new"][0]["excess_lines"], 448);
 }
 
 #[test]
 fn splitting_the_same_lines_into_new_files_within_the_limit_passes_diff() {
-    let repo = repo_with_grain(
+    let repo = repo_with_growing_file(
         r#"{"file_size": {"max_source_lines": 800}, "new_file_budgets": {"production": {"file_size": 0}}}"#,
     );
-    split_grain_across_new_files(repo.path());
-    commit_all(repo.path(), "split grain");
+    split_growing_file_across_new_files(repo.path());
+    commit_all(repo.path(), "split file");
 
     let report = diff_json(repo.path(), 0);
 
@@ -149,15 +152,15 @@ fn equal_growth_and_shrinkage_passes_without_per_file_regression() {
 
 #[test]
 fn a_file_size_regression_limit_of_never_lets_growth_pass() {
-    let repo = repo_with_grain(
+    let repo = repo_with_growing_file(
         r#"{"file_size": {"max_source_lines": 800}, "regression_limits": {"file_size": {"new_findings": "never", "ratio_rise": 1}}}"#,
     );
     write(
         repo.path(),
-        GRAIN_PATH,
-        &ts_source_lines("grain", GRAIN_HEAD_LINES),
+        GROWING_PATH,
+        &ts_source_lines("growing", GROWING_HEAD_LINES),
     );
-    commit_all(repo.path(), "grow grain");
+    commit_all(repo.path(), "grow file");
 
     let report = diff_json(repo.path(), 0);
 
@@ -166,7 +169,7 @@ fn a_file_size_regression_limit_of_never_lets_growth_pass() {
 
 #[test]
 fn a_file_size_regression_limit_outside_production_stops_the_run() {
-    let repo = repo_with_grain(
+    let repo = repo_with_growing_file(
         r#"{"file_size": {"max_source_lines": 800}, "regression_limits": {"test": {"file_size": {"ratio_rise": 0}}}}"#,
     );
 
@@ -180,28 +183,29 @@ fn a_file_size_regression_limit_outside_production_stops_the_run() {
 
 #[test]
 fn diff_reports_in_every_format_show_the_file_size_change() {
-    let repo = repo_with_grain(LIMIT_800);
+    let repo = repo_with_growing_file(LIMIT_800);
     write(
         repo.path(),
-        GRAIN_PATH,
-        &ts_source_lines("grain", GRAIN_HEAD_LINES),
+        GROWING_PATH,
+        &ts_source_lines("growing", GROWING_HEAD_LINES),
     );
-    commit_all(repo.path(), "grow grain");
+    commit_all(repo.path(), "grow file");
 
     let (text, _) = run_codeint_text(repo.path(), &["diff", "main", "--format", "text"], 1);
     assert!(text.contains("File size"), "{text}");
-    assert!(text.contains(GRAIN_PATH), "{text}");
+    assert!(text.contains(GROWING_PATH), "{text}");
 
     let (markdown, _) = run_codeint_text(repo.path(), &["diff", "main", "--format", "markdown"], 1);
     assert!(markdown.contains("File size"), "{markdown}");
-    assert!(markdown.contains(GRAIN_PATH), "{markdown}");
+    assert!(markdown.contains(GROWING_PATH), "{markdown}");
 
     let (sarif, _) = run_codeint_text(repo.path(), &["diff", "main", "--format", "sarif"], 1);
     let sarif: Value = serde_json::from_str(&sarif).expect("SARIF JSON");
     let results = sarif["runs"][0]["results"].as_array().expect("results");
     assert!(
         results.iter().any(|result| result["ruleId"] == "file_size"
-            && result["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == GRAIN_PATH),
+            && result["locations"][0]["physicalLocation"]["artifactLocation"]["uri"]
+                == GROWING_PATH),
         "{sarif:#}"
     );
 
@@ -211,14 +215,14 @@ fn diff_reports_in_every_format_show_the_file_size_change() {
 
 #[test]
 fn trend_reports_the_file_size_ratio_when_the_limit_is_set() {
-    let repo = repo_with_grain(LIMIT_800);
+    let repo = repo_with_growing_file(LIMIT_800);
     write(
         repo.path(),
-        GRAIN_PATH,
-        &ts_source_lines("grain", GRAIN_HEAD_LINES),
+        GROWING_PATH,
+        &ts_source_lines("growing", GROWING_HEAD_LINES),
     );
     run_git(repo.path(), &["add", "-A"]);
-    run_git(repo.path(), &["commit", "-q", "-m", "grow grain"]);
+    run_git(repo.path(), &["commit", "-q", "-m", "grow file"]);
 
     let (stdout, _) = run_codeint_text(
         repo.path(),
@@ -260,7 +264,7 @@ fn a_new_production_file_beyond_the_limit_fails_the_new_file_budget() {
 
 #[test]
 fn a_file_size_new_file_budget_outside_production_stops_the_run() {
-    let repo = repo_with_grain(
+    let repo = repo_with_growing_file(
         r#"{"file_size": {"max_source_lines": 800}, "new_file_budgets": {"test": {"file_size": 0}}}"#,
     );
 
@@ -276,8 +280,8 @@ fn a_file_size_new_file_budget_outside_production_stops_the_run() {
 fn baseline_update_records_oversized_files_and_check_hides_them_after_growth() {
     let config =
         r#"{"file_size": {"max_source_lines": 800}, "budgets": {"production": {"file_size": 0}}}"#;
-    let repo = repo_with_grain(config);
-    write(repo.path(), GRAIN_PATH, &ts_source_lines("grain", 900));
+    let repo = repo_with_growing_file(config);
+    write(repo.path(), GROWING_PATH, &ts_source_lines("growing", 900));
     run_codeint_text(repo.path(), &["check"], 1);
 
     run_codeint_text(repo.path(), &["baseline", "update"], 0);
@@ -291,16 +295,16 @@ fn baseline_update_records_oversized_files_and_check_hides_them_after_growth() {
     run_codeint_text(repo.path(), &["check"], 0);
     write(
         repo.path(),
-        GRAIN_PATH,
-        &ts_source_lines("grain", GRAIN_HEAD_LINES),
+        GROWING_PATH,
+        &ts_source_lines("growing", GROWING_HEAD_LINES),
     );
     run_codeint_text(repo.path(), &["check"], 0);
 }
 
 #[test]
 fn ratchet_records_file_size_and_fails_check_when_it_rises() {
-    let repo = repo_with_grain(LIMIT_800);
-    write(repo.path(), GRAIN_PATH, &ts_source_lines("grain", 900));
+    let repo = repo_with_growing_file(LIMIT_800);
+    write(repo.path(), GROWING_PATH, &ts_source_lines("growing", 900));
 
     run_codeint_text(repo.path(), &["ratchet", "update"], 0);
 
@@ -312,8 +316,8 @@ fn ratchet_records_file_size_and_fails_check_when_it_rises() {
     assert_eq!(entry["metric_version"], 1, "{ratchet:#}");
     write(
         repo.path(),
-        GRAIN_PATH,
-        &ts_source_lines("grain", GRAIN_HEAD_LINES),
+        GROWING_PATH,
+        &ts_source_lines("growing", GROWING_HEAD_LINES),
     );
     let output = run_codeint_output(repo.path(), &["check", "--format", "json"]);
     assert_eq!(output.status.code(), Some(1));
@@ -327,13 +331,13 @@ fn ratchet_records_file_size_and_fails_check_when_it_rises() {
 
 #[test]
 fn a_ratchet_written_before_file_size_existed_still_passes() {
-    let repo = repo_with_grain("{}");
+    let repo = repo_with_growing_file("{}");
     run_codeint_text(repo.path(), &["ratchet", "update"], 0);
     std::fs::write(repo.path().join("codeint.json"), LIMIT_800).expect("enable File size");
     write(
         repo.path(),
-        GRAIN_PATH,
-        &ts_source_lines("grain", GRAIN_HEAD_LINES),
+        GROWING_PATH,
+        &ts_source_lines("growing", GROWING_HEAD_LINES),
     );
 
     let (stdout, _) = run_codeint_text(repo.path(), &["check", "--format", "json"], 0);
@@ -394,13 +398,13 @@ fn library_diff_file_size(root: &Path, options: &DiffOptions) -> (bool, Value) {
 
 #[test]
 fn rust_sdk_gates_file_size_and_the_result_cache_follows_the_limit() {
-    let repo = repo_with_grain("{}");
+    let repo = repo_with_growing_file("{}");
     write(
         repo.path(),
-        GRAIN_PATH,
-        &ts_source_lines("grain", GRAIN_HEAD_LINES),
+        GROWING_PATH,
+        &ts_source_lines("growing", GROWING_HEAD_LINES),
     );
-    commit_all(repo.path(), "grow grain");
+    commit_all(repo.path(), "grow file");
     let cache_dir = TempDir::new().expect("cache dir");
     let options = DiffOptions {
         result_cache: Some(cache_dir.path().to_path_buf()),
@@ -428,4 +432,44 @@ fn rust_sdk_gates_file_size_and_the_result_cache_follows_the_limit() {
         report["source_sets"]["production"]["file_size"]["excess_lines"],
         448
     );
+}
+
+#[test]
+fn per_file_regression_names_the_growing_file_in_the_720_to_1248_case() {
+    let repo = repo_with_growing_file(
+        r#"{"file_size": {"max_source_lines": 800}, "regression_limits": {"per_file": true}}"#,
+    );
+    write(
+        repo.path(),
+        GROWING_PATH,
+        &ts_source_lines("growing", GROWING_HEAD_LINES),
+    );
+    commit_all(repo.path(), "grow file");
+
+    let report = diff_json(repo.path(), 1);
+
+    let per_file = file_size_regressions(&report)
+        .into_iter()
+        .find(|regression| regression["rule"] == "per_file_numerator_rise")
+        .expect("a per_file_numerator_rise Regression on file_size");
+    assert_eq!(per_file["file"], GROWING_PATH);
+    assert_eq!(per_file["base"], 0.0);
+    assert_eq!(per_file["head"], 448.0);
+}
+
+#[test]
+fn shrinking_an_oversized_file_to_the_limit_lists_it_as_resolved_and_passes() {
+    let repo = repo_with_growing_file(LIMIT_800);
+    write(repo.path(), GROWING_PATH, &ts_source_lines("growing", 900));
+    run_git(repo.path(), &["add", "-A"]);
+    run_git(repo.path(), &["commit", "-q", "-m", "oversized on main"]);
+    write(repo.path(), GROWING_PATH, &ts_source_lines("growing", 800));
+    commit_all(repo.path(), "shrink file");
+
+    let report = diff_json(repo.path(), 0);
+
+    let changes = &report["source_sets"]["production"]["file_size"];
+    assert_eq!(changes["resolved"][0]["path"], GROWING_PATH, "{report:#}");
+    assert_eq!(changes["resolved"][0]["excess_lines"], 100);
+    assert_eq!(changes["new"].as_array().map(Vec::len), Some(0));
 }
