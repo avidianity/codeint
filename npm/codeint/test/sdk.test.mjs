@@ -208,7 +208,7 @@ test("impact, trace, guard, schema, config, doctor, churn, and coupling", async 
 
     const manifest = await schema({ cwd: repo, binaryPath });
     assert.equal(manifest.name, "codeint");
-    assert.equal(manifest.metrics.length, 11);
+    assert.equal(manifest.metrics.length, 12);
 
     const resolved = await config({
       cwd: repo,
