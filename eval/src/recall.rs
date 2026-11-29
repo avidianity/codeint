@@ -48,6 +48,20 @@ pub(crate) struct OracleFile {
     error: Option<String>,
 }
 
+impl OracleFile {
+    pub(crate) fn is_unparsable(&self) -> bool {
+        self.error.is_some()
+    }
+
+    pub(crate) fn functions(&self) -> &[[u32; 3]] {
+        self.functions.as_deref().unwrap_or_default()
+    }
+
+    pub(crate) fn imports(&self) -> &[String] {
+        self.imports.as_deref().unwrap_or_default()
+    }
+}
+
 impl LanguageRecall {
     pub fn meets_bar(&self) -> bool {
         self.unexpected_unparsable_files.is_empty()
@@ -69,7 +83,7 @@ impl LanguageRecall {
     }
 
     fn compare_file(&mut self, oracle: &OracleFile, codeint: Option<&LoweredOutcome>) {
-        if oracle.error.is_some() {
+        if oracle.is_unparsable() {
             self.oracle_unparsable_files.push(oracle.path.clone());
             return;
         }
@@ -78,19 +92,16 @@ impl LanguageRecall {
                 functions, imports, ..
             }) => {
                 self.files_compared += 1;
-                self.compare_functions(oracle.functions.as_deref().unwrap_or_default(), functions);
-                self.compare_imports(oracle.imports.as_deref().unwrap_or_default(), imports);
+                self.compare_functions(oracle.functions(), functions);
+                self.compare_imports(oracle.imports(), imports);
             }
             Some(LoweredOutcome::Unparsable) => {
                 self.unexpected_unparsable_files.push(oracle.path.clone());
             }
             Some(LoweredOutcome::NotMeasured) | None => {
                 self.unmeasured_files.push(oracle.path.clone());
-                self.compare_functions(oracle.functions.as_deref().unwrap_or_default(), &[]);
-                self.compare_imports(
-                    oracle.imports.as_deref().unwrap_or_default(),
-                    &BTreeSet::new(),
-                );
+                self.compare_functions(oracle.functions(), &[]);
+                self.compare_imports(oracle.imports(), &BTreeSet::new());
             }
         }
     }

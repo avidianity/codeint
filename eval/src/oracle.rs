@@ -50,6 +50,7 @@ const RUNTIMES: [Runtime; 4] = [
 pub(crate) struct OracleCommand {
     program: PathBuf,
     args: Vec<OsString>,
+    fallback_args: Option<Vec<OsString>>,
 }
 
 pub(crate) enum PreparedOracle {
@@ -69,6 +70,7 @@ pub(crate) fn prepare_oracles<'language>(
                 Some(program) => PreparedOracle::Ready(OracleCommand {
                     program: program.clone(),
                     args: Vec::new(),
+                    fallback_args: None,
                 }),
                 None => prepare_runtime(
                     RUNTIMES
@@ -131,7 +133,16 @@ fn interpreted(program: &str, script: PathBuf) -> OracleCommand {
     OracleCommand {
         program: PathBuf::from(program),
         args: vec![script.into_os_string()],
+        fallback_args: None,
     }
+}
+
+fn php_args(short_open_tag: &str, script: &Path) -> Vec<OsString> {
+    vec![
+        OsString::from("-d"),
+        OsString::from(format!("short_open_tag={short_open_tag}")),
+        script.as_os_str().to_os_string(),
+    ]
 }
 
 fn build_oracle(language: &str, folder: &Path) -> Result<OracleCommand, EvaluationError> {
@@ -141,8 +152,13 @@ fn build_oracle(language: &str, folder: &Path) -> Result<OracleCommand, Evaluati
             Ok(interpreted("python3", folder.join("oracle.py")))
         }
         "php" => {
-            write_source(&folder.join("oracle.php"), PHP_ORACLE)?;
-            Ok(interpreted("php", folder.join("oracle.php")))
+            let script = folder.join("oracle.php");
+            write_source(&script, PHP_ORACLE)?;
+            Ok(OracleCommand {
+                program: PathBuf::from("php"),
+                args: php_args("1", &script),
+                fallback_args: Some(php_args("0", &script)),
+            })
         }
         "go" => build_go_oracle(folder),
         _ => build_dart_oracle(folder),
@@ -153,6 +169,7 @@ fn compiled(program: PathBuf) -> OracleCommand {
     OracleCommand {
         program,
         args: Vec::new(),
+        fallback_args: None,
     }
 }
 
@@ -191,23 +208,23 @@ fn build_dart_oracle(folder: &Path) -> Result<OracleCommand, EvaluationError> {
     Ok(compiled(binary))
 }
 
-pub(crate) fn run_oracle(
-    oracle: &OracleCommand,
+fn invoke_oracle(
+    program: &Path,
+    args: &[OsString],
     checkout: &Path,
-    scratch: &Path,
+    listing: &Path,
     paths: &[&str],
 ) -> Result<Vec<OracleFile>, EvaluationError> {
-    let listing = scratch.join("oracle-files.txt");
     let mut text = String::new();
     for path in paths {
         text.push_str(path);
         text.push('\0');
     }
-    std::fs::write(&listing, text).map_err(io_error(&listing))?;
+    std::fs::write(listing, text).map_err(io_error(listing))?;
     let output = run_checked(
-        Command::new(&oracle.program)
-            .args(&oracle.args)
-            .arg(&listing)
+        Command::new(program)
+            .args(args)
+            .arg(listing)
             .current_dir(checkout),
     )?;
     String::from_utf8_lossy(&output.stdout)
@@ -215,11 +232,61 @@ pub(crate) fn run_oracle(
         .filter(|line| !line.trim().is_empty())
         .map(|line| {
             serde_json::from_str(line).map_err(|error| EvaluationError::Command {
-                command: oracle.program.display().to_string(),
+                command: program.display().to_string(),
                 detail: format!("printed a line that is not an oracle record: {error}"),
             })
         })
         .collect()
+}
+
+fn replace_recovered(records: &mut [OracleFile], retried: Vec<OracleFile>) {
+    let mut recovered: BTreeMap<String, OracleFile> = retried
+        .into_iter()
+        .filter(|record| !record.is_unparsable())
+        .map(|record| (record.path.clone(), record))
+        .collect();
+    for record in records {
+        if record.is_unparsable()
+            && let Some(replacement) = recovered.remove(&record.path)
+        {
+            *record = replacement;
+        }
+    }
+}
+
+pub(crate) fn run_oracle(
+    oracle: &OracleCommand,
+    checkout: &Path,
+    scratch: &Path,
+    paths: &[&str],
+) -> Result<Vec<OracleFile>, EvaluationError> {
+    let mut records = invoke_oracle(
+        &oracle.program,
+        &oracle.args,
+        checkout,
+        &scratch.join("oracle-files.txt"),
+        paths,
+    )?;
+    let Some(fallback_args) = &oracle.fallback_args else {
+        return Ok(records);
+    };
+    let retry_paths: Vec<&str> = records
+        .iter()
+        .filter(|record| record.is_unparsable())
+        .map(|record| record.path.as_str())
+        .collect();
+    if retry_paths.is_empty() {
+        return Ok(records);
+    }
+    let retried = invoke_oracle(
+        &oracle.program,
+        fallback_args,
+        checkout,
+        &scratch.join("oracle-files-fallback.txt"),
+        &retry_paths,
+    )?;
+    replace_recovered(&mut records, retried);
+    Ok(records)
 }
 
 #[cfg(test)]
