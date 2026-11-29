@@ -4,9 +4,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::audit::AuditSample;
 use crate::corpus::{CorpusEntry, SizeBucket};
-use crate::recall::LanguageRecall;
+use crate::recall::{LanguageRecall, PRECISION_BAR};
 use crate::review::AuditReview;
 use crate::stats::Distribution;
+
+fn default_precision_bar() -> f64 {
+    PRECISION_BAR
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EvaluationSummary {
@@ -16,6 +20,8 @@ pub struct EvaluationSummary {
     pub machine: MachineProfile,
     pub runs_per_repository: u32,
     pub recall_bar: f64,
+    #[serde(default = "default_precision_bar")]
+    pub precision_bar: f64,
     pub passed: bool,
     pub languages: Vec<LanguageSummary>,
     pub performance: PerformanceSummary,

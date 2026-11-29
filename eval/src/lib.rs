@@ -17,12 +17,14 @@ mod scratch;
 mod stats;
 mod summary;
 
-pub use audit::{AuditCategory, AuditSample};
+pub use audit::{AuditCategory, AuditSample, MAX_ITEMS_PER_REPOSITORY};
 pub use ceilings::Ceilings;
 pub use corpus::{CaseStudy, Corpus, CorpusEntry, SizeBucket, load_corpus};
 pub use error::EvaluationError;
-pub use recall::{LanguageRecall, RECALL_BAR, RecallCount};
-pub use review::{AuditReview, CategoryReview, Judgement, Verdict, VerdictFile, load_verdicts};
+pub use recall::{LanguageRecall, PRECISION_BAR, RECALL_BAR, RecallCount};
+pub use review::{
+    AuditReview, CategoryReview, Judgement, Verdict, VerdictFile, load_verdicts, validate_verdicts,
+};
 pub use run::{EvaluationConfig, apply_verdicts_to_summary, run_evaluation};
 pub use scratch::{StaleSweep, sweep_stale_scratch_folders};
 pub use stats::Distribution;

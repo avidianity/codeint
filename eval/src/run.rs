@@ -13,7 +13,7 @@ use crate::lowering::{LoweredFile, lower_language_files};
 use crate::machine::{codeint_version, machine_profile};
 use crate::measure::{CheckMeasurement, measure_check, median};
 use crate::oracle::{PreparedOracle, prepare_oracles, run_oracle};
-use crate::recall::{LanguageRecall, RECALL_BAR};
+use crate::recall::{LanguageRecall, PRECISION_BAR, RECALL_BAR};
 use crate::report::render_markdown;
 use crate::review::{load_verdicts, review_samples};
 use crate::scratch::{ScratchFolder, clone_at_commit};
@@ -85,12 +85,13 @@ pub fn run_evaluation(config: &EvaluationConfig) -> Result<EvaluationSummary, Ev
         None => None,
     };
     let summary = EvaluationSummary {
-        schema_version: 2,
+        schema_version: 3,
         measured_on: corpus.measured_on.clone(),
         codeint_version,
         machine: machine_profile(),
         runs_per_repository: config.runs.max(1),
         recall_bar: RECALL_BAR,
+        precision_bar: PRECISION_BAR,
         passed: evaluation_passed(&repositories, &case_studies),
         languages: summarize_languages(&repositories, &oracles),
         performance: summarize_performance(&repositories),
@@ -261,9 +262,29 @@ fn measure_repository(
         &lowered,
     )?;
     if entry.panel.is_none() {
-        population.add_repository(&entry.name, &entry.commit, &check.report, &lowered);
+        record_audit_population(
+            population,
+            &entry.language,
+            &entry.name,
+            &entry.commit,
+            &check.report,
+            &lowered,
+        );
     }
     Ok(())
+}
+
+fn record_audit_population(
+    population: &mut AuditPopulation,
+    language: &str,
+    repository: &str,
+    commit: &str,
+    report: &Value,
+    lowered: &[LoweredFile],
+) {
+    if let Some(section) = language_section(report, language) {
+        population.add_repository(language, repository, commit, section, lowered);
+    }
 }
 
 fn language_section<'report>(report: &'report Value, language: &str) -> Option<&'report Value> {
@@ -523,3 +544,6 @@ fn write_outputs(output_dir: &Path, summary: &EvaluationSummary) -> Result<(), E
     let markdown_path = output_dir.join(MARKDOWN_FILE);
     std::fs::write(&markdown_path, render_markdown(summary)).map_err(io_error(&markdown_path))
 }
+
+#[cfg(test)]
+mod tests;
