@@ -52,6 +52,6 @@ publish_check_run() {
     printf 'url=%s\n' "$url" >> "$GITHUB_OUTPUT"
   fi
 }
-skip_fork_pull_request
 CONCLUSION_MODE="$(resolve_conclusion_mode)"
+skip_fork_pull_request
 publish_check_run "$CONCLUSION_MODE"
