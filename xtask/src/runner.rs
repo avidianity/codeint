@@ -295,32 +295,39 @@ fn workspace_packages(root: &Path) -> Result<Vec<WorkspacePackage>, String> {
         .get("packages")
         .and_then(serde_json::Value::as_array)
         .ok_or("cargo metadata lacks packages")?;
-    Ok(packages
+    Ok(packages.iter().filter_map(workspace_package).collect())
+}
+
+fn workspace_package(package: &serde_json::Value) -> Option<WorkspacePackage> {
+    let name = package.get("name")?.as_str()?.to_string();
+    let manifest = PathBuf::from(package.get("manifest_path")?.as_str()?);
+    let directory = manifest.parent()?.to_path_buf();
+    let dependencies = package
+        .get("dependencies")?
+        .as_array()?
         .iter()
-        .filter_map(|package| {
-            let name = package.get("name")?.as_str()?.to_string();
-            let manifest = PathBuf::from(package.get("manifest_path")?.as_str()?);
-            let directory = manifest.parent()?.to_path_buf();
-            let dependencies = package
-                .get("dependencies")?
-                .as_array()?
-                .iter()
-                .filter_map(|dependency| dependency.get("name")?.as_str().map(str::to_string))
-                .collect();
-            let has_library = package.get("targets")?.as_array()?.iter().any(|target| {
+        .filter_map(|dependency| dependency.get("name")?.as_str().map(str::to_string))
+        .collect();
+    Some(WorkspacePackage {
+        name,
+        directory,
+        dependencies,
+        has_library: declares_library(package),
+    })
+}
+
+fn declares_library(package: &serde_json::Value) -> bool {
+    package
+        .get("targets")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|targets| {
+            targets.iter().any(|target| {
                 target
                     .get("kind")
                     .and_then(serde_json::Value::as_array)
                     .is_some_and(|kinds| kinds.iter().any(|kind| kind == "lib"))
-            });
-            Some(WorkspacePackage {
-                name,
-                directory,
-                dependencies,
-                has_library,
             })
         })
-        .collect())
 }
 
 pub(crate) fn affected_packages(
