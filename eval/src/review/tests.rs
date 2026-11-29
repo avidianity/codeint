@@ -131,11 +131,11 @@ fn load_verdicts_rejects_high_duplicate_ratio_in_smaller_category() {
 }
 
 #[test]
-fn load_verdicts_rejects_stale_published_boilerplate_verdicts() {
-    let stale =
+fn load_verdicts_accepts_published_stratified_audit_verdicts() {
+    let published =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/evaluation-audit.json");
-    let error = load_verdicts(&stale).expect_err("stale boilerplate audit file must fail");
-    assert!(matches!(error, EvaluationError::Manifest { .. }));
+    let loaded = load_verdicts(&published).expect("published stratified audit file must pass");
+    assert_eq!(loaded.verdicts.len(), 300);
 }
 
 #[test]
