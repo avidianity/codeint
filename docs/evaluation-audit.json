@@ -603,15 +603,15 @@
     },
     {
       "category": "flagged_lines",
-      "item": "simolus3/drift future/drift3/test/test_utils/mocks.dart:56 else-after-return",
+      "item": "simolus3/drift sqlparser/lib/src/reader/tokenizer/token_source.dart:56 else-after-return",
       "verdict": "correct",
-      "note": "The else block at line 56 follows an if (statement.needsResultSet) branch that unconditionally returns a QueryResult, so unwrapping else preserves behavior."
+      "note": "In consume(), if (_pendingLookahead0 case final token?) ends with return lastConsumedToken = token at line 55, and the else block at line 56 does not reference token."
     },
     {
       "category": "flagged_lines",
-      "item": "v2ray/v2ray-core infra/conf/dns.go:125 else-after-return",
+      "item": "aarzilli/nucular text.go:445 else-after-return",
       "verdict": "correct",
-      "note": "Line 125 is inside the else block of getHostMapping after if addr.Family().IsIP() unconditionally returns a HostMapping pointer, making else redundant."
+      "note": "Line 445 closes the else { return sz } block immediately following if dir < 0 { return 0 } at lines 441-444, so the else branch is redundant."
     },
     {
       "category": "flagged_lines",
@@ -621,45 +621,45 @@
     },
     {
       "category": "flagged_lines",
-      "item": "oumi-ai/oumi src/oumi/builders/data.py:163 else-after-return",
+      "item": "xonsh/xonsh xonsh/tools.py:2671 else-after-return",
       "verdict": "correct",
-      "note": "Line 163 starts an else branch in _mix_datasets right after if any(...) unconditionally returns datasets.concatenate_datasets(dataset_list)."
+      "note": "In strip_simple_quotes(), every prior branch under elif starts_single returns a string slice, making else: return s at line 2671 unnecessary."
     },
     {
       "category": "flagged_lines",
-      "item": "yuaotian/go-cursor-help scripts/run/cursor_linux_id_modifier.sh:423 else-after-return",
+      "item": "sno-ai/sno-station-skills skills/J-peer-review-and-audit/peer-review/skill/scripts/run-adversarial-review.sh:1120 else-after-return",
       "verdict": "correct",
-      "note": "Line 423 (return 0) sits inside an else block of find_appimage immediately after if [ -z \"$found_appimage_path\" ] unconditionally executes return 1."
+      "note": "The then branch of if run_with_candidates ends with exit 0 at line 1119 and the else block at line 1120 does not read $?, so else is redundant."
     },
     {
       "category": "flagged_lines",
-      "item": "pgq/pgq mk/catsql.py:57 else-after-return",
+      "item": "rin-nas/postgresql-patterns-library DDL_log_to_table/do.4_views.sql:39 having-without-aggregate",
       "verdict": "correct",
-      "note": "Line 57 (return ln) is inside an else block of fix_func after if cf_ndoc unconditionally returns as_rc.sub(' ', ln)."
+      "note": "The HAVING clause on line 39 of view db_audit.ddl_objects filters on t.schema_name and a scalar has_schema_privilege subquery with no aggregate function."
     },
     {
       "category": "flagged_lines",
-      "item": "googleapis/google-api-php-client src/Utils/UriTemplate.php:173 else-after-return",
+      "item": "dingo/api src/Routing/Router.php:158 else-after-return",
       "verdict": "correct",
-      "note": "Line 173 ($vars = explode(',', $section)) is inside the else block of replaceVars after if (strpos($section, ',') === false) unconditionally returns $this->combine(...)."
+      "note": "In Router::group(), if (! isset($attributes['version'])) unconditionally throws RuntimeException at line 156, making the else block at line 158 redundant."
     },
     {
       "category": "flagged_lines",
-      "item": "affaan-m/ECC skills/continuous-learning-v2/agents/session-guardian.sh:91 else-after-return",
+      "item": "gitkraken/vscode-gitlens scripts/contributions/whenParser.mts:1098 else-after-return",
       "verdict": "correct",
-      "note": "Line 91 is inside the else block (lines 77-101) after if ! mkdir \"$_lock_dir\" unconditionally executes exit 1, so the else wrapper is unnecessary."
+      "note": "Both if (parser.lexingErrors.length > 0) and else if (parser.parsingErrors.length > 0) end with return, so else { return []; } at line 1098 is redundant."
     },
     {
       "category": "flagged_lines",
-      "item": "alibaba/flutter-go lib/model/widget.dart:234 else-after-return",
+      "item": "chen08209/FlClash plugins/rust_api/lib/src/rust/frb_generated.dart:3899 else-after-return",
       "verdict": "correct",
-      "note": "Line 234 (ret = temp) is inside the else block (lines 226-237) after if (node.token == token) unconditionally returns node."
+      "note": "In sse_decode_opt_box_autoadd_f_64(), if (sse_decode_bool(deserializer)) returns at line 3897, making the else branch returning null at line 3899 redundant."
     },
     {
       "category": "flagged_lines",
-      "item": "goplus/xgo cl/_testxgo/deco1/out.go:18 trailing-bare-return",
+      "item": "SpecterOps/AzureHound models/azure/function_app.go:48 else-after-return",
       "verdict": "correct",
-      "note": "Line 18 is a bare return at the end of a void anonymous func() passed to wrap in process(), which has no effect when removed."
+      "note": "In ResourceGroupId(), if len(parts) > 5 returns strings.Join(parts[:5], \"/\") at line 47, so the else { return \"\" } starting at line 48 is redundant."
     },
     {
       "category": "flagged_lines",
@@ -669,345 +669,9 @@
     },
     {
       "category": "flagged_lines",
-      "item": "superdesigndev/treg src/treg/archive.py:1724 trailing-bare-return",
+      "item": "piglei/ai-vocabulary-builder voc_builder/infras/ai.py:140 else-after-return",
       "verdict": "correct",
-      "note": "Line 1724 (return None) is the trailing statement of unannotated helper miss(reason: str) with no other value returns; omitting it still returns None."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "233boy/v2ray src/core.sh:875 redundant-exit-status-check",
-      "verdict": "correct",
-      "note": "Line 875 checks [[ $? != 0 ]] immediately after is_api_port=$(jq ...), which can test the assignment command's exit status directly without inspecting $?."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "lerocha/chinook-database docker/init-db2.sh:27 else-after-return",
-      "verdict": "correct",
-      "note": "Line 27 (exit 1) is inside the else block after if [ $? -eq 0 ] unconditionally executes exit 0, so the else branch is redundant."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "mlazarov/supervisord-monitor system/database/DB_driver.php:1024 else-after-return",
-      "verdict": "correct",
-      "note": "Line 1024 (return call_user_func_array($function, $args)) is inside the else block after if (is_null($args)) unconditionally returns call_user_func($function)."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "elie222/rakazo packages/adapters/src/runtime/context/context-selection.ts:860 trailing-bare-return",
-      "verdict": "correct",
-      "note": "Line 860 is a trailing bare return; at the end of matchingEntry, which produces undefined identically to falling off the end of the method."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "lollipopkit/flutter_server_box crates/sbm_ffi/src/frb_generated.rs:10107 else-after-return",
-      "verdict": "correct",
-      "note": "Line 10107 (return None;) is inside the else block of SseDecode::sse_decode after the if (<bool>::sse_decode(deserializer)) branch unconditionally returns Some(...)."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "NyaaPantsu/nyaa apidoc/main.js:501 trailing-bare-return",
-      "verdict": "correct",
-      "note": "Line 501 is a trailing bare return; at the end of a jQuery event callback right after initDynamic(), with no semantic effect if removed."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "jeremychone/rust-genai src/adapter/adapters/anthropic/ant_model.rs:132 else-after-return",
-      "verdict": "correct",
-      "note": "Line 132 (else if matches!(version, (3, _))) follows an if/else-if chain in max_tokens where every prior branch unconditionally returns an AnthropicMaxTokens variant."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "dflook/terraform-github-actions image/src/terraform/module.py:61 else-after-return",
-      "verdict": "correct",
-      "note": "Line 61 (else:) in find_base_name follows if and elif branches that both unconditionally return, so dropping else preserves behavior."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "ublue-os/bazzite system_files/desktop/shared/usr/share/ublue-os/bazaar/hooks.py:182 else-after-return",
-      "verdict": "correct",
-      "note": "Line 182 (return 'pass') is inside the else block of the setup case in handle_vscodium after the preceding if branch unconditionally returns 'ok'."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "ether-camp/ethereum-harmony src/main/resources/static/js/vendor/jquery.terminal-0.8.8_custom.js:3816 else-after-return",
-      "verdict": "correct",
-      "note": "Line 3816 starts the else block of get_output right after if (raw) unconditionally returns lines."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "sebastianbergmann/php-code-coverage tests/_files/source_without_namespace.php:15 ternary-yields-boolean",
-      "verdict": "correct",
-      "note": "Line 15 ($a = true ? true : false;) is a ternary expression whose branches are boolean literals true and false, directly reducible to the condition."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "anomalyco/opencode packages/cli-rs/crates/local/src/channel.rs:22 redundant-closure",
-      "verdict": "correct",
-      "note": "Line 22 (Self::from_vars(|name| std::env::var_os(name))) wraps a generic AsRef<OsStr> function that compiles directly as Self::from_vars(std::env::var_os) with no coercion needed."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "GimelStudio/GimelStudio lib/services/node_registry_service.dart:20 else-after-return",
-      "verdict": "correct",
-      "note": "Line 20 starts an else block in registerNodeType after if (_nodeRegistry.keys.contains(node.idname)) unconditionally throws an Exception."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "ThreeDotsLabs/watermill components/cqrs/event_processor_group.go:265 else-after-return",
-      "verdict": "correct",
-      "note": "Line 265 (logger.Trace(...)) is inside the else block after if !p.config.AckOnUnknownEvent unconditionally returns fmt.Errorf(...)."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "crossbeam-rs/crossbeam crossbeam-channel/tests/select.rs:1520 else-after-return",
-      "verdict": "false_positive",
-      "note": "Line 1520 is inside an else block whose immediately prior else-if executes continue, but the first if (i == 2) branch does not diverge; removing else would execute this block after i == 2 and fail on moved values s and r."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "FoundationAgents/MetaGPT tests/metagpt/provider/test_spark_api.py:42 else-after-return",
-      "verdict": "correct",
-      "note": "Line 42 (else:) in mock_spark_acreate follows if stream: return chunk_iterator(chunks), making the else wrapper unnecessary."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "spaceship-prompt/spaceship-prompt sections/haxe.zsh:31 redundant-exit-status-check",
-      "verdict": "false_positive",
-      "note": "Line 31 ([[ -n $is_haxe_project || -n *.(hxml|hx)(#qN^/) ]] || return) does not check $?; the shell lexer misread zsh glob qualifier #qN^/ as a comment, missed the closing ]], and swallowed $? -ne 0 from line 37."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "siqichen-usc/LeetCode-SQL-Summary Subquery/Simple-Subquery/614_Second_Degree_Follower.sql:4 having-without-aggregate",
-      "verdict": "correct",
-      "note": "Line 4 (HAVING followee IN (SELECT follower FROM follow)) contains no aggregate function and filters on the grouped column followee, which belongs in WHERE."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "osgochina/swoole-crontab src/public/static/jquery-ui/js/jquery-ui-1.10.4.custom.js:13613 else-after-return",
-      "verdict": "correct",
-      "note": "Line 13613 starts the outer else block of toggleClass after the if branch unconditionally returns through both arms of its inner if/else."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "evolus/pencil app/pencil-core/document/document.js:159 conditional-yields-boolean",
-      "verdict": "correct",
-      "note": "Line 159 (this.bgToken ? false : true) is a conditional ternary yielding boolean literals false and true, reducible to !this.bgToken."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "ReactiveX/rxdart packages/rxdart/lib/src/subjects/replay_subject.dart:92 else-after-return",
-      "verdict": "correct",
-      "note": "Line 92 closes the else block in ReplaySubject after if (errorAndStackTrace != null) unconditionally returns stream.transform(...)."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "mudler/LocalRecall static/js/collectionManager.js:56 else-after-return",
-      "verdict": "correct",
-      "note": "Line 56 starts the else block in fetchCollections after if (Array.isArray(collectionsList)) unconditionally returns collectionsList."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "rtk-ai/rtk src/lib.rs:3111 else-after-return",
-      "verdict": "false_positive",
-      "note": "Line 3111 (hooks::init::run(...)) is inside an else block after else-if branches ending in ? (e.g. run_vibe_mode(...)?;) which fall through on Ok rather than unconditionally returning; removing else changes control flow."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "concept-graphs/concept-graphs conceptgraph/utils/general_utils.py:38 else-after-return",
-      "verdict": "correct",
-      "note": "Line 38 (else:) in to_tensor follows if device is None: return torch.from_numpy(numpy_array), so the else block is redundant."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "scop/bash-completion test/t/conftest.py:911 else-after-return",
-      "verdict": "correct",
-      "note": "Line 911 (else:) in conftest.py follows if/elif branches that all unconditionally return or raise AssertionError."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "darold/pgFormatter t/pg-test-files/sql/collate.icu.utf8.sql:882 having-without-aggregate",
-      "verdict": "correct",
-      "note": "Line 882 (HAVING x = 'abc' COLLATE case_insensitive AND x >= 'a' COLLATE case_insensitive) has no aggregate expression in HAVING and can be pushed to WHERE."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "laravel/framework src/Illuminate/Foundation/Support/Providers/EventServiceProvider.php:113 else-after-return",
-      "verdict": "correct",
-      "note": "Line 113 ($this->discoveredEvents()) is inside the else block of getEvents after if ($this->app->eventsAreCached()) unconditionally returns."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "codebymitch/TitanBot src/commands/Community/app-admin.js:544 else-after-return",
-      "verdict": "correct",
-      "note": "Line 544 starts the else block after if (applicationRoles.length > 0) unconditionally returns InteractionHelper.safeEditReply(...)."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "Notsfsssf/pixez-flutter plugins/rhttp/rhttp/rust/src/frb_generated.rs:920 trailing-return",
-      "verdict": "correct",
-      "note": "Line 920 is inside a trailing return crate::api::client::ClientSettings { ... }; statement at the end of a Rust function body, which can be a tail expression."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "gin-gonic/gin context.go:1066 if-else-returns-boolean",
-      "verdict": "correct",
-      "note": "Line 1066 is part of an if (...) { return true } return false pattern in IsWebsocket() that simplifies directly to returning the boolean condition."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "bbqsrc/cargo-ndk src/cargo.rs:95 redundant-closure",
-      "verdict": "false_positive",
-      "note": "In .find(|path| contains_libclang(path)), Iterator::find passes &PathBuf while contains_libclang takes &Path; removing the closure fails to compile because deref coercion is lost."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "abi/screenshot-to-code backend/routes/generate_code.py:546 trailing-bare-return",
-      "verdict": "correct",
-      "note": "Line 546 (return None) is the trailing statement of process_completions annotated -> None; removing it leaves the docstring body and still returns None."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "bioconda/bioconda-recipes recipes/tobias/setup.py:48 else-after-return",
-      "verdict": "correct",
-      "note": "Line 48 (else:) in find_version follows if version_match: return version_match.group(1), so raising RuntimeError does not need an else wrapper."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "pljson/pljson build-release-win.sh:9 useless-cat",
-      "verdict": "correct",
-      "note": "Line 9 (cat package.json | ./jq.exe -r '.version') pipes a single file through cat into jq, which can read package.json directly or via stdin redirection."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "phpstan/phpstan docker/prune-turbo-ext.sh:22 else-after-return",
-      "verdict": "false_positive",
-      "note": "Line 22 (else) follows an elif ending in exit 1, but the first if [ -f \"$platform/$extension\" ] branch runs find -delete and falls through; removing else would delete all files even when the first branch matched."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "appandflow/react-native-ease .yarn/releases/yarn-4.11.0.cjs:266 else-after-return",
-      "verdict": "correct",
-      "note": "Line 266 of the minified yarn bundle contains an explicit else-after-return construct (return $}else return{type:f,...}) where the if branch unconditionally returns."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "dart-lang/build built_types/built_collection/lib/src/list/built_list.dart:29 else-after-return",
-      "verdict": "correct",
-      "note": "Line 29 (return _BuiltList<E>.from(iterable);) is inside the else block of BuiltList.from after the if branch unconditionally returns iterable as BuiltList<E>."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "kubernetes-sigs/external-dns registry/mapper/mapper.go:123 if-else-returns-boolean",
-      "verdict": "correct",
-      "note": "Line 123 starts if strings.Contains(a.suffix, recordTemplate) { return true } followed by return false, which reduces to return strings.Contains(a.suffix, recordTemplate)."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "jpochyla/psst psst-gui/src/webapi/local.rs:395 else-after-return",
-      "verdict": "correct",
-      "note": "Line 395 (i = 0;) is inside the else block of advance_until after if r == bytes[i] unconditionally exits the loop via break;."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "browser-use/browser-use bin/lint.sh:96 else-after-return",
-      "verdict": "correct",
-      "note": "Line 96 (fi) closes an else block whose preceding if [ $exit_code -ne 0 ] branch unconditionally executes return 1."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "mbadolato/iTerm2-Color-Schemes tools/gen.py:196 else-after-return",
-      "verdict": "correct",
-      "note": "Line 196 (else:) in srgb_to_linear follows if c <= 0.04045: return c / 12.92, making the else wrapper unnecessary."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "aquametalabs/aquameta scripts/install-bundles.sh:112 legacy-backticks",
-      "verdict": "correct",
-      "note": "Line 112 uses backtick command substitution (`dig -4 TXT +short ...`) instead of modern $(...) syntax."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "HaschekSolutions/pictshare src/storage-controllers/ftp.controller.php:58 ternary-yields-boolean",
-      "verdict": "correct",
-      "note": "Line 58 (ftp_size($this->connection,$ftpfilepath)>0?true:false) is a ternary returning boolean literals true and false around a comparison expression."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "webdriverio/webdriverio packages/webdriverio/src/commands/browser/setCookies.ts:135 trailing-bare-return",
-      "verdict": "correct",
-      "note": "Line 135 is a trailing bare return at the end of async setCookies, which has no effect when removed."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "pichillilorenzo/flutter_inappwebview flutter_inappwebview_platform_interface/lib/src/util.dart:133 else-after-return",
-      "verdict": "correct",
-      "note": "Line 133 (case \"cornflowerblue\":) is inside the else block (lines 80-...) of color parsing after every prior if and else-if branch unconditionally returns."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "gohugoio/hugo tpl/tplimpl/templatetransform.go:220 if-else-returns-boolean",
-      "verdict": "correct",
-      "note": "Line 220 starts if chain.Field[0] != \"Include\" && chain.Field[0] != \"IncludeCached\" { return false } followed by return true, reducible to returning the boolean expression."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "vercel-labs/agent-browser cli/src/native/flow/hosts.rs:78 redundant-closure",
-      "verdict": "false_positive",
-      "note": "In flow.allowed_hosts.iter().map(|h| normalize_host(h)), .iter() yields &String while normalize_host expects &str; replacing the closure with normalize_host fails to compile without deref coercion."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "baidu/DDParser ddparser/ernie/modeling_ernie.py:61 else-after-return",
-      "verdict": "correct",
-      "note": "Line 61 (else:) in append_name follows if and elif branches that both unconditionally return."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "akinomyoga/ble.sh archive/getopt1.sh:160 else-after-return",
-      "verdict": "correct",
-      "note": "Line 160 (return \"$?\") is inside the else block after if [[ $arg == --?* ]] unconditionally ends with return 0."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "utPLSQL/utPLSQL .github/scripts/validate_report_files.sh:66 else-after-return",
-      "verdict": "correct",
-      "note": "Line 66 (else) follows if [ $GL_VALID -ne 1 ] which unconditionally executes exit 1, so exit 0 does not need an else block."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "Intervention/image src/Colors/Rgb/Decoders/NamedColorDecoder.php:24 ternary-yields-boolean",
-      "verdict": "correct",
-      "note": "Line 24 ($this->stringToColorName($input) === null ? false : true) is a ternary returning false and true from a strict equality check, reducible to !== null."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "earendil-works/pi packages/ai/src/api/openai-completions.ts:1197 else-after-return",
-      "verdict": "correct",
-      "note": "Line 1197 starts the else block inside the map callback after if (item.type === \"text\") unconditionally returns a text content part."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "TheAlphamerc/flutter_twitter_clone lib/ui/page/message/chatListPage.dart:59 else-after-return",
-      "verdict": "correct",
-      "note": "Line 59 (return ListView.separated(...)) is inside the else block after if (state.chatUserList == null) unconditionally returns a Padding widget."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "faceair/clash-speedtest result_filter.go:50 if-else-returns-boolean",
-      "verdict": "correct",
-      "note": "Line 50 (return true) follows if result.ProxyConfig == nil || ... { return false }, forming a redundant if-else-returns-boolean pattern."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "openai/codex codex-rs/core/src/compact_remote_v2.rs:835 else-after-return",
-      "verdict": "false_positive",
-      "note": "Line 835 is inside an else-if arm of a value-producing let source = if ... expression whose first branch yields group.source.clone() without diverging; removing else is invalid Rust."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "runesleo/x-reader x_reader/fetchers/youtube.py:360 else-after-return",
-      "verdict": "correct",
-      "note": "Line 360 (logger.warning(...)) is inside the else block after if response.status_code == 200 unconditionally returns transcript."
+      "note": "All four provider branches (openai, gemini, anthropic, deepseek) unconditionally return a model instance, so else: raise AIModelNotConfiguredError at line 140 is redundant."
     },
     {
       "category": "flagged_lines",
@@ -1017,165 +681,165 @@
     },
     {
       "category": "flagged_lines",
-      "item": "sivers/sivers public/sive.rs/ti.sh:313 else-after-return",
+      "item": "pgspider/parquet_s3_fdw sql/17.0/parquet_s3_fdw_post.sql:1231 having-without-aggregate",
       "verdict": "correct",
-      "note": "Line 313 (echo \"cd\") is inside the else block after if [[ $bid == \"\" ]] unconditionally executes exit 1."
+      "note": "Line 1231 uses HAVING c1 = 6 on the grouped column c1 with no aggregate function in the HAVING predicate; that filter belongs in WHERE."
     },
     {
       "category": "flagged_lines",
-      "item": "koel/koel app/Repositories/SongRepository.php:378 else-after-return",
+      "item": "firefly-iii/firefly-iii app/Services/Internal/Update/JournalUpdateService.php:773 ternary-yields-boolean",
       "verdict": "correct",
-      "note": "Line 378 closes the else block in getByPlaylist after if ($playlist->is_smart) unconditionally returns $this->getBySmartPlaylist(...)."
+      "note": "Line 773 assigns $makePositive = $transfer || $deposit ? true : false, where the condition is already boolean and ? true : false is redundant."
     },
     {
       "category": "flagged_lines",
-      "item": "LING71671/Open-ClaudeCode plugins/plugin-dev/skills/agent-development/scripts/validate-agent.sh:214 else-after-return",
+      "item": "shadcn-ui/ui apps/v4/registry/bases/aria/blocks/preview/cards/bar-visualizer.tsx:235 else-after-return",
       "verdict": "correct",
-      "note": "Line 214 (else) follows if and elif branches that both unconditionally execute exit 0, so the else wrapper is redundant."
+      "note": "Inside the sequence useMemo callback, all three preceding if/else-if branches return arrays, so else { return [[]] } at line 235 is redundant."
     },
     {
       "category": "flagged_lines",
-      "item": "firebase/flutterfire packages/firebase_auth/firebase_auth/lib/src/firebase_auth.dart:605 catch-only-rethrows",
+      "item": "avdept/JellyBoxPlayer packages/audio_session/lib/src/core.dart:291 else-after-return",
       "verdict": "correct",
-      "note": "Line 605 closes the final catch (e) { rethrow; } clause in signInWithEmailAndPassword, which only rethrows the caught exception without side effects."
+      "note": "In the Android branch, if (active) unconditionally returns success at line 287, making the else block calling abandonAudioFocus and returning at line 291 redundant."
     },
     {
       "category": "flagged_lines",
-      "item": "lib/pq conn.go:778 else-after-return",
+      "item": "gruntwork-io/terragrunt pkg/config/config.go:1632 if-else-returns-boolean",
       "verdict": "correct",
-      "note": "Line 778 is inside the else block after if allBinary and else if allText both unconditionally return."
+      "note": "Lines 1632-1636 check if strings.Contains(filepath.Clean(path), filepath.Clean(downloadDir)) { return false } followed by return true, collapsible to return !strings.Contains(...)."
     },
     {
       "category": "flagged_lines",
-      "item": "typst/typst crates/typst-library/src/layout/corners.rs:213 else-after-return",
+      "item": "jeremychone/rust-genai src/adapter/adapters/anthropic/ant_model.rs:132 else-after-return",
       "verdict": "correct",
-      "note": "Line 213 is inside the else if dict.iter().any(...) statement block after if dict.is_empty() unconditionally returns Ok(Self::splat(None))."
+      "note": "Line 132 (else if matches!(version, (3, _))) follows an if/else-if chain in max_tokens where every prior branch unconditionally returns an AnthropicMaxTokens variant."
     },
     {
       "category": "flagged_lines",
-      "item": "langchain-ai/langchain libs/langchain/scripts/lint_imports.sh:37 else-after-return",
+      "item": "harlanhong/CVPR2022-DaGAN face-alignment/face_alignment/api.py:266 else-after-return",
       "verdict": "correct",
-      "note": "Line 37 (exit 0) is inside the else block after if [ \"$errors\" -gt 0 ] unconditionally executes exit 1."
+      "note": "Line 265 returns (landmarks, landmarks_scores_list, detected_faces) when return_bboxes or return_landmark_score is true, making else: return landmarks at line 266 redundant."
     },
     {
       "category": "flagged_lines",
-      "item": "frankbria/ralph-claude-code ralph_loop.sh:2501 else-after-return",
-      "verdict": "correct",
-      "note": "Line 2501 (save_claude_session \"$output_file\") is inside the else block (starting line 2446) after if [ $exit_code -eq 0 ] unconditionally executes return 0."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "erikdarlingdata/DarlingData sp_PerfCheck/sp_PerfCheck.sql:2029 having-without-aggregate",
+      "item": "dockur/windows src/mido.sh:616 else-after-return",
       "verdict": "false_positive",
-      "note": "Line 2029 (HAVING COUNT_BIG(*) > 0;) uses the T-SQL aggregate function COUNT_BIG(*), so the HAVING clause genuinely filters on an aggregate and cannot move to WHERE."
+      "note": "The else branch at lines 614-616 captures rc=$? from the failing downloadWindows condition; removing else resets $? to 0 after fi and breaks the exit-code check."
     },
     {
       "category": "flagged_lines",
-      "item": "nextcloud/all-in-one php/src/Data/ConfigurationManager.php:617 if-else-returns-boolean",
+      "item": "darold/pgFormatter t/pg-test-files/sql/collate.icu.utf8.sql:882 having-without-aggregate",
       "verdict": "correct",
-      "note": "Line 617 (return true;) is inside if (!file_exists(...)) { return false; } else { return true; }, which simplifies to return file_exists(...)."
+      "note": "Line 882 (HAVING x = 'abc' COLLATE case_insensitive AND x >= 'a' COLLATE case_insensitive) has no aggregate expression in HAVING and can be pushed to WHERE."
     },
     {
       "category": "flagged_lines",
-      "item": "deepseek-ai/deepseek-harness scripts/wine-windows-gates.sh:107 else-after-return",
+      "item": "phpDocumentor/TypeResolver tests/benchmark/Assets/mpdf.php:2212 else-after-return",
+      "verdict": "correct",
+      "note": "Line 2212 ($x_pos = 0) lies inside the else block starting at line 2183 after if (preg_match(...)) unconditionally returns a gradient array at line 2182."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "vuejs/vue packages/server-renderer/src/optimizing-compiler/modules.ts:86 else-after-return",
+      "verdict": "correct",
+      "note": "In genClassSegments(), if (staticClass && !classBinding) returns a RAW segment array at line 85, making the else block at line 86 redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "alibaba/fish-redux lib/src/redux/connector.dart:61 else-after-return",
+      "verdict": "correct",
+      "note": "In _clone(), all four preceding branches (Cloneable, List, Map, null) return, so the else block throwing ArgumentError that closes at line 61 is redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "router-for-me/CLIProxyAPI internal/api/handlers/management/auth_files.go:1102 if-else-returns-boolean",
+      "verdict": "correct",
+      "note": "In isUnsafeAuthFileName(), if filepath.VolumeName(name) != \"\" { return true } at line 1102 followed by return false collapses to return filepath.VolumeName(name) != \"\"."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "crossbeam-rs/crossbeam crossbeam-channel/tests/select.rs:1520 else-after-return",
       "verdict": "false_positive",
-      "note": "Line 107 (else status=$? fi) captures curl's failing exit status; removing else and placing status=$? after fi resets $? to 0 when the if branch is not taken, breaking error reporting."
+      "note": "Line 1520 is inside an else block whose immediately prior else-if executes continue, but the first if (i == 2) branch does not diverge; removing else would execute this block after i == 2 and fail on moved values s and r."
     },
     {
       "category": "flagged_lines",
-      "item": "CarGuo/gsy_github_app_flutter lib/widget/state/gsy_list_state.dart:115 trailing-bare-return",
+      "item": "D4Vinci/Scrapling scrapling/engines/_browsers/_stealth.py:162 else-after-return",
       "verdict": "correct",
-      "note": "Line 115 is a trailing bare return; at the end of a Dart method after setting isLoadMoring = false, which is a no-op if removed."
+      "note": "In _cloudflare_solver(), if challenge_type == \"non-interactive\" unconditionally returns at line 157, making the else block containing line 162 redundant."
     },
     {
       "category": "flagged_lines",
-      "item": "JuliusBrussee/caveman src/hooks/uninstall.sh:75 else-after-return",
+      "item": "kossakovsky/selfhost-ai scripts/05_configure_services.sh:158 else-after-return",
       "verdict": "correct",
-      "note": "Line 75 (try { inside node -e) is inside the shell else block (starting line 58) after if ! command -v node unconditionally executes exit 1."
+      "note": "The if [ \"$EUID\" -ne 0 ] branch unconditionally exits with exit 1 at line 153 and the else body containing line 158 does not read $?, so else is redundant."
     },
     {
       "category": "flagged_lines",
-      "item": "pkgxdev/pkgx crates/lib/src/utils.rs:15 else-after-return",
+      "item": "siqichen-usc/LeetCode-SQL-Summary Subquery/Simple-Subquery/614_Second_Degree_Follower.sql:4 having-without-aggregate",
       "verdict": "correct",
-      "note": "Line 15 closes the else if arg.contains(\"/\") block in find_program after if Path::new(arg).is_absolute() unconditionally returns Ok(...)."
+      "note": "Line 4 (HAVING followee IN (SELECT follower FROM follow)) contains no aggregate function and filters on the grouped column followee, which belongs in WHERE."
     },
     {
       "category": "flagged_lines",
-      "item": "kennbroorg/iKy backend/modules/sherlock/sherlock_tasks.py:154 trailing-bare-return",
+      "item": "coollabsio/coolify app/Actions/Server/InstallDocker.php:69 else-after-return",
       "verdict": "correct",
-      "note": "Line 154 is a trailing bare return at the end of QueryNotify.update after self.result = result, which is identical to falling off the end."
+      "note": "Line 69 is inside the else block starting at line 58 after if (isDev() && $server->id === 0) unconditionally returns remote_process($command, $server) at line 57."
     },
     {
       "category": "flagged_lines",
-      "item": "OthmanAdi/planning-with-files .cursor/skills/planning-with-files/scripts/init-session.sh:237 else-after-return",
-      "verdict": "false_positive",
-      "note": "Line 237 (_attest_rc=$?) is inside else after a returning if branch to capture the failing command's exit status; moving it after fi resets $? to 0 in POSIX shell, changing semantics."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "crtsh/certwatch_db jobs/restart_app_monitor.sh:4 legacy-backticks",
+      "item": "appandflow/react-native-ease .yarn/releases/yarn-4.11.0.cjs:266 else-after-return",
       "verdict": "correct",
-      "note": "Line 4 uses legacy backticks (app_pid=`pidof $1`) instead of $(pidof $1) for command substitution."
+      "note": "Line 266 of the minified yarn bundle contains an explicit else-after-return construct (return $}else return{type:f,...}) where the if branch unconditionally returns."
     },
     {
       "category": "flagged_lines",
-      "item": "Seldaek/monolog src/Monolog/Handler/SocketHandler.php:432 else-after-return",
+      "item": "roughike/inKino core/lib/src/redux/show/show_selectors.dart:28 else-after-return",
       "verdict": "correct",
-      "note": "Line 432 (usleep(100);) is inside the else block after if ($sent !== $this->lastSentBytes) unconditionally returns false."
+      "note": "In showsSelector, if (searchQuery == null) returns matchingShows at line 27, so the else block returning _showsWithSearchQuery at line 28 is redundant."
     },
     {
       "category": "flagged_lines",
-      "item": "adamwdraper/Numeral-js src/numeral.js:557 else-after-return",
+      "item": "mark3labs/mcp-go mcp/headers.go:166 if-else-returns-boolean",
       "verdict": "correct",
-      "note": "Line 557 starts the else block after if (_valArray[0].length === 1) unconditionally returns a boolean expression."
+      "note": "Lines 164-167 check if strings.HasPrefix(s, base64HeaderPrefix) && strings.HasSuffix(s, base64HeaderSuffix) { return true } then return false, collapsible to a direct boolean return."
     },
     {
       "category": "flagged_lines",
-      "item": "miru-project/miru-app lib/models/manga_setting.g.dart:230 else-after-return",
+      "item": "rtk-ai/rtk src/cmds/python/pytest_cmd.rs:144 else-after-return",
       "verdict": "correct",
-      "note": "Line 230 is inside the else block of idNotEqualTo's callback after if (query.whereSort == Sort.asc) unconditionally returns."
+      "note": "In pytest_cmd.rs, the if branch matching 'test session starts' ends with continue at line 138, so the else on else if (body at line 144) is redundant."
     },
     {
       "category": "flagged_lines",
-      "item": "goksan/statusnook packer/scripts/99-img-check.sh:232 else-after-return",
+      "item": "Kuaishou-OneRec/OpenOneRec verl_distillation/verl/utils/rendezvous/ray_backend.py:67 else-after-return",
       "verdict": "correct",
-      "note": "Line 232 (fi) closes the else block after if [ -f /root/.bash_history ] unconditionally executes return 1 at line 228."
+      "note": "In create_nccl_communicator_in_ray(), if rank == 0 unconditionally returns communicator at line 58, making the else block containing line 67 redundant."
     },
     {
       "category": "flagged_lines",
-      "item": "FuelLabs/sway test/src/snapshot/mod.rs:255 else-after-return",
-      "verdict": "false_positive",
-      "note": "Line 255 (continue;) is inside an else-if arm of a value-producing let cmd = if ... expression whose earlier arms yield String values via format! without diverging; removing else is invalid Rust."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "MemPalace/mempalace benchmarks/test_ollama_ornith_routine.py:432 else-after-return",
+      "item": "1N3/Sn1per modes/flyover.sh:115 legacy-backticks",
       "verdict": "correct",
-      "note": "Line 432 (return True, res, None) is inside the else block of execute_tool_call after if mode == \"lightweight\" unconditionally returns on line 424."
+      "note": "Line 115 uses legacy backtick command substitution `cat $LOOT_DIR/domains/targets-all-sorted.txt` in the for loop instead of POSIX $(...)."
     },
     {
       "category": "flagged_lines",
-      "item": "tw93/Mole lib/manage/update.sh:106 else-after-return",
-      "verdict": "false_positive",
-      "note": "Line 106 (else) follows an elif that returns 0, but the preceding if branch checks conditions with || return 0 and falls through on success; removing else would run the else body after the if branch succeeds."
-    },
-    {
-      "category": "flagged_lines",
-      "item": "starkfell/100DaysOfIaC resources/day57/createpostgres.sh:249 redundant-exit-status-check",
+      "item": "babelfish-for-postgresql/babelfish_extensions contrib/babelfishpg_tsql/sql/ownership.sql:684 or-chain-collapses-to-in",
       "verdict": "correct",
-      "note": "Line 249 (if [ $? -eq 0 ]; then) checks $? immediately after /usr/bin/az keyvault secret set instead of testing the command directly in the if header."
+      "note": "Lines 684-687 chain four OR equalities on Dbp.name ('INFORMATION_SCHEMA', 'sys', 'guest', 'dbo'), which collapse directly to Dbp.name IN (...)."
     },
     {
       "category": "flagged_lines",
-      "item": "fruitcake/laravel-debugbar docs/overrides/shortcodes.py:48 else-after-return",
+      "item": "sebastianbergmann/php-code-coverage tests/_files/source_without_namespace.php:15 ternary-yields-boolean",
       "verdict": "correct",
-      "note": "Line 48 (else:) in replace() follows if args.startswith(\"insiders-\"): return _badge_for_version_insiders(...), making else unnecessary."
+      "note": "Line 15 ($a = true ? true : false;) is a ternary expression whose branches are boolean literals true and false, directly reducible to the condition."
     },
     {
       "category": "flagged_lines",
-      "item": "stablyai/orca resources/plugins/declarative/orca-test-hooks.mjs:118 else-after-return",
+      "item": "anvaka/city-roads src/createOverlayManager.js:115 else-after-return",
       "verdict": "correct",
-      "note": "Line 118 of the minified orca-test-hooks.mjs bundle contains explicit else-after-return constructs such as if(p.match(...)){ra(...);return}else if(jf()){...}."
+      "note": "In onPointerUp(), if (isSingleClick(x, y)) returns true at line 114, making the else { downEvent.clickedElement = null; } block at line 115 redundant."
     },
     {
       "category": "flagged_lines",
@@ -1185,9 +849,345 @@
     },
     {
       "category": "flagged_lines",
-      "item": "zombiezen/go-sqlite sqlitefile/file.go:97 if-else-returns-boolean",
+      "item": "NyaaPantsu/nyaa utils/validator/user/functions.go:18 if-else-returns-boolean",
       "verdict": "correct",
-      "note": "Line 97 (return false) follows if p2.index == p1.index+1 && bb.rem(p2) == 0 && p1.pos == 0 { return true }, forming a redundant if-else-returns-boolean tail."
+      "note": "In EmailValidation(), lines 18-21 write if exp.MatchString(email) { return true } followed by return false, which collapses directly to return exp.MatchString(email)."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "bbqsrc/cargo-ndk src/cargo.rs:95 redundant-closure",
+      "verdict": "false_positive",
+      "note": "In .find(|path| contains_libclang(path)), Iterator::find passes &PathBuf while contains_libclang takes &Path; removing the closure fails to compile because deref coercion is lost."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "poljar/weechat-matrix matrix/colors.py:465 else-after-return",
+      "verdict": "correct",
+      "note": "In colors.py, if G.CONFIG.look.quote_wrap >= 0 returns wrapper.fill(...) at line 462, making the else branch returning formatted text at line 465 redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "Danilop95/Proxmox-Enhanced-Configuration-Utility src/proxmox-configurator.sh:867 else-after-return",
+      "verdict": "correct",
+      "note": "The then branch of if [[ -n \"$problematic_groups\" ]] ends with return $? at line 866 and the else branch at line 867 does not read $?, so else is redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "OHDSI/Vocabulary-v5.0 LPD_Australia/archive/load_stage.sql:975 or-chain-collapses-to-in",
+      "verdict": "correct",
+      "note": "Lines 975-977 write WHERE dose_form = 'SOLUTION' OR dose_form = 'SOLUT' OR dose_form = 'SOLN', which collapses directly to dose_form IN ('SOLUTION', 'SOLUT', 'SOLN')."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "dompdf/dompdf tests/OutputTest/OutputTest.php:202 else-after-return",
+      "verdict": "correct",
+      "note": "Line 202 closes the GD-comparison else block starting at line 178 after the Imagick if branch unconditionally returns $error === 0.0 at line 177."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "joBr99/nspanel-lovelace-ui ioBroker/NsPanelTs.ts:3649 else-after-return",
+      "verdict": "correct",
+      "note": "In getMomentjsLocale(), if (locale == 'hy-AM' || locale == 'zh-CN' || locale == 'zh-TW') returns locale.toLowerCase() at line 3648, making else at line 3649 redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "liuchuancong/pure_live_TV lib/platforms/douyu/douyu_danmaku.dart:255 else-after-return",
+      "verdict": "correct",
+      "note": "In sttToJObject(), both if (str.contains(\"@=\")) and else if (str.contains(\"@A=\")) return, so else { return unescapeSlashAt(str); } at line 255 is redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "kubernetes-sigs/kubebuilder docs/book/utils/litgo/literate.go:143 if-else-returns-boolean",
+      "verdict": "correct",
+      "note": "In isBlockComment(), lines 142-146 check if len(lit) < 3 || lit[0] != '/' || lit[1] != '*' { return false } then return true, collapsible to a direct boolean return."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "jpochyla/psst psst-gui/src/webapi/local.rs:395 else-after-return",
+      "verdict": "correct",
+      "note": "Line 395 (i = 0;) is inside the else block of advance_until after if r == bytes[i] unconditionally exits the loop via break;."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "HypothesisWorks/hypothesis hypothesis/src/hypothesis/control.py:384 else-after-return",
+      "verdict": "correct",
+      "note": "In control.py, if label in context.data.target_observations unconditionally raises InvalidArgument at line 379, making the else assignment at line 384 redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "Dicklesworthstone/agentic_coding_flywheel_setup install.sh:3072 else-after-return",
+      "verdict": "correct",
+      "note": "In install.sh, if \"$fix_function\" \"fix\" ends with return 0 at line 3069 and the else branch containing return 2 at line 3072 does not read $?, so else is redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "pgspider/sqlite_fdw sql/14.12/extra/select_having.sql:66 having-without-aggregate",
+      "verdict": "correct",
+      "note": "Line 66 runs SELECT 1 AS one FROM test_having HAVING a > 1, using HAVING on a plain column predicate with no aggregate function."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "opencart/opencart upload/system/library/cart/length.php:93 else-after-return",
+      "verdict": "correct",
+      "note": "In Length::format(), if (isset($this->lengths[$length_class_id])) returns formatted text with unit at line 92, making the else return at line 93 redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "evolus/pencil app/lib/widget/MapView.js:1816 if-else-returns-boolean",
+      "verdict": "correct",
+      "note": "In MapView.prototype.getLimitedValue(), lines 1814-1820 use if (...) { return true; } else { return false; }, which collapses to returning the condition directly."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "felangel/bloc examples/flutter_todos/lib/todos_overview/view/todos_overview_page.dart:99 else-after-return",
+      "verdict": "correct",
+      "note": "Inside the todos.isEmpty block, both if (status == loading) and else if (status != success) return widgets, so the else block closing at line 99 is redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "alibaba/open-code-review internal/tool/code_search.go:287 if-else-returns-boolean",
+      "verdict": "correct",
+      "note": "In isNotGitRepoError(), lines 284-288 write if errors.As(...) && ... { return true } followed by return false, collapsible to returning the boolean expression directly."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "vercel-labs/agent-browser cli/src/native/flow/hosts.rs:78 redundant-closure",
+      "verdict": "false_positive",
+      "note": "In flow.allowed_hosts.iter().map(|h| normalize_host(h)), .iter() yields &String while normalize_host expects &str; replacing the closure with normalize_host fails to compile without deref coercion."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "google-deepmind/sonnet sonnet/src/utils.py:253 else-after-return",
+      "verdict": "correct",
+      "note": "In _simple_device(), if device.device_index == 0 returns device.device_type at line 252, making else: return \"{} {}\".format(...) at line 253 redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "StressOzz/Zapret-Manager files/proxy_zms.sh:225 redundant-exit-status-check",
+      "verdict": "correct",
+      "note": "Line 225 tests if [ $? -ne 0 ] || [ -z \"$RESULT\" ] right after RESULT=$(curl ...), which can check the assignment directly with if ! RESULT=$(curl ...) || [ -z \"$RESULT\" ]."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "TexanInParis/Effective-SQL IBM DB2/Chapter 05/Listing 5.008.sql:10 having-without-aggregate",
+      "verdict": "correct",
+      "note": "Lines 10-11 apply HAVING Orders.ShipDate >= DATE '2015-09-01' AND Orders.ShipDate < DATE '2015-10-01' purely on the grouped ShipDate column with no aggregate function."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "bobthecow/psysh src/Configuration.php:2522 else-after-return",
+      "verdict": "correct",
+      "note": "Inside the PDOException catch block, if ($e->getMessage() === 'could not find driver') throws RuntimeException at line 2519, making the else throw closing at line 2522 redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "Egonex-AI/Understand-Anything scripts/generate-large-graph.mjs:216 else-after-return",
+      "verdict": "correct",
+      "note": "In injectTier3Edge(), both if (r < 0.4) and else if (r < 0.7) return strings, making the else block at line 216 redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "appshubcc/Bettbox lib/common/media_unlock_checker.dart:315 else-after-return",
+      "verdict": "false_positive",
+      "note": "In media_unlock_checker.dart, the earlier if (detectedStatus != null) and else if (fallbackUrl != null) branches assign final status and fall through; removing else at line 315 breaks control flow and final single-assignment."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "MHSanaei/3x-ui internal/web/service/tgbot/tgbot_router.go:963 else-after-return",
+      "verdict": "correct",
+      "note": "In tgbot_router.go, if len(dataArray) >= 2 && len(dataArray[1]) > 0 unconditionally returns at line 956, making the else switch block containing line 963 redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "openai/codex codex-rs/tui/src/chatwidget/tests/exec_flow.rs:1674 redundant-closure",
+      "verdict": "false_positive",
+      "note": "cells.iter() yields &Vec<Line<'static>> while lines_to_single_string takes &[Line<'static>], so |lines| lines_to_single_string(lines) performs required deref coercion and .map(lines_to_single_string) will not compile."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "FoundationAgents/MetaGPT metagpt/ext/aflow/scripts/optimizer_utils/experience_utils.py:80 else-after-return",
+      "verdict": "correct",
+      "note": "In check_modification(), if experience_data unconditionally returns at line 79, making else: return True at line 80 redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "Chachamaru127/claude-code-harness scripts/auto-checkpoint.sh:108 else-after-return",
+      "verdict": "correct",
+      "note": "In auto-checkpoint.sh, if lockf -s -t \"${timeout}\" 9 returns 0 at line 106 and the else block containing line 108 does not read $?, so else is redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "postgis/postgis regress/core/mvt.sql:374 or-chain-collapses-to-in",
+      "verdict": "correct",
+      "note": "Line 374 chains three OR equality checks against column g with three POLYGON WKT literals, which collapses directly to g IN (...)."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "digininja/DVWA vulnerabilities/captcha/source/low.php:33 else-after-return",
+      "verdict": "correct",
+      "note": "In DVWA captcha low.php, if (!$resp) unconditionally returns at line 22, making the else block containing line 33 redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "pastelsky/bundlephobia client/components/QuickStatsBar/QuickStatsBar.tsx:126 else-after-return",
+      "verdict": "correct",
+      "note": "In getTrimmedDescription(), if (trimmed.endsWith('.')) returns trimmed.substring(...) at line 125, making else { return trimmed } at line 126 redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "appditto/natrium_wallet_flutter lib/model/wallet.dart:106 else-after-return",
+      "verdict": "correct",
+      "note": "In btcPrice getter, if (converted >= Decimal.parse(\"0.0001\")) returns a 4-decimal NumberFormat at line 103, making the else return at line 106 redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "gofiber/fiber req.go:631 if-else-returns-boolean",
+      "verdict": "correct",
+      "note": "In req.go, lines 630-633 write if app.isEtagStale(etag, noneMatch) { return false } followed by return true, collapsible to return !app.isEtagStale(etag, noneMatch)."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "typst/typst crates/typst-library/src/model/link.rs:394 else-after-return",
+      "verdict": "correct",
+      "note": "In link.rs, if let Some(numbering) = refable.numbering() unconditionally returns Ok(...) at line 391 and the else block at line 394 does not use numbering, so else is redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "kennbroorg/iKy backend/modules/sherlock/sherlock_tasks.py:154 trailing-bare-return",
+      "verdict": "correct",
+      "note": "Line 154 is a trailing bare return at the end of QueryNotify.update after self.result = result, which is identical to falling off the end."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "z-shell/zi lib/zsh/install.zsh:1003 else-after-return",
+      "verdict": "false_positive",
+      "note": "Line 1001 runs return $? inside a subshell ( ... ), which only exits the subshell and falls through; removing else at line 1002-1003 would erroneously run svn checkout after svn update."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "erikdarlingdata/DarlingData sp_PerfCheck/sp_PerfCheck.sql:2029 having-without-aggregate",
+      "verdict": "false_positive",
+      "note": "Line 2029 (HAVING COUNT_BIG(*) > 0;) uses the T-SQL aggregate function COUNT_BIG(*), so the HAVING clause genuinely filters on an aggregate and cannot move to WHERE."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "livewire/livewire src/Features/SupportPageComponents/SupportPageComponents.php:189 else-after-return",
+      "verdict": "correct",
+      "note": "In renderContentsIntoLayout(), if ($layoutConfig->type === 'component') returns Blade::render(...) at line 164, making the else Blade::render block containing line 189 redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "deepseek-ai/deepseek-harness vendor/schemastery/src/index.ts:870 else-after-return",
+      "verdict": "correct",
+      "note": "In Schema.extend('transform'), if (preserve) returns [callback!(result)] at line 860 (the middle else-if is commented out), making else at line 870 redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "gskinnerTeam/flutter-wonderous-app lib/ui/common/controls/buttons.dart:82 else-after-return",
+      "verdict": "correct",
+      "note": "In buttons.dart, if (txt != null && icn != null) returns a Row widget at line 75, making the else { return (txt ?? icn)!; } closing at line 82 redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "docker/compose cmd/compose/compose.go:244 else-after-return",
+      "verdict": "correct",
+      "note": "In errorAsJSON(), if err == nil returns string(marshal) at line 241, making else { return message } closing at line 244 redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "pkgxdev/pkgx crates/lib/src/utils.rs:15 else-after-return",
+      "verdict": "correct",
+      "note": "Line 15 closes the else if arg.contains(\"/\") block in find_program after if Path::new(arg).is_absolute() unconditionally returns Ok(...)."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "pymc-devs/pymc pymc/gp/cov.py:292 else-after-return",
+      "verdict": "correct",
+      "note": "In cov.py, if isinstance(factor, Stationary) unconditionally raises NotImplementedError at line 288, making else: raise ValueError at line 292 redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "bin456789/reinstall trans.sh:6816 else-after-return",
+      "verdict": "false_positive",
+      "note": "The else block at lines 6816-6822 checks if [ $? -eq 10 ] against the failing download command's exit status; removing else resets $? to 0 after fi."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "microsoft/fhir-server src/Microsoft.Health.Fhir.SqlServer/Features/Schema/Migrations/94.sql:1364 or-chain-collapses-to-in",
+      "verdict": "correct",
+      "note": "In CheckActiveReindexJobs, lines 1364-1366 write WHERE Status = 'Running' OR Status = 'Queued' OR Status = 'Paused', which collapses directly to Status IN ('Running', 'Queued', 'Paused')."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "grokability/snipe-it app/Http/Controllers/SetupController.php:213 else-after-return",
+      "verdict": "correct",
+      "note": "In SetupController, if ((! $user->isValid()) || (! $settings->isValid())) returns a redirect at line 191, making the else block closing at line 213 redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "cloudflare/moltworker src/auth/middleware.ts:72 else-after-return",
+      "verdict": "correct",
+      "note": "In middleware.ts, if (type === 'json') returns c.json(...) at line 65, making the else { return c.html(...); } block starting at line 72 redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "ComicSparks/pikapika rust_builder/cargokit/build_tool/lib/src/builder.dart:201 else-after-return",
+      "verdict": "correct",
+      "note": "In _buildEnvironment(), if (target.android == null) returns {} at line 182, making the else block containing line 201 redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "usememos/memos server/api/attachment_service_storage.go:380 if-else-returns-boolean",
+      "verdict": "correct",
+      "note": "In validateFilename(), lines 380-385 check if strings.HasPrefix/HasSuffix(...) { return false } followed by return true, collapsible to returning the negated boolean expression."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "FuelLabs/sway sway-core/src/semantic_analysis/namespace/namespace.rs:921 else-after-return",
+      "verdict": "false_positive",
+      "note": "In namespace.rs, lines 913-921 form a value-producing Rust if/else-if/else expression whose first branch (decls.len() == 1) yields a tuple without returning, so else at line 921 is required."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "ytdl-org/youtube-dl youtube_dl/downloader/rtsp.py:45 else-after-return",
+      "verdict": "correct",
+      "note": "In rtsp.py, if retval == 0 unconditionally returns True at line 43, making the else block starting at line 44 and containing line 45 redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "HariSekhon/DevOps-Bash-tools cicd/gocd.sh:89 else-after-return",
+      "verdict": "false_positive",
+      "note": "In gocd.sh, the first if [ \"$action\" = up ] branch runs docker-compose up -d and falls through to when_url_content without exiting; removing else at line 89 would break action=up."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "BrentOzarULTD/SQL-Server-First-Responder-Kit sp_Blitz.sql:6210 having-without-aggregate",
+      "verdict": "false_positive",
+      "note": "Line 6210 writes HAVING COUNT_BIG(*) >= 2, which filters on SQL Server's standard COUNT_BIG aggregate function rather than a non-aggregate expression."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "PHP-CS-Fixer/PHP-CS-Fixer tests/Runner/RunnerTest.php:450 ternary-yields-boolean",
+      "verdict": "correct",
+      "note": "Line 450 writes 'B.php' === $file->getBasename() ? false : true, where the equality expression is already boolean and ? false : true collapses to 'B.php' !== $file->getBasename()."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "LING71671/Open-ClaudeCode package/cli.js:1970 trailing-bare-return",
+      "verdict": "correct",
+      "note": "LF-line 1970 of package/cli.js contains async function PF1(q,K,_,z){return}, whose only statement is a redundant trailing bare return."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "Chevey339/kelivo lib/features/mcp/widgets/mcp_server_edit_sheet.dart:884 else-after-return",
+      "verdict": "correct",
+      "note": "In mcp_server_edit_sheet.dart, if (idx == 0) returns _basicForm() at line 712, making the else block containing line 884 redundant."
+    },
+    {
+      "category": "flagged_lines",
+      "item": "miniflux/v2 internal/reader/filter/filter.go:112 if-else-returns-boolean",
+      "verdict": "correct",
+      "note": "In filter.go, lines 112-115 write if !matchesEntryFilterRules(allowRules, feed, entry) { return true } followed by return false, collapsible to return !matchesEntryFilterRules(allowRules, feed, entry)."
     },
     {
       "category": "flagged_lines",
@@ -1197,9 +1197,9 @@
     },
     {
       "category": "flagged_lines",
-      "item": "usestrix/strix strix/interface/viewer/static/assets/index-N7_-0tFr.js:498 else-after-return",
+      "item": "superdesigndev/treg tests/test_review_answers.py:66 trailing-bare-return",
       "verdict": "correct",
-      "note": "Line 498 of the minified viewer bundle contains function N(j,D){if(D.length>_){...return j.apply(...)}else return j.apply(null,D)}, a genuine else-after-return."
+      "note": "In test_review_answers.py, unannotated async def read(...) has no other value-returning statements, so its trailing return None at line 66 is redundant with Python's implicit None return."
     },
     {
       "category": "orphan_files",
@@ -1209,465 +1209,15 @@
     },
     {
       "category": "orphan_files",
-      "item": "clash-verge-rev/clash-verge-rev scripts-workflow/release.mjs unreferenced",
+      "item": "superdesigndev/treg src/treg/alembic/versions/0079_enterprise_sso.py unreferenced",
       "verdict": "false_positive",
-      "note": "scripts-workflow/release.mjs is an executable CLI release script (dispatching process.argv[2] commands) invoked directly by .github/workflows/prepare-release.yml via node scripts-workflow/release.mjs."
+      "note": "Alembic database migration script (revision 0079, down_revision 0078) dynamically discovered and executed by Alembic from alembic/versions/."
     },
     {
       "category": "orphan_files",
-      "item": "rustdesk/rustdesk src/server/wayland.rs unreferenced",
+      "item": "fwdai/rowel src-tauri/crates/cli/src/testing.rs unreferenced",
       "verdict": "false_positive",
-      "note": "src/server/wayland.rs is declared via pub(crate) mod wayland; in src/server.rs line 48 and called at wayland::clear() line 620; the analyzer missed the src/server.rs submodule resolution."
-    },
-    {
-      "category": "orphan_files",
-      "item": "octobercms/october modules/cms/classes/LayoutCode.php unreferenced",
-      "verdict": "false_positive",
-      "note": "modules/cms/classes/LayoutCode.php defines PSR-4 class Cms\\Classes\\LayoutCode referenced by modules/cms/classes/Layout.php line 87 (return LayoutCode::class;) as the base class for CMS layout PHP sections."
-    },
-    {
-      "category": "orphan_files",
-      "item": "Chachamaru127/claude-code-harness go/internal/dialogloop/livemsg_peer.go test-only",
-      "verdict": "correct",
-      "note": "go/internal/dialogloop/livemsg_peer.go implements production transport helpers NewLivemsgPeer and EncodePeerReply in package dialogloop, but only livemsg_peer_test.go calls them with no production caller."
-    },
-    {
-      "category": "orphan_files",
-      "item": "Graphify-Labs/graphify worked/httpx/raw/exceptions.py unreferenced",
-      "verdict": "false_positive",
-      "note": "worked/httpx/raw/exceptions.py is part of the synthetic worked example corpus documented in worked/httpx/README.md and is directly imported by sibling worked/httpx/raw/client.py via from exceptions import TooManyRedirects, InvalidURL."
-    },
-    {
-      "category": "orphan_files",
-      "item": "gofiber/fiber internal/loggertest/loggertest.go test-only",
-      "verdict": "false_positive",
-      "note": "internal/loggertest/loggertest.go is an intentional shared Go test-helper package (package loggertest, CaptureContextLog taking testing.TB) written exclusively to be imported by middleware *_test.go suites."
-    },
-    {
-      "category": "orphan_files",
-      "item": "stac-utils/pgstac src/pgstac-migrate/src/pgstac_migrate/compat.py unreferenced",
-      "verdict": "false_positive",
-      "note": "src/pgstac-migrate/src/pgstac_migrate/compat.py is an intentional public backward-compatibility module documented in docs/src/pypgstac.md and docs/src/release-notes.md for external callers importing legacy migration helpers."
-    },
-    {
-      "category": "orphan_files",
-      "item": "Chevey339/kelivo lib/desktop/setting/user_profile_pane.dart unreferenced",
-      "verdict": "correct",
-      "note": "lib/desktop/setting/user_profile_pane.dart defines DesktopUserProfilePane, but repository-wide search shows zero imports of user_profile_pane.dart or references to DesktopUserProfilePane outside the file itself."
-    },
-    {
-      "category": "orphan_files",
-      "item": "keystonejs/keystone packages/core/src/admin-ui/components/GraphQLErrorNotice.tsx test-only",
-      "verdict": "false_positive",
-      "note": "packages/core/src/admin-ui/components/GraphQLErrorNotice.tsx is re-exported by packages/core/src/admin-ui/components/index.ts (export { GraphQLErrorNotice } from './GraphQLErrorNotice.tsx') as part of the public @keystone-6/core Admin UI API."
-    },
-    {
-      "category": "orphan_files",
-      "item": "yuxino/Mimi src-tauri/src/development/probes/live_translate_input_probe/soak.rs unreferenced",
-      "verdict": "false_positive",
-      "note": "src-tauri/src/development/probes/live_translate_input_probe/soak.rs is loaded by src-tauri/src/development/probes/live_translate_input_probe.rs lines 24-25 via #[path = \"live_translate_input_probe/soak.rs\"] mod soak; and called via soak::run."
-    },
-    {
-      "category": "orphan_files",
-      "item": "anonaddy/anonaddy app/Mail/MailboxHeader.php test-only",
-      "verdict": "false_positive",
-      "note": "app/Mail/MailboxHeader.php defines App\\Mail\\MailboxHeader and is called in production mailers app/Mail/ForwardEmail.php, ReplyToEmail.php, and SendFromEmail.php via same-namespace MailboxHeader::format(...) without an explicit use statement."
-    },
-    {
-      "category": "orphan_files",
-      "item": "google/oss-fuzz infra/cifuzz/filestore/github_actions/github_api.py unreferenced",
-      "verdict": "false_positive",
-      "note": "infra/cifuzz/filestore/github_actions/github_api.py is imported and called by sibling infra/cifuzz/filestore/github_actions/__init__.py (from filestore.github_actions import github_api); the analyzer missed the infra/cifuzz PYTHONPATH import root."
-    },
-    {
-      "category": "orphan_files",
-      "item": "Alishahryar1/free-claude-code smoke/desktop/rebuild_sdist.py unreferenced",
-      "verdict": "false_positive",
-      "note": "smoke/desktop/rebuild_sdist.py is a standalone CLI portability smoke script with argparse and an if __name__ == \"__main__\": entry point run directly on Windows or Linux builders to verify wheel rebuilds."
-    },
-    {
-      "category": "orphan_files",
-      "item": "google/pprof internal/proftest/proftest.go test-only",
-      "verdict": "false_positive",
-      "note": "internal/proftest/proftest.go is an intentional shared Go test-helper package (package proftest, embedding testdata/large.cpu) providing profile fixtures imported exclusively by *_test.go suites."
-    },
-    {
-      "category": "orphan_files",
-      "item": "NixOS/hydra subprojects/hydra-queue-runner/src/io/stats/other.rs unreferenced",
-      "verdict": "false_positive",
-      "note": "subprojects/hydra-queue-runner/src/io/stats/other.rs is conditionally loaded by subprojects/hydra-queue-runner/src/io/stats/mod.rs line 2 via #[cfg_attr(not(target_os = \"linux\"), path = \"other.rs\")]; the analyzer missed cfg_attr path attributes."
-    },
-    {
-      "category": "orphan_files",
-      "item": "dart-lang/build built_types/built_collection/lib/src/internal/test_helpers.dart test-only",
-      "verdict": "false_positive",
-      "note": "built_types/built_collection/lib/src/internal/test_helpers.dart explicitly declares BuiltCollectionTestHelpers as internal-only test helpers intended solely for built_collection unit tests."
-    },
-    {
-      "category": "orphan_files",
-      "item": "runtipi/runtipi packages/backend/src/modules/user-config/dto/get-user-config.dto.ts unreferenced",
-      "verdict": "correct",
-      "note": "packages/backend/src/modules/user-config/dto/get-user-config.dto.ts is an empty 0-line TypeScript DTO file with no exports and zero references anywhere in the repository."
-    },
-    {
-      "category": "orphan_files",
-      "item": "alloy-rs/core crates/sol-macro/doctests/types.rs unreferenced",
-      "verdict": "false_positive",
-      "note": "crates/sol-macro/doctests/types.rs is an integration doctest fixture (#[test] fn types()) included via mod types; in crates/sol-types/tests/doctests.rs as part of the cross-crate sol-macro doctest harness."
-    },
-    {
-      "category": "orphan_files",
-      "item": "opencart/opencart upload/assets/codemirror/mode/verilog/verilog.js unreferenced",
-      "verdict": "false_positive",
-      "note": "upload/assets/codemirror/mode/verilog/verilog.js is a vendored third-party CodeMirror 5 syntax mode (CodeMirror.defineMode(\"verilog\", ...)) loaded dynamically at runtime via UMD/AMD or browser script tags."
-    },
-    {
-      "category": "orphan_files",
-      "item": "PeonPing/peon-ping video/src/KirovPreview.tsx unreferenced",
-      "verdict": "false_positive",
-      "note": "video/src/KirovPreview.tsx is an active Remotion video composition imported and mounted in video/src/Root.tsx line 3 (import { KirovPreview } from \"./KirovPreview\";); the analyzer missed imports inside the video/ subproject."
-    },
-    {
-      "category": "orphan_files",
-      "item": "oumi-ai/oumi src/oumi/verl_grpo/pipeline.py test-only",
-      "verdict": "false_positive",
-      "note": "src/oumi/verl_grpo/pipeline.py is an executable Python CLI module (if __name__ == \"__main__\": main()) designed to be invoked directly via python -m oumi.verl_grpo.pipeline preprocess/postprocess."
-    },
-    {
-      "category": "orphan_files",
-      "item": "failsafe-security/artex internal/englishguard/guard.go unreferenced",
-      "verdict": "false_positive",
-      "note": "internal/englishguard/guard.go provides the English-only repository source check whose sole consumer is same-package internal/englishguard/guard_test.go (TestRepositorySourceIsEnglish); Go same-package linkage was missed."
-    },
-    {
-      "category": "orphan_files",
-      "item": "journeyapps/node-sqlcipher cloudformation/ci.template.js unreferenced",
-      "verdict": "false_positive",
-      "note": "cloudformation/ci.template.js is a standalone AWS CloudFormation template (@mapbox/cloudfriend, excluded from npm via .npmignore) evaluated by the cloudfriend CLI rather than imported by runtime JS."
-    },
-    {
-      "category": "orphan_files",
-      "item": "dart-lang/pub-dev pkg/pub_integration/lib/src/scenarios/like_package.dart unreferenced",
-      "verdict": "false_positive",
-      "note": "pkg/pub_integration/lib/src/scenarios/like_package.dart is directly imported by sibling pkg/pub_integration/lib/src/scenarios/scenarios.dart line 5 via package:pub_integration/src/scenarios/like_package.dart; Dart workspace package URI resolution was missed."
-    },
-    {
-      "category": "orphan_files",
-      "item": "anomalyco/opencode packages/session-ui/src/components/markdown.worker.ts unreferenced",
-      "verdict": "false_positive",
-      "note": "packages/session-ui/src/components/markdown.worker.ts is a Web Worker entry module dynamically spawned by packages/session-ui/src/components/markdown-worker.ts via new Worker(new URL(\"./markdown.worker.ts\", import.meta.url), { type: \"module\" })."
-    },
-    {
-      "category": "orphan_files",
-      "item": "actix/actix-web actix-web/src/http/header/any_or_some.rs unreferenced",
-      "verdict": "correct",
-      "note": "actix-web/src/http/header/any_or_some.rs defines pub enum AnyOrSome<T>, but actix-web/src/http/header/mod.rs does not declare mod any_or_some; and repository search finds zero references to AnyOrSome outside this file."
-    },
-    {
-      "category": "orphan_files",
-      "item": "investbrainapp/investbrain resources/views/components/ui/confirmation-modal.blade.php unreferenced",
-      "verdict": "false_positive",
-      "note": "resources/views/components/ui/confirmation-modal.blade.php is a Laravel anonymous Blade UI component (@props(['key' => 'confirmation'])) auto-discovered by Blade and rendered via <x-ui.confirmation-modal> tags."
-    },
-    {
-      "category": "orphan_files",
-      "item": "Cloud-Wala-Banda/Labs-Solutions Importing Data to a Firestore Database/importTestData.js unreferenced",
-      "verdict": "false_positive",
-      "note": "Importing Data to a Firestore Database/importTestData.js is a standalone Node.js lab solution CLI script executed directly by sibling gsp642.sh via node importTestData customers_1000.csv."
-    },
-    {
-      "category": "orphan_files",
-      "item": "odysseus-dev/odysseus src/tools/__init__.py test-only",
-      "verdict": "false_positive",
-      "note": "src/tools/__init__.py is the Python package initializer for src.tools whose submodules (system, cookbook, search) are imported and re-exported in production facade src/tool_implementations.py."
-    },
-    {
-      "category": "orphan_files",
-      "item": "usememos/memos internal/testutil/image.go test-only",
-      "verdict": "false_positive",
-      "note": "internal/testutil/image.go is an intentional shared Go test-helper package (package testutil, BuildPNG returning solid-color PNG blobs for tests) designed solely for *_test.go suites."
-    },
-    {
-      "category": "orphan_files",
-      "item": "basedosdados/sdk bases/br_cgu_servidores_executivo_federal/code_/settings.py unreferenced",
-      "verdict": "false_positive",
-      "note": "bases/br_cgu_servidores_executivo_federal/code_/settings.py is directly imported by sibling ETL scripts main.py (from settings import CGU_FILES, URL_CGU_DOWNLOADS) and functions.py; flat script-directory Python imports were missed."
-    },
-    {
-      "category": "orphan_files",
-      "item": "cddqssc/Caption-Trans lib/services/audio/audio_extractor.dart unreferenced",
-      "verdict": "correct",
-      "note": "lib/services/audio/audio_extractor.dart defines class AudioExtractor superseded by sibling media_to_wav_converter.dart, and repository-wide search finds zero references to AudioExtractor or audio_extractor.dart outside the file itself."
-    },
-    {
-      "category": "orphan_files",
-      "item": "n8n-io/n8n packages/@n8n/db/src/migrations/sqlite/1674138566000-AddStatusToExecutions.ts unreferenced",
-      "verdict": "false_positive",
-      "note": "packages/@n8n/db/src/migrations/sqlite/1674138566000-AddStatusToExecutions.ts is a TypeORM database migration (AddStatusToExecutions1674138566000 implements ReversibleMigration) discovered dynamically from the migrations/sqlite directory."
-    },
-    {
-      "category": "orphan_files",
-      "item": "kata-containers/kata-containers src/tools/csi-kata-directvolume/internal/endpoint.go unreferenced",
-      "verdict": "false_positive",
-      "note": "src/tools/csi-kata-directvolume/internal/endpoint.go declares package endpoint inside directory internal/ and is imported by pkg/directvolume/server.go as endpoint \"kata-containers/csi-kata-directvolume/internal\" (calling endpoint.Listen)."
-    },
-    {
-      "category": "orphan_files",
-      "item": "solidtime-io/solidtime resources/js/packages/ui/src/select/SelectContent.vue unreferenced",
-      "verdict": "false_positive",
-      "note": "resources/js/packages/ui/src/select/SelectContent.vue is a Vue 3 SFC directly re-exported by sibling barrel resources/js/packages/ui/src/select/index.ts line 2 (export { default as SelectContent } from './SelectContent.vue';)."
-    },
-    {
-      "category": "orphan_files",
-      "item": "Dicklesworthstone/agentic_coding_flywheel_setup apps/web/components/learn/section-header.tsx unreferenced",
-      "verdict": "false_positive",
-      "note": "apps/web/components/learn/section-header.tsx is a React component directly re-exported by sibling barrel apps/web/components/learn/index.ts line 10 (export { SectionHeader } from \"./section-header\";)."
-    },
-    {
-      "category": "orphan_files",
-      "item": "gcovr/gcovr src/gcovr/formats/gcov/parser/text.py unreferenced",
-      "verdict": "false_positive",
-      "note": "src/gcovr/formats/gcov/parser/text.py is the core 1,136-line .gcov text format parser imported in src/gcovr/formats/gcov/read.py line 52 via multi-line relative import from .parser import ... text."
-    },
-    {
-      "category": "orphan_files",
-      "item": "multica-ai/multica packages/views/navigation/types.ts unreferenced",
-      "verdict": "false_positive",
-      "note": "packages/views/navigation/types.ts defines NavigationAdapter and is directly re-exported by sibling barrel packages/views/navigation/index.ts line 23 (export type { NavigationAdapter } from \"./types\";)."
-    },
-    {
-      "category": "orphan_files",
-      "item": "OHDSI/Vocabulary-v5.0 working/community_contribution_pipeline/azure_proxy_api/test-local.js unreferenced",
-      "verdict": "false_positive",
-      "note": "working/community_contribution_pipeline/azure_proxy_api/test-local.js is a local integration test CLI script wired into working/community_contribution_pipeline/azure_proxy_api/package.json line 9 (\"test\": \"node test-local.js\")."
-    },
-    {
-      "category": "orphan_files",
-      "item": "Davies-K/Taskez lib/widgets/DarkBackground/darkSplitBackground.dart unreferenced",
-      "verdict": "correct",
-      "note": "lib/widgets/DarkBackground/darkSplitBackground.dart is an 8-line stub StatelessWidget returning an empty Container() with zero references anywhere else in the repository."
-    },
-    {
-      "category": "orphan_files",
-      "item": "DevExpress/testcafe src/native-automation/client/input.ts unreferenced",
-      "verdict": "false_positive",
-      "note": "src/native-automation/client/input.ts exports NativeAutomationInput and is directly imported by production automation modules including src/client/automation/move.ts (import NativeAutomationInput from '../../native-automation/client/input';)."
-    },
-    {
-      "category": "orphan_files",
-      "item": "bottlerocket-os/bottlerocket packages/packages.rs unreferenced",
-      "verdict": "false_positive",
-      "note": "packages/packages.rs is an intentionally empty shared Cargo library stub explicitly referenced via path = \"../packages.rs\" in package manifests such as packages/settings-defaults/Cargo.toml so build.rs can run."
-    },
-    {
-      "category": "orphan_files",
-      "item": "aimeos/aimeos-laravel views/catalog/detail.blade.php unreferenced",
-      "verdict": "false_positive",
-      "note": "views/catalog/detail.blade.php is a Laravel package Blade view (@extends('shop::base')) registered via Laravel service-provider loadViewsFrom and rendered dynamically as shop::catalog.detail."
-    },
-    {
-      "category": "orphan_files",
-      "item": "replicatedhq/kURL bin/generate-addons.js unreferenced",
-      "verdict": "false_positive",
-      "note": "bin/generate-addons.js is a Node.js deployment CLI script invoked directly by root Makefile lines 742-743 (generate-addons: node bin/generate-addons.js) during staging and production deploys."
-    },
-    {
-      "category": "orphan_files",
-      "item": "microsoft/markitdown packages/markitdown/src/markitdown/converter_utils/__init__.py test-only",
-      "verdict": "false_positive",
-      "note": "packages/markitdown/src/markitdown/converter_utils/__init__.py is an empty Python package marker file required by Python's import system to define the markitdown.converter_utils package."
-    },
-    {
-      "category": "orphan_files",
-      "item": "ThreeDotsLabs/watermill internal/publisher/retry.go test-only",
-      "verdict": "correct",
-      "note": "internal/publisher/retry.go defines production RetryPublisher wrapper in package publisher, but repository search confirms only internal/publisher/retry_test.go imports watermill/internal/publisher with no production caller."
-    },
-    {
-      "category": "orphan_files",
-      "item": "supabase-community/supabase-graphql-example app/postcss.config.js unreferenced",
-      "verdict": "false_positive",
-      "note": "app/postcss.config.js is a standard PostCSS configuration file (configuring tailwindcss and autoprefixer plugins) automatically discovered and loaded by the Next.js/PostCSS build pipeline in app/."
-    },
-    {
-      "category": "orphan_files",
-      "item": "avdept/JellyBoxPlayer lib/src/presentation/widgets/desktop_dialog.dart unreferenced",
-      "verdict": "correct",
-      "note": "lib/src/presentation/widgets/desktop_dialog.dart defines DesktopDialog widget, but repository-wide search finds zero imports of desktop_dialog.dart or references to DesktopDialog outside the file itself."
-    },
-    {
-      "category": "orphan_files",
-      "item": "DietrichGebert/ponytail hooks/band/board.ts test-only",
-      "verdict": "false_positive",
-      "note": "hooks/band/board.ts is actively imported by production hook modules hooks/band/register.tsx line 4 (import { boardHtml, tasksFrom } from './board') and hooks/band/metrics.ts line 3."
-    },
-    {
-      "category": "orphan_files",
-      "item": "image-rs/imageproc src/proptest_utils.rs unreferenced",
-      "verdict": "false_positive",
-      "note": "src/proptest_utils.rs is explicitly declared in src/lib.rs line 18 under #[cfg(test)] mod proptest_utils; for shared proptest image strategies; the analyzer missed #[cfg(test)] Rust module declarations."
-    },
-    {
-      "category": "orphan_files",
-      "item": "coollabsio/coolify resources/views/livewire/project/service/database-backups.blade.php unreferenced",
-      "verdict": "false_positive",
-      "note": "resources/views/livewire/project/service/database-backups.blade.php is a Laravel Livewire Blade view auto-resolved by Livewire convention from the matching Livewire component render() call."
-    },
-    {
-      "category": "orphan_files",
-      "item": "awslabs/mcp src/aws-iot-sitewise-mcp-server/awslabs/aws_iot_sitewise_mcp_server/tools/__init__.py unreferenced",
-      "verdict": "false_positive",
-      "note": "src/aws-iot-sitewise-mcp-server/awslabs/aws_iot_sitewise_mcp_server/tools/__init__.py is a license-only Python package marker required to expose the tools subpackage in the MCP server package."
-    },
-    {
-      "category": "orphan_files",
-      "item": "gogs/gogs internal/dbtest/dbtest.go test-only",
-      "verdict": "false_positive",
-      "note": "internal/dbtest/dbtest.go is an intentional shared Go test-helper package (package dbtest, NewDB(t *testing.T, ...)) provisioning isolated test databases exclusively for *_test.go suites."
-    },
-    {
-      "category": "orphan_files",
-      "item": "pgflow-dev/pgflow apps/demo/supabase/flows/index.ts unreferenced",
-      "verdict": "false_positive",
-      "note": "apps/demo/supabase/flows/index.ts is the conventional pgflow barrel entry file (re-exporting ArticleFlow) discovered and compiled by the @pgflow/cli toolchain under supabase/flows/index.ts."
-    },
-    {
-      "category": "orphan_files",
-      "item": "ubuntu/app-center packages/app_center/lib/apps/apps.dart test-only",
-      "verdict": "correct",
-      "note": "packages/app_center/lib/apps/apps.dart is an internal feature barrel re-exporting three app widgets in an application package, yet only packages/app_center/test/snap_page_test.dart imports it while production code imports files directly."
-    },
-    {
-      "category": "orphan_files",
-      "item": "usekaneo/kaneo apps/web/src/types/task/index.ts unreferenced",
-      "verdict": "false_positive",
-      "note": "apps/web/src/types/task/index.ts is imported across over 100 files in apps/web/src (such as apps/web/src/lib/sort-tasks.ts: import type Task from \"@/types/task\"); the analyzer missed the @/* tsconfig path alias."
-    },
-    {
-      "category": "orphan_files",
-      "item": "databendlabs/databend src/query/script_udf_support/src/transform_udf_script_stub.rs unreferenced",
-      "verdict": "false_positive",
-      "note": "src/query/script_udf_support/src/transform_udf_script_stub.rs is loaded in src/query/script_udf_support/src/lib.rs via include!(\"transform_udf_script_stub.rs\"); and re-exported with pub use transform_udf_script_stub::TransformUdfScript;."
-    },
-    {
-      "category": "orphan_files",
-      "item": "phpstan/phpstan website/src/js/blog.ts unreferenced",
-      "verdict": "false_positive",
-      "note": "website/src/js/blog.ts is a frontend page entry script loaded directly by Eleventy templates website/src/_layouts/_blogPost.njk and _blogList.njk (<script src=\"/js/blog.ts\" type=\"module\"></script>) and bundled by website/vite.config.js."
-    },
-    {
-      "category": "orphan_files",
-      "item": "abi/screenshot-to-code backend/codegen/utils.py test-only",
-      "verdict": "false_positive",
-      "note": "backend/codegen/utils.py defines extract_html_content and is actively imported in production modules backend/agent/engine.py, backend/agent/state.py, backend/agent/tools/runtime.py, and backend/debug/DebugFileWriter.py."
-    },
-    {
-      "category": "orphan_files",
-      "item": "etcd-io/bbolt internal/btesting/btesting.go test-only",
-      "verdict": "false_positive",
-      "note": "internal/btesting/btesting.go is an intentional shared Go test-helper package (package btesting, importing testing and testify/require) providing temporary bbolt DB harnesses exclusively for *_test.go suites."
-    },
-    {
-      "category": "orphan_files",
-      "item": "NikolayS/PgQue benchmark/gifs/r4_gif_v17_solarized.py unreferenced",
-      "verdict": "false_positive",
-      "note": "benchmark/gifs/r4_gif_v17_solarized.py is a standalone executable Python benchmark visualization script (#!/usr/bin/env python3, if __name__ == \"__main__\": build_animation()) generating animated MVCC GIFs."
-    },
-    {
-      "category": "orphan_files",
-      "item": "YuanDevTeam/OneXray build_scripts/app/windows_msix.py test-only",
-      "verdict": "false_positive",
-      "note": "build_scripts/app/windows_msix.py is imported in production build script build_scripts/app/windows.py line 17 (from app.windows_msix import pack_msix); the analyzer missed Python imports rooted at build_scripts/."
-    },
-    {
-      "category": "orphan_files",
-      "item": "LING71671/Open-ClaudeCode src/hooks/notifs/useNpmDeprecationNotification.tsx unreferenced",
-      "verdict": "correct",
-      "note": "src/hooks/notifs/useNpmDeprecationNotification.tsx exports useNpmDeprecationNotification, but repository-wide search finds zero references to useNpmDeprecationNotification anywhere outside this file."
-    },
-    {
-      "category": "orphan_files",
-      "item": "napi-rs/napi-rs cli/codegen/index.ts test-only",
-      "verdict": "false_positive",
-      "note": "cli/codegen/index.ts is a standalone TypeScript CLI code generator guarded by if (process.argv[1] && path.resolve(process.argv[1]) === __filename) { codegen() } to emit CLI definitions and docs."
-    },
-    {
-      "category": "orphan_files",
-      "item": "krayin/laravel-crm packages/Webkul/Contact/src/Database/Migrations/2021_09_22_194103_add_unique_index_to_name_in_organizations_table.php unreferenced",
-      "verdict": "false_positive",
-      "note": "packages/Webkul/Contact/src/Database/Migrations/2021_09_22_194103_add_unique_index_to_name_in_organizations_table.php is an anonymous Laravel Migration class auto-discovered and run by artisan migrate via loadMigrationsFrom."
-    },
-    {
-      "category": "orphan_files",
-      "item": "binary-husky/gpt_academic crazy_functions/pdf_fns/breakdown_pdf_txt.py unreferenced",
-      "verdict": "false_positive",
-      "note": "crazy_functions/pdf_fns/breakdown_pdf_txt.py is directly imported in production handler crazy_functions/review_fns/handlers/base_handler.py via from crazy_functions.pdf_fns.breakdown_pdf_txt import cut_from_end_to_satisfy_token_limit."
-    },
-    {
-      "category": "orphan_files",
-      "item": "goplus/xgo cmd/internal/mod/init.go unreferenced",
-      "verdict": "false_positive",
-      "note": "cmd/internal/mod/init.go belongs to Go package mod and defines CmdInit, which is directly referenced by sibling cmd/internal/mod/mod.go line 31 (CmdInit,); same-package Go file linkage was missed."
-    },
-    {
-      "category": "orphan_files",
-      "item": "MontageD/nuxt-maopingshou store/article.js unreferenced",
-      "verdict": "false_positive",
-      "note": "store/article.js exports Vuex state, getters, and mutations in a Nuxt.js application (nuxt ^1.0.0-rc11 in package.json) where files under store/ are automatically discovered and registered by Nuxt."
-    },
-    {
-      "category": "orphan_files",
-      "item": "sass/dart-sass lib/src/js/legacy/value/string.dart unreferenced",
-      "verdict": "false_positive",
-      "note": "lib/src/js/legacy/value/string.dart is directly imported and re-exported by lib/src/js/legacy/value.dart lines 14 and 22 (import 'value/string.dart'; export 'value/string.dart';) and called via newNodeSassString(value)."
-    },
-    {
-      "category": "orphan_files",
-      "item": "bpmn-io/bpmn-js lib/features/snapping/index.js test-only",
-      "verdict": "false_positive",
-      "note": "lib/features/snapping/index.js is a core diagram-js DI module imported in production lib/Modeler.js line 37 (import SnappingModule from './features/snapping';); directory index.js resolution was missed."
-    },
-    {
-      "category": "orphan_files",
-      "item": "unicity-aos/aos-ce capsules/capsule-users/src/platform_scenarios.rs unreferenced",
-      "verdict": "false_positive",
-      "note": "capsules/capsule-users/src/platform_scenarios.rs is a 843-line #![cfg(test)] integration test module declared in capsules/capsule-users/src/lib.rs line 36 (#[cfg(test)] mod platform_scenarios;)."
-    },
-    {
-      "category": "orphan_files",
-      "item": "FTXInfotech/laravel-adminpanel app/Exceptions/Handler.php unreferenced",
-      "verdict": "false_positive",
-      "note": "app/Exceptions/Handler.php is the standard Laravel global exception handler (App\\Exceptions\\Handler extends ExceptionHandler) bound into the service container by Laravel's bootstrap/app.php convention."
-    },
-    {
-      "category": "orphan_files",
-      "item": "xonsh/xonsh xompletions/sudo.py test-only",
-      "verdict": "false_positive",
-      "note": "xompletions/sudo.py is a xonsh shell completion plugin dynamically discovered and loaded by filename convention (xompletions/<command>.py) whenever the user completes arguments for sudo."
-    },
-    {
-      "category": "orphan_files",
-      "item": "alibaba/open-code-review pages/vitest.setup.ts unreferenced",
-      "verdict": "false_positive",
-      "note": "pages/vitest.setup.ts is a Vitest test setup file explicitly wired in pages/vitest.config.ts line 32 via setupFiles: ['./vitest.setup.ts']."
-    },
-    {
-      "category": "orphan_files",
-      "item": "GitJournal/GitJournal lib/core/processors/text_visitor.dart test-only",
-      "verdict": "correct",
-      "note": "lib/core/processors/text_visitor.dart defines TextVisitor implementing md.NodeVisitor, but no sibling markdown processor imports it and repository search finds only test/processors/text_visitor_test.dart."
-    },
-    {
-      "category": "orphan_files",
-      "item": "vercel/next.js packages/next-codemod/transforms/__testfixtures__/next-image-to-legacy-image/general.input.tsx unreferenced",
-      "verdict": "false_positive",
-      "note": "packages/next-codemod/transforms/__testfixtures__/next-image-to-legacy-image/general.input.tsx is a jscodeshift codemod input test fixture loaded dynamically by path convention from __testfixtures__/."
-    },
-    {
-      "category": "orphan_files",
-      "item": "FuelLabs/fuels-rs packages/fuels-macros/src/setup_program_test/parsing.rs test-only",
-      "verdict": "false_positive",
-      "note": "packages/fuels-macros/src/setup_program_test/parsing.rs is a production proc-macro submodule declared and re-exported in packages/fuels-macros/src/setup_program_test.rs lines 2 and 5 (mod parsing; pub(crate) use parsing::TestProgramCommands;)."
+      "note": "Rust in-process test harness declared via #[cfg(test)] pub(crate) mod testing in src-tauri/crates/cli/src/lib.rs:39-40, providing Shared mock transport for e2e tests."
     },
     {
       "category": "orphan_files",
@@ -1677,75 +1227,21 @@
     },
     {
       "category": "orphan_files",
-      "item": "wshobson/agents evals/verified/fixtures/public/db-profile-cache-collision/repo/app/cache.py unreferenced",
+      "item": "cloudflare/moltworker skills/cloudflare-browser/scripts/video.js unreferenced",
       "verdict": "false_positive",
-      "note": "evals/verified/fixtures/public/db-profile-cache-collision/repo/app/cache.py is an evaluation fixture module directly imported by sibling fixture files orgs.py and users.py via from app.cache import get_or_load, make_key."
+      "note": "Standalone executable Node.js CLI script (#!/usr/bin/env node) under skills/cloudflare-browser/scripts/, invoked directly as documented in skills/cloudflare-browser/SKILL.md."
     },
     {
       "category": "orphan_files",
-      "item": "HoudiniGraphql/houdini packages/create-houdini/templates/react/src/+index.jsx unreferenced",
+      "item": "gogs/gogs internal/dbtest/dbtest.go test-only",
       "verdict": "false_positive",
-      "note": "packages/create-houdini/templates/react/src/+index.jsx is a CLI scaffolding template file copied by create-houdini and following Houdini's +index.jsx root layout filename convention."
+      "note": "internal/dbtest/dbtest.go is an intentional shared Go test-helper package (package dbtest, NewDB(t *testing.T, ...)) provisioning isolated test databases exclusively for *_test.go suites."
     },
     {
       "category": "orphan_files",
-      "item": "Tencent/mxflutter lib/src/widgets/src/packages/flutter/src/material/pickers/date_picker_header.dart unreferenced",
+      "item": "Chevey339/kelivo lib/desktop/setting/user_profile_pane.dart unreferenced",
       "verdict": "correct",
-      "note": "lib/src/widgets/src/packages/flutter/src/material/pickers/date_picker_header.dart defines registerDatePickerHeaderSeries(), but material.dart does not import it and repository search finds zero references outside this file."
-    },
-    {
-      "category": "orphan_files",
-      "item": "purifycss/purifycss src/CssTreeWalker.js unreferenced",
-      "verdict": "false_positive",
-      "note": "src/CssTreeWalker.js is a core PurifyCSS class directly imported and instantiated by src/purifycss.js line 3 (import CssTreeWalker from \"./CssTreeWalker\"); extensionless ESM relative import resolution was missed."
-    },
-    {
-      "category": "orphan_files",
-      "item": "astral-sh/uv crates/uv-keyring/src/mock.rs unreferenced",
-      "verdict": "false_positive",
-      "note": "crates/uv-keyring/src/mock.rs is declared in crates/uv-keyring/src/lib.rs line 128 under #[cfg(test)] mod mock; providing the in-memory mock credential store for keyring tests; #[cfg(test)] mod resolution was missed."
-    },
-    {
-      "category": "orphan_files",
-      "item": "crater-invoice-inc/crater app/Console/Kernel.php unreferenced",
-      "verdict": "false_positive",
-      "note": "app/Console/Kernel.php is the standard Laravel Artisan console kernel (Crater\\Console\\Kernel extends ConsoleKernel) instantiated by artisan via $app->make(Illuminate\\Contracts\\Console\\Kernel::class)."
-    },
-    {
-      "category": "orphan_files",
-      "item": "HypothesisWorks/hypothesis hypothesis/src/hypothesis/extra/dpcontracts.py test-only",
-      "verdict": "false_positive",
-      "note": "hypothesis/src/hypothesis/extra/dpcontracts.py is a public optional integration submodule of the published hypothesis Python package intended for external consumers using dpcontracts."
-    },
-    {
-      "category": "orphan_files",
-      "item": "MHSanaei/3x-ui internal/testpg/isolate.go test-only",
-      "verdict": "false_positive",
-      "note": "internal/testpg/isolate.go is an intentional shared Go test-helper package (package testpg, IsolatePackage) provisioning isolated PostgreSQL schemas exclusively for *_test.go suites."
-    },
-    {
-      "category": "orphan_files",
-      "item": "gskinnerTeam/flutter-wonderous-app lib/_tools/artifact_download_helper.dart unreferenced",
-      "verdict": "correct",
-      "note": "lib/_tools/artifact_download_helper.dart defines StatefulWidget ArtifactDownloadHelper with no main() entry point, is not imported by lib/main.dart, and repository search finds zero references outside this file."
-    },
-    {
-      "category": "orphan_files",
-      "item": "morluto/rea src/hopper/HopperCleanup.ts test-only",
-      "verdict": "false_positive",
-      "note": "src/hopper/HopperCleanup.ts is directly imported in production module src/hopper/HopperClient.ts line 93 via from \"./HopperCleanup.js\"; TypeScript ESM .js-to-.ts specifier resolution was missed."
-    },
-    {
-      "category": "orphan_files",
-      "item": "starship/starship src/test/mod.rs unreferenced",
-      "verdict": "false_positive",
-      "note": "src/test/mod.rs is declared in src/lib.rs line 27 under #[cfg(test)] mod test; providing shared test fixtures (JJTester, FixtureProvider); the analyzer missed #[cfg(test)] Rust module declarations."
-    },
-    {
-      "category": "orphan_files",
-      "item": "firefly-iii/firefly-iii app/Transformers/WebhookTransformer.php unreferenced",
-      "verdict": "false_positive",
-      "note": "app/Transformers/WebhookTransformer.php defines FireflyIII\\Transformers\\WebhookTransformer and is actively imported and resolved via app(WebhookTransformer::class) in Webhook ShowController, StoreController, and UpdateController."
+      "note": "lib/desktop/setting/user_profile_pane.dart defines DesktopUserProfilePane, but repository-wide search shows zero imports of user_profile_pane.dart or references to DesktopUserProfilePane outside the file itself."
     },
     {
       "category": "orphan_files",
@@ -1755,39 +1251,57 @@
     },
     {
       "category": "orphan_files",
-      "item": "safebucket/safebucket internal/tests/integration/bootstrap/rustfs.go test-only",
+      "item": "FuelLabs/fuels-rs packages/fuels-macros/src/setup_program_test/parsing.rs test-only",
       "verdict": "false_positive",
-      "note": "internal/tests/integration/bootstrap/rustfs.go is an intentional Go integration-test bootstrap helper (//go:build integration, package bootstrap, taking testing) launching RustFS containers for integration tests."
+      "note": "packages/fuels-macros/src/setup_program_test/parsing.rs is a production proc-macro submodule declared and re-exported in packages/fuels-macros/src/setup_program_test.rs lines 2 and 5 (mod parsing; pub(crate) use parsing::TestProgramCommands;)."
     },
     {
       "category": "orphan_files",
-      "item": "Canardoux/flutter_sound td/taudio_web.dart unreferenced",
+      "item": "wallabag/wallabag src/Event/Subscriber/GenerateCustomCSSSubscriber.php unreferenced",
       "verdict": "false_positive",
-      "note": "td/taudio_web.dart is referenced via Dart conditional import in td/taudio_buffer.dart line 27 (if (dart.library.html) '../src/taudio_web.dart') and td/taudio_source.dart; Dart conditional imports were missed."
+      "note": "Symfony EventSubscriberInterface implementation (GenerateCustomCSSSubscriber) listening to ConfigUpdatedEvent and auto-registered by Symfony DI container autoconfiguration."
     },
     {
       "category": "orphan_files",
-      "item": "deepseek-ai/deepseek-harness python/sdk/src/deepseek_harness/office.py test-only",
+      "item": "elie222/rakazo apps/mobile/lib/layout/fold-layout.ts test-only",
       "verdict": "false_positive",
-      "note": "python/sdk/src/deepseek_harness/office.py is a public submodule of the deepseek-harness-sdk Python package (built by hatchling from src/deepseek_harness) exposing synchronous Office CLI operations to external SDK callers."
+      "note": "Production mobile fold-layout helper imported by apps/mobile/lib/layout/split-view.ts (crossesWindow) and Expo Router screen apps/mobile/app/computer.tsx (tabletopLayout)."
     },
     {
       "category": "orphan_files",
-      "item": "typst/typst crates/typst-utils/src/duration.rs unreferenced",
+      "item": "docker/compose internal/e2e/scenario.go unreferenced",
       "verdict": "false_positive",
-      "note": "crates/typst-utils/src/duration.rs is declared and publicly re-exported in crates/typst-utils/src/lib.rs lines 22 and 48 (mod duration; pub use self::duration::format_duration;)."
+      "note": "Go end-to-end test harness in package e2e under internal/e2e/, sharing package scope with sibling *_test.go files without explicit import statements."
     },
     {
       "category": "orphan_files",
-      "item": "Sylius/Sylius src/Sylius/Bundle/PromotionBundle/Form/DataTransformer/MoneyIntToLocalizedStringTransformer.php unreferenced",
-      "verdict": "correct",
-      "note": "src/Sylius/Bundle/PromotionBundle/Form/DataTransformer/MoneyIntToLocalizedStringTransformer.php defines final class MoneyIntToLocalizedStringTransformer, but repository search finds zero references in PHP form types, Symfony configs, or tests."
+      "item": "dart-lang/build built_types/built_collection/lib/src/internal/test_helpers.dart test-only",
+      "verdict": "false_positive",
+      "note": "built_types/built_collection/lib/src/internal/test_helpers.dart explicitly declares BuiltCollectionTestHelpers as internal-only test helpers intended solely for built_collection unit tests."
     },
     {
       "category": "orphan_files",
-      "item": "kennbroorg/iKy backend/modules/tiktok/__init__.py unreferenced",
+      "item": "tobymao/sqlglot sqlglot/lineage.py test-only",
       "verdict": "false_positive",
-      "note": "backend/modules/tiktok/__init__.py is an empty Python package marker file required by Python's import system to make backend/modules/tiktok an importable package."
+      "note": "Public Python library API module sqlglot.lineage exposing SQL column lineage analysis directly to downstream consumers of the sqlglot package."
+    },
+    {
+      "category": "orphan_files",
+      "item": "linebender/druid druid-shell/src/backend/shared/timer.rs unreferenced",
+      "verdict": "false_positive",
+      "note": "Rust Timer<T> helper declared via mod timer and pub(crate) use timer::* inside a cfg_if! macro in druid-shell/src/backend/shared/mod.rs for Linux/FreeBSD X11/Wayland builds."
+    },
+    {
+      "category": "orphan_files",
+      "item": "monicahq/monica resources/views/app/settings/account/billing/index.blade.php unreferenced",
+      "verdict": "false_positive",
+      "note": "Laravel Blade view template under resources/views/app/settings/account/billing/, rendered dynamically via Laravel view resolution using BillingViewModel."
+    },
+    {
+      "category": "orphan_files",
+      "item": "Egonex-AI/Understand-Anything understand-anything-plugin/packages/dashboard/src/utils/force-layout.ts test-only",
+      "verdict": "false_positive",
+      "note": "Production D3 force-layout module imported by force-layout.worker.ts, force-layout-client.ts, and components/KnowledgeGraphView.tsx."
     },
     {
       "category": "orphan_files",
@@ -1797,9 +1311,495 @@
     },
     {
       "category": "orphan_files",
+      "item": "dart-lang/pub-dev pkg/pub_integration/lib/src/scenarios/like_package.dart unreferenced",
+      "verdict": "false_positive",
+      "note": "pkg/pub_integration/lib/src/scenarios/like_package.dart is directly imported by sibling pkg/pub_integration/lib/src/scenarios/scenarios.dart line 5 via package:pub_integration/src/scenarios/like_package.dart; Dart workspace package URI resolution was missed."
+    },
+    {
+      "category": "orphan_files",
+      "item": "scofield7419/Video-of-Thought vot/data/__init__.py unreferenced",
+      "verdict": "false_positive",
+      "note": "Python package initializer __init__.py marking vot.data as an importable package containing benchmarks, grounding_tasks.py, sft.py, and videoqa.py."
+    },
+    {
+      "category": "orphan_files",
+      "item": "spacejam/sled src/sync/queue.rs unreferenced",
+      "verdict": "correct",
+      "note": "Genuinely unreferenced dead Rust module: src/sync/mod.rs has '// pub(crate) mod queue;' commented out, so Queue<T> is never compiled or referenced anywhere."
+    },
+    {
+      "category": "orphan_files",
+      "item": "Leantime/leantime app/Views/Templates/components/forms/chip/option.blade.php unreferenced",
+      "verdict": "false_positive",
+      "note": "Laravel Blade anonymous UI component rendered dynamically via <x-global::forms.chip.option> tag resolution rather than static PHP imports."
+    },
+    {
+      "category": "orphan_files",
+      "item": "open-slide/open-slide packages/core/src/vite/routes/watchers.ts test-only",
+      "verdict": "false_positive",
+      "note": "Production Vite dev-server watcher helper imported and invoked as registerWatchers(server, ctx) in packages/core/src/vite/api-plugin.ts:13,30."
+    },
+    {
+      "category": "orphan_files",
+      "item": "MHSanaei/3x-ui internal/testpg/isolate.go test-only",
+      "verdict": "false_positive",
+      "note": "internal/testpg/isolate.go is an intentional shared Go test-helper package (package testpg, IsolatePackage) provisioning isolated PostgreSQL schemas exclusively for *_test.go suites."
+    },
+    {
+      "category": "orphan_files",
+      "item": "cddqssc/Caption-Trans lib/services/audio/audio_extractor.dart unreferenced",
+      "verdict": "correct",
+      "note": "lib/services/audio/audio_extractor.dart defines class AudioExtractor superseded by sibling media_to_wav_converter.dart, and repository-wide search finds zero references to AudioExtractor or audio_extractor.dart outside the file itself."
+    },
+    {
+      "category": "orphan_files",
+      "item": "mem0ai/mem0 mem0/vector_stores/weaviate.py test-only",
+      "verdict": "false_positive",
+      "note": "Dynamically loaded vector store plugin mapped as 'weaviate': 'mem0.vector_stores.weaviate.Weaviate' in mem0/utils/factory.py:198 via importlib.import_module."
+    },
+    {
+      "category": "orphan_files",
+      "item": "image-rs/imageproc src/proptest_utils.rs unreferenced",
+      "verdict": "false_positive",
+      "note": "src/proptest_utils.rs is explicitly declared in src/lib.rs line 18 under #[cfg(test)] mod proptest_utils; for shared proptest image strategies; the analyzer missed #[cfg(test)] Rust module declarations."
+    },
+    {
+      "category": "orphan_files",
+      "item": "octobercms/october modules/cms/classes/LayoutCode.php unreferenced",
+      "verdict": "false_positive",
+      "note": "modules/cms/classes/LayoutCode.php defines PSR-4 class Cms\\Classes\\LayoutCode referenced by modules/cms/classes/Layout.php line 87 (return LayoutCode::class;) as the base class for CMS layout PHP sections."
+    },
+    {
+      "category": "orphan_files",
+      "item": "bpmn-io/bpmn-js lib/features/snapping/index.js test-only",
+      "verdict": "false_positive",
+      "note": "lib/features/snapping/index.js is a core diagram-js DI module imported in production lib/Modeler.js line 37 (import SnappingModule from './features/snapping';); directory index.js resolution was missed."
+    },
+    {
+      "category": "orphan_files",
+      "item": "cloudnative-pg/cloudnative-pg tests/internal/asserts/secrets/secrets.go test-only",
+      "verdict": "false_positive",
+      "note": "Go test assertion package (package secrets) under tests/internal/asserts/secrets/ providing Ginkgo/Gomega helpers exclusively for integration tests."
+    },
+    {
+      "category": "orphan_files",
+      "item": "Davies-K/Taskez lib/widgets/DarkBackground/darkSplitBackground.dart unreferenced",
+      "verdict": "correct",
+      "note": "lib/widgets/DarkBackground/darkSplitBackground.dart is an 8-line stub StatelessWidget returning an empty Container() with zero references anywhere else in the repository."
+    },
+    {
+      "category": "orphan_files",
+      "item": "ScottSloan/Bili23-Downloader src/gui/component/log_list/item_delegate.py test-only",
+      "verdict": "false_positive",
+      "note": "Production PySide6 delegate LogListItemDelegate imported via relative import and instantiated in src/gui/component/log_list/list_view.py:8,24."
+    },
+    {
+      "category": "orphan_files",
+      "item": "Morganamilo/paru src/base.rs unreferenced",
+      "verdict": "correct",
+      "note": "Genuinely unreferenced dead Rust source file defining CustomPackages: neither src/lib.rs nor src/main.rs declares mod base, and Cargo.toml defines no target for it."
+    },
+    {
+      "category": "orphan_files",
+      "item": "aimeos/aimeos-laravel views/catalog/detail.blade.php unreferenced",
+      "verdict": "false_positive",
+      "note": "views/catalog/detail.blade.php is a Laravel package Blade view (@extends('shop::base')) registered via Laravel service-provider loadViewsFrom and rendered dynamically as shop::catalog.detail."
+    },
+    {
+      "category": "orphan_files",
+      "item": "pastelsky/bundlephobia languages/package-route.ts test-only",
+      "verdict": "correct",
+      "note": "Unwired route-parsing helper parsePackagePageRoute: production code imports languages/javascript and languages/registry directly, leaving only __tests__/language-foundation.test.ts calling it."
+    },
+    {
+      "category": "orphan_files",
+      "item": "netdata/netdata src/go/internal/promprofile/validation/chart_checks.go unreferenced",
+      "verdict": "false_positive",
+      "note": "Go package member in package promvalidation whose chartRef struct and validation helpers are used directly by sibling file chart_ownership.go:24 without imports."
+    },
+    {
+      "category": "orphan_files",
+      "item": "avdept/JellyBoxPlayer lib/src/presentation/widgets/desktop_dialog.dart unreferenced",
+      "verdict": "correct",
+      "note": "lib/src/presentation/widgets/desktop_dialog.dart defines DesktopDialog widget, but repository-wide search finds zero imports of desktop_dialog.dart or references to DesktopDialog outside the file itself."
+    },
+    {
+      "category": "orphan_files",
+      "item": "poljar/weechat-matrix matrix/utf.py test-only",
+      "verdict": "false_positive",
+      "note": "Production UTF-8 utility exporting utf8_decode, directly imported in main.py:98, matrix/completion.py:21, and matrix/config.py:34."
+    },
+    {
+      "category": "orphan_files",
+      "item": "farion1231/cc-switch src-tauri/src/proxy/tests_issue_7271.rs unreferenced",
+      "verdict": "false_positive",
+      "note": "Rust regression test file for Issue #7271 containing #[cfg(test)] mod tests and declared via mod tests_issue_7271 in src-tauri/src/proxy/mod.rs:49."
+    },
+    {
+      "category": "orphan_files",
+      "item": "solidtime-io/solidtime app/Http/Controllers/Web/Controller.php unreferenced",
+      "verdict": "false_positive",
+      "note": "Abstract PHP base controller App\\Http\\Controllers\\Web\\Controller extended without a use statement by same-namespace controllers such as DashboardController.php:10."
+    },
+    {
+      "category": "orphan_files",
+      "item": "zuiidea/antd-admin apps/docs/content/zh/templates/_meta.js unreferenced",
+      "verdict": "false_positive",
+      "note": "Nextra documentation navigation metadata file typed as import('nextra').MetaRecord, loaded automatically by Nextra's _meta.js directory convention."
+    },
+    {
+      "category": "orphan_files",
+      "item": "ethereum/go-ethereum internal/blocktest/test_hash.go test-only",
+      "verdict": "false_positive",
+      "note": "Go test helper defining testHasher and NewHasher inside internal/blocktest, purposefully isolated for tests to avoid trie import cycles."
+    },
+    {
+      "category": "orphan_files",
+      "item": "ubuntu/app-center packages/app_center/lib/apps/apps.dart test-only",
+      "verdict": "correct",
+      "note": "packages/app_center/lib/apps/apps.dart is an internal feature barrel re-exporting three app widgets in an application package, yet only packages/app_center/test/snap_page_test.dart imports it while production code imports files directly."
+    },
+    {
+      "category": "orphan_files",
+      "item": "fastapi/fastapi docs_src/pydantic_v1_in_v2/tutorial001.py unreferenced",
+      "verdict": "false_positive",
+      "note": "FastAPI documentation example snippet under docs_src/pydantic_v1_in_v2/ embedded into Markdown docs rather than imported by runtime application code."
+    },
+    {
+      "category": "orphan_files",
+      "item": "zed-industries/zed crates/agent/src/tools/evals/fixtures/extract_handle_command_output/before.rs unreferenced",
+      "verdict": "false_positive",
+      "note": "Agent evaluation test fixture under crates/agent/src/tools/evals/fixtures/ read as input data by eval tests rather than compiled as a Rust module."
+    },
+    {
+      "category": "orphan_files",
+      "item": "Sylius/Sylius src/Sylius/Component/Core/Model/OrderItemUnitInterface.php test-only",
+      "verdict": "false_positive",
+      "note": "Public Sylius PHP interface OrderItemUnitInterface implemented without a use import by same-namespace class OrderItemUnit in OrderItemUnit.php:23."
+    },
+    {
+      "category": "orphan_files",
+      "item": "unicity-sphere/sphere src/pages/SkillDetailPage.tsx unreferenced",
+      "verdict": "correct",
+      "note": "Genuinely unreferenced React page component with mock skills data: src/App.tsx never imports or routes to SkillDetailPage, and no other repository file references it."
+    },
+    {
+      "category": "orphan_files",
+      "item": "google/pprof internal/proftest/proftest.go test-only",
+      "verdict": "false_positive",
+      "note": "internal/proftest/proftest.go is an intentional shared Go test-helper package (package proftest, embedding testdata/large.cpu) providing profile fixtures imported exclusively by *_test.go suites."
+    },
+    {
+      "category": "orphan_files",
+      "item": "YuanDevTeam/OneXray pigeon/message.dart unreferenced",
+      "verdict": "false_positive",
+      "note": "Flutter Pigeon IDL schema annotated with @ConfigurePigeon(PigeonOptions(...)), invoked by the Pigeon code generator CLI to emit Dart, Kotlin, and Swift bindings."
+    },
+    {
+      "category": "orphan_files",
+      "item": "fal-ai/fal projects/fal/src/fal/toolkit/file/providers/s3.py test-only",
+      "verdict": "false_positive",
+      "note": "Public Python SDK storage provider S3Repository(FileRepository) in the published fal package, documented in fal/toolkit/file/file.py:159 for external SDK users."
+    },
+    {
+      "category": "orphan_files",
+      "item": "bottlerocket-os/bottlerocket packages/packages.rs unreferenced",
+      "verdict": "false_positive",
+      "note": "packages/packages.rs is an intentionally empty shared Cargo library stub explicitly referenced via path = \"../packages.rs\" in package manifests such as packages/settings-defaults/Cargo.toml so build.rs can run."
+    },
+    {
+      "category": "orphan_files",
+      "item": "FTXInfotech/laravel-adminpanel app/Exceptions/Handler.php unreferenced",
+      "verdict": "false_positive",
+      "note": "app/Exceptions/Handler.php is the standard Laravel global exception handler (App\\Exceptions\\Handler extends ExceptionHandler) bound into the service container by Laravel's bootstrap/app.php convention."
+    },
+    {
+      "category": "orphan_files",
+      "item": "DietrichGebert/ponytail hooks/band/board.ts test-only",
+      "verdict": "false_positive",
+      "note": "hooks/band/board.ts is actively imported by production hook modules hooks/band/register.tsx line 4 (import { boardHtml, tasksFrom } from './board') and hooks/band/metrics.ts line 3."
+    },
+    {
+      "category": "orphan_files",
+      "item": "lib/pq internal/pqtest/ztest.go test-only",
+      "verdict": "false_positive",
+      "note": "Go test helper file in package pqtest under internal/pqtest/ importing testing, strictly test-support infrastructure rather than production code."
+    },
+    {
+      "category": "orphan_files",
+      "item": "sass/dart-sass lib/src/js/legacy/value/string.dart unreferenced",
+      "verdict": "false_positive",
+      "note": "lib/src/js/legacy/value/string.dart is directly imported and re-exported by lib/src/js/legacy/value.dart lines 14 and 22 (import 'value/string.dart'; export 'value/string.dart';) and called via newNodeSassString(value)."
+    },
+    {
+      "category": "orphan_files",
+      "item": "pymc-devs/pymc pymc/gp/cov.py test-only",
+      "verdict": "false_positive",
+      "note": "Core public Python library module pymc.gp.cov defining Gaussian Process covariance functions and re-exported in pymc/gp/__init__.py for library users."
+    },
+    {
+      "category": "orphan_files",
+      "item": "superradcompany/microsandbox sdk/rust/lib/sandbox/control_pipe.rs unreferenced",
+      "verdict": "false_positive",
+      "note": "Rust test module declared via #[cfg(test)] mod control_pipe in sdk/rust/lib/sandbox/mod.rs:27-28, containing Windows named-pipe tests run under cargo test."
+    },
+    {
+      "category": "orphan_files",
+      "item": "anonaddy/anonaddy app/Mail/MailboxHeader.php test-only",
+      "verdict": "false_positive",
+      "note": "app/Mail/MailboxHeader.php defines App\\Mail\\MailboxHeader and is called in production mailers app/Mail/ForwardEmail.php, ReplyToEmail.php, and SendFromEmail.php via same-namespace MailboxHeader::format(...) without an explicit use statement."
+    },
+    {
+      "category": "orphan_files",
+      "item": "nexu-io/codex-slides skills/codex-slides/scripts/probe.mjs unreferenced",
+      "verdict": "false_positive",
+      "note": "Standalone executable Node.js script (#!/usr/bin/env node) in skills/codex-slides/scripts/ that probes the bundled codex-slides.mjs CLI directly."
+    },
+    {
+      "category": "orphan_files",
+      "item": "ollama/ollama internal/testutil/gguf/gguf.go test-only",
+      "verdict": "false_positive",
+      "note": "Go test utility package gguftest under internal/testutil/gguf/ providing GGUF test fixture builders exclusively for unit and integration tests."
+    },
+    {
+      "category": "orphan_files",
+      "item": "GitJournal/GitJournal lib/core/processors/text_visitor.dart test-only",
+      "verdict": "correct",
+      "note": "lib/core/processors/text_visitor.dart defines TextVisitor implementing md.NodeVisitor, but no sibling markdown processor imports it and repository search finds only test/processors/text_visitor_test.dart."
+    },
+    {
+      "category": "orphan_files",
+      "item": "github/spec-kit extensions/github/scripts/python/resolve_tasks.py unreferenced",
+      "verdict": "false_positive",
+      "note": "Standalone executable Python CLI script (#!/usr/bin/env python3) owned by the github extension to implement the speckit.github.taskstoissues workflow."
+    },
+    {
+      "category": "orphan_files",
+      "item": "vercel-labs/agent-browser cli/src/native/flow/memory.rs unreferenced",
+      "verdict": "false_positive",
+      "note": "Rust in-memory test sender declared via #[cfg(test)] mod memory in cli/src/native/flow/mod.rs, providing Scripted mock responses for flow unit tests."
+    },
+    {
+      "category": "orphan_files",
+      "item": "koel/koel resources/lang/es/auth.php unreferenced",
+      "verdict": "false_positive",
+      "note": "Laravel Spanish authentication translation file under resources/lang/es/auth.php, loaded dynamically at runtime by Laravel's translator."
+    },
+    {
+      "category": "orphan_files",
+      "item": "evolus/pencil app/views/collections/ShowHiddenCollectionDialog.js unreferenced",
+      "verdict": "correct",
+      "note": "Genuinely unreferenced legacy dialog script: app/app.xhtml loads active collection dialogs via <script> tags on lines 251-256 without ShowHiddenCollectionDialog.js, and nothing references it."
+    },
+    {
+      "category": "orphan_files",
+      "item": "alibaba/open-code-review acp/internal/testutil/stub.go test-only",
+      "verdict": "false_positive",
+      "note": "Go test helper in package testutil under acp/internal/testutil/ importing testing to build and install a cross-platform OCR stub for ACP tests."
+    },
+    {
+      "category": "orphan_files",
+      "item": "Tencent/mxflutter lib/src/widgets/src/packages/flutter/src/material/pickers/date_picker_header.dart unreferenced",
+      "verdict": "correct",
+      "note": "lib/src/widgets/src/packages/flutter/src/material/pickers/date_picker_header.dart defines registerDatePickerHeaderSeries(), but material.dart does not import it and repository search finds zero references outside this file."
+    },
+    {
+      "category": "orphan_files",
+      "item": "odysseus-dev/odysseus src/tools/__init__.py test-only",
+      "verdict": "false_positive",
+      "note": "src/tools/__init__.py is the Python package initializer for src.tools whose submodules (system, cookbook, search) are imported and re-exported in production facade src/tool_implementations.py."
+    },
+    {
+      "category": "orphan_files",
+      "item": "clojure-rs/ClojureRS src/protocols/ipersistent_list.rs unreferenced",
+      "verdict": "correct",
+      "note": "Genuinely unreferenced dead Rust file: src/protocols.rs declares ipersistent_map, ifn, imeta, and iobj but omits ipersistent_list, whose body duplicates IPersistentMap."
+    },
+    {
+      "category": "orphan_files",
+      "item": "pterodactyl/panel app/Repositories/Eloquent/PermissionRepository.php unreferenced",
+      "verdict": "correct",
+      "note": "Genuinely unreferenced unimplemented stub class whose model() throws 'This functionality is not implemented.', absent from RepositoryServiceProvider.php and unused across the repo."
+    },
+    {
+      "category": "orphan_files",
+      "item": "Fission-AI/OpenSpec src/commands/show.ts test-only",
+      "verdict": "false_positive",
+      "note": "Production CLI command ShowCommand dynamically imported via await import('../commands/show.js') and executed in src/cli/index.ts:691-693."
+    },
+    {
+      "category": "orphan_files",
+      "item": "failsafe-security/artex internal/englishguard/guard.go unreferenced",
+      "verdict": "false_positive",
+      "note": "internal/englishguard/guard.go provides the English-only repository source check whose sole consumer is same-package internal/englishguard/guard_test.go (TestRepositorySourceIsEnglish); Go same-package linkage was missed."
+    },
+    {
+      "category": "orphan_files",
+      "item": "gskinnerTeam/flutter-wonderous-app lib/_tools/artifact_download_helper.dart unreferenced",
+      "verdict": "correct",
+      "note": "lib/_tools/artifact_download_helper.dart defines StatefulWidget ArtifactDownloadHelper with no main() entry point, is not imported by lib/main.dart, and repository search finds zero references outside this file."
+    },
+    {
+      "category": "orphan_files",
+      "item": "angr/angr angr/procedures/posix/sleep.py unreferenced",
+      "verdict": "false_positive",
+      "note": "SimProcedure subclass sleep dynamically discovered and registered at runtime by autoimport.auto_import_packages('angr.procedures', ...) in angr/procedures/procedure_dict.py:17."
+    },
+    {
+      "category": "orphan_files",
+      "item": "apollographql/router apollo-router/src/plugins/test/subgraph_ext.rs test-only",
+      "verdict": "false_positive",
+      "note": "Rust test extension module under apollo-router/src/plugins/test/ providing RequestTestExt and ResponseTestExt subgraph helpers for router tests."
+    },
+    {
+      "category": "orphan_files",
+      "item": "WINBIGFOX/TimeScribe lang/he/region.php unreferenced",
+      "verdict": "false_positive",
+      "note": "Laravel Hebrew region localization dictionary under lang/he/region.php, loaded dynamically by Laravel's translation subsystem."
+    },
+    {
+      "category": "orphan_files",
+      "item": "webdriverio/webdriverio e2e/session/helpers.ts test-only",
+      "verdict": "false_positive",
+      "note": "End-to-end test helper module under e2e/session/ exporting FIXTURES paths and wdio.js child-process runners exclusively for E2E test suites."
+    },
+    {
+      "category": "orphan_files",
+      "item": "multica-ai/multica server/internal/testutil/pi_cleanup_other.go test-only",
+      "verdict": "false_positive",
+      "note": "Platform-guarded Go test utility with //go:build !linux && !darwin in server/internal/testutil/ providing a no-op RunPiCleanupFixture stub for non-Unix test builds."
+    },
+    {
+      "category": "orphan_files",
+      "item": "Canardoux/flutter_sound td/taudio_web.dart unreferenced",
+      "verdict": "false_positive",
+      "note": "td/taudio_web.dart is referenced via Dart conditional import in td/taudio_buffer.dart line 27 (if (dart.library.html) '../src/taudio_web.dart') and td/taudio_source.dart; Dart conditional imports were missed."
+    },
+    {
+      "category": "orphan_files",
+      "item": "666ghj/MiroFish backend/app/utils/__init__.py test-only",
+      "verdict": "false_positive",
+      "note": "Python package initializer for app.utils executed whenever production services like graph_builder.py and ontology_generator.py import ..utils.llm_client or ..utils.locale."
+    },
+    {
+      "category": "orphan_files",
+      "item": "LLukas22/Jellyswarrm crates/jellyswarrm-proxy/src/http_tests/pipeline/regressions/web_client/routes.rs unreferenced",
+      "verdict": "false_positive",
+      "note": "Rust HTTP regression test module under src/http_tests/pipeline/regressions/web_client/ declared via mod routes in web_client/mod.rs for Jellyfin Web route tests."
+    },
+    {
+      "category": "orphan_files",
+      "item": "coollabsio/coolify resources/views/livewire/project/service/database-backups.blade.php unreferenced",
+      "verdict": "false_positive",
+      "note": "resources/views/livewire/project/service/database-backups.blade.php is a Laravel Livewire Blade view auto-resolved by Livewire convention from the matching Livewire component render() call."
+    },
+    {
+      "category": "orphan_files",
+      "item": "ChatGPTNextWeb/NextChat public/serviceWorkerRegister.js unreferenced",
+      "verdict": "false_positive",
+      "note": "Static browser script in Next.js public/ directory loaded directly via <script src=\"/serviceWorkerRegister.js\" defer></script> in app/layout.tsx:50."
+    },
+    {
+      "category": "orphan_files",
+      "item": "smallstep/certificates test/integration/scep/internal/x509/verify.go test-only",
+      "verdict": "false_positive",
+      "note": "Go integration test helper package legacyx509 under test/integration/scep/internal/x509/, strictly test-support code rather than production code."
+    },
+    {
+      "category": "orphan_files",
       "item": "memex-lab/memex lib/agent/context/user_knowledge_context_service.dart test-only",
       "verdict": "false_positive",
       "note": "lib/agent/context/user_knowledge_context_service.dart is directly imported in production module lib/agent/context/character_context_assembler.dart line 4 via package:memex/agent/context/user_knowledge_context_service.dart."
+    },
+    {
+      "category": "orphan_files",
+      "item": "spyder-ide/spyder spyder/plugins/findinfiles/widgets/search_thread.py test-only",
+      "verdict": "false_positive",
+      "note": "Production Qt SearchThread worker class directly imported and managed by spyder/plugins/findinfiles/widgets/main_widget.py:32,598-620."
+    },
+    {
+      "category": "orphan_files",
+      "item": "openinterpreter/openinterpreter codex-rs/external-agent-migration/src/service_tests/general.rs test-only",
+      "verdict": "false_positive",
+      "note": "Rust test module aggregator under src/service_tests/ wiring config_import, detection, and repo_import test submodules via #[path] attributes."
+    },
+    {
+      "category": "orphan_files",
+      "item": "investbrainapp/investbrain resources/views/components/ui/confirmation-modal.blade.php unreferenced",
+      "verdict": "false_positive",
+      "note": "resources/views/components/ui/confirmation-modal.blade.php is a Laravel anonymous Blade UI component (@props(['key' => 'confirmation'])) auto-discovered by Blade and rendered via <x-ui.confirmation-modal> tags."
+    },
+    {
+      "category": "orphan_files",
+      "item": "ntegrals/openbrowser packages/core/src/bridge/mcp-types.ts unreferenced",
+      "verdict": "correct",
+      "note": "Genuinely unreferenced experimental MCP types file: packages/core/package.json only exports ./src/index.ts, neither bridge/index.ts nor src/index.ts exports mcp-types, and zero files reference MCPServerOptions."
+    },
+    {
+      "category": "orphan_files",
+      "item": "gtsteffaniak/filebrowser backend/internal/testutil/ffmpeg.go test-only",
+      "verdict": "false_positive",
+      "note": "Go test helper in package testutil under backend/internal/testutil/ defining SkipIfNoFFmpeg(t *testing.T) exclusively for skipping tests when ffmpeg is absent."
+    },
+    {
+      "category": "orphan_files",
+      "item": "firebase/flutterfire packages/cloud_firestore/cloud_firestore_platform_interface/lib/src/method_channel/utils/maps.dart unreferenced",
+      "verdict": "correct",
+      "note": "Genuinely unreferenced private Dart helper under lib/src/ defining asStringKeyedMap: not exported by cloud_firestore_platform_interface.dart and never imported anywhere in the repo."
+    },
+    {
+      "category": "orphan_files",
+      "item": "gcovr/gcovr src/gcovr/formats/gcov/parser/text.py unreferenced",
+      "verdict": "false_positive",
+      "note": "src/gcovr/formats/gcov/parser/text.py is the core 1,136-line .gcov text format parser imported in src/gcovr/formats/gcov/read.py line 52 via multi-line relative import from .parser import ... text."
+    },
+    {
+      "category": "orphan_files",
+      "item": "alloy-rs/core crates/sol-macro/doctests/types.rs unreferenced",
+      "verdict": "false_positive",
+      "note": "crates/sol-macro/doctests/types.rs is an integration doctest fixture (#[test] fn types()) included via mod types; in crates/sol-types/tests/doctests.rs as part of the cross-crate sol-macro doctest harness."
+    },
+    {
+      "category": "orphan_files",
+      "item": "firefly-iii/firefly-iii app/Transformers/WebhookTransformer.php unreferenced",
+      "verdict": "false_positive",
+      "note": "app/Transformers/WebhookTransformer.php defines FireflyIII\\Transformers\\WebhookTransformer and is actively imported and resolved via app(WebhookTransformer::class) in Webhook ShowController, StoreController, and UpdateController."
+    },
+    {
+      "category": "orphan_files",
+      "item": "LING71671/Open-ClaudeCode src/hooks/notifs/useNpmDeprecationNotification.tsx unreferenced",
+      "verdict": "correct",
+      "note": "src/hooks/notifs/useNpmDeprecationNotification.tsx exports useNpmDeprecationNotification, but repository-wide search finds zero references to useNpmDeprecationNotification anywhere outside this file."
+    },
+    {
+      "category": "orphan_files",
+      "item": "ThreeDotsLabs/watermill internal/publisher/retry.go test-only",
+      "verdict": "correct",
+      "note": "internal/publisher/retry.go defines production RetryPublisher wrapper in package publisher, but repository search confirms only internal/publisher/retry_test.go imports watermill/internal/publisher with no production caller."
+    },
+    {
+      "category": "orphan_files",
+      "item": "OpenStrap/edge lib/data/restore_classification.dart test-only",
+      "verdict": "correct",
+      "note": "Unwired Dart data policy table defining RestoreClass and kRestoreClassification under lib/data/ that is never imported by any production lib/ code, only asserted in two test/ files."
+    },
+    {
+      "category": "orphan_files",
+      "item": "falconry/falcon falcon/bench/dj/hello/__init__.py unreferenced",
+      "verdict": "false_positive",
+      "note": "Empty Python package marker __init__.py required for the Django benchmark app package falcon.bench.dj.hello containing admin.py, apps.py, models.py, and views.py."
+    },
+    {
+      "category": "orphan_files",
+      "item": "storytold/effectcraft crates/psd/src/counters.rs test-only",
+      "verdict": "false_positive",
+      "note": "Rust test-only diagnostics module declared via #[cfg(test)] pub(crate) mod counters in crates/psd/src/lib.rs:68-70 with thread-local counters for optimization tests."
+    },
+    {
+      "category": "orphan_files",
+      "item": "SolidInvoice/SolidInvoice src/SaasBundle/Onboarding/Step/FeedbackStep.php test-only",
+      "verdict": "false_positive",
+      "note": "Symfony DI tagged onboarding step FeedbackStep annotated with #[AsTaggedItem(priority: 55)] and extending AbstractOnboardingEmailStep, auto-collected by Symfony's service container."
     }
   ]
 }
