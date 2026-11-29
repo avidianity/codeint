@@ -39,13 +39,21 @@ import type {
   PluginTestResult,
   RatchetUpdateReport,
   SchemaReport,
+  OversizedFileFinding,
+  SourceSetChanges,
   SourceSetReport,
   StateCheckReport,
   StateCheckResult,
   StateCheckViolation,
   TraceReport,
   TrendReport,
+  TrendRow,
 } from "codeint";
+
+function verifyFileSizeChanges(changes: SourceSetChanges, row: TrendRow): number[] {
+  const oversized: OversizedFileFinding | undefined = changes.file_size?.new[0];
+  return [oversized ? oversized.source_lines - oversized.excess_lines : 0, row.file_size ?? 0];
+}
 
 function verifySourceSetMetrics(prod: SourceSetReport, deps: DependenciesSection): number[] {
   const custom = prod["custom_metric"] as ExternalMetricSection | undefined;
@@ -60,6 +68,9 @@ function verifySourceSetMetrics(prod: SourceSetReport, deps: DependenciesSection
     prod.orphan_files ? prod.orphan_files.ratio : 0,
     prod.test_gap ? prod.test_gap.ratio : 0,
     prod.hazards ? prod.hazards.ratio : 0,
+    prod.file_size ? prod.file_size.excess_lines + prod.file_size.max_source_lines : 0,
+    prod.file_size?.findings[0]?.excess_lines ?? 0,
+    prod.packages?.[0]?.file_size?.excess_lines ?? 0,
     custom ? custom.numerator : 0,
     deps.unused_dependencies.ratio,
     deps.unlisted_dependencies.ratio,
@@ -184,4 +195,4 @@ async function verifyExtendedTypes(): Promise<void> {
   ];
 }
 
-void [verifySourceSetMetrics, verifyCoreTypes, verifyExtendedTypes];
+void [verifySourceSetMetrics, verifyFileSizeChanges, verifyCoreTypes, verifyExtendedTypes];

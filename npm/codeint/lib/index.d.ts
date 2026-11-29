@@ -320,6 +320,26 @@ export interface OrphanFilesSection {
   baselined_findings?: number;
 }
 
+export interface OversizedFileFinding {
+  id: string;
+  path: string;
+  source_lines: number;
+  excess_lines: number;
+  owners?: string[];
+}
+
+export interface FileSizeSection {
+  ratio: number;
+  metric_version: number;
+  reference_range?: ReferenceRangeEntry;
+  max_source_lines: number;
+  excess_lines: number;
+  source_lines: number;
+  findings: OversizedFileFinding[];
+  findings_left_out?: number;
+  baselined_findings?: number;
+}
+
 export interface TestGapFinding {
   id: string;
   path: string;
@@ -413,6 +433,12 @@ export interface PackageTestGap {
   total_function_mass: number;
 }
 
+export interface PackageFileSize {
+  ratio: number;
+  excess_lines: number;
+  source_lines: number;
+}
+
 export interface PackageHazards {
   ratio: number;
   hazard_lines: number;
@@ -430,6 +456,7 @@ export interface PackageSection {
   verbosity: PackageVerbosity;
   import_cycles?: PackageImportCycles;
   test_gap?: PackageTestGap;
+  file_size?: PackageFileSize;
   hazards?: PackageHazards;
 }
 
@@ -444,6 +471,7 @@ export interface SourceSetReport {
   boundaries?: BoundariesSection;
   orphan_files?: OrphanFilesSection;
   test_gap?: TestGapSection;
+  file_size?: FileSizeSection;
   hazards?: HazardsSection;
   packages?: PackageSection[];
   [customMetric: string]:
@@ -456,6 +484,7 @@ export interface SourceSetReport {
     | BoundariesSection
     | OrphanFilesSection
     | TestGapSection
+    | FileSizeSection
     | HazardsSection
     | PackageSection[]
     | ExternalMetricSection
@@ -616,6 +645,7 @@ export interface SourceSetChanges {
   import_cycles?: MetricChanges<ImportCycleFinding>;
   boundaries?: MetricChanges<BoundaryFinding>;
   orphan_files?: MetricChanges<OrphanFileFinding>;
+  file_size?: MetricChanges<OversizedFileFinding>;
   hazards?: MetricChanges<HazardLineFinding>;
   [customMetric: string]:
     | MetricChanges<ErodedFunctionFinding>
@@ -625,6 +655,7 @@ export interface SourceSetChanges {
     | MetricChanges<ImportCycleFinding>
     | MetricChanges<BoundaryFinding>
     | MetricChanges<OrphanFileFinding>
+    | MetricChanges<OversizedFileFinding>
     | MetricChanges<HazardLineFinding>
     | ExternalMetricChanges
     | undefined;
@@ -702,6 +733,7 @@ export interface TrendRow {
   duplication: number;
   verbosity: number;
   import_cycles?: number;
+  file_size?: number;
   hazards?: number;
   [customMetric: string]: string | number | undefined;
 }
