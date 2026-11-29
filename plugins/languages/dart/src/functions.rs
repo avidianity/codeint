@@ -843,10 +843,11 @@ fn is_type_arg_token(tok: &DartToken) -> bool {
     match tok.kind {
         DartKind::Ident => true,
         DartKind::Keyword => {
-            matches!(
-                tok.text.as_str(),
-                "dynamic" | "void" | "Function" | "required" | "covariant" | "extends"
-            ) || is_ident_or_contextual_kw(tok)
+            !is_kw(tok, "when")
+                && (matches!(
+                    tok.text.as_str(),
+                    "dynamic" | "void" | "Function" | "required" | "covariant" | "extends"
+                ) || is_ident_or_contextual_kw(tok))
         }
         DartKind::Punct => matches!(tok.text.as_str(), "." | "," | "?" | "[" | "]"),
         DartKind::StringLit | DartKind::NumberLit => false,
@@ -907,7 +908,7 @@ fn is_ternary_operator(
     if ctx.in_pattern[q_idx]
         || ctx.in_type_args[q_idx]
         || is_prefix_question_mark(tokens, q_idx)
-        || tokens.get(q_idx + 1).is_some_and(is_non_ternary_follower)
+        || is_non_ternary_follower(tokens, q_idx)
     {
         return false;
     }
@@ -935,7 +936,15 @@ fn is_prefix_question_mark(tokens: &[DartToken], q_idx: usize) -> bool {
         })
 }
 
-fn is_non_ternary_follower(tok: &DartToken) -> bool {
+fn is_non_ternary_follower(tokens: &[DartToken], q_idx: usize) -> bool {
+    let Some(tok) = tokens.get(q_idx + 1) else {
+        return false;
+    };
+    if is_kw(tok, "Function") {
+        return tokens
+            .get(q_idx + 2)
+            .is_some_and(|after| matches!(after.text.as_str(), "(" | "<"));
+    }
     tok.kind == DartKind::Punct
         && matches!(
             tok.text.as_str(),

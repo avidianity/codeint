@@ -1088,6 +1088,19 @@ int classify(Mode m) => switch (m) {
             "int pickWhen(int when, bool flag) => flag ? when : 0;\n",
             &[(Some("pickWhen"), 1, 1)],
         ),
+        (
+            "lib/ternary_nullable_fn_types.dart",
+            "\
+bool isListFn(bool outer, Object x) => outer ? x is List<int?>? Function() : false;
+Type pickFnType(int a, int b) => a < b ? Function : Object;
+",
+            &[(Some("isListFn"), 1, 1), (Some("pickFnType"), 1, 1)],
+        ),
+        (
+            "lib/switch_expr_rel_guard.dart",
+            "int relGuard(int x, int limit, int b, int c, bool d) => switch (x) { < limit when b > (c) && d => 1, _ => 0 };\n",
+            &[(Some("relGuard"), 2, 2)],
+        ),
     ];
     for &(path, src, expected) in cases {
         let model = lower(path, src).unwrap();
@@ -1099,23 +1112,44 @@ int classify(Mode m) => switch (m) {
         assert_eq!(actual, expected, "mismatch in {path}");
     }
 
-    let nullable_is_arrow_src = "\
+    type ExpectedSpanMetrics<'a> = (Option<&'a str>, u32, u32, u32);
+    let span_cases: &[(&str, &str, &[ExpectedSpanMetrics<'_>])] = &[
+        (
+            "lib/nullable_is_in_ternary_arrow.dart",
+            "\
 bool Function(Object?, bool) pick(bool outer) {
   return outer ? (Object? x, bool y) => x is int? && y : (Object? x, bool y) => false;
 }
-";
-    let model = lower(
-        "lib/nullable_is_in_ternary_arrow.dart",
-        nullable_is_arrow_src,
-    )
-    .unwrap();
-    let actual: Vec<(Option<&str>, u32, u32, u32)> = model
-        .functions
-        .iter()
-        .map(|f| (f.name.as_deref(), f.line, f.end_line, f.decision_points))
-        .collect();
-    assert_eq!(
-        actual,
-        vec![(Some("pick"), 1, 3, 1), (None, 2, 2, 1), (None, 2, 2, 0),]
-    );
+",
+            &[(Some("pick"), 1, 3, 1), (None, 2, 2, 1), (None, 2, 2, 0)],
+        ),
+        (
+            "lib/nullable_is_fn_in_ternary_arrow.dart",
+            "\
+bool Function(bool) pickIsFn(bool outer, Object x) => outer ? (bool a) => x is int? Function() : (bool a) => false;
+bool Function(bool) pickIsListFn(bool outer, Object x) => outer ? (bool a) => x is List<int?>? Function() : (bool a) => false;
+bool Function(bool) pickIsGenericFn(bool outer, Object x) => outer ? (bool a) => x is int? Function<T>(T) : (bool a) => false;
+",
+            &[
+                (Some("pickIsFn"), 1, 1, 1),
+                (None, 1, 1, 0),
+                (None, 1, 1, 0),
+                (Some("pickIsListFn"), 2, 2, 1),
+                (None, 2, 2, 0),
+                (None, 2, 2, 0),
+                (Some("pickIsGenericFn"), 3, 3, 1),
+                (None, 3, 3, 0),
+                (None, 3, 3, 0),
+            ],
+        ),
+    ];
+    for &(path, src, expected) in span_cases {
+        let model = lower(path, src).unwrap();
+        let actual: Vec<ExpectedSpanMetrics<'_>> = model
+            .functions
+            .iter()
+            .map(|f| (f.name.as_deref(), f.line, f.end_line, f.decision_points))
+            .collect();
+        assert_eq!(actual, expected, "mismatch in {path}");
+    }
 }
