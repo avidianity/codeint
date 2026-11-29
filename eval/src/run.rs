@@ -262,7 +262,8 @@ fn measure_repository(
         &lowered,
     )?;
     if entry.panel.is_none() {
-        population.add_repository(
+        record_audit_population(
+            population,
             &entry.language,
             &entry.name,
             &entry.commit,
@@ -271,6 +272,19 @@ fn measure_repository(
         );
     }
     Ok(())
+}
+
+fn record_audit_population(
+    population: &mut AuditPopulation,
+    language: &str,
+    repository: &str,
+    commit: &str,
+    report: &Value,
+    lowered: &[LoweredFile],
+) {
+    if let Some(section) = language_section(report, language) {
+        population.add_repository(language, repository, commit, section, lowered);
+    }
 }
 
 fn language_section<'report>(report: &'report Value, language: &str) -> Option<&'report Value> {
@@ -530,3 +544,6 @@ fn write_outputs(output_dir: &Path, summary: &EvaluationSummary) -> Result<(), E
     let markdown_path = output_dir.join(MARKDOWN_FILE);
     std::fs::write(&markdown_path, render_markdown(summary)).map_err(io_error(&markdown_path))
 }
+
+#[cfg(test)]
+mod tests;

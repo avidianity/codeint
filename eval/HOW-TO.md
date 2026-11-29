@@ -130,8 +130,8 @@ Each function is `[first line, last line, decision points]`.
 ```
 
 - Each `verdict` is `correct` or `false_positive`.
-  Verdict ingestion rejects any verdict whose `note` is empty or has fewer than 12 non-whitespace characters.
-  It also rejects mass-duplicated boilerplate notes within a category (case- and whitespace-normalized): more than 4 identical notes, or 3 or more identical notes exceeding 25% of a category with at least 4 verdicts.
+  Verdict ingestion rejects duplicate `(category, item)` keys and any verdict whose `note` is empty or has fewer than 12 non-whitespace characters.
+  It also rejects mass-duplicated boilerplate notes within a category (case- and whitespace-normalized): more than 4 identical notes, 3 or more identical notes exceeding 25% of a category with at least 3 verdicts, or fewer than 75% distinct notes in a category with at least 4 verdicts.
   The report counts, per category, the sampled items, the reviewed items, the false positives, and the rate over the reviewed items.
   A verdict whose item is no longer in the sample is ignored, and a sampled item without a verdict counts as not reviewed.
 

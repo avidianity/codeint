@@ -42,6 +42,13 @@ fn a_percentage_at_or_above_the_bar_displays_its_value() {
 }
 
 #[test]
+fn precision_percent_renders_dash_when_legacy_actual_is_missing() {
+    let legacy: RecallCount =
+        serde_json::from_str(r#"{"matched":448532,"total":448532}"#).expect("legacy recall count");
+    assert_eq!(precision_percent(&legacy), "-");
+}
+
+#[test]
 fn recall_cells_render_recall_and_precision_side_by_side() {
     let recall = LanguageRecall {
         files_compared: 2,

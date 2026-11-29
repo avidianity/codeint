@@ -27,7 +27,14 @@ impl RecallCount {
         self.matched as f64 / self.total as f64
     }
 
+    pub fn has_actual(&self) -> bool {
+        self.actual > 0 || self.matched == 0
+    }
+
     pub fn precision(&self) -> f64 {
+        if !self.has_actual() {
+            return 0.0;
+        }
         if self.actual == 0 {
             return 1.0;
         }
@@ -82,7 +89,11 @@ impl LanguageRecall {
         self.unexpected_unparsable_files.is_empty()
             && [&self.functions, &self.decision_points, &self.imports]
                 .iter()
-                .all(|count| count.recall() >= RECALL_BAR && count.precision() >= PRECISION_BAR)
+                .all(|count| {
+                    count.has_actual()
+                        && count.recall() >= RECALL_BAR
+                        && count.precision() >= PRECISION_BAR
+                })
     }
 
     pub(crate) fn compare(oracle: &[OracleFile], lowered: &[LoweredFile]) -> LanguageRecall {

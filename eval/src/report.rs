@@ -48,6 +48,9 @@ fn recall_percent(count: &RecallCount) -> String {
 }
 
 fn precision_percent(count: &RecallCount) -> String {
+    if !count.has_actual() {
+        return "-".to_owned();
+    }
     format_percent(count.matched, count.actual)
 }
 

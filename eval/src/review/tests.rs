@@ -161,3 +161,73 @@ fn load_verdicts_accepts_varied_concrete_notes() {
     let loaded = load_verdicts(&path).expect("concrete notes should pass");
     assert_eq!(loaded.verdicts.len(), 5);
 }
+
+fn noted_verdict(category: AuditCategory, item: &str, judgement: Judgement, note: &str) -> Verdict {
+    Verdict {
+        category,
+        item: item.to_owned(),
+        verdict: judgement,
+        note: note.to_owned(),
+    }
+}
+
+fn assert_verdicts_rejected(verdicts: Vec<Verdict>, reason: &str) {
+    let (_dir, path) = write_verdict_file(verdicts);
+    let error = load_verdicts(&path).expect_err(reason);
+    assert!(matches!(error, EvaluationError::Manifest { .. }));
+}
+
+#[test]
+fn load_verdicts_rejects_duplicate_category_item_keys() {
+    assert_verdicts_rejected(
+        vec![
+            noted_verdict(
+                AuditCategory::FlaggedLines,
+                "owner/repo src/a.py:1 rule",
+                Judgement::Correct,
+                "Confirmed redundant else after early return in handler.",
+            ),
+            noted_verdict(
+                AuditCategory::FlaggedLines,
+                "owner/repo src/a.py:1 rule",
+                Judgement::Correct,
+                "Duplicate entry added to pad the category denominator.",
+            ),
+        ],
+        "duplicate category+item key must fail",
+    );
+}
+
+#[test]
+fn load_verdicts_rejects_three_of_three_identical_notes() {
+    let repeated = "Generic framework entrypoint not modeled statically.";
+    let verdicts = (0..3)
+        .map(|index| {
+            noted_verdict(
+                AuditCategory::OrphanFiles,
+                &format!("owner/repo src/f{index}.py unreferenced"),
+                Judgement::FalsePositive,
+                repeated,
+            )
+        })
+        .collect();
+    assert_verdicts_rejected(verdicts, "3 of 3 identical notes must fail");
+}
+
+#[test]
+fn load_verdicts_rejects_low_unique_note_diversity_across_repeated_templates() {
+    let verdicts = (0..100)
+        .map(|index| {
+            let template = index / 4;
+            noted_verdict(
+                AuditCategory::SourceSets,
+                &format!("owner/repo src/f{index:03}.py production"),
+                Judgement::Correct,
+                &format!(
+                    "Template boilerplate explanation number {template:02} for production source."
+                ),
+            )
+        })
+        .collect();
+    assert_verdicts_rejected(verdicts, "25 templates repeated 4 times each must fail");
+}

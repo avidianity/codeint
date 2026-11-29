@@ -293,4 +293,11 @@ fn legacy_recall_count_json_without_actual_field_deserializes() {
             actual: 0,
         }
     );
+    assert!(!parsed.has_actual());
+    assert_eq!(parsed.precision(), 0.0);
+    let recall = LanguageRecall {
+        functions: parsed,
+        ..LanguageRecall::default()
+    };
+    assert!(!recall.meets_bar());
 }
