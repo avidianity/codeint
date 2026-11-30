@@ -415,6 +415,7 @@ pub enum AgentCommand {
 #[derive(Debug, Clone, PartialEq)]
 pub enum PluginCommand {
     Test {
+        plugin_host: PluginHostConfig,
         path: PathBuf,
         kind: PluginKind,
         sources: Vec<PathBuf>,

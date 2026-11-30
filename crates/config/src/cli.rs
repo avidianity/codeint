@@ -34,6 +34,8 @@ const TEST_CA_CERT_VARIABLE: &str = "CODEINT_TEST_CA_CERT";
 const PLUGIN_MAX_DOWNLOAD_MB_VARIABLE: &str = "CODEINT_PLUGIN_MAX_DOWNLOAD_MB";
 const RELEASE_BASE_URL_VARIABLE: &str = "CODEINT_RELEASE_BASE_URL";
 const PLUGIN_CACHE_SUBDIR: &str = "plugins";
+const COMPILED_PLUGIN_CACHE_SUBDIR: &str = "plugins-compiled";
+const NO_COMPILED_PLUGIN_CACHE_VARIABLE: &str = "CODEINT_NO_PLUGIN_COMPILE_CACHE";
 const BYTES_PER_MIB: u64 = 1024 * 1024;
 
 pub fn read_invocation() -> Result<Invocation, ConfigError> {
@@ -179,7 +181,7 @@ fn build_management_command(
     match arguments {
         CommandArguments::Agent { command } => build_agent_command(current_folder, command),
         CommandArguments::Ratchet { command } => build_ratchet_command(current_folder, command),
-        CommandArguments::Plugin { command } => Ok(build_plugin_command(current_folder, command)),
+        CommandArguments::Plugin { command } => build_plugin_command(current_folder, command),
         CommandArguments::Baseline { command } => build_baseline_command(current_folder, command),
         CommandArguments::State { command } => build_state_command(current_folder, command),
         CommandArguments::Check { .. }
@@ -299,7 +301,10 @@ fn build_agent_command(
     }
 }
 
-fn build_plugin_command(current_folder: &Path, arguments: PluginSubcommandArguments) -> Command {
+fn build_plugin_command(
+    current_folder: &Path,
+    arguments: PluginSubcommandArguments,
+) -> Result<Command, ConfigError> {
     match arguments {
         PluginSubcommandArguments::Test {
             path,
@@ -309,7 +314,8 @@ fn build_plugin_command(current_folder: &Path, arguments: PluginSubcommandArgume
             format,
         } => {
             let defaults = PluginLimits::default();
-            Command::Plugin(PluginCommand::Test {
+            Ok(Command::Plugin(PluginCommand::Test {
+                plugin_host: plugin_host_config_of_this_process(current_folder)?,
                 path: current_folder.join(path),
                 kind,
                 sources: sources
@@ -321,7 +327,7 @@ fn build_plugin_command(current_folder: &Path, arguments: PluginSubcommandArgume
                     timeout_ms: plugin_limits.timeout_ms.unwrap_or(defaults.timeout_ms),
                 },
                 format,
-            })
+            }))
         }
     }
 }
@@ -586,8 +592,11 @@ fn result_cache_folder_of_this_process(current_folder: &Path) -> Option<PathBuf>
 fn plugin_host_config_of_this_process(
     current_folder: &Path,
 ) -> Result<PluginHostConfig, ConfigError> {
-    let cache_dir = result_cache_folder_of_this_process(current_folder)
+    let result_cache = result_cache_folder_of_this_process(current_folder);
+    let cache_dir = result_cache
+        .as_ref()
         .map(|dir| dir.join(PLUGIN_CACHE_SUBDIR));
+    let compiled_plugin_cache = compiled_plugin_cache_folder(result_cache.as_deref(), read_env_var);
     let ca_cert = std::env::var_os(TEST_CA_CERT_VARIABLE)
         .filter(|value| !value.is_empty())
         .map(|value| current_folder.join(value));
@@ -597,8 +606,19 @@ fn plugin_host_config_of_this_process(
         ca_cert,
         download_timeout_seconds: DEFAULT_PLUGIN_DOWNLOAD_TIMEOUT_SECONDS,
         max_download_bytes,
-        compiled_plugin_cache: None,
+        compiled_plugin_cache,
     })
+}
+
+fn compiled_plugin_cache_folder(
+    result_cache: Option<&Path>,
+    lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Option<PathBuf> {
+    if lookup(NO_COMPILED_PLUGIN_CACHE_VARIABLE).is_some_and(|value| !value.is_empty()) {
+        return None;
+    }
+    let folder = std::path::absolute(result_cache?).ok()?;
+    Some(folder.join(COMPILED_PLUGIN_CACHE_SUBDIR))
 }
 
 fn parse_plugin_max_download_bytes(

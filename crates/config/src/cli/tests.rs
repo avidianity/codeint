@@ -1,5 +1,5 @@
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use clap::Parser;
 use clap::error::ErrorKind;
@@ -7,7 +7,8 @@ use clap::error::ErrorKind;
 use crate::command::{Command, ConfigError, DEFAULT_PLUGIN_MAX_DOWNLOAD_BYTES, TrendRange};
 
 use super::{
-    Arguments, PLUGIN_MAX_DOWNLOAD_MB_VARIABLE, build_command, parse_plugin_max_download_bytes,
+    Arguments, PLUGIN_MAX_DOWNLOAD_MB_VARIABLE, build_command, compiled_plugin_cache_folder,
+    parse_plugin_max_download_bytes,
 };
 
 #[test]
@@ -115,4 +116,46 @@ fn trend_since_and_commits_conflict() {
     ])
     .expect_err("trend --since with --commits must fail");
     assert_eq!(error.kind(), ErrorKind::ArgumentConflict);
+}
+
+#[test]
+fn the_compiled_plugin_cache_folder_is_the_plugins_compiled_subfolder_of_the_result_cache() {
+    let folder = compiled_plugin_cache_folder(Some(Path::new("/home/me/.cache/codeint")), |_| None);
+
+    assert_eq!(
+        folder,
+        Some(PathBuf::from("/home/me/.cache/codeint/plugins-compiled"))
+    );
+}
+
+#[test]
+fn the_compiled_plugin_cache_folder_is_absolute_for_a_relative_result_cache() {
+    let folder = compiled_plugin_cache_folder(Some(Path::new(".cache/codeint")), |_| None)
+        .expect("a compiled plugin cache folder");
+
+    assert!(folder.is_absolute());
+    assert!(folder.ends_with(".cache/codeint/plugins-compiled"));
+}
+
+#[test]
+fn there_is_no_compiled_plugin_cache_without_a_result_cache() {
+    assert_eq!(compiled_plugin_cache_folder(None, |_| None), None);
+}
+
+#[test]
+fn the_opt_out_variable_turns_the_compiled_plugin_cache_off() {
+    let folder = compiled_plugin_cache_folder(Some(Path::new("/home/me/.cache/codeint")), |name| {
+        (name == "CODEINT_NO_PLUGIN_COMPILE_CACHE").then(|| OsString::from("1"))
+    });
+
+    assert_eq!(folder, None);
+}
+
+#[test]
+fn an_empty_opt_out_variable_keeps_the_compiled_plugin_cache() {
+    let folder = compiled_plugin_cache_folder(Some(Path::new("/home/me/.cache/codeint")), |name| {
+        (name == "CODEINT_NO_PLUGIN_COMPILE_CACHE").then(OsString::new)
+    });
+
+    assert!(folder.is_some());
 }

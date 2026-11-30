@@ -1591,6 +1591,7 @@ External Metric plugins appear alongside the built-in Metrics in `codeint check`
 Relative paths resolve from the root of the repository.
 Remote plugins require an `https://` URL (plain `http://` and other schemes are refused), are downloaded once into the `plugins` subfolder of the [result cache](#result-cache) keyed by `<sha256>.wasm` under a 50 MiB default download cap (override with `CODEINT_PLUGIN_MAX_DOWNLOAD_MB`, a positive integer in MiB up to `8796093022207`), and are reused from the cache on later runs without touching the network.
 codeint verifies the SHA-256 digest before caching, compiling, or instantiating the component, and grants the component no host capabilities (no file system, network, environment, or clock access).
+codeint keeps each compiled Plugin in the [Compiled plugin cache](#compiled-plugin-cache) so later runs skip the compile.
 A missing `sha256`, an invalid digest, a missing file, a non-HTTPS URL, or a hash mismatch stops the run with exit code 2:
 
 ```json codeint.json
@@ -2189,6 +2190,23 @@ CODEINT_CACHE_DIR=.cache/codeint codeint trend
 ```
 
 Without any of these variables, codeint runs without a cache.
+
+### Compiled plugin cache
+
+codeint also keeps each external WebAssembly Plugin it compiles in the `plugins-compiled` subfolder of the result cache folder.
+The next `codeint check`, `codeint diff`, `codeint trend`, or `codeint plugin test` that loads the same Plugin reads it from there instead of compiling it again.
+An entry keys on the Plugin's bytes, the compiler settings, and the version of wasmtime, the WebAssembly runtime inside codeint, so a rebuilt Plugin or a new codeint release compiles again.
+codeint still checks each Plugin's SHA-256 digest against `codeint.json` before it compiles the Plugin or reads the cache.
+An entry that cannot be read or loaded costs only a fresh compile, and concurrent runs share the folder safely.
+`codeint doctor` never writes to it.
+
+The cache holds native machine code that codeint runs outside the WebAssembly sandbox.
+Anyone who can write to the folder can make codeint run code as you, so keep it as private as your home folder.
+Set `CODEINT_NO_PLUGIN_COMPILE_CACHE` to any non-empty value to turn the Compiled plugin cache off; codeint then compiles every Plugin in memory on every run:
+
+```sh exit=0
+CODEINT_NO_PLUGIN_COMPILE_CACHE=1 codeint check
+```
 
 Deleting the folder is always safe.
 codeint prunes entries untouched for more than 30 days.
