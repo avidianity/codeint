@@ -7,7 +7,7 @@
         "findings": []
       },
       "cognitive_complexity": {
-        "metric_version": 1,
+        "metric_version": 2,
         "findings": [
           {
             "id": "091c5a39b3233962",
@@ -186,7 +186,7 @@
         ]
       },
       "duplication": {
-        "metric_version": 2,
+        "metric_version": 3,
         "findings": [
           {
             "id": "098e7496e37e1b16",
@@ -568,7 +568,7 @@
         ]
       },
       "erosion": {
-        "metric_version": 1,
+        "metric_version": 2,
         "findings": [
           {
             "id": "0d86ed5550901163",
@@ -687,17 +687,6 @@
             ],
             "before": "c857742cbde5ca1c",
             "line": 385
-          },
-          {
-            "id": "5e4e4646e3214d4e",
-            "content": "98d1dddccca794fe",
-            "body": "5b2f5d3b7083965c",
-            "paths": [
-              "e09316baf3306f15"
-            ],
-            "before": "3ae444abe244c1a0",
-            "after": "357c45af964c811e",
-            "line": 40
           },
           {
             "id": "758bb69b51ab26b0",
@@ -866,7 +855,7 @@
         "findings": []
       },
       "verbosity": {
-        "metric_version": 2,
+        "metric_version": 3,
         "findings": [
           {
             "id": "0bc9c293e17049e6",
@@ -1137,7 +1126,7 @@
     },
     "test": {
       "cognitive_complexity": {
-        "metric_version": 1,
+        "metric_version": 2,
         "findings": [
           {
             "id": "69fc700e3b8271af",
@@ -1153,7 +1142,7 @@
         ]
       },
       "duplication": {
-        "metric_version": 2,
+        "metric_version": 3,
         "findings": [
           {
             "id": "003f3e5d984ef725",
@@ -2258,7 +2247,7 @@
         ]
       },
       "erosion": {
-        "metric_version": 1,
+        "metric_version": 2,
         "findings": [
           {
             "id": "19608a85c189ca00",
@@ -2277,7 +2266,7 @@
         "findings": []
       },
       "verbosity": {
-        "metric_version": 2,
+        "metric_version": 3,
         "findings": [
           {
             "id": "195bb825344ffc92",
@@ -2306,15 +2295,15 @@
     },
     "generated": {
       "cognitive_complexity": {
-        "metric_version": 1,
-        "findings": []
-      },
-      "duplication": {
         "metric_version": 2,
         "findings": []
       },
+      "duplication": {
+        "metric_version": 3,
+        "findings": []
+      },
       "erosion": {
-        "metric_version": 1,
+        "metric_version": 2,
         "findings": []
       },
       "hazards": {
@@ -2326,7 +2315,7 @@
         "findings": []
       },
       "verbosity": {
-        "metric_version": 2,
+        "metric_version": 3,
         "findings": []
       }
     }

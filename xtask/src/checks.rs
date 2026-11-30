@@ -1,5 +1,6 @@
 pub(crate) mod budget;
 pub(crate) mod duplicates;
+pub(crate) mod finding_id_lock;
 pub(crate) mod layout;
 pub(crate) mod perf;
 pub(crate) mod pinning;

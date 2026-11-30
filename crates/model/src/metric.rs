@@ -115,7 +115,7 @@ impl Metric {
             MetricDescriptor {
                 key: "erosion",
                 display_name: "Erosion",
-                version: 1,
+                version: 2,
                 kind: MetricKind::SoftwareEntropy,
                 scope: MetricScope::AllSourceSets,
                 supports_diff_regression: true,
@@ -129,7 +129,7 @@ impl Metric {
             MetricDescriptor {
                 key: "cognitive_complexity",
                 display_name: "Cognitive complexity",
-                version: 1,
+                version: 2,
                 kind: MetricKind::SoftwareEntropy,
                 scope: MetricScope::AllSourceSets,
                 supports_diff_regression: true,
@@ -143,7 +143,7 @@ impl Metric {
             MetricDescriptor {
                 key: "duplication",
                 display_name: "Duplication",
-                version: 2,
+                version: 3,
                 kind: MetricKind::SoftwareEntropy,
                 scope: MetricScope::AllSourceSets,
                 supports_diff_regression: true,
@@ -157,7 +157,7 @@ impl Metric {
             MetricDescriptor {
                 key: "verbosity",
                 display_name: "Verbosity",
-                version: 2,
+                version: 3,
                 kind: MetricKind::SoftwareEntropy,
                 scope: MetricScope::AllSourceSets,
                 supports_diff_regression: true,

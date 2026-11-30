@@ -13,6 +13,7 @@ The Factory Kit v0.4.0 check specs are the source.
 - [doc-style](./doc-style.md)
 - [evidence-bundle](./evidence-bundle.md)
 - [feedback-budget](./feedback-budget.md)
+- [finding-id-lock](./finding-id-lock.md)
 - [merged-result](./merged-result.md)
 - [no-comments](./no-comments.md)
 - [no-dead-code](./no-dead-code.md)

@@ -64,9 +64,9 @@ impl Guest for StaleReferenceRangeLanguagePlugin {
 
     fn reference_ranges() -> Vec<ReferenceRange> {
         [
-            ("erosion", 2, 0.1, 0.4, "stale v2 erosion panel"),
+            ("erosion", 1, 0.1, 0.4, "stale v1 erosion panel"),
             ("verbosity", 0, 0.05, 0.25, "invalid v0 verbosity panel"),
-            ("duplication", 2, 0.02, 0.22, "fresh v2 duplication panel"),
+            ("duplication", 3, 0.02, 0.22, "fresh v3 duplication panel"),
         ]
         .into_iter()
         .map(|(metric, metric_version, low, high, source)| ReferenceRange {

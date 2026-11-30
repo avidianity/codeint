@@ -23,6 +23,7 @@ mod doctor;
 mod evaluation_runner;
 mod file_size;
 mod file_size_diff;
+mod finding_id_stability;
 mod format_config_and_text;
 mod framework_profiles;
 mod framework_profiles_php;

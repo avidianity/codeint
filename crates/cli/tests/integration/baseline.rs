@@ -64,12 +64,12 @@ fn check_hides_baselined_findings_and_evaluates_budgets_on_new_findings_only() {
     assert_eq!(stored["schema_version"], 2);
     assert_eq!(
         stored["source_sets"]["production"]["erosion"]["metric_version"],
-        1
+        2
     );
     assert_eq!(baselined_erosion_ids(repo.path()).len(), 1);
     assert_eq!(
         stored["source_sets"]["production"]["verbosity"]["metric_version"],
-        2
+        3
     );
 
     let hidden = check_json(repo.path(), &[], 0);
@@ -169,7 +169,7 @@ fn stale_metric_versions_fail_check_loudly_and_baseline_update_refreshes_them() 
     let (_, stderr) = run_codeint_text(repo.path(), &["check"], 2);
     assert!(
         stderr
-            .contains("production.erosion (baseline Metric version 99, current Metric version 1)")
+            .contains("production.erosion (baseline Metric version 99, current Metric version 2)")
             && stderr.contains("codeint baseline update"),
         "expected a loud mismatch naming the re-baseline command, got: {stderr}"
     );
@@ -183,7 +183,7 @@ fn stale_metric_versions_fail_check_loudly_and_baseline_update_refreshes_them() 
     let stored = baseline_file(repo.path());
     assert_eq!(
         stored["source_sets"]["production"]["erosion"]["metric_version"],
-        1
+        2
     );
     assert_eq!(baselined_erosion_ids(repo.path()).len(), 1);
     check_json(repo.path(), &[], 0);
