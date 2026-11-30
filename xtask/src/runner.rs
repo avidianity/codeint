@@ -274,6 +274,7 @@ struct WorkspacePackage {
     name: String,
     directory: PathBuf,
     dependencies: BTreeSet<String>,
+    has_library: bool,
 }
 
 fn workspace_packages(root: &Path) -> Result<Vec<WorkspacePackage>, String> {
@@ -294,25 +295,39 @@ fn workspace_packages(root: &Path) -> Result<Vec<WorkspacePackage>, String> {
         .get("packages")
         .and_then(serde_json::Value::as_array)
         .ok_or("cargo metadata lacks packages")?;
-    Ok(packages
+    Ok(packages.iter().filter_map(workspace_package).collect())
+}
+
+fn workspace_package(package: &serde_json::Value) -> Option<WorkspacePackage> {
+    let name = package.get("name")?.as_str()?.to_string();
+    let manifest = PathBuf::from(package.get("manifest_path")?.as_str()?);
+    let directory = manifest.parent()?.to_path_buf();
+    let dependencies = package
+        .get("dependencies")?
+        .as_array()?
         .iter()
-        .filter_map(|package| {
-            let name = package.get("name")?.as_str()?.to_string();
-            let manifest = PathBuf::from(package.get("manifest_path")?.as_str()?);
-            let directory = manifest.parent()?.to_path_buf();
-            let dependencies = package
-                .get("dependencies")?
-                .as_array()?
-                .iter()
-                .filter_map(|dependency| dependency.get("name")?.as_str().map(str::to_string))
-                .collect();
-            Some(WorkspacePackage {
-                name,
-                directory,
-                dependencies,
+        .filter_map(|dependency| dependency.get("name")?.as_str().map(str::to_string))
+        .collect();
+    Some(WorkspacePackage {
+        name,
+        directory,
+        dependencies,
+        has_library: declares_library(package),
+    })
+}
+
+fn declares_library(package: &serde_json::Value) -> bool {
+    package
+        .get("targets")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|targets| {
+            targets.iter().any(|target| {
+                target
+                    .get("kind")
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(|kinds| kinds.iter().any(|kind| kind == "lib"))
             })
         })
-        .collect())
 }
 
 pub(crate) fn affected_packages(
@@ -372,7 +387,13 @@ fn affected_tests(root: &Path, args: &[String]) -> Result<Violations, String> {
             .lines()
             .map(str::to_string),
     );
-    let packages: Vec<(String, PathBuf, BTreeSet<String>)> = workspace_packages(root)?
+    let workspace = workspace_packages(root)?;
+    let libraries: BTreeSet<String> = workspace
+        .iter()
+        .filter(|package| package.has_library)
+        .map(|package| package.name.clone())
+        .collect();
+    let packages: Vec<(String, PathBuf, BTreeSet<String>)> = workspace
         .into_iter()
         .map(|package| (package.name, package.directory, package.dependencies))
         .collect();
@@ -381,19 +402,65 @@ fn affected_tests(root: &Path, args: &[String]) -> Result<Violations, String> {
         println!("No affected crates; nothing to test.");
         return Ok(Vec::new());
     }
-    let mut args = vec!["test", "--locked"];
-    for name in &affected {
-        args.push("--package");
-        args.push(name);
+    require_cargo_nextest(root)?;
+    for command in affected_test_commands(&affected, &libraries) {
+        let args: Vec<&str> = command.iter().map(String::as_str).collect();
+        if !run_command(root, "cargo", &args)? {
+            return Ok(vec![format!(
+                "[affected-tests] tests failed in {}.",
+                affected.iter().cloned().collect::<Vec<_>>().join(", ")
+            )]);
+        }
     }
-    Ok(if run_command(root, "cargo", &args)? {
-        Vec::new()
+    Ok(Vec::new())
+}
+
+fn affected_test_commands(
+    affected: &BTreeSet<String>,
+    libraries: &BTreeSet<String>,
+) -> Vec<Vec<String>> {
+    let mut commands = vec![cargo_packages_command(
+        &["nextest", "run", "--locked", "--no-tests", "warn"],
+        affected,
+    )];
+    let documented: Vec<&String> = affected.intersection(libraries).collect();
+    if !documented.is_empty() {
+        commands.push(cargo_packages_command(
+            &["test", "--doc", "--locked"],
+            documented,
+        ));
+    }
+    commands
+}
+
+fn cargo_packages_command<'a>(
+    base: &[&str],
+    packages: impl IntoIterator<Item = &'a String>,
+) -> Vec<String> {
+    base.iter()
+        .map(|arg| (*arg).to_string())
+        .chain(
+            packages
+                .into_iter()
+                .flat_map(|name| ["--package".to_string(), name.clone()]),
+        )
+        .collect()
+}
+
+fn require_cargo_nextest(root: &Path) -> Result<(), String> {
+    let installed = Command::new("cargo")
+        .args(["nextest", "--version"])
+        .current_dir(root)
+        .output()
+        .is_ok_and(|output| output.status.success());
+    if installed {
+        Ok(())
     } else {
-        vec![format!(
-            "[affected-tests] tests failed in {}.",
-            affected.iter().cloned().collect::<Vec<_>>().join(", ")
-        )]
-    })
+        Err(
+            "affected-tests needs cargo-nextest; install the version that docs/agents/stack.md pins"
+                .to_string(),
+        )
+    }
 }
 
 fn feedback_loop_seconds(root: &Path, args: &[String]) -> Result<f64, String> {

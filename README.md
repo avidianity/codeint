@@ -190,7 +190,7 @@ final prDiff = await client.diff('main');
 
 ## Development
 
-You need Rust through rustup ([rust-toolchain.toml](./rust-toolchain.toml)), Node.js 24 and npm ([package.json](./package.json)), and `gitleaks` plus `lychee` on your `PATH`.
+You need Rust through rustup ([rust-toolchain.toml](./rust-toolchain.toml)), Node.js 24 and npm ([package.json](./package.json)), `gitleaks` plus `lychee` on your `PATH`, and cargo-nextest 0.9.152 for `cargo xtask affected-tests`.
 
 ```sh
 npm ci

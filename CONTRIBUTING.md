@@ -17,6 +17,7 @@ If you are curious about structured AI-assisted software development, feel free 
 - Rust via rustup ([rust-toolchain.toml](./rust-toolchain.toml) pins the toolchain version).
 - Node.js 24 and npm (for Markdown linting and repository tools in [package.json](./package.json)).
 - `gitleaks` and `lychee` on your `PATH` (used by Git hooks).
+- cargo-nextest 0.9.152 (used by `cargo xtask affected-tests`): `cargo install --locked cargo-nextest@0.9.152`.
 
 ## Local setup
 

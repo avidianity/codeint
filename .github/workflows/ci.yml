@@ -290,6 +290,9 @@ jobs:
       - uses: ./.github/actions/lychee
       - run: rustup target add wasm32-wasip2 wasm32-unknown-unknown
       - run: cargo build --locked --package xtask
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f
+        with:
+          tool: cargo-nextest@0.9.152
       - name: Git hook loop
         run: |
           files=()
