@@ -204,6 +204,7 @@ pub struct PluginTestOptions {
     pub kind: PluginKind,
     pub sources: Vec<PathBuf>,
     pub limits: PluginLimits,
+    pub plugin_host: PluginHostConfig,
 }
 
 impl PluginTestOptions {
@@ -212,6 +213,7 @@ impl PluginTestOptions {
             kind,
             sources: Vec::new(),
             limits: PluginLimits::default(),
+            plugin_host: PluginHostConfig::default(),
         }
     }
 }
@@ -680,8 +682,16 @@ pub fn plugin_test(
         Some(options.limits.memory_mb),
         Some(options.limits.timeout_ms),
     )?;
-    let report = plugin_test::plugin_test(path, options.kind, &options.sources, options.limits)
-        .map_err(|err| CodeintError::from_cli_error(CliError::PluginTest(err)))?;
+    let report = plugin_test::plugin_test(
+        path,
+        plugin_test::PluginTestRun {
+            kind: options.kind,
+            sources: &options.sources,
+            limits: options.limits,
+            plugin_host: &options.plugin_host,
+        },
+    )
+    .map_err(|err| CodeintError::from_cli_error(CliError::PluginTest(err)))?;
     let failures = report.failure_messages();
     Ok(GatedOutcome::from_report(report, failures))
 }
@@ -1005,13 +1015,22 @@ fn run_history_command(command: Command) -> Result<Outcome, CliError> {
 fn run_plugin(command: PluginCommand) -> Result<Outcome, CliError> {
     match command {
         PluginCommand::Test {
+            plugin_host,
             path,
             kind,
             sources,
             limits,
             format,
         } => {
-            let report = plugin_test::plugin_test(&path, kind, &sources, limits)?;
+            let report = plugin_test::plugin_test(
+                &path,
+                plugin_test::PluginTestRun {
+                    kind,
+                    sources: &sources,
+                    limits,
+                    plugin_host: &plugin_host,
+                },
+            )?;
             print_report(&format!("{}\n", report.render(format)?))?;
             Ok(Outcome::from_failures(report.failure_messages()))
         }

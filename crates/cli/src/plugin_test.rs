@@ -28,20 +28,32 @@ pub(crate) enum PluginTestError {
     },
 }
 
+pub(crate) struct PluginTestRun<'a> {
+    pub(crate) kind: PluginKind,
+    pub(crate) sources: &'a [PathBuf],
+    pub(crate) limits: PluginLimits,
+    pub(crate) plugin_host: &'a PluginHostConfig,
+}
+
 pub(crate) fn plugin_test(
     path: &Path,
-    kind: PluginKind,
-    source_paths: &[PathBuf],
-    limits: PluginLimits,
+    run: PluginTestRun<'_>,
 ) -> Result<PluginTestReport, PluginTestError> {
+    let PluginTestRun {
+        kind,
+        sources: source_paths,
+        limits,
+        plugin_host,
+    } = run;
     let sources = source_paths
         .iter()
         .map(PathBuf::as_path)
         .map(read_source)
         .collect::<Result<Vec<_>, _>>()?;
-    let mut conformance = run_conformance(kind, path, limits, None, &sources)?;
+    let compiled_plugin_cache = plugin_host.compiled_plugin_cache.as_deref();
+    let mut conformance = run_conformance(kind, path, limits, compiled_plugin_cache, &sources)?;
     if let Some(probe) = conformance.end_to_end.take() {
-        let outcome = end_to_end(path, kind, limits, &probe)?;
+        let outcome = end_to_end(path, &run_settings(kind, limits, plugin_host), &probe)?;
         match conformance
             .checks
             .iter_mut()
@@ -89,12 +101,33 @@ fn read_source(path: &Path) -> Result<ConformanceSource, PluginTestError> {
     Ok(ConformanceSource { file_name, text })
 }
 
-fn end_to_end(
-    path: &Path,
+struct ProbeSettings {
     kind: PluginKind,
     limits: PluginLimits,
+    plugin_host: PluginHostConfig,
+}
+
+fn run_settings(
+    kind: PluginKind,
+    limits: PluginLimits,
+    plugin_host: &PluginHostConfig,
+) -> ProbeSettings {
+    ProbeSettings {
+        kind,
+        limits,
+        plugin_host: PluginHostConfig {
+            compiled_plugin_cache: plugin_host.compiled_plugin_cache.clone(),
+            ..PluginHostConfig::default()
+        },
+    }
+}
+
+fn end_to_end(
+    path: &Path,
+    settings: &ProbeSettings,
     probe: &EndToEndProbe,
 ) -> Result<ConformanceCheck, PluginTestError> {
+    let (kind, limits) = (settings.kind, settings.limits);
     let bytes = std::fs::read(path).map_err(PluginTestError::Scratch)?;
     let plugin_path = std::path::absolute(path).map_err(PluginTestError::Scratch)?;
     let digest = sha256_hex(&sha256(&bytes));
@@ -115,7 +148,7 @@ fn end_to_end(
             configuration.to_string(),
         )
         .map_err(PluginTestError::Scratch)?;
-        match measure_probe(folder.path()) {
+        match measure_probe(folder.path(), &settings.plugin_host) {
             Err(error) => return Ok(end_to_end_failure(label, &error)),
             Ok(warnings) if !warnings.is_empty() => {
                 return Ok(end_to_end_skipped_manifests(label, &warnings));
@@ -211,7 +244,10 @@ fn probe_configuration(
     configuration
 }
 
-fn measure_probe(folder: &Path) -> Result<Vec<String>, crate::check::CheckError> {
+fn measure_probe(
+    folder: &Path,
+    plugin_host: &PluginHostConfig,
+) -> Result<Vec<String>, crate::check::CheckError> {
     check(
         folder,
         CheckScope {
@@ -221,7 +257,7 @@ fn measure_probe(folder: &Path) -> Result<Vec<String>, crate::check::CheckError>
             coverage_reports: &[],
             ignore_baseline: true,
         },
-        &PluginHostConfig::default(),
+        plugin_host,
     )
     .map(|report| report.manifest_warnings().to_vec())
 }

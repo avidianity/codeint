@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use codeint_plugin_host::{LANGUAGE_CHECKS, METRIC_CHECKS};
@@ -20,11 +20,27 @@ fn run_plugin_test_with(
     format: &str,
     extra: &[&std::ffi::OsStr],
 ) -> Output {
+    let shared_cache = Path::new(env!("CARGO_TARGET_TMPDIR")).join("plugin-test-cache");
+    run_plugin_test_in(
+        &shared_cache,
+        kind,
+        wasm,
+        &[&format_flag(format), extra].concat(),
+    )
+}
+
+fn format_flag(format: &str) -> Vec<&std::ffi::OsStr> {
+    vec!["--format".as_ref(), format.as_ref()]
+}
+
+fn run_plugin_test_in(cache: &Path, kind: &str, wasm: &str, extra: &[&std::ffi::OsStr]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_codeint"))
         .args(["plugin", "test"])
         .arg(fixture(wasm))
-        .args(["--kind", kind, "--format", format])
+        .args(["--kind", kind])
         .args(extra)
+        .env("CODEINT_CACHE_DIR", cache)
+        .env_remove("CODEINT_NO_PLUGIN_COMPILE_CACHE")
         .output()
         .expect("run codeint plugin test")
 }
@@ -639,4 +655,35 @@ fn stale_reference_ranges_fail_reference_ranges_with_a_recalibrate_hint_in_every
 fn current_reference_ranges_still_pass() {
     let (_, report) = json_report("language", "sample_mini_plugin.wasm", &[]);
     assert_eq!(check_status(&report, "reference-ranges"), "pass");
+}
+
+#[test]
+fn plugin_test_keeps_the_compiled_plugin_in_the_plugins_compiled_cache_folder() {
+    let cache = tempfile::tempdir().expect("cache folder");
+
+    let output = run_plugin_test_in(cache.path(), "language", "sample_mini_plugin.wasm", &[]);
+
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(crate::plugins::compiled_plugin_entries(cache.path()), 1);
+}
+
+#[test]
+fn plugin_test_compiles_through_the_cache_before_the_end_to_end_probe_runs() {
+    let cache = tempfile::tempdir().expect("cache folder");
+
+    let output = run_plugin_test_in(
+        cache.path(),
+        "language",
+        "file_reader_plugin.wasm",
+        &format_flag("json"),
+    );
+
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let report: Value = serde_json::from_str(&stdout(&output)).expect("json report");
+    assert!(
+        !check_ids(&report).contains(&"end-to-end".to_owned())
+            || check_status(&report, "end-to-end") == "skipped",
+        "the end-to-end probe must not run for a Plugin that fails to instantiate: {report}"
+    );
+    assert_eq!(crate::plugins::compiled_plugin_entries(cache.path()), 1);
 }

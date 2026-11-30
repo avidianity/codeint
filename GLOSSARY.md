@@ -162,6 +162,10 @@ _Avoid_: parser plugin, language adapter, language provider
 The built-in `codeint plugin test` command that loads one Wasm **Plugin** through the Plugin host and checks it against the Plugin contract, printing each violated rule with a fix hint.
 _Avoid_: plugin linter, plugin validator, plugin test suite
 
+**Compiled plugin cache**:
+The `plugins-compiled` folder of the result cache, where codeint keeps each Wasm **Plugin** it has compiled, so a later run loads it instead of compiling it again.
+_Avoid_: module cache, wasm cache, plugin cache
+
 **Dialect**:
 One variant of a language that its Language plugin reads with different rules, such as PostgreSQL or SQLite within SQL.
 _Avoid_: flavor, variant, engine

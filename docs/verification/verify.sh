@@ -765,6 +765,11 @@ drive_plugin_test() {
   printf 'not a valid wasm component\n' > "$corrupt_wasm"
 
   run_case "$RUN_DIR" "$dir/language_json" "$BIN_PATH" plugin test "$wasm_dir/sample_mini_plugin.wasm" --format json
+  find "$CACHE_DIR/plugins-compiled" -type f ! -name '*.*' ! -name '.*' > "$dir/compiled_cache.entries" 2>/dev/null || true
+  local opt_out_cache="$RUN_DIR/opt-out-cache"
+  mkdir -p "$opt_out_cache"
+  run_case_env "$RUN_DIR" "$dir/compiled_cache_opt_out" CODEINT_NO_PLUGIN_COMPILE_CACHE=1 env CODEINT_CACHE_DIR="$opt_out_cache" "$BIN_PATH" plugin test "$wasm_dir/sample_mini_plugin.wasm" --format json
+  find "$opt_out_cache" -mindepth 1 > "$dir/compiled_cache_opt_out.entries"
   run_case "$RUN_DIR" "$dir/language_source_text" "$BIN_PATH" plugin test "$wasm_dir/sample_mini_plugin.wasm" --kind language --source "$sample_source" --format text
   run_case "$RUN_DIR" "$dir/metric_toon" "$BIN_PATH" plugin test "$wasm_dir/sample_long_functions_plugin.wasm" --kind metric --format toon
   run_case "$RUN_DIR" "$dir/contract_fail_json" "$BIN_PATH" plugin test "$wasm_dir/out_of_range_ratio_metric_plugin.wasm" --kind metric --format json
@@ -1716,6 +1721,15 @@ if "plugin-test" in features:
     pl = read_json("plugin-test/language_json.stdout")
     pl_e2e = check_by_id(pl, "end-to-end")
     check("plugin-test.language_json.payload", isinstance(pl, dict) and pl.get("passed") is True and pl.get("kind") == "language" and pl.get("summary", {}).get("failed") == 0 and isinstance(pl_e2e, dict) and pl_e2e.get("status") == "pass", str(pl))
+
+    compiled_entries = [line for line in (read_text("plugin-test/compiled_cache.entries") or "").splitlines() if line.strip()]
+    check("plugin-test.compiled_cache.entries", len(compiled_entries) >= 1 and all("/plugins-compiled/" in line for line in compiled_entries), str(compiled_entries))
+
+    check("plugin-test.compiled_cache_opt_out.exit", read_exit("plugin-test/compiled_cache_opt_out") == 0, str(read_exit("plugin-test/compiled_cache_opt_out")))
+    po = read_json("plugin-test/compiled_cache_opt_out.stdout")
+    check("plugin-test.compiled_cache_opt_out.payload", isinstance(po, dict) and po.get("passed") is True, str(po))
+    opt_out_entries = [line for line in (read_text("plugin-test/compiled_cache_opt_out.entries") or "").splitlines() if "plugins-compiled" in line]
+    check("plugin-test.compiled_cache_opt_out.no_folder", opt_out_entries == [], str(opt_out_entries))
 
     check("plugin-test.language_source_text.exit", read_exit("plugin-test/language_source_text") == 0, str(read_exit("plugin-test/language_source_text")))
     check("plugin-test.language_source_text.shape", len((read_text("plugin-test/language_source_text.stdout") or "").strip()) > 0, "empty text output")

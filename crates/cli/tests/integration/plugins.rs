@@ -789,7 +789,10 @@ impl Drop for LocalHttpsServer {
 
 fn run_codeint_with_env(dir: &Path, args: &[&str], envs: &[(&str, &Path)]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_codeint"));
-    command.args(args).current_dir(dir);
+    command
+        .args(args)
+        .current_dir(dir)
+        .env_remove("CODEINT_NO_PLUGIN_COMPILE_CACHE");
     for (key, value) in envs {
         command.env(key, value);
     }
@@ -2167,6 +2170,15 @@ fn codeint_check_refuses_external_metric_plugin_using_built_in_key() {
     );
 }
 
+fn result_entries_beside_compiled_plugin_cache(cache: &Path) -> Vec<PathBuf> {
+    let (folders, files): (Vec<_>, Vec<_>) = fs::read_dir(cache)
+        .expect("read cache dir")
+        .map(|item| item.expect("item").path())
+        .partition(|path| path.is_dir());
+    assert_eq!(folders, [cache.join("plugins-compiled")]);
+    files
+}
+
 fn run_diff_head_json(repo: &Path, cache: &Path) -> Value {
     let out = run_codeint_with_env(
         repo,
@@ -2212,10 +2224,7 @@ fn external_metric_plugin_records_metric_version_in_reports_and_commit_cache_key
         result: Value,
     }
 
-    let only_file = fs::read_dir(cache.path())
-        .expect("read cache dir")
-        .map(|item| item.expect("item").path())
-        .collect::<Vec<_>>();
+    let only_file = result_entries_beside_compiled_plugin_cache(cache.path());
     assert_eq!(only_file.len(), 1);
     let stored: StoredCache =
         serde_json::from_slice(&fs::read(&only_file[0]).expect("read bytes")).expect("stored");
@@ -2240,7 +2249,10 @@ fn external_metric_plugin_records_metric_version_in_reports_and_commit_cache_key
         fresh["source_sets"]["production"]["long_functions"]["base_ratio"],
         0.5
     );
-    assert_eq!(fs::read_dir(seeded_cache.path()).expect("list").count(), 2);
+    assert_eq!(
+        result_entries_beside_compiled_plugin_cache(seeded_cache.path()).len(),
+        2
+    );
 }
 
 fn trap_workspace_repo(plugin_name: &str) -> TempDir {
@@ -2453,4 +2465,65 @@ fn v05_wasm_plugin_achieves_full_manifest_flagged_lines_and_profile_parity_in_co
         vec![("packages/plain", "profile-dep")],
         "expected profile-dep resolved as builtin in packages/web (v05-profile active) and unlisted only in packages/plain"
     );
+}
+
+pub(crate) fn compiled_plugin_entries(cache_dir: &Path) -> usize {
+    let mut count = 0;
+    let mut pending = vec![cache_dir.join("plugins-compiled")];
+    while let Some(next) = pending.pop() {
+        let Ok(children) = fs::read_dir(&next) else {
+            continue;
+        };
+        for child in children.flatten() {
+            let path = child.path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.extension().is_none() {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+fn repo_with_sample_plugin() -> TempDir {
+    let repo = init_repo();
+    let hash = copy_plugin_into(repo.path(), "plugins/sample.wasm");
+    write_plugin_config(
+        repo.path(),
+        "sample-mini",
+        None,
+        "plugins/sample.wasm",
+        &hash,
+        "",
+    );
+    write_file(repo.path(), "src/app.mini", "fn main() {\n  return 1\n}\n");
+    repo
+}
+
+fn check_sample_plugin_with_cache(extra_env: &[(&str, &Path)]) -> TempDir {
+    let repo = repo_with_sample_plugin();
+    let cache_dir = tempfile::tempdir().expect("cache tempdir");
+    let mut envs = vec![("CODEINT_CACHE_DIR", cache_dir.path())];
+    envs.extend_from_slice(extra_env);
+
+    let report = run_check_json_with_env(repo.path(), &envs);
+
+    assert_eq!(report["files"], 1);
+    cache_dir
+}
+
+#[test]
+fn check_keeps_each_compiled_plugin_in_the_plugins_compiled_cache_folder() {
+    let cache_dir = check_sample_plugin_with_cache(&[]);
+
+    assert_eq!(compiled_plugin_entries(cache_dir.path()), 1);
+}
+
+#[test]
+fn the_compiled_plugin_cache_opt_out_leaves_no_plugins_compiled_folder() {
+    let cache_dir =
+        check_sample_plugin_with_cache(&[("CODEINT_NO_PLUGIN_COMPILE_CACHE", Path::new("1"))]);
+
+    assert!(!cache_dir.path().join("plugins-compiled").exists());
 }
