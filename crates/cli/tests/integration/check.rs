@@ -3,7 +3,7 @@ use crate::wasm_fixtures;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use tempfile::TempDir;
 
@@ -1249,7 +1249,7 @@ fn run_codeint_with_closed_stdout(directory: &Path, args: &[&str]) -> Output {
         "sys.exit(completed.returncode)\n",
     );
     let (_launcher_folder, launcher) = crate::common::isolated_codeint_launcher();
-    Command::new("python3")
+    std::process::Command::new("python3")
         .args(["-c", script])
         .arg(launcher)
         .args(args)
