@@ -32,3 +32,38 @@ pub(crate) fn commit_all(dir: &Path, message: &str) {
     run_git(dir, &["add", "-A"]);
     run_git(dir, &["commit", "-q", "-m", message]);
 }
+
+pub(crate) fn init_main(dir: &Path) -> gix::Repository {
+    gix::ThreadSafeRepository::init_opts(
+        dir,
+        gix::create::Kind::WithWorktree,
+        Default::default(),
+        gix::open::Options::isolated().config_overrides([
+            "init.defaultBranch=main",
+            "user.name=Test",
+            "user.email=test@example.com",
+        ]),
+    )
+    .expect("initialize fixture repository")
+    .into()
+}
+
+pub(crate) fn init_git_repo(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("create fixture directory");
+    let repo = init_main(dir.path());
+    let mut tree = repo.empty_tree().edit().expect("edit fixture tree");
+    for &(path, content) in files {
+        write_repo_file(dir.path(), path, content);
+        let blob = repo.write_blob(content).expect("write fixture blob");
+        tree.upsert(path, gix::objs::tree::EntryKind::Blob, blob)
+            .expect("add fixture file to tree");
+    }
+    let tree_id = tree.write().expect("write fixture tree");
+    repo.index_from_tree(&tree_id)
+        .expect("create fixture index")
+        .write(Default::default())
+        .expect("write fixture index");
+    repo.commit("HEAD", "initial\n", tree_id, None::<gix::ObjectId>)
+        .expect("commit fixture tree");
+    dir
+}

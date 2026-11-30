@@ -20,7 +20,7 @@ const GIT_ENV: [(&str, &str); 6] = [
 fn setup_workspace(files: &[(&str, &str)]) -> (TempDir, TempDir) {
     let dir = TempDir::new().expect("temp workspace");
     let cache = TempDir::new().expect("temp cache");
-    git_in(dir.path(), &["init", "--quiet", "--initial-branch", "main"]);
+    crate::common::init_main(dir.path());
     populate(dir.path(), files);
     (dir, cache)
 }

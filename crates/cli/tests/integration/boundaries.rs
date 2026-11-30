@@ -22,12 +22,7 @@ struct BoundaryFixture(TempDir);
 impl BoundaryFixture {
     fn init(files: &[(&str, &str)]) -> BoundaryFixture {
         let dir = tempfile::tempdir().expect("tempdir");
-        let init = Command::new("git")
-            .args(["init", "--quiet", "--initial-branch", "main"])
-            .current_dir(dir.path())
-            .status()
-            .expect("git init");
-        assert!(init.success());
+        crate::common::init_main(dir.path());
         let fixture = BoundaryFixture(dir);
         for &(rel, body) in files {
             fixture.write(rel, body);

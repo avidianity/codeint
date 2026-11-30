@@ -106,7 +106,7 @@ pub(crate) fn eroded_ts(name: &str, branches: usize) -> String {
 
 mod git;
 
-pub(crate) use git::{commit_all, run_git, write_repo_file};
+pub(crate) use git::{commit_all, init_git_repo, init_main, run_git, write_repo_file};
 
 pub(crate) fn write_repo_files(root: &Path, files: &[(&str, &str)]) {
     for (relative, content) in files {
@@ -132,14 +132,6 @@ pub(crate) fn codeint_command() -> Command {
     let mut command = Command::new(codeint_binary());
     isolate_codeint_cache(&mut command);
     command
-}
-
-pub(crate) fn init_git_repo(files: &[(&str, &str)]) -> TempDir {
-    let dir = TempDir::new().unwrap();
-    run_git(dir.path(), &["init", "-q", "-b", "main"]);
-    write_repo_files(dir.path(), files);
-    commit_all(dir.path(), "initial");
-    dir
 }
 
 pub(crate) fn send_mcp_requests(dir: &Path, requests: &[Value]) -> Vec<Value> {

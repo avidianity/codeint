@@ -1,18 +1,13 @@
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
 fn init_repo_with_config(config: Option<Value>) -> TempDir {
     let dir = TempDir::new().expect("tempdir");
-    let status = Command::new("git")
-        .current_dir(dir.path())
-        .args(["init", "--quiet", "--initial-branch", "main"])
-        .status()
-        .expect("run git init");
-    assert!(status.success(), "git init failed");
+    crate::common::init_main(dir.path());
     if let Some(body) = config {
         fs::write(dir.path().join("codeint.json"), body.to_string()).expect("write codeint.json");
     }

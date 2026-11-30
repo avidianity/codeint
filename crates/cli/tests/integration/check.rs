@@ -16,7 +16,7 @@ impl Repository {
         let repository = Repository {
             folder: tempfile::tempdir().expect("create a temporary folder"),
         };
-        repository.git(&["init", "--quiet", "--initial-branch", "main"]);
+        crate::common::init_main(repository.path());
         repository
     }
 

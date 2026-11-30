@@ -96,11 +96,7 @@ fn invoke_json(root: &Path, cache: &Path, args: &[&str], stdin: Option<&[u8]>) -
 fn build_sample_repo() -> (TempDir, TempDir) {
     let dir = TempDir::new().expect("temp repo");
     let cache = TempDir::new().expect("temp cache");
-    git_in(
-        dir.path(),
-        &["init", "--quiet", "--initial-branch", "main"],
-        None,
-    );
+    crate::common::init_main(dir.path());
     write_files(
         dir.path(),
         &[
@@ -360,11 +356,7 @@ fn assert_report_text_parity(
 fn build_eroded_workspace_repo(include_rust_helper: bool) -> (TempDir, TempDir) {
     let dir = TempDir::new().expect("temp repo");
     let cache = TempDir::new().expect("temp cache");
-    git_in(
-        dir.path(),
-        &["init", "--quiet", "--initial-branch", "main"],
-        None,
-    );
+    crate::common::init_main(dir.path());
 
     let mut base_files = vec![
         (

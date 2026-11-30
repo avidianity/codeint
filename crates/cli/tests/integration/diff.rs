@@ -26,7 +26,7 @@ impl Fixture {
             folder: tempfile::tempdir().expect("create a temporary folder"),
             result_cache: tempfile::tempdir().expect("create a temporary result cache folder"),
         };
-        fixture.run_git(&["init", "--quiet", "--initial-branch", "main"]);
+        crate::common::init_main(fixture.root());
         fixture
     }
 

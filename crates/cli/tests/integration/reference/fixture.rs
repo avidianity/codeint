@@ -77,11 +77,7 @@ impl Template {
             folder: tempfile::tempdir().expect("create the fixture folder"),
         };
         let root = template.folder.path();
-        git(
-            root,
-            &["init", "--quiet", "--initial-branch", "main"],
-            "2026-11-01T09:00:00Z",
-        );
+        crate::common::init_main(root);
         write(root, "src/sign.ts", SIGN);
         write(root, "src/types.d.ts", "export type Sign = string;\n");
         write(root, "src/broken.ts", "export const broken = ;\n");

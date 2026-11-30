@@ -12,7 +12,7 @@ use tempfile::TempDir;
 
 fn init_repo() -> TempDir {
     let dir = TempDir::new().expect("tempdir");
-    git(dir.path(), &["init", "-b", "main"]);
+    git_helpers::init_main(dir.path());
     dir
 }
 

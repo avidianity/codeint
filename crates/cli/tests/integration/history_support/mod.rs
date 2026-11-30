@@ -10,11 +10,7 @@ pub(crate) struct HistoryFixture(TempDir);
 impl HistoryFixture {
     pub(crate) fn init() -> HistoryFixture {
         let dir = tempfile::tempdir().expect("tempdir");
-        run_git(
-            dir.path(),
-            &["init", "-q", "-b", "main"],
-            "2026-05-01T10:00:00Z",
-        );
+        crate::common::init_main(dir.path());
         HistoryFixture(dir)
     }
 

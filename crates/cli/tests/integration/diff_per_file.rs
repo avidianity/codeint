@@ -14,7 +14,7 @@ impl PerFileWorkspace {
     fn from_base(entries: &[(&str, &str)]) -> PerFileWorkspace {
         let worktree = TempDir::new().expect("create worktree");
         let result_cache = TempDir::new().expect("create cache");
-        git_exec(worktree.path(), &["init", "-q", "-b", "main"]);
+        crate::common::init_main(worktree.path());
         let workspace = PerFileWorkspace {
             worktree,
             result_cache,

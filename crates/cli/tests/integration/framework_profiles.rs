@@ -2,7 +2,7 @@ use crate::wasm_fixtures;
 
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use codeint_plugin_host::{sha256, sha256_hex};
 use serde_json::{Value, json};
@@ -49,16 +49,7 @@ fn init_repo(files: &[(&str, &str)]) -> TempDir {
         fs::create_dir_all(full.parent().expect("parent")).expect("mkdir");
         fs::write(full, body).expect("write");
     }
-    let init = Command::new("git")
-        .args(["init", "-q", "-b", "main"])
-        .current_dir(dir.path())
-        .envs([
-            ("GIT_CONFIG_GLOBAL", "/dev/null"),
-            ("GIT_CONFIG_NOSYSTEM", "1"),
-        ])
-        .status()
-        .expect("git init");
-    assert!(init.success());
+    crate::common::init_main(dir.path());
     dir
 }
 

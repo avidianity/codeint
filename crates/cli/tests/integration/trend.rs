@@ -23,7 +23,7 @@ impl History {
             repository: tempfile::tempdir().expect("create the repository folder"),
             cache: tempfile::tempdir().expect("create the result cache folder"),
         };
-        history.git(&["init", "--quiet", "--initial-branch", "main"]);
+        crate::common::init_main(history.repository.path());
         history
     }
 

@@ -1,5 +1,4 @@
 use std::fs;
-use std::process::Command;
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -16,15 +15,7 @@ impl FixtureRepo {
         for &(rel, body) in entries {
             repo.write_file(rel, body);
         }
-        let ok = Command::new("git")
-            .args(["init", "-q", "-b", "main"])
-            .current_dir(repo.dir.path())
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .status()
-            .unwrap()
-            .success();
-        assert!(ok);
+        crate::common::init_main(repo.dir.path());
         repo
     }
 

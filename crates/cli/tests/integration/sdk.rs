@@ -21,7 +21,7 @@ pub(crate) fn git(dir: &Path, args: &[&str]) {
 
 pub(crate) fn setup_repo() -> TempDir {
     let dir = TempDir::new().expect("tempdir");
-    git(dir.path(), &["init", "-b", "main"]);
+    crate::common::init_main(dir.path());
     git(dir.path(), &["config", "user.email", "dev@example.com"]);
     git(dir.path(), &["config", "user.name", "Dev"]);
     fs::create_dir_all(dir.path().join("src")).expect("src dir");
