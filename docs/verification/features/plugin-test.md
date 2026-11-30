@@ -1,6 +1,6 @@
 # Feature map: `codeint plugin test`
 
-Verifies the Conformance runner on valid Language plugins and Metric plugins, extra `--source` files, `text`, `json`, and `toon` formats, contract failure reporting with fix hints, invalid Wasm bytes, and unreadable file errors.
+Verifies the Conformance runner on valid Language plugins and Metric plugins, the Compiled plugin cache and its opt-out, extra `--source` files, `text`, `json`, and `toon` formats, contract failure reporting with fix hints, invalid Wasm bytes, and unreadable file errors.
 See [codeint plugin](../../reference.md#codeint-plugin) for the command specification.
 
 ## Preconditions
@@ -18,6 +18,8 @@ docs/verification/verify.sh doctor "$RUN_DIR"
 | Case | State | Expected exit | Expected visible result and authoritative effect |
 | ---- | ----- | ------------- | ------------------------------------------------ |
 | `language_json` | Sample Language plugin `sample_mini_plugin.wasm` with `--format json` | `0` | JSON reports `passed: true`, `kind: "language"`, `summary.failed == 0`, and a passing `end-to-end` check |
+| `compiled_cache` | After `language_json`, the run's `CODEINT_CACHE_DIR` | none | `plugins-compiled` holds at least one compiled Plugin entry |
+| `compiled_cache_opt_out` | Sample Language plugin with `CODEINT_NO_PLUGIN_COMPILE_CACHE=1` and an empty `CODEINT_CACHE_DIR`, `--format json` | `0` | JSON reports `passed: true`, and the cache folder has no `plugins-compiled` folder |
 | `language_source_text` | Sample Language plugin with `--kind language --source <sample.mini> --format text` | `0` | Text output lists passing Conformance checks without failures |
 | `metric_toon` | Sample Metric plugin `sample_long_functions_plugin.wasm` with `--kind metric --format toon` | `0` | TOON output includes `passed: true` and `kind: metric` |
 | `contract_fail_json` | Non-conforming `out_of_range_ratio_metric_plugin.wasm` with `--kind metric --format json` | `1` | JSON reports `passed: false` and a failing `measurement-bounds` check with a non-empty `hint`; standard error names the failed check |
