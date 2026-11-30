@@ -21,7 +21,10 @@ use codeint_plugin_host::{
     load_metric_plugin_with_limits, load_metric_plugins, verify_plugin_component,
 };
 
-use common::{declaration_for, declaration_with_kind, sample_plugin_wasm, sandbox_probe_wasm};
+use common::{
+    declaration_for, declaration_with_kind, sample_plugin_wasm, sandbox_probe_wasm,
+    shared_host_config,
+};
 
 static SAMPLE_METRIC_WASM: OnceLock<PathBuf> = OnceLock::new();
 
@@ -33,7 +36,7 @@ fn assert_sandbox_blocks(plugin_name: &str, wasm_file: &str, denied_interface: &
     let wasm_path = sandbox_probe_wasm(wasm_file);
     let declaration = declaration_for(plugin_name, &wasm_path);
 
-    let error = load_language_plugin(Path::new("."), &declaration, &PluginHostConfig::default())
+    let error = load_language_plugin(Path::new("."), &declaration, &shared_host_config())
         .err()
         .expect("plugin importing host capability must fail to instantiate");
 
@@ -61,7 +64,7 @@ fn loads_sample_external_plugin_with_zero_capabilities_and_valid_hash() {
     let wasm_path = sample_plugin_wasm();
     let declaration = declaration_for("sample-mini", wasm_path);
 
-    let plugin = load_language_plugin(Path::new("."), &declaration, &PluginHostConfig::default())
+    let plugin = load_language_plugin(Path::new("."), &declaration, &shared_host_config())
         .expect("sample external plugin loads with zero capabilities");
 
     assert_eq!(plugin.extensions(), vec!["mini"]);
@@ -147,7 +150,7 @@ fn refuses_to_load_plugin_when_sha256_mismatches() {
         .expect("valid hex"),
     };
 
-    let error = load_language_plugin(Path::new("."), &declaration, &PluginHostConfig::default())
+    let error = load_language_plugin(Path::new("."), &declaration, &shared_host_config())
         .err()
         .expect("hash mismatch must fail");
     assert!(
@@ -165,7 +168,7 @@ fn refuses_duplicate_plugin_names_and_reserved_names() {
         Path::new("."),
         &[declaration],
         &["typescript-javascript"],
-        &PluginHostConfig::default(),
+        &shared_host_config(),
     )
     .err()
     .expect("reserved name must fail");
@@ -180,7 +183,7 @@ fn loads_sample_external_metric_plugin_with_zero_capabilities_and_measures_code_
     let wasm_path = sample_metric_plugin_wasm();
     let declaration = declaration_with_kind("long-functions", PluginKind::Metric, wasm_path);
 
-    let plugin = load_metric_plugin(Path::new("."), &declaration, &PluginHostConfig::default())
+    let plugin = load_metric_plugin(Path::new("."), &declaration, &shared_host_config())
         .expect("sample external Metric plugin loads with zero capabilities");
 
     assert_eq!(plugin.key(), "long_functions");
@@ -246,14 +249,9 @@ fn refuses_duplicate_metric_keys_across_external_metric_plugins() {
     let first = declaration_with_kind("first-long-functions", PluginKind::Metric, wasm_path);
     let second = declaration_with_kind("second-long-functions", PluginKind::Metric, wasm_path);
 
-    let error = load_metric_plugins(
-        Path::new("."),
-        &[first, second],
-        &[],
-        &PluginHostConfig::default(),
-    )
-    .err()
-    .expect("duplicate metric key must fail");
+    let error = load_metric_plugins(Path::new("."), &[first, second], &[], &shared_host_config())
+        .err()
+        .expect("duplicate metric key must fail");
     assert!(
         matches!(error, PluginHostError::DuplicateMetricKey { ref key, .. } if key == "long_functions"),
         "unexpected error: {error}"
@@ -265,7 +263,7 @@ fn refuses_external_metric_plugin_declaring_built_in_metric_key() {
     let wasm_path = sandbox_probe_wasm("reserved_key_metric_plugin.wasm");
     let declaration = declaration_with_kind("reserved-metric", PluginKind::Metric, &wasm_path);
 
-    let error = load_metric_plugin(Path::new("."), &declaration, &PluginHostConfig::default())
+    let error = load_metric_plugin(Path::new("."), &declaration, &shared_host_config())
         .err()
         .expect("external Metric plugin using built-in key must fail");
     assert!(
@@ -320,10 +318,9 @@ fn refuses_non_https_url_and_missing_cache_dir_for_url_plugins() {
         source: PluginSource::HttpsUrl("http://127.0.0.1:8080/sample.wasm".to_owned()),
         sha256: valid_sha.clone(),
     };
-    let http_error =
-        load_language_plugin(Path::new("."), &plain_http, &PluginHostConfig::default())
-            .err()
-            .expect("plain http URL must be refused");
+    let http_error = load_language_plugin(Path::new("."), &plain_http, &shared_host_config())
+        .err()
+        .expect("plain http URL must be refused");
     assert!(
         matches!(http_error, PluginHostError::NonHttpsUrl { ref name, .. } if name == "plain-http"),
         "unexpected error: {http_error}"
@@ -335,13 +332,10 @@ fn refuses_non_https_url_and_missing_cache_dir_for_url_plugins() {
         source: PluginSource::HttpsUrl("https://127.0.0.1:8443/sample.wasm".to_owned()),
         sha256: valid_sha,
     };
-    let cache_error = load_language_plugin(
-        Path::new("."),
-        &https_without_cache,
-        &PluginHostConfig::default(),
-    )
-    .err()
-    .expect("missing cache dir must fail");
+    let cache_error =
+        load_language_plugin(Path::new("."), &https_without_cache, &shared_host_config())
+            .err()
+            .expect("missing cache dir must fail");
     assert!(
         matches!(cache_error, PluginHostError::MissingCacheDir { ref name, .. } if name == "no-cache"),
         "unexpected error: {cache_error}"
@@ -360,13 +354,8 @@ fn load_sandbox_language_with_limits(
         memory_mb,
         timeout_ms,
     };
-    load_language_plugin_with_limits(
-        Path::new("."),
-        &declaration,
-        &PluginHostConfig::default(),
-        limits,
-    )
-    .expect("sandbox language plugin loads")
+    load_language_plugin_with_limits(Path::new("."), &declaration, &shared_host_config(), limits)
+        .expect("sandbox language plugin loads")
 }
 
 fn lower_file(
@@ -440,13 +429,9 @@ fn metric_plugin_that_loops_forever_or_exceeds_memory_cap_returns_limit_error() 
         memory_mb: 2,
         timeout_ms: 50,
     };
-    let plugin = load_metric_plugin_with_limits(
-        Path::new("."),
-        &declaration,
-        &PluginHostConfig::default(),
-        limits,
-    )
-    .expect("loop metric plugin loads");
+    let plugin =
+        load_metric_plugin_with_limits(Path::new("."), &declaration, &shared_host_config(), limits)
+            .expect("loop metric plugin loads");
 
     let timeout_error = plugin
         .measure(&CodeModel::default())
@@ -521,7 +506,7 @@ fn built_in_and_sample_plugins_fit_comfortably_within_default_limits() {
     let mini_plugin = load_language_plugin(
         Path::new("."),
         &declaration_for("sample-mini", mini_wasm),
-        &PluginHostConfig::default(),
+        &shared_host_config(),
     )
     .expect("sample language plugin loads under default limits");
     let mini_start = Instant::now();
@@ -538,7 +523,7 @@ fn built_in_and_sample_plugins_fit_comfortably_within_default_limits() {
     let metric_plugin = load_metric_plugin(
         Path::new("."),
         &declaration_with_kind("long-functions", PluginKind::Metric, metric_wasm),
-        &PluginHostConfig::default(),
+        &shared_host_config(),
     )
     .expect("sample metric plugin loads under default limits");
     let large_code_model = CodeModel {
@@ -566,7 +551,7 @@ fn verifies_0_5_0_contract_fields_and_methods_across_wasm_boundary() {
     assert_eq!(PLUGIN_INTERFACE_VERSION, "0.5.0");
     let wasm_path = sample_plugin_wasm();
     let declaration = declaration_for("sample-mini", wasm_path);
-    let plugin = load_language_plugin(Path::new("."), &declaration, &PluginHostConfig::default())
+    let plugin = load_language_plugin(Path::new("."), &declaration, &shared_host_config())
         .expect("0.5.0 sample plugin loads");
 
     assert_eq!(
@@ -777,7 +762,7 @@ fn verifies_0_5_0_contract_fields_and_methods_across_wasm_boundary() {
     let metric_plugin = load_metric_plugin(
         Path::new("."),
         &declaration_with_kind("sample-metric", PluginKind::Metric, metric_wasm),
-        &PluginHostConfig::default(),
+        &shared_host_config(),
     )
     .expect("0.5.0 sample metric plugin loads");
     assert_eq!(metric_plugin.version(), 1);
@@ -818,7 +803,7 @@ fn rejects_v0_1_0_language_plugin_with_actionable_version_mismatch_error() {
     let wasm_path = sandbox_probe_wasm("legacy_v0_1_0_language_plugin.wasm");
     let declaration = declaration_for("legacy-lang", &wasm_path);
 
-    let error = load_language_plugin(Path::new("."), &declaration, &PluginHostConfig::default())
+    let error = load_language_plugin(Path::new("."), &declaration, &shared_host_config())
         .err()
         .expect("0.1.0 Language plugin must be rejected by 0.5.0 host");
 
@@ -835,7 +820,7 @@ fn rejects_v0_1_0_metric_plugin_with_actionable_version_mismatch_error() {
     let wasm_path = sandbox_probe_wasm("legacy_v0_1_0_metric_plugin.wasm");
     let declaration = declaration_with_kind("legacy-metric", PluginKind::Metric, &wasm_path);
 
-    let error = load_metric_plugin(Path::new("."), &declaration, &PluginHostConfig::default())
+    let error = load_metric_plugin(Path::new("."), &declaration, &shared_host_config())
         .err()
         .expect("0.1.0 Metric plugin must be rejected by 0.5.0 host");
 
@@ -863,10 +848,9 @@ fn rejects_v0_2_0_and_v0_3_0_language_and_metric_plugins_with_actionable_version
     ] {
         let lang_path = sandbox_probe_wasm(wasm_file);
         let lang_decl = declaration_for(label, &lang_path);
-        let lang_err =
-            load_language_plugin(Path::new("."), &lang_decl, &PluginHostConfig::default())
-                .err()
-                .expect("legacy Language plugin must be rejected by 0.5.0 host");
+        let lang_err = load_language_plugin(Path::new("."), &lang_decl, &shared_host_config())
+            .err()
+            .expect("legacy Language plugin must be rejected by 0.5.0 host");
         assert_incompatible_contract_error(
             lang_err,
             label,
@@ -899,10 +883,9 @@ fn rejects_v0_2_0_and_v0_3_0_language_and_metric_plugins_with_actionable_version
     ] {
         let metric_path = sandbox_probe_wasm(wasm_file);
         let metric_decl = declaration_with_kind(label, PluginKind::Metric, &metric_path);
-        let metric_err =
-            load_metric_plugin(Path::new("."), &metric_decl, &PluginHostConfig::default())
-                .err()
-                .expect("legacy Metric plugin must be rejected by 0.5.0 host");
+        let metric_err = load_metric_plugin(Path::new("."), &metric_decl, &shared_host_config())
+            .err()
+            .expect("legacy Metric plugin must be rejected by 0.5.0 host");
         assert_incompatible_contract_error(
             metric_err,
             label,
@@ -952,7 +935,7 @@ fn rejects_v0_2_0_and_v0_3_0_language_and_metric_plugins_with_actionable_version
 fn rejects_v0_4_0_language_and_metric_plugins_with_actionable_version_mismatch_error() {
     let lang_path = sandbox_probe_wasm("legacy_v0_4_0_language_plugin.wasm");
     let lang_decl = declaration_for("legacy-v04-lang", &lang_path);
-    let lang_err = load_language_plugin(Path::new("."), &lang_decl, &PluginHostConfig::default())
+    let lang_err = load_language_plugin(Path::new("."), &lang_decl, &shared_host_config())
         .err()
         .expect("0.4.0 Language plugin must be rejected by 0.5.0 host");
     let lang_rendered = lang_err.to_string();
@@ -969,7 +952,7 @@ fn rejects_v0_4_0_language_and_metric_plugins_with_actionable_version_mismatch_e
 
     let metric_path = sandbox_probe_wasm("legacy_v0_4_0_metric_plugin.wasm");
     let metric_decl = declaration_with_kind("legacy-v04-metric", PluginKind::Metric, &metric_path);
-    let metric_err = load_metric_plugin(Path::new("."), &metric_decl, &PluginHostConfig::default())
+    let metric_err = load_metric_plugin(Path::new("."), &metric_decl, &shared_host_config())
         .err()
         .expect("0.4.0 Metric plugin must be rejected by 0.5.0 host");
     let metric_rendered = metric_err.to_string();
@@ -989,7 +972,7 @@ fn rejects_v0_4_0_language_and_metric_plugins_with_actionable_version_mismatch_e
 fn rejects_metric_plugin_returning_version_zero_at_load_time() {
     let wasm_path = sandbox_probe_wasm("zero_version_metric_plugin.wasm");
     let declaration = declaration_with_kind("zero-ver-metric", PluginKind::Metric, &wasm_path);
-    match load_metric_plugin(Path::new("."), &declaration, &PluginHostConfig::default()) {
+    match load_metric_plugin(Path::new("."), &declaration, &shared_host_config()) {
         Err(
             ref error @ PluginHostError::InvalidMetricVersion {
                 ref name,
@@ -1015,7 +998,7 @@ fn load_probe(name: &str, wasm_file: &str, limits: PluginLimits) -> WasmLanguage
     load_language_plugin_with_limits(
         Path::new("."),
         &declaration_for(name, &wasm_path),
-        &PluginHostConfig::default(),
+        &shared_host_config(),
         limits,
     )
     .expect("probe plugin loads")
@@ -1242,7 +1225,7 @@ fn coverage_model_with(functions: Vec<Function>) -> CodeModel {
 fn metric_plugin_reads_per_function_coverage_and_distinguishes_absent_from_zero_executed() {
     let wasm_path = sandbox_probe_wasm("coverage_reader_metric_plugin.wasm");
     let declaration = declaration_with_kind("coverage-reader", PluginKind::Metric, &wasm_path);
-    let plugin = load_metric_plugin(Path::new("."), &declaration, &PluginHostConfig::default())
+    let plugin = load_metric_plugin(Path::new("."), &declaration, &shared_host_config())
         .expect("coverage reader Metric plugin loads");
 
     assert_eq!(plugin.key(), "coverage_reader");
@@ -1346,14 +1329,14 @@ fn metric_plugin_reads_per_function_coverage_and_distinguishes_absent_from_zero_
 fn load_probe_language(name: &str, wasm_file: &str) -> codeint_plugin_host::WasmLanguagePlugin {
     let wasm_path = sandbox_probe_wasm(wasm_file);
     let declaration = declaration_for(name, &wasm_path);
-    load_language_plugin(Path::new("."), &declaration, &PluginHostConfig::default())
+    load_language_plugin(Path::new("."), &declaration, &shared_host_config())
         .unwrap_or_else(|error| panic!("{name} Language plugin loads: {error}"))
 }
 
 fn load_probe_metric(name: &str, wasm_file: &str) -> codeint_plugin_host::WasmMetricPlugin {
     let wasm_path = sandbox_probe_wasm(wasm_file);
     let declaration = declaration_with_kind(name, PluginKind::Metric, &wasm_path);
-    load_metric_plugin(Path::new("."), &declaration, &PluginHostConfig::default())
+    load_metric_plugin(Path::new("."), &declaration, &shared_host_config())
         .unwrap_or_else(|error| panic!("{name} Metric plugin loads: {error}"))
 }
 
@@ -1528,7 +1511,7 @@ fn summarize_findings(measurement: &codeint_model::ExternalMetricMeasurement) ->
 fn metric_plugin_reads_per_language_coverage_statement() {
     let wasm_path = sandbox_probe_wasm("coverage_reader_metric_plugin.wasm");
     let declaration = declaration_with_kind("coverage-reader", PluginKind::Metric, &wasm_path);
-    let plugin = load_metric_plugin(Path::new("."), &declaration, &PluginHostConfig::default())
+    let plugin = load_metric_plugin(Path::new("."), &declaration, &shared_host_config())
         .expect("coverage reader Metric plugin loads");
 
     let absent_language = CodeModel {
@@ -1639,7 +1622,7 @@ fn built_in_language_plugins_have_no_hazard_rules() {
 fn language_plugin_exports_hazard_rules_across_wasm_boundary() {
     let wasm_path = sandbox_probe_wasm("hazard_rules_language_plugin.wasm");
     let declaration = declaration_for("hazard-rules-language", &wasm_path);
-    let plugin = load_language_plugin(Path::new("."), &declaration, &PluginHostConfig::default())
+    let plugin = load_language_plugin(Path::new("."), &declaration, &shared_host_config())
         .expect("hazard-rules Language plugin loads");
 
     assert!(plugin.has_hazard_rules());
@@ -1893,7 +1876,7 @@ fn built_in_language_plugins_state_they_have_imports() {
 fn language_plugin_exports_has_imports_false_across_wasm_boundary() {
     let wasm_path = sandbox_probe_wasm("no_imports_language_plugin.wasm");
     let declaration = declaration_for("no-imports-language", &wasm_path);
-    let plugin = load_language_plugin(Path::new("."), &declaration, &PluginHostConfig::default())
+    let plugin = load_language_plugin(Path::new("."), &declaration, &shared_host_config())
         .expect("no-imports Language plugin loads");
 
     assert_eq!(plugin.extensions(), vec!["noimp"]);
@@ -1955,7 +1938,7 @@ fn concurrent_plugin_loads_keep_independent_memory_and_time_limits_on_shared_eng
     let tight_hog = load_language_plugin_with_limits(
         Path::new("."),
         &hog_decl,
-        &PluginHostConfig::default(),
+        &shared_host_config(),
         PluginLimits {
             memory_mb: 2,
             timeout_ms: 1_000,
@@ -1965,7 +1948,7 @@ fn concurrent_plugin_loads_keep_independent_memory_and_time_limits_on_shared_eng
     let generous_hog = load_language_plugin_with_limits(
         Path::new("."),
         &hog_decl,
-        &PluginHostConfig::default(),
+        &shared_host_config(),
         PluginLimits {
             memory_mb: 8,
             timeout_ms: 1_000,
@@ -1978,7 +1961,7 @@ fn concurrent_plugin_loads_keep_independent_memory_and_time_limits_on_shared_eng
     let short_timeout_loop = load_language_plugin_with_limits(
         Path::new("."),
         &loop_decl,
-        &PluginHostConfig::default(),
+        &shared_host_config(),
         PluginLimits {
             memory_mb: 4,
             timeout_ms: 50,
@@ -1993,7 +1976,7 @@ fn concurrent_plugin_loads_keep_independent_memory_and_time_limits_on_shared_eng
             PluginKind::Metric,
             sample_metric_plugin_wasm(),
         ),
-        &PluginHostConfig::default(),
+        &shared_host_config(),
     )
     .expect("sample metric plugin loads alongside language plugins");
 
@@ -2065,7 +2048,7 @@ fn sdk_language_and_metric_plugins_reclaim_linear_memory_across_pooled_calls_and
     let language = load_language_plugin_with_limits(
         Path::new("."),
         &declaration_for("sample-mini", lang_path),
-        &PluginHostConfig::default(),
+        &shared_host_config(),
         tight_limits,
     )
     .expect("sdk language plugin loads under 2 MiB cap");
@@ -2087,7 +2070,7 @@ fn sdk_language_and_metric_plugins_reclaim_linear_memory_across_pooled_calls_and
     let metric = load_metric_plugin_with_limits(
         Path::new("."),
         &declaration_with_kind("long-functions", PluginKind::Metric, metric_path),
-        &PluginHostConfig::default(),
+        &shared_host_config(),
         tight_limits,
     )
     .expect("sdk metric plugin loads under 2 MiB cap");
@@ -2118,7 +2101,7 @@ fn manifest_paths_and_reference_ranges_propagate_wasm_traps_instead_of_returning
     let manifest_plugin = load_language_plugin(
         Path::new("."),
         &declaration_for("manifest-trap", &manifest_wasm),
-        &PluginHostConfig::default(),
+        &shared_host_config(),
     )
     .expect("manifest trap language plugin loads");
     let repo_paths = vec![RepoPath::new("src/app.probe").expect("valid repo path")];
@@ -2140,7 +2123,7 @@ fn manifest_paths_and_reference_ranges_propagate_wasm_traps_instead_of_returning
     let ranges_plugin = load_language_plugin(
         Path::new("."),
         &declaration_for("ranges-trap", &ranges_wasm),
-        &PluginHostConfig::default(),
+        &shared_host_config(),
     )
     .expect("reference ranges trap language plugin loads");
     let ranges_error = ranges_plugin
@@ -2159,7 +2142,7 @@ fn manifest_paths_epoch_timeout_returns_time_limit_error_instead_of_empty() {
     let plugin = load_language_plugin_with_limits(
         Path::new("."),
         &declaration_for("loop-manifests", &loop_wasm),
-        &PluginHostConfig::default(),
+        &shared_host_config(),
         PluginLimits {
             memory_mb: 4,
             timeout_ms: 50,
@@ -2187,7 +2170,7 @@ fn sequential_calls_to_stateful_wasm_plugins_execute_in_fresh_stores() {
     let lang_plugin = load_language_plugin(
         Path::new("."),
         &declaration_for("stateful-lang", &lang_wasm),
-        &PluginHostConfig::default(),
+        &shared_host_config(),
     )
     .expect("stateful language plugin loads");
     let path = RepoPath::new("src/a.stateful").expect("valid repo path");
@@ -2207,7 +2190,7 @@ fn sequential_calls_to_stateful_wasm_plugins_execute_in_fresh_stores() {
     let metric_plugin = load_metric_plugin(
         Path::new("."),
         &declaration_with_kind("stateful-metric", PluginKind::Metric, &metric_wasm),
-        &PluginHostConfig::default(),
+        &shared_host_config(),
     )
     .expect("stateful metric plugin loads");
     let first_metric = metric_plugin
@@ -2234,7 +2217,7 @@ fn metric_plugin_returning_oversized_lifted_payload_is_rejected_by_lifted_budget
     let plugin = load_metric_plugin_with_limits(
         Path::new("."),
         &declaration_with_kind("oversized-lifted", PluginKind::Metric, &wasm),
-        &PluginHostConfig::default(),
+        &shared_host_config(),
         limits,
     )
     .expect("oversized lifted metric plugin loads");
@@ -2387,7 +2370,7 @@ impl Drop for LocalTestHttpsServer {
 
 #[test]
 fn https_download_rejects_response_exceeding_default_50_mib_cap() {
-    let default_config = PluginHostConfig::default();
+    let default_config = shared_host_config();
     assert_eq!(default_config.max_download_bytes, 50 * 1024 * 1024);
 
     let server = LocalTestHttpsServer::start(sample_plugin_wasm());
@@ -2403,7 +2386,7 @@ fn https_download_rejects_response_exceeding_default_50_mib_cap() {
     let host_config = PluginHostConfig {
         cache_dir: Some(server.cache_dir()),
         ca_cert: Some(server.cert_path.clone()),
-        ..PluginHostConfig::default()
+        ..shared_host_config()
     };
     let error = load_language_plugin(Path::new("."), &declaration, &host_config)
         .err()
@@ -2425,7 +2408,7 @@ fn https_download_rejects_response_exceeding_default_50_mib_cap() {
         cache_dir: Some(server.cache_dir()),
         ca_cert: Some(server.cert_path.clone()),
         max_download_bytes: tight_cap,
-        ..PluginHostConfig::default()
+        ..shared_host_config()
     };
     for (plugin_name, route) in [
         ("oversized-sized", "sized-64k.wasm"),
@@ -2476,7 +2459,7 @@ fn https_download_rejects_response_exceeding_default_50_mib_cap() {
         cache_dir: Some(server.cache_dir()),
         ca_cert: Some(server.cert_path.clone()),
         max_download_bytes: u64::try_from(valid_bytes.len()).expect("len fits u64"),
-        ..PluginHostConfig::default()
+        ..shared_host_config()
     };
     let loaded = load_language_plugin(Path::new("."), &valid_decl, &generous_config)
         .expect("plugin within configured download cap loads cleanly");
@@ -2487,7 +2470,7 @@ fn https_download_rejects_response_exceeding_default_50_mib_cap() {
 fn v05_wasm_plugin_round_trips_new_fields_and_enforces_host_and_conformance_guards() {
     let wasm_path = sandbox_probe_wasm("v0_5_0_features_language_plugin.wasm");
     let declaration = declaration_for("v05-features", &wasm_path);
-    let plugin = load_language_plugin(Path::new("."), &declaration, &PluginHostConfig::default())
+    let plugin = load_language_plugin(Path::new("."), &declaration, &shared_host_config())
         .expect("v0.5.0 features plugin loads");
 
     assert_eq!(plugin.known_dialects(), vec!["alpha", "beta"]);

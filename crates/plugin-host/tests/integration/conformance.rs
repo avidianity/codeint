@@ -2,7 +2,6 @@ use crate::common;
 
 use std::path::Path;
 
-use codeint_config::PluginHostConfig;
 use codeint_lang_dart::Dart;
 use codeint_lang_go::Go;
 use codeint_lang_php::Php;
@@ -15,7 +14,7 @@ use codeint_model::language::{ImportRequest, Resolution};
 use codeint_model::{HazardLine, LanguagePlugin, LowerError, Manifest, RepoPath, SourceSet};
 use codeint_plugin_host::load_language_plugin;
 
-use common::{declaration_for, sample_plugin_wasm, sandbox_probe_wasm};
+use common::{declaration_for, sample_plugin_wasm, sandbox_probe_wasm, shared_host_config};
 
 struct ImportConformanceFixture<'a> {
     repository_paths: &'a [&'a str],
@@ -564,7 +563,7 @@ fn built_in_typescript_javascript_plugin_passes_seam_2_conformance() {
 fn sample_external_wasm_plugin_passes_seam_2_conformance() {
     let wasm_path = sample_plugin_wasm();
     let declaration = declaration_for("sample-mini", wasm_path);
-    let plugin = load_language_plugin(Path::new("."), &declaration, &PluginHostConfig::default())
+    let plugin = load_language_plugin(Path::new("."), &declaration, &shared_host_config())
         .expect("sample external wasm plugin loads");
 
     let fixture = ConformanceFixture {
@@ -884,7 +883,7 @@ fn built_in_go_plugin_passes_seam_2_conformance() {
 
 fn load_external_plugin(name: &str, wasm_path: &Path) -> codeint_plugin_host::WasmLanguagePlugin {
     let declaration = declaration_for(name, wasm_path);
-    load_language_plugin(Path::new("."), &declaration, &PluginHostConfig::default())
+    load_language_plugin(Path::new("."), &declaration, &shared_host_config())
         .unwrap_or_else(|error| panic!("{name} external wasm plugin failed to load: {error}"))
 }
 

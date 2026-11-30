@@ -2,11 +2,14 @@ use crate::common;
 
 use std::path::{Path, PathBuf};
 
-use codeint_config::{PluginHostConfig, PluginKind};
+use codeint_config::PluginKind;
 use codeint_model::{CodeModel, LanguagePlugin, MetricPlugin, RepoPath, SourceFile};
 use codeint_plugin_host::{load_language_plugin, load_metric_plugin, verify_plugin_component};
 
-use common::{declaration_for, declaration_with_kind, sample_plugin_wasm, sandbox_probe_wasm};
+use common::{
+    declaration_for, declaration_with_kind, sample_plugin_wasm, sandbox_probe_wasm,
+    shared_host_config,
+};
 
 const PLUGIN_INTERFACE_PREFIX: &str = "codeint:plugin/";
 
@@ -117,7 +120,7 @@ fn sdk_std_unknown_unknown_plugins_load_and_match_no_std_wasip2_results() {
     )
     .expect("std metric component exports codeint:plugin/metric@0.5.0");
 
-    let host_config = PluginHostConfig::default();
+    let host_config = shared_host_config();
     let no_std_language = load_language_plugin(
         Path::new("."),
         &declaration_for("sample-mini", sample_plugin_wasm()),
