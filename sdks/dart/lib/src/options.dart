@@ -1,6 +1,6 @@
 import 'enums.dart';
 
-const String codeintVersion = '0.10.2';
+const String codeintVersion = '0.10.3';
 
 class BinaryResolverOptions {
   const BinaryResolverOptions({
