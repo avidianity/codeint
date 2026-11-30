@@ -1,0 +1,1 @@
+Measurement probe for #674 after #687; never merged.
