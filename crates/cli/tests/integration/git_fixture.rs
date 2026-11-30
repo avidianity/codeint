@@ -79,6 +79,32 @@ fn global_ignore_files_cannot_exclude_a_fixture_file() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn staged_launcher_measures_a_file_ignored_by_the_callers_global_rules() {
+    let repo = init_git_repo(&[("README.md", "fixture")]);
+    fs::write(repo.path().join("next.ts"), "export const next = 1;\n").unwrap();
+    let caller = tempfile::tempdir().unwrap();
+    let config = caller.path().join("git");
+    fs::create_dir(&config).unwrap();
+    fs::write(config.join("ignore"), "next.ts\n").unwrap();
+    let (_directory, launcher) = crate::common::isolated_codeint_launcher();
+    let output = Command::new(launcher)
+        .arg("check")
+        .current_dir(repo.path())
+        .env("XDG_CONFIG_HOME", caller.path())
+        .output()
+        .expect("run staged CLI");
+    assert!(output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .any(|line| line == "files: 1"),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+}
+
 fn test_command(test: &str) -> Command {
     let mut command = Command::new(std::env::current_exe().expect("locate test executable"));
     command.args(["--exact", test]);

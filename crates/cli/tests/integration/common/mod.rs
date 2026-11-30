@@ -52,8 +52,20 @@ fn write_codeint_launcher(destination: &Path, cache: &Path) {
     use std::os::unix::fs::PermissionsExt;
 
     let quote = |path: &Path| path.display().to_string().replace('\'', "'\\''");
+    let mut settings = Command::new(codeint_binary());
+    git::isolate_git_environment(&mut settings, &fixture_home());
+    let mut exports = String::new();
+    for (name, value) in settings.get_envs() {
+        let name = name.to_str().expect("Git variable names are ASCII");
+        match value {
+            Some(value) => {
+                exports.push_str(&format!("export {name}='{}'\n", quote(Path::new(value))))
+            }
+            None => exports.push_str(&format!("unset {name}\n")),
+        }
+    }
     let script = format!(
-        "#!/bin/sh\nif [ -z \"${{CODEINT_CACHE_DIR:-}}\" ]; then CODEINT_CACHE_DIR='{cache}'; fi\nexport CODEINT_CACHE_DIR\nunset CODEINT_NO_PLUGIN_COMPILE_CACHE\nexec '{binary}' \"$@\"\n",
+        "#!/bin/sh\n{exports}if [ -z \"${{CODEINT_CACHE_DIR:-}}\" ]; then CODEINT_CACHE_DIR='{cache}'; fi\nexport CODEINT_CACHE_DIR\nunset CODEINT_NO_PLUGIN_COMPILE_CACHE\nexec '{binary}' \"$@\"\n",
         cache = quote(cache),
         binary = quote(codeint_binary()),
     );
@@ -128,11 +140,16 @@ fn codeint_binary() -> &'static Path {
     Path::new(env!("CARGO_BIN_EXE_codeint"))
 }
 
+fn fixture_home() -> PathBuf {
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join("fixture-home")
+}
+
 pub(crate) fn test_cache_folder() -> PathBuf {
     Path::new(env!("CARGO_TARGET_TMPDIR")).join("codeint-cache")
 }
 
 pub(crate) fn isolate_codeint_cache(command: &mut Command) -> &mut Command {
+    git::isolate_git_environment(command, &fixture_home());
     command
         .env("CODEINT_CACHE_DIR", test_cache_folder())
         .env_remove("CODEINT_NO_PLUGIN_COMPILE_CACHE")
@@ -140,8 +157,6 @@ pub(crate) fn isolate_codeint_cache(command: &mut Command) -> &mut Command {
 
 pub(crate) fn codeint_command() -> Command {
     let mut command = Command::new(codeint_binary());
-    let home = Path::new(env!("CARGO_TARGET_TMPDIR")).join("fixture-home");
-    git::isolate_git_environment(&mut command, &home);
     isolate_codeint_cache(&mut command);
     command
 }
