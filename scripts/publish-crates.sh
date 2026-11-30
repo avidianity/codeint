@@ -99,11 +99,34 @@ publish_crate() {
   done
 }
 
+publish_all_crates() {
+  local version="$1"
+  local wait_on_rate_limit="$2"
+  local crate status
+
+  for crate in "${CRATES[@]}"; do
+    status="$(crate_version_status "$crate" "$version")"
+    case "$status" in
+      200)
+        printf 'Skipping %s %s: already published on crates.io\n' "$crate" "$version"
+        ;;
+      404)
+        printf 'Publishing %s %s...\n' "$crate" "$version"
+        publish_crate "$crate" "$version" "$wait_on_rate_limit"
+        ;;
+      *)
+        printf 'Unexpected HTTP %s from crates.io checking %s %s\n' "$status" "$crate" "$version" >&2
+        exit 1
+        ;;
+    esac
+  done
+}
+
 main() {
   local dry_run="false"
   local wait_on_rate_limit="false"
   local expected_version="${EXPECTED_VERSION:-}"
-  local version crate status
+  local version
 
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -132,22 +155,7 @@ main() {
     return 0
   fi
 
-  for crate in "${CRATES[@]}"; do
-    status="$(crate_version_status "$crate" "$version")"
-    case "$status" in
-      200)
-        printf 'Skipping %s %s: already published on crates.io\n' "$crate" "$version"
-        ;;
-      404)
-        printf 'Publishing %s %s...\n' "$crate" "$version"
-        publish_crate "$crate" "$version" "$wait_on_rate_limit"
-        ;;
-      *)
-        printf 'Unexpected HTTP %s from crates.io checking %s %s\n' "$status" "$crate" "$version" >&2
-        exit 1
-        ;;
-    esac
-  done
+  publish_all_crates "$version" "$wait_on_rate_limit"
 }
 
 main "$@"

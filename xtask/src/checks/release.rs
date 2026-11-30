@@ -415,6 +415,34 @@ fn check_dart_options_version(
     Ok(())
 }
 
+fn read_toml_table(root: &Path, relative: &str) -> Result<Table, String> {
+    let text = fs::read_to_string(root.join(relative))
+        .map_err(|error| format!("cannot read {relative}: {error}"))?;
+    text.parse()
+        .map_err(|error| format!("{relative} is not valid TOML: {error}"))
+}
+
+fn expand_glob_member_dir(root: &Path, prefix: &str) -> Result<Vec<String>, String> {
+    let parent = root.join(prefix);
+    if !parent.is_dir() {
+        return Ok(Vec::new());
+    }
+    let entries =
+        fs::read_dir(&parent).map_err(|error| format!("cannot read {prefix}: {error}"))?;
+    let mut children = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|error| format!("cannot read {prefix} entry: {error}"))?;
+        if entry.path().is_dir()
+            && entry.path().join("Cargo.toml").is_file()
+            && let Some(name) = entry.file_name().to_str()
+        {
+            children.push(format!("{prefix}/{name}"));
+        }
+    }
+    children.sort();
+    Ok(children)
+}
+
 fn expand_workspace_members(root: &Path, table: &Table) -> Result<Vec<String>, String> {
     let Some(members) = table
         .get("workspace")
@@ -424,30 +452,9 @@ fn expand_workspace_members(root: &Path, table: &Table) -> Result<Vec<String>, S
         return Ok(Vec::new());
     };
     let mut dirs = Vec::new();
-    for member in members {
-        let Some(pattern) = member.as_str() else {
-            continue;
-        };
+    for pattern in members.iter().filter_map(Value::as_str) {
         if let Some(prefix) = pattern.strip_suffix("/*") {
-            let parent = root.join(prefix);
-            if !parent.is_dir() {
-                continue;
-            }
-            let entries =
-                fs::read_dir(&parent).map_err(|error| format!("cannot read {prefix}: {error}"))?;
-            let mut children = Vec::new();
-            for entry in entries {
-                let entry =
-                    entry.map_err(|error| format!("cannot read {prefix} entry: {error}"))?;
-                if entry.path().is_dir()
-                    && entry.path().join("Cargo.toml").is_file()
-                    && let Some(name) = entry.file_name().to_str()
-                {
-                    children.push(format!("{prefix}/{name}"));
-                }
-            }
-            children.sort();
-            dirs.extend(children);
+            dirs.extend(expand_glob_member_dir(root, prefix)?);
         } else if root.join(pattern).join("Cargo.toml").is_file() {
             dirs.push(pattern.to_string());
         }
@@ -485,12 +492,7 @@ fn load_workspace_members(root: &Path, table: &Table) -> Result<Vec<WorkspaceMem
         .unwrap_or(true);
     let mut members = Vec::new();
     for dir in expand_workspace_members(root, table)? {
-        let manifest_path = format!("{dir}/Cargo.toml");
-        let text = fs::read_to_string(root.join(&manifest_path))
-            .map_err(|error| format!("cannot read {manifest_path}: {error}"))?;
-        let manifest: Table = text
-            .parse()
-            .map_err(|error| format!("{manifest_path} is not valid TOML: {error}"))?;
+        let manifest = read_toml_table(root, &format!("{dir}/Cargo.toml"))?;
         let Some(package) = manifest.get("package").and_then(Value::as_table) else {
             continue;
         };
@@ -539,6 +541,36 @@ fn parse_publish_script_crates(text: &str) -> Vec<String> {
     crates
 }
 
+fn check_listed_crate_order(
+    index: usize,
+    name: &str,
+    listed: &[String],
+    publishable: &[&WorkspaceMemberInfo],
+    violations: &mut Violations,
+) {
+    if listed[..index].iter().any(|earlier| earlier == name) {
+        violations.push(format!(
+            "{PUBLISH_CRATES_SCRIPT} lists crate \"{name}\" more than once."
+        ));
+        return;
+    }
+    let Some(member) = publishable.iter().find(|member| member.name == name) else {
+        violations.push(format!(
+            "{PUBLISH_CRATES_SCRIPT} lists \"{name}\", which is not a publishable workspace crate."
+        ));
+        return;
+    };
+    for dep in &member.dependencies {
+        let is_publishable_dep = publishable.iter().any(|other| other.name == *dep);
+        let listed_earlier = listed[..index].iter().any(|earlier| earlier == dep);
+        if is_publishable_dep && !listed_earlier {
+            violations.push(format!(
+                "{PUBLISH_CRATES_SCRIPT} lists \"{name}\" before its workspace dependency \"{dep}\"."
+            ));
+        }
+    }
+}
+
 fn check_publish_crates_script(
     root: &Path,
     members: &[WorkspaceMemberInfo],
@@ -569,29 +601,38 @@ fn check_publish_crates_script(
         }
     }
     for (index, name) in listed.iter().enumerate() {
-        if listed[..index].iter().any(|earlier| earlier == name) {
-            violations.push(format!(
-                "{PUBLISH_CRATES_SCRIPT} lists crate \"{name}\" more than once."
-            ));
-            continue;
-        }
-        let Some(member) = publishable.iter().find(|member| member.name == *name) else {
-            violations.push(format!(
-                "{PUBLISH_CRATES_SCRIPT} lists \"{name}\", which is not a publishable workspace crate."
-            ));
-            continue;
-        };
-        for dep in &member.dependencies {
-            if publishable.iter().any(|other| other.name == *dep)
-                && !listed[..index].iter().any(|earlier| earlier == dep)
-            {
-                violations.push(format!(
-                    "{PUBLISH_CRATES_SCRIPT} lists \"{name}\" before its workspace dependency \"{dep}\"."
-                ));
-            }
-        }
+        check_listed_crate_order(index, name, &listed, &publishable, violations);
     }
     Ok(())
+}
+
+fn check_workspace_dependency_entry(
+    name: &str,
+    spec: &Value,
+    members: &[WorkspaceMemberInfo],
+    expected_pin: &str,
+    violations: &mut Violations,
+) {
+    let Some(dep_table) = spec.as_table() else {
+        return;
+    };
+    let Some(dep_path) = dep_table.get("path").and_then(Value::as_str) else {
+        return;
+    };
+    let is_publishable = members
+        .iter()
+        .find(|member| member.path == dep_path)
+        .is_some_and(|member| member.publishable);
+    match dep_table.get("version").and_then(Value::as_str) {
+        Some(actual) if actual == expected_pin => {}
+        Some(actual) => violations.push(format!(
+            "{WORKSPACE_MANIFEST} [workspace.dependencies].{name} version is \"{actual}\", expected \"{expected_pin}\"."
+        )),
+        None if is_publishable => violations.push(format!(
+            "{WORKSPACE_MANIFEST} [workspace.dependencies].{name} lacks version = \"{expected_pin}\" for publishable path \"{dep_path}\"."
+        )),
+        None => {}
+    }
 }
 
 fn check_workspace_dependencies(
@@ -599,11 +640,7 @@ fn check_workspace_dependencies(
     expected: &str,
     violations: &mut Violations,
 ) -> Result<(), String> {
-    let text = fs::read_to_string(root.join(WORKSPACE_MANIFEST))
-        .map_err(|error| format!("cannot read {WORKSPACE_MANIFEST}: {error}"))?;
-    let table: Table = text
-        .parse()
-        .map_err(|error| format!("{WORKSPACE_MANIFEST} is not valid TOML: {error}"))?;
+    let table = read_toml_table(root, WORKSPACE_MANIFEST)?;
     let members = load_workspace_members(root, &table)?;
     let expected_pin = format!("={expected}");
     if let Some(deps) = table
@@ -612,26 +649,7 @@ fn check_workspace_dependencies(
         .and_then(Value::as_table)
     {
         for (name, spec) in deps {
-            let Some(dep_table) = spec.as_table() else {
-                continue;
-            };
-            let Some(dep_path) = dep_table.get("path").and_then(Value::as_str) else {
-                continue;
-            };
-            let is_publishable = members
-                .iter()
-                .find(|member| member.path == dep_path)
-                .is_some_and(|member| member.publishable);
-            match dep_table.get("version").and_then(Value::as_str) {
-                Some(actual) if actual == expected_pin => {}
-                Some(actual) => violations.push(format!(
-                    "{WORKSPACE_MANIFEST} [workspace.dependencies].{name} version is \"{actual}\", expected \"{expected_pin}\"."
-                )),
-                None if is_publishable => violations.push(format!(
-                    "{WORKSPACE_MANIFEST} [workspace.dependencies].{name} lacks version = \"{expected_pin}\" for publishable path \"{dep_path}\"."
-                )),
-                None => {}
-            }
+            check_workspace_dependency_entry(name, spec, &members, &expected_pin, violations);
         }
     }
     check_publish_crates_script(root, &members, violations)
