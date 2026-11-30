@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use crate::markdown::{FencedBlock, Page};
+use super::markdown::{FencedBlock, Page};
 
 pub(crate) const EXAMPLE_LANGUAGE: &str = "sh";
 const CONFIGURATION_ATTRIBUTE: &str = "codeint.json";

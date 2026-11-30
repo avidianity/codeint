@@ -1,4 +1,4 @@
-mod wasm_fixtures;
+use crate::wasm_fixtures;
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -3521,7 +3521,7 @@ fn format_markdown_prints_each_metric_then_the_findings_then_the_files_not_measu
     assert_success(&output);
     assert_eq!(
         stdout(&output),
-        include_str!("snapshots/markdown-report.md")
+        include_str!("../snapshots/markdown-report.md")
     );
 }
 
@@ -3540,7 +3540,7 @@ fn format_markdown_lists_every_optional_part_of_the_report_and_escapes_markdown_
     assert_success(&output);
     assert_eq!(
         stdout(&output),
-        include_str!("snapshots/markdown-report-every-part.md")
+        include_str!("../snapshots/markdown-report-every-part.md")
     );
 }
 

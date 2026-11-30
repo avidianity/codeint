@@ -1,0 +1,10 @@
+mod config_formats;
+mod entry_points;
+mod framework_profiles;
+mod new_file_budgets;
+mod output_format;
+mod per_file_regression;
+mod rename_matching;
+mod schema;
+mod sql_hazards;
+mod test_gap;

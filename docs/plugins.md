@@ -522,7 +522,7 @@ cargo test
 
 ### Run the Seam 2 conformance suite
 
-Every Language plugin (built-in or external) must pass the shared Seam 2 conformance suite in [crates/plugin-host/tests/conformance.rs](../crates/plugin-host/tests/conformance.rs).
+Every Language plugin (built-in or external) must pass the shared Seam 2 conformance suite in [crates/plugin-host/tests/integration/conformance.rs](../crates/plugin-host/tests/integration/conformance.rs).
 The suite verifies:
 
 - Non-empty file extensions without leading dots.
@@ -549,8 +549,8 @@ The suite verifies:
 Run the conformance suite and the host sandbox tests:
 
 ```sh
-cargo test --locked -p codeint-plugin-host --test conformance
-cargo test --locked -p codeint-plugin-host --test load
+cargo test --locked -p codeint-plugin-host --test integration conformance::
+cargo test --locked -p codeint-plugin-host --test integration load::
 ```
 
 ### Check a Plugin with the Conformance runner
@@ -602,7 +602,7 @@ Verify that:
 Run the CLI plugin integration tests in this repository to see end-to-end examples:
 
 ```sh
-cargo test --locked -p codeint-cli --test plugins
+cargo test --locked -p codeint-cli --test integration plugins::
 ```
 
 ## Interface versioning

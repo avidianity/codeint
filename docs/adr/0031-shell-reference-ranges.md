@@ -133,7 +133,7 @@ They match the documented rule, because a `.sh` file without a shebang is POSIX 
 
 ### Defects fixed during calibration
 
-Each fix has an original synthetic regression test in `plugins/languages/shell/tests/oracle_regressions.rs`.
+Each fix has an original synthetic regression test in `plugins/languages/shell/tests/integration/oracle_regressions.rs`.
 
 - The command after a `case` pattern's `)` did not start a command, so `if` and loops in case bodies were not counted and functions defined there were missed.
 - Words inside an array assignment such as `list=(if then)` were read as reserved words.

@@ -1,4 +1,4 @@
-mod wasm_fixtures;
+use crate::wasm_fixtures;
 
 use std::fs;
 use std::io::{BufRead, BufReader};

@@ -104,4 +104,4 @@ if !report.passed() {
 
 ## Verify WIT contract lockstep
 
-Run `cargo test --locked -p codeint-plugin-host --test wit_lockstep` to verify that `wit/language.wit` and `wit/metric.wit` match `PLUGIN_INTERFACE_VERSION`, the `LanguagePlugin` and `MetricPlugin` traits in `codeint-model`, the host wrappers in `codeint-plugin-host`, and built-in Language plugin registration.
+Run `cargo test --locked -p codeint-plugin-host --test integration wit_lockstep::` to verify that `wit/language.wit` and `wit/metric.wit` match `PLUGIN_INTERFACE_VERSION`, the `LanguagePlugin` and `MetricPlugin` traits in `codeint-model`, the host wrappers in `codeint-plugin-host`, and built-in Language plugin registration.

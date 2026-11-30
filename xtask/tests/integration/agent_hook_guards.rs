@@ -98,7 +98,7 @@ process.stdout.write(JSON.stringify(results));
 fn extract_rust_string_array(source: &str, marker: &str) -> Vec<String> {
     let start = source
         .find(marker)
-        .unwrap_or_else(|| panic!("missing {marker} in xtask/tests/hook_guard.rs"))
+        .unwrap_or_else(|| panic!("missing {marker} in xtask/tests/integration/hook_guard.rs"))
         + marker.len();
     let rest = &source[start..];
     let end = rest
@@ -117,8 +117,8 @@ fn extract_rust_string_array(source: &str, marker: &str) -> Vec<String> {
 }
 
 fn hook_guard_source() -> String {
-    fs::read_to_string(repo_root().join("xtask/tests/hook_guard.rs"))
-        .expect("read xtask/tests/hook_guard.rs")
+    fs::read_to_string(repo_root().join("xtask/tests/integration/hook_guard.rs"))
+        .expect("read xtask/tests/integration/hook_guard.rs")
 }
 
 fn hook_bypass_commands() -> Vec<String> {

@@ -29,7 +29,7 @@ npx lefthook install
 cargo xtask affected-tests
 ```
 
-For day-to-day development, run `cargo xtask affected-tests` or targeted crate tests (for example `cargo test --locked -p codeint-cli --test reference`) rather than running the entire workspace suite locally on every edit.
+For day-to-day development, run `cargo xtask affected-tests` or targeted crate tests (for example `cargo test --locked -p codeint-cli --test integration reference::`) rather than running the entire workspace suite locally on every edit.
 CI runs the full workspace suite (`cargo test --workspace --locked`) on every pull request.
 
 Never skip Git hooks.

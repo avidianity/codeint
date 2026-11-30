@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-const CHECKS_TOML: &str = include_str!("../../checks.toml");
-const MARKDOWNLINT_CONFIG: &str = include_str!("../../.markdownlint-cli2.jsonc");
+const CHECKS_TOML: &str = include_str!("../../../checks.toml");
+const MARKDOWNLINT_CONFIG: &str = include_str!("../../../.markdownlint-cli2.jsonc");
 static NEXT_REPOSITORY: AtomicUsize = AtomicUsize::new(0);
 
 struct Repository {

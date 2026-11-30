@@ -4,7 +4,7 @@ use std::process::{Command, Output};
 
 use tempfile::TempDir;
 
-use crate::examples::CommandLine;
+use super::examples::CommandLine;
 
 pub(crate) const SHOWN_ROOT: &str = "/home/me/shop";
 

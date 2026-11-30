@@ -35,7 +35,7 @@ fn find_empty_statements(program: &Program<'_>, _code: &str) -> Vec<Span> {
 
 ## Prove the rule
 
-- Add one `RuleFixtures` entry to `FIXTURES` in `tests/rules.rs`, with at least one flagged fixture and one passing fixture.
+- Add one `RuleFixtures` entry to `FIXTURES` in `tests/integration/rules.rs`, with at least one flagged fixture and one passing fixture.
 - A flagged fixture lists the exact line numbers, counted from 1, that the rule flags.
 - A passing fixture is code that looks close to the pattern but must not be flagged, such as a case that would change behavior if collapsed.
 - The test `every_flagged_line_rule_ships_flagged_and_passing_fixtures` fails until every rule in `RULES` has both kinds of fixture.
@@ -52,13 +52,13 @@ fn find_empty_statements(program: &Program<'_>, _code: &str) -> Vec<Span> {
 - A file named only `test.ts` or `spec.ts` has an empty stem, so it stays Production.
 - A file named `test.ts` or `tests.ts` stays Production unless one of its folders is a test folder.
 - Build output folders, very long lines, and vendor folders are rules of the core, in `codeint_model::settle_source_set`; never repeat them here.
-- Prove a change with `tests/conformance.rs`: list each path or text that must be Test or Generated, and each look-alike that must stay Production.
+- Prove a change with `tests/integration/conformance.rs`: list each path or text that must be Test or Generated, and each look-alike that must stay Production.
 
 ## Change which tokens clone detection skips
 
 - `src/tokens.rs` gives `TokenKind::ImportOrExport` to every token of an `import` declaration, an `import x = require()` declaration, an `export * from` declaration, an `export { a } from` declaration, and an `export { a }` declaration.
 - A declaration that declares code, such as `export const` or `export default function`, keeps its usual token kinds, and so does a dynamic `import()`.
-- Prove a change with `tests/conformance.rs`: list each declaration whose tokens must be skipped, and each look-alike that must keep its kinds.
+- Prove a change with `tests/integration/conformance.rs`: list each declaration whose tokens must be skipped, and each look-alike that must keep its kinds.
 
 ## Change how imports resolve
 
@@ -78,7 +78,7 @@ fn find_empty_statements(program: &Program<'_>, _code: &str) -> Vec<Span> {
 - A bare specifier that fails to resolve is `External`, unless it names a linked package or matches a tsconfig `paths` key of the importer; then it is `Unresolved`.
 - `src/dependencies.rs` parses `package.json` dependency sections (`dependencies` as `Runtime`, `devDependencies` as `Dev`, and `optionalDependencies` / `peerDependencies` as `Optional`), excluding `workspace:` entries and local package names.
   Ambient `@types/*` declarations emit as `Optional` so they are never flagged as unused and satisfy explicit imports without hiding undeclared `@types/*` imports.
-- Prove a change with `tests/conformance.rs` through `manifest_paths` and `resolve_imports`, and with a cycle test in `crates/cli/tests/check.rs`.
+- Prove a change with `tests/integration/conformance.rs` through `manifest_paths` and `resolve_imports`, and with a cycle test in `crates/cli/tests/integration/check.rs`.
 
 ## Change the workspace rules
 
@@ -88,14 +88,14 @@ fn find_empty_statements(program: &Program<'_>, _code: &str) -> Vec<Span> {
 - `src/workspaces/pnpm.rs` matches pnpm package patterns as pnpm does: a `!` pattern excludes in any position, a wildcard skips folder names that begin with a dot unless the pattern is negated, `./`, `..`, and repeated slashes resolve first, and an absolute pattern selects nothing.
 - `pnpm_package_patterns` reads `pnpm-workspace.yaml` with `serde-saphyr` into a derived struct, so YAML that does not parse and a `packages` field of the wrong shape each give an error with the line and column.
   A missing or empty `packages` field means the repository is one package.
-- Prove the matching in `src/workspaces/tests.rs`, each error text in `tests/conformance.rs`, and the report in `crates/cli/tests/check.rs`.
+- Prove the matching in `src/workspaces/tests.rs`, each error text in `tests/integration/conformance.rs`, and the report in `crates/cli/tests/integration/check.rs`.
 
 ## JavaScript JSX and Flow
 
 - `source_type` in `src/lib.rs` enables JSX on every JavaScript extension (`.js`, `.mjs`, `.cjs`, and `.jsx`), while preserving each extension's module kind (`Unambiguous` for `.js` and `.jsx`, `Module` for `.mjs`, `CommonJS` for `.cjs`).
   TypeScript files enable JSX only on `.tsx`.
 - `oxc_parser` does not support Flow syntax; when a JavaScript file with a `@flow` comment fails to parse, `oxc_parser` reports `Flow is not supported`, and the plugin returns `LowerError::Unparsable` so the report skips and counts it with the parse error.
-- Prove JSX and Flow handling in `tests/conformance.rs` and `crates/cli/tests/check.rs`.
+- Prove JSX and Flow handling in `tests/integration/conformance.rs` and `crates/cli/tests/integration/check.rs`.
 
 ## Framework profiles and Reference ranges
 
@@ -110,4 +110,4 @@ fn find_empty_statements(program: &Program<'_>, _code: &str) -> Vec<Span> {
 - `resolve_imports` honors `active_profiles` for framework fallback import hints (`@/*` -> `src/*` for `vue2`/`vue3`; `@/*` and `~/*` -> `src/*` or `./*` for `nextjs`; `~/*`, `@/*`, `~~/*`, `@@/*`, `#shared/*` and `#imports`/`#components`/`#app`/`#build/*` virtual modules for `nuxt`; `$lib` and `$lib/*` -> `src/lib/*` and `$app/*`/`$env/*`/`$service-worker` virtual modules for `svelte`/`sveltekit`) only after `oxc_resolver` and `tsconfig.json` `paths` fail to resolve a specifier.
 - `src/sfc.rs` stays stateless and framework-blind: it extracts `<script>`, `<script setup>`, `<script context="module">`, and `<script module>` blocks from `.vue` and `.svelte` Single-File Components while preserving original 1-based line numbers and skipping HTML templates and CSS styles, even when no framework manifest is present.
 - Measure the panel again and amend the relevant ADR whenever Metric rules, the default rule set, or Source set rules change.
-- Prove a change in `tests/conformance.rs`, `tests/sfc.rs`, `tests/frameworks.rs`, `crates/cli/tests/framework_profiles.rs`, and `crates/cli/tests/framework_profiles_ts.rs`.
+- Prove a change in `tests/integration/conformance.rs`, `tests/integration/sfc.rs`, `tests/integration/frameworks.rs`, `crates/cli/tests/integration/framework_profiles.rs`, and `crates/cli/tests/integration/framework_profiles_ts.rs`.
