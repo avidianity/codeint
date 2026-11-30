@@ -159,3 +159,103 @@ fn an_even_number_of_timed_runs_has_no_single_median() {
     assert!(median_of_odd_runs(&[75.0, 79.0]).is_err());
     assert!(median_of_odd_runs(&[]).is_err());
 }
+
+fn repository_root() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("repository root")
+        .to_path_buf()
+}
+
+fn rust_cache_prefix_for(manifest: &str) -> String {
+    let action =
+        std::fs::read_to_string(repository_root().join(".github/actions/rust-cache/action.yml"))
+            .expect("read the shared Rust cache action");
+    let command = action
+        .lines()
+        .map(str::trim)
+        .find_map(|line| {
+            line.strip_prefix("run: ")
+                .filter(|run| run.contains("GITHUB_OUTPUT"))
+        })
+        .expect("the action computes its prefix in a run step");
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let folder = crate::config::temp_dir().join(format!(
+        "xtask-rust-cache-prefix-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+    ));
+    std::fs::create_dir_all(&folder).expect("create folder");
+    std::fs::write(folder.join("Cargo.toml"), manifest).expect("write manifest");
+    let output_file = folder.join("output");
+    let status = std::process::Command::new("bash")
+        .arg("-c")
+        .arg(command)
+        .current_dir(&folder)
+        .env("GITHUB_OUTPUT", &output_file)
+        .status()
+        .expect("run the prefix command");
+    assert!(status.success(), "the prefix command failed");
+    let output = std::fs::read_to_string(&output_file).expect("read output");
+    std::fs::remove_dir_all(&folder).expect("remove folder");
+    output.trim().to_string()
+}
+
+const MANIFEST: &str = "[workspace.package]\nversion = \"0.10.2\"\n\n[workspace.dependencies]\ncodeint-model = { path = \"crates/model\", version = \"=0.10.2\" }\nwasmtime = { version = \"=51.0.0\", features = [\"cache\"] }\n\n[profile.release]\nlto = \"thin\"\n";
+
+#[test]
+fn a_release_version_bump_keeps_the_rust_cache_prefix() {
+    let bumped = MANIFEST.replace("0.10.2", "0.10.3");
+    assert_eq!(
+        rust_cache_prefix_for(MANIFEST),
+        rust_cache_prefix_for(&bumped)
+    );
+}
+
+#[test]
+fn windows_line_endings_keep_the_rust_cache_prefix() {
+    let windows = MANIFEST.replace('\n', "\r\n");
+    assert_eq!(
+        rust_cache_prefix_for(MANIFEST),
+        rust_cache_prefix_for(&windows)
+    );
+}
+
+#[test]
+fn a_profile_or_feature_edit_rolls_the_rust_cache_prefix() {
+    let base = rust_cache_prefix_for(MANIFEST);
+    assert_ne!(
+        base,
+        rust_cache_prefix_for(&MANIFEST.replace("\"thin\"", "\"fat\""))
+    );
+    assert_ne!(
+        base,
+        rust_cache_prefix_for(&MANIFEST.replace("[\"cache\"]", "[]"))
+    );
+}
+
+#[test]
+fn every_rust_cache_restore_goes_through_the_shared_action() {
+    let github = repository_root().join(".github");
+    let shared = github.join("actions/rust-cache/action.yml");
+    let mut pending = vec![github];
+    let mut offenders = Vec::new();
+    while let Some(folder) = pending.pop() {
+        for entry in std::fs::read_dir(&folder).expect("read folder") {
+            let path = entry.expect("entry").path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path != shared
+                && std::fs::read_to_string(&path)
+                    .is_ok_and(|text| text.contains(concat!("Swatinem/", "rust-cache")))
+            {
+                offenders.push(path);
+            }
+        }
+    }
+    assert_eq!(
+        offenders,
+        Vec::<std::path::PathBuf>::new(),
+        "restore the Rust cache with ./.github/actions/rust-cache so a version bump keeps the cache warm"
+    );
+}
