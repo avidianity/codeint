@@ -789,7 +789,10 @@ impl Drop for LocalHttpsServer {
 
 fn run_codeint_with_env(dir: &Path, args: &[&str], envs: &[(&str, &Path)]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_codeint"));
-    command.args(args).current_dir(dir);
+    command
+        .args(args)
+        .current_dir(dir)
+        .env_remove("CODEINT_NO_PLUGIN_COMPILE_CACHE");
     for (key, value) in envs {
         command.env(key, value);
     }
