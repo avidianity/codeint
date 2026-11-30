@@ -275,6 +275,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       BASE: origin/${{ github.base_ref }}
       SAME_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+      NEXTEST_TEST_THREADS: "8"
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
     steps:
