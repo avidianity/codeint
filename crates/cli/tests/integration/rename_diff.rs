@@ -1,5 +1,4 @@
-#[path = "integration/common/git.rs"]
-mod git_helpers;
+use crate::common as git_helpers;
 
 use std::fs;
 use std::path::{Path, PathBuf};

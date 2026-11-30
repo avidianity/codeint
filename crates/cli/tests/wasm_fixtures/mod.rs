@@ -1,1 +1,1 @@
-include!("../../../plugin-host/tests/common/wasm_fixtures.rs");
+include!("../../../plugin-host/tests/integration/common/wasm_fixtures.rs");
