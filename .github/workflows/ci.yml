@@ -353,3 +353,24 @@ jobs:
           report=()
           if [ "$SAME_REPOSITORY" = true ]; then report=(--report); fi
           cargo xtask feedback-budget --loop ci-gate --run-id "$RUN_ID" --exclude-job budget --exclude-workflow CodeQL "${report[@]}"
+      - name: Compare workspace test-build linkers
+        run: |
+          export PROBE_CLANG
+          PROBE_CLANG=$(command -v clang)
+          export PATH="$PWD/.cargo/link-timing:$PATH"
+          for linker in lld mold mold lld lld mold; do
+            if [ "$linker" = mold ] && ! command -v mold >/dev/null; then
+              sudo apt-get install -y mold
+              mold --version
+            fi
+            export PROBE_LINKER="$linker" PROBE_LINK_LOG="$RUNNER_TEMP/link-$linker.tsv"
+            : > "$PROBE_LINK_LOG"
+            cargo clean --locked --workspace
+            cargo build --locked --package xtask
+            : > "$PROBE_LINK_LOG"
+            echo "Workspace test build with $linker"
+            /usr/bin/time -f "workspace-build $linker wall=%e user=%U system=%S" cargo test --locked --workspace --no-run --timings
+            python3 .cargo/link-timing/report.py "$PROBE_LINK_LOG"
+            cargo_report=$(ls -t target/cargo-timings/cargo-timing*.html | head -1)
+            wc -c "$cargo_report"
+          done
