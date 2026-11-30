@@ -389,6 +389,9 @@ fn version_sync_detects_workspace_dependency_version_drift_and_publish_script_dr
         &tree,
         "lists \"codeint-config\" before its workspace dependency \"codeint-model\"",
     );
+
+    fs::remove_file(tree.root().join("scripts/publish-crates.sh")).expect("remove publish script");
+    assert_single_violation(&tree, "scripts/publish-crates.sh is missing");
 }
 
 #[test]

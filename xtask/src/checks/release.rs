@@ -544,15 +544,22 @@ fn check_publish_crates_script(
     members: &[WorkspaceMemberInfo],
     violations: &mut Violations,
 ) -> Result<(), String> {
+    let publishable: Vec<&WorkspaceMemberInfo> =
+        members.iter().filter(|member| member.publishable).collect();
+    if publishable.is_empty() {
+        return Ok(());
+    }
     let script_path = root.join(PUBLISH_CRATES_SCRIPT);
     if !script_path.is_file() {
+        violations.push(format!(
+            "{PUBLISH_CRATES_SCRIPT} is missing while workspace has {} publishable crate(s).",
+            publishable.len()
+        ));
         return Ok(());
     }
     let text = fs::read_to_string(&script_path)
         .map_err(|error| format!("cannot read {PUBLISH_CRATES_SCRIPT}: {error}"))?;
     let listed = parse_publish_script_crates(&text);
-    let publishable: Vec<&WorkspaceMemberInfo> =
-        members.iter().filter(|member| member.publishable).collect();
     for member in &publishable {
         if !listed.iter().any(|name| name == &member.name) {
             violations.push(format!(

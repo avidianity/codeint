@@ -21,6 +21,16 @@ CRATES=(
 )
 
 USER_AGENT="codeint-release (https://github.com/avidianity/codeint)"
+CURRENT_LOG_FILE=""
+
+cleanup_temp_log() {
+  if [ -n "$CURRENT_LOG_FILE" ]; then
+    rm -f "$CURRENT_LOG_FILE"
+    CURRENT_LOG_FILE=""
+  fi
+}
+
+trap cleanup_temp_log EXIT INT TERM
 
 workspace_version() {
   python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])'
@@ -45,6 +55,7 @@ publish_crate() {
   local log_file status
 
   log_file="$(mktemp)"
+  CURRENT_LOG_FILE="$log_file"
   while true; do
     set +e
     cargo publish --locked -p "$crate" >"$log_file" 2>&1
@@ -53,13 +64,13 @@ publish_crate() {
     cat "$log_file"
 
     if [ "$status" -eq 0 ]; then
-      rm -f "$log_file"
+      cleanup_temp_log
       return 0
     fi
 
-    if grep -qi 'already uploaded\|already exists' "$log_file"; then
+    if grep -qiE 'already uploaded|already exists' "$log_file"; then
       printf 'Skipping %s %s: already uploaded on crates.io\n' "$crate" "$version"
-      rm -f "$log_file"
+      cleanup_temp_log
       return 0
     fi
 
@@ -82,7 +93,7 @@ publish_crate() {
       continue
     fi
 
-    rm -f "$log_file"
+    cleanup_temp_log
     printf 'Failed to publish %s %s (exit %d)\n' "$crate" "$version" "$status" >&2
     return "$status"
   done
