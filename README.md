@@ -6,6 +6,8 @@
   <a href="https://github.com/avidianity/codeint/actions/workflows/ci.yml"><img src="https://github.com/avidianity/codeint/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
   <a href="https://github.com/avidianity/codeint/releases/latest"><img src="https://img.shields.io/github/v/release/avidianity/codeint?color=275e5e" alt="GitHub Release"></a>
   <a href="https://www.npmjs.com/package/codeint"><img src="https://img.shields.io/npm/v/codeint?color=275e5e" alt="npm version"></a>
+  <a href="https://pub.dev/packages/codeint"><img src="https://img.shields.io/pub/v/codeint?color=275e5e" alt="pub.dev version"></a>
+  <a href="https://crates.io/crates/codeint"><img src="https://img.shields.io/crates/v/codeint?color=275e5e" alt="crates.io version"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/github/license/avidianity/codeint?color=275e5e" alt="License: MIT"></a>
 </p>
 
