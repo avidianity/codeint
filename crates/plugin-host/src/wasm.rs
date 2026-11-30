@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, HashSet, VecDeque};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -14,7 +14,7 @@ use codeint_model::{
     validate_scope_analysis,
 };
 use wasmtime::component::{Component, Linker};
-use wasmtime::{Config, Engine, Store};
+use wasmtime::{Cache, CacheConfig, Config, Engine, Store};
 
 use crate::PluginHostError;
 use crate::limits::{
@@ -27,8 +27,12 @@ mod tests;
 
 const MAX_CACHED_COMPONENTS: usize = 64;
 
-static SHARED_ENGINE: OnceLock<Result<Engine, String>> = OnceLock::new();
-static COMPONENT_CACHE: OnceLock<Mutex<ComponentCache>> = OnceLock::new();
+static ENGINES: OnceLock<Mutex<BTreeMap<Option<PathBuf>, EngineSlot>>> = OnceLock::new();
+
+struct EngineSlot {
+    engine: Result<Engine, String>,
+    components: ComponentCache,
+}
 
 struct ComponentCache {
     order: VecDeque<[u8; 32]>,
@@ -61,25 +65,58 @@ impl ComponentCache {
     }
 }
 
-fn shared_engine(name: &str, path: &Path) -> Result<Engine, PluginHostError> {
-    SHARED_ENGINE
-        .get_or_init(|| {
-            let mut config = Config::new();
-            config.wasm_component_model(true);
-            config.epoch_interruption(true);
-            Engine::new(&config).map_err(|error| error.to_string())
-        })
-        .as_ref()
-        .cloned()
-        .map_err(|reason| PluginHostError::Compile {
-            name: name.to_owned(),
-            path: path.to_path_buf(),
-            reason: reason.clone(),
-        })
+fn new_engine(compiled_plugin_cache: Option<&Path>) -> Result<Engine, String> {
+    let mut config = Config::new();
+    config.wasm_component_model(true);
+    config.epoch_interruption(true);
+    if let Some(folder) = compiled_plugin_cache {
+        let mut cache_config = CacheConfig::new();
+        cache_config.with_directory(folder);
+        if let Ok(cache) = Cache::new(cache_config) {
+            config.cache(Some(cache));
+        }
+    }
+    Engine::new(&config).map_err(|error| error.to_string())
 }
 
-fn component_cache() -> &'static Mutex<ComponentCache> {
-    COMPONENT_CACHE.get_or_init(|| Mutex::new(ComponentCache::new()))
+fn engines() -> std::sync::MutexGuard<'static, BTreeMap<Option<PathBuf>, EngineSlot>> {
+    ENGINES
+        .get_or_init(|| Mutex::new(BTreeMap::new()))
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn with_engine_slot<T>(
+    compiled_plugin_cache: Option<&Path>,
+    read: impl FnOnce(&EngineSlot) -> T,
+) -> T {
+    let mut engines = engines();
+    let slot = engines
+        .entry(compiled_plugin_cache.map(Path::to_path_buf))
+        .or_insert_with(|| EngineSlot {
+            engine: new_engine(compiled_plugin_cache),
+            components: ComponentCache::new(),
+        });
+    read(slot)
+}
+
+fn shared_engine(compiled_plugin_cache: Option<&Path>) -> Result<Engine, String> {
+    with_engine_slot(compiled_plugin_cache, |slot| slot.engine.clone())
+}
+
+fn cached_component(compiled_plugin_cache: Option<&Path>, digest: &[u8; 32]) -> Option<Component> {
+    with_engine_slot(compiled_plugin_cache, |slot| slot.components.get(digest))
+}
+
+fn remember_component(
+    compiled_plugin_cache: Option<&Path>,
+    digest: [u8; 32],
+    component: &Component,
+) {
+    if let Some(slot) = engines().get_mut(&compiled_plugin_cache.map(Path::to_path_buf)) {
+        slot.components
+            .insert(digest, component.clone(), MAX_CACHED_COMPONENTS);
+    }
 }
 
 mod bindings {
@@ -206,42 +243,41 @@ pub struct WasmLanguagePlugin {
 }
 
 fn compile_component(
-    name: &str,
-    path: &Path,
-    bytes: &[u8],
+    verified: &VerifiedBytes<'_>,
+    compiled_plugin_cache: Option<&Path>,
 ) -> Result<(Engine, Component), PluginHostError> {
-    let engine = shared_engine(name, path)?;
-    let digest = crate::sha256::sha256(bytes);
-    if let Some(component) = component_cache()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(&digest)
-    {
+    let compile_error = |reason: String| PluginHostError::Compile {
+        name: verified.name.to_owned(),
+        path: verified.path.to_path_buf(),
+        reason,
+    };
+    let digest = crate::sha256::sha256(verified.bytes);
+    let engine = shared_engine(compiled_plugin_cache).map_err(compile_error)?;
+    if let Some(component) = cached_component(compiled_plugin_cache, &digest) {
         return Ok((engine, component));
     }
-    let component =
-        Component::from_binary(&engine, bytes).map_err(|error| PluginHostError::Compile {
-            name: name.to_owned(),
-            path: path.to_path_buf(),
-            reason: error.to_string(),
-        })?;
-    component_cache()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert(digest, component.clone(), MAX_CACHED_COMPONENTS);
+    let component = Component::from_binary(&engine, verified.bytes)
+        .map_err(|error| compile_error(error.to_string()))?;
+    remember_component(compiled_plugin_cache, digest, &component);
     Ok((engine, component))
 }
 
+pub(crate) struct VerifiedBytes<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) path: &'a Path,
+    pub(crate) bytes: &'a [u8],
+}
+
 pub(crate) fn prepare_sandboxed_component<Pre>(
-    name: &str,
-    path: &Path,
-    bytes: &[u8],
+    verified: &VerifiedBytes<'_>,
+    compiled_plugin_cache: Option<&Path>,
     spec: ContractSpec,
     bind: impl FnOnce(
         wasmtime::component::InstancePre<PluginStoreState>,
     ) -> Result<Pre, wasmtime::Error>,
 ) -> Result<(Engine, Pre), PluginHostError> {
-    let (engine, component) = compile_component(name, path, bytes)?;
+    let (name, path) = (verified.name, verified.path);
+    let (engine, component) = compile_component(verified, compiled_plugin_cache)?;
     check_contract_version(name, path, &engine, &component, spec)?;
     let linker: Linker<PluginStoreState> = Linker::new(&engine);
     let instance_pre =
@@ -261,14 +297,12 @@ pub(crate) fn prepare_sandboxed_component<Pre>(
 }
 
 pub(crate) fn verify_language_component(
-    name: &str,
-    path: &Path,
-    bytes: &[u8],
+    verified: &VerifiedBytes<'_>,
+    compiled_plugin_cache: Option<&Path>,
 ) -> Result<(), PluginHostError> {
     prepare_sandboxed_component(
-        name,
-        path,
-        bytes,
+        verified,
+        compiled_plugin_cache,
         LANGUAGE_CONTRACT,
         bindings::LanguagePluginPre::new,
     )?;
@@ -288,6 +322,7 @@ pub(crate) struct VerifiedComponent<'a> {
     pub(crate) path: &'a Path,
     pub(crate) bytes: &'a [u8],
     pub(crate) limits: PluginLimits,
+    pub(crate) compiled_plugin_cache: Option<&'a Path>,
 }
 
 pub(crate) fn instantiate_sandboxed_component<Pre, Bindings>(
@@ -298,8 +333,16 @@ pub(crate) fn instantiate_sandboxed_component<Pre, Bindings>(
     ) -> Result<Pre, wasmtime::Error>,
     instantiate: impl FnOnce(&Pre, &mut Store<PluginStoreState>) -> Result<Bindings, wasmtime::Error>,
 ) -> Result<InstantiatedComponent<Pre, Bindings>, PluginHostError> {
-    let (engine, pre) =
-        prepare_sandboxed_component(verified.name, verified.path, verified.bytes, spec, bind)?;
+    let (engine, pre) = prepare_sandboxed_component(
+        &VerifiedBytes {
+            name: verified.name,
+            path: verified.path,
+            bytes: verified.bytes,
+        },
+        verified.compiled_plugin_cache,
+        spec,
+        bind,
+    )?;
     let ticker = EpochTicker::acquire(&engine);
     let mut store = new_limited_store(&engine, verified.limits);
     let bindings = instantiate(&pre, &mut store).map_err(|error| {
@@ -380,6 +423,7 @@ impl WasmLanguagePlugin {
         path: &Path,
         bytes: &[u8],
         limits: PluginLimits,
+        compiled_plugin_cache: Option<&Path>,
     ) -> Result<WasmLanguagePlugin, PluginHostError> {
         let mut component = instantiate_sandboxed_component(
             VerifiedComponent {
@@ -387,6 +431,7 @@ impl WasmLanguagePlugin {
                 path,
                 bytes,
                 limits,
+                compiled_plugin_cache,
             },
             LANGUAGE_CONTRACT,
             bindings::LanguagePluginPre::new,

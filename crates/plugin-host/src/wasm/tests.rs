@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use codeint_config::PluginLimits;
 use wasmtime::Engine;
 use wasmtime::component::Component;
@@ -19,17 +17,15 @@ fn tight_limits() -> PluginLimits {
 
 #[test]
 fn shared_engine_reuses_one_process_wide_engine() {
-    let first = shared_engine("first-plugin", Path::new("first.wasm"))
-        .expect("initialize shared wasmtime engine");
-    let second = shared_engine("second-plugin", Path::new("second.wasm"))
-        .expect("reuse shared wasmtime engine");
+    let first = shared_engine(None).expect("initialize shared wasmtime engine");
+    let second = shared_engine(None).expect("reuse shared wasmtime engine");
 
     assert!(Engine::same(&first, &second));
 }
 
 #[test]
 fn component_cache_evicts_oldest_entries_past_capacity() {
-    let engine = shared_engine("cache-test", Path::new("cache.wasm")).expect("shared engine");
+    let engine = shared_engine(None).expect("shared engine");
     let component = Component::from_binary(&engine, EMPTY_COMPONENT_WASM)
         .expect("compile minimal empty component");
     let first_digest = [1u8; 32];

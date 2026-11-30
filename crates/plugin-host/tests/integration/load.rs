@@ -2579,6 +2579,7 @@ fn v05_wasm_plugin_round_trips_new_fields_and_enforces_host_and_conformance_guar
         PluginKind::Language,
         &wasm_path,
         PluginLimits::default(),
+        None,
         &[codeint_plugin_host::ConformanceSource {
             file_name: "ok.v05".to_owned(),
             text: "DIAG_NOTE\nNOOP_FLAG\nSCOPE_RISK\n".to_owned(),
@@ -2599,6 +2600,7 @@ fn v05_wasm_plugin_round_trips_new_fields_and_enforces_host_and_conformance_guar
             PluginKind::Language,
             &wasm_path,
             PluginLimits::default(),
+            None,
             &[codeint_plugin_host::ConformanceSource {
                 file_name: "bad.v05".to_owned(),
                 text: source_text.to_owned(),

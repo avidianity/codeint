@@ -143,10 +143,51 @@ pub fn verify_plugin_component(
     kind: PluginKind,
     bytes: &[u8],
 ) -> Result<(), PluginHostError> {
+    verify_plugin_component_compiled_in(name, path, kind, bytes, None)
+}
+
+pub(crate) fn verify_plugin_component_compiled_in(
+    name: &str,
+    path: &Path,
+    kind: PluginKind,
+    bytes: &[u8],
+    compiled_plugin_cache: Option<&Path>,
+) -> Result<(), PluginHostError> {
+    let verified = wasm::VerifiedBytes { name, path, bytes };
     match kind {
-        PluginKind::Language => wasm::verify_language_component(name, path, bytes),
-        PluginKind::Metric => wasm_metric::verify_metric_component(name, path, bytes),
+        PluginKind::Language => wasm::verify_language_component(&verified, compiled_plugin_cache),
+        PluginKind::Metric => {
+            wasm_metric::verify_metric_component(&verified, compiled_plugin_cache)
+        }
     }
+}
+
+pub(crate) type FromVerifiedBytes<Plugin> =
+    fn(String, &Path, &[u8], PluginLimits, Option<&Path>) -> Result<Plugin, PluginHostError>;
+
+struct DeclaredPlugin<'a> {
+    repository_root: &'a Path,
+    declaration: &'a PluginDeclaration,
+    host_config: &'a PluginHostConfig,
+}
+
+fn load_verified<Plugin>(
+    source: DeclaredPlugin<'_>,
+    limits: PluginLimits,
+    from_verified_bytes: FromVerifiedBytes<Plugin>,
+) -> Result<Plugin, PluginHostError> {
+    let (resolved_path, bytes) = read_verified_bytes(
+        source.repository_root,
+        source.declaration,
+        source.host_config,
+    )?;
+    from_verified_bytes(
+        source.declaration.name.clone(),
+        &resolved_path,
+        &bytes,
+        limits,
+        source.host_config.compiled_plugin_cache.as_deref(),
+    )
 }
 
 pub fn load_language_plugin(
@@ -168,12 +209,14 @@ pub fn load_language_plugin_with_limits(
     host_config: &PluginHostConfig,
     limits: PluginLimits,
 ) -> Result<WasmLanguagePlugin, PluginHostError> {
-    let (resolved_path, bytes) = read_verified_bytes(repository_root, declaration, host_config)?;
-    WasmLanguagePlugin::from_verified_bytes(
-        declaration.name.clone(),
-        &resolved_path,
-        &bytes,
+    load_verified(
+        DeclaredPlugin {
+            repository_root,
+            declaration,
+            host_config,
+        },
         limits,
+        WasmLanguagePlugin::from_verified_bytes,
     )
 }
 
@@ -196,8 +239,15 @@ pub fn load_metric_plugin_with_limits(
     host_config: &PluginHostConfig,
     limits: PluginLimits,
 ) -> Result<WasmMetricPlugin, PluginHostError> {
-    let (resolved_path, bytes) = read_verified_bytes(repository_root, declaration, host_config)?;
-    WasmMetricPlugin::from_verified_bytes(declaration.name.clone(), &resolved_path, &bytes, limits)
+    load_verified(
+        DeclaredPlugin {
+            repository_root,
+            declaration,
+            host_config,
+        },
+        limits,
+        WasmMetricPlugin::from_verified_bytes,
+    )
 }
 
 pub fn load_language_plugins(
