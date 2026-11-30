@@ -557,6 +557,94 @@ fn markdownlint_skips_gitignored_markdown_and_lints_tracked_markdown() {
     );
 }
 
+#[test]
+fn finding_id_lock_rejects_unbumped_finding_id_drift_and_accepts_version_bumps() {
+    let snapshot_path = "crates/cli/tests/snapshots/finding-id-stability.json";
+    let base_snapshot = r#"{
+  "schema_version": 1,
+  "suites": {
+    "dart": {
+      "input_hash": "0123456789abcdef",
+      "metrics": {
+        "duplication": {
+          "metric_version": 2,
+          "finding_ids": ["aaaaaaaaaaaaaaaa"]
+        }
+      }
+    }
+  }
+}
+"#;
+    let unbumped_drift = r#"{
+  "schema_version": 1,
+  "suites": {
+    "dart": {
+      "input_hash": "0123456789abcdef",
+      "metrics": {
+        "duplication": {
+          "metric_version": 2,
+          "finding_ids": ["bbbbbbbbbbbbbbbb"]
+        }
+      }
+    }
+  }
+}
+"#;
+    let bumped_snapshot = r#"{
+  "schema_version": 1,
+  "suites": {
+    "dart": {
+      "input_hash": "0123456789abcdef",
+      "metrics": {
+        "duplication": {
+          "metric_version": 3,
+          "finding_ids": ["bbbbbbbbbbbbbbbb"]
+        }
+      }
+    }
+  }
+}
+"#;
+    let repository = Repository::new();
+    repository.write(snapshot_path, base_snapshot);
+    repository.commit_all("test(cli): seed finding id snapshot");
+    repository.branch("feature");
+
+    repository.write(snapshot_path, unbumped_drift);
+    repository.git(&["add", snapshot_path]);
+    assert_fails_with(
+        &repository.xtask(&["finding-id-lock", "--staged"]),
+        "changed Finding IDs for dart/duplication on an unchanged fixture without bumping metric_version (still 2)",
+    );
+    repository.commit_all("fix(lang-dart): update snapshot without bump");
+    assert_fails_with(
+        &repository.xtask(&["finding-id-lock", "--base", "main"]),
+        "changed Finding IDs for dart/duplication on an unchanged fixture without bumping metric_version (still 2)",
+    );
+
+    repository.write(snapshot_path, bumped_snapshot);
+    repository.git(&["add", snapshot_path]);
+    assert_passes(&repository.xtask(&["finding-id-lock", "--staged"]));
+    repository.commit_all("fix(model): bump duplication metric_version to 3");
+    assert_passes(&repository.xtask(&["finding-id-lock", "--base", "main"]));
+
+    let renamed_suite = bumped_snapshot.replace("\"dart\"", "\"dart_renamed\"");
+    repository.write(snapshot_path, &renamed_suite);
+    repository.git(&["add", snapshot_path]);
+    assert_fails_with(
+        &repository.xtask(&["finding-id-lock", "--staged"]),
+        "removed suite \"dart\"",
+    );
+
+    let mutated_hash = bumped_snapshot.replace("0123456789abcdef", "fedcba9876543210");
+    repository.write(snapshot_path, &mutated_hash);
+    repository.git(&["add", snapshot_path]);
+    assert_fails_with(
+        &repository.xtask(&["finding-id-lock", "--staged"]),
+        "changed input_hash of existing suite \"dart\"",
+    );
+}
+
 #[cfg(unix)]
 fn link(target: &Path, at: &Path) {
     std::os::unix::fs::symlink(target, at).expect("create the link");

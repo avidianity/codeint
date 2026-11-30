@@ -287,15 +287,15 @@ pub(crate) fn vue_reference_ranges(
         &["vue"],
         source,
         [
-            ("erosion", 1, erosion.0, erosion.1),
+            ("erosion", 2, erosion.0, erosion.1),
             (
                 "cognitive_complexity",
-                1,
+                2,
                 cognitive_complexity.0,
                 cognitive_complexity.1,
             ),
-            ("verbosity", 2, verbosity.0, verbosity.1),
-            ("duplication", 2, duplication.0, duplication.1),
+            ("verbosity", 3, verbosity.0, verbosity.1),
+            ("duplication", 3, duplication.0, duplication.1),
             ("import_cycles", 1, import_cycles.0, import_cycles.1),
         ],
     )
@@ -479,7 +479,7 @@ mod tests {
     fn child_ranges(_: &PackageContext<'_>) -> Option<Vec<ReferenceRange>> {
         Some(vec![ReferenceRange {
             metric: "erosion".to_owned(),
-            metric_version: 1,
+            metric_version: 2,
             low: 0.01,
             high: 0.2,
             source: "synthetic child profile".to_owned(),

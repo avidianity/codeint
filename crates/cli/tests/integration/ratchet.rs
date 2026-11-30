@@ -169,11 +169,11 @@ fn ratchet_update_creates_tightens_refuses_regression_resets_and_refreshes_versi
     assert!(initial_erosion > 0.0);
     assert_eq!(
         created["source_sets"]["production"]["erosion"]["metric_version"],
-        1
+        2
     );
     assert_eq!(
         created["source_sets"]["production"]["verbosity"]["metric_version"],
-        2
+        3
     );
     assert_eq!(
         created["dependencies"]["unused_dependencies"]["ceiling"],
@@ -240,7 +240,7 @@ fn ratchet_update_creates_tightens_refuses_regression_resets_and_refreshes_versi
     let refreshed = read_json_file(&ratchet_path);
     assert_eq!(
         refreshed["source_sets"]["production"]["verbosity"]["metric_version"],
-        2
+        3
     );
 }
 

@@ -240,7 +240,7 @@ fn polyglot_duplication_isolates_languages_and_aggregates_per_language_totals() 
         .push(token_stream_file("src/rust_copy.rs", 20, 5));
     let agg_json = summarize_polyglot_json(&rust_model, &py_model);
     let agg_dup = &agg_json["source_sets"]["production"]["duplication"];
-    assert_eq!(agg_dup["metric_version"], 2);
+    assert_eq!(agg_dup["metric_version"], 3);
     assert_eq!(agg_dup["clone_lines"], 40);
     assert_eq!(agg_dup["clone_groups"].as_array().expect("array").len(), 1);
     assert_eq!(agg_json["source_sets"]["production"]["source_lines"], 60);

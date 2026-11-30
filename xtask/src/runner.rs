@@ -5,7 +5,8 @@ use std::process::Command;
 
 use crate::checks::budget::{self, FeedbackLoop, Verdict};
 use crate::checks::{
-    Violations, duplicates, layout, perf, pinning, pull_request, release, source, tier,
+    Violations, duplicates, finding_id_lock, layout, perf, pinning, pull_request, release, source,
+    tier,
 };
 use crate::config::{self, Settings};
 use crate::git::{self, DiffSource};
@@ -21,6 +22,7 @@ Whole-repository checks:
 
 Change checks:
   no-comments --staged | --base {ref}
+  finding-id-lock --staged | --base {ref}
   commit-message --file {path} | --range {base}
   behavior-has-test --base {ref} --body-file {path}
   evidence-bundle --body-file {path}
@@ -40,35 +42,76 @@ Loops:
 pub(crate) fn run(command: &str, args: &[String]) -> Result<Violations, String> {
     let root = git::repository_root()?;
     let settings = config::load_settings(&root)?;
+    if command != "version-sync"
+        && let Some((_, check)) = whole_repository_checks()
+            .into_iter()
+            .find(|(name, _)| *name == command)
+    {
+        return check(&root, &settings);
+    }
+    run_extra_command(command, &root, &settings, args)
+}
+
+fn run_extra_command(
+    command: &str,
+    root: &Path,
+    settings: &Settings,
+    args: &[String],
+) -> Result<Violations, String> {
+    if let Some(result) = run_change_command(command, root, settings, args)
+        .or_else(|| run_release_command(command, root, args))
+    {
+        return result;
+    }
     match command {
-        "agent-entry-links" => layout::agent_entry_links(&root, &settings),
-        "skills-link" => layout::skills_link(&root, &settings),
-        "doc-size" => layout::doc_size(&root, &settings),
-        "doc-style" => layout::doc_style(&root, &settings),
-        "no-placeholders" => layout::no_placeholders(&root, &settings),
-        "record-numbers" => layout::record_numbers(&root, &settings),
-        "dependency-pinning" => pinning::dependency_pinning(&root),
-        "config-access" => source::config_access(&root, &settings),
-        "no-suppressions" => source::no_suppressions(&root, &settings),
-        "version-sync" => version_sync(&root, args),
-        "release-notes" => release_notes(&root, args),
-        "prepare-release" => prepare_release(&root, args),
-        "no-duplicate-code" => duplicates::no_duplicate_code(&root, &settings),
-        "no-comments" => source::no_comments(&root, &settings, &DiffSource::from_args(args)?),
-        "commit-message" => commit_message(&root, &settings, args),
-        "behavior-has-test" => behavior_has_test(&root, &settings, args),
-        "evidence-bundle" => Ok(pull_request::evidence_bundle_problems(&read_file(&flag(
-            args,
-            "--body-file",
-        )?)?)),
-        "risk-tier" => risk_tier(&root, &settings, args),
-        "merged-result" => merged_result(&root, &settings),
-        "hook" => hook(&root, &settings),
-        "affected-tests" => affected_tests(&root, args),
-        "full" => full(&root),
-        "feedback-budget" => feedback_budget(&root, &settings, args),
-        "perf-check" => perf_check(&root, &settings, args),
+        "merged-result" => merged_result(root, settings),
+        "hook" => hook(root, settings),
+        "affected-tests" => affected_tests(root, args),
+        "full" => full(root),
+        "feedback-budget" => feedback_budget(root, settings, args),
+        "perf-check" => perf_check(root, settings, args),
         _ => Err(USAGE.to_string()),
+    }
+}
+
+fn run_release_command(
+    command: &str,
+    root: &Path,
+    args: &[String],
+) -> Option<Result<Violations, String>> {
+    match command {
+        "version-sync" => Some(version_sync(root, args)),
+        "release-notes" => Some(release_notes(root, args)),
+        "prepare-release" => Some(prepare_release(root, args)),
+        _ => None,
+    }
+}
+
+fn run_change_command(
+    command: &str,
+    root: &Path,
+    settings: &Settings,
+    args: &[String],
+) -> Option<Result<Violations, String>> {
+    match command {
+        "no-duplicate-code" => Some(duplicates::no_duplicate_code(root, settings)),
+        "no-comments" => Some(
+            DiffSource::from_args(args)
+                .and_then(|source| source::no_comments(root, settings, &source)),
+        ),
+        "finding-id-lock" => Some(
+            DiffSource::from_args(args)
+                .and_then(|source| finding_id_lock::finding_id_lock(root, &source)),
+        ),
+        "commit-message" => Some(commit_message(root, settings, args)),
+        "behavior-has-test" => Some(behavior_has_test(root, settings, args)),
+        "evidence-bundle" => Some(
+            flag(args, "--body-file")
+                .and_then(|path| read_file(&path))
+                .map(|body| pull_request::evidence_bundle_problems(&body)),
+        ),
+        "risk-tier" => Some(risk_tier(root, settings, args)),
+        _ => None,
     }
 }
 
@@ -227,6 +270,11 @@ fn hook(root: &Path, settings: &Settings) -> Result<Violations, String> {
         .into_iter()
         .map(|violation| format!("[no-comments] {violation}"))
         .collect::<Violations>();
+    violations.extend(
+        finding_id_lock::finding_id_lock(root, &DiffSource::Staged)?
+            .into_iter()
+            .map(|violation| format!("[finding-id-lock] {violation}")),
+    );
     violations.extend(run_checks(root, settings, whole_repository_checks())?);
     Ok(violations)
 }

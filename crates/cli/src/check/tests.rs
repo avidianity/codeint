@@ -146,7 +146,7 @@ macro_rules! every_import_is_external {
 fn erosion_range(low: f64, high: f64, source: &str) -> Vec<ReferenceRange> {
     vec![ReferenceRange {
         metric: "erosion".to_owned(),
-        metric_version: 1,
+        metric_version: 2,
         low,
         high,
         source: source.to_owned(),
@@ -341,7 +341,7 @@ fn a_reference_range_that_the_only_measured_language_supplies_is_shown_with_its_
             "    source_lines: 2\n",
             "    erosion:\n",
             "      ratio: 0\n",
-            "      metric_version: 1\n",
+            "      metric_version: 2\n",
             "      reference_range:\n",
             "        low: 0.12\n",
             "        high: 0.56\n",

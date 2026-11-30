@@ -504,7 +504,7 @@ macro_rules! fixture_erosion_ranges {
         fn reference_ranges() -> ::alloc::vec::Vec<ReferenceRange> {
             ::alloc::vec![ReferenceRange {
                 metric: ::alloc::string::ToString::to_string("erosion"),
-                metric_version: 1,
+                metric_version: 2,
                 low: 0.0,
                 high: 0.2,
                 source: ::alloc::string::ToString::to_string($source),
