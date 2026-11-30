@@ -435,7 +435,7 @@ fn select_profile_ranges(
         (
             vec![ReferenceRange {
                 metric: "erosion".to_string(),
-                metric_version: 1,
+                metric_version: 2,
                 low: 0.02,
                 high: 0.25,
                 source: "mini-app framework profile".to_string(),
@@ -446,7 +446,7 @@ fn select_profile_ranges(
         (
             vec![ReferenceRange {
                 metric: "erosion".to_string(),
-                metric_version: 1,
+                metric_version: 2,
                 low: 0.05,
                 high: 0.4,
                 source: "mini-web framework profile".to_string(),
@@ -572,7 +572,7 @@ impl LanguagePlugin for SampleMiniPlugin {
     fn reference_ranges() -> Vec<ReferenceRange> {
         vec![ReferenceRange {
             metric: "erosion".to_string(),
-            metric_version: 1,
+            metric_version: 2,
             low: 0.0,
             high: 0.5,
             source: "sample mini language fixture".to_string(),

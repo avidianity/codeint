@@ -7,16 +7,16 @@
         "metric_version": 2
       },
       "cognitive_complexity": {
-        "ceiling": 0.0365,
-        "metric_version": 1
-      },
-      "duplication": {
-        "ceiling": 0.0167,
+        "ceiling": 0.0317,
         "metric_version": 2
       },
+      "duplication": {
+        "ceiling": 0.0106,
+        "metric_version": 3
+      },
       "erosion": {
-        "ceiling": 0.0507,
-        "metric_version": 1
+        "ceiling": 0.0348,
+        "metric_version": 2
       },
       "hazards": {
         "ceiling": 0.0,
@@ -31,22 +31,22 @@
         "metric_version": 1
       },
       "verbosity": {
-        "ceiling": 0.0003,
-        "metric_version": 2
+        "ceiling": 0.0002,
+        "metric_version": 3
       }
     },
     "test": {
       "cognitive_complexity": {
-        "ceiling": 0.0238,
-        "metric_version": 1
-      },
-      "duplication": {
-        "ceiling": 0.0384,
+        "ceiling": 0.0105,
         "metric_version": 2
       },
+      "duplication": {
+        "ceiling": 0.0303,
+        "metric_version": 3
+      },
       "erosion": {
-        "ceiling": 0.0063,
-        "metric_version": 1
+        "ceiling": 0.0029,
+        "metric_version": 2
       },
       "import_cycles": {
         "ceiling": 0.0,
@@ -54,21 +54,21 @@
       },
       "verbosity": {
         "ceiling": 0.0,
-        "metric_version": 2
+        "metric_version": 3
       }
     },
     "generated": {
       "cognitive_complexity": {
         "ceiling": 0.0,
-        "metric_version": 1
+        "metric_version": 2
       },
       "duplication": {
         "ceiling": 0.0,
-        "metric_version": 2
+        "metric_version": 3
       },
       "erosion": {
         "ceiling": 0.0,
-        "metric_version": 1
+        "metric_version": 2
       },
       "hazards": {
         "ceiling": 0.0,
@@ -80,7 +80,7 @@
       },
       "verbosity": {
         "ceiling": 0.0,
-        "metric_version": 2
+        "metric_version": 3
       }
     }
   },

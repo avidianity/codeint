@@ -204,6 +204,8 @@ jobs:
           fi
       - if: needs.changes.outputs.docs_only != 'true'
         run: cargo xtask no-comments --base "$BASE"
+      - if: needs.changes.outputs.docs_only != 'true'
+        run: cargo xtask finding-id-lock --base "$BASE"
       - run: cargo xtask commit-message --range "$BASE"
       - if: needs.changes.outputs.docs_only != 'true'
         run: npm run --silent duplicates

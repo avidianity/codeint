@@ -253,7 +253,7 @@ fn diff_keeps_baselined_findings_hidden_across_rename_for_v2_and_v1_baselines() 
         .expect("old finding id")
         .to_owned();
     let v1_json = format!(
-        r#"{{"schema_version": 1, "source_sets": {{"production": {{"erosion": {{"metric_version": 1, "findings": ["{old_id}"]}}}}}}}}"#
+        r#"{{"schema_version": 1, "source_sets": {{"production": {{"erosion": {{"metric_version": 2, "findings": ["{old_id}"]}}}}}}}}"#
     );
     repo.write(".codeint/baseline.json", &v1_json);
     repo.run(&["diff", "main", "--format", "json"], 0);

@@ -55,7 +55,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::Erosion,
             "erosion",
             "Erosion",
-            1,
+            2,
             MetricKind::SoftwareEntropy,
             MetricScope::AllSourceSets,
             true,
@@ -67,7 +67,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::CognitiveComplexity,
             "cognitive_complexity",
             "Cognitive complexity",
-            1,
+            2,
             MetricKind::SoftwareEntropy,
             MetricScope::AllSourceSets,
             true,
@@ -79,7 +79,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::Duplication,
             "duplication",
             "Duplication",
-            2,
+            3,
             MetricKind::SoftwareEntropy,
             MetricScope::AllSourceSets,
             true,
@@ -91,7 +91,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::Verbosity,
             "verbosity",
             "Verbosity",
-            2,
+            3,
             MetricKind::SoftwareEntropy,
             MetricScope::AllSourceSets,
             true,
@@ -360,7 +360,11 @@ fn metric_version_helpers_return_sorted_positive_versions_for_built_ins_and_plug
 }
 
 #[test]
-fn duplication_and_boundaries_declare_metric_version_2() {
-    assert_eq!(Metric::Duplication.version(), 2);
+fn bumped_metrics_declare_expected_versions_after_adr_0043() {
+    assert_eq!(Metric::Erosion.version(), 2);
+    assert_eq!(Metric::CognitiveComplexity.version(), 2);
+    assert_eq!(Metric::Duplication.version(), 3);
+    assert_eq!(Metric::Verbosity.version(), 3);
     assert_eq!(Metric::Boundaries.version(), 2);
+    assert_eq!(Metric::TestGap.version(), 2);
 }
