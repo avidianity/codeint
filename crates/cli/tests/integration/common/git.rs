@@ -8,17 +8,40 @@ pub(crate) fn write_repo_file(root: &Path, relative: &str, content: &str) {
     fs::write(&full, content).expect("write file");
 }
 
-pub(crate) fn fixture_git(dir: &Path) -> Command {
-    let mut command = Command::new("git");
-    super::git_environment::clear_inherited_git_environment(&mut command);
-    let home = dir.join(".git");
+pub(crate) const REPOSITORY_ENVIRONMENT: &[&str] = &[
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_CONFIG",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_DIR",
+    "GIT_GRAFT_FILE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_PREFIX",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_SHALLOW_FILE",
+    "GIT_WORK_TREE",
+];
+
+pub(crate) fn isolate_git_environment(command: &mut Command, home: &Path) {
+    for name in REPOSITORY_ENVIRONMENT {
+        command.env_remove(name);
+    }
     command
-        .current_dir(dir)
-        .env("HOME", &home)
-        .env("XDG_CONFIG_HOME", &home)
+        .env("HOME", home)
+        .env("XDG_CONFIG_HOME", home)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_ATTR_NOSYSTEM", "1");
+}
+
+pub(crate) fn fixture_git(dir: &Path) -> Command {
+    let mut command = Command::new("git");
+    command.current_dir(dir);
+    isolate_git_environment(&mut command, &dir.join(".git"));
     command
 }
 

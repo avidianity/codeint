@@ -105,10 +105,11 @@ pub(crate) fn eroded_ts(name: &str, branches: usize) -> String {
 }
 
 mod git;
-#[path = "../../../../config/tests/support/git_environment.rs"]
-mod git_environment;
 
-pub(crate) use git::{commit_all, fixture_git, init_git_repo, init_main, run_git, write_repo_file};
+pub(crate) use git::{
+    REPOSITORY_ENVIRONMENT, commit_all, fixture_git, init_git_repo, init_main, run_git,
+    write_repo_file,
+};
 
 pub(crate) fn write_repo_files(root: &Path, files: &[(&str, &str)]) {
     for (relative, content) in files {
@@ -139,7 +140,8 @@ pub(crate) fn isolate_codeint_cache(command: &mut Command) -> &mut Command {
 
 pub(crate) fn codeint_command() -> Command {
     let mut command = Command::new(codeint_binary());
-    git_environment::clear_inherited_git_environment(&mut command);
+    let home = Path::new(env!("CARGO_TARGET_TMPDIR")).join("fixture-home");
+    git::isolate_git_environment(&mut command, &home);
     isolate_codeint_cache(&mut command);
     command
 }
