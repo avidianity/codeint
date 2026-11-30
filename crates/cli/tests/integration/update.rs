@@ -19,6 +19,7 @@ fn run_exe_in_dir(
 ) -> Output {
     for attempt in 0..20 {
         let mut command = Command::new(exe);
+        crate::common::isolate_codeint_cache(&mut command);
         command.args(args);
         if let Some(dir) = working_dir {
             command.current_dir(dir);
@@ -38,7 +39,7 @@ fn run_exe_in_dir(
 }
 
 fn codeint_binary() -> PathBuf {
-    PathBuf::from(env!("CARGO_BIN_EXE_codeint"))
+    crate::common::codeint_binary().to_path_buf()
 }
 
 fn host_archive_name() -> &'static str {
@@ -396,7 +397,7 @@ fn find_system_binary(name: &str) -> Option<PathBuf> {
 
 #[cfg(unix)]
 fn run_update_check_with_path(exe: &Path, working_dir: &Path, path_env: &str) -> Output {
-    Command::new(exe)
+    crate::common::isolate_codeint_cache(&mut Command::new(exe))
         .current_dir(working_dir)
         .args(["update", "--check"])
         .env("PATH", path_env)
@@ -569,7 +570,7 @@ fn update_passes_hardened_curl_flags_on_archive_and_checksum_downloads() {
     write_executable_script(&fake_bin.join("curl"), &script);
     let joined_path = format!("{}:/usr/bin:/bin", fake_bin.display());
 
-    let output = Command::new(&exe)
+    let output = crate::common::isolate_codeint_cache(&mut Command::new(&exe))
         .current_dir(temp.path())
         .args(["update", "--version", "v9.9.9"])
         .env("PATH", &joined_path)
@@ -630,7 +631,7 @@ fn update_verifies_checksum_in_process_without_external_checksum_binaries() {
     )
     .expect("sums");
 
-    let output = Command::new(&exe)
+    let output = crate::common::isolate_codeint_cache(&mut Command::new(&exe))
         .current_dir(temp.path())
         .arg("update")
         .env("PATH", &minimal_bin)

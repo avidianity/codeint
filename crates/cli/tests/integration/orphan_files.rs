@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::process::Command;
 
 use codeint_plugin_host::{sha256, sha256_hex};
 use serde_json::{Value, json};
@@ -9,7 +8,7 @@ use crate::common::{init_git_repo, mcp_payload, mcp_tool_call, send_mcp_requests
 use crate::doctor::sandbox_probe_bytes;
 
 fn run_codeint(dir: &Path, cache_dir: Option<&Path>, args: &[&str], expected_code: i32) -> String {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_codeint"));
+    let mut command = crate::common::codeint_command();
     command.args(args).current_dir(dir);
     if let Some(cache) = cache_dir {
         command.env("CODEINT_CACHE_DIR", cache);
@@ -686,7 +685,7 @@ fn folder_import_language_plugin_marks_all_imported_folder_files_reachable_and_f
 }
 
 fn assert_exit_2_stderr(dir: &Path, args: &[&str], expected_fragments: &[&str]) {
-    let output = Command::new(env!("CARGO_BIN_EXE_codeint"))
+    let output = crate::common::codeint_command()
         .args(args)
         .current_dir(dir)
         .output()

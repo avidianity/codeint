@@ -90,7 +90,7 @@ fn run_git(cwd: &Path, args: &[&str], when: &str) {
 }
 
 fn exec_subcommand(cwd: &Path, subcommand: &str, extra: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_codeint"))
+    crate::common::codeint_command()
         .arg(subcommand)
         .args(extra)
         .current_dir(cwd)

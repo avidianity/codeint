@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -11,7 +11,7 @@ const WEB_IMPORTS_API: &str =
     "import { apiVal } from '@mono/api';\nexport const webVal = apiVal + 1;\n";
 
 fn run_codeint(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_codeint"))
+    crate::common::codeint_command()
         .args(args)
         .current_dir(dir)
         .output()

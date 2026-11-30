@@ -318,11 +318,13 @@ fn npm_pack_produces_wrapper_and_six_platform_packages_and_local_install_runs_co
         &[host_tarball.as_path(), wrapper_tarball.as_path()],
     );
 
-    let version_output = Command::new(installed_codeint_bin(&project_dir))
-        .arg("--version")
-        .current_dir(&project_dir)
-        .output()
-        .expect("run installed codeint --version");
+    let version_output = crate::common::isolate_codeint_cache(&mut Command::new(
+        installed_codeint_bin(&project_dir),
+    ))
+    .arg("--version")
+    .current_dir(&project_dir)
+    .output()
+    .expect("run installed codeint --version");
     assert_success(&version_output, "installed codeint --version");
     assert_eq!(
         String::from_utf8_lossy(&version_output.stdout),
@@ -343,11 +345,13 @@ fn wrapper_exits_2_with_clear_error_when_platform_package_is_missing_or_platform
     install_tarballs_offline(&project_dir, &cache_dir, &[wrapper_tarball.as_path()]);
 
     let host = host_platform();
-    let missing_output = Command::new(installed_codeint_bin(&project_dir))
-        .arg("--version")
-        .current_dir(&project_dir)
-        .output()
-        .expect("run codeint without platform package");
+    let missing_output = crate::common::isolate_codeint_cache(&mut Command::new(
+        installed_codeint_bin(&project_dir),
+    ))
+    .arg("--version")
+    .current_dir(&project_dir)
+    .output()
+    .expect("run codeint without platform package");
     assert_eq!(missing_output.status.code(), Some(2));
     let missing_stderr = String::from_utf8_lossy(&missing_output.stderr);
     assert!(
@@ -357,7 +361,7 @@ fn wrapper_exits_2_with_clear_error_when_platform_package_is_missing_or_platform
     );
 
     let launcher = repo_root().join("npm/codeint/bin/codeint.js");
-    let unsupported_output = Command::new("node")
+    let unsupported_output = crate::common::isolate_codeint_cache(&mut Command::new("node"))
         .args([
             "-e",
             r#"Object.defineProperty(process, "platform", { value: "freebsd" }); require(process.argv[1]);"#,

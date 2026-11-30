@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 use codeint_plugin_host::{LANGUAGE_CHECKS, METRIC_CHECKS};
 use rayon::prelude::*;
@@ -20,9 +20,8 @@ fn run_plugin_test_with(
     format: &str,
     extra: &[&std::ffi::OsStr],
 ) -> Output {
-    let shared_cache = Path::new(env!("CARGO_TARGET_TMPDIR")).join("plugin-test-cache");
     run_plugin_test_in(
-        &shared_cache,
+        &crate::common::test_cache_folder(),
         kind,
         wasm,
         &[&format_flag(format), extra].concat(),
@@ -34,13 +33,12 @@ fn format_flag(format: &str) -> Vec<&std::ffi::OsStr> {
 }
 
 fn run_plugin_test_in(cache: &Path, kind: &str, wasm: &str, extra: &[&std::ffi::OsStr]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_codeint"))
+    crate::common::codeint_command()
         .args(["plugin", "test"])
         .arg(fixture(wasm))
         .args(["--kind", kind])
         .args(extra)
         .env("CODEINT_CACHE_DIR", cache)
-        .env_remove("CODEINT_NO_PLUGIN_COMPILE_CACHE")
         .output()
         .expect("run codeint plugin test")
 }
@@ -318,7 +316,7 @@ fn the_end_to_end_check_runs_codeint_check_on_the_probe_repository_and_cleans_up
             "fail",
         ),
     ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_codeint"))
+        let output = crate::common::codeint_command()
             .args(["plugin", "test"])
             .arg(fixture(wasm))
             .args(["--kind", kind, "--format", "json"])
@@ -614,7 +612,7 @@ fn load_failures_report_earlier_checks_as_passed_and_later_checks_as_skipped() {
 
 #[test]
 fn unreadable_plugin_file_is_an_operational_error() {
-    let output = Command::new(env!("CARGO_BIN_EXE_codeint"))
+    let output = crate::common::codeint_command()
         .args(["plugin", "test", "/nonexistent/plugin.wasm"])
         .output()
         .expect("run codeint plugin test");

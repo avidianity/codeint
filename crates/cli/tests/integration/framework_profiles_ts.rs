@@ -49,17 +49,7 @@ impl TsFixture {
     }
 
     fn run_check(&self) -> Value {
-        let output = Command::new(env!("CARGO_BIN_EXE_codeint"))
-            .current_dir(self.dir.path())
-            .args(["check", "--format", "json"])
-            .output()
-            .expect("run codeint check");
-        assert!(
-            output.status.success(),
-            "codeint check failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        serde_json::from_slice(&output.stdout).expect("parse check json")
+        crate::common::run_codeint_json(self.dir.path(), &["check"], 0)
     }
 }
 

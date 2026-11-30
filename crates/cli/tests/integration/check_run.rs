@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use serde_json::{Value, json};
 
@@ -8,7 +8,7 @@ use crate::common::{
 };
 
 fn invoke_codeint(cwd: &Path, args: &[&str], envs: &[(&str, &str)]) -> Output {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_codeint"));
+    let mut cmd = crate::common::codeint_command();
     cmd.args(args)
         .current_dir(cwd)
         .env_remove("GITHUB_TOKEN")

@@ -49,7 +49,7 @@ fn commit_all(root: &Path, message: &str) {
 }
 
 fn invoke(root: &Path, cache: &Path, args: &[&str], stdin_data: Option<&[u8]>) -> Output {
-    let mut proc = Command::new(env!("CARGO_BIN_EXE_codeint"));
+    let mut proc = crate::common::codeint_command();
     proc.args(args)
         .current_dir(root)
         .env("CODEINT_CACHE_DIR", cache)

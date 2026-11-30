@@ -45,11 +45,23 @@ pub(crate) fn try_hard_link_codeint(destination: &Path) -> bool {
 fn write_codeint_launcher(destination: &Path) {
     use std::os::unix::fs::PermissionsExt;
 
-    let quoted = env!("CARGO_BIN_EXE_codeint").replace('\'', "'\\''");
-    let script = format!("#!/bin/sh\nexec '{quoted}' \"$@\"\n");
+    let quote = |path: &Path| path.display().to_string().replace('\'', "'\\''");
+    let script = format!(
+        "#!/bin/sh\nif [ -z \"${{CODEINT_CACHE_DIR:-}}\" ]; then CODEINT_CACHE_DIR='{cache}'; fi\nexport CODEINT_CACHE_DIR\nunset CODEINT_NO_PLUGIN_COMPILE_CACHE\nexec '{binary}' \"$@\"\n",
+        cache = quote(&test_cache_folder()),
+        binary = quote(codeint_binary()),
+    );
     std::fs::write(destination, script).expect("write codeint launcher");
     std::fs::set_permissions(destination, std::fs::Permissions::from_mode(0o755))
         .expect("make codeint launcher executable");
+}
+
+#[cfg(unix)]
+pub(crate) fn isolated_codeint_launcher() -> (TempDir, PathBuf) {
+    let folder = TempDir::new().expect("launcher folder");
+    let launcher = folder.path().join("codeint");
+    write_codeint_launcher(&launcher);
+    (folder, launcher)
 }
 
 pub(crate) fn stage_codeint_for_packaging(destination: &Path) {
@@ -94,6 +106,26 @@ pub(crate) fn write_repo_files(root: &Path, files: &[(&str, &str)]) {
     }
 }
 
+pub(crate) fn codeint_binary() -> &'static Path {
+    Path::new(env!("CARGO_BIN_EXE_codeint"))
+}
+
+pub(crate) fn test_cache_folder() -> PathBuf {
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join("codeint-cache")
+}
+
+pub(crate) fn isolate_codeint_cache(command: &mut Command) -> &mut Command {
+    command
+        .env("CODEINT_CACHE_DIR", test_cache_folder())
+        .env_remove("CODEINT_NO_PLUGIN_COMPILE_CACHE")
+}
+
+pub(crate) fn codeint_command() -> Command {
+    let mut command = Command::new(codeint_binary());
+    isolate_codeint_cache(&mut command);
+    command
+}
+
 pub(crate) fn init_git_repo(files: &[(&str, &str)]) -> TempDir {
     let dir = TempDir::new().unwrap();
     run_git(dir.path(), &["init", "-q", "-b", "main"]);
@@ -103,7 +135,7 @@ pub(crate) fn init_git_repo(files: &[(&str, &str)]) -> TempDir {
 }
 
 pub(crate) fn send_mcp_requests(dir: &Path, requests: &[Value]) -> Vec<Value> {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_codeint"))
+    let mut child = crate::common::codeint_command()
         .arg("mcp")
         .current_dir(dir)
         .stdin(Stdio::piped())
@@ -148,11 +180,20 @@ pub(crate) fn mcp_tool_call(id: u64, name: &str, arguments: Value) -> Value {
 }
 
 pub(crate) fn run_codeint_output(dir: &Path, args: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_codeint"))
-        .args(args)
-        .current_dir(dir)
-        .output()
-        .expect("run codeint")
+    run_codeint_output_with_cache(dir, args, None)
+}
+
+pub(crate) fn run_codeint_output_with_cache(
+    dir: &Path,
+    args: &[&str],
+    cache: Option<&Path>,
+) -> std::process::Output {
+    let mut command = codeint_command();
+    command.args(args).current_dir(dir);
+    if let Some(cache) = cache {
+        command.env("CODEINT_CACHE_DIR", cache);
+    }
+    command.output().expect("run codeint")
 }
 
 pub(crate) fn run_codeint_text(dir: &Path, args: &[&str], expected_code: i32) -> (String, String) {

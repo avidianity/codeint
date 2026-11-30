@@ -39,7 +39,7 @@ fn package_release_archive(artifacts_dir: &Path) -> (String, String) {
             "-Command",
             "$ErrorActionPreference = 'Stop'; Compress-Archive -LiteralPath $env:SOURCE_BIN -DestinationPath $env:ARCHIVE_PATH -Force; (Get-FileHash -LiteralPath $env:ARCHIVE_PATH -Algorithm SHA256).Hash.ToLowerInvariant()",
         ])
-        .env("SOURCE_BIN", env!("CARGO_BIN_EXE_codeint"))
+        .env("SOURCE_BIN", crate::common::codeint_binary())
         .env("ARCHIVE_PATH", &archive_path)
         .output()
         .expect("package release archive with pwsh");
@@ -110,7 +110,7 @@ fn installs_from_local_artifacts_and_runs_codeint_version() {
         installed.display()
     );
 
-    let version_output = Command::new(&installed)
+    let version_output = crate::common::isolate_codeint_cache(&mut Command::new(&installed))
         .arg("--version")
         .output()
         .expect("run installed codeint.exe --version");

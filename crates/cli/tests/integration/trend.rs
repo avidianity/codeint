@@ -83,7 +83,7 @@ impl History {
     }
 
     fn trend(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_codeint"))
+        crate::common::codeint_command()
             .arg("trend")
             .args(args)
             .current_dir(self.folder())
@@ -423,7 +423,7 @@ fn a_metric_version_change_invalidates_the_trend_commit_cache_and_recomputes() {
         .write(head, &settings, &stale)
         .expect("seed trend cache");
 
-    let run = Command::new(env!("CARGO_BIN_EXE_codeint"))
+    let run = crate::common::codeint_command()
         .args(["trend", "--format", "json"])
         .current_dir(history.folder())
         .env("CODEINT_CACHE_DIR", fresh_dir.path())

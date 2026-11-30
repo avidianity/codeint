@@ -2,7 +2,7 @@ use crate::common as git_helpers;
 
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use self::git_helpers::{commit_all, run_git as git, write_repo_file as write_file};
 use codeint::{StateCheckFormat, StateCheckOptions, state_check};
@@ -23,7 +23,7 @@ fn run_state_check_json(dir: &Path, expected_exit: i32) -> Value {
 }
 
 fn run_codeint(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_codeint"))
+    crate::common::codeint_command()
         .args(args)
         .current_dir(dir)
         .output()

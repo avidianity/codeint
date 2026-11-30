@@ -99,7 +99,7 @@ impl VerifierHarness {
         let script =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/verify-release-binary.sh");
         let path_env = format!("{}:/usr/bin:/bin", self.tools_dir.display());
-        Command::new("bash")
+        crate::common::isolate_codeint_cache(&mut Command::new("bash"))
             .arg(script)
             .current_dir(self.root.path())
             .env("PATH", path_env)

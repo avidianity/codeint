@@ -20,7 +20,7 @@ fn write_config(dir: &Path, body: &str) {
 }
 
 fn run_codeint(dir: &Path, args: &[&str]) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_codeint"));
+    let mut command = crate::common::codeint_command();
     command.current_dir(dir);
     command.args(args);
     command.output().expect("codeint")

@@ -88,7 +88,7 @@ impl Fixture {
     }
 
     fn codeint_diff_command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_codeint"));
+        let mut command = crate::common::codeint_command();
         command.arg("diff").args(args).current_dir(self.root());
         command
     }
@@ -1017,7 +1017,7 @@ fn check_json_of_checkout(fixture: &Fixture, revision: &str, checkouts: &Path) -
         checkout.to_str().expect("a UTF-8 path"),
         revision,
     ]);
-    let output = Command::new(env!("CARGO_BIN_EXE_codeint"))
+    let output = crate::common::codeint_command()
         .args(["check", "--all", "--format", "json"])
         .current_dir(&checkout)
         .output()
@@ -1831,7 +1831,7 @@ fn diff_enforces_new_file_budgets_across_formats_while_ignoring_legacy_debt() {
 
     let saved_path = fixture.root().join("saved-diff.json");
     fs::write(&saved_path, &json_output.stdout).expect("write saved diff");
-    let rerender_text = Command::new(env!("CARGO_BIN_EXE_codeint"))
+    let rerender_text = crate::common::codeint_command()
         .args([
             "report",
             saved_path.to_str().expect("utf8 path"),

@@ -8,6 +8,7 @@ mod action;
 mod agent;
 mod baseline;
 mod boundaries;
+mod cache_isolation;
 mod check;
 mod check_run;
 mod churn;

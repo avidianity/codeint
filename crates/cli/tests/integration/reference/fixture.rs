@@ -115,7 +115,7 @@ impl Template {
             "coverage/lcov.info",
             "SF:src/sign.ts\nDA:2,1\nDA:3,1\nDA:5,0\nend_of_record\n",
         );
-        let saved = Command::new(env!("CARGO_BIN_EXE_codeint"))
+        let saved = crate::common::codeint_command()
             .args(["check", "--format", "json", "--output", "report.json"])
             .current_dir(root)
             .output()
@@ -136,7 +136,7 @@ impl Template {
             fs::write(root.path().join("codeint.json"), text).expect("write codeint.json");
         }
         let result_cache = tempfile::tempdir().expect("create the result cache folder");
-        let output = Command::new(env!("CARGO_BIN_EXE_codeint"))
+        let output = crate::common::codeint_command()
             .args(&command.arguments)
             .current_dir(root.path())
             .env("CODEINT_CACHE_DIR", result_cache.path())

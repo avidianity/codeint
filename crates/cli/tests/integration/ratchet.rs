@@ -1,6 +1,5 @@
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 
 use codeint_plugin_host::{sha256, sha256_hex};
 use serde_json::{Value, json};
@@ -29,7 +28,7 @@ fn run_diff_text(
     args: &[&str],
     expected_code: i32,
 ) -> (String, String) {
-    let output = Command::new(env!("CARGO_BIN_EXE_codeint"))
+    let output = crate::common::codeint_command()
         .args(args)
         .current_dir(dir)
         .env("CODEINT_CACHE_DIR", cache_dir)

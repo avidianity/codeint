@@ -49,7 +49,7 @@ impl PhpFixture {
     }
 
     fn run(&self, args: &[&str]) -> Output {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_codeint"));
+        let mut cmd = crate::common::codeint_command();
         cmd.current_dir(self.temp.path()).args(args);
         cmd.output().expect("run codeint")
     }

@@ -1,6 +1,5 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use codeint_report::{ReportSchemaKind, validate_json_against_schema};
 use serde_json::Value;
@@ -17,7 +16,7 @@ fn load_published_schema(kind: ReportSchemaKind) -> Value {
 }
 
 fn run_cli_json(dir: &Path, args: &[&str], expected_codes: &[i32]) -> Value {
-    let output = Command::new(env!("CARGO_BIN_EXE_codeint"))
+    let output = crate::common::codeint_command()
         .args(args)
         .current_dir(dir)
         .output()

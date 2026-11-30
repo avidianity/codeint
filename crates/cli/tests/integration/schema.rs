@@ -1,13 +1,13 @@
 use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
 fn run_codeint(cwd: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_codeint"))
+    crate::common::codeint_command()
         .args(args)
         .current_dir(cwd)
         .output()
@@ -54,7 +54,7 @@ fn help_subcommands(cwd: &Path) -> BTreeSet<String> {
 }
 
 fn live_mcp_tools(cwd: &Path) -> Value {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_codeint"))
+    let mut child = crate::common::codeint_command()
         .arg("mcp")
         .current_dir(cwd)
         .stdin(Stdio::piped())

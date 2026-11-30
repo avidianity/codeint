@@ -162,20 +162,9 @@ fn run_action_diff_with_stub_codeint(
         ),
     );
     let github_output = tools.path().join("github-output");
-    fs::write(&github_output, "").expect("create GITHUB_OUTPUT");
-    let search_path = format!("{}:/usr/bin:/bin", tools.path().display());
-    let output = Command::new("bash")
-        .arg(action_script())
-        .current_dir(workspace.path())
-        .env("PATH", search_path)
-        .env("INPUT_BASE_REF", "main")
+    let output = action_diff_command(workspace.path(), tools.path(), &github_output)
         .env("INPUT_PATH", ".")
-        .env(
-            "INPUT_UPLOAD_SARIF",
-            if upload_sarif { "true" } else { "false" },
-        )
-        .env("GITHUB_BASE_REF", "")
-        .env("GITHUB_OUTPUT", &github_output)
+        .env("INPUT_UPLOAD_SARIF", upload_sarif.to_string())
         .output()
         .expect("run scripts/action-diff.sh");
     let outputs = fs::read_to_string(&github_output).expect("read GITHUB_OUTPUT");
@@ -191,6 +180,23 @@ fn run_action_diff_with_stub_codeint(
         workspace,
         _tools: tools,
     }
+}
+
+fn tool_search_path(tools: &Path) -> String {
+    format!("{}:/usr/bin:/bin", tools.display())
+}
+
+fn action_diff_command(workspace: &Path, tools: &Path, github_output: &Path) -> Command {
+    fs::write(github_output, "").expect("create GITHUB_OUTPUT");
+    let mut command = Command::new("bash");
+    crate::common::isolate_codeint_cache(&mut command)
+        .arg(action_script())
+        .current_dir(workspace)
+        .env("PATH", tool_search_path(tools))
+        .env("INPUT_BASE_REF", "main")
+        .env("GITHUB_BASE_REF", "")
+        .env("GITHUB_OUTPUT", github_output);
+    command
 }
 
 struct ActionRun {
@@ -216,20 +222,9 @@ fn run_action_diff(path_input: &str, upload_sarif: bool, edit: impl FnOnce(&Path
     });
     stage_codeint_for_packaging(&launcher);
     let github_output = tools.path().join("github-output");
-    fs::write(&github_output, "").expect("create GITHUB_OUTPUT");
-    let search_path = format!("{}:/usr/bin:/bin", tools.path().display());
-    let output = Command::new("bash")
-        .arg(action_script())
-        .current_dir(workspace.path())
-        .env("PATH", search_path)
-        .env("INPUT_BASE_REF", "main")
+    let output = action_diff_command(workspace.path(), tools.path(), &github_output)
         .env("INPUT_PATH", path_input)
-        .env(
-            "INPUT_UPLOAD_SARIF",
-            if upload_sarif { "true" } else { "false" },
-        )
-        .env("GITHUB_BASE_REF", "")
-        .env("GITHUB_OUTPUT", &github_output)
+        .env("INPUT_UPLOAD_SARIF", upload_sarif.to_string())
         .output()
         .expect("run the action script");
     let outputs = fs::read_to_string(&github_output).expect("read GITHUB_OUTPUT");
@@ -561,19 +556,12 @@ fn action_check_run_script_publishes_via_codeint_report_and_skips_forks() {
     let launcher = tools.path().join("codeint");
     stage_codeint_for_packaging(&launcher);
     let diff_output_file = tools.path().join("diff-output");
-    fs::write(&diff_output_file, "").expect("create diff GITHUB_OUTPUT");
-    let search_path = format!("{}:/usr/bin:/bin", tools.path().display());
+    let search_path = tool_search_path(tools.path());
 
-    let diff_out = Command::new("bash")
-        .arg(action_script())
-        .current_dir(workspace.path())
-        .env("PATH", &search_path)
-        .env("INPUT_BASE_REF", "main")
+    let diff_out = action_diff_command(workspace.path(), tools.path(), &diff_output_file)
         .env("INPUT_PATH", "pkg")
         .env("INPUT_UPLOAD_SARIF", "true")
         .env("INPUT_CHECK_RUN", "true")
-        .env("GITHUB_BASE_REF", "")
-        .env("GITHUB_OUTPUT", &diff_output_file)
         .output()
         .expect("run action-diff.sh with check-run");
     assert!(
@@ -591,7 +579,7 @@ fn action_check_run_script_publishes_via_codeint_report_and_skips_forks() {
     let check_run_script = script_path("action-check-run.sh");
 
     for fork_head_repo in ["contributor/demo", ""] {
-        let fork_out = Command::new("bash")
+        let fork_out = crate::common::isolate_codeint_cache(&mut Command::new("bash"))
             .arg(&check_run_script)
             .current_dir(workspace.path())
             .env("PATH", &search_path)
@@ -628,7 +616,7 @@ fn action_check_run_script_publishes_via_codeint_report_and_skips_forks() {
     for (index, (conclusion_input, fail_on_reg, _expected)) in cases.iter().enumerate() {
         let cr_output_file = tools.path().join(format!("cr-out-{index}"));
         fs::write(&cr_output_file, "").expect("create cr GITHUB_OUTPUT");
-        let out = Command::new("bash")
+        let out = crate::common::isolate_codeint_cache(&mut Command::new("bash"))
             .arg(&check_run_script)
             .current_dir(workspace.path())
             .env("PATH", &search_path)
@@ -668,7 +656,7 @@ fn action_check_run_script_publishes_via_codeint_report_and_skips_forks() {
         );
     }
 
-    let invalid = Command::new("bash")
+    let invalid = crate::common::isolate_codeint_cache(&mut Command::new("bash"))
         .arg(&check_run_script)
         .current_dir(workspace.path())
         .env("PATH", &search_path)

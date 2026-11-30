@@ -2,7 +2,6 @@ use crate::common as git_helpers;
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::Value;
@@ -48,7 +47,7 @@ impl TestRepo {
     }
 
     fn run(&self, args: &[&str], expected_code: i32) -> (String, String) {
-        let output = Command::new(env!("CARGO_BIN_EXE_codeint"))
+        let output = crate::common::codeint_command()
             .args(args)
             .current_dir(&self.path)
             .env("CODEINT_CACHE_DIR", &self.cache)

@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use serde_json::{Value, json};
 
@@ -25,12 +25,7 @@ fn write_config(root: &Path, body: &str) {
 }
 
 fn run_codeint(root: &Path, cache: Option<&Path>, args: &[&str]) -> Output {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_codeint"));
-    cmd.args(args).current_dir(root);
-    if let Some(cache_dir) = cache {
-        cmd.env("CODEINT_CACHE_DIR", cache_dir);
-    }
-    cmd.output().expect("execute codeint")
+    crate::common::run_codeint_output_with_cache(root, args, cache)
 }
 
 fn expect_stdout(root: &Path, cache: Option<&Path>, args: &[&str], code: i32) -> String {

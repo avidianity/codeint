@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use serde_json::Value;
 use tempfile::TempDir;
@@ -8,7 +8,7 @@ use tempfile::TempDir;
 use crate::common::{eroded_ts, init_git_repo, write_repo_files};
 
 fn run_codeint(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_codeint"))
+    crate::common::codeint_command()
         .args(args)
         .current_dir(dir)
         .output()
@@ -186,7 +186,7 @@ fn update_rewrites_schema_directives_in_toml_and_yaml_configs() {
         fs::create_dir_all(&release_dir).expect("release dir");
         fs::write(release_dir.join("LATEST"), format!("{current_tag}\n")).expect("write LATEST");
 
-        let output = Command::new(env!("CARGO_BIN_EXE_codeint"))
+        let output = crate::common::codeint_command()
             .arg("update")
             .current_dir(&repo_dir)
             .env("CODEINT_RELEASE_BASE_URL", release_dir.as_os_str())
