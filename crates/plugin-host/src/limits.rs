@@ -13,83 +13,125 @@ use crate::PluginHostError;
 const EPOCH_TICK_MS: u64 = 10;
 const LIFTED_BYTES_PER_ELEMENT: usize = 32;
 
+struct LeasedEngine {
+    engine: Engine,
+    leases: usize,
+}
+
 struct SharedTickerState {
-    active_leases: usize,
+    engines: Vec<LeasedEngine>,
     stop: Option<Arc<(Mutex<bool>, Condvar)>>,
     handle: Option<JoinHandle<()>>,
 }
 
+impl SharedTickerState {
+    fn active_leases(&self) -> usize {
+        self.engines.iter().map(|leased| leased.leases).sum()
+    }
+}
+
 static SHARED_TICKER: Mutex<SharedTickerState> = Mutex::new(SharedTickerState {
-    active_leases: 0,
+    engines: Vec::new(),
     stop: None,
     handle: None,
 });
 
+fn shared_ticker() -> std::sync::MutexGuard<'static, SharedTickerState> {
+    SHARED_TICKER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn tick_every_leased_engine() {
+    for leased in &shared_ticker().engines {
+        leased.engine.increment_epoch();
+    }
+}
+
+fn spawn_ticker(stop: Arc<(Mutex<bool>, Condvar)>) -> JoinHandle<()> {
+    thread::spawn(move || {
+        let (lock, cvar) = &*stop;
+        let mut stopped = lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        while !*stopped {
+            let (guard, _) = cvar
+                .wait_timeout(stopped, Duration::from_millis(EPOCH_TICK_MS))
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            stopped = guard;
+            if !*stopped {
+                drop(stopped);
+                tick_every_leased_engine();
+                stopped = lock
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+            }
+        }
+    })
+}
+
 pub(crate) struct EpochTicker {
-    _private: (),
+    engine: Engine,
 }
 
 impl EpochTicker {
     pub(crate) fn acquire(engine: &Engine) -> EpochTicker {
-        let mut state = SHARED_TICKER
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if state.active_leases == 0 {
-            let stop = Arc::new((Mutex::new(false), Condvar::new()));
-            let thread_stop = Arc::clone(&stop);
-            let weak_engine = engine.weak();
-            let handle = thread::spawn(move || {
-                let (lock, cvar) = &*thread_stop;
-                let mut stopped = lock
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                while !*stopped {
-                    let (guard, _) = cvar
-                        .wait_timeout(stopped, Duration::from_millis(EPOCH_TICK_MS))
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    stopped = guard;
-                    if !*stopped {
-                        match weak_engine.upgrade() {
-                            Some(engine) => engine.increment_epoch(),
-                            None => break,
-                        }
-                    }
-                }
-            });
-            state.stop = Some(stop);
-            state.handle = Some(handle);
+        let mut state = shared_ticker();
+        match state
+            .engines
+            .iter_mut()
+            .find(|leased| Engine::same(&leased.engine, engine))
+        {
+            Some(leased) => leased.leases += 1,
+            None => state.engines.push(LeasedEngine {
+                engine: engine.clone(),
+                leases: 1,
+            }),
         }
-        state.active_leases += 1;
-        EpochTicker { _private: () }
+        if state.handle.is_none() {
+            let stop = Arc::new((Mutex::new(false), Condvar::new()));
+            state.handle = Some(spawn_ticker(Arc::clone(&stop)));
+            state.stop = Some(stop);
+        }
+        EpochTicker {
+            engine: engine.clone(),
+        }
     }
 
     #[cfg(test)]
     pub(crate) fn snapshot_for_test() -> (usize, bool) {
-        let state = SHARED_TICKER
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        (state.active_leases, state.handle.is_some())
+        let state = shared_ticker();
+        (state.active_leases(), state.handle.is_some())
     }
 }
 
 impl Drop for EpochTicker {
     fn drop(&mut self) {
-        let mut state = SHARED_TICKER
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        state.active_leases = state.active_leases.saturating_sub(1);
-        if state.active_leases == 0 {
-            if let Some(stop) = state.stop.take() {
-                let (lock, cvar) = &*stop;
-                let mut stopped = lock
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                *stopped = true;
-                cvar.notify_all();
-            }
-            if let Some(handle) = state.handle.take() {
-                let _ = handle.join();
-            }
+        let mut state = shared_ticker();
+        if let Some(leased) = state
+            .engines
+            .iter_mut()
+            .find(|leased| Engine::same(&leased.engine, &self.engine))
+        {
+            leased.leases = leased.leases.saturating_sub(1);
+        }
+        state.engines.retain(|leased| leased.leases > 0);
+        if state.active_leases() > 0 {
+            return;
+        }
+        let stop = state.stop.take();
+        let handle = state.handle.take();
+        drop(state);
+        if let Some(stop) = stop {
+            let (lock, cvar) = &*stop;
+            let mut stopped = lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            *stopped = true;
+            cvar.notify_all();
+        }
+        if let Some(handle) = handle {
+            let _ = handle.join();
         }
     }
 }

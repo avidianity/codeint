@@ -13,8 +13,8 @@ use crate::limits::{
     slice_budget,
 };
 use crate::wasm::{
-    ContractSpec, SandboxedComponent, VerifiedComponent, instantiate_sandboxed_component,
-    prepare_sandboxed_component,
+    ContractSpec, SandboxedComponent, VerifiedBytes, VerifiedComponent,
+    instantiate_sandboxed_component, prepare_sandboxed_component,
 };
 
 const METRIC_CONTRACT: ContractSpec = ContractSpec {
@@ -23,14 +23,12 @@ const METRIC_CONTRACT: ContractSpec = ContractSpec {
 };
 
 pub(crate) fn verify_metric_component(
-    name: &str,
-    path: &Path,
-    bytes: &[u8],
+    verified: &VerifiedBytes<'_>,
+    compiled_plugin_cache: Option<&Path>,
 ) -> Result<(), PluginHostError> {
     prepare_sandboxed_component(
-        name,
-        path,
-        bytes,
+        verified,
+        compiled_plugin_cache,
         METRIC_CONTRACT,
         bindings::MetricPluginPre::new,
     )?;
@@ -68,12 +66,14 @@ impl WasmMetricPlugin {
         path: &Path,
         bytes: &[u8],
         limits: PluginLimits,
+        compiled_plugin_cache: Option<&Path>,
     ) -> Result<WasmMetricPlugin, PluginHostError> {
         let verified = VerifiedComponent {
             name: &plugin_name,
             path,
             bytes,
             limits,
+            compiled_plugin_cache,
         };
         let mut component = instantiate_sandboxed_component(
             verified,

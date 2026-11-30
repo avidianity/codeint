@@ -26,6 +26,7 @@ thiserror = { workspace = true }
 wasmtime = { workspace = true }
 
 [dev-dependencies]
+tempfile = { workspace = true }
 wit-component = { workspace = true }
 
 [lints]

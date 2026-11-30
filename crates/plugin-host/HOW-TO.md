@@ -57,7 +57,14 @@ let external = load_language_plugins(repository.root(), &configuration.plugins, 
 - `verify_plugin_component` compiles component bytes and checks the exported WIT contract version and zero-capability sandbox requirements without instantiating or running untrusted guest code.
 - Every `WasmLanguagePlugin` and `WasmMetricPlugin` enforces `codeint_config::PluginLimits` (linear memory cap via `wasmtime::ResourceLimiter`, host lifted-size budget via `enforce_lifted_budget`, and wall-clock time limit via `wasmtime` epoch interruption).
   Use `load_language_plugins_with_limits` and `load_metric_plugins_with_limits` to pass configured limits from the configuration file.
-- All plugin loads share one process-wide `wasmtime::Engine`, a bounded compiled-component cache keyed by verified SHA-256 digest, and one reference-counted epoch-ticker thread that shuts down once all loaded plugins drop.
+- All plugin loads with the same `PluginHostConfig::compiled_plugin_cache` share one process-wide `wasmtime::Engine` and a bounded in-memory compiled-component cache keyed by verified SHA-256 digest; all loads share one reference-counted epoch-ticker thread that shuts down once all loaded plugins drop.
+- When `PluginHostConfig::compiled_plugin_cache` names a folder, the engine for that folder uses the wasmtime `cache` feature: a compiled Plugin is written there and later processes load it instead of compiling again.
+  wasmtime keys each entry on the Plugin bytes, the compile settings, and the wasmtime version, writes it through a temporary file and a rename, and compiles again when an entry cannot be read or loaded.
+  The SHA-256 check against the declaration runs before any compile or cache read.
+  `None`, the default, never touches disk.
+  The folder must be an absolute path; when wasmtime cannot use it, because it is relative or cannot be created, loads still succeed and compile in memory only.
+- One epoch-ticker thread advances the epoch of every engine that has a loaded Plugin, so the wall-clock limit holds on every engine.
+- `run_conformance` takes the same optional folder; `verify_plugin_component` never uses one.
   Every plugin call instantiates a fresh `wasmtime::Store` from pre-compiled `InstancePre` with an empty zero-capability `Linker` and `PluginLimits`, then drops the store immediately after the call so linear memory never stays pinned and guest state cannot leak across calls.
 - `validate_metric_key` enforces external Metric key syntax and rejects every reserved report key from `codeint_model::is_reserved_report_key` (`Metric::ALL` and `STRUCTURAL_REPORT_KEYS`), every `SourceSet::ALL` key (`production`, `test`, `generated`, `vendored`), and the trend and top-level configuration keys (`commit`, `committed_on`, `dependencies`).
 - `WasmLanguagePlugin` implements `codeint_model::LanguagePlugin: Sync` by instantiating a fresh store from its pre-compiled `InstancePre` per call, so callers can invoke `lower` concurrently across threads without shared mutable guest state.
@@ -85,7 +92,7 @@ let sources = [ConformanceSource {
     file_name: "sample.mini".to_owned(),
     text: "alpha\nbeta\n".to_owned(),
 }];
-let report = run_conformance(PluginKind::Language, path, PluginLimits::default(), &sources)?;
+let report = run_conformance(PluginKind::Language, path, PluginLimits::default(), None, &sources)?;
 if !report.passed() {
     for check in report.checks.iter().filter(|check| check.hint.is_some()) {
         eprintln!("{}: {} ({})", check.id, check.message, check.hint.as_deref().unwrap_or_default());

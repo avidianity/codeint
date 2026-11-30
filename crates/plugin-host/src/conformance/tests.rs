@@ -13,6 +13,7 @@ fn unreadable_file_is_a_read_error() {
         PluginKind::Language,
         Path::new("/nonexistent/plugin.wasm"),
         PluginLimits::default(),
+        None,
         &[],
     );
     assert!(matches!(outcome, Err(PluginHostError::Read { .. })));
@@ -21,8 +22,14 @@ fn unreadable_file_is_a_read_error() {
 #[test]
 fn garbage_bytes_fail_the_component_check_and_skip_the_rest() {
     let path = temp_wasm("garbage.wasm", b"not wasm");
-    let report =
-        run_conformance(PluginKind::Metric, &path, PluginLimits::default(), &[]).expect("report");
+    let report = run_conformance(
+        PluginKind::Metric,
+        &path,
+        PluginLimits::default(),
+        None,
+        &[],
+    )
+    .expect("report");
     std::fs::remove_file(&path).expect("remove temporary file");
     assert!(!report.passed());
     assert_eq!(report.checks[0].id, "component");
