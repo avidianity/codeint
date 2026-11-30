@@ -44,32 +44,57 @@ fn codeint_run_through_the_staged_launcher_never_writes_to_the_user_cache_folder
     assert_diff_leaves_the_user_home_empty(command);
 }
 
-#[test]
-fn only_the_shared_helpers_name_the_codeint_binary() {
-    let binary_variable = concat!("CARGO_BIN_EXE_", "codeint\")");
-    let integration = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/integration");
-    let shared_helpers = integration.join("common/mod.rs");
-    let mut pending = vec![integration];
-    let mut offenders = Vec::new();
+fn integration_sources() -> Vec<std::path::PathBuf> {
+    let mut pending =
+        vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/integration")];
+    let mut sources = Vec::new();
     while let Some(folder) = pending.pop() {
         for entry in fs::read_dir(&folder).expect("read test folder") {
             let path = entry.expect("entry").path();
             if path.is_dir() {
                 pending.push(path);
-            } else if path.extension().is_some_and(|extension| extension == "rs")
-                && path != shared_helpers
-                && fs::read_to_string(&path)
-                    .expect("read test source")
-                    .contains(binary_variable)
-            {
-                offenders.push(path);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                sources.push(path);
             }
         }
     }
+    sources
+}
+
+#[test]
+fn only_the_shared_helpers_can_reach_the_real_codeint_binary_path() {
+    let forbidden = [
+        concat!("CARGO_BIN_EXE_", "codeint\")"),
+        concat!("codeint", "_binary("),
+    ];
+    let shared_helpers =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/integration/common/mod.rs");
+    let offenders: Vec<_> = integration_sources()
+        .into_iter()
+        .filter(|path| *path != shared_helpers)
+        .filter(|path| {
+            let source = fs::read_to_string(path).expect("read test source");
+            forbidden.iter().any(|text| source.contains(text))
+        })
+        .collect();
 
     assert_eq!(
         offenders,
         Vec::<std::path::PathBuf>::new(),
-        "spawn codeint through crate::common::codeint_command or isolate_codeint_cache"
+        "run codeint through crate::common::codeint_command or isolate_codeint_cache, and hand a codeint path to another program only through crate::common::isolated_codeint_launcher"
+    );
+}
+
+#[test]
+fn the_real_codeint_binary_path_stays_private_to_the_shared_helpers() {
+    let shared_helpers = fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/integration/common/mod.rs"),
+    )
+    .expect("read shared helpers");
+    let public = concat!("pub(crate) fn ", "codeint", "_binary(");
+
+    assert!(
+        !shared_helpers.contains(public),
+        "keep codeint_binary private so no test hands the bare binary to another program"
     );
 }

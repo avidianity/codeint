@@ -1251,9 +1251,10 @@ fn run_codeint_with_closed_stdout(directory: &Path, args: &[&str]) -> Output {
         "sys.stderr.buffer.write(completed.stderr)\n",
         "sys.exit(completed.returncode)\n",
     );
-    crate::common::isolate_codeint_cache(&mut Command::new("python3"))
+    let (_launcher_folder, launcher) = crate::common::isolated_codeint_launcher();
+    Command::new("python3")
         .args(["-c", script])
-        .arg(crate::common::codeint_binary())
+        .arg(launcher)
         .args(args)
         .current_dir(directory)
         .env("RUST_BACKTRACE", "1")
