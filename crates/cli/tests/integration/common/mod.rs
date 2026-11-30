@@ -251,6 +251,7 @@ fn doctor_languages_summary(dir: &Path) -> String {
         .to_owned()
 }
 
+#[cfg(unix)]
 pub(crate) fn host_target() -> &'static str {
     match (std::env::consts::OS, std::env::consts::ARCH) {
         ("macos", "aarch64") => "aarch64-apple-darwin",
@@ -261,6 +262,7 @@ pub(crate) fn host_target() -> &'static str {
     }
 }
 
+#[cfg(unix)]
 pub(crate) fn sha256_of(path: &Path) -> String {
     let output = Command::new("sh")
         .args([
