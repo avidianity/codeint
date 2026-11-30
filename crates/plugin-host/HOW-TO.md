@@ -62,6 +62,8 @@ let external = load_language_plugins(repository.root(), &configuration.plugins, 
   wasmtime keys each entry on the Plugin bytes, the compile settings, and the wasmtime version, writes it through a temporary file and a rename, and compiles again when an entry cannot be read or loaded.
   The SHA-256 check against the declaration runs before any compile or cache read.
   `None`, the default, never touches disk.
+  The folder must be an absolute path; when wasmtime cannot use it, because it is relative or cannot be created, loads still succeed and compile in memory only.
+- One epoch-ticker thread advances the epoch of every engine that has a loaded Plugin, so the wall-clock limit holds on every engine.
 - `run_conformance` takes the same optional folder; `verify_plugin_component` never uses one.
   Every plugin call instantiates a fresh `wasmtime::Store` from pre-compiled `InstancePre` with an empty zero-capability `Linker` and `PluginLimits`, then drops the store immediately after the call so linear memory never stays pinned and guest state cannot leak across calls.
 - `validate_metric_key` enforces external Metric key syntax and rejects every reserved report key from `codeint_model::is_reserved_report_key` (`Metric::ALL` and `STRUCTURAL_REPORT_KEYS`), every `SourceSet::ALL` key (`production`, `test`, `generated`, `vendored`), and the trend and top-level configuration keys (`commit`, `committed_on`, `dependencies`).

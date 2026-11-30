@@ -1,9 +1,13 @@
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 
 use codeint_config::{PluginHostConfig, PluginKind, PluginLimits};
-use codeint_model::LanguagePlugin;
-use codeint_plugin_host::{load_language_plugin, load_metric_plugin, run_conformance};
+use codeint_model::{LanguagePlugin, LowerError, RepoPath};
+use codeint_plugin_host::{
+    load_language_plugin, load_language_plugin_with_limits, load_metric_plugin, run_conformance,
+};
 use tempfile::TempDir;
 
 use crate::common::{
@@ -99,17 +103,6 @@ fn the_conformance_runner_writes_one_compiled_entry() {
     assert_eq!(cache_entries(cache.path()).len(), 1);
 }
 
-#[test]
-fn a_load_without_a_compiled_plugin_cache_writes_nothing_to_the_folder() {
-    let cache = TempDir::new().expect("cache folder");
-    let declaration = declaration_for("sample-mini", sample_plugin_wasm());
-
-    load_language_plugin(Path::new("."), &declaration, &PluginHostConfig::default())
-        .expect("sample plugin loads without a cache");
-
-    assert!(cache_entries(cache.path()).is_empty());
-}
-
 #[cfg(unix)]
 #[test]
 fn a_fresh_engine_reuses_a_valid_entry_without_rewriting_it() {
@@ -170,4 +163,60 @@ fn concurrent_loads_into_an_empty_folder_all_succeed() {
             .len()
             > 0
     );
+}
+
+fn assert_loop_hits_its_time_limit(compiled_plugin_cache: Option<&Path>) {
+    let wasm = sandbox_probe_wasm("loop_language_plugin.wasm");
+    let declaration = declaration_for("loop-lang", &wasm);
+    let host_config = PluginHostConfig {
+        compiled_plugin_cache: compiled_plugin_cache.map(Path::to_path_buf),
+        ..PluginHostConfig::default()
+    };
+    let limits = PluginLimits {
+        memory_mb: 4,
+        timeout_ms: 50,
+    };
+    let plugin =
+        load_language_plugin_with_limits(Path::new("."), &declaration, &host_config, limits)
+            .expect("loop plugin loads");
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        let path = RepoPath::new("src/hang.loop").expect("valid repo path");
+        let _ = sender.send(plugin.lower(&path, "LOOP_FOREVER\n", None));
+    });
+    let outcome = receiver
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the wall-clock limit stops the loop");
+    assert!(
+        matches!(
+            outcome,
+            Err(LowerError::TimeLimitExceeded { timeout_ms: 50, .. })
+        ),
+        "unexpected outcome: {outcome:?}"
+    );
+}
+
+#[test]
+fn the_time_limit_stops_a_cached_plugin_while_an_uncached_plugin_stays_loaded() {
+    let cache = TempDir::new().expect("cache folder");
+    let declaration = declaration_for("sample-mini", sample_plugin_wasm());
+    let _uncached =
+        load_language_plugin(Path::new("."), &declaration, &PluginHostConfig::default())
+            .expect("sample plugin loads without a cache");
+
+    assert_loop_hits_its_time_limit(Some(cache.path()));
+}
+
+#[test]
+fn the_time_limit_stops_an_uncached_plugin_while_a_cached_plugin_stays_loaded() {
+    let cache = TempDir::new().expect("cache folder");
+    let declaration = declaration_for("sample-mini", sample_plugin_wasm());
+    let _cached = load_language_plugin(
+        Path::new("."),
+        &declaration,
+        &config_with_cache(cache.path()),
+    )
+    .expect("sample plugin loads with a cache");
+
+    assert_loop_hits_its_time_limit(None);
 }
