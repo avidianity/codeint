@@ -38,10 +38,6 @@ fn run_exe_in_dir(
     unreachable!()
 }
 
-fn codeint_binary() -> PathBuf {
-    crate::common::codeint_binary().to_path_buf()
-}
-
 fn host_archive_name() -> &'static str {
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     return "codeint-aarch64-apple-darwin.tar.gz";
@@ -130,10 +126,7 @@ fn copy_codeint_to(dir: &Path) -> PathBuf {
         "codeint"
     };
     let dest = dir.join(bin_name);
-    if crate::common::try_hard_link_codeint(&dest) {
-        return dest;
-    }
-    fs::copy(codeint_binary(), &dest).expect("copy codeint");
+    crate::common::place_codeint_executable(&dest);
     dest
 }
 

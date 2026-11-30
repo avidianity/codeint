@@ -32,6 +32,12 @@ fn shared_temp_codeint_binary() -> Option<&'static Path> {
         .map(|shared| shared.path.as_path())
 }
 
+pub(crate) fn place_codeint_executable(destination: &Path) {
+    if !try_hard_link_codeint(destination) {
+        std::fs::copy(codeint_binary(), destination).expect("copy codeint binary");
+    }
+}
+
 pub(crate) fn try_hard_link_codeint(destination: &Path) -> bool {
     let _ = std::fs::remove_file(destination);
     if std::fs::hard_link(env!("CARGO_BIN_EXE_codeint"), destination).is_ok() {
@@ -42,13 +48,13 @@ pub(crate) fn try_hard_link_codeint(destination: &Path) -> bool {
 }
 
 #[cfg(unix)]
-fn write_codeint_launcher(destination: &Path) {
+fn write_codeint_launcher(destination: &Path, cache: &Path) {
     use std::os::unix::fs::PermissionsExt;
 
     let quote = |path: &Path| path.display().to_string().replace('\'', "'\\''");
     let script = format!(
         "#!/bin/sh\nif [ -z \"${{CODEINT_CACHE_DIR:-}}\" ]; then CODEINT_CACHE_DIR='{cache}'; fi\nexport CODEINT_CACHE_DIR\nunset CODEINT_NO_PLUGIN_COMPILE_CACHE\nexec '{binary}' \"$@\"\n",
-        cache = quote(&test_cache_folder()),
+        cache = quote(cache),
         binary = quote(codeint_binary()),
     );
     std::fs::write(destination, script).expect("write codeint launcher");
@@ -58,23 +64,25 @@ fn write_codeint_launcher(destination: &Path) {
 
 #[cfg(unix)]
 pub(crate) fn isolated_codeint_launcher() -> (TempDir, PathBuf) {
+    isolated_codeint_launcher_with_cache(&test_cache_folder())
+}
+
+#[cfg(unix)]
+pub(crate) fn isolated_codeint_launcher_with_cache(cache: &Path) -> (TempDir, PathBuf) {
     let folder = TempDir::new().expect("launcher folder");
     let launcher = folder.path().join("codeint");
-    write_codeint_launcher(&launcher);
+    write_codeint_launcher(&launcher, cache);
     (folder, launcher)
 }
 
 pub(crate) fn stage_codeint_for_packaging(destination: &Path) {
     #[cfg(unix)]
     {
-        write_codeint_launcher(destination);
+        write_codeint_launcher(destination, &test_cache_folder());
     }
     #[cfg(not(unix))]
     {
-        if !try_hard_link_codeint(destination) {
-            std::fs::copy(env!("CARGO_BIN_EXE_codeint"), destination)
-                .expect("stage codeint binary");
-        }
+        place_codeint_executable(destination);
     }
 }
 
@@ -106,7 +114,7 @@ pub(crate) fn write_repo_files(root: &Path, files: &[(&str, &str)]) {
     }
 }
 
-pub(crate) fn codeint_binary() -> &'static Path {
+fn codeint_binary() -> &'static Path {
     Path::new(env!("CARGO_BIN_EXE_codeint"))
 }
 

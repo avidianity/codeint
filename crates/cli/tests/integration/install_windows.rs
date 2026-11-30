@@ -33,13 +33,16 @@ fn text(bytes: &[u8]) -> String {
 fn package_release_archive(artifacts_dir: &Path) -> (String, String) {
     let archive_name = format!("codeint-{}.zip", windows_target());
     let archive_path = artifacts_dir.join(&archive_name);
+    let staged = TempDir::new().expect("staged binary folder");
+    let staged_binary = staged.path().join("codeint.exe");
+    crate::common::place_codeint_executable(&staged_binary);
     let output = Command::new("pwsh")
         .args([
             "-NoProfile",
             "-Command",
             "$ErrorActionPreference = 'Stop'; Compress-Archive -LiteralPath $env:SOURCE_BIN -DestinationPath $env:ARCHIVE_PATH -Force; (Get-FileHash -LiteralPath $env:ARCHIVE_PATH -Algorithm SHA256).Hash.ToLowerInvariant()",
         ])
-        .env("SOURCE_BIN", crate::common::codeint_binary())
+        .env("SOURCE_BIN", &staged_binary)
         .env("ARCHIVE_PATH", &archive_path)
         .output()
         .expect("package release archive with pwsh");

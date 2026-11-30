@@ -281,6 +281,17 @@ fn evaluate_one(
     language: &str,
     oracle_overrides: BTreeMap<String, PathBuf>,
 ) -> RepositoryResult {
+    let (_launcher_folder, launcher) = crate::common::isolated_codeint_launcher();
+    evaluate_one_through(&launcher, repo, commit, language, oracle_overrides)
+}
+
+fn evaluate_one_through(
+    launcher: &Path,
+    repo: &Path,
+    commit: &str,
+    language: &str,
+    oracle_overrides: BTreeMap<String, PathBuf>,
+) -> RepositoryResult {
     let work = TempDir::new().expect("work folder");
     let manifest = work.path().join("corpus.json");
     let corpus = serde_json::json!({
@@ -290,10 +301,9 @@ fn evaluate_one(
         ]
     });
     std::fs::write(&manifest, corpus.to_string()).expect("write manifest");
-    let (_launcher_folder, launcher) = crate::common::isolated_codeint_launcher();
     let summary = run_evaluation(&EvaluationConfig {
         manifest,
-        codeint: launcher,
+        codeint: launcher.to_path_buf(),
         output_dir: work.path().join("docs"),
         protected_repositories: vec![work.path().to_path_buf()],
         scratch_root: None,
@@ -396,4 +406,43 @@ fn evaluation_runner_scores_identical_functions_that_share_a_line_span_at_full_r
         (1, 1)
     );
     assert!(result.passed, "{result:?}");
+}
+
+#[test]
+fn the_evaluation_runner_compiles_an_external_plugin_into_the_isolated_cache_folder() {
+    let wasm = crate::wasm_fixtures::wasm_fixture_path("sample_long_functions_plugin.wasm");
+    let digest = crate::common::sha256_of(&wasm);
+    let config = serde_json::json!({
+        "plugins": [{
+            "name": "long-functions",
+            "kind": "metric",
+            "path": "plugins/long_functions.wasm",
+            "sha256": digest,
+        }],
+    });
+    let repo = init_git_repo(&[
+        ("codeint.json", &config.to_string()),
+        (
+            "src/app.ts",
+            "export function brief(x: number): number {\n  return x + 1;\n}\n",
+        ),
+    ]);
+    let plugins = repo.path().join("plugins");
+    std::fs::create_dir_all(&plugins).expect("plugins folder");
+    std::fs::copy(&wasm, plugins.join("long_functions.wasm")).expect("copy plugin");
+    let commit = commit_all(repo.path());
+    let cache = TempDir::new().expect("cache folder");
+    let (_launcher_folder, launcher) =
+        crate::common::isolated_codeint_launcher_with_cache(cache.path());
+
+    let result = evaluate_one_through(
+        &launcher,
+        repo.path(),
+        &commit,
+        "typescript-javascript",
+        BTreeMap::new(),
+    );
+
+    assert_eq!(result.exit_code, Some(0), "{result:?}");
+    assert_eq!(crate::plugins::compiled_plugin_entries(cache.path()), 1);
 }
