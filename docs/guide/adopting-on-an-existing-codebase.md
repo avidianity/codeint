@@ -84,7 +84,7 @@ jobs:
           fetch-depth: 0
       - uses: avidianity/codeint@main
         with:
-          version: v0.10.2
+          version: v0.10.3
 ```
 
 `fetch-depth: 0` lets `codeint diff` find the Git merge-base.
