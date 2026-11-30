@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "eval", "plugins/languages/*", "xtask"]
 
 [workspace.package]
-version = "0.10.4"
+version = "0.10.5"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/avidianity/codeint"
@@ -14,21 +14,21 @@ publish = false
 
 [workspace.dependencies]
 clap = { version = "=4.6.9", features = ["derive"] }
-codeint-config = { path = "crates/config", version = "=0.10.4" }
+codeint-config = { path = "crates/config", version = "=0.10.5" }
 codeint-eval = { path = "eval" }
-codeint-git = { path = "crates/git", version = "=0.10.4" }
-codeint-lang-dart = { path = "plugins/languages/dart", version = "=0.10.4" }
-codeint-lang-go = { path = "plugins/languages/go", version = "=0.10.4" }
-codeint-lang-php = { path = "plugins/languages/php", version = "=0.10.4" }
-codeint-lang-python = { path = "plugins/languages/python", version = "=0.10.4" }
-codeint-lang-rust = { path = "plugins/languages/rust", version = "=0.10.4" }
-codeint-lang-shell = { path = "plugins/languages/shell", version = "=0.10.4" }
-codeint-lang-sql = { path = "plugins/languages/sql", version = "=0.10.4" }
-codeint-lang-ts = { path = "plugins/languages/ts", version = "=0.10.4" }
-codeint-metrics = { path = "crates/metrics", version = "=0.10.4" }
-codeint-model = { path = "crates/model", version = "=0.10.4" }
-codeint-plugin-host = { path = "crates/plugin-host", version = "=0.10.4" }
-codeint-report = { path = "crates/report", version = "=0.10.4" }
+codeint-git = { path = "crates/git", version = "=0.10.5" }
+codeint-lang-dart = { path = "plugins/languages/dart", version = "=0.10.5" }
+codeint-lang-go = { path = "plugins/languages/go", version = "=0.10.5" }
+codeint-lang-php = { path = "plugins/languages/php", version = "=0.10.5" }
+codeint-lang-python = { path = "plugins/languages/python", version = "=0.10.5" }
+codeint-lang-rust = { path = "plugins/languages/rust", version = "=0.10.5" }
+codeint-lang-shell = { path = "plugins/languages/shell", version = "=0.10.5" }
+codeint-lang-sql = { path = "plugins/languages/sql", version = "=0.10.5" }
+codeint-lang-ts = { path = "plugins/languages/ts", version = "=0.10.5" }
+codeint-metrics = { path = "crates/metrics", version = "=0.10.5" }
+codeint-model = { path = "crates/model", version = "=0.10.5" }
+codeint-plugin-host = { path = "crates/plugin-host", version = "=0.10.5" }
+codeint-report = { path = "crates/report", version = "=0.10.5" }
 dlmalloc = { version = "=0.2.14", features = ["global"] }
 gix = { version = "=0.90.0", default-features = false, features = ["dirwalk", "parallel", "revision", "sha1"] }
 globset = "=0.4.21"
