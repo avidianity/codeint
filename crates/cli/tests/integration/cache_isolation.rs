@@ -61,27 +61,59 @@ fn integration_sources() -> Vec<std::path::PathBuf> {
     sources
 }
 
-#[test]
-fn only_the_shared_helpers_can_reach_the_real_codeint_binary_path() {
-    let forbidden = [
-        concat!("CARGO_BIN_EXE_", "codeint\")"),
-        concat!("codeint", "_binary("),
-    ];
-    let shared_helpers =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/integration/common/mod.rs");
-    let offenders: Vec<_> = integration_sources()
+fn sources_naming_any_of(forbidden: &[&str], allowed: &[&str]) -> Vec<std::path::PathBuf> {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/integration");
+    let allowed: Vec<_> = allowed.iter().map(|name| folder.join(name)).collect();
+    integration_sources()
         .into_iter()
-        .filter(|path| *path != shared_helpers)
+        .filter(|path| !allowed.contains(path))
         .filter(|path| {
             let source = fs::read_to_string(path).expect("read test source");
             forbidden.iter().any(|text| source.contains(text))
         })
-        .collect();
+        .collect()
+}
+
+#[test]
+fn only_the_shared_helpers_can_reach_the_real_codeint_binary_path() {
+    let offenders = sources_naming_any_of(
+        &[
+            concat!("CARGO_BIN", "_EXE_"),
+            concat!("codeint", "_binary("),
+        ],
+        &["common/mod.rs"],
+    );
 
     assert_eq!(
         offenders,
         Vec::<std::path::PathBuf>::new(),
         "run codeint through crate::common::codeint_command or isolate_codeint_cache, and hand a codeint path to another program only through crate::common::isolated_codeint_launcher"
+    );
+}
+
+#[test]
+fn only_the_isolated_or_packaging_tests_place_a_real_codeint_copy() {
+    let mut offenders = sources_naming_any_of(
+        &[
+            concat!("place_codeint", "_executable"),
+            concat!("try_hard_link", "_codeint"),
+        ],
+        &["common/mod.rs", "update.rs", "install_windows.rs"],
+    );
+    offenders.extend(sources_naming_any_of(
+        &[concat!("stage_codeint", "_for_packaging")],
+        &[
+            "common/mod.rs",
+            "action.rs",
+            "install.rs",
+            "npm_packages.rs",
+        ],
+    ));
+
+    assert_eq!(
+        offenders,
+        Vec::<std::path::PathBuf>::new(),
+        "a real codeint copy runs outside the test cache folder; hand another program crate::common::isolated_codeint_launcher instead"
     );
 }
 

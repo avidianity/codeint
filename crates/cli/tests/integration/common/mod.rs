@@ -38,7 +38,7 @@ pub(crate) fn place_codeint_executable(destination: &Path) {
     }
 }
 
-pub(crate) fn try_hard_link_codeint(destination: &Path) -> bool {
+fn try_hard_link_codeint(destination: &Path) -> bool {
     let _ = std::fs::remove_file(destination);
     if std::fs::hard_link(env!("CARGO_BIN_EXE_codeint"), destination).is_ok() {
         return true;
