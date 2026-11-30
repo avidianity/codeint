@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -36,7 +37,7 @@ Loops:
   hook                     the pre-commit checks on staged files
   affected-tests [--base {ref}]
   full                     every check and every test
-  feedback-budget --loop {hook|relevant|ci-gate} (--seconds {n}... | --run-id {id} --exclude-job {name} [--exclude-workflow {name}]) [--report]
+  feedback-budget --loop {hook|relevant|ci-gate} (--seconds {n}... | --run-id {id} --exclude-job {name}... [--exclude-workflow {name}]) [--report] [--github-output {path}]
   perf-check [--binary {path}]";
 
 pub(crate) fn run(command: &str, args: &[String]) -> Result<Violations, String> {
@@ -524,8 +525,12 @@ fn feedback_loop_seconds(root: &Path, args: &[String]) -> Result<f64, String> {
         return budget::median_of_odd_runs(&timed_runs);
     }
     let excluded_workflows = repeated_flag(args, "--exclude-workflow")?;
+    let excluded_jobs = repeated_flag(args, "--exclude-job")?;
+    if excluded_jobs.is_empty() {
+        return Err("missing --exclude-job {value}".to_string());
+    }
     let jobs = budget::fetch_ci_gate_jobs(root, &flag(args, "--run-id")?, &excluded_workflows)?;
-    budget::ci_gate_seconds(&jobs, &flag(args, "--exclude-job")?)
+    budget::ci_gate_seconds(&jobs, &excluded_jobs)
         .ok_or_else(|| "the run has no completed jobs".to_string())
 }
 
@@ -549,10 +554,21 @@ fn feedback_budget(
         feedback_loop.title()
     );
     let report = args.iter().any(|arg| arg == "--report");
+    let github_output = args.iter().any(|arg| arg == "--github-output");
     Ok(
         match budget::verdict(seconds, budget_seconds, settings.budgets.warn_ratio) {
             Verdict::Within => Vec::new(),
             Verdict::NearBudget => {
+                if github_output {
+                    let path = flag(args, "--github-output")?;
+                    OpenOptions::new()
+                        .append(true)
+                        .open(root.join(&path))
+                        .and_then(|mut file| writeln!(file, "report_seconds={seconds}"))
+                        .map_err(|error| {
+                            format!("cannot write Feedback budget output {path}: {error}")
+                        })?;
+                }
                 if report {
                     budget::report_near_budget(root, feedback_loop, seconds, budget_seconds)?;
                 }

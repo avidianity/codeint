@@ -274,19 +274,19 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  budget:
-    name: budget
+  budget-measure:
+    name: budget-measure
     if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true' }}
     needs: [changes, rust, windows, packaging, performance, sdks, repository, risk-tier]
     runs-on: ubuntu-24.04
     permissions:
       actions: read
       contents: read
-      issues: write
+    outputs:
+      reports: ${{ steps.reports.outputs.matrix }}
     env:
       GH_TOKEN: ${{ github.token }}
       BASE: origin/${{ github.base_ref }}
-      SAME_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
     steps:
@@ -320,6 +320,7 @@ jobs:
         with:
           tool: cargo-nextest@0.9.152
       - name: Git hook loop
+        id: hook
         run: |
           files=()
           while IFS= read -r path; do
@@ -328,10 +329,9 @@ jobs:
           start=$(date +%s.%N)
           npx --no-install lefthook run pre-commit --force --no-auto-install "${files[@]}"
           seconds=$(echo "$(date +%s.%N) - $start" | bc)
-          report=()
-          if [ "$SAME_REPOSITORY" = true ]; then report=(--report); fi
-          cargo xtask feedback-budget --loop hook --seconds "$seconds" "${report[@]}"
+          cargo xtask feedback-budget --loop hook --seconds "$seconds" --github-output "$GITHUB_OUTPUT"
       - name: Relevant tier loop
+        id: relevant
         run: |
           timed_runs=()
           for run in 1 2 3; do
@@ -343,13 +343,66 @@ jobs:
             cargo xtask affected-tests --base "$BASE"
             timed_runs+=(--seconds "$(echo "$(date +%s.%N) - $start" | bc)")
           done
-          report=()
-          if [ "$SAME_REPOSITORY" = true ]; then report=(--report); fi
-          cargo xtask feedback-budget --loop relevant "${timed_runs[@]}" "${report[@]}"
+          cargo xtask feedback-budget --loop relevant "${timed_runs[@]}" --github-output "$GITHUB_OUTPUT"
       - name: CI gate loop
+        id: ci-gate
         env:
           RUN_ID: ${{ github.run_id }}
         run: |
-          report=()
-          if [ "$SAME_REPOSITORY" = true ]; then report=(--report); fi
-          cargo xtask feedback-budget --loop ci-gate --run-id "$RUN_ID" --exclude-job budget --exclude-workflow CodeQL "${report[@]}"
+          cargo xtask feedback-budget --loop ci-gate --run-id "$RUN_ID" \
+            --exclude-job budget --exclude-job budget-measure \
+            --exclude-job "budget-report (hook)" --exclude-job "budget-report (relevant)" \
+            --exclude-job "budget-report (ci-gate)" --exclude-workflow CodeQL --github-output "$GITHUB_OUTPUT"
+      - name: Collect Feedback budget warnings
+        id: reports
+        if: ${{ !cancelled() }}
+        env:
+          HOOK: ${{ steps.hook.outputs.report_seconds }}
+          RELEVANT: ${{ steps.relevant.outputs.report_seconds }}
+          CI_GATE: ${{ steps.ci-gate.outputs.report_seconds }}
+        run: |
+          matrix=$(jq -cn --arg hook "$HOOK" --arg relevant "$RELEVANT" --arg ci_gate "$CI_GATE" '
+            [{loop: "hook", seconds: $hook}, {loop: "relevant", seconds: $relevant},
+             {loop: "ci-gate", seconds: $ci_gate}] | map(select(.seconds != ""))
+          ')
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  budget-report:
+    name: budget-report (${{ matrix.loop }})
+    needs: budget-measure
+    if: ${{ !cancelled() && github.event.pull_request.head.repo.full_name == github.repository && needs.budget-measure.outputs.reports != '' && needs.budget-measure.outputs.reports != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.budget-measure.outputs.reports) }}
+    concurrency:
+      group: feedback-budget-${{ matrix.loop }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Report Feedback budget warning
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LOOP: ${{ matrix.loop }}
+          SECONDS_MEASURED: ${{ matrix.seconds }}
+        run: cargo xtask feedback-budget --loop "$LOOP" --seconds "$SECONDS_MEASURED" --report
+
+  budget:
+    name: budget
+    needs: [budget-measure, budget-report]
+    if: ${{ always() && needs.budget-measure.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Require successful Feedback budget checks
+        env:
+          MEASUREMENT: ${{ needs.budget-measure.result }}
+          REPORT: ${{ needs.budget-report.result }}
+        run: |
+          printf 'Feedback budget measurement: %s\nFeedback budget reporting: %s\n' "$MEASUREMENT" "$REPORT"
+          test "$MEASUREMENT" = success
+          test "$REPORT" != failure

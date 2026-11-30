@@ -21,13 +21,17 @@ fn timestamps_parse_to_unix_seconds() {
 }
 
 #[test]
-fn ci_gate_spans_first_start_to_last_end_without_the_excluded_job() {
+fn ci_gate_spans_first_start_to_last_end_without_budget_measurement_or_reporting() {
     let jobs = serde_json::json!({"jobs": [
         {"name": "test", "started_at": "2026-11-21T00:00:00Z", "completed_at": "2026-11-21T00:05:00Z"},
         {"name": "lint", "started_at": "2026-11-21T00:01:00Z", "completed_at": "2026-11-21T00:07:00Z"},
-        {"name": "budget", "started_at": "2026-11-21T00:07:10Z", "completed_at": null}
+        {"name": "budget", "started_at": "2026-11-21T00:07:10Z", "completed_at": null},
+        {"name": "budget-report (hook)", "started_at": "2026-11-21T00:07:50Z", "completed_at": "2026-11-21T00:08:20Z"}
     ]});
-    assert_eq!(ci_gate_seconds(&[jobs], "budget"), Some(420.0));
+    assert_eq!(
+        ci_gate_seconds(&[jobs], &["budget".into(), "budget-report (hook)".into()]),
+        Some(420.0)
+    );
 }
 
 #[test]
@@ -40,7 +44,7 @@ fn ci_gate_spans_earliest_start_when_pull_request_workflow_starts_first() {
         {"name": "body", "started_at": "2026-11-21T00:00:00Z", "completed_at": "2026-11-21T00:00:45Z"}
     ]});
     assert_eq!(
-        ci_gate_seconds(&[ci_jobs, pull_request_jobs], "budget"),
+        ci_gate_seconds(&[ci_jobs, pull_request_jobs], &["budget".into()]),
         Some(360.0)
     );
 }
@@ -55,7 +59,7 @@ fn ci_gate_spans_latest_end_when_pull_request_workflow_finishes_last() {
         {"name": "body", "started_at": "2026-11-21T00:02:00Z", "completed_at": "2026-11-21T00:08:00Z"}
     ]});
     assert_eq!(
-        ci_gate_seconds(&[ci_jobs, pull_request_jobs], "budget"),
+        ci_gate_seconds(&[ci_jobs, pull_request_jobs], &["budget".into()]),
         Some(480.0)
     );
 }
