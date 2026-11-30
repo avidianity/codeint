@@ -1,16 +1,14 @@
 use std::fs;
 use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 
 use serde_json::Value;
 use tempfile::TempDir;
 
 use crate::common::eroded_ts;
 
-const GIT_ENV: [(&str, &str); 6] = [
-    ("GIT_CONFIG_GLOBAL", "/dev/null"),
-    ("GIT_CONFIG_NOSYSTEM", "1"),
+const GIT_ENV: [(&str, &str); 4] = [
     ("GIT_AUTHOR_NAME", "Format Tester"),
     ("GIT_AUTHOR_EMAIL", "format@example.invalid"),
     ("GIT_COMMITTER_NAME", "Format Tester"),
@@ -18,7 +16,7 @@ const GIT_ENV: [(&str, &str); 6] = [
 ];
 
 fn git_in(root: &Path, args: &[&str], date: Option<&str>) {
-    let mut cmd = Command::new("git");
+    let mut cmd = crate::common::fixture_git();
     cmd.args(args).current_dir(root).envs(GIT_ENV);
     if let Some(ts) = date {
         cmd.env("GIT_AUTHOR_DATE", ts).env("GIT_COMMITTER_DATE", ts);

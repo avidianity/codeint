@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use serde_json::Value;
 use tempfile::TempDir;
@@ -63,8 +63,6 @@ impl HistoryFixture {
 
 fn run_git(cwd: &Path, args: &[&str], when: &str) {
     let vars = [
-        ("GIT_CONFIG_GLOBAL", "/dev/null"),
-        ("GIT_CONFIG_NOSYSTEM", "1"),
         ("GIT_AUTHOR_NAME", "History"),
         ("GIT_AUTHOR_EMAIL", "history@example.invalid"),
         ("GIT_COMMITTER_NAME", "History"),
@@ -72,7 +70,7 @@ fn run_git(cwd: &Path, args: &[&str], when: &str) {
         ("GIT_AUTHOR_DATE", when),
         ("GIT_COMMITTER_DATE", when),
     ];
-    let out = Command::new("git")
+    let out = crate::common::fixture_git()
         .args(args)
         .current_dir(cwd)
         .envs(vars)

@@ -1,5 +1,3 @@
-use std::process::Command;
-
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -298,11 +296,9 @@ fn mcp_churn_tool_reports_file_churn_and_handles_non_git_directory() {
 
 fn commit_all_at(repo: &std::path::Path, message: &str, when: &str) {
     for args in [vec!["add", "-A"], vec!["commit", "-q", "-m", message]] {
-        let status = Command::new("git")
+        let status = crate::common::fixture_git()
             .args(&args)
             .current_dir(repo)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_AUTHOR_NAME", "Test")
             .env("GIT_AUTHOR_EMAIL", "test@example.com")
             .env("GIT_COMMITTER_NAME", "Test")
@@ -694,12 +690,10 @@ fn mcp_trace_rejects_zero_max_paths_at_argument_validation() {
 fn mcp_git_remedies_cover_impact_no_merge_base_and_unborn_head() {
     let repo = init_git_repo(&[("app.ts", "export const x = 1;\n")]);
     let run_git = |args: &[&str]| {
-        let output = Command::new("git")
+        let output = crate::common::fixture_git()
             .args(args)
             .current_dir(repo.path())
             .envs([
-                ("GIT_CONFIG_GLOBAL", "/dev/null"),
-                ("GIT_CONFIG_NOSYSTEM", "1"),
                 ("GIT_AUTHOR_NAME", "Test"),
                 ("GIT_AUTHOR_EMAIL", "test@example.invalid"),
                 ("GIT_COMMITTER_NAME", "Test"),

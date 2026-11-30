@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -88,14 +88,12 @@ impl PerFileWorkspace {
 
 fn git_exec(cwd: &Path, args: &[&str]) {
     let env_pairs = [
-        ("GIT_CONFIG_GLOBAL", "/dev/null"),
-        ("GIT_CONFIG_NOSYSTEM", "1"),
         ("GIT_AUTHOR_NAME", "PerFile"),
         ("GIT_AUTHOR_EMAIL", "perfile@example.invalid"),
         ("GIT_COMMITTER_NAME", "PerFile"),
         ("GIT_COMMITTER_EMAIL", "perfile@example.invalid"),
     ];
-    let ok = Command::new("git")
+    let ok = crate::common::fixture_git()
         .args(args)
         .current_dir(cwd)
         .envs(env_pairs)

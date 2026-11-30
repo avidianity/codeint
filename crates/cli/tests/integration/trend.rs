@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use serde_json::Value;
 use tempfile::TempDir;
@@ -43,12 +43,10 @@ impl History {
     }
 
     fn git_at(&self, args: &[&str], committer_date: &str) -> String {
-        let output = Command::new("git")
+        let output = crate::common::fixture_git()
             .args(args)
             .current_dir(self.folder())
             .envs([
-                ("GIT_CONFIG_GLOBAL", "/dev/null"),
-                ("GIT_CONFIG_NOSYSTEM", "1"),
                 ("GIT_AUTHOR_NAME", "Trend fixture"),
                 ("GIT_AUTHOR_EMAIL", "trend@example.invalid"),
             ])

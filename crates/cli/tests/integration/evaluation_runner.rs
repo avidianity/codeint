@@ -1,3 +1,4 @@
+use crate::common::git_head_sha as head_commit;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -245,18 +246,6 @@ fn python_is_new_enough() -> bool {
         .args(["-c", "import sys; assert sys.version_info >= (3, 12)"])
         .output()
         .is_ok_and(|output| output.status.success())
-}
-
-fn head_commit(repo: &Path) -> String {
-    let output = Command::new("git")
-        .args(["rev-parse", "HEAD"])
-        .current_dir(repo)
-        .output()
-        .expect("git rev-parse");
-    String::from_utf8(output.stdout)
-        .expect("utf8")
-        .trim()
-        .to_owned()
 }
 
 fn commit_all(repo: &Path) -> String {

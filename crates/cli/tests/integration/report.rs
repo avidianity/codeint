@@ -1,16 +1,14 @@
 use std::fs;
 use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 
 use codeint_plugin_host::{sha256, sha256_hex};
 use tempfile::TempDir;
 
 use crate::common::{eroded_ts, no_imports_language_plugin_wasm};
 
-const GIT_ENV: [(&str, &str); 6] = [
-    ("GIT_CONFIG_GLOBAL", "/dev/null"),
-    ("GIT_CONFIG_NOSYSTEM", "1"),
+const GIT_ENV: [(&str, &str); 4] = [
     ("GIT_AUTHOR_NAME", "Report Tester"),
     ("GIT_AUTHOR_EMAIL", "report@example.invalid"),
     ("GIT_COMMITTER_NAME", "Report Tester"),
@@ -34,7 +32,7 @@ fn populate(root: &Path, files: &[(&str, &str)]) {
 }
 
 fn git_in(root: &Path, args: &[&str]) {
-    let status = Command::new("git")
+    let status = crate::common::fixture_git()
         .args(args)
         .current_dir(root)
         .envs(GIT_ENV)

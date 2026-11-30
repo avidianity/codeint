@@ -1,3 +1,4 @@
+use crate::common::write_repo_file as write_file;
 use crate::wasm_fixtures;
 
 use std::fs;
@@ -28,21 +29,8 @@ fn built_sandbox_probe(file_name: &str) -> PathBuf {
 
 fn init_repo() -> TempDir {
     let dir = tempfile::tempdir().expect("tempdir");
-    let status = Command::new("git")
-        .args(["init", "--quiet"])
-        .current_dir(dir.path())
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .status()
-        .expect("git init");
-    assert!(status.success());
+    crate::common::run_git(dir.path(), &["init", "--quiet"]);
     dir
-}
-
-fn write_file(root: &Path, relative: &str, text: &str) {
-    let full = root.join(relative);
-    fs::create_dir_all(full.parent().expect("parent")).expect("create parent");
-    fs::write(full, text).expect("write file");
 }
 
 fn run_codeint(dir: &Path, args: &[&str]) -> Output {
@@ -277,19 +265,15 @@ fn external_plugin_that_reads_the_clock_fails_clearly_names_plugin_and_exits_2()
 }
 
 fn commit_all(dir: &Path, message: &str) {
-    let add = Command::new("git")
+    let add = crate::common::fixture_git()
         .args(["add", "-A"])
         .current_dir(dir)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
         .status()
         .expect("git add");
     assert!(add.success(), "git add exited with {add}");
-    let commit = Command::new("git")
+    let commit = crate::common::fixture_git()
         .args(["commit", "--quiet", "-m", message])
         .current_dir(dir)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_AUTHOR_NAME", "Test")
         .env("GIT_AUTHOR_EMAIL", "test@example.com")
         .env("GIT_COMMITTER_NAME", "Test")

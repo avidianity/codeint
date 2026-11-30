@@ -8,12 +8,20 @@ pub(crate) fn write_repo_file(root: &Path, relative: &str, content: &str) {
     fs::write(&full, content).expect("write file");
 }
 
-pub(crate) fn run_git(dir: &Path, args: &[&str]) {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(dir)
+pub(crate) fn fixture_git() -> Command {
+    let mut command = Command::new("git");
+    super::git_environment::clear_inherited_git_environment(&mut command);
+    command
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_ATTR_NOSYSTEM", "1");
+    command
+}
+
+pub(crate) fn run_git(dir: &Path, args: &[&str]) {
+    let output = fixture_git()
+        .args(args)
+        .current_dir(dir)
         .env("GIT_AUTHOR_NAME", "Test")
         .env("GIT_AUTHOR_EMAIL", "test@example.com")
         .env("GIT_COMMITTER_NAME", "Test")
