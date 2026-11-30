@@ -93,9 +93,8 @@ fn git_exec(cwd: &Path, args: &[&str]) {
         ("GIT_COMMITTER_NAME", "PerFile"),
         ("GIT_COMMITTER_EMAIL", "perfile@example.invalid"),
     ];
-    let ok = crate::common::fixture_git()
+    let ok = crate::common::fixture_git(cwd)
         .args(args)
-        .current_dir(cwd)
         .envs(env_pairs)
         .status()
         .expect("spawn git")

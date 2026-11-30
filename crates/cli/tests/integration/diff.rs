@@ -50,8 +50,8 @@ impl Fixture {
     }
 
     fn run_git(&self, args: &[&str]) -> String {
-        let mut command = crate::common::fixture_git();
-        command.args(args).current_dir(self.root());
+        let mut command = crate::common::fixture_git(self.root());
+        command.args(args);
         for (name, value) in FIXTURE_GIT_ENVIRONMENT {
             command.env(name, value);
         }

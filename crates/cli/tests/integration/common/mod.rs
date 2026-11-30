@@ -333,9 +333,8 @@ pub(crate) fn sha256_of(path: &Path) -> String {
 }
 
 pub(crate) fn git_head_sha(root: &Path) -> String {
-    let output = fixture_git()
+    let output = fixture_git(root)
         .args(["rev-parse", "HEAD"])
-        .current_dir(root)
         .output()
         .expect("git rev-parse HEAD");
     assert!(output.status.success(), "git rev-parse HEAD failed");

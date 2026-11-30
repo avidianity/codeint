@@ -37,8 +37,8 @@ impl BoundaryFixture {
     }
 
     fn git(&self, args: &[&str]) {
-        let mut command = crate::common::fixture_git();
-        command.args(args).current_dir(self.0.path());
+        let mut command = crate::common::fixture_git(self.0.path());
+        command.args(args);
         for (key, value) in GIT_ENV {
             command.env(key, value);
         }

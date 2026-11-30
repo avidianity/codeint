@@ -43,9 +43,8 @@ impl History {
     }
 
     fn git_at(&self, args: &[&str], committer_date: &str) -> String {
-        let output = crate::common::fixture_git()
+        let output = crate::common::fixture_git(self.folder())
             .args(args)
-            .current_dir(self.folder())
             .envs([
                 ("GIT_AUTHOR_NAME", "Trend fixture"),
                 ("GIT_AUTHOR_EMAIL", "trend@example.invalid"),

@@ -16,8 +16,8 @@ const GIT_ENV: [(&str, &str); 4] = [
 ];
 
 fn git_in(root: &Path, args: &[&str], date: Option<&str>) {
-    let mut cmd = crate::common::fixture_git();
-    cmd.args(args).current_dir(root).envs(GIT_ENV);
+    let mut cmd = crate::common::fixture_git(root);
+    cmd.args(args).envs(GIT_ENV);
     if let Some(ts) = date {
         cmd.env("GIT_AUTHOR_DATE", ts).env("GIT_COMMITTER_DATE", ts);
     }

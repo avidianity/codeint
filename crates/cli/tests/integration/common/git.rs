@@ -8,10 +8,14 @@ pub(crate) fn write_repo_file(root: &Path, relative: &str, content: &str) {
     fs::write(&full, content).expect("write file");
 }
 
-pub(crate) fn fixture_git() -> Command {
+pub(crate) fn fixture_git(dir: &Path) -> Command {
     let mut command = Command::new("git");
     super::git_environment::clear_inherited_git_environment(&mut command);
+    let home = dir.join(".git");
     command
+        .current_dir(dir)
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", &home)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_ATTR_NOSYSTEM", "1");
@@ -19,9 +23,8 @@ pub(crate) fn fixture_git() -> Command {
 }
 
 pub(crate) fn run_git(dir: &Path, args: &[&str]) {
-    let output = fixture_git()
+    let output = fixture_git(dir)
         .args(args)
-        .current_dir(dir)
         .env("GIT_AUTHOR_NAME", "Test")
         .env("GIT_AUTHOR_EMAIL", "test@example.com")
         .env("GIT_COMMITTER_NAME", "Test")
@@ -59,9 +62,7 @@ pub(crate) fn init_main(dir: &Path) -> gix::Repository {
 pub(crate) fn init_git_repo(files: &[(&str, &str)]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("create fixture directory");
     let repo = init_main(dir.path());
-    for &(path, content) in files {
-        write_repo_file(dir.path(), path, content);
-    }
+    super::write_repo_files(dir.path(), files);
     run_git(dir.path(), &["add", "-A"]);
     let index = repo.index().expect("read staged fixture files");
     assert!(

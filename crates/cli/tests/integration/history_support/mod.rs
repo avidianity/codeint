@@ -70,9 +70,8 @@ fn run_git(cwd: &Path, args: &[&str], when: &str) {
         ("GIT_AUTHOR_DATE", when),
         ("GIT_COMMITTER_DATE", when),
     ];
-    let out = crate::common::fixture_git()
+    let out = crate::common::fixture_git(cwd)
         .args(args)
-        .current_dir(cwd)
         .envs(vars)
         .output()
         .expect("git");

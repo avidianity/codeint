@@ -186,10 +186,9 @@ fn commit(root: &Path, message: &str, date: &str) {
 }
 
 fn git(root: &Path, arguments: &[&str], date: &str) {
-    let output = crate::common::fixture_git()
+    let output = crate::common::fixture_git(root)
         .args(["-c", "gc.auto=0"])
         .args(arguments)
-        .current_dir(root)
         .envs(GIT_IDENTITY)
         .env("GIT_AUTHOR_DATE", date)
         .env("GIT_COMMITTER_DATE", date)

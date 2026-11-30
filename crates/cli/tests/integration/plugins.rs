@@ -265,15 +265,13 @@ fn external_plugin_that_reads_the_clock_fails_clearly_names_plugin_and_exits_2()
 }
 
 fn commit_all(dir: &Path, message: &str) {
-    let add = crate::common::fixture_git()
+    let add = crate::common::fixture_git(dir)
         .args(["add", "-A"])
-        .current_dir(dir)
         .status()
         .expect("git add");
     assert!(add.success(), "git add exited with {add}");
-    let commit = crate::common::fixture_git()
+    let commit = crate::common::fixture_git(dir)
         .args(["commit", "--quiet", "-m", message])
-        .current_dir(dir)
         .env("GIT_AUTHOR_NAME", "Test")
         .env("GIT_AUTHOR_EMAIL", "test@example.com")
         .env("GIT_COMMITTER_NAME", "Test")

@@ -37,9 +37,8 @@ impl Repository {
     }
 
     fn git(&self, args: &[&str]) {
-        let status = crate::common::fixture_git()
+        let status = crate::common::fixture_git(self.path())
             .args(args)
-            .current_dir(self.path())
             .env("GIT_AUTHOR_NAME", "Fixture")
             .env("GIT_AUTHOR_EMAIL", "fixture@example.invalid")
             .env("GIT_COMMITTER_NAME", "Fixture")

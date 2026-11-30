@@ -29,9 +29,8 @@ fn impact_json(dir: &Path, args: &[&str]) -> Value {
 }
 
 fn git_stdout(dir: &Path, args: &[&str]) -> String {
-    let output = crate::common::fixture_git()
+    let output = crate::common::fixture_git(dir)
         .args(args)
-        .current_dir(dir)
         .env("GIT_AUTHOR_NAME", "ImpactTest")
         .env("GIT_AUTHOR_EMAIL", "impact@example.invalid")
         .env("GIT_COMMITTER_NAME", "ImpactTest")

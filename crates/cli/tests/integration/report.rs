@@ -32,9 +32,8 @@ fn populate(root: &Path, files: &[(&str, &str)]) {
 }
 
 fn git_in(root: &Path, args: &[&str]) {
-    let status = crate::common::fixture_git()
+    let status = crate::common::fixture_git(root)
         .args(args)
-        .current_dir(root)
         .envs(GIT_ENV)
         .status()
         .expect("git");
