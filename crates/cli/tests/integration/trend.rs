@@ -1,16 +1,9 @@
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use serde_json::Value;
 use tempfile::TempDir;
-
-const ISOLATED_GIT: [(&str, &str); 4] = [
-    ("GIT_CONFIG_GLOBAL", "/dev/null"),
-    ("GIT_CONFIG_NOSYSTEM", "1"),
-    ("GIT_AUTHOR_NAME", "Trend fixture"),
-    ("GIT_AUTHOR_EMAIL", "trend@example.invalid"),
-];
 
 struct History {
     repository: TempDir,
@@ -19,12 +12,10 @@ struct History {
 
 impl History {
     fn empty() -> History {
-        let history = History {
-            repository: tempfile::tempdir().expect("create the repository folder"),
+        History {
+            repository: crate::common::uncommitted_git_repo(&[]),
             cache: tempfile::tempdir().expect("create the result cache folder"),
-        };
-        history.git(&["init", "--quiet", "--initial-branch", "main"]);
-        history
+        }
     }
 
     fn with_commits(count: usize) -> History {
@@ -52,10 +43,12 @@ impl History {
     }
 
     fn git_at(&self, args: &[&str], committer_date: &str) -> String {
-        let output = Command::new("git")
+        let output = crate::common::fixture_git(self.folder())
             .args(args)
-            .current_dir(self.folder())
-            .envs(ISOLATED_GIT)
+            .envs([
+                ("GIT_AUTHOR_NAME", "Trend fixture"),
+                ("GIT_AUTHOR_EMAIL", "trend@example.invalid"),
+            ])
             .env("GIT_COMMITTER_NAME", "Trend fixture")
             .env("GIT_COMMITTER_EMAIL", "trend@example.invalid")
             .env("GIT_COMMITTER_DATE", committer_date)

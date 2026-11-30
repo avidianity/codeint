@@ -30,6 +30,7 @@ mod framework_profiles;
 mod framework_profiles_php;
 mod framework_profiles_python_dart;
 mod framework_profiles_ts;
+mod git_fixture;
 mod go;
 mod guard;
 mod hazards;

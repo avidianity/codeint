@@ -1,5 +1,4 @@
 use std::fs;
-use std::process::Command;
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -10,22 +9,9 @@ struct FixtureRepo {
 
 impl FixtureRepo {
     fn new(entries: &[(&str, &str)]) -> Self {
-        let repo = Self {
-            dir: tempfile::tempdir().unwrap(),
-        };
-        for &(rel, body) in entries {
-            repo.write_file(rel, body);
+        Self {
+            dir: crate::common::uncommitted_git_repo(entries),
         }
-        let ok = Command::new("git")
-            .args(["init", "-q", "-b", "main"])
-            .current_dir(repo.dir.path())
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .status()
-            .unwrap()
-            .success();
-        assert!(ok);
-        repo
     }
 
     fn write_under(&self, prefix: &str, entries: &[(&str, &str)]) {

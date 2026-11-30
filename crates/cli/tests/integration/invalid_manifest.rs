@@ -244,9 +244,8 @@ fn diff_keeps_a_base_only_warning_on_the_base_side_in_every_format() {
 }
 
 fn main_commit(repo: &Path) -> String {
-    let output = std::process::Command::new("git")
+    let output = crate::common::fixture_git(repo)
         .args(["rev-parse", "main"])
-        .current_dir(repo)
         .output()
         .expect("rev-parse");
     String::from_utf8(output.stdout)

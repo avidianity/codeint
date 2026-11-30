@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use codeint_plugin_host::{sha256, sha256_hex};
 use serde_json::Value;
@@ -8,9 +8,7 @@ use tempfile::TempDir;
 
 use crate::common::folder_import_plugin_wasm;
 
-const GIT_ENV: [(&str, &str); 6] = [
-    ("GIT_CONFIG_GLOBAL", "/dev/null"),
-    ("GIT_CONFIG_NOSYSTEM", "1"),
+const GIT_ENV: [(&str, &str); 4] = [
     ("GIT_AUTHOR_NAME", "Fixture"),
     ("GIT_AUTHOR_EMAIL", "fixture@example.invalid"),
     ("GIT_COMMITTER_NAME", "Fixture"),
@@ -22,12 +20,7 @@ struct BoundaryFixture(TempDir);
 impl BoundaryFixture {
     fn init(files: &[(&str, &str)]) -> BoundaryFixture {
         let dir = tempfile::tempdir().expect("tempdir");
-        let init = Command::new("git")
-            .args(["init", "--quiet", "--initial-branch", "main"])
-            .current_dir(dir.path())
-            .status()
-            .expect("git init");
-        assert!(init.success());
+        crate::common::init_main(dir.path());
         let fixture = BoundaryFixture(dir);
         for &(rel, body) in files {
             fixture.write(rel, body);
@@ -44,8 +37,8 @@ impl BoundaryFixture {
     }
 
     fn git(&self, args: &[&str]) {
-        let mut command = Command::new("git");
-        command.args(args).current_dir(self.0.path());
+        let mut command = crate::common::fixture_git(self.0.path());
+        command.args(args);
         for (key, value) in GIT_ENV {
             command.env(key, value);
         }

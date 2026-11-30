@@ -9,7 +9,7 @@ use crate::common::run_git;
 
 fn init_fixture(files: &[(&str, &str)]) -> TempDir {
     let dir = tempfile::tempdir().expect("create temporary folder");
-    run_git(dir.path(), &["init", "--quiet", "--initial-branch", "main"]);
+    crate::common::init_main(dir.path());
     for (relative, text) in files {
         write_fixture(dir.path(), relative, text);
     }

@@ -13,7 +13,7 @@ use tempfile::TempDir;
 
 fn init_repo() -> TempDir {
     let dir = TempDir::new().expect("tempdir");
-    git(dir.path(), &["init", "-b", "main"]);
+    crate::common::init_main(dir.path());
     write_file(
         dir.path(),
         "src/base.ts",

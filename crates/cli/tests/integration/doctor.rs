@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use codeint_plugin_host::{sha256, sha256_hex};
 use serde_json::{Value, json};
@@ -32,14 +32,7 @@ impl DoctorFixture {
 
     fn git_repo() -> DoctorFixture {
         let fixture = DoctorFixture::plain();
-        let status = Command::new("git")
-            .args(["init", "-q", "-b", "main"])
-            .current_dir(fixture.root())
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .status()
-            .expect("git init");
-        assert!(status.success(), "git init failed");
+        crate::common::init_main(fixture.root());
         fixture
     }
 

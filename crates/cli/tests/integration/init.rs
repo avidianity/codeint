@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 use tempfile::TempDir;
 
@@ -11,14 +11,7 @@ struct Repository {
 impl Repository {
     fn new() -> Repository {
         let folder = tempfile::tempdir().expect("create a temporary folder");
-        let status = Command::new("git")
-            .args(["init", "--quiet"])
-            .current_dir(folder.path())
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .status()
-            .expect("run git init");
-        assert!(status.success(), "git init exited with {status}");
+        crate::common::run_git(folder.path(), &["init", "--quiet"]);
         Repository { folder }
     }
 

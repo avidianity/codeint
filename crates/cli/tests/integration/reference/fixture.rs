@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use tempfile::TempDir;
 
@@ -8,9 +8,7 @@ use super::examples::CommandLine;
 
 pub(crate) const SHOWN_ROOT: &str = "/home/me/shop";
 
-const GIT_IDENTITY: [(&str, &str); 6] = [
-    ("GIT_CONFIG_GLOBAL", "/dev/null"),
-    ("GIT_CONFIG_NOSYSTEM", "1"),
+const GIT_IDENTITY: [(&str, &str); 4] = [
     ("GIT_AUTHOR_NAME", "Reference fixture"),
     ("GIT_AUTHOR_EMAIL", "reference@example.invalid"),
     ("GIT_COMMITTER_NAME", "Reference fixture"),
@@ -77,11 +75,7 @@ impl Template {
             folder: tempfile::tempdir().expect("create the fixture folder"),
         };
         let root = template.folder.path();
-        git(
-            root,
-            &["init", "--quiet", "--initial-branch", "main"],
-            "2026-11-01T09:00:00Z",
-        );
+        crate::common::init_main(root);
         write(root, "src/sign.ts", SIGN);
         write(root, "src/types.d.ts", "export type Sign = string;\n");
         write(root, "src/broken.ts", "export const broken = ;\n");
@@ -192,10 +186,9 @@ fn commit(root: &Path, message: &str, date: &str) {
 }
 
 fn git(root: &Path, arguments: &[&str], date: &str) {
-    let output = Command::new("git")
+    let output = crate::common::fixture_git(root)
         .args(["-c", "gc.auto=0"])
         .args(arguments)
-        .current_dir(root)
         .envs(GIT_IDENTITY)
         .env("GIT_AUTHOR_DATE", date)
         .env("GIT_COMMITTER_DATE", date)

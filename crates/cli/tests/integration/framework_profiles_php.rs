@@ -1,5 +1,5 @@
 use std::fs;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -10,23 +10,9 @@ struct PhpFixture {
 
 impl PhpFixture {
     fn create(files: &[(&str, &str)]) -> Self {
-        let fixture = Self {
-            temp: tempfile::tempdir().expect("tempdir"),
-        };
-        for &(rel, body) in files {
-            fixture.write_file(rel, body);
+        Self {
+            temp: crate::common::uncommitted_git_repo(files),
         }
-        let status = Command::new("git")
-            .args(["init", "-q", "-b", "main"])
-            .current_dir(fixture.temp.path())
-            .envs([
-                ("GIT_CONFIG_GLOBAL", "/dev/null"),
-                ("GIT_CONFIG_NOSYSTEM", "1"),
-            ])
-            .status()
-            .expect("git init");
-        assert!(status.success(), "git init failed");
-        fixture
     }
 
     fn write_file(&self, rel: &str, body: &str) {

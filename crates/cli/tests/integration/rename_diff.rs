@@ -26,7 +26,7 @@ impl TestRepo {
         fs::create_dir_all(&path).expect("mkdir repo");
         fs::create_dir_all(&cache).expect("mkdir cache");
         let repo = TestRepo { path, cache };
-        repo.git(&["init", "-q", "-b", "main"]);
+        git_helpers::init_main(&repo.path);
         repo
     }
 

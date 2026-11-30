@@ -1,20 +1,13 @@
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
 fn create_guard_repo(config: Option<Value>, files: &[(&str, &str)]) -> TempDir {
     let repo = TempDir::new().expect("create tempdir");
-    assert!(
-        Command::new("git")
-            .args(["init", "-q", "-b", "main"])
-            .current_dir(repo.path())
-            .status()
-            .expect("git init")
-            .success()
-    );
+    crate::common::init_main(repo.path());
     if let Some(cfg) = config {
         fs::write(repo.path().join("codeint.json"), cfg.to_string()).expect("write config");
     }

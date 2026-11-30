@@ -6,9 +6,7 @@ use std::process::{Command, Output};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-const FIXTURE_GIT_ENVIRONMENT: [(&str, &str); 6] = [
-    ("GIT_CONFIG_GLOBAL", "/dev/null"),
-    ("GIT_CONFIG_NOSYSTEM", "1"),
+const FIXTURE_GIT_ENVIRONMENT: [(&str, &str); 4] = [
     ("GIT_AUTHOR_NAME", "Fixture"),
     ("GIT_AUTHOR_EMAIL", "fixture@example.invalid"),
     ("GIT_COMMITTER_NAME", "Fixture"),
@@ -22,12 +20,10 @@ struct Fixture {
 
 impl Fixture {
     fn on_main() -> Fixture {
-        let fixture = Fixture {
-            folder: tempfile::tempdir().expect("create a temporary folder"),
+        Fixture {
+            folder: crate::common::uncommitted_git_repo(&[]),
             result_cache: tempfile::tempdir().expect("create a temporary result cache folder"),
-        };
-        fixture.run_git(&["init", "--quiet", "--initial-branch", "main"]);
-        fixture
+        }
     }
 
     fn with_an_eroded_file_removed_since_main() -> Fixture {
@@ -54,8 +50,8 @@ impl Fixture {
     }
 
     fn run_git(&self, args: &[&str]) -> String {
-        let mut command = Command::new("git");
-        command.args(args).current_dir(self.root());
+        let mut command = crate::common::fixture_git(self.root());
+        command.args(args);
         for (name, value) in FIXTURE_GIT_ENVIRONMENT {
             command.env(name, value);
         }

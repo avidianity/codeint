@@ -1,8 +1,9 @@
+use crate::common::uncommitted_git_repo as init_repo;
 use crate::wasm_fixtures;
 
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use codeint_plugin_host::{sha256, sha256_hex};
 use serde_json::{Value, json};
@@ -40,26 +41,6 @@ fn run_json(dir: &Path, args: &[&str]) -> Value {
     let out = run_codeint(dir, &cli_args);
     assert!(out.status.success());
     serde_json::from_slice(&out.stdout).expect("json")
-}
-
-fn init_repo(files: &[(&str, &str)]) -> TempDir {
-    let dir = tempfile::tempdir().expect("tempdir");
-    for (rel, body) in files {
-        let full = dir.path().join(rel);
-        fs::create_dir_all(full.parent().expect("parent")).expect("mkdir");
-        fs::write(full, body).expect("write");
-    }
-    let init = Command::new("git")
-        .args(["init", "-q", "-b", "main"])
-        .current_dir(dir.path())
-        .envs([
-            ("GIT_CONFIG_GLOBAL", "/dev/null"),
-            ("GIT_CONFIG_NOSYSTEM", "1"),
-        ])
-        .status()
-        .expect("git init");
-    assert!(init.success());
-    dir
 }
 
 fn init_sample_mini_repo(extra_config: Value, files: &[(&str, &str)]) -> (TempDir, Value) {

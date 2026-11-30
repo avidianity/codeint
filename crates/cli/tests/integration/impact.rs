@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use serde_json::{Value, json};
 
@@ -29,11 +29,8 @@ fn impact_json(dir: &Path, args: &[&str]) -> Value {
 }
 
 fn git_stdout(dir: &Path, args: &[&str]) -> String {
-    let output = Command::new("git")
+    let output = crate::common::fixture_git(dir)
         .args(args)
-        .current_dir(dir)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_AUTHOR_NAME", "ImpactTest")
         .env("GIT_AUTHOR_EMAIL", "impact@example.invalid")
         .env("GIT_COMMITTER_NAME", "ImpactTest")

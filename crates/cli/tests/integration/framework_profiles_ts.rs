@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::fs;
-use std::process::Command;
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -28,15 +27,7 @@ impl TsFixture {
         if let Some((prev, body)) = current {
             fixture.write(prev, &body);
         }
-        let ok = Command::new("git")
-            .current_dir(fixture.dir.path())
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .args(["init", "-q", "-b", "main"])
-            .status()
-            .expect("git init")
-            .success();
-        assert!(ok, "git init failed");
+        crate::common::init_main(fixture.dir.path());
         fixture
     }
 
