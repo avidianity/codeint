@@ -1,5 +1,3 @@
-use std::process::Command;
-
 pub(crate) const HELP_COMMAND: &str = "help";
 
 pub(crate) struct HelpEntry {
@@ -44,7 +42,7 @@ pub(crate) fn every_command_help() -> Vec<CommandHelp> {
 }
 
 fn command_help(subcommand: Option<String>) -> CommandHelp {
-    let output = Command::new(env!("CARGO_BIN_EXE_codeint"))
+    let output = crate::common::codeint_command()
         .args(subcommand.iter())
         .arg("--help")
         .output()

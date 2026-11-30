@@ -256,7 +256,7 @@ fn main_commit(repo: &Path) -> String {
 }
 
 fn trend_output(dir: &Path, cache: &Path, format: &str) -> String {
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_codeint"))
+    let output = crate::common::codeint_command()
         .args(["trend", "--format", format])
         .current_dir(dir)
         .env("CODEINT_CACHE_DIR", cache)

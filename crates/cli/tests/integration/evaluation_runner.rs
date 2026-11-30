@@ -95,7 +95,7 @@ fn evaluation_runner_measures_local_repositories_in_scratch_folders_and_writes_r
 
     let summary = run_evaluation(&EvaluationConfig {
         manifest,
-        codeint: PathBuf::from(env!("CARGO_BIN_EXE_codeint")),
+        codeint: crate::common::codeint_binary().to_path_buf(),
         output_dir: output_dir.clone(),
         protected_repositories: vec![work.path().to_path_buf()],
         scratch_root: Some(scratch_root.path().to_path_buf()),
@@ -291,7 +291,7 @@ fn evaluate_one(
     std::fs::write(&manifest, corpus.to_string()).expect("write manifest");
     let summary = run_evaluation(&EvaluationConfig {
         manifest,
-        codeint: PathBuf::from(env!("CARGO_BIN_EXE_codeint")),
+        codeint: crate::common::codeint_binary().to_path_buf(),
         output_dir: work.path().join("docs"),
         protected_repositories: vec![work.path().to_path_buf()],
         scratch_root: None,

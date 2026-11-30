@@ -1,13 +1,13 @@
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use serde_json::{Value, json};
 
 use crate::common::{init_git_repo, run_codeint_json as run_json};
 
 fn run_codeint(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_codeint"))
+    crate::common::codeint_command()
         .args(args)
         .current_dir(dir)
         .output()

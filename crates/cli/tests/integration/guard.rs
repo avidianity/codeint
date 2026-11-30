@@ -29,7 +29,7 @@ fn create_guard_repo(config: Option<Value>, files: &[(&str, &str)]) -> TempDir {
 }
 
 fn run_codeint(cwd: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_codeint"))
+    crate::common::codeint_command()
         .args(args)
         .current_dir(cwd)
         .output()

@@ -46,7 +46,7 @@ fn write_file(root: &Path, relative: &str, text: &str) {
 }
 
 fn run_codeint(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_codeint"))
+    crate::common::codeint_command()
         .args(args)
         .current_dir(dir)
         .output()
@@ -788,11 +788,8 @@ impl Drop for LocalHttpsServer {
 }
 
 fn run_codeint_with_env(dir: &Path, args: &[&str], envs: &[(&str, &Path)]) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_codeint"));
-    command
-        .args(args)
-        .current_dir(dir)
-        .env_remove("CODEINT_NO_PLUGIN_COMPILE_CACHE");
+    let mut command = crate::common::codeint_command();
+    command.args(args).current_dir(dir);
     for (key, value) in envs {
         command.env(key, value);
     }
@@ -2157,7 +2154,7 @@ fn codeint_check_refuses_external_metric_plugin_using_built_in_key() {
     );
     write_file(repo.path(), "src/app.ts", "export const x = 1;\n");
 
-    let output = Command::new(env!("CARGO_BIN_EXE_codeint"))
+    let output = crate::common::codeint_command()
         .current_dir(repo.path())
         .arg("check")
         .output()

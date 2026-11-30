@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use codeint_plugin_host::{sha256, sha256_hex};
 use serde_json::{Value, json};
@@ -10,7 +10,7 @@ use crate::common::{
 };
 
 fn run_trace(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_codeint"))
+    crate::common::codeint_command()
         .arg("trace")
         .args(args)
         .current_dir(dir)

@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use crate::common::{init_git_repo, mcp_payload, mcp_tool_call, send_mcp_requests};
 
 fn run_impact(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_codeint"))
+    crate::common::codeint_command()
         .arg("impact")
         .args(args)
         .current_dir(dir)

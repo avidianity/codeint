@@ -62,7 +62,7 @@ impl Repository {
 }
 
 fn run_codeint(directory: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_codeint"))
+    crate::common::codeint_command()
         .args(args)
         .current_dir(directory)
         .env("RUST_BACKTRACE", "1")
@@ -1251,9 +1251,9 @@ fn run_codeint_with_closed_stdout(directory: &Path, args: &[&str]) -> Output {
         "sys.stderr.buffer.write(completed.stderr)\n",
         "sys.exit(completed.returncode)\n",
     );
-    Command::new("python3")
+    crate::common::isolate_codeint_cache(&mut Command::new("python3"))
         .args(["-c", script])
-        .arg(env!("CARGO_BIN_EXE_codeint"))
+        .arg(crate::common::codeint_binary())
         .args(args)
         .current_dir(directory)
         .env("RUST_BACKTRACE", "1")
@@ -1265,7 +1265,7 @@ fn run_codeint_with_closed_stdout(directory: &Path, args: &[&str]) -> Output {
 fn run_codeint_with_closed_stdout(directory: &Path, args: &[&str]) -> Output {
     let (reader, writer) = std::io::pipe().expect("create a pipe");
     drop(reader);
-    Command::new(env!("CARGO_BIN_EXE_codeint"))
+    crate::common::codeint_command()
         .args(args)
         .current_dir(directory)
         .env("RUST_BACKTRACE", "1")

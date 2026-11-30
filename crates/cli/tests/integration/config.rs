@@ -20,7 +20,7 @@ fn init_repo_with_config(config: Option<Value>) -> TempDir {
 }
 
 fn invoke(cwd: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_codeint"))
+    crate::common::codeint_command()
         .current_dir(cwd)
         .args(args)
         .output()

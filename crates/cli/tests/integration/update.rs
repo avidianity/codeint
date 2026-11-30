@@ -38,7 +38,7 @@ fn run_exe_in_dir(
 }
 
 fn codeint_binary() -> PathBuf {
-    PathBuf::from(env!("CARGO_BIN_EXE_codeint"))
+    crate::common::codeint_binary().to_path_buf()
 }
 
 fn host_archive_name() -> &'static str {

@@ -67,7 +67,7 @@ impl BoundaryFixture {
     }
 
     fn run_with_optional_cache(&self, cache_dir: Option<&Path>, args: &[&str]) -> Output {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_codeint"));
+        let mut command = crate::common::codeint_command();
         command.args(args).current_dir(self.0.path());
         if let Some(cache) = cache_dir {
             command.env("CODEINT_CACHE_DIR", cache);

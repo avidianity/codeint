@@ -89,10 +89,9 @@ impl DoctorFixture {
     }
 
     fn run(&self, args: &[&str]) -> Output {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_codeint"));
+        let mut command = crate::common::codeint_command();
         command.current_dir(self.dir.path());
         command.env("CODEINT_CACHE_DIR", self.cache.path());
-        command.env_remove("CODEINT_NO_PLUGIN_COMPILE_CACHE");
         command.arg("doctor").args(args);
         command.output().expect("run codeint doctor")
     }

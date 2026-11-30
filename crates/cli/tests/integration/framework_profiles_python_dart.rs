@@ -41,17 +41,7 @@ impl FixtureRepo {
     }
 
     fn check(&self) -> Value {
-        let out = Command::new(env!("CARGO_BIN_EXE_codeint"))
-            .current_dir(self.dir.path())
-            .args(["check", "--format", "json"])
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "check stderr: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        serde_json::from_slice(&out.stdout).unwrap()
+        crate::common::run_codeint_json(self.dir.path(), &["check"], 0)
     }
 }
 

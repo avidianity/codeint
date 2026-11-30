@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -32,12 +32,7 @@ fn has_no_prod_test_gap(section: &Value) -> bool {
 }
 
 fn run_codeint(dir: &Path, args: &[&str], cache: Option<&Path>) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_codeint"));
-    command.args(args).current_dir(dir);
-    if let Some(cache_dir) = cache {
-        command.env("CODEINT_CACHE_DIR", cache_dir);
-    }
-    command.output().expect("run codeint")
+    crate::common::run_codeint_output_with_cache(dir, args, cache)
 }
 
 fn run_stdout(dir: &Path, args: &[&str], cache: Option<&Path>, expected_code: i32) -> String {
@@ -838,7 +833,7 @@ fn coverage_reports_outside_repository_and_mcp_cwd_isolation_are_enforced() {
             }
         }
     });
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_codeint"))
+    let mut child = crate::common::codeint_command()
         .arg("mcp")
         .current_dir(repo_a.path())
         .stdin(std::process::Stdio::piped())

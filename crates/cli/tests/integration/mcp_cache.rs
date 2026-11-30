@@ -1,5 +1,5 @@
 use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Stdio};
 
 use serde_json::{Value, json};
 
@@ -13,7 +13,7 @@ struct LiveMcpServer {
 
 impl LiveMcpServer {
     fn spawn(dir: &std::path::Path) -> LiveMcpServer {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_codeint"))
+        let mut child = crate::common::codeint_command()
             .arg("mcp")
             .current_dir(dir)
             .stdin(Stdio::piped())
