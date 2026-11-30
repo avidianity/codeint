@@ -10,7 +10,7 @@ This page applies when you prepare, dry-run, or publish a release of codeint.
   Repository release notes live in the pull request body and the GitHub Release only.
   Published pub.dev packages (`sdks/dart/CHANGELOG.md` and any future `sdks/*/CHANGELOG.md`) keep a package changelog updated automatically by `cargo xtask prepare-release`; never edit those files by hand.
 - Keep the exact same SemVer version in every manifest and SDK version file:
-  - `Cargo.toml` (`[workspace.package].version`) and `Cargo.lock`
+  - `Cargo.toml` (`[workspace.package].version` and internal `[workspace.dependencies]` `version = "={version}"` pins) and `Cargo.lock`
   - `npm/codeint/package.json` (`version` and all six `optionalDependencies`)
   - all six `npm/platforms/*/package.json` (`version`)
   - `sdks/dart/pubspec.yaml` (`version`)
@@ -18,7 +18,7 @@ This page applies when you prepare, dry-run, or publish a release of codeint.
   - `sdks/dart/CHANGELOG.md` (`## {version}` heading)
   - any future `sdks/*/pubspec.yaml` (`version`) and its sibling `CHANGELOG.md` (`## {version}` heading)
 
-`cargo xtask version-sync` checks that every manifest, `codeintVersion`, and sibling SDK changelog agrees, and `cargo xtask merged-result` runs it on every pull request.
+`cargo xtask version-sync` checks that every manifest, workspace dependency pin, `scripts/publish-crates.sh` crate list and order, packaged `wit/` copy, `codeintVersion`, and sibling SDK changelog agrees, and `cargo xtask merged-result` runs it on every pull request.
 
 ## One-time pub.dev bootstrap (Owner only)
 
@@ -26,6 +26,25 @@ Before automated tag publishing can publish the Dart `codeint` package to pub.de
 
 1. Run `dart pub publish` once locally from `sdks/dart` to register the `codeint` package on pub.dev.
 2. In the pub.dev package admin settings for `codeint`, enable GitHub Actions OIDC trusted publishing for repository `avidianity/codeint` with tag pattern `v{{version}}`.
+
+## One-time crates.io bootstrap (Owner only)
+
+crates.io requires each crate to exist on the registry before Trusted Publishing can be configured.
+Before automated tag publishing can publish the 16 Rust workspace crates (`codeint-model`, `codeint-plugin-sdk`, `codeint-config`, `codeint-git`, all eight `codeint-lang-*` crates, `codeint-metrics`, `codeint-plugin-host`, `codeint-report`, and `codeint`), the Owner completes one manual bootstrap from the merged release commit with local `cargo login` credentials (no token is stored in GitHub):
+
+1. Run the resumable ordered publish script locally with rate-limit waiting enabled (crates.io caps brand-new crates at a burst of 5 then 1 every 10 minutes; the script skips versions already on crates.io so it can be re-run safely):
+
+   ```sh
+   bash scripts/publish-crates.sh --wait-on-rate-limit
+   ```
+
+2. On crates.io, open `Settings -> Trusted Publishing` for each of the 16 published crates, click `Add`, select `GitHub`, and enter:
+   - Repository owner: `avidianity`
+   - Repository name: `codeint`
+   - Workflow filename: `release.yml`
+   - Environment: `crates-io`
+
+3. Ensure the `crates-io` GitHub Actions environment on `avidianity/codeint` restricts deployments to tags matching `v*`.
 
 ## Dry run on a branch
 
@@ -37,14 +56,14 @@ Run a dry run before you prepare a version or change the release workflow.
    cargo xtask prepare-release --version {version} --dry-run
    ```
 
-2. Trigger the `release` workflow manually (`workflow_dispatch`) from the branch to build all six target archives, checksums, attestations, npm tarballs, and Dart dry-run validation without publishing:
+2. Trigger the `release` workflow manually (`workflow_dispatch`) from the branch to build all six target archives, checksums, attestations, npm tarballs, Dart dry-run validation, and crates.io workspace packaging dry-run without publishing:
 
    ```sh
    gh workflow run release.yml --ref {branch}
    ```
 
-Manual (`workflow_dispatch`) runs execute `verify`, `build`, `checksums-and-attestations`, `stage-npm`, and `stage-dart`.
-They skip `publish-github-release`, `publish-npm`, and `publish-pub`.
+Manual (`workflow_dispatch`) runs execute `verify`, `build`, `checksums-and-attestations`, `stage-npm`, `stage-dart`, and `stage-crates`.
+They skip `publish-github-release`, `publish-npm`, `publish-pub`, and `publish-crates`.
 
 ## Step 1: version pull request
 
@@ -91,6 +110,8 @@ After the version pull request merges into `main`:
    - `checksums-and-attestations` writes `SHA256SUMS` and generates build provenance attestations.
    - `stage-npm` packs the six `@avidian/codeint-{os}-{arch}` platform tarballs and the `codeint` wrapper tarball.
    - `stage-dart` runs `dart pub get`, `dart analyze --fatal-infos`, and `dart pub publish --dry-run` in `sdks/dart` on both `workflow_dispatch` and `v*` tags, gating all publish jobs.
+   - `stage-crates` runs `bash scripts/publish-crates.sh --dry-run` (`cargo publish --workspace --dry-run --locked`) on both `workflow_dispatch` and `v*` tags, gating all publish jobs.
    - `publish-github-release` creates the GitHub Release for `v{version}` with the drafted notes, the six archives, `SHA256SUMS`, `install.sh`, and `install.ps1`.
    - `publish-npm` publishes the six `@avidian/codeint-{os}-{arch}` platform packages first, then the `codeint` wrapper, using GitHub Actions OIDC Trusted Publishing (`id-token: write`, no `NPM_TOKEN` secret) with `--provenance --access public`.
    - `publish-pub` runs on `v*` tags after `publish-github-release` (so the release archives and `SHA256SUMS` are live before Dart users install the new version), using GitHub Actions OIDC trusted publishing (`id-token: write`, no pub.dev token secret) to run `dart pub get`, `dart analyze --fatal-infos`, `dart pub publish --dry-run`, and `dart pub publish --force` in `sdks/dart`.
+   - `publish-crates` runs on `v*` tags in the `crates-io` environment using crates.io Trusted Publishing (`id-token: write`, `rust-lang/crates-io-auth-action`, no long-lived token secret) and `bash scripts/publish-crates.sh` to publish all 16 workspace crates in dependency order while skipping any crate version already on crates.io.

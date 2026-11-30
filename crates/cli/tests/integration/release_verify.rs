@@ -192,9 +192,22 @@ fn release_workflow_cross_compiles_intel_macos_on_apple_silicon_and_runs_verifie
         workflow
             .matches("if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')")
             .count(),
-        3,
-        "all three publish jobs must remain gated on v* tag pushes"
+        4,
+        "all four publish jobs must remain gated on v* tag pushes"
     );
+    for required in [
+        "stage-crates:",
+        "publish-crates:",
+        "environment: crates-io",
+        "rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9",
+        "bash scripts/publish-crates.sh --dry-run",
+        "run: bash scripts/publish-crates.sh\n",
+    ] {
+        assert!(
+            workflow.contains(required),
+            "release.yml missing crates.io release line: {required}"
+        );
+    }
 }
 
 #[test]

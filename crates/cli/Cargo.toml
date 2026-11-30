@@ -1,9 +1,16 @@
 [package]
-name = "codeint-cli"
+name = "codeint"
+description = "Measure Software entropy and Hazards across multi-language codebases"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "../../README.md"
+keywords.workspace = true
+categories = ["development-tools", "command-line-utilities"]
+publish = true
+include = ["src/**", "Cargo.toml"]
 
 [[bin]]
 name = "codeint"

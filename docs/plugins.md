@@ -602,7 +602,7 @@ Verify that:
 Run the CLI plugin integration tests in this repository to see end-to-end examples:
 
 ```sh
-cargo test --locked -p codeint-cli --test integration plugins::
+cargo test --locked -p codeint --test integration plugins::
 ```
 
 ## Interface versioning

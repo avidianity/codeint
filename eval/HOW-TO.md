@@ -3,7 +3,7 @@
 ## Measure the pinned corpus
 
 ```sh
-cargo build --release --locked -p codeint-cli
+cargo build --release --locked -p codeint
 cargo run --release --locked -p codeint-eval -- --language python --output-dir docs
 ```
 

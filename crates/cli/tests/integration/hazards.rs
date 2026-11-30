@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use codeint_cli::{DiffOptions, ReportFormat, diff};
+use codeint::{DiffOptions, ReportFormat, diff};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 

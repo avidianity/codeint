@@ -16,6 +16,12 @@ Install the standalone binary on Windows (PowerShell):
 irm https://github.com/avidianity/codeint/releases/latest/download/install.ps1 | iex
 ```
 
+Install via Cargo from crates.io:
+
+```sh
+cargo install codeint
+```
+
 Or run directly through npm without a global install:
 
 ```sh

@@ -258,9 +258,33 @@ jobs:
           dart analyze --fatal-infos
           dart pub publish --dry-run
 
+  stage-crates:
+    name: stage Rust crates
+    needs: [verify]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Install lld
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lld
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          prefix-key: v0-rust-${{ hashFiles('Cargo.toml') }}
+          shared-key: "ubuntu-rust-packaging"
+      - name: Dry-run crates.io workspace publish
+        env:
+          EXPECTED_VERSION: ${{ needs.verify.outputs.version }}
+        run: bash scripts/publish-crates.sh --dry-run
+
   publish-github-release:
     name: publish GitHub Release
-    needs: [verify, checksums-and-attestations, stage-npm, stage-dart]
+    needs: [verify, checksums-and-attestations, stage-npm, stage-dart, stage-crates]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
@@ -312,7 +336,7 @@ jobs:
 
   publish-npm:
     name: publish npm packages
-    needs: [verify, checksums-and-attestations, stage-npm, stage-dart]
+    needs: [verify, checksums-and-attestations, stage-npm, stage-dart, stage-crates]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
@@ -340,7 +364,7 @@ jobs:
 
   publish-pub:
     name: publish Dart package to pub.dev
-    needs: [verify, checksums-and-attestations, stage-npm, stage-dart, publish-github-release]
+    needs: [verify, checksums-and-attestations, stage-npm, stage-dart, stage-crates, publish-github-release]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
@@ -356,3 +380,33 @@ jobs:
           dart analyze --fatal-infos
           dart pub publish --dry-run
           dart pub publish --force
+
+  publish-crates:
+    name: publish Rust crates to crates.io
+    needs: [verify, checksums-and-attestations, stage-npm, stage-dart, stage-crates]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Install lld
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lld
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          prefix-key: v0-rust-${{ hashFiles('Cargo.toml') }}
+          shared-key: "ubuntu-rust-packaging"
+      - id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9
+      - name: Publish workspace crates to crates.io
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          EXPECTED_VERSION: ${{ needs.verify.outputs.version }}
+        run: bash scripts/publish-crates.sh

@@ -122,7 +122,7 @@ fn remember_component(
 mod bindings {
     wasmtime::component::bindgen!({
         world: "language-plugin",
-        path: "../../wit",
+        path: "wit",
     });
 }
 

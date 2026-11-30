@@ -38,7 +38,7 @@ pub(crate) fn verify_metric_component(
 mod bindings {
     wasmtime::component::bindgen!({
         world: "metric-plugin",
-        path: "../../wit",
+        path: "wit",
     });
 }
 

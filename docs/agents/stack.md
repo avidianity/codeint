@@ -3,7 +3,7 @@
 This page applies before you add, remove, or upgrade a dependency, and when you create a crate, a module, or a test.
 codeint is a Rust command-line tool that analyzes code in any language that has a Language plugin.
 TypeScript and JavaScript are the first built-in Language plugin.
-It ships through npm and GitHub Releases.
+It ships through npm, pub.dev, crates.io, and GitHub Releases.
 
 Keep the core language-neutral.
 A rule that differs between languages, such as decision points, import resolution, workspace detection, Source set rules, or Flagged-line rules, lives in a Language plugin, never in the core or in a Metric plugin.
@@ -22,7 +22,7 @@ A rule that differs between languages, such as decision points, import resolutio
 
 | Path | Holds |
 | ---- | ----- |
-| `crates/{name}/` | One product crate per folder; the folder name is the package name without the `codeint-` prefix |
+| `crates/{name}/` | One product crate per folder; the folder name is the package name without the `codeint-` prefix (except `crates/cli/`, whose package name is `codeint`) |
 | `plugins/languages/{name}/` | One built-in Language plugin crate per folder (package name `codeint-lang-{name}`) |
 | `crates/config/` | The only crate that reads environment variables, process arguments, or files of configuration |
 | `crates/plugin-host/` | The WebAssembly Plugin host and its capability grants; changes are Tier 3 |
