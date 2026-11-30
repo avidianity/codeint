@@ -1,9 +1,16 @@
 [package]
 name = "codeint-plugin-sdk"
+description = "Safe Rust SDK for authoring sandboxed WebAssembly Language and Metric plugins for codeint"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "../../docs/plugins.md"
+keywords = ["codeint", "wasm", "plugin", "static-analysis", "no-std"]
+categories = ["development-tools", "wasm", "no-std"]
+publish = true
+include = ["src/**", "wit/**", "Cargo.toml"]
 
 [features]
 default = ["default-allocator", "panic-handler"]

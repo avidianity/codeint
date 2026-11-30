@@ -85,7 +85,7 @@ fn component_cache() -> &'static Mutex<ComponentCache> {
 mod bindings {
     wasmtime::component::bindgen!({
         world: "language-plugin",
-        path: "../../wit",
+        path: "wit",
     });
 }
 

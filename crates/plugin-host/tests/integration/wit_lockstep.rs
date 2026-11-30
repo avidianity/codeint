@@ -697,3 +697,25 @@ fn plugin_sdk_isolates_unsafe_code_strictly_to_guest_runtime_module() {
         }
     }
 }
+
+#[test]
+fn packaged_crate_wit_copies_match_canonical_root_wit() {
+    let root = workspace_root();
+    for file in ["language.wit", "metric.wit"] {
+        let canonical_path = root.join("wit").join(file);
+        let canonical = fs::read(&canonical_path)
+            .unwrap_or_else(|error| panic!("cannot read {}: {error}", canonical_path.display()));
+        for crate_dir in ["crates/model", "crates/plugin-sdk", "crates/plugin-host"] {
+            let copy_path = root.join(crate_dir).join("wit").join(file);
+            let copy = fs::read(&copy_path)
+                .unwrap_or_else(|error| panic!("cannot read {}: {error}", copy_path.display()));
+            assert_eq!(
+                copy,
+                canonical,
+                "{} must match canonical {}",
+                copy_path.display(),
+                canonical_path.display()
+            );
+        }
+    }
+}

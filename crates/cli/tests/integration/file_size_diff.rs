@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use codeint_cli::{CheckOptions, DiffOptions, ReportFormat, check, diff};
+use codeint::{CheckOptions, DiffOptions, ReportFormat, check, diff};
 use codeint_report::{ReportSchemaKind, validate_report_json};
 use serde_json::Value;
 use tempfile::TempDir;

@@ -18,7 +18,7 @@ mod workspace;
 mod bindings {
     wit_bindgen::generate!({
         world: "language-plugin",
-        path: "../../wit",
+        path: "wit",
         additional_derives: [PartialEq, Eq],
         additional_derives_ignore: ["reference-range", "framework-profile-result"],
     });

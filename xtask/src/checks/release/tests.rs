@@ -84,6 +84,50 @@ impl TempTree {
     fn root(&self) -> &Path {
         &self.path
     }
+
+    fn init_git(&self) {
+        for args in [
+            &["init", "--quiet"][..],
+            &["add", "."][..],
+            &["commit", "--quiet", "-m", "chore: initial"][..],
+        ] {
+            let status = Command::new("git")
+                .args([
+                    "-c",
+                    "user.name=Test",
+                    "-c",
+                    "user.email=test@example.com",
+                    "-c",
+                    "commit.gpgsign=false",
+                ])
+                .args(args)
+                .current_dir(self.root())
+                .status()
+                .expect("run git");
+            assert!(status.success());
+        }
+    }
+
+    fn seed_publish_workspace(&self, package_version: &str, model_dep_version: &str) {
+        self.write(
+            "Cargo.toml",
+            &format!(
+                "[workspace]\nmembers = [\"crates/model\", \"eval\"]\n\n[workspace.package]\nversion = \"{package_version}\"\nedition = \"2024\"\npublish = false\n\n[workspace.dependencies]\ncodeint-model = {{ path = \"crates/model\", version = \"={model_dep_version}\" }}\ncodeint-eval = {{ path = \"eval\" }}\nserde = {{ version = \"=1.0.229\", features = [\"derive\"] }}\n"
+            ),
+        );
+        self.write(
+            "crates/model/Cargo.toml",
+            "[package]\nname = \"codeint-model\"\nversion.workspace = true\npublish = true\n",
+        );
+        self.write(
+            "eval/Cargo.toml",
+            "[package]\nname = \"codeint-eval\"\nversion.workspace = true\npublish.workspace = true\n",
+        );
+        self.write(
+            "scripts/publish-crates.sh",
+            "#!/usr/bin/env bash\nCRATES=(\n  codeint-model\n)\n",
+        );
+    }
 }
 
 impl Drop for TempTree {
@@ -231,25 +275,7 @@ fn replace_pubspec_and_dart_options_version_helpers_update_cleanly() {
 #[test]
 fn prepare_release_updates_dart_pubspec_and_options_and_dry_run_does_not_mutate() {
     let tree = TempTree::new("0.8.0");
-    let run_git = |args: &[&str]| {
-        let status = Command::new("git")
-            .args([
-                "-c",
-                "user.name=Test",
-                "-c",
-                "user.email=test@example.com",
-                "-c",
-                "commit.gpgsign=false",
-            ])
-            .args(args)
-            .current_dir(tree.root())
-            .status()
-            .expect("run git");
-        assert!(status.success());
-    };
-    run_git(&["init", "--quiet"]);
-    run_git(&["add", "."]);
-    run_git(&["commit", "--quiet", "-m", "chore: initial"]);
+    tree.init_git();
 
     assert!(
         prepare_release(tree.root(), "0.9.0", None, true)
@@ -330,4 +356,80 @@ fn version_sync_detects_missing_sdk_changelog_heading_and_prepend_is_idempotent(
     let once = prepend_changelog_version(&tree.read("sdks/dart/CHANGELOG.md"), "0.8.0");
     assert!(changelog_has_version(&once, "0.8.0"));
     assert_eq!(prepend_changelog_version(&once, "0.8.0"), once);
+}
+
+#[test]
+fn version_sync_detects_workspace_dependency_version_drift_and_publish_script_drift() {
+    let tree = TempTree::new("0.8.0");
+    tree.seed_publish_workspace("0.8.0", "0.7.0");
+    assert_single_violation(&tree, "codeint-model");
+
+    tree.seed_publish_workspace("0.8.0", "0.8.0");
+    assert_eq!(version_sync(tree.root(), Some("v0.8.0")), Ok(Vec::new()));
+
+    tree.write(
+        "scripts/publish-crates.sh",
+        "#!/usr/bin/env bash\nCRATES=(\n)\n",
+    );
+    assert_single_violation(&tree, "scripts/publish-crates.sh");
+
+    tree.write(
+        "crates/config/Cargo.toml",
+        "[package]\nname = \"codeint-config\"\nversion.workspace = true\npublish = true\n\n[dependencies]\ncodeint-model = { workspace = true }\n",
+    );
+    tree.write(
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"crates/model\", \"crates/config\", \"eval\"]\n\n[workspace.package]\nversion = \"0.8.0\"\nedition = \"2024\"\npublish = false\n\n[workspace.dependencies]\ncodeint-model = { path = \"crates/model\", version = \"=0.8.0\" }\ncodeint-config = { path = \"crates/config\", version = \"=0.8.0\" }\ncodeint-eval = { path = \"eval\" }\nserde = { version = \"=1.0.229\" }\n",
+    );
+    tree.write(
+        "scripts/publish-crates.sh",
+        "#!/usr/bin/env bash\nCRATES=(\n  codeint-config\n  codeint-model\n)\n",
+    );
+    assert_single_violation(
+        &tree,
+        "lists \"codeint-config\" before its workspace dependency \"codeint-model\"",
+    );
+}
+
+#[test]
+fn prepare_release_updates_workspace_dependency_pins_and_leaves_external_pins_alone() {
+    let tree = TempTree::new("0.8.0");
+    tree.seed_publish_workspace("0.8.0", "0.8.0");
+    tree.init_git();
+
+    assert!(
+        prepare_release(tree.root(), "0.9.0", None, false)
+            .unwrap()
+            .is_empty()
+    );
+    let updated_cargo = tree.read("Cargo.toml");
+    assert!(
+        updated_cargo.contains("codeint-model = { path = \"crates/model\", version = \"=0.9.0\" }")
+    );
+    assert!(updated_cargo.contains("codeint-eval = { path = \"eval\" }"));
+    assert!(updated_cargo.contains("serde = { version = \"=1.0.229\", features = [\"derive\"] }"));
+}
+
+#[test]
+fn version_sync_detects_wit_copy_drift_when_root_wit_exists() {
+    let tree = TempTree::new("0.8.0");
+    tree.write("wit/language.wit", "package codeint:plugin@0.5.0;\n");
+    tree.write("wit/metric.wit", "package codeint:plugin@0.5.0;\n");
+    for dir in ["crates/model", "crates/plugin-sdk", "crates/plugin-host"] {
+        tree.write(
+            &format!("{dir}/wit/language.wit"),
+            "package codeint:plugin@0.5.0;\n",
+        );
+        tree.write(
+            &format!("{dir}/wit/metric.wit"),
+            "package codeint:plugin@0.5.0;\n",
+        );
+    }
+    assert_eq!(version_sync(tree.root(), None), Ok(Vec::new()));
+
+    tree.write(
+        "crates/model/wit/language.wit",
+        "package codeint:plugin@0.4.0;\n",
+    );
+    assert_single_violation(&tree, "crates/model/wit/language.wit");
 }

@@ -375,7 +375,7 @@ fn the_reference_lists_every_built_in_language_plugin_and_extension() {
             (first_code_span(&row[0]), extensions)
         })
         .collect();
-    let schema = serde_json::to_value(codeint_cli::schema()).expect("serialize schema");
+    let schema = serde_json::to_value(codeint::schema()).expect("serialize schema");
     let expected: BTreeMap<String, BTreeSet<String>> = schema["languages"]
         .as_array()
         .expect("schema languages array")

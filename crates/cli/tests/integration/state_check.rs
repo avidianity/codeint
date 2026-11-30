@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use self::git_helpers::{commit_all, run_git as git, write_repo_file as write_file};
-use codeint_cli::{StateCheckFormat, StateCheckOptions, state_check};
+use codeint::{StateCheckFormat, StateCheckOptions, state_check};
 use codeint_report::{ReportSchemaKind, validate_report_json};
 use serde_json::{Value, json};
 use tempfile::TempDir;

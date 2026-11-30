@@ -3,7 +3,7 @@
 codeint provides Wave 1 client SDKs in three languages so tools and scripts can call codeint directly without parsing terminal text ([ADR 0038](./adr/0038-programmatic-sdks.md)):
 
 - **JavaScript and TypeScript** (`codeint` on npm, `npm/codeint`): dual ESM and CommonJS package with TypeScript declarations, zero runtime dependencies, and per-platform native binary `optionalDependencies` (`@avidian/codeint-{os}-{arch}`).
-- **Rust** (`codeint-cli` in `crates/cli`): in-process typed Rust library for workspace and Git dependencies (`publish = false` while [ADR 0006](./adr/0006-exact-dependency-pins.md) enforces exact workspace pins).
+- **Rust** (`codeint` on crates.io, `crates/cli`): in-process typed Rust library and CLI binary crate (`cargo install codeint` / `cargo add codeint`).
 - **Dart** (`codeint` on pub.dev, `sdks/dart`): pure Dart package (`sdk: ^3.6.0`, zero Flutter dependency) with a 4-step SHA-256-verified binary resolver and `dart run codeint` CLI forwarding.
 
 Every Wave 1 client SDK exposes all 19 non-interactive operations across 18 commands: `check`, `diff`, `trend`, `impact`, `trace`, `init` (with `format` and `adopt`), `guard`, `schema`, `config`, `report`, `doctor`, `agent status`, `agent install`, `churn`, `coupling`, `ratchet update`, `baseline update`, `state check`, and `plugin test`.
@@ -27,7 +27,7 @@ All three client SDKs share the same failure model:
 Every client SDK accepts full CLI option parity for every exposed operation.
 See [docs/reference.md](./reference.md) for the exact semantics of each command and flag.
 
-| CLI command | TypeScript / JS | Rust (`codeint-cli`) | Dart (`CodeintClient`) | Gated | Key options |
+| CLI command | TypeScript / JS | Rust (`codeint`) | Dart (`CodeintClient`) | Gated | Key options |
 | ----------- | --------------- | -------------------- | ---------------------- | ----- | ----------- |
 | `check` | `check(options?)` | `check(folder, &CheckOptions)` | `check([CheckOptions])` | Yes | `path`, `all`, `package`, `owner`, `coverageReports` / `coverage_reports`, `ignoreBaseline` / `ignore_baseline` |
 | `diff` | `diff(baseRef, options?)` | `diff(folder, base_ref, &DiffOptions)` | `diff(baseRef, [DiffOptions])` | Yes | `headRef` / `head_ref`, `renameThreshold` / `rename_threshold`, `format`, `all`, `package`, `owner`, `output` (TypeScript, Dart), `resultCache` / `result_cache` |
@@ -200,15 +200,15 @@ try {
 CommonJS callers can import the same functions with `require("codeint")`.
 Pass `binaryPath` in any options object to override the native executable path.
 
-## Rust (`codeint-cli`)
+## Rust (`codeint`)
 
-`codeint-cli` is an in-process Rust library crate in this workspace (`publish = false` while [ADR 0006](./adr/0006-exact-dependency-pins.md) enforces exact workspace dependency pins).
-Within the workspace or from a path or Git dependency on `crates/cli`, import the typed library functions directly:
+`codeint` (`crates/cli`) is both the `codeint` CLI binary (`cargo install codeint`) and the in-process Rust library crate (`cargo add codeint`).
+Import the typed library functions directly:
 
 ```rust
 use std::path::Path;
 
-use codeint_cli::{
+use codeint::{
     BaselineUpdateOptions, CheckOptions, ChurnOptions, ConfigOverrides, CouplingOptions,
     DiffOptions, ImpactOptions, InitFormat, InitOptions, PluginHostConfig, PluginKind,
     PluginTestOptions, RatchetUpdateOptions, ReportFormat, ReportRenderFormat,
@@ -287,7 +287,7 @@ fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 Operational errors return `Err(CodeintError)`, which exposes `message()` and `remedy()`.
-Use `SavedReport::from_json` from `codeint_cli` to re-render a JSON report in memory without reading from disk.
+Use `SavedReport::from_json` from `codeint` to re-render a JSON report in memory without reading from disk.
 See [crates/cli/HOW-TO.md](../crates/cli/HOW-TO.md) for internal call contracts.
 
 ## Dart (`codeint`)

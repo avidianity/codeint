@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use codeint_cli::{
+use codeint::{
     AgentClient, AgentFormat, BaselineFormat, BaselineUpdateOptions, CheckOptions, ChurnFormat,
     ChurnOptions, ChurnWindow, ConfigFormat, ConfigOverrides, CouplingOptions, CouplingSettings,
     DiffOptions, DoctorFormat, GuardFormat, ImpactFormat, ImpactOptions, InitFormat, InitOptions,

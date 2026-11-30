@@ -22,6 +22,9 @@ const WORKSPACE_MANIFEST: &str = "Cargo.toml";
 const DART_PUBSPEC_MANIFEST: &str = "sdks/dart/pubspec.yaml";
 const DART_OPTIONS_SOURCE: &str = "sdks/dart/lib/src/options.dart";
 const DART_VERSION_PREFIX: &str = "const String codeintVersion = ";
+const PUBLISH_CRATES_SCRIPT: &str = "scripts/publish-crates.sh";
+const WIT_CRATE_DIRS: [&str; 3] = ["crates/model", "crates/plugin-sdk", "crates/plugin-host"];
+const WIT_FILES: [&str; 2] = ["language.wit", "metric.wit"];
 
 fn platform_manifest_path(platform: &str) -> String {
     format!("npm/platforms/{platform}/package.json")
@@ -412,10 +415,252 @@ fn check_dart_options_version(
     Ok(())
 }
 
+fn expand_workspace_members(root: &Path, table: &Table) -> Result<Vec<String>, String> {
+    let Some(members) = table
+        .get("workspace")
+        .and_then(|workspace| workspace.get("members"))
+        .and_then(Value::as_array)
+    else {
+        return Ok(Vec::new());
+    };
+    let mut dirs = Vec::new();
+    for member in members {
+        let Some(pattern) = member.as_str() else {
+            continue;
+        };
+        if let Some(prefix) = pattern.strip_suffix("/*") {
+            let parent = root.join(prefix);
+            if !parent.is_dir() {
+                continue;
+            }
+            let entries =
+                fs::read_dir(&parent).map_err(|error| format!("cannot read {prefix}: {error}"))?;
+            let mut children = Vec::new();
+            for entry in entries {
+                let entry =
+                    entry.map_err(|error| format!("cannot read {prefix} entry: {error}"))?;
+                if entry.path().is_dir()
+                    && entry.path().join("Cargo.toml").is_file()
+                    && let Some(name) = entry.file_name().to_str()
+                {
+                    children.push(format!("{prefix}/{name}"));
+                }
+            }
+            children.sort();
+            dirs.extend(children);
+        } else if root.join(pattern).join("Cargo.toml").is_file() {
+            dirs.push(pattern.to_string());
+        }
+    }
+    Ok(dirs)
+}
+
+fn package_is_publishable(package: &Table, workspace_publish_default: bool) -> bool {
+    match package.get("publish") {
+        Some(Value::Boolean(flag)) => *flag,
+        Some(Value::Array(registries)) => !registries.is_empty(),
+        Some(Value::Table(table))
+            if table.get("workspace").and_then(Value::as_bool) == Some(true) =>
+        {
+            workspace_publish_default
+        }
+        None => true,
+        _ => false,
+    }
+}
+
+struct WorkspaceMemberInfo {
+    name: String,
+    path: String,
+    publishable: bool,
+    dependencies: Vec<String>,
+}
+
+fn load_workspace_members(root: &Path, table: &Table) -> Result<Vec<WorkspaceMemberInfo>, String> {
+    let workspace_publish_default = table
+        .get("workspace")
+        .and_then(|workspace| workspace.get("package"))
+        .and_then(|package| package.get("publish"))
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let mut members = Vec::new();
+    for dir in expand_workspace_members(root, table)? {
+        let manifest_path = format!("{dir}/Cargo.toml");
+        let text = fs::read_to_string(root.join(&manifest_path))
+            .map_err(|error| format!("cannot read {manifest_path}: {error}"))?;
+        let manifest: Table = text
+            .parse()
+            .map_err(|error| format!("{manifest_path} is not valid TOML: {error}"))?;
+        let Some(package) = manifest.get("package").and_then(Value::as_table) else {
+            continue;
+        };
+        let Some(name) = package.get("name").and_then(Value::as_str) else {
+            continue;
+        };
+        let dependencies = manifest
+            .get("dependencies")
+            .and_then(Value::as_table)
+            .map(|deps| deps.keys().cloned().collect())
+            .unwrap_or_default();
+        members.push(WorkspaceMemberInfo {
+            name: name.to_string(),
+            path: dir,
+            publishable: package_is_publishable(package, workspace_publish_default),
+            dependencies,
+        });
+    }
+    Ok(members)
+}
+
+fn parse_publish_script_crates(text: &str) -> Vec<String> {
+    let mut in_array = false;
+    let mut crates = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if !in_array {
+            if trimmed.starts_with("CRATES=(") {
+                in_array = true;
+                let rest = trimmed.trim_start_matches("CRATES=(").trim();
+                if let Some(inline) = rest.strip_suffix(')') {
+                    crates.extend(inline.split_whitespace().map(str::to_string));
+                    in_array = false;
+                } else {
+                    crates.extend(rest.split_whitespace().map(str::to_string));
+                }
+            }
+            continue;
+        }
+        if let Some(before_close) = trimmed.strip_suffix(')') {
+            crates.extend(before_close.split_whitespace().map(str::to_string));
+            break;
+        }
+        crates.extend(trimmed.split_whitespace().map(str::to_string));
+    }
+    crates
+}
+
+fn check_publish_crates_script(
+    root: &Path,
+    members: &[WorkspaceMemberInfo],
+    violations: &mut Violations,
+) -> Result<(), String> {
+    let script_path = root.join(PUBLISH_CRATES_SCRIPT);
+    if !script_path.is_file() {
+        return Ok(());
+    }
+    let text = fs::read_to_string(&script_path)
+        .map_err(|error| format!("cannot read {PUBLISH_CRATES_SCRIPT}: {error}"))?;
+    let listed = parse_publish_script_crates(&text);
+    let publishable: Vec<&WorkspaceMemberInfo> =
+        members.iter().filter(|member| member.publishable).collect();
+    for member in &publishable {
+        if !listed.iter().any(|name| name == &member.name) {
+            violations.push(format!(
+                "{PUBLISH_CRATES_SCRIPT} is missing publishable crate \"{}\".",
+                member.name
+            ));
+        }
+    }
+    for (index, name) in listed.iter().enumerate() {
+        if listed[..index].iter().any(|earlier| earlier == name) {
+            violations.push(format!(
+                "{PUBLISH_CRATES_SCRIPT} lists crate \"{name}\" more than once."
+            ));
+            continue;
+        }
+        let Some(member) = publishable.iter().find(|member| member.name == *name) else {
+            violations.push(format!(
+                "{PUBLISH_CRATES_SCRIPT} lists \"{name}\", which is not a publishable workspace crate."
+            ));
+            continue;
+        };
+        for dep in &member.dependencies {
+            if publishable.iter().any(|other| other.name == *dep)
+                && !listed[..index].iter().any(|earlier| earlier == dep)
+            {
+                violations.push(format!(
+                    "{PUBLISH_CRATES_SCRIPT} lists \"{name}\" before its workspace dependency \"{dep}\"."
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_workspace_dependencies(
+    root: &Path,
+    expected: &str,
+    violations: &mut Violations,
+) -> Result<(), String> {
+    let text = fs::read_to_string(root.join(WORKSPACE_MANIFEST))
+        .map_err(|error| format!("cannot read {WORKSPACE_MANIFEST}: {error}"))?;
+    let table: Table = text
+        .parse()
+        .map_err(|error| format!("{WORKSPACE_MANIFEST} is not valid TOML: {error}"))?;
+    let members = load_workspace_members(root, &table)?;
+    let expected_pin = format!("={expected}");
+    if let Some(deps) = table
+        .get("workspace")
+        .and_then(|workspace| workspace.get("dependencies"))
+        .and_then(Value::as_table)
+    {
+        for (name, spec) in deps {
+            let Some(dep_table) = spec.as_table() else {
+                continue;
+            };
+            let Some(dep_path) = dep_table.get("path").and_then(Value::as_str) else {
+                continue;
+            };
+            let is_publishable = members
+                .iter()
+                .find(|member| member.path == dep_path)
+                .is_some_and(|member| member.publishable);
+            match dep_table.get("version").and_then(Value::as_str) {
+                Some(actual) if actual == expected_pin => {}
+                Some(actual) => violations.push(format!(
+                    "{WORKSPACE_MANIFEST} [workspace.dependencies].{name} version is \"{actual}\", expected \"{expected_pin}\"."
+                )),
+                None if is_publishable => violations.push(format!(
+                    "{WORKSPACE_MANIFEST} [workspace.dependencies].{name} lacks version = \"{expected_pin}\" for publishable path \"{dep_path}\"."
+                )),
+                None => {}
+            }
+        }
+    }
+    check_publish_crates_script(root, &members, violations)
+}
+
+fn check_wit_copies(root: &Path, violations: &mut Violations) -> Result<(), String> {
+    if !root.join("wit").is_dir() {
+        return Ok(());
+    }
+    for file in WIT_FILES {
+        let canonical_rel = format!("wit/{file}");
+        let canonical = fs::read(root.join(&canonical_rel))
+            .map_err(|error| format!("cannot read {canonical_rel}: {error}"))?;
+        for crate_dir in WIT_CRATE_DIRS {
+            let copy_rel = format!("{crate_dir}/wit/{file}");
+            let copy_path = root.join(&copy_rel);
+            match fs::read(&copy_path) {
+                Ok(bytes) if bytes == canonical => {}
+                Ok(_) => violations.push(format!(
+                    "{copy_rel} disagrees with canonical {canonical_rel}. Copy {canonical_rel} to {copy_rel}."
+                )),
+                Err(_) => violations.push(format!(
+                    "{copy_rel} is missing for canonical {canonical_rel}. Copy {canonical_rel} to {copy_rel}."
+                )),
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn version_sync(root: &Path, tag: Option<&str>) -> Result<Violations, String> {
     let expected = workspace_version(root)?;
     let mut violations = Violations::new();
     check_release_tag(tag, &expected, &mut violations);
+    check_workspace_dependencies(root, &expected, &mut violations)?;
+    check_wit_copies(root, &mut violations)?;
     check_wrapper_manifest(root, &expected, &mut violations)?;
     check_platform_manifests(root, &expected, &mut violations)?;
     check_pubspec_manifests(root, &expected, &mut violations)?;
@@ -652,9 +897,50 @@ fn update_sdk_versions(root: &Path, new_version: &str) -> Result<(), String> {
     })
 }
 
+pub(crate) fn replace_workspace_dependency_versions(
+    text: &str,
+    new_version: &str,
+) -> Result<String, String> {
+    let mut in_workspace_deps = false;
+    let mut lines = Vec::new();
+    let needle = "version = \"=";
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            in_workspace_deps = trimmed == "[workspace.dependencies]";
+            lines.push(line.to_string());
+            continue;
+        }
+        if in_workspace_deps
+            && line.contains("path = \"")
+            && let Some(start) = line.find(needle)
+        {
+            let value_start = start + needle.len();
+            let Some(value_len) = line[value_start..].find('"') else {
+                return Err(format!(
+                    "{WORKSPACE_MANIFEST} has an unterminated workspace dependency version: {trimmed}"
+                ));
+            };
+            lines.push(format!(
+                "{}{new_version}{}",
+                &line[..value_start],
+                &line[value_start + value_len..]
+            ));
+            continue;
+        }
+        lines.push(line.to_string());
+    }
+    let mut updated = lines.join("\n");
+    if text.ends_with('\n') {
+        updated.push('\n');
+    }
+    Ok(updated)
+}
+
 fn apply_release_updates(root: &Path, new_version: &str) -> Result<(), String> {
     rewrite_file(root, WORKSPACE_MANIFEST, |text| {
-        replace_workspace_package_version(text, new_version)
+        let updated = replace_workspace_package_version(text, new_version)?;
+        replace_workspace_dependency_versions(&updated, new_version)
     })?;
     update_wrapper_manifest(root, new_version)?;
     update_platform_manifests(root, new_version)?;

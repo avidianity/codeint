@@ -219,7 +219,7 @@ boundaries:
         - metrics
         - report
         - plugin_host
-      reason: codeint-cli routes Language plugins through codeint-plugin-host and never directly imports any built-in Language plugin.
+      reason: codeint routes Language plugins through codeint-plugin-host and never directly imports any built-in Language plugin.
     - from: xtask
       allow: []
       reason: xtask is standalone repository tooling and imports no codeint library crates.
