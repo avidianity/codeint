@@ -361,7 +361,7 @@ fn wrapper_exits_2_with_clear_error_when_platform_package_is_missing_or_platform
     );
 
     let launcher = repo_root().join("npm/codeint/bin/codeint.js");
-    let unsupported_output = Command::new("node")
+    let unsupported_output = crate::common::isolate_codeint_cache(&mut Command::new("node"))
         .args([
             "-e",
             r#"Object.defineProperty(process, "platform", { value: "freebsd" }); require(process.argv[1]);"#,

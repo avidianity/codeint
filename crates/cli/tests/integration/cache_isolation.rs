@@ -1,18 +1,18 @@
 use std::fs;
+use std::process::Command;
 
 use tempfile::TempDir;
 
 use crate::common::{codeint_command, init_git_repo};
 
-#[test]
-fn codeint_run_by_the_shared_command_never_writes_to_the_user_cache_folder() {
+fn assert_diff_leaves_the_user_home_empty(mut command: Command) {
     let user_home = TempDir::new().expect("user home");
     let repo = init_git_repo(&[(
         "src/app.ts",
         "export function total(a: number, b: number) {\n  return a + b;\n}\n",
     )]);
 
-    let output = codeint_command()
+    let output = command
         .args(["diff", "HEAD", "--format", "json"])
         .current_dir(repo.path())
         .env("HOME", user_home.path())
@@ -27,6 +27,21 @@ fn codeint_run_by_the_shared_command_never_writes_to_the_user_cache_folder() {
         .map(|entry| entry.expect("entry").path())
         .collect();
     assert_eq!(written, Vec::<std::path::PathBuf>::new());
+}
+
+#[test]
+fn codeint_run_by_the_shared_command_never_writes_to_the_user_cache_folder() {
+    assert_diff_leaves_the_user_home_empty(codeint_command());
+}
+
+#[cfg(unix)]
+#[test]
+fn codeint_run_through_the_staged_launcher_never_writes_to_the_user_cache_folder() {
+    let (_folder, launcher) = crate::common::isolated_codeint_launcher();
+    let mut command = Command::new(launcher);
+    command.env_remove("CODEINT_CACHE_DIR");
+
+    assert_diff_leaves_the_user_home_empty(command);
 }
 
 #[test]

@@ -146,7 +146,7 @@ fn install_from_local_release_artifacts_verifies_checksum_and_installs_codeint()
         text(&output.stdout)
     );
 
-    let version_output = Command::new(&installed)
+    let version_output = crate::common::isolate_codeint_cache(&mut Command::new(&installed))
         .arg("--version")
         .output()
         .expect("run installed codeint --version");
@@ -189,7 +189,7 @@ fn install_defaults_to_home_local_bin_when_codeint_install_dir_is_unset() {
         installed.display()
     );
 
-    let version_output = Command::new(&installed)
+    let version_output = crate::common::isolate_codeint_cache(&mut Command::new(&installed))
         .arg("--version")
         .output()
         .expect("run installed codeint --version");

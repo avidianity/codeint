@@ -110,7 +110,7 @@ fn installs_from_local_artifacts_and_runs_codeint_version() {
         installed.display()
     );
 
-    let version_output = Command::new(&installed)
+    let version_output = crate::common::isolate_codeint_cache(&mut Command::new(&installed))
         .arg("--version")
         .output()
         .expect("run installed codeint.exe --version");

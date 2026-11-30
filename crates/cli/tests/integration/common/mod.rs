@@ -45,11 +45,23 @@ pub(crate) fn try_hard_link_codeint(destination: &Path) -> bool {
 fn write_codeint_launcher(destination: &Path) {
     use std::os::unix::fs::PermissionsExt;
 
-    let quoted = env!("CARGO_BIN_EXE_codeint").replace('\'', "'\\''");
-    let script = format!("#!/bin/sh\nexec '{quoted}' \"$@\"\n");
+    let quote = |path: &Path| path.display().to_string().replace('\'', "'\\''");
+    let script = format!(
+        "#!/bin/sh\nif [ -z \"${{CODEINT_CACHE_DIR:-}}\" ]; then CODEINT_CACHE_DIR='{cache}'; fi\nexport CODEINT_CACHE_DIR\nunset CODEINT_NO_PLUGIN_COMPILE_CACHE\nexec '{binary}' \"$@\"\n",
+        cache = quote(&test_cache_folder()),
+        binary = quote(codeint_binary()),
+    );
     std::fs::write(destination, script).expect("write codeint launcher");
     std::fs::set_permissions(destination, std::fs::Permissions::from_mode(0o755))
         .expect("make codeint launcher executable");
+}
+
+#[cfg(unix)]
+pub(crate) fn isolated_codeint_launcher() -> (TempDir, PathBuf) {
+    let folder = TempDir::new().expect("launcher folder");
+    let launcher = folder.path().join("codeint");
+    write_codeint_launcher(&launcher);
+    (folder, launcher)
 }
 
 pub(crate) fn stage_codeint_for_packaging(destination: &Path) {
