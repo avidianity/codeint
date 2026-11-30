@@ -1,6 +1,6 @@
 use super::{
-    Verdict, ci_gate_seconds, gating_run_ids, gating_run_ids_excluding, parse_timestamp,
-    pull_request_head_sha, verdict,
+    Verdict, ci_gate_seconds, gating_run_ids, gating_run_ids_excluding, median_of_odd_runs,
+    parse_timestamp, pull_request_head_sha, verdict,
 };
 
 #[test]
@@ -143,4 +143,19 @@ fn gating_run_ids_excludes_named_non_gating_workflows() {
         gating_run_ids_excluding(&primary, Some(&sha_runs), "500", &excluded),
         vec!["500".to_string(), "501".to_string()]
     );
+}
+
+#[test]
+fn the_median_of_timed_runs_ignores_one_slow_outlier() {
+    assert_eq!(median_of_odd_runs(&[109.0, 75.0, 79.0]), Ok(79.0));
+    assert_eq!(
+        median_of_odd_runs(&[61.0, 93.0, 74.0, 61.0, 88.0]),
+        Ok(74.0)
+    );
+}
+
+#[test]
+fn an_even_number_of_timed_runs_has_no_single_median() {
+    assert!(median_of_odd_runs(&[75.0, 79.0]).is_err());
+    assert!(median_of_odd_runs(&[]).is_err());
 }
