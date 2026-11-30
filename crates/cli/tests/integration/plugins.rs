@@ -2467,7 +2467,7 @@ fn v05_wasm_plugin_achieves_full_manifest_flagged_lines_and_profile_parity_in_co
     );
 }
 
-fn compiled_plugin_entries(cache_dir: &Path) -> usize {
+pub(crate) fn compiled_plugin_entries(cache_dir: &Path) -> usize {
     let mut count = 0;
     let mut pending = vec![cache_dir.join("plugins-compiled")];
     while let Some(next) = pending.pop() {
@@ -2526,25 +2526,4 @@ fn the_compiled_plugin_cache_opt_out_leaves_no_plugins_compiled_folder() {
         check_sample_plugin_with_cache(&[("CODEINT_NO_PLUGIN_COMPILE_CACHE", Path::new("1"))]);
 
     assert!(!cache_dir.path().join("plugins-compiled").exists());
-}
-
-#[test]
-fn plugin_test_keeps_the_compiled_plugin_in_the_plugins_compiled_cache_folder() {
-    let cache_dir = tempfile::tempdir().expect("cache tempdir");
-    let folder = tempfile::tempdir().expect("working folder");
-
-    let output = run_codeint_with_env(
-        folder.path(),
-        &[
-            "plugin",
-            "test",
-            &built_sample_plugin().display().to_string(),
-            "--kind",
-            "language",
-        ],
-        &[("CODEINT_CACHE_DIR", cache_dir.path())],
-    );
-
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
-    assert_eq!(compiled_plugin_entries(cache_dir.path()), 1);
 }
