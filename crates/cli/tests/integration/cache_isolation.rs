@@ -78,7 +78,7 @@ fn sources_naming_any_of(forbidden: &[&str], allowed: &[&str]) -> Vec<std::path:
 fn only_the_shared_helpers_can_reach_the_real_codeint_binary_path() {
     let offenders = sources_naming_any_of(
         &[
-            concat!("CARGO_BIN_EXE_", "codeint\")"),
+            concat!("CARGO_BIN", "_EXE_"),
             concat!("codeint", "_binary("),
         ],
         &["common/mod.rs"],
@@ -93,13 +93,22 @@ fn only_the_shared_helpers_can_reach_the_real_codeint_binary_path() {
 
 #[test]
 fn only_the_isolated_or_packaging_tests_place_a_real_codeint_copy() {
-    let offenders = sources_naming_any_of(
+    let mut offenders = sources_naming_any_of(
         &[
-            concat!("place_codeint", "_executable("),
-            concat!("try_hard_link", "_codeint("),
+            concat!("place_codeint", "_executable"),
+            concat!("try_hard_link", "_codeint"),
         ],
         &["common/mod.rs", "update.rs", "install_windows.rs"],
     );
+    offenders.extend(sources_naming_any_of(
+        &[concat!("stage_codeint", "_for_packaging")],
+        &[
+            "common/mod.rs",
+            "action.rs",
+            "install.rs",
+            "npm_packages.rs",
+        ],
+    ));
 
     assert_eq!(
         offenders,
