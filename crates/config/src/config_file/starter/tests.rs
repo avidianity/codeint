@@ -338,6 +338,7 @@ fn zero_budget_keys_cover_every_recorded_metric_of_the_registry_except_test_gap(
             "import_cycles",
             "boundaries",
             "orphan_files",
+            "file_size",
             "hazards"
         ]
     );

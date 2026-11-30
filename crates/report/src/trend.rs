@@ -58,9 +58,31 @@ struct TrendRow {
     #[serde(skip_serializing_if = "Option::is_none")]
     import_cycles: Option<Decimal>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    file_size: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     hazards: Option<Decimal>,
     #[serde(flatten)]
     external_metrics: BTreeMap<String, Decimal>,
+}
+
+pub(crate) struct TrendColumns {
+    pub(crate) import_cycles: bool,
+    pub(crate) file_size: bool,
+    pub(crate) hazards: bool,
+    pub(crate) external_keys: Vec<String>,
+}
+
+impl TrendColumns {
+    pub(crate) fn optional_headers(&self) -> Vec<(&'static str, &'static str)> {
+        [
+            (self.import_cycles, ("Cycles", "Import cycles")),
+            (self.file_size, ("File size", "File size")),
+            (self.hazards, ("Hazards", "Hazards")),
+        ]
+        .into_iter()
+        .filter_map(|(shown, headers)| shown.then_some(headers))
+        .collect()
+    }
 }
 
 impl TrendReport {
@@ -106,16 +128,19 @@ impl TrendReport {
         }
     }
 
-    fn column_flags(rows: &[TrendRow]) -> (bool, bool, Vec<String>) {
+    fn columns(rows: &[TrendRow]) -> TrendColumns {
         let external_keys = rows
             .iter()
             .flat_map(|row| row.external_metrics.keys().cloned())
             .collect::<std::collections::BTreeSet<_>>()
             .into_iter()
             .collect();
-        let show_import_cycles = rows.iter().any(|row| row.import_cycles.is_some());
-        let show_hazards = rows.iter().any(|row| row.hazards.is_some());
-        (show_import_cycles, show_hazards, external_keys)
+        TrendColumns {
+            import_cycles: rows.iter().any(|row| row.import_cycles.is_some()),
+            file_size: rows.iter().any(|row| row.file_size.is_some()),
+            hazards: rows.iter().any(|row| row.hazards.is_some()),
+            external_keys,
+        }
     }
 
     pub fn render(&self, format: TrendFormat) -> Result<String, ReportError> {
@@ -195,6 +220,16 @@ fn trend_metric_versions(
             Metric::ImportCycles.version(),
         );
     }
+    let has_file_size = all_rows
+        .iter()
+        .flat_map(|(_, rows)| rows.iter())
+        .any(|row| row.file_size.is_some());
+    if has_file_size {
+        versions.insert(
+            Metric::FileSize.key().to_owned(),
+            Metric::FileSize.version(),
+        );
+    }
     let has_hazards = all_rows
         .iter()
         .flat_map(|(_, rows)| rows.iter())
@@ -222,6 +257,10 @@ impl TrendRow {
                 .import_cycles
                 .as_ref()
                 .map(|cycles| Decimal::rounded(cycles.ratio)),
+            file_size: measured
+                .file_size
+                .as_ref()
+                .map(|file_size| Decimal::rounded(file_size.ratio)),
             hazards: measured
                 .hazards
                 .as_ref()
@@ -234,13 +273,7 @@ impl TrendRow {
         }
     }
 
-    fn metric_cells(
-        &self,
-        commit_cell: String,
-        show_import_cycles: bool,
-        show_hazards: bool,
-        external_keys: &[String],
-    ) -> Vec<String> {
+    fn metric_cells(&self, commit_cell: String, columns: &TrendColumns) -> Vec<String> {
         let mut cells = vec![
             commit_cell,
             self.committed_on.clone(),
@@ -250,21 +283,16 @@ impl TrendRow {
             self.duplication.0.to_string(),
             self.verbosity.0.to_string(),
         ];
-        if show_import_cycles {
-            let value = self
-                .import_cycles
-                .as_ref()
-                .map_or_else(|| "-".to_owned(), |decimal| decimal.0.to_string());
-            cells.push(value);
+        for (shown, value) in [
+            (columns.import_cycles, self.import_cycles),
+            (columns.file_size, self.file_size),
+            (columns.hazards, self.hazards),
+        ] {
+            if shown {
+                cells.push(value.map_or_else(|| "-".to_owned(), |decimal| decimal.0.to_string()));
+            }
         }
-        if show_hazards {
-            let value = self
-                .hazards
-                .as_ref()
-                .map_or_else(|| "-".to_owned(), |decimal| decimal.0.to_string());
-            cells.push(value);
-        }
-        for key in external_keys {
+        for key in &columns.external_keys {
             let value = self
                 .external_metrics
                 .get(key)

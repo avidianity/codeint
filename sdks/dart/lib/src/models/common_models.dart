@@ -140,6 +140,13 @@ typedef OrphanFileFinding = ({
   String message,
   List<String> owners,
 });
+typedef OversizedFileFinding = ({
+  String id,
+  String path,
+  int sourceLines,
+  int excessLines,
+  List<String> owners,
+});
 typedef TestGapFinding = ({
   String id,
   String path,
@@ -362,6 +369,14 @@ OrphanFileFinding parseOrphanFileFinding(Map<String, Object?> j) => (
       kind: readString(j, 'kind'),
       testImporters: readOptionalStringList(j, 'test_importers'),
       message: readString(j, 'message'),
+      owners: readOptionalStringList(j, 'owners'),
+    );
+
+OversizedFileFinding parseOversizedFileFinding(Map<String, Object?> j) => (
+      id: readString(j, 'id'),
+      path: readString(j, 'path'),
+      sourceLines: readInt(j, 'source_lines'),
+      excessLines: readInt(j, 'excess_lines'),
       owners: readOptionalStringList(j, 'owners'),
     );
 

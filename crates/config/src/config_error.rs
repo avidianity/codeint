@@ -384,6 +384,14 @@ pub enum ConfigurationFileError {
         metric: Metric,
     },
     #[error(
+        "{file}: {key} needs file_size.max_source_lines; File size measures nothing without a limit"
+    )]
+    FileSizeGateWithoutLimit { file: ConfigFileKind, key: KeyPath },
+    #[error(
+        "--budget production.file_size needs file_size.max_source_lines; File size measures nothing without a limit"
+    )]
+    CliFileSizeBudgetWithoutLimit,
+    #[error(
         "{file}: {key} is not supported; {} applies to the Production Source set only",
         metric.display_name()
     )]
@@ -520,6 +528,7 @@ impl ConfigurationFileError {
             | TestGapRegressionLimit { file, .. }
             | MetricBudgetOutsideProduction { file, .. }
             | MetricRegressionLimitOutsideProduction { file, .. }
+            | FileSizeGateWithoutLimit { file, .. }
             | EmptyDialectLanguage { file, .. }
             | EmptyDialectName { file, .. }
             | EmptyDialectInclude { file, .. }
@@ -540,6 +549,7 @@ impl ConfigurationFileError {
             | UnknownCliBudgetMetric { .. }
             | CliTestGapBudgetOutsideProduction { .. }
             | CliMetricBudgetOutsideProduction { .. }
+            | CliFileSizeBudgetWithoutLimit
             | InvalidCliGlob { .. } => {}
         }
         self

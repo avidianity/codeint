@@ -18,7 +18,7 @@ pub(crate) struct BuiltInMetricDescriptor {
     pub(crate) help: &'static str,
 }
 
-const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 12] = [
+const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 13] = [
     BuiltInMetricDescriptor {
         name: Metric::Erosion.display_name(),
         short_description: "A function with cyclomatic complexity over 10",
@@ -68,6 +68,12 @@ const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 12] = [
         help: "Add tests that execute the uncovered lines of this function, starting with the heaviest untested functions first.",
     },
     BuiltInMetricDescriptor {
+        name: Metric::FileSize.display_name(),
+        short_description: "An Oversized file: a Production file with more source lines than the File size limit",
+        full_description: "File size is the share of Production source lines that lie beyond the File size limit in their file. Each Production file adds its source lines above file_size.max_source_lines; codeint measures File size only when that key is set.",
+        help: "Split the file into smaller files at or below the File size limit, moving cohesive groups of functions into their own modules.",
+    },
+    BuiltInMetricDescriptor {
         name: Metric::Hazards.display_name(),
         short_description: "A Hazard line: a parsed pattern likely to cause wrong results, slow execution, or a security exposure",
         full_description: "Hazards is the share of source lines that are Hazard lines in languages that have Hazard line rules. Each Hazard line Finding names its path, line, and rule, and never the source text.",
@@ -97,13 +103,14 @@ pub(crate) const fn built_in_metric_descriptor(metric: Metric) -> BuiltInMetricD
     BUILT_IN_METRIC_DESCRIPTORS[metric.index()]
 }
 
-const SCHEMA_METRIC_ORDER: [Metric; 11] = [
+const SCHEMA_METRIC_ORDER: [Metric; 12] = [
     Metric::Erosion,
     Metric::Duplication,
     Metric::Verbosity,
     Metric::ImportCycles,
     Metric::CognitiveComplexity,
     Metric::OrphanFiles,
+    Metric::FileSize,
     Metric::Hazards,
     Metric::UnusedDependencies,
     Metric::UnlistedDependencies,

@@ -41,7 +41,7 @@ cargo run --release --locked -p codeint-eval -- --language python --output-dir d
   Liveness comes from `ps -p` on Unix and `tasklist` on Windows; when that program cannot run, the folder stays.
   A folder whose process ID a later process reuses stays until that process ends.
   Folders with other names stay untouched.
-- A repository passes when `codeint check` exits `0` and its native-parser recall, when measured, meets the bar.
+- A repository passes when `codeint check` exits `0` and its native-parser recall and precision, when measured, meet the bar.
   A failed clone, a failed measurement, or a failed oracle is recorded as that repository's `error`.
 - The runner times `codeint check --format json --all` `--runs` times and reports the median wall time.
   It reads peak resident memory (RSS) from `/usr/bin/time` (`-l` on macOS, `-v` elsewhere); without that program, peak RSS is absent.
@@ -59,7 +59,7 @@ It never runs on a pull request, so the pull-request CI gate and its Feedback bu
 - The `build` job builds `codeint` and `codeint-eval` once with `cargo build --release --locked` and shares both binaries as the `corpus-eval-binaries` artifact.
 - The `evaluate` job is a matrix with one job per Language plugin.
   Each job downloads the binaries, installs only that language's oracle runtime at its minimum version (Python 3.12, Go 1.24, PHP 8.1, Dart 3.11), and runs `codeint-eval --language {language} --require-oracles --max-wall-seconds 30 --max-rss-mib 2048`.
-- A job fails on a non-zero `codeint check` exit code, an unexpected unparsable file, recall below 98%, a skipped oracle, or a ceiling breach.
+- A job fails on a non-zero `codeint check` exit code, an unexpected unparsable file, recall or precision below 98%, a skipped oracle, or a ceiling breach.
 - Each job writes `evaluation.md` to its step summary, then checks that no `codeint-eval-*` scratch folder remains, deletes the scratch root, and fails when one does.
 
 The ceilings hold for every repository, on `ubuntu-24.04` runners.
@@ -89,11 +89,12 @@ The newest `analyzer` that admits Dart 3.0 is 6.4.1; it fails with "Expected an 
   The runner writes them into a scratch folder outside the checkout, and builds the Go and Dart oracles there.
   `dart pub get` uses a `PUB_CACHE` inside that scratch folder, so nothing outlives the run.
 - When a runtime is missing or too old, or an oracle does not build, the language's recall status is `skipped` with the reason.
-- Recall compares each file that the oracle parses with the codeint Language plugin's model of the same file:
+- Oracle comparison compares each file that the oracle parses with the codeint Language plugin's model of the same file:
   functions match by first and last line, decision points count up to the oracle's count per matched function, and static imports match by specifier.
+  Actual counts are tracked alongside expected and matched counts so both recall (`matched / expected`) and precision (`matched / actual`) are measured; precision is `1.0` when both expected and actual are zero, and `0.0` when expected is zero and actual is positive.
   Functions that share a first and last line pair by decision points, highest first, so the order of the two lists never changes the score.
   The report shows each percentage cut off, not rounded, at two decimals, so a value below the bar never shows as the bar.
-- The bar is 98% recall on functions, decision points, and static imports, with no file that the oracle parses and codeint cannot.
+- The bar is 98% recall and 98% precision on functions, decision points, and static imports, with no file that the oracle parses and codeint cannot.
   Files that the oracle cannot parse leave the recall counts and are listed as oracle-unparsable.
   An oracle parses the file bytes, so a file that is valid in its own encoding, such as a Python file with a `# -*- coding: latin-1 -*-` line, is parsed and then counted as unmeasured when `codeint` cannot read it as UTF-8.
   The Go and Dart parsers accept only UTF-8, so a file in another encoding is oracle-unparsable for them.
@@ -115,7 +116,10 @@ Each function is `[first line, last line, decision points]`.
 ## Audit sample and verdicts
 
 - The runner samples up to `--audit-sample-size` Findings in each of three categories: Source sets, Flagged lines, and Orphan files.
-- The seed comes from the sorted pinned commits, so the same corpus always yields the same sample.
+- Each candidate records its Language plugin and repository identity so drawing stratifies round-robin across participating languages and repositories instead of drawing from one flat pool.
+  The seed comes from the sorted pinned commits, so the same corpus always yields the same sample.
+  When more than one repository contributes to a category, each repository is capped at `min(ceil(size / unique_repositories), 5)` items (with `MAX_ITEMS_PER_REPOSITORY = 5`) so one large repository cannot dominate the sample.
+  Single-repository runs draw up to `--audit-sample-size` items without the multi-repository cap.
 - Source set items use the Language plugin's Source set with the core Generated and Vendored rules; Framework profile paths are not applied.
 - The audit sample is a list of items for a reviewer to judge, not a verdict.
   The committed verdicts in [../docs/evaluation-audit.json](../docs/evaluation-audit.json) come from an agent review, so the report labels the rates agent-reviewed.
@@ -126,6 +130,8 @@ Each function is `[first line, last line, decision points]`.
 ```
 
 - Each `verdict` is `correct` or `false_positive`.
+  Verdict ingestion rejects duplicate `(category, item)` keys and any verdict whose `note` is empty or has fewer than 12 non-whitespace characters.
+  It also rejects mass-duplicated boilerplate notes within a category (case- and whitespace-normalized): more than 4 identical notes, 3 or more identical notes exceeding 25% of a category with at least 3 verdicts, or fewer than 75% distinct notes in a category with at least 4 verdicts.
   The report counts, per category, the sampled items, the reviewed items, the false positives, and the rate over the reviewed items.
   A verdict whose item is no longer in the sample is ignored, and a sampled item without a verdict counts as not reviewed.
 

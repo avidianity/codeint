@@ -26,6 +26,9 @@ impl Configuration {
                 if is_production_only_outside_production(metric, entry.source_set) {
                     return Err(cli_production_only_budget_error(entry.source_set, metric));
                 }
+                if metric == Metric::FileSize && self.file_size.max_source_lines.is_none() {
+                    return Err(ConfigurationFileError::CliFileSizeBudgetWithoutLimit);
+                }
                 if metric.scope().applies_to_source_set(entry.source_set) {
                     continue;
                 }
@@ -61,7 +64,39 @@ impl Configuration {
             self.config_file,
             &self.regression_limits,
             external_metric_keys,
-        )
+        )?;
+        self.validate_file_size_gates_have_a_limit()
+    }
+
+    fn validate_file_size_gates_have_a_limit(&self) -> Result<(), ConfigurationFileError> {
+        if self.file_size.max_source_lines.is_some() {
+            return Ok(());
+        }
+        let file_size = Metric::FileSize.key();
+        let budget_key = [
+            ("budgets", &self.budgets),
+            ("new_file_budgets", &self.new_file_budgets),
+        ]
+        .into_iter()
+        .find(|(_, budgets)| {
+            budgets
+                .budget_for_key(SourceSet::Production, file_size)
+                .is_some()
+        })
+        .map(|(section, _)| budget_key_path(section, SourceSet::Production, file_size));
+        let regression_key = || {
+            self.regression_limits
+                .metric_keys()
+                .find(|(_, metric_key)| *metric_key == file_size)
+                .map(|(source_set, _)| regression_limit_key_path(source_set, file_size))
+        };
+        match budget_key.or_else(regression_key) {
+            Some(key) => Err(ConfigurationFileError::FileSizeGateWithoutLimit {
+                file: self.config_file,
+                key,
+            }),
+            None => Ok(()),
+        }
     }
 }
 

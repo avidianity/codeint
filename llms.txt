@@ -1,6 +1,6 @@
 # codeint
 
-> codeint is a command-line tool, local MCP server, and programmatic SDK (JavaScript/TypeScript, Rust, and Dart) that measures Software entropy (Erosion, Cognitive complexity, Test gap, Duplication with Clone families and opt-in near-clones, Verbosity, Import cycles, Import boundaries, Orphan files, and Dependency hygiene) and reports Hazards next to Software entropy across TypeScript/JavaScript (including React JSX/TSX, Vue, and Svelte), Rust, PHP, Dart, Python, Go, SQL (generic SQL plus PostgreSQL, MySQL/MariaDB, SQLite, and DuckDB Dialects), Shell (POSIX sh, Bash, and Zsh), and external WebAssembly Language and Metric plugins.
+> codeint is a command-line tool, local MCP server, and programmatic SDK (JavaScript/TypeScript, Rust, and Dart) that measures Software entropy (Erosion, Cognitive complexity, Test gap, Duplication with Clone families and opt-in near-clones, Verbosity, Import cycles, Import boundaries, Orphan files, opt-in File size, and Dependency hygiene) and reports Hazards next to Software entropy across TypeScript/JavaScript (including React JSX/TSX, Vue, and Svelte), Rust, PHP, Dart, Python, Go, SQL (generic SQL plus PostgreSQL, MySQL/MariaDB, SQLite, and DuckDB Dialects), Shell (POSIX sh, Bash, and Zsh), and external WebAssembly Language and Metric plugins.
 > CLI commands include `check`, `diff`, `ratchet`, `baseline`, `state`, `trend`, `impact`, `trace`, `guard`, `churn`, `coupling`, `report`, `config`, `schema`, `doctor`, `plugin`, `agent`, `mcp`, `init`, and `update`, configured via `codeint.{json,jsonc,toml,yaml,yml}` or `.codeint/config.{json,jsonc,toml,yaml,yml}`, with optional whole-repository ceilings in `.codeint/ratchet.json` and an optional Baseline of existing Findings in `.codeint/baseline.json` that `codeint check` hides (`--ignore-baseline` shows them).
 
 ## Guide
@@ -70,3 +70,4 @@
 - [ADR 0037: Metric version 2 for Duplication and Import boundaries](docs/adr/0037-metric-v2-duplication-and-boundaries.md)
 - [ADR 0038: Client SDK architecture, parity, and Dart client SDK](docs/adr/0038-programmatic-sdks.md)
 - [ADR 0039: Metric version 2 for Test gap](docs/adr/0039-metric-v2-test-gap.md)
+- [ADR 0041: File size Metric](docs/adr/0041-file-size-metric.md)

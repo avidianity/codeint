@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 
 use codeint_model::{Metric, SourceSet};
 use schemars::JsonSchema;
@@ -151,6 +152,11 @@ pub(super) struct ConfigurationFile {
         description = "Settings for Duplication detection, including opt-in shingle-based near-clone detection. Exact Clone groups remain the default when omitted."
     )]
     duplication: DuplicationConfigFile,
+    #[serde(default, skip_serializing_if = "FileSizeConfigFile::is_unset")]
+    #[schemars(
+        description = "Settings for the File size Metric. Codeint measures File size only when max_source_lines is set."
+    )]
+    file_size: FileSizeConfigFile,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(
         description = "Globs of repository-relative paths treated as additional Production entry points for Orphan files detection, combined with manifest-discovered entry points."
@@ -197,6 +203,7 @@ pub(super) struct ConfigurationFileSections {
     pub(super) boundaries: Option<BoundariesFile>,
     pub(super) dependencies: DependenciesFile,
     pub(super) duplication: DuplicationConfigFile,
+    pub(super) file_size: FileSizeConfigFile,
     pub(super) dialects: BTreeMap<String, Vec<DialectEntryFile>>,
     pub(super) hazards: HazardsConfigFile,
     pub(super) framework_profiles: Option<FrameworkProfileRuleFile>,
@@ -255,6 +262,7 @@ impl ConfigurationFile {
             boundaries: self.boundaries,
             dependencies: self.dependencies,
             duplication: self.duplication,
+            file_size: self.file_size,
             dialects: self.dialects,
             hazards: self.hazards,
             framework_profiles: self.framework_profiles,
@@ -301,6 +309,28 @@ impl ConfigurationFile {
 
     pub(super) fn coverage_reports(&self) -> &[String] {
         &self.coverage_reports
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct FileSizeConfigFile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "u32",
+        range(min = 1, max = 1000000),
+        description = "The File size limit: the most source lines one Production file may hold before its further lines count toward File size, from 1 to 1000000. File size is not measured when omitted."
+    )]
+    max_source_lines: Option<NonZeroU32>,
+}
+
+impl FileSizeConfigFile {
+    fn is_unset(&self) -> bool {
+        self.max_source_lines.is_none()
+    }
+
+    pub(super) fn max_source_lines(self) -> Option<NonZeroU32> {
+        self.max_source_lines
     }
 }
 
@@ -429,6 +459,9 @@ pub(super) struct RegressionLimitsFile {
     #[schemars(description = "The Regression limit of Orphan files in the Production Source set.")]
     orphan_files: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(description = "The Regression limit of File size in the Production Source set.")]
+    file_size: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(description = "The Regression limit of Hazards in every Source set.")]
     hazards: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
@@ -468,6 +501,11 @@ struct ProductionMetricRegressionLimits {
         description = "The Regression limit of Orphan files. Applies to the Production Source set only."
     )]
     orphan_files: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of File size. Applies to the Production Source set only."
+    )]
+    file_size: RegressionLimitSetting,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
@@ -499,17 +537,22 @@ struct MetricRegressionLimits {
 
 impl ProductionMetricRegressionLimits {
     fn is_unset(&self) -> bool {
-        self.shared.is_unset() && self.orphan_files.is_unset()
+        self.shared.is_unset() && self.orphan_files.is_unset() && self.file_size.is_unset()
     }
 
     fn by_metric(self) -> impl Iterator<Item = (String, RegressionLimitSetting)> {
         let ProductionMetricRegressionLimits {
             shared,
             orphan_files,
+            file_size,
         } = self;
         shared.by_metric().chain(
-            (!orphan_files.is_unset())
-                .then(|| (Metric::OrphanFiles.key().to_owned(), orphan_files)),
+            [
+                (Metric::OrphanFiles.key().to_owned(), orphan_files),
+                (Metric::FileSize.key().to_owned(), file_size),
+            ]
+            .into_iter()
+            .filter(|(_, setting)| !setting.is_unset()),
         )
     }
 }
@@ -585,6 +628,7 @@ impl RegressionLimitsFile {
             import_cycles,
             boundaries,
             orphan_files,
+            file_size,
             hazards,
             unused_dependencies,
             unlisted_dependencies,
@@ -613,6 +657,7 @@ impl RegressionLimitsFile {
                 external,
             },
             orphan_files,
+            file_size,
         }
         .by_metric()
         .chain(dependency_limits)
@@ -741,6 +786,13 @@ struct ProductionMetricBudgets {
         description = "The highest Test gap ratio, from 0 to 1. Applies to the Production Source set only."
     )]
     test_gap: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest File size ratio, from 0 to 1. Applies to the Production Source set only."
+    )]
+    file_size: Option<Budget>,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     external: BTreeMap<String, Budget>,
 }
@@ -843,6 +895,11 @@ fn source_set_budget_entries(
                 .test_gap
                 .map(|ratio| (Metric::TestGap.key().to_owned(), ratio)),
         )
+        .chain(
+            production
+                .file_size
+                .map(|ratio| (Metric::FileSize.key().to_owned(), ratio)),
+        )
         .chain(production.external)
         .map(|(metric, ratio)| (SourceSet::Production, metric, ratio));
     let other_entries = [
@@ -943,6 +1000,7 @@ impl ProductionMetricBudgets {
         self.common.is_unset()
             && self.orphan_files.is_none()
             && self.test_gap.is_none()
+            && self.file_size.is_none()
             && self.external.is_empty()
     }
 
@@ -953,6 +1011,7 @@ impl ProductionMetricBudgets {
         match Metric::from_key(metric) {
             Some(Metric::OrphanFiles) => self.orphan_files = Some(budget),
             Some(Metric::TestGap) => self.test_gap = Some(budget),
+            Some(Metric::FileSize) => self.file_size = Some(budget),
             _ => {
                 self.external.insert(metric.to_owned(), budget);
             }

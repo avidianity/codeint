@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use codeint_config::{
     Baseline, Boundaries as BoundariesConfig, Budgets, DependenciesConfig, DuplicationConfig,
-    FindingsShown, MeasuredBaselineMetric, MeasuredRatchetMetric, Ratchet, RatchetVersionMismatch,
-    ReportFormat,
+    FileSizeConfig, FindingsShown, MeasuredBaselineMetric, MeasuredRatchetMetric, Ratchet,
+    RatchetVersionMismatch, ReportFormat,
 };
 use codeint_metrics::{DependencyHygiene, Duplication, OrphanFiles};
 use codeint_model::{
@@ -163,8 +163,8 @@ pub(crate) use dependencies::{ImportedDependencyRow, UnusedDependencyRow};
 pub(crate) use findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
-    ImportCycleFinding, OrphanFileRow, SkippedEntry, TestGapFindingRow, UnresolvedImportRow,
-    clustered_clone_group_ids, unlisted_clone_family_group_ids,
+    ImportCycleFinding, OrphanFileRow, OversizedFileRow, SkippedEntry, TestGapFindingRow,
+    UnresolvedImportRow, clustered_clone_group_ids, unlisted_clone_family_group_ids,
 };
 pub(crate) use render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,
@@ -362,6 +362,7 @@ pub struct ReportOptions<'a> {
     pub dependency_hygiene: Option<&'a DependencyHygiene>,
     pub dependency_hygiene_by_language: Option<&'a BTreeMap<String, DependencyHygiene>>,
     pub duplication: DuplicationConfig,
+    pub file_size: FileSizeConfig,
     pub orphan_files: Option<&'a OrphanFiles>,
     pub orphan_files_by_language: Option<&'a BTreeMap<String, OrphanFiles>>,
     pub ownership: OwnershipOptions<'a>,
@@ -382,6 +383,7 @@ impl<'a> ReportOptions<'a> {
             dependency_hygiene: None,
             dependency_hygiene_by_language: None,
             duplication: DuplicationConfig::default(),
+            file_size: FileSizeConfig::default(),
             orphan_files: None,
             orphan_files_by_language: None,
             ownership: OwnershipOptions::default(),
@@ -475,6 +477,7 @@ impl Report {
             metric_plugins: options.metric_plugins,
             boundaries: options.boundaries,
             duplication: options.duplication,
+            file_size: options.file_size,
             orphan_files: options.orphan_files,
             ownership: options.ownership,
             has_imports: top_has_imports,

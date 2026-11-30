@@ -6,6 +6,7 @@ mod coverage;
 mod dependencies;
 mod duplication;
 mod erosion;
+mod file_size;
 mod finding_id;
 mod hazards;
 mod impact;
@@ -38,6 +39,7 @@ pub use duplication::{
     MinimumDistinctTokens, NearCloneConfig,
 };
 pub use erosion::{ErodedFunction, Erosion, FunctionMasses};
+pub use file_size::{FileSize, OversizedFile};
 pub use finding_id::{FindingContext, FindingId};
 pub use hazards::{HAZARDS_METRIC_KEY, HazardLineFinding, HazardLines, Hazards};
 pub use impact::{ImpactAnalysis, ImpactDependent, ImpactError, ImpactSummary, ImpactTarget};

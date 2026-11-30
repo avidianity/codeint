@@ -1,6 +1,6 @@
 # codeint
 
-codeint measures the Software entropy of a codebase (Erosion, Cognitive complexity, Test gap, Duplication, Verbosity, Import cycles, Import boundaries, Orphan files, and Dependency hygiene) and reports Hazards next to Software entropy, in any language that has a Language plugin.
+codeint measures the Software entropy of a codebase (Erosion, Cognitive complexity, Test gap, Duplication, Verbosity, Import cycles, Import boundaries, Orphan files, File size, and Dependency hygiene) and reports Hazards next to Software entropy, in any language that has a Language plugin.
 It is for developers whose code is increasingly written by coding agents, so they see Software entropy grow before it compounds.
 Built-in Language plugins cover TypeScript/JavaScript/Vue/Svelte, Rust, PHP, Dart, Python, Go, SQL, and Shell.
 
@@ -91,6 +91,19 @@ _Avoid_: dead file, unused file
 The set of three independent Metrics comparing package manifests against imported external packages: unused dependencies, unlisted dependencies, and dev dependencies imported in Production.
 _Avoid_: package audit, dependency audit
 
+**File size**:
+The share of Production source lines that lie beyond the File size limit in their file.
+A file adds its source lines above the File size limit; a file at or below the limit adds nothing.
+_Avoid_: file length, line count, bloat
+
+**File size limit**:
+The most source lines one file may hold before its further lines count toward File size, set by the user.
+_Avoid_: max lines, line budget, file threshold
+
+**Oversized file**:
+A Production source file that holds more source lines than the File size limit.
+_Avoid_: large file, big file, god file
+
 **Unresolved import**:
 A runtime import that the Language plugin could not match to a repository file or classify as external.
 _Avoid_: broken import, missing import
@@ -100,7 +113,7 @@ A package declared by a repository workspace or by a module manifest such as `go
 _Avoid_: subpackage, member package, workspace member
 
 **Finding**:
-One located piece of evidence behind a Metric value, such as an eroded function, an untested function, a Clone group, a Flagged line, a Hazard line, or an Import cycle.
+One located piece of evidence behind a Metric value, such as an eroded function, an untested function, an Oversized file, a Clone group, a Flagged line, a Hazard line, or an Import cycle.
 _Avoid_: issue, violation, warning, hotspot
 
 **Reference range**:
@@ -171,6 +184,7 @@ _Avoid_: analyzer, detector, rule
 - **Verbosity** counts **Flagged lines** only and is independent of **Duplication**.
 - **Test gap** reads test execution from a **Coverage report**; codeint never runs tests.
 - **Test gap** covers the Production **Source set** only.
+- **File size** covers the Production **Source set** only, and codeint measures it only when the user sets a **File size limit**.
 - A **Language plugin** may report **Hazard lines**; **Hazards** counts them without knowing the language.
 - A **Metric** may have one or more **Reference ranges**, each for one language family.
 - Everything that differs between languages belongs to a **Language plugin**: decision points, imports, workspaces, **Source set** rules, **Flagged line** rules, and **Hazard line** rules.

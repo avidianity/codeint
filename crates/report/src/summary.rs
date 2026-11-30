@@ -2,12 +2,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use codeint_config::{
     Baseline, Boundaries as BoundariesConfig, BoundaryDirective, BoundaryRuleDecision,
-    DuplicationConfig, FindingsShown,
+    DuplicationConfig, FileSizeConfig, FindingsShown,
 };
 use codeint_metrics::{
     Boundaries, BoundaryEdgeCheck, BoundaryPolicy, CognitiveComplexity, DependencyHygiene,
-    Duplication, Erosion, Hazards, ImportCycles, MinimumCloneTokens, MinimumDistinctTokens,
-    NearCloneConfig, OrphanFiles, TestGap, Verbosity,
+    Duplication, Erosion, FileSize, Hazards, ImportCycles, MinimumCloneTokens,
+    MinimumDistinctTokens, NearCloneConfig, OrphanFiles, TestGap, Verbosity,
 };
 use codeint_model::{
     CodeModel, Metric, MetricPlugin, MetricPluginError, Package, RepoPath, SourceSet,
@@ -27,12 +27,12 @@ use crate::render::{
 use crate::sections::{
     BoundariesSection, CognitiveComplexityTotals, DependenciesSection,
     DevInProductionDependenciesSection, DuplicationSection, ErosionTotals, ExternalMetricSection,
-    HazardsSection, ImportCyclesSection, MeasuredSection, MetricHeader, MetricRatioHeader,
-    MetricSection, NearClonesSummary, OrphanFilesSection, PackageCognitiveComplexity,
-    PackageDuplication, PackageErosion, PackageHazards, PackageImportCycles, PackageSection,
-    PackageTestGap, PackageVerbosity, SourceSetSection, SourceSetSections, TestGapSection,
-    UnlistedDependenciesSection, UnresolvedImportsSection, UnusedDependenciesSection,
-    VerbosityTotals,
+    FileSizeSection, HazardsSection, ImportCyclesSection, MeasuredSection, MetricHeader,
+    MetricRatioHeader, MetricSection, NearClonesSummary, OrphanFilesSection,
+    PackageCognitiveComplexity, PackageDuplication, PackageErosion, PackageFileSize,
+    PackageHazards, PackageImportCycles, PackageSection, PackageTestGap, PackageVerbosity,
+    SourceSetSection, SourceSetSections, TestGapSection, UnlistedDependenciesSection,
+    UnresolvedImportsSection, UnusedDependenciesSection, VerbosityTotals,
 };
 
 struct ConfigBoundaryPolicy<'config>(&'config BoundariesConfig);
@@ -87,6 +87,7 @@ pub(crate) struct SectionOptions<'a> {
     pub(crate) metric_plugins: &'a [&'a dyn MetricPlugin],
     pub(crate) boundaries: Option<&'a BoundariesConfig>,
     pub(crate) duplication: DuplicationConfig,
+    pub(crate) file_size: FileSizeConfig,
     pub(crate) orphan_files: Option<&'a OrphanFiles>,
     pub(crate) ownership: OwnershipOptions<'a>,
     pub(crate) has_imports: bool,
@@ -136,6 +137,7 @@ pub(crate) struct Measured {
     pub(crate) import_cycles: Option<ImportCycles>,
     pub(crate) boundaries: Option<Boundaries>,
     pub(crate) test_gap: Option<TestGap>,
+    pub(crate) file_size: Option<FileSize>,
     pub(crate) hazards: Option<Hazards>,
 }
 
@@ -151,10 +153,19 @@ impl Measured {
         models: SectionModels<'_>,
         boundaries: Option<&BoundariesConfig>,
         duplication_config: DuplicationConfig,
+        file_size_config: FileSizeConfig,
         disabled_hazard_rules: &BTreeSet<String>,
         precomputed_duplication: Option<Duplication>,
     ) -> Measured {
         let model = models.model;
+        let file_size = file_size_config
+            .max_source_lines
+            .filter(|_| {
+                Metric::FileSize
+                    .scope()
+                    .applies_to_source_set(model.source_set)
+            })
+            .map(|limit| FileSize::measure(model, limit));
         let near_clones = near_clone_config(duplication_config);
         let (
             duplication,
@@ -228,6 +239,7 @@ impl Measured {
             import_cycles,
             boundaries,
             test_gap,
+            file_size,
             hazards,
         }
     }
@@ -309,6 +321,20 @@ impl TestGapSection {
             untested_function_mass: Decimal::rounded(totals.untested),
             total_function_mass: Decimal::rounded(totals.total),
             measured_functions: totals.measured_functions,
+            findings,
+        }
+    }
+}
+
+impl FileSizeSection {
+    fn new(file_size: &FileSize, view: FindingsView<'_>) -> FileSizeSection {
+        let findings = view.map_baselined(Metric::FileSize.key(), file_size.oversized_files());
+        let header = MetricRatioHeader::new(file_size.ratio(), Metric::FileSize);
+        FileSizeSection {
+            max_source_lines: file_size.max_source_lines().get(),
+            excess_lines: file_size.excess_lines(),
+            source_lines: file_size.source_lines(),
+            header,
             findings,
         }
     }
@@ -490,6 +516,7 @@ impl SourceSetSection {
             },
             boundaries_config,
             options.duplication,
+            options.file_size,
             options.disabled_hazard_rules,
             precomputed_duplication,
         );
@@ -510,6 +537,10 @@ impl SourceSetSection {
             .hazards
             .as_ref()
             .map(|evaluated| HazardsSection::new(evaluated, view));
+        let file_size = measured
+            .file_size
+            .as_ref()
+            .map(|evaluated| FileSizeSection::new(evaluated, view));
         let mut external_metrics = BTreeMap::new();
         let external_model = (!options.metric_plugins.is_empty()).then(|| model.to_code_model());
         for plugin in options.metric_plugins {
@@ -608,6 +639,7 @@ impl SourceSetSection {
             boundaries,
             orphan_files,
             test_gap,
+            file_size,
             hazards,
             external_metrics,
             packages: package_sections(
@@ -667,6 +699,10 @@ fn package_sections<'a>(
         .hazards_model
         .zip(measured.hazards.as_ref())
         .map(|(hazards_model, hazards)| hazards.by_package(hazards_model));
+    let mut file_size = measured
+        .file_size
+        .as_ref()
+        .map(|file_size| file_size.by_package(model));
     measured
         .erosion
         .by_package(model)
@@ -697,6 +733,14 @@ fn package_sections<'a>(
                     hazard_lines: lines.hazard_lines,
                     source_lines: lines.source_lines,
                 })
+            });
+            let package_file_size = file_size.as_mut().map(|by_package| {
+                let lines = by_package.remove(&package).unwrap_or_default();
+                PackageFileSize {
+                    ratio: Decimal::rounded(lines.ratio()),
+                    excess_lines: lines.lines,
+                    source_lines: lines.source_lines,
+                }
             });
             let package_path = package.to_string();
             let package_framework_profiles = framework_profiles_by_package
@@ -729,6 +773,7 @@ fn package_sections<'a>(
                 },
                 import_cycles: package_import_cycles,
                 test_gap: package_test_gap,
+                file_size: package_file_size,
                 hazards: package_hazards,
             }
         })

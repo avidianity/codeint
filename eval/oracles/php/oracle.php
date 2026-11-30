@@ -27,10 +27,11 @@ function textAt(array $tokens, int $index): string
 
 function depthChange(PhpToken $token): int
 {
-    if (in_array($token->text, ['{', '(', '[', '${'], true)) {
-        return 1;
-    }
-    return in_array($token->text, ['}', ')', ']'], true) ? -1 : 0;
+    return match ($token->id) {
+        T_ATTRIBUTE, T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES, ord('{'), ord('('), ord('[') => 1,
+        ord('}'), ord(')'), ord(']') => -1,
+        default => 0,
+    };
 }
 
 function matchingClose(array $tokens, int $open): int
@@ -323,8 +324,13 @@ final class ImportScanner
 
     private function trackBrace(int $index): int
     {
-        $change = depthChange($this->tokens[$index]);
-        $isBrace = in_array($this->tokens[$index]->text, ['{', '}', '${'], true);
+        $token = $this->tokens[$index];
+        $change = depthChange($token);
+        $isBrace = in_array(
+            $token->id,
+            [ord('{'), ord('}'), T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES],
+            true
+        );
         if ($isBrace && $change > 0) {
             $this->braces[] = false;
         }

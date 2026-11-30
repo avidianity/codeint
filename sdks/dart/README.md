@@ -46,6 +46,10 @@ Future<void> main() async {
 `client.trend(const TrendOptions(last: N))` forwards `--commits N` directly to the CLI and throws `CodeintError` for non-positive `last` or when combined with `since`.
 `client.report(input, const ReportOptions(output: path))` resolves relative output paths against `cwd`, reads back the written file, and returns the rendered report text (throwing `CodeintError` if reading fails).
 
+Typed report models cover every built-in Metric.
+File size is typed as `fileSize` on `SourceSetReport`, `PackageSection`, `SourceSetChanges`, and `TrendRow`, and is `null` unless `file_size.max_source_lines` is set in the configuration.
+Each Oversized file Finding carries `path`, `sourceLines`, and `excessLines`.
+
 ## Binary resolution
 
 `ensureBinary()` resolves the native `codeint` binary in four deterministic steps:

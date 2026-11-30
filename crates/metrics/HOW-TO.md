@@ -116,6 +116,30 @@ for finding in verbosity.flagged_lines() {
 - `flagged_lines` lists the Findings, one per line and rule, by path, line, and rule.
 - `by_package(&model)` gives a `LineShare` for every package of `model.workspace`: its verbose lines and its source lines.
 
+## Measure File size
+
+```rust
+use std::num::NonZeroU32;
+use codeint_metrics::FileSize;
+
+let limit = NonZeroU32::new(800).expect("positive File size limit");
+let file_size = FileSize::measure(&model, limit);
+println!("{} of {}", file_size.excess_lines(), file_size.source_lines());
+println!("ratio {}", file_size.ratio());
+for file in file_size.oversized_files() {
+    println!("{} holds {} source lines, {} over the limit", file.path, file.source_lines, file.excess_lines);
+}
+```
+
+- `FileSize::measure` reads only each file's `source_lines` in the `SourceSetModel`; it never knows the source language.
+- A file's excess lines are its source lines minus the File size limit, or 0 at or below the limit.
+- `ratio` is the excess lines divided by the source lines, and 0 when there are no source lines.
+- `oversized_files` lists the Oversized file Findings, largest excess first, then by path.
+- The `FindingId` of an Oversized file hashes the Metric key and the path only, so a growing file keeps its id.
+- `excess_lines_by_file` yields each Oversized file's excess lines by path, for per-file Regressions in `codeint diff`.
+- `by_package(&model)` gives a `LineShare` for every package of `model.workspace`: its excess lines and its source lines.
+- The report crate measures File size only for the Production Source set, and only when `file_size.max_source_lines` is set.
+
 ## Split a Metric by workspace package
 
 ```rust

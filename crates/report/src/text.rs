@@ -6,8 +6,8 @@ use crate::{
     BoundaryFindingRow, BudgetFailure, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, DependenciesSection, ErodedFunctionFinding, ExternalMetricFinding,
     FileDiagnosticEntry, Findings, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
-    ImportedDependencyRow, MeasuredSection, OrphanFileRow, PackageSection, RatchetFailure,
-    ReferenceRangeEntry, Report, ScopeSummaryEntry, SkippedEntry, SourceSetSection,
+    ImportedDependencyRow, MeasuredSection, OrphanFileRow, OversizedFileRow, PackageSection,
+    RatchetFailure, ReferenceRangeEntry, Report, ScopeSummaryEntry, SkippedEntry, SourceSetSection,
     TestGapFindingRow, UnusedDependencyRow,
 };
 
@@ -182,6 +182,13 @@ pub(crate) fn format_boundary_finding(finding: &BoundaryFindingRow) -> String {
 
 pub(crate) fn format_orphan_file(finding: &OrphanFileRow) -> String {
     format!("{}  ({})", finding.path, finding.kind)
+}
+
+pub(crate) fn format_oversized_file(finding: &OversizedFileRow) -> String {
+    format!(
+        "{}  source_lines={}  excess={}",
+        finding.path, finding.source_lines, finding.excess_lines
+    )
 }
 
 pub(crate) fn format_test_gap(finding: &TestGapFindingRow) -> String {
@@ -728,41 +735,25 @@ fn push_optional_source_set_findings(
             format_import_cycle,
         );
     }
-    if let Some(boundaries) = &section.boundaries {
-        push_findings_lines(
-            blocks,
-            &format!("{name} Boundaries findings"),
-            &boundaries.findings,
-            show_all,
-            format_boundary_finding,
-        );
+    macro_rules! push_metric_findings {
+        ($($field:ident: $metric:literal => $format:path),* $(,)?) => {
+            $(if let Some(metric_section) = &section.$field {
+                push_findings_lines(
+                    blocks,
+                    &format!("{name} {} findings", $metric),
+                    &metric_section.findings,
+                    show_all,
+                    $format,
+                );
+            })*
+        };
     }
-    if let Some(orphans) = &section.orphan_files {
-        push_findings_lines(
-            blocks,
-            &format!("{name} Orphan files findings"),
-            &orphans.findings,
-            show_all,
-            format_orphan_file,
-        );
-    }
-    if let Some(test_gap) = &section.test_gap {
-        push_findings_lines(
-            blocks,
-            &format!("{name} Test gap findings"),
-            &test_gap.findings,
-            show_all,
-            format_test_gap,
-        );
-    }
-    if let Some(hazards) = &section.hazards {
-        push_findings_lines(
-            blocks,
-            &format!("{name} Hazards findings"),
-            &hazards.findings,
-            show_all,
-            format_hazard_line,
-        );
+    push_metric_findings! {
+        boundaries: "Boundaries" => format_boundary_finding,
+        orphan_files: "Orphan files" => format_orphan_file,
+        test_gap: "Test gap" => format_test_gap,
+        file_size: "File size" => format_oversized_file,
+        hazards: "Hazards" => format_hazard_line,
     }
     for external in section.external_metrics.values() {
         push_findings_lines(

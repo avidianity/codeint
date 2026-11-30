@@ -1,13 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use codeint_config::{
-    Boundaries as BoundariesConfig, DependenciesConfig, DuplicationConfig, FindingAnchor,
+    Boundaries as BoundariesConfig, DependenciesConfig, DuplicationConfig, FileSizeConfig,
+    FindingAnchor,
 };
 use codeint_metrics::{
     BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, DependencyHygiene,
     DevInProductionDependencyFinding, Duplication, ErodedFunction, FlaggedLineFinding,
     HazardLineFinding, ImportCycle, MinimumCloneTokens, MinimumDistinctTokens, OrphanFileFinding,
-    OrphanFiles, UnlistedDependencyFinding, UnusedDependencyFinding,
+    OrphanFiles, OversizedFile, UnlistedDependencyFinding, UnusedDependencyFinding,
 };
 use codeint_model::{
     CodeModel, MetricPlugin, MetricPluginError, RepoPath, SourceSet, SourceSetModel, SourceSets,
@@ -18,8 +19,8 @@ use crate::baseline::Identified;
 use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
     ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
-    ImportCycleFinding, ImportedDependencyRow, Measured, OrphanFileRow, SectionModels,
-    UnusedDependencyRow, model_has_hazard_rules,
+    ImportCycleFinding, ImportedDependencyRow, Measured, OrphanFileRow, OversizedFileRow,
+    SectionModels, UnusedDependencyRow, model_has_hazard_rules,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -61,6 +62,8 @@ pub(crate) struct SourceSetMeasurement {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) orphan_files: Option<MetricMeasurement<OrphanFileRow>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) file_size: Option<MetricMeasurement<OversizedFileRow>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) hazards: Option<MetricMeasurement<HazardLineRow>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) external_metrics: BTreeMap<String, ExternalMetricCommitMeasurement>,
@@ -72,6 +75,7 @@ pub struct CommitMeasurementOptions<'a> {
     pub boundaries: Option<&'a BoundariesConfig>,
     pub dependencies: Option<&'a DependenciesConfig>,
     pub duplication: DuplicationConfig,
+    pub file_size: FileSizeConfig,
     pub orphan_files: Option<&'a OrphanFiles>,
     pub dependency_hygiene: Option<&'a DependencyHygiene>,
     pub disabled_hazard_rules: Option<&'a BTreeSet<String>>,
@@ -114,22 +118,30 @@ impl SourceSetMeasurement {
             || (!self.clone_families.is_empty()
                 && self.clone_family_body_hashes.len() != self.clone_families.len())
             || self.verbosity.has_missing_body_hashes()
-            || self
-                .import_cycles
+            || self.optional_metrics_missing_body_hashes()
+    }
+
+    fn optional_metrics_missing_body_hashes(&self) -> bool {
+        [
+            self.import_cycles
                 .as_ref()
-                .is_some_and(MetricMeasurement::has_missing_body_hashes)
-            || self
-                .boundaries
+                .map(MetricMeasurement::has_missing_body_hashes),
+            self.boundaries
                 .as_ref()
-                .is_some_and(MetricMeasurement::has_missing_body_hashes)
-            || self
-                .orphan_files
+                .map(MetricMeasurement::has_missing_body_hashes),
+            self.orphan_files
                 .as_ref()
-                .is_some_and(MetricMeasurement::has_missing_body_hashes)
-            || self
-                .hazards
+                .map(MetricMeasurement::has_missing_body_hashes),
+            self.file_size
                 .as_ref()
-                .is_some_and(MetricMeasurement::has_missing_body_hashes)
+                .map(MetricMeasurement::has_missing_body_hashes),
+            self.hazards
+                .as_ref()
+                .map(MetricMeasurement::has_missing_body_hashes),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|missing| missing)
     }
 }
 
@@ -192,6 +204,7 @@ impl_metric_body_hash!(
     FlaggedLineFinding,
     BoundaryFinding,
     OrphanFileFinding,
+    OversizedFile,
     HazardLineFinding,
     UnusedDependencyFinding,
     UnlistedDependencyFinding,
@@ -401,6 +414,7 @@ impl SourceSetMeasurement {
             models,
             boundaries,
             options.duplication,
+            options.file_size,
             disabled_hazard_rules,
             precomputed_duplication,
         );
@@ -426,6 +440,19 @@ impl SourceSetMeasurement {
                     .lines_by_file()
                     .iter()
                     .map(|(path, lines)| (path, lines.hazard_lines as f64)),
+            ))
+        });
+        let file_size = measured.file_size.as_ref().map(|evaluated| {
+            MetricMeasurement::from_items(
+                evaluated.ratio(),
+                evaluated.excess_lines() as f64,
+                evaluated.oversized_files(),
+                OversizedFileRow::from,
+            )
+            .with_file_numerators(map_file_numerators(
+                evaluated
+                    .excess_lines_by_file()
+                    .map(|(path, lines)| (path, lines as f64)),
             ))
         });
         let mut external_metrics = BTreeMap::new();
@@ -548,6 +575,7 @@ impl SourceSetMeasurement {
             }),
             boundaries,
             orphan_files,
+            file_size,
             hazards,
             external_metrics,
         })
