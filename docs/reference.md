@@ -1,6 +1,8 @@
 # codeint reference
 
 This page documents every command, option, exit code, report format, and configuration key of codeint.
+
+See [Feedback budget](./checks/feedback-budget.md) for the checks and warning reports used by codeint's own CI.
 [GLOSSARY.md](../GLOSSARY.md) defines every term on this page.
 For calling codeint from JavaScript, TypeScript, Rust, or Dart, see [docs/programmatic.md](./programmatic.md).
 

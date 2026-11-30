@@ -34,6 +34,7 @@ CI runs the full workspace suite (`cargo test --workspace --locked`) on every pu
 
 Never skip Git hooks.
 All repository checks are documented in [docs/checks/README.md](./docs/checks/README.md).
+See [Feedback budget](./docs/checks/feedback-budget.md) for how CI measures check times and reports warnings.
 
 ## Making a change
 

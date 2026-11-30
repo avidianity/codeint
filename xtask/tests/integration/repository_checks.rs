@@ -114,6 +114,105 @@ fn assert_passes(output: &Output) {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn concurrent_pull_requests_file_one_budget_issue_per_loop() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::{Barrier, Mutex};
+
+    let repository = Repository::new();
+    let workflow = include_str!("../../../.github/workflows/ci.yml");
+    let shared_group = workflow
+        .split_once("\n  budget-report:\n")
+        .is_some_and(|(_, jobs)| {
+            jobs.lines()
+                .take_while(|line| line.is_empty() || line.starts_with("    "))
+                .collect::<Vec<_>>()
+                .windows(3)
+                .any(|lines| {
+                    lines
+                        == [
+                            "    concurrency:",
+                            "      group: feedback-budget-${{ matrix.loop }}",
+                            "      cancel-in-progress: false",
+                        ]
+                })
+        });
+    repository.write("gh", include_str!("../fixtures/budget-gh.sh"));
+    fs::set_permissions(
+        repository.path.join("gh"),
+        fs::Permissions::from_mode(0o700),
+    )
+    .expect("make fake gh executable");
+
+    let job_lock = Mutex::new(());
+    let start = Barrier::new(2);
+    std::thread::scope(|scope| {
+        for filer in ["first", "second"] {
+            let repository = &repository;
+            let job_lock = &job_lock;
+            let start = &start;
+            scope.spawn(move || {
+                start.wait();
+                let _job = shared_group.then(|| job_lock.lock().expect("acquire job group"));
+                let output = Command::new("sh")
+                    .args([
+                        "-c",
+                        "PATH=\"$PWD:$PATH\" exec \"$@\"",
+                        "budget-test",
+                        env!("CARGO_BIN_EXE_xtask"),
+                    ])
+                    .args([
+                        "feedback-budget",
+                        "--loop",
+                        "ci-gate",
+                        "--seconds",
+                        "527",
+                        "--report",
+                    ])
+                    .current_dir(&repository.path)
+                    .env("FILER", filer)
+                    .env("SERIALIZED", if shared_group { "yes" } else { "no" })
+                    .output()
+                    .expect("run Feedback budget report");
+                assert_passes(&output);
+            });
+        }
+    });
+
+    let actions = fs::read_to_string(repository.path.join("actions")).expect("read issue changes");
+    assert_eq!(
+        actions.lines().filter(|action| *action == "create").count(),
+        1
+    );
+    assert_eq!(actions, "create\ncomment 683\n");
+}
+
+#[test]
+fn feedback_budget_exports_only_near_budget_measurements() {
+    let repository = Repository::new();
+    repository.write("step-output", "");
+    let check = |seconds| {
+        repository.xtask(&[
+            "feedback-budget",
+            "--loop",
+            "ci-gate",
+            "--seconds",
+            seconds,
+            "--github-output",
+            "step-output",
+        ])
+    };
+    let read_output =
+        || fs::read_to_string(repository.path.join("step-output")).expect("read step output");
+    assert_passes(&check("479"));
+    assert!(read_output().is_empty());
+    assert_fails_with(&check("601"), "CI gate took 601 seconds");
+    assert!(read_output().is_empty());
+    assert_passes(&check("527.5"));
+    assert_eq!(read_output(), "report_seconds=527.5\n");
+}
+
 #[test]
 fn no_comments_rejects_an_added_comment_and_accepts_a_rename() {
     let repository = Repository::new();

@@ -4,6 +4,9 @@ use std::process::Command;
 
 use crate::config::Settings;
 
+const ISSUE_KEY_PREFIX: &str = "<!-- codeint-feedback-budget:";
+const ISSUE_KEY_SUFFIX: &str = " -->";
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum FeedbackLoop {
     Hook,
@@ -12,15 +15,19 @@ pub(crate) enum FeedbackLoop {
 }
 
 impl FeedbackLoop {
-    pub(crate) fn from_name(name: &str) -> Result<FeedbackLoop, String> {
-        match name {
-            "hook" => Ok(FeedbackLoop::Hook),
-            "relevant" => Ok(FeedbackLoop::Relevant),
-            "ci-gate" => Ok(FeedbackLoop::CiGate),
-            other => Err(format!(
-                "unknown Feedback loop {other}; use hook, relevant, or ci-gate"
-            )),
+    fn name(self) -> &'static str {
+        match self {
+            FeedbackLoop::Hook => "hook",
+            FeedbackLoop::Relevant => "relevant",
+            FeedbackLoop::CiGate => "ci-gate",
         }
+    }
+
+    pub(crate) fn from_name(name: &str) -> Result<FeedbackLoop, String> {
+        [Self::Hook, Self::Relevant, Self::CiGate]
+            .into_iter()
+            .find(|feedback_loop| feedback_loop.name() == name)
+            .ok_or_else(|| format!("unknown Feedback loop {name}; use hook, relevant, or ci-gate"))
     }
 
     pub(crate) fn title(self) -> &'static str {
@@ -109,7 +116,10 @@ pub(crate) fn parse_timestamp(text: &str) -> Option<i64> {
     }
 }
 
-pub(crate) fn ci_gate_seconds(runs_jobs: &[serde_json::Value], excluded_job: &str) -> Option<f64> {
+pub(crate) fn ci_gate_seconds(
+    runs_jobs: &[serde_json::Value],
+    excluded_jobs: &[String],
+) -> Option<f64> {
     let mut start: Option<i64> = None;
     let mut end: Option<i64> = None;
     for response in runs_jobs {
@@ -117,7 +127,11 @@ pub(crate) fn ci_gate_seconds(runs_jobs: &[serde_json::Value], excluded_job: &st
             continue;
         };
         for job in jobs {
-            if job.get("name").and_then(serde_json::Value::as_str) == Some(excluded_job) {
+            if job
+                .get("name")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|name| excluded_jobs.iter().any(|excluded| excluded == name))
+            {
                 continue;
             }
             let started = job
@@ -272,6 +286,13 @@ fn gh(root: &Path, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+fn issue_feedback_loop(issue: &serde_json::Value) -> Option<&str> {
+    issue.get("body")?.as_str()?.lines().find_map(|line| {
+        line.strip_prefix(ISSUE_KEY_PREFIX)?
+            .strip_suffix(ISSUE_KEY_SUFFIX)
+    })
+}
+
 pub(crate) fn report_near_budget(
     root: &Path,
     feedback_loop: FeedbackLoop,
@@ -279,6 +300,7 @@ pub(crate) fn report_near_budget(
     budget: f64,
 ) -> Result<(), String> {
     let title = format!("Feedback budget: {}", feedback_loop.title());
+    let loop_name = feedback_loop.name();
     let body = format!(
         "The {} loop took {seconds:.0} seconds, which is {:.0}% of its Feedback budget of {budget:.0} seconds.\nMake the loop faster before it reaches 100%; see docs/agents/testing.md.",
         feedback_loop.title(),
@@ -287,36 +309,51 @@ pub(crate) fn report_near_budget(
     let open = gh(
         root,
         &[
-            "issue",
-            "list",
-            "--label",
-            "budget",
-            "--state",
-            "open",
-            "--json",
-            "number,title",
+            "api",
+            "--paginate",
+            "--slurp",
+            "repos/{owner}/{repo}/issues?labels=budget&state=open&per_page=100",
         ],
     )?;
-    let open: serde_json::Value = serde_json::from_str(&open)
+    let open: Vec<Vec<serde_json::Value>> = serde_json::from_str(&open)
         .map_err(|error| format!("cannot parse open budget issues: {error}"))?;
-    let existing = open.as_array().and_then(|issues| {
-        issues
-            .iter()
-            .find(|issue| {
-                issue.get("title").and_then(serde_json::Value::as_str) == Some(title.as_str())
+    let mut open_issues = open
+        .iter()
+        .flatten()
+        .filter(|issue| issue.get("pull_request").is_none());
+    let existing = open_issues
+        .clone()
+        .find(|issue| issue_feedback_loop(issue) == Some(loop_name))
+        .or_else(|| {
+            open_issues.find(|issue| {
+                issue_feedback_loop(issue).is_none()
+                    && issue.get("title").and_then(serde_json::Value::as_str)
+                        == Some(title.as_str())
             })
-            .and_then(|issue| issue.get("number").and_then(serde_json::Value::as_u64))
-    });
+        });
     match existing {
-        Some(number) => gh(
-            root,
-            &["issue", "comment", &number.to_string(), "--body", &body],
-        )
-        .map(|_| ()),
+        Some(issue) => {
+            let number = issue
+                .get("number")
+                .and_then(serde_json::Value::as_u64)
+                .ok_or_else(|| format!("open issue for {title} has no issue number"))?;
+            gh(
+                root,
+                &["issue", "comment", &number.to_string(), "--body", &body],
+            )
+            .map(|_| ())
+        }
         None => gh(
             root,
             &[
-                "issue", "create", "--title", &title, "--label", "budget", "--body", &body,
+                "issue",
+                "create",
+                "--title",
+                &title,
+                "--label",
+                "budget",
+                "--body",
+                &format!("{body}\n\n{ISSUE_KEY_PREFIX}{loop_name}{ISSUE_KEY_SUFFIX}"),
             ],
         )
         .map(|_| ()),
