@@ -2170,6 +2170,15 @@ fn codeint_check_refuses_external_metric_plugin_using_built_in_key() {
     );
 }
 
+fn result_entries_beside_compiled_plugin_cache(cache: &Path) -> Vec<PathBuf> {
+    let (folders, files): (Vec<_>, Vec<_>) = fs::read_dir(cache)
+        .expect("read cache dir")
+        .map(|item| item.expect("item").path())
+        .partition(|path| path.is_dir());
+    assert_eq!(folders, [cache.join("plugins-compiled")]);
+    files
+}
+
 fn run_diff_head_json(repo: &Path, cache: &Path) -> Value {
     let out = run_codeint_with_env(
         repo,
@@ -2215,11 +2224,7 @@ fn external_metric_plugin_records_metric_version_in_reports_and_commit_cache_key
         result: Value,
     }
 
-    let (folders, only_file): (Vec<_>, Vec<_>) = fs::read_dir(cache.path())
-        .expect("read cache dir")
-        .map(|item| item.expect("item").path())
-        .partition(|path| path.is_dir());
-    assert_eq!(folders, [cache.path().join("plugins-compiled")]);
+    let only_file = result_entries_beside_compiled_plugin_cache(cache.path());
     assert_eq!(only_file.len(), 1);
     let stored: StoredCache =
         serde_json::from_slice(&fs::read(&only_file[0]).expect("read bytes")).expect("stored");
@@ -2244,15 +2249,10 @@ fn external_metric_plugin_records_metric_version_in_reports_and_commit_cache_key
         fresh["source_sets"]["production"]["long_functions"]["base_ratio"],
         0.5
     );
-    let (seeded_folders, seeded_files): (Vec<_>, Vec<_>) = fs::read_dir(seeded_cache.path())
-        .expect("list")
-        .map(|item| item.expect("item").path())
-        .partition(|path| path.is_dir());
     assert_eq!(
-        seeded_folders,
-        [seeded_cache.path().join("plugins-compiled")]
+        result_entries_beside_compiled_plugin_cache(seeded_cache.path()).len(),
+        2
     );
-    assert_eq!(seeded_files.len(), 2);
 }
 
 fn trap_workspace_repo(plugin_name: &str) -> TempDir {
