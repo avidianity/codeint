@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use super::{affected_packages, affected_test_commands, repeated_flag};
+use super::{affected_packages, affected_test_commands, feedback_loop_seconds, repeated_flag};
 
 fn packages(root: &Path) -> Vec<(String, PathBuf, BTreeSet<String>)> {
     [
@@ -131,4 +131,32 @@ fn affected_tests_skip_doctests_when_no_affected_package_has_a_library() {
             "xtask",
         ])]
     );
+}
+
+fn arguments(items: &[&str]) -> Vec<String> {
+    items.iter().map(|item| (*item).to_string()).collect()
+}
+
+#[test]
+fn the_budget_judges_the_median_of_three_timed_runs() {
+    let runs = arguments(&["--seconds", "109", "--seconds", "75", "--seconds", "79"]);
+    assert_eq!(feedback_loop_seconds(Path::new("/repo"), &runs), Ok(79.0));
+}
+
+#[test]
+fn the_budget_judges_one_timed_run_as_it_is() {
+    let run = arguments(&["--seconds", "12.5"]);
+    assert_eq!(feedback_loop_seconds(Path::new("/repo"), &run), Ok(12.5));
+}
+
+#[test]
+fn the_budget_rejects_an_even_number_of_timed_runs() {
+    let runs = arguments(&["--seconds", "75", "--seconds", "79"]);
+    assert!(feedback_loop_seconds(Path::new("/repo"), &runs).is_err());
+}
+
+#[test]
+fn the_budget_rejects_a_timed_run_that_is_not_a_number() {
+    let runs = arguments(&["--seconds", "75", "--seconds", "slow"]);
+    assert!(feedback_loop_seconds(Path::new("/repo"), &runs).is_err());
 }

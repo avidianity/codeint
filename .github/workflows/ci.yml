@@ -307,12 +307,19 @@ jobs:
           cargo xtask feedback-budget --loop hook --seconds "$seconds" "${report[@]}"
       - name: Relevant tier loop
         run: |
-          start=$(date +%s.%N)
-          cargo xtask affected-tests --base "$BASE"
-          seconds=$(echo "$(date +%s.%N) - $start" | bc)
+          timed_runs=()
+          for run in 1 2 3; do
+            if [ "$run" -gt 1 ]; then
+              cargo clean --locked --workspace
+              cargo build --locked --package xtask
+            fi
+            start=$(date +%s.%N)
+            cargo xtask affected-tests --base "$BASE"
+            timed_runs+=(--seconds "$(echo "$(date +%s.%N) - $start" | bc)")
+          done
           report=()
           if [ "$SAME_REPOSITORY" = true ]; then report=(--report); fi
-          cargo xtask feedback-budget --loop relevant --seconds "$seconds" "${report[@]}"
+          cargo xtask feedback-budget --loop relevant "${timed_runs[@]}" "${report[@]}"
       - name: CI gate loop
         env:
           RUN_ID: ${{ github.run_id }}

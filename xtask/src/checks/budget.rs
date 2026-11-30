@@ -57,6 +57,18 @@ pub(crate) fn verdict(seconds: f64, budget: f64, warn_ratio: f64) -> Verdict {
     }
 }
 
+pub(crate) fn median_of_odd_runs(timed_runs: &[f64]) -> Result<f64, String> {
+    if timed_runs.len().is_multiple_of(2) {
+        return Err(format!(
+            "give an odd number of --seconds values so one median exists, not {}",
+            timed_runs.len()
+        ));
+    }
+    let mut sorted = timed_runs.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    Ok(sorted[sorted.len() / 2])
+}
+
 pub(crate) fn over_budget_message(
     feedback_loop: FeedbackLoop,
     seconds: f64,

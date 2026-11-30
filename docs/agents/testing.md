@@ -65,8 +65,10 @@ Local times are not evidence.
 - Over the budget, the loop fails.
   The change that crosses the budget brings the loop back under it, in the same pull request, even when older growth caused most of the time.
   This failure is Introduced, not Pre-existing.
-- One run over the budget is a failure.
-  Do not rerun to get a pass.
+- CI times the Relevant tier three times and judges the median, because identical work swings between 61 and 109 seconds on the standard runner; see [ADR 0042](../adr/0042-relevant-tier-budget-judges-a-median.md).
+  The Git hook and the CI gate are judged on one run.
+- A judged time over the budget is a failure.
+  Do not rerun the job to get a pass.
 
 ## Default: staying inside the Feedback budget
 
