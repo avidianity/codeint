@@ -74,6 +74,10 @@ cranelift-frontend.opt-level = 1
 regalloc2.opt-level = 1
 wasmtime-internal-cranelift.opt-level = 1
 
+[profile.test.package]
+wasmtime.opt-level = 1
+wasmtime-environ.opt-level = 1
+
 [profile.release]
 strip = true
 lto = "thin"
