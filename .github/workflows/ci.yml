@@ -134,8 +134,28 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           prefix-key: v0-rust-${{ hashFiles('Cargo.toml') }}
-      - run: cargo test --locked --package codeint-cli --test integration check::repository_root
-      - run: 'cargo test --locked --package codeint-cli --test integration install_windows::'
+      - run: cargo test --locked --package codeint --test integration check::repository_root
+      - run: 'cargo test --locked --package codeint --test integration install_windows::'
+
+  packaging:
+    name: packaging
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Install lld
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lld
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          prefix-key: v0-rust-${{ hashFiles('Cargo.toml') }}
+          shared-key: "ubuntu-rust-packaging"
+      - run: bash scripts/publish-crates.sh --dry-run
 
   performance:
     name: performance
@@ -265,7 +285,7 @@ jobs:
   budget:
     name: budget
     if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true' }}
-    needs: [changes, rust, windows, performance, sdks, repository, risk-tier]
+    needs: [changes, rust, windows, packaging, performance, sdks, repository, risk-tier]
     runs-on: ubuntu-24.04
     permissions:
       actions: read

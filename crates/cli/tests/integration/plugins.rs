@@ -2122,7 +2122,7 @@ fn external_wasm_language_plugin_with_hazard_rules_populates_hazards_metric() {
 
 #[test]
 fn every_built_in_metric_and_source_set_key_from_schema_is_rejected_for_external_plugins() {
-    let schema = serde_json::to_value(codeint_cli::schema()).expect("serialize schema");
+    let schema = serde_json::to_value(codeint::schema()).expect("serialize schema");
     for metric in schema["metrics"].as_array().expect("schema metrics") {
         let key = metric["key"].as_str().expect("metric key");
         let error = codeint_plugin_host::validate_metric_key("external-probe", key)

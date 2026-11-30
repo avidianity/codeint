@@ -35,7 +35,7 @@ docs/verification/verify.sh assert "$RUN_DIR" state
 The CLI integration suite also exercises every state-check edge case:
 
 ```sh
-cargo test --locked -p codeint-cli --test integration state_check::
+cargo test --locked -p codeint --test integration state_check::
 ```
 
 ## Evidence and Cleanup

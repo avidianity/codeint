@@ -1,11 +1,11 @@
-# How to use and extend `codeint-cli`
+# How to use and extend `codeint`
 
 ## Call the library or CLI entry point
 
 ```rust
 use std::path::Path;
 
-use codeint_cli::{CheckOptions, ReportFormat, check};
+use codeint::{CheckOptions, ReportFormat, check};
 
 let outcome = check(Path::new("."), &CheckOptions::default())?;
 let rendered = outcome.report.render(ReportFormat::Toon)?;
@@ -16,7 +16,7 @@ if !outcome.passed {
 }
 ```
 
-- `crates/cli` (`codeint-cli`) is both the binary entry point (`src/main.rs` calls `codeint_cli::run_cli()`) and the Rust library crate backing programmatic callers ([ADR 0038](../../docs/adr/0038-programmatic-sdks.md)).
+- `crates/cli` (`codeint`) is both the binary entry point (`src/main.rs` calls `codeint::run_cli()`) and the Rust library crate backing programmatic callers ([ADR 0038](../../docs/adr/0038-programmatic-sdks.md)).
 - User-facing CLI flags, exit codes, and configuration keys live in [docs/reference.md](../../docs/reference.md).
 - `run_cli` returns exit code `0` on pass, `1` when any Budget, Ratchet, Regression, `state check` violation, `doctor` blocking error, or `plugin test` check fails, and `2` on operational errors.
 - Library entry points in `src/lib.rs` (`check`, `diff`, `trend`, `impact`, `trace`, `init`, `guard`, `state_check`, `schema`, `resolved_config`, `doctor`, `agent_status`, `agent_install`, `churn`, `coupling`, `ratchet_update`, `baseline_update`, `rerender_report`, `plugin_test`) return `Result<_, CodeintError>` (except `schema`), where `CodeintError` pairs `message()` with an actionable `remedy()`.

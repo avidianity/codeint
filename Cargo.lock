@@ -297,7 +297,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "codeint-cli"
+name = "codeint"
 version = "0.10.1"
 dependencies = [
  "codeint-config",

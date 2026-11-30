@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 
 use self::git_helpers::{commit_all, run_git as git, write_repo_file as write_file};
-use codeint_cli::{
+use codeint::{
     DiffOptions, ReportFormat, ReportRenderFormat, StateCheckOptions, StateCheckViolation, diff,
     state_check,
 };

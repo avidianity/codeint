@@ -1,9 +1,15 @@
 [package]
 name = "codeint-git"
+description = "Git repository inspection, history, and caching for codeint"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = true
+include = ["src/**", "Cargo.toml"]
 
 [dependencies]
 codeint-model = { workspace = true }

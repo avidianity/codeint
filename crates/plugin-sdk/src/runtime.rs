@@ -13,7 +13,7 @@ pub mod __bindings {
     pub mod language {
         wit_bindgen::generate!({
             world: "language-plugin",
-            path: "../../wit",
+            path: "wit",
             pub_export_macro: true,
             export_macro_name: "__export_language_world",
             default_bindings_module: "codeint_plugin_sdk::__bindings::language",
@@ -26,7 +26,7 @@ pub mod __bindings {
     pub mod metric {
         wit_bindgen::generate!({
             world: "metric-plugin",
-            path: "../../wit",
+            path: "wit",
             pub_export_macro: true,
             export_macro_name: "__export_metric_world",
             default_bindings_module: "codeint_plugin_sdk::__bindings::metric",

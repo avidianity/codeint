@@ -46,7 +46,7 @@ codeint diff main
 - `illustration`: a sample the test does not run.
 
 Never write expected output by hand.
-Leave an output block empty and run `cargo test --package codeint-cli --test integration reference::`; the test writes what codeint prints and fails, so review the diff and run it again.
+Leave an output block empty and run `cargo test --package codeint --test integration reference::`; the test writes what codeint prints and fails, so review the diff and run it again.
 The examples run in the sample repository that `crates/cli/tests/integration/reference/fixture.rs` builds; the reference shows its root as `/home/me/shop`.
 
 ## Mandatory: HOW-TO pages
