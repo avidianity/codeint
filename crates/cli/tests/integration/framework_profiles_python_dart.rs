@@ -9,14 +9,9 @@ struct FixtureRepo {
 
 impl FixtureRepo {
     fn new(entries: &[(&str, &str)]) -> Self {
-        let repo = Self {
-            dir: tempfile::tempdir().unwrap(),
-        };
-        for &(rel, body) in entries {
-            repo.write_file(rel, body);
+        Self {
+            dir: crate::common::uncommitted_git_repo(entries),
         }
-        crate::common::init_main(repo.dir.path());
-        repo
     }
 
     fn write_under(&self, prefix: &str, entries: &[(&str, &str)]) {

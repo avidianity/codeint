@@ -22,12 +22,10 @@ struct Fixture {
 
 impl Fixture {
     fn on_main() -> Fixture {
-        let fixture = Fixture {
-            folder: tempfile::tempdir().expect("create a temporary folder"),
+        Fixture {
+            folder: crate::common::uncommitted_git_repo(&[]),
             result_cache: tempfile::tempdir().expect("create a temporary result cache folder"),
-        };
-        crate::common::init_main(fixture.root());
-        fixture
+        }
     }
 
     fn with_an_eroded_file_removed_since_main() -> Fixture {

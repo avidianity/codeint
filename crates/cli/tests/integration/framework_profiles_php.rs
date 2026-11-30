@@ -10,14 +10,9 @@ struct PhpFixture {
 
 impl PhpFixture {
     fn create(files: &[(&str, &str)]) -> Self {
-        let fixture = Self {
-            temp: tempfile::tempdir().expect("tempdir"),
-        };
-        for &(rel, body) in files {
-            fixture.write_file(rel, body);
+        Self {
+            temp: crate::common::uncommitted_git_repo(files),
         }
-        crate::common::init_main(fixture.temp.path());
-        fixture
     }
 
     fn write_file(&self, rel: &str, body: &str) {

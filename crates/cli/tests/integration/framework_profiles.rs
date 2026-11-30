@@ -1,3 +1,4 @@
+use crate::common::uncommitted_git_repo as init_repo;
 use crate::wasm_fixtures;
 
 use std::fs;
@@ -40,17 +41,6 @@ fn run_json(dir: &Path, args: &[&str]) -> Value {
     let out = run_codeint(dir, &cli_args);
     assert!(out.status.success());
     serde_json::from_slice(&out.stdout).expect("json")
-}
-
-fn init_repo(files: &[(&str, &str)]) -> TempDir {
-    let dir = tempfile::tempdir().expect("tempdir");
-    for (rel, body) in files {
-        let full = dir.path().join(rel);
-        fs::create_dir_all(full.parent().expect("parent")).expect("mkdir");
-        fs::write(full, body).expect("write");
-    }
-    crate::common::init_main(dir.path());
-    dir
 }
 
 fn init_sample_mini_repo(extra_config: Value, files: &[(&str, &str)]) -> (TempDir, Value) {

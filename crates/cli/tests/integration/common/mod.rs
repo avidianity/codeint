@@ -114,6 +114,13 @@ pub(crate) fn write_repo_files(root: &Path, files: &[(&str, &str)]) {
     }
 }
 
+pub(crate) fn uncommitted_git_repo(files: &[(&str, &str)]) -> TempDir {
+    let dir = tempfile::tempdir().expect("create fixture directory");
+    init_main(dir.path());
+    write_repo_files(dir.path(), files);
+    dir
+}
+
 fn codeint_binary() -> &'static Path {
     Path::new(env!("CARGO_BIN_EXE_codeint"))
 }
