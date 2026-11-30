@@ -129,7 +129,7 @@ jobs:
         with:
           prefix-key: v0-rust-${{ hashFiles('Cargo.toml') }}
       - run: cargo test --locked --package codeint-cli --test integration check::repository_root
-      - run: cargo test --locked --package codeint-cli --test integration install_windows::
+      - run: 'cargo test --locked --package codeint-cli --test integration install_windows::'
 
   performance:
     name: performance
