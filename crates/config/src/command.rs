@@ -35,6 +35,7 @@ pub struct PluginHostConfig {
     pub ca_cert: Option<PathBuf>,
     pub download_timeout_seconds: u64,
     pub max_download_bytes: u64,
+    pub compiled_plugin_cache: Option<PathBuf>,
 }
 
 impl Default for PluginHostConfig {
@@ -44,6 +45,7 @@ impl Default for PluginHostConfig {
             ca_cert: None,
             download_timeout_seconds: DEFAULT_PLUGIN_DOWNLOAD_TIMEOUT_SECONDS,
             max_download_bytes: DEFAULT_PLUGIN_MAX_DOWNLOAD_BYTES,
+            compiled_plugin_cache: None,
         }
     }
 }

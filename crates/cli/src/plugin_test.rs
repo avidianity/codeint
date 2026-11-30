@@ -39,7 +39,7 @@ pub(crate) fn plugin_test(
         .map(PathBuf::as_path)
         .map(read_source)
         .collect::<Result<Vec<_>, _>>()?;
-    let mut conformance = run_conformance(kind, path, limits, &sources)?;
+    let mut conformance = run_conformance(kind, path, limits, None, &sources)?;
     if let Some(probe) = conformance.end_to_end.take() {
         let outcome = end_to_end(path, kind, limits, &probe)?;
         match conformance

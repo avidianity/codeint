@@ -597,6 +597,7 @@ fn plugin_host_config_of_this_process(
         ca_cert,
         download_timeout_seconds: DEFAULT_PLUGIN_DOWNLOAD_TIMEOUT_SECONDS,
         max_download_bytes,
+        compiled_plugin_cache: None,
     })
 }
 

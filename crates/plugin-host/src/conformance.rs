@@ -13,7 +13,9 @@ use codeint_model::{
     validate_hazard_lines, validate_manifest_analysis, validate_scope_analysis,
 };
 
-use crate::{PluginHostError, WasmLanguagePlugin, WasmMetricPlugin, verify_plugin_component};
+use crate::{
+    PluginHostError, WasmLanguagePlugin, WasmMetricPlugin, verify_plugin_component_compiled_in,
+};
 
 #[cfg(test)]
 mod tests;
@@ -221,6 +223,7 @@ pub fn run_conformance(
     kind: PluginKind,
     path: &Path,
     limits: PluginLimits,
+    compiled_plugin_cache: Option<&Path>,
     sources: &[ConformanceSource],
 ) -> Result<ConformanceReport, PluginHostError> {
     let name = path
@@ -240,11 +243,25 @@ pub fn run_conformance(
     };
     match kind {
         PluginKind::Language => {
-            run_language(&mut report, name, path, &bytes, limits, sources);
+            let load = ConformanceLoad {
+                name,
+                path,
+                bytes: &bytes,
+                limits,
+                compiled_plugin_cache,
+            };
+            run_language(&mut report, load, sources);
             report.finalize(&LANGUAGE_CHECKS);
         }
         PluginKind::Metric => {
-            run_metric(&mut report, name, path, &bytes, limits);
+            let load = ConformanceLoad {
+                name,
+                path,
+                bytes: &bytes,
+                limits,
+                compiled_plugin_cache,
+            };
+            run_metric(&mut report, load);
             report.finalize(&METRIC_CHECKS);
         }
     }
@@ -385,16 +402,47 @@ fn record_load_failure(report: &mut ConformanceReport, error: &PluginHostError, 
     }
 }
 
+struct ConformanceLoad<'a> {
+    name: String,
+    path: &'a Path,
+    bytes: &'a [u8],
+    limits: PluginLimits,
+    compiled_plugin_cache: Option<&'a Path>,
+}
+
+impl ConformanceLoad<'_> {
+    fn verify_and_load<Plugin>(
+        &self,
+        kind: PluginKind,
+        from_verified_bytes: crate::FromVerifiedBytes<Plugin>,
+    ) -> Result<Plugin, PluginHostError> {
+        verify_plugin_component_compiled_in(
+            &self.name,
+            self.path,
+            kind,
+            self.bytes,
+            self.compiled_plugin_cache,
+        )?;
+        from_verified_bytes(
+            self.name.clone(),
+            self.path,
+            self.bytes,
+            self.limits,
+            self.compiled_plugin_cache,
+        )
+    }
+}
+
 fn run_language(
     report: &mut ConformanceReport,
-    name: String,
-    path: &Path,
-    bytes: &[u8],
-    limits: PluginLimits,
+    load: ConformanceLoad<'_>,
     sources: &[ConformanceSource],
 ) {
-    let loaded = verify_plugin_component(&name, path, PluginKind::Language, bytes)
-        .and_then(|()| WasmLanguagePlugin::from_verified_bytes(name.clone(), path, bytes, limits));
+    let loaded = load.verify_and_load(
+        PluginKind::Language,
+        WasmLanguagePlugin::from_verified_bytes,
+    );
+    let ConformanceLoad { name, limits, .. } = load;
     let Some(plugin) = finish_load(report, PluginKind::Language, loaded, &LANGUAGE_CHECKS) else {
         return;
     };
@@ -1672,15 +1720,9 @@ fn scope_analysis_problem(
     .map(|error| error.to_string())
 }
 
-fn run_metric(
-    report: &mut ConformanceReport,
-    name: String,
-    path: &Path,
-    bytes: &[u8],
-    limits: PluginLimits,
-) {
-    let loaded = verify_plugin_component(&name, path, PluginKind::Metric, bytes)
-        .and_then(|()| WasmMetricPlugin::from_verified_bytes(name.clone(), path, bytes, limits));
+fn run_metric(report: &mut ConformanceReport, load: ConformanceLoad<'_>) {
+    let loaded = load.verify_and_load(PluginKind::Metric, WasmMetricPlugin::from_verified_bytes);
+    let ConformanceLoad { limits, .. } = load;
     let Some(plugin) = finish_load(report, PluginKind::Metric, loaded, &METRIC_CHECKS) else {
         return;
     };
