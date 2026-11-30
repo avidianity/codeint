@@ -1,0 +1,22 @@
+name: Restore the Rust cache
+description: Restore Swatinem/rust-cache under a prefix that rolls when the root Cargo.toml changes in anything but its version strings.
+inputs:
+  shared-key:
+    description: Optional shared-key for Swatinem/rust-cache.
+    required: false
+    default: ""
+  key:
+    description: Optional extra key for Swatinem/rust-cache.
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - id: prefix
+      shell: bash
+      run: echo "hash=$(tr -d '\r' < Cargo.toml | sed -E 's/version = "[^"]*"/version = ""/g' | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      with:
+        prefix-key: v0-rust-${{ steps.prefix.outputs.hash }}
+        shared-key: ${{ inputs.shared-key }}
+        key: ${{ inputs.key }}

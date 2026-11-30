@@ -97,9 +97,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y lld
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - uses: ./.github/actions/rust-cache
         with:
-          prefix-key: v0-rust-${{ hashFiles('Cargo.toml') }}
           shared-key: "ubuntu-rust-workspace-tests"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
@@ -131,9 +130,7 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        with:
-          prefix-key: v0-rust-${{ hashFiles('Cargo.toml') }}
+      - uses: ./.github/actions/rust-cache
       - run: cargo test --locked --package codeint --test integration check::repository_root
       - run: 'cargo test --locked --package codeint --test integration install_windows::'
 
@@ -151,9 +148,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y lld
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - uses: ./.github/actions/rust-cache
         with:
-          prefix-key: v0-rust-${{ hashFiles('Cargo.toml') }}
           shared-key: "ubuntu-rust-packaging"
       - run: bash scripts/publish-crates.sh --dry-run
 
@@ -164,9 +160,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        with:
-          prefix-key: v0-rust-${{ hashFiles('Cargo.toml') }}
+      - uses: ./.github/actions/rust-cache
       - run: cargo build --release --locked --bin codeint
       - run: cargo xtask perf-check
 
@@ -258,9 +252,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        with:
-          prefix-key: v0-rust-${{ hashFiles('Cargo.toml') }}
+      - uses: ./.github/actions/rust-cache
       - id: tier
         env:
           BASE_REF: ${{ github.base_ref }}
