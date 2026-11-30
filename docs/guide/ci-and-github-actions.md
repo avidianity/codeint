@@ -32,7 +32,7 @@ jobs:
 | ----- | ------- | ----------- |
 | `base-ref` | `origin/<github.base_ref>` | Base Git ref to diff against. |
 | `path` | `.` | Folder inside the Git repository to run codeint from; codeint measures that whole repository. |
-| `version` | `latest` | Release tag (for example `v0.10.0`) or `latest`. Pinned tags download that tag's installer, checksums, and archive via `CODEINT_VERSION` and verify `codeint --version` matches the tag. |
+| `version` | `latest` | Release tag (for example `v0.10.1`) or `latest`. Pinned tags download that tag's installer, checksums, and archive via `CODEINT_VERSION` and verify `codeint --version` matches the tag. |
 | `comment` | `true` | Post or update one sticky pull-request summary comment. |
 | `upload-sarif` | `false` | Upload `codeint.sarif` to GitHub code scanning (requires `security-events: write`). Unexpected SARIF pass exit codes always fail the Action. |
 | `check-run` | `false` | Publish a GitHub Checks API check run with inline annotations on changed lines (requires `checks: write`; needs no code scanning or GitHub Advanced Security). Skips cleanly on pull requests from forks. |
