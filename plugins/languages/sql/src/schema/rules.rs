@@ -135,7 +135,7 @@ impl SchemaCheckExtractor<'_> {
 
     fn visit_insert(&mut self, insert: &Insert) {
         if let TableObject::TableName(table_name) = &insert.table
-            && let Some((table_schema, name)) = split_object_name(table_name)
+            && let Some((table_schema, name)) = split_object_name(table_name, self.dialect)
         {
             for col_obj in &insert.columns {
                 self.record_target_column(&table_schema, &name, col_obj);
@@ -149,7 +149,7 @@ impl SchemaCheckExtractor<'_> {
     fn visit_update(&mut self, update: &Update) {
         let empty = BTreeSet::new();
         let mut bindings = Vec::new();
-        collect_table_with_joins_bindings(&update.table, &empty, &mut bindings);
+        collect_table_with_joins_bindings(&update.table, &empty, self.dialect, &mut bindings);
         if let Some(from) = &update.from {
             let from_tables = match from {
                 UpdateTableFromKind::BeforeSet(tables) | UpdateTableFromKind::AfterSet(tables) => {
@@ -157,11 +157,12 @@ impl SchemaCheckExtractor<'_> {
                 }
             };
             for twj in from_tables {
-                collect_table_with_joins_bindings(twj, &empty, &mut bindings);
+                collect_table_with_joins_bindings(twj, &empty, self.dialect, &mut bindings);
             }
         }
         let scope_id = self.alloc_scope(None, bindings);
-        let target_table = extract_single_factor_table(&update.table.relation, &empty);
+        let target_table =
+            extract_single_factor_table(&update.table.relation, &empty, self.dialect);
         self.visit_table_with_joins_subqueries(&update.table, scope_id, &empty);
         self.check_table_with_joins_conditions(&update.table, scope_id, &empty);
 
@@ -191,11 +192,11 @@ impl SchemaCheckExtractor<'_> {
             FromTable::WithFromKeyword(tables) | FromTable::WithoutKeyword(tables) => tables,
         };
         for twj in from_tables {
-            collect_table_with_joins_bindings(twj, &empty, &mut bindings);
+            collect_table_with_joins_bindings(twj, &empty, self.dialect, &mut bindings);
         }
         if let Some(using) = &delete.using {
             for twj in using {
-                collect_table_with_joins_bindings(twj, &empty, &mut bindings);
+                collect_table_with_joins_bindings(twj, &empty, self.dialect, &mut bindings);
             }
         }
         let scope_id = self.alloc_scope(None, bindings);
@@ -228,7 +229,7 @@ impl SchemaCheckExtractor<'_> {
                 filter,
                 ExprContext::new(scope_id, cte_names, &empty, ClauseKind::Filter, &[]),
             );
-            collect_conjunct_refs(filter, &empty, true, &mut order_prefix);
+            collect_conjunct_refs(filter, &empty, true, self.dialect, &mut order_prefix);
         }
         if let Some(items) = returning {
             self.check_select_items(items, scope_id, cte_names, &empty);
@@ -239,8 +240,8 @@ impl SchemaCheckExtractor<'_> {
     fn visit_merge(&mut self, merge: &Merge) {
         let empty = BTreeSet::new();
         let mut bindings = Vec::new();
-        collect_table_factor_bindings(&merge.table, &empty, &mut bindings);
-        collect_table_factor_bindings(&merge.source, &empty, &mut bindings);
+        collect_table_factor_bindings(&merge.table, &empty, self.dialect, &mut bindings);
+        collect_table_factor_bindings(&merge.source, &empty, self.dialect, &mut bindings);
         let scope_id = self.alloc_scope(None, bindings);
         self.visit_table_factor_subqueries(&merge.table, scope_id, &empty);
         self.visit_table_factor_subqueries(&merge.source, scope_id, &empty);
@@ -287,7 +288,7 @@ impl SchemaCheckExtractor<'_> {
     ) -> BTreeSet<String> {
         if let Some(with) = &query.with {
             for cte in &with.cte_tables {
-                let name = normalize_ident(&cte.alias.name);
+                let name = normalize_ident(&cte.alias.name, self.dialect);
                 let mut visible = cte_names.clone();
                 if with.recursive {
                     visible.insert(name.clone());
@@ -338,11 +339,11 @@ impl SchemaCheckExtractor<'_> {
     ) {
         let mut bindings = Vec::new();
         for twj in &select.from {
-            collect_table_with_joins_bindings(twj, cte_names, &mut bindings);
+            collect_table_with_joins_bindings(twj, cte_names, self.dialect, &mut bindings);
         }
         let scope_id = self.alloc_scope(parent_scope, bindings);
         let empty = BTreeSet::new();
-        let select_aliases = collect_select_aliases(&select.projection);
+        let select_aliases = collect_select_aliases(&select.projection, self.dialect);
 
         for twj in &select.from {
             self.visit_table_with_joins_subqueries(twj, scope_id, cte_names);
@@ -415,7 +416,7 @@ impl SchemaCheckExtractor<'_> {
         if let Some(order) = order_by
             && let OrderByKind::Expressions(exprs) = &order.kind
         {
-            let order_prefix = collect_select_order_prefix(select);
+            let order_prefix = collect_select_order_prefix(select, self.dialect);
             let grouped = select_has_grouping_or_aggregates(select);
             self.check_order_by_exprs(
                 exprs,
@@ -461,7 +462,7 @@ impl SchemaCheckExtractor<'_> {
             let ctx =
                 ExprContext::order_by(scope_id, cte_names, excluded, &prefix, in_grouped_query);
             extract_expr(self, &order_expr.expr, ctx);
-            push_constrained_ref(&order_expr.expr, excluded, &mut prefix);
+            push_constrained_ref(&order_expr.expr, excluded, self.dialect, &mut prefix);
         }
     }
 
@@ -513,7 +514,7 @@ impl SchemaCheckExtractor<'_> {
             self.check_table_with_joins_conditions(table_with_joins, scope_id, cte_names);
         }
         let mut left_bindings = Vec::new();
-        collect_table_factor_bindings(&twj.relation, cte_names, &mut left_bindings);
+        collect_table_factor_bindings(&twj.relation, cte_names, self.dialect, &mut left_bindings);
         for join in &twj.joins {
             if let TableFactor::NestedJoin {
                 table_with_joins, ..
@@ -522,7 +523,12 @@ impl SchemaCheckExtractor<'_> {
                 self.check_table_with_joins_conditions(table_with_joins, scope_id, cte_names);
             }
             self.check_join(join, &left_bindings, scope_id, cte_names);
-            collect_table_factor_bindings(&join.relation, cte_names, &mut left_bindings);
+            collect_table_factor_bindings(
+                &join.relation,
+                cte_names,
+                self.dialect,
+                &mut left_bindings,
+            );
         }
     }
 
@@ -597,11 +603,14 @@ impl SchemaCheckExtractor<'_> {
             }
             JoinConstraint::Using(columns) | JoinConstraint::UsingAlias(columns, _) => {
                 let left_scope = self.alloc_scope(None, left_bindings.to_vec());
-                let right_table = extract_single_factor_table(right_relation, cte_names);
-                let using_cols: Vec<String> =
-                    columns.iter().filter_map(object_name_last_ident).collect();
+                let right_table =
+                    extract_single_factor_table(right_relation, cte_names, self.dialect);
+                let using_cols: Vec<String> = columns
+                    .iter()
+                    .filter_map(|col_obj| object_name_last_ident(col_obj, self.dialect))
+                    .collect();
                 for col_obj in columns {
-                    let Some(column) = object_name_last_ident(col_obj) else {
+                    let Some(column) = object_name_last_ident(col_obj, self.dialect) else {
                         continue;
                     };
                     let line =
@@ -643,7 +652,7 @@ impl SchemaCheckExtractor<'_> {
         table_name: &str,
         col_obj: &ObjectName,
     ) {
-        let Some(column) = object_name_last_ident(col_obj) else {
+        let Some(column) = object_name_last_ident(col_obj, self.dialect) else {
             return;
         };
         let line = self.resolve_object_name_line(col_obj, &column, None);
@@ -677,24 +686,26 @@ impl SchemaCheckExtractor<'_> {
 fn collect_table_with_joins_bindings(
     twj: &TableWithJoins,
     cte_names: &BTreeSet<String>,
+    dialect: SqlDialect,
     out: &mut Vec<TableBindingDef>,
 ) {
-    collect_table_factor_bindings(&twj.relation, cte_names, out);
+    collect_table_factor_bindings(&twj.relation, cte_names, dialect, out);
     for join in &twj.joins {
-        collect_table_factor_bindings(&join.relation, cte_names, out);
+        collect_table_factor_bindings(&join.relation, cte_names, dialect, out);
     }
 }
 
 fn collect_table_factor_bindings(
     factor: &TableFactor,
     cte_names: &BTreeSet<String>,
+    dialect: SqlDialect,
     out: &mut Vec<TableBindingDef>,
 ) {
     match factor {
         TableFactor::Table {
             name, alias, args, ..
         } => {
-            let alias_name = alias.as_ref().map(|a| normalize_ident(&a.name));
+            let alias_name = alias.as_ref().map(|a| normalize_ident(&a.name, dialect));
             if args.is_some() {
                 out.push(TableBindingDef {
                     schema: None,
@@ -704,7 +715,7 @@ fn collect_table_factor_bindings(
                 });
                 return;
             }
-            let Some((table_schema, table_name)) = split_object_name(name) else {
+            let Some((table_schema, table_name)) = split_object_name(name, dialect) else {
                 out.push(TableBindingDef {
                     schema: None,
                     table_name: None,
@@ -725,13 +736,13 @@ fn collect_table_factor_bindings(
             out.push(TableBindingDef {
                 schema: None,
                 table_name: None,
-                alias: alias.as_ref().map(|a| normalize_ident(&a.name)),
+                alias: alias.as_ref().map(|a| normalize_ident(&a.name, dialect)),
                 resolvable: false,
             });
         }
         TableFactor::NestedJoin {
             table_with_joins, ..
-        } => collect_table_with_joins_bindings(table_with_joins, cte_names, out),
+        } => collect_table_with_joins_bindings(table_with_joins, cte_names, dialect, out),
         _ => {
             out.push(TableBindingDef {
                 schema: None,
@@ -746,6 +757,7 @@ fn collect_table_factor_bindings(
 fn extract_single_factor_table(
     factor: &TableFactor,
     cte_names: &BTreeSet<String>,
+    dialect: SqlDialect,
 ) -> Option<(Option<String>, String)> {
     let TableFactor::Table {
         name, args: None, ..
@@ -753,7 +765,7 @@ fn extract_single_factor_table(
     else {
         return None;
     };
-    let (table_schema, table_name) = split_object_name(name)?;
+    let (table_schema, table_name) = split_object_name(name, dialect)?;
     if table_schema.is_none() && cte_names.contains(&table_name) {
         return None;
     }
@@ -764,17 +776,17 @@ fn select_has_grouping_or_aggregates(select: &Select) -> bool {
     select_has_group_by(select) || projection_contains_aggregate(&select.projection)
 }
 
-fn collect_select_order_prefix(select: &Select) -> Vec<ConstrainedRef> {
+fn collect_select_order_prefix(select: &Select, dialect: SqlDialect) -> Vec<ConstrainedRef> {
     let empty = BTreeSet::new();
     let mut prefix = Vec::new();
     if let Some(prewhere) = &select.prewhere {
-        collect_conjunct_refs(prewhere, &empty, true, &mut prefix);
+        collect_conjunct_refs(prewhere, &empty, true, dialect, &mut prefix);
     }
     if let Some(selection) = &select.selection {
-        collect_conjunct_refs(selection, &empty, true, &mut prefix);
+        collect_conjunct_refs(selection, &empty, true, dialect, &mut prefix);
     }
     for twj in &select.from {
-        collect_inner_join_order_prefix(twj, &empty, &mut prefix);
+        collect_inner_join_order_prefix(twj, &empty, dialect, &mut prefix);
     }
     prefix
 }
@@ -782,26 +794,27 @@ fn collect_select_order_prefix(select: &Select) -> Vec<ConstrainedRef> {
 fn collect_inner_join_order_prefix(
     twj: &TableWithJoins,
     excluded: &BTreeSet<String>,
+    dialect: SqlDialect,
     prefix: &mut Vec<ConstrainedRef>,
 ) {
     if let TableFactor::NestedJoin {
         table_with_joins, ..
     } = &twj.relation
     {
-        collect_inner_join_order_prefix(table_with_joins, excluded, prefix);
+        collect_inner_join_order_prefix(table_with_joins, excluded, dialect, prefix);
     }
     for join in &twj.joins {
         if let TableFactor::NestedJoin {
             table_with_joins, ..
         } = &join.relation
         {
-            collect_inner_join_order_prefix(table_with_joins, excluded, prefix);
+            collect_inner_join_order_prefix(table_with_joins, excluded, dialect, prefix);
         }
         if let JoinOperator::Inner(JoinConstraint::On(expr))
         | JoinOperator::Join(JoinConstraint::On(expr))
         | JoinOperator::StraightJoin(JoinConstraint::On(expr)) = &join.join_operator
         {
-            collect_conjunct_refs(expr, excluded, true, prefix);
+            collect_conjunct_refs(expr, excluded, true, dialect, prefix);
         }
     }
 }
