@@ -1,4 +1,5 @@
 pub(crate) mod budget;
+pub(crate) mod disabled_tests;
 pub(crate) mod duplicates;
 pub(crate) mod finding_id_lock;
 pub(crate) mod layout;
