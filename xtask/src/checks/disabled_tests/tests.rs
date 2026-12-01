@@ -1,56 +1,42 @@
 use std::fs;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::disabled_test_targets;
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-struct TempWorkspace {
-    root: PathBuf,
-}
-
-impl TempWorkspace {
-    fn new(name: &str) -> Self {
-        let id = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!(
-            "codeint-disabled-tests-{name}-{}-{id}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(&root).expect("create temp workspace");
-        Self { root }
+fn run_on_single_crate(label: &str, manifest: &str, sources: &[(&str, &str)]) -> Vec<String> {
+    let id = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let root = std::env::temp_dir().join(format!(
+        "codeint-disabled-tests-{label}-{}-{id}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("crates/sample/src")).expect("create fixture workspace");
+    fs::write(
+        root.join("Cargo.toml"),
+        "[workspace]\nmembers = [\"crates/sample\"]\n",
+    )
+    .expect("write root manifest");
+    fs::write(root.join("crates/sample/Cargo.toml"), manifest).expect("write member manifest");
+    for (relative, body) in sources {
+        fs::write(root.join("crates/sample").join(relative), body).expect("write source file");
     }
-
-    fn write(&self, relative: &str, content: &str) {
-        let path = self.root.join(relative);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).expect("create parent dirs");
-        }
-        fs::write(path, content).expect("write fixture file");
-    }
-}
-
-impl Drop for TempWorkspace {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
-    }
+    let result = disabled_test_targets(&root).expect("run disabled_test_targets");
+    let _ = fs::remove_dir_all(&root);
+    result
 }
 
 #[test]
 fn crate_with_doctest_false_fails_when_doc_example_is_added() {
-    let workspace = TempWorkspace::new("doctest-fence");
-    workspace.write("Cargo.toml", "[workspace]\nmembers = [\"crates/sample\"]\n");
-    workspace.write(
-        "crates/sample/Cargo.toml",
+    let violations = run_on_single_crate(
+        "doctest-fence",
         "[package]\nname = \"sample\"\nversion = \"0.1.0\"\n\n[lib]\ndoctest = false\n",
+        &[(
+            "src/lib.rs",
+            "/// Example:\n/// ```rust\n/// assert_eq!(1 + 1, 2);\n/// ```\npub fn add() -> u32 { 2 }\n",
+        )],
     );
-    workspace.write(
-        "crates/sample/src/lib.rs",
-        "/// Example:\n/// ```rust\n/// assert_eq!(1 + 1, 2);\n/// ```\npub fn add() -> u32 { 2 }\n",
-    );
-
-    let violations = disabled_test_targets(&workspace.root).expect("run check");
     assert_eq!(
         violations.len(),
         1,
@@ -62,18 +48,11 @@ fn crate_with_doctest_false_fails_when_doc_example_is_added() {
 
 #[test]
 fn crate_with_doctest_false_fails_when_wit_bindgen_generates_doctests() {
-    let workspace = TempWorkspace::new("doctest-wit");
-    workspace.write("Cargo.toml", "[workspace]\nmembers = [\"crates/sample\"]\n");
-    workspace.write(
-        "crates/sample/Cargo.toml",
+    let violations = run_on_single_crate(
+        "doctest-wit",
         "[package]\nname = \"sample\"\nversion = \"0.1.0\"\n\n[lib]\ndoctest = false\n",
+        &[("src/lib.rs", "wit_bindgen::generate!({ path: \"wit\" });\n")],
     );
-    workspace.write(
-        "crates/sample/src/lib.rs",
-        "wit_bindgen::generate!({ path: \"wit\" });\n",
-    );
-
-    let violations = disabled_test_targets(&workspace.root).expect("run check");
     assert_eq!(
         violations.len(),
         1,
@@ -84,22 +63,17 @@ fn crate_with_doctest_false_fails_when_wit_bindgen_generates_doctests() {
 
 #[test]
 fn crate_with_lib_or_bin_test_false_fails_when_unit_test_is_added() {
-    let workspace = TempWorkspace::new("unit-test");
-    workspace.write("Cargo.toml", "[workspace]\nmembers = [\"crates/sample\"]\n");
-    workspace.write(
-        "crates/sample/Cargo.toml",
+    let violations = run_on_single_crate(
+        "unit-test",
         "[package]\nname = \"sample\"\nversion = \"0.1.0\"\n\n[lib]\ntest = false\n\n[[bin]]\nname = \"sample\"\npath = \"src/main.rs\"\ntest = false\n",
+        &[
+            ("src/lib.rs", "#[test]\nfn hidden_lib_test() {}\n"),
+            (
+                "src/main.rs",
+                "fn main() {}\n#[test]\nfn hidden_bin_test() {}\n",
+            ),
+        ],
     );
-    workspace.write(
-        "crates/sample/src/lib.rs",
-        "#[test]\nfn hidden_lib_test() {}\n",
-    );
-    workspace.write(
-        "crates/sample/src/main.rs",
-        "fn main() {}\n#[test]\nfn hidden_bin_test() {}\n",
-    );
-
-    let violations = disabled_test_targets(&workspace.root).expect("run check");
     assert_eq!(
         violations.len(),
         2,
@@ -111,19 +85,14 @@ fn crate_with_lib_or_bin_test_false_fails_when_unit_test_is_added() {
 
 #[test]
 fn clean_crate_with_disabled_empty_targets_passes() {
-    let workspace = TempWorkspace::new("clean");
-    workspace.write("Cargo.toml", "[workspace]\nmembers = [\"crates/sample\"]\n");
-    workspace.write(
-        "crates/sample/Cargo.toml",
+    let violations = run_on_single_crate(
+        "clean",
         "[package]\nname = \"sample\"\nversion = \"0.1.0\"\n\n[lib]\ntest = false\ndoctest = false\n\n[[bin]]\nname = \"sample\"\npath = \"src/main.rs\"\ntest = false\n",
+        &[
+            ("src/lib.rs", "pub fn answer() -> u32 { 42 }\n"),
+            ("src/main.rs", "fn main() {}\n"),
+        ],
     );
-    workspace.write(
-        "crates/sample/src/lib.rs",
-        "pub fn answer() -> u32 { 42 }\n",
-    );
-    workspace.write("crates/sample/src/main.rs", "fn main() {}\n");
-
-    let violations = disabled_test_targets(&workspace.root).expect("run check");
     assert!(
         violations.is_empty(),
         "expected no violations, got {violations:?}"
