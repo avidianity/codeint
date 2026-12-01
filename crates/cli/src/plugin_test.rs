@@ -254,7 +254,7 @@ fn measure_probe(
             findings: FindingsShown::All,
             package: None,
             owner: None,
-            coverage_reports: &[],
+            coverage_reports: None,
             ignore_baseline: true,
         },
         plugin_host,

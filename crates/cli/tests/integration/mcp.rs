@@ -802,3 +802,80 @@ fn mcp_trend_tool_supports_commits_and_rejects_invalid_or_conflicting_range() {
     assert_tool_err_contains(&responses[4], "commits");
     assert_tool_err_contains(&responses[5], "mutually exclusive");
 }
+
+#[test]
+fn mcp_check_coverage_reports_omitted_empty_and_nonempty_overrides() {
+    let repo = init_git_repo(&[
+        ("app.js", "export function greet(x) {\n  return x + 1;\n}\n"),
+        ("codeint.json", r#"{"coverage_reports":["missing.lcov"]}"#),
+        (
+            "coverage.lcov",
+            "SF:app.js\nDA:1,1\nDA:2,1\nDA:3,1\nend_of_record\n",
+        ),
+    ]);
+
+    let responses = send_mcp_requests(
+        repo.path(),
+        &[
+            mcp_tool_call(1, "check", json!({"format": "json"})),
+            mcp_tool_call(
+                2,
+                "check",
+                json!({"coverage_reports": [], "format": "json"}),
+            ),
+            mcp_tool_call(
+                3,
+                "check",
+                json!({"coverage_reports": ["coverage.lcov"], "format": "json"}),
+            ),
+        ],
+    );
+    assert_eq!(responses.len(), 3);
+
+    assert_tool_err_contains(
+        &responses[0],
+        "Coverage report \"missing.lcov\" does not exist",
+    );
+
+    assert_eq!(
+        responses[1]["result"]["isError"], false,
+        "empty coverage_reports must clear configured paths: {}",
+        responses[1]
+    );
+    let cleared_text = responses[1]["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap();
+    let cleared_payload: Value = serde_json::from_str(cleared_text).unwrap();
+    assert_eq!(cleared_payload["passed"], true);
+    assert!(cleared_payload["report"]["source_sets"]["production"]["test_gap"].is_null());
+    assert!(cleared_payload["report"]["test_gap_note"].is_string());
+
+    assert_eq!(responses[2]["result"]["isError"], false);
+    let replaced_text = responses[2]["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap();
+    let replaced_payload: Value = serde_json::from_str(replaced_text).unwrap();
+    assert_eq!(replaced_payload["passed"], true);
+    assert_eq!(
+        replaced_payload["report"]["source_sets"]["production"]["test_gap"]["ratio"],
+        0.0
+    );
+    assert!(replaced_payload["report"]["test_gap_note"].is_null());
+
+    std::fs::write(
+        repo.path().join("codeint.json"),
+        r#"{"coverage_reports":["coverage.lcov"],"budgets":{"production":{"test_gap":0.5}}}"#,
+    )
+    .unwrap();
+    let budgeted = send_mcp_requests(
+        repo.path(),
+        &[mcp_tool_call(
+            4,
+            "check",
+            json!({"coverage_reports": [], "format": "json"}),
+        )],
+    );
+    assert_eq!(budgeted.len(), 1);
+    assert_tool_err_contains(&budgeted[0], "budgets.production.test_gap");
+    assert_tool_err_contains(&budgeted[0], "needs a Coverage report");
+}

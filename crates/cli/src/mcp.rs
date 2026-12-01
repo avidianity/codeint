@@ -504,10 +504,9 @@ fn call_check(
     format: McpFormat,
 ) -> Result<ToolCallResult, ToolCallResult> {
     let folder = resolve_folder(args, ctx.default_folder)?;
-    let coverage_reports: Vec<PathBuf> = parse_string_array(args, "coverage_reports")?
-        .into_iter()
-        .map(PathBuf::from)
-        .collect();
+    let coverage_reports: Option<Vec<PathBuf>> =
+        parse_optional_string_array(args, "coverage_reports")?
+            .map(|entries| entries.into_iter().map(PathBuf::from).collect());
     let ignore_baseline = parse_optional_arg(args, "ignore_baseline", false, |value| {
         parse_bool_arg(value, "ignore_baseline")
     })?;
@@ -517,7 +516,7 @@ fn call_check(
         findings,
         package: package.as_deref(),
         owner: None,
-        coverage_reports: &coverage_reports,
+        coverage_reports: coverage_reports.as_deref(),
         ignore_baseline,
     };
     let result = ctx.with_check_workspace(&folder, |workspace| {
@@ -765,7 +764,10 @@ fn parse_format(args: Option<&Value>) -> Result<McpFormat, ToolCallResult> {
     })
 }
 
-fn parse_string_array(args: Option<&Value>, name: &str) -> Result<Vec<String>, ToolCallResult> {
+fn parse_optional_string_array(
+    args: Option<&Value>,
+    name: &str,
+) -> Result<Option<Vec<String>>, ToolCallResult> {
     match args.and_then(|a| a.get(name)) {
         Some(Value::Array(items)) => items
             .iter()
@@ -776,12 +778,17 @@ fn parse_string_array(args: Option<&Value>, name: &str) -> Result<Vec<String>, T
                     ))
                 })
             })
-            .collect(),
+            .collect::<Result<Vec<_>, _>>()
+            .map(Some),
         Some(_) => Err(tool_err(&format!(
             "Invalid {name} argument: expected an array of strings"
         ))),
-        None => Ok(Vec::new()),
+        None => Ok(None),
     }
+}
+
+fn parse_string_array(args: Option<&Value>, name: &str) -> Result<Vec<String>, ToolCallResult> {
+    Ok(parse_optional_string_array(args, name)?.unwrap_or_default())
 }
 
 fn parse_usize_arg(value: &Value, error_message: &str) -> Result<usize, ToolCallResult> {
