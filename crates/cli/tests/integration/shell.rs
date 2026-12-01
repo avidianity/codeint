@@ -348,3 +348,38 @@ fn shell_language_plugin_appears_in_schema_doctor_init_config_and_diff() {
         "diff: {diff}"
     );
 }
+
+fn else_after_return_script(name: &str, else_body: &str) -> String {
+    format!(
+        "#!/usr/bin/env bash\n{name}() {{\n  if (exit 42); then\n    return 0\n  else\n{else_body}  fi\n}}\n{name}\n"
+    )
+}
+
+#[test]
+fn shell_else_after_return_skips_exit_status_preserving_branches() {
+    let status_script = else_after_return_script(
+        "report_status",
+        "    status=$?\n    printf '%s\\n' \"$status\"\n",
+    );
+    let redundant_script =
+        else_after_return_script("report_plain", "    printf '%s\\n' \"failed\"\n");
+    let repo = init_git_repo_with(
+        &[],
+        &[
+            ("status.sh", status_script.as_str()),
+            ("redundant.sh", redundant_script.as_str()),
+        ],
+    );
+
+    let report = check_json(repo.path());
+    let verbosity = &report["source_sets"]["production"]["verbosity"]["findings"];
+
+    for (path, expected_flagged) in [("status.sh", false), ("redundant.sh", true)] {
+        let hits = rules_at(verbosity, path);
+        let has_else_after_return = hits.iter().any(|(_, rule)| rule == "else-after-return");
+        assert_eq!(
+            has_else_after_return, expected_flagged,
+            "unexpected else-after-return for {path}: {hits:?}"
+        );
+    }
+}
