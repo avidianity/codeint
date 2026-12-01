@@ -382,21 +382,24 @@ impl StatementChecker<'_> {
     }
 }
 
-fn is_implicit_aggregate_group(select: &Select) -> bool {
-    let has_group_by = match &select.group_by {
+pub(crate) fn select_has_group_by(select: &Select) -> bool {
+    match &select.group_by {
         GroupByExpr::All(_) => true,
         GroupByExpr::Expressions(exprs, _) => !exprs.is_empty(),
-    };
-    !has_group_by && projection_contains_aggregate(&select.projection)
+    }
 }
 
-fn projection_contains_aggregate(projection: &[SelectItem]) -> bool {
+pub(crate) fn projection_contains_aggregate(projection: &[SelectItem]) -> bool {
     projection.iter().any(|item| match item {
         SelectItem::UnnamedExpr(expr)
         | SelectItem::ExprWithAlias { expr, .. }
         | SelectItem::ExprWithAliases { expr, .. } => expr_contains_aggregate(expr),
         SelectItem::Wildcard(_) | SelectItem::QualifiedWildcard(_, _) => false,
     })
+}
+
+fn is_implicit_aggregate_group(select: &Select) -> bool {
+    !select_has_group_by(select) && projection_contains_aggregate(&select.projection)
 }
 
 fn collect_aggregate_aliases(projection: &[SelectItem]) -> BTreeSet<String> {
