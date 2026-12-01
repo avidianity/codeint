@@ -21,7 +21,32 @@ const TYPESCRIPT_SOURCES_OF_JAVASCRIPT_OUTPUT: [(&str, &[&str]); 4] = [
     (".cjs", &[".cjs", ".cts"]),
 ];
 
-const CONDITIONS: [&str; 6] = ["types", "bun", "import", "require", "node", "default"];
+const RUNTIME_CONDITIONS: [&str; 5] = ["bun", "import", "require", "node", "default"];
+const TYPE_SOURCE_CONDITIONS: [&str; 6] = ["types", "bun", "import", "require", "node", "default"];
+
+fn resolve_options(conditions: &[&str]) -> ResolveOptions {
+    ResolveOptions {
+        cwd: Some(snapshot::root()),
+        tsconfig: Some(TsconfigDiscovery::Auto),
+        condition_names: conditions.iter().map(ToString::to_string).collect(),
+        extensions: EXTENSIONS
+            .iter()
+            .map(|extension| format!(".{extension}"))
+            .collect(),
+        extension_alias: TYPESCRIPT_SOURCES_OF_JAVASCRIPT_OUTPUT
+            .iter()
+            .map(|(output, sources)| {
+                (
+                    (*output).to_owned(),
+                    sources.iter().map(ToString::to_string).collect(),
+                )
+            })
+            .collect(),
+        builtin_modules: true,
+        node_path: false,
+        ..ResolveOptions::default()
+    }
+}
 
 pub(crate) fn manifest_paths<P: AsRef<str>>(repository_paths: &[P]) -> Vec<String> {
     repository_paths
@@ -43,6 +68,7 @@ fn file_name(path: &str) -> &str {
 
 pub(crate) struct ProjectResolver {
     resolver: ResolverGeneric<Snapshot>,
+    types_resolver: ResolverGeneric<Snapshot>,
     package_folders: HashMap<String, String>,
     manifest_package_roots: Vec<String>,
 }
@@ -77,29 +103,14 @@ impl ProjectResolver {
             .map(|link| (link.name.clone(), link.folder.clone()))
             .collect();
         let file_system = Snapshot::new(repository_paths, manifests, links);
-        let options = ResolveOptions {
-            cwd: Some(snapshot::root()),
-            tsconfig: Some(TsconfigDiscovery::Auto),
-            condition_names: CONDITIONS.iter().map(ToString::to_string).collect(),
-            extensions: EXTENSIONS
-                .iter()
-                .map(|extension| format!(".{extension}"))
-                .collect(),
-            extension_alias: TYPESCRIPT_SOURCES_OF_JAVASCRIPT_OUTPUT
-                .iter()
-                .map(|(output, sources)| {
-                    (
-                        (*output).to_owned(),
-                        sources.iter().map(ToString::to_string).collect(),
-                    )
-                })
-                .collect(),
-            builtin_modules: true,
-            node_path: false,
-            ..ResolveOptions::default()
-        };
+        let resolver = ResolverGeneric::new_with_file_system(
+            file_system,
+            resolve_options(&RUNTIME_CONDITIONS),
+        );
+        let types_resolver = resolver.clone_with_options(resolve_options(&TYPE_SOURCE_CONDITIONS));
         ProjectResolver {
-            resolver: ResolverGeneric::new_with_file_system(file_system, options),
+            resolver,
+            types_resolver,
             package_folders,
             manifest_package_roots,
         }
@@ -115,7 +126,7 @@ impl ProjectResolver {
             return early;
         }
         let importer = snapshot::absolute(&request.importer);
-        let resolved = self.resolve_with_fallback(&importer, specifier);
+        let resolved = self.resolve_runtime(&importer, specifier);
         self.classify_resolution(
             &request.importer,
             &importer,
@@ -125,18 +136,29 @@ impl ProjectResolver {
         )
     }
 
-    fn resolve_with_fallback(
+    fn resolve_runtime(
         &self,
         importer: &std::path::Path,
         specifier: &str,
     ) -> Result<oxc_resolver::Resolution, ResolveError> {
-        match self.resolver.resolve_file(importer, specifier) {
-            Err(error) if is_project_configuration_error(&error) => {
-                importer.parent().map_or(Err(error), |folder| {
-                    self.resolver.resolve(folder, specifier)
-                })
+        match resolve_ignoring_tsconfig_errors(&self.resolver, importer, specifier) {
+            Ok(resolution) => Ok(resolution),
+            Err(error) => {
+                if !is_relative(specifier)
+                    && matches!(
+                        error,
+                        ResolveError::NotFound(_)
+                            | ResolveError::PackagePathNotExported { .. }
+                            | ResolveError::PackageImportNotDefined(..)
+                    )
+                    && let Ok(fallback) =
+                        resolve_ignoring_tsconfig_errors(&self.types_resolver, importer, specifier)
+                    && !is_declaration_resolution(&fallback)
+                {
+                    return Ok(fallback);
+                }
+                Err(error)
             }
-            result => result,
         }
     }
 
@@ -231,16 +253,7 @@ impl ProjectResolver {
             return None;
         }
         let pkg_root = self.importer_package_root(importer_path);
-        let pkg_dir = snapshot::absolute(pkg_root);
-        for candidate in candidates {
-            if let Ok(resolution) = self.resolver.resolve(&pkg_dir, &candidate)
-                && let Some(repo_path) = snapshot::repository_path(resolution.path())
-                && is_within_package(pkg_root, &repo_path)
-            {
-                return Some(Resolution::Resolved(vec![repo_path]));
-            }
-        }
-        None
+        self.resolve_first_candidate(pkg_root, &candidates)
     }
 
     fn resolve_workspace_fallback(&self, specifier: &str) -> Option<Resolution> {
@@ -250,21 +263,33 @@ impl ProjectResolver {
         if subpath.split('/').any(|segment| segment == "..") {
             return None;
         }
-        let pkg_dir = snapshot::absolute(folder);
         let candidates = if subpath.is_empty() {
             vec!["./src/index".to_owned(), "./index".to_owned()]
         } else {
             vec![format!("./src/{subpath}"), format!("./{subpath}")]
         };
+        Some(
+            self.resolve_first_candidate(folder, &candidates)
+                .unwrap_or(Resolution::Builtin),
+        )
+    }
+
+    fn resolve_first_candidate(
+        &self,
+        package_root: &str,
+        candidates: &[String],
+    ) -> Option<Resolution> {
+        let pkg_dir = snapshot::absolute(package_root);
         for candidate in candidates {
-            if let Ok(resolution) = self.resolver.resolve(&pkg_dir, &candidate)
+            if let Ok(resolution) = self.resolver.resolve(&pkg_dir, candidate)
                 && let Some(repo_path) = snapshot::repository_path(resolution.path())
-                && is_within_package(folder, &repo_path)
+                && is_within_package(package_root, &repo_path)
+                && !crate::is_declaration_file(&repo_path)
             {
                 return Some(Resolution::Resolved(vec![repo_path]));
             }
         }
-        Some(Resolution::Builtin)
+        None
     }
 
     fn names_an_outside_module(&self, importer: &std::path::Path, specifier: &str) -> bool {
@@ -287,6 +312,24 @@ impl ProjectResolver {
             .is_some_and(|paths| paths.keys().any(|key| alias_matches(key, specifier)));
         !matches_path_alias
     }
+}
+
+fn resolve_ignoring_tsconfig_errors(
+    resolver: &ResolverGeneric<Snapshot>,
+    importer: &std::path::Path,
+    specifier: &str,
+) -> Result<oxc_resolver::Resolution, ResolveError> {
+    match resolver.resolve_file(importer, specifier) {
+        Err(error) if is_project_configuration_error(&error) => importer
+            .parent()
+            .map_or(Err(error), |folder| resolver.resolve(folder, specifier)),
+        result => result,
+    }
+}
+
+fn is_declaration_resolution(resolution: &oxc_resolver::Resolution) -> bool {
+    snapshot::repository_path(resolution.path())
+        .is_some_and(|path| crate::is_declaration_file(&path))
 }
 
 fn precheck_specifier(importer: &str, specifier: &str) -> Option<Resolution> {
