@@ -6,20 +6,27 @@ use sqlparser::ast::{
     Statement, TableConstraint,
 };
 
-use crate::ParsedSqlStatement;
 use crate::schema::artifact::{AlterOp, ColumnAlterOp, DdlOp, TableAlterOp};
 use crate::schema::types::{
     ColumnTypeClass, IndexSchema, SqlSchema, TableKey, TableSchema, normalize_ident,
     object_name_last_ident, split_object_name,
 };
+use crate::{ParsedSqlStatement, SqlDialect};
 
 impl SqlSchema {
     pub fn build<'a>(
         files_in_path_order: impl IntoIterator<Item = &'a [ParsedSqlStatement]>,
     ) -> SqlSchema {
-        let mut schema = SqlSchema::default();
+        SqlSchema::build_for_dialect(SqlDialect::Generic, files_in_path_order)
+    }
+
+    pub fn build_for_dialect<'a>(
+        dialect: SqlDialect,
+        files_in_path_order: impl IntoIterator<Item = &'a [ParsedSqlStatement]>,
+    ) -> SqlSchema {
+        let mut schema = SqlSchema::with_dialect(dialect);
         for statements in files_in_path_order {
-            let ops = extract_ddl_ops(statements);
+            let ops = extract_ddl_ops(statements, dialect);
             schema.apply_ddl_ops(&ops);
         }
         schema
@@ -32,28 +39,31 @@ impl SqlSchema {
     }
 }
 
-pub(crate) fn extract_ddl_ops(statements: &[ParsedSqlStatement]) -> Vec<DdlOp> {
+pub(crate) fn extract_ddl_ops(
+    statements: &[ParsedSqlStatement],
+    dialect: SqlDialect,
+) -> Vec<DdlOp> {
     let mut ops = Vec::new();
     for parsed in statements {
-        extract_statement_ddl(&parsed.statement, &mut ops);
+        extract_statement_ddl(&parsed.statement, dialect, &mut ops);
     }
     ops
 }
 
-fn extract_statement_ddl(stmt: &Statement, out: &mut Vec<DdlOp>) {
+fn extract_statement_ddl(stmt: &Statement, dialect: SqlDialect, out: &mut Vec<DdlOp>) {
     match stmt {
         Statement::CreateTable(create_table) => {
-            if let Some(op) = extract_create_table(create_table) {
+            if let Some(op) = extract_create_table(create_table, dialect) {
                 out.push(op);
             }
         }
         Statement::CreateIndex(create_index) => {
-            if let Some(op) = extract_create_index(create_index) {
+            if let Some(op) = extract_create_index(create_index, dialect) {
                 out.push(op);
             }
         }
         Statement::AlterTable(alter_table) => {
-            if let Some(op) = extract_alter_table(alter_table) {
+            if let Some(op) = extract_alter_table(alter_table, dialect) {
                 out.push(op);
             }
         }
@@ -62,16 +72,16 @@ fn extract_statement_ddl(stmt: &Statement, out: &mut Vec<DdlOp>) {
             names,
             table,
             ..
-        } => extract_drop(*object_type, names, table.as_ref(), out),
+        } => extract_drop(*object_type, names, table.as_ref(), dialect, out),
         _ => {}
     }
 }
 
-fn extract_create_table(create: &CreateTable) -> Option<DdlOp> {
+fn extract_create_table(create: &CreateTable, dialect: SqlDialect) -> Option<DdlOp> {
     if create.temporary || (create.columns.is_empty() && create.query.is_some()) {
         return None;
     }
-    let (table_schema, table_name) = split_object_name(&create.name)?;
+    let (table_schema, table_name) = split_object_name(&create.name, dialect)?;
     let mut table = TableSchema {
         schema: table_schema,
         name: table_name,
@@ -80,15 +90,15 @@ fn extract_create_table(create: &CreateTable) -> Option<DdlOp> {
         indexes: Vec::new(),
     };
     for column in &create.columns {
-        apply_column_def(&mut table, column);
+        apply_column_def(&mut table, column, dialect);
     }
     for constraint in &create.constraints {
-        apply_table_constraint(&mut table, constraint);
+        apply_table_constraint(&mut table, constraint, dialect);
     }
     if table.primary_key.is_empty()
         && let Some(expr) = &create.primary_key
     {
-        table.primary_key = extract_pk_expr_columns(expr);
+        table.primary_key = extract_pk_expr_columns(expr, dialect);
     }
     Some(DdlOp::CreateTable {
         if_not_exists: create.if_not_exists,
@@ -96,13 +106,16 @@ fn extract_create_table(create: &CreateTable) -> Option<DdlOp> {
     })
 }
 
-fn extract_create_index(create: &CreateIndex) -> Option<DdlOp> {
-    let (table_schema, table_name) = split_object_name(&create.table_name)?;
-    let columns = extract_index_columns(&create.columns);
+fn extract_create_index(create: &CreateIndex, dialect: SqlDialect) -> Option<DdlOp> {
+    let (table_schema, table_name) = split_object_name(&create.table_name, dialect)?;
+    let columns = extract_index_columns(&create.columns, dialect);
     if columns.is_empty() {
         return None;
     }
-    let name = create.name.as_ref().and_then(object_name_last_ident);
+    let name = create
+        .name
+        .as_ref()
+        .and_then(|obj| object_name_last_ident(obj, dialect));
     Some(DdlOp::CreateIndex {
         table_schema,
         table_name,
@@ -110,11 +123,11 @@ fn extract_create_index(create: &CreateIndex) -> Option<DdlOp> {
     })
 }
 
-fn extract_alter_table(alter: &AlterTable) -> Option<DdlOp> {
-    let (table_schema, table_name) = split_object_name(&alter.name)?;
+fn extract_alter_table(alter: &AlterTable, dialect: SqlDialect) -> Option<DdlOp> {
+    let (table_schema, table_name) = split_object_name(&alter.name, dialect)?;
     let mut ops = Vec::new();
     for operation in &alter.operations {
-        extract_alter_operation(operation, &mut ops);
+        extract_alter_operation(operation, dialect, &mut ops);
     }
     (!ops.is_empty()).then_some(DdlOp::AlterTable {
         table_schema,
@@ -126,6 +139,7 @@ fn extract_alter_table(alter: &AlterTable) -> Option<DdlOp> {
 fn extract_column_flags(
     options: &[ColumnOption],
     constraint_names: &[Option<String>],
+    dialect: SqlDialect,
 ) -> (bool, Option<Option<String>>) {
     let mut is_pk = false;
     let mut unique_index = None;
@@ -137,7 +151,7 @@ fn extract_column_flags(
                     .name
                     .as_ref()
                     .or(unique.index_name.as_ref())
-                    .map(normalize_ident)
+                    .map(|ident| normalize_ident(ident, dialect))
                     .or_else(|| constraint_names.get(idx).cloned().flatten());
                 unique_index = Some(name);
             }
@@ -147,13 +161,17 @@ fn extract_column_flags(
     (is_pk, unique_index)
 }
 
-fn extract_alter_operation(operation: &AlterTableOperation, out: &mut Vec<AlterOp>) {
+fn extract_alter_operation(
+    operation: &AlterTableOperation,
+    dialect: SqlDialect,
+    out: &mut Vec<AlterOp>,
+) {
     match operation {
         AlterTableOperation::RenameTable { table_name } => {
             let target_name = match table_name {
                 RenameTableNameKind::As(name) | RenameTableNameKind::To(name) => name,
             };
-            if let Some((new_schema, new_name)) = split_object_name(target_name) {
+            if let Some((new_schema, new_name)) = split_object_name(target_name, dialect) {
                 out.push(AlterOp::Table(TableAlterOp::RenameTable {
                     new_schema,
                     new_name,
@@ -169,11 +187,11 @@ fn extract_alter_operation(operation: &AlterTableOperation, out: &mut Vec<AlterO
             let cnames: Vec<Option<String>> = column_def
                 .options
                 .iter()
-                .map(|o| o.name.as_ref().map(normalize_ident))
+                .map(|o| o.name.as_ref().map(|ident| normalize_ident(ident, dialect)))
                 .collect();
-            let (is_pk, unique_index) = extract_column_flags(&opts, &cnames);
+            let (is_pk, unique_index) = extract_column_flags(&opts, &cnames, dialect);
             out.push(AlterOp::Column(ColumnAlterOp::AddColumn {
-                name: normalize_ident(&column_def.name),
+                name: normalize_ident(&column_def.name, dialect),
                 ty: classify_data_type(&column_def.data_type),
                 is_pk,
                 unique_index,
@@ -182,7 +200,7 @@ fn extract_alter_operation(operation: &AlterTableOperation, out: &mut Vec<AlterO
         AlterTableOperation::DropColumn { column_names, .. } => {
             for ident in column_names {
                 out.push(AlterOp::Column(ColumnAlterOp::DropColumn {
-                    name: normalize_ident(ident),
+                    name: normalize_ident(ident, dialect),
                 }));
             }
         }
@@ -190,8 +208,8 @@ fn extract_alter_operation(operation: &AlterTableOperation, out: &mut Vec<AlterO
             old_column_name,
             new_column_name,
         } => out.push(AlterOp::Column(ColumnAlterOp::RenameColumn {
-            old: normalize_ident(old_column_name),
-            new: normalize_ident(new_column_name),
+            old: normalize_ident(old_column_name, dialect),
+            new: normalize_ident(new_column_name, dialect),
         })),
         AlterTableOperation::ChangeColumn {
             old_name,
@@ -200,10 +218,10 @@ fn extract_alter_operation(operation: &AlterTableOperation, out: &mut Vec<AlterO
             options,
             ..
         } => {
-            let (is_pk, unique_index) = extract_column_flags(options, &[]);
+            let (is_pk, unique_index) = extract_column_flags(options, &[], dialect);
             out.push(AlterOp::Column(ColumnAlterOp::ChangeColumn {
-                old: normalize_ident(old_name),
-                new: normalize_ident(new_name),
+                old: normalize_ident(old_name, dialect),
+                new: normalize_ident(new_name, dialect),
                 ty: classify_data_type(data_type),
                 is_pk,
                 unique_index,
@@ -215,9 +233,9 @@ fn extract_alter_operation(operation: &AlterTableOperation, out: &mut Vec<AlterO
             options,
             ..
         } => {
-            let (is_pk, unique_index) = extract_column_flags(options, &[]);
+            let (is_pk, unique_index) = extract_column_flags(options, &[], dialect);
             out.push(AlterOp::Column(ColumnAlterOp::ModifyColumn {
-                name: normalize_ident(col_name),
+                name: normalize_ident(col_name, dialect),
                 ty: classify_data_type(data_type),
                 is_pk,
                 unique_index,
@@ -227,22 +245,26 @@ fn extract_alter_operation(operation: &AlterTableOperation, out: &mut Vec<AlterO
             column_name,
             op: AlterColumnOperation::SetDataType { data_type, .. },
         } => out.push(AlterOp::Column(ColumnAlterOp::SetColumnType {
-            name: normalize_ident(column_name),
+            name: normalize_ident(column_name, dialect),
             ty: classify_data_type(data_type),
         })),
-        _ => extract_constraint_alter(operation, out),
+        _ => extract_constraint_alter(operation, dialect, out),
     }
 }
 
-fn extract_constraint_alter(operation: &AlterTableOperation, out: &mut Vec<AlterOp>) {
+fn extract_constraint_alter(
+    operation: &AlterTableOperation,
+    dialect: SqlDialect,
+    out: &mut Vec<AlterOp>,
+) {
     match operation {
         AlterTableOperation::AddConstraint { constraint, .. } => {
-            extract_table_constraint_alter(constraint, out);
+            extract_table_constraint_alter(constraint, dialect, out);
         }
         AlterTableOperation::DropConstraint { name, .. }
         | AlterTableOperation::DropIndex { name } => {
             out.push(AlterOp::Table(TableAlterOp::DropNamedIndex {
-                name: normalize_ident(name),
+                name: normalize_ident(name, dialect),
             }))
         }
         AlterTableOperation::DropPrimaryKey { .. } => {
@@ -252,44 +274,54 @@ fn extract_constraint_alter(operation: &AlterTableOperation, out: &mut Vec<Alter
     }
 }
 
-fn extract_table_constraint_alter(constraint: &TableConstraint, out: &mut Vec<AlterOp>) {
+fn extract_table_constraint_alter(
+    constraint: &TableConstraint,
+    dialect: SqlDialect,
+    out: &mut Vec<AlterOp>,
+) {
     match constraint {
         TableConstraint::PrimaryKey(pk) => {
-            let columns = extract_index_columns(&pk.columns);
+            let columns = extract_index_columns(&pk.columns, dialect);
             if !columns.is_empty() {
                 out.push(AlterOp::Table(TableAlterOp::SetPrimaryKey { columns }));
             }
         }
         TableConstraint::Unique(unique) => {
-            let columns = extract_index_columns(&unique.columns);
+            let columns = extract_index_columns(&unique.columns, dialect);
             if !columns.is_empty() {
                 let name = unique
                     .name
                     .as_ref()
                     .or(unique.index_name.as_ref())
-                    .map(normalize_ident);
+                    .map(|ident| normalize_ident(ident, dialect));
                 out.push(AlterOp::Table(TableAlterOp::AddIndex {
                     index: IndexSchema { name, columns },
                 }));
             }
         }
         TableConstraint::Index(index) => {
-            let columns = extract_index_columns(&index.columns);
+            let columns = extract_index_columns(&index.columns, dialect);
             if !columns.is_empty() {
                 out.push(AlterOp::Table(TableAlterOp::AddIndex {
                     index: IndexSchema {
-                        name: index.name.as_ref().map(normalize_ident),
+                        name: index
+                            .name
+                            .as_ref()
+                            .map(|ident| normalize_ident(ident, dialect)),
                         columns,
                     },
                 }));
             }
         }
         TableConstraint::FulltextOrSpatial(index) => {
-            let columns = extract_index_columns(&index.columns);
+            let columns = extract_index_columns(&index.columns, dialect);
             if !columns.is_empty() {
                 out.push(AlterOp::Table(TableAlterOp::AddIndex {
                     index: IndexSchema {
-                        name: index.opt_index_name.as_ref().map(normalize_ident),
+                        name: index
+                            .opt_index_name
+                            .as_ref()
+                            .map(|ident| normalize_ident(ident, dialect)),
                         columns,
                     },
                 }));
@@ -297,7 +329,7 @@ fn extract_table_constraint_alter(constraint: &TableConstraint, out: &mut Vec<Al
         }
         TableConstraint::PrimaryKeyUsingIndex(using_idx) => {
             out.push(AlterOp::Table(TableAlterOp::PromoteIndexToPk {
-                index_name: normalize_ident(&using_idx.index_name),
+                index_name: normalize_ident(&using_idx.index_name, dialect),
             }));
         }
         _ => {}
@@ -308,17 +340,21 @@ fn extract_drop(
     object_type: ObjectType,
     names: &[ObjectName],
     table_target: Option<&ObjectName>,
+    dialect: SqlDialect,
     out: &mut Vec<DdlOp>,
 ) {
     match object_type {
-        ObjectType::Table => extract_drop_tables(names, out),
-        ObjectType::Index => extract_drop_indexes(names, table_target, out),
+        ObjectType::Table => extract_drop_tables(names, dialect, out),
+        ObjectType::Index => extract_drop_indexes(names, table_target, dialect, out),
         _ => {}
     }
 }
 
-fn extract_drop_tables(names: &[ObjectName], out: &mut Vec<DdlOp>) {
-    for (schema, name) in names.iter().filter_map(split_object_name) {
+fn extract_drop_tables(names: &[ObjectName], dialect: SqlDialect, out: &mut Vec<DdlOp>) {
+    for (schema, name) in names
+        .iter()
+        .filter_map(|obj| split_object_name(obj, dialect))
+    {
         out.push(DdlOp::DropTable { schema, name });
     }
 }
@@ -326,13 +362,17 @@ fn extract_drop_tables(names: &[ObjectName], out: &mut Vec<DdlOp>) {
 fn extract_drop_indexes(
     names: &[ObjectName],
     table_target: Option<&ObjectName>,
+    dialect: SqlDialect,
     out: &mut Vec<DdlOp>,
 ) {
     if let Some(target) = table_target {
-        let Some((table_schema, table_name)) = split_object_name(target) else {
+        let Some((table_schema, table_name)) = split_object_name(target, dialect) else {
             return;
         };
-        for index_name in names.iter().filter_map(object_name_last_ident) {
+        for index_name in names
+            .iter()
+            .filter_map(|obj| object_name_last_ident(obj, dialect))
+        {
             out.push(DdlOp::DropIndexOnTable {
                 table_schema: table_schema.clone(),
                 table_name: table_name.clone(),
@@ -341,7 +381,10 @@ fn extract_drop_indexes(
         }
         return;
     }
-    for (index_schema, index_name) in names.iter().filter_map(split_object_name) {
+    for (index_schema, index_name) in names
+        .iter()
+        .filter_map(|obj| split_object_name(obj, dialect))
+    {
         out.push(DdlOp::DropIndexAcrossTables {
             index_schema,
             index_name,
@@ -536,8 +579,8 @@ fn apply_table_alter_op(table: &mut TableSchema, op: &TableAlterOp) {
     }
 }
 
-fn apply_column_def(table: &mut TableSchema, column: &ColumnDef) {
-    let col_name = normalize_ident(&column.name);
+fn apply_column_def(table: &mut TableSchema, column: &ColumnDef, dialect: SqlDialect) {
+    let col_name = normalize_ident(&column.name, dialect);
     table
         .columns
         .insert(col_name.clone(), classify_data_type(&column.data_type));
@@ -545,8 +588,12 @@ fn apply_column_def(table: &mut TableSchema, column: &ColumnDef) {
         apply_column_option(
             table,
             &col_name,
-            opt_def.name.as_ref().map(normalize_ident),
+            opt_def
+                .name
+                .as_ref()
+                .map(|ident| normalize_ident(ident, dialect)),
             &opt_def.option,
+            dialect,
         );
     }
 }
@@ -556,6 +603,7 @@ fn apply_column_option(
     col_name: &str,
     constraint_name: Option<String>,
     option: &ColumnOption,
+    dialect: SqlDialect,
 ) {
     match option {
         ColumnOption::PrimaryKey(_) => {
@@ -566,7 +614,7 @@ fn apply_column_option(
                 .name
                 .as_ref()
                 .or(unique.index_name.as_ref())
-                .map(normalize_ident)
+                .map(|ident| normalize_ident(ident, dialect))
                 .or(constraint_name);
             upsert_index(
                 &mut table.indexes,
@@ -580,40 +628,60 @@ fn apply_column_option(
     }
 }
 
-fn apply_table_constraint(table: &mut TableSchema, constraint: &TableConstraint) {
+fn apply_table_constraint(
+    table: &mut TableSchema,
+    constraint: &TableConstraint,
+    dialect: SqlDialect,
+) {
     match constraint {
-        TableConstraint::PrimaryKey(pk) => set_primary_key_from_columns(table, &pk.columns),
+        TableConstraint::PrimaryKey(pk) => {
+            set_primary_key_from_columns(table, &pk.columns, dialect)
+        }
         TableConstraint::Unique(unique) => {
             let name = unique.name.as_ref().or(unique.index_name.as_ref());
-            add_index_from_columns(table, name, &unique.columns);
+            add_index_from_columns(table, name, &unique.columns, dialect);
         }
         TableConstraint::Index(index) => {
-            add_index_from_columns(table, index.name.as_ref(), &index.columns);
+            add_index_from_columns(table, index.name.as_ref(), &index.columns, dialect);
         }
         TableConstraint::FulltextOrSpatial(index) => {
-            add_index_from_columns(table, index.opt_index_name.as_ref(), &index.columns);
+            add_index_from_columns(
+                table,
+                index.opt_index_name.as_ref(),
+                &index.columns,
+                dialect,
+            );
         }
         TableConstraint::PrimaryKeyUsingIndex(using_idx) => {
-            promote_index_to_pk(table, &normalize_ident(&using_idx.index_name));
+            promote_index_to_pk(table, &normalize_ident(&using_idx.index_name, dialect));
         }
         _ => {}
     }
 }
 
-fn set_primary_key_from_columns(table: &mut TableSchema, columns: &[IndexColumn]) {
-    let cols = extract_index_columns(columns);
+fn set_primary_key_from_columns(
+    table: &mut TableSchema,
+    columns: &[IndexColumn],
+    dialect: SqlDialect,
+) {
+    let cols = extract_index_columns(columns, dialect);
     if !cols.is_empty() {
         table.primary_key = cols;
     }
 }
 
-fn add_index_from_columns(table: &mut TableSchema, name: Option<&Ident>, columns: &[IndexColumn]) {
-    let cols = extract_index_columns(columns);
+fn add_index_from_columns(
+    table: &mut TableSchema,
+    name: Option<&Ident>,
+    columns: &[IndexColumn],
+    dialect: SqlDialect,
+) {
+    let cols = extract_index_columns(columns, dialect);
     if !cols.is_empty() {
         upsert_index(
             &mut table.indexes,
             IndexSchema {
-                name: name.map(normalize_ident),
+                name: name.map(|ident| normalize_ident(ident, dialect)),
                 columns: cols,
             },
         );
@@ -675,10 +743,10 @@ fn upsert_index(indexes: &mut Vec<IndexSchema>, entry: IndexSchema) {
     indexes.push(entry);
 }
 
-fn extract_index_columns(columns: &[IndexColumn]) -> Vec<String> {
+fn extract_index_columns(columns: &[IndexColumn], dialect: SqlDialect) -> Vec<String> {
     let mut out = Vec::with_capacity(columns.len());
     for col in columns {
-        let Some(name) = extract_expr_column_ident(&col.column.expr) else {
+        let Some(name) = extract_expr_column_ident(&col.column.expr, dialect) else {
             break;
         };
         out.push(name);
@@ -686,19 +754,26 @@ fn extract_index_columns(columns: &[IndexColumn]) -> Vec<String> {
     out
 }
 
-fn extract_pk_expr_columns(expr: &Expr) -> Vec<String> {
+fn extract_pk_expr_columns(expr: &Expr, dialect: SqlDialect) -> Vec<String> {
     match expr {
-        Expr::Tuple(items) => items.iter().filter_map(extract_expr_column_ident).collect(),
-        _ => extract_expr_column_ident(expr).into_iter().collect(),
+        Expr::Tuple(items) => items
+            .iter()
+            .filter_map(|item| extract_expr_column_ident(item, dialect))
+            .collect(),
+        _ => extract_expr_column_ident(expr, dialect)
+            .into_iter()
+            .collect(),
     }
 }
 
-fn extract_expr_column_ident(mut expr: &Expr) -> Option<String> {
+fn extract_expr_column_ident(mut expr: &Expr, dialect: SqlDialect) -> Option<String> {
     loop {
         match expr {
             Expr::Nested(inner) | Expr::Collate { expr: inner, .. } => expr = inner,
-            Expr::Identifier(ident) => return Some(normalize_ident(ident)),
-            Expr::CompoundIdentifier(idents) => return idents.last().map(normalize_ident),
+            Expr::Identifier(ident) => return Some(normalize_ident(ident, dialect)),
+            Expr::CompoundIdentifier(idents) => {
+                return idents.last().map(|ident| normalize_ident(ident, dialect));
+            }
             _ => return None,
         }
     }
@@ -812,7 +887,7 @@ fn is_numeric_data_type(data_type: &DataType) -> bool {
 }
 
 fn classify_custom_type(name: &ObjectName) -> ColumnTypeClass {
-    let Some(last) = object_name_last_ident(name) else {
+    let Some(last) = object_name_last_ident(name, SqlDialect::Generic) else {
         return ColumnTypeClass::Other;
     };
     match last.as_str() {

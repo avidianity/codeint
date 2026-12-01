@@ -113,7 +113,7 @@ pub(crate) fn extract_filter_expr<V: ExprExtractor>(
             continue;
         }
         let mut merged = ctx.constrained.to_vec();
-        collect_conjunct_refs(branch, ctx.excluded, false, &mut merged);
+        collect_conjunct_refs(branch, ctx.excluded, false, visitor.dialect(), &mut merged);
         extract_expr(visitor, branch, ctx.with_constrained(&merged));
     }
 }
@@ -122,6 +122,7 @@ pub(crate) fn collect_conjunct_refs(
     root: &Expr,
     excluded: &BTreeSet<String>,
     eq_only: bool,
+    dialect: SqlDialect,
     out: &mut Vec<ConstrainedRef>,
 ) {
     let mut stack = vec![root];
@@ -136,15 +137,15 @@ pub(crate) fn collect_conjunct_refs(
                 stack.push(left);
             }
             Expr::BinaryOp { left, op, right } if is_index_constraint_op(op, eq_only) => {
-                push_constrained_ref(left, excluded, out);
-                push_constrained_ref(right, excluded, out);
+                push_constrained_ref(left, excluded, dialect, out);
+                push_constrained_ref(right, excluded, dialect, out);
             }
             Expr::IsNotDistinctFrom(left, right) => {
-                push_constrained_ref(left, excluded, out);
-                push_constrained_ref(right, excluded, out);
+                push_constrained_ref(left, excluded, dialect, out);
+                push_constrained_ref(right, excluded, dialect, out);
             }
             Expr::IsNull(target) => {
-                push_constrained_ref(target, excluded, out);
+                push_constrained_ref(target, excluded, dialect, out);
             }
             Expr::In {
                 expr: target,
@@ -156,7 +157,7 @@ pub(crate) fn collect_conjunct_refs(
                 negated: false,
                 ..
             } if !eq_only => {
-                push_constrained_ref(target, excluded, out);
+                push_constrained_ref(target, excluded, dialect, out);
             }
             _ => {}
         }
@@ -179,18 +180,20 @@ fn is_index_constraint_op(op: &BinaryOperator, eq_only: bool) -> bool {
     }
 }
 
-pub(crate) fn expr_to_column_target(expr: &Expr) -> Option<ColumnRefTarget> {
+pub(crate) fn expr_to_column_target(expr: &Expr, dialect: SqlDialect) -> Option<ColumnRefTarget> {
     match peel_nested(expr) {
-        Expr::Identifier(ident) => Some(ColumnRefTarget::Unqualified(normalize_ident(ident))),
+        Expr::Identifier(ident) => Some(ColumnRefTarget::Unqualified(normalize_ident(
+            ident, dialect,
+        ))),
         Expr::CompoundIdentifier(idents) => match idents.as_slice() {
             [qual, col] => Some(ColumnRefTarget::Qualified2(
-                normalize_ident(qual),
-                normalize_ident(col),
+                normalize_ident(qual, dialect),
+                normalize_ident(col, dialect),
             )),
             [schema, table, col] => Some(ColumnRefTarget::Qualified3(
-                normalize_ident(schema),
-                normalize_ident(table),
-                normalize_ident(col),
+                normalize_ident(schema, dialect),
+                normalize_ident(table, dialect),
+                normalize_ident(col, dialect),
             )),
             _ => None,
         },
@@ -210,9 +213,10 @@ fn target_column_hint(target: &ColumnRefTarget) -> Option<&str> {
 pub(crate) fn push_constrained_ref(
     expr: &Expr,
     excluded: &BTreeSet<String>,
+    dialect: SqlDialect,
     out: &mut Vec<ConstrainedRef>,
 ) {
-    if let Some(target) = expr_to_column_target(expr) {
+    if let Some(target) = expr_to_column_target(expr, dialect) {
         out.push(ConstrainedRef {
             target,
             excluded: excluded.iter().cloned().collect(),
@@ -318,10 +322,11 @@ fn extract_compound_field_access<'e, V: ExprExtractor>(
         stack.push((root, ctx.clause));
         return;
     };
-    let mut leading = vec![normalize_ident(first)];
+    let dialect = visitor.dialect();
+    let mut leading = vec![normalize_ident(first, dialect)];
     for step in access_chain {
         if let AccessExpr::Dot(Expr::Identifier(ident)) = step {
-            leading.push(normalize_ident(ident));
+            leading.push(normalize_ident(ident, dialect));
         } else {
             break;
         }
@@ -368,7 +373,7 @@ fn resolve_target_line<V: ExprExtractor>(
 }
 
 fn record_column_ref<V: ExprExtractor>(visitor: &mut V, expr: &Expr, ctx: ExprContext<'_>) {
-    let Some(target) = expr_to_column_target(expr) else {
+    let Some(target) = expr_to_column_target(expr, visitor.dialect()) else {
         return;
     };
     let line = resolve_target_line(visitor, expr, &target, ctx.clause);
@@ -416,7 +421,8 @@ fn extract_text_compared_to_number<V: ExprExtractor>(
     } else {
         None
     };
-    let Some(target) = col_expr.and_then(expr_to_column_target) else {
+    let Some(target) = col_expr.and_then(|expr| expr_to_column_target(expr, visitor.dialect()))
+    else {
         return;
     };
     let line = resolve_target_line(visitor, whole, &target, ctx.clause);
