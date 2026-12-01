@@ -2,6 +2,14 @@
   "schema_version": 3,
   "measured_on": "2026-11-29",
   "codeint_version": "codeint 0.9.0",
+  "dataset": "eval/panels.json",
+  "metric_versions": {
+    "cognitive_complexity": 1,
+    "duplication": 2,
+    "erosion": 1,
+    "import_cycles": 1,
+    "verbosity": 2
+  },
   "machine": {
     "os": "macos",
     "arch": "aarch64",

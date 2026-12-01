@@ -40,7 +40,7 @@ fn sql_plugin_shell_dialects_empty_comments_and_unparsable_files() {
         assert_eq!(range.high, high);
         assert_eq!(
             range.source,
-            "codeint stratified panel of 77 SQL repositories, ADR 0035, codeint 0.8.0"
+            "codeint stratified panel of 77 SQL repositories, ADR 0035, eval/panels.json, 2026-11-29, codeint 0.9.0"
         );
     }
     assert!(ranges.for_metric("import_cycles").is_none());

@@ -18,6 +18,7 @@ CI corpus workflow `.github/workflows/corpus-eval.yml` validates the separate 40
 
 Each Reference range is the 10th to 90th percentile (linear interpolation) of the Production Source set ratios across the panel.
 The standard deviation is the population standard deviation.
+Calibration provenance: measured on 2026-11-29 with `codeint 0.9.0` on `eval/panels.json` (Erosion v1, Cognitive complexity v1, Verbosity v2, Duplication v2, Import cycles v1).
 
 ### dart
 

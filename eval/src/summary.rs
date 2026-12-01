@@ -17,6 +17,12 @@ pub struct EvaluationSummary {
     pub schema_version: u32,
     pub measured_on: String,
     pub codeint_version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binary_commit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dataset: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub metric_versions: BTreeMap<String, u32>,
     pub machine: MachineProfile,
     pub runs_per_repository: u32,
     pub recall_bar: f64,

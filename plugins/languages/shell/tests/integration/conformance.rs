@@ -61,7 +61,7 @@ fn plugin_metadata_capabilities_and_no_imports_contract() {
         })
         .collect();
     let source =
-        "codeint stratified panel of 100 Shell repositories, ADR 0035, codeint 0.8.0".to_owned();
+        "codeint stratified panel of 100 Shell repositories, ADR 0035, eval/panels.json, 2026-11-29, codeint 0.9.0".to_owned();
     assert_eq!(
         ranges,
         [

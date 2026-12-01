@@ -56,4 +56,4 @@ let rules: Vec<&str> = flagged_line_rules().collect();
 ## Reference ranges
 
 - `reference_ranges` returns the 10th to 90th percentile bands from the stratified 100-repository Go panel under [ADR 0035](../../../docs/adr/0035-stratified-100-repository-reference-panels.md).
-- Its source label is `codeint stratified panel of 100 Go repositories, ADR 0035, codeint 0.8.0`.
+- Its source label is `codeint stratified panel of 100 Go repositories, ADR 0035, eval/panels.json, 2026-11-29, codeint 0.9.0`.

@@ -48,8 +48,9 @@ codeint_model::impl_builtin_language_plugin!(
     Shell,
     ["sh", "bash", "zsh"],
     lower_shell,
-    SHELL_RANGES
-        .build("codeint stratified panel of 100 Shell repositories, ADR 0035, codeint 0.8.0"),
+    SHELL_RANGES.build(&codeint_model::scan::calibrated_source(
+        "100 Shell repositories",
+    )),
     flagged_lines(flagged_line_rules()),
     imports(none),
     frameworks(none),
