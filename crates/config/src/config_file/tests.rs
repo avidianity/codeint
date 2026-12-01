@@ -280,3 +280,30 @@ fn new_findings_rule_accepts_canonical_numerator_rise_and_deprecated_alias() {
         NewFindingsRule::AnyNewFinding
     );
 }
+
+#[test]
+fn parse_configuration_files_handles_empty_single_and_ambiguous_inputs() {
+    use crate::config_error::{ConfigFileKind, ConfigurationFileError};
+    use crate::config_file::parse_configuration_files;
+
+    let default_config = parse_configuration_files(&[]).expect("empty resolves to default");
+    assert_eq!(default_config.ratchet.path, ".codeint/ratchet.json");
+
+    let yaml_config = parse_configuration_files(&[(
+        ConfigFileKind::Yaml,
+        "ratchet:\n  path: custom/ratchet.json\n",
+    )])
+    .expect("parse yaml configuration");
+    assert_eq!(yaml_config.ratchet.path, "custom/ratchet.json");
+
+    let ambiguous = parse_configuration_files(&[
+        (ConfigFileKind::Json, "{}"),
+        (ConfigFileKind::DotCodeintToml, ""),
+    ])
+    .expect_err("reject multiple configuration files");
+    assert!(matches!(
+        ambiguous,
+        ConfigurationFileError::AmbiguousConfigFiles { ref files }
+            if files == &[ConfigFileKind::Json, ConfigFileKind::DotCodeintToml]
+    ));
+}

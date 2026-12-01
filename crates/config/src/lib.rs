@@ -66,8 +66,8 @@ pub use config_file::{
     PluginKind, PluginLimits, PluginSource, RewrittenSchema, RewrittenSchemaForm, SchemaValueSpan,
     SchemaVersionStatus, Sha256Digest, SourceSetOverrides, StarterBoundaries, StarterBoundaryZone,
     StarterConfigurationError, TEST_GAP_METRIC_KEY, configuration_schema, discover_config_file,
-    inspect_configuration, is_broken_symlink, published_schema_address, read_configuration,
-    read_resolved_configuration, rewrite_schema_tag, schema_value_span,
+    inspect_configuration, is_broken_symlink, parse_configuration_files, published_schema_address,
+    read_configuration, read_resolved_configuration, rewrite_schema_tag, schema_value_span,
     write_adoption_starter_configuration, write_adoption_zero_budgets, write_starter_configuration,
     write_starter_configuration_in_format,
 };

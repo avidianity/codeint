@@ -529,3 +529,202 @@ fn state_check_canonicalizes_non_canonical_relative_ratchet_path() {
         "ratchet_file_deleted"
     );
 }
+
+#[test]
+fn state_check_compares_ratchet_across_configured_path_changes_in_working_tree_and_committed_head()
+{
+    let dir = init_repo();
+    write_file(dir.path(), "src/app.ts", "export const ok = 1;\n");
+    write_file(
+        dir.path(),
+        ".codeint/ratchet.json",
+        &sample_ratchet(0.0, 1, false),
+    );
+    commit_all(dir.path(), "base ratchet at default path");
+    git(dir.path(), &["checkout", "-b", "weakened"]);
+
+    fs::remove_file(dir.path().join(".codeint/ratchet.json")).expect("remove default ratchet");
+    write_file(
+        dir.path(),
+        "codeint.json",
+        r#"{ "ratchet": { "path": "custom/ratchet.json" } }"#,
+    );
+    write_file(
+        dir.path(),
+        "custom/ratchet.json",
+        &sample_ratchet(1.0, 1, false),
+    );
+
+    let wt_weakened = run_state_check_json(dir.path(), 1);
+    assert_eq!(wt_weakened["passed"], false);
+    assert_eq!(wt_weakened["ratchet_path"], "custom/ratchet.json");
+    assert_eq!(
+        wt_weakened["violations"][0]["kind"],
+        "ratchet_ceiling_raised"
+    );
+    assert_eq!(wt_weakened["violations"][0]["base_ceiling"], 0.0);
+    assert_eq!(wt_weakened["violations"][0]["head_ceiling"], 1.0);
+
+    commit_all(dir.path(), "move ratchet path and raise ceiling");
+    git(dir.path(), &["checkout", "main"]);
+    let head_weakened = run_codeint(
+        dir.path(),
+        &[
+            "state", "check", "main", "--head", "weakened", "--format", "json",
+        ],
+    );
+    assert_eq!(
+        head_weakened.status.code(),
+        Some(1),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&head_weakened.stdout),
+        String::from_utf8_lossy(&head_weakened.stderr)
+    );
+    let head_weakened_json = parse_json_stdout(&head_weakened);
+    assert_eq!(head_weakened_json["passed"], false);
+    assert_eq!(head_weakened_json["ratchet_path"], "custom/ratchet.json");
+    assert_eq!(
+        head_weakened_json["violations"][0]["kind"],
+        "ratchet_ceiling_raised"
+    );
+
+    git(dir.path(), &["checkout", "weakened"]);
+    fs::remove_file(dir.path().join("custom/ratchet.json")).expect("remove moved ratchet");
+    let redirected_missing = run_state_check_json(dir.path(), 1);
+    assert_eq!(redirected_missing["passed"], false);
+    assert_eq!(
+        redirected_missing["violations"][0]["kind"],
+        "ratchet_file_deleted"
+    );
+
+    let tighten_repo = init_repo();
+    write_file(tighten_repo.path(), "src/app.ts", "export const ok = 1;\n");
+    write_file(
+        tighten_repo.path(),
+        "codeint.yaml",
+        "ratchet:\n  path: a/ratchet.json\n",
+    );
+    write_file(
+        tighten_repo.path(),
+        "a/ratchet.json",
+        &sample_ratchet(1.0, 1, false),
+    );
+    commit_all(tighten_repo.path(), "base yaml custom ratchet ceiling 1");
+    git(tighten_repo.path(), &["checkout", "-b", "tightened"]);
+
+    fs::remove_file(tighten_repo.path().join("codeint.yaml")).expect("remove yaml config");
+    fs::remove_file(tighten_repo.path().join("a/ratchet.json")).expect("remove old ratchet");
+    write_file(
+        tighten_repo.path(),
+        ".codeint/config.toml",
+        "[ratchet]\npath = \"b/ratchet.json\"\n",
+    );
+    write_file(
+        tighten_repo.path(),
+        "b/ratchet.json",
+        &sample_ratchet(0.0, 1, false),
+    );
+
+    let wt_tightened = run_state_check_json(tighten_repo.path(), 0);
+    assert_eq!(wt_tightened["passed"], true);
+    assert_eq!(wt_tightened["ratchet_path"], "b/ratchet.json");
+    assert_eq!(wt_tightened["violations"], json!([]));
+
+    commit_all(tighten_repo.path(), "move to toml path and tighten");
+    let head_tightened = run_codeint(
+        tighten_repo.path(),
+        &[
+            "state",
+            "check",
+            "main",
+            "--head",
+            "tightened",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(head_tightened.status.code(), Some(0));
+    let head_tightened_json = parse_json_stdout(&head_tightened);
+    assert_eq!(head_tightened_json["passed"], true);
+    assert_eq!(head_tightened_json["ratchet_path"], "b/ratchet.json");
+
+    fs::remove_file(tighten_repo.path().join(".codeint/config.toml")).expect("remove toml config");
+    fs::remove_file(tighten_repo.path().join("b/ratchet.json")).expect("remove b ratchet");
+    write_file(
+        tighten_repo.path(),
+        ".codeint/ratchet.json",
+        &sample_ratchet(1.0, 1, false),
+    );
+    let reverted_and_raised = run_codeint(
+        tighten_repo.path(),
+        &["state", "check", "tightened", "--format", "json"],
+    );
+    assert_eq!(reverted_and_raised.status.code(), Some(1));
+    let reverted_json = parse_json_stdout(&reverted_and_raised);
+    assert_eq!(reverted_json["passed"], false);
+    assert_eq!(reverted_json["ratchet_path"], ".codeint/ratchet.json");
+    assert_eq!(
+        reverted_json["violations"][0]["kind"],
+        "ratchet_ceiling_raised"
+    );
+
+    let adoption_repo = init_repo();
+    write_file(adoption_repo.path(), "src/app.ts", "export const ok = 1;\n");
+    commit_all(adoption_repo.path(), "base without ratchet or config");
+    git(adoption_repo.path(), &["checkout", "-b", "adopt-custom"]);
+    write_file(
+        adoption_repo.path(),
+        "codeint.json",
+        r#"{ "ratchet": { "path": "custom/ratchet.json" } }"#,
+    );
+    write_file(
+        adoption_repo.path(),
+        "custom/ratchet.json",
+        &sample_ratchet(0.5, 1, false),
+    );
+    let adopted = run_state_check_json(adoption_repo.path(), 0);
+    assert_eq!(adopted["passed"], true);
+    assert_eq!(adopted["ratchet_path"], "custom/ratchet.json");
+
+    let redirect_repo = init_repo();
+    write_file(redirect_repo.path(), "src/app.ts", "export const ok = 1;\n");
+    write_file(
+        redirect_repo.path(),
+        ".codeint/ratchet.json",
+        &sample_ratchet(0.0, 1, false),
+    );
+    commit_all(redirect_repo.path(), "base default ratchet");
+    git(redirect_repo.path(), &["checkout", "-b", "redirect"]);
+    write_file(
+        redirect_repo.path(),
+        "codeint.json",
+        r#"{ "ratchet": { "path": "missing/ratchet.json" } }"#,
+    );
+    let redirected = run_state_check_json(redirect_repo.path(), 1);
+    assert_eq!(redirected["passed"], false);
+    assert_eq!(redirected["ratchet_path"], "missing/ratchet.json");
+    assert_eq!(redirected["violations"][0]["kind"], "ratchet_file_deleted");
+    assert_eq!(redirected["violations"][0]["path"], ".codeint/ratchet.json");
+
+    let broken_base_repo = init_repo();
+    write_file(
+        broken_base_repo.path(),
+        "src/app.ts",
+        "export const ok = 1;\n",
+    );
+    write_file(broken_base_repo.path(), "codeint.json", "{ invalid");
+    commit_all(broken_base_repo.path(), "broken base config");
+    git(broken_base_repo.path(), &["checkout", "-b", "fixed-head"]);
+    write_file(
+        broken_base_repo.path(),
+        "codeint.json",
+        r#"{ "ratchet": { "path": "custom/ratchet.json" } }"#,
+    );
+    write_file(
+        broken_base_repo.path(),
+        "custom/ratchet.json",
+        &sample_ratchet(1.0, 1, false),
+    );
+    let broken_base = run_codeint(broken_base_repo.path(), &["state", "check", "main"]);
+    assert_eq!(broken_base.status.code(), Some(2));
+}

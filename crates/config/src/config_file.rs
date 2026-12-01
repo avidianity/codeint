@@ -31,7 +31,8 @@ use schema_directive::{OFFICIAL_SCHEMA_PREFIX, OFFICIAL_SCHEMA_SUFFIX};
 pub(crate) use discovery::parse_jsonc;
 pub use discovery::{
     ConfigurationInspection, DiscoveredConfigFile, SchemaVersionStatus, discover_config_file,
-    inspect_configuration, is_broken_symlink, read_configuration, read_resolved_configuration,
+    inspect_configuration, is_broken_symlink, parse_configuration_files, read_configuration,
+    read_resolved_configuration,
 };
 pub use schema::{Budget, OutputFormat, PluginKind, configuration_schema};
 pub use schema_directive::{
