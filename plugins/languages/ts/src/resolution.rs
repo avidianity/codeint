@@ -141,7 +141,7 @@ impl ProjectResolver {
         importer: &std::path::Path,
         specifier: &str,
     ) -> Result<oxc_resolver::Resolution, ResolveError> {
-        match resolve_with_fallback(&self.resolver, importer, specifier) {
+        match resolve_ignoring_tsconfig_errors(&self.resolver, importer, specifier) {
             Ok(resolution) => Ok(resolution),
             Err(error) => {
                 if !is_relative(specifier)
@@ -152,7 +152,7 @@ impl ProjectResolver {
                             | ResolveError::PackageImportNotDefined(..)
                     )
                     && let Ok(fallback) =
-                        resolve_with_fallback(&self.types_resolver, importer, specifier)
+                        resolve_ignoring_tsconfig_errors(&self.types_resolver, importer, specifier)
                     && !is_declaration_resolution(&fallback)
                 {
                     return Ok(fallback);
@@ -253,17 +253,7 @@ impl ProjectResolver {
             return None;
         }
         let pkg_root = self.importer_package_root(importer_path);
-        let pkg_dir = snapshot::absolute(pkg_root);
-        for candidate in candidates {
-            if let Ok(resolution) = self.resolver.resolve(&pkg_dir, &candidate)
-                && let Some(repo_path) = snapshot::repository_path(resolution.path())
-                && is_within_package(pkg_root, &repo_path)
-                && !crate::is_declaration_file(&repo_path)
-            {
-                return Some(Resolution::Resolved(vec![repo_path]));
-            }
-        }
-        None
+        self.resolve_first_candidate(pkg_root, &candidates)
     }
 
     fn resolve_workspace_fallback(&self, specifier: &str) -> Option<Resolution> {
@@ -273,22 +263,33 @@ impl ProjectResolver {
         if subpath.split('/').any(|segment| segment == "..") {
             return None;
         }
-        let pkg_dir = snapshot::absolute(folder);
         let candidates = if subpath.is_empty() {
             vec!["./src/index".to_owned(), "./index".to_owned()]
         } else {
             vec![format!("./src/{subpath}"), format!("./{subpath}")]
         };
+        Some(
+            self.resolve_first_candidate(folder, &candidates)
+                .unwrap_or(Resolution::Builtin),
+        )
+    }
+
+    fn resolve_first_candidate(
+        &self,
+        package_root: &str,
+        candidates: &[String],
+    ) -> Option<Resolution> {
+        let pkg_dir = snapshot::absolute(package_root);
         for candidate in candidates {
-            if let Ok(resolution) = self.resolver.resolve(&pkg_dir, &candidate)
+            if let Ok(resolution) = self.resolver.resolve(&pkg_dir, candidate)
                 && let Some(repo_path) = snapshot::repository_path(resolution.path())
-                && is_within_package(folder, &repo_path)
+                && is_within_package(package_root, &repo_path)
                 && !crate::is_declaration_file(&repo_path)
             {
                 return Some(Resolution::Resolved(vec![repo_path]));
             }
         }
-        Some(Resolution::Builtin)
+        None
     }
 
     fn names_an_outside_module(&self, importer: &std::path::Path, specifier: &str) -> bool {
@@ -313,7 +314,7 @@ impl ProjectResolver {
     }
 }
 
-fn resolve_with_fallback(
+fn resolve_ignoring_tsconfig_errors(
     resolver: &ResolverGeneric<Snapshot>,
     importer: &std::path::Path,
     specifier: &str,
