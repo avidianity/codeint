@@ -82,6 +82,40 @@ fn file_uri(path: &Path) -> String {
 }
 
 #[test]
+fn self_update_unpacks_zip_archive_with_spaces_in_paths() {
+    let root = TempDir::new().expect("temp dir");
+    let release = root.path().join("release with spaces");
+    let install = root.path().join("install dir with spaces");
+    for dir in [&release, &install] {
+        fs::create_dir_all(dir).expect("mkdir");
+    }
+
+    let binary = install.join("codeint.exe");
+    crate::common::place_codeint_executable(&binary);
+
+    let (archive_name, digest) = package_release_archive(&release);
+    fs::write(release.join("LATEST"), "v9.9.9\n").expect("LATEST");
+    fs::write(
+        release.join("SHA256SUMS"),
+        format!("{digest}  {archive_name}\n"),
+    )
+    .expect("sums");
+
+    let mut update = Command::new(&binary);
+    crate::common::isolate_codeint_cache(&mut update)
+        .arg("update")
+        .env("CODEINT_RELEASE_BASE_URL", &release);
+    let updated = update.output().expect("update");
+    assert!(updated.status.success(), "{updated:?}");
+    assert!(text(&updated.stdout).contains("Updated codeint to v9.9.9"));
+
+    let mut check = Command::new(&binary);
+    crate::common::isolate_codeint_cache(&mut check).arg("--version");
+    let version = check.output().expect("version");
+    assert!(version.status.success(), "{version:?}");
+}
+
+#[test]
 fn installs_from_local_artifacts_and_runs_codeint_version() {
     let workspace = TempDir::new().expect("create temp workspace");
     let artifacts_dir = workspace.path().join("artifacts");
