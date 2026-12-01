@@ -17,7 +17,7 @@ fn assert_hits_dialect(
     expected: &[(u32, &str)],
 ) {
     let ddl = parse(dialect, schema_sql);
-    let schema = SqlSchema::build([ddl.as_slice()]);
+    let schema = SqlSchema::build_for_dialect(dialect, [ddl.as_slice()]);
     let stmts = parse(dialect, query_sql);
     let actual = collect_schema_hazards(&stmts, &schema, dialect);
     let expected_lines: Vec<HazardLine> = expected
@@ -492,5 +492,84 @@ fn schema_rules_handle_deep_left_leaning_expressions_without_stack_overflow() {
         or_hazards
             .iter()
             .any(|h| h.rule == "filter-on-unindexed-column")
+    );
+}
+
+#[test]
+fn postgresql_quoted_identifiers_preserve_case_while_other_dialects_fold() {
+    let pg_schema = r#"
+        CREATE TABLE t ("Price" INTEGER PRIMARY KEY, price TEXT);
+        CREATE TABLE "Items" ("Id" INTEGER PRIMARY KEY, id TEXT);
+        CREATE TABLE items (id INTEGER PRIMARY KEY);
+    "#;
+
+    assert_hits_dialect(
+        SqlDialect::Postgresql,
+        pg_schema,
+        "SELECT \"Price\" FROM t WHERE \"Price\" = 1;",
+        &[],
+    );
+    assert_hits_dialect(
+        SqlDialect::Postgresql,
+        pg_schema,
+        "SELECT price FROM t WHERE price = 1;",
+        &[
+            (1, "filter-on-unindexed-column"),
+            (1, "text-compared-to-number"),
+        ],
+    );
+    assert_hits_dialect(
+        SqlDialect::Postgresql,
+        pg_schema,
+        "SELECT PRICE FROM t WHERE PRICE = 1;",
+        &[
+            (1, "filter-on-unindexed-column"),
+            (1, "text-compared-to-number"),
+        ],
+    );
+    assert_hits_dialect(
+        SqlDialect::Postgresql,
+        pg_schema,
+        "SELECT \"PRICE\" FROM t WHERE \"Price\" = 1;",
+        &[(1, "unknown-column")],
+    );
+    assert_hits_dialect(
+        SqlDialect::Postgresql,
+        pg_schema,
+        "SELECT \"Id\" FROM \"Items\" WHERE \"Id\" = 1;",
+        &[],
+    );
+    assert_hits_dialect(
+        SqlDialect::Postgresql,
+        pg_schema,
+        "SELECT id FROM \"Items\" WHERE id = 1;",
+        &[
+            (1, "filter-on-unindexed-column"),
+            (1, "text-compared-to-number"),
+        ],
+    );
+    assert_hits_dialect(
+        SqlDialect::Postgresql,
+        pg_schema,
+        "SELECT id FROM items WHERE id = 1;",
+        &[],
+    );
+
+    let folded_double_quote_schema = r#"CREATE TABLE t ("Price" INTEGER PRIMARY KEY, note TEXT);"#;
+    for dialect in [SqlDialect::Sqlite, SqlDialect::Duckdb, SqlDialect::Generic] {
+        assert_hits_dialect(
+            dialect,
+            folded_double_quote_schema,
+            "SELECT price FROM t WHERE price = 1;",
+            &[],
+        );
+    }
+
+    let mysql_schema = "CREATE TABLE t (`Price` INT PRIMARY KEY, note TEXT);";
+    assert_hits_dialect(
+        SqlDialect::Mysql,
+        mysql_schema,
+        "SELECT price FROM t WHERE price = 1;",
+        &[],
     );
 }

@@ -52,6 +52,7 @@ let scope = plugin.analyze_scope("", Some("postgresql"), artifacts)?;
 - During `lower`, `schema::encode_file_artifact` serializes `is_down_migration`, extracted DDL operations, query scope trees, and deferred schema checks into `FileModel::scope_artifact` using the binary `SQL1` codec in `src/schema/codec.rs`.
 - `is_down_migration` is `true` for files named `down.sql` or ending with `.down.sql` (case-insensitive).
 - `analyze_scope` (`src/schema/artifact.rs`) sorts incoming `FileScopeArtifact` entries by `path`, decodes each `SQL1` payload (returning `LanguagePluginError::Call` on invalid bytes), and replays DDL operations from every file that is neither `SourceSet::Vendored` nor a down migration into `SqlSchema`.
+- Schema extraction and lookup (`SqlSchema::build_for_dialect`, `src/schema/types.rs`) preserve exact case for quoted PostgreSQL identifiers while folding unquoted PostgreSQL identifiers and all identifiers in MySQL, SQLite, DuckDB, and Generic SQL to ASCII lowercase.
 - When the resulting `SqlSchema` is non-empty, `analyze_scope` evaluates all deferred schema checks against it and returns `ScopeAnalysis` with per-file `extra_hazards` and one `sql-schema` `ScopeSummary` containing `dialect` and `tables`.
 
 ## Reference ranges
