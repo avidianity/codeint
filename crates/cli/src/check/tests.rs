@@ -1259,7 +1259,7 @@ fn package_reference_range_source(repo: &std::path::Path, pkg: &str) -> String {
             findings: FindingsShown::All,
             package: Some(pkg),
             owner: None,
-            coverage_reports: &[],
+            coverage_reports: None,
             ignore_baseline: false,
         },
         &codeint_config::PluginHostConfig::default(),

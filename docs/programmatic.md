@@ -406,12 +406,13 @@ Future<void> main() async {
 
 ### Binary resolution and air-gapped CI in Dart
 
-Because pub.dev caps package archives at 100 MB and does not support per-platform optional dependencies, `ensureBinary()` resolves the native `codeint` executable in four deterministic steps:
+Because pub.dev caps package archives at 100 MB and does not support per-platform optional dependencies, `ensureBinary()` resolves the native `codeint` executable in deterministic order:
 
 1. **Explicit `binaryPath`**: uses `CodeintClient(binaryPath: ...)` or `BinaryResolverOptions(binaryPath: ...)` when set.
 2. **`CODEINT_BIN` environment variable**: uses the executable path in `CODEINT_BIN` when set.
-3. **Version-matching `PATH`**: searches `PATH` for `codeint` (or `codeint.exe` on Windows) whose `codeint --version` matches `codeintVersion`.
-4. **Verified GitHub Release cache**: downloads the platform archive and `SHA256SUMS` from `https://github.com/avidianity/codeint/releases/download/v<codeintVersion>` (or `releaseBaseUrl` / `CODEINT_RELEASE_BASE_URL`), verifies the SHA-256 digest before extracting, rejects unsafe archive paths and links, and installs atomically into the local user cache (`cacheDir`, `CODEINT_CACHE_DIR`, `%LOCALAPPDATA%\codeint`, `$XDG_CACHE_HOME/codeint`, or `~/.cache/codeint`).
+3. **Verified local cache**: reuses the verified native `codeint` binary in the local user cache (`cacheDir`, `CODEINT_CACHE_DIR`, `%LOCALAPPDATA%\codeint`, `$XDG_CACHE_HOME/codeint`, or `~/.cache/codeint`) when already populated.
+4. **Version-matching `PATH`**: searches `PATH` for a native `codeint` (or `codeint.exe` on Windows) whose bounded `codeint --version` probe matches `codeintVersion`, skipping the Dart launcher itself.
+5. **Verified GitHub Release download**: downloads the platform archive and `SHA256SUMS` from `https://github.com/avidianity/codeint/releases/download/v<codeintVersion>` (or `releaseBaseUrl` / `CODEINT_RELEASE_BASE_URL`), verifies the SHA-256 digest before extracting, rejects unsafe archive paths and links, and installs atomically into the local user cache.
 
 For offline or air-gapped CI environments:
 

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -7,6 +8,9 @@ import 'package:crypto/crypto.dart';
 
 import 'errors.dart';
 import 'options.dart';
+
+const String dartLauncherGuardEnv = 'CODEINT_DART_LAUNCHER';
+const int _maxLauncherScriptBytes = 4096;
 
 class ReleaseTarget {
   const ReleaseTarget({
@@ -37,9 +41,15 @@ Future<String> ensureBinary([
     return _requireExistingFile(envBinaryPath, 'CODEINT_BIN');
   }
 
+  final cachedMatch = await _findCachedBinary(options, env);
+  if (cachedMatch != null) {
+    return cachedMatch;
+  }
+
   final pathMatch = await _findMatchingBinaryOnPath(
     env,
     options.expectedVersion,
+    options.versionProbeTimeout,
   );
   if (pathMatch != null) {
     return pathMatch;
@@ -155,44 +165,207 @@ Future<String> _requireExistingFile(String path, String sourceLabel) async {
 Future<String?> _findMatchingBinaryOnPath(
   Map<String, String> env,
   String expectedVersion,
+  Duration versionProbeTimeout,
 ) async {
-  final rawPath = env['PATH'] ?? env['Path'] ?? '';
-  if (rawPath.isEmpty) {
-    return null;
-  }
-  final separator = Platform.isWindows ? ';' : ':';
   final binaryName = Platform.isWindows ? 'codeint.exe' : 'codeint';
-  for (final dir in rawPath.split(separator)) {
-    if (dir.isEmpty) {
-      continue;
-    }
+  for (final dir in _pathDirectories(env)) {
     final candidate = File('$dir${Platform.pathSeparator}$binaryName');
-    if (!await candidate.exists()) {
-      continue;
-    }
-    if (await _matchesBinaryVersion(candidate.path, expectedVersion)) {
+    if (await _isMatchingNativeCandidate(
+      candidate,
+      env,
+      expectedVersion,
+      versionProbeTimeout,
+    )) {
       return candidate.absolute.uri.toFilePath();
     }
   }
   return null;
 }
 
+Iterable<String> _pathDirectories(Map<String, String> env) {
+  final rawPath = env['PATH'] ?? env['Path'] ?? '';
+  if (rawPath.isEmpty) {
+    return const <String>[];
+  }
+  final separator = Platform.isWindows ? ';' : ':';
+  return rawPath.split(separator).where((dir) => dir.isNotEmpty);
+}
+
+Future<bool> _isMatchingNativeCandidate(
+  File candidate,
+  Map<String, String> env,
+  String expectedVersion,
+  Duration versionProbeTimeout,
+) async {
+  if (!await candidate.exists()) {
+    return false;
+  }
+  if (await _isDartLauncherCandidate(candidate, env)) {
+    return false;
+  }
+  return _matchesBinaryVersion(
+    candidate.path,
+    expectedVersion,
+    env,
+    versionProbeTimeout,
+  );
+}
+
+Future<bool> _isDartLauncherCandidate(
+  File candidate,
+  Map<String, String> env,
+) async {
+  final candidateCanonical = await _tryResolveCanonicalPath(candidate);
+  if (await _matchesCurrentScript(candidateCanonical)) {
+    return true;
+  }
+  if (_matchesPubCachePath(candidate.absolute.path, candidateCanonical, env)) {
+    return true;
+  }
+  return _isLauncherWrapperScript(candidate);
+}
+
+Future<bool> _matchesCurrentScript(String? candidateCanonical) async {
+  if (candidateCanonical == null || Platform.script.scheme != 'file') {
+    return false;
+  }
+  final scriptCanonical =
+      await _tryResolveCanonicalPath(File.fromUri(Platform.script));
+  return scriptCanonical != null && candidateCanonical == scriptCanonical;
+}
+
+bool _matchesPubCachePath(
+  String absolutePath,
+  String? canonicalPath,
+  Map<String, String> env,
+) =>
+    _isInsidePubCacheBin(absolutePath, env) ||
+    (canonicalPath != null && _isInsidePubCacheBin(canonicalPath, env));
+
+Future<bool> _isLauncherWrapperScript(File candidate) async {
+  try {
+    final length = await candidate.length();
+    if (length == 0 || length > _maxLauncherScriptBytes) {
+      return false;
+    }
+    final content = utf8.decode(await candidate.readAsBytes(), allowMalformed: true);
+    return content.contains('pub global run codeint') ||
+        content.contains('codeint.dart');
+  } on FileSystemException {
+    return false;
+  }
+}
+
+Future<String?> _tryResolveCanonicalPath(File file) async {
+  try {
+    return await file.resolveSymbolicLinks();
+  } on FileSystemException {
+    return null;
+  }
+}
+
+bool _isInsidePubCacheBin(String path, Map<String, String> env) {
+  final normalized = _normalizePath(path);
+  for (final root in _pubCacheBinRoots(env)) {
+    if (_pathStartsWith(normalized, '$root/')) {
+      return true;
+    }
+  }
+  return false;
+}
+
+List<String> _pubCacheBinRoots(Map<String, String> env) {
+  final roots = <String>[];
+  final pubCache = _trimmedNonEmpty(env['PUB_CACHE']);
+  if (pubCache != null) {
+    roots.add('${_normalizePath(pubCache)}/bin');
+  }
+  final home =
+      _trimmedNonEmpty(env['HOME']) ?? _trimmedNonEmpty(env['USERPROFILE']);
+  if (home != null) {
+    roots.add('${_normalizePath(home)}/.pub-cache/bin');
+  }
+  if (Platform.isWindows) {
+    final localAppData = _trimmedNonEmpty(env['LOCALAPPDATA']);
+    if (localAppData != null) {
+      roots.add('${_normalizePath(localAppData)}/Pub/Cache/bin');
+    }
+  }
+  return roots;
+}
+
+String _normalizePath(String path) =>
+    path.replaceAll('\\', '/').replaceFirst(RegExp(r'/+$'), '');
+
+bool _pathStartsWith(String path, String prefix) => Platform.isWindows
+    ? path.toLowerCase().startsWith(prefix.toLowerCase())
+    : path.startsWith(prefix);
+
 Future<bool> _matchesBinaryVersion(
   String binaryPath,
   String expectedVersion,
+  Map<String, String> env,
+  Duration timeout,
 ) async {
+  Process? process;
   try {
-    final result = await Process.run(binaryPath, const <String>['--version']);
-    if (result.exitCode != 0) {
+    final probeEnv = <String, String>{
+      ...env,
+      dartLauncherGuardEnv: '1',
+    };
+    process = await Process.start(
+      binaryPath,
+      const <String>['--version'],
+      environment: probeEnv,
+    );
+    final stdoutFuture = process.stdout
+        .transform(utf8.decoder)
+        .join()
+        .catchError((Object _) => '');
+    final stderrFuture = process.stderr.drain<void>().catchError((Object _) {});
+    final code = await process.exitCode.timeout(timeout);
+    final output = (await stdoutFuture.timeout(timeout)).trim();
+    await stderrFuture.timeout(timeout, onTimeout: () {});
+    if (code != 0) {
       return false;
     }
-    final output = result.stdout.toString().trim();
     return output == 'codeint $expectedVersion' ||
         output.startsWith('codeint $expectedVersion ');
+  } on TimeoutException {
+    process?.kill(ProcessSignal.sigkill);
+    return false;
   } on ProcessException {
     return false;
   }
 }
+
+Future<String?> _findCachedBinary(
+  BinaryResolverOptions options,
+  Map<String, String> env,
+) async {
+  final cacheRoot = _tryResolveCacheRoot(options.cacheDir, env);
+  if (cacheRoot == null) {
+    return null;
+  }
+  final target = detectReleaseTarget(environment: env);
+  final cachedFile = _cachedBinaryFile(cacheRoot, options.expectedVersion, target);
+  if (await cachedFile.exists() && await cachedFile.length() > 0) {
+    return cachedFile.absolute.uri.toFilePath();
+  }
+  return null;
+}
+
+File _cachedBinaryFile(
+  String cacheRoot,
+  String expectedVersion,
+  ReleaseTarget target,
+) =>
+    File(
+      '$cacheRoot${Platform.pathSeparator}bin'
+      '${Platform.pathSeparator}$expectedVersion'
+      '${Platform.pathSeparator}${target.triple}'
+      '${Platform.pathSeparator}${target.binaryName}',
+    );
 
 Future<String> _resolveFromVerifiedCache(
   BinaryResolverOptions options,
@@ -200,12 +373,7 @@ Future<String> _resolveFromVerifiedCache(
 ) async {
   final target = detectReleaseTarget(environment: env);
   final cacheRoot = _resolveCacheRoot(options.cacheDir, env);
-  final cachedFile = File(
-    '$cacheRoot${Platform.pathSeparator}bin'
-    '${Platform.pathSeparator}${options.expectedVersion}'
-    '${Platform.pathSeparator}${target.triple}'
-    '${Platform.pathSeparator}${target.binaryName}',
-  );
+  final cachedFile = _cachedBinaryFile(cacheRoot, options.expectedVersion, target);
   if (await cachedFile.exists() && await cachedFile.length() > 0) {
     return cachedFile.absolute.uri.toFilePath();
   }
@@ -225,7 +393,7 @@ Future<String> _resolveFromVerifiedCache(
   return cachedFile.absolute.uri.toFilePath();
 }
 
-String _resolveCacheRoot(String? explicitCacheDir, Map<String, String> env) {
+String? _tryResolveCacheRoot(String? explicitCacheDir, Map<String, String> env) {
   final explicit = _trimmedNonEmpty(explicitCacheDir);
   if (explicit != null) {
     return explicit;
@@ -247,6 +415,14 @@ String _resolveCacheRoot(String? explicitCacheDir, Map<String, String> env) {
   final home = _trimmedNonEmpty(env['HOME']) ?? _trimmedNonEmpty(env['USERPROFILE']);
   if (home != null) {
     return '$home${Platform.pathSeparator}.cache${Platform.pathSeparator}codeint';
+  }
+  return null;
+}
+
+String _resolveCacheRoot(String? explicitCacheDir, Map<String, String> env) {
+  final resolved = _tryResolveCacheRoot(explicitCacheDir, env);
+  if (resolved != null) {
+    return resolved;
   }
   throw const CodeintError(
     'Unable to determine local cache directory; set cacheDir or CODEINT_CACHE_DIR.',

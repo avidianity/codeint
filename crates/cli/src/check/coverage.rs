@@ -21,10 +21,10 @@ pub(crate) fn select_coverage_report_paths(
     folder: &Path,
     repository_root: &Path,
     configured: &[String],
-    cli_override: &[PathBuf],
+    override_paths: Option<&[PathBuf]>,
 ) -> Vec<ResolvedCoverageReportPath> {
-    if !cli_override.is_empty() {
-        return cli_override
+    if let Some(paths) = override_paths {
+        return paths
             .iter()
             .map(|raw| ResolvedCoverageReportPath {
                 display: raw.display().to_string(),

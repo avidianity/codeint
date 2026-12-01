@@ -74,7 +74,8 @@ impl CheckOptions {
             findings: self.findings,
             package: self.package.as_deref(),
             owner: self.owner.as_deref(),
-            coverage_reports: &self.coverage_reports,
+            coverage_reports: (!self.coverage_reports.is_empty())
+                .then_some(self.coverage_reports.as_slice()),
             ignore_baseline: self.ignore_baseline,
         }
     }

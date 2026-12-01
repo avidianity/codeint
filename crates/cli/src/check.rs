@@ -213,7 +213,7 @@ pub(crate) struct CheckScope<'a> {
     pub(crate) findings: FindingsShown,
     pub(crate) package: Option<&'a str>,
     pub(crate) owner: Option<&'a str>,
-    pub(crate) coverage_reports: &'a [PathBuf],
+    pub(crate) coverage_reports: Option<&'a [PathBuf]>,
     pub(crate) ignore_baseline: bool,
 }
 
@@ -276,7 +276,7 @@ fn check_with(
             folder,
             findings,
             package: None,
-            cli_coverage_reports: &[],
+            cli_coverage_reports: None,
             ownership: OwnershipOptions::default(),
             baseline: None,
         },
@@ -287,7 +287,7 @@ struct CheckRequest<'a> {
     folder: &'a Path,
     findings: FindingsShown,
     package: Option<&'a str>,
-    cli_coverage_reports: &'a [PathBuf],
+    cli_coverage_reports: Option<&'a [PathBuf]>,
     ownership: OwnershipOptions<'a>,
     baseline: Option<&'a Baseline>,
 }
@@ -395,7 +395,7 @@ pub(crate) fn measure_whole_repo(
             folder,
             findings: FindingsShown::All,
             package: None,
-            cli_coverage_reports: coverage_reports,
+            cli_coverage_reports: (!coverage_reports.is_empty()).then_some(coverage_reports),
             ownership: OwnershipOptions::default(),
             baseline: None,
         },

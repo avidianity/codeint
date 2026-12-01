@@ -52,7 +52,8 @@ cargo run --release --locked -p codeint-eval -- --language python --output-dir d
 
 ## Run it in CI
 
-`.github/workflows/corpus-eval.yml` runs the whole corpus on GitHub Actions.
+`.github/workflows/corpus-eval.yml` validates the 40-repository pinned CI corpus in `eval/corpus.json` (5 repositories per built-in Language plugin) on GitHub Actions.
+It does not run `eval/panels.json` (927 panel entries across 918 unique repositories), which is run manually to calibrate Reference ranges and publish `docs/evaluation.md`.
 It starts on a push to `main` that changes more than Markdown, `LICENSE`, or `llms.txt`, on a weekly schedule (Monday 03:17 UTC), and on manual dispatch.
 It never runs on a pull request, so the pull-request CI gate and its Feedback budget do not count it.
 
@@ -141,7 +142,7 @@ Each function is `[first line, last line, decision points]`.
 cargo run --release --locked -p codeint-eval -- --manifest eval/panels.json --output-dir docs --audit-verdicts docs/evaluation-audit.json
 ```
 
-- [panels.json](./panels.json) pins the stratified panels of [ADR 0035](../docs/adr/0035-stratified-100-repository-reference-panels.md): up to 100 repositories per base **Language plugin** (30 Small, 40 Medium, 30 Large) and up to 50 per calibrated **Framework profile** (15 Small, 20 Medium, 15 Large), sampled round-robin across three star bands with a `200+`-star quality floor.
+- [panels.json](./panels.json) pins the stratified panels of [ADR 0035](../docs/adr/0035-stratified-100-repository-reference-panels.md): 927 panel entries across 918 unique repositories, with up to 100 repositories per base **Language plugin** (30 Small, 40 Medium, 30 Large) and up to 50 per calibrated **Framework profile** (15 Small, 20 Medium, 15 Large), sampled round-robin across three star bands with a `200+`-star quality floor.
   An entry with a `panel` field belongs to that Framework profile's panel, and the same repository may join several panels or base languages.
 - [panel-selection.json](./panel-selection.json) is the selection log: every selected repository with its stars, star band, Production lines, and shape, and every skipped candidate with the reason.
 - The report prints the mean, median, standard deviation, 10th and 90th percentile (linear interpolation), lowest, and highest of each calibrated Metric (`Erosion`, `Cognitive complexity`, `Duplication`, `Verbosity`, and `Import cycles`) per panel, with the Metric version of each reading.

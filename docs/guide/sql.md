@@ -19,7 +19,7 @@ With no Dialect configuration, codeint reads every `.sql` file as generic SQL an
 - **Duplication**: exact and near-clone detection uses SQL tokens without comments, normalizing identifiers and literals while preserving SQL keywords.
 - **Flagged line rules**: two AST-only rules feed Verbosity:
   - `or-chain-collapses-to-in`: three or more `OR` equality comparisons of the same column against constant literals.
-  - `having-without-aggregate`: a `HAVING` condition that contains no aggregate function.
+  - `having-without-aggregate`: a `HAVING` condition that contains no aggregate function (excluding implicit aggregate groups without `GROUP BY`).
 
 ## Source sets
 
