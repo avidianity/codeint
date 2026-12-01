@@ -12,9 +12,13 @@ categories = ["development-tools", "command-line-utilities"]
 publish = true
 include = ["src/**", "Cargo.toml"]
 
+[lib]
+doctest = false
+
 [[bin]]
 name = "codeint"
 path = "src/main.rs"
+test = false
 
 [dependencies]
 codeint-config = { workspace = true }

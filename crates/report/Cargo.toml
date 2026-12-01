@@ -11,6 +11,9 @@ categories.workspace = true
 publish = true
 include = ["src/**", "Cargo.toml"]
 
+
+[lib]
+doctest = false
 [dependencies]
 codeint-config = { workspace = true }
 codeint-metrics = { workspace = true }

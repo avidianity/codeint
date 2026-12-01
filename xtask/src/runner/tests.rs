@@ -1,7 +1,10 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use super::{affected_packages, affected_test_commands, feedback_loop_seconds, repeated_flag};
+use super::{
+    affected_packages, affected_test_commands, declares_library, feedback_loop_seconds,
+    repeated_flag,
+};
 
 fn packages(root: &Path) -> Vec<(String, PathBuf, BTreeSet<String>)> {
     [
@@ -159,4 +162,16 @@ fn the_budget_rejects_an_even_number_of_timed_runs() {
 fn the_budget_rejects_a_timed_run_that_is_not_a_number() {
     let runs = arguments(&["--seconds", "75", "--seconds", "slow"]);
     assert!(feedback_loop_seconds(Path::new("/repo"), &runs).is_err());
+}
+
+#[test]
+fn declares_library_skips_libraries_with_doctest_disabled() {
+    let enabled = serde_json::json!({
+        "targets": [{"kind": ["lib"], "doctest": true}]
+    });
+    let disabled = serde_json::json!({
+        "targets": [{"kind": ["lib"], "doctest": false}]
+    });
+    assert!(declares_library(&enabled));
+    assert!(!declares_library(&disabled));
 }

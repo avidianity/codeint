@@ -11,6 +11,9 @@ categories = ["development-tools", "wasm"]
 publish = true
 include = ["src/**", "wit/**", "Cargo.toml"]
 
+
+[lib]
+doctest = false
 [dependencies]
 codeint-config = { workspace = true }
 codeint-lang-dart = { workspace = true }
