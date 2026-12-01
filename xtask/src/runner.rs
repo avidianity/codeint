@@ -553,25 +553,11 @@ fn feedback_budget(
         "{} took {seconds:.0} seconds of a {budget_seconds:.0}-second budget.",
         feedback_loop.title()
     );
-    let report = args.iter().any(|arg| arg == "--report");
-    let github_output = args.iter().any(|arg| arg == "--github-output");
     Ok(
         match budget::verdict(seconds, budget_seconds, settings.budgets.warn_ratio) {
             Verdict::Within => Vec::new(),
             Verdict::NearBudget => {
-                if github_output {
-                    let path = flag(args, "--github-output")?;
-                    OpenOptions::new()
-                        .append(true)
-                        .open(root.join(&path))
-                        .and_then(|mut file| writeln!(file, "report_seconds={seconds}"))
-                        .map_err(|error| {
-                            format!("cannot write Feedback budget output {path}: {error}")
-                        })?;
-                }
-                if report {
-                    budget::report_near_budget(root, feedback_loop, seconds, budget_seconds)?;
-                }
+                report_budget_warning(root, args, feedback_loop, seconds, budget_seconds)?;
                 Vec::new()
             }
             Verdict::OverBudget => vec![budget::over_budget_message(
@@ -581,6 +567,27 @@ fn feedback_budget(
             )],
         },
     )
+}
+
+fn report_budget_warning(
+    root: &Path,
+    args: &[String],
+    feedback_loop: FeedbackLoop,
+    seconds: f64,
+    budget_seconds: f64,
+) -> Result<(), String> {
+    if args.iter().any(|arg| arg == "--github-output") {
+        let path = flag(args, "--github-output")?;
+        OpenOptions::new()
+            .append(true)
+            .open(root.join(&path))
+            .and_then(|mut file| writeln!(file, "report_seconds={seconds}"))
+            .map_err(|error| format!("cannot write Feedback budget output {path}: {error}"))?;
+    }
+    if args.iter().any(|arg| arg == "--report") {
+        budget::report_near_budget(root, feedback_loop, seconds, budget_seconds)?;
+    }
+    Ok(())
 }
 
 fn perf_check(root: &Path, settings: &Settings, args: &[String]) -> Result<Violations, String> {

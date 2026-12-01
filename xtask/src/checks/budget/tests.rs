@@ -34,45 +34,51 @@ fn ci_gate_spans_first_start_to_last_end_without_budget_measurement_or_reporting
     );
 }
 
+fn assert_ci_gate_span(
+    rust: serde_json::Value,
+    budget: serde_json::Value,
+    body: serde_json::Value,
+    expected: f64,
+) {
+    let workflows = [
+        serde_json::json!({"jobs": [rust, budget]}),
+        serde_json::json!({"jobs": [body]}),
+    ];
+    assert_eq!(
+        ci_gate_seconds(&workflows, &["budget".into()]),
+        Some(expected)
+    );
+}
+
 #[test]
 fn ci_gate_spans_earliest_start_when_pull_request_workflow_starts_first() {
-    let ci_jobs = serde_json::json!({"jobs": [
-        {"name": "rust", "started_at": "2026-11-21T00:01:00Z", "completed_at": "2026-11-21T00:06:00Z"},
-        {"name": "budget", "started_at": "2026-11-21T00:06:05Z", "completed_at": "2026-11-21T00:09:00Z"}
-    ]});
-    let pull_request_jobs = serde_json::json!({"jobs": [
-        {"name": "body", "started_at": "2026-11-21T00:00:00Z", "completed_at": "2026-11-21T00:00:45Z"}
-    ]});
-    assert_eq!(
-        ci_gate_seconds(&[ci_jobs, pull_request_jobs], &["budget".into()]),
-        Some(360.0)
+    assert_ci_gate_span(
+        serde_json::json!({"name": "rust", "started_at": "2026-11-21T00:01:00Z", "completed_at": "2026-11-21T00:06:00Z"}),
+        serde_json::json!({"name": "budget", "started_at": "2026-11-21T00:06:05Z", "completed_at": "2026-11-21T00:09:00Z"}),
+        serde_json::json!({"name": "body", "started_at": "2026-11-21T00:00:00Z", "completed_at": "2026-11-21T00:00:45Z"}),
+        360.0,
     );
 }
 
 #[test]
 fn ci_gate_spans_latest_end_when_pull_request_workflow_finishes_last() {
-    let ci_jobs = serde_json::json!({"jobs": [
-        {"name": "rust", "started_at": "2026-11-21T00:00:00Z", "completed_at": "2026-11-21T00:05:00Z"},
-        {"name": "budget", "started_at": "2026-11-21T00:05:10Z", "completed_at": null}
-    ]});
-    let pull_request_jobs = serde_json::json!({"jobs": [
-        {"name": "body", "started_at": "2026-11-21T00:02:00Z", "completed_at": "2026-11-21T00:08:00Z"}
-    ]});
-    assert_eq!(
-        ci_gate_seconds(&[ci_jobs, pull_request_jobs], &["budget".into()]),
-        Some(480.0)
+    assert_ci_gate_span(
+        serde_json::json!({"name": "rust", "started_at": "2026-11-21T00:00:00Z", "completed_at": "2026-11-21T00:05:00Z"}),
+        serde_json::json!({"name": "budget", "started_at": "2026-11-21T00:05:10Z", "completed_at": null}),
+        serde_json::json!({"name": "body", "started_at": "2026-11-21T00:02:00Z", "completed_at": "2026-11-21T00:08:00Z"}),
+        480.0,
     );
+}
+
+fn ci_run(id: u64, event: &str, sha: &str) -> serde_json::Value {
+    serde_json::json!({
+        "id": id, "workflow_id": 10, "name": "ci", "event": event, "head_sha": sha
+    })
 }
 
 #[test]
 fn gating_run_ids_includes_pull_request_workflow_and_ignores_other_events_and_cancelled_runs() {
-    let primary = serde_json::json!({
-        "id": 200,
-        "workflow_id": 10,
-        "name": "ci",
-        "event": "pull_request",
-        "head_sha": "abc123"
-    });
+    let primary = ci_run(200, "pull_request", "abc123");
     let sha_runs = serde_json::json!({"workflow_runs": [
         {"id": 200, "workflow_id": 10, "name": "ci", "event": "pull_request", "conclusion": null},
         {"id": 150, "workflow_id": 10, "name": "ci", "event": "pull_request", "conclusion": "failure"},
@@ -90,13 +96,7 @@ fn gating_run_ids_includes_pull_request_workflow_and_ignores_other_events_and_ca
 
 #[test]
 fn gating_run_ids_times_only_ci_when_run_is_a_push_to_main() {
-    let primary = serde_json::json!({
-        "id": 300,
-        "workflow_id": 10,
-        "name": "ci",
-        "event": "push",
-        "head_sha": "def456"
-    });
+    let primary = ci_run(300, "push", "def456");
     assert_eq!(pull_request_head_sha(&primary), None);
     assert_eq!(
         gating_run_ids(&primary, None, "300"),
@@ -106,13 +106,7 @@ fn gating_run_ids_times_only_ci_when_run_is_a_push_to_main() {
 
 #[test]
 fn gating_run_ids_handles_pull_request_with_only_ci_run() {
-    let primary = serde_json::json!({
-        "id": 400,
-        "workflow_id": 10,
-        "name": "ci",
-        "event": "pull_request",
-        "head_sha": "789abc"
-    });
+    let primary = ci_run(400, "pull_request", "789abc");
     let sha_runs = serde_json::json!({"workflow_runs": [
         {"id": 400, "workflow_id": 10, "name": "ci", "event": "pull_request", "conclusion": null}
     ]});
