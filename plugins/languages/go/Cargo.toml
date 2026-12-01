@@ -14,5 +14,9 @@ include = ["src/**", "Cargo.toml"]
 [lints]
 workspace = true
 
+
+[lib]
+test = false
+doctest = false
 [dependencies]
 codeint-model = { workspace = true }

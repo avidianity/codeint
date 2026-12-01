@@ -6,8 +6,8 @@ use std::process::Command;
 
 use crate::checks::budget::{self, FeedbackLoop, Verdict};
 use crate::checks::{
-    Violations, duplicates, finding_id_lock, layout, perf, pinning, pull_request, release, source,
-    tier,
+    Violations, disabled_tests, duplicates, finding_id_lock, layout, perf, pinning, pull_request,
+    release, source, tier,
 };
 use crate::config::{self, Settings};
 use crate::git::{self, DiffSource};
@@ -17,7 +17,7 @@ const USAGE: &str = "usage: cargo xtask {command}
 Whole-repository checks:
   agent-entry-links | skills-link | doc-size | doc-style | no-placeholders
   record-numbers | dependency-pinning | config-access | no-suppressions
-  version-sync [--tag {tag}]
+  disabled-test-targets | version-sync [--tag {tag}]
   no-duplicate-code        run jscpd and report clones outside test input
   merged-result            run every whole-repository check
 
@@ -241,6 +241,9 @@ fn whole_repository_checks() -> Vec<(&'static str, Check)> {
         }),
         ("config-access", source::config_access),
         ("no-suppressions", source::no_suppressions),
+        ("disabled-test-targets", |root, _| {
+            disabled_tests::disabled_test_targets(root)
+        }),
         ("version-sync", |root, _| release::version_sync(root, None)),
     ]
 }
@@ -371,10 +374,15 @@ fn declares_library(package: &serde_json::Value) -> bool {
         .and_then(serde_json::Value::as_array)
         .is_some_and(|targets| {
             targets.iter().any(|target| {
-                target
+                let is_lib = target
                     .get("kind")
                     .and_then(serde_json::Value::as_array)
-                    .is_some_and(|kinds| kinds.iter().any(|kind| kind == "lib"))
+                    .is_some_and(|kinds| kinds.iter().any(|kind| kind == "lib"));
+                let runs_doctests = target
+                    .get("doctest")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(true);
+                is_lib && runs_doctests
             })
         })
 }
