@@ -3,6 +3,8 @@
 Result: PASS.
 Corpus measured on 2026-11-29.
 Binary: `codeint 0.9.0`.
+Manifest: `eval/panels.json` (927 panel entries across 918 unique repositories).
+CI corpus workflow `.github/workflows/corpus-eval.yml` validates the separate 40-repository `eval/corpus.json` manifest (5 per built-in Language plugin) and does not run `eval/panels.json`.
 
 ## Machine profile
 

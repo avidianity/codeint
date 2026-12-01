@@ -108,7 +108,8 @@ Read [docs/guide/philosophy-and-architecture.md](./docs/guide/philosophy-and-arc
 | SQL | 0.0% to 91.8% | 0.0% to 90.2% | 0.0% to 90.9% | 0.0% to 0.0% | N/A | [ADR 0035](./docs/adr/0035-stratified-100-repository-reference-panels.md) |
 | Shell | 36.4% to 93.0% | 21.8% to 82.8% | 0.3% to 71.3% | 0.0% to 3.1% | N/A | [ADR 0035](./docs/adr/0035-stratified-100-repository-reference-panels.md) |
 
-See [docs/guide/languages.md](./docs/guide/languages.md) for per-language rules and sample repository timings, and [docs/evaluation.md](./docs/evaluation.md) for the full 927-repository Evaluation suite report, native-parser recall, and agent-reviewed audit.
+See [docs/guide/languages.md](./docs/guide/languages.md) for per-language rules and sample repository timings.
+See [docs/evaluation.md](./docs/evaluation.md) for the published calibration report (`eval/panels.json`: 927 panel entries across 918 unique repositories), native-parser recall, and agent-reviewed audit; `corpus-eval` CI validates the separate 40-repository `eval/corpus.json` manifest.
 
 ## Quick start
 
