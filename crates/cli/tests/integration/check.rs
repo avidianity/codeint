@@ -6047,3 +6047,99 @@ fn typescript_blank_and_invisible_import_specifiers_report_unresolved_without_ab
         "blank and invisible specifiers must not emit unlisted dependencies: {report}"
     );
 }
+
+#[test]
+fn declaration_exports_do_not_hide_workspace_runtime_imports_in_check_trace_or_impact() {
+    let measure_layout = |label: &str, exports: serde_json::Value| {
+        let repository = Repository::new();
+        let root_manifest = serde_json::json!({
+            "name": "root",
+            "type": "module",
+            "main": "./src/index.js",
+            "workspaces": ["packages/*"],
+        })
+        .to_string();
+        let local_manifest = serde_json::json!({
+            "name": "local-pkg",
+            "type": "module",
+            "exports": exports,
+        })
+        .to_string();
+        repository.write("package.json", &root_manifest);
+        repository.write(
+            "src/index.js",
+            "import { value } from 'local-pkg'; export function main() { return value; }\n",
+        );
+        repository.write("packages/local/package.json", &local_manifest);
+        repository.write(
+            "packages/local/index.d.ts",
+            "export declare const value: number;\n",
+        );
+        repository.write(
+            "packages/local/src/index.js",
+            "import { main } from '../../../src/index.js'; export const value = main;\n",
+        );
+        repository.git(&["add", "."]);
+
+        let check_output = repository.codeint(&["check", "--format", "json"]);
+        assert_success(&check_output);
+        let check_json: serde_json::Value =
+            serde_json::from_slice(&check_output.stdout).expect("check JSON");
+        let cycles = check_json["source_sets"]["production"]["import_cycles"].clone();
+        assert_eq!(cycles["modules_in_import_cycles"], 2, "{label}: {cycles}");
+        assert_eq!(cycles["modules"], 2, "{label}: {cycles}");
+        assert_eq!(
+            cycles["unresolved_imports"]["count"], 0,
+            "{label}: {cycles}"
+        );
+        assert_eq!(
+            cycles["findings"][0]["modules"],
+            serde_json::json!(["packages/local/src/index.js", "src/index.js"]),
+            "{label}: {cycles}"
+        );
+
+        let trace_output = repository.codeint(&[
+            "trace",
+            "src/index.js",
+            "packages/local/src/index.js",
+            "--format",
+            "json",
+        ]);
+        assert_success(&trace_output);
+        let trace_json: serde_json::Value =
+            serde_json::from_slice(&trace_output.stdout).expect("trace JSON");
+        assert_eq!(trace_json["connected"], true, "{label}: {trace_json}");
+        assert_eq!(trace_json["shortest_distance"], 1, "{label}: {trace_json}");
+        assert_eq!(
+            trace_json["paths"],
+            serde_json::json!([["src/index.js", "packages/local/src/index.js"]]),
+            "{label}: {trace_json}"
+        );
+
+        let impact_output =
+            repository.codeint(&["impact", "packages/local/src/index.js", "--format", "json"]);
+        assert_success(&impact_output);
+        let impact_json: serde_json::Value =
+            serde_json::from_slice(&impact_output.stdout).expect("impact JSON");
+        assert_eq!(
+            impact_json["summary"]["direct_dependents"], 1,
+            "{label}: {impact_json}"
+        );
+        assert_eq!(
+            impact_json["production"]["direct"][0]["path"], "src/index.js",
+            "{label}: {impact_json}"
+        );
+
+        (cycles, trace_json, impact_json)
+    };
+
+    let with_types = measure_layout(
+        "with_types_export",
+        serde_json::json!({ "types": "./index.d.ts", "import": "./src/index.js" }),
+    );
+    let without_types = measure_layout(
+        "without_types_export",
+        serde_json::json!({ "import": "./src/index.js" }),
+    );
+    assert_eq!(with_types, without_types);
+}

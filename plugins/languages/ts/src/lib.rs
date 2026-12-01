@@ -104,6 +104,10 @@ codeint_model::impl_builtin_language_plugin!(
     hazards(none),
 );
 
+pub(crate) fn is_declaration_file(path: &str) -> bool {
+    SourceType::from_path(path).is_ok_and(SourceType::is_typescript_definition)
+}
+
 fn source_type(path: &str) -> Result<SourceType, LowerError> {
     let source_type = SourceType::from_path(path)
         .map_err(|error| LowerError::UnsupportedFile(error.to_string()))?;

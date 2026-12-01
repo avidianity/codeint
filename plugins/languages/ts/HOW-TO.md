@@ -72,7 +72,9 @@ fn find_empty_statements(program: &Program<'_>, _code: &str) -> Vec<Span> {
   It finds the workspace packages with `src/workspaces.rs`, the same rule that splits the report by package.
   A non-root package outside the declared workspaces (including subfolder packages in a repository without workspaces) is not linked, because npm, Yarn, and Bun do not install it in `node_modules`.
   Two packages with the same name are both left unlinked.
-- The `exports` conditions are `types`, `bun`, `import`, `require`, `node`, and `default`, so an export whose `types` or `bun` entry names a source file resolves to that file.
+- The primary `exports` conditions are `bun`, `import`, `require`, `node`, and `default`, so runtime entry points precede declaration-only `types` targets.
+  When primary resolution fails on a non-relative specifier, `src/resolution.rs` retries with `types` included.
+  It accepts that fallback only when the resolved file is not a TypeScript declaration file (`.d.ts`, `.d.mts`, `.d.cts`, or `.d.*.ts`).
 - `bun`, `bun:*`, `node:*`, `cloudflare:*`, and `deno:*` specifiers are always `Builtin` runtime modules, and `npm:` / `jsr:` specifiers strip their registry prefix and optional `@version` before normalizing the external package name.
 - When `oxc_resolver` fails to resolve an import, `classify_error` falls back to `Resolution::Builtin` for framework virtual modules (`virtual:*`, `$app`, `$app/*`, `$env/*`, and `$service-worker`), so real `tsconfig.json` `paths` aliases resolve first while unbuilt framework virtual modules never trigger false `Unresolved` or `unlisted_dependencies` Findings.
 - A bare specifier that fails to resolve is `External`, unless it names a linked package or matches a tsconfig `paths` key of the importer; then it is `Unresolved`.

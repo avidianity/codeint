@@ -2683,3 +2683,95 @@ fn pnpm_workspace_root_dev_deps_keep_dev_kind_and_resolve_as_external() {
         ]
     );
 }
+
+#[test]
+fn declaration_exports_resolve_to_runtime_entries_instead_of_declaration_files() {
+    let base_files = [
+        (
+            "package.json",
+            r#"{"name":"root","type":"module","workspaces":["packages/*"]}"#,
+        ),
+        ("src/index.js", ""),
+        ("packages/local/index.d.ts", ""),
+        ("packages/local/src/index.js", ""),
+        (
+            "packages/nested/package.json",
+            r#"{
+              "name": "nested-pkg",
+              "exports": {
+                ".": { "import": { "types": "./index.d.mts", "default": "./src/index.mjs" } },
+                "./sub": { "types": "./sub.d.cts", "require": "./src/sub.cjs" }
+              }
+            }"#,
+        ),
+        ("packages/nested/index.d.mts", ""),
+        ("packages/nested/src/index.mjs", ""),
+        ("packages/nested/sub.d.cts", ""),
+        ("packages/nested/src/sub.cjs", ""),
+        (
+            "packages/unbuilt/package.json",
+            r#"{"name":"unbuilt-pkg","exports":{".":{"types":"./index.d.ts","import":"./dist/index.js"}}}"#,
+        ),
+        ("packages/unbuilt/index.d.ts", ""),
+        ("packages/unbuilt/src/index.ts", ""),
+        (
+            "packages/ts-source/package.json",
+            r#"{"name":"ts-source-pkg","exports":{".":{"types":"./lib/entry.ts","import":"./dist/index.js"}}}"#,
+        ),
+        ("packages/ts-source/lib/entry.ts", ""),
+        (
+            "packages/arbitrary/package.json",
+            r#"{"name":"arbitrary-pkg","exports":{"types":"./styles.d.css.ts","import":"./src/index.js"}}"#,
+        ),
+        ("packages/arbitrary/styles.d.css.ts", ""),
+        ("packages/arbitrary/src/index.js", ""),
+        (
+            "packages/types-only/package.json",
+            r#"{"name":"types-only-pkg","exports":{".":{"types":"./index.d.ts"}}}"#,
+        ),
+        ("packages/types-only/index.d.ts", ""),
+    ];
+
+    let project_with = |local_manifest: &'static str| {
+        let mut files = base_files.to_vec();
+        files.push(("packages/local/package.json", local_manifest));
+        files
+    };
+    let with_types = project_with(
+        r#"{"name":"local-pkg","type":"module","exports":{"types":"./index.d.ts","import":"./src/index.js"}}"#,
+    );
+    let without_types = project_with(
+        r#"{"name":"local-pkg","type":"module","exports":{"import":"./src/index.js"}}"#,
+    );
+
+    for (label, files) in [
+        ("with_types", &with_types),
+        ("without_types", &without_types),
+    ] {
+        assert_eq!(
+            resolve_in_project(files, "src/index.js", "local-pkg"),
+            resolved("packages/local/src/index.js"),
+            "{label}"
+        );
+    }
+    for (specifier, expected) in [
+        ("nested-pkg", "packages/nested/src/index.mjs"),
+        ("nested-pkg/sub", "packages/nested/src/sub.cjs"),
+        ("unbuilt-pkg", "packages/unbuilt/src/index.ts"),
+        ("ts-source-pkg", "packages/ts-source/lib/entry.ts"),
+        ("arbitrary-pkg", "packages/arbitrary/src/index.js"),
+    ] {
+        assert_eq!(
+            resolve_in_project(&with_types, "src/index.js", specifier),
+            resolved(expected),
+            "{specifier}"
+        );
+    }
+    assert!(
+        matches!(
+            resolve_in_project(&with_types, "src/index.js", "types-only-pkg"),
+            Resolution::Unresolved(_)
+        ),
+        "types-only package must not resolve to its declaration file"
+    );
+}
