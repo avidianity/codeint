@@ -10,6 +10,7 @@ class BinaryResolverOptions {
     this.cacheDir,
     this.expectedVersion = codeintVersion,
     this.environment,
+    this.versionProbeTimeout = const Duration(seconds: 5),
   });
 
   final String? binaryPath;
@@ -18,6 +19,7 @@ class BinaryResolverOptions {
   final String? cacheDir;
   final String expectedVersion;
   final Map<String, String>? environment;
+  final Duration versionProbeTimeout;
 }
 
 class CommonOptions {
