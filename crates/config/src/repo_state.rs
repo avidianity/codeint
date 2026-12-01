@@ -339,6 +339,9 @@ fn ensure_existing_ancestors_within(
             return Ok(());
         }
         if std::fs::symlink_metadata(ancestor).is_ok() {
+            if is_broken_symlink(ancestor) {
+                return Err(StateFileFault::BrokenSymlink);
+            }
             let canonical_ancestor =
                 std::fs::canonicalize(ancestor).map_err(StateFileFault::Unreadable)?;
             if !canonical_ancestor.starts_with(&canonical_root) {

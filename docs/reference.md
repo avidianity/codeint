@@ -1103,6 +1103,7 @@ Base-versus-head Finding classification, Regressions, per-file checks, new-file 
 | `-h, --help` | Print the help of `codeint state` |
 
 `codeint state check <BASE_REF> [PATH]` compares each revision's configured Ratchet file (`.codeint/ratchet.json` by default, or `ratchet.path` from that revision's configuration file) and `.codeint/baseline.json` in the working tree, or at `--head <REF>`, against the merge-base of `<BASE_REF>` without parsing source files or loading Plugins.
+Repository-contained file and directory symlinks resolve consistently across Git commits and the working tree, while escaping or broken symlinks fail with exit code 2.
 It passes with exit code 0 when state files are adopted for the first time, unchanged, tightened, upgraded across a Metric version change, or when `.codeint/baseline.json` is deleted.
 It fails with exit code 1 when `.codeint/ratchet.json` is deleted, a recorded Ratchet entry is removed, a Ratchet ceiling is raised at the same Metric version, or `.codeint/baseline.json` adds unmatched Findings at the same Metric version.
 When both base and head Baselines exist and `--rename-threshold` is greater than `0` (`50` by default; `0` disables rename detection), `codeint state check` detects renamed files in process so moved Baseline Findings stay matched.

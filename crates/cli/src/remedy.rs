@@ -351,6 +351,9 @@ fn state_check_remedy(error: &StateCheckError) -> Cow<'static, str> {
         StateCheckError::NonUtf8ConfigurationFile { file, .. } => {
             Cow::Owned(format!("Replace {file} with valid UTF-8 text."))
         }
+        StateCheckError::ConfigurationOutsideRepository { file, .. } => Cow::Owned(format!(
+            "Make {file} a regular file or repository-contained symlink inside the Git repository."
+        )),
     }
 }
 

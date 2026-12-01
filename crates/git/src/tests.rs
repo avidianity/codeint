@@ -779,3 +779,352 @@ fn parallel_commit_reader_streams_blobs_identically_across_threads() {
         }
     });
 }
+
+#[test]
+fn commit_snapshot_resolves_symlinks_with_repository_containment_and_keeps_files_listing_regular() {
+    use crate::SnapshotFileLookup;
+    use gix::objs::tree::EntryKind;
+
+    let dir = TempRepo::new("commit-symlink-lookup");
+    let gix_repo = gix::open_opts(
+        dir.path(),
+        gix::open::Options::isolated()
+            .config_overrides(["user.name=Test", "user.email=test@example.invalid"]),
+    )
+    .expect("open gix repo");
+
+    let mut tree = gix_repo.empty_tree().edit().expect("empty tree editor");
+    let dummy_commit = gix_repo
+        .commit(
+            "HEAD",
+            "seed submodule commit\n",
+            gix_repo.empty_tree().id,
+            None::<gix::ObjectId>,
+        )
+        .expect("seed commit")
+        .detach();
+    let entries: &[(&str, EntryKind, &[u8])] = &[
+        (".codeint/real.json", EntryKind::Blob, b"{\"ok\":1}"),
+        (".codeint/ratchet.json", EntryKind::Link, b"real.json"),
+        (".codeint/chain.json", EntryKind::Link, b"ratchet.json"),
+        (".codeint/broken.json", EntryKind::Link, b"missing.json"),
+        (".codeint/loop_a.json", EntryKind::Link, b"loop_b.json"),
+        (".codeint/loop_b.json", EntryKind::Link, b"loop_a.json"),
+        (
+            ".codeint/escape_rel.json",
+            EntryKind::Link,
+            b"../../outside.json",
+        ),
+        (
+            ".codeint/escape_abs.json",
+            EntryKind::Link,
+            b"/etc/outside.json",
+        ),
+        (".codeint/to_dir.json", EntryKind::Link, b"sub"),
+        (".codeint/sub/keep.txt", EntryKind::Blob, b"keep"),
+        (
+            ".codeint/trailing_slash.json",
+            EntryKind::Link,
+            b"real.json/",
+        ),
+        (
+            ".codeint/trailing_dot.json",
+            EntryKind::Link,
+            b"real.json/.",
+        ),
+        ("dir_to_file", EntryKind::Link, b".codeint/real.json"),
+        ("shared/target.json", EntryKind::Blob, b"{\"dir\":2}"),
+        (
+            "state_dir/ratchet.json",
+            EntryKind::Link,
+            b"../shared/target.json",
+        ),
+        ("linked_dir", EntryKind::Link, b"state_dir"),
+        ("broken_dir", EntryKind::Link, b"no_such_dir"),
+        ("escape_dir", EntryKind::Link, b"../outside_dir"),
+    ];
+    for &(entry_path, kind, content) in entries {
+        let oid = gix_repo.write_blob(content).expect("write blob").detach();
+        tree.upsert(entry_path, kind, oid).expect("upsert entry");
+    }
+    tree.upsert("submod", EntryKind::Commit, dummy_commit)
+        .expect("upsert submodule entry");
+    let tree_id = tree.write().expect("write tree");
+    let commit_id = gix_repo
+        .commit("HEAD", "symlink tree\n", tree_id, [dummy_commit])
+        .expect("commit tree")
+        .detach();
+
+    let repo = Repository::discover(dir.path()).expect("discover");
+    let snapshot = repo.commit(CommitId(commit_id)).expect("commit snapshot");
+
+    assert!(
+        !snapshot
+            .files()
+            .contains(&repo_path(".codeint/ratchet.json"))
+    );
+    assert!(snapshot.files().contains(&repo_path(".codeint/real.json")));
+
+    assert_eq!(
+        snapshot
+            .read_following_symlinks(&repo_path(".codeint/ratchet.json"))
+            .expect("file symlink"),
+        SnapshotFileLookup::File(b"{\"ok\":1}".to_vec())
+    );
+    assert_eq!(
+        snapshot
+            .read_following_symlinks(&repo_path(".codeint/chain.json"))
+            .expect("chained symlink"),
+        SnapshotFileLookup::File(b"{\"ok\":1}".to_vec())
+    );
+    assert_eq!(
+        snapshot
+            .read_following_symlinks(&repo_path("linked_dir/ratchet.json"))
+            .expect("dir + file symlink"),
+        SnapshotFileLookup::File(b"{\"dir\":2}".to_vec())
+    );
+    assert_eq!(
+        snapshot
+            .read_following_symlinks(&repo_path("linked_dir/absent.json"))
+            .expect("missing file behind valid dir symlink"),
+        SnapshotFileLookup::Missing
+    );
+    assert_eq!(
+        snapshot
+            .read_following_symlinks(&repo_path("missing/ratchet.json"))
+            .expect("plain missing file"),
+        SnapshotFileLookup::Missing
+    );
+    assert_eq!(
+        snapshot
+            .read_following_symlinks(&repo_path(".codeint/broken.json"))
+            .expect("broken file symlink"),
+        SnapshotFileLookup::BrokenSymlink
+    );
+    assert_eq!(
+        snapshot
+            .read_following_symlinks(&repo_path(".codeint/loop_a.json"))
+            .expect("symlink cycle"),
+        SnapshotFileLookup::BrokenSymlink
+    );
+    assert_eq!(
+        snapshot
+            .read_following_symlinks(&repo_path(".codeint/trailing_slash.json"))
+            .expect("trailing slash on file target"),
+        SnapshotFileLookup::BrokenSymlink
+    );
+    assert_eq!(
+        snapshot
+            .read_following_symlinks(&repo_path(".codeint/trailing_dot.json"))
+            .expect("trailing dot on file target"),
+        SnapshotFileLookup::BrokenSymlink
+    );
+    assert_eq!(
+        snapshot
+            .read_following_symlinks(&repo_path("dir_to_file/ratchet.json"))
+            .expect("dir symlink pointing to regular file"),
+        SnapshotFileLookup::BrokenSymlink
+    );
+    assert_eq!(
+        snapshot
+            .read_following_symlinks(&repo_path("submod/ratchet.json"))
+            .expect("submodule traversal"),
+        SnapshotFileLookup::NotAFile
+    );
+    assert_eq!(
+        snapshot
+            .read_following_symlinks(&repo_path("broken_dir/ratchet.json"))
+            .expect("broken dir symlink"),
+        SnapshotFileLookup::BrokenSymlink
+    );
+    assert_eq!(
+        snapshot
+            .read_following_symlinks(&repo_path(".codeint/escape_rel.json"))
+            .expect("relative escape"),
+        SnapshotFileLookup::OutsideRepository
+    );
+    assert_eq!(
+        snapshot
+            .read_following_symlinks(&repo_path(".codeint/escape_abs.json"))
+            .expect("absolute escape"),
+        SnapshotFileLookup::OutsideRepository
+    );
+    assert_eq!(
+        snapshot
+            .read_following_symlinks(&repo_path("escape_dir/ratchet.json"))
+            .expect("escaping dir symlink"),
+        SnapshotFileLookup::OutsideRepository
+    );
+    assert_eq!(
+        snapshot
+            .read_following_symlinks(&repo_path(".codeint/to_dir.json"))
+            .expect("symlink to directory"),
+        SnapshotFileLookup::NotAFile
+    );
+    assert_eq!(
+        snapshot
+            .read_following_symlinks(&repo_path(".codeint/sub"))
+            .expect("directory path"),
+        SnapshotFileLookup::NotAFile
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn working_tree_snapshot_resolves_symlinks_consistently_with_containment() {
+    use std::os::unix::fs::symlink;
+
+    use crate::SnapshotFileLookup;
+
+    let temp = TempRepo::new("working-tree-symlink-lookup");
+    temp.write(".codeint/real.json", "{\"ok\":1}");
+    temp.write("shared/target.json", "{\"dir\":2}");
+    temp.write(".codeint/sub/keep.txt", "keep");
+    temp.write("nested_repo/ratchet.json", "{\"nested\":3}");
+    temp.write("nested_repo/.git", "gitdir: ../.git/modules/nested_repo\n");
+    fs::create_dir_all(temp.path().join("uninit_submod")).expect("mkdir uninit_submod");
+    temp.git(
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            "160000,0000000000000000000000000000000000000001,uninit_submod",
+        ],
+        "2026-05-01T00:00:00Z",
+    );
+    fs::create_dir_all(temp.path().join("state_dir")).expect("mkdir state_dir");
+    let repo_name = temp
+        .path()
+        .file_name()
+        .expect("temp dir name")
+        .to_string_lossy()
+        .into_owned();
+    let escape_return = format!("../../{repo_name}/.codeint/real.json");
+
+    let links: &[(&str, &str)] = &[
+        ("real.json", ".codeint/ratchet.json"),
+        ("ratchet.json", ".codeint/chain.json"),
+        ("missing.json", ".codeint/broken.json"),
+        ("loop_b.json", ".codeint/loop_a.json"),
+        ("loop_a.json", ".codeint/loop_b.json"),
+        ("../../outside.json", ".codeint/escape_rel.json"),
+        ("/etc/outside.json", ".codeint/escape_abs.json"),
+        (&escape_return, ".codeint/escape_return.json"),
+        ("sub", ".codeint/to_dir.json"),
+        (".", ".codeint/to_self.json"),
+        ("../.git/HEAD", ".codeint/to_git_head.json"),
+        ("../.GIT/HEAD", ".codeint/to_upper_git_head.json"),
+        ("real.json/", ".codeint/trailing_slash.json"),
+        ("real.json/.", ".codeint/trailing_dot.json"),
+        (".codeint/real.json", "dir_to_file"),
+        ("../shared/target.json", "state_dir/ratchet.json"),
+        ("state_dir", "linked_dir"),
+        ("no_such_dir", "broken_dir"),
+        ("../outside_dir", "escape_dir"),
+    ];
+    for &(target, link_path) in links {
+        symlink(target, temp.path().join(link_path)).expect("create symlink");
+    }
+
+    let repo = Repository::discover(temp.path()).expect("discover");
+    let snapshot = repo.working_tree().expect("working tree snapshot");
+    assert!(
+        !snapshot
+            .files()
+            .contains(&repo_path(".codeint/ratchet.json"))
+    );
+
+    let expected: &[(&str, SnapshotFileLookup)] = &[
+        (
+            ".codeint/ratchet.json",
+            SnapshotFileLookup::File(b"{\"ok\":1}".to_vec()),
+        ),
+        (
+            ".codeint/chain.json",
+            SnapshotFileLookup::File(b"{\"ok\":1}".to_vec()),
+        ),
+        (
+            "linked_dir/ratchet.json",
+            SnapshotFileLookup::File(b"{\"dir\":2}".to_vec()),
+        ),
+        ("linked_dir/absent.json", SnapshotFileLookup::Missing),
+        ("missing/ratchet.json", SnapshotFileLookup::Missing),
+        (".codeint/broken.json", SnapshotFileLookup::BrokenSymlink),
+        (".codeint/loop_a.json", SnapshotFileLookup::BrokenSymlink),
+        (
+            ".codeint/trailing_slash.json",
+            SnapshotFileLookup::BrokenSymlink,
+        ),
+        (
+            ".codeint/trailing_dot.json",
+            SnapshotFileLookup::BrokenSymlink,
+        ),
+        (
+            "dir_to_file/ratchet.json",
+            SnapshotFileLookup::BrokenSymlink,
+        ),
+        ("broken_dir/ratchet.json", SnapshotFileLookup::BrokenSymlink),
+        (
+            ".codeint/escape_rel.json",
+            SnapshotFileLookup::OutsideRepository,
+        ),
+        (
+            ".codeint/escape_abs.json",
+            SnapshotFileLookup::OutsideRepository,
+        ),
+        (
+            ".codeint/escape_return.json",
+            SnapshotFileLookup::OutsideRepository,
+        ),
+        (
+            "escape_dir/ratchet.json",
+            SnapshotFileLookup::OutsideRepository,
+        ),
+        (".codeint/to_dir.json", SnapshotFileLookup::NotAFile),
+        (".codeint/to_self.json", SnapshotFileLookup::NotAFile),
+        (".codeint/to_git_head.json", SnapshotFileLookup::NotAFile),
+        (
+            ".codeint/to_upper_git_head.json",
+            SnapshotFileLookup::NotAFile,
+        ),
+        ("nested_repo/ratchet.json", SnapshotFileLookup::NotAFile),
+        ("uninit_submod/ratchet.json", SnapshotFileLookup::NotAFile),
+        (".codeint/sub", SnapshotFileLookup::NotAFile),
+    ];
+    for (rel, want) in expected {
+        let p = repo_path(rel);
+        assert_eq!(
+            snapshot.read_following_symlinks(&p).expect("snapshot"),
+            *want,
+            "snapshot mismatch for {rel}"
+        );
+        assert_eq!(
+            repo.read_working_tree_file_following_symlinks(&p)
+                .expect("repo"),
+            *want,
+            "repo mismatch for {rel}"
+        );
+    }
+}
+
+#[test]
+fn windows_disk_symlink_targets_normalize_backslashes_to_forward_slashes() {
+    use crate::snapshot_lookup::normalize_disk_symlink_target;
+
+    assert_eq!(
+        normalize_disk_symlink_target(r"..\shared\real.json", true),
+        "../shared/real.json"
+    );
+    assert_eq!(
+        normalize_disk_symlink_target(r"..\.git\HEAD", true),
+        "../.git/HEAD"
+    );
+    assert_eq!(
+        normalize_disk_symlink_target(r"real.json\", true),
+        "real.json/"
+    );
+    assert_eq!(
+        normalize_disk_symlink_target(r"..\shared\real.json", false),
+        r"..\shared\real.json"
+    );
+}

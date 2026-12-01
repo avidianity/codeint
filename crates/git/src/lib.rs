@@ -16,6 +16,7 @@ mod churn;
 mod history;
 mod rename;
 mod result_cache;
+mod snapshot_lookup;
 #[cfg(test)]
 mod tests;
 
@@ -24,6 +25,7 @@ pub use churn::{ChurnRange, CoChangeSummary, FileChurnSummary};
 pub use history::{CommitRange, HistoryCommit};
 pub use rename::{DEFAULT_RENAME_THRESHOLD, MAX_RENAME_THRESHOLD, RenameMap};
 pub use result_cache::{ResultCache, ResultCacheError};
+pub use snapshot_lookup::SnapshotFileLookup;
 
 #[derive(Debug, thiserror::Error)]
 pub enum GitError {

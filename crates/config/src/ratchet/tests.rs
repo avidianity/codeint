@@ -230,3 +230,30 @@ fn ratchet_update_preserves_unmeasured_metrics_unless_reset() {
     assert_eq!(reset_summary.total_entries, 2);
     assert_eq!(pruned.total_entries(), 2);
 }
+
+#[cfg(unix)]
+#[test]
+fn load_optional_reports_broken_symlink_for_dangling_ancestor_directory() {
+    use std::os::unix::fs::symlink;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use crate::repo_state::StateFileError;
+
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let dir = std::env::temp_dir().join(format!(
+        "codeint-ratchet-broken-dir-{}-{nanos}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    symlink("missing_dir", dir.join(".codeint")).expect("create dangling dir symlink");
+
+    let error = Ratchet::load_optional(&dir, DEFAULT_RATCHET_PATH)
+        .expect_err("dangling .codeint dir symlink must fail");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        matches!(error, StateFileError::BrokenSymlink { .. }),
+        "expected BrokenSymlink, got {error:?}"
+    );
+}
