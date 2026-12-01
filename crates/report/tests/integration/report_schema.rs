@@ -358,14 +358,17 @@ fn report_schema_validates_metric_versions_for_built_ins_dependencies_and_extern
     validate_against_schema(&report_json, &schema);
 
     let prod = &report_json["source_sets"]["production"];
-    for metric in ["import_cycles", "hazards"] {
-        assert_eq!(prod[metric]["metric_version"], 1, "{metric}");
-    }
-    for metric in ["erosion", "cognitive_complexity", "test_gap"] {
+    for metric in [
+        "erosion",
+        "cognitive_complexity",
+        "import_cycles",
+        "test_gap",
+        "hazards",
+    ] {
         assert_eq!(prod[metric]["metric_version"], 2, "{metric}");
     }
     assert_eq!(prod["duplication"]["metric_version"], 3);
-    assert_eq!(prod["verbosity"]["metric_version"], 3);
+    assert_eq!(prod["verbosity"]["metric_version"], 4);
     assert!(prod["verbosity"].get("clone_lines").is_none());
     assert_eq!(prod["custom_depth"]["metric_version"], 3);
     for dep_metric in [

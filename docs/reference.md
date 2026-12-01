@@ -280,7 +280,7 @@ source_sets:
       clone_groups: []
     verbosity:
       ratio: 0.0256
-      metric_version: 3
+      metric_version: 4
       reference_range:
         low: 0
         high: 0.002
@@ -291,7 +291,7 @@ source_sets:
         2a57800b29941394,src/sign.ts,4,else-after-return
     import_cycles:
       ratio: 0
-      metric_version: 1
+      metric_version: 2
       reference_range:
         low: 0
         high: 0.182
@@ -399,14 +399,14 @@ source_sets:
     verbosity:
       base_ratio: 0.0476
       head_ratio: 0.0256
-      metric_version: 3
+      metric_version: 4
       new: []
       resolved: []
       unchanged: 1
     import_cycles:
       base_ratio: 0
       head_ratio: 0
-      metric_version: 1
+      metric_version: 2
       new: []
       resolved: []
       unchanged: 0
@@ -503,14 +503,14 @@ source_sets:
     verbosity:
       base_ratio: 0.0476
       head_ratio: 0.0476
-      metric_version: 3
+      metric_version: 4
       new: []
       resolved: []
       unchanged: 1
     import_cycles:
       base_ratio: 0
       head_ratio: 0
-      metric_version: 1
+      metric_version: 2
       new: []
       resolved: []
       unchanged: 0
@@ -584,8 +584,8 @@ metric_versions:
   cognitive_complexity: 2
   duplication: 3
   erosion: 2
-  import_cycles: 1
-  verbosity: 3
+  import_cycles: 2
+  verbosity: 4
 source_sets:
   production[3]{commit,committed_on,files,erosion,cognitive_complexity,duplication,verbosity,import_cycles}:
     2864291867e0e3a3ef91cd050c1893d5ae9eb809,2026-11-02,1,0,0,0,0.1429,0
@@ -614,8 +614,8 @@ metric_versions:
   cognitive_complexity: 2
   duplication: 3
   erosion: 2
-  import_cycles: 1
-  verbosity: 3
+  import_cycles: 2
+  verbosity: 4
 source_sets:
   production[2]{commit,committed_on,files,erosion,cognitive_complexity,duplication,verbosity,import_cycles}:
     2ef203655bd71559d3e54d1ab60a2390fb90674c,2026-11-09,2,0.8946,0,0,0.0476,0
@@ -2343,7 +2343,7 @@ codeint check --format json
       },
       "verbosity": {
         "ratio": 0.0256,
-        "metric_version": 3,
+        "metric_version": 4,
         "reference_range": {
           "low": 0.0,
           "high": 0.002,
@@ -2362,7 +2362,7 @@ codeint check --format json
       },
       "import_cycles": {
         "ratio": 0.0,
-        "metric_version": 1,
+        "metric_version": 2,
         "reference_range": {
           "low": 0.0,
           "high": 0.182,

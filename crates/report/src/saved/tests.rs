@@ -121,7 +121,7 @@ fn saved_check_and_diff_reports_preserve_metric_versions_across_json_and_toon_ro
     );
     assert_eq!(
         rerendered_check_json["source_sets"]["production"]["verbosity"]["metric_version"],
-        3
+        4
     );
     assert_eq!(
         rerendered_check_json["source_sets"]["production"]["custom_v4"]["metric_version"],

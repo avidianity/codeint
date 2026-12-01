@@ -118,8 +118,9 @@ fn react_profile_detects_app_conventions_excludes_peer_only_libraries_and_sets_a
     assert_panel_range(&app, "50 React repositories");
     assert!(app.reference_ranges.iter().all(|range| {
         let expected = match range.metric.as_str() {
-            "verbosity" | "duplication" => 3,
-            "erosion" | "cognitive_complexity" => 2,
+            "verbosity" => 4,
+            "duplication" => 3,
+            "erosion" | "cognitive_complexity" | "import_cycles" => 2,
             _ => 1,
         };
         range.metric_version == expected

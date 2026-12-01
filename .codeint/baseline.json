@@ -3,7 +3,7 @@
   "source_sets": {
     "production": {
       "boundaries": {
-        "metric_version": 2,
+        "metric_version": 3,
         "findings": []
       },
       "cognitive_complexity": {
@@ -160,7 +160,7 @@
             ],
             "before": "c857742cbde5ca1c",
             "after": "5fb8bf43beaad1ef",
-            "line": 466
+            "line": 736
           },
           {
             "id": "dd28cff9a90c9787",
@@ -382,7 +382,7 @@
             ],
             "before": "63b39e9ae83ef113",
             "after": "670b43e929b4f607",
-            "line": 259
+            "line": 273
           },
           {
             "id": "b1d1d37264d95a80",
@@ -455,8 +455,8 @@
               "867fb8525f931b77"
             ],
             "before": "63b39e9ae83ef113",
-            "after": "bf4bd82070fc20b5",
-            "line": 259
+            "after": "871277ccd2659b8a",
+            "line": 273
           },
           {
             "id": "bd7841b1938b5c53",
@@ -517,7 +517,7 @@
             ],
             "before": "63b39e9ae83ef113",
             "after": "52172da1547cd20d",
-            "line": 507
+            "line": 527
           },
           {
             "id": "eed3b680b0034c9e",
@@ -590,7 +590,7 @@
             ],
             "before": "c857742cbde5ca1c",
             "after": "5fb8bf43beaad1ef",
-            "line": 466
+            "line": 736
           },
           {
             "id": "313417bec9b5104e",
@@ -832,11 +832,11 @@
         ]
       },
       "hazards": {
-        "metric_version": 1,
+        "metric_version": 2,
         "findings": []
       },
       "import_cycles": {
-        "metric_version": 1,
+        "metric_version": 2,
         "findings": []
       },
       "orphan_files": {
@@ -844,7 +844,7 @@
         "findings": []
       },
       "verbosity": {
-        "metric_version": 3,
+        "metric_version": 4,
         "findings": [
           {
             "id": "0bc9c293e17049e6",
@@ -1142,7 +1142,7 @@
             ],
             "before": "2c0690b51146d9eb",
             "after": "2c0690b51146d9eb",
-            "line": 805
+            "line": 802
           },
           {
             "id": "02f084871efc39dc",
@@ -1153,7 +1153,7 @@
             ],
             "before": "59cb04333743a05b",
             "after": "0cd98f9f72a6ddee",
-            "line": 1671
+            "line": 1669
           },
           {
             "id": "07733e142ce50dcf",
@@ -1164,7 +1164,7 @@
             ],
             "before": "4c7164c37f48aaf9",
             "after": "efb232da5749ffe7",
-            "line": 128
+            "line": 165
           },
           {
             "id": "081031480f20020c",
@@ -1176,7 +1176,7 @@
             ],
             "before": "63b39e9ae83ef113",
             "after": "ce33fdcbdc45de5d",
-            "line": 36
+            "line": 31
           },
           {
             "id": "0bf8d60806269568",
@@ -1198,7 +1198,7 @@
             ],
             "before": "2c0690b51146d9eb",
             "after": "2c0690b51146d9eb",
-            "line": 2329
+            "line": 2327
           },
           {
             "id": "0ee91fc053a4f765",
@@ -1221,7 +1221,7 @@
             ],
             "before": "f7d65845b61c0f02",
             "after": "3fe1d625cb9fe8ad",
-            "line": 1838
+            "line": 1836
           },
           {
             "id": "0fcf4a00165c9d08",
@@ -1232,7 +1232,7 @@
             ],
             "before": "ee1902172346c97f",
             "after": "c9aa4e7b0f77b384",
-            "line": 1806
+            "line": 1804
           },
           {
             "id": "10a889afbd6d2786",
@@ -1266,7 +1266,7 @@
             ],
             "before": "1aa27e7c0128c4c9",
             "after": "ce226deda6ee3c39",
-            "line": 157
+            "line": 153
           },
           {
             "id": "15f210a6279a3ace",
@@ -1321,7 +1321,7 @@
             ],
             "before": "2c0690b51146d9eb",
             "after": "2c0690b51146d9eb",
-            "line": 442
+            "line": 439
           },
           {
             "id": "220a2e32783711db",
@@ -1332,7 +1332,7 @@
             ],
             "before": "20f643d8510ab297",
             "after": "5b97a855fcae7d4b",
-            "line": 442
+            "line": 439
           },
           {
             "id": "25a8ac36de9153c1",
@@ -1343,7 +1343,7 @@
             ],
             "before": "8ba061c2e64a2bef",
             "after": "d84c666a28552619",
-            "line": 622
+            "line": 619
           },
           {
             "id": "2bc88501f5c660a4",
@@ -1354,7 +1354,7 @@
             ],
             "before": "244efba026921441",
             "after": "6b6c09c1dce99b47",
-            "line": 182
+            "line": 178
           },
           {
             "id": "315a14464500faf3",
@@ -1365,7 +1365,7 @@
             ],
             "before": "ddac4cb4e03eaebd",
             "after": "499440bea3c2ff3c",
-            "line": 3914
+            "line": 3912
           },
           {
             "id": "3496b22724aa6c42",
@@ -1376,7 +1376,7 @@
             ],
             "before": "2c0690b51146d9eb",
             "after": "a4410caed7e3b263",
-            "line": 487
+            "line": 484
           },
           {
             "id": "3583f4e71a508685",
@@ -1387,7 +1387,7 @@
             ],
             "before": "2c0690b51146d9eb",
             "after": "fc52593d21a4771e",
-            "line": 161
+            "line": 198
           },
           {
             "id": "35e5919677077773",
@@ -1398,7 +1398,7 @@
             ],
             "before": "98ef4f4f83cdc613",
             "after": "c9aa4e7b0f77b384",
-            "line": 1920
+            "line": 1918
           },
           {
             "id": "38cf6e1f02c94bf4",
@@ -1410,18 +1410,6 @@
             ],
             "before": "4b8e56209359e797",
             "line": 20
-          },
-          {
-            "id": "3c33c5c7bf962aa1",
-            "content": "6156c879186ac608",
-            "body": "94517483beb68188",
-            "paths": [
-              "2f6d9c3df390cde3",
-              "dfe91ba9217e0f6d"
-            ],
-            "before": "63b39e9ae83ef113",
-            "after": "4f55fe37c3f24fd9",
-            "line": 27
           },
           {
             "id": "4497a38dda7e3e06",
@@ -1465,7 +1453,7 @@
             ],
             "before": "4a1441a563245814",
             "after": "0bf15b683d09767d",
-            "line": 1912
+            "line": 1910
           },
           {
             "id": "5adb23128c9e45af",
@@ -1476,19 +1464,7 @@
             ],
             "before": "f1e554810cf903bb",
             "after": "f14bf5a75398e4bf",
-            "line": 331
-          },
-          {
-            "id": "5c73da432a825cc7",
-            "content": "5d902daa3b967b1a",
-            "body": "adeaca7ca5c9ffe3",
-            "paths": [
-              "20b64cd8dbb06767",
-              "d865cde92b1300c2"
-            ],
-            "before": "e8cb1ededa94b003",
-            "after": "c79949441477e3ab",
-            "line": 12
+            "line": 328
           },
           {
             "id": "5e1a5a208c685540",
@@ -1500,7 +1476,7 @@
             ],
             "before": "63b39e9ae83ef113",
             "after": "9996bf0ed8f11a78",
-            "line": 129
+            "line": 125
           },
           {
             "id": "60c680d1e2834492",
@@ -1511,19 +1487,7 @@
             ],
             "before": "b7b8402dfc81ff23",
             "after": "7ea0d093a1dad89d",
-            "line": 1801
-          },
-          {
-            "id": "61ca081489a66ad5",
-            "content": "6839531446cfba43",
-            "body": "ba59b1945eaabcf8",
-            "paths": [
-              "20b64cd8dbb06767",
-              "88874125c2148684"
-            ],
-            "before": "c73634d9988116f7",
-            "after": "c56ed24929f983cc",
-            "line": 40
+            "line": 1799
           },
           {
             "id": "68ef7aeb0187b15c",
@@ -1537,17 +1501,6 @@
             "line": 127
           },
           {
-            "id": "6c77dcf6ea0cfd0f",
-            "content": "8e632f805f88d9b8",
-            "body": "4b19892571a00f9e",
-            "paths": [
-              "fdec9655c1337f03"
-            ],
-            "before": "04ee6cea7e535971",
-            "after": "3862217e5e97489c",
-            "line": 37
-          },
-          {
             "id": "6de91e03772958e8",
             "content": "31a01ec5fd7c7a9c",
             "body": "c1026c2532449d5e",
@@ -1556,7 +1509,7 @@
             ],
             "before": "2c0690b51146d9eb",
             "after": "1fb6075f1049bcf4",
-            "line": 796
+            "line": 795
           },
           {
             "id": "74d24b0badcd43c7",
@@ -1567,7 +1520,7 @@
             ],
             "before": "354e12647d4309b3",
             "after": "0168930585ced0f8",
-            "line": 85
+            "line": 122
           },
           {
             "id": "75c945113b104fd1",
@@ -1578,7 +1531,7 @@
             ],
             "before": "023f6164e910dc86",
             "after": "8e3eb803085dab70",
-            "line": 2540
+            "line": 2538
           },
           {
             "id": "7cccb922763a2093",
@@ -1613,7 +1566,7 @@
             ],
             "before": "2c0690b51146d9eb",
             "after": "92549653b06b391f",
-            "line": 2633
+            "line": 2631
           },
           {
             "id": "8297a7d1b89d8643",
@@ -1659,7 +1612,7 @@
             ],
             "before": "4cb78dfec8702371",
             "after": "8714e984605212c7",
-            "line": 2040
+            "line": 2038
           },
           {
             "id": "892046eec27690dd",
@@ -1681,7 +1634,7 @@
             ],
             "before": "5e672621c08fa743",
             "after": "6b6c09c1dce99b47",
-            "line": 168
+            "line": 205
           },
           {
             "id": "8d35f107320cfe93",
@@ -1692,7 +1645,7 @@
             ],
             "before": "6ef6c897593ed66a",
             "after": "723c5c124149c968",
-            "line": 1636
+            "line": 1634
           },
           {
             "id": "90ae6c8e834b8359",
@@ -1704,7 +1657,7 @@
             ],
             "before": "587119e274438e6f",
             "after": "f84dac702ec4a0c2",
-            "line": 38
+            "line": 34
           },
           {
             "id": "96fdebbf6a4566ee",
@@ -1718,19 +1671,6 @@
             "line": 397
           },
           {
-            "id": "987e2396b7f15297",
-            "content": "2d2519cffda91260",
-            "body": "55c3270a2a16cf8d",
-            "paths": [
-              "20b64cd8dbb06767",
-              "265a4fa28ff8fe95",
-              "d865cde92b1300c2"
-            ],
-            "before": "8125d4c83e4283f4",
-            "after": "d028e0615e73d9d9",
-            "line": 302
-          },
-          {
             "id": "988f3a0c234e80e0",
             "content": "346313dd6ce3081d",
             "body": "5f20e4cdd4e6c225",
@@ -1739,7 +1679,7 @@
             ],
             "before": "48f674100fc9e5b9",
             "after": "bc35fa0f82ea1248",
-            "line": 2404
+            "line": 2402
           },
           {
             "id": "994c18b8bad1ea0c",
@@ -1750,7 +1690,7 @@
             ],
             "before": "2c0690b51146d9eb",
             "after": "6e1ef4c37f0582d9",
-            "line": 318
+            "line": 315
           },
           {
             "id": "9a43ff13c6e66748",
@@ -1761,7 +1701,7 @@
             ],
             "before": "20f643d8510ab297",
             "after": "44d57a241bc5bfc6",
-            "line": 303
+            "line": 300
           },
           {
             "id": "9a79d7026dcc3408",
@@ -1776,17 +1716,6 @@
             "line": 8
           },
           {
-            "id": "9ac2f571ae43e84d",
-            "content": "4d6c0521fdc0cea4",
-            "body": "33c244327eb71a1a",
-            "paths": [
-              "da5f9f33e396c00e"
-            ],
-            "before": "6b6c09c1dce99b47",
-            "after": "ab16193d607341a8",
-            "line": 1632
-          },
-          {
             "id": "9d5d61e7f791024f",
             "content": "277560e120039547",
             "body": "65870f586a70c63f",
@@ -1795,7 +1724,7 @@
             ],
             "before": "2f5d1190f14e67c0",
             "after": "47298c7a467011d0",
-            "line": 2394
+            "line": 2392
           },
           {
             "id": "a0e6e66641bd1e2b",
@@ -1817,19 +1746,7 @@
             ],
             "before": "6b6c09c1dce99b47",
             "after": "c518e01c51c5e46b",
-            "line": 126
-          },
-          {
-            "id": "a263d19bd50d2f41",
-            "content": "c13c03c23201d437",
-            "body": "9b088a2f33c0b594",
-            "paths": [
-              "20b64cd8dbb06767",
-              "d865cde92b1300c2"
-            ],
-            "before": "e8cb1ededa94b003",
-            "after": "bab8fe50b8e58d2f",
-            "line": 12
+            "line": 163
           },
           {
             "id": "a82aacf344760436",
@@ -1840,7 +1757,7 @@
             ],
             "before": "9db624c672ef1a73",
             "after": "c29cb9370523dc88",
-            "line": 1621
+            "line": 1619
           },
           {
             "id": "a9a8669e320d4f07",
@@ -1852,7 +1769,7 @@
             ],
             "before": "63b39e9ae83ef113",
             "after": "6ea0d691bc7b662e",
-            "line": 38
+            "line": 31
           },
           {
             "id": "a9c4acbb2dc156f0",
@@ -1874,19 +1791,7 @@
             ],
             "before": "2c0690b51146d9eb",
             "after": "d580fbba13bccd48",
-            "line": 1627
-          },
-          {
-            "id": "af414b6c52f77463",
-            "content": "8e2b2f1f8e1d6f3b",
-            "body": "78c023f416ebb25a",
-            "paths": [
-              "9034a7a60b80b72c",
-              "cfd6419cbe0ed305"
-            ],
-            "before": "83e2ad70686fda46",
-            "after": "71330d344636ae68",
-            "line": 12
+            "line": 1625
           },
           {
             "id": "b185d37cabcac1ce",
@@ -1919,7 +1824,7 @@
             ],
             "before": "2c0690b51146d9eb",
             "after": "2c0690b51146d9eb",
-            "line": 2154
+            "line": 2152
           },
           {
             "id": "bb66e675bc0d04f7",
@@ -1930,7 +1835,7 @@
             ],
             "before": "3b0121ccf80794a7",
             "after": "d07949c1e32aec65",
-            "line": 4743
+            "line": 4741
           },
           {
             "id": "bd10b6da0cc31755",
@@ -1955,17 +1860,6 @@
             "line": 132
           },
           {
-            "id": "c13f97f1316653fe",
-            "content": "5d50c9ec1a188c09",
-            "body": "48033a74c899c9a7",
-            "paths": [
-              "fdec9655c1337f03"
-            ],
-            "before": "bd4d4a63d63cb1d3",
-            "after": "3210a53cbb18638c",
-            "line": 60
-          },
-          {
             "id": "c17fd2868aa92b15",
             "content": "160467b58e8f207f",
             "body": "ad6873c35569a299",
@@ -1975,7 +1869,7 @@
             ],
             "before": "63b39e9ae83ef113",
             "after": "e4779357ae6adfcf",
-            "line": 109
+            "line": 90
           },
           {
             "id": "c433712c914fdad4",
@@ -1997,7 +1891,7 @@
             ],
             "before": "2c0690b51146d9eb",
             "after": "2c0690b51146d9eb",
-            "line": 3891
+            "line": 3889
           },
           {
             "id": "c821fdbcce6b9b8f",
@@ -2019,7 +1913,7 @@
             ],
             "before": "2c0690b51146d9eb",
             "after": "bc35fa0f82ea1248",
-            "line": 2402
+            "line": 2400
           },
           {
             "id": "c98307d94225b250",
@@ -2030,7 +1924,7 @@
             ],
             "before": "2c0690b51146d9eb",
             "after": "2c0690b51146d9eb",
-            "line": 590
+            "line": 587
           },
           {
             "id": "d63f2bd89098ebae",
@@ -2064,7 +1958,7 @@
             ],
             "before": "79a2175bb23f2847",
             "after": "f170365678ab2c34",
-            "line": 1638
+            "line": 1636
           },
           {
             "id": "db3787d1375346b5",
@@ -2109,7 +2003,7 @@
             ],
             "before": "bdd0d140bf99ff25",
             "after": "7c542048e5d5a22b",
-            "line": 664
+            "line": 661
           },
           {
             "id": "e446cb22e4431f84",
@@ -2120,7 +2014,7 @@
             ],
             "before": "a45f2927c01c0fc9",
             "after": "0c02b9d445d0e0bf",
-            "line": 126
+            "line": 119
           },
           {
             "id": "e886b61e2cd1d547",
@@ -2131,7 +2025,7 @@
             ],
             "before": "2c0690b51146d9eb",
             "after": "2c0690b51146d9eb",
-            "line": 352
+            "line": 451
           },
           {
             "id": "ed79bc8bb3daacdc",
@@ -2142,7 +2036,7 @@
             ],
             "before": "0ba70b573b3125b5",
             "after": "0ba70b573b3125b5",
-            "line": 1787
+            "line": 1785
           },
           {
             "id": "ee569efb776e5c08",
@@ -2153,7 +2047,7 @@
             ],
             "before": "6b47c4f1988cefc6",
             "after": "6a7039555057a738",
-            "line": 508
+            "line": 490
           },
           {
             "id": "ef179dcb1f34da3f",
@@ -2164,7 +2058,7 @@
             ],
             "before": "a8836fefa8c2ab77",
             "after": "24d10c6c97783634",
-            "line": 623
+            "line": 620
           },
           {
             "id": "f1896037e00cf411",
@@ -2175,7 +2069,7 @@
             ],
             "before": "3250bfab4df3ad64",
             "after": "7f5dc988af7e851e",
-            "line": 372
+            "line": 369
           },
           {
             "id": "f45b5ad8313eaa46",
@@ -2186,19 +2080,7 @@
             ],
             "before": "c165add049dce571",
             "after": "dcb4a476a3822d65",
-            "line": 269
-          },
-          {
-            "id": "f5f11598eb914299",
-            "content": "d6b1e8de46706f66",
-            "body": "e8265bbaa3b6c728",
-            "paths": [
-              "07210b423e732d00",
-              "0fed0399ce3b67b2"
-            ],
-            "before": "63b39e9ae83ef113",
-            "after": "63b39e9ae83ef113",
-            "line": 43
+            "line": 262
           },
           {
             "id": "fa094b269524419e",
@@ -2212,17 +2094,6 @@
             "line": 138
           },
           {
-            "id": "fb748f9a2fc6b489",
-            "content": "7819835ca9b1fe80",
-            "body": "240ae4a98f4245d2",
-            "paths": [
-              "fdec9655c1337f03"
-            ],
-            "before": "2c0690b51146d9eb",
-            "after": "2c0690b51146d9eb",
-            "line": 34
-          },
-          {
             "id": "fff2b1e639a43e31",
             "content": "dc35e59c4fe56248",
             "body": "69a0a2045ce8079c",
@@ -2231,7 +2102,7 @@
             ],
             "before": "3427d809318e7461",
             "after": "a87213195ae31a0d",
-            "line": 1094
+            "line": 1076
           }
         ]
       },
@@ -2250,12 +2121,16 @@
           }
         ]
       },
+      "hazards": {
+        "metric_version": 2,
+        "findings": []
+      },
       "import_cycles": {
-        "metric_version": 1,
+        "metric_version": 2,
         "findings": []
       },
       "verbosity": {
-        "metric_version": 3,
+        "metric_version": 4,
         "findings": [
           {
             "id": "195bb825344ffc92",
@@ -2266,7 +2141,7 @@
             ],
             "before": "be0e2833c753cd77",
             "after": "0357a21c6ee14d48",
-            "line": 55
+            "line": 52
           },
           {
             "id": "5faff21bab1d11c1",
@@ -2277,7 +2152,7 @@
             ],
             "before": "7cb273832557b614",
             "after": "c857742cbde5ca1c",
-            "line": 56
+            "line": 53
           }
         ]
       }
@@ -2296,15 +2171,15 @@
         "findings": []
       },
       "hazards": {
-        "metric_version": 1,
+        "metric_version": 2,
         "findings": []
       },
       "import_cycles": {
-        "metric_version": 1,
+        "metric_version": 2,
         "findings": []
       },
       "verbosity": {
-        "metric_version": 3,
+        "metric_version": 4,
         "findings": []
       }
     }

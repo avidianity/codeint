@@ -157,7 +157,7 @@ impl Metric {
             MetricDescriptor {
                 key: "verbosity",
                 display_name: "Verbosity",
-                version: 3,
+                version: 4,
                 kind: MetricKind::SoftwareEntropy,
                 scope: MetricScope::AllSourceSets,
                 supports_diff_regression: true,
@@ -171,7 +171,7 @@ impl Metric {
             MetricDescriptor {
                 key: "import_cycles",
                 display_name: "Import cycles",
-                version: 1,
+                version: 2,
                 kind: MetricKind::SoftwareEntropy,
                 scope: MetricScope::AllSourceSets,
                 supports_diff_regression: true,
@@ -185,7 +185,7 @@ impl Metric {
             MetricDescriptor {
                 key: "boundaries",
                 display_name: "Import boundaries",
-                version: 2,
+                version: 3,
                 kind: MetricKind::SoftwareEntropy,
                 scope: MetricScope::AllSourceSets,
                 supports_diff_regression: true,
@@ -241,7 +241,7 @@ impl Metric {
             MetricDescriptor {
                 key: "hazards",
                 display_name: "Hazards",
-                version: 1,
+                version: 2,
                 kind: MetricKind::Hazards,
                 scope: MetricScope::AllSourceSets,
                 supports_diff_regression: true,

@@ -369,14 +369,14 @@ impl CoreReferenceRanges {
                     self.cognitive_complexity.0,
                     self.cognitive_complexity.1,
                 ),
-                ("verbosity", 3, self.verbosity.0, self.verbosity.1),
+                ("verbosity", 4, self.verbosity.0, self.verbosity.1),
                 ("duplication", 3, self.duplication.0, self.duplication.1),
             ],
         );
         if let Some((low, high)) = self.import_cycles {
             ranges.push(ReferenceRange {
                 metric: "import_cycles".to_owned(),
-                metric_version: 1,
+                metric_version: 2,
                 low,
                 high,
                 source: source.to_owned(),

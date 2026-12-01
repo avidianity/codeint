@@ -210,7 +210,7 @@ fn report_without_findings(files: usize, source_lines: u64) -> String {
          clone_groups: []\n    \
          verbosity:\n      \
          ratio: 0\n      \
-         metric_version: 3\n      \
+         metric_version: 4\n      \
          reference_range:\n        \
          low: 0\n        \
          high: 0.002\n        \
@@ -220,7 +220,7 @@ fn report_without_findings(files: usize, source_lines: u64) -> String {
          findings: []\n    \
          import_cycles:\n      \
          ratio: 0\n      \
-         metric_version: 1\n      \
+         metric_version: 2\n      \
          reference_range:\n        \
          low: 0\n        \
          high: 0.182\n        \
@@ -277,7 +277,7 @@ fn check_reports_verbosity_as_the_share_of_source_lines_that_are_flagged_and_nam
         production_section(&output, "verbosity"),
         "verbosity:\n  \
          ratio: 0.15\n  \
-         metric_version: 3\n  \
+         metric_version: 4\n  \
          reference_range:\n    \
          low: 0\n    \
          high: 0.002\n    \
@@ -327,7 +327,7 @@ fn verbosity_counts_only_flagged_lines_even_when_lines_are_also_duplicated() {
         concat!(
             "verbosity:\n",
             "  ratio: 0.1429\n",
-            "  metric_version: 3\n",
+            "  metric_version: 4\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.002\n",
@@ -363,7 +363,7 @@ fn duplicated_non_flagged_lines_keep_verbosity_at_zero_and_report_metric_version
     );
     assert_eq!(prod["duplication"]["metric_version"], 3);
     assert_eq!(prod["verbosity"]["ratio"], 0.0);
-    assert_eq!(prod["verbosity"]["metric_version"], 3);
+    assert_eq!(prod["verbosity"]["metric_version"], 4);
     assert_eq!(prod["verbosity"]["verbose_lines"], 0);
     assert_eq!(prod["verbosity"]["flagged_lines"], 0);
     assert!(prod["verbosity"].get("clone_lines").is_none());
@@ -1426,23 +1426,14 @@ fn two_copies_of_one_function_across_files_form_one_clone_group_with_both_locati
     assert_eq!(summary(&output), "files: 2\nsource_lines: 20\n");
     assert_eq!(
         production_section(&output, "duplication"),
-        concat!(
-            "duplication:\n",
-            "  ratio: 0.9\n",
-            "  metric_version: 3\n",
-            "  reference_range:\n",
-            "    low: 0.018\n",
-            "    high: 0.252\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-11-29, codeint 0.9.0\"\n",
-            "  clone_lines: 18\n",
-            "  clone_groups[1]:\n",
-            "    - id: <id>\n",
-            "      tokens: 83\n",
-            "      locations[2]{path,start_line,end_line}:\n",
-            "        src/cart.ts,1,9\n",
-            "        src/invoice.ts,2,10\n",
-        )
+        expected_single_cart_clone("0.9", "src/invoice.ts,2,10")
     );
+}
+
+fn expected_single_cart_clone(ratio: &str, second_location: &str) -> String {
+    format!(
+        "duplication:\n  ratio: {ratio}\n  metric_version: 3\n  reference_range:\n    low: 0.018\n    high: 0.252\n    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-11-29, codeint 0.9.0\"\n  clone_lines: 18\n  clone_groups[1]:\n    - id: <id>\n      tokens: 83\n      locations[2]{{path,start_line,end_line}}:\n        src/cart.ts,1,9\n        {second_location}\n"
+    )
 }
 
 const ORDER_TOTAL_RENAMED: &str = concat!(
@@ -1481,22 +1472,7 @@ fn copies_that_differ_only_in_names_and_literal_values_form_one_clone_group() {
     assert_success(&output);
     assert_eq!(
         production_section(&output, "duplication"),
-        concat!(
-            "duplication:\n",
-            "  ratio: 1\n",
-            "  metric_version: 3\n",
-            "  reference_range:\n",
-            "    low: 0.018\n",
-            "    high: 0.252\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-11-29, codeint 0.9.0\"\n",
-            "  clone_lines: 18\n",
-            "  clone_groups[1]:\n",
-            "    - id: <id>\n",
-            "      tokens: 83\n",
-            "      locations[2]{path,start_line,end_line}:\n",
-            "        src/cart.ts,1,9\n",
-            "        src/order.ts,1,9\n",
-        )
+        expected_single_cart_clone("1", "src/order.ts,1,9")
     );
 }
 
@@ -1758,7 +1734,7 @@ fn no_import_cycles(modules: usize) -> String {
     format!(
         "import_cycles:\n\
          \x20 ratio: 0\n\
-         \x20 metric_version: 1\n\
+         \x20 metric_version: 2\n\
          \x20 reference_range:\n\
          \x20   low: 0\n\
          \x20   high: 0.182\n\
@@ -1805,7 +1781,7 @@ fn three_files_that_import_each_other_in_a_ring_form_one_import_cycle() {
         concat!(
             "import_cycles:\n",
             "  ratio: 0.75\n",
-            "  metric_version: 1\n",
+            "  metric_version: 2\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
@@ -1853,7 +1829,7 @@ fn a_cycle_through_a_tsconfig_path_alias_is_an_import_cycle() {
         concat!(
             "import_cycles:\n",
             "  ratio: 0.6667\n",
-            "  metric_version: 1\n",
+            "  metric_version: 2\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
@@ -1917,7 +1893,7 @@ fn a_cycle_through_the_exports_of_a_workspace_package_is_an_import_cycle() {
         concat!(
             "import_cycles:\n",
             "  ratio: 0.6667\n",
-            "  metric_version: 1\n",
+            "  metric_version: 2\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
@@ -1992,7 +1968,7 @@ fn dynamic_import_and_require_are_runtime_imports_that_close_a_cycle() {
             "import_cycles:\n",
             "  ratio: 0.75\n",
             "  metric_version: ",
-            "1\n",
+            "2\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
@@ -2062,7 +2038,7 @@ fn a_mixed_import_or_reexport_with_one_value_specifier_closes_an_import_cycle() 
         concat!(
             "import_cycles:\n",
             "  ratio: 1\n",
-            "  metric_version: 1\n",
+            "  metric_version: 2\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
@@ -2107,7 +2083,7 @@ fn each_import_cycle_is_a_finding_and_the_ratio_counts_every_module_in_one() {
         concat!(
             "import_cycles:\n",
             "  ratio: 0.7143\n",
-            "  metric_version: 1\n",
+            "  metric_version: 2\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
@@ -2214,7 +2190,7 @@ fn each_source_set_finds_import_cycles_only_among_its_own_modules() {
         concat!(
             "import_cycles:\n",
             "  ratio: 1\n",
-            "  metric_version: 1\n",
+            "  metric_version: 2\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
@@ -2254,7 +2230,7 @@ fn unresolved_imports_are_counted_and_listed_and_the_import_cycle_is_still_found
         concat!(
             "import_cycles:\n",
             "  ratio: 0.6667\n",
-            "  metric_version: 1\n",
+            "  metric_version: 2\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
@@ -2380,7 +2356,7 @@ fn an_unresolved_import_of_a_test_file_is_reported_in_the_test_source_set_only()
         concat!(
             "import_cycles:\n",
             "  ratio: 0\n",
-            "  metric_version: 1\n",
+            "  metric_version: 2\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
@@ -3394,7 +3370,7 @@ fn format_json_prints_the_report_as_json_with_the_documented_shape() {
       },
       "verbosity": {
         "ratio": 0.1429,
-        "metric_version": 3,
+        "metric_version": 4,
         "reference_range": {
           "low": 0.0,
           "high": 0.002,
@@ -3413,7 +3389,7 @@ fn format_json_prints_the_report_as_json_with_the_documented_shape() {
       },
       "import_cycles": {
         "ratio": 0.0,
-        "metric_version": 1,
+        "metric_version": 2,
         "reference_range": {
           "low": 0.0,
           "high": 0.182,
