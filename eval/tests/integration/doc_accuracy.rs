@@ -198,31 +198,10 @@ fn panel_row_label(panel: &PanelSummary) -> &'static str {
     }
 }
 
-#[test]
-fn reference_ranges_and_published_tables_match_summary_provenance() {
-    let root = workspace_root();
-    let summary = load_published_summary();
-
-    let dataset = summary
-        .dataset
-        .as_deref()
-        .expect("docs/evaluation-summary.json must record calibration `dataset` provenance");
-    assert_eq!(dataset, "eval/panels.json");
-    assert!(
-        !summary.measured_on.is_empty(),
-        "docs/evaluation-summary.json must record non-empty `measured_on`"
-    );
-    assert!(
-        !summary.metric_versions.is_empty(),
-        "docs/evaluation-summary.json must record top-level `metric_versions`"
-    );
-
-    let binary_token = summary
-        .binary_commit
-        .as_deref()
-        .unwrap_or(&summary.codeint_version);
-
-    let mut panel_by_key: BTreeMap<(String, Option<String>), &PanelSummary> = BTreeMap::new();
+fn assert_panel_metric_versions(
+    summary: &EvaluationSummary,
+) -> BTreeMap<(String, Option<String>), &PanelSummary> {
+    let mut panel_by_key = BTreeMap::new();
     for panel in &summary.panels {
         for (metric, data) in &panel.metrics {
             assert_eq!(
@@ -236,7 +215,15 @@ fn reference_ranges_and_published_tables_match_summary_provenance() {
         }
         panel_by_key.insert((panel.language.clone(), panel.panel.clone()), panel);
     }
+    panel_by_key
+}
 
+fn assert_built_in_ranges_match_summary(
+    summary: &EvaluationSummary,
+    panel_by_key: &BTreeMap<(String, Option<String>), &PanelSummary>,
+    dataset: &str,
+    binary_token: &str,
+) {
     for entry in built_in_language_plugins() {
         let panel = panel_by_key
             .get(&(entry.name.to_owned(), None))
@@ -284,43 +271,79 @@ fn reference_ranges_and_published_tables_match_summary_provenance() {
             );
         }
     }
+}
+
+fn assert_published_table_matches_summary(
+    relative: &str,
+    content: &str,
+    summary: &EvaluationSummary,
+    dataset: &str,
+    binary_token: &str,
+) {
+    let table = parse_reference_range_table(content);
+    let metric_order = [
+        "erosion",
+        "cognitive_complexity",
+        "duplication",
+        "verbosity",
+        "import_cycles",
+    ];
+    for panel in &summary.panels {
+        let label = panel_row_label(panel);
+        let cells = table
+            .get(label)
+            .unwrap_or_else(|| panic!("{relative} missing Reference range row `{label}`"));
+        for (index, key) in metric_order.iter().enumerate() {
+            let expected = match panel.metrics.get(*key) {
+                Some(metric) => {
+                    format_percent_range(metric.distribution.p10, metric.distribution.p90)
+                }
+                None => "N/A".to_owned(),
+            };
+            assert_eq!(
+                cells[index], expected,
+                "{relative} row `{label}` column `{key}` is `{}` but docs/evaluation-summary.json gives `{expected}`",
+                cells[index]
+            );
+        }
+    }
+    assert!(
+        content.contains(&summary.measured_on)
+            && content.contains(binary_token)
+            && content.contains(dataset),
+        "{relative} must record calibration provenance (date `{}`, binary `{binary_token}`, dataset `{dataset}`)",
+        summary.measured_on
+    );
+}
+
+#[test]
+fn reference_ranges_and_published_tables_match_summary_provenance() {
+    let root = workspace_root();
+    let summary = load_published_summary();
+    let dataset = summary
+        .dataset
+        .as_deref()
+        .expect("docs/evaluation-summary.json must record calibration `dataset` provenance");
+    assert_eq!(dataset, "eval/panels.json");
+    assert!(
+        !summary.measured_on.is_empty(),
+        "docs/evaluation-summary.json must record non-empty `measured_on`"
+    );
+    assert!(
+        !summary.metric_versions.is_empty(),
+        "docs/evaluation-summary.json must record top-level `metric_versions`"
+    );
+
+    let binary_token = summary
+        .binary_commit
+        .as_deref()
+        .unwrap_or(&summary.codeint_version);
+    let panel_by_key = assert_panel_metric_versions(&summary);
+    assert_built_in_ranges_match_summary(&summary, &panel_by_key, dataset, binary_token);
 
     for relative in ["README.md", "docs/guide/languages.md"] {
         let content = fs::read_to_string(root.join(relative))
             .unwrap_or_else(|error| panic!("read {relative}: {error}"));
-        let table = parse_reference_range_table(&content);
-        for panel in &summary.panels {
-            let label = panel_row_label(panel);
-            let cells = table
-                .get(label)
-                .unwrap_or_else(|| panic!("{relative} missing Reference range row `{label}`"));
-            let metric_order = [
-                "erosion",
-                "cognitive_complexity",
-                "duplication",
-                "verbosity",
-                "import_cycles",
-            ];
-            for (index, key) in metric_order.iter().enumerate() {
-                let expected = match panel.metrics.get(*key) {
-                    Some(metric) => {
-                        format_percent_range(metric.distribution.p10, metric.distribution.p90)
-                    }
-                    None => "N/A".to_owned(),
-                };
-                assert_eq!(
-                    cells[index], expected,
-                    "{relative} row `{label}` column `{key}` is `{}` but docs/evaluation-summary.json gives `{expected}`",
-                    cells[index]
-                );
-            }
-        }
-        assert!(
-            content.contains(&summary.measured_on)
-                && content.contains(binary_token)
-                && content.contains(dataset),
-            "{relative} must record calibration provenance (date `{}`, binary `{binary_token}`, dataset `{dataset}`)",
-            summary.measured_on
-        );
+        assert_published_table_matches_summary(relative, &content, &summary, dataset, binary_token);
     }
 }
