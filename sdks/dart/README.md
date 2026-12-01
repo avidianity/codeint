@@ -52,11 +52,12 @@ Each Oversized file Finding carries `path`, `sourceLines`, and `excessLines`.
 
 ## Binary resolution
 
-`ensureBinary()` resolves the native `codeint` binary in four deterministic steps:
+`ensureBinary()` resolves the native `codeint` binary in deterministic order:
 
 1. Explicit `binaryPath` option.
 2. `CODEINT_BIN` environment variable.
-3. Version-matching `codeint` executable on `PATH`.
-4. Version-pinned GitHub Release archive verified against `SHA256SUMS` before extraction and stored in the local user cache.
+3. Populated local native-binary cache.
+4. Version-matching native `codeint` executable on `PATH` (skipping the Dart launcher itself).
+5. Version-pinned GitHub Release archive verified against `SHA256SUMS` before extraction and stored in the local user cache.
 
 Set `allowDownload: false` in offline CI environments to fail fast without network access when no local binary is available.
