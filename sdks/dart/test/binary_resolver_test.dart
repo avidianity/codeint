@@ -98,13 +98,16 @@ void main() {
         await rightDir.delete(recursive: true);
       });
 
-      final wrongBin = File('${wrongDir.path}/codeint');
-      await wrongBin.writeAsString('#!/bin/sh\necho "codeint 0.1.0"\n');
-      await Process.run('chmod', <String>['0755', wrongBin.path]);
+      final wrongBin = await _writeExecutableScript(
+        '${wrongDir.path}/codeint',
+        '#!/bin/sh\necho "codeint 0.1.0"\n',
+      );
+      expect(await wrongBin.exists(), isTrue);
 
-      final rightBin = File('${rightDir.path}/codeint');
-      await rightBin.writeAsString('#!/bin/sh\necho "codeint $codeintVersion"\n');
-      await Process.run('chmod', <String>['0755', rightBin.path]);
+      final rightBin = await _writeExecutableScript(
+        '${rightDir.path}/codeint',
+        '#!/bin/sh\necho "codeint $codeintVersion"\n',
+      );
 
       final resolved = await ensureBinary(
         BinaryResolverOptions(
@@ -311,37 +314,20 @@ void main() {
       }
       final cacheDir = await createTempDir('populated_cache');
       final pathDir = await createTempDir('recording_path');
-      addTearDown(() async {
-        await cacheDir.delete(recursive: true);
-        await pathDir.delete(recursive: true);
-      });
+      addTearDown(() => _deleteDirs(<Directory>[cacheDir, pathDir]));
 
-      final target = detectReleaseTarget();
-      final cachedBin = File(
-        '${cacheDir.path}/bin/$codeintVersion/${target.triple}/${target.binaryName}',
-      );
-      await cachedBin.parent.create(recursive: true);
-      await File(realBinary).copy(cachedBin.path);
-      await Process.run('chmod', <String>['0755', cachedBin.path]);
-
+      await _populateNativeCache(cacheDir, realBinary);
       final logFile = File('${pathDir.path}/calls.log');
-      final standIn = File('${pathDir.path}/codeint');
-      await standIn.writeAsString(
+      await _writeExecutableScript(
+        '${pathDir.path}/codeint',
         '#!/bin/sh\n'
         'printf "%s\\n" "\$*" >> "${logFile.path}"\n'
         'exec "$realBinary" "\$@"\n',
       );
-      await Process.run('chmod', <String>['0755', standIn.path]);
 
-      final env = Map<String, String>.from(Platform.environment)
-        ..remove('CODEINT_BIN')
-        ..['CODEINT_CACHE_DIR'] = cacheDir.path
-        ..['PATH'] = '${pathDir.path}:${Platform.environment['PATH'] ?? ''}';
-
-      final result = await Process.run(
-        Platform.resolvedExecutable,
-        const <String>['run', 'bin/codeint.dart', '--help'],
-        environment: env,
+      final result = await _runDartLauncher(
+        const <String>['--help'],
+        _launcherEnv(cacheDir: cacheDir.path, pathPrefix: pathDir.path),
       );
       expect(result.exitCode, equals(0));
       expect(await logFile.exists(), isFalse);
@@ -355,48 +341,36 @@ void main() {
       final emptyCacheDir = await createTempDir('empty_cache');
       final launcherDir = await createTempDir('launcher_path');
       final nativeDir = await createTempDir('native_path');
-      addTearDown(() async {
-        await emptyCacheDir.delete(recursive: true);
-        await launcherDir.delete(recursive: true);
-        await nativeDir.delete(recursive: true);
-      });
+      addTearDown(
+        () => _deleteDirs(<Directory>[emptyCacheDir, launcherDir, nativeDir]),
+      );
 
-      final dartLauncher = File('${launcherDir.path}/codeint');
-      await dartLauncher.writeAsString(
+      await _writeExecutableScript(
+        '${launcherDir.path}/codeint',
         '#!/bin/sh\n'
         'exec "${Platform.resolvedExecutable}" run "${Directory.current.path}/bin/codeint.dart" "\$@"\n',
       );
-      await Process.run('chmod', <String>['0755', dartLauncher.path]);
+      await _copyExecutable(realBinary, '${nativeDir.path}/codeint');
 
-      final nativeBin = File('${nativeDir.path}/codeint');
-      await File(realBinary).copy(nativeBin.path);
-      await Process.run('chmod', <String>['0755', nativeBin.path]);
-
-      final env = Map<String, String>.from(Platform.environment)
-        ..remove('CODEINT_BIN')
-        ..['CODEINT_CACHE_DIR'] = emptyCacheDir.path
-        ..['PATH'] =
-            '${launcherDir.path}:${nativeDir.path}:${Platform.environment['PATH'] ?? ''}';
-
-      final result = await Process.run(
-        Platform.resolvedExecutable,
-        const <String>['run', 'bin/codeint.dart', '--version'],
-        environment: env,
+      final result = await _runDartLauncher(
+        const <String>['--version'],
+        _launcherEnv(
+          cacheDir: emptyCacheDir.path,
+          pathPrefix: '${launcherDir.path}:${nativeDir.path}',
+        ),
       );
       expect(result.exitCode, equals(0));
       expect(result.stdout.toString().trim(), contains(codeintVersion));
     });
 
     test('bin/codeint.dart recursion guard stops self-invocation', () async {
-      final env = <String, String>{
-        ...Platform.environment,
-        'CODEINT_BIN': realBinary,
-        dartLauncherGuardEnv: '1',
-      };
-      final result = await Process.run(
-        Platform.resolvedExecutable,
-        const <String>['run', 'bin/codeint.dart', '--version'],
-        environment: env,
+      final result = await _runDartLauncher(
+        const <String>['--version'],
+        <String, String>{
+          ...Platform.environment,
+          'CODEINT_BIN': realBinary,
+          dartLauncherGuardEnv: '1',
+        },
       );
       expect(result.exitCode, equals(2));
       expect(result.stderr.toString(), contains('recursive'));
@@ -409,18 +383,16 @@ void main() {
       }
       final hangingDir = await createTempDir('hanging_path');
       final rightDir = await createTempDir('right_path_after_hang');
-      addTearDown(() async {
-        await hangingDir.delete(recursive: true);
-        await rightDir.delete(recursive: true);
-      });
+      addTearDown(() => _deleteDirs(<Directory>[hangingDir, rightDir]));
 
-      final hangingBin = File('${hangingDir.path}/codeint');
-      await hangingBin.writeAsString('#!/bin/sh\nexec sleep 30\n');
-      await Process.run('chmod', <String>['0755', hangingBin.path]);
-
-      final rightBin = File('${rightDir.path}/codeint');
-      await rightBin.writeAsString('#!/bin/sh\necho "codeint $codeintVersion"\n');
-      await Process.run('chmod', <String>['0755', rightBin.path]);
+      await _writeExecutableScript(
+        '${hangingDir.path}/codeint',
+        '#!/bin/sh\nexec sleep 30\n',
+      );
+      final rightBin = await _writeExecutableScript(
+        '${rightDir.path}/codeint',
+        '#!/bin/sh\necho "codeint $codeintVersion"\n',
+      );
 
       final resolved = await ensureBinary(
         BinaryResolverOptions(
@@ -435,6 +407,54 @@ void main() {
     });
   });
 }
+
+Future<void> _deleteDirs(List<Directory> dirs) async {
+  for (final dir in dirs) {
+    await dir.delete(recursive: true);
+  }
+}
+
+Future<File> _writeExecutableScript(String path, String contents) async {
+  final file = File(path);
+  await file.writeAsString(contents);
+  await Process.run('chmod', <String>['0755', file.path]);
+  return file;
+}
+
+Future<File> _copyExecutable(String sourcePath, String destinationPath) async {
+  final destination = File(destinationPath);
+  await destination.parent.create(recursive: true);
+  await File(sourcePath).copy(destination.path);
+  await Process.run('chmod', <String>['0755', destination.path]);
+  return destination;
+}
+
+Future<File> _populateNativeCache(Directory cacheDir, String binaryPath) {
+  final target = detectReleaseTarget();
+  return _copyExecutable(
+    binaryPath,
+    '${cacheDir.path}/bin/$codeintVersion/${target.triple}/${target.binaryName}',
+  );
+}
+
+Map<String, String> _launcherEnv({
+  required String cacheDir,
+  required String pathPrefix,
+}) =>
+    Map<String, String>.from(Platform.environment)
+      ..remove('CODEINT_BIN')
+      ..['CODEINT_CACHE_DIR'] = cacheDir
+      ..['PATH'] = '$pathPrefix:${Platform.environment['PATH'] ?? ''}';
+
+Future<ProcessResult> _runDartLauncher(
+  List<String> arguments,
+  Map<String, String> environment,
+) =>
+    Process.run(
+      Platform.resolvedExecutable,
+      <String>['run', 'bin/codeint.dart', ...arguments],
+      environment: environment,
+    );
 
 Future<void> _expectEnsureBinaryError({
   required String baseUrl,

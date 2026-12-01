@@ -167,27 +167,13 @@ Future<String?> _findMatchingBinaryOnPath(
   String expectedVersion,
   Duration versionProbeTimeout,
 ) async {
-  final rawPath = env['PATH'] ?? env['Path'] ?? '';
-  if (rawPath.isEmpty) {
-    return null;
-  }
-  final separator = Platform.isWindows ? ';' : ':';
   final binaryName = Platform.isWindows ? 'codeint.exe' : 'codeint';
-  for (final dir in rawPath.split(separator)) {
-    if (dir.isEmpty) {
-      continue;
-    }
+  for (final dir in _pathDirectories(env)) {
     final candidate = File('$dir${Platform.pathSeparator}$binaryName');
-    if (!await candidate.exists()) {
-      continue;
-    }
-    if (await _isDartLauncherCandidate(candidate, env)) {
-      continue;
-    }
-    if (await _matchesBinaryVersion(
-      candidate.path,
-      expectedVersion,
+    if (await _isMatchingNativeCandidate(
+      candidate,
       env,
+      expectedVersion,
       versionProbeTimeout,
     )) {
       return candidate.absolute.uri.toFilePath();
@@ -196,32 +182,73 @@ Future<String?> _findMatchingBinaryOnPath(
   return null;
 }
 
+Iterable<String> _pathDirectories(Map<String, String> env) {
+  final rawPath = env['PATH'] ?? env['Path'] ?? '';
+  if (rawPath.isEmpty) {
+    return const <String>[];
+  }
+  final separator = Platform.isWindows ? ';' : ':';
+  return rawPath.split(separator).where((dir) => dir.isNotEmpty);
+}
+
+Future<bool> _isMatchingNativeCandidate(
+  File candidate,
+  Map<String, String> env,
+  String expectedVersion,
+  Duration versionProbeTimeout,
+) async {
+  if (!await candidate.exists()) {
+    return false;
+  }
+  if (await _isDartLauncherCandidate(candidate, env)) {
+    return false;
+  }
+  return _matchesBinaryVersion(
+    candidate.path,
+    expectedVersion,
+    env,
+    versionProbeTimeout,
+  );
+}
+
 Future<bool> _isDartLauncherCandidate(
   File candidate,
   Map<String, String> env,
 ) async {
   final candidateCanonical = await _tryResolveCanonicalPath(candidate);
-  if (Platform.script.scheme == 'file') {
-    final scriptCanonical =
-        await _tryResolveCanonicalPath(File.fromUri(Platform.script));
-    if (candidateCanonical != null &&
-        scriptCanonical != null &&
-        candidateCanonical == scriptCanonical) {
-      return true;
-    }
-  }
-  if (_isInsidePubCacheBin(candidate.absolute.path, env) ||
-      (candidateCanonical != null &&
-          _isInsidePubCacheBin(candidateCanonical, env))) {
+  if (await _matchesCurrentScript(candidateCanonical)) {
     return true;
   }
+  if (_matchesPubCachePath(candidate.absolute.path, candidateCanonical, env)) {
+    return true;
+  }
+  return _isLauncherWrapperScript(candidate);
+}
+
+Future<bool> _matchesCurrentScript(String? candidateCanonical) async {
+  if (candidateCanonical == null || Platform.script.scheme != 'file') {
+    return false;
+  }
+  final scriptCanonical =
+      await _tryResolveCanonicalPath(File.fromUri(Platform.script));
+  return scriptCanonical != null && candidateCanonical == scriptCanonical;
+}
+
+bool _matchesPubCachePath(
+  String absolutePath,
+  String? canonicalPath,
+  Map<String, String> env,
+) =>
+    _isInsidePubCacheBin(absolutePath, env) ||
+    (canonicalPath != null && _isInsidePubCacheBin(canonicalPath, env));
+
+Future<bool> _isLauncherWrapperScript(File candidate) async {
   try {
     final length = await candidate.length();
     if (length == 0 || length > _maxLauncherScriptBytes) {
       return false;
     }
-    final bytes = await candidate.readAsBytes();
-    final content = utf8.decode(bytes, allowMalformed: true);
+    final content = utf8.decode(await candidate.readAsBytes(), allowMalformed: true);
     return content.contains('pub global run codeint') ||
         content.contains('codeint.dart');
   } on FileSystemException {
@@ -238,33 +265,41 @@ Future<String?> _tryResolveCanonicalPath(File file) async {
 }
 
 bool _isInsidePubCacheBin(String path, Map<String, String> env) {
-  final normalized = path.replaceAll('\\', '/');
-  final pubCache = _trimmedNonEmpty(env['PUB_CACHE']);
-  if (pubCache != null) {
-    final prefix = '${pubCache.replaceAll('\\', '/')}/bin/';
-    if (normalized.startsWith(prefix)) {
+  final normalized = _normalizePath(path);
+  for (final root in _pubCacheBinRoots(env)) {
+    if (_pathStartsWith(normalized, '$root/')) {
       return true;
-    }
-  }
-  final home =
-      _trimmedNonEmpty(env['HOME']) ?? _trimmedNonEmpty(env['USERPROFILE']);
-  if (home != null) {
-    final prefix = '${home.replaceAll('\\', '/')}/.pub-cache/bin/';
-    if (normalized.startsWith(prefix)) {
-      return true;
-    }
-  }
-  if (Platform.isWindows) {
-    final localAppData = _trimmedNonEmpty(env['LOCALAPPDATA']);
-    if (localAppData != null) {
-      final prefix = '${localAppData.replaceAll('\\', '/')}/Pub/Cache/bin/';
-      if (normalized.toLowerCase().startsWith(prefix.toLowerCase())) {
-        return true;
-      }
     }
   }
   return false;
 }
+
+List<String> _pubCacheBinRoots(Map<String, String> env) {
+  final roots = <String>[];
+  final pubCache = _trimmedNonEmpty(env['PUB_CACHE']);
+  if (pubCache != null) {
+    roots.add('${_normalizePath(pubCache)}/bin');
+  }
+  final home =
+      _trimmedNonEmpty(env['HOME']) ?? _trimmedNonEmpty(env['USERPROFILE']);
+  if (home != null) {
+    roots.add('${_normalizePath(home)}/.pub-cache/bin');
+  }
+  if (Platform.isWindows) {
+    final localAppData = _trimmedNonEmpty(env['LOCALAPPDATA']);
+    if (localAppData != null) {
+      roots.add('${_normalizePath(localAppData)}/Pub/Cache/bin');
+    }
+  }
+  return roots;
+}
+
+String _normalizePath(String path) =>
+    path.replaceAll('\\', '/').replaceFirst(RegExp(r'/+$'), '');
+
+bool _pathStartsWith(String path, String prefix) => Platform.isWindows
+    ? path.toLowerCase().startsWith(prefix.toLowerCase())
+    : path.startsWith(prefix);
 
 Future<bool> _matchesBinaryVersion(
   String binaryPath,
