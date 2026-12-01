@@ -29,8 +29,8 @@
 - [Configuration JSON Schema](schema/codeint.schema.json): JSON Schema for `codeint` JSON, JSONC, TOML, and YAML configuration files.
 - [Report JSON Schemas](schema/codeint-report.schema.json): JSON Schema for `codeint check` (`schema/codeint-report.schema.json`) and the 16 other JSON report commands (`schema/reports/*.schema.json`).
 - [Glossary](GLOSSARY.md): canonical domain terminology.
-- [Evaluation suite runner](eval/HOW-TO.md): measure the pinned public corpus in `eval/corpus.json` or stratified panels in `eval/panels.json` in scratch folders with native-parser recall oracles, 3-run timing, and peak memory.
-- [Evaluation report](docs/evaluation.md): published 927-repository Reference range panels, native-parser recall, speed and memory benchmarks, agent-reviewed false positive rates ([audit verdicts](docs/evaluation-audit.json)), and pinned before-after case studies ([machine-readable summary](docs/evaluation-summary.json)).
+- [Evaluation suite runner](eval/HOW-TO.md): measure the 40-repository CI corpus in `eval/corpus.json` (`.github/workflows/corpus-eval.yml`) or the calibration panels in `eval/panels.json` (927 panel entries across 918 unique repositories) in scratch folders with native-parser recall oracles, timing, and peak memory.
+- [Evaluation report](docs/evaluation.md): published calibration report from `eval/panels.json` (927 panel entries across 918 unique repositories; Reference range panels, native-parser recall, speed and memory benchmarks, agent-reviewed false positive rates in [audit verdicts](docs/evaluation-audit.json), and pinned before-after case studies in [machine-readable summary](docs/evaluation-summary.json)); `corpus-eval` CI validates the separate 40-repository `eval/corpus.json` manifest.
 
 ## Architecture Decision Records
 
