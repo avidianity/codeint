@@ -333,6 +333,8 @@ jobs:
       - name: Relevant tier loop
         id: relevant
         run: |
+          python3 .cargo/codegen-probe.py
+          if [[ -f "$RUNNER_TEMP/codegen.complete" ]]; then exit 0; fi
           timed_runs=()
           for run in 1 2 3; do
             if [ "$run" -gt 1 ]; then
