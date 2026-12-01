@@ -4,9 +4,9 @@ use std::path::Path;
 use codeint_config::{
     BASELINE_PATH, Baseline, ConfigFileKind, Configuration, ConfigurationFileError,
     MAX_RENAME_THRESHOLD, Ratchet, RepoStateFile, StateFileError, compare_state,
-    parse_configuration_files, read_configuration,
+    parse_configuration_files,
 };
-use codeint_git::{GitError, Repository, Snapshot};
+use codeint_git::{GitError, Repository, Snapshot, SnapshotFileLookup};
 use codeint_model::RepoPath;
 use codeint_report::{BaseCommit, StateCheckReport};
 
@@ -32,6 +32,11 @@ pub(crate) enum StateCheckError {
     },
     #[error("configuration file {file} in {side} is not valid UTF-8")]
     NonUtf8ConfigurationFile {
+        file: ConfigFileKind,
+        side: &'static str,
+    },
+    #[error("configuration file {file} in {side} is outside the Git repository")]
+    ConfigurationOutsideRepository {
         file: ConfigFileKind,
         side: &'static str,
     },
@@ -62,7 +67,7 @@ pub(crate) fn check(
     )?;
 
     let base_snapshot = repository.commit(merge_base)?;
-    let base_state = load_snapshot_state(&base_snapshot, "base commit")?;
+    let base_state = load_revision_state(RevisionSource::Commit(&base_snapshot), "base commit")?;
     let head_state = load_head_state(&repository, head_commit)?;
 
     let renames = detect_baseline_renames(
@@ -94,6 +99,104 @@ pub(crate) fn check(
     ))
 }
 
+#[derive(Clone, Copy)]
+enum RevisionSource<'a> {
+    Commit(&'a Snapshot),
+    WorkingTree(&'a Repository),
+}
+
+impl RevisionSource<'_> {
+    fn read_following_symlinks(&self, path: &RepoPath) -> Result<SnapshotFileLookup, GitError> {
+        match self {
+            RevisionSource::Commit(snapshot) => snapshot.read_following_symlinks(path),
+            RevisionSource::WorkingTree(repository) => {
+                repository.read_working_tree_file_following_symlinks(path)
+            }
+        }
+    }
+}
+
+enum RevisionFileKind<'a> {
+    Config(ConfigFileKind),
+    State {
+        file: RepoStateFile,
+        relative_path: &'a str,
+    },
+}
+
+impl RevisionFileKind<'_> {
+    fn outside_error(self, side: &'static str) -> StateCheckError {
+        match self {
+            RevisionFileKind::Config(file) => {
+                StateCheckError::ConfigurationOutsideRepository { file, side }
+            }
+            RevisionFileKind::State {
+                file,
+                relative_path,
+            } => StateCheckError::StateFile(StateFileError::OutsideRepository {
+                file,
+                path: relative_path.to_owned(),
+            }),
+        }
+    }
+
+    fn broken_symlink_error(self) -> StateCheckError {
+        match self {
+            RevisionFileKind::Config(file) => {
+                StateCheckError::Configuration(ConfigurationFileError::BrokenSymlink { file })
+            }
+            RevisionFileKind::State {
+                file,
+                relative_path,
+            } => StateCheckError::StateFile(StateFileError::BrokenSymlink {
+                file,
+                path: relative_path.to_owned(),
+            }),
+        }
+    }
+
+    fn not_a_file_error(self, side: &'static str) -> StateCheckError {
+        match self {
+            RevisionFileKind::Config(file) => {
+                StateCheckError::Configuration(ConfigurationFileError::Unreadable {
+                    file,
+                    source: std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        format!("{file} in {side} is not a regular file"),
+                    ),
+                })
+            }
+            RevisionFileKind::State {
+                file,
+                relative_path,
+            } => StateCheckError::StateFile(StateFileError::Unreadable {
+                file,
+                path: relative_path.to_owned(),
+                source: std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!("{file} file {relative_path:?} in {side} is not a regular file"),
+                ),
+            }),
+        }
+    }
+
+    fn non_utf8_error(self, side: &'static str) -> StateCheckError {
+        match self {
+            RevisionFileKind::Config(file) => {
+                StateCheckError::NonUtf8ConfigurationFile { file, side }
+            }
+            RevisionFileKind::State {
+                file,
+                relative_path,
+            } => StateCheckError::NonUtf8StateFile {
+                file,
+                path: relative_path.to_owned(),
+                side,
+            },
+        }
+    }
+}
+
 struct LoadedState {
     snapshot: Option<Snapshot>,
     ratchet_path: String,
@@ -101,20 +204,36 @@ struct LoadedState {
     baseline: Option<Baseline>,
 }
 
-fn load_snapshot_configuration(
-    snapshot: &Snapshot,
+fn read_revision_text(
+    source: RevisionSource<'_>,
+    repo_path: &RepoPath,
+    kind: RevisionFileKind<'_>,
+    side: &'static str,
+) -> Result<Option<String>, StateCheckError> {
+    let bytes = match source.read_following_symlinks(repo_path)? {
+        SnapshotFileLookup::Missing => return Ok(None),
+        SnapshotFileLookup::File(bytes) => bytes,
+        SnapshotFileLookup::OutsideRepository => return Err(kind.outside_error(side)),
+        SnapshotFileLookup::BrokenSymlink => return Err(kind.broken_symlink_error()),
+        SnapshotFileLookup::NotAFile => return Err(kind.not_a_file_error(side)),
+    };
+    let text = String::from_utf8(bytes).map_err(|_| kind.non_utf8_error(side))?;
+    Ok(Some(text))
+}
+
+fn load_revision_configuration(
+    source: RevisionSource<'_>,
     side: &'static str,
 ) -> Result<Configuration, StateCheckError> {
     let mut owned = Vec::new();
     for kind in ConfigFileKind::ALL {
         let repo_path = RepoPath::new(kind.file_name())
             .expect("built-in configuration file path is a valid RepoPath");
-        if snapshot.files().binary_search(&repo_path).is_err() {
+        let Some(text) =
+            read_revision_text(source, &repo_path, RevisionFileKind::Config(kind), side)?
+        else {
             continue;
-        }
-        let bytes = snapshot.read(&repo_path)?;
-        let text = String::from_utf8(bytes)
-            .map_err(|_| StateCheckError::NonUtf8ConfigurationFile { file: kind, side })?;
+        };
         owned.push((kind, text));
     }
     let entries: Vec<(ConfigFileKind, &str)> = owned
@@ -124,18 +243,17 @@ fn load_snapshot_configuration(
     Ok(parse_configuration_files(&entries)?)
 }
 
-fn load_snapshot_state(
-    snapshot: &Snapshot,
+fn load_revision_state(
+    source: RevisionSource<'_>,
     side: &'static str,
 ) -> Result<LoadedState, StateCheckError> {
-    let configuration = load_snapshot_configuration(snapshot, side)?;
+    let configuration = load_revision_configuration(source, side)?;
     let ratchet_path = configuration.ratchet.path;
-    let ratchet =
-        read_snapshot_state(snapshot, RepoStateFile::Ratchet, &ratchet_path, side, |t| {
-            Ratchet::parse(t, &ratchet_path)
-        })?;
-    let baseline = read_snapshot_state(
-        snapshot,
+    let ratchet = read_revision_state(source, RepoStateFile::Ratchet, &ratchet_path, side, |t| {
+        Ratchet::parse(t, &ratchet_path)
+    })?;
+    let baseline = read_revision_state(
+        source,
         RepoStateFile::Baseline,
         BASELINE_PATH,
         side,
@@ -156,20 +274,11 @@ fn load_head_state(
     match head_commit {
         Some(commit) => {
             let snapshot = repository.commit(commit)?;
-            let mut state = load_snapshot_state(&snapshot, "head commit")?;
+            let mut state = load_revision_state(RevisionSource::Commit(&snapshot), "head commit")?;
             state.snapshot = Some(snapshot);
             Ok(state)
         }
-        None => {
-            let configuration = read_configuration(repository.root())?;
-            let ratchet_path = configuration.ratchet.path;
-            Ok(LoadedState {
-                snapshot: None,
-                ratchet: Ratchet::load_optional(repository.root(), &ratchet_path)?,
-                baseline: Baseline::load_optional(repository.root())?,
-                ratchet_path,
-            })
-        }
+        None => load_revision_state(RevisionSource::WorkingTree(repository), "working tree"),
     }
 }
 
@@ -211,33 +320,19 @@ fn canonicalize_relative_repo_path(
     })
 }
 
-fn read_snapshot_text(
-    snapshot: &Snapshot,
-    file: RepoStateFile,
-    relative_path: &str,
-    side: &'static str,
-) -> Result<Option<String>, StateCheckError> {
-    let repo_path = canonicalize_relative_repo_path(file, relative_path)?;
-    if snapshot.files().binary_search(&repo_path).is_err() {
-        return Ok(None);
-    }
-    let bytes = snapshot.read(&repo_path)?;
-    let text = String::from_utf8(bytes).map_err(|_| StateCheckError::NonUtf8StateFile {
-        file,
-        path: relative_path.to_owned(),
-        side,
-    })?;
-    Ok(Some(text))
-}
-
-fn read_snapshot_state<T>(
-    snapshot: &Snapshot,
+fn read_revision_state<T>(
+    source: RevisionSource<'_>,
     file: RepoStateFile,
     relative_path: &str,
     side: &'static str,
     parse: impl FnOnce(&str) -> Result<T, StateFileError>,
 ) -> Result<Option<T>, StateCheckError> {
-    let Some(text) = read_snapshot_text(snapshot, file, relative_path, side)? else {
+    let repo_path = canonicalize_relative_repo_path(file, relative_path)?;
+    let kind = RevisionFileKind::State {
+        file,
+        relative_path,
+    };
+    let Some(text) = read_revision_text(source, &repo_path, kind, side)? else {
         return Ok(None);
     };
     parse(&text).map(Some).map_err(StateCheckError::StateFile)

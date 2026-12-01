@@ -725,3 +725,258 @@ fn state_check_compares_ratchet_across_configured_path_changes_in_working_tree_a
     let broken_base = run_codeint(broken_base_repo.path(), &["state", "check", "main"]);
     assert_eq!(broken_base.status.code(), Some(2));
 }
+
+#[cfg(unix)]
+fn create_repo_symlinks(dir: &Path, links: &[(&str, &str)]) {
+    for &(target, link_path) in links {
+        let dest = dir.join(link_path);
+        if let Some(parent) = dest.parent()
+            && !parent.exists()
+        {
+            fs::create_dir_all(parent).expect("mkdir");
+        }
+        std::os::unix::fs::symlink(target, dest).expect("create symlink");
+    }
+}
+
+#[cfg(unix)]
+fn assert_exit_2_with_stderr(output: &Output, expected_stderr: Option<&str>) {
+    assert_eq!(output.status.code(), Some(2));
+    if let Some(needle) = expected_stderr {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(needle), "expected {needle:?} in {stderr}");
+    }
+}
+
+#[cfg(unix)]
+fn assert_invalid_base_symlink(
+    links: &[(&str, &str)],
+    remove_path: &str,
+    expected_stderr: Option<&str>,
+) {
+    let repo = init_repo();
+    write_file(repo.path(), "src/app.ts", "export const ok = 1;\n");
+    create_repo_symlinks(repo.path(), links);
+    commit_all(repo.path(), "base with invalid symlink");
+    git(repo.path(), &["checkout", "-b", "replace-invalid"]);
+    update_ratchet_files(
+        repo.path(),
+        &[remove_path],
+        None,
+        Some((".codeint/ratchet.json", 1.0)),
+    );
+    let output = run_codeint(repo.path(), &["state", "check", "main"]);
+    assert_exit_2_with_stderr(&output, expected_stderr);
+}
+
+#[cfg(unix)]
+fn assert_invalid_head_symlink(links: &[(&str, &str)], expected_stderr: Option<&str>) {
+    let repo = setup_ratchet_repo(
+        None,
+        Some((".codeint/ratchet.json", 0.0)),
+        "valid base ratchet",
+    );
+    git(repo.path(), &["checkout", "-b", "bad-head"]);
+    fs::remove_dir_all(repo.path().join(".codeint")).expect("clear .codeint");
+    create_repo_symlinks(repo.path(), links);
+    let wt_out = run_codeint(repo.path(), &["state", "check", "main"]);
+    assert_exit_2_with_stderr(&wt_out, expected_stderr);
+    commit_all(repo.path(), "commit invalid head symlink");
+    let head_out = run_codeint(
+        repo.path(),
+        &["state", "check", "main", "--head", "bad-head"],
+    );
+    assert_exit_2_with_stderr(&head_out, expected_stderr);
+}
+
+#[cfg(unix)]
+#[test]
+fn state_check_reads_file_and_directory_symlinked_state_consistently_with_containment() {
+    let file_repo = init_repo();
+    write_file(file_repo.path(), "src/app.ts", "export const ok = 1;\n");
+    write_file(
+        file_repo.path(),
+        ".codeint/real.json",
+        &sample_ratchet(0.0, 1, false),
+    );
+    let one_finding = json!([{"id": "f1", "content": "0000000000000001", "line": 1}]);
+    let two_findings = json!([
+        {"id": "f1", "content": "0000000000000001", "line": 1},
+        {"id": "f2", "content": "0000000000000002", "line": 2}
+    ]);
+    write_file(
+        file_repo.path(),
+        ".codeint/real-baseline.json",
+        &sample_v2_baseline(1, one_finding),
+    );
+    create_repo_symlinks(
+        file_repo.path(),
+        &[
+            ("real.json", ".codeint/ratchet.json"),
+            ("real-baseline.json", ".codeint/baseline.json"),
+        ],
+    );
+    commit_all(file_repo.path(), "base with symlinked state files");
+    git(file_repo.path(), &["checkout", "-b", "weakened"]);
+
+    write_file(
+        file_repo.path(),
+        ".codeint/real.json",
+        &sample_ratchet(1.0, 1, false),
+    );
+    write_file(
+        file_repo.path(),
+        ".codeint/real-baseline.json",
+        &sample_v2_baseline(1, two_findings),
+    );
+    let wt_file = run_state_check_ref_json(file_repo.path(), "main", None, 1);
+    assert_eq!(wt_file["violations"][0]["kind"], "ratchet_ceiling_raised");
+    assert_eq!(wt_file["violations"][1]["kind"], "baseline_findings_added");
+
+    commit_all(file_repo.path(), "commit weakened symlink target");
+    let head_file = run_state_check_ref_json(file_repo.path(), "main", Some("weakened"), 1);
+    assert_eq!(head_file["violations"][0]["kind"], "ratchet_ceiling_raised");
+    assert_eq!(
+        head_file["violations"][1]["kind"],
+        "baseline_findings_added"
+    );
+
+    let dir_repo = init_repo();
+    write_file(dir_repo.path(), "src/app.ts", "export const ok = 1;\n");
+    write_file(
+        dir_repo.path(),
+        "shared/real.json",
+        &sample_ratchet(1.0, 1, false),
+    );
+    create_repo_symlinks(
+        dir_repo.path(),
+        &[
+            ("../shared/real.json", "state_dir/ratchet.json"),
+            ("state_dir", ".codeint"),
+        ],
+    );
+    commit_all(dir_repo.path(), "base dir symlink ceiling 1");
+    git(dir_repo.path(), &["checkout", "-b", "tighten"]);
+
+    write_file(
+        dir_repo.path(),
+        "shared/real.json",
+        &sample_ratchet(0.0, 1, false),
+    );
+    assert_eq!(
+        run_state_check_ref_json(dir_repo.path(), "main", None, 0)["passed"],
+        true
+    );
+    commit_all(dir_repo.path(), "tighten dir symlink to 0");
+    assert_eq!(
+        run_state_check_ref_json(dir_repo.path(), "main", Some("tighten"), 0)["passed"],
+        true
+    );
+
+    git(dir_repo.path(), &["checkout", "-b", "raise-from-zero"]);
+    write_file(
+        dir_repo.path(),
+        "shared/real.json",
+        &sample_ratchet(1.0, 1, false),
+    );
+    assert_eq!(
+        run_state_check_ref_json(dir_repo.path(), "tighten", None, 1)["violations"][0]["kind"],
+        "ratchet_ceiling_raised"
+    );
+    commit_all(dir_repo.path(), "raise dir symlink 0->1");
+    assert_eq!(
+        run_state_check_ref_json(dir_repo.path(), "tighten", Some("raise-from-zero"), 1)["violations"]
+            [0]["kind"],
+        "ratchet_ceiling_raised"
+    );
+
+    let adopt_repo = init_repo();
+    write_file(adopt_repo.path(), "src/app.ts", "export const ok = 1;\n");
+    write_file(adopt_repo.path(), "state_dir/keep.txt", "keep\n");
+    create_repo_symlinks(adopt_repo.path(), &[("state_dir", ".codeint")]);
+    commit_all(adopt_repo.path(), "base dir symlink without ratchet");
+    git(adopt_repo.path(), &["checkout", "-b", "adopt"]);
+    write_file(
+        adopt_repo.path(),
+        "state_dir/ratchet.json",
+        &sample_ratchet(0.5, 1, false),
+    );
+    assert_eq!(
+        run_state_check_ref_json(adopt_repo.path(), "main", None, 0)["passed"],
+        true
+    );
+
+    let cfg_repo = init_repo();
+    write_file(cfg_repo.path(), "src/app.ts", "export const ok = 1;\n");
+    write_file(
+        cfg_repo.path(),
+        "cfg/real.json",
+        r#"{ "ratchet": { "path": "custom/ratchet.json" } }"#,
+    );
+    create_repo_symlinks(cfg_repo.path(), &[("cfg/real.json", "codeint.json")]);
+    write_file(
+        cfg_repo.path(),
+        "custom/ratchet.json",
+        &sample_ratchet(0.0, 1, false),
+    );
+    commit_all(cfg_repo.path(), "base symlinked config");
+    git(cfg_repo.path(), &["checkout", "-b", "raise-cfg"]);
+    write_file(
+        cfg_repo.path(),
+        "custom/ratchet.json",
+        &sample_ratchet(1.0, 1, false),
+    );
+    assert_eq!(
+        run_state_check_ref_json(cfg_repo.path(), "main", None, 1)["violations"][0]["kind"],
+        "ratchet_ceiling_raised"
+    );
+    commit_all(cfg_repo.path(), "raise with symlinked config");
+    assert_eq!(
+        run_state_check_ref_json(cfg_repo.path(), "main", Some("raise-cfg"), 1)["violations"][0]["kind"],
+        "ratchet_ceiling_raised"
+    );
+
+    assert_invalid_base_symlink(
+        &[("../../outside.json", ".codeint/ratchet.json")],
+        ".codeint/ratchet.json",
+        Some("outside the Git repository"),
+    );
+    assert_invalid_base_symlink(
+        &[("missing.json", ".codeint/ratchet.json")],
+        ".codeint/ratchet.json",
+        Some("broken symlink"),
+    );
+    assert_invalid_base_symlink(
+        &[
+            ("b.json", ".codeint/ratchet.json"),
+            ("ratchet.json", ".codeint/b.json"),
+        ],
+        ".codeint/ratchet.json",
+        Some("broken symlink"),
+    );
+    assert_invalid_base_symlink(
+        &[("missing_dir", ".codeint")],
+        ".codeint",
+        Some("broken symlink"),
+    );
+    assert_invalid_base_symlink(
+        &[("../outside_dir", ".codeint")],
+        ".codeint",
+        Some("outside the Git repository"),
+    );
+    assert_invalid_base_symlink(
+        &[("src/app.ts", ".codeint")],
+        ".codeint",
+        Some("broken symlink"),
+    );
+    assert_invalid_head_symlink(
+        &[("../../outside.json", ".codeint/ratchet.json")],
+        Some("outside the Git repository"),
+    );
+    assert_invalid_head_symlink(
+        &[("../outside.json", "codeint.json")],
+        Some("outside the Git repository"),
+    );
+    assert_invalid_head_symlink(&[("src/app.ts", ".codeint")], Some("broken symlink"));
+    assert_invalid_head_symlink(&[("missing_dir", ".codeint")], Some("broken symlink"));
+}

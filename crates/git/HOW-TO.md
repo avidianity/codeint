@@ -16,7 +16,7 @@ for path in tree.files() {
 - `root` is the root of the working tree; read the repository configuration file there.
 - A `Snapshot` lists the files to measure, sorted by path, and the Git submodules, which codeint never measures.
 - The working tree lists tracked files and untracked files that Git does not ignore.
-  It leaves out symbolic links, so codeint never follows one.
+  It leaves out symbolic links from measured source files.
 
 ## Create a scratch repository
 
@@ -51,6 +51,7 @@ let bytes = local.read(path)?;
 
 - A commit `Snapshot` follows the same rules as the working tree: regular and executable files are files, symbolic links are left out, and submodules are listed.
 - Measure both `Snapshot` values with the same code; the caller never knows which kind it holds.
+- Use `Snapshot::read_following_symlinks` or `Repository::read_working_tree_file_following_symlinks` when reading a specific repository-contained state or configuration file (such as `.codeint/ratchet.json`) across commits or the working tree; both run the same component-by-component symlink walker within repository containment (`SnapshotFileLookup::{Missing, File, OutsideRepository, BrokenSymlink, NotAFile}`) while leaving `Snapshot::files()` limited to regular files.
 - `CommitId` displays as the full hexadecimal object id; use it to name the commit in a report or a cache key.
 
 ## Read the merge-base of two refs
