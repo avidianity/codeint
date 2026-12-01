@@ -251,3 +251,33 @@ fn format_schema_sync_notice_matches_each_rewritten_schema_form() {
         )
     );
 }
+
+#[test]
+fn zip_extract_command_passes_paths_as_env_data_not_command_text() {
+    let archive = std::path::Path::new(r"C:\tmp\release with spaces\$(whoami);'a'.zip");
+    let destination = std::path::Path::new(r"C:\tmp\dest with spaces\$(calc);'b'");
+    let command = super::zip_extract_command(archive, destination);
+
+    let args: Vec<&std::ffi::OsStr> = command.get_args().collect();
+    assert!(
+        !args
+            .iter()
+            .any(|arg| *arg == archive.as_os_str() || *arg == destination.as_os_str()),
+        "archive and destination paths must not be passed as PowerShell -Command arguments: {args:?}"
+    );
+    let envs: Vec<(&std::ffi::OsStr, Option<&std::ffi::OsStr>)> = command.get_envs().collect();
+    assert!(
+        envs.iter().any(|(key, val)| {
+            *key == std::ffi::OsStr::new("CODEINT_ARCHIVE_PATH")
+                && *val == Some(archive.as_os_str())
+        }),
+        "archive path must be passed via CODEINT_ARCHIVE_PATH env var: {envs:?}"
+    );
+    assert!(
+        envs.iter().any(|(key, val)| {
+            *key == std::ffi::OsStr::new("CODEINT_EXTRACT_DEST")
+                && *val == Some(destination.as_os_str())
+        }),
+        "destination path must be passed via CODEINT_EXTRACT_DEST env var: {envs:?}"
+    );
+}

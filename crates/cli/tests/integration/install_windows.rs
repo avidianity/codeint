@@ -228,3 +228,51 @@ fn missing_checksum_entry_stops_install_and_leaves_no_binary() {
         "missing checksum entry must leave no binary installed"
     );
 }
+
+#[test]
+fn self_update_unpacks_zip_archive_with_spaces_in_paths() {
+    let workspace = TempDir::new().expect("create temp workspace");
+    let release_dir = workspace.path().join("release with spaces");
+    let install_dir = workspace.path().join("install dir with spaces");
+    fs::create_dir_all(&release_dir).expect("create release dir");
+    fs::create_dir_all(&install_dir).expect("create install dir");
+
+    let exe = install_dir.join("codeint.exe");
+    crate::common::place_codeint_executable(&exe);
+
+    let (archive_name, hash) = package_release_archive(&release_dir);
+    fs::write(release_dir.join("LATEST"), "v9.9.9\n").expect("write LATEST");
+    fs::write(
+        release_dir.join("SHA256SUMS"),
+        format!("{hash}  {archive_name}\n"),
+    )
+    .expect("write SHA256SUMS");
+
+    let update_output = crate::common::isolate_codeint_cache(&mut Command::new(&exe))
+        .arg("update")
+        .env("CODEINT_RELEASE_BASE_URL", &release_dir)
+        .output()
+        .expect("run codeint.exe update");
+    assert!(
+        update_output.status.success(),
+        "codeint.exe update failed:\nstdout: {}\nstderr: {}",
+        text(&update_output.stdout),
+        text(&update_output.stderr)
+    );
+    assert!(
+        text(&update_output.stdout).contains("Updated codeint to v9.9.9"),
+        "expected update confirmation, got: {}",
+        text(&update_output.stdout)
+    );
+
+    let version_output = crate::common::isolate_codeint_cache(&mut Command::new(&exe))
+        .arg("--version")
+        .output()
+        .expect("run updated codeint.exe --version");
+    assert!(
+        version_output.status.success(),
+        "updated codeint.exe --version failed:\nstdout: {}\nstderr: {}",
+        text(&version_output.stdout),
+        text(&version_output.stderr)
+    );
+}
