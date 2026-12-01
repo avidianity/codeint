@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use sqlparser::ast::{Expr, SelectItem};
 
+use crate::SqlDialect;
 use crate::schema::types::normalize_ident;
 
 const SYSTEM_COLUMNS: &[&str] = &[
@@ -15,19 +16,22 @@ pub(crate) fn peel_nested(mut expr: &Expr) -> &Expr {
     expr
 }
 
-pub(crate) fn collect_select_aliases(projection: &[SelectItem]) -> BTreeSet<String> {
+pub(crate) fn collect_select_aliases(
+    projection: &[SelectItem],
+    dialect: SqlDialect,
+) -> BTreeSet<String> {
     let mut aliases = BTreeSet::new();
     for item in projection {
         match item {
             SelectItem::ExprWithAlias { alias, .. } => {
-                aliases.insert(normalize_ident(alias));
+                aliases.insert(normalize_ident(alias, dialect));
             }
             SelectItem::ExprWithAliases {
                 aliases: item_aliases,
                 ..
             } => {
                 for alias in item_aliases {
-                    aliases.insert(normalize_ident(alias));
+                    aliases.insert(normalize_ident(alias, dialect));
                 }
             }
             _ => {}

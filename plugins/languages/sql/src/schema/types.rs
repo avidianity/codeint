@@ -2,6 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sqlparser::ast::{Ident, ObjectName};
 
+use crate::SqlDialect;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ColumnTypeClass {
     Text,
@@ -29,20 +31,19 @@ pub struct TableSchema {
 
 impl TableSchema {
     pub fn has_column(&self, column: &str) -> bool {
-        self.columns.contains_key(&column.to_ascii_lowercase())
+        self.columns.contains_key(column)
     }
 
     pub fn column_type(&self, column: &str) -> Option<ColumnTypeClass> {
-        self.columns.get(&column.to_ascii_lowercase()).copied()
+        self.columns.get(column).copied()
     }
 
     pub fn is_indexed_column(&self, column: &str) -> bool {
-        let lower = column.to_ascii_lowercase();
-        self.primary_key.first().map(String::as_str) == Some(lower.as_str())
+        self.primary_key.first().map(String::as_str) == Some(column)
             || self
                 .indexes
                 .iter()
-                .any(|idx| idx.columns.first().map(String::as_str) == Some(lower.as_str()))
+                .any(|idx| idx.columns.first().map(String::as_str) == Some(column))
     }
 
     pub(crate) fn is_covered_by_prefix(
@@ -50,12 +51,11 @@ impl TableSchema {
         column: &str,
         prefix_cols: &BTreeSet<String>,
     ) -> bool {
-        let lower = column.to_ascii_lowercase();
-        index_covers_with_prefix(&self.primary_key, &lower, prefix_cols)
+        index_covers_with_prefix(&self.primary_key, column, prefix_cols)
             || self
                 .indexes
                 .iter()
-                .any(|idx| index_covers_with_prefix(&idx.columns, &lower, prefix_cols))
+                .any(|idx| index_covers_with_prefix(&idx.columns, column, prefix_cols))
     }
 
     pub(crate) fn has_leading_indexed_in(&self, cols: &BTreeSet<String>) -> bool {
@@ -83,10 +83,18 @@ pub(crate) type TableKey = (Option<String>, String);
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SqlSchema {
+    pub(crate) dialect: SqlDialect,
     pub(crate) tables: BTreeMap<TableKey, TableSchema>,
 }
 
 impl SqlSchema {
+    pub(crate) fn with_dialect(dialect: SqlDialect) -> SqlSchema {
+        SqlSchema {
+            dialect,
+            tables: BTreeMap::new(),
+        }
+    }
+
     pub fn table_count(&self) -> usize {
         self.tables.len()
     }
@@ -101,8 +109,14 @@ impl SqlSchema {
     }
 
     pub(crate) fn resolve_table_key(&self, schema: Option<&str>, name: &str) -> Option<TableKey> {
-        let norm_schema = schema.map(str::to_ascii_lowercase);
-        let norm_name = name.to_ascii_lowercase();
+        let (norm_schema, norm_name) = if self.dialect == SqlDialect::Postgresql {
+            (schema.map(str::to_owned), name.to_owned())
+        } else {
+            (
+                schema.map(str::to_ascii_lowercase),
+                name.to_ascii_lowercase(),
+            )
+        };
         let exact = (norm_schema.clone(), norm_name.clone());
         if self.tables.contains_key(&exact) {
             return Some(exact);
@@ -122,15 +136,22 @@ impl SqlSchema {
     }
 }
 
-pub(crate) fn normalize_ident(ident: &Ident) -> String {
-    ident.value.to_ascii_lowercase()
+pub(crate) fn normalize_ident(ident: &Ident, dialect: SqlDialect) -> String {
+    if dialect == SqlDialect::Postgresql && ident.quote_style.is_some() {
+        ident.value.clone()
+    } else {
+        ident.value.to_ascii_lowercase()
+    }
 }
 
-pub(crate) fn split_object_name(name: &ObjectName) -> Option<(Option<String>, String)> {
+pub(crate) fn split_object_name(
+    name: &ObjectName,
+    dialect: SqlDialect,
+) -> Option<(Option<String>, String)> {
     let parts: Vec<String> = name
         .0
         .iter()
-        .filter_map(|part| part.as_ident().map(normalize_ident))
+        .filter_map(|part| part.as_ident().map(|ident| normalize_ident(ident, dialect)))
         .collect();
     match parts.as_slice() {
         [] => None,
@@ -139,9 +160,9 @@ pub(crate) fn split_object_name(name: &ObjectName) -> Option<(Option<String>, St
     }
 }
 
-pub(crate) fn object_name_last_ident(name: &ObjectName) -> Option<String> {
+pub(crate) fn object_name_last_ident(name: &ObjectName, dialect: SqlDialect) -> Option<String> {
     name.0
         .last()
         .and_then(|part| part.as_ident())
-        .map(normalize_ident)
+        .map(|ident| normalize_ident(ident, dialect))
 }
