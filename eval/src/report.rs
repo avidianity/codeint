@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use crate::audit::AuditCategory;
@@ -65,7 +66,7 @@ fn short_commit(commit: &str) -> &str {
 pub(crate) fn render_markdown(summary: &EvaluationSummary) -> String {
     let mut out = String::new();
     write_header(&mut out, summary);
-    write_panels(&mut out, &summary.panels);
+    write_panels(&mut out, summary);
     write_recall(&mut out, summary);
     write_performance(&mut out, summary);
     write_case_studies(&mut out, &summary.case_studies);
@@ -74,12 +75,52 @@ pub(crate) fn render_markdown(summary: &EvaluationSummary) -> String {
     out
 }
 
+fn format_binary_label(summary: &EvaluationSummary) -> String {
+    match &summary.binary_commit {
+        Some(commit) => format!("`{}` (commit `{}`)", summary.codeint_version, commit),
+        None => format!("`{}`", summary.codeint_version),
+    }
+}
+
+fn format_metric_versions(summary: &EvaluationSummary) -> String {
+    METRIC_TITLES
+        .iter()
+        .filter_map(|(key, title)| {
+            summary
+                .metric_versions
+                .get(*key)
+                .map(|version| format!("{title} v{version}"))
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 fn write_header(out: &mut String, summary: &EvaluationSummary) {
     let machine = &summary.machine;
     let _ = writeln!(out, "# codeint Evaluation\n");
     let _ = writeln!(out, "Result: {}.", verdict(summary.passed));
     let _ = writeln!(out, "Corpus measured on {}.", summary.measured_on);
-    let _ = writeln!(out, "Binary: `{}`.\n", summary.codeint_version);
+    let _ = writeln!(out, "Binary: {}.", format_binary_label(summary));
+    if let Some(dataset) = &summary.dataset {
+        let entries = summary.repositories.len();
+        let unique = summary
+            .repositories
+            .iter()
+            .map(|repo| repo.url.as_str())
+            .collect::<BTreeSet<_>>()
+            .len();
+        let _ = writeln!(
+            out,
+            "Manifest: `{dataset}` ({entries} panel entries across {unique} unique repositories)."
+        );
+        if dataset == "eval/panels.json" {
+            let _ = writeln!(
+                out,
+                "CI corpus workflow `.github/workflows/corpus-eval.yml` validates the separate 40-repository `eval/corpus.json` manifest (5 per built-in Language plugin) and does not run `eval/panels.json`."
+            );
+        }
+    }
+    let _ = writeln!(out);
     let _ = writeln!(out, "## Machine profile\n");
     let _ = writeln!(
         out,
@@ -114,15 +155,27 @@ fn panel_title(panel: &PanelSummary) -> String {
     }
 }
 
-fn write_panels(out: &mut String, panels: &[PanelSummary]) {
+fn write_panels(out: &mut String, summary: &EvaluationSummary) {
+    let panels = &summary.panels;
     if panels.is_empty() {
         return;
     }
     let _ = writeln!(out, "## Reference range panels\n");
     let _ = writeln!(
         out,
-        "Each Reference range is the 10th to 90th percentile (linear interpolation) of the Production Source set ratios across the panel.\nThe standard deviation is the population standard deviation.\n"
+        "Each Reference range is the 10th to 90th percentile (linear interpolation) of the Production Source set ratios across the panel.\nThe standard deviation is the population standard deviation."
     );
+    let versions = format_metric_versions(summary);
+    if !versions.is_empty() {
+        let dataset = summary.dataset.as_deref().unwrap_or("eval/panels.json");
+        let _ = writeln!(
+            out,
+            "Calibration provenance: measured on {} with {} on `{dataset}` ({versions}).",
+            summary.measured_on,
+            format_binary_label(summary)
+        );
+    }
+    let _ = writeln!(out);
     for panel in panels {
         let _ = writeln!(
             out,

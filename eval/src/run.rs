@@ -30,6 +30,7 @@ pub(crate) const MARKDOWN_FILE: &str = "evaluation.md";
 pub struct EvaluationConfig {
     pub manifest: PathBuf,
     pub codeint: PathBuf,
+    pub binary_commit: Option<String>,
     pub output_dir: PathBuf,
     pub protected_repositories: Vec<PathBuf>,
     pub scratch_root: Option<PathBuf>,
@@ -84,10 +85,16 @@ pub fn run_evaluation(config: &EvaluationConfig) -> Result<EvaluationSummary, Ev
         Some(path) => Some(review_samples(&audit, &load_verdicts(path)?)),
         None => None,
     };
+    let panels = summarize_panels(&repositories);
+    let metric_versions = panel_metric_versions(&panels);
+    let dataset = dataset_label(&config.manifest, &config.protected_repositories);
     let summary = EvaluationSummary {
         schema_version: 3,
         measured_on: corpus.measured_on.clone(),
         codeint_version,
+        binary_commit: config.binary_commit.clone(),
+        dataset,
+        metric_versions,
         machine: machine_profile(),
         runs_per_repository: config.runs.max(1),
         recall_bar: RECALL_BAR,
@@ -95,7 +102,7 @@ pub fn run_evaluation(config: &EvaluationConfig) -> Result<EvaluationSummary, Ev
         passed: evaluation_passed(&repositories, &case_studies),
         languages: summarize_languages(&repositories, &oracles),
         performance: summarize_performance(&repositories),
-        panels: summarize_panels(&repositories),
+        panels,
         repositories,
         case_studies,
         audit,
@@ -103,6 +110,33 @@ pub fn run_evaluation(config: &EvaluationConfig) -> Result<EvaluationSummary, Ev
     };
     write_outputs(&config.output_dir, &summary)?;
     Ok(summary)
+}
+
+fn dataset_label(manifest: &Path, roots: &[PathBuf]) -> Option<String> {
+    if let Ok(canonical_manifest) = manifest.canonicalize() {
+        for root in roots {
+            if let Ok(canonical_root) = root.canonicalize()
+                && let Ok(relative) = canonical_manifest.strip_prefix(&canonical_root)
+            {
+                let text = relative.to_string_lossy().replace('\\', "/");
+                if !text.is_empty() {
+                    return Some(text);
+                }
+            }
+        }
+    }
+    let text = manifest.to_string_lossy().replace('\\', "/");
+    (!text.is_empty()).then_some(text)
+}
+
+fn panel_metric_versions(panels: &[PanelSummary]) -> BTreeMap<String, u32> {
+    let mut versions = BTreeMap::new();
+    for panel in panels {
+        for (metric, data) in &panel.metrics {
+            versions.entry(metric.clone()).or_insert(data.version);
+        }
+    }
+    versions
 }
 
 fn evaluation_passed(repositories: &[RepositoryResult], case_studies: &[CaseStudyResult]) -> bool {

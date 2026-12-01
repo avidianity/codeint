@@ -79,7 +79,7 @@ Turn off any rule in `hazards.disabled_rules`:
 
 ## Reference ranges
 
-Calibrated Shell Reference ranges come from a stratified panel of 100 current public Shell repositories ([ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md)), with source `codeint stratified panel of 100 Shell repositories, ADR 0035, codeint 0.8.0`:
+Calibrated Shell Reference ranges come from a stratified panel of 100 current public Shell repositories ([ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md)), with source `codeint stratified panel of 100 Shell repositories, ADR 0035, eval/panels.json, 2026-11-29, codeint 0.9.0`:
 
 | Metric | Reference range |
 | ------ | --------------- |

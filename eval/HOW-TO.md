@@ -15,6 +15,7 @@ cargo run --release --locked -p codeint-eval -- --language python --output-dir d
 | ------ | ------- | ------- |
 | `--manifest <FILE>` | `eval/corpus.json` | The pinned corpus manifest |
 | `--codeint <FILE>` | `target/release/codeint` | The `codeint` binary to measure |
+| `--binary-commit <SHA>` | none | Git commit SHA of the measured `codeint` binary to record in calibration provenance |
 | `--output-dir <DIR>` | `docs` | Where to write `evaluation.md` and `evaluation-summary.json` |
 | `--language <PLUGIN>` | every Language plugin | Measure only repositories of this Language plugin; may repeat |
 | `--repository <NAME>` | every repository | Measure only the repository with this name, such as `spf13/cobra`; may repeat |

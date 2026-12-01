@@ -5,8 +5,7 @@ use super::{
     vue_entry_points, vue_reference_ranges,
 };
 
-const VUE3_REFERENCE_SOURCE: &str =
-    "codeint stratified panel of 50 Vue 3 repositories, ADR 0035, codeint 0.8.0";
+const VUE3_REFERENCE_PANEL: &str = "50 Vue 3 repositories";
 
 const CONFIG_FILES: [&str; 3] = ["vite.config.js", "vite.config.mjs", "vite.config.ts"];
 const GENERATED_FILES: [&str; 4] = [
@@ -45,7 +44,7 @@ fn generated_paths(ctx: &PackageContext<'_>) -> Vec<String> {
 fn reference_ranges(ctx: &PackageContext<'_>) -> Option<Vec<ReferenceRange>> {
     vue_reference_ranges(
         ctx,
-        VUE3_REFERENCE_SOURCE,
+        &codeint_model::scan::calibrated_source(VUE3_REFERENCE_PANEL),
         (0.042, 0.438),
         (0.022, 0.297),
         (0.000, 0.002),

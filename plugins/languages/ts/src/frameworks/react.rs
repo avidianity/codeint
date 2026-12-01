@@ -5,8 +5,7 @@ use super::{
     no_fallback_imports, no_virtual_modules,
 };
 
-const REACT_REFERENCE_SOURCE: &str =
-    "codeint stratified panel of 50 React repositories, ADR 0035, codeint 0.8.0";
+const REACT_REFERENCE_PANEL: &str = "50 React repositories";
 
 const MAIN_ENTRIES: [&str; 4] = ["src/main.tsx", "src/main.jsx", "src/main.ts", "src/main.js"];
 const INDEX_ENTRIES: [&str; 4] = [
@@ -66,7 +65,7 @@ fn reference_ranges(ctx: &PackageContext<'_>) -> Option<Vec<ReferenceRange>> {
     extension_reference_ranges(
         ctx,
         &["jsx", "tsx"],
-        REACT_REFERENCE_SOURCE,
+        &codeint_model::scan::calibrated_source(REACT_REFERENCE_PANEL),
         [
             ("erosion", 2, 0.054, 0.566),
             ("cognitive_complexity", 2, 0.038, 0.399),
