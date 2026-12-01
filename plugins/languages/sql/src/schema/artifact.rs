@@ -243,7 +243,7 @@ pub(crate) fn analyze_scope_artifacts(
     artifacts.sort_by(|left, right| left.path.cmp(&right.path));
     let decoded = decode_scope_artifacts(artifacts)?;
 
-    let mut schema = SqlSchema::default();
+    let mut schema = SqlSchema::with_dialect(resolved_dialect);
     for (item, parsed) in &decoded {
         if item.source_set != SourceSet::Vendored && !parsed.is_down_migration {
             schema.apply_ddl_ops(&parsed.ddl_ops);
