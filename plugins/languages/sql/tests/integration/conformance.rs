@@ -828,6 +828,46 @@ HAVING n = 'a';
 }
 
 #[test]
+fn having_on_implicit_aggregate_group_is_not_flagged() {
+    let implicit_group_queries = [
+        "SELECT COUNT(*) FROM (SELECT 1) AS t HAVING 1 = 0;\n",
+        "SELECT COUNT(*) AS n FROM (SELECT 1) AS t HAVING 1 = 0;\n",
+        "SELECT COUNT(*) FROM (SELECT 1 WHERE 0) AS t HAVING 1 = 0;\n",
+        "SELECT COUNT(*) FROM emp WHERE 1 = 0 HAVING 1 = 0;\n",
+        "SELECT SUM(salary) FROM emp HAVING 1 = 0;\n",
+    ];
+    for src in implicit_group_queries {
+        let out = lower_generic("implicit_group_having.sql", src);
+        assert!(
+            !out.file_model
+                .flagged_lines
+                .iter()
+                .any(|f| f.rule == "having-without-aggregate"),
+            "expected implicit aggregate group HAVING to stay unflagged for:\n{src}\ngot: {:?}",
+            out.file_model.flagged_lines
+        );
+    }
+
+    let redundant_having_queries = [
+        "SELECT dept, COUNT(*) FROM emp GROUP BY dept HAVING dept = 'sales';\n",
+        "SELECT dept FROM emp GROUP BY dept HAVING 1 = 0;\n",
+        "SELECT COUNT(*) OVER () FROM emp HAVING 1 = 0;\n",
+        "SELECT (SELECT COUNT(*) FROM other) FROM emp HAVING 1 = 0;\n",
+    ];
+    for src in redundant_having_queries {
+        let out = lower_generic("grouped_having.sql", src);
+        assert!(
+            out.file_model
+                .flagged_lines
+                .iter()
+                .any(|f| f.rule == "having-without-aggregate"),
+            "expected redundant HAVING to be flagged for:\n{src}\ngot: {:?}",
+            out.file_model.flagged_lines
+        );
+    }
+}
+
+#[test]
 fn pg_routine_body_expansion_aligns_when_preceded_by_dollar_default() {
     let src = "\
 CREATE FUNCTION greet(prefix TEXT DEFAULT $$hi$$)

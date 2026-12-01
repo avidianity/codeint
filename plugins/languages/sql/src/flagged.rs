@@ -3,9 +3,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use codeint_model::language::FlaggedLine;
 use codeint_model::scan::{finalize_flagged, flag_range};
 use sqlparser::ast::{
-    BinaryOperator, DuplicateTreatment, Expr, Function, FunctionArguments, Ident, InTarget,
-    JoinConstraint, JoinOperator, MacroDefinition, Query, Select, SelectItem, SetExpr, Statement,
-    TableFactor, TableWithJoins, UnaryOperator, Value,
+    BinaryOperator, DuplicateTreatment, Expr, Function, FunctionArguments, GroupByExpr, Ident,
+    InTarget, JoinConstraint, JoinOperator, MacroDefinition, Query, Select, SelectItem, SetExpr,
+    Statement, TableFactor, TableWithJoins, UnaryOperator, Value,
 };
 use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::{Location, Token, TokenWithSpan};
@@ -309,7 +309,7 @@ impl StatementChecker<'_> {
     }
 
     fn check_having_without_aggregate(&mut self, select: &Select, having: &Expr) {
-        if expr_contains_aggregate(having) {
+        if expr_contains_aggregate(having) || is_implicit_aggregate_group(select) {
             return;
         }
         let aggregate_aliases = collect_aggregate_aliases(&select.projection);
@@ -380,6 +380,23 @@ impl StatementChecker<'_> {
             }
         }
     }
+}
+
+fn is_implicit_aggregate_group(select: &Select) -> bool {
+    let has_group_by = match &select.group_by {
+        GroupByExpr::All(_) => true,
+        GroupByExpr::Expressions(exprs, _) => !exprs.is_empty(),
+    };
+    !has_group_by && projection_contains_aggregate(&select.projection)
+}
+
+fn projection_contains_aggregate(projection: &[SelectItem]) -> bool {
+    projection.iter().any(|item| match item {
+        SelectItem::UnnamedExpr(expr)
+        | SelectItem::ExprWithAlias { expr, .. }
+        | SelectItem::ExprWithAliases { expr, .. } => expr_contains_aggregate(expr),
+        SelectItem::Wildcard(_) | SelectItem::QualifiedWildcard(_, _) => false,
+    })
 }
 
 fn collect_aggregate_aliases(projection: &[SelectItem]) -> BTreeSet<String> {
