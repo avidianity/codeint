@@ -151,6 +151,22 @@ fn format_percent_range(low: f64, high: f64) -> String {
     )
 }
 
+fn parse_table_row(line: &str) -> Option<(String, Vec<String>)> {
+    if !line.starts_with('|') {
+        return None;
+    }
+    let cells: Vec<String> = line
+        .trim()
+        .trim_matches('|')
+        .split('|')
+        .map(|cell| cell.trim().to_owned())
+        .collect();
+    let is_data_row = cells.len() >= 6
+        && cells[0] != "Language"
+        && !cells[0].chars().all(|ch| ch == '-' || ch == ' ');
+    is_data_row.then(|| (cells[0].clone(), cells[1..6].to_vec()))
+}
+
 fn parse_reference_range_table(markdown: &str) -> BTreeMap<String, Vec<String>> {
     let mut rows = BTreeMap::new();
     let mut in_section = false;
@@ -162,40 +178,44 @@ fn parse_reference_range_table(markdown: &str) -> BTreeMap<String, Vec<String>> 
         if in_section && line.starts_with("## ") {
             break;
         }
-        if !in_section || !line.starts_with('|') {
-            continue;
-        }
-        let cells: Vec<String> = line
-            .trim()
-            .trim_matches('|')
-            .split('|')
-            .map(|cell| cell.trim().to_owned())
-            .collect();
-        if cells.len() >= 6
-            && cells[0] != "Language"
-            && !cells[0].chars().all(|ch| ch == '-' || ch == ' ')
-        {
-            rows.insert(cells[0].clone(), cells[1..6].to_vec());
+        if in_section && let Some((label, cells)) = parse_table_row(line) {
+            rows.insert(label, cells);
         }
     }
     rows
 }
 
+const PANEL_ROW_LABELS: &[(&str, Option<&str>, &str)] = &[
+    ("typescript-javascript", None, "TypeScript / JavaScript"),
+    (
+        "typescript-javascript",
+        Some("react"),
+        "React (`.jsx` / `.tsx`)",
+    ),
+    ("typescript-javascript", Some("vue2"), "Vue 2 (`.vue`)"),
+    ("typescript-javascript", Some("vue3"), "Vue 3 (`.vue`)"),
+    ("rust", None, "Rust"),
+    ("php", None, "PHP"),
+    ("dart", None, "Dart"),
+    ("python", None, "Python"),
+    ("go", None, "Go"),
+    ("sql", None, "SQL"),
+    ("shell", None, "Shell"),
+];
+
 fn panel_row_label(panel: &PanelSummary) -> &'static str {
-    match (panel.language.as_str(), panel.panel.as_deref()) {
-        ("typescript-javascript", None) => "TypeScript / JavaScript",
-        ("typescript-javascript", Some("react")) => "React (`.jsx` / `.tsx`)",
-        ("typescript-javascript", Some("vue2")) => "Vue 2 (`.vue`)",
-        ("typescript-javascript", Some("vue3")) => "Vue 3 (`.vue`)",
-        ("rust", None) => "Rust",
-        ("php", None) => "PHP",
-        ("dart", None) => "Dart",
-        ("python", None) => "Python",
-        ("go", None) => "Go",
-        ("sql", None) => "SQL",
-        ("shell", None) => "Shell",
-        other => panic!("unmapped calibration panel: {other:?}"),
-    }
+    PANEL_ROW_LABELS
+        .iter()
+        .find(|(language, profile, _)| {
+            *language == panel.language.as_str() && *profile == panel.panel.as_deref()
+        })
+        .map(|(_, _, label)| *label)
+        .unwrap_or_else(|| {
+            panic!(
+                "unmapped calibration panel: {:?}",
+                (&panel.language, &panel.panel)
+            )
+        })
 }
 
 fn assert_panel_metric_versions(
