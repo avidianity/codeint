@@ -411,3 +411,45 @@ fn trace_lists_every_file_of_a_folder_import_and_explains_reachability() {
         .join("\n")
     );
 }
+
+#[test]
+fn trace_connects_rust_path_dependency_for_default_and_custom_lib_paths() {
+    let custom_repo = init_git_repo(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\ndep = { path = \"dep\" }\n",
+        ),
+        ("src/lib.rs", "pub fn run() -> i32 { dep::value() }\n"),
+        (
+            "dep/Cargo.toml",
+            "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\npath = \"lib.rs\"\n",
+        ),
+        ("dep/lib.rs", "pub fn value() -> i32 { 42 }\n"),
+    ]);
+
+    let custom_trace = trace_json(custom_repo.path(), &["src/lib.rs", "dep/lib.rs"]);
+    assert_eq!(custom_trace["connected"], true);
+    assert_eq!(custom_trace["shortest_distance"], 1);
+    assert_eq!(custom_trace["paths"], json!([["src/lib.rs", "dep/lib.rs"]]));
+
+    let default_repo = init_git_repo(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\ndep = { path = \"dep\" }\n",
+        ),
+        ("src/lib.rs", "pub fn run() -> i32 { dep::value() }\n"),
+        (
+            "dep/Cargo.toml",
+            "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        ),
+        ("dep/src/lib.rs", "pub fn value() -> i32 { 42 }\n"),
+    ]);
+
+    let default_trace = trace_json(default_repo.path(), &["src/lib.rs", "dep/src/lib.rs"]);
+    assert_eq!(default_trace["connected"], true);
+    assert_eq!(default_trace["shortest_distance"], 1);
+    assert_eq!(
+        default_trace["paths"],
+        json!([["src/lib.rs", "dep/src/lib.rs"]])
+    );
+}
