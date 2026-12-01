@@ -303,6 +303,136 @@ void main() {
       expect(installResult.exitCode, equals(0));
       expect(installResult.stdout.toString().trim(), equals(realBinary));
     });
+
+    test('bin/codeint.dart prefers populated native cache over PATH stand-in',
+        () async {
+      if (Platform.isWindows) {
+        return;
+      }
+      final cacheDir = await createTempDir('populated_cache');
+      final pathDir = await createTempDir('recording_path');
+      addTearDown(() async {
+        await cacheDir.delete(recursive: true);
+        await pathDir.delete(recursive: true);
+      });
+
+      final target = detectReleaseTarget();
+      final cachedBin = File(
+        '${cacheDir.path}/bin/$codeintVersion/${target.triple}/${target.binaryName}',
+      );
+      await cachedBin.parent.create(recursive: true);
+      await File(realBinary).copy(cachedBin.path);
+      await Process.run('chmod', <String>['0755', cachedBin.path]);
+
+      final logFile = File('${pathDir.path}/calls.log');
+      final standIn = File('${pathDir.path}/codeint');
+      await standIn.writeAsString(
+        '#!/bin/sh\n'
+        'printf "%s\\n" "\$*" >> "${logFile.path}"\n'
+        'exec "$realBinary" "\$@"\n',
+      );
+      await Process.run('chmod', <String>['0755', standIn.path]);
+
+      final env = Map<String, String>.from(Platform.environment)
+        ..remove('CODEINT_BIN')
+        ..['CODEINT_CACHE_DIR'] = cacheDir.path
+        ..['PATH'] = '${pathDir.path}:${Platform.environment['PATH'] ?? ''}';
+
+      final result = await Process.run(
+        Platform.resolvedExecutable,
+        const <String>['run', 'bin/codeint.dart', '--help'],
+        environment: env,
+      );
+      expect(result.exitCode, equals(0));
+      expect(await logFile.exists(), isFalse);
+    });
+
+    test('empty cache skips Dart launcher on PATH and selects native binary',
+        () async {
+      if (Platform.isWindows) {
+        return;
+      }
+      final emptyCacheDir = await createTempDir('empty_cache');
+      final launcherDir = await createTempDir('launcher_path');
+      final nativeDir = await createTempDir('native_path');
+      addTearDown(() async {
+        await emptyCacheDir.delete(recursive: true);
+        await launcherDir.delete(recursive: true);
+        await nativeDir.delete(recursive: true);
+      });
+
+      final dartLauncher = File('${launcherDir.path}/codeint');
+      await dartLauncher.writeAsString(
+        '#!/bin/sh\n'
+        'exec "${Platform.resolvedExecutable}" run "${Directory.current.path}/bin/codeint.dart" "\$@"\n',
+      );
+      await Process.run('chmod', <String>['0755', dartLauncher.path]);
+
+      final nativeBin = File('${nativeDir.path}/codeint');
+      await File(realBinary).copy(nativeBin.path);
+      await Process.run('chmod', <String>['0755', nativeBin.path]);
+
+      final env = Map<String, String>.from(Platform.environment)
+        ..remove('CODEINT_BIN')
+        ..['CODEINT_CACHE_DIR'] = emptyCacheDir.path
+        ..['PATH'] =
+            '${launcherDir.path}:${nativeDir.path}:${Platform.environment['PATH'] ?? ''}';
+
+      final result = await Process.run(
+        Platform.resolvedExecutable,
+        const <String>['run', 'bin/codeint.dart', '--version'],
+        environment: env,
+      );
+      expect(result.exitCode, equals(0));
+      expect(result.stdout.toString().trim(), contains(codeintVersion));
+    });
+
+    test('bin/codeint.dart recursion guard stops self-invocation', () async {
+      final env = <String, String>{
+        ...Platform.environment,
+        'CODEINT_BIN': realBinary,
+        dartLauncherGuardEnv: '1',
+      };
+      final result = await Process.run(
+        Platform.resolvedExecutable,
+        const <String>['run', 'bin/codeint.dart', '--version'],
+        environment: env,
+      );
+      expect(result.exitCode, equals(2));
+      expect(result.stderr.toString(), contains('recursive'));
+    });
+
+    test('version probe on PATH is bounded and skips hanging candidates',
+        () async {
+      if (Platform.isWindows) {
+        return;
+      }
+      final hangingDir = await createTempDir('hanging_path');
+      final rightDir = await createTempDir('right_path_after_hang');
+      addTearDown(() async {
+        await hangingDir.delete(recursive: true);
+        await rightDir.delete(recursive: true);
+      });
+
+      final hangingBin = File('${hangingDir.path}/codeint');
+      await hangingBin.writeAsString('#!/bin/sh\nexec sleep 30\n');
+      await Process.run('chmod', <String>['0755', hangingBin.path]);
+
+      final rightBin = File('${rightDir.path}/codeint');
+      await rightBin.writeAsString('#!/bin/sh\necho "codeint $codeintVersion"\n');
+      await Process.run('chmod', <String>['0755', rightBin.path]);
+
+      final resolved = await ensureBinary(
+        BinaryResolverOptions(
+          allowDownload: false,
+          versionProbeTimeout: const Duration(seconds: 1),
+          environment: <String, String>{
+            'PATH': '${hangingDir.path}:${rightDir.path}',
+          },
+        ),
+      );
+      expect(resolved, equals(rightBin.absolute.path));
+    });
   });
 }
 
