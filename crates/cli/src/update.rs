@@ -537,17 +537,23 @@ fn verify_archive_sha256(
     verify_sha256_bytes(&bytes, archive_name, expected_hex)
 }
 
+fn zip_extract_command(archive: &Path, destination: &Path) -> Command {
+    let mut command = Command::new("powershell");
+    command
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "$ErrorActionPreference = 'Stop'; Expand-Archive -LiteralPath $env:CODEINT_ARCHIVE_PATH -DestinationPath $env:CODEINT_EXTRACT_DEST -Force",
+        ])
+        .env("CODEINT_ARCHIVE_PATH", archive)
+        .env("CODEINT_EXTRACT_DEST", destination);
+    command
+}
+
 fn extract_archive(archive: &Path, destination: &Path, ext: &str) -> Result<(), UpdateError> {
     let status = if ext == "zip" {
-        Command::new("powershell")
-            .args([
-                "-NoProfile",
-                "-Command",
-                "Expand-Archive -LiteralPath $args[0] -DestinationPath $args[1] -Force",
-            ])
-            .arg(archive)
-            .arg(destination)
-            .status()
+        zip_extract_command(archive, destination).status()
     } else {
         Command::new("tar")
             .arg("-xzf")

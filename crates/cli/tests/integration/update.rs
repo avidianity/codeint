@@ -71,21 +71,23 @@ fn stage_release_archive(release_dir: &Path, payload: &[u8]) -> String {
         let status = Command::new("powershell")
             .args([
                 "-NoProfile",
+                "-NonInteractive",
                 "-Command",
-                "Compress-Archive -Path $args[0] -DestinationPath $args[1] -Force",
+                "$ErrorActionPreference = 'Stop'; Compress-Archive -LiteralPath $env:CODEINT_SOURCE_PATH -DestinationPath $env:CODEINT_ARCHIVE_PATH -Force",
             ])
-            .arg(&bin_path)
-            .arg(&archive_path)
+            .env("CODEINT_SOURCE_PATH", &bin_path)
+            .env("CODEINT_ARCHIVE_PATH", &archive_path)
             .status()
             .expect("compress archive");
         assert!(status.success());
         let output = Command::new("powershell")
             .args([
                 "-NoProfile",
+                "-NonInteractive",
                 "-Command",
-                "(Get-FileHash -Algorithm SHA256 -LiteralPath $args[0]).Hash.ToLowerInvariant()",
+                "$ErrorActionPreference = 'Stop'; (Get-FileHash -Algorithm SHA256 -LiteralPath $env:CODEINT_ARCHIVE_PATH).Hash.ToLowerInvariant()",
             ])
-            .arg(&archive_path)
+            .env("CODEINT_ARCHIVE_PATH", &archive_path)
             .output()
             .expect("hash");
         String::from_utf8_lossy(&output.stdout).trim().to_owned()
