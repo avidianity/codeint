@@ -411,3 +411,29 @@ fn trace_lists_every_file_of_a_folder_import_and_explains_reachability() {
         .join("\n")
     );
 }
+
+#[test]
+fn trace_connects_rust_path_dependency_for_default_and_custom_lib_paths() {
+    for (lib_section, dep_lib_path) in [
+        ("\n[lib]\npath = \"lib.rs\"\n", "dep/lib.rs"),
+        ("", "dep/src/lib.rs"),
+    ] {
+        let dep_manifest = format!(
+            "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{lib_section}"
+        );
+        let repo = init_git_repo(&[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\ndep = { path = \"dep\" }\n",
+            ),
+            ("src/lib.rs", "pub fn run() -> i32 { dep::value() }\n"),
+            ("dep/Cargo.toml", dep_manifest.as_str()),
+            (dep_lib_path, "pub fn value() -> i32 { 42 }\n"),
+        ]);
+
+        let parsed = trace_json(repo.path(), &["src/lib.rs", dep_lib_path]);
+        assert_eq!(parsed["connected"], true, "for {dep_lib_path}");
+        assert_eq!(parsed["shortest_distance"], 1, "for {dep_lib_path}");
+        assert_eq!(parsed["paths"], json!([["src/lib.rs", dep_lib_path]]));
+    }
+}

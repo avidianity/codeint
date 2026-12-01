@@ -769,7 +769,7 @@ fn build_scoped_local_crate_maps(
     let mut package_maps = HashMap::new();
     let mut workspace_maps = HashMap::new();
     for (root, (text, doc)) in parsed {
-        let pkg_map = build_package_crate_map(files, root, doc);
+        let pkg_map = build_package_crate_map(files, root, doc, parsed);
         if !pkg_map.is_empty() {
             package_maps.insert(root.clone(), pkg_map);
         }
@@ -805,10 +805,11 @@ fn build_package_crate_map(
     files: &HashSet<String>,
     root: &str,
     doc: &Value,
+    parsed: &HashMap<String, (String, Value)>,
 ) -> HashMap<String, Option<String>> {
     let mut pkg_map = HashMap::new();
     insert_crate_entry(files, root, doc, &mut pkg_map);
-    collect_manifest_path_deps(files, root, doc, &mut pkg_map);
+    collect_manifest_path_deps(files, root, doc, parsed, &mut pkg_map);
     pkg_map
 }
 
@@ -822,7 +823,7 @@ fn build_workspace_crate_map(
 ) -> HashMap<String, Option<String>> {
     let mut ws_map = HashMap::new();
     insert_crate_entry(files, root, doc, &mut ws_map);
-    collect_workspace_dep_paths(files, root, doc, &mut ws_map);
+    collect_workspace_dep_paths(files, root, doc, parsed, &mut ws_map);
     for member_root in workspace_members_under(root, text, manifest_roots) {
         if let Some((_, member_doc)) = parsed.get(&member_root) {
             insert_crate_entry(files, &member_root, member_doc, &mut ws_map);
@@ -840,18 +841,35 @@ fn manifest_dir(path: &str) -> Option<String> {
     }
 }
 
+fn manifest_lib_path(files: &HashSet<String>, root: &str, doc: &Value) -> Option<String> {
+    let lib_rel = doc
+        .get("lib")
+        .and_then(|lib| lib.get("path"))
+        .and_then(Value::as_str)
+        .unwrap_or("src/lib.rs");
+    safe_manifest_path(root, lib_rel).filter(|candidate| files.contains(candidate))
+}
+
+fn resolve_path_dep_lib(
+    files: &HashSet<String>,
+    target_dir: &str,
+    parsed: &HashMap<String, (String, Value)>,
+) -> Option<String> {
+    if let Some((_, doc)) = parsed.get(target_dir) {
+        manifest_lib_path(files, target_dir, doc)
+    } else {
+        let candidate = join(target_dir, "src/lib.rs");
+        files.contains(&candidate).then_some(candidate)
+    }
+}
+
 fn insert_crate_entry(
     files: &HashSet<String>,
     root: &str,
     doc: &Value,
     out: &mut HashMap<String, Option<String>>,
 ) {
-    let lib_rel = doc
-        .get("lib")
-        .and_then(|lib| lib.get("path"))
-        .and_then(Value::as_str)
-        .unwrap_or("src/lib.rs");
-    let lib_path = safe_manifest_path(root, lib_rel).filter(|candidate| files.contains(candidate));
+    let lib_path = manifest_lib_path(files, root, doc);
     let crate_name = doc
         .get("lib")
         .and_then(|lib| lib.get("name"))
@@ -873,6 +891,7 @@ fn collect_workspace_dep_paths(
     files: &HashSet<String>,
     ws_root: &str,
     doc: &Value,
+    parsed: &HashMap<String, (String, Value)>,
     out: &mut HashMap<String, Option<String>>,
 ) {
     let Some(ws_deps) = doc
@@ -882,25 +901,26 @@ fn collect_workspace_dep_paths(
     else {
         return;
     };
-    collect_path_dep_table(files, ws_root, ws_deps, out);
+    collect_path_dep_table(files, ws_root, ws_deps, parsed, out);
 }
 
 fn collect_manifest_path_deps(
     files: &HashSet<String>,
     root: &str,
     doc: &Value,
+    parsed: &HashMap<String, (String, Value)>,
     out: &mut HashMap<String, Option<String>>,
 ) {
     for section in DEP_SECTIONS {
         if let Some(table) = doc.get(section).and_then(Value::as_table) {
-            collect_path_dep_table(files, root, table, out);
+            collect_path_dep_table(files, root, table, parsed, out);
         }
     }
     if let Some(targets) = doc.get("target").and_then(Value::as_table) {
         for cfg_table in targets.values() {
             for section in DEP_SECTIONS {
                 if let Some(table) = cfg_table.get(section).and_then(Value::as_table) {
-                    collect_path_dep_table(files, root, table, out);
+                    collect_path_dep_table(files, root, table, parsed, out);
                 }
             }
         }
@@ -911,6 +931,7 @@ fn collect_path_dep_table(
     files: &HashSet<String>,
     base_dir: &str,
     table: &toml::map::Map<String, Value>,
+    parsed: &HashMap<String, (String, Value)>,
     out: &mut HashMap<String, Option<String>>,
 ) {
     for (dep_key, spec) in table {
@@ -920,10 +941,8 @@ fn collect_path_dep_table(
         let Some(rel_path) = dep_table.get("path").and_then(Value::as_str) else {
             continue;
         };
-        let lib_path = normalize_relative_path(base_dir, rel_path).and_then(|target_dir| {
-            let candidate = join(&target_dir, "src/lib.rs");
-            files.contains(&candidate).then_some(candidate)
-        });
+        let lib_path = normalize_relative_path(base_dir, rel_path)
+            .and_then(|target_dir| resolve_path_dep_lib(files, &target_dir, parsed));
         let key_ident = normalize_crate_name(dep_key);
         if !key_ident.is_empty() {
             out.entry(key_ident).or_insert_with(|| lib_path.clone());
