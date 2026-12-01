@@ -140,6 +140,8 @@ pub(crate) struct PluginStoreState {
     limits: StoreLimits,
     max_memory_bytes: usize,
     memory_limit_hit: bool,
+    current_memory_bytes: usize,
+    last_memory_delta: usize,
     peak_memory_bytes: usize,
 }
 
@@ -153,6 +155,8 @@ impl PluginStoreState {
                 .build(),
             max_memory_bytes,
             memory_limit_hit: false,
+            current_memory_bytes: 0,
+            last_memory_delta: 0,
             peak_memory_bytes: 0,
         }
     }
@@ -177,16 +181,28 @@ impl ResourceLimiter for PluginStoreState {
         desired: usize,
         maximum: Option<usize>,
     ) -> wasmtime::Result<bool> {
-        self.peak_memory_bytes = self.peak_memory_bytes.max(current);
-        if desired > self.max_memory_bytes {
+        self.last_memory_delta = 0;
+        let delta = desired.saturating_sub(current);
+        let next_total = self.current_memory_bytes.checked_add(delta);
+        if next_total.is_none_or(|total| total > self.max_memory_bytes) {
             self.memory_limit_hit = true;
-        } else {
-            self.peak_memory_bytes = self.peak_memory_bytes.max(desired);
+            return Err(wasmtime::format_err!(
+                "forcing trap when growing combined linear memory by {delta} bytes beyond {} bytes",
+                self.max_memory_bytes
+            ));
         }
-        self.limits.memory_growing(current, desired, maximum)
+        let allowed = self.limits.memory_growing(current, desired, maximum)?;
+        if allowed && let Some(total) = next_total {
+            self.current_memory_bytes = total;
+            self.last_memory_delta = delta;
+            self.peak_memory_bytes = self.peak_memory_bytes.max(total);
+        }
+        Ok(allowed)
     }
 
     fn memory_grow_failed(&mut self, error: wasmtime::Error) -> wasmtime::Result<()> {
+        let delta = std::mem::take(&mut self.last_memory_delta);
+        self.current_memory_bytes = self.current_memory_bytes.saturating_sub(delta);
         self.limits.memory_grow_failed(error)
     }
 
