@@ -696,3 +696,36 @@ fn codeint_report_loads_legacy_saved_json_with_sql_schemas_and_rejected_statemen
     assert_eq!(parsed["file_diagnostics"][0]["path"], "queries/mixed.sql");
     assert_eq!(parsed["scope_summaries"][0]["fields"]["tables"], "2");
 }
+
+#[test]
+fn sql_having_on_implicit_aggregate_group_stays_unflagged_while_grouped_having_is_flagged() {
+    let repo = init_git_repo(&[
+        (
+            "queries/implicit_group.sql",
+            "SELECT COUNT(*) FROM (SELECT 1) AS t HAVING 1 = 0;\n",
+        ),
+        (
+            "queries/empty_input.sql",
+            "SELECT COUNT(*) FROM (SELECT 1 WHERE 0) AS t HAVING 1 = 0;\n",
+        ),
+        (
+            "queries/grouped.sql",
+            "SELECT dept, COUNT(*) FROM emp GROUP BY dept HAVING dept = 'sales';\n",
+        ),
+    ]);
+
+    let report = check_json(repo.path());
+    let verbosity_findings = report["source_sets"]["production"]["verbosity"]["findings"]
+        .as_array()
+        .expect("verbosity findings");
+    let having_paths: Vec<&str> = verbosity_findings
+        .iter()
+        .filter(|f| f["rule"] == "having-without-aggregate")
+        .filter_map(|f| f["path"].as_str())
+        .collect();
+    assert_eq!(
+        having_paths,
+        vec!["queries/grouped.sql"],
+        "expected only grouped HAVING to be flagged, got: {verbosity_findings:?}"
+    );
+}
