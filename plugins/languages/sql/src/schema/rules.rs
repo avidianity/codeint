@@ -9,7 +9,7 @@ use sqlparser::ast::{
 use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::TokenWithSpan;
 
-use crate::flagged::expr_contains_aggregate;
+use crate::flagged::{projection_contains_aggregate, select_has_group_by};
 use crate::schema::artifact::{
     ClauseKind, ConstrainedRef, SchemaCheck, ScopeDef, SqlFileArtifact, TableBindingDef,
     evaluate_artifact_checks,
@@ -761,19 +761,7 @@ fn extract_single_factor_table(
 }
 
 fn select_has_grouping_or_aggregates(select: &Select) -> bool {
-    let has_group_by = match &select.group_by {
-        GroupByExpr::All(_) => true,
-        GroupByExpr::Expressions(exprs, _) => !exprs.is_empty(),
-    };
-    if has_group_by {
-        return true;
-    }
-    select.projection.iter().any(|item| match item {
-        SelectItem::UnnamedExpr(expr)
-        | SelectItem::ExprWithAlias { expr, .. }
-        | SelectItem::ExprWithAliases { expr, .. } => expr_contains_aggregate(expr),
-        SelectItem::Wildcard(_) | SelectItem::QualifiedWildcard(_, _) => false,
-    })
+    select_has_group_by(select) || projection_contains_aggregate(&select.projection)
 }
 
 fn collect_select_order_prefix(select: &Select) -> Vec<ConstrainedRef> {

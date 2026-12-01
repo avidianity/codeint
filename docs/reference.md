@@ -1961,7 +1961,7 @@ See [docs/guide/sql.md](./guide/sql.md) for a walkthrough and monorepo examples.
   The 5 schema-backed Hazard line rules stay silent when a table is unknown or an unqualified column is ambiguous.
 - **Flagged line rules (Verbosity)**:
   - `or-chain-collapses-to-in`: three or more `OR` equality comparisons of the same column against constant literals.
-  - `having-without-aggregate`: a `HAVING` condition that contains no aggregate function.
+  - `having-without-aggregate`: a `HAVING` condition that contains no aggregate function (excluding implicit aggregate groups without `GROUP BY`).
 - **Reference ranges**: calibrated across a stratified panel of 77 current public SQL repositories ([ADR 0035](./adr/0035-stratified-100-repository-reference-panels.md), source `codeint stratified panel of 77 SQL repositories, ADR 0035, codeint 0.8.0`): Erosion `0.0% to 91.8%`, Cognitive complexity `0.0% to 90.2%`, Duplication `0.0% to 90.9%`, and Verbosity `0.0% to 0.0%` (Import cycles is absent).
 
 All 32 built-in SQL Hazard line rules (27 statement rules and 5 schema-backed rules):
