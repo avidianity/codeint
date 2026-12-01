@@ -267,10 +267,7 @@ fn token_reads_exit_status(tok: &ShellToken) -> bool {
         return false;
     }
     text_reads_exit_status(&tok.text)
-        || tok
-            .sub_tokens
-            .iter()
-            .any(|sub| slice_reads_exit_status(sub))
+        || tok.sub_tokens.iter().flatten().any(token_reads_exit_status)
 }
 
 fn text_reads_exit_status(text: &str) -> bool {
@@ -279,21 +276,28 @@ fn text_reads_exit_status(text: &str) -> bool {
     let mut in_single = false;
     let mut in_double = false;
     while i < bytes.len() {
-        match bytes[i] {
-            b'\'' if in_single => in_single = false,
-            _ if in_single => {}
-            b'\\' => {
-                i += 2;
-                continue;
-            }
-            b'\'' if !in_double => in_single = true,
-            b'"' => in_double = !in_double,
-            b'$' if is_exit_status_expansion(&text[i + 1..]) => return true,
-            _ => {}
+        let b = bytes[i];
+        if !in_single && b == b'\\' {
+            i += 2;
+            continue;
         }
+        if !in_single && b == b'$' && is_exit_status_expansion(&text[i + 1..]) {
+            return true;
+        }
+        update_quote_state(b, &mut in_single, &mut in_double);
         i += 1;
     }
     false
+}
+
+fn update_quote_state(b: u8, in_single: &mut bool, in_double: &mut bool) {
+    if *in_single {
+        *in_single = b != b'\'';
+    } else if b == b'\'' && !*in_double {
+        *in_single = true;
+    } else if b == b'"' {
+        *in_double = !*in_double;
+    }
 }
 
 fn is_exit_status_expansion(rest: &str) -> bool {
