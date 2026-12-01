@@ -25,10 +25,10 @@ pub use rules::flagged_line_rules;
 pub struct Dart;
 
 const DART_RANGES: CoreReferenceRanges = CoreReferenceRanges::new(
-    (0.039, 0.497),
-    (0.000, 0.377),
+    (0.039, 0.495),
+    (0.000, 0.378),
     (0.000, 0.011),
-    (0.027, 0.256),
+    (0.027, 0.257),
     Some((0.061, 0.600)),
 );
 
@@ -81,7 +81,9 @@ codeint_model::impl_builtin_language_plugin!(
     Dart,
     ["dart"],
     lower_ext(lower_dart, ".dart", "Dart"),
-    DART_RANGES.build("codeint stratified panel of 100 Dart repositories, ADR 0035, codeint 0.8.0"),
+    DART_RANGES.build(&codeint_model::scan::calibrated_source(
+        "100 Dart repositories"
+    )),
     flagged_lines(flagged_line_rules()),
     imports(
         resolution::find_pubspecs,

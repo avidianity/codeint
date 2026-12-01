@@ -108,3 +108,75 @@ fn case_study_repository_urls_are_autolinked_not_bare() {
         "{out}"
     );
 }
+
+#[test]
+fn header_and_panels_render_calibration_provenance() {
+    use std::collections::BTreeMap;
+
+    use crate::stats::Distribution;
+    use crate::summary::{MachineProfile, PanelMetric, PerformanceSummary};
+
+    let mut metrics = BTreeMap::new();
+    metrics.insert(
+        "erosion".to_owned(),
+        PanelMetric {
+            version: 2,
+            distribution: Distribution::of(&[0.1, 0.5]).expect("distribution"),
+        },
+    );
+    let summary = EvaluationSummary {
+        schema_version: 3,
+        measured_on: "2026-12-02".to_owned(),
+        codeint_version: "codeint 0.10.3".to_owned(),
+        binary_commit: Some("deadbeef1234".to_owned()),
+        dataset: Some("eval/panels.json".to_owned()),
+        metric_versions: [("erosion".to_owned(), 2)].into_iter().collect(),
+        machine: MachineProfile {
+            os: "macos".to_owned(),
+            arch: "aarch64".to_owned(),
+            logical_cpus: 10,
+            cpu_model: None,
+            memory_bytes: None,
+        },
+        runs_per_repository: 1,
+        recall_bar: 0.98,
+        precision_bar: 0.98,
+        passed: true,
+        languages: Vec::new(),
+        performance: PerformanceSummary {
+            largest_repository: None,
+            largest_production_lines: None,
+            largest_median_wall_seconds: None,
+            largest_peak_rss_bytes: None,
+            highest_peak_rss_bytes: None,
+            median_production_lines_per_second: None,
+        },
+        panels: vec![PanelSummary {
+            language: "rust".to_owned(),
+            panel: None,
+            repositories: 2,
+            small: 1,
+            medium: 1,
+            large: 0,
+            metrics,
+        }],
+        repositories: Vec::new(),
+        case_studies: Vec::new(),
+        audit: Vec::new(),
+        audit_review: None,
+    };
+
+    let markdown = render_markdown(&summary);
+    assert!(
+        markdown.contains("Binary: `codeint 0.10.3` (commit `deadbeef1234`)."),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains("Manifest: `eval/panels.json`"),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains("Calibration provenance: measured on 2026-12-02 with `codeint 0.10.3` (commit `deadbeef1234`) on `eval/panels.json` (Erosion v2)."),
+        "{markdown}"
+    );
+}

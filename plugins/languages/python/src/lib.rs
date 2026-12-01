@@ -67,8 +67,9 @@ codeint_model::impl_builtin_language_plugin!(
     Python,
     ["py"],
     lower_ext(lower_python, ".py", "Python"),
-    PYTHON_RANGES
-        .build("codeint stratified panel of 100 Python repositories, ADR 0035, codeint 0.8.0"),
+    PYTHON_RANGES.build(&codeint_model::scan::calibrated_source(
+        "100 Python repositories",
+    )),
     flagged_lines(flagged_line_rules()),
     imports(
         find_python_manifests,

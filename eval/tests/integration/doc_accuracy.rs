@@ -1,8 +1,9 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use codeint_eval::{AuditCategory, EvaluationSummary, load_corpus};
+use codeint_eval::{AuditCategory, EvaluationSummary, PanelSummary, load_corpus};
+use codeint_plugin_host::built_in_language_plugins;
 
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -134,6 +135,192 @@ fn corpus_and_calibration_docs_match_manifests_and_workflow() {
         assert!(
             content.contains("corpus-eval"),
             "{relative} must identify the `corpus-eval` CI workflow"
+        );
+    }
+}
+
+fn round3(value: f64) -> f64 {
+    (value * 1000.0).round() / 1000.0
+}
+
+fn format_percent_range(low: f64, high: f64) -> String {
+    format!(
+        "{:.1}% to {:.1}%",
+        round3(low) * 100.0,
+        round3(high) * 100.0
+    )
+}
+
+fn parse_reference_range_table(markdown: &str) -> BTreeMap<String, Vec<String>> {
+    let mut rows = BTreeMap::new();
+    let mut in_section = false;
+    for line in markdown.lines() {
+        if line.starts_with("## Calibrated Reference ranges") {
+            in_section = true;
+            continue;
+        }
+        if in_section && line.starts_with("## ") {
+            break;
+        }
+        if !in_section || !line.starts_with('|') {
+            continue;
+        }
+        let cells: Vec<String> = line
+            .trim()
+            .trim_matches('|')
+            .split('|')
+            .map(|cell| cell.trim().to_owned())
+            .collect();
+        if cells.len() >= 6
+            && cells[0] != "Language"
+            && !cells[0].chars().all(|ch| ch == '-' || ch == ' ')
+        {
+            rows.insert(cells[0].clone(), cells[1..6].to_vec());
+        }
+    }
+    rows
+}
+
+fn panel_row_label(panel: &PanelSummary) -> &'static str {
+    match (panel.language.as_str(), panel.panel.as_deref()) {
+        ("typescript-javascript", None) => "TypeScript / JavaScript",
+        ("typescript-javascript", Some("react")) => "React (`.jsx` / `.tsx`)",
+        ("typescript-javascript", Some("vue2")) => "Vue 2 (`.vue`)",
+        ("typescript-javascript", Some("vue3")) => "Vue 3 (`.vue`)",
+        ("rust", None) => "Rust",
+        ("php", None) => "PHP",
+        ("dart", None) => "Dart",
+        ("python", None) => "Python",
+        ("go", None) => "Go",
+        ("sql", None) => "SQL",
+        ("shell", None) => "Shell",
+        other => panic!("unmapped calibration panel: {other:?}"),
+    }
+}
+
+#[test]
+fn reference_ranges_and_published_tables_match_summary_provenance() {
+    let root = workspace_root();
+    let summary = load_published_summary();
+
+    let dataset = summary
+        .dataset
+        .as_deref()
+        .expect("docs/evaluation-summary.json must record calibration `dataset` provenance");
+    assert_eq!(dataset, "eval/panels.json");
+    assert!(
+        !summary.measured_on.is_empty(),
+        "docs/evaluation-summary.json must record non-empty `measured_on`"
+    );
+    assert!(
+        !summary.metric_versions.is_empty(),
+        "docs/evaluation-summary.json must record top-level `metric_versions`"
+    );
+
+    let binary_token = summary
+        .binary_commit
+        .as_deref()
+        .unwrap_or(&summary.codeint_version);
+
+    let mut panel_by_key: BTreeMap<(String, Option<String>), &PanelSummary> = BTreeMap::new();
+    for panel in &summary.panels {
+        for (metric, data) in &panel.metrics {
+            assert_eq!(
+                summary.metric_versions.get(metric).copied(),
+                Some(data.version),
+                "panel ({}, {:?}) metric `{metric}` version {} disagrees with top-level metric_versions",
+                panel.language,
+                panel.panel,
+                data.version
+            );
+        }
+        panel_by_key.insert((panel.language.clone(), panel.panel.clone()), panel);
+    }
+
+    for entry in built_in_language_plugins() {
+        let panel = panel_by_key
+            .get(&(entry.name.to_owned(), None))
+            .unwrap_or_else(|| panic!("missing base panel for language `{}`", entry.name));
+        let ranges = entry
+            .plugin
+            .reference_ranges()
+            .unwrap_or_else(|error| panic!("load `{}` reference ranges: {error}", entry.name));
+        let range_list: Vec<_> = ranges.iter().collect();
+        assert_eq!(
+            range_list.len(),
+            panel.metrics.len(),
+            "built-in `{}` range count differs from docs/evaluation-summary.json",
+            entry.name
+        );
+        for range in range_list {
+            let panel_metric = panel.metrics.get(&range.metric).unwrap_or_else(|| {
+                panic!(
+                    "built-in `{}` range `{}` missing from docs/evaluation-summary.json",
+                    entry.name, range.metric
+                )
+            });
+            let expected_low = round3(panel_metric.distribution.p10);
+            let expected_high = round3(panel_metric.distribution.p90);
+            assert_eq!(
+                (range.low, range.high),
+                (expected_low, expected_high),
+                "built-in `{}` range `{}` ({}, {}) disagrees with docs/evaluation-summary.json ({}, {})",
+                entry.name,
+                range.metric,
+                range.low,
+                range.high,
+                expected_low,
+                expected_high
+            );
+            assert!(
+                range.source.contains(dataset)
+                    && range.source.contains(&summary.measured_on)
+                    && range.source.contains(binary_token),
+                "built-in `{}` range `{}` source `{}` must include dataset `{dataset}`, date `{}`, and binary `{binary_token}`",
+                entry.name,
+                range.metric,
+                range.source,
+                summary.measured_on
+            );
+        }
+    }
+
+    for relative in ["README.md", "docs/guide/languages.md"] {
+        let content = fs::read_to_string(root.join(relative))
+            .unwrap_or_else(|error| panic!("read {relative}: {error}"));
+        let table = parse_reference_range_table(&content);
+        for panel in &summary.panels {
+            let label = panel_row_label(panel);
+            let cells = table
+                .get(label)
+                .unwrap_or_else(|| panic!("{relative} missing Reference range row `{label}`"));
+            let metric_order = [
+                "erosion",
+                "cognitive_complexity",
+                "duplication",
+                "verbosity",
+                "import_cycles",
+            ];
+            for (index, key) in metric_order.iter().enumerate() {
+                let expected = match panel.metrics.get(*key) {
+                    Some(metric) => {
+                        format_percent_range(metric.distribution.p10, metric.distribution.p90)
+                    }
+                    None => "N/A".to_owned(),
+                };
+                assert_eq!(
+                    cells[index], expected,
+                    "{relative} row `{label}` column `{key}` is `{}` but docs/evaluation-summary.json gives `{expected}`",
+                    cells[index]
+                );
+            }
+        }
+        assert!(
+            content.contains(&summary.measured_on)
+                && content.contains(binary_token)
+                && content.contains(dataset),
+            "{relative} must record calibration provenance (date `{}`, binary `{binary_token}`, dataset `{dataset}`)",
+            summary.measured_on
         );
     }
 }

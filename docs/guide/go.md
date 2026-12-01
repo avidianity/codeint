@@ -120,7 +120,7 @@ In a multi-module repository, each Go module is checked independently against it
 
 ## Reference ranges
 
-Calibrated Go Reference ranges come from a stratified panel of 100 current public Go repositories (10th to 90th percentile, [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md), source `codeint stratified panel of 100 Go repositories, ADR 0035, codeint 0.8.0`):
+Calibrated Go Reference ranges come from a stratified panel of 100 current public Go repositories (10th to 90th percentile, [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md), source `codeint stratified panel of 100 Go repositories, ADR 0035, eval/panels.json, 2026-11-29, codeint 0.9.0`):
 
 | Metric | Reference range |
 | ------ | --------------- |

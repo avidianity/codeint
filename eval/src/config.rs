@@ -25,6 +25,12 @@ struct Arguments {
     codeint: PathBuf,
     #[arg(
         long,
+        value_name = "SHA",
+        help = "Git commit SHA of the measured codeint binary to record in calibration provenance"
+    )]
+    binary_commit: Option<String>,
+    #[arg(
+        long,
         default_value = "docs",
         help = "Where to write evaluation.md and evaluation-summary.json"
     )]
@@ -156,6 +162,7 @@ pub(crate) fn run_mode() -> Result<RunMode, std::io::Error> {
     Ok(RunMode::Evaluate(Box::new(EvaluationConfig {
         manifest: arguments.manifest,
         codeint: arguments.codeint,
+        binary_commit: arguments.binary_commit,
         output_dir: arguments.output_dir,
         protected_repositories,
         scratch_root: arguments.scratch_root,

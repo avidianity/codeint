@@ -94,7 +94,9 @@ codeint_model::impl_builtin_language_plugin!(
     Go,
     ["go"],
     lower_go,
-    GO_RANGES.build("codeint stratified panel of 100 Go repositories, ADR 0035, codeint 0.8.0"),
+    GO_RANGES.build(&codeint_model::scan::calibrated_source(
+        "100 Go repositories"
+    )),
     flagged_lines(flagged_line_rules()),
     imports(
         resolution::find_go_mods,

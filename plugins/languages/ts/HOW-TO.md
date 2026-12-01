@@ -102,7 +102,7 @@ fn find_empty_statements(program: &Program<'_>, _code: &str) -> Vec<Span> {
 ## Framework profiles and Reference ranges
 
 - `reference_ranges` in `src/lib.rs` returns the 10th to 90th percentile ranges from the stratified 100-repository current-codebase TypeScript/JavaScript panel under [ADR 0035](../../../docs/adr/0035-stratified-100-repository-reference-panels.md).
-  Its source label is `codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, codeint 0.8.0`.
+  Its source label is `codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-11-29, codeint 0.9.0`.
 - `src/frameworks/` holds isolated package-level Framework profile modules (`react.rs`, `vue2.rs`, `vue3.rs`, `svelte.rs`, `nextjs.rs`, `nuxt.rs`, `sveltekit.rs`, `angular.rs`, `nestjs.rs`) coordinated by `src/frameworks/mod.rs` ([ADR 0025](../../../docs/adr/0025-framework-profiles.md)).
   Sibling framework modules never import one another.
 - `known_framework_profiles` returns `["react", "vue2", "vue3", "svelte", "nextjs", "nuxt", "sveltekit", "angular", "nestjs"]`, and `resolve_framework_profiles` evaluates strict local package signals (isolating monorepo members from root manifests and excluding `peerDependencies`-only libraries from app-only conventions; `svelte`, `sveltekit`, and `nuxt` allow `devDependencies`).

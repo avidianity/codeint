@@ -72,7 +72,9 @@ codeint_model::impl_builtin_language_plugin!(
     Rust,
     EXTENSIONS,
     lower_ext(lower_rust, ".rs", "Rust"),
-    RUST_RANGES.build("codeint stratified panel of 100 Rust repositories, ADR 0035, codeint 0.8.0"),
+    RUST_RANGES.build(&codeint_model::scan::calibrated_source(
+        "100 Rust repositories"
+    )),
     flagged_lines(flagged_line_rules()),
     imports(
         manifest_paths,

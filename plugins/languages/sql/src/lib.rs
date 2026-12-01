@@ -209,10 +209,9 @@ impl LanguagePlugin for Sql {
     }
 
     fn reference_ranges(&self) -> Result<ReferenceRanges, LanguagePluginError> {
-        ReferenceRanges::new(
-            SQL_RANGES
-                .build("codeint stratified panel of 77 SQL repositories, ADR 0035, codeint 0.8.0"),
-        )
+        ReferenceRanges::new(SQL_RANGES.build(&codeint_model::scan::calibrated_source(
+            "77 SQL repositories",
+        )))
         .map_err(LanguagePluginError::InvalidReferenceRange)
     }
 

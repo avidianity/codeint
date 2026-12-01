@@ -35,7 +35,7 @@ pub use rules::flagged_line_rules;
 pub(crate) const EXTENSIONS: [&str; 10] = [
     "ts", "tsx", "js", "jsx", "mts", "cts", "mjs", "cjs", "vue", "svelte",
 ];
-const REFERENCE_RANGE_SOURCE: &str = "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, codeint 0.8.0";
+const REFERENCE_RANGE_PANEL: &str = "100 TypeScript and JavaScript repositories";
 
 const TS_RANGES: CoreReferenceRanges = CoreReferenceRanges::new(
     (0.187, 0.671),
@@ -92,7 +92,9 @@ codeint_model::impl_builtin_language_plugin!(
     TypeScriptAndJavaScript,
     EXTENSIONS,
     lower_ts,
-    TS_RANGES.build(REFERENCE_RANGE_SOURCE),
+    TS_RANGES.build(&codeint_model::scan::calibrated_source(
+        REFERENCE_RANGE_PANEL,
+    )),
     flagged_lines(flagged_line_rules()),
     imports(
         manifest_paths,

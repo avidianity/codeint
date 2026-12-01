@@ -57,4 +57,4 @@ let scope = plugin.analyze_scope("", Some("postgresql"), artifacts)?;
 ## Reference ranges
 
 - `reference_ranges` returns the 10th to 90th percentile bands from the stratified 77-repository SQL panel under [ADR 0035](../../../docs/adr/0035-stratified-100-repository-reference-panels.md).
-- Its source label is `codeint stratified panel of 77 SQL repositories, ADR 0035, codeint 0.8.0`.
+- Its source label is `codeint stratified panel of 77 SQL repositories, ADR 0035, eval/panels.json, 2026-11-29, codeint 0.9.0`.
