@@ -155,6 +155,11 @@ fn planted_defects_flagged_line_rules_achieve_full_recall_and_zero_false_positiv
                 "#!/bin/sh\nset -eu\nif [ -f \"a\" ]; then\n  exit 1\nelse\n  echo \"ok\"\nfi\n",
                 &[5, 6, 7],
             ),
+            (
+                "quoted_status.sh",
+                "#!/bin/sh\nset -eu\nf() {\n  if [ -f \"a\" ]; then\n    return 0\n  else\n    echo '$?'\n  fi\n}\n",
+                &[6, 7, 8],
+            ),
         ],
         &[
             (
@@ -168,6 +173,22 @@ fn planted_defects_flagged_line_rules_achieve_full_recall_and_zero_false_positiv
             (
                 "e.sh",
                 "#!/bin/sh\nset -eu\nf() {\n  if [ -f \"a\" ]; then\n    if [ -f \"b\" ]; then\n      return 0\n    fi\n  else\n    echo \"no\"\n  fi\n}\n",
+            ),
+            (
+                "f.sh",
+                "#!/bin/sh\nset -eu\nf() {\n  if (exit 42); then\n    return 0\n  else\n    status=$?\n    printf '%s\\n' \"$status\"\n  fi\n}\n",
+            ),
+            (
+                "g.sh",
+                "#!/bin/sh\nset -eu\nf() {\n  if (exit 42); then\n    return 0\n  else\n    printf '%s\\n' \"${?}\"\n  fi\n}\n",
+            ),
+            (
+                "h.sh",
+                "#!/bin/sh\nset -eu\nf() {\n  if (exit 42); then\n    return 0\n  else\n    return\n  fi\n}\n",
+            ),
+            (
+                "i.sh",
+                "#!/bin/sh\nset -eu\nf() {\n  if (exit 42); then\n    return 0\n  else\n    printf 'err\\n'\n  fi\n  rc=$?\n  printf '%s\\n' \"$rc\"\n}\n",
             ),
         ],
     );
