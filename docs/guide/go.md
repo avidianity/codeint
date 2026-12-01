@@ -49,7 +49,7 @@ After checking any `source_sets` globs in the configuration file (which always o
 
 ## Flagged line rules
 
-The `go` plugin ships five zero-false-positive Flagged line rules that feed Verbosity:
+The `go` plugin ships five narrow Flagged line rules that feed Verbosity (see the [published audit sample](../evaluation.md#audit-sample) for audited false-positive rates):
 
 - `else-after-return`: an `else` block after an `if` branch that always returns.
   Stays silent when the `if` header declares a variable (`:=`) that the `else` branch uses.
