@@ -19,7 +19,9 @@ fn init_repo() -> TempDir {
 fn run_state_check_json(dir: &Path, expected_exit: i32) -> Value {
     let output = run_codeint(dir, &["state", "check", "main", "--format", "json"]);
     assert_eq!(output.status.code(), Some(expected_exit));
-    parse_json_stdout(&output)
+    let parsed = parse_json_stdout(&output);
+    assert_eq!(parsed["passed"], expected_exit == 0);
+    parsed
 }
 
 fn run_codeint(dir: &Path, args: &[&str]) -> Output {
@@ -550,7 +552,9 @@ fn run_state_check_ref_json(
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    parse_json_stdout(&output)
+    let parsed = parse_json_stdout(&output);
+    assert_eq!(parsed["passed"], expected_exit == 0);
+    parsed
 }
 
 fn setup_ratchet_repo(
