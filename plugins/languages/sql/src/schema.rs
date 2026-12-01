@@ -21,7 +21,7 @@ pub(crate) fn encode_file_artifact(
     dialect: SqlDialect,
 ) -> Vec<u8> {
     let is_down_migration = artifact::is_down_migration_path(path);
-    let ddl_ops = builder::extract_ddl_ops(statements);
+    let ddl_ops = builder::extract_ddl_ops(statements, dialect);
     let (scopes, checks) = rules::extract_scopes_and_checks(statements, dialect);
     let file_artifact = artifact::SqlFileArtifact {
         is_down_migration,

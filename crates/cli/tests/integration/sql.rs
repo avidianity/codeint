@@ -729,3 +729,35 @@ fn sql_having_on_implicit_aggregate_group_stays_unflagged_while_grouped_having_i
         "expected only grouped HAVING to be flagged, got: {verbosity_findings:?}"
     );
 }
+
+#[test]
+fn postgresql_quoted_column_names_do_not_collide_with_lowercase_columns() {
+    let repo = init_git_repo(&[(
+        "queries/prices.sql",
+        "CREATE TABLE t (\"Price\" INTEGER PRIMARY KEY, price TEXT);\nSELECT \"Price\" FROM t WHERE \"Price\" = 1;\nSELECT price FROM t WHERE price = 1;\n",
+    )]);
+
+    let report = check_json_with_config(
+        repo.path(),
+        r#"{"dialects":{"sql":[{"dialect":"postgresql","include":["**/*.sql"]}]}}"#,
+    );
+    let findings = prod_hazard_findings(&report);
+    let hits: Vec<(u64, &str)> = findings
+        .iter()
+        .filter(|f| f["path"] == "queries/prices.sql")
+        .map(|f| {
+            (
+                f["line"].as_u64().expect("line"),
+                f["rule"].as_str().expect("rule"),
+            )
+        })
+        .collect();
+    assert_eq!(
+        hits,
+        vec![
+            (3, "filter-on-unindexed-column"),
+            (3, "text-compared-to-number"),
+        ],
+        "expected hazards only on lowercase text column price (line 3), got: {findings:?}"
+    );
+}
