@@ -239,6 +239,7 @@ fn close_if_frame(
 ) {
     if let Some(frame) = stack.pop()
         && let Some(else_idx) = frame.else_idx
+        && !else_depends_on_exit_status(tokens, else_idx, idx)
     {
         flag_range(
             tokens[else_idx].line,
@@ -248,6 +249,110 @@ fn close_if_frame(
             out,
         );
     }
+}
+
+fn else_depends_on_exit_status(tokens: &[ShellToken], else_idx: usize, fi_idx: usize) -> bool {
+    let else_body = &tokens[else_idx + 1..fi_idx];
+    slice_reads_exit_status(else_body)
+        || starts_with_bare_exit_or_return(else_body)
+        || after_fi_depends_on_exit_status(&tokens[fi_idx + 1..])
+}
+
+fn slice_reads_exit_status(slice: &[ShellToken]) -> bool {
+    slice.iter().any(token_reads_exit_status)
+}
+
+fn token_reads_exit_status(tok: &ShellToken) -> bool {
+    if tok.is_fully_single_quoted {
+        return false;
+    }
+    text_reads_exit_status(&tok.text)
+        || tok
+            .sub_tokens
+            .iter()
+            .any(|sub| slice_reads_exit_status(sub))
+}
+
+fn text_reads_exit_status(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    let mut in_single = false;
+    let mut in_double = false;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\'' if in_single => in_single = false,
+            _ if in_single => {}
+            b'\\' => {
+                i += 2;
+                continue;
+            }
+            b'\'' if !in_double => in_single = true,
+            b'"' => in_double = !in_double,
+            b'$' if is_exit_status_expansion(&text[i + 1..]) => return true,
+            _ => {}
+        }
+        i += 1;
+    }
+    false
+}
+
+fn is_exit_status_expansion(rest: &str) -> bool {
+    rest.starts_with('?') || rest.starts_with("{?") || rest.starts_with("{#?")
+}
+
+fn starts_with_bare_exit_or_return(slice: &[ShellToken]) -> bool {
+    let Some(pos) = slice.iter().position(|tok| !tok.is_newline()) else {
+        return false;
+    };
+    let first = &slice[pos];
+    if !(first.is_word("return") || first.is_word("exit")) {
+        return false;
+    }
+    match slice.get(pos + 1) {
+        None => true,
+        Some(next) => {
+            next.is_newline()
+                || (next.kind == ShellTokenKind::Operator
+                    && matches!(next.text.as_str(), ";" | "&" | "&&" | "||" | "|" | "|&"))
+        }
+    }
+}
+
+fn after_fi_depends_on_exit_status(after: &[ShellToken]) -> bool {
+    if let Some(first) = after.first()
+        && first.kind == ShellTokenKind::Operator
+        && matches!(first.text.as_str(), "|" | "|&" | "&&" | "||")
+    {
+        return true;
+    }
+    let Some(start) = after.iter().position(|tok| !is_stmt_separator(tok)) else {
+        return false;
+    };
+    for tok in &after[start..] {
+        if is_stmt_separator(tok) || is_block_closer(tok) {
+            break;
+        }
+        if token_reads_exit_status(tok) {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_stmt_separator(tok: &ShellToken) -> bool {
+    tok.is_newline()
+        || (tok.kind == ShellTokenKind::Operator && matches!(tok.text.as_str(), ";" | "&"))
+}
+
+fn is_block_closer(tok: &ShellToken) -> bool {
+    (tok.kind == ShellTokenKind::Word
+        && !tok.has_quotes
+        && matches!(
+            tok.text.as_str(),
+            "fi" | "done" | "esac" | "}" | "elif" | "else"
+        ))
+        || (tok.kind == ShellTokenKind::Operator
+            && matches!(tok.text.as_str(), ")" | ";;" | ";&" | ";;&"))
 }
 
 struct ExitScan {
