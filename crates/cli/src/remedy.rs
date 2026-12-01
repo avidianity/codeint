@@ -348,6 +348,9 @@ fn state_check_remedy(error: &StateCheckError) -> Cow<'static, str> {
         StateCheckError::NonUtf8StateFile { file, .. } => {
             Cow::Owned(format!("Replace the {file} file with valid UTF-8 JSON."))
         }
+        StateCheckError::NonUtf8ConfigurationFile { file, .. } => {
+            Cow::Owned(format!("Replace {file} with valid UTF-8 text."))
+        }
     }
 }
 

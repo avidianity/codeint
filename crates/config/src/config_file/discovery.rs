@@ -59,6 +59,25 @@ pub fn read_configuration(repository_root: &Path) -> Result<Configuration, Confi
         .map(|resolved| resolved.configuration)
 }
 
+pub fn parse_configuration_files(
+    files: &[(ConfigFileKind, &str)],
+) -> Result<Configuration, ConfigurationFileError> {
+    match files {
+        [] => Ok(Configuration::default()),
+        [(kind, text)] => parse_with_overrides(
+            *kind,
+            PathBuf::from(kind.file_name()),
+            true,
+            Some(text),
+            &ConfigOverrides::default(),
+        )
+        .map(|resolved| resolved.configuration),
+        many => Err(ConfigurationFileError::AmbiguousConfigFiles {
+            files: many.iter().map(|(kind, _)| *kind).collect(),
+        }),
+    }
+}
+
 fn path_exists_including_symlinks(
     path: &Path,
     file: ConfigFileKind,
