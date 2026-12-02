@@ -180,13 +180,13 @@ fn resolve_absolute_from(
             return fallback;
         }
     }
-    if let Some(path) = first_concrete_module(py_files, &roots, name) {
-        return match path.strip_suffix("/__init__.py") {
-            Some(package) => {
-                let resolution = resolve_target(path.clone(), importer);
-                add_child_targets(py_files, importer, resolution, package, names)
+    if let Some(target) = first_concrete_module(py_files, &roots, name) {
+        return match target {
+            ConcreteModule::Package(directory) => {
+                let resolution = resolve_target(init_path_for(&directory), importer);
+                add_child_targets(py_files, importer, resolution, &directory, names)
             }
-            None => resolve_target(path, importer),
+            ConcreteModule::File(path) => resolve_target(path, importer),
         };
     }
     let directories = roots
@@ -198,13 +198,11 @@ fn resolve_absolute_from(
 
 fn descend_into_package(py_files: &HashSet<String>, roots: &mut Vec<String>, name: &str) -> bool {
     match first_concrete_module(py_files, roots, name) {
-        Some(path) => match path.strip_suffix("/__init__.py") {
-            Some(package) => {
-                *roots = vec![package.to_owned()];
-                true
-            }
-            None => false,
-        },
+        Some(ConcreteModule::Package(directory)) => {
+            *roots = vec![directory];
+            true
+        }
+        Some(ConcreteModule::File(_)) => false,
         None => {
             for root in roots {
                 *root = module_path(root, name);
@@ -214,14 +212,26 @@ fn descend_into_package(py_files: &HashSet<String>, roots: &mut Vec<String>, nam
     }
 }
 
+enum ConcreteModule {
+    Package(String),
+    File(String),
+}
+
 fn first_concrete_module(
     py_files: &HashSet<String>,
     roots: &[String],
     name: &str,
-) -> Option<String> {
-    roots
-        .iter()
-        .find_map(|root| find_child_module(py_files, root, name))
+) -> Option<ConcreteModule> {
+    roots.iter().find_map(|root| {
+        let directory = module_path(root, name);
+        if py_files.contains(&init_path_for(&directory)) {
+            return Some(ConcreteModule::Package(directory));
+        }
+        let file = format!("{directory}.py");
+        py_files
+            .contains(&file)
+            .then_some(ConcreteModule::File(file))
+    })
 }
 
 fn module_path(root: &str, name: &str) -> String {
@@ -351,7 +361,7 @@ fn find_module_file(py_files: &HashSet<String>, target_base: &str) -> Option<Str
 }
 
 fn find_child_module(py_files: &HashSet<String>, package: &str, name: &str) -> Option<String> {
-    let child = module_path(package, name);
+    let child = format!("{package}/{name}");
     let package_init = init_path_for(&child);
     if py_files.contains(&package_init) {
         return Some(package_init);
