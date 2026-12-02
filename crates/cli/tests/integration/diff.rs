@@ -1235,6 +1235,36 @@ fn a_second_diff_against_the_same_base_reads_the_merge_base_from_the_cache_and_g
 }
 
 #[test]
+fn diff_prunes_only_its_stale_result_in_a_shared_cache_folder() {
+    let fixture = Fixture::on_main();
+    fixture.put("src/app.ts", "export const value = 1;");
+    fixture.commit("first");
+    fixture.successful_diff(&["main"]);
+    let (stale_entry, _) = read_single_result_cache_entry(fixture.result_cache.path());
+    let foreign = fixture.result_cache.path().join("other-tool-state.json");
+    fs::write(&foreign, b"{}").expect("write foreign state");
+    for path in [&stale_entry, &foreign] {
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .expect("open fixture file")
+            .set_modified(std::time::SystemTime::UNIX_EPOCH)
+            .expect("age fixture file");
+    }
+
+    fixture.put("src/app.ts", "export const value = 2;");
+    fixture.commit("second");
+    fixture.successful_diff(&["main"]);
+
+    assert!(!stale_entry.exists(), "stale result should be pruned");
+    assert!(
+        foreign.exists(),
+        "foreign JSON should survive cache pruning"
+    );
+    assert_eq!(fs::read(foreign).expect("read foreign state"), b"{}");
+}
+
+#[test]
 fn without_a_cached_result_diff_reads_the_files_of_the_merge_base() {
     let fixture = Fixture::with_an_eroded_file_removed_since_main();
     fixture.forget_committed_file("main:src/removed.ts");

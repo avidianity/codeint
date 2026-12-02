@@ -194,19 +194,26 @@ enum CacheFileKind {
 }
 
 fn classify_cache_file(path: &Path) -> Option<CacheFileKind> {
-    if is_temporary_file(path) {
-        Some(CacheFileKind::Temporary)
-    } else if path.extension().and_then(|ext| ext.to_str()) == Some("json") {
-        Some(CacheFileKind::Entry)
-    } else {
-        None
+    let name = path.file_name()?.to_str()?;
+    if let Some(stem) = name.strip_suffix(".json") {
+        let (commit, settings) = stem.split_once('-')?;
+        return (is_sha1_hex(commit) && is_sha1_hex(settings)).then_some(CacheFileKind::Entry);
     }
+    let stem = name.strip_prefix(".writing-")?.strip_suffix(".tmp")?;
+    let (pid, stamp_and_sequence) = stem.split_once('-')?;
+    let (stamp, sequence) = stamp_and_sequence.split_once('-')?;
+    let pid = pid.parse::<u32>().ok()?;
+    let stamp = stamp.parse::<u128>().ok()?;
+    let sequence = sequence.parse::<u64>().ok()?;
+    (pid != 0 && name == format!(".writing-{pid}-{stamp}-{sequence}.tmp"))
+        .then_some(CacheFileKind::Temporary)
 }
 
-fn is_temporary_file(path: &Path) -> bool {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name.starts_with(".writing-") && name.ends_with(".tmp"))
+fn is_sha1_hex(value: &str) -> bool {
+    value.len() == 40
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn effective_modified(modified: SystemTime, now: SystemTime) -> SystemTime {

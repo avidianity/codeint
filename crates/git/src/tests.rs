@@ -528,10 +528,14 @@ fn seed_cache_entry(cache_dir: &Path, name: &str, age_seconds: u64) -> PathBuf {
     path
 }
 
+fn cache_entry_name(commit: usize, settings: usize) -> String {
+    format!("{commit:040x}-{settings:040x}.json")
+}
+
 fn seed_filler_cache_entries(cache_dir: &Path, count: usize, age_seconds: u64) {
     let modified = SystemTime::now() - Duration::from_secs(age_seconds);
     for index in 0..count {
-        let filler = cache_dir.join(format!("filler-{index:05}.json"));
+        let filler = cache_dir.join(cache_entry_name(index, 0));
         fs::write(&filler, "{}").expect("write filler");
         set_mtime(&filler, modified);
     }
@@ -591,11 +595,7 @@ fn result_cache_enforces_five_thousand_entry_cap_evicting_oldest_touched() {
     fs::create_dir_all(&cache_dir).expect("create cache dir");
     let cache = ResultCache::in_folder(cache_dir.clone());
 
-    let oldest_path = seed_cache_entry(
-        &cache_dir,
-        "0000000000000000000000000000000000000000-oldest.json",
-        3600,
-    );
+    let oldest_path = seed_cache_entry(&cache_dir, &cache_entry_name(0, 1), 3600);
 
     cache.write(first, &"settings", &1u32).expect("write first");
     let first_path = cache_json_files(&cache_dir)
@@ -606,6 +606,7 @@ fn result_cache_enforces_five_thousand_entry_cap_evicting_oldest_touched() {
 
     seed_filler_cache_entries(&cache_dir, 4_998, 1800);
     assert_eq!(cache_json_files(&cache_dir).len(), 5_000);
+    let foreign = seed_cache_entry(&cache_dir, "other-tool-state.json", 7200);
 
     assert_eq!(cache.read::<u32>(first, &"settings"), Some(1));
 
@@ -613,7 +614,11 @@ fn result_cache_enforces_five_thousand_entry_cap_evicting_oldest_touched() {
         .write(second, &"settings", &2u32)
         .expect("write second");
 
-    assert_eq!(cache_json_files(&cache_dir).len(), 5_000);
+    assert!(foreign.exists(), "foreign JSON must remain untouched");
+    let cache_entries = cache_json_files(&cache_dir)
+        .into_iter()
+        .filter(|path| path != &foreign);
+    assert_eq!(cache_entries.count(), 5_000);
     assert!(!oldest_path.exists(), "oldest untouched entry was evicted");
     assert_eq!(cache.read::<u32>(first, &"settings"), Some(1));
     assert_eq!(cache.read::<u32>(second, &"settings"), Some(2));
@@ -632,7 +637,7 @@ fn result_cache_prune_ignores_json_subdirectories_and_symlinks() {
     fs::create_dir_all(&cache_dir).expect("create cache dir");
     let cache = ResultCache::in_folder(cache_dir.clone());
 
-    let subdir = cache_dir.join("nested.json");
+    let subdir = cache_dir.join(cache_entry_name(0, 2));
     fs::create_dir(&subdir).expect("create json subdir");
 
     #[cfg(unix)]
@@ -641,16 +646,12 @@ fn result_cache_prune_ignores_json_subdirectories_and_symlinks() {
         fs::write(&external_target, "{}").expect("write symlink target");
         let thirty_one_days = Duration::from_secs(31 * 24 * 60 * 60);
         set_mtime(&external_target, SystemTime::now() - thirty_one_days);
-        let link = cache_dir.join("linked.json");
+        let link = cache_dir.join(cache_entry_name(0, 3));
         std::os::unix::fs::symlink(&external_target, &link).expect("create json symlink");
         link
     };
 
-    let oldest_path = seed_cache_entry(
-        &cache_dir,
-        "0000000000000000000000000000000000000000-oldest.json",
-        3600,
-    );
+    let oldest_path = seed_cache_entry(&cache_dir, &cache_entry_name(0, 1), 3600);
     seed_filler_cache_entries(&cache_dir, 4_998, 1800);
 
     cache.write(first, &"settings", &1u32).expect("write first");
@@ -681,12 +682,12 @@ fn seeded_cache(label: &str) -> (TempRepo, PathBuf, ResultCache, crate::CommitId
 #[test]
 fn result_cache_prune_evicts_future_dated_entries_while_preserving_small_clock_skew() {
     let (_temp, cache_dir, cache, first) = seeded_cache("result-cache-future-mtime");
-    let future_path = seed_cache_entry(&cache_dir, "future.json", 0);
+    let future_path = seed_cache_entry(&cache_dir, &cache_entry_name(0, 1), 0);
     set_mtime(
         &future_path,
         SystemTime::now() + Duration::from_secs(365 * 24 * 60 * 60),
     );
-    let jitter_path = seed_cache_entry(&cache_dir, "jitter.json", 0);
+    let jitter_path = seed_cache_entry(&cache_dir, &cache_entry_name(0, 2), 0);
     set_mtime(&jitter_path, SystemTime::now() + Duration::from_secs(60));
     seed_filler_cache_entries(&cache_dir, 4_999, 1800);
 
@@ -712,7 +713,8 @@ fn result_cache_prune_removes_stale_temporary_files_and_keeps_fresh_ones() {
         &future_temp,
         SystemTime::now() + Duration::from_secs(365 * 24 * 60 * 60),
     );
-    let fresh_temp = seed_cache_entry(&cache_dir, ".writing-current.tmp", 0);
+    let fresh_temp = seed_cache_entry(&cache_dir, ".writing-99-3-0.tmp", 0);
+    let foreign_temp = seed_cache_entry(&cache_dir, ".writing-current.tmp", 90 * 24 * 60 * 60);
 
     cache.write(first, &"settings", &1u32).expect("write first");
 
@@ -727,6 +729,10 @@ fn result_cache_prune_removes_stale_temporary_files_and_keeps_fresh_ones() {
     assert!(
         fresh_temp.exists(),
         "fresh in-flight temporary file must remain untouched"
+    );
+    assert!(
+        foreign_temp.exists(),
+        "foreign temporary file must remain untouched"
     );
 }
 
