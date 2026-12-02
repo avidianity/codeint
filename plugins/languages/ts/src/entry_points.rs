@@ -4,7 +4,7 @@ use codeint_model::language::Manifest;
 use codeint_model::scan::normalize_relative_path;
 use serde_json::Value;
 
-use crate::workspaces::PACKAGE_MANIFEST;
+use crate::package_links::PACKAGE_MANIFEST;
 
 const OUTPUT_TO_SOURCE_ALIASES: [(&str, &[&str]); 4] = [
     (".js", &[".ts", ".tsx"]),

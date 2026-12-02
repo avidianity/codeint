@@ -5,7 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use codeint_model::language::Manifest;
 use oxc_resolver::{FileMetadata, FileSystem, ResolveError};
 
-use crate::resolution::packages::PackageLink;
+use crate::package_links::PackageLink;
 
 const PACKAGE_FOLDER: &str = "node_modules";
 

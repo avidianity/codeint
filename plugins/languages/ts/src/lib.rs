@@ -5,6 +5,7 @@ mod entry_points;
 mod frameworks;
 mod functions;
 mod nesting;
+mod package_links;
 mod package_scripts;
 mod resolution;
 mod rules;

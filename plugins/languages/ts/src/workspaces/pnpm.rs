@@ -3,7 +3,7 @@ use globset::{Glob, GlobMatcher};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 
-use super::PACKAGE_MANIFEST;
+use crate::package_links::PACKAGE_MANIFEST;
 
 pub(crate) const PNPM_WORKSPACE_MANIFEST: &str = "pnpm-workspace.yaml";
 
