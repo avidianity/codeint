@@ -4,7 +4,7 @@ import json
 import os
 import sys
 import tokenize
-from itertools import islice, takewhile
+from itertools import dropwhile, takewhile
 
 FUNCTION_NODES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 SINGLE_DECISIONS = (
@@ -77,7 +77,7 @@ def import_source_lines(source):
     return decoded.encode().splitlines()
 
 
-def source_spelling(node, lines, *, stop, skip=0):
+def source_spelling(node, lines, *, stop, after=None):
     if lines is None:
         return None
     segment = lines[node.lineno - 1 : node.end_lineno]
@@ -93,7 +93,10 @@ def source_spelling(node, lines, *, stop, skip=0):
         if token.type in (tokenize.NAME, tokenize.OP)
         or (token.type == tokenize.ERRORTOKEN and not token.string.isspace())
     )
-    return "".join(takewhile(lambda part: part != stop, islice(parts, skip, None)))
+    if after is not None:
+        parts = dropwhile(lambda part: part != after, parts)
+        next(parts, None)
+    return "".join(takewhile(lambda part: part != stop, parts))
 
 
 def imported_name(alias, lines):
@@ -108,7 +111,7 @@ def record_from_import(node, lines, found, grouped):
             for alias in node.names
         )
         return
-    module = source_spelling(node, lines, stop="import", skip=1) or dots + node.module
+    module = source_spelling(node, lines, stop="import", after="from") or dots + node.module
     if module == "__future__":
         return
     if node.names[0].name == "*":
