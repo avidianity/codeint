@@ -6,6 +6,12 @@ See [Feedback budget](./checks/feedback-budget.md) for the checks and warning re
 [GLOSSARY.md](../GLOSSARY.md) defines every term on this page.
 For calling codeint from JavaScript, TypeScript, Rust, or Dart, see [docs/programmatic.md](./programmatic.md).
 
+## GitHub Action comment publishing
+
+If GitHub returns HTTP 403 when the Action creates or updates a pull-request comment, the Action warns and continues.
+The Action then enforces the analysis exit code according to `fail-on-regression`.
+See the [GitHub Actions guide](./guide/ci-and-github-actions.md) for workflow setup and inputs.
+
 ## Sample repository
 
 Every example on this page runs in the same sample repository at `/home/me/shop`.
@@ -1851,6 +1857,8 @@ codeint check
 Orphan files detection traverses resolved runtime imports from the union of manifest-declared entry points (such as `package.json`, `Cargo.toml`, `pyproject.toml`, `composer.json`, `pubspec.yaml`, and Go public packages outside `internal/` relative to `go.mod`), Production files marked as program starts by a Language plugin (such as Go files declaring `package main`), and configured `entry_points` globs in the configuration file.
 Marked files in the Test, Generated, or Vendored Source sets stay out of entry points.
 Production files unreachable from any Production entry point are reported as `unreferenced`, or as `test-only` when still imported by Test files.
+In Python, `from demo import worker` reaches `demo/worker.py` when `worker` is a child module of `demo`.
+The child module counts as a possible target even when the package exports a symbol with the same name.
 Generated and Vendored Source sets and Tooling files (files inside universal repository tooling folders `.github/`, `scripts/`, `docs/`, `examples/`, `tools/`, and `benches/` at the repository root or a package root, plus language-specific Tooling files marked `is-tooling-file` by their owning Language plugin) are excluded from discovered entry-point roots and evaluated Production files.
 A Tooling file stays in the Production Source set for all other Production Metrics and Hazards, and listing a Tooling file under `entry_points` overrides its exclusion from Orphan files so it acts as a live entry point.
 When no runtime entry points exist for a language or isolated Workspace package, Orphan files reporting stays silently inactive.

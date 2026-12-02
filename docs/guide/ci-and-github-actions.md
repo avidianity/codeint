@@ -41,6 +41,9 @@ jobs:
 | `fail-on-regression` | `true` | Fail the step when `codeint diff` exits `1`. Exit code `0` always passes, exit code `1` passes only when `false`, and every other exit status (including crashes, missing values, or non-numeric values) always fails. |
 | `token` | `${{ github.token }}` | Token used to post or update the pull-request comment and publish the GitHub check run. |
 
+By default, GitHub gives pull requests from forks a read-only token.
+See [comment publishing](../reference.md#github-action-comment-publishing) for how the Action handles a denied comment write.
+
 ### Pull request annotations without code scanning (Checks API)
 
 Private repositories without GitHub Advanced Security cannot use SARIF code scanning uploads.
