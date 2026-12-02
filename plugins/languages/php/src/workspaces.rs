@@ -1,7 +1,9 @@
 use std::collections::BTreeSet;
 
 use codeint_model::language::{Manifest, ManifestAnalysis, WorkspaceError};
-use codeint_model::scan::{analyze_parsed_manifests, manifest_root_excluding};
+use codeint_model::scan::{
+    analyze_parsed_manifests, manifest_root_excluding, normalize_relative_path,
+};
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use serde_json::Value;
 
@@ -18,10 +20,20 @@ pub(crate) fn analyze_manifests(manifests: &[Manifest]) -> ManifestAnalysis {
             let root = manifest_root_excluding(&manifest.path, COMPOSER_MANIFEST, &["vendor"])?;
             Some(
                 serde_json::from_str::<Value>(&manifest.text)
-                    .map(|doc| (root.to_owned(), doc))
                     .map_err(|err| WorkspaceError {
                         path: manifest.path.clone(),
                         message: format!("is not valid JSON: {err}"),
+                    })
+                    .and_then(|document| {
+                        if !root.is_empty() {
+                            local_path_repositories(&document, root).map_err(|error| {
+                                WorkspaceError {
+                                    path: manifest.path.clone(),
+                                    message: error.message,
+                                }
+                            })?;
+                        }
+                        Ok((root.to_owned(), document))
                     }),
             )
         },
@@ -85,14 +97,41 @@ fn path_repository_urls(parsed: &Value) -> Vec<&str> {
 }
 
 fn build_path_glob_set(parsed: &Value) -> Result<Option<GlobSet>, WorkspaceError> {
-    let mut builder = GlobSetBuilder::new();
-    let mut count = 0usize;
-    for url in path_repository_urls(parsed) {
+    compile_path_globs(path_repository_urls(parsed).into_iter().filter_map(|url| {
         let normalized = url.strip_prefix("./").unwrap_or(url).trim_end_matches('/');
         if normalized.is_empty() || normalized.starts_with('/') || normalized.starts_with("..") {
-            continue;
+            return None;
         }
-        let glob = GlobBuilder::new(normalized)
+        Some((url, normalized.to_owned()))
+    }))
+}
+
+pub(crate) fn local_path_repositories(
+    parsed: &Value,
+    root: &str,
+) -> Result<Option<GlobSet>, WorkspaceError> {
+    if root.is_empty() {
+        return build_path_glob_set(parsed);
+    }
+    compile_path_globs(path_repository_urls(parsed).into_iter().filter_map(|url| {
+        let relative = url.trim_end_matches('/');
+        if relative.is_empty() || relative.starts_with('/') {
+            return None;
+        }
+        normalize_relative_path(root, relative).map(|pattern| (url, pattern))
+    }))
+}
+
+fn compile_path_globs<'a>(
+    patterns: impl Iterator<Item = (&'a str, String)>,
+) -> Result<Option<GlobSet>, WorkspaceError> {
+    let mut patterns = patterns.peekable();
+    if patterns.peek().is_none() {
+        return Ok(None);
+    }
+    let mut builder = GlobSetBuilder::new();
+    for (url, pattern) in patterns {
+        let glob = GlobBuilder::new(&pattern)
             .literal_separator(true)
             .build()
             .map_err(|err| {
@@ -101,10 +140,6 @@ fn build_path_glob_set(parsed: &Value) -> Result<Option<GlobSet>, WorkspaceError
                 ))
             })?;
         builder.add(glob);
-        count += 1;
-    }
-    if count == 0 {
-        return Ok(None);
     }
     let set = builder.build().map_err(|err| {
         composer_error(format!(

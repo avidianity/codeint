@@ -714,6 +714,8 @@ Literal `require()` calls and TypeScript import assignments with `require()` mat
 | `-h, --help` | Print the help of `codeint trace` |
 
 `codeint trace` finds the shortest runtime import path connecting two measured files in the working tree.
+PHP PSR-4 imports follow the closest `composer.json` and its declared local Composer path dependencies.
+When applications resolve a shared package's import to different files, codeint keeps all of those targets.
 When `<FROM>` or `<TO>` is a Production file that its Language plugin marks as a program start, the report names `"program-start mark"` as the entry-point reason in `from_entry_point` or `to_entry_point` (and `Entry point: <path> (program-start mark)` in `text` format).
 When a step on a traced path comes from one import that leads to several files, the report lists that import and every file it leads to in `multi_file_imports` (and `Import <specifier> in <importer> leads to: <targets>` in `text` format).
 When no runtime import path connects them, it reports `connected: false` and exits with code 0:

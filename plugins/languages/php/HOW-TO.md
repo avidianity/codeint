@@ -18,7 +18,11 @@
 ## Imports and PSR-4 resolution
 
 - `src/imports.rs` and `src/resolution.rs` extract top-level `use` statements (including grouped and aliased imports) and static relative `require`/`include` paths.
-  They resolve PSR-4 namespaces through `composer.json` `autoload.psr-4` and `autoload-dev.psr-4`, falling back to declared Composer sub-packages when no local file or directory matches.
+  See [PHP PSR-4 under `codeint trace`](../../../docs/reference.md#codeint-trace) for how codeint scopes imports.
+  A Workspace package can also resolve its declared local dependencies through its nearest enclosing Composer workspace's `path` repositories.
+  The importer uses its own `autoload.psr-4` and `autoload-dev.psr-4` rules.
+  Each reachable local dependency contributes only `autoload.psr-4` and can reach other local packages through `require`.
+  When a PSR-4 prefix matches and no local file or directory matches, resolution falls back to declared Composer sub-packages.
   They classify PHP built-in classes, PHP 8.x built-in extension namespaces, Composer runtime API namespaces (`Composer\InstalledVersions`, `Composer\Autoload\...`), and single-segment global symbols as `Builtin`.
   Multi-segment external namespaces match against the repository's declared `composer.json` dependencies across 2-segment, 3-segment joined, PSR-17 factory and 3-segment class-word forms, framework structural sub-layer (`Component`, `Contracts`, `Bridge`, `Bundle`, `Common`, `UX`), and unique multi-word package-name forms before falling back to `vendor/package` normalization.
 - `src/dependencies.rs` parses `composer.json` `require` (`Runtime`), `require-dev` (`Dev`), and `suggest` (`Optional`) dependencies per Workspace package while excluding platform requirements (`php`, `ext-*`, `lib-*`) and local workspace package names.
