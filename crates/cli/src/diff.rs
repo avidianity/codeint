@@ -321,10 +321,9 @@ fn measure_head_if_new_files(
     if new_files.is_empty() {
         return Ok(None);
     }
-    let coverage_source = if request.head_commit.is_some() {
-        NewFileCoverageSource::Head(head_snapshot)
-    } else {
-        NewFileCoverageSource::WorkingTree(context.repository.root())
+    let coverage_source = match request.head_commit {
+        Some(commit) => NewFileCoverageSource::Head(context.repository, commit),
+        None => NewFileCoverageSource::WorkingTree(context.repository.root()),
     };
     let (selected, measurement, new_files) = measure_all_languages_with_new_files(
         head_snapshot,

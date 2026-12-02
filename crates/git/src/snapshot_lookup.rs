@@ -1,5 +1,4 @@
 use std::collections::VecDeque;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use codeint_model::RepoPath;
@@ -24,35 +23,26 @@ impl Repository {
         path: &RepoPath,
     ) -> Result<SnapshotFileLookup, GitError> {
         let index = self.repository.index_or_empty().map_err(GitError::Walk)?;
-        read_working_tree_file(&self.root, &index, path, None)
+        read_working_tree_file(&self.root, &index, path)
+    }
+
+    pub fn read_commit_file_following_symlinks_bounded(
+        &self,
+        commit: CommitId,
+        path: &RepoPath,
+        max_bytes: u64,
+    ) -> Result<SnapshotFileLookup, GitError> {
+        read_commit_file(&self.repository, commit, path, Some(max_bytes))
     }
 }
 
 impl Snapshot {
     pub fn read_following_symlinks(&self, path: &RepoPath) -> Result<SnapshotFileLookup, GitError> {
-        self.read_path_following_symlinks(path, None)
-    }
-
-    pub fn read_following_symlinks_bounded(
-        &self,
-        path: &RepoPath,
-        max_bytes: u64,
-    ) -> Result<SnapshotFileLookup, GitError> {
-        self.read_path_following_symlinks(path, Some(max_bytes))
-    }
-
-    fn read_path_following_symlinks(
-        &self,
-        path: &RepoPath,
-        max_bytes: Option<u64>,
-    ) -> Result<SnapshotFileLookup, GitError> {
         match &self.contents {
-            Contents::WorkingTree { root, index, .. } => {
-                read_working_tree_file(root, index, path, max_bytes)
-            }
+            Contents::WorkingTree { root, index, .. } => read_working_tree_file(root, index, path),
             Contents::Commit {
                 repository, commit, ..
-            } => read_commit_file(&repository.to_thread_local(), *commit, path, max_bytes),
+            } => read_commit_file(&repository.to_thread_local(), *commit, path, None),
         }
     }
 }
@@ -140,7 +130,6 @@ struct WorkingTreeFs<'a> {
     canonical_root: PathBuf,
     index: &'a gix::worktree::Index,
     requested_path: &'a RepoPath,
-    max_bytes: Option<u64>,
 }
 
 impl WorkingTreeFs<'_> {
@@ -186,24 +175,8 @@ impl PathTree for WorkingTreeFs<'_> {
         if !canonical.starts_with(&self.canonical_root) {
             return Ok(SnapshotFileLookup::OutsideRepository);
         }
-        let map_read_error = |source| read_error(self.requested_path, source);
-        let bytes = match self.max_bytes {
-            Some(max_bytes) => {
-                let file = std::fs::File::open(canonical).map_err(map_read_error)?;
-                enforce_size_limit(
-                    self.requested_path,
-                    file.metadata().map_err(map_read_error)?.len(),
-                    max_bytes,
-                )?;
-                let mut bytes = Vec::new();
-                file.take(max_bytes.saturating_add(1))
-                    .read_to_end(&mut bytes)
-                    .map_err(map_read_error)?;
-                enforce_size_limit(self.requested_path, bytes.len() as u64, max_bytes)?;
-                bytes
-            }
-            None => std::fs::read(canonical).map_err(map_read_error)?,
-        };
+        let bytes =
+            std::fs::read(&canonical).map_err(|source| read_error(self.requested_path, source))?;
         Ok(SnapshotFileLookup::File(bytes))
     }
 }
@@ -423,7 +396,6 @@ fn read_working_tree_file(
     root: &Path,
     index: &gix::worktree::Index,
     path: &RepoPath,
-    max_bytes: Option<u64>,
 ) -> Result<SnapshotFileLookup, GitError> {
     let canonical_root = canonicalize_path(root, path)?;
     let tree = WorkingTreeFs {
@@ -431,7 +403,6 @@ fn read_working_tree_file(
         canonical_root,
         index,
         requested_path: path,
-        max_bytes,
     };
     PathWalker::new(&tree, path).walk()
 }

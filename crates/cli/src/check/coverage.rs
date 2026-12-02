@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use codeint_git::{GitError, Snapshot, SnapshotFileLookup};
+use codeint_git::{CommitId, GitError, Repository, SnapshotFileLookup};
 use codeint_metrics::{
     CoverageApplyOutcome, CoverageParseError, MAX_COVERAGE_REPORT_BYTES, NamedCoverageReport,
     apply_coverage_reports, parse_coverage_report,
@@ -69,7 +69,7 @@ pub(crate) fn load_coverage_reports(
 #[derive(Clone, Copy)]
 pub(crate) enum NewFileCoverageSource<'a> {
     WorkingTree(&'a Path),
-    Head(&'a Snapshot),
+    Head(&'a Repository, CommitId),
 }
 
 impl NewFileCoverageSource<'_> {
@@ -79,16 +79,17 @@ impl NewFileCoverageSource<'_> {
                 let paths = select_coverage_report_paths(root, root, paths, None);
                 load_coverage_reports(root, &paths)
             }
-            Self::Head(snapshot) => paths
+            Self::Head(repository, commit) => paths
                 .iter()
-                .map(|path| load_head_coverage_report(snapshot, path))
+                .map(|path| load_head_coverage_report(repository, commit, path))
                 .collect(),
         }
     }
 }
 
 fn load_head_coverage_report(
-    snapshot: &Snapshot,
+    repository: &Repository,
+    commit: CommitId,
     path: &str,
 ) -> Result<NamedCoverageReport, CheckError> {
     let missing = || CheckError::MissingHeadCoverageReport {
@@ -101,7 +102,11 @@ fn load_head_coverage_report(
         .collect::<Vec<_>>()
         .join("/");
     let repo_path = RepoPath::new(normalized).map_err(|_| missing())?;
-    match snapshot.read_following_symlinks_bounded(&repo_path, MAX_COVERAGE_REPORT_BYTES as u64) {
+    match repository.read_commit_file_following_symlinks_bounded(
+        commit,
+        &repo_path,
+        MAX_COVERAGE_REPORT_BYTES as u64,
+    ) {
         Err(GitError::FileTooLarge { size_bytes, .. }) => Err(CheckError::InvalidCoverageReport {
             path: path.to_owned(),
             source: CoverageParseError::ReportTooLarge {

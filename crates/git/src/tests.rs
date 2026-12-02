@@ -912,7 +912,7 @@ fn commit_snapshot_resolves_symlinks_with_repository_containment_and_keeps_files
     assert!(snapshot.files().contains(&repo_path(".codeint/real.json")));
     let real_path = repo_path(".codeint/real.json");
     assert!(matches!(
-        snapshot.read_following_symlinks_bounded(&real_path, 7),
+        repo.read_commit_file_following_symlinks_bounded(CommitId(commit_id), &real_path, 7),
         Err(crate::GitError::FileTooLarge {
             size_bytes: 8,
             max_bytes: 7,
@@ -920,8 +920,7 @@ fn commit_snapshot_resolves_symlinks_with_repository_containment_and_keeps_files
         })
     ));
     assert_eq!(
-        snapshot
-            .read_following_symlinks_bounded(&real_path, 8)
+        repo.read_commit_file_following_symlinks_bounded(CommitId(commit_id), &real_path, 8)
             .expect("file at the byte limit"),
         SnapshotFileLookup::File(b"{\"ok\":1}".to_vec())
     );
