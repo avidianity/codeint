@@ -498,10 +498,9 @@ pub(crate) fn git_remedy(error: &GitError) -> &'static str {
         GitError::NonUtf8Path { .. } | GitError::InvalidPath(_) => {
             "Rename the file so that its path is valid UTF-8 with no backslash, then run codeint again."
         }
-        GitError::Read { .. } => {
-            "Check that you have permission to read the file, then run codeint again."
+        GitError::Read { .. } | GitError::FileTooLarge { .. } => {
+            "Check that the file is readable and within any stated size limit, then run codeint again."
         }
-        GitError::FileTooLarge { .. } => "Reduce the file size to the stated limit.",
         GitError::UnknownRef { .. } => {
             "Pass a branch, tag, or commit that exists in this repository; fetch it first when it lives on a remote: git fetch origin main"
         }

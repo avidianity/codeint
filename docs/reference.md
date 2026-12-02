@@ -1453,6 +1453,7 @@ When a Metric across the newly added files exceeds its new-file Budget, `codeint
 
 ```json codeint.json
 {
+  "coverage_reports": ["coverage/lcov.info"],
   "new_file_budgets": {
     "production": {
       "erosion": 0,
