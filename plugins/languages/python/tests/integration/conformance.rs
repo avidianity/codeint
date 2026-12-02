@@ -125,31 +125,11 @@ fn python_imports_type_checking_resolution_and_workspaces() {
                 text: "[project]\nname = \"demo\"\n".into(),
             }],
             vec![
-                ImportRequest {
-                    importer: "src/demo/main.py".into(),
-                    kind: codeint_model::language::ImportKind::Unknown,
-                    specifier: ".helpers".into(),
-                },
-                ImportRequest {
-                    importer: "src/demo/main.py".into(),
-                    kind: codeint_model::language::ImportKind::Unknown,
-                    specifier: "demo.utils".into(),
-                },
-                ImportRequest {
-                    importer: "src/demo/main.py".into(),
-                    kind: codeint_model::language::ImportKind::Unknown,
-                    specifier: "os".into(),
-                },
-                ImportRequest {
-                    importer: "src/demo/main.py".into(),
-                    kind: codeint_model::language::ImportKind::Unknown,
-                    specifier: ".Flask".into(),
-                },
-                ImportRequest {
-                    importer: "src/demo/main.py".into(),
-                    kind: codeint_model::language::ImportKind::Unknown,
-                    specifier: "..missing".into(),
-                },
+                ImportRequest::new("src/demo/main.py", ".helpers"),
+                ImportRequest::new("src/demo/main.py", "demo.utils"),
+                ImportRequest::new("src/demo/main.py", "os"),
+                ImportRequest::new("src/demo/main.py", ".Flask"),
+                ImportRequest::new("src/demo/main.py", "..missing"),
             ],
             &[],
         )
@@ -315,11 +295,7 @@ def fetch(cfg: Mapping[str, str]) -> str:
     let requests = model
         .runtime_imports
         .iter()
-        .map(|spec| ImportRequest {
-            importer: client_path.into(),
-            kind: codeint_model::language::ImportKind::Unknown,
-            specifier: spec.specifier.clone(),
-        })
+        .map(|spec| ImportRequest::new(client_path, spec.specifier.clone()))
         .collect();
     let resolutions = Python
         .resolve_imports(&repo, manifests.clone(), requests, &[])
@@ -517,11 +493,7 @@ fn relative_symbol_imports_fall_back_to_package_init_without_hiding_missing_subm
         ("src/flask/__init__.py", ".missing"),
     ]
     .into_iter()
-    .map(|(importer, specifier)| ImportRequest {
-        importer: importer.to_owned(),
-        kind: codeint_model::language::ImportKind::Unknown,
-        specifier: specifier.to_owned(),
-    })
+    .map(|(importer, specifier)| ImportRequest::new(importer, specifier))
     .collect();
 
     let resolutions = Python

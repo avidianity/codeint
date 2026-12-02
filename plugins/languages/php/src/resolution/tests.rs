@@ -78,11 +78,7 @@ fn normalizes_composer_namespaces_and_vendor_requires() {
         "use:PDO",
     ]
     .into_iter()
-    .map(|spec| ImportRequest {
-        importer: "src/index.php".into(),
-        kind: codeint_model::language::ImportKind::Unknown,
-        specifier: spec.into(),
-    })
+    .map(|spec| ImportRequest::new("src/index.php", spec))
     .collect::<Vec<_>>();
     assert_eq!(
         resolve_batch(&files, &manifests, &reqs),
@@ -113,11 +109,8 @@ fn single_pass_resolve_imports_isolates_heterogeneous_monorepo_profiles() {
         path: path.into(),
         text: "{}".into(),
     });
-    let reqs = [files[1], files[3]].map(|importer| ImportRequest {
-        importer: importer.into(),
-        kind: codeint_model::language::ImportKind::Unknown,
-        specifier: "use:App\\Models\\User".into(),
-    });
+    let reqs =
+        [files[1], files[3]].map(|importer| ImportRequest::new(importer, "use:App\\Models\\User"));
     let profiles = [PackageFrameworkProfiles {
         package_root: "packages/laravel-app".into(),
         active_profiles: vec!["laravel".into()],
@@ -154,11 +147,7 @@ fn psr4_collision_resolves_declared_composer_subpackages_and_globals_are_never_e
         resolve_batch(
             &files,
             &manifests,
-            &[ImportRequest {
-                importer: "src/Client.php".into(),
-                kind: codeint_model::language::ImportKind::Unknown,
-                specifier: spec.into(),
-            }],
+            &[ImportRequest::new("src/Client.php", spec)],
         )
         .remove(0)
     };

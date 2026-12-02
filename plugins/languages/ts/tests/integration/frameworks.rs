@@ -41,11 +41,7 @@ fn resolve_single_import(
     active_profiles: &[&str],
 ) -> Resolution {
     let files = paths(raw_files);
-    let request = vec![ImportRequest {
-        importer: importer.to_owned(),
-        kind: codeint_model::language::ImportKind::Unknown,
-        specifier: specifier.to_owned(),
-    }];
+    let request = vec![ImportRequest::new(importer, specifier)];
     let profiles = vec![codeint_model::PackageFrameworkProfiles {
         package_root: String::new(),
         active_profiles: active_profiles

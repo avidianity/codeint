@@ -12,6 +12,8 @@ use codeint_model::{
 };
 
 mod builtins;
+#[macro_use]
+mod compatibility;
 mod conformance;
 mod fetch;
 mod limits;

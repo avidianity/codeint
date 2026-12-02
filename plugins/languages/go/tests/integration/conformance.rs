@@ -18,11 +18,7 @@ fn to_repo_paths(items: &[&str]) -> Vec<RepoPath> {
 fn make_requests(pairs: &[(&str, &str)]) -> Vec<ImportRequest> {
     pairs
         .iter()
-        .map(|(importer, specifier)| ImportRequest {
-            importer: (*importer).to_owned(),
-            kind: codeint_model::language::ImportKind::Unknown,
-            specifier: (*specifier).to_owned(),
-        })
+        .map(|(importer, specifier)| ImportRequest::new(*importer, *specifier))
         .collect()
 }
 

@@ -122,11 +122,7 @@ fn loads_sample_external_plugin_with_zero_capabilities_and_valid_hash() {
 
     let requests: Vec<ImportRequest> = ["./util", "external-pkg", "std:io"]
         .into_iter()
-        .map(|specifier| ImportRequest {
-            importer: "src/app.mini".to_owned(),
-            kind: codeint_model::language::ImportKind::Unknown,
-            specifier: specifier.to_owned(),
-        })
+        .map(|specifier| ImportRequest::new("src/app.mini", specifier))
         .collect();
     let resolutions = plugin
         .resolve_imports(&repo_paths, Vec::new(), requests, &[])
@@ -632,26 +628,10 @@ fn verifies_0_6_0_contract_fields_and_methods_across_wasm_boundary() {
                 &repo_paths,
                 manifests,
                 vec![
-                    ImportRequest {
-                        importer: "src/main.mini".to_owned(),
-                        kind: codeint_model::language::ImportKind::Unknown,
-                        specifier: "./util".to_owned(),
-                    },
-                    ImportRequest {
-                        importer: "src/main.mini".to_owned(),
-                        kind: codeint_model::language::ImportKind::Unknown,
-                        specifier: "serde".to_owned(),
-                    },
-                    ImportRequest {
-                        importer: "src/main.mini".to_owned(),
-                        kind: codeint_model::language::ImportKind::Unknown,
-                        specifier: "std:fs".to_owned(),
-                    },
-                    ImportRequest {
-                        importer: "src/main.mini".to_owned(),
-                        kind: codeint_model::language::ImportKind::Unknown,
-                        specifier: "./missing".to_owned(),
-                    },
+                    ImportRequest::new("src/main.mini", "./util"),
+                    ImportRequest::new("src/main.mini", "serde"),
+                    ImportRequest::new("src/main.mini", "std:fs"),
+                    ImportRequest::new("src/main.mini", "./missing"),
                 ],
                 &[],
             )
@@ -741,11 +721,7 @@ fn verifies_0_6_0_contract_fields_and_methods_across_wasm_boundary() {
         Err(LanguagePluginError::FrameworkProfile { ref message }) if message.contains("nonexistent")
     ));
 
-    let alias_request = vec![ImportRequest {
-        importer: "pages/home.mini".to_owned(),
-        kind: codeint_model::language::ImportKind::Unknown,
-        specifier: "@/util".to_owned(),
-    }];
+    let alias_request = vec![ImportRequest::new("pages/home.mini", "@/util")];
     assert_eq!(
         plugin
             .resolve_imports(&fw_paths, Vec::new(), alias_request.clone(), &[])

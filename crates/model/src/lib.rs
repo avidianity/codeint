@@ -23,6 +23,16 @@ impl FileModel {
     }
 }
 
+impl language::ImportRequest {
+    pub fn new(importer: impl Into<String>, specifier: impl Into<String>) -> Self {
+        Self {
+            importer: importer.into(),
+            specifier: specifier.into(),
+            kind: language::ImportKind::Unknown,
+        }
+    }
+}
+
 impl From<String> for language::ImportEdge {
     fn from(specifier: String) -> Self {
         Self {

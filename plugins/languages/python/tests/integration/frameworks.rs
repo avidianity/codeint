@@ -46,13 +46,7 @@ fn assert_import_fallback(case: &ImportCase<'_>) {
             text: t.into(),
         })
         .collect();
-    let req = || {
-        vec![ImportRequest {
-            importer: case.importer.into(),
-            kind: codeint_model::language::ImportKind::Unknown,
-            specifier: case.specifier.into(),
-        }]
-    };
+    let req = || vec![ImportRequest::new(case.importer, case.specifier)];
     let active = Python
         .resolve_imports(
             &repo,

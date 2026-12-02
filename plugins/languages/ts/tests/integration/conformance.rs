@@ -1172,11 +1172,7 @@ fn resolve(repository_paths: &[&str], importer: &str, specifier: &str) -> Resolu
         .iter()
         .map(|path| RepoPath::new(*path).expect("a valid path"))
         .collect();
-    let request = ImportRequest {
-        importer: importer.to_owned(),
-        kind: codeint_model::language::ImportKind::Unknown,
-        specifier: specifier.to_owned(),
-    };
+    let request = ImportRequest::new(importer, specifier);
     let mut resolutions = plugin()
         .resolve_imports(&paths, Vec::new(), vec![request], &[])
         .expect("resolve imports");
@@ -1276,11 +1272,7 @@ fn resolutions_come_back_one_per_request_in_request_order() {
         ("a.ts", "./c"),
     ]
     .iter()
-    .map(|(importer, specifier)| ImportRequest {
-        importer: (*importer).to_owned(),
-        kind: codeint_model::language::ImportKind::Unknown,
-        specifier: (*specifier).to_owned(),
-    })
+    .map(|(importer, specifier)| ImportRequest::new(*importer, *specifier))
     .collect();
 
     let resolutions = plugin()
@@ -1316,11 +1308,7 @@ fn resolve_in_project(files: &[(&str, &str)], importer: &str, specifier: &str) -
             Manifest { path, text }
         })
         .collect();
-    let request = ImportRequest {
-        importer: importer.to_owned(),
-        kind: codeint_model::language::ImportKind::Unknown,
-        specifier: specifier.to_owned(),
-    };
+    let request = ImportRequest::new(importer, specifier);
     let mut resolutions = plugin()
         .resolve_imports(&paths, manifests, vec![request], &[])
         .expect("resolve imports");
@@ -1988,11 +1976,7 @@ fn resolve_for(
         .collect();
     let import_requests: Vec<ImportRequest> = requests
         .iter()
-        .map(|(importer, specifier)| ImportRequest {
-            importer: (*importer).to_owned(),
-            kind: codeint_model::language::ImportKind::Unknown,
-            specifier: (*specifier).to_owned(),
-        })
+        .map(|(importer, specifier)| ImportRequest::new(*importer, *specifier))
         .collect();
     plugin()
         .resolve_imports(&repo_paths, manifest_list, import_requests, &[])

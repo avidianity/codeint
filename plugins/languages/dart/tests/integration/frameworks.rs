@@ -229,11 +229,7 @@ fn flutter_fallback_import_hints_preserve_flutter_external_and_handle_generated_
         ),
     ]
     .into_iter()
-    .map(|(importer, specifier)| ImportRequest {
-        importer: importer.to_string(),
-        kind: codeint_model::language::ImportKind::Unknown,
-        specifier: specifier.to_string(),
-    })
+    .map(|(importer, specifier)| ImportRequest::new(importer, specifier))
     .collect();
 
     let flutter_profiles = vec![codeint_model::PackageFrameworkProfiles {
@@ -279,11 +275,10 @@ fn flutter_fallback_import_hints_preserve_flutter_external_and_handle_generated_
         .resolve_imports(
             &with_gen_paths,
             manifest,
-            vec![ImportRequest {
-                importer: "lib/main.dart".to_string(),
-                kind: codeint_model::language::ImportKind::Unknown,
-                specifier: "package:flutter_gen/gen_l10n/app_localizations.dart".to_string(),
-            }],
+            vec![ImportRequest::new(
+                "lib/main.dart".to_string(),
+                "package:flutter_gen/gen_l10n/app_localizations.dart".to_string(),
+            )],
             &flutter_profiles,
         )
         .unwrap();

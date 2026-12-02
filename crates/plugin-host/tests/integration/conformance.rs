@@ -139,11 +139,7 @@ fn assert_import_conformance(
     let requests: Vec<ImportRequest> = imports
         .import_requests
         .iter()
-        .map(|(importer, specifier)| ImportRequest {
-            importer: (*importer).to_owned(),
-            kind: codeint_model::language::ImportKind::Unknown,
-            specifier: (*specifier).to_owned(),
-        })
+        .map(|(importer, specifier)| ImportRequest::new(*importer, *specifier))
         .collect();
     let resolutions = plugin
         .resolve_imports(&repo_paths, valid_manifest.clone(), requests, &[])

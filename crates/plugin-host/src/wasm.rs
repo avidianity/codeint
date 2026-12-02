@@ -19,6 +19,7 @@ use wasmtime::component::{
 use wasmtime::{Cache, CacheConfig, Config, Engine, Store};
 
 use crate::PluginHostError;
+use crate::compatibility::{PluginInterface, Versioned};
 use crate::limits::{
     EpochTicker, LiftedBudget, LiftedSize, LimitTrap, PluginStoreState, arm_call_deadline,
     classify_trap, enforce_lifted_budget, new_limited_store, slice_budget,
@@ -139,44 +140,12 @@ mod legacy_bindings {
 
 use legacy_bindings::exports::codeint::plugin::language as legacy_guest;
 
-pub(crate) enum PluginInterface {
-    Current,
-    Legacy,
-}
-
-enum LanguagePre {
-    Current(bindings::LanguagePluginPre<PluginStoreState>),
-    Legacy(legacy_bindings::LanguagePluginPre<PluginStoreState>),
-}
-
-enum LanguageBindings {
-    Current(bindings::LanguagePlugin),
-    Legacy(legacy_bindings::LanguagePlugin),
-}
-
-impl LanguagePre {
-    fn new(
-        pre: InstancePre<PluginStoreState>,
-        interface: PluginInterface,
-    ) -> wasmtime::Result<Self> {
-        match interface {
-            PluginInterface::Current => bindings::LanguagePluginPre::new(pre).map(Self::Current),
-            PluginInterface::Legacy => {
-                legacy_bindings::LanguagePluginPre::new(pre).map(Self::Legacy)
-            }
-        }
-    }
-
-    fn instantiate(
-        &self,
-        store: &mut Store<PluginStoreState>,
-    ) -> wasmtime::Result<LanguageBindings> {
-        match self {
-            Self::Current(pre) => pre.instantiate(store).map(LanguageBindings::Current),
-            Self::Legacy(pre) => pre.instantiate(store).map(LanguageBindings::Legacy),
-        }
-    }
-}
+versioned_component!(
+    LanguagePre,
+    LanguageBindings,
+    LanguagePluginPre,
+    LanguagePlugin
+);
 
 pub(crate) fn call_wire<P, R, LegacyP, LegacyR>(
     func: &TypedFunc<LegacyP, LegacyR>,
@@ -194,10 +163,10 @@ where
 }
 
 macro_rules! language_call {
-    ($bindings:expr, $store:expr, $call:ident, $func:ident $(, $arg:expr)* $(,)?) => {
+    ($bindings:expr, $store:expr, $func:ident $(, $arg:expr)* $(,)?) => {
         match $bindings {
             LanguageBindings::Current(bindings) => {
-                bindings.codeint_plugin_language().$call($store $(, $arg)*)
+                bindings.codeint_plugin_language().$func().call($store, ($($arg,)*)).map(|(value,)| value)
             }
             LanguageBindings::Legacy(bindings) => {
                 call_wire(&bindings.codeint_plugin_language().$func(), $store, ($($arg,)*))
@@ -387,7 +356,7 @@ pub(crate) fn verify_language_component(
         verified,
         compiled_plugin_cache,
         LANGUAGE_CONTRACT,
-        LanguagePre::new,
+        bind_versioned_component,
     )?;
     Ok(())
 }
@@ -515,39 +484,30 @@ impl WasmLanguagePlugin {
                 compiled_plugin_cache,
             },
             LANGUAGE_CONTRACT,
-            LanguagePre::new,
-            |pre, store| pre.instantiate(store),
+            bind_versioned_component,
+            instantiate_versioned_component,
         )?;
         let mut init = component.init_session(&name, path, limits);
-        let extensions = init.call_lifted("extensions", |b, s| {
-            language_call!(b, s, call_extensions, func_extensions)
-        })?;
-        let known_dialects = init.call_lifted("known-dialects", |b, s| {
-            language_call!(b, s, call_known_dialects, func_known_dialects)
-        })?;
-        let flagged_line_rules = init.call_lifted("flagged-line-rules", |b, s| {
-            language_call!(b, s, call_flagged_line_rules, func_flagged_line_rules)
-        })?;
-        let known_framework_profiles = init.call_lifted("known-framework-profiles", |b, s| {
-            language_call!(
-                b,
-                s,
-                call_known_framework_profiles,
-                func_known_framework_profiles
-            )
-        })?;
-        let has_hazard_rules = init.call("has-hazard-rules", |b, s| {
-            language_call!(b, s, call_has_hazard_rules, func_has_hazard_rules)
-        })?;
-        let hazard_rules = init.call_lifted("hazard-rules", |b, s| {
-            language_call!(b, s, call_hazard_rules, func_hazard_rules)
-        })?;
-        let has_imports = init.call("has-imports", |b, s| {
-            language_call!(b, s, call_has_imports, func_has_imports)
-        })?;
-        let has_scope_analysis = init.call("has-scope-analysis", |b, s| {
-            language_call!(b, s, call_has_scope_analysis, func_has_scope_analysis)
-        })?;
+        macro_rules! metadata {
+            ($method:ident, $name:literal, $func:ident) => {
+                init.$method($name, |bindings, store| {
+                    language_call!(bindings, store, $func)
+                })
+            };
+        }
+        let extensions = metadata!(call_lifted, "extensions", func_extensions)?;
+        let known_dialects = metadata!(call_lifted, "known-dialects", func_known_dialects)?;
+        let flagged_line_rules =
+            metadata!(call_lifted, "flagged-line-rules", func_flagged_line_rules)?;
+        let known_framework_profiles = metadata!(
+            call_lifted,
+            "known-framework-profiles",
+            func_known_framework_profiles
+        )?;
+        let has_hazard_rules = metadata!(call, "has-hazard-rules", func_has_hazard_rules)?;
+        let hazard_rules = metadata!(call_lifted, "hazard-rules", func_hazard_rules)?;
+        let has_imports = metadata!(call, "has-imports", func_has_imports)?;
+        let has_scope_analysis = metadata!(call, "has-scope-analysis", func_has_scope_analysis)?;
         let flagged_line_rules_set: HashSet<String> = flagged_line_rules.iter().cloned().collect();
         let hazard_rules_set: HashSet<String> = hazard_rules.iter().cloned().collect();
         Ok(WasmLanguagePlugin {
@@ -580,7 +540,7 @@ impl WasmLanguagePlugin {
     ) -> Result<T, PluginHostError> {
         let limits = self.component.limits();
         let value = self.component.call_fresh(
-            |pre, store| pre.instantiate(store),
+            instantiate_versioned_component,
             operation,
             |store, error| map_call_trap(&self.name, "instantiate", limits, store, error),
             |store, error| map_call_trap(&self.name, call, limits, store, error),
@@ -689,13 +649,7 @@ impl WasmLanguagePlugin {
     ) -> Result<Vec<String>, PluginHostError> {
         let paths = owned_paths(repository_paths);
         self.call_checked("manifest-paths", |api, store| {
-            language_call!(
-                api,
-                store,
-                call_manifest_paths,
-                func_manifest_paths,
-                paths.as_slice()
-            )
+            language_call!(api, store, func_manifest_paths, paths.as_slice())
         })
     }
 
@@ -718,7 +672,6 @@ impl WasmLanguagePlugin {
             language_call!(
                 api,
                 store,
-                call_analyze_manifests,
                 func_analyze_manifests,
                 host_manifests.as_slice()
             )
@@ -797,7 +750,6 @@ impl WasmLanguagePlugin {
                 language_call!(
                     api,
                     store,
-                    call_entry_points,
                     func_entry_points,
                     paths.as_slice(),
                     host_manifests.as_slice()
@@ -810,7 +762,7 @@ impl WasmLanguagePlugin {
     pub(crate) fn reference_ranges_impl(&self) -> Result<ReferenceRanges, LanguagePluginError> {
         let ranges = self
             .call_checked("reference-ranges", |api, store| {
-                language_call!(api, store, call_reference_ranges, func_reference_ranges)
+                language_call!(api, store, func_reference_ranges)
             })
             .map_err(map_language_plugin_error)?
             .into_iter()
@@ -834,7 +786,6 @@ impl WasmLanguagePlugin {
                 language_call!(
                     api,
                     store,
-                    call_resolve_framework_profiles,
                     func_resolve_framework_profiles,
                     package_root,
                     file_paths.as_slice(),
@@ -888,7 +839,6 @@ impl WasmLanguagePlugin {
             language_call!(
                 api,
                 store,
-                call_analyze_scope,
                 func_analyze_scope,
                 package_root,
                 dialect,
@@ -1103,39 +1053,6 @@ fn to_guest_import_kind(kind: language::ImportKind) -> guest::ImportKind {
     }
 }
 
-macro_rules! legacy_file_model {
-    ($guest:ident) => {
-        #[derive(
-            wasmtime::component::ComponentType,
-            wasmtime::component::Lift,
-            wasmtime::component::Lower,
-        )]
-        #[component(record)]
-        struct LegacyFileModel {
-            #[component(name = "source-set")]
-            source_set: $guest::SourceSet,
-            #[component(name = "source-lines")]
-            source_lines: u32,
-            functions: Vec<$guest::Function>,
-            tokens: Vec<$guest::Token>,
-            #[component(name = "flagged-lines")]
-            flagged_lines: Vec<$guest::FlaggedLine>,
-            #[component(name = "hazard-lines")]
-            hazard_lines: Vec<$guest::HazardLine>,
-            #[component(name = "runtime-imports")]
-            runtime_imports: Vec<String>,
-            #[component(name = "program-start")]
-            program_start: bool,
-            #[component(name = "is-tooling-file")]
-            is_tooling_file: bool,
-            diagnostics: Vec<$guest::FileDiagnostic>,
-            #[component(name = "scope-artifact")]
-            scope_artifact: Option<Vec<u8>>,
-        }
-    };
-}
-
-pub(crate) use legacy_file_model;
 legacy_file_model!(guest);
 
 impl From<LegacyFileModel> for guest::FileModel {

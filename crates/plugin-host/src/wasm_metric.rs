@@ -6,16 +6,17 @@ use codeint_model::{
     MetricPluginError, RepoPath, SourceSet, TokenKind, is_reserved_report_key,
 };
 use wasmtime::Store;
-use wasmtime::component::{ComponentType, InstancePre, Lower};
+use wasmtime::component::{ComponentType, Lower};
 
 use crate::PluginHostError;
+use crate::compatibility::{PluginInterface, Versioned};
 use crate::limits::{
     LiftedBudget, LiftedSize, LimitTrap, PluginStoreState, classify_trap, enforce_lifted_budget,
     slice_budget,
 };
 use crate::wasm::{
-    ContractSpec, PluginInterface, SandboxedComponent, VerifiedBytes, VerifiedComponent, call_wire,
-    instantiate_sandboxed_component, legacy_file_model, prepare_sandboxed_component,
+    ContractSpec, SandboxedComponent, VerifiedBytes, VerifiedComponent, call_wire,
+    instantiate_sandboxed_component, prepare_sandboxed_component,
 };
 
 const METRIC_CONTRACT: ContractSpec = ContractSpec {
@@ -32,7 +33,7 @@ pub(crate) fn verify_metric_component(
         verified,
         compiled_plugin_cache,
         METRIC_CONTRACT,
-        MetricPre::new,
+        bind_versioned_component,
     )?;
     Ok(())
 }
@@ -51,34 +52,7 @@ mod legacy_bindings {
     });
 }
 
-enum MetricPre {
-    Current(bindings::MetricPluginPre<PluginStoreState>),
-    Legacy(legacy_bindings::MetricPluginPre<PluginStoreState>),
-}
-
-enum MetricBindings {
-    Current(bindings::MetricPlugin),
-    Legacy(legacy_bindings::MetricPlugin),
-}
-
-impl MetricPre {
-    fn new(
-        pre: InstancePre<PluginStoreState>,
-        interface: PluginInterface,
-    ) -> wasmtime::Result<Self> {
-        match interface {
-            PluginInterface::Current => bindings::MetricPluginPre::new(pre).map(Self::Current),
-            PluginInterface::Legacy => legacy_bindings::MetricPluginPre::new(pre).map(Self::Legacy),
-        }
-    }
-
-    fn instantiate(&self, store: &mut Store<PluginStoreState>) -> wasmtime::Result<MetricBindings> {
-        match self {
-            Self::Current(pre) => pre.instantiate(store).map(MetricBindings::Current),
-            Self::Legacy(pre) => pre.instantiate(store).map(MetricBindings::Legacy),
-        }
-    }
-}
+versioned_component!(MetricPre, MetricBindings, MetricPluginPre, MetricPlugin);
 
 macro_rules! metric_metadata {
     ($bindings:expr, $store:expr, $call:ident) => {
@@ -124,8 +98,8 @@ impl WasmMetricPlugin {
         let mut component = instantiate_sandboxed_component(
             verified,
             METRIC_CONTRACT,
-            MetricPre::new,
-            |pre, store| pre.instantiate(store),
+            bind_versioned_component,
+            instantiate_versioned_component,
         )?;
         let (key, display_name, description, version, declared_name_is_blank) =
             read_metric_metadata(&mut component, &plugin_name, path, limits)?;
@@ -171,7 +145,7 @@ impl WasmMetricPlugin {
         let guest_model = to_guest_code_model(model);
         let limits = self.component.limits();
         let measurement = self.component.call_fresh(
-            |pre, store| pre.instantiate(store),
+            instantiate_versioned_component,
             |bindings, store| match bindings {
                 MetricBindings::Current(bindings) => bindings
                     .codeint_plugin_metric()

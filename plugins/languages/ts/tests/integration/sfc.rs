@@ -67,21 +67,9 @@ fn svelte_module_and_instance_scripts_and_cross_file_resolution() {
     ]
     .map(|p| RepoPath::new(p).unwrap());
     let reqs = vec![
-        ImportRequest {
-            importer: "src/App.vue".into(),
-            kind: codeint_model::language::ImportKind::Unknown,
-            specifier: "./Child.vue".into(),
-        },
-        ImportRequest {
-            importer: "src/App.vue".into(),
-            kind: codeint_model::language::ImportKind::Unknown,
-            specifier: "./helper".into(),
-        },
-        ImportRequest {
-            importer: "src/Page.svelte".into(),
-            kind: codeint_model::language::ImportKind::Unknown,
-            specifier: "./Panel.svelte".into(),
-        },
+        ImportRequest::new("src/App.vue", "./Child.vue"),
+        ImportRequest::new("src/App.vue", "./helper"),
+        ImportRequest::new("src/Page.svelte", "./Panel.svelte"),
     ];
     let res = TypeScriptAndJavaScript
         .resolve_imports(&files, vec![], reqs, &[])

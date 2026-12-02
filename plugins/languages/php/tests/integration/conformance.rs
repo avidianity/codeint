@@ -185,11 +185,7 @@ fn resolve_single_manifest_php(
     }];
     let requests = specs
         .iter()
-        .map(|spec| ImportRequest {
-            importer: importer.to_owned(),
-            kind: codeint_model::language::ImportKind::Unknown,
-            specifier: (*spec).to_owned(),
-        })
+        .map(|spec| ImportRequest::new(importer, *spec))
         .collect();
     Php.resolve_imports(&repo, manifests, requests, &[])
         .expect("resolve imports")
@@ -357,11 +353,7 @@ final class InvoiceService {
             lowered
                 .runtime_imports
                 .iter()
-                .map(|specifier| ImportRequest {
-                    importer: importer.to_owned(),
-                    kind: codeint_model::language::ImportKind::Unknown,
-                    specifier: specifier.specifier.clone(),
-                })
+                .map(|specifier| ImportRequest::new(importer, specifier.specifier.clone()))
                 .collect(),
             &[],
         )

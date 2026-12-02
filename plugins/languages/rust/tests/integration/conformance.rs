@@ -226,36 +226,12 @@ fn resolves_intra_crate_mod_and_use_imports_and_marks_external_crates() {
         text: "[package]\nname = \"demo\"\n".to_owned(),
     }];
     let requests = vec![
-        ImportRequest {
-            importer: "src/lib.rs".to_owned(),
-            kind: codeint_model::language::ImportKind::Unknown,
-            specifier: "mod:alpha".to_owned(),
-        },
-        ImportRequest {
-            importer: "src/lib.rs".to_owned(),
-            kind: codeint_model::language::ImportKind::Unknown,
-            specifier: "mod:beta".to_owned(),
-        },
-        ImportRequest {
-            importer: "src/alpha.rs".to_owned(),
-            kind: codeint_model::language::ImportKind::Unknown,
-            specifier: "use:crate::beta::child::run".to_owned(),
-        },
-        ImportRequest {
-            importer: "src/beta/child.rs".to_owned(),
-            kind: codeint_model::language::ImportKind::Unknown,
-            specifier: "use:super::super::alpha::Value".to_owned(),
-        },
-        ImportRequest {
-            importer: "src/alpha.rs".to_owned(),
-            kind: codeint_model::language::ImportKind::Unknown,
-            specifier: "use:std::collections::HashMap".to_owned(),
-        },
-        ImportRequest {
-            importer: "src/alpha.rs".to_owned(),
-            kind: codeint_model::language::ImportKind::Unknown,
-            specifier: "use:serde::Deserialize".to_owned(),
-        },
+        ImportRequest::new("src/lib.rs", "mod:alpha"),
+        ImportRequest::new("src/lib.rs", "mod:beta"),
+        ImportRequest::new("src/alpha.rs", "use:crate::beta::child::run"),
+        ImportRequest::new("src/beta/child.rs", "use:super::super::alpha::Value"),
+        ImportRequest::new("src/alpha.rs", "use:std::collections::HashMap"),
+        ImportRequest::new("src/alpha.rs", "use:serde::Deserialize"),
     ];
 
     let resolutions = plugin()
@@ -445,11 +421,7 @@ fn rust_builtins_external_crate_normalization_and_workspace_imports() {
         ("crates/core/src/lib.rs", "use:demo_core::SelfRef"),
     ]
     .into_iter()
-    .map(|(importer, specifier)| ImportRequest {
-        importer: importer.to_owned(),
-        kind: codeint_model::language::ImportKind::Unknown,
-        specifier: specifier.to_owned(),
-    })
+    .map(|(importer, specifier)| ImportRequest::new(importer, specifier))
     .collect();
 
     assert_eq!(
@@ -634,11 +606,7 @@ fn value_namespace_items_do_not_suppress_external_use_imports() {
     let requests: Vec<ImportRequest> = lowered
         .runtime_imports
         .iter()
-        .map(|specifier| ImportRequest {
-            importer: "src/lib.rs".to_owned(),
-            kind: codeint_model::language::ImportKind::Unknown,
-            specifier: specifier.specifier.clone(),
-        })
+        .map(|specifier| ImportRequest::new("src/lib.rs", specifier.specifier.clone()))
         .collect();
     assert_eq!(
         plugin()
@@ -761,11 +729,7 @@ fn assert_rust_resolutions(
     let mut requests = Vec::with_capacity(cases.len());
     let mut expected = Vec::with_capacity(cases.len());
     for (importer, specifier, outcome) in cases {
-        requests.push(ImportRequest {
-            importer: (*importer).to_owned(),
-            kind: codeint_model::language::ImportKind::Unknown,
-            specifier: (*specifier).to_owned(),
-        });
+        requests.push(ImportRequest::new(*importer, *specifier));
         expected.push(outcome.clone());
     }
     assert_eq!(
