@@ -168,49 +168,77 @@ fn resolve_one(
 
 fn resolve_absolute_from(
     py_files: &HashSet<String>,
-    mut directories: Vec<String>,
+    mut roots: Vec<String>,
     importer: &str,
     module: &str,
     names: &str,
     fallback: Resolution,
 ) -> Resolution {
-    let mut segments = module.split('.').peekable();
-    while let Some(segment) = segments.next() {
-        for directory in &mut directories {
-            if !directory.is_empty() {
-                directory.push('/');
-            }
-            directory.push_str(segment);
-        }
-        let last = segments.peek().is_none();
-        if let Some((index, path, is_package)) =
-            directories
-                .iter()
-                .enumerate()
-                .find_map(|(index, directory)| {
-                    let init = init_path_for(directory);
-                    if py_files.contains(&init) {
-                        return Some((index, init, true));
-                    }
-                    let file = format!("{directory}.py");
-                    py_files.contains(&file).then_some((index, file, false))
-                })
-        {
-            if last {
-                let resolution = resolve_target(path, importer);
-                return if is_package {
-                    add_child_targets(py_files, importer, resolution, &directories[index], names)
-                } else {
-                    resolution
-                };
-            }
-            if !is_package {
-                return fallback;
-            }
-            directories.swap(0, index);
-            directories.truncate(1);
+    let (parents, name) = module.rsplit_once('.').unwrap_or(("", module));
+    for parent in parents.split('.').filter(|p| !p.is_empty()) {
+        if !descend_into_package(py_files, &mut roots, parent) {
+            return fallback;
         }
     }
+    if let Some(path) = first_concrete_module(py_files, &roots, name) {
+        return match path.strip_suffix("/__init__.py") {
+            Some(package) => {
+                let resolution = resolve_target(path.clone(), importer);
+                add_child_targets(py_files, importer, resolution, package, names)
+            }
+            None => resolve_target(path, importer),
+        };
+    }
+    let directories = roots
+        .into_iter()
+        .map(|root| module_path(&root, name))
+        .collect();
+    resolve_namespace_children(py_files, directories, importer, names, fallback)
+}
+
+fn descend_into_package(py_files: &HashSet<String>, roots: &mut Vec<String>, name: &str) -> bool {
+    match first_concrete_module(py_files, roots, name) {
+        Some(path) => match path.strip_suffix("/__init__.py") {
+            Some(package) => {
+                *roots = vec![package.to_owned()];
+                true
+            }
+            None => false,
+        },
+        None => {
+            for root in roots {
+                *root = module_path(root, name);
+            }
+            true
+        }
+    }
+}
+
+fn first_concrete_module(
+    py_files: &HashSet<String>,
+    roots: &[String],
+    name: &str,
+) -> Option<String> {
+    roots
+        .iter()
+        .find_map(|root| find_child_module(py_files, root, name))
+}
+
+fn module_path(root: &str, name: &str) -> String {
+    if root.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{root}/{name}")
+    }
+}
+
+fn resolve_namespace_children(
+    py_files: &HashSet<String>,
+    directories: Vec<String>,
+    importer: &str,
+    names: &str,
+    fallback: Resolution,
+) -> Resolution {
     let mut children: Vec<_> = names
         .split(',')
         .flat_map(|name| {
@@ -323,7 +351,7 @@ fn find_module_file(py_files: &HashSet<String>, target_base: &str) -> Option<Str
 }
 
 fn find_child_module(py_files: &HashSet<String>, package: &str, name: &str) -> Option<String> {
-    let child = format!("{package}/{name}");
+    let child = module_path(package, name);
     let package_init = init_path_for(&child);
     if py_files.contains(&package_init) {
         return Some(package_init);
