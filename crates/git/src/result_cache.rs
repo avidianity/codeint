@@ -52,6 +52,7 @@ struct StoredEntry<T> {
 
 struct EntryAddress {
     path: PathBuf,
+    legacy_path: PathBuf,
     commit: String,
     settings: String,
 }
@@ -62,6 +63,9 @@ const MAX_ENTRY_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const STALE_TEMP_AGE: Duration = Duration::from_secs(60 * 60);
 const MAX_FUTURE_CLOCK_SKEW: Duration = Duration::from_secs(300);
 const MAX_ENTRIES: usize = 5_000;
+const RESULT_FILE_PREFIX: &str = "codeint-result-";
+const TEMPORARY_FILE_PREFIX: &str = ".codeint-result-writing-";
+const TEMPORARY_FILE_SUFFIX: &str = ".tmp";
 
 impl ResultCache {
     pub fn in_folder(folder: PathBuf) -> ResultCache {
@@ -78,10 +82,17 @@ impl ResultCache {
         settings: &impl Serialize,
     ) -> Option<T> {
         let address = self.address(commit, settings).ok()?;
-        let bytes = std::fs::read(&address.path).ok()?;
+        let (path, bytes) = match std::fs::read(&address.path) {
+            Ok(bytes) => (&address.path, bytes),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (
+                &address.legacy_path,
+                std::fs::read(&address.legacy_path).ok()?,
+            ),
+            Err(_) => return None,
+        };
         let stored: StoredEntry<T> = serde_json::from_slice(&bytes).ok()?;
         if stored.commit == address.commit && stored.settings == address.settings {
-            touch_entry(&address.path);
+            touch_entry(path);
             Some(stored.result)
         } else {
             None
@@ -169,8 +180,12 @@ impl ResultCache {
         hasher.update(settings.as_bytes());
         let settings_id = hasher.try_finalize().map_err(ResultCacheError::EntryName)?;
         let commit = commit.to_string();
+        let legacy_name = format!("{commit}-{settings_id}.json");
         Ok(EntryAddress {
-            path: self.folder.join(format!("{commit}-{settings_id}.json")),
+            path: self
+                .folder
+                .join(format!("{RESULT_FILE_PREFIX}{legacy_name}")),
+            legacy_path: self.folder.join(legacy_name),
             commit,
             settings,
         })
@@ -181,11 +196,16 @@ impl ResultCache {
             .duration_since(UNIX_EPOCH)
             .map_or(0, |duration| duration.as_nanos());
         let sequence = TEMPORARY_FILES_OF_THIS_PROCESS.fetch_add(1, Ordering::Relaxed);
-        self.folder.join(format!(
-            ".writing-{}-{since_epoch}-{sequence}.tmp",
-            std::process::id()
+        self.folder.join(temporary_file_name(
+            std::process::id(),
+            since_epoch,
+            sequence,
         ))
     }
+}
+
+fn temporary_file_name(pid: u32, stamp: u128, sequence: u64) -> String {
+    format!("{TEMPORARY_FILE_PREFIX}{pid}-{stamp}-{sequence}{TEMPORARY_FILE_SUFFIX}")
 }
 
 enum CacheFileKind {
@@ -194,19 +214,36 @@ enum CacheFileKind {
 }
 
 fn classify_cache_file(path: &Path) -> Option<CacheFileKind> {
-    if is_temporary_file(path) {
-        Some(CacheFileKind::Temporary)
-    } else if path.extension().and_then(|ext| ext.to_str()) == Some("json") {
-        Some(CacheFileKind::Entry)
-    } else {
-        None
+    let name = path.file_name()?.to_str()?;
+    if let Some(stem) = name
+        .strip_prefix(RESULT_FILE_PREFIX)
+        .and_then(|name| name.strip_suffix(".json"))
+    {
+        let (commit, settings) = stem.split_once('-')?;
+        return (is_hash_hex(commit, &[40, 64]) && is_hash_hex(settings, &[40]))
+            .then_some(CacheFileKind::Entry);
     }
+    classify_temporary_file(name)
 }
 
-fn is_temporary_file(path: &Path) -> bool {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name.starts_with(".writing-") && name.ends_with(".tmp"))
+fn classify_temporary_file(name: &str) -> Option<CacheFileKind> {
+    let stem = name
+        .strip_prefix(TEMPORARY_FILE_PREFIX)?
+        .strip_suffix(TEMPORARY_FILE_SUFFIX)?;
+    let (pid, stamp_and_sequence) = stem.split_once('-')?;
+    let (stamp, sequence) = stamp_and_sequence.split_once('-')?;
+    let pid = pid.parse::<u32>().ok()?;
+    let stamp = stamp.parse::<u128>().ok()?;
+    let sequence = sequence.parse::<u64>().ok()?;
+    (pid != 0 && name == temporary_file_name(pid, stamp, sequence))
+        .then_some(CacheFileKind::Temporary)
+}
+
+fn is_hash_hex(value: &str, lengths: &[usize]) -> bool {
+    lengths.contains(&value.len())
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn effective_modified(modified: SystemTime, now: SystemTime) -> SystemTime {
