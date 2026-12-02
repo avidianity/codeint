@@ -91,7 +91,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::Verbosity,
             "verbosity",
             "Verbosity",
-            3,
+            4,
             MetricKind::SoftwareEntropy,
             MetricScope::AllSourceSets,
             true,
@@ -103,7 +103,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::ImportCycles,
             "import_cycles",
             "Import cycles",
-            1,
+            2,
             MetricKind::SoftwareEntropy,
             MetricScope::AllSourceSets,
             true,
@@ -115,7 +115,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::Boundaries,
             "boundaries",
             "Import boundaries",
-            2,
+            3,
             MetricKind::SoftwareEntropy,
             MetricScope::AllSourceSets,
             true,
@@ -163,7 +163,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::Hazards,
             "hazards",
             "Hazards",
-            1,
+            2,
             MetricKind::Hazards,
             MetricScope::AllSourceSets,
             true,
@@ -360,11 +360,13 @@ fn metric_version_helpers_return_sorted_positive_versions_for_built_ins_and_plug
 }
 
 #[test]
-fn bumped_metrics_declare_expected_versions_after_adr_0043() {
+fn bumped_metrics_declare_expected_versions_after_adr_0044() {
     assert_eq!(Metric::Erosion.version(), 2);
     assert_eq!(Metric::CognitiveComplexity.version(), 2);
     assert_eq!(Metric::Duplication.version(), 3);
-    assert_eq!(Metric::Verbosity.version(), 3);
-    assert_eq!(Metric::Boundaries.version(), 2);
+    assert_eq!(Metric::Verbosity.version(), 4);
+    assert_eq!(Metric::ImportCycles.version(), 2);
+    assert_eq!(Metric::Boundaries.version(), 3);
     assert_eq!(Metric::TestGap.version(), 2);
+    assert_eq!(Metric::Hazards.version(), 2);
 }

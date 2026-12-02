@@ -69,9 +69,9 @@ fn reference_ranges(ctx: &PackageContext<'_>) -> Option<Vec<ReferenceRange>> {
         [
             ("erosion", 2, 0.054, 0.566),
             ("cognitive_complexity", 2, 0.038, 0.399),
-            ("verbosity", 3, 0.000, 0.001),
+            ("verbosity", 4, 0.000, 0.001),
             ("duplication", 3, 0.026, 0.315),
-            ("import_cycles", 1, 0.000, 0.202),
+            ("import_cycles", 2, 0.000, 0.202),
         ],
     )
 }

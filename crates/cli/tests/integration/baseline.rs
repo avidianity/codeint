@@ -69,7 +69,7 @@ fn check_hides_baselined_findings_and_evaluates_budgets_on_new_findings_only() {
     assert_eq!(baselined_erosion_ids(repo.path()).len(), 1);
     assert_eq!(
         stored["source_sets"]["production"]["verbosity"]["metric_version"],
-        3
+        4
     );
 
     let hidden = check_json(repo.path(), &[], 0);
@@ -402,7 +402,7 @@ fn schema_version_1_baseline_still_hides_findings_and_upgrades_to_v2_on_update()
         "source_sets": {
             "production": {
                 "hazards": {
-                    "metric_version": 1,
+                    "metric_version": 2,
                     "findings": [legacy_id]
                 }
             }

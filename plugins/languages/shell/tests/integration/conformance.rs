@@ -74,7 +74,7 @@ fn plugin_metadata_capabilities_and_no_imports_contract() {
             ),
             ("duplication".to_owned(), 3, 0.003, 0.713, source.clone()),
             ("erosion".to_owned(), 2, 0.364, 0.930, source.clone()),
-            ("verbosity".to_owned(), 3, 0.000, 0.031, source),
+            ("verbosity".to_owned(), 4, 0.000, 0.031, source),
         ]
     );
     assert!(Shell.known_framework_profiles().is_empty());

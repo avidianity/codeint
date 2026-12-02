@@ -1315,7 +1315,7 @@ fn stale_reference_range_from_external_language_plugin_hides_stale_range_with_no
     let prod = &report["source_sets"]["production"];
     for (metric, expected_found, expected_current) in [
         ("erosion", "Metric version 1", "Metric version 2"),
-        ("verbosity", "Metric version 0", "Metric version 3"),
+        ("verbosity", "Metric version 0", "Metric version 4"),
     ] {
         let note = prod[metric]["reference_range"]
             .as_str()

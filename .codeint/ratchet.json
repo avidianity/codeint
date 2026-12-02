@@ -4,27 +4,27 @@
     "production": {
       "boundaries": {
         "ceiling": 0.0,
-        "metric_version": 2
+        "metric_version": 3
       },
       "cognitive_complexity": {
-        "ceiling": 0.0317,
+        "ceiling": 0.0311,
         "metric_version": 2
       },
       "duplication": {
-        "ceiling": 0.0106,
+        "ceiling": 0.01,
         "metric_version": 3
       },
       "erosion": {
-        "ceiling": 0.0348,
+        "ceiling": 0.0341,
         "metric_version": 2
       },
       "hazards": {
         "ceiling": 0.0,
-        "metric_version": 1
+        "metric_version": 2
       },
       "import_cycles": {
         "ceiling": 0.0,
-        "metric_version": 1
+        "metric_version": 2
       },
       "orphan_files": {
         "ceiling": 0.0,
@@ -32,29 +32,33 @@
       },
       "verbosity": {
         "ceiling": 0.0002,
-        "metric_version": 3
+        "metric_version": 4
       }
     },
     "test": {
       "cognitive_complexity": {
-        "ceiling": 0.0105,
+        "ceiling": 0.0099,
         "metric_version": 2
       },
       "duplication": {
-        "ceiling": 0.0303,
+        "ceiling": 0.0272,
         "metric_version": 3
       },
       "erosion": {
-        "ceiling": 0.0029,
+        "ceiling": 0.0028,
+        "metric_version": 2
+      },
+      "hazards": {
+        "ceiling": 0.0,
         "metric_version": 2
       },
       "import_cycles": {
         "ceiling": 0.0,
-        "metric_version": 1
+        "metric_version": 2
       },
       "verbosity": {
         "ceiling": 0.0,
-        "metric_version": 3
+        "metric_version": 4
       }
     },
     "generated": {
@@ -72,15 +76,15 @@
       },
       "hazards": {
         "ceiling": 0.0,
-        "metric_version": 1
+        "metric_version": 2
       },
       "import_cycles": {
         "ceiling": 0.0,
-        "metric_version": 1
+        "metric_version": 2
       },
       "verbosity": {
         "ceiling": 0.0,
-        "metric_version": 3
+        "metric_version": 4
       }
     }
   },

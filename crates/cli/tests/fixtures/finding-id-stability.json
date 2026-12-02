@@ -82,6 +82,48 @@
         "src/ts_sample.ts": "import { z } from 'zod';\nexport function coveredTs(x: number): string {\n  return z.string().parse(String(x));\n}\nexport function untestedTs(x: number): number {\n  if (x > 0) { return 1; } else { return -1; }\n}\nexport class Base { constructor(...args: unknown[]) { void args; } }\nexport class Sub extends Base { constructor(...args) { super(...args); } }\n",
         "src/ts_sample.test.ts": "export function testVerbose(flag: boolean): boolean {\n  if (flag) {\n    return true;\n  } else {\n    return false;\n  }\n}\n"
       }
+    },
+    "rust_path_deps": {
+      "coverage_report": null,
+      "files": {
+        "Cargo.toml": "[workspace]\nmembers = [\"app\", \"core\"]\n",
+        "app/Cargo.toml": "[package]\nname = \"app-pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\ncore-pkg = { path = \"../core\" }\n",
+        "app/src/lib.rs": "pub fn app_helper() -> i32 { core_pkg::core_fn() }\n",
+        "codeint.json": "{\"boundaries\":{\"zones\":{\"app\":{\"patterns\":[\"app/**\"]},\"core\":{\"patterns\":[\"core/**\"]}},\"rules\":[{\"from\":\"app\",\"allow\":[],\"reason\":\"test\"}]}}\n",
+        "core/Cargo.toml": "[package]\nname = \"core-pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\npath = \"src/custom_entry.rs\"\n\n[dependencies]\napp-pkg = { path = \"../app\" }\n",
+        "core/src/custom_entry.rs": "pub fn core_fn() -> i32 { app_pkg::app_helper() }\n"
+      }
+    },
+    "shell_exit_status": {
+      "coverage_report": null,
+      "files": {
+        "scripts/check.sh": "#!/usr/bin/env bash\nrun_check() {\n  if [ \"$1\" = ok ]; then\n    return 0\n  else\n    echo fail\n  fi\n  rc=$?\n  echo \"$rc\"\n}\n"
+      }
+    },
+    "sql_implicit_having": {
+      "coverage_report": null,
+      "files": {
+        "queries/stats.sql": "SELECT COUNT(*) AS total FROM orders HAVING 1 = 1;\n"
+      }
+    },
+    "sql_postgres_case": {
+      "coverage_report": null,
+      "files": {
+        "codeint.json": "{\"dialects\":{\"sql\":[{\"dialect\":\"postgresql\",\"include\":[\"**/*.sql\"]}]}}\n",
+        "queries/prices.sql": "CREATE TABLE t (\"Price\" INTEGER PRIMARY KEY, price TEXT);\nSELECT \"Price\" FROM t WHERE \"Price\" = 1;\nSELECT price FROM t WHERE price = 1;\n"
+      }
+    },
+    "ts_runtime_exports": {
+      "coverage_report": null,
+      "files": {
+        "codeint.json": "{\"boundaries\":{\"zones\":{\"app\":{\"patterns\":[\"packages/app/**\"]},\"lib\":{\"patterns\":[\"packages/lib/**\"]}},\"rules\":[{\"from\":\"app\",\"allow\":[],\"reason\":\"test\"}]}}\n",
+        "package.json": "{\"name\":\"ws\",\"private\":true,\"workspaces\":[\"packages/*\"]}\n",
+        "packages/app/package.json": "{\"name\":\"@ws/app\",\"exports\":{\".\":\"./src/index.ts\"},\"dependencies\":{\"@ws/lib\":\"workspace:*\"}}\n",
+        "packages/app/src/index.ts": "import { greet } from '@ws/lib';\nexport function helper(x: string): string { return x; }\nexport function main(): string { return greet('hi'); }\n",
+        "packages/lib/package.json": "{\"name\":\"@ws/lib\",\"exports\":{\".\":{\"types\":\"./src/index.d.ts\",\"import\":\"./src/index.ts\"}}}\n",
+        "packages/lib/src/index.d.ts": "export declare function greet(name: string): string;\n",
+        "packages/lib/src/index.ts": "import { helper } from '@ws/app';\nexport function greet(name: string): string { return helper(name); }\n"
+      }
     }
   }
 }
