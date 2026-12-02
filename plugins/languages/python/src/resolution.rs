@@ -11,6 +11,12 @@ use crate::stdlib::is_stdlib_module;
 #[cfg(test)]
 mod tests;
 
+#[derive(Default)]
+struct ModuleIndex {
+    modules: HashMap<String, String>,
+    roots: Vec<String>,
+}
+
 pub(crate) fn find_python_manifests<P: AsRef<str>>(repository_paths: &[P]) -> Vec<String> {
     repository_paths
         .iter()
@@ -54,25 +60,25 @@ pub(crate) fn resolve_with_profiles(
         .filter(|path| path.ends_with(".py"))
         .map(str::to_owned)
         .collect();
-    let module_map = build_module_map(&py_files, manifests);
-    let empty_fallback = HashMap::new();
-    let mut fallback_cache: HashMap<&[String], HashMap<String, String>> = HashMap::new();
+    let module_index = build_module_index(&py_files, manifests);
+    let empty_fallback = ModuleIndex::default();
+    let mut fallback_cache: HashMap<&[String], ModuleIndex> = HashMap::new();
     requests
         .iter()
         .map(|req| {
             let active = codeint_model::active_profiles_for_path(package_profiles, &req.importer);
-            let fallback_map = if active.is_empty() {
+            let fallback_index = if active.is_empty() {
                 &empty_fallback
             } else {
                 fallback_cache.entry(active).or_insert_with(|| {
                     let extra_roots = fallback_import_roots(active, repository_paths, manifests);
-                    build_module_map_for_roots(&py_files, &extra_roots)
+                    build_module_index_for_roots(&py_files, extra_roots)
                 })
             };
             resolve_one(
                 &py_files,
-                &module_map,
-                fallback_map,
+                &module_index,
+                fallback_index,
                 &req.importer,
                 &req.specifier,
             )
@@ -80,7 +86,7 @@ pub(crate) fn resolve_with_profiles(
         .collect()
 }
 
-fn build_module_map(py_files: &HashSet<String>, manifests: &[Manifest]) -> HashMap<String, String> {
+fn build_module_index(py_files: &HashSet<String>, manifests: &[Manifest]) -> ModuleIndex {
     let mut roots = vec![String::new(), "src".to_owned()];
     for manifest in manifests {
         if let Some(dir) = manifest.path.strip_suffix("/pyproject.toml") {
@@ -88,17 +94,14 @@ fn build_module_map(py_files: &HashSet<String>, manifests: &[Manifest]) -> HashM
             roots.push(format!("{dir}/src"));
         }
     }
-    build_module_map_for_roots(py_files, &roots)
+    build_module_index_for_roots(py_files, roots)
 }
 
-fn build_module_map_for_roots(
-    py_files: &HashSet<String>,
-    roots: &[String],
-) -> HashMap<String, String> {
+fn build_module_index_for_roots(py_files: &HashSet<String>, roots: Vec<String>) -> ModuleIndex {
     let mut sorted_files: Vec<&String> = py_files.iter().collect();
     sorted_files.sort();
-    let mut map = HashMap::new();
-    for root in roots {
+    let mut modules = HashMap::new();
+    for root in &roots {
         let prefix = if root.is_empty() {
             String::new()
         } else {
@@ -109,11 +112,11 @@ fn build_module_map_for_roots(
                 continue;
             };
             if let Some(module) = path_to_module(rel) {
-                map.entry(module).or_insert_with(|| (*file).clone());
+                modules.entry(module).or_insert_with(|| (*file).clone());
             }
         }
     }
-    map
+    ModuleIndex { modules, roots }
 }
 
 fn path_to_module(rel: &str) -> Option<String> {
@@ -128,8 +131,8 @@ fn path_to_module(rel: &str) -> Option<String> {
 
 fn resolve_one(
     py_files: &HashSet<String>,
-    module_map: &HashMap<String, String>,
-    fallback_map: &HashMap<String, String>,
+    module_index: &ModuleIndex,
+    fallback_index: &ModuleIndex,
     importer: &str,
     specifier: &str,
 ) -> Resolution {
@@ -138,8 +141,11 @@ fn resolve_one(
     if module.starts_with('.') {
         return resolve_relative(py_files, importer, module, names);
     }
-    let module_target = |name: &str| module_map.get(name).or_else(|| fallback_map.get(name));
-    if let Some(target) = module_target(module) {
+    if let Some(target) = module_index
+        .modules
+        .get(module)
+        .or_else(|| fallback_index.modules.get(module))
+    {
         if let Some(names) = names
             && let Some((package, package_init)) = package_target(py_files, target)
         {
@@ -156,20 +162,28 @@ fn resolve_one(
         return Resolution::Builtin;
     }
     if let Some(names) = names {
+        let package = module.replace('.', "/");
+        let roots = module_index.roots.iter().chain(&fallback_index.roots);
         let mut children: Vec<_> = names
             .split(',')
-            .filter_map(|name| module_target(&format!("{module}.{name}")))
-            .map(|target| {
-                package_target(py_files, target).map_or_else(|| target.clone(), |(_, init)| init)
+            .filter_map(|name| {
+                roots.clone().find_map(|root| {
+                    let dir = if root.is_empty() {
+                        package.clone()
+                    } else {
+                        format!("{root}/{package}")
+                    };
+                    find_child_module(py_files, &dir, name)
+                })
             })
             .collect();
-        match children.as_slice() {
-            [] => {}
-            [target] => return resolve_target(target.clone(), importer),
-            _ => {
-                children.retain(|target| target != importer);
-                return Resolution::Resolved(children);
-            }
+        if !children.is_empty() {
+            children.retain(|target| target != importer);
+            return if children.is_empty() {
+                Resolution::Builtin
+            } else {
+                Resolution::Resolved(children)
+            };
         }
     }
     Resolution::External(normalize_pep503(top))

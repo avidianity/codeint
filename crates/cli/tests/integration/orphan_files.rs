@@ -81,6 +81,8 @@ fn python_from_namespace_imports_reach_local_children_without_external_findings(
             "from demo import (worker as job, extra)\nfrom requests import Session\nprint(job.value + extra.value)\n",
         ),
         ("demo/worker.py", "value = 42\n"),
+        ("demo.worker.py", "value = -1\n"),
+        ("requests.Session.py", "value = -1\n"),
         ("src/demo/extra.py", "value = 0\n"),
         ("demo/unused.py", "value = 1\n"),
     ]);
@@ -103,7 +105,7 @@ fn python_from_namespace_imports_reach_local_children_without_external_findings(
     );
     assert_eq!(
         orphan_finding_paths(production_orphans(&report)),
-        ["demo/unused.py"]
+        ["demo.worker.py", "demo/unused.py", "requests.Session.py"]
     );
     let unlisted = &report["dependencies"]["unlisted_dependencies"]["findings"];
     assert_eq!(unlisted.as_array().unwrap().len(), 1);

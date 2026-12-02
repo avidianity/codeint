@@ -20,7 +20,7 @@
 - `src/imports.rs` and `src/resolution.rs` extract runtime imports while ignoring imports inside `if TYPE_CHECKING:` (or `if typing.TYPE_CHECKING:`) guard blocks and `from __future__ import` directives.
 - Relative imports (`.foo`, `..bar`, and `from . import Symbol`) and repository-root or `src/`-layout package imports resolve to repository `.py` files, standard-library top-level modules are classified as `Builtin`, and third-party modules are classified as `External` with PEP 503 normalized package names.
 - A named import such as `from demo import worker` keeps the package import and adds an edge to a matching child module.
-- If `demo` has no `__init__.py`, the resolver can still reach `demo/worker.py` on a supported import root.
+- Namespace child lookup checks path components on each import root. See [Orphan files](../../../docs/reference.md#orphan-files).
 - The resolver groups original names by source module and omits aliases.
 - If a package exports a symbol with the same name as a child module, the resolver retains the child module as a possible target.
 - `src/entry_points.rs` discovers top-level package `__init__.py` and `__main__.py` entry points (excluding non-package tooling/test/docs folders) plus `[project.scripts]`, `[project.gui-scripts]`, `[project.entry-points]`, and Poetry script entry points from `pyproject.toml`.
