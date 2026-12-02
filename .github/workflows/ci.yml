@@ -158,7 +158,7 @@ jobs:
       - uses: ./.github/actions/rust-cache
         with:
           shared-key: "windows-rust-lld"
-      - run: 'cargo test --locked --package codeint --test integration check::repository_root install_windows::'
+      - run: 'cargo test --locked --package codeint --test integration -- check::repository_root install_windows::'
 
   packaging:
     name: packaging
