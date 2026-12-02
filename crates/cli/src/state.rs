@@ -58,11 +58,7 @@ pub(crate) fn check(
         });
     }
     let repository = Repository::discover(folder)?;
-    let Sides {
-        merge_base,
-        head,
-        head_commit,
-    } = sides(
+    let revisions = sides(
         &repository,
         &Refs {
             base: base_ref,
@@ -70,22 +66,38 @@ pub(crate) fn check(
         },
     )?;
 
+    compare_revisions(&repository, base_ref, revisions, rename_threshold)
+}
+
+fn compare_revisions(
+    repository: &Repository,
+    base_ref: &str,
+    revisions: Sides,
+    rename_threshold: u8,
+) -> Result<StateCheckReport, StateCheckError> {
+    let Sides {
+        merge_base,
+        head,
+        head_commit,
+    } = revisions;
     let base_snapshot = repository.commit(merge_base)?;
     let mut base_state =
         load_revision_state(RevisionSource::Commit(&base_snapshot), "base commit")?;
-    let head_state = load_head_state(&repository, head_commit)?;
+    let head_state = load_head_state(repository, head_commit)?;
 
     let renames = detect_baseline_renames(
-        &repository,
+        repository,
         &base_snapshot,
         head_state.snapshot.as_ref(),
         base_state.baseline.is_some() && head_state.baseline.is_some(),
         rename_threshold,
     )?;
 
-    if let (Some(base), Some(head)) = (&mut base_state.baseline, &head_state.baseline) {
-        verify_clone_anchor_upgrades(&base_snapshot, base, head)?;
-    }
+    verify_clone_anchor_upgrades(
+        &base_snapshot,
+        base_state.baseline.as_mut(),
+        head_state.baseline.as_ref(),
+    )?;
     let comparison = compare_state(
         &base_state.ratchet_path,
         base_state.ratchet.as_ref(),
@@ -109,9 +121,12 @@ pub(crate) fn check(
 
 fn verify_clone_anchor_upgrades(
     base_snapshot: &Snapshot,
-    base: &mut Baseline,
-    head: &Baseline,
+    base: Option<&mut Baseline>,
+    head: Option<&Baseline>,
 ) -> Result<(), StateCheckError> {
+    let (Some(base), Some(head)) = (base, head) else {
+        return Ok(());
+    };
     let metric = Metric::Duplication.key();
     let upgraded_sets: Vec<SourceSet> = base
         .source_sets
