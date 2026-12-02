@@ -34,7 +34,7 @@ pub use sha256::{format_hex as sha256_hex, sha256};
 pub use wasm::WasmLanguagePlugin;
 pub use wasm_metric::{WasmMetricPlugin, validate_metric_key, validate_metric_version};
 
-pub const PLUGIN_INTERFACE_VERSION: &str = "0.5.0";
+pub const PLUGIN_INTERFACE_VERSION: &str = "0.6.0";
 
 #[derive(Debug, thiserror::Error)]
 pub enum PluginHostError {

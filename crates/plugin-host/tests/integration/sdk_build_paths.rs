@@ -19,7 +19,7 @@ fn componentize_std_core_module(core_module_file: &str, component_file: &str) ->
     let component_bytes = wit_component::ComponentEncoder::default()
         .validate(true)
         .module(&core_bytes)
-        .expect("std core module carries codeint:plugin@0.5.0 component metadata")
+        .expect("std core module carries codeint:plugin@0.6.0 component metadata")
         .encode()
         .expect("encode std core module as a component without a WASI adapter");
     let component_path = core_path.with_file_name(component_file);
@@ -110,7 +110,7 @@ fn sdk_std_unknown_unknown_plugins_load_and_match_no_std_wasip2_results() {
         PluginKind::Language,
         &std_language_bytes,
     )
-    .expect("std language component exports codeint:plugin/language@0.5.0");
+    .expect("std language component exports codeint:plugin/language@0.6.0");
     let std_metric_bytes = std::fs::read(&std_metric_path).expect("read std metric");
     verify_plugin_component(
         "long-functions-std",
@@ -118,7 +118,7 @@ fn sdk_std_unknown_unknown_plugins_load_and_match_no_std_wasip2_results() {
         PluginKind::Metric,
         &std_metric_bytes,
     )
-    .expect("std metric component exports codeint:plugin/metric@0.5.0");
+    .expect("std metric component exports codeint:plugin/metric@0.6.0");
 
     let host_config = shared_host_config();
     let no_std_language = load_language_plugin(

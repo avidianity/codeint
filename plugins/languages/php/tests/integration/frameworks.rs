@@ -58,6 +58,7 @@ fn resolve_single_import(
     let (repo_files, manifest_list) = build_inputs(raw_files, raw_manifests);
     let request = vec![ImportRequest {
         importer: importer.to_owned(),
+        kind: codeint_model::language::ImportKind::Unknown,
         specifier: specifier.to_owned(),
     }];
     let profiles = vec![codeint_model::PackageFrameworkProfiles {

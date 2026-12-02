@@ -43,6 +43,7 @@ fn resolve_single_import(
     let files = paths(raw_files);
     let request = vec![ImportRequest {
         importer: importer.to_owned(),
+        kind: codeint_model::language::ImportKind::Unknown,
         specifier: specifier.to_owned(),
     }];
     let profiles = vec![codeint_model::PackageFrameworkProfiles {

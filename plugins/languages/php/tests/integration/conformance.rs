@@ -101,7 +101,7 @@ fn php_imports_and_crlf_normalization() {
         lower_php("app/Services/Svc.php", &lf.replace('\n', "\r\n")).expect("crlf")
     );
     assert_eq!(
-        model.runtime_imports,
+        model.runtime_import_specifiers().collect::<Vec<_>>(),
         ["use:App\\Models\\Order", "use:App\\Models\\User"]
     );
     let import_lines_ok = model
@@ -187,6 +187,7 @@ fn resolve_single_manifest_php(
         .iter()
         .map(|spec| ImportRequest {
             importer: importer.to_owned(),
+            kind: codeint_model::language::ImportKind::Unknown,
             specifier: (*spec).to_owned(),
         })
         .collect();
@@ -358,7 +359,8 @@ final class InvoiceService {
                 .iter()
                 .map(|specifier| ImportRequest {
                     importer: importer.to_owned(),
-                    specifier: specifier.clone(),
+                    kind: codeint_model::language::ImportKind::Unknown,
+                    specifier: specifier.specifier.clone(),
                 })
                 .collect(),
             &[],
@@ -367,7 +369,7 @@ final class InvoiceService {
     let by_spec: std::collections::BTreeMap<&str, Resolution> = lowered
         .runtime_imports
         .iter()
-        .map(String::as_str)
+        .map(|edge| edge.specifier.as_str())
         .zip(resolved)
         .collect();
     assert_eq!(

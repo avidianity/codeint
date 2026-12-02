@@ -32,6 +32,7 @@ fn classifies_stdlib_and_normalizes_third_party_modules() {
         .into_iter()
         .map(|spec| ImportRequest {
             importer: "src/app.py".into(),
+            kind: codeint_model::language::ImportKind::Unknown,
             specifier: spec.into(),
         })
         .collect::<Vec<_>>();
@@ -62,6 +63,7 @@ fn single_pass_resolve_imports_isolates_heterogeneous_monorepo_profiles() {
     let reqs =
         ["packages/web/blog/views.py", "packages/cli/main.py"].map(|importer| ImportRequest {
             importer: importer.into(),
+            kind: codeint_model::language::ImportKind::Unknown,
             specifier: "blog.models".into(),
         });
     let profiles = [PackageFrameworkProfiles {

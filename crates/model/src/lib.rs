@@ -15,6 +15,23 @@ mod tests;
 mod tooling;
 mod workspace;
 
+impl FileModel {
+    pub fn runtime_import_specifiers(&self) -> impl Iterator<Item = &str> {
+        self.runtime_imports
+            .iter()
+            .map(|edge| edge.specifier.as_str())
+    }
+}
+
+impl From<String> for language::ImportEdge {
+    fn from(specifier: String) -> Self {
+        Self {
+            specifier,
+            kind: language::ImportKind::Unknown,
+        }
+    }
+}
+
 mod bindings {
     wit_bindgen::generate!({
         world: "language-plugin",

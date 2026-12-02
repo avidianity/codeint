@@ -1087,13 +1087,19 @@ fn an_empty_file_has_no_tokens() {
 
 fn runtime_imports(path: &str, text: &str) -> Vec<String> {
     match lower(path, text) {
-        Ok(model) => model.runtime_imports,
+        Ok(model) => model
+            .runtime_imports
+            .into_iter()
+            .map(|edge| edge.specifier)
+            .collect(),
         Err(error) => panic!("{path} did not lower: {error}"),
     }
 }
 
 #[test]
 fn every_runtime_import_form_is_reported_in_source_order() {
+    use codeint_model::language::ImportKind::{Import, Require};
+
     let text = concat!(
         "import './side-effect';\n",
         "import main from './default';\n",
@@ -1109,19 +1115,25 @@ fn every_runtime_import_form_is_reported_in_source_order() {
         "}\n",
     );
 
+    let model = lower("src/forms.ts", text).expect("lower import forms");
+    let imports: Vec<_> = model
+        .runtime_imports
+        .iter()
+        .map(|edge| (edge.specifier.as_str(), edge.kind))
+        .collect();
     assert_eq!(
-        runtime_imports("src/forms.ts", text),
+        imports,
         [
-            "./side-effect",
-            "./default",
-            "./namespace",
-            "./mixed",
-            "./everything",
-            "./reexport",
-            "./legacy",
-            "./lazy",
-            "./templated",
-            "./required",
+            ("./side-effect", Import),
+            ("./default", Import),
+            ("./namespace", Import),
+            ("./mixed", Import),
+            ("./everything", Import),
+            ("./reexport", Import),
+            ("./legacy", Require),
+            ("./lazy", Import),
+            ("./templated", Import),
+            ("./required", Require),
         ]
     );
 }
@@ -1162,6 +1174,7 @@ fn resolve(repository_paths: &[&str], importer: &str, specifier: &str) -> Resolu
         .collect();
     let request = ImportRequest {
         importer: importer.to_owned(),
+        kind: codeint_model::language::ImportKind::Unknown,
         specifier: specifier.to_owned(),
     };
     let mut resolutions = plugin()
@@ -1265,6 +1278,7 @@ fn resolutions_come_back_one_per_request_in_request_order() {
     .iter()
     .map(|(importer, specifier)| ImportRequest {
         importer: (*importer).to_owned(),
+        kind: codeint_model::language::ImportKind::Unknown,
         specifier: (*specifier).to_owned(),
     })
     .collect();
@@ -1304,6 +1318,7 @@ fn resolve_in_project(files: &[(&str, &str)], importer: &str, specifier: &str) -
         .collect();
     let request = ImportRequest {
         importer: importer.to_owned(),
+        kind: codeint_model::language::ImportKind::Unknown,
         specifier: specifier.to_owned(),
     };
     let mut resolutions = plugin()
@@ -1975,6 +1990,7 @@ fn resolve_for(
         .iter()
         .map(|(importer, specifier)| ImportRequest {
             importer: (*importer).to_owned(),
+            kind: codeint_model::language::ImportKind::Unknown,
             specifier: (*specifier).to_owned(),
         })
         .collect();

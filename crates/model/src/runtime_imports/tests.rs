@@ -123,7 +123,10 @@ fn importer(name: &str, specifiers: &[&str]) -> SourceFile {
         path: path(name),
         model: FileModel {
             source_lines: 1,
-            runtime_imports: specifiers.iter().map(|text| (*text).to_owned()).collect(),
+            runtime_imports: specifiers
+                .iter()
+                .map(|text| (*text).to_owned().into())
+                .collect(),
             ..empty_file_model(SourceSet::Production)
         },
     }

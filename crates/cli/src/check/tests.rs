@@ -1405,7 +1405,9 @@ fn no_imports_language_plugin_never_has_import_manifest_or_entry_point_functions
 
         guest_lower!(|_path, text| {
             let mut model = lines_of(&text)?;
-            model.runtime_imports.push("./never-resolved".to_owned());
+            model
+                .runtime_imports
+                .push("./never-resolved".to_owned().into());
             model.program_start = true;
             Ok(model)
         });

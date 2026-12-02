@@ -6,6 +6,7 @@ fn resolve_in(resolver: &ProjectResolver, importer: &str, specifier: &str) -> Re
     resolver.resolve(
         &ImportRequest {
             importer: importer.to_owned(),
+            kind: codeint_model::language::ImportKind::Unknown,
             specifier: specifier.to_owned(),
         },
         &[],
@@ -263,6 +264,7 @@ fn single_pass_resolve_imports_isolates_heterogeneous_monorepo_profiles() {
         .into_iter()
         .map(|importer| ImportRequest {
             importer: importer.into(),
+            kind: codeint_model::language::ImportKind::Unknown,
             specifier: "#imports".into(),
         })
         .collect();

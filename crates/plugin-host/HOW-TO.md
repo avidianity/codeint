@@ -33,7 +33,7 @@ let ts_plugin = built_in_language_plugin("typescript-javascript");
 
 ## Resolve Framework profiles
 
-- Built-in and external Language plugins resolve package-level Framework profiles, convention entry points, framework-generated Source set paths, and framework Reference ranges through `LanguagePlugin::known_framework_profiles` and `LanguagePlugin::resolve_framework_profiles` (`codeint:plugin@0.5.0`).
+- Built-in and external Language plugins resolve package-level Framework profiles, convention entry points, framework-generated Source set paths, and framework Reference ranges through `LanguagePlugin::known_framework_profiles` and `LanguagePlugin::resolve_framework_profiles` (`codeint:plugin@0.6.0`).
 - Resolved active profile names are passed per package (`Vec<PackageFrameworkProfiles>`) into `LanguagePlugin::resolve_imports` so fallback import hints stay coupled to each package's active profiles.
 
 ## Load external plugins declared in configuration
@@ -52,7 +52,8 @@ let external = load_language_plugins(repository.root(), &configuration.plugins, 
 - `PluginSource::HttpsUrl` downloads through `curl` with `--proto =https --tlsv1.2 --proto-redir =https --max-filesize <max_download_bytes>` and a bounded streaming reader (50 MiB default via `PluginHostConfig::max_download_bytes`, overridden by `CODEINT_PLUGIN_MAX_DOWNLOAD_MB`), verifies the SHA-256 digest of the downloaded bytes before atomically renaming into `<cache_dir>/<sha256>.wasm`, and reuses a valid cached entry without network I/O.
 - Every `WasmLanguagePlugin` is instantiated with an empty `wasmtime::component::Linker` with zero host capabilities (no WASI, no filesystem, no network, no environment variables, no clocks).
   A component that imports any host interface fails to instantiate with `PluginHostError::Instantiate`.
-- Every `WasmLanguagePlugin` and `WasmMetricPlugin` validates its exported WIT interface version against `codeint:plugin@0.5.0` before instantiation; an incompatible version (such as `codeint:plugin@0.4.0`, `codeint:plugin@0.3.0`, or `codeint:plugin@0.2.0`) fails with `PluginHostError::IncompatibleContractVersion`.
+- Before instantiation, the host checks that each plugin exports the matching WIT interface at `0.6.0` or `0.5.0`.
+  An incompatible version fails with `PluginHostError::IncompatibleContractVersion`.
 - Every `WasmMetricPlugin` also validates its `version()` export at load time through `validate_metric_version`, rejecting `0` with `PluginHostError::InvalidMetricVersion`.
 - `verify_plugin_component` compiles component bytes and checks the exported WIT contract version and zero-capability sandbox requirements without instantiating or running untrusted guest code.
 - Every `WasmLanguagePlugin` and `WasmMetricPlugin` enforces `codeint_config::PluginLimits` (linear memory cap via `wasmtime::ResourceLimiter`, host lifted-size budget via `enforce_lifted_budget`, and wall-clock time limit via `wasmtime` epoch interruption).

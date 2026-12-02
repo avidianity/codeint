@@ -20,6 +20,7 @@ fn resolves_dart_builtins_and_normalizes_package_uris() {
     .into_iter()
     .map(|specifier| ImportRequest {
         importer: "lib/app.dart".into(),
+        kind: codeint_model::language::ImportKind::Unknown,
         specifier: specifier.into(),
     })
     .collect::<Vec<_>>();
@@ -39,6 +40,7 @@ fn single_pass_resolve_imports_isolates_heterogeneous_monorepo_profiles() {
     let files = ["packages/mobile/lib/app.dart", "packages/core/lib/app.dart"];
     let reqs = files.map(|importer| ImportRequest {
         importer: importer.into(),
+        kind: codeint_model::language::ImportKind::Unknown,
         specifier: "app.g.dart".into(),
     });
     let profiles = [PackageFrameworkProfiles {

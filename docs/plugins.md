@@ -7,11 +7,11 @@ This guide explains how to build, hash, declare, and test a Language plugin and 
 
 ## Versioned WIT contract
 
-codeint defines its Plugin contract in `package codeint:plugin@0.5.0`.
+codeint defines its Plugin contract in `package codeint:plugin@0.6.0`.
 Two WIT files hold the contract:
 
-- [wit/language.wit](../wit/language.wit) defines `codeint:plugin/language@0.5.0` and the `language-plugin` world.
-- [wit/metric.wit](../wit/metric.wit) defines `codeint:plugin/metric@0.5.0` and the `metric-plugin` world.
+- [wit/language.wit](../wit/language.wit) defines `codeint:plugin/language@0.6.0` and the `language-plugin` world.
+- [wit/metric.wit](../wit/metric.wit) defines `codeint:plugin/metric@0.6.0` and the `metric-plugin` world.
 
 The `metric` interface reuses `file-model` and `resolution` from `language`.
 A Language plugin exports `language` and lowers source files into the Code model.
@@ -60,7 +60,7 @@ rustup target add wasm32-wasip2
 - A freeing global allocator (`dlmalloc::GlobalDlmalloc`) so each fresh per-call `Store` instantiated from pre-compiled `InstancePre` stays within codeint's 64 MiB default cap.
 - A `#[panic_handler]` that traps cleanly via `wasm32::unreachable`.
 - The `cabi_realloc` export and C memory intrinsics (`memcmp`, `memcpy`, `memmove`, `memset`) that `wasm32-wasip2` `no_std` targets omit.
-- Bundled `codeint:plugin@0.5.0` WIT bindings behind safe `LanguagePlugin` and `MetricPlugin` traits, plus `export_language_plugin!` and `export_metric_plugin!` macros.
+- Bundled `codeint:plugin@0.6.0` WIT bindings behind safe `LanguagePlugin` and `MetricPlugin` traits, plus `export_language_plugin!` and `export_metric_plugin!` macros.
 
 Your Plugin crate needs zero `unsafe` code, zero `wit-bindgen` setup, and only one `#![cfg_attr(..., no_std)]` line at the top of `src/lib.rs`, so it can keep `#![forbid(unsafe_code)]`.
 Because that attribute activates only on `wasm32-wasip2`, native `cargo test` runs on your host machine with full `std`.
@@ -181,7 +181,7 @@ codeint_plugin_sdk::export_language_plugin!(SampleMiniPlugin);
 
 ### Trait methods and SDK defaults
 
-`LanguagePlugin` maps one-to-one onto all sixteen functions of `codeint:plugin/language@0.5.0`.
+`LanguagePlugin` maps one-to-one onto all sixteen functions of `codeint:plugin/language@0.6.0`.
 Only `extensions` and `lower` are required; the other fourteen methods have safe defaults so a minimal Language plugin fits in a few dozen lines.
 
 | Function | SDK default | Responsibility |
@@ -301,7 +301,7 @@ codeint_plugin_sdk::export_metric_plugin!(SampleLongFunctionsPlugin);
 
 ### Trait methods and host validation
 
-`MetricPlugin` maps one-to-one onto all five functions of `codeint:plugin/metric@0.5.0`.
+`MetricPlugin` maps one-to-one onto all five functions of `codeint:plugin/metric@0.6.0`.
 `version()` defaults to `1`; override it whenever your Metric's calculation rules change.
 
 | Function | SDK default | Responsibility |
@@ -567,8 +567,8 @@ codeint plugin test target/wasm32-wasip2/release/my_metric.wasm --kind metric --
 Each failed check prints its rule and a fix hint.
 The runner reports these rules:
 
-- Language plugin: a valid WebAssembly component with zero WASI imports, an exact `codeint:plugin@0.5.0` match, valid extensions, valid dialect names from `known-dialects`, valid Flagged line rule names from `flagged-line-rules`, Hazard rules and Framework profiles that are consistent and resolve under every selection (disabled, auto, exclude, and only, each with every known profile, with each profile alone, and, for three or more profiles, with the first two) for the root package and a member package, sent the real package files and only the manifests `manifest-paths` chose, each with the content of the probe file it names, for the packages of the workspace that `analyze-manifests` reports and for a fixed member package, as `codeint check` sends them, with entry points and generated paths that are repository files (skipped when the plugin lists no Framework profiles), a deterministic and stateless `lower` (including each known dialect) with 1-based line bounds, sorted functions and tokens, valid diagnostics, and listed Hazard rules, consistent `has-scope-analysis` and `analyze-scope` answers (skipped when `has-scope-analysis` is false), valid, current-version answers from `reference-ranges`, and, when `has-imports` is true, valid answers from `manifest-paths`, `analyze-manifests`, `resolve-imports` (with per-package active Framework profiles), and `entry-points` (skipped when `has-imports` is false), and an `end-to-end` run of the real `codeint check` measurement pipeline on a probe repository that holds the probe files and the manifests `manifest-paths` chose, with no Framework profile configured and once with `framework_profiles` set to each known profile.
-- Metric plugin: a valid WebAssembly component with zero WASI imports, an exact `codeint:plugin@0.5.0` match, a valid Metric key that collides with no built-in Metric or reserved report key, a Metric version of 1 or higher, a non-empty name and description, a deterministic and stateless `measure` that returns a ratio from 0 to 1, finite non-negative numbers, and Findings with non-empty ids, 1-based lines, and repository-relative paths, and an `end-to-end` run of the real `codeint check` pipeline with the Metric plugin configured on a small TypeScript probe repository.
+- Language plugin: a valid WebAssembly component with zero WASI imports, a supported WIT interface version, valid extensions, valid dialect names from `known-dialects`, valid Flagged line rule names from `flagged-line-rules`, Hazard rules and Framework profiles that are consistent and resolve under every selection (disabled, auto, exclude, and only, each with every known profile, with each profile alone, and, for three or more profiles, with the first two) for the root package and a member package, sent the real package files and only the manifests `manifest-paths` chose, each with the content of the probe file it names, for the packages of the workspace that `analyze-manifests` reports and for a fixed member package, as `codeint check` sends them, with entry points and generated paths that are repository files (skipped when the plugin lists no Framework profiles), a deterministic and stateless `lower` (including each known dialect) with 1-based line bounds, sorted functions and tokens, valid diagnostics, and listed Hazard rules, consistent `has-scope-analysis` and `analyze-scope` answers (skipped when `has-scope-analysis` is false), valid, current-version answers from `reference-ranges`, and, when `has-imports` is true, valid answers from `manifest-paths`, `analyze-manifests`, `resolve-imports` (with per-package active Framework profiles), and `entry-points` (skipped when `has-imports` is false), and an `end-to-end` run of the real `codeint check` measurement pipeline on a probe repository that holds the probe files and the manifests `manifest-paths` chose, with no Framework profile configured and once with `framework_profiles` set to each known profile.
+- Metric plugin: a valid WebAssembly component with zero WASI imports, a supported WIT interface version, a valid Metric key that collides with no built-in Metric or reserved report key, a Metric version of 1 or higher, a non-empty name and description, a deterministic and stateless `measure` that returns a ratio from 0 to 1, finite non-negative numbers, and Findings with non-empty ids, 1-based lines, and repository-relative paths, and an `end-to-end` run of the real `codeint check` pipeline with the Metric plugin configured on a small TypeScript probe repository.
 - Both kinds: peak memory and call time within `--plugin-memory-mb` and `--plugin-timeout-ms`.
 
 The `end-to-end` check writes the probe repository to a temporary folder, runs `git init` there through the Git library, writes a `codeint.json` that declares only your Plugin, and calls `codeint check` in the same process.
@@ -610,10 +610,10 @@ cargo test --locked -p codeint --test integration plugins::
 The WIT package declaration carries a Semantic Versioning number:
 
 ```wit
-package codeint:plugin@0.5.0;
+package codeint:plugin@0.6.0;
 ```
 
-This version identifies the exported interfaces `codeint:plugin/language@0.5.0` and `codeint:plugin/metric@0.5.0` in the compiled WebAssembly component.
+This version identifies the exported interfaces `codeint:plugin/language@0.6.0` and `codeint:plugin/metric@0.6.0` in the compiled WebAssembly component.
 
 ### Compatibility rules
 
@@ -625,23 +625,22 @@ This version identifies the exported interfaces `codeint:plugin/language@0.5.0` 
 
 ### Host compatibility
 
-`wasmtime::component::bindgen!` binds the codeint host to the exact WIT interface version compiled into the binary.
-At load time, wasmtime checks that the component's exported interface name and version match what the host expects.
+codeint loads Language and Metric plugins built against `codeint:plugin@0.6.0` or `codeint:plugin@0.5.0`.
+When a component exports both versions, codeint uses `0.6.0`.
+A Plugin that exports only an unsupported version fails at load time with exit code 2.
+The error names the plugin, its exported interface, and the current interface version.
 
-- A Plugin built against an incompatible WIT version (such as `codeint:plugin@0.4.0`, `codeint:plugin@0.3.0`, or `codeint:plugin@0.2.0`) fails at load time with exit code 2, naming the plugin, its found interface version, the required `0.5.0` interface version, and how to rebuild it.
-- Rebuild the Plugin against the updated `codeint-plugin-sdk` or `wit/` files and update its `sha256` in the configuration file when upgrading to a breaking WIT version.
-- Never silently mutate an existing released WIT version in place; every breaking change gets a new version number.
+With `0.5.0` Language plugins, codeint records each import kind as `unknown` and sends the original specifier-only requests.
+A `0.5.0` Metric plugin receives specifier strings in each file's `runtime-imports` field.
 
-### Moving a Plugin from 0.4.0 to 0.5.0
+### Moving a Plugin from 0.5.0 to 0.6.0
 
-codeint loads only `codeint:plugin@0.5.0`.
-A Plugin built against `codeint:plugin@0.4.0` stops the run with exit code 2.
+1. Update `codeint-plugin-sdk` or your copies of [wit/language.wit](../wit/language.wit) and [wit/metric.wit](../wit/metric.wit).
+2. For Language plugins, return an `import-edge` record for each runtime import and accept `kind` in each `import-request`.
+   Use `unknown` when the language has no distinction between import and require.
+   Rust plugins can use `ImportEdge::from(specifier)` for an unknown kind.
+3. For Metric plugins, read `edge.specifier` where you previously read a specifier string from a file model.
+4. Rebuild the WebAssembly component and update its SHA-256 digest in `plugins[].sha256`.
+5. Run `codeint plugin test` and `codeint check` with the rebuilt Plugin.
 
-Move an existing external Plugin to `0.5.0`:
-
-1. Depend on `codeint-plugin-sdk` (or update your copy of [wit/language.wit](../wit/language.wit) and [wit/metric.wit](../wit/metric.wit) to `package codeint:plugin@0.5.0;`).
-2. For Language plugins: update `lower` to accept `dialect: Option<String>` and populate `is_tooling_file`, `diagnostics`, and `scope_artifact` (or use `..FileModel::empty(...)`); replace `workspace_packages` and `declared_dependencies` with `analyze_manifests`; update `resolve_imports` to accept `package_profiles: Vec<PackageFrameworkProfiles>`; and implement `known_dialects`, `flagged_line_rules`, `has_scope_analysis`, and `analyze_scope` if needed (`codeint-plugin-sdk` defaults all four to empty or `false`).
-3. For Metric plugins: rebuild against `codeint:plugin@0.5.0` so `file-model` carries the new fields.
-4. Rebuild the WebAssembly component for `wasm32-wasip2` (or `wasm32-unknown-unknown` plus `wasm-tools component new`) so it exports `codeint:plugin/language@0.5.0` or `codeint:plugin/metric@0.5.0` with zero WASI imports.
-5. Compute the SHA-256 digest of the rebuilt `.wasm` file and update `plugins[].sha256` in your codeint configuration.
-6. Run `codeint plugin test` and `codeint check` (and the Seam 2 conformance suite for Language plugins) to confirm the rebuilt Plugin loads.
+The [0.5.0 migration](adr/0036-plugin-contract-0-5-0.md) lists the additional changes for plugins upgrading from `0.4.0` or earlier.

@@ -37,7 +37,11 @@ fn lower_file(path: &str, text: &str) -> Result<FileModel, LowerError> {
     let tokens = build_duplication_tokens(&scanned.tokens, &scanned_imports.marked_indices);
     let source_set = source_set::classify(path, &scanned.header_line_comments);
     Ok(FileModel {
-        runtime_imports: scanned_imports.specifiers,
+        runtime_imports: scanned_imports
+            .specifiers
+            .into_iter()
+            .map(Into::into)
+            .collect(),
         flagged_lines,
         tokens,
         functions: extracted.functions,

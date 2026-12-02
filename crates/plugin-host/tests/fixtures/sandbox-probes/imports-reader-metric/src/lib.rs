@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 
 wit_bindgen::generate!({
     world: "metric-plugin",
-    path: "../../../../../../wit",
+    path: "../../../../wit-legacy",
 });
 
 use self::codeint::plugin::language::Resolution;

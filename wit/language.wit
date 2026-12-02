@@ -1,6 +1,6 @@
 /// The Plugin interface of codeint.
 /// A change that breaks a Plugin built against this version needs a new version.
-package codeint:plugin@0.5.0;
+package codeint:plugin@0.6.0;
 
 /// The interface a Language plugin exports: the file extensions it reads, and the Code model of each such file.
 interface language {
@@ -99,6 +99,19 @@ interface language {
         message: string,
     }
 
+    /// The runtime loading operation used by an import.
+    enum import-kind {
+        unknown,
+        %import,
+        require,
+    }
+
+    /// One import that runs when the source file runs.
+    record import-edge {
+        specifier: string,
+        kind: import-kind,
+    }
+
     /// The Code model of one source file.
     record file-model {
         /// The Source set of the file, chosen by the rules of the Language plugin.
@@ -114,9 +127,9 @@ interface language {
         /// Each Hazard line with the rule it matched; a line that matches two rules appears once per rule.
         /// Empty when `has-hazard-rules` returns false.
         hazard-lines: list<hazard-line>,
-        /// The module specifiers of the imports that run when the file runs, in source order, such as `./greet`.
+        /// The imports that run when the file runs, in source order, such as `./greet`.
         /// Type-only imports are left out.
-        runtime-imports: list<string>,
+        runtime-imports: list<import-edge>,
         /// Whether the file starts a program as shown by its source text, such as a Go `package main` file.
         /// False unless the Language plugin sets it.
         program-start: bool,
@@ -130,12 +143,14 @@ interface language {
         scope-artifact: option<list<u8>>,
     }
 
-    /// One runtime import to resolve: the file that imports, and the specifier it names.
+    /// One runtime import to resolve.
     record import-request {
         /// The importing file, relative to the repository root, with forward slashes.
         importer: string,
         /// The module specifier exactly as the file writes it.
         specifier: string,
+        /// The runtime loading operation used by the import.
+        kind: import-kind,
     }
 
     /// Where a runtime import leads.

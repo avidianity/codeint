@@ -99,7 +99,7 @@ fn language_plugin_trait_provides_safe_sensible_defaults() {
 
 #[test]
 fn metric_plugin_trait_defaults_version_to_one_and_builds_measurements() {
-    assert_eq!(PLUGIN_INTERFACE_VERSION, "0.5.0");
+    assert_eq!(PLUGIN_INTERFACE_VERSION, "0.6.0");
     assert_eq!(MinimalMetric::key(), "tiny_metric");
     assert_eq!(MinimalMetric::name(), "Tiny metric");
     assert_eq!(MinimalMetric::version(), 1);

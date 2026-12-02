@@ -96,7 +96,7 @@ fn python_imports_type_checking_resolution_and_workspaces() {
         .lower(&RepoPath::new("src/demo/main.py").unwrap(), &src, None)
         .unwrap();
     assert_eq!(
-        model.runtime_imports,
+        model.runtime_import_specifiers().collect::<Vec<_>>(),
         [".helpers", "demo.utils", "os", "typing"]
     );
     assert!(
@@ -127,22 +127,27 @@ fn python_imports_type_checking_resolution_and_workspaces() {
             vec![
                 ImportRequest {
                     importer: "src/demo/main.py".into(),
+                    kind: codeint_model::language::ImportKind::Unknown,
                     specifier: ".helpers".into(),
                 },
                 ImportRequest {
                     importer: "src/demo/main.py".into(),
+                    kind: codeint_model::language::ImportKind::Unknown,
                     specifier: "demo.utils".into(),
                 },
                 ImportRequest {
                     importer: "src/demo/main.py".into(),
+                    kind: codeint_model::language::ImportKind::Unknown,
                     specifier: "os".into(),
                 },
                 ImportRequest {
                     importer: "src/demo/main.py".into(),
+                    kind: codeint_model::language::ImportKind::Unknown,
                     specifier: ".Flask".into(),
                 },
                 ImportRequest {
                     importer: "src/demo/main.py".into(),
+                    kind: codeint_model::language::ImportKind::Unknown,
                     specifier: "..missing".into(),
                 },
             ],
@@ -312,7 +317,8 @@ def fetch(cfg: Mapping[str, str]) -> str:
         .iter()
         .map(|spec| ImportRequest {
             importer: client_path.into(),
-            specifier: spec.clone(),
+            kind: codeint_model::language::ImportKind::Unknown,
+            specifier: spec.specifier.clone(),
         })
         .collect();
     let resolutions = Python
@@ -332,7 +338,7 @@ def fetch(cfg: Mapping[str, str]) -> str:
     for ((spec, actual), (want_spec, want_res)) in
         model.runtime_imports.iter().zip(resolutions).zip(expected)
     {
-        assert_eq!((spec.as_str(), actual), (want_spec, want_res));
+        assert_eq!((spec.specifier.as_str(), actual), (want_spec, want_res));
     }
 
     let deps = Python
@@ -482,7 +488,10 @@ fn relative_symbol_imports_fall_back_to_package_init_without_hiding_missing_subm
     let lowered = Python
         .lower(&RepoPath::new("src/flask/cli.py").unwrap(), cli_src, None)
         .unwrap();
-    assert_eq!(lowered.runtime_imports, [".", ".Flask"]);
+    assert_eq!(
+        lowered.runtime_import_specifiers().collect::<Vec<_>>(),
+        [".", ".Flask"]
+    );
 
     let repo: Vec<RepoPath> = [
         "pyproject.toml",
@@ -510,6 +519,7 @@ fn relative_symbol_imports_fall_back_to_package_init_without_hiding_missing_subm
     .into_iter()
     .map(|(importer, specifier)| ImportRequest {
         importer: importer.to_owned(),
+        kind: codeint_model::language::ImportKind::Unknown,
         specifier: specifier.to_owned(),
     })
     .collect();

@@ -72,7 +72,10 @@ fn find_empty_statements(program: &Program<'_>, _code: &str) -> Vec<Span> {
   It finds the workspace packages with `src/workspaces.rs`, the same rule that splits the report by package.
   A non-root package outside the declared workspaces (including subfolder packages in a repository without workspaces) is not linked, because npm, Yarn, and Bun do not install it in `node_modules`.
   Two packages with the same name are both left unlinked.
-- The primary `exports` conditions are `bun`, `import`, `require`, `node`, and `default`, so runtime entry points precede declaration-only `types` targets.
+- The primary `exports` conditions include `bun`, `node`, and `default`.
+  Static imports, dynamic imports, and re-exports enable `import`.
+  A literal `require()` or TypeScript `import x = require()` enables `require`.
+  Requests with an unknown import kind enable both.
   When primary resolution fails on a non-relative specifier, `src/resolution.rs` retries with `types` included.
   It accepts that fallback only when the resolved file is not a TypeScript declaration file (`.d.ts`, `.d.mts`, `.d.cts`, or `.d.*.ts`).
 - `bun`, `bun:*`, `node:*`, `cloudflare:*`, and `deno:*` specifiers are always `Builtin` runtime modules, and `npm:` / `jsr:` specifiers strip their registry prefix and optional `@version` before normalizing the external package name.

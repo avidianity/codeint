@@ -63,7 +63,10 @@ fn lower_rust(path: &str, text: &str) -> Result<FileModel, codeint_model::LowerE
         tokens: tokens(text, &parsed, &excluded_lines, exclude_cfg_test)
             .map_err(codeint_model::LowerError::from)?,
         flagged_lines: rules::flag(&parsed, &code_lines, exclude_cfg_test),
-        runtime_imports: runtime_import_specifiers(&parsed, exclude_cfg_test),
+        runtime_imports: runtime_import_specifiers(&parsed, exclude_cfg_test)
+            .into_iter()
+            .map(Into::into)
+            .collect(),
         ..codeint_model::empty_file_model(source_set)
     })
 }

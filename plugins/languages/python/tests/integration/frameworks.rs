@@ -49,6 +49,7 @@ fn assert_import_fallback(case: &ImportCase<'_>) {
     let req = || {
         vec![ImportRequest {
             importer: case.importer.into(),
+            kind: codeint_model::language::ImportKind::Unknown,
             specifier: case.specifier.into(),
         }]
     };

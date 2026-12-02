@@ -141,6 +141,7 @@ fn assert_import_conformance(
         .iter()
         .map(|(importer, specifier)| ImportRequest {
             importer: (*importer).to_owned(),
+            kind: codeint_model::language::ImportKind::Unknown,
             specifier: (*specifier).to_owned(),
         })
         .collect();

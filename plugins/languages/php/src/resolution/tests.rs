@@ -80,6 +80,7 @@ fn normalizes_composer_namespaces_and_vendor_requires() {
     .into_iter()
     .map(|spec| ImportRequest {
         importer: "src/index.php".into(),
+        kind: codeint_model::language::ImportKind::Unknown,
         specifier: spec.into(),
     })
     .collect::<Vec<_>>();
@@ -114,6 +115,7 @@ fn single_pass_resolve_imports_isolates_heterogeneous_monorepo_profiles() {
     });
     let reqs = [files[1], files[3]].map(|importer| ImportRequest {
         importer: importer.into(),
+        kind: codeint_model::language::ImportKind::Unknown,
         specifier: "use:App\\Models\\User".into(),
     });
     let profiles = [PackageFrameworkProfiles {
@@ -154,6 +156,7 @@ fn psr4_collision_resolves_declared_composer_subpackages_and_globals_are_never_e
             &manifests,
             &[ImportRequest {
                 importer: "src/Client.php".into(),
+                kind: codeint_model::language::ImportKind::Unknown,
                 specifier: spec.into(),
             }],
         )
