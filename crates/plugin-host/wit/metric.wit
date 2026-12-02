@@ -16,7 +16,7 @@ interface metric {
     record runtime-import {
         /// The importing file, relative to the repository root, with forward slashes.
         importer: string,
-        /// The module specifier exactly as written in the importing file.
+        /// The module specifier supplied by the Language plugin, which may be normalized.
         specifier: string,
         /// Where the runtime import leads.
         resolution: resolution,

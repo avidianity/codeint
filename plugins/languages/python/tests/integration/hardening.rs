@@ -189,7 +189,13 @@ def f():
     let model = lower(src);
     assert_eq!(
         model.runtime_import_specifiers().collect::<Vec<_>>(),
-        ["..first", "..second", "json", "msvcrt", "pkg.sub"]
+        [
+            "..first",
+            "..second",
+            "from pkg.sub import alpha,beta",
+            "json",
+            "msvcrt",
+        ]
     );
     assert!(
         model

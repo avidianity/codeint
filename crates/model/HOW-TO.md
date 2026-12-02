@@ -213,9 +213,10 @@ impl LanguagePlugin for Plain {
   A `HazardLine` never holds source text.
   A line that matches two rules appears once per rule.
   Return an empty list when `has_hazard_rules` returns `false`; six of the eight built-in Language plugins always return an empty list (`sql` and `shell` declare Hazard line rules).
-- `runtime_imports` lists the specifier and import kind of each runtime import, in source order.
+- `runtime_imports` lists the specifier and import kind of each runtime import.
   Leave out type-only imports.
   Use `ImportKind::Unknown` for languages without import and require forms.
+  The Language plugin can normalize specifiers and group imported names from the same module.
 - `program_start` is `false` unless the source text marks the file as a program start, such as a Go `package main` file.
   Seven of the eight built-in Language plugins always set `program_start` to `false` (`go` sets it for `package main` files).
 - `is_tooling_file` is `false` unless the Language plugin classifies the file as a language-specific Tooling file, such as a config or build script.
