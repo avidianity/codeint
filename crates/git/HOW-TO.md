@@ -130,12 +130,13 @@ let measurement = match cache.read(merge_base, &settings) {
 - Take the folder from the `result_cache` field of `Command::Diff` or `Command::Trend`; `None` means codeint runs without a cache.
 - `settings` is any `Serialize` value that holds everything, other than the commit, that changes the result: the codeint version, each Plugin and its version, and the effective `Configuration`.
   A different value names a different entry.
-- An entry is a JSON file named `{commit}-{SHA-1 of the settings}.json` that also stores the commit and the settings text; `read` returns the result only when both match.
+- An entry is a JSON file named `codeint-result-{commit}-{SHA-1 of the settings}.json` that also stores the commit and the settings text.
+  `read` returns the result only when both match.
 - `read` returns `None` for a missing, unreadable, or unparsable entry, so the caller measures again and `write` replaces it.
   A cache hit refreshes the entry's modification time.
 - `write` writes a temporary file in the same folder and renames it over the entry.
   A reader never sees a partial entry, and racing runs leave one whole entry.
-  After writing, `write` prunes entries untouched for more than 30 days.
-  When more than 5,000 entries remain, it evicts the oldest-touched entries.
+  After writing, `write` applies the [result cache pruning policy](../../docs/reference.md#result-cache).
+  Unprefixed legacy entries remain readable and are never pruned because other tools can use the same names.
 - A `write` failure must not fail the run: report it on standard error and continue.
 - The result type must read back exactly what it wrote; floating-point numbers round-trip because the git crate enables the `float_roundtrip` feature of serde_json.
