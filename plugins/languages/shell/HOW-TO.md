@@ -58,4 +58,4 @@ let model = plugin.lower(&path, source, None)?;
 ## Reference ranges
 
 - `reference_ranges` returns the 10th to 90th percentile bands from the stratified 100-repository Shell panel under [ADR 0035](../../../docs/adr/0035-stratified-100-repository-reference-panels.md).
-- Its source label is `codeint stratified panel of 100 Shell repositories, ADR 0035, eval/panels.json, 2026-11-29, codeint 0.9.0`.
+- Its source label is `codeint stratified panel of 100 Shell repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618`.

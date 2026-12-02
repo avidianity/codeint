@@ -47,7 +47,7 @@ Measured across stratified panels of up to 100 current public repositories per b
 | SQL | 0.0% to 91.8% | 0.0% to 90.2% | 0.0% to 90.9% | 0.0% to 0.0% | N/A | [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) |
 | Shell | 36.4% to 93.0% | 21.8% to 82.8% | 0.3% to 71.3% | 0.0% to 3.1% | N/A | [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) |
 
-Measured on `2026-11-29` with `codeint 0.9.0` on `eval/panels.json` (Erosion v1, Cognitive complexity v1, Duplication v2, Verbosity v2, Import cycles v1) and carried forward under [ADR 0043](../adr/0043-metric-versions-after-parser-fixes.md) (Erosion v2, Cognitive complexity v2, Duplication v3, Verbosity v3, Import cycles v1).
+Measured on `2026-12-02` at commit `9e3f53053618` on `eval/panels.json` (Erosion v2, Cognitive complexity v2, Duplication v3, Verbosity v4, Import cycles v2).
 
 To add another language as an external WebAssembly plugin, see [docs/plugins.md](../plugins.md).
 

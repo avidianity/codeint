@@ -1,8 +1,8 @@
 # codeint Evaluation
 
 Result: PASS.
-Corpus measured on 2026-11-29.
-Binary: `codeint 0.9.0`.
+Corpus measured on 2026-12-02.
+Binary: `codeint 0.10.3` (commit `9e3f53053618`).
 Manifest: `eval/panels.json` (927 panel entries across 918 unique repositories).
 CI corpus workflow `.github/workflows/corpus-eval.yml` validates the separate 40-repository `eval/corpus.json` manifest (5 per built-in Language plugin) and does not run `eval/panels.json`.
 
@@ -18,7 +18,7 @@ CI corpus workflow `.github/workflows/corpus-eval.yml` validates the separate 40
 
 Each Reference range is the 10th to 90th percentile (linear interpolation) of the Production Source set ratios across the panel.
 The standard deviation is the population standard deviation.
-Calibration provenance: measured on 2026-11-29 with `codeint 0.9.0` on `eval/panels.json` (Erosion v1, Cognitive complexity v1, Verbosity v2, Duplication v2, Import cycles v1).
+Calibration provenance: measured on 2026-12-02 with `codeint 0.10.3` (commit `9e3f53053618`) on `eval/panels.json` (Erosion v2, Cognitive complexity v2, Verbosity v4, Duplication v3, Import cycles v2).
 
 ### dart
 
@@ -26,11 +26,11 @@ Calibration provenance: measured on 2026-11-29 with `codeint 0.9.0` on `eval/pan
 
 | Metric | Version | Mean | Median | Standard deviation | 10th percentile | 90th percentile | Lowest | Highest |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Erosion | 1 | 0.263 | 0.255 | 0.189 | 0.039 | 0.495 | 0.000 | 0.824 |
-| Cognitive complexity | 1 | 0.195 | 0.180 | 0.154 | 0.000 | 0.378 | 0.000 | 0.823 |
-| Verbosity | 2 | 0.004 | 0.002 | 0.006 | 0.000 | 0.011 | 0.000 | 0.033 |
-| Duplication | 2 | 0.130 | 0.102 | 0.107 | 0.027 | 0.257 | 0.000 | 0.570 |
-| Import cycles | 1 | 0.291 | 0.264 | 0.207 | 0.061 | 0.600 | 0.000 | 0.964 |
+| Erosion | 2 | 0.263 | 0.255 | 0.189 | 0.039 | 0.495 | 0.000 | 0.824 |
+| Cognitive complexity | 2 | 0.195 | 0.180 | 0.154 | 0.000 | 0.378 | 0.000 | 0.823 |
+| Verbosity | 4 | 0.004 | 0.002 | 0.006 | 0.000 | 0.011 | 0.000 | 0.033 |
+| Duplication | 3 | 0.130 | 0.102 | 0.107 | 0.027 | 0.257 | 0.000 | 0.570 |
+| Import cycles | 2 | 0.291 | 0.264 | 0.207 | 0.061 | 0.600 | 0.000 | 0.964 |
 
 ### go
 
@@ -38,11 +38,11 @@ Calibration provenance: measured on 2026-11-29 with `codeint 0.9.0` on `eval/pan
 
 | Metric | Version | Mean | Median | Standard deviation | 10th percentile | 90th percentile | Lowest | Highest |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Erosion | 1 | 0.518 | 0.520 | 0.170 | 0.304 | 0.746 | 0.149 | 0.924 |
-| Cognitive complexity | 1 | 0.473 | 0.462 | 0.136 | 0.306 | 0.671 | 0.142 | 0.826 |
-| Verbosity | 2 | 0.002 | 0.001 | 0.005 | 0.000 | 0.004 | 0.000 | 0.030 |
-| Duplication | 2 | 0.117 | 0.093 | 0.098 | 0.034 | 0.243 | 0.000 | 0.581 |
-| Import cycles | 1 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 |
+| Erosion | 2 | 0.518 | 0.520 | 0.170 | 0.304 | 0.746 | 0.149 | 0.924 |
+| Cognitive complexity | 2 | 0.473 | 0.462 | 0.136 | 0.306 | 0.671 | 0.142 | 0.826 |
+| Verbosity | 4 | 0.002 | 0.001 | 0.005 | 0.000 | 0.004 | 0.000 | 0.030 |
+| Duplication | 3 | 0.117 | 0.093 | 0.098 | 0.034 | 0.243 | 0.000 | 0.581 |
+| Import cycles | 2 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 |
 
 ### php
 
@@ -50,11 +50,11 @@ Calibration provenance: measured on 2026-11-29 with `codeint 0.9.0` on `eval/pan
 
 | Metric | Version | Mean | Median | Standard deviation | 10th percentile | 90th percentile | Lowest | Highest |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Erosion | 1 | 0.337 | 0.359 | 0.204 | 0.064 | 0.591 | 0.000 | 0.769 |
-| Cognitive complexity | 1 | 0.291 | 0.309 | 0.187 | 0.044 | 0.542 | 0.000 | 0.707 |
-| Verbosity | 2 | 0.002 | 0.000 | 0.003 | 0.000 | 0.004 | 0.000 | 0.024 |
-| Duplication | 2 | 0.116 | 0.079 | 0.099 | 0.025 | 0.209 | 0.000 | 0.676 |
-| Import cycles | 1 | 0.048 | 0.011 | 0.075 | 0.000 | 0.133 | 0.000 | 0.451 |
+| Erosion | 2 | 0.337 | 0.359 | 0.204 | 0.064 | 0.591 | 0.000 | 0.769 |
+| Cognitive complexity | 2 | 0.291 | 0.309 | 0.187 | 0.044 | 0.542 | 0.000 | 0.707 |
+| Verbosity | 4 | 0.002 | 0.000 | 0.003 | 0.000 | 0.004 | 0.000 | 0.024 |
+| Duplication | 3 | 0.116 | 0.079 | 0.099 | 0.025 | 0.209 | 0.000 | 0.676 |
+| Import cycles | 2 | 0.048 | 0.011 | 0.075 | 0.000 | 0.133 | 0.000 | 0.451 |
 
 ### python
 
@@ -62,11 +62,11 @@ Calibration provenance: measured on 2026-11-29 with `codeint 0.9.0` on `eval/pan
 
 | Metric | Version | Mean | Median | Standard deviation | 10th percentile | 90th percentile | Lowest | Highest |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Erosion | 1 | 0.497 | 0.523 | 0.184 | 0.239 | 0.717 | 0.000 | 0.918 |
-| Cognitive complexity | 1 | 0.461 | 0.480 | 0.154 | 0.249 | 0.637 | 0.000 | 0.812 |
-| Verbosity | 2 | 0.005 | 0.003 | 0.007 | 0.000 | 0.011 | 0.000 | 0.051 |
-| Duplication | 2 | 0.101 | 0.061 | 0.125 | 0.011 | 0.220 | 0.000 | 0.739 |
-| Import cycles | 1 | 0.134 | 0.053 | 0.183 | 0.000 | 0.446 | 0.000 | 0.739 |
+| Erosion | 2 | 0.497 | 0.523 | 0.184 | 0.239 | 0.717 | 0.000 | 0.918 |
+| Cognitive complexity | 2 | 0.461 | 0.480 | 0.154 | 0.249 | 0.637 | 0.000 | 0.812 |
+| Verbosity | 4 | 0.005 | 0.003 | 0.007 | 0.000 | 0.011 | 0.000 | 0.051 |
+| Duplication | 3 | 0.101 | 0.061 | 0.125 | 0.011 | 0.220 | 0.000 | 0.739 |
+| Import cycles | 2 | 0.134 | 0.053 | 0.183 | 0.000 | 0.446 | 0.000 | 0.739 |
 
 ### rust
 
@@ -74,11 +74,11 @@ Calibration provenance: measured on 2026-11-29 with `codeint 0.9.0` on `eval/pan
 
 | Metric | Version | Mean | Median | Standard deviation | 10th percentile | 90th percentile | Lowest | Highest |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Erosion | 1 | 0.506 | 0.539 | 0.178 | 0.245 | 0.704 | 0.000 | 0.815 |
-| Cognitive complexity | 1 | 0.378 | 0.379 | 0.163 | 0.176 | 0.585 | 0.000 | 0.766 |
-| Verbosity | 2 | 0.002 | 0.001 | 0.003 | 0.000 | 0.005 | 0.000 | 0.025 |
-| Duplication | 2 | 0.195 | 0.138 | 0.185 | 0.047 | 0.377 | 0.000 | 0.920 |
-| Import cycles | 1 | 0.260 | 0.221 | 0.234 | 0.000 | 0.611 | 0.000 | 0.943 |
+| Erosion | 2 | 0.506 | 0.539 | 0.178 | 0.245 | 0.704 | 0.000 | 0.815 |
+| Cognitive complexity | 2 | 0.378 | 0.379 | 0.163 | 0.176 | 0.585 | 0.000 | 0.766 |
+| Verbosity | 4 | 0.002 | 0.001 | 0.003 | 0.000 | 0.005 | 0.000 | 0.025 |
+| Duplication | 3 | 0.195 | 0.138 | 0.185 | 0.047 | 0.377 | 0.000 | 0.920 |
+| Import cycles | 2 | 0.260 | 0.221 | 0.234 | 0.000 | 0.611 | 0.000 | 0.943 |
 
 ### shell
 
@@ -86,10 +86,10 @@ Calibration provenance: measured on 2026-11-29 with `codeint 0.9.0` on `eval/pan
 
 | Metric | Version | Mean | Median | Standard deviation | 10th percentile | 90th percentile | Lowest | Highest |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Erosion | 1 | 0.677 | 0.768 | 0.237 | 0.364 | 0.930 | 0.002 | 0.993 |
-| Cognitive complexity | 1 | 0.544 | 0.615 | 0.237 | 0.218 | 0.828 | 0.002 | 0.903 |
-| Verbosity | 2 | 0.013 | 0.004 | 0.026 | 0.000 | 0.031 | 0.000 | 0.158 |
-| Duplication | 2 | 0.194 | 0.058 | 0.272 | 0.003 | 0.713 | 0.000 | 0.940 |
+| Erosion | 2 | 0.677 | 0.768 | 0.237 | 0.364 | 0.930 | 0.002 | 0.993 |
+| Cognitive complexity | 2 | 0.544 | 0.615 | 0.237 | 0.218 | 0.828 | 0.002 | 0.903 |
+| Verbosity | 4 | 0.012 | 0.003 | 0.026 | 0.000 | 0.031 | 0.000 | 0.158 |
+| Duplication | 3 | 0.194 | 0.058 | 0.272 | 0.003 | 0.713 | 0.000 | 0.940 |
 
 ### sql
 
@@ -97,10 +97,10 @@ Calibration provenance: measured on 2026-11-29 with `codeint 0.9.0` on `eval/pan
 
 | Metric | Version | Mean | Median | Standard deviation | 10th percentile | 90th percentile | Lowest | Highest |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Erosion | 1 | 0.365 | 0.264 | 0.360 | 0.000 | 0.918 | 0.000 | 0.999 |
-| Cognitive complexity | 1 | 0.427 | 0.437 | 0.359 | 0.000 | 0.902 | 0.000 | 1.000 |
-| Verbosity | 2 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.002 |
-| Duplication | 2 | 0.353 | 0.224 | 0.344 | 0.000 | 0.909 | 0.000 | 0.969 |
+| Erosion | 2 | 0.365 | 0.264 | 0.360 | 0.000 | 0.918 | 0.000 | 0.999 |
+| Cognitive complexity | 2 | 0.427 | 0.437 | 0.359 | 0.000 | 0.902 | 0.000 | 1.000 |
+| Verbosity | 4 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.002 |
+| Duplication | 3 | 0.353 | 0.224 | 0.344 | 0.000 | 0.909 | 0.000 | 0.969 |
 
 ### typescript-javascript
 
@@ -108,11 +108,11 @@ Calibration provenance: measured on 2026-11-29 with `codeint 0.9.0` on `eval/pan
 
 | Metric | Version | Mean | Median | Standard deviation | 10th percentile | 90th percentile | Lowest | Highest |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Erosion | 1 | 0.450 | 0.452 | 0.186 | 0.187 | 0.671 | 0.000 | 0.954 |
-| Cognitive complexity | 1 | 0.326 | 0.326 | 0.160 | 0.121 | 0.532 | 0.000 | 0.888 |
-| Verbosity | 2 | 0.000 | 0.000 | 0.001 | 0.000 | 0.002 | 0.000 | 0.004 |
-| Duplication | 2 | 0.130 | 0.075 | 0.173 | 0.018 | 0.252 | 0.000 | 0.845 |
-| Import cycles | 1 | 0.059 | 0.003 | 0.105 | 0.000 | 0.182 | 0.000 | 0.462 |
+| Erosion | 2 | 0.450 | 0.452 | 0.186 | 0.187 | 0.671 | 0.000 | 0.954 |
+| Cognitive complexity | 2 | 0.326 | 0.326 | 0.160 | 0.121 | 0.532 | 0.000 | 0.888 |
+| Verbosity | 4 | 0.000 | 0.000 | 0.001 | 0.000 | 0.002 | 0.000 | 0.004 |
+| Duplication | 3 | 0.130 | 0.075 | 0.173 | 0.018 | 0.252 | 0.000 | 0.845 |
+| Import cycles | 2 | 0.059 | 0.003 | 0.105 | 0.000 | 0.182 | 0.000 | 0.462 |
 
 ### typescript-javascript (react Framework profile)
 
@@ -120,11 +120,11 @@ Calibration provenance: measured on 2026-11-29 with `codeint 0.9.0` on `eval/pan
 
 | Metric | Version | Mean | Median | Standard deviation | 10th percentile | 90th percentile | Lowest | Highest |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Erosion | 1 | 0.313 | 0.291 | 0.191 | 0.054 | 0.566 | 0.000 | 0.806 |
-| Cognitive complexity | 1 | 0.221 | 0.219 | 0.149 | 0.038 | 0.399 | 0.000 | 0.667 |
-| Verbosity | 2 | 0.000 | 0.000 | 0.001 | 0.000 | 0.001 | 0.000 | 0.004 |
-| Duplication | 2 | 0.142 | 0.092 | 0.172 | 0.026 | 0.315 | 0.007 | 0.826 |
-| Import cycles | 1 | 0.058 | 0.012 | 0.098 | 0.000 | 0.202 | 0.000 | 0.422 |
+| Erosion | 2 | 0.313 | 0.291 | 0.191 | 0.054 | 0.566 | 0.000 | 0.806 |
+| Cognitive complexity | 2 | 0.221 | 0.219 | 0.149 | 0.038 | 0.399 | 0.000 | 0.667 |
+| Verbosity | 4 | 0.000 | 0.000 | 0.001 | 0.000 | 0.001 | 0.000 | 0.004 |
+| Duplication | 3 | 0.142 | 0.092 | 0.172 | 0.026 | 0.315 | 0.007 | 0.826 |
+| Import cycles | 2 | 0.058 | 0.012 | 0.098 | 0.000 | 0.202 | 0.000 | 0.422 |
 
 ### typescript-javascript (vue2 Framework profile)
 
@@ -132,11 +132,11 @@ Calibration provenance: measured on 2026-11-29 with `codeint 0.9.0` on `eval/pan
 
 | Metric | Version | Mean | Median | Standard deviation | 10th percentile | 90th percentile | Lowest | Highest |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Erosion | 1 | 0.227 | 0.197 | 0.166 | 0.025 | 0.479 | 0.000 | 0.595 |
-| Cognitive complexity | 1 | 0.199 | 0.192 | 0.140 | 0.033 | 0.406 | 0.000 | 0.511 |
-| Verbosity | 2 | 0.001 | 0.001 | 0.001 | 0.000 | 0.003 | 0.000 | 0.005 |
-| Duplication | 2 | 0.130 | 0.106 | 0.125 | 0.023 | 0.267 | 0.000 | 0.753 |
-| Import cycles | 1 | 0.042 | 0.001 | 0.074 | 0.000 | 0.128 | 0.000 | 0.306 |
+| Erosion | 2 | 0.227 | 0.197 | 0.166 | 0.025 | 0.479 | 0.000 | 0.595 |
+| Cognitive complexity | 2 | 0.199 | 0.192 | 0.140 | 0.033 | 0.406 | 0.000 | 0.511 |
+| Verbosity | 4 | 0.001 | 0.001 | 0.001 | 0.000 | 0.003 | 0.000 | 0.005 |
+| Duplication | 3 | 0.130 | 0.106 | 0.125 | 0.023 | 0.267 | 0.000 | 0.753 |
+| Import cycles | 2 | 0.042 | 0.001 | 0.074 | 0.000 | 0.128 | 0.000 | 0.306 |
 
 ### typescript-javascript (vue3 Framework profile)
 
@@ -144,11 +144,11 @@ Calibration provenance: measured on 2026-11-29 with `codeint 0.9.0` on `eval/pan
 
 | Metric | Version | Mean | Median | Standard deviation | 10th percentile | 90th percentile | Lowest | Highest |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Erosion | 1 | 0.230 | 0.203 | 0.156 | 0.042 | 0.438 | 0.000 | 0.631 |
-| Cognitive complexity | 1 | 0.146 | 0.120 | 0.105 | 0.022 | 0.297 | 0.000 | 0.392 |
-| Verbosity | 2 | 0.001 | 0.001 | 0.001 | 0.000 | 0.002 | 0.000 | 0.004 |
-| Duplication | 2 | 0.135 | 0.093 | 0.150 | 0.021 | 0.297 | 0.003 | 0.871 |
-| Import cycles | 1 | 0.110 | 0.031 | 0.159 | 0.000 | 0.325 | 0.000 | 0.676 |
+| Erosion | 2 | 0.230 | 0.203 | 0.156 | 0.042 | 0.438 | 0.000 | 0.631 |
+| Cognitive complexity | 2 | 0.146 | 0.120 | 0.105 | 0.022 | 0.297 | 0.000 | 0.392 |
+| Verbosity | 4 | 0.001 | 0.001 | 0.001 | 0.000 | 0.002 | 0.000 | 0.004 |
+| Duplication | 3 | 0.135 | 0.093 | 0.150 | 0.021 | 0.297 | 0.003 | 0.871 |
+| Import cycles | 2 | 0.110 | 0.031 | 0.159 | 0.000 | 0.325 | 0.000 | 0.676 |
 
 ## Native-parser recall and precision
 
@@ -212,935 +212,935 @@ Files the python oracle parses and codeint did not measure count as recall misse
 
 | Repository | Language | Declared bucket | Measured bucket | Production lines | Median wall time | Peak RSS | Production lines per second |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| morluto/rea | typescript-javascript | large | large | 878227 | 1.062 s | 1399.9 MiB | 827060 |
-| keystonejs/keystone | typescript-javascript | large | large | 64285 | 0.153 s | 82.1 MiB | 420917 |
-| sc-forks/solidity-coverage | typescript-javascript | small | small | 2366 | 0.019 s | 19.9 MiB | 125679 |
-| aurora-opensource/streetscape.gl | typescript-javascript | medium | medium | 15481 | 0.037 s | 25.2 MiB | 414159 |
-| gitkraken/vscode-gitlens | typescript-javascript | large | large | 455567 | 0.343 s | 442.5 MiB | 1327703 |
-| affaan-m/ECC | typescript-javascript | large | large | 109036 | 0.357 s | 318.8 MiB | 305350 |
-| deepseek-ai/deepseek-harness | typescript-javascript | large | large | 499150 | 2.223 s | 1384.9 MiB | 224527 |
-| cloudflare/computer | typescript-javascript | large | large | 60576 | 0.077 s | 120.8 MiB | 790291 |
-| swamp-club/swamp | typescript-javascript | large | large | 1672532 | 0.867 s | 1044.3 MiB | 1928157 |
-| react/react | typescript-javascript | large | large | 137633 | 0.392 s | 297.3 MiB | 351244 |
-| cloudflare/moltworker | typescript-javascript | small | small | 3988 | 0.012 s | 16.7 MiB | 343119 |
-| haydenull/logseq-plugin-agenda | typescript-javascript | medium | medium | 16684 | 0.022 s | 23.7 MiB | 759061 |
-| anomalyco/opencode | typescript-javascript | large | large | 866321 | 10.642 s | 1139.6 MiB | 81407 |
-| guopenghui/obsidian-language-learner | typescript-javascript | small | small | 5513 | 0.012 s | 16.2 MiB | 460441 |
-| vuejs/vue | typescript-javascript | medium | medium | 20865 | 0.031 s | 41.9 MiB | 667754 |
-| open-slide/open-slide | typescript-javascript | large | large | 125745 | 0.075 s | 95.9 MiB | 1672403 |
-| joBr99/nspanel-lovelace-ui | typescript-javascript | medium | medium | 40043 | 0.067 s | 97.7 MiB | 593549 |
-| n8n-io/n8n | typescript-javascript | large | large | 2038940 | 4.031 s | 2855.5 MiB | 505834 |
-| evolus/pencil | typescript-javascript | large | large | 73989 | 0.074 s | 88.8 MiB | 997245 |
-| lobehub/lobe-vidol | typescript-javascript | large | large | 79736 | 0.065 s | 63.6 MiB | 1222355 |
-| firecrawl/firecrawl | typescript-javascript | large | large | 76503 | 0.243 s | 132.0 MiB | 315422 |
-| oblador/react-native-animatable | typescript-javascript | small | small | 2053 | 0.015 s | 12.8 MiB | 134214 |
-| appandflow/react-native-ease | typescript-javascript | small | small | 5639 | 1.040 s | 178.7 MiB | 5422 |
-| DietrichGebert/ponytail | typescript-javascript | small | small | 3160 | 0.025 s | 20.6 MiB | 127197 |
-| PierreBeucher/cloudypad | typescript-javascript | medium | medium | 14291 | 0.033 s | 33.1 MiB | 429335 |
-| modem-dev/hunk | typescript-javascript | large | large | 132887 | 0.125 s | 223.0 MiB | 1066533 |
-| microsoft/vscode | typescript-javascript | large | large | 2346633 | 3.959 s | 3593.9 MiB | 592693 |
-| usekaneo/kaneo | typescript-javascript | large | large | 252983 | 0.243 s | 240.2 MiB | 1042730 |
-| blocktronics/moebius | typescript-javascript | medium | medium | 21458 | 0.026 s | 41.4 MiB | 833442 |
-| elie222/rakazo | typescript-javascript | large | large | 497908 | 0.472 s | 763.7 MiB | 1054832 |
-| clash-verge-rev/clash-verge-rev | typescript-javascript | medium | medium | 45752 | 0.061 s | 72.5 MiB | 747466 |
-| DevExpress/testcafe | typescript-javascript | medium | medium | 41378 | 0.136 s | 175.5 MiB | 303638 |
-| webdriverio/webdriverio | typescript-javascript | large | large | 105673 | 0.198 s | 199.7 MiB | 532997 |
-| anthropics/claude-code | typescript-javascript | medium | medium | 25348 | 0.163 s | 55.4 MiB | 155786 |
-| mattdelacdev/WOW | typescript-javascript | small | small | 7609 | 0.014 s | 18.6 MiB | 550245 |
-| PicGo/PicGo-Core | typescript-javascript | medium | medium | 12133 | 0.016 s | 27.3 MiB | 765676 |
-| hiteshchoudhary/apihub | typescript-javascript | medium | medium | 23655 | 0.026 s | 25.2 MiB | 897049 |
-| swimlane/ngx-graph | typescript-javascript | small | small | 7429 | 0.012 s | 19.6 MiB | 596933 |
-| iptv-org/iptv | typescript-javascript | small | small | 3762 | 0.012 s | 17.0 MiB | 324116 |
-| kody-hq/kody | typescript-javascript | large | large | 862054 | 0.884 s | 680.9 MiB | 975347 |
-| vercel/next.js | typescript-javascript | large | large | 1148860 | 22.303 s | 1901.0 MiB | 51511 |
-| sghall/resonance | typescript-javascript | small | small | 4507 | 0.009 s | 16.3 MiB | 493706 |
-| jae-jae/Camtd | typescript-javascript | medium | medium | 17893 | 0.519 s | 217.9 MiB | 34508 |
-| garrytan/gstack | typescript-javascript | large | large | 150277 | 0.363 s | 664.5 MiB | 414006 |
-| stablyai/orca | typescript-javascript | large | large | 3455327 | 4.302 s | 2439.6 MiB | 803261 |
-| reactjs/zh-hans.react.dev | typescript-javascript | medium | medium | 46030 | 0.059 s | 48.3 MiB | 777254 |
-| excalidraw/excalidraw | typescript-javascript | large | large | 129323 | 0.079 s | 95.4 MiB | 1632150 |
-| anvaka/city-roads | typescript-javascript | small | small | 2711 | 0.007 s | 13.9 MiB | 374191 |
-| LING71671/Open-ClaudeCode | typescript-javascript | large | large | 420498 | 6.460 s | 707.1 MiB | 65095 |
-| shadcn-ui/ui | typescript-javascript | large | large | 415871 | 0.475 s | 415.0 MiB | 876027 |
-| Denrox/nestjs-microservices-example | typescript-javascript | small | small | 2308 | 0.013 s | 14.5 MiB | 172823 |
-| earendil-works/pi | typescript-javascript | large | large | 338013 | 0.522 s | 568.1 MiB | 647986 |
-| nodejs/node | typescript-javascript | large | large | 354321 | 2.567 s | 1395.4 MiB | 138048 |
-| purifycss/purifycss | typescript-javascript | small | small | 2022 | 0.011 s | 14.5 MiB | 181101 |
-| seo-skills/seo-audit-skill | typescript-javascript | large | large | 59183 | 0.043 s | 53.2 MiB | 1386277 |
-| TauricResearch/TradingAgents | typescript-javascript | medium | medium | 27453 | 0.034 s | 45.9 MiB | 799144 |
-| a-ghorbani/pocketpal-ai | typescript-javascript | large | large | 100676 | 0.124 s | 164.6 MiB | 811299 |
-| Leonxlnx/taste-skill | typescript-javascript | medium | medium | 37977 | 0.057 s | 87.0 MiB | 668606 |
-| ChrisAbdo/MotionVariants | typescript-javascript | small | small | 4167 | 0.009 s | 14.4 MiB | 456045 |
-| addyosmani/agent-skills | typescript-javascript | small | small | 5321 | 0.013 s | 21.1 MiB | 403885 |
-| codebymitch/TitanBot | typescript-javascript | medium | medium | 44312 | 0.039 s | 39.0 MiB | 1134934 |
-| DataV-Team/DataV-React | typescript-javascript | small | small | 4511 | 0.011 s | 15.5 MiB | 406459 |
-| yang991178/fluent-reader | typescript-javascript | medium | medium | 16354 | 0.808 s | 54.7 MiB | 20247 |
-| mulaRahul/keyviz | typescript-javascript | small | small | 8592 | 0.021 s | 27.6 MiB | 400671 |
-| shahabyazdi/react-multi-date-picker | typescript-javascript | medium | medium | 17903 | 0.014 s | 22.6 MiB | 1238344 |
-| Netflix-Skunkworks/sketchy | typescript-javascript | small | small | 2703 | 0.011 s | 15.3 MiB | 247418 |
-| star-history/star-history | typescript-javascript | small | small | 7060 | 0.013 s | 18.2 MiB | 557238 |
-| bevacqua/react-dragula | typescript-javascript | medium | medium | 11927 | 0.021 s | 24.5 MiB | 575795 |
-| axios/axios | typescript-javascript | small | small | 8576 | 0.029 s | 40.0 MiB | 295242 |
-| sindresorhus/ora | typescript-javascript | small | small | 4447 | 0.015 s | 15.5 MiB | 287971 |
-| modelcontextprotocol/modelcontextprotocol | typescript-javascript | small | small | 6393 | 0.024 s | 20.8 MiB | 269647 |
-| jenissimo/unfake.js | typescript-javascript | small | small | 4207 | 0.022 s | 33.8 MiB | 190315 |
-| zuiidea/antd-admin | typescript-javascript | medium | medium | 10417 | 0.020 s | 26.0 MiB | 522734 |
-| dreamhunter2333/chatgpt-tarot-divination | typescript-javascript | small | small | 2989 | 0.009 s | 16.3 MiB | 336760 |
-| GoogleCloudPlatform/knowledge-catalog | typescript-javascript | medium | medium | 36146 | 0.061 s | 100.5 MiB | 592625 |
-| runtipi/runtipi | typescript-javascript | medium | medium | 25843 | 0.060 s | 53.2 MiB | 431968 |
-| OpenCut-app/OpenCut | typescript-javascript | small | small | 6539 | 0.013 s | 19.9 MiB | 506420 |
-| bpmn-io/bpmn-js | typescript-javascript | medium | medium | 17481 | 0.040 s | 63.4 MiB | 433620 |
-| Raathigesh/fabulous | typescript-javascript | small | small | 3136 | 0.010 s | 15.1 MiB | 303042 |
-| sinonjs/sinon | typescript-javascript | small | small | 4942 | 0.023 s | 35.7 MiB | 218954 |
-| tailwindlabs/tailwindcss | typescript-javascript | medium | medium | 32288 | 0.096 s | 82.3 MiB | 337714 |
-| githubdulong/Script | typescript-javascript | medium | medium | 17260 | 0.062 s | 54.5 MiB | 280278 |
-| voidcosmos/npkill | typescript-javascript | small | small | 8582 | 0.021 s | 21.0 MiB | 406229 |
-| puppeteer/puppeteer | typescript-javascript | medium | medium | 45921 | 0.071 s | 77.2 MiB | 646527 |
-| louislam/uptime-kuma | typescript-javascript | medium | medium | 39388 | 0.054 s | 55.3 MiB | 727748 |
-| microsoft/fast | typescript-javascript | medium | medium | 25172 | 0.136 s | 90.5 MiB | 184944 |
-| nexu-io/codex-slides | typescript-javascript | medium | medium | 32212 | 0.020 s | 38.2 MiB | 1602936 |
-| zulip/zulip-desktop | typescript-javascript | small | small | 6618 | 0.012 s | 17.6 MiB | 540405 |
-| Egonex-AI/Understand-Anything | typescript-javascript | medium | medium | 33734 | 0.047 s | 66.6 MiB | 723915 |
-| adamwdraper/Numeral-js | typescript-javascript | small | small | 4554 | 0.023 s | 20.4 MiB | 194251 |
-| modelcontextprotocol/servers | typescript-javascript | medium | medium | 18539 | 0.053 s | 54.6 MiB | 352049 |
-| margelo/react-native-vision-camera | typescript-javascript | medium | medium | 12773 | 0.031 s | 28.2 MiB | 407268 |
-| ChatGPTNextWeb/NextChat | typescript-javascript | medium | medium | 37605 | 0.030 s | 44.4 MiB | 1253359 |
-| taskforcesh/bullmq | typescript-javascript | medium | medium | 20633 | 0.172 s | 158.3 MiB | 119786 |
-| pastelsky/bundlephobia | typescript-javascript | medium | medium | 30877 | 0.041 s | 37.5 MiB | 752001 |
-| unicity-sphere/sphere | typescript-javascript | medium | medium | 40348 | 0.066 s | 68.6 MiB | 610252 |
-| ntegrals/openbrowser | typescript-javascript | medium | medium | 13870 | 0.014 s | 24.4 MiB | 1023708 |
-| ruanyf/webpack-demos | typescript-javascript | medium | medium | 48622 | 0.116 s | 104.7 MiB | 420009 |
-| Fission-AI/OpenSpec | typescript-javascript | medium | medium | 36481 | 0.087 s | 118.1 MiB | 419203 |
-| Eugeny/tabby | typescript-javascript | medium | medium | 26691 | 0.039 s | 48.0 MiB | 685021 |
-| ultraworkers/claw-code | rust | large | large | 66932 | 0.126 s | 134.2 MiB | 532429 |
-| SeaQL/sea-orm | rust | large | large | 71106 | 0.253 s | 206.2 MiB | 280918 |
-| farion1231/cc-switch | rust | large | large | 180756 | 1.208 s | 335.5 MiB | 149576 |
-| chenxiaolong/avbroot | rust | medium | medium | 21705 | 0.047 s | 51.5 MiB | 457968 |
-| openai/codex | rust | large | large | 923524 | 3.885 s | 1693.6 MiB | 237690 |
-| pkgxdev/pkgx | rust | small | small | 2566 | 0.023 s | 17.0 MiB | 112908 |
-| rustdesk/rustdesk | rust | large | large | 153705 | 0.205 s | 219.1 MiB | 751064 |
-| funstory-ai/BabelDOC | rust | medium | medium | 40655 | 0.117 s | 123.7 MiB | 348529 |
-| lanyeeee/copymanga-downloader | rust | small | small | 5410 | 0.018 s | 25.4 MiB | 302528 |
-| ki-editor/ki-editor | rust | large | large | 57827 | 0.096 s | 106.8 MiB | 600883 |
-| pbakaus/impeccable | rust | large | large | 174633 | 0.855 s | 717.2 MiB | 204337 |
-| H-M-H/Weylus | rust | small | small | 5631 | 0.072 s | 26.9 MiB | 78521 |
-| estuary/flow | rust | large | large | 218496 | 0.871 s | 845.2 MiB | 250857 |
-| tauri-apps/tauri | rust | large | large | 72342 | 0.198 s | 130.3 MiB | 366147 |
-| messense/jieba-rs | rust | small | small | 2721 | 0.019 s | 21.9 MiB | 140778 |
-| jely2002/youtube-dl-gui | rust | small | small | 8544 | 0.030 s | 33.0 MiB | 284159 |
-| matthiaskrgr/cargo-cache | rust | small | small | 6072 | 0.019 s | 25.7 MiB | 317257 |
-| lune-org/lune | rust | medium | medium | 16834 | 0.036 s | 39.5 MiB | 472548 |
-| FyroxEngine/Fyrox | rust | large | large | 208676 | 0.284 s | 267.6 MiB | 735281 |
-| zed-industries/zed | rust | large | large | 990700 | 3.579 s | 1258.8 MiB | 276803 |
-| bottlerocket-os/bottlerocket | rust | small | small | 9590 | 0.061 s | 32.8 MiB | 156275 |
-| astral-sh/uv | rust | large | large | 202794 | 0.635 s | 439.6 MiB | 319393 |
-| linebender/druid | rust | medium | medium | 39982 | 0.074 s | 79.1 MiB | 537299 |
-| GaoSSR/best-claude-hud | rust | small | small | 8948 | 0.023 s | 29.3 MiB | 387862 |
-| rtk-ai/rtk | rust | large | large | 85424 | 0.199 s | 169.9 MiB | 429330 |
-| loco-rs/loco | rust | medium | medium | 28842 | 0.098 s | 79.5 MiB | 293424 |
-| unionlabs/union | rust | large | large | 181032 | 2.606 s | 1287.2 MiB | 69475 |
-| bbqsrc/cargo-ndk | rust | small | small | 2131 | 0.020 s | 16.9 MiB | 108786 |
-| dani-garcia/vaultwarden | rust | medium | medium | 31443 | 0.063 s | 77.4 MiB | 500100 |
-| skymanbp/autoshade | rust | large | large | 101641 | 0.382 s | 296.7 MiB | 266048 |
-| BurntSushi/ripgrep | rust | medium | medium | 25014 | 0.081 s | 73.2 MiB | 310431 |
-| humblepenguinn/envio | rust | small | small | 5089 | 0.019 s | 21.1 MiB | 271127 |
-| ccfddl/ccf-deadlines | rust | small | small | 8344 | 0.033 s | 37.2 MiB | 252109 |
-| image-rs/imageproc | rust | small | small | 9145 | 0.051 s | 39.3 MiB | 178523 |
-| openinterpreter/openinterpreter | rust | large | large | 752904 | 2.890 s | 1315.4 MiB | 260498 |
-| qarmin/szyszka | rust | small | small | 3070 | 0.039 s | 20.5 MiB | 78474 |
-| alacritty/alacritty | rust | medium | medium | 20755 | 0.060 s | 51.2 MiB | 347212 |
-| paradedb/paradedb | rust | large | large | 155080 | 0.910 s | 275.8 MiB | 170410 |
-| winnow-rs/winnow | rust | medium | medium | 11538 | 0.078 s | 60.2 MiB | 147863 |
-| jpochyla/psst | rust | medium | medium | 19116 | 0.048 s | 40.9 MiB | 400329 |
-| k06a/macpow | rust | small | small | 7311 | 0.083 s | 30.5 MiB | 87601 |
-| databendlabs/databend | rust | large | large | 673349 | 1.955 s | 881.8 MiB | 344488 |
-| apollographql/router | rust | large | large | 228867 | 0.665 s | 371.8 MiB | 343996 |
-| tw93/Pake | rust | small | small | 9868 | 0.057 s | 46.0 MiB | 173201 |
-| 1Password/arboard | rust | small | small | 2592 | 0.015 s | 19.5 MiB | 171857 |
-| sharkdp/bat | rust | small | small | 8634 | 0.104 s | 56.1 MiB | 82830 |
-| omerbenamram/evtx | rust | medium | medium | 16971 | 0.052 s | 64.2 MiB | 326365 |
-| FuelLabs/sway | rust | large | large | 177626 | 0.329 s | 233.7 MiB | 540527 |
-| actix/actix | rust | small | small | 5523 | 0.028 s | 26.7 MiB | 193854 |
-| torrentplayer/torrentplayer | rust | medium | medium | 37094 | 0.098 s | 92.8 MiB | 380383 |
-| starship/starship | rust | medium | medium | 20476 | 0.069 s | 52.6 MiB | 296663 |
-| storytold/effectcraft | rust | large | large | 296619 | 1.382 s | 743.2 MiB | 214662 |
-| superradcompany/microsandbox | rust | large | large | 302529 | 0.805 s | 482.2 MiB | 375769 |
-| wasm-bindgen/wasm-bindgen | rust | large | large | 295349 | 0.834 s | 589.1 MiB | 354167 |
-| LLukas22/Jellyswarrm | rust | medium | medium | 44746 | 0.081 s | 80.2 MiB | 549323 |
-| typst/typst | rust | large | large | 95614 | 0.175 s | 165.6 MiB | 545889 |
-| kata-containers/kata-containers | rust | large | large | 139677 | 0.475 s | 280.8 MiB | 294114 |
-| EpicGames/lore | rust | large | large | 331667 | 1.265 s | 948.0 MiB | 262273 |
-| crocuda/pipelight | rust | small | small | 6469 | 0.033 s | 24.8 MiB | 193509 |
-| FuelLabs/fuel-core | rust | large | large | 98333 | 0.199 s | 145.6 MiB | 494929 |
-| spacejam/sled | rust | small | small | 6000 | 0.020 s | 33.2 MiB | 304939 |
-| bytestring-net/bevy_lunex | rust | small | small | 4635 | 0.092 s | 33.1 MiB | 50559 |
-| Morganamilo/paru | rust | medium | medium | 10753 | 0.094 s | 38.4 MiB | 114582 |
-| yuxino/Mimi | rust | large | large | 77176 | 0.288 s | 215.6 MiB | 268017 |
-| vercel-labs/agent-browser | rust | large | large | 93180 | 1.432 s | 276.3 MiB | 65057 |
-| pydantic/monty | rust | large | large | 142931 | 0.345 s | 346.0 MiB | 414183 |
-| mfontanini/presenterm | rust | medium | medium | 16815 | 0.034 s | 42.3 MiB | 496145 |
-| j178/prek | rust | medium | medium | 34936 | 0.137 s | 80.6 MiB | 255939 |
-| rust-num/num-traits | rust | small | small | 3784 | 0.023 s | 27.2 MiB | 161543 |
-| clojure-rs/ClojureRS | rust | small | small | 4995 | 0.017 s | 23.5 MiB | 298072 |
-| vi/websocat | rust | small | small | 9867 | 0.026 s | 28.6 MiB | 386237 |
-| sharkdp/fd | rust | small | small | 3373 | 0.024 s | 23.1 MiB | 138453 |
-| crossbeam-rs/crossbeam | rust | medium | medium | 13785 | 0.057 s | 68.0 MiB | 242168 |
-| tower-rs/tower-http | rust | medium | medium | 13371 | 0.036 s | 44.0 MiB | 371488 |
-| RustCrypto/AEADs | rust | small | small | 4486 | 0.030 s | 40.8 MiB | 149574 |
-| Leafwing-Studios/leafwing-input-manager | rust | small | small | 7882 | 0.031 s | 40.9 MiB | 254064 |
-| FuelLabs/fuels-rs | rust | medium | medium | 16058 | 0.169 s | 57.2 MiB | 94845 |
-| Nazariglez/notan | rust | medium | medium | 18640 | 0.134 s | 44.6 MiB | 138676 |
-| unicity-aos/aos-ce | rust | medium | medium | 37509 | 0.076 s | 79.1 MiB | 490373 |
-| anza-xyz/pinocchio | rust | medium | medium | 17271 | 0.104 s | 57.9 MiB | 165444 |
-| pop-os/libcosmic | rust | medium | medium | 45933 | 0.072 s | 68.8 MiB | 642290 |
-| neon-bindings/neon | rust | medium | medium | 13868 | 0.038 s | 45.7 MiB | 366527 |
-| RoaringBitmap/roaring-rs | rust | small | small | 8686 | 0.033 s | 39.0 MiB | 265173 |
-| Ruddle/Fomos | rust | small | small | 6856 | 0.023 s | 22.5 MiB | 300009 |
-| fwdai/rowel | rust | medium | medium | 45674 | 0.181 s | 136.4 MiB | 252144 |
-| cjpais/Handy | rust | medium | medium | 23081 | 0.059 s | 63.1 MiB | 390620 |
-| cross-rs/cross | rust | medium | medium | 11551 | 0.037 s | 37.3 MiB | 316193 |
-| pls-rs/pls | rust | small | small | 3981 | 0.018 s | 23.2 MiB | 226404 |
-| AlexsJones/llmfit | rust | medium | medium | 37486 | 0.110 s | 104.1 MiB | 339661 |
-| zerobrewhq/zerobrew | rust | medium | medium | 14252 | 0.040 s | 43.9 MiB | 358808 |
-| paperclip-rs/paperclip | rust | medium | medium | 13889 | 0.032 s | 41.8 MiB | 438598 |
-| ck-zhang/reddix | rust | medium | medium | 16789 | 0.051 s | 47.8 MiB | 330530 |
-| fujiapple852/trippy | rust | medium | medium | 17119 | 0.118 s | 53.3 MiB | 144700 |
-| alloy-rs/core | rust | medium | medium | 32530 | 0.129 s | 78.1 MiB | 252971 |
-| napi-rs/napi-rs | rust | medium | medium | 48962 | 1.269 s | 259.6 MiB | 38575 |
-| jeremychone/rust-genai | rust | medium | medium | 18076 | 0.086 s | 51.7 MiB | 210927 |
-| tokio-rs/axum | rust | medium | medium | 16103 | 0.087 s | 61.7 MiB | 184994 |
-| rust-lang/rustup | rust | medium | medium | 15159 | 0.081 s | 65.0 MiB | 186934 |
-| actix/actix-web | rust | medium | medium | 36952 | 0.127 s | 88.0 MiB | 290016 |
-| tokio-rs/tracing | rust | medium | medium | 23328 | 0.134 s | 84.2 MiB | 173996 |
-| coollabsio/coolify | php | large | large | 227555 | 11.733 s | 610.6 MiB | 19395 |
-| kanboard/kanboard | php | large | large | 117429 | 1.193 s | 186.1 MiB | 98441 |
-| bobthecow/psysh | php | medium | medium | 36911 | 0.047 s | 59.4 MiB | 787975 |
-| laravel/framework | php | large | large | 132960 | 0.573 s | 300.2 MiB | 232083 |
-| googleapis/google-api-php-client | php | small | small | 3169 | 0.010 s | 15.0 MiB | 307003 |
-| symfony/console | php | medium | medium | 17886 | 0.041 s | 42.7 MiB | 431724 |
-| nuxsmin/sysPass | php | large | large | 61038 | 0.464 s | 176.2 MiB | 131547 |
-| symfony/symfony | php | large | large | 1030120 | 1.465 s | 1138.4 MiB | 703343 |
-| doctrine/dbal | php | medium | medium | 31726 | 0.054 s | 38.3 MiB | 583774 |
-| composer/composer | php | large | large | 50034 | 0.053 s | 52.7 MiB | 948013 |
-| pterodactyl/panel | php | medium | medium | 26410 | 0.822 s | 178.3 MiB | 32113 |
-| SolidInvoice/SolidInvoice | php | large | large | 68748 | 0.159 s | 111.0 MiB | 432917 |
-| monicahq/monica | php | large | large | 171658 | 0.688 s | 279.1 MiB | 249543 |
-| firefly-iii/firefly-iii | php | large | large | 109763 | 0.645 s | 158.7 MiB | 170264 |
-| krayin/laravel-crm | php | large | large | 59939 | 1.302 s | 201.2 MiB | 46043 |
-| dingo/api | php | small | small | 4250 | 0.012 s | 15.8 MiB | 343851 |
-| livewire/livewire | php | medium | medium | 21413 | 0.079 s | 58.8 MiB | 271539 |
-| RSS-Bridge/rss-bridge | php | large | large | 74110 | 0.031 s | 54.1 MiB | 2419336 |
-| guzzle/guzzle | php | medium | medium | 12931 | 0.062 s | 54.5 MiB | 209766 |
-| phpDocumentor/ReflectionDocBlock | php | small | small | 3222 | 0.014 s | 15.5 MiB | 225515 |
-| PHPMailer/PHPMailer | php | small | small | 5717 | 0.016 s | 18.3 MiB | 366993 |
-| PrestaShop/PrestaShop | php | large | large | 385016 | 2.917 s | 852.2 MiB | 131994 |
-| DesignPatternsPHP/DesignPatternsPHP | php | small | small | 2018 | 0.098 s | 12.5 MiB | 20584 |
-| matomo-org/matomo | php | large | large | 273264 | 2.782 s | 690.2 MiB | 98233 |
-| solidtime-io/solidtime | php | medium | medium | 25908 | 4.653 s | 148.9 MiB | 5568 |
-| phpDocumentor/TypeResolver | php | small | small | 2654 | 0.218 s | 51.5 MiB | 12166 |
-| TasmoAdmin/TasmoAdmin | php | small | small | 6382 | 0.079 s | 23.6 MiB | 80575 |
-| Seldaek/monolog | php | small | small | 8691 | 0.060 s | 20.5 MiB | 145254 |
-| sebastianbergmann/phpunit | php | large | large | 85993 | 0.491 s | 121.7 MiB | 175075 |
-| fruitcake/laravel-debugbar | php | small | small | 5231 | 0.035 s | 18.7 MiB | 151450 |
-| sebastianbergmann/php-code-coverage | php | medium | medium | 16042 | 0.072 s | 46.9 MiB | 221550 |
-| ellite/Wallos | php | medium | medium | 46835 | 1.571 s | 75.9 MiB | 29817 |
-| FTXInfotech/laravel-adminpanel | php | medium | medium | 12612 | 0.478 s | 364.5 MiB | 26395 |
-| bcit-ci/CodeIgniter | php | medium | medium | 28489 | 0.033 s | 34.8 MiB | 854510 |
-| nikic/PHP-Parser | php | medium | medium | 17251 | 0.054 s | 47.1 MiB | 318284 |
-| owncloud/core | php | large | large | 116050 | 0.418 s | 241.0 MiB | 277787 |
-| commerceguys/addressing | php | small | small | 5217 | 0.013 s | 15.9 MiB | 389073 |
-| koel/koel | php | medium | medium | 41428 | 0.140 s | 104.7 MiB | 294914 |
-| cakephp/cakephp | php | large | large | 77300 | 0.143 s | 171.4 MiB | 539860 |
-| aimeos/aimeos-laravel | php | small | small | 2500 | 0.011 s | 13.8 MiB | 235774 |
-| briannesbitt/Carbon | php | medium | medium | 30625 | 0.113 s | 91.8 MiB | 270766 |
-| symfony/http-foundation | php | small | small | 9108 | 0.022 s | 23.9 MiB | 408789 |
-| Sylius/Sylius | php | large | large | 172192 | 0.998 s | 228.9 MiB | 172547 |
-| getgrav/grav | php | large | large | 70378 | 0.185 s | 85.2 MiB | 379799 |
-| swlib/saber | php | small | small | 2334 | 0.012 s | 12.3 MiB | 191018 |
-| phpspec/prophecy | php | small | small | 9821 | 0.020 s | 16.3 MiB | 492286 |
-| grokability/snipe-it | php | large | large | 583444 | 10.139 s | 665.1 MiB | 57546 |
-| barryvdh/laravel-ide-helper | php | small | small | 3677 | 0.021 s | 16.6 MiB | 174642 |
-| crater-invoice-inc/crater | php | medium | medium | 29109 | 27.486 s | 567.0 MiB | 1059 |
-| osgochina/swoole-crontab | php | small | small | 4970 | 2.077 s | 298.2 MiB | 2393 |
-| opencart/opencart | php | large | large | 92137 | 28.052 s | 1447.2 MiB | 3285 |
-| zdhxiong/mdclub | php | medium | medium | 11555 | 0.053 s | 22.3 MiB | 218307 |
-| Intervention/image | php | medium | medium | 17000 | 0.139 s | 51.1 MiB | 122069 |
-| symfony/http-kernel | php | medium | medium | 11930 | 0.102 s | 32.5 MiB | 116967 |
-| Las-Fuerzas-Del-Cielo/Sistema-Anti-Fraude-Electoral | php | large | large | 102997 | 0.097 s | 63.5 MiB | 1065099 |
-| phpstan/phpstan | php | small | small | 2563 | 0.036 s | 23.6 MiB | 72038 |
-| fightbulc/moment.php | php | small | small | 3033 | 0.016 s | 13.7 MiB | 183972 |
-| digininja/DVWA | php | small | small | 8614 | 0.063 s | 19.6 MiB | 135990 |
-| tedious/Stash | php | small | small | 2406 | 0.045 s | 13.7 MiB | 53460 |
-| PHPOffice/PhpSpreadsheet | php | large | large | 106653 | 1.007 s | 178.2 MiB | 105906 |
-| phpmyadmin/phpmyadmin | php | large | large | 96506 | 0.337 s | 129.6 MiB | 286654 |
-| pdepend/pdepend | php | medium | medium | 19580 | 0.390 s | 70.1 MiB | 50253 |
-| vrana/adminer | php | medium | medium | 38034 | 0.097 s | 44.8 MiB | 393210 |
-| thephpleague/flysystem | php | medium | medium | 10123 | 0.089 s | 21.7 MiB | 113786 |
-| PHP-CS-Fixer/PHP-CS-Fixer | php | large | large | 63682 | 0.491 s | 214.7 MiB | 129663 |
-| web-token/jwt-framework | php | medium | medium | 28687 | 0.167 s | 55.4 MiB | 171562 |
-| filp/whoops | php | small | small | 2157 | 0.026 s | 17.0 MiB | 82198 |
-| symfony/polyfill-mbstring | php | small | small | 4626 | 0.017 s | 12.8 MiB | 278175 |
-| CodepadME/laravel-tricks | php | small | small | 3615 | 0.122 s | 32.9 MiB | 29596 |
-| wallabag/wallabag | php | medium | medium | 20514 | 0.070 s | 56.3 MiB | 294972 |
-| predis/predis | php | medium | medium | 22594 | 0.092 s | 76.5 MiB | 245170 |
-| mlazarov/supervisord-monitor | php | medium | medium | 24568 | 0.112 s | 33.2 MiB | 219347 |
-| spatie/laravel-permission | php | small | small | 2608 | 0.080 s | 23.4 MiB | 32490 |
-| pgrimaud/instagram-user-feed | php | small | small | 6126 | 0.013 s | 16.1 MiB | 456219 |
-| HaschekSolutions/pictshare | php | small | small | 4669 | 0.201 s | 34.8 MiB | 23218 |
-| SpartnerNL/Laravel-Excel | php | small | small | 7326 | 0.094 s | 21.0 MiB | 77744 |
-| phparkitect/arkitect | php | small | small | 4848 | 0.049 s | 19.0 MiB | 99923 |
-| ramsey/uuid | php | small | small | 4424 | 0.102 s | 22.3 MiB | 43490 |
-| typecho/typecho | php | medium | medium | 23232 | 0.157 s | 54.0 MiB | 148333 |
-| atymic/twitter | php | small | small | 2533 | 0.040 s | 12.9 MiB | 62768 |
-| aureuserp/aureuserp | php | large | large | 429338 | 4.643 s | 543.4 MiB | 92466 |
-| phacility/phabricator | php | large | large | 482175 | 0.732 s | 330.1 MiB | 658303 |
-| PHPOffice/PHPWord | php | medium | medium | 27074 | 0.102 s | 46.2 MiB | 265299 |
-| AdvancedCustomFields/acf | php | medium | medium | 35689 | 0.196 s | 126.2 MiB | 181963 |
-| Leantime/leantime | php | large | large | 79468 | 0.349 s | 177.7 MiB | 227889 |
-| pestphp/pest | php | medium | medium | 21066 | 0.045 s | 38.3 MiB | 463757 |
-| WINBIGFOX/TimeScribe | php | medium | medium | 15695 | 0.031 s | 27.9 MiB | 505350 |
-| investbrainapp/investbrain | php | medium | medium | 11589 | 1.506 s | 163.5 MiB | 7698 |
-| dompdf/dompdf | php | medium | medium | 22191 | 0.032 s | 25.5 MiB | 689476 |
-| octobercms/october | php | large | large | 119795 | 17.759 s | 851.0 MiB | 6746 |
-| roundcube/roundcubemail | php | large | large | 63416 | 0.411 s | 98.5 MiB | 154383 |
-| libretime/libretime | php | large | large | 90706 | 5.134 s | 206.9 MiB | 17666 |
-| z-song/laravel-admin | php | medium | medium | 23640 | 0.175 s | 63.0 MiB | 134928 |
-| laramint/laravel-brain | php | medium | medium | 23558 | 0.863 s | 215.2 MiB | 27283 |
-| nextcloud/all-in-one | php | medium | medium | 12857 | 0.027 s | 22.5 MiB | 481767 |
-| open-telemetry/opentelemetry-php | php | medium | medium | 27889 | 0.139 s | 59.8 MiB | 201290 |
-| anonaddy/anonaddy | php | medium | medium | 36453 | 0.055 s | 42.9 MiB | 662880 |
-| vanilophp/framework | php | medium | medium | 20014 | 0.062 s | 38.8 MiB | 321915 |
-| Codeception/Codeception | php | medium | medium | 15208 | 0.037 s | 28.6 MiB | 406955 |
-| webonyx/graphql-php | php | medium | medium | 21389 | 0.038 s | 39.3 MiB | 560582 |
-| flutter/flutter | dart | large | large | 807242 | 2.265 s | 1253.8 MiB | 356452 |
-| firebase/flutterfire | dart | large | large | 64761 | 0.230 s | 117.2 MiB | 281168 |
-| AppFlowy-IO/AppFlowy | dart | large | large | 229243 | 0.389 s | 228.9 MiB | 589194 |
-| ABausG/home_widget | dart | medium | medium | 31117 | 0.091 s | 49.2 MiB | 340992 |
-| chen08209/FlClash | dart | large | large | 135119 | 0.376 s | 229.2 MiB | 359716 |
-| lollipopkit/flutter_server_box | dart | large | large | 246268 | 1.472 s | 613.7 MiB | 167341 |
-| namanshergill/diohub | dart | large | large | 57772 | 0.114 s | 51.1 MiB | 508410 |
-| brianegan/flutter_architecture_samples | dart | medium | medium | 12616 | 0.075 s | 27.3 MiB | 167116 |
-| Predidit/Kazumi | dart | large | large | 65967 | 0.042 s | 39.6 MiB | 1574996 |
-| simplezhli/flutter_deer | dart | medium | medium | 16839 | 0.019 s | 20.2 MiB | 882495 |
-| Davies-K/Taskez | dart | small | small | 8239 | 0.012 s | 15.5 MiB | 691235 |
-| Sle2p/AniCh | dart | medium | medium | 27488 | 0.032 s | 36.0 MiB | 862648 |
-| OpenStrap/edge | dart | large | large | 153065 | 0.219 s | 247.6 MiB | 699525 |
-| ComicSparks/pikapika | dart | medium | medium | 31946 | 0.078 s | 44.0 MiB | 409844 |
-| alibaba/flutter-go | dart | medium | medium | 26521 | 0.036 s | 28.9 MiB | 737364 |
-| nightmare-space/any_share | dart | small | small | 9122 | 0.022 s | 18.3 MiB | 416133 |
-| ImranR98/Obtainium | dart | medium | medium | 33892 | 0.030 s | 39.5 MiB | 1128807 |
-| alibaba/fish-redux | dart | small | small | 4484 | 0.020 s | 19.5 MiB | 229644 |
-| yako-dev/flutter-settings-ui | dart | medium | medium | 16908 | 0.025 s | 23.8 MiB | 671422 |
-| getlantern/lantern | dart | medium | medium | 46251 | 0.111 s | 70.2 MiB | 415146 |
-| sunarya-thito/shadcn_flutter | dart | large | large | 132538 | 0.128 s | 107.1 MiB | 1034248 |
-| xiaoyaocz/dart_simple_live | dart | medium | medium | 39907 | 0.080 s | 37.0 MiB | 500181 |
-| UnboundTechCo/defyxVPN | dart | medium | medium | 21628 | 0.031 s | 27.9 MiB | 692636 |
-| bagisto/opensource-ecommerce-mobile-app | dart | large | large | 71308 | 0.051 s | 49.4 MiB | 1388433 |
-| dart-lang/pub-dev | dart | large | large | 66434 | 0.150 s | 110.5 MiB | 441729 |
-| CarGuo/gsy_github_app_flutter | dart | medium | medium | 36339 | 0.043 s | 42.1 MiB | 851679 |
-| wanghongenpin/proxypin | dart | large | large | 67319 | 0.056 s | 70.5 MiB | 1211475 |
-| 2d-inc/HistoryOfEverything | dart | small | small | 4833 | 0.011 s | 14.7 MiB | 429699 |
-| Notsfsssf/pixez-flutter | dart | large | large | 62354 | 0.177 s | 137.3 MiB | 352620 |
-| cfug/dio | dart | small | small | 7698 | 0.022 s | 23.0 MiB | 353520 |
-| samarthagarwal/FlutterScreens | dart | small | small | 3362 | 0.011 s | 13.2 MiB | 314674 |
-| ubuntu/app-center | dart | medium | medium | 19309 | 0.032 s | 35.2 MiB | 602456 |
-| felangel/bloc | dart | medium | medium | 11606 | 0.046 s | 41.8 MiB | 249948 |
-| Canardoux/flutter_sound | dart | small | small | 6988 | 0.019 s | 29.4 MiB | 367324 |
-| flutterchina/flukit | dart | small | small | 4586 | 0.015 s | 13.5 MiB | 312262 |
-| jonataslaw/getx | dart | medium | medium | 15922 | 0.022 s | 24.8 MiB | 712667 |
-| jiangtian616/JHenTai | dart | large | large | 56631 | 0.090 s | 62.1 MiB | 627735 |
-| flame-engine/flame | dart | large | large | 102657 | 0.136 s | 126.5 MiB | 757437 |
-| miru-project/miru-app | dart | medium | medium | 19261 | 0.050 s | 34.5 MiB | 386778 |
-| KaringX/clashmi | dart | medium | medium | 35882 | 1.652 s | 201.9 MiB | 21724 |
-| Sky24n/flutter_wanandroid | dart | small | small | 7314 | 0.013 s | 17.9 MiB | 559057 |
-| StacDev/stac | dart | medium | medium | 46713 | 0.085 s | 69.6 MiB | 549463 |
-| ComicSparks/jasmine | dart | medium | medium | 19537 | 0.022 s | 25.5 MiB | 899383 |
-| mirarr-app/network-checker | dart | medium | medium | 47487 | 0.031 s | 38.3 MiB | 1544385 |
-| btwld/fvm | dart | small | small | 9465 | 0.054 s | 30.4 MiB | 176706 |
-| RivaanRanawat/instagram-flutter-clone | dart | small | small | 2253 | 0.009 s | 11.7 MiB | 264851 |
-| liuchuancong/pure_live_TV | dart | large | large | 101277 | 0.222 s | 143.5 MiB | 455833 |
-| 4seer/openflutterecommerceapp | dart | medium | medium | 14298 | 0.018 s | 19.7 MiB | 783502 |
-| jesusrp98/spacex-go | dart | small | small | 6157 | 0.013 s | 15.9 MiB | 485528 |
-| rrousselGit/provider | dart | small | small | 4209 | 0.026 s | 22.7 MiB | 161522 |
-| appshubcc/Bettbox | dart | large | large | 116100 | 0.274 s | 265.0 MiB | 423753 |
-| appditto/natrium_wallet_flutter | dart | medium | medium | 26770 | 0.031 s | 40.8 MiB | 853643 |
-| Regncreative/PulseDiagnostics | dart | medium | medium | 41735 | 0.042 s | 44.3 MiB | 992118 |
-| echo-loop/Echo-Loop | dart | large | large | 182413 | 0.389 s | 230.7 MiB | 468366 |
-| pawlik92/flutter_whirlpool | dart | small | small | 2303 | 0.007 s | 12.0 MiB | 310311 |
-| bepass-org/oblivion | dart | medium | medium | 12297 | 0.024 s | 32.9 MiB | 520116 |
-| Tencent/mxflutter | dart | large | large | 86909 | 0.376 s | 83.3 MiB | 230961 |
-| harmonoid/harmonoid | dart | medium | medium | 25140 | 0.039 s | 35.5 MiB | 649121 |
-| ionicfirebaseapp/getwidget | dart | medium | medium | 11792 | 0.020 s | 24.7 MiB | 583628 |
-| aaronoe/FlutterCinematic | dart | small | small | 2000 | 0.007 s | 11.8 MiB | 270599 |
-| Chevey339/kelivo | dart | large | large | 660589 | 5.214 s | 735.9 MiB | 126703 |
-| hacktons/convex_bottom_bar | dart | small | small | 2492 | 0.008 s | 12.4 MiB | 298644 |
-| sdegenaar/liquid_glass_widgets | dart | large | large | 96131 | 0.093 s | 116.2 MiB | 1038666 |
-| mhmzdev/the-holy-quran-app | dart | small | small | 4017 | 0.013 s | 16.2 MiB | 314739 |
-| hamaluik/timecop | dart | small | small | 8733 | 0.014 s | 18.5 MiB | 625986 |
-| gskinnerTeam/flutter-wonderous-app | dart | medium | medium | 23407 | 0.022 s | 28.5 MiB | 1079644 |
-| bp74/StageXL | dart | medium | medium | 17524 | 0.021 s | 23.5 MiB | 850002 |
-| gokadzev/Musify | dart | medium | medium | 39949 | 0.035 s | 41.1 MiB | 1157932 |
-| mirarr-app/mirarr | dart | medium | medium | 28302 | 0.026 s | 31.7 MiB | 1080317 |
-| guilherme-v/flutter-clean-architecture-example | dart | small | small | 3020 | 0.011 s | 13.9 MiB | 265557 |
-| GitJournal/GitJournal | dart | medium | medium | 28316 | 0.041 s | 50.6 MiB | 698232 |
-| YuanDevTeam/OneXray | dart | large | large | 67241 | 0.082 s | 102.2 MiB | 816064 |
-| sass/dart-sass | dart | medium | medium | 40673 | 0.073 s | 73.5 MiB | 560050 |
-| avdept/JellyBoxPlayer | dart | large | large | 86644 | 0.107 s | 109.0 MiB | 809266 |
-| TheAlphamerc/flutter_twitter_clone | dart | medium | medium | 13582 | 0.021 s | 17.7 MiB | 644102 |
-| ryanheise/audio_service | dart | small | small | 5891 | 0.017 s | 16.5 MiB | 349934 |
-| bostrot/wslmanager | dart | large | large | 56761 | 0.062 s | 72.8 MiB | 917815 |
-| xuelongqy/flutter_easy_refresh | dart | medium | medium | 17664 | 0.030 s | 29.2 MiB | 596051 |
-| Sky24n/GreenTravel | dart | small | small | 2339 | 0.008 s | 12.6 MiB | 297905 |
-| isar/isar | dart | medium | medium | 10399 | 0.049 s | 42.9 MiB | 213125 |
-| dart-lang/build | dart | medium | medium | 40435 | 0.112 s | 97.8 MiB | 362236 |
-| akaMrNagar/Mindful | dart | large | large | 50358 | 0.076 s | 52.3 MiB | 660873 |
-| gskinnerTeam/flutter-folio | dart | medium | medium | 11083 | 0.022 s | 18.1 MiB | 499259 |
-| tekartik/sembast.dart | dart | medium | medium | 11395 | 0.026 s | 30.2 MiB | 444180 |
-| pichillilorenzo/flutter_inappwebview | dart | large | large | 109308 | 0.232 s | 135.0 MiB | 471197 |
-| cddqssc/Caption-Trans | dart | small | small | 8250 | 0.012 s | 17.0 MiB | 701051 |
-| HTWMedia/HTV | dart | small | small | 5686 | 0.012 s | 14.7 MiB | 478398 |
-| roughike/inKino | dart | small | small | 5042 | 0.012 s | 15.4 MiB | 410348 |
-| Tarikul711/flutter-ecommerce | dart | small | small | 2290 | 0.008 s | 12.3 MiB | 288930 |
-| best-flutter/flutter_swiper | dart | small | small | 2653 | 0.008 s | 13.2 MiB | 315538 |
-| Tkko/Flutter_Pinput | dart | small | small | 3634 | 0.023 s | 16.6 MiB | 157265 |
-| GhostenEditor/Ghosten-Player | dart | medium | medium | 31040 | 0.031 s | 33.1 MiB | 1005746 |
-| ReactiveX/rxdart | dart | small | small | 6582 | 0.026 s | 29.1 MiB | 251616 |
-| kangpeiqin/bilivideo_down | dart | small | small | 2947 | 0.008 s | 12.3 MiB | 379243 |
-| Hyper-Beast/BiliTV | dart | medium | medium | 17090 | 0.016 s | 20.1 MiB | 1061433 |
-| GimelStudio/GimelStudio | dart | small | small | 8142 | 0.020 s | 16.5 MiB | 414685 |
-| memex-lab/memex | dart | large | large | 132941 | 0.108 s | 130.1 MiB | 1226984 |
-| simolus3/drift | dart | large | large | 93152 | 0.189 s | 143.3 MiB | 491746 |
-| iebb/mithka | dart | large | large | 301912 | 0.180 s | 204.4 MiB | 1673806 |
-| breeze-project-org/Breeze | dart | large | large | 84508 | 0.203 s | 156.2 MiB | 417258 |
-| open-mmlab/mmsegmentation | python | large | large | 62867 | 0.062 s | 61.2 MiB | 1010810 |
-| google-deepmind/sonnet | python | small | small | 9251 | 0.016 s | 23.8 MiB | 587804 |
-| ruotianluo/self-critical.pytorch | python | small | small | 6130 | 0.099 s | 24.4 MiB | 61832 |
-| huggingface/accelerate | python | medium | medium | 34480 | 0.027 s | 41.0 MiB | 1274961 |
-| Ekultek/Zeus-Scanner | python | small | small | 5714 | 0.009 s | 15.2 MiB | 609474 |
-| awslabs/mcp | python | large | large | 272427 | 0.453 s | 385.7 MiB | 602041 |
-| baidu/DDParser | python | small | small | 8689 | 0.011 s | 19.2 MiB | 780557 |
-| yt-dlp/yt-dlp | python | large | large | 201346 | 0.081 s | 134.1 MiB | 2482247 |
-| anthropics/skills | python | medium | medium | 17061 | 0.020 s | 31.0 MiB | 834981 |
-| scofield7419/Video-of-Thought | python | small | small | 7538 | 0.011 s | 19.7 MiB | 704217 |
-| microsoft/markitdown | python | small | small | 7117 | 0.021 s | 17.9 MiB | 344685 |
-| keras-team/keras-hub | python | large | large | 213794 | 0.142 s | 158.5 MiB | 1503611 |
-| boto/boto3 | python | small | small | 6820 | 0.014 s | 20.8 MiB | 498559 |
-| MichalGeyer/plug-and-play | python | small | small | 8194 | 0.011 s | 19.5 MiB | 730441 |
-| paramiko/paramiko | python | medium | medium | 15278 | 0.018 s | 18.6 MiB | 851431 |
-| AUTOMATIC1111/stable-diffusion-webui | python | medium | medium | 33074 | 0.030 s | 47.1 MiB | 1098649 |
-| dflook/terraform-github-actions | python | small | small | 6828 | 0.014 s | 17.4 MiB | 497387 |
-| nextlevelbuilder/ui-ux-pro-max-skill | python | medium | medium | 24510 | 0.135 s | 65.3 MiB | 182187 |
-| simpleai-team/simpleai | python | small | small | 3118 | 0.050 s | 24.5 MiB | 62864 |
-| Graphify-Labs/graphify | python | large | large | 91932 | 0.123 s | 160.1 MiB | 745583 |
-| github/spec-kit | python | large | large | 75095 | 0.135 s | 152.3 MiB | 557981 |
-| darknessomi/musicbox | python | small | small | 6772 | 0.014 s | 16.0 MiB | 468856 |
-| otto-torino/django-baton | python | small | small | 3093 | 0.496 s | 42.3 MiB | 6238 |
-| langchain-ai/langchain | python | large | large | 205996 | 0.224 s | 182.9 MiB | 920598 |
-| piglei/ai-vocabulary-builder | python | small | small | 2172 | 0.008 s | 14.6 MiB | 256772 |
-| Comfy-Org/ComfyUI | python | large | large | 256581 | 0.167 s | 248.4 MiB | 1533379 |
-| pymc-devs/pymc | python | large | large | 51954 | 0.040 s | 64.6 MiB | 1303570 |
-| ADLab-AutoDrive/BEVFusion | python | large | large | 109345 | 0.065 s | 102.4 MiB | 1678343 |
-| HKUDS/AutoAgent | python | medium | medium | 13675 | 0.016 s | 23.4 MiB | 869206 |
-| sehmaschine/django-filebrowser | python | small | small | 2586 | 0.010 s | 15.0 MiB | 268213 |
-| ytdl-org/youtube-dl | python | large | large | 137578 | 0.087 s | 85.2 MiB | 1583882 |
-| falconry/falcon | python | medium | medium | 26799 | 0.026 s | 34.8 MiB | 1034822 |
-| browser-use/browser-use | python | medium | medium | 14734 | 0.028 s | 35.0 MiB | 519759 |
-| tobymao/sqlglot | python | large | large | 72710 | 0.122 s | 144.4 MiB | 597384 |
-| JesusFreke/lalboard | python | small | small | 4108 | 0.013 s | 13.8 MiB | 318495 |
-| concept-graphs/concept-graphs | python | small | small | 8183 | 0.010 s | 15.9 MiB | 857206 |
-| jiaaro/pydub | python | small | small | 2555 | 0.009 s | 12.6 MiB | 296528 |
-| Panniantong/Agent-Reach | python | small | small | 8000 | 0.013 s | 22.4 MiB | 631045 |
-| poljar/weechat-matrix | python | small | small | 8270 | 0.010 s | 15.1 MiB | 838760 |
-| openai/whisper | python | small | small | 3257 | 0.011 s | 12.5 MiB | 297637 |
-| harlanhong/CVPR2022-DaGAN | python | small | small | 6376 | 0.011 s | 18.1 MiB | 561909 |
-| D4Vinci/Scrapling | python | medium | medium | 14643 | 0.035 s | 35.0 MiB | 421858 |
-| Jakeschincariol/day-trader-skill | python | small | small | 7520 | 0.013 s | 18.5 MiB | 568375 |
-| fastapi/fastapi | python | medium | medium | 31370 | 0.077 s | 90.8 MiB | 405518 |
-| meituan-longcat/LongCat-Video | python | medium | medium | 10988 | 0.013 s | 20.3 MiB | 819185 |
-| gcovr/gcovr | python | medium | medium | 15485 | 0.134 s | 228.2 MiB | 115535 |
-| py2exe/py2exe | python | small | small | 3360 | 0.010 s | 12.7 MiB | 348232 |
-| dataabc/weiboSpider | python | small | small | 2038 | 0.007 s | 11.4 MiB | 308827 |
-| 51bitquant/binance_grid_trader | python | small | small | 6135 | 0.009 s | 14.9 MiB | 700126 |
-| nvbn/thefuck | python | small | small | 5066 | 0.024 s | 18.3 MiB | 208808 |
-| lovit/soynlp | python | small | small | 5991 | 0.009 s | 14.9 MiB | 630684 |
-| xonsh/xonsh | python | large | large | 56432 | 0.126 s | 78.2 MiB | 447802 |
-| 3b1b/manim | python | medium | medium | 21968 | 0.014 s | 21.8 MiB | 1586342 |
-| odysseus-dev/odysseus | python | large | large | 244931 | 2.194 s | 646.3 MiB | 111655 |
-| domlysz/BlenderGIS | python | medium | medium | 27046 | 0.017 s | 27.2 MiB | 1611252 |
-| VoltaML/voltaML-fast-stable-diffusion | python | medium | medium | 24640 | 0.070 s | 94.6 MiB | 350112 |
-| taehoonlee/tensornets | python | medium | medium | 12161 | 0.012 s | 21.9 MiB | 1015561 |
-| aliyun/aliyun-oss-python-sdk | python | medium | medium | 14582 | 0.019 s | 28.2 MiB | 756859 |
-| unclecode/crawl4ai | python | large | large | 67679 | 0.062 s | 82.6 MiB | 1096482 |
-| 666ghj/MiroFish | python | medium | medium | 21160 | 0.019 s | 29.7 MiB | 1116817 |
-| kartograph/kartograph.py | python | small | small | 3909 | 0.012 s | 12.8 MiB | 327890 |
-| PeterL1n/RobustVideoMatting | python | small | small | 2784 | 0.011 s | 12.8 MiB | 257399 |
-| fportantier/habu | python | small | small | 5945 | 0.010 s | 15.2 MiB | 595311 |
-| platformio/platformio-core | python | medium | medium | 22152 | 0.017 s | 23.0 MiB | 1284217 |
-| superdesigndev/treg | python | large | large | 133225 | 0.200 s | 234.6 MiB | 665899 |
-| pwr-Solaar/Solaar | python | medium | medium | 31887 | 0.028 s | 40.5 MiB | 1143212 |
-| kennbroorg/iKy | python | medium | medium | 13801 | 0.021 s | 28.6 MiB | 643100 |
-| abi/screenshot-to-code | python | medium | medium | 11777 | 0.021 s | 29.6 MiB | 553164 |
-| conan-io/conan | python | large | large | 51375 | 0.063 s | 72.3 MiB | 819950 |
-| runesleo/x-reader | python | medium | medium | 11368 | 0.023 s | 21.8 MiB | 491635 |
-| OpenBMB/VisRAG | python | large | large | 87412 | 0.064 s | 98.8 MiB | 1361331 |
-| autonomousvision/stylegan-xl | python | medium | medium | 12009 | 0.014 s | 20.6 MiB | 885092 |
-| usestrix/strix | python | medium | medium | 39946 | 0.435 s | 100.7 MiB | 91749 |
-| RecursiveMAS/RecursiveMAS | python | medium | medium | 14723 | 0.018 s | 23.5 MiB | 822435 |
-| saulpw/visidata | python | medium | medium | 33135 | 0.023 s | 37.8 MiB | 1443230 |
-| hiyouga/LlamaFactory | python | medium | medium | 42248 | 0.036 s | 47.7 MiB | 1161311 |
-| tensorflow/transform | python | medium | medium | 23648 | 0.027 s | 36.0 MiB | 877488 |
-| ScottSloan/Bili23-Downloader | python | large | large | 53373 | 0.019 s | 29.5 MiB | 2753155 |
-| oumi-ai/oumi | python | large | large | 79380 | 0.072 s | 88.3 MiB | 1102969 |
-| cv-cat/XHS_ALL_IN_ONE | python | medium | medium | 17832 | 0.039 s | 37.7 MiB | 462307 |
-| Alishahryar1/free-claude-code | python | large | large | 79409 | 0.121 s | 188.5 MiB | 653795 |
-| asgeirtj/system_prompts_leaks | python | medium | medium | 32579 | 0.074 s | 52.3 MiB | 440196 |
-| angr/angr | python | large | large | 278534 | 0.308 s | 307.9 MiB | 903387 |
-| binary-husky/gpt_academic | python | medium | medium | 49008 | 0.145 s | 64.1 MiB | 338927 |
-| spyder-ide/spyder | python | large | large | 160228 | 2.626 s | 841.3 MiB | 61020 |
-| ansible/ansible | python | large | large | 105271 | 0.134 s | 112.5 MiB | 786457 |
-| tox-dev/filelock | python | medium | medium | 14098 | 0.022 s | 34.7 MiB | 626998 |
-| FoundationAgents/MetaGPT | python | large | large | 54195 | 0.043 s | 51.3 MiB | 1256170 |
-| mem0ai/mem0 | python | large | large | 66570 | 0.130 s | 122.7 MiB | 514014 |
-| HypothesisWorks/hypothesis | python | medium | medium | 37505 | 0.064 s | 62.3 MiB | 586855 |
-| Kuaishou-OneRec/OpenOneRec | python | large | large | 141326 | 0.198 s | 218.4 MiB | 714036 |
-| scikit-hep/awkward | python | large | large | 101342 | 0.199 s | 238.3 MiB | 509508 |
-| MemPalace/mempalace | python | large | large | 84308 | 0.098 s | 124.8 MiB | 856087 |
-| kivy/python-for-android | python | medium | medium | 14924 | 0.023 s | 23.5 MiB | 656357 |
-| exo-explore/exo | python | large | large | 53116 | 0.078 s | 79.2 MiB | 680430 |
-| ashawkey/stable-dreamfusion | python | medium | medium | 16497 | 0.022 s | 28.8 MiB | 735856 |
-| fal-ai/fal | python | medium | medium | 37140 | 0.034 s | 38.1 MiB | 1099904 |
-| wshobson/agents | python | medium | medium | 10398 | 0.030 s | 25.8 MiB | 342413 |
-| apple-aiml-research/ml-ferret | python | medium | medium | 12013 | 0.019 s | 28.9 MiB | 624126 |
-| LAION-AI/Open-Assistant | python | medium | medium | 36814 | 0.044 s | 54.7 MiB | 836679 |
-| miniflux/v2 | go | medium | medium | 36633 | 0.051 s | 67.0 MiB | 715523 |
-| NyaaPantsu/nyaa | go | medium | medium | 12014 | 0.169 s | 52.2 MiB | 71231 |
-| ollama/ollama | go | large | large | 150969 | 0.198 s | 264.0 MiB | 762992 |
-| anchore/syft | go | large | large | 73875 | 0.130 s | 142.2 MiB | 567531 |
-| michaelsauter/crane | go | small | small | 3591 | 0.012 s | 14.4 MiB | 297085 |
-| lib/pq | go | small | small | 7596 | 0.014 s | 22.6 MiB | 538427 |
-| piotrnar/gocoin | go | large | large | 52453 | 0.241 s | 193.5 MiB | 217780 |
-| ThreeDotsLabs/watermill | go | medium | medium | 14471 | 0.025 s | 33.1 MiB | 568510 |
-| JuliusBrussee/caveman | go | large | large | 86647 | 0.173 s | 233.8 MiB | 499550 |
-| gruntwork-io/terragrunt | go | large | large | 127399 | 0.289 s | 289.5 MiB | 441396 |
-| faceair/clash-speedtest | go | small | small | 2703 | 0.009 s | 13.5 MiB | 309910 |
-| google/go-cloud | go | medium | medium | 32581 | 0.042 s | 50.4 MiB | 778328 |
-| safebucket/safebucket | go | medium | medium | 21214 | 0.041 s | 52.4 MiB | 522559 |
-| fatedier/frp | go | medium | medium | 35256 | 0.046 s | 51.8 MiB | 771792 |
-| gorse-io/gorse | go | medium | medium | 29787 | 0.049 s | 58.6 MiB | 607321 |
-| samber/oops | go | small | small | 2233 | 0.015 s | 15.0 MiB | 145637 |
-| syncthing/syncthing | go | large | large | 52846 | 0.090 s | 105.8 MiB | 586557 |
-| etcd-io/bbolt | go | small | small | 8020 | 0.021 s | 27.7 MiB | 387294 |
-| aarzilli/nucular | go | medium | medium | 15257 | 0.024 s | 23.8 MiB | 633681 |
-| gohugoio/hugo | go | large | large | 92681 | 0.214 s | 118.6 MiB | 432094 |
-| SpecterOps/AzureHound | go | medium | medium | 16036 | 0.028 s | 30.0 MiB | 577596 |
-| gin-gonic/gin | go | small | small | 5364 | 0.028 s | 25.0 MiB | 189186 |
-| gomodule/redigo | go | small | small | 2840 | 0.009 s | 14.4 MiB | 310870 |
-| junegunn/fzf | go | medium | medium | 22956 | 0.030 s | 31.1 MiB | 771608 |
-| tmc/langchaingo | go | medium | medium | 44487 | 0.076 s | 74.7 MiB | 586111 |
-| reviewdog/reviewdog | go | small | small | 8072 | 0.022 s | 25.5 MiB | 368045 |
-| element-hq/dendrite | go | large | large | 86596 | 0.168 s | 101.6 MiB | 514402 |
-| netdata/netdata | go | large | large | 448018 | 2.099 s | 906.2 MiB | 213405 |
-| tidwall/tile38 | go | medium | medium | 22106 | 0.027 s | 31.0 MiB | 824808 |
-| caddyserver/caddy | go | large | large | 50918 | 0.082 s | 74.6 MiB | 617959 |
-| cloudnative-pg/cloudnative-pg | go | large | large | 73516 | 0.107 s | 139.6 MiB | 688656 |
-| failsafe-security/artex | go | large | large | 53230 | 0.076 s | 109.2 MiB | 699595 |
-| nektos/act | go | medium | medium | 15602 | 0.032 s | 35.9 MiB | 483250 |
-| real-web-world/hh-lol-prophet | go | small | small | 3995 | 0.008 s | 12.2 MiB | 527114 |
-| prometheus/prometheus | go | large | large | 120405 | 0.221 s | 272.2 MiB | 545870 |
-| gokcehan/lf | go | medium | medium | 10456 | 0.012 s | 20.1 MiB | 846991 |
-| gotomicro/ego | go | medium | medium | 11757 | 0.020 s | 25.2 MiB | 574894 |
-| traefik/traefik | go | large | large | 56672 | 0.220 s | 243.8 MiB | 258185 |
-| goksan/statusnook | go | medium | medium | 17108 | 0.023 s | 27.2 MiB | 733466 |
-| usememos/memos | go | medium | medium | 47702 | 0.166 s | 180.2 MiB | 287249 |
-| flannel-io/flannel | go | medium | medium | 10364 | 0.020 s | 21.1 MiB | 516258 |
-| v2fly/geoip | go | small | small | 2468 | 0.011 s | 12.5 MiB | 224069 |
-| rclone/rclone | go | large | large | 199125 | 0.183 s | 214.8 MiB | 1088754 |
-| sosedoff/pgweb | go | small | small | 3504 | 0.539 s | 50.9 MiB | 6497 |
-| qifengzhang007/GinSkeleton | go | small | small | 4914 | 0.022 s | 25.6 MiB | 223473 |
-| router-for-me/CLIProxyAPI | go | large | large | 332082 | 0.817 s | 730.2 MiB | 406383 |
-| go-gitea/gitea | go | large | large | 262121 | 0.293 s | 329.7 MiB | 895345 |
-| hybridgroup/gobot | go | large | large | 54354 | 0.060 s | 69.7 MiB | 900073 |
-| multica-ai/multica | go | large | large | 290550 | 1.164 s | 962.0 MiB | 249653 |
-| alibaba/open-code-review | go | medium | medium | 37725 | 0.095 s | 125.0 MiB | 397064 |
-| goplus/xgo | go | medium | medium | 37665 | 0.073 s | 43.8 MiB | 514856 |
-| netxfly/sec-dev-in-action-src | go | medium | medium | 13151 | 1.281 s | 187.9 MiB | 10263 |
-| wagoodman/dive | go | small | small | 8289 | 0.015 s | 21.6 MiB | 544515 |
-| certimate-go/certimate | go | large | large | 88718 | 0.173 s | 145.8 MiB | 512444 |
-| etcd-io/etcd | go | large | large | 76188 | 0.108 s | 135.2 MiB | 702660 |
-| QuantumNous/new-api | go | large | large | 162009 | 0.279 s | 302.2 MiB | 580607 |
-| ethereum/go-ethereum | go | large | large | 184759 | 4.785 s | 305.8 MiB | 38613 |
-| kubernetes-sigs/kubebuilder | go | medium | medium | 34794 | 0.110 s | 80.6 MiB | 315372 |
-| prometheus/statsd_exporter | go | small | small | 2987 | 0.030 s | 17.7 MiB | 98736 |
-| MHSanaei/3x-ui | go | large | large | 96257 | 0.261 s | 242.0 MiB | 368162 |
-| runatlantis/atlantis | go | medium | medium | 37686 | 0.619 s | 132.5 MiB | 60904 |
-| mudler/LocalRecall | go | small | small | 7873 | 0.017 s | 24.6 MiB | 464172 |
-| bitnami/sealed-secrets | go | small | small | 2947 | 0.014 s | 20.2 MiB | 203852 |
-| AlistGo/alist | go | large | large | 100905 | 0.066 s | 96.2 MiB | 1534233 |
-| google/pprof | go | medium | medium | 12913 | 0.063 s | 29.5 MiB | 205287 |
-| sijms/go-ora | go | large | large | 242193 | 2.284 s | 1567.8 MiB | 106024 |
-| hashicorp/terraform | go | large | large | 182287 | 0.754 s | 421.5 MiB | 241698 |
-| gtsteffaniak/filebrowser | go | large | large | 72016 | 6.911 s | 204.2 MiB | 10420 |
-| bqlpfy/flux-panel | go | large | large | 52230 | 0.094 s | 67.6 MiB | 552946 |
-| gogs/gogs | go | large | large | 60526 | 0.174 s | 162.8 MiB | 347027 |
-| quexten/goldwarden | go | small | small | 8899 | 0.028 s | 18.9 MiB | 319439 |
-| v2ray/v2ray-core | go | medium | medium | 30798 | 0.100 s | 70.7 MiB | 306589 |
-| mark3labs/mcp-go | go | medium | medium | 26116 | 0.090 s | 84.2 MiB | 290521 |
-| twpayne/go-geom | go | small | small | 7119 | 0.023 s | 22.5 MiB | 313427 |
-| mvdan/sh | go | medium | medium | 19616 | 0.038 s | 34.6 MiB | 516614 |
-| charmbracelet/bubbletea | go | small | small | 9634 | 0.022 s | 17.0 MiB | 435634 |
-| spf13/cobra | go | small | small | 5165 | 0.019 s | 18.3 MiB | 275728 |
-| hashicorp/raft | go | small | small | 8243 | 0.066 s | 22.0 MiB | 125025 |
-| rcrowley/go-tigertonic | go | small | small | 2117 | 0.012 s | 14.2 MiB | 172709 |
-| danielmiessler/Fabric | go | medium | medium | 21384 | 0.124 s | 42.0 MiB | 172003 |
-| kubernetes-sigs/external-dns | go | medium | medium | 29680 | 0.106 s | 115.3 MiB | 279793 |
-| redcode-labs/Coldfire | go | small | small | 2059 | 0.016 s | 10.7 MiB | 126017 |
-| yliu7949/KouShare-dl | go | small | small | 3562 | 0.013 s | 12.7 MiB | 281866 |
-| smallstep/certificates | go | medium | medium | 39381 | 0.185 s | 129.1 MiB | 212463 |
-| schollz/croc | go | medium | medium | 28555 | 0.079 s | 53.6 MiB | 361296 |
-| dinedal/textql | go | small | small | 4194 | 0.013 s | 13.6 MiB | 325552 |
-| onsi/ginkgo | go | medium | medium | 18114 | 0.076 s | 50.1 MiB | 238660 |
-| itzg/mc-router | go | small | small | 6165 | 0.015 s | 18.4 MiB | 414479 |
-| charmbracelet/bubbles | go | small | small | 7333 | 0.035 s | 17.3 MiB | 211409 |
-| vishen/go-chromecast | go | small | small | 5089 | 0.028 s | 14.5 MiB | 181868 |
-| teamhanko/hanko | go | medium | medium | 31304 | 0.066 s | 60.4 MiB | 473743 |
-| zombiezen/go-sqlite | go | small | small | 6623 | 0.016 s | 16.8 MiB | 426956 |
-| gofiber/fiber | go | medium | medium | 40395 | 0.068 s | 97.8 MiB | 597882 |
-| evilmartians/lefthook | go | small | small | 7957 | 0.016 s | 23.4 MiB | 487414 |
-| go-gorm/gorm | go | medium | medium | 12497 | 0.036 s | 42.9 MiB | 349896 |
-| google/badwolf | go | medium | medium | 12683 | 0.024 s | 28.2 MiB | 523240 |
-| securego/gosec | go | medium | medium | 37606 | 0.039 s | 40.5 MiB | 964108 |
-| HoudiniGraphql/houdini | go | medium | medium | 29044 | 0.115 s | 69.3 MiB | 253621 |
-| GoAdminGroup/go-admin | go | medium | medium | 37153 | 0.349 s | 100.8 MiB | 106573 |
-| docker/compose | go | medium | medium | 31304 | 0.102 s | 74.9 MiB | 306984 |
-| pgmq/pgmq | sql | medium | medium | 10854 | 0.058 s | 52.1 MiB | 187239 |
-| oracle-samples/db-sample-schemas | sql | large | large | 110419 | 0.189 s | 337.1 MiB | 584958 |
-| BrentOzarULTD/SQL-Server-First-Responder-Kit | sql | large | large | 137263 | 0.223 s | 398.9 MiB | 616602 |
-| olahallengren/sql-server-maintenance-solution | sql | medium | medium | 20808 | 0.053 s | 124.5 MiB | 390275 |
-| smpetersgithub/AdvancedSQLPuzzles | sql | medium | medium | 11192 | 0.025 s | 35.0 MiB | 450295 |
-| chinnonsantos/sql-paises-estados-cidades | sql | medium | medium | 18097 | 0.111 s | 197.4 MiB | 163373 |
-| openmaptiles/openmaptiles | sql | medium | medium | 10411 | 0.023 s | 43.0 MiB | 461181 |
-| pgpartman/pg_partman | sql | large | large | 156326 | 0.422 s | 319.0 MiB | 370256 |
-| lerocha/chinook-database | sql | large | large | 173602 | 0.243 s | 782.2 MiB | 713896 |
-| rin-nas/postgresql-patterns-library | sql | medium | medium | 12411 | 0.022 s | 26.3 MiB | 557730 |
-| postgis/postgis | sql | medium | medium | 29736 | 0.339 s | 191.3 MiB | 87632 |
-| darold/pgFormatter | sql | large | large | 310653 | 0.656 s | 526.5 MiB | 473512 |
-| NikolayS/PgQue | sql | medium | medium | 34478 | 0.161 s | 73.8 MiB | 214418 |
-| tanelpoder/tpt-oracle | sql | large | large | 100830 | 0.718 s | 803.2 MiB | 140393 |
-| erikdarlingdata/DarlingData | sql | large | large | 145386 | 0.430 s | 358.4 MiB | 338024 |
-| NixOS/hydra | sql | medium | medium | 38904 | 0.690 s | 131.4 MiB | 56421 |
-| amachanic/sp_whoisactive | sql | medium | medium | 14923 | 0.040 s | 90.6 MiB | 374612 |
-| microsoft/fhir-server | sql | large | large | 335344 | 1.524 s | 760.9 MiB | 220008 |
-| cahyadsn/wilayah | sql | large | large | 509905 | 1.926 s | 1115.3 MiB | 264791 |
-| utPLSQL/utPLSQL | sql | small | small | 2769 | 0.044 s | 18.3 MiB | 63634 |
-| NikolayS/postgres_dba | sql | small | small | 2900 | 0.016 s | 23.4 MiB | 178233 |
-| trickerer/Trinity-Bots | sql | medium | medium | 28859 | 0.203 s | 258.5 MiB | 141952 |
-| theory/pgtap | sql | small | small | 4990 | 0.150 s | 87.1 MiB | 33365 |
-| starkfell/100DaysOfIaC | sql | small | small | 5460 | 0.052 s | 47.0 MiB | 105555 |
-| aquametalabs/aquameta | sql | small | small | 4742 | 0.051 s | 27.3 MiB | 93348 |
-| jOOQ/sakila | sql | large | large | 928489 | 6.313 s | 7047.4 MiB | 147083 |
-| microsoft/Windows-appsample-customers-orders-database | sql | medium | medium | 16236 | 0.069 s | 81.6 MiB | 234110 |
-| dbkangaroo/kangaroo | sql | large | large | 141672 | 4.866 s | 1604.2 MiB | 29114 |
-| mqttsnet/thinglinks | sql | medium | medium | 11692 | 2.890 s | 496.6 MiB | 4046 |
-| marcingminski/sqlwatch | sql | medium | medium | 14828 | 0.068 s | 30.0 MiB | 219459 |
-| lorint/AdventureWorks-for-Postgres | sql | small | small | 2732 | 0.054 s | 29.7 MiB | 50324 |
-| 3dcitydb/3dcitydb | sql | small | small | 2899 | 0.030 s | 22.8 MiB | 95279 |
-| geocompass/pg-coordtransform | sql | small | small | 2117 | 0.020 s | 15.1 MiB | 104188 |
-| tSQLt-org/tSQLt | sql | medium | medium | 24792 | 0.031 s | 63.6 MiB | 795398 |
-| pljson/pljson | sql | small | small | 8422 | 0.114 s | 36.3 MiB | 74162 |
-| andrelugomes/digital-innovation-one | sql | medium | medium | 11873 | 0.032 s | 20.0 MiB | 376860 |
-| Abstrct/Schemaverse | sql | small | small | 9141 | 0.391 s | 66.2 MiB | 23354 |
-| basedosdados/sdk | sql | medium | medium | 19773 | 0.066 s | 44.1 MiB | 299285 |
-| pgpointcloud/pointcloud | sql | medium | medium | 40779 | 0.866 s | 1125.7 MiB | 47107 |
-| pgq/pgq | sql | small | small | 3223 | 0.055 s | 19.3 MiB | 58481 |
-| pgMemento/pgMemento | sql | small | small | 6727 | 0.053 s | 27.2 MiB | 127385 |
-| siqichen-usc/LeetCode-SQL-Summary | sql | small | small | 4664 | 0.022 s | 20.9 MiB | 214163 |
-| bnagy/cgasm | sql | large | large | 53520 | 0.035 s | 46.5 MiB | 1514835 |
-| postgis/h3-pg | sql | small | small | 5558 | 0.026 s | 30.7 MiB | 217013 |
-| czwbig/Tmall_JavaEE | sql | medium | medium | 29551 | 0.118 s | 248.5 MiB | 251333 |
-| Hameds/IranCountryDivisions | sql | large | large | 1047837 | 2.262 s | 5892.9 MiB | 463156 |
-| powa-team/pg_qualstats | sql | small | small | 3342 | 0.021 s | 24.0 MiB | 156002 |
-| MontageD/nuxt-maopingshou | sql | small | small | 6565 | 0.050 s | 78.5 MiB | 130482 |
-| babelfish-for-postgresql/babelfish_extensions | sql | large | large | 178071 | 1.476 s | 682.5 MiB | 120627 |
-| xocolatl/periods | sql | small | small | 9680 | 0.020 s | 41.3 MiB | 483597 |
-| DavidSchanzer/Sql-Server-DBA-Toolbox | sql | medium | medium | 21541 | 0.026 s | 62.8 MiB | 814380 |
-| oraclebase/dba | sql | small | small | 7940 | 0.015 s | 22.7 MiB | 515966 |
-| Dogkann/sql-calisma-ornekleri | sql | small | small | 9401 | 0.027 s | 60.5 MiB | 342819 |
-| pgflow-dev/pgflow | sql | medium | medium | 20392 | 0.261 s | 93.4 MiB | 77984 |
-| microsoft/Azure_Synapse_Toolbox | sql | small | small | 3543 | 0.092 s | 20.6 MiB | 38521 |
-| supabase/splinter | sql | small | small | 4200 | 0.143 s | 38.0 MiB | 29356 |
-| OHDSI/Vocabulary-v5.0 | sql | large | large | 157440 | 0.314 s | 358.2 MiB | 501390 |
-| hasura/graphql-bench | sql | medium | medium | 39402 | 0.577 s | 726.7 MiB | 68293 |
-| pgspider/sqlite_fdw | sql | large | large | 75081 | 0.496 s | 398.2 MiB | 151255 |
-| drobcosta/digital_innovation_one | sql | small | small | 4057 | 0.146 s | 100.6 MiB | 27819 |
-| vibhorkum/pg_background | sql | small | small | 6064 | 0.020 s | 30.2 MiB | 301533 |
-| crtsh/certwatch_db | sql | small | small | 4476 | 0.022 s | 36.9 MiB | 200696 |
-| NikolayS/pg_ash | sql | medium | medium | 22488 | 0.078 s | 68.0 MiB | 289668 |
-| ether-camp/ethereum-harmony | sql | large | large | 143336 | 0.272 s | 443.6 MiB | 527653 |
-| supabase-community/supabase-graphql-example | sql | small | small | 2805 | 0.016 s | 25.3 MiB | 177618 |
-| wuchong/flink-sql-demo | sql | small | small | 5017 | 0.012 s | 27.2 MiB | 433462 |
-| TexanInParis/Effective-SQL | sql | large | large | 110136 | 1.401 s | 3294.3 MiB | 78585 |
-| pgspider/parquet_s3_fdw | sql | medium | medium | 27272 | 0.151 s | 215.2 MiB | 180376 |
-| sivers/sivers | sql | small | small | 5372 | 0.030 s | 37.0 MiB | 178965 |
-| jeesun/oauthserver | sql | large | large | 242903 | 1.065 s | 2742.1 MiB | 227973 |
-| rrg92/sqlserver-lib | sql | small | small | 8326 | 0.017 s | 24.8 MiB | 492645 |
-| cseagle/fREedom | sql | small | small | 3477 | 0.016 s | 27.0 MiB | 219423 |
-| stac-utils/pgstac | sql | large | large | 235203 | 0.334 s | 317.7 MiB | 703420 |
-| yudaocode/yudao-boot-mini | sql | large | large | 58668 | 1.086 s | 2877.7 MiB | 54017 |
-| orbisgis/h2gis | sql | small | small | 8342 | 0.134 s | 233.9 MiB | 62162 |
-| journeyapps/node-sqlcipher | sql | medium | medium | 10003 | 0.081 s | 166.4 MiB | 124022 |
-| czwbig/Tmall_SSM | sql | medium | medium | 14694 | 0.251 s | 250.5 MiB | 58527 |
-| deajan/osync | shell | medium | medium | 18782 | 0.024 s | 42.5 MiB | 792301 |
-| ohmyzsh/ohmyzsh | shell | medium | medium | 26488 | 0.031 s | 31.1 MiB | 855887 |
-| msitarzewski/agency-agents | shell | small | small | 4429 | 0.012 s | 15.8 MiB | 362146 |
-| telekom-security/tpotce | shell | small | small | 3001 | 0.024 s | 21.6 MiB | 125493 |
-| nvm-sh/nvm | shell | small | small | 7190 | 0.020 s | 19.9 MiB | 359066 |
-| tw93/Mole | shell | large | large | 50452 | 0.051 s | 63.2 MiB | 985274 |
-| frankbria/ralph-claude-code | shell | medium | medium | 10174 | 0.015 s | 21.6 MiB | 677606 |
-| pi-hole/pi-hole | shell | small | small | 4867 | 0.016 s | 22.2 MiB | 302678 |
-| getsentry/self-hosted | shell | small | small | 2308 | 0.010 s | 14.9 MiB | 232414 |
-| romkatv/powerlevel10k | shell | medium | medium | 14978 | 0.023 s | 27.5 MiB | 651528 |
-| dockur/windows | shell | medium | medium | 12602 | 0.014 s | 24.3 MiB | 885695 |
-| Danilop95/Proxmox-Enhanced-Configuration-Utility | shell | small | small | 5681 | 0.015 s | 18.3 MiB | 390893 |
-| ublue-os/bazzite | shell | small | small | 2461 | 0.017 s | 15.1 MiB | 144762 |
-| acmesh-official/acme.sh | shell | large | large | 52037 | 0.035 s | 34.7 MiB | 1471089 |
-| omacom/omarchy | shell | medium | medium | 10372 | 0.260 s | 82.2 MiB | 39927 |
-| testssl/testssl.sh | shell | medium | medium | 23746 | 0.088 s | 40.9 MiB | 269310 |
-| kunchenguid/firstmate | shell | large | large | 103158 | 0.180 s | 174.2 MiB | 571684 |
-| RROrg/rr | shell | small | small | 6394 | 0.019 s | 22.4 MiB | 337706 |
-| community-scripts/ProxmoxVE | shell | large | large | 110490 | 0.050 s | 45.1 MiB | 2221625 |
-| conversun/fnos-apps | shell | medium | medium | 15578 | 0.041 s | 19.3 MiB | 384001 |
-| 233boy/v2ray | shell | small | small | 2757 | 0.009 s | 12.4 MiB | 324240 |
-| hwdsl2/setup-ipsec-vpn | shell | small | small | 6430 | 0.011 s | 18.0 MiB | 600897 |
-| xiaoyaDev/xiaoya-alist | shell | small | small | 9319 | 0.414 s | 90.3 MiB | 22496 |
-| OthmanAdi/planning-with-files | shell | large | large | 56626 | 0.084 s | 87.6 MiB | 675273 |
-| mbadolato/iTerm2-Color-Schemes | shell | large | large | 83337 | 0.183 s | 97.2 MiB | 454153 |
-| prasanthrangan/hyprdots | shell | small | small | 3832 | 0.012 s | 16.3 MiB | 315977 |
-| yuaotian/go-cursor-help | shell | small | small | 4186 | 0.013 s | 17.8 MiB | 321027 |
-| HariSekhon/DevOps-Bash-tools | shell | large | large | 65117 | 0.041 s | 34.4 MiB | 1581676 |
-| six2dez/reconftw | shell | medium | medium | 14298 | 0.015 s | 29.8 MiB | 959005 |
-| zsh-users/zsh-syntax-highlighting | shell | small | small | 4313 | 0.012 s | 13.7 MiB | 365216 |
-| mack-a/v2ray-agent | shell | medium | medium | 26985 | 0.036 s | 58.5 MiB | 749093 |
-| teddysun/shadowsocks_install | shell | small | small | 3512 | 0.010 s | 14.9 MiB | 361219 |
-| huifer/WellAlly-health | shell | small | small | 5098 | 0.014 s | 19.1 MiB | 369889 |
-| v1s1t0r1sh3r3/airgeddon | shell | medium | medium | 30345 | 0.040 s | 43.9 MiB | 755793 |
-| spaceship-prompt/spaceship-prompt | shell | small | small | 3047 | 0.011 s | 14.9 MiB | 269850 |
-| grahampugh/erase-install | shell | small | small | 3946 | 0.012 s | 14.4 MiB | 321270 |
-| pivpn/pivpn | shell | small | small | 5800 | 0.011 s | 16.6 MiB | 542187 |
-| docker-mailserver/docker-mailserver | shell | small | small | 3805 | 0.011 s | 14.0 MiB | 350136 |
-| hex/claude-council | shell | small | small | 5611 | 0.017 s | 24.4 MiB | 323206 |
-| linux-surface/linux-surface | shell | small | small | 2488 | 0.008 s | 14.2 MiB | 307832 |
-| kossakovsky/selfhost-ai | shell | small | small | 4950 | 0.011 s | 17.5 MiB | 432670 |
-| SuperManito/LinuxMirrors | shell | medium | medium | 20653 | 0.018 s | 26.8 MiB | 1159885 |
-| eylenburg/linoffice | shell | small | small | 4336 | 0.011 s | 17.4 MiB | 399608 |
-| termux/termux-packages | shell | large | large | 104500 | 0.259 s | 76.4 MiB | 404210 |
-| attogram/bash-screensavers | shell | small | small | 2517 | 0.008 s | 11.5 MiB | 322076 |
-| ohmybash/oh-my-bash | shell | medium | medium | 22736 | 0.018 s | 26.8 MiB | 1244518 |
-| z-shell/zi | shell | small | small | 9723 | 0.020 s | 29.6 MiB | 494287 |
-| woniuzfb/aios | shell | large | large | 129386 | 0.165 s | 185.5 MiB | 782087 |
-| zplug/zplug | shell | small | small | 4121 | 0.009 s | 13.2 MiB | 471333 |
-| mishakorzik/AllHackingTools | shell | small | small | 7720 | 0.020 s | 22.8 MiB | 381453 |
-| 1N3/Sn1per | shell | small | small | 7782 | 0.022 s | 27.7 MiB | 348855 |
-| sorin-ionescu/prezto | shell | small | small | 2019 | 0.009 s | 12.4 MiB | 216271 |
-| kaldi-asr/kaldi | shell | large | large | 298400 | 0.548 s | 445.7 MiB | 544050 |
-| Bash-it/bash-it | shell | medium | medium | 16534 | 0.021 s | 20.0 MiB | 780794 |
-| shibco/ableton-linux | shell | medium | medium | 35056 | 0.032 s | 35.0 MiB | 1084532 |
-| bin456789/reinstall | shell | medium | medium | 11253 | 0.048 s | 26.9 MiB | 234570 |
-| juewuy/ShellCrash | shell | medium | medium | 12514 | 0.013 s | 20.2 MiB | 955477 |
-| google/oss-fuzz | shell | medium | medium | 29786 | 0.148 s | 82.4 MiB | 201483 |
-| MariaDB/mariadb-docker | shell | medium | medium | 14149 | 0.017 s | 26.3 MiB | 822353 |
-| Dicklesworthstone/claude_code_agent_farm | shell | medium | medium | 10035 | 0.011 s | 17.3 MiB | 938966 |
-| wnlen/clash-for-linux | shell | medium | medium | 18472 | 0.020 s | 32.9 MiB | 910188 |
-| RetroPie/RetroPie-Setup | shell | medium | medium | 25726 | 0.106 s | 34.7 MiB | 243503 |
-| Gogh-Co/Gogh | shell | large | large | 52137 | 0.050 s | 37.4 MiB | 1033813 |
-| armbian/build | shell | medium | medium | 26503 | 0.112 s | 44.7 MiB | 237156 |
-| ChrisTitusTech/linutil | shell | medium | medium | 13361 | 0.049 s | 33.7 MiB | 271659 |
-| Eric86777/vps-tcp-tune | shell | medium | medium | 23893 | 0.045 s | 37.1 MiB | 529900 |
-| Aegrah/PANIX | shell | medium | medium | 15461 | 0.025 s | 24.0 MiB | 626360 |
-| PeonPing/peon-ping | shell | medium | medium | 14796 | 0.029 s | 29.4 MiB | 512840 |
-| akinomyoga/ble.sh | shell | large | large | 63530 | 0.040 s | 73.2 MiB | 1587312 |
-| GameServerManagers/LinuxGSM | shell | medium | medium | 20397 | 0.021 s | 26.0 MiB | 988149 |
-| ToyoDAdoubi/doubi | shell | medium | medium | 20546 | 0.022 s | 28.4 MiB | 943379 |
-| hestiacp/hestiacp | shell | medium | medium | 16485 | 0.045 s | 52.5 MiB | 366872 |
-| AryanVBW/LinuxDroid | shell | medium | medium | 17958 | 0.016 s | 17.2 MiB | 1094413 |
-| nyldn/claude-octopus | shell | large | large | 76529 | 0.123 s | 103.5 MiB | 621574 |
-| sno-ai/sno-station-skills | shell | medium | medium | 10149 | 0.025 s | 34.0 MiB | 406166 |
-| bitnami/containers | shell | large | large | 230403 | 0.218 s | 151.9 MiB | 1059298 |
-| fluffypony/dothething | shell | medium | medium | 11317 | 0.010 s | 13.7 MiB | 1169263 |
-| jedi4ever/veewee | shell | medium | medium | 16531 | 0.080 s | 29.8 MiB | 207715 |
-| leebaird/discover | shell | medium | medium | 25427 | 0.111 s | 47.5 MiB | 228056 |
-| BrowserBox/BrowserBox | shell | medium | medium | 10110 | 0.027 s | 24.5 MiB | 380424 |
-| e-m-b-a/emba | shell | medium | medium | 38773 | 0.030 s | 31.4 MiB | 1276306 |
-| pexoai/pexo-skills | shell | medium | medium | 16182 | 0.019 s | 25.0 MiB | 853903 |
-| kejilion/sh | shell | large | large | 217024 | 0.216 s | 258.9 MiB | 1006034 |
-| SamNet-dev/MTProxyMax | shell | medium | medium | 20039 | 0.042 s | 36.1 MiB | 480598 |
-| scop/bash-completion | shell | medium | medium | 25796 | 0.030 s | 29.2 MiB | 874247 |
-| replicatedhq/kURL | shell | large | large | 208436 | 0.292 s | 264.8 MiB | 713194 |
-| StressOzz/Zapret-Manager | shell | large | large | 156213 | 0.026 s | 50.5 MiB | 5991026 |
-| bioconda/bioconda-recipes | shell | large | large | 95323 | 0.551 s | 133.9 MiB | 173033 |
-| centminmod/centminmod | shell | large | large | 117059 | 0.125 s | 135.8 MiB | 933009 |
-| lavabit/robox | shell | large | large | 67914 | 0.077 s | 61.9 MiB | 886138 |
-| Cloud-Wala-Banda/Labs-Solutions | shell | large | large | 55577 | 0.049 s | 54.8 MiB | 1132747 |
-| Dicklesworthstone/agentic_coding_flywheel_setup | shell | large | large | 123502 | 0.189 s | 226.2 MiB | 655133 |
-| zoddDev/dotfiles | shell | medium | medium | 18213 | 0.242 s | 22.7 MiB | 75408 |
-| Gentleman-Programming/Gentleman.Dots | shell | medium | medium | 21610 | 0.057 s | 42.3 MiB | 378035 |
-| dragoonDorise/EmuDeck | shell | medium | medium | 23171 | 0.034 s | 38.5 MiB | 672755 |
-| Chachamaru127/claude-code-harness | shell | medium | medium | 38205 | 0.102 s | 96.0 MiB | 372984 |
-| linuxeye/lnmp | shell | medium | medium | 14935 | 0.018 s | 25.1 MiB | 844405 |
-| alexbelgium/hassio-addons | shell | medium | medium | 16048 | 0.049 s | 24.5 MiB | 327515 |
-| matryer/xbar-plugins | shell | medium | medium | 18045 | 0.031 s | 36.6 MiB | 581550 |
-| oneinstack/oneinstack | shell | medium | medium | 19691 | 0.025 s | 29.2 MiB | 800898 |
-| keystonejs/keystone | typescript-javascript | large | large | 64285 | 0.078 s | 82.0 MiB | 825783 |
-| open-slide/open-slide | typescript-javascript | large | large | 125745 | 0.066 s | 96.9 MiB | 1912748 |
-| usekaneo/kaneo | typescript-javascript | large | large | 252983 | 0.306 s | 242.0 MiB | 825515 |
-| vercel/next.js | typescript-javascript | large | large | 1148860 | 17.757 s | 1910.3 MiB | 64699 |
-| shadcn-ui/ui | typescript-javascript | large | large | 415871 | 0.473 s | 414.6 MiB | 879051 |
-| zuiidea/antd-admin | typescript-javascript | medium | medium | 10417 | 0.019 s | 26.2 MiB | 546505 |
-| react/create-react-app | typescript-javascript | large | large | 56349 | 0.083 s | 115.7 MiB | 678291 |
-| mui/material-ui | typescript-javascript | large | large | 577674 | 2.599 s | 441.2 MiB | 222274 |
-| margelo/react-native-vision-camera | typescript-javascript | medium | medium | 12773 | 0.045 s | 29.4 MiB | 285772 |
-| ChatGPTNextWeb/NextChat | typescript-javascript | medium | medium | 37605 | 0.053 s | 42.2 MiB | 706142 |
-| pmndrs/use-gesture | typescript-javascript | small | small | 5588 | 0.015 s | 18.6 MiB | 382974 |
-| Ovyerus/prismaliser | typescript-javascript | small | small | 4203 | 0.388 s | 164.9 MiB | 10830 |
-| meta/docusaurus | typescript-javascript | large | large | 55436 | 0.100 s | 68.3 MiB | 554868 |
-| aws-amplify/amplify-js | typescript-javascript | large | large | 60232 | 0.138 s | 122.3 MiB | 436484 |
-| makeplane/plane | typescript-javascript | large | large | 212939 | 0.348 s | 212.1 MiB | 611196 |
-| projectstorm/react-diagrams | typescript-javascript | small | small | 8098 | 0.013 s | 18.5 MiB | 624717 |
-| SyntaxUI/syntaxui | typescript-javascript | medium | medium | 10674 | 0.013 s | 18.3 MiB | 822939 |
-| miurla/morphic | typescript-javascript | medium | medium | 41880 | 0.033 s | 51.1 MiB | 1251172 |
-| tldraw/signia | typescript-javascript | small | small | 2556 | 0.011 s | 17.4 MiB | 238643 |
-| tldraw/tldraw | typescript-javascript | large | large | 271441 | 0.253 s | 288.3 MiB | 1074650 |
-| maotoumao/MusicFreeDesktop | typescript-javascript | medium | medium | 21206 | 0.028 s | 24.4 MiB | 759177 |
-| ayastreb/money-tracker | typescript-javascript | small | small | 6968 | 0.012 s | 17.3 MiB | 564129 |
-| TanStack/query | typescript-javascript | large | large | 82121 | 0.233 s | 151.9 MiB | 352369 |
-| webstudio-is/webstudio | typescript-javascript | large | large | 423435 | 0.474 s | 441.7 MiB | 893212 |
-| victoralvesf/aonsoku | typescript-javascript | medium | medium | 33933 | 0.039 s | 37.0 MiB | 880751 |
-| fireproof-storage/fireproof | typescript-javascript | medium | medium | 33763 | 0.039 s | 56.6 MiB | 864569 |
-| benawad/dogehouse | typescript-javascript | medium | medium | 34873 | 2.337 s | 184.7 MiB | 14919 |
-| reactive-resume/reactive-resume | typescript-javascript | large | large | 219098 | 0.279 s | 236.0 MiB | 785882 |
-| xitanggg/open-resume | typescript-javascript | small | small | 6116 | 0.008 s | 15.7 MiB | 751371 |
-| payloadcms/payload | typescript-javascript | large | large | 415874 | 2.763 s | 668.2 MiB | 150504 |
-| radix-ui/themes | typescript-javascript | medium | medium | 15714 | 0.022 s | 28.8 MiB | 708299 |
-| OnsenUI/OnsenUI | typescript-javascript | medium | medium | 36420 | 0.043 s | 56.6 MiB | 850032 |
-| AykutSarac/jsoncrack.com | typescript-javascript | small | small | 8237 | 0.012 s | 19.9 MiB | 709324 |
-| uber/react-vis | typescript-javascript | medium | medium | 18648 | 0.022 s | 28.3 MiB | 848651 |
-| code-forge-io/react-router-devtools | typescript-javascript | medium | medium | 18600 | 0.037 s | 24.8 MiB | 499626 |
-| prevwong/craft.js | typescript-javascript | medium | medium | 10958 | 0.307 s | 123.6 MiB | 35746 |
-| chvin/react-tetris | typescript-javascript | small | small | 3010 | 0.210 s | 32.0 MiB | 14312 |
-| react-cosmos/react-cosmos | typescript-javascript | medium | medium | 19848 | 0.032 s | 33.7 MiB | 614390 |
-| stackworx/formik-mui | typescript-javascript | small | small | 2978 | 0.008 s | 15.3 MiB | 353002 |
-| xyflow/xyflow | typescript-javascript | medium | medium | 45226 | 0.040 s | 40.0 MiB | 1137375 |
-| Gamote/lottie-react | typescript-javascript | small | small | 5230 | 0.013 s | 21.5 MiB | 398196 |
-| omeralpi/shadcn-phone-input | typescript-javascript | small | small | 2583 | 0.007 s | 13.8 MiB | 348070 |
-| react-toolbox/react-toolbox | typescript-javascript | medium | medium | 19470 | 0.023 s | 32.9 MiB | 854533 |
-| garmeeh/next-seo | typescript-javascript | medium | medium | 22815 | 0.025 s | 34.0 MiB | 897620 |
-| mat-sz/filedrop | typescript-javascript | small | small | 3939 | 0.012 s | 15.6 MiB | 330910 |
-| markdoc/markdoc | typescript-javascript | small | small | 8194 | 0.015 s | 21.6 MiB | 556587 |
-| LottieFiles/dotlottie-web | typescript-javascript | medium | medium | 17093 | 0.033 s | 39.0 MiB | 521889 |
-| appbaseio/dejavu | typescript-javascript | small | small | 6905 | 0.014 s | 16.8 MiB | 479915 |
-| stoatchat/for-legacy-web | typescript-javascript | medium | medium | 28511 | 0.785 s | 212.9 MiB | 36340 |
-| jaredpalmer/formik | typescript-javascript | small | small | 8487 | 0.025 s | 21.6 MiB | 342428 |
-| PanJiaChen/vue-element-admin | typescript-javascript | medium | medium | 10502 | 0.014 s | 18.1 MiB | 757818 |
-| kiwiirc/kiwiirc | typescript-javascript | medium | medium | 15135 | 0.016 s | 21.6 MiB | 935857 |
-| bailicangdu/vue2-elm | typescript-javascript | small | small | 4236 | 0.070 s | 30.0 MiB | 60219 |
-| docmirror/dev-sidecar | typescript-javascript | small | small | 8324 | 0.011 s | 20.2 MiB | 765851 |
-| JakHuang/form-generator | typescript-javascript | small | small | 4247 | 16.981 s | 376.7 MiB | 250 |
-| zxwk1998/vue-admin-better | typescript-javascript | small | small | 8928 | 0.025 s | 27.3 MiB | 357056 |
-| Moonvy/OpenPromptStudio | typescript-javascript | small | small | 2383 | 0.017 s | 13.7 MiB | 136911 |
-| vueComponent/ant-design-vue-pro | typescript-javascript | medium | medium | 11135 | 0.027 s | 17.6 MiB | 415140 |
-| getgridea/gridea | typescript-javascript | small | small | 6670 | 0.011 s | 16.9 MiB | 608878 |
-| woai3c/visual-drag-demo | typescript-javascript | small | small | 4345 | 0.017 s | 15.0 MiB | 260256 |
-| GavinZhuLei/vue-form-making | typescript-javascript | small | small | 3404 | 3.412 s | 419.3 MiB | 998 |
-| HoshinoSuzumi/CTFever | typescript-javascript | small | small | 6228 | 0.064 s | 20.3 MiB | 97547 |
-| lensh/vue-qq | typescript-javascript | small | small | 4027 | 0.033 s | 19.5 MiB | 123724 |
-| elunez/eladmin-web | typescript-javascript | medium | medium | 10603 | 0.018 s | 18.7 MiB | 578080 |
-| pearmini/colorfu | typescript-javascript | small | small | 3522 | 0.023 s | 13.2 MiB | 154308 |
-| ymm-tech/gods-pen | typescript-javascript | medium | medium | 13203 | 1.862 s | 119.1 MiB | 7089 |
-| zhengguorong/h5maker | typescript-javascript | small | small | 3131 | 0.031 s | 15.9 MiB | 99788 |
-| iamdarcy/hioshop-admin | typescript-javascript | small | small | 6463 | 0.026 s | 15.6 MiB | 247367 |
-| herozhou/vue-framework-wz | typescript-javascript | medium | medium | 14092 | 0.142 s | 62.4 MiB | 99316 |
-| myliang/fish-ui | typescript-javascript | small | small | 5665 | 0.139 s | 59.3 MiB | 40811 |
-| umicro/uView | typescript-javascript | medium | medium | 23352 | 0.020 s | 29.6 MiB | 1184769 |
-| wdlhao/vue2-element-touzi-admin | typescript-javascript | small | small | 4409 | 0.009 s | 15.2 MiB | 484270 |
-| alaboshu/alaweb | typescript-javascript | medium | medium | 14009 | 0.019 s | 23.5 MiB | 729420 |
-| Simon-He95/markstream-vue | typescript-javascript | large | large | 170014 | 0.170 s | 148.5 MiB | 1002618 |
-| chiflix/splayerx | typescript-javascript | medium | medium | 44152 | 0.048 s | 46.9 MiB | 913498 |
-| KlausSchaefers/quant-ux | typescript-javascript | large | large | 128113 | 0.079 s | 100.0 MiB | 1629644 |
-| xiaozhu188/electron-vue-cloud-music | typescript-javascript | medium | medium | 13150 | 0.017 s | 19.8 MiB | 793944 |
-| mainsail-crew/mainsail | typescript-javascript | medium | medium | 38999 | 0.048 s | 42.4 MiB | 815298 |
-| tuandm/laravue | typescript-javascript | medium | medium | 11048 | 2.570 s | 75.0 MiB | 4299 |
-| hua1995116/musiccloudWebapp | typescript-javascript | medium | medium | 17066 | 0.040 s | 39.2 MiB | 425153 |
-| vform666/variant-form | typescript-javascript | medium | medium | 12380 | 0.026 s | 19.7 MiB | 472036 |
-| Exrick/xboot-front | typescript-javascript | medium | medium | 21661 | 0.024 s | 22.4 MiB | 885353 |
-| webmobiledev/vue-tradingview | typescript-javascript | medium | medium | 35288 | 0.933 s | 551.0 MiB | 37802 |
-| fluidd-core/fluidd | typescript-javascript | medium | medium | 39279 | 0.031 s | 33.7 MiB | 1280562 |
-| a54552239/pearProject | typescript-javascript | medium | medium | 12308 | 0.015 s | 21.2 MiB | 831287 |
-| umicro/uView2.0 | typescript-javascript | medium | medium | 20293 | 0.020 s | 24.2 MiB | 991783 |
-| stavyan/TinyShop-UniApp | typescript-javascript | medium | medium | 22036 | 1.446 s | 115.3 MiB | 15243 |
-| N3-components/N3-components | typescript-javascript | large | large | 179301 | 1.465 s | 271.5 MiB | 122404 |
-| gongfuxiang/shopxo-uniapp | typescript-javascript | large | large | 180390 | 2.646 s | 305.1 MiB | 68171 |
-| gooking/uni-app-mall | typescript-javascript | large | large | 154319 | 0.412 s | 200.4 MiB | 374181 |
-| dcloudio/uni-admin | typescript-javascript | large | large | 67902 | 3.610 s | 209.0 MiB | 18807 |
-| HolodexNet/Holodex | typescript-javascript | medium | medium | 21867 | 0.029 s | 28.5 MiB | 744830 |
-| FXLP/MarkTool | typescript-javascript | medium | medium | 17996 | 0.042 s | 25.0 MiB | 430005 |
-| ITmonkey-cn/shopro-uniapp | typescript-javascript | medium | medium | 26214 | 0.056 s | 26.5 MiB | 467209 |
-| auto-i18n/auto-i18n-translation-plugins | typescript-javascript | medium | medium | 11593 | 0.024 s | 18.5 MiB | 488657 |
-| MegEngine/MegSpot | typescript-javascript | medium | medium | 15026 | 0.155 s | 48.5 MiB | 97015 |
-| Akryum/guijs | typescript-javascript | medium | medium | 22392 | 0.091 s | 29.8 MiB | 245179 |
-| SNFocus/approvalFlow | typescript-javascript | medium | medium | 20168 | 0.023 s | 23.2 MiB | 876735 |
-| ClickerMonkey/dayspan-vuetify | typescript-javascript | medium | medium | 10090 | 0.099 s | 28.9 MiB | 101756 |
-| Tucsky/aggr | typescript-javascript | medium | medium | 33619 | 0.032 s | 32.8 MiB | 1057196 |
-| galaxy-s10/billd-desk | typescript-javascript | small | small | 9987 | 0.043 s | 19.5 MiB | 231065 |
-| zouzhibin/zb-admin | typescript-javascript | medium | medium | 12797 | 0.058 s | 20.8 MiB | 219860 |
-| CorentinTh/it-tools | typescript-javascript | small | small | 9618 | 0.035 s | 19.2 MiB | 278433 |
-| readpage/undraw-ui | typescript-javascript | small | small | 8180 | 0.030 s | 17.2 MiB | 268210 |
-| jiangrui1994/CloudSaver | typescript-javascript | small | small | 4181 | 0.031 s | 16.0 MiB | 133099 |
-| dromara/go-view | typescript-javascript | medium | medium | 22485 | 0.118 s | 24.9 MiB | 189977 |
-| Hiram-Wong/zyfun | typescript-javascript | large | large | 144839 | 0.293 s | 187.0 MiB | 493786 |
-| quasarframework/quasar | typescript-javascript | large | large | 127459 | 0.233 s | 212.2 MiB | 547497 |
-| snapshot-labs/snapshot-v1 | typescript-javascript | medium | medium | 28785 | 0.080 s | 26.3 MiB | 358325 |
-| HalseySpicy/Geeker-Admin | typescript-javascript | small | small | 8691 | 0.031 s | 17.8 MiB | 277999 |
-| youzan/vant | typescript-javascript | medium | medium | 41040 | 0.075 s | 39.6 MiB | 550860 |
-| thinkgem/jeesite | typescript-javascript | medium | medium | 49070 | 0.170 s | 54.8 MiB | 288810 |
-| FreeTubeApp/FreeTube | typescript-javascript | medium | medium | 34861 | 0.045 s | 33.0 MiB | 766321 |
-| romainsimon/uisfx | typescript-javascript | small | small | 4665 | 0.015 s | 19.3 MiB | 311614 |
-| vueuse/vueuse | typescript-javascript | medium | medium | 26071 | 0.141 s | 47.8 MiB | 185470 |
-| HuLaSpark/HuLa | typescript-javascript | large | large | 51321 | 26.420 s | 264.9 MiB | 1943 |
-| antfu-collective/icones | typescript-javascript | small | small | 6920 | 0.029 s | 17.2 MiB | 235361 |
-| AutomaApp/automa | typescript-javascript | medium | medium | 38088 | 0.049 s | 30.6 MiB | 772128 |
-| BaudDance/SerialAssistant | typescript-javascript | medium | medium | 10174 | 0.017 s | 22.1 MiB | 589480 |
-| MoeKoeMusic/MoeKoeMusic | typescript-javascript | medium | medium | 18113 | 0.052 s | 24.8 MiB | 350376 |
-| lin-xin/vue-manage-system | typescript-javascript | small | small | 2946 | 0.009 s | 14.5 MiB | 311122 |
-| VueTorrent/VueTorrent | typescript-javascript | medium | medium | 16927 | 0.024 s | 24.3 MiB | 706860 |
-| yangzongzhuan/RuoYi-Vue3 | typescript-javascript | medium | medium | 11407 | 0.014 s | 20.6 MiB | 822907 |
-| lkw199711/smanga | typescript-javascript | medium | medium | 25185 | 0.128 s | 30.5 MiB | 196642 |
-| Datlyfe/jira_clone | typescript-javascript | small | small | 4442 | 0.010 s | 16.2 MiB | 446662 |
-| jd-opensource/nutui | typescript-javascript | medium | medium | 49371 | 0.192 s | 51.9 MiB | 256599 |
-| newbee-ltd/newbee-mall-vue3-app | typescript-javascript | small | small | 5520 | 0.038 s | 19.0 MiB | 143508 |
-| elk-zone/elk | typescript-javascript | medium | medium | 14317 | 0.113 s | 20.5 MiB | 126269 |
-| doocs/md | typescript-javascript | medium | medium | 49236 | 0.288 s | 51.6 MiB | 170946 |
-| x007xyz/flycut | typescript-javascript | small | small | 5857 | 0.038 s | 17.6 MiB | 155914 |
-| jekip/naive-ui-admin | typescript-javascript | medium | medium | 11000 | 0.058 s | 18.6 MiB | 189729 |
-| macrozheng/mall-admin-web | typescript-javascript | medium | medium | 11927 | 0.633 s | 108.1 MiB | 18832 |
-| zyronon/TypeWords | typescript-javascript | medium | medium | 29319 | 0.392 s | 84.7 MiB | 74864 |
-| EKKOLearnAI/ekko-studio | typescript-javascript | large | large | 313235 | 0.214 s | 312.5 MiB | 1463995 |
-| october-coder/api-check | typescript-javascript | small | small | 4317 | 0.050 s | 15.0 MiB | 86488 |
-| homer-dashboard/homer | typescript-javascript | small | small | 5020 | 0.054 s | 15.0 MiB | 93644 |
-| hslr-s/sun-panel | typescript-javascript | small | small | 8354 | 0.055 s | 23.1 MiB | 151128 |
-| kaangiray26/geddit-app | typescript-javascript | small | small | 3543 | 0.041 s | 16.7 MiB | 85864 |
-| varletjs/varlet | typescript-javascript | medium | medium | 41250 | 0.103 s | 46.1 MiB | 401459 |
-| kinopio-club/kinopio-client | typescript-javascript | large | large | 54932 | 0.196 s | 55.2 MiB | 280132 |
-| Hacker233/resume-design | typescript-javascript | large | large | 95396 | 0.074 s | 82.3 MiB | 1289564 |
-| JosephusPaye/Keen-UI | typescript-javascript | large | large | 85062 | 1.298 s | 204.7 MiB | 65517 |
-| yudaocode/yudao-ui-admin-vue3 | typescript-javascript | large | large | 244434 | 0.277 s | 162.6 MiB | 881924 |
-| itq5/OpenClaw-Admin | typescript-javascript | large | large | 55828 | 0.029 s | 53.8 MiB | 1912248 |
-| yenche123/liubai | typescript-javascript | large | large | 105213 | 0.080 s | 65.2 MiB | 1313951 |
-| epicmaxco/vuestic-ui | typescript-javascript | large | large | 65906 | 0.093 s | 91.2 MiB | 709372 |
-| arco-design/arco-design-vue | typescript-javascript | large | large | 123587 | 0.087 s | 102.8 MiB | 1427450 |
-| Simon-He95/markstream-vue | typescript-javascript | large | large | 170014 | 0.134 s | 148.8 MiB | 1270698 |
-| KunMoe/kun-galgame-forum | typescript-javascript | large | large | 58586 | 0.156 s | 190.7 MiB | 374713 |
-| staniel359/muffon | typescript-javascript | large | large | 93925 | 0.211 s | 53.5 MiB | 444316 |
+| morluto/rea | typescript-javascript | large | large | 878227 | 0.932 s | 1398.1 MiB | 942694 |
+| keystonejs/keystone | typescript-javascript | large | large | 64285 | 0.073 s | 83.3 MiB | 884752 |
+| sc-forks/solidity-coverage | typescript-javascript | small | small | 2366 | 0.024 s | 19.7 MiB | 97758 |
+| aurora-opensource/streetscape.gl | typescript-javascript | medium | medium | 15481 | 0.055 s | 25.6 MiB | 280559 |
+| gitkraken/vscode-gitlens | typescript-javascript | large | large | 455567 | 0.305 s | 443.8 MiB | 1493463 |
+| affaan-m/ECC | typescript-javascript | large | large | 109036 | 0.263 s | 308.3 MiB | 414730 |
+| deepseek-ai/deepseek-harness | typescript-javascript | large | large | 499150 | 1.310 s | 1389.0 MiB | 381022 |
+| cloudflare/computer | typescript-javascript | large | large | 60576 | 0.072 s | 118.3 MiB | 845057 |
+| swamp-club/swamp | typescript-javascript | large | large | 1672532 | 0.655 s | 1048.2 MiB | 2552365 |
+| react/react | typescript-javascript | large | large | 137633 | 0.363 s | 321.0 MiB | 378752 |
+| cloudflare/moltworker | typescript-javascript | small | small | 3988 | 0.009 s | 16.8 MiB | 434687 |
+| haydenull/logseq-plugin-agenda | typescript-javascript | medium | medium | 16684 | 0.019 s | 23.5 MiB | 875619 |
+| anomalyco/opencode | typescript-javascript | large | large | 866321 | 7.568 s | 1142.3 MiB | 114476 |
+| guopenghui/obsidian-language-learner | typescript-javascript | small | small | 5513 | 0.011 s | 16.2 MiB | 509889 |
+| vuejs/vue | typescript-javascript | medium | medium | 20865 | 0.029 s | 43.5 MiB | 709573 |
+| open-slide/open-slide | typescript-javascript | large | large | 125745 | 0.055 s | 99.4 MiB | 2283057 |
+| joBr99/nspanel-lovelace-ui | typescript-javascript | medium | medium | 40043 | 0.057 s | 99.9 MiB | 700127 |
+| n8n-io/n8n | typescript-javascript | large | large | 2038940 | 2.923 s | 2900.1 MiB | 697593 |
+| evolus/pencil | typescript-javascript | large | large | 73989 | 0.066 s | 89.1 MiB | 1112681 |
+| lobehub/lobe-vidol | typescript-javascript | large | large | 79736 | 0.052 s | 64.8 MiB | 1535708 |
+| firecrawl/firecrawl | typescript-javascript | large | large | 76503 | 0.112 s | 128.5 MiB | 682957 |
+| oblador/react-native-animatable | typescript-javascript | small | small | 2053 | 0.009 s | 13.0 MiB | 226966 |
+| appandflow/react-native-ease | typescript-javascript | small | small | 5639 | 0.691 s | 178.7 MiB | 8158 |
+| DietrichGebert/ponytail | typescript-javascript | small | small | 3160 | 0.011 s | 21.6 MiB | 281324 |
+| PierreBeucher/cloudypad | typescript-javascript | medium | medium | 14291 | 0.025 s | 33.1 MiB | 563889 |
+| modem-dev/hunk | typescript-javascript | large | large | 132887 | 0.125 s | 224.1 MiB | 1059374 |
+| microsoft/vscode | typescript-javascript | large | large | 2346633 | 3.452 s | 3616.5 MiB | 679884 |
+| usekaneo/kaneo | typescript-javascript | large | large | 252983 | 0.227 s | 238.6 MiB | 1112142 |
+| blocktronics/moebius | typescript-javascript | medium | medium | 21458 | 0.028 s | 41.9 MiB | 770380 |
+| elie222/rakazo | typescript-javascript | large | large | 497908 | 0.576 s | 810.0 MiB | 864845 |
+| clash-verge-rev/clash-verge-rev | typescript-javascript | medium | medium | 45752 | 0.059 s | 73.9 MiB | 769931 |
+| DevExpress/testcafe | typescript-javascript | medium | medium | 41378 | 0.120 s | 173.5 MiB | 344668 |
+| webdriverio/webdriverio | typescript-javascript | large | large | 105673 | 0.165 s | 199.8 MiB | 639021 |
+| anthropics/claude-code | typescript-javascript | medium | medium | 25348 | 0.104 s | 51.5 MiB | 243365 |
+| mattdelacdev/WOW | typescript-javascript | small | small | 7609 | 0.014 s | 18.3 MiB | 529276 |
+| PicGo/PicGo-Core | typescript-javascript | medium | medium | 12133 | 0.017 s | 27.6 MiB | 710410 |
+| hiteshchoudhary/apihub | typescript-javascript | medium | medium | 23655 | 0.025 s | 25.7 MiB | 934799 |
+| swimlane/ngx-graph | typescript-javascript | small | small | 7429 | 0.015 s | 19.8 MiB | 482203 |
+| iptv-org/iptv | typescript-javascript | small | small | 3762 | 0.011 s | 17.6 MiB | 329303 |
+| kody-hq/kody | typescript-javascript | large | large | 862054 | 0.625 s | 671.4 MiB | 1380332 |
+| vercel/next.js | typescript-javascript | large | large | 1148860 | 18.160 s | 1919.1 MiB | 63264 |
+| sghall/resonance | typescript-javascript | small | small | 4507 | 0.010 s | 16.9 MiB | 437138 |
+| jae-jae/Camtd | typescript-javascript | medium | medium | 17893 | 0.501 s | 218.6 MiB | 35720 |
+| garrytan/gstack | typescript-javascript | large | large | 150277 | 0.399 s | 679.9 MiB | 376249 |
+| stablyai/orca | typescript-javascript | large | large | 3455327 | 3.279 s | 2467.2 MiB | 1053851 |
+| reactjs/zh-hans.react.dev | typescript-javascript | medium | medium | 46030 | 0.072 s | 47.6 MiB | 638415 |
+| excalidraw/excalidraw | typescript-javascript | large | large | 129323 | 0.068 s | 96.5 MiB | 1895300 |
+| anvaka/city-roads | typescript-javascript | small | small | 2711 | 0.012 s | 14.0 MiB | 224782 |
+| LING71671/Open-ClaudeCode | typescript-javascript | large | large | 420498 | 4.455 s | 706.5 MiB | 94387 |
+| shadcn-ui/ui | typescript-javascript | large | large | 415871 | 0.425 s | 409.2 MiB | 979155 |
+| Denrox/nestjs-microservices-example | typescript-javascript | small | small | 2308 | 0.011 s | 14.8 MiB | 201908 |
+| earendil-works/pi | typescript-javascript | large | large | 338013 | 0.376 s | 590.2 MiB | 898833 |
+| nodejs/node | typescript-javascript | large | large | 354321 | 2.331 s | 1410.9 MiB | 152027 |
+| purifycss/purifycss | typescript-javascript | small | small | 2022 | 0.010 s | 15.0 MiB | 199072 |
+| seo-skills/seo-audit-skill | typescript-javascript | large | large | 59183 | 0.038 s | 53.5 MiB | 1548540 |
+| TauricResearch/TradingAgents | typescript-javascript | medium | medium | 27453 | 0.022 s | 43.6 MiB | 1245660 |
+| a-ghorbani/pocketpal-ai | typescript-javascript | large | large | 100676 | 0.117 s | 162.0 MiB | 862726 |
+| Leonxlnx/taste-skill | typescript-javascript | medium | medium | 37977 | 0.057 s | 85.1 MiB | 666386 |
+| ChrisAbdo/MotionVariants | typescript-javascript | small | small | 4167 | 0.009 s | 14.7 MiB | 485610 |
+| addyosmani/agent-skills | typescript-javascript | small | small | 5321 | 0.012 s | 19.8 MiB | 444472 |
+| codebymitch/TitanBot | typescript-javascript | medium | medium | 44312 | 0.025 s | 40.5 MiB | 1802097 |
+| DataV-Team/DataV-React | typescript-javascript | small | small | 4511 | 0.009 s | 16.2 MiB | 506740 |
+| yang991178/fluent-reader | typescript-javascript | medium | medium | 16354 | 0.778 s | 53.1 MiB | 21020 |
+| mulaRahul/keyviz | typescript-javascript | small | small | 8592 | 0.019 s | 27.3 MiB | 459703 |
+| shahabyazdi/react-multi-date-picker | typescript-javascript | medium | medium | 17903 | 0.013 s | 21.9 MiB | 1352165 |
+| Netflix-Skunkworks/sketchy | typescript-javascript | small | small | 2703 | 0.010 s | 15.1 MiB | 267984 |
+| star-history/star-history | typescript-javascript | small | small | 7060 | 0.019 s | 18.1 MiB | 362371 |
+| bevacqua/react-dragula | typescript-javascript | medium | medium | 11927 | 0.019 s | 23.6 MiB | 634961 |
+| axios/axios | typescript-javascript | small | small | 8576 | 0.029 s | 39.9 MiB | 293455 |
+| sindresorhus/ora | typescript-javascript | small | small | 4447 | 0.011 s | 16.0 MiB | 416563 |
+| modelcontextprotocol/modelcontextprotocol | typescript-javascript | small | small | 6393 | 0.018 s | 21.5 MiB | 353236 |
+| jenissimo/unfake.js | typescript-javascript | small | small | 4207 | 0.023 s | 35.3 MiB | 184156 |
+| zuiidea/antd-admin | typescript-javascript | medium | medium | 10417 | 0.019 s | 26.9 MiB | 541546 |
+| dreamhunter2333/chatgpt-tarot-divination | typescript-javascript | small | small | 2989 | 0.009 s | 16.9 MiB | 324357 |
+| GoogleCloudPlatform/knowledge-catalog | typescript-javascript | medium | medium | 36146 | 0.047 s | 98.1 MiB | 768208 |
+| runtipi/runtipi | typescript-javascript | medium | medium | 25843 | 0.043 s | 54.1 MiB | 606850 |
+| OpenCut-app/OpenCut | typescript-javascript | small | small | 6539 | 0.013 s | 19.9 MiB | 492818 |
+| bpmn-io/bpmn-js | typescript-javascript | medium | medium | 17481 | 0.037 s | 62.0 MiB | 474687 |
+| Raathigesh/fabulous | typescript-javascript | small | small | 3136 | 0.011 s | 15.2 MiB | 280528 |
+| sinonjs/sinon | typescript-javascript | small | small | 4942 | 0.023 s | 34.6 MiB | 217455 |
+| tailwindlabs/tailwindcss | typescript-javascript | medium | medium | 32288 | 0.062 s | 82.4 MiB | 520999 |
+| githubdulong/Script | typescript-javascript | medium | medium | 17260 | 0.037 s | 54.1 MiB | 465849 |
+| voidcosmos/npkill | typescript-javascript | small | small | 8582 | 0.013 s | 21.9 MiB | 682219 |
+| puppeteer/puppeteer | typescript-javascript | medium | medium | 45921 | 0.048 s | 74.6 MiB | 959948 |
+| louislam/uptime-kuma | typescript-javascript | medium | medium | 39388 | 0.036 s | 56.1 MiB | 1097384 |
+| microsoft/fast | typescript-javascript | medium | medium | 25172 | 0.078 s | 91.2 MiB | 322336 |
+| nexu-io/codex-slides | typescript-javascript | medium | medium | 32212 | 0.019 s | 37.4 MiB | 1695837 |
+| zulip/zulip-desktop | typescript-javascript | small | small | 6618 | 0.010 s | 17.7 MiB | 696018 |
+| Egonex-AI/Understand-Anything | typescript-javascript | medium | medium | 33734 | 0.104 s | 72.7 MiB | 325082 |
+| adamwdraper/Numeral-js | typescript-javascript | small | small | 4554 | 0.017 s | 21.7 MiB | 265152 |
+| modelcontextprotocol/servers | typescript-javascript | medium | medium | 18539 | 0.030 s | 56.0 MiB | 610451 |
+| margelo/react-native-vision-camera | typescript-javascript | medium | medium | 12773 | 0.033 s | 28.4 MiB | 388709 |
+| ChatGPTNextWeb/NextChat | typescript-javascript | medium | medium | 37605 | 0.053 s | 42.7 MiB | 709066 |
+| taskforcesh/bullmq | typescript-javascript | medium | medium | 20633 | 0.210 s | 156.8 MiB | 98341 |
+| pastelsky/bundlephobia | typescript-javascript | medium | medium | 30877 | 0.043 s | 38.7 MiB | 724948 |
+| unicity-sphere/sphere | typescript-javascript | medium | medium | 40348 | 0.066 s | 66.5 MiB | 612620 |
+| ntegrals/openbrowser | typescript-javascript | medium | medium | 13870 | 0.026 s | 22.4 MiB | 540514 |
+| ruanyf/webpack-demos | typescript-javascript | medium | medium | 48622 | 0.117 s | 105.8 MiB | 413812 |
+| Fission-AI/OpenSpec | typescript-javascript | medium | medium | 36481 | 0.076 s | 117.4 MiB | 478071 |
+| Eugeny/tabby | typescript-javascript | medium | medium | 26691 | 0.120 s | 45.5 MiB | 221595 |
+| ultraworkers/claw-code | rust | large | large | 66932 | 0.195 s | 131.4 MiB | 343390 |
+| SeaQL/sea-orm | rust | large | large | 71106 | 0.273 s | 207.8 MiB | 260223 |
+| farion1231/cc-switch | rust | large | large | 180756 | 0.378 s | 337.4 MiB | 477735 |
+| chenxiaolong/avbroot | rust | medium | medium | 21705 | 0.040 s | 53.2 MiB | 541524 |
+| openai/codex | rust | large | large | 923524 | 3.375 s | 1712.0 MiB | 273646 |
+| pkgxdev/pkgx | rust | small | small | 2566 | 0.012 s | 17.9 MiB | 214976 |
+| rustdesk/rustdesk | rust | large | large | 153705 | 0.187 s | 219.2 MiB | 822816 |
+| funstory-ai/BabelDOC | rust | medium | medium | 40655 | 0.088 s | 120.0 MiB | 460637 |
+| lanyeeee/copymanga-downloader | rust | small | small | 5410 | 0.020 s | 26.5 MiB | 273837 |
+| ki-editor/ki-editor | rust | large | large | 57827 | 0.080 s | 113.1 MiB | 721290 |
+| pbakaus/impeccable | rust | large | large | 174633 | 0.880 s | 705.5 MiB | 198439 |
+| H-M-H/Weylus | rust | small | small | 5631 | 0.073 s | 25.6 MiB | 77440 |
+| estuary/flow | rust | large | large | 218496 | 0.836 s | 861.7 MiB | 261264 |
+| tauri-apps/tauri | rust | large | large | 72342 | 0.134 s | 133.5 MiB | 539069 |
+| messense/jieba-rs | rust | small | small | 2721 | 0.016 s | 23.0 MiB | 168884 |
+| jely2002/youtube-dl-gui | rust | small | small | 8544 | 0.029 s | 33.7 MiB | 293479 |
+| matthiaskrgr/cargo-cache | rust | small | small | 6072 | 0.018 s | 27.5 MiB | 336023 |
+| lune-org/lune | rust | medium | medium | 16834 | 0.036 s | 38.7 MiB | 473328 |
+| FyroxEngine/Fyrox | rust | large | large | 208676 | 0.253 s | 268.0 MiB | 823438 |
+| zed-industries/zed | rust | large | large | 990700 | 2.186 s | 1303.8 MiB | 453221 |
+| bottlerocket-os/bottlerocket | rust | small | small | 9590 | 0.056 s | 30.9 MiB | 171189 |
+| astral-sh/uv | rust | large | large | 202794 | 0.841 s | 471.3 MiB | 241233 |
+| linebender/druid | rust | medium | medium | 39982 | 0.066 s | 80.2 MiB | 606045 |
+| GaoSSR/best-claude-hud | rust | small | small | 8948 | 0.024 s | 31.1 MiB | 369627 |
+| rtk-ai/rtk | rust | large | large | 85424 | 0.151 s | 172.7 MiB | 563914 |
+| loco-rs/loco | rust | medium | medium | 28842 | 0.080 s | 78.2 MiB | 358633 |
+| unionlabs/union | rust | large | large | 181032 | 1.952 s | 1280.8 MiB | 92759 |
+| bbqsrc/cargo-ndk | rust | small | small | 2131 | 0.015 s | 16.3 MiB | 144318 |
+| dani-garcia/vaultwarden | rust | medium | medium | 31443 | 0.069 s | 79.4 MiB | 456704 |
+| skymanbp/autoshade | rust | large | large | 101641 | 0.323 s | 285.3 MiB | 314226 |
+| BurntSushi/ripgrep | rust | medium | medium | 25014 | 0.070 s | 82.5 MiB | 358630 |
+| humblepenguinn/envio | rust | small | small | 5089 | 0.019 s | 20.8 MiB | 271579 |
+| ccfddl/ccf-deadlines | rust | small | small | 8344 | 0.026 s | 37.3 MiB | 322829 |
+| image-rs/imageproc | rust | small | small | 9145 | 0.029 s | 42.0 MiB | 320629 |
+| openinterpreter/openinterpreter | rust | large | large | 752904 | 2.153 s | 1310.9 MiB | 349724 |
+| qarmin/szyszka | rust | small | small | 3070 | 0.013 s | 20.5 MiB | 236626 |
+| alacritty/alacritty | rust | medium | medium | 20755 | 0.039 s | 54.1 MiB | 528422 |
+| paradedb/paradedb | rust | large | large | 155080 | 0.276 s | 270.3 MiB | 561812 |
+| winnow-rs/winnow | rust | medium | medium | 11538 | 0.042 s | 59.3 MiB | 276957 |
+| jpochyla/psst | rust | medium | medium | 19116 | 0.034 s | 39.7 MiB | 568083 |
+| k06a/macpow | rust | small | small | 7311 | 0.022 s | 28.4 MiB | 334577 |
+| databendlabs/databend | rust | large | large | 673349 | 1.299 s | 875.8 MiB | 518160 |
+| apollographql/router | rust | large | large | 228867 | 0.421 s | 370.6 MiB | 543113 |
+| tw93/Pake | rust | small | small | 9868 | 0.031 s | 45.7 MiB | 320186 |
+| 1Password/arboard | rust | small | small | 2592 | 0.013 s | 20.3 MiB | 206203 |
+| sharkdp/bat | rust | small | small | 8634 | 0.093 s | 56.4 MiB | 92756 |
+| omerbenamram/evtx | rust | medium | medium | 16971 | 0.069 s | 58.4 MiB | 246645 |
+| FuelLabs/sway | rust | large | large | 177626 | 0.283 s | 226.0 MiB | 626868 |
+| actix/actix | rust | small | small | 5523 | 0.021 s | 26.8 MiB | 263749 |
+| torrentplayer/torrentplayer | rust | medium | medium | 37094 | 0.086 s | 90.2 MiB | 429984 |
+| starship/starship | rust | medium | medium | 20476 | 0.050 s | 54.7 MiB | 411224 |
+| storytold/effectcraft | rust | large | large | 296619 | 0.762 s | 685.1 MiB | 389506 |
+| superradcompany/microsandbox | rust | large | large | 302529 | 0.792 s | 484.1 MiB | 382205 |
+| wasm-bindgen/wasm-bindgen | rust | large | large | 295349 | 0.941 s | 610.2 MiB | 314021 |
+| LLukas22/Jellyswarrm | rust | medium | medium | 44746 | 0.075 s | 80.6 MiB | 598787 |
+| typst/typst | rust | large | large | 95614 | 0.166 s | 166.4 MiB | 577498 |
+| kata-containers/kata-containers | rust | large | large | 139677 | 0.339 s | 274.9 MiB | 411973 |
+| EpicGames/lore | rust | large | large | 331667 | 1.194 s | 978.6 MiB | 277766 |
+| crocuda/pipelight | rust | small | small | 6469 | 0.022 s | 24.8 MiB | 296008 |
+| FuelLabs/fuel-core | rust | large | large | 98333 | 0.168 s | 146.5 MiB | 585484 |
+| spacejam/sled | rust | small | small | 6000 | 0.020 s | 32.9 MiB | 306671 |
+| bytestring-net/bevy_lunex | rust | small | small | 4635 | 0.026 s | 36.0 MiB | 175516 |
+| Morganamilo/paru | rust | medium | medium | 10753 | 0.040 s | 42.6 MiB | 265640 |
+| yuxino/Mimi | rust | large | large | 77176 | 0.253 s | 197.9 MiB | 305062 |
+| vercel-labs/agent-browser | rust | large | large | 93180 | 1.392 s | 269.9 MiB | 66939 |
+| pydantic/monty | rust | large | large | 142931 | 0.376 s | 326.9 MiB | 379657 |
+| mfontanini/presenterm | rust | medium | medium | 16815 | 0.030 s | 43.1 MiB | 562635 |
+| j178/prek | rust | medium | medium | 34936 | 0.072 s | 77.0 MiB | 482815 |
+| rust-num/num-traits | rust | small | small | 3784 | 0.018 s | 28.0 MiB | 215954 |
+| clojure-rs/ClojureRS | rust | small | small | 4995 | 0.017 s | 24.0 MiB | 298187 |
+| vi/websocat | rust | small | small | 9867 | 0.019 s | 28.4 MiB | 526695 |
+| sharkdp/fd | rust | small | small | 3373 | 0.017 s | 24.7 MiB | 199792 |
+| crossbeam-rs/crossbeam | rust | medium | medium | 13785 | 0.052 s | 70.4 MiB | 264566 |
+| tower-rs/tower-http | rust | medium | medium | 13371 | 0.035 s | 45.1 MiB | 384319 |
+| RustCrypto/AEADs | rust | small | small | 4486 | 0.027 s | 39.1 MiB | 165281 |
+| Leafwing-Studios/leafwing-input-manager | rust | small | small | 7882 | 0.030 s | 37.0 MiB | 266720 |
+| FuelLabs/fuels-rs | rust | medium | medium | 16058 | 0.048 s | 51.5 MiB | 337465 |
+| Nazariglez/notan | rust | medium | medium | 18640 | 0.037 s | 43.8 MiB | 498204 |
+| unicity-aos/aos-ce | rust | medium | medium | 37509 | 0.077 s | 79.2 MiB | 484907 |
+| anza-xyz/pinocchio | rust | medium | medium | 17271 | 0.045 s | 58.6 MiB | 383927 |
+| pop-os/libcosmic | rust | medium | medium | 45933 | 0.074 s | 68.8 MiB | 617428 |
+| neon-bindings/neon | rust | medium | medium | 13868 | 0.057 s | 44.8 MiB | 245109 |
+| RoaringBitmap/roaring-rs | rust | small | small | 8686 | 0.032 s | 39.6 MiB | 268106 |
+| Ruddle/Fomos | rust | small | small | 6856 | 0.015 s | 24.8 MiB | 457943 |
+| fwdai/rowel | rust | medium | medium | 45674 | 0.130 s | 139.7 MiB | 350499 |
+| cjpais/Handy | rust | medium | medium | 23081 | 0.049 s | 61.8 MiB | 467981 |
+| cross-rs/cross | rust | medium | medium | 11551 | 0.026 s | 38.5 MiB | 452309 |
+| pls-rs/pls | rust | small | small | 3981 | 0.017 s | 23.5 MiB | 231068 |
+| AlexsJones/llmfit | rust | medium | medium | 37486 | 0.071 s | 110.2 MiB | 526492 |
+| zerobrewhq/zerobrew | rust | medium | medium | 14252 | 0.036 s | 44.6 MiB | 394327 |
+| paperclip-rs/paperclip | rust | medium | medium | 13889 | 0.037 s | 44.0 MiB | 378823 |
+| ck-zhang/reddix | rust | medium | medium | 16789 | 0.051 s | 49.4 MiB | 329344 |
+| fujiapple852/trippy | rust | medium | medium | 17119 | 0.040 s | 56.0 MiB | 430857 |
+| alloy-rs/core | rust | medium | medium | 32530 | 0.075 s | 80.7 MiB | 434005 |
+| napi-rs/napi-rs | rust | medium | medium | 48962 | 0.898 s | 260.3 MiB | 54498 |
+| jeremychone/rust-genai | rust | medium | medium | 18076 | 0.051 s | 54.3 MiB | 357119 |
+| tokio-rs/axum | rust | medium | medium | 16103 | 0.065 s | 61.3 MiB | 246825 |
+| rust-lang/rustup | rust | medium | medium | 15159 | 0.052 s | 65.7 MiB | 294137 |
+| actix/actix-web | rust | medium | medium | 36952 | 0.085 s | 91.4 MiB | 434834 |
+| tokio-rs/tracing | rust | medium | medium | 23328 | 0.074 s | 82.2 MiB | 315167 |
+| coollabsio/coolify | php | large | large | 227555 | 9.880 s | 624.3 MiB | 23032 |
+| kanboard/kanboard | php | large | large | 117429 | 1.112 s | 188.1 MiB | 105573 |
+| bobthecow/psysh | php | medium | medium | 36911 | 0.056 s | 58.3 MiB | 663255 |
+| laravel/framework | php | large | large | 132960 | 0.404 s | 304.2 MiB | 328799 |
+| googleapis/google-api-php-client | php | small | small | 3169 | 0.012 s | 15.2 MiB | 270705 |
+| symfony/console | php | medium | medium | 17886 | 0.033 s | 43.8 MiB | 536003 |
+| nuxsmin/sysPass | php | large | large | 61038 | 0.234 s | 177.2 MiB | 261301 |
+| symfony/symfony | php | large | large | 1030120 | 1.314 s | 1124.5 MiB | 784186 |
+| doctrine/dbal | php | medium | medium | 31726 | 0.035 s | 39.2 MiB | 899494 |
+| composer/composer | php | large | large | 50034 | 0.046 s | 52.7 MiB | 1087390 |
+| pterodactyl/panel | php | medium | medium | 26410 | 0.795 s | 178.7 MiB | 33205 |
+| SolidInvoice/SolidInvoice | php | large | large | 68748 | 0.143 s | 109.6 MiB | 480239 |
+| monicahq/monica | php | large | large | 171658 | 0.302 s | 255.5 MiB | 568999 |
+| firefly-iii/firefly-iii | php | large | large | 109763 | 0.680 s | 160.0 MiB | 161343 |
+| krayin/laravel-crm | php | large | large | 59939 | 0.560 s | 206.4 MiB | 106956 |
+| dingo/api | php | small | small | 4250 | 0.013 s | 14.8 MiB | 316690 |
+| livewire/livewire | php | medium | medium | 21413 | 0.079 s | 59.3 MiB | 271175 |
+| RSS-Bridge/rss-bridge | php | large | large | 74110 | 0.034 s | 54.1 MiB | 2203496 |
+| guzzle/guzzle | php | medium | medium | 12931 | 0.050 s | 49.0 MiB | 256602 |
+| phpDocumentor/ReflectionDocBlock | php | small | small | 3222 | 0.013 s | 15.7 MiB | 249466 |
+| PHPMailer/PHPMailer | php | small | small | 5717 | 0.014 s | 18.0 MiB | 395304 |
+| PrestaShop/PrestaShop | php | large | large | 385016 | 2.369 s | 785.6 MiB | 162550 |
+| DesignPatternsPHP/DesignPatternsPHP | php | small | small | 2018 | 0.018 s | 12.7 MiB | 109340 |
+| matomo-org/matomo | php | large | large | 273264 | 2.996 s | 675.4 MiB | 91219 |
+| solidtime-io/solidtime | php | medium | medium | 25908 | 4.167 s | 149.1 MiB | 6217 |
+| phpDocumentor/TypeResolver | php | small | small | 2654 | 0.067 s | 51.6 MiB | 39852 |
+| TasmoAdmin/TasmoAdmin | php | small | small | 6382 | 0.019 s | 23.1 MiB | 343809 |
+| Seldaek/monolog | php | small | small | 8691 | 0.017 s | 20.2 MiB | 526451 |
+| sebastianbergmann/phpunit | php | large | large | 85993 | 0.314 s | 124.5 MiB | 274192 |
+| fruitcake/laravel-debugbar | php | small | small | 5231 | 0.015 s | 19.8 MiB | 354108 |
+| sebastianbergmann/php-code-coverage | php | medium | medium | 16042 | 0.046 s | 46.1 MiB | 348791 |
+| ellite/Wallos | php | medium | medium | 46835 | 1.895 s | 77.0 MiB | 24713 |
+| FTXInfotech/laravel-adminpanel | php | medium | medium | 12612 | 0.491 s | 359.9 MiB | 25672 |
+| bcit-ci/CodeIgniter | php | medium | medium | 28489 | 0.023 s | 34.6 MiB | 1258186 |
+| nikic/PHP-Parser | php | medium | medium | 17251 | 0.048 s | 48.2 MiB | 361053 |
+| owncloud/core | php | large | large | 116050 | 0.221 s | 238.5 MiB | 525957 |
+| commerceguys/addressing | php | small | small | 5217 | 0.011 s | 17.0 MiB | 489966 |
+| koel/koel | php | medium | medium | 41428 | 0.113 s | 101.7 MiB | 366743 |
+| cakephp/cakephp | php | large | large | 77300 | 0.137 s | 171.4 MiB | 563321 |
+| aimeos/aimeos-laravel | php | small | small | 2500 | 0.010 s | 13.3 MiB | 241709 |
+| briannesbitt/Carbon | php | medium | medium | 30625 | 0.077 s | 92.1 MiB | 395491 |
+| symfony/http-foundation | php | small | small | 9108 | 0.019 s | 23.7 MiB | 470184 |
+| Sylius/Sylius | php | large | large | 172192 | 0.388 s | 233.2 MiB | 443794 |
+| getgrav/grav | php | large | large | 70378 | 0.162 s | 85.1 MiB | 434795 |
+| swlib/saber | php | small | small | 2334 | 0.009 s | 12.0 MiB | 272634 |
+| phpspec/prophecy | php | small | small | 9821 | 0.015 s | 16.1 MiB | 647976 |
+| grokability/snipe-it | php | large | large | 583444 | 3.610 s | 614.2 MiB | 161605 |
+| barryvdh/laravel-ide-helper | php | small | small | 3677 | 0.018 s | 17.4 MiB | 205812 |
+| crater-invoice-inc/crater | php | medium | medium | 29109 | 11.247 s | 563.1 MiB | 2588 |
+| osgochina/swoole-crontab | php | small | small | 4970 | 1.530 s | 285.7 MiB | 3248 |
+| opencart/opencart | php | large | large | 92137 | 13.461 s | 1442.1 MiB | 6845 |
+| zdhxiong/mdclub | php | medium | medium | 11555 | 0.016 s | 22.5 MiB | 719504 |
+| Intervention/image | php | medium | medium | 17000 | 0.040 s | 52.4 MiB | 428422 |
+| symfony/http-kernel | php | medium | medium | 11930 | 0.032 s | 33.0 MiB | 375915 |
+| Las-Fuerzas-Del-Cielo/Sistema-Anti-Fraude-Electoral | php | large | large | 102997 | 0.039 s | 63.3 MiB | 2653015 |
+| phpstan/phpstan | php | small | small | 2563 | 0.021 s | 23.4 MiB | 120464 |
+| fightbulc/moment.php | php | small | small | 3033 | 0.010 s | 14.3 MiB | 301151 |
+| digininja/DVWA | php | small | small | 8614 | 0.014 s | 21.2 MiB | 622114 |
+| tedious/Stash | php | small | small | 2406 | 0.010 s | 14.0 MiB | 236445 |
+| PHPOffice/PhpSpreadsheet | php | large | large | 106653 | 0.188 s | 177.9 MiB | 566890 |
+| phpmyadmin/phpmyadmin | php | large | large | 96506 | 0.136 s | 129.3 MiB | 710761 |
+| pdepend/pdepend | php | medium | medium | 19580 | 0.087 s | 68.3 MiB | 224376 |
+| vrana/adminer | php | medium | medium | 38034 | 0.038 s | 44.8 MiB | 999834 |
+| thephpleague/flysystem | php | medium | medium | 10123 | 0.017 s | 21.6 MiB | 602772 |
+| PHP-CS-Fixer/PHP-CS-Fixer | php | large | large | 63682 | 0.171 s | 212.6 MiB | 372047 |
+| web-token/jwt-framework | php | medium | medium | 28687 | 0.056 s | 55.4 MiB | 510872 |
+| filp/whoops | php | small | small | 2157 | 0.012 s | 16.7 MiB | 179526 |
+| symfony/polyfill-mbstring | php | small | small | 4626 | 0.009 s | 13.2 MiB | 514419 |
+| CodepadME/laravel-tricks | php | small | small | 3615 | 0.039 s | 32.8 MiB | 92878 |
+| wallabag/wallabag | php | medium | medium | 20514 | 0.044 s | 53.2 MiB | 461644 |
+| predis/predis | php | medium | medium | 22594 | 0.088 s | 75.6 MiB | 256633 |
+| mlazarov/supervisord-monitor | php | medium | medium | 24568 | 0.072 s | 33.9 MiB | 342690 |
+| spatie/laravel-permission | php | small | small | 2608 | 0.018 s | 26.0 MiB | 146910 |
+| pgrimaud/instagram-user-feed | php | small | small | 6126 | 0.014 s | 16.3 MiB | 448713 |
+| HaschekSolutions/pictshare | php | small | small | 4669 | 0.099 s | 31.7 MiB | 47021 |
+| SpartnerNL/Laravel-Excel | php | small | small | 7326 | 0.024 s | 21.9 MiB | 308511 |
+| phparkitect/arkitect | php | small | small | 4848 | 0.021 s | 19.5 MiB | 233784 |
+| ramsey/uuid | php | small | small | 4424 | 0.022 s | 22.8 MiB | 204018 |
+| typecho/typecho | php | medium | medium | 23232 | 0.120 s | 57.8 MiB | 193752 |
+| atymic/twitter | php | small | small | 2533 | 0.011 s | 13.0 MiB | 238373 |
+| aureuserp/aureuserp | php | large | large | 429338 | 2.991 s | 548.0 MiB | 143541 |
+| phacility/phabricator | php | large | large | 482175 | 0.531 s | 318.3 MiB | 907226 |
+| PHPOffice/PHPWord | php | medium | medium | 27074 | 0.084 s | 47.3 MiB | 323889 |
+| AdvancedCustomFields/acf | php | medium | medium | 35689 | 0.157 s | 134.7 MiB | 227960 |
+| Leantime/leantime | php | large | large | 79468 | 0.316 s | 173.5 MiB | 251679 |
+| pestphp/pest | php | medium | medium | 21066 | 0.032 s | 39.7 MiB | 667180 |
+| WINBIGFOX/TimeScribe | php | medium | medium | 15695 | 0.025 s | 28.5 MiB | 618875 |
+| investbrainapp/investbrain | php | medium | medium | 11589 | 1.081 s | 165.4 MiB | 10725 |
+| dompdf/dompdf | php | medium | medium | 22191 | 0.018 s | 26.7 MiB | 1207780 |
+| octobercms/october | php | large | large | 119795 | 15.871 s | 882.8 MiB | 7548 |
+| roundcube/roundcubemail | php | large | large | 63416 | 0.370 s | 95.4 MiB | 171570 |
+| libretime/libretime | php | large | large | 90706 | 4.289 s | 200.7 MiB | 21148 |
+| z-song/laravel-admin | php | medium | medium | 23640 | 0.196 s | 61.8 MiB | 120800 |
+| laramint/laravel-brain | php | medium | medium | 23558 | 0.731 s | 204.7 MiB | 32235 |
+| nextcloud/all-in-one | php | medium | medium | 12857 | 0.017 s | 24.6 MiB | 773332 |
+| open-telemetry/opentelemetry-php | php | medium | medium | 27889 | 0.072 s | 60.2 MiB | 385574 |
+| anonaddy/anonaddy | php | medium | medium | 36453 | 0.039 s | 41.9 MiB | 945828 |
+| vanilophp/framework | php | medium | medium | 20014 | 0.039 s | 37.8 MiB | 518813 |
+| Codeception/Codeception | php | medium | medium | 15208 | 0.029 s | 27.8 MiB | 521413 |
+| webonyx/graphql-php | php | medium | medium | 21389 | 0.049 s | 39.0 MiB | 436901 |
+| flutter/flutter | dart | large | large | 807242 | 1.862 s | 1251.3 MiB | 433508 |
+| firebase/flutterfire | dart | large | large | 64761 | 0.160 s | 104.9 MiB | 403657 |
+| AppFlowy-IO/AppFlowy | dart | large | large | 229243 | 0.270 s | 219.0 MiB | 849357 |
+| ABausG/home_widget | dart | medium | medium | 31117 | 0.056 s | 49.6 MiB | 552741 |
+| chen08209/FlClash | dart | large | large | 135119 | 0.233 s | 225.7 MiB | 579672 |
+| lollipopkit/flutter_server_box | dart | large | large | 246268 | 0.988 s | 611.0 MiB | 249341 |
+| namanshergill/diohub | dart | large | large | 57772 | 0.041 s | 51.6 MiB | 1405186 |
+| brianegan/flutter_architecture_samples | dart | medium | medium | 12616 | 0.040 s | 28.2 MiB | 316806 |
+| Predidit/Kazumi | dart | large | large | 65967 | 0.034 s | 39.3 MiB | 1930996 |
+| simplezhli/flutter_deer | dart | medium | medium | 16839 | 0.026 s | 20.5 MiB | 651988 |
+| Davies-K/Taskez | dart | small | small | 8239 | 0.012 s | 15.3 MiB | 674432 |
+| Sle2p/AniCh | dart | medium | medium | 27488 | 0.033 s | 36.9 MiB | 826677 |
+| OpenStrap/edge | dart | large | large | 153065 | 0.191 s | 246.5 MiB | 803454 |
+| ComicSparks/pikapika | dart | medium | medium | 31946 | 0.062 s | 41.7 MiB | 515803 |
+| alibaba/flutter-go | dart | medium | medium | 26521 | 0.025 s | 29.2 MiB | 1077112 |
+| nightmare-space/any_share | dart | small | small | 9122 | 0.014 s | 18.7 MiB | 652934 |
+| ImranR98/Obtainium | dart | medium | medium | 33892 | 0.029 s | 40.2 MiB | 1176615 |
+| alibaba/fish-redux | dart | small | small | 4484 | 0.016 s | 19.8 MiB | 275407 |
+| yako-dev/flutter-settings-ui | dart | medium | medium | 16908 | 0.020 s | 24.0 MiB | 863024 |
+| getlantern/lantern | dart | medium | medium | 46251 | 0.066 s | 72.6 MiB | 698994 |
+| sunarya-thito/shadcn_flutter | dart | large | large | 132538 | 0.100 s | 107.1 MiB | 1320919 |
+| xiaoyaocz/dart_simple_live | dart | medium | medium | 39907 | 0.060 s | 39.9 MiB | 662331 |
+| UnboundTechCo/defyxVPN | dart | medium | medium | 21628 | 0.022 s | 28.5 MiB | 981667 |
+| bagisto/opensource-ecommerce-mobile-app | dart | large | large | 71308 | 0.049 s | 50.5 MiB | 1452204 |
+| dart-lang/pub-dev | dart | large | large | 66434 | 0.123 s | 94.8 MiB | 538131 |
+| CarGuo/gsy_github_app_flutter | dart | medium | medium | 36339 | 0.040 s | 42.7 MiB | 913379 |
+| wanghongenpin/proxypin | dart | large | large | 67319 | 0.053 s | 71.8 MiB | 1275461 |
+| 2d-inc/HistoryOfEverything | dart | small | small | 4833 | 0.012 s | 14.5 MiB | 416863 |
+| Notsfsssf/pixez-flutter | dart | large | large | 62354 | 0.131 s | 132.0 MiB | 476589 |
+| cfug/dio | dart | small | small | 7698 | 0.021 s | 23.4 MiB | 365633 |
+| samarthagarwal/FlutterScreens | dart | small | small | 3362 | 0.009 s | 13.3 MiB | 376287 |
+| ubuntu/app-center | dart | medium | medium | 19309 | 0.029 s | 35.2 MiB | 664679 |
+| felangel/bloc | dart | medium | medium | 11606 | 0.044 s | 42.0 MiB | 261579 |
+| Canardoux/flutter_sound | dart | small | small | 6988 | 0.017 s | 30.5 MiB | 412477 |
+| flutterchina/flukit | dart | small | small | 4586 | 0.009 s | 14.0 MiB | 487656 |
+| jonataslaw/getx | dart | medium | medium | 15922 | 0.021 s | 25.7 MiB | 745240 |
+| jiangtian616/JHenTai | dart | large | large | 56631 | 0.089 s | 62.3 MiB | 635813 |
+| flame-engine/flame | dart | large | large | 102657 | 0.132 s | 126.1 MiB | 776270 |
+| miru-project/miru-app | dart | medium | medium | 19261 | 0.050 s | 34.8 MiB | 388352 |
+| KaringX/clashmi | dart | medium | medium | 35882 | 1.549 s | 197.1 MiB | 23162 |
+| Sky24n/flutter_wanandroid | dart | small | small | 7314 | 0.013 s | 17.8 MiB | 578420 |
+| StacDev/stac | dart | medium | medium | 46713 | 0.072 s | 67.1 MiB | 652407 |
+| ComicSparks/jasmine | dart | medium | medium | 19537 | 0.021 s | 25.4 MiB | 944166 |
+| mirarr-app/network-checker | dart | medium | medium | 47487 | 0.033 s | 38.1 MiB | 1460597 |
+| btwld/fvm | dart | small | small | 9465 | 0.026 s | 30.9 MiB | 367907 |
+| RivaanRanawat/instagram-flutter-clone | dart | small | small | 2253 | 0.009 s | 11.7 MiB | 254362 |
+| liuchuancong/pure_live_TV | dart | large | large | 101277 | 0.209 s | 142.2 MiB | 484705 |
+| 4seer/openflutterecommerceapp | dart | medium | medium | 14298 | 0.019 s | 19.7 MiB | 752229 |
+| jesusrp98/spacex-go | dart | small | small | 6157 | 0.014 s | 16.0 MiB | 425175 |
+| rrousselGit/provider | dart | small | small | 4209 | 0.025 s | 21.8 MiB | 170396 |
+| appshubcc/Bettbox | dart | large | large | 116100 | 0.260 s | 263.5 MiB | 446153 |
+| appditto/natrium_wallet_flutter | dart | medium | medium | 26770 | 0.030 s | 41.4 MiB | 892888 |
+| Regncreative/PulseDiagnostics | dart | medium | medium | 41735 | 0.039 s | 44.3 MiB | 1072158 |
+| echo-loop/Echo-Loop | dart | large | large | 182413 | 0.354 s | 227.3 MiB | 515635 |
+| pawlik92/flutter_whirlpool | dart | small | small | 2303 | 0.007 s | 12.1 MiB | 310437 |
+| bepass-org/oblivion | dart | medium | medium | 12297 | 0.024 s | 32.7 MiB | 507535 |
+| Tencent/mxflutter | dart | large | large | 86909 | 0.379 s | 84.5 MiB | 229591 |
+| harmonoid/harmonoid | dart | medium | medium | 25140 | 0.033 s | 36.6 MiB | 770626 |
+| ionicfirebaseapp/getwidget | dart | medium | medium | 11792 | 0.020 s | 24.8 MiB | 598838 |
+| aaronoe/FlutterCinematic | dart | small | small | 2000 | 0.009 s | 11.6 MiB | 234553 |
+| Chevey339/kelivo | dart | large | large | 660589 | 5.122 s | 730.0 MiB | 128970 |
+| hacktons/convex_bottom_bar | dart | small | small | 2492 | 0.009 s | 12.3 MiB | 270866 |
+| sdegenaar/liquid_glass_widgets | dart | large | large | 96131 | 0.105 s | 117.0 MiB | 913875 |
+| mhmzdev/the-holy-quran-app | dart | small | small | 4017 | 0.014 s | 16.0 MiB | 277401 |
+| hamaluik/timecop | dart | small | small | 8733 | 0.015 s | 18.5 MiB | 588814 |
+| gskinnerTeam/flutter-wonderous-app | dart | medium | medium | 23407 | 0.020 s | 28.7 MiB | 1141854 |
+| bp74/StageXL | dart | medium | medium | 17524 | 0.020 s | 23.7 MiB | 879334 |
+| gokadzev/Musify | dart | medium | medium | 39949 | 0.036 s | 40.3 MiB | 1117901 |
+| mirarr-app/mirarr | dart | medium | medium | 28302 | 0.027 s | 31.2 MiB | 1039827 |
+| guilherme-v/flutter-clean-architecture-example | dart | small | small | 3020 | 0.012 s | 13.9 MiB | 261959 |
+| GitJournal/GitJournal | dart | medium | medium | 28316 | 0.056 s | 50.0 MiB | 509290 |
+| YuanDevTeam/OneXray | dart | large | large | 67241 | 0.081 s | 101.7 MiB | 825099 |
+| sass/dart-sass | dart | medium | medium | 40673 | 0.068 s | 74.7 MiB | 602262 |
+| avdept/JellyBoxPlayer | dart | large | large | 86644 | 0.095 s | 109.2 MiB | 913694 |
+| TheAlphamerc/flutter_twitter_clone | dart | medium | medium | 13582 | 0.013 s | 17.9 MiB | 1022529 |
+| ryanheise/audio_service | dart | small | small | 5891 | 0.019 s | 16.7 MiB | 309196 |
+| bostrot/wslmanager | dart | large | large | 56761 | 0.060 s | 72.8 MiB | 947243 |
+| xuelongqy/flutter_easy_refresh | dart | medium | medium | 17664 | 0.028 s | 30.1 MiB | 624710 |
+| Sky24n/GreenTravel | dart | small | small | 2339 | 0.009 s | 12.7 MiB | 249370 |
+| isar/isar | dart | medium | medium | 10399 | 0.045 s | 43.9 MiB | 233570 |
+| dart-lang/build | dart | medium | medium | 40435 | 0.121 s | 96.9 MiB | 334658 |
+| akaMrNagar/Mindful | dart | large | large | 50358 | 0.065 s | 50.9 MiB | 780064 |
+| gskinnerTeam/flutter-folio | dart | medium | medium | 11083 | 0.016 s | 18.2 MiB | 675746 |
+| tekartik/sembast.dart | dart | medium | medium | 11395 | 0.023 s | 31.2 MiB | 504316 |
+| pichillilorenzo/flutter_inappwebview | dart | large | large | 109308 | 0.206 s | 157.3 MiB | 531411 |
+| cddqssc/Caption-Trans | dart | small | small | 8250 | 0.020 s | 17.1 MiB | 410535 |
+| HTWMedia/HTV | dart | small | small | 5686 | 0.012 s | 15.1 MiB | 467258 |
+| roughike/inKino | dart | small | small | 5042 | 0.018 s | 15.5 MiB | 279396 |
+| Tarikul711/flutter-ecommerce | dart | small | small | 2290 | 0.009 s | 12.6 MiB | 255816 |
+| best-flutter/flutter_swiper | dart | small | small | 2653 | 0.010 s | 12.9 MiB | 267314 |
+| Tkko/Flutter_Pinput | dart | small | small | 3634 | 0.014 s | 17.1 MiB | 262378 |
+| GhostenEditor/Ghosten-Player | dart | medium | medium | 31040 | 0.025 s | 33.2 MiB | 1238261 |
+| ReactiveX/rxdart | dart | small | small | 6582 | 0.027 s | 29.0 MiB | 242916 |
+| kangpeiqin/bilivideo_down | dart | small | small | 2947 | 0.008 s | 12.2 MiB | 379355 |
+| Hyper-Beast/BiliTV | dart | medium | medium | 17090 | 0.015 s | 20.5 MiB | 1146890 |
+| GimelStudio/GimelStudio | dart | small | small | 8142 | 0.018 s | 17.0 MiB | 459879 |
+| memex-lab/memex | dart | large | large | 132941 | 0.109 s | 128.1 MiB | 1222368 |
+| simolus3/drift | dart | large | large | 93152 | 0.171 s | 139.7 MiB | 544940 |
+| iebb/mithka | dart | large | large | 301912 | 0.180 s | 204.6 MiB | 1674001 |
+| breeze-project-org/Breeze | dart | large | large | 84508 | 0.173 s | 140.5 MiB | 487983 |
+| open-mmlab/mmsegmentation | python | large | large | 62867 | 0.046 s | 61.1 MiB | 1373557 |
+| google-deepmind/sonnet | python | small | small | 9251 | 0.016 s | 23.8 MiB | 566829 |
+| ruotianluo/self-critical.pytorch | python | small | small | 6130 | 0.097 s | 24.3 MiB | 63001 |
+| huggingface/accelerate | python | medium | medium | 34480 | 0.027 s | 43.4 MiB | 1258295 |
+| Ekultek/Zeus-Scanner | python | small | small | 5714 | 0.009 s | 14.9 MiB | 631050 |
+| awslabs/mcp | python | large | large | 272427 | 0.389 s | 380.5 MiB | 700127 |
+| baidu/DDParser | python | small | small | 8689 | 0.012 s | 18.8 MiB | 708391 |
+| yt-dlp/yt-dlp | python | large | large | 201346 | 0.078 s | 134.1 MiB | 2592457 |
+| anthropics/skills | python | medium | medium | 17061 | 0.020 s | 32.0 MiB | 853751 |
+| scofield7419/Video-of-Thought | python | small | small | 7538 | 0.011 s | 19.8 MiB | 661052 |
+| microsoft/markitdown | python | small | small | 7117 | 0.012 s | 18.5 MiB | 575057 |
+| keras-team/keras-hub | python | large | large | 213794 | 0.107 s | 157.8 MiB | 1992631 |
+| boto/boto3 | python | small | small | 6820 | 0.015 s | 20.5 MiB | 455721 |
+| MichalGeyer/plug-and-play | python | small | small | 8194 | 0.011 s | 19.7 MiB | 715404 |
+| paramiko/paramiko | python | medium | medium | 15278 | 0.014 s | 19.0 MiB | 1119890 |
+| AUTOMATIC1111/stable-diffusion-webui | python | medium | medium | 33074 | 0.031 s | 46.5 MiB | 1069059 |
+| dflook/terraform-github-actions | python | small | small | 6828 | 0.013 s | 17.5 MiB | 515504 |
+| nextlevelbuilder/ui-ux-pro-max-skill | python | medium | medium | 24510 | 0.124 s | 64.5 MiB | 198297 |
+| simpleai-team/simpleai | python | small | small | 3118 | 0.050 s | 25.1 MiB | 62664 |
+| Graphify-Labs/graphify | python | large | large | 91932 | 0.114 s | 162.7 MiB | 808268 |
+| github/spec-kit | python | large | large | 75095 | 0.128 s | 151.2 MiB | 586064 |
+| darknessomi/musicbox | python | small | small | 6772 | 0.010 s | 16.2 MiB | 676619 |
+| otto-torino/django-baton | python | small | small | 3093 | 0.452 s | 42.5 MiB | 6846 |
+| langchain-ai/langchain | python | large | large | 205996 | 0.155 s | 184.7 MiB | 1328675 |
+| piglei/ai-vocabulary-builder | python | small | small | 2172 | 0.011 s | 14.7 MiB | 205057 |
+| Comfy-Org/ComfyUI | python | large | large | 256581 | 0.152 s | 248.2 MiB | 1688192 |
+| pymc-devs/pymc | python | large | large | 51954 | 0.040 s | 63.8 MiB | 1312905 |
+| ADLab-AutoDrive/BEVFusion | python | large | large | 109345 | 0.076 s | 101.2 MiB | 1444470 |
+| HKUDS/AutoAgent | python | medium | medium | 13675 | 0.016 s | 24.0 MiB | 882180 |
+| sehmaschine/django-filebrowser | python | small | small | 2586 | 0.010 s | 15.4 MiB | 261279 |
+| ytdl-org/youtube-dl | python | large | large | 137578 | 0.059 s | 86.6 MiB | 2327171 |
+| falconry/falcon | python | medium | medium | 26799 | 0.024 s | 35.2 MiB | 1133300 |
+| browser-use/browser-use | python | medium | medium | 14734 | 0.020 s | 35.3 MiB | 739122 |
+| tobymao/sqlglot | python | large | large | 72710 | 0.113 s | 137.5 MiB | 641689 |
+| JesusFreke/lalboard | python | small | small | 4108 | 0.014 s | 13.5 MiB | 297814 |
+| concept-graphs/concept-graphs | python | small | small | 8183 | 0.010 s | 16.1 MiB | 803640 |
+| jiaaro/pydub | python | small | small | 2555 | 0.008 s | 12.6 MiB | 309633 |
+| Panniantong/Agent-Reach | python | small | small | 8000 | 0.016 s | 22.0 MiB | 499546 |
+| poljar/weechat-matrix | python | small | small | 8270 | 0.011 s | 15.4 MiB | 771356 |
+| openai/whisper | python | small | small | 3257 | 0.007 s | 12.5 MiB | 435824 |
+| harlanhong/CVPR2022-DaGAN | python | small | small | 6376 | 0.012 s | 18.3 MiB | 547486 |
+| D4Vinci/Scrapling | python | medium | medium | 14643 | 0.022 s | 35.6 MiB | 656950 |
+| Jakeschincariol/day-trader-skill | python | small | small | 7520 | 0.014 s | 19.8 MiB | 545120 |
+| fastapi/fastapi | python | medium | medium | 31370 | 0.074 s | 91.7 MiB | 424578 |
+| meituan-longcat/LongCat-Video | python | medium | medium | 10988 | 0.013 s | 20.7 MiB | 872941 |
+| gcovr/gcovr | python | medium | medium | 15485 | 0.133 s | 229.4 MiB | 116759 |
+| py2exe/py2exe | python | small | small | 3360 | 0.011 s | 12.4 MiB | 293197 |
+| dataabc/weiboSpider | python | small | small | 2038 | 0.007 s | 11.4 MiB | 272527 |
+| 51bitquant/binance_grid_trader | python | small | small | 6135 | 0.009 s | 15.0 MiB | 667637 |
+| nvbn/thefuck | python | small | small | 5066 | 0.015 s | 18.9 MiB | 339930 |
+| lovit/soynlp | python | small | small | 5991 | 0.010 s | 15.1 MiB | 624458 |
+| xonsh/xonsh | python | large | large | 56432 | 0.122 s | 78.3 MiB | 461253 |
+| 3b1b/manim | python | medium | medium | 21968 | 0.015 s | 22.5 MiB | 1438748 |
+| odysseus-dev/odysseus | python | large | large | 244931 | 2.104 s | 642.4 MiB | 116432 |
+| domlysz/BlenderGIS | python | medium | medium | 27046 | 0.016 s | 28.0 MiB | 1653258 |
+| VoltaML/voltaML-fast-stable-diffusion | python | medium | medium | 24640 | 0.068 s | 95.9 MiB | 362491 |
+| taehoonlee/tensornets | python | medium | medium | 12161 | 0.012 s | 22.2 MiB | 998847 |
+| aliyun/aliyun-oss-python-sdk | python | medium | medium | 14582 | 0.020 s | 28.0 MiB | 723009 |
+| unclecode/crawl4ai | python | large | large | 67679 | 0.066 s | 86.5 MiB | 1031439 |
+| 666ghj/MiroFish | python | medium | medium | 21160 | 0.020 s | 29.5 MiB | 1047250 |
+| kartograph/kartograph.py | python | small | small | 3909 | 0.008 s | 13.3 MiB | 510299 |
+| PeterL1n/RobustVideoMatting | python | small | small | 2784 | 0.008 s | 13.4 MiB | 359843 |
+| fportantier/habu | python | small | small | 5945 | 0.010 s | 15.4 MiB | 605325 |
+| platformio/platformio-core | python | medium | medium | 22152 | 0.017 s | 22.7 MiB | 1292425 |
+| superdesigndev/treg | python | large | large | 133225 | 0.173 s | 228.7 MiB | 770050 |
+| pwr-Solaar/Solaar | python | medium | medium | 31887 | 0.026 s | 39.1 MiB | 1227046 |
+| kennbroorg/iKy | python | medium | medium | 13801 | 0.019 s | 29.0 MiB | 733113 |
+| abi/screenshot-to-code | python | medium | medium | 11777 | 0.022 s | 30.8 MiB | 528596 |
+| conan-io/conan | python | large | large | 51375 | 0.053 s | 71.9 MiB | 968537 |
+| runesleo/x-reader | python | medium | medium | 11368 | 0.020 s | 21.2 MiB | 565625 |
+| OpenBMB/VisRAG | python | large | large | 87412 | 0.059 s | 90.8 MiB | 1469288 |
+| autonomousvision/stylegan-xl | python | medium | medium | 12009 | 0.012 s | 20.2 MiB | 994658 |
+| usestrix/strix | python | medium | medium | 39946 | 0.382 s | 101.5 MiB | 104493 |
+| RecursiveMAS/RecursiveMAS | python | medium | medium | 14723 | 0.015 s | 23.8 MiB | 962259 |
+| saulpw/visidata | python | medium | medium | 33135 | 0.026 s | 38.1 MiB | 1271692 |
+| hiyouga/LlamaFactory | python | medium | medium | 42248 | 0.037 s | 48.6 MiB | 1145925 |
+| tensorflow/transform | python | medium | medium | 23648 | 0.024 s | 36.0 MiB | 967287 |
+| ScottSloan/Bili23-Downloader | python | large | large | 53373 | 0.021 s | 29.9 MiB | 2542076 |
+| oumi-ai/oumi | python | large | large | 79380 | 0.069 s | 88.6 MiB | 1142362 |
+| cv-cat/XHS_ALL_IN_ONE | python | medium | medium | 17832 | 0.033 s | 37.2 MiB | 542304 |
+| Alishahryar1/free-claude-code | python | large | large | 79409 | 0.103 s | 158.8 MiB | 768978 |
+| asgeirtj/system_prompts_leaks | python | medium | medium | 32579 | 0.061 s | 51.1 MiB | 533114 |
+| angr/angr | python | large | large | 278534 | 0.294 s | 303.3 MiB | 947755 |
+| binary-husky/gpt_academic | python | medium | medium | 49008 | 0.144 s | 63.1 MiB | 339313 |
+| spyder-ide/spyder | python | large | large | 160228 | 2.157 s | 839.9 MiB | 74298 |
+| ansible/ansible | python | large | large | 105271 | 0.126 s | 111.2 MiB | 834297 |
+| tox-dev/filelock | python | medium | medium | 14098 | 0.025 s | 35.2 MiB | 569740 |
+| FoundationAgents/MetaGPT | python | large | large | 54195 | 0.038 s | 50.9 MiB | 1443570 |
+| mem0ai/mem0 | python | large | large | 66570 | 0.109 s | 123.4 MiB | 611948 |
+| HypothesisWorks/hypothesis | python | medium | medium | 37505 | 0.037 s | 64.5 MiB | 1007592 |
+| Kuaishou-OneRec/OpenOneRec | python | large | large | 141326 | 0.163 s | 214.7 MiB | 867596 |
+| scikit-hep/awkward | python | large | large | 101342 | 0.200 s | 240.0 MiB | 507767 |
+| MemPalace/mempalace | python | large | large | 84308 | 0.094 s | 123.8 MiB | 897907 |
+| kivy/python-for-android | python | medium | medium | 14924 | 0.019 s | 23.8 MiB | 788998 |
+| exo-explore/exo | python | large | large | 53116 | 0.070 s | 82.2 MiB | 754891 |
+| ashawkey/stable-dreamfusion | python | medium | medium | 16497 | 0.025 s | 29.2 MiB | 653938 |
+| fal-ai/fal | python | medium | medium | 37140 | 0.029 s | 38.0 MiB | 1285023 |
+| wshobson/agents | python | medium | medium | 10398 | 0.037 s | 24.9 MiB | 277850 |
+| apple-aiml-research/ml-ferret | python | medium | medium | 12013 | 0.020 s | 29.1 MiB | 607695 |
+| LAION-AI/Open-Assistant | python | medium | medium | 36814 | 0.045 s | 53.9 MiB | 819458 |
+| miniflux/v2 | go | medium | medium | 36633 | 0.050 s | 67.1 MiB | 734593 |
+| NyaaPantsu/nyaa | go | medium | medium | 12014 | 0.165 s | 50.7 MiB | 72618 |
+| ollama/ollama | go | large | large | 150969 | 0.199 s | 264.7 MiB | 757583 |
+| anchore/syft | go | large | large | 73875 | 0.126 s | 142.2 MiB | 586525 |
+| michaelsauter/crane | go | small | small | 3591 | 0.011 s | 14.6 MiB | 320247 |
+| lib/pq | go | small | small | 7596 | 0.014 s | 22.9 MiB | 534094 |
+| piotrnar/gocoin | go | large | large | 52453 | 0.231 s | 190.6 MiB | 227128 |
+| ThreeDotsLabs/watermill | go | medium | medium | 14471 | 0.026 s | 32.8 MiB | 559139 |
+| JuliusBrussee/caveman | go | large | large | 86647 | 0.165 s | 232.5 MiB | 524767 |
+| gruntwork-io/terragrunt | go | large | large | 127399 | 0.254 s | 287.3 MiB | 501390 |
+| faceair/clash-speedtest | go | small | small | 2703 | 0.008 s | 13.6 MiB | 328579 |
+| google/go-cloud | go | medium | medium | 32581 | 0.045 s | 51.6 MiB | 727808 |
+| safebucket/safebucket | go | medium | medium | 21214 | 0.048 s | 51.8 MiB | 445203 |
+| fatedier/frp | go | medium | medium | 35256 | 0.034 s | 52.9 MiB | 1024313 |
+| gorse-io/gorse | go | medium | medium | 29787 | 0.046 s | 59.0 MiB | 648516 |
+| samber/oops | go | small | small | 2233 | 0.068 s | 14.3 MiB | 32659 |
+| syncthing/syncthing | go | large | large | 52846 | 0.074 s | 103.6 MiB | 714486 |
+| etcd-io/bbolt | go | small | small | 8020 | 0.022 s | 27.2 MiB | 363279 |
+| aarzilli/nucular | go | medium | medium | 15257 | 0.015 s | 24.3 MiB | 1011313 |
+| gohugoio/hugo | go | large | large | 92681 | 0.402 s | 121.5 MiB | 230816 |
+| SpecterOps/AzureHound | go | medium | medium | 16036 | 0.028 s | 30.3 MiB | 565480 |
+| gin-gonic/gin | go | small | small | 5364 | 0.017 s | 26.4 MiB | 312728 |
+| gomodule/redigo | go | small | small | 2840 | 0.009 s | 15.2 MiB | 320003 |
+| junegunn/fzf | go | medium | medium | 22956 | 0.024 s | 31.4 MiB | 956186 |
+| tmc/langchaingo | go | medium | medium | 44487 | 0.084 s | 80.2 MiB | 529318 |
+| reviewdog/reviewdog | go | small | small | 8072 | 0.122 s | 23.6 MiB | 66260 |
+| element-hq/dendrite | go | large | large | 86596 | 0.142 s | 103.0 MiB | 611138 |
+| netdata/netdata | go | large | large | 448018 | 1.117 s | 860.9 MiB | 401211 |
+| tidwall/tile38 | go | medium | medium | 22106 | 0.073 s | 30.9 MiB | 303932 |
+| caddyserver/caddy | go | large | large | 50918 | 0.108 s | 84.8 MiB | 470296 |
+| cloudnative-pg/cloudnative-pg | go | large | large | 73516 | 0.149 s | 140.8 MiB | 494500 |
+| failsafe-security/artex | go | large | large | 53230 | 0.100 s | 111.8 MiB | 530796 |
+| nektos/act | go | medium | medium | 15602 | 0.028 s | 35.5 MiB | 549702 |
+| real-web-world/hh-lol-prophet | go | small | small | 3995 | 0.011 s | 12.3 MiB | 361395 |
+| prometheus/prometheus | go | large | large | 120405 | 0.509 s | 277.9 MiB | 236385 |
+| gokcehan/lf | go | medium | medium | 10456 | 0.020 s | 20.7 MiB | 531785 |
+| gotomicro/ego | go | medium | medium | 11757 | 0.071 s | 25.9 MiB | 164713 |
+| traefik/traefik | go | large | large | 56672 | 0.359 s | 245.1 MiB | 158029 |
+| goksan/statusnook | go | medium | medium | 17108 | 0.028 s | 26.7 MiB | 620165 |
+| usememos/memos | go | medium | medium | 47702 | 0.213 s | 182.0 MiB | 223598 |
+| flannel-io/flannel | go | medium | medium | 10364 | 0.022 s | 21.7 MiB | 474954 |
+| v2fly/geoip | go | small | small | 2468 | 0.011 s | 12.6 MiB | 231026 |
+| rclone/rclone | go | large | large | 199125 | 0.385 s | 213.2 MiB | 517537 |
+| sosedoff/pgweb | go | small | small | 3504 | 0.669 s | 48.8 MiB | 5237 |
+| qifengzhang007/GinSkeleton | go | small | small | 4914 | 0.032 s | 25.8 MiB | 153093 |
+| router-for-me/CLIProxyAPI | go | large | large | 332082 | 0.990 s | 732.5 MiB | 335368 |
+| go-gitea/gitea | go | large | large | 262121 | 0.443 s | 331.6 MiB | 591599 |
+| hybridgroup/gobot | go | large | large | 54354 | 0.097 s | 68.8 MiB | 562002 |
+| multica-ai/multica | go | large | large | 290550 | 0.890 s | 943.0 MiB | 326565 |
+| alibaba/open-code-review | go | medium | medium | 37725 | 0.128 s | 141.5 MiB | 294712 |
+| goplus/xgo | go | medium | medium | 37665 | 0.060 s | 47.5 MiB | 631630 |
+| netxfly/sec-dev-in-action-src | go | medium | medium | 13151 | 1.185 s | 187.9 MiB | 11098 |
+| wagoodman/dive | go | small | small | 8289 | 0.014 s | 22.2 MiB | 580376 |
+| certimate-go/certimate | go | large | large | 88718 | 0.248 s | 145.4 MiB | 357307 |
+| etcd-io/etcd | go | large | large | 76188 | 0.103 s | 133.9 MiB | 737457 |
+| QuantumNous/new-api | go | large | large | 162009 | 0.270 s | 314.0 MiB | 600587 |
+| ethereum/go-ethereum | go | large | large | 184759 | 3.544 s | 303.9 MiB | 52136 |
+| kubernetes-sigs/kubebuilder | go | medium | medium | 34794 | 0.064 s | 82.4 MiB | 540725 |
+| prometheus/statsd_exporter | go | small | small | 2987 | 0.012 s | 18.3 MiB | 241492 |
+| MHSanaei/3x-ui | go | large | large | 96257 | 0.174 s | 237.8 MiB | 551875 |
+| runatlantis/atlantis | go | medium | medium | 37686 | 0.403 s | 132.8 MiB | 93490 |
+| mudler/LocalRecall | go | small | small | 7873 | 0.017 s | 25.0 MiB | 462068 |
+| bitnami/sealed-secrets | go | small | small | 2947 | 0.015 s | 20.4 MiB | 196462 |
+| AlistGo/alist | go | large | large | 100905 | 0.069 s | 96.2 MiB | 1455749 |
+| google/pprof | go | medium | medium | 12913 | 0.020 s | 30.8 MiB | 657621 |
+| sijms/go-ora | go | large | large | 242193 | 0.970 s | 1559.8 MiB | 249718 |
+| hashicorp/terraform | go | large | large | 182287 | 0.470 s | 423.9 MiB | 387537 |
+| gtsteffaniak/filebrowser | go | large | large | 72016 | 5.396 s | 204.0 MiB | 13346 |
+| bqlpfy/flux-panel | go | large | large | 52230 | 0.054 s | 70.8 MiB | 958861 |
+| gogs/gogs | go | large | large | 60526 | 0.147 s | 147.7 MiB | 412289 |
+| quexten/goldwarden | go | small | small | 8899 | 0.013 s | 19.2 MiB | 691735 |
+| v2ray/v2ray-core | go | medium | medium | 30798 | 0.053 s | 72.1 MiB | 577743 |
+| mark3labs/mcp-go | go | medium | medium | 26116 | 0.051 s | 84.5 MiB | 507254 |
+| twpayne/go-geom | go | small | small | 7119 | 0.017 s | 22.7 MiB | 423843 |
+| mvdan/sh | go | medium | medium | 19616 | 0.025 s | 36.5 MiB | 789192 |
+| charmbracelet/bubbletea | go | small | small | 9634 | 0.013 s | 17.6 MiB | 760744 |
+| spf13/cobra | go | small | small | 5165 | 0.014 s | 19.4 MiB | 381344 |
+| hashicorp/raft | go | small | small | 8243 | 0.018 s | 22.3 MiB | 470103 |
+| rcrowley/go-tigertonic | go | small | small | 2117 | 0.009 s | 14.5 MiB | 229924 |
+| danielmiessler/Fabric | go | medium | medium | 21384 | 0.036 s | 42.5 MiB | 601899 |
+| kubernetes-sigs/external-dns | go | medium | medium | 29680 | 0.071 s | 112.9 MiB | 419118 |
+| redcode-labs/Coldfire | go | small | small | 2059 | 0.008 s | 11.3 MiB | 261050 |
+| yliu7949/KouShare-dl | go | small | small | 3562 | 0.011 s | 13.2 MiB | 316710 |
+| smallstep/certificates | go | medium | medium | 39381 | 0.095 s | 128.6 MiB | 414948 |
+| schollz/croc | go | medium | medium | 28555 | 0.038 s | 55.9 MiB | 755492 |
+| dinedal/textql | go | small | small | 4194 | 0.009 s | 13.8 MiB | 487207 |
+| onsi/ginkgo | go | medium | medium | 18114 | 0.034 s | 51.7 MiB | 535813 |
+| itzg/mc-router | go | small | small | 6165 | 0.012 s | 18.5 MiB | 531943 |
+| charmbracelet/bubbles | go | small | small | 7333 | 0.015 s | 18.6 MiB | 488336 |
+| vishen/go-chromecast | go | small | small | 5089 | 0.012 s | 15.9 MiB | 420939 |
+| teamhanko/hanko | go | medium | medium | 31304 | 0.050 s | 60.3 MiB | 630878 |
+| zombiezen/go-sqlite | go | small | small | 6623 | 0.012 s | 17.8 MiB | 549218 |
+| gofiber/fiber | go | medium | medium | 40395 | 0.069 s | 97.6 MiB | 586979 |
+| evilmartians/lefthook | go | small | small | 7957 | 0.019 s | 23.2 MiB | 421229 |
+| go-gorm/gorm | go | medium | medium | 12497 | 0.029 s | 41.6 MiB | 435908 |
+| google/badwolf | go | medium | medium | 12683 | 0.023 s | 29.2 MiB | 545402 |
+| securego/gosec | go | medium | medium | 37606 | 0.028 s | 43.0 MiB | 1355053 |
+| HoudiniGraphql/houdini | go | medium | medium | 29044 | 0.072 s | 67.5 MiB | 400620 |
+| GoAdminGroup/go-admin | go | medium | medium | 37153 | 0.298 s | 98.9 MiB | 124552 |
+| docker/compose | go | medium | medium | 31304 | 0.064 s | 71.3 MiB | 491799 |
+| pgmq/pgmq | sql | medium | medium | 10854 | 0.046 s | 50.6 MiB | 234837 |
+| oracle-samples/db-sample-schemas | sql | large | large | 110419 | 0.150 s | 336.7 MiB | 736210 |
+| BrentOzarULTD/SQL-Server-First-Responder-Kit | sql | large | large | 137263 | 0.210 s | 521.4 MiB | 654326 |
+| olahallengren/sql-server-maintenance-solution | sql | medium | medium | 20808 | 0.047 s | 117.8 MiB | 438310 |
+| smpetersgithub/AdvancedSQLPuzzles | sql | medium | medium | 11192 | 0.020 s | 35.4 MiB | 566574 |
+| chinnonsantos/sql-paises-estados-cidades | sql | medium | medium | 18097 | 0.076 s | 204.5 MiB | 237778 |
+| openmaptiles/openmaptiles | sql | medium | medium | 10411 | 0.017 s | 41.5 MiB | 595964 |
+| pgpartman/pg_partman | sql | large | large | 156326 | 0.255 s | 320.6 MiB | 614139 |
+| lerocha/chinook-database | sql | large | large | 173602 | 0.198 s | 762.5 MiB | 876383 |
+| rin-nas/postgresql-patterns-library | sql | medium | medium | 12411 | 0.017 s | 27.9 MiB | 747951 |
+| postgis/postgis | sql | medium | medium | 29736 | 0.118 s | 228.2 MiB | 250956 |
+| darold/pgFormatter | sql | large | large | 310653 | 0.460 s | 550.5 MiB | 674753 |
+| NikolayS/PgQue | sql | medium | medium | 34478 | 0.052 s | 75.4 MiB | 660047 |
+| tanelpoder/tpt-oracle | sql | large | large | 100830 | 0.304 s | 794.0 MiB | 331624 |
+| erikdarlingdata/DarlingData | sql | large | large | 145386 | 0.210 s | 405.0 MiB | 691147 |
+| NixOS/hydra | sql | medium | medium | 38904 | 0.344 s | 135.7 MiB | 113105 |
+| amachanic/sp_whoisactive | sql | medium | medium | 14923 | 0.025 s | 95.8 MiB | 588824 |
+| microsoft/fhir-server | sql | large | large | 335344 | 0.661 s | 696.3 MiB | 506961 |
+| cahyadsn/wilayah | sql | large | large | 509905 | 0.457 s | 1228.7 MiB | 1115331 |
+| utPLSQL/utPLSQL | sql | small | small | 2769 | 0.015 s | 20.2 MiB | 188461 |
+| NikolayS/postgres_dba | sql | small | small | 2900 | 0.012 s | 22.9 MiB | 244105 |
+| trickerer/Trinity-Bots | sql | medium | medium | 28859 | 0.076 s | 214.5 MiB | 379480 |
+| theory/pgtap | sql | small | small | 4990 | 0.039 s | 79.7 MiB | 128499 |
+| starkfell/100DaysOfIaC | sql | small | small | 5460 | 0.025 s | 60.2 MiB | 214660 |
+| aquametalabs/aquameta | sql | small | small | 4742 | 0.027 s | 28.7 MiB | 178286 |
+| jOOQ/sakila | sql | large | large | 928489 | 3.038 s | 6482.5 MiB | 305627 |
+| microsoft/Windows-appsample-customers-orders-database | sql | medium | medium | 16236 | 0.071 s | 82.7 MiB | 228747 |
+| dbkangaroo/kangaroo | sql | large | large | 141672 | 1.085 s | 1793.3 MiB | 130579 |
+| mqttsnet/thinglinks | sql | medium | medium | 11692 | 2.099 s | 501.1 MiB | 5571 |
+| marcingminski/sqlwatch | sql | medium | medium | 14828 | 0.028 s | 31.0 MiB | 537275 |
+| lorint/AdventureWorks-for-Postgres | sql | small | small | 2732 | 0.016 s | 30.5 MiB | 165641 |
+| 3dcitydb/3dcitydb | sql | small | small | 2899 | 0.011 s | 23.5 MiB | 274239 |
+| geocompass/pg-coordtransform | sql | small | small | 2117 | 0.009 s | 15.3 MiB | 234419 |
+| tSQLt-org/tSQLt | sql | medium | medium | 24792 | 0.034 s | 60.2 MiB | 733937 |
+| pljson/pljson | sql | small | small | 8422 | 0.019 s | 36.9 MiB | 444662 |
+| andrelugomes/digital-innovation-one | sql | medium | medium | 11873 | 0.013 s | 21.3 MiB | 890734 |
+| Abstrct/Schemaverse | sql | small | small | 9141 | 0.177 s | 66.9 MiB | 51505 |
+| basedosdados/sdk | sql | medium | medium | 19773 | 0.046 s | 46.0 MiB | 432218 |
+| pgpointcloud/pointcloud | sql | medium | medium | 40779 | 0.489 s | 1126.7 MiB | 83339 |
+| pgq/pgq | sql | small | small | 3223 | 0.012 s | 21.1 MiB | 259987 |
+| pgMemento/pgMemento | sql | small | small | 6727 | 0.013 s | 29.1 MiB | 500932 |
+| siqichen-usc/LeetCode-SQL-Summary | sql | small | small | 4664 | 0.017 s | 22.0 MiB | 280714 |
+| bnagy/cgasm | sql | large | large | 53520 | 0.025 s | 44.4 MiB | 2127810 |
+| postgis/h3-pg | sql | small | small | 5558 | 0.018 s | 35.8 MiB | 303587 |
+| czwbig/Tmall_JavaEE | sql | medium | medium | 29551 | 0.103 s | 248.5 MiB | 286831 |
+| Hameds/IranCountryDivisions | sql | large | large | 1047837 | 1.719 s | 5614.2 MiB | 609506 |
+| powa-team/pg_qualstats | sql | small | small | 3342 | 0.017 s | 25.2 MiB | 197473 |
+| MontageD/nuxt-maopingshou | sql | small | small | 6565 | 0.049 s | 79.9 MiB | 135031 |
+| babelfish-for-postgresql/babelfish_extensions | sql | large | large | 178071 | 0.727 s | 664.0 MiB | 245079 |
+| xocolatl/periods | sql | small | small | 9680 | 0.018 s | 41.2 MiB | 552724 |
+| DavidSchanzer/Sql-Server-DBA-Toolbox | sql | medium | medium | 21541 | 0.026 s | 64.6 MiB | 821323 |
+| oraclebase/dba | sql | small | small | 7940 | 0.015 s | 22.5 MiB | 540844 |
+| Dogkann/sql-calisma-ornekleri | sql | small | small | 9401 | 0.029 s | 60.6 MiB | 325547 |
+| pgflow-dev/pgflow | sql | medium | medium | 20392 | 0.079 s | 91.8 MiB | 257105 |
+| microsoft/Azure_Synapse_Toolbox | sql | small | small | 3543 | 0.011 s | 23.8 MiB | 310579 |
+| supabase/splinter | sql | small | small | 4200 | 0.024 s | 38.6 MiB | 175195 |
+| OHDSI/Vocabulary-v5.0 | sql | large | large | 157440 | 0.242 s | 359.3 MiB | 651463 |
+| hasura/graphql-bench | sql | medium | medium | 39402 | 0.313 s | 727.4 MiB | 125790 |
+| pgspider/sqlite_fdw | sql | large | large | 75081 | 0.301 s | 432.4 MiB | 249192 |
+| drobcosta/digital_innovation_one | sql | small | small | 4057 | 0.057 s | 99.2 MiB | 71362 |
+| vibhorkum/pg_background | sql | small | small | 6064 | 0.022 s | 30.3 MiB | 276544 |
+| crtsh/certwatch_db | sql | small | small | 4476 | 0.018 s | 34.7 MiB | 243553 |
+| NikolayS/pg_ash | sql | medium | medium | 22488 | 0.041 s | 70.5 MiB | 544470 |
+| ether-camp/ethereum-harmony | sql | large | large | 143336 | 0.205 s | 337.1 MiB | 700661 |
+| supabase-community/supabase-graphql-example | sql | small | small | 2805 | 0.015 s | 27.1 MiB | 191138 |
+| wuchong/flink-sql-demo | sql | small | small | 5017 | 0.011 s | 27.4 MiB | 445377 |
+| TexanInParis/Effective-SQL | sql | large | large | 110136 | 1.249 s | 2994.6 MiB | 88151 |
+| pgspider/parquet_s3_fdw | sql | medium | medium | 27272 | 0.121 s | 250.4 MiB | 225283 |
+| sivers/sivers | sql | small | small | 5372 | 0.046 s | 36.8 MiB | 117698 |
+| jeesun/oauthserver | sql | large | large | 242903 | 1.098 s | 2598.8 MiB | 221185 |
+| rrg92/sqlserver-lib | sql | small | small | 8326 | 0.015 s | 25.2 MiB | 542612 |
+| cseagle/fREedom | sql | small | small | 3477 | 0.037 s | 27.5 MiB | 93872 |
+| stac-utils/pgstac | sql | large | large | 235203 | 0.406 s | 316.5 MiB | 579469 |
+| yudaocode/yudao-boot-mini | sql | large | large | 58668 | 0.931 s | 2967.4 MiB | 62989 |
+| orbisgis/h2gis | sql | small | small | 8342 | 0.123 s | 234.5 MiB | 67792 |
+| journeyapps/node-sqlcipher | sql | medium | medium | 10003 | 0.060 s | 166.0 MiB | 165858 |
+| czwbig/Tmall_SSM | sql | medium | medium | 14694 | 0.168 s | 247.0 MiB | 87616 |
+| deajan/osync | shell | medium | medium | 18782 | 0.023 s | 40.8 MiB | 816456 |
+| ohmyzsh/ohmyzsh | shell | medium | medium | 26488 | 0.032 s | 32.2 MiB | 816515 |
+| msitarzewski/agency-agents | shell | small | small | 4429 | 0.011 s | 15.9 MiB | 387588 |
+| telekom-security/tpotce | shell | small | small | 3001 | 0.064 s | 19.8 MiB | 46703 |
+| nvm-sh/nvm | shell | small | small | 7190 | 0.020 s | 20.6 MiB | 359252 |
+| tw93/Mole | shell | large | large | 50452 | 0.058 s | 66.2 MiB | 863780 |
+| frankbria/ralph-claude-code | shell | medium | medium | 10174 | 0.016 s | 21.8 MiB | 625765 |
+| pi-hole/pi-hole | shell | small | small | 4867 | 0.014 s | 22.8 MiB | 354553 |
+| getsentry/self-hosted | shell | small | small | 2308 | 0.010 s | 14.8 MiB | 235647 |
+| romkatv/powerlevel10k | shell | medium | medium | 14978 | 0.023 s | 30.6 MiB | 650681 |
+| dockur/windows | shell | medium | medium | 12602 | 0.014 s | 26.0 MiB | 915261 |
+| Danilop95/Proxmox-Enhanced-Configuration-Utility | shell | small | small | 5681 | 0.014 s | 17.7 MiB | 417768 |
+| ublue-os/bazzite | shell | small | small | 2461 | 0.016 s | 15.3 MiB | 152645 |
+| acmesh-official/acme.sh | shell | large | large | 52037 | 0.031 s | 35.5 MiB | 1666284 |
+| omacom/omarchy | shell | medium | medium | 10372 | 0.269 s | 81.5 MiB | 38599 |
+| testssl/testssl.sh | shell | medium | medium | 23746 | 0.051 s | 39.5 MiB | 462639 |
+| kunchenguid/firstmate | shell | large | large | 103158 | 0.208 s | 173.7 MiB | 495181 |
+| RROrg/rr | shell | small | small | 6394 | 0.018 s | 22.9 MiB | 347380 |
+| community-scripts/ProxmoxVE | shell | large | large | 110490 | 0.049 s | 46.2 MiB | 2260937 |
+| conversun/fnos-apps | shell | medium | medium | 15578 | 0.041 s | 19.6 MiB | 381058 |
+| 233boy/v2ray | shell | small | small | 2757 | 0.010 s | 12.3 MiB | 270617 |
+| hwdsl2/setup-ipsec-vpn | shell | small | small | 6430 | 0.011 s | 18.7 MiB | 592563 |
+| xiaoyaDev/xiaoya-alist | shell | small | small | 9319 | 0.413 s | 91.6 MiB | 22580 |
+| OthmanAdi/planning-with-files | shell | large | large | 56626 | 0.092 s | 85.6 MiB | 615289 |
+| mbadolato/iTerm2-Color-Schemes | shell | large | large | 83337 | 0.175 s | 90.6 MiB | 477560 |
+| prasanthrangan/hyprdots | shell | small | small | 3832 | 0.012 s | 15.1 MiB | 324085 |
+| yuaotian/go-cursor-help | shell | small | small | 4186 | 0.011 s | 18.1 MiB | 370317 |
+| HariSekhon/DevOps-Bash-tools | shell | large | large | 65117 | 0.062 s | 33.5 MiB | 1047598 |
+| six2dez/reconftw | shell | medium | medium | 14298 | 0.016 s | 29.2 MiB | 867606 |
+| zsh-users/zsh-syntax-highlighting | shell | small | small | 4313 | 0.012 s | 13.5 MiB | 374765 |
+| mack-a/v2ray-agent | shell | medium | medium | 26985 | 0.053 s | 58.8 MiB | 513623 |
+| teddysun/shadowsocks_install | shell | small | small | 3512 | 0.010 s | 14.9 MiB | 365305 |
+| huifer/WellAlly-health | shell | small | small | 5098 | 0.015 s | 20.3 MiB | 334472 |
+| v1s1t0r1sh3r3/airgeddon | shell | medium | medium | 30345 | 0.041 s | 44.4 MiB | 742037 |
+| spaceship-prompt/spaceship-prompt | shell | small | small | 3047 | 0.011 s | 14.7 MiB | 265089 |
+| grahampugh/erase-install | shell | small | small | 3946 | 0.034 s | 14.4 MiB | 114723 |
+| pivpn/pivpn | shell | small | small | 5800 | 0.016 s | 15.9 MiB | 362971 |
+| docker-mailserver/docker-mailserver | shell | small | small | 3805 | 0.015 s | 12.9 MiB | 259788 |
+| hex/claude-council | shell | small | small | 5611 | 0.020 s | 23.5 MiB | 283886 |
+| linux-surface/linux-surface | shell | small | small | 2488 | 0.009 s | 13.4 MiB | 273382 |
+| kossakovsky/selfhost-ai | shell | small | small | 4950 | 0.012 s | 19.3 MiB | 424416 |
+| SuperManito/LinuxMirrors | shell | medium | medium | 20653 | 0.022 s | 28.3 MiB | 922512 |
+| eylenburg/linoffice | shell | small | small | 4336 | 0.011 s | 18.8 MiB | 395300 |
+| termux/termux-packages | shell | large | large | 104500 | 0.529 s | 77.2 MiB | 197578 |
+| attogram/bash-screensavers | shell | small | small | 2517 | 0.007 s | 11.8 MiB | 353992 |
+| ohmybash/oh-my-bash | shell | medium | medium | 22736 | 0.024 s | 23.9 MiB | 955473 |
+| z-shell/zi | shell | small | small | 9723 | 0.020 s | 28.0 MiB | 475626 |
+| woniuzfb/aios | shell | large | large | 129386 | 0.168 s | 183.1 MiB | 770397 |
+| zplug/zplug | shell | small | small | 4121 | 0.009 s | 13.2 MiB | 437100 |
+| mishakorzik/AllHackingTools | shell | small | small | 7720 | 0.018 s | 22.8 MiB | 435507 |
+| 1N3/Sn1per | shell | small | small | 7782 | 0.021 s | 28.5 MiB | 370313 |
+| sorin-ionescu/prezto | shell | small | small | 2019 | 0.009 s | 12.1 MiB | 224603 |
+| kaldi-asr/kaldi | shell | large | large | 298400 | 0.434 s | 422.2 MiB | 687498 |
+| Bash-it/bash-it | shell | medium | medium | 16534 | 0.019 s | 19.9 MiB | 881572 |
+| shibco/ableton-linux | shell | medium | medium | 35056 | 0.027 s | 37.1 MiB | 1319304 |
+| bin456789/reinstall | shell | medium | medium | 11253 | 0.024 s | 30.4 MiB | 462000 |
+| juewuy/ShellCrash | shell | medium | medium | 12514 | 0.018 s | 17.8 MiB | 701752 |
+| google/oss-fuzz | shell | medium | medium | 29786 | 0.127 s | 82.7 MiB | 234682 |
+| MariaDB/mariadb-docker | shell | medium | medium | 14149 | 0.017 s | 27.0 MiB | 832913 |
+| Dicklesworthstone/claude_code_agent_farm | shell | medium | medium | 10035 | 0.012 s | 17.9 MiB | 862172 |
+| wnlen/clash-for-linux | shell | medium | medium | 18472 | 0.021 s | 33.9 MiB | 885945 |
+| RetroPie/RetroPie-Setup | shell | medium | medium | 25726 | 0.105 s | 33.7 MiB | 245639 |
+| Gogh-Co/Gogh | shell | large | large | 52137 | 0.044 s | 37.8 MiB | 1174497 |
+| armbian/build | shell | medium | medium | 26503 | 0.114 s | 45.7 MiB | 232803 |
+| ChrisTitusTech/linutil | shell | medium | medium | 13361 | 0.030 s | 33.7 MiB | 451590 |
+| Eric86777/vps-tcp-tune | shell | medium | medium | 23893 | 0.050 s | 37.4 MiB | 481079 |
+| Aegrah/PANIX | shell | medium | medium | 15461 | 0.025 s | 24.1 MiB | 609603 |
+| PeonPing/peon-ping | shell | medium | medium | 14796 | 0.038 s | 30.9 MiB | 388442 |
+| akinomyoga/ble.sh | shell | large | large | 63530 | 0.040 s | 70.5 MiB | 1573573 |
+| GameServerManagers/LinuxGSM | shell | medium | medium | 20397 | 0.023 s | 26.3 MiB | 868235 |
+| ToyoDAdoubi/doubi | shell | medium | medium | 20546 | 0.022 s | 27.8 MiB | 954956 |
+| hestiacp/hestiacp | shell | medium | medium | 16485 | 0.046 s | 51.8 MiB | 356322 |
+| AryanVBW/LinuxDroid | shell | medium | medium | 17958 | 0.016 s | 17.7 MiB | 1106768 |
+| nyldn/claude-octopus | shell | large | large | 76529 | 0.121 s | 103.6 MiB | 630782 |
+| sno-ai/sno-station-skills | shell | medium | medium | 10149 | 0.026 s | 32.6 MiB | 395745 |
+| bitnami/containers | shell | large | large | 230403 | 0.200 s | 152.9 MiB | 1153823 |
+| fluffypony/dothething | shell | medium | medium | 11317 | 0.008 s | 13.7 MiB | 1341804 |
+| jedi4ever/veewee | shell | medium | medium | 16531 | 0.033 s | 28.9 MiB | 497736 |
+| leebaird/discover | shell | medium | medium | 25427 | 0.115 s | 49.3 MiB | 220752 |
+| BrowserBox/BrowserBox | shell | medium | medium | 10110 | 0.026 s | 25.3 MiB | 390058 |
+| e-m-b-a/emba | shell | medium | medium | 38773 | 0.028 s | 32.1 MiB | 1407058 |
+| pexoai/pexo-skills | shell | medium | medium | 16182 | 0.019 s | 24.8 MiB | 863157 |
+| kejilion/sh | shell | large | large | 217024 | 0.221 s | 264.6 MiB | 982791 |
+| SamNet-dev/MTProxyMax | shell | medium | medium | 20039 | 0.053 s | 36.7 MiB | 379725 |
+| scop/bash-completion | shell | medium | medium | 25796 | 0.030 s | 28.4 MiB | 864021 |
+| replicatedhq/kURL | shell | large | large | 208436 | 0.285 s | 263.4 MiB | 732483 |
+| StressOzz/Zapret-Manager | shell | large | large | 156213 | 0.025 s | 51.2 MiB | 6163160 |
+| bioconda/bioconda-recipes | shell | large | large | 95323 | 0.423 s | 135.7 MiB | 225530 |
+| centminmod/centminmod | shell | large | large | 117059 | 0.119 s | 131.6 MiB | 980700 |
+| lavabit/robox | shell | large | large | 67914 | 0.061 s | 64.5 MiB | 1117759 |
+| Cloud-Wala-Banda/Labs-Solutions | shell | large | large | 55577 | 0.068 s | 53.9 MiB | 817602 |
+| Dicklesworthstone/agentic_coding_flywheel_setup | shell | large | large | 123502 | 0.187 s | 229.4 MiB | 659026 |
+| zoddDev/dotfiles | shell | medium | medium | 18213 | 0.038 s | 22.0 MiB | 485270 |
+| Gentleman-Programming/Gentleman.Dots | shell | medium | medium | 21610 | 0.046 s | 41.4 MiB | 467329 |
+| dragoonDorise/EmuDeck | shell | medium | medium | 23171 | 0.032 s | 34.5 MiB | 719098 |
+| Chachamaru127/claude-code-harness | shell | medium | medium | 38205 | 0.088 s | 95.5 MiB | 433362 |
+| linuxeye/lnmp | shell | medium | medium | 14935 | 0.018 s | 24.1 MiB | 822499 |
+| alexbelgium/hassio-addons | shell | medium | medium | 16048 | 0.034 s | 24.4 MiB | 478330 |
+| matryer/xbar-plugins | shell | medium | medium | 18045 | 0.031 s | 37.2 MiB | 573112 |
+| oneinstack/oneinstack | shell | medium | medium | 19691 | 0.022 s | 27.5 MiB | 904533 |
+| keystonejs/keystone | typescript-javascript | large | large | 64285 | 0.070 s | 83.6 MiB | 912178 |
+| open-slide/open-slide | typescript-javascript | large | large | 125745 | 0.054 s | 99.8 MiB | 2334075 |
+| usekaneo/kaneo | typescript-javascript | large | large | 252983 | 0.223 s | 238.9 MiB | 1133420 |
+| vercel/next.js | typescript-javascript | large | large | 1148860 | 17.519 s | 1898.3 MiB | 65577 |
+| shadcn-ui/ui | typescript-javascript | large | large | 415871 | 0.407 s | 413.0 MiB | 1021259 |
+| zuiidea/antd-admin | typescript-javascript | medium | medium | 10417 | 0.019 s | 26.0 MiB | 542421 |
+| react/create-react-app | typescript-javascript | large | large | 56349 | 0.073 s | 116.1 MiB | 775636 |
+| mui/material-ui | typescript-javascript | large | large | 577674 | 1.342 s | 448.4 MiB | 430568 |
+| margelo/react-native-vision-camera | typescript-javascript | medium | medium | 12773 | 0.028 s | 29.2 MiB | 449247 |
+| ChatGPTNextWeb/NextChat | typescript-javascript | medium | medium | 37605 | 0.023 s | 45.2 MiB | 1609051 |
+| pmndrs/use-gesture | typescript-javascript | small | small | 5588 | 0.016 s | 18.5 MiB | 355086 |
+| Ovyerus/prismaliser | typescript-javascript | small | small | 4203 | 0.415 s | 170.5 MiB | 10125 |
+| meta/docusaurus | typescript-javascript | large | large | 55436 | 0.123 s | 68.7 MiB | 451480 |
+| aws-amplify/amplify-js | typescript-javascript | large | large | 60232 | 0.141 s | 122.1 MiB | 427514 |
+| makeplane/plane | typescript-javascript | large | large | 212939 | 0.306 s | 211.0 MiB | 696444 |
+| projectstorm/react-diagrams | typescript-javascript | small | small | 8098 | 0.014 s | 18.7 MiB | 594905 |
+| SyntaxUI/syntaxui | typescript-javascript | medium | medium | 10674 | 0.014 s | 18.6 MiB | 769977 |
+| miurla/morphic | typescript-javascript | medium | medium | 41880 | 0.033 s | 53.8 MiB | 1266591 |
+| tldraw/signia | typescript-javascript | small | small | 2556 | 0.011 s | 18.1 MiB | 224531 |
+| tldraw/tldraw | typescript-javascript | large | large | 271441 | 0.227 s | 284.8 MiB | 1196204 |
+| maotoumao/MusicFreeDesktop | typescript-javascript | medium | medium | 21206 | 0.020 s | 24.6 MiB | 1043609 |
+| ayastreb/money-tracker | typescript-javascript | small | small | 6968 | 0.014 s | 17.0 MiB | 493479 |
+| TanStack/query | typescript-javascript | large | large | 82121 | 0.215 s | 148.9 MiB | 381414 |
+| webstudio-is/webstudio | typescript-javascript | large | large | 423435 | 0.906 s | 480.8 MiB | 467201 |
+| victoralvesf/aonsoku | typescript-javascript | medium | medium | 33933 | 0.042 s | 36.8 MiB | 802768 |
+| fireproof-storage/fireproof | typescript-javascript | medium | medium | 33763 | 0.050 s | 54.9 MiB | 676467 |
+| benawad/dogehouse | typescript-javascript | medium | medium | 34873 | 2.269 s | 181.5 MiB | 15373 |
+| reactive-resume/reactive-resume | typescript-javascript | large | large | 219098 | 0.167 s | 237.3 MiB | 1312045 |
+| xitanggg/open-resume | typescript-javascript | small | small | 6116 | 0.043 s | 15.8 MiB | 142198 |
+| payloadcms/payload | typescript-javascript | large | large | 415874 | 2.915 s | 665.1 MiB | 142649 |
+| radix-ui/themes | typescript-javascript | medium | medium | 15714 | 0.021 s | 28.7 MiB | 762256 |
+| OnsenUI/OnsenUI | typescript-javascript | medium | medium | 36420 | 0.051 s | 56.8 MiB | 712355 |
+| AykutSarac/jsoncrack.com | typescript-javascript | small | small | 8237 | 0.013 s | 19.4 MiB | 613663 |
+| uber/react-vis | typescript-javascript | medium | medium | 18648 | 0.021 s | 28.4 MiB | 898289 |
+| code-forge-io/react-router-devtools | typescript-javascript | medium | medium | 18600 | 0.019 s | 24.4 MiB | 959066 |
+| prevwong/craft.js | typescript-javascript | medium | medium | 10958 | 0.319 s | 122.9 MiB | 34309 |
+| chvin/react-tetris | typescript-javascript | small | small | 3010 | 0.132 s | 31.1 MiB | 22875 |
+| react-cosmos/react-cosmos | typescript-javascript | medium | medium | 19848 | 0.033 s | 33.5 MiB | 608219 |
+| stackworx/formik-mui | typescript-javascript | small | small | 2978 | 0.010 s | 15.1 MiB | 294318 |
+| xyflow/xyflow | typescript-javascript | medium | medium | 45226 | 0.041 s | 41.2 MiB | 1112668 |
+| Gamote/lottie-react | typescript-javascript | small | small | 5230 | 0.015 s | 22.0 MiB | 356553 |
+| omeralpi/shadcn-phone-input | typescript-javascript | small | small | 2583 | 0.009 s | 13.8 MiB | 301236 |
+| react-toolbox/react-toolbox | typescript-javascript | medium | medium | 19470 | 0.023 s | 32.9 MiB | 861555 |
+| garmeeh/next-seo | typescript-javascript | medium | medium | 22815 | 0.026 s | 33.8 MiB | 889221 |
+| mat-sz/filedrop | typescript-javascript | small | small | 3939 | 0.009 s | 15.8 MiB | 425955 |
+| markdoc/markdoc | typescript-javascript | small | small | 8194 | 0.017 s | 22.2 MiB | 491571 |
+| LottieFiles/dotlottie-web | typescript-javascript | medium | medium | 17093 | 0.026 s | 37.5 MiB | 645748 |
+| appbaseio/dejavu | typescript-javascript | small | small | 6905 | 0.011 s | 17.2 MiB | 616500 |
+| stoatchat/for-legacy-web | typescript-javascript | medium | medium | 28511 | 0.728 s | 213.9 MiB | 39183 |
+| jaredpalmer/formik | typescript-javascript | small | small | 8487 | 0.015 s | 22.1 MiB | 572664 |
+| PanJiaChen/vue-element-admin | typescript-javascript | medium | medium | 10502 | 0.015 s | 17.9 MiB | 717231 |
+| kiwiirc/kiwiirc | typescript-javascript | medium | medium | 15135 | 0.014 s | 22.2 MiB | 1108568 |
+| bailicangdu/vue2-elm | typescript-javascript | small | small | 4236 | 0.055 s | 30.7 MiB | 77073 |
+| docmirror/dev-sidecar | typescript-javascript | small | small | 8324 | 0.012 s | 20.7 MiB | 721562 |
+| JakHuang/form-generator | typescript-javascript | small | small | 4247 | 14.294 s | 374.0 MiB | 297 |
+| zxwk1998/vue-admin-better | typescript-javascript | small | small | 8928 | 0.022 s | 26.7 MiB | 406648 |
+| Moonvy/OpenPromptStudio | typescript-javascript | small | small | 2383 | 0.012 s | 14.2 MiB | 198774 |
+| vueComponent/ant-design-vue-pro | typescript-javascript | medium | medium | 11135 | 0.013 s | 18.1 MiB | 844309 |
+| getgridea/gridea | typescript-javascript | small | small | 6670 | 0.011 s | 17.2 MiB | 607800 |
+| woai3c/visual-drag-demo | typescript-javascript | small | small | 4345 | 0.009 s | 15.7 MiB | 486288 |
+| GavinZhuLei/vue-form-making | typescript-javascript | small | small | 3404 | 2.696 s | 413.8 MiB | 1263 |
+| HoshinoSuzumi/CTFever | typescript-javascript | small | small | 6228 | 0.025 s | 22.2 MiB | 252085 |
+| lensh/vue-qq | typescript-javascript | small | small | 4027 | 0.019 s | 21.0 MiB | 213902 |
+| elunez/eladmin-web | typescript-javascript | medium | medium | 10603 | 0.013 s | 19.2 MiB | 819268 |
+| pearmini/colorfu | typescript-javascript | small | small | 3522 | 0.009 s | 13.8 MiB | 393895 |
+| ymm-tech/gods-pen | typescript-javascript | medium | medium | 13203 | 1.242 s | 121.4 MiB | 10630 |
+| zhengguorong/h5maker | typescript-javascript | small | small | 3131 | 0.016 s | 17.0 MiB | 196584 |
+| iamdarcy/hioshop-admin | typescript-javascript | small | small | 6463 | 0.013 s | 17.2 MiB | 512127 |
+| herozhou/vue-framework-wz | typescript-javascript | medium | medium | 14092 | 0.061 s | 64.5 MiB | 230647 |
+| myliang/fish-ui | typescript-javascript | small | small | 5665 | 0.147 s | 60.8 MiB | 38521 |
+| umicro/uView | typescript-javascript | medium | medium | 23352 | 0.023 s | 30.0 MiB | 1014211 |
+| wdlhao/vue2-element-touzi-admin | typescript-javascript | small | small | 4409 | 0.009 s | 15.1 MiB | 510979 |
+| alaboshu/alaweb | typescript-javascript | medium | medium | 14009 | 0.022 s | 23.9 MiB | 623876 |
+| Simon-He95/markstream-vue | typescript-javascript | large | large | 170014 | 0.129 s | 147.7 MiB | 1321507 |
+| chiflix/splayerx | typescript-javascript | medium | medium | 44152 | 0.030 s | 48.1 MiB | 1478009 |
+| KlausSchaefers/quant-ux | typescript-javascript | large | large | 128113 | 0.060 s | 101.4 MiB | 2135452 |
+| xiaozhu188/electron-vue-cloud-music | typescript-javascript | medium | medium | 13150 | 0.015 s | 19.9 MiB | 877769 |
+| mainsail-crew/mainsail | typescript-javascript | medium | medium | 38999 | 0.031 s | 43.6 MiB | 1269373 |
+| tuandm/laravue | typescript-javascript | medium | medium | 11048 | 2.010 s | 73.6 MiB | 5496 |
+| hua1995116/musiccloudWebapp | typescript-javascript | medium | medium | 17066 | 0.025 s | 37.7 MiB | 681302 |
+| vform666/variant-form | typescript-javascript | medium | medium | 12380 | 0.016 s | 20.1 MiB | 759016 |
+| Exrick/xboot-front | typescript-javascript | medium | medium | 21661 | 0.016 s | 24.0 MiB | 1370331 |
+| webmobiledev/vue-tradingview | typescript-javascript | medium | medium | 35288 | 0.662 s | 555.4 MiB | 53303 |
+| fluidd-core/fluidd | typescript-javascript | medium | medium | 39279 | 0.033 s | 32.8 MiB | 1187846 |
+| a54552239/pearProject | typescript-javascript | medium | medium | 12308 | 0.014 s | 21.5 MiB | 856994 |
+| umicro/uView2.0 | typescript-javascript | medium | medium | 20293 | 0.018 s | 24.9 MiB | 1120103 |
+| stavyan/TinyShop-UniApp | typescript-javascript | medium | medium | 22036 | 1.078 s | 117.5 MiB | 20433 |
+| N3-components/N3-components | typescript-javascript | large | large | 179301 | 1.040 s | 274.4 MiB | 172463 |
+| gongfuxiang/shopxo-uniapp | typescript-javascript | large | large | 180390 | 1.094 s | 297.7 MiB | 164825 |
+| gooking/uni-app-mall | typescript-javascript | large | large | 154319 | 0.248 s | 200.2 MiB | 623365 |
+| dcloudio/uni-admin | typescript-javascript | large | large | 67902 | 2.249 s | 218.6 MiB | 30189 |
+| HolodexNet/Holodex | typescript-javascript | medium | medium | 21867 | 0.018 s | 29.5 MiB | 1197970 |
+| FXLP/MarkTool | typescript-javascript | medium | medium | 17996 | 0.019 s | 25.5 MiB | 949300 |
+| ITmonkey-cn/shopro-uniapp | typescript-javascript | medium | medium | 26214 | 0.021 s | 29.5 MiB | 1261403 |
+| auto-i18n/auto-i18n-translation-plugins | typescript-javascript | medium | medium | 11593 | 0.014 s | 19.6 MiB | 814506 |
+| MegEngine/MegSpot | typescript-javascript | medium | medium | 15026 | 0.087 s | 46.9 MiB | 172313 |
+| Akryum/guijs | typescript-javascript | medium | medium | 22392 | 0.026 s | 29.9 MiB | 873063 |
+| SNFocus/approvalFlow | typescript-javascript | medium | medium | 20168 | 0.012 s | 23.7 MiB | 1665372 |
+| ClickerMonkey/dayspan-vuetify | typescript-javascript | medium | medium | 10090 | 0.022 s | 27.2 MiB | 464589 |
+| Tucsky/aggr | typescript-javascript | medium | medium | 33619 | 0.020 s | 33.2 MiB | 1693485 |
+| galaxy-s10/billd-desk | typescript-javascript | small | small | 9987 | 0.012 s | 19.8 MiB | 824773 |
+| zouzhibin/zb-admin | typescript-javascript | medium | medium | 12797 | 0.016 s | 21.8 MiB | 790459 |
+| CorentinTh/it-tools | typescript-javascript | small | small | 9618 | 0.023 s | 19.4 MiB | 427349 |
+| readpage/undraw-ui | typescript-javascript | small | small | 8180 | 0.013 s | 18.3 MiB | 612650 |
+| jiangrui1994/CloudSaver | typescript-javascript | small | small | 4181 | 0.010 s | 16.4 MiB | 420011 |
+| dromara/go-view | typescript-javascript | medium | medium | 22485 | 0.028 s | 25.2 MiB | 803041 |
+| Hiram-Wong/zyfun | typescript-javascript | large | large | 144839 | 0.135 s | 197.3 MiB | 1072278 |
+| quasarframework/quasar | typescript-javascript | large | large | 127459 | 0.174 s | 214.3 MiB | 730927 |
+| snapshot-labs/snapshot-v1 | typescript-javascript | medium | medium | 28785 | 0.020 s | 26.9 MiB | 1445583 |
+| HalseySpicy/Geeker-Admin | typescript-javascript | small | small | 8691 | 0.015 s | 19.4 MiB | 571342 |
+| youzan/vant | typescript-javascript | medium | medium | 41040 | 0.039 s | 39.4 MiB | 1047926 |
+| thinkgem/jeesite | typescript-javascript | medium | medium | 49070 | 0.052 s | 56.2 MiB | 944274 |
+| FreeTubeApp/FreeTube | typescript-javascript | medium | medium | 34861 | 0.020 s | 34.9 MiB | 1785287 |
+| romainsimon/uisfx | typescript-javascript | small | small | 4665 | 0.013 s | 18.7 MiB | 356972 |
+| vueuse/vueuse | typescript-javascript | medium | medium | 26071 | 0.043 s | 49.7 MiB | 611635 |
+| HuLaSpark/HuLa | typescript-javascript | large | large | 51321 | 21.213 s | 271.5 MiB | 2419 |
+| antfu-collective/icones | typescript-javascript | small | small | 6920 | 0.010 s | 17.7 MiB | 661802 |
+| AutomaApp/automa | typescript-javascript | medium | medium | 38088 | 0.021 s | 31.9 MiB | 1824986 |
+| BaudDance/SerialAssistant | typescript-javascript | medium | medium | 10174 | 0.015 s | 21.8 MiB | 678514 |
+| MoeKoeMusic/MoeKoeMusic | typescript-javascript | medium | medium | 18113 | 0.013 s | 25.2 MiB | 1418278 |
+| lin-xin/vue-manage-system | typescript-javascript | small | small | 2946 | 0.010 s | 14.2 MiB | 296970 |
+| VueTorrent/VueTorrent | typescript-javascript | medium | medium | 16927 | 0.018 s | 24.6 MiB | 935260 |
+| yangzongzhuan/RuoYi-Vue3 | typescript-javascript | medium | medium | 11407 | 0.015 s | 21.2 MiB | 781904 |
+| lkw199711/smanga | typescript-javascript | medium | medium | 25185 | 0.029 s | 31.7 MiB | 870701 |
+| Datlyfe/jira_clone | typescript-javascript | small | small | 4442 | 0.010 s | 16.5 MiB | 452896 |
+| jd-opensource/nutui | typescript-javascript | medium | medium | 49371 | 0.059 s | 51.1 MiB | 840778 |
+| newbee-ltd/newbee-mall-vue3-app | typescript-javascript | small | small | 5520 | 0.009 s | 19.8 MiB | 581320 |
+| elk-zone/elk | typescript-javascript | medium | medium | 14317 | 0.016 s | 21.8 MiB | 880125 |
+| doocs/md | typescript-javascript | medium | medium | 49236 | 0.036 s | 52.6 MiB | 1356720 |
+| x007xyz/flycut | typescript-javascript | small | small | 5857 | 0.013 s | 18.6 MiB | 454596 |
+| jekip/naive-ui-admin | typescript-javascript | medium | medium | 11000 | 0.015 s | 18.9 MiB | 723561 |
+| macrozheng/mall-admin-web | typescript-javascript | medium | medium | 11927 | 0.429 s | 114.7 MiB | 27776 |
+| zyronon/TypeWords | typescript-javascript | medium | medium | 29319 | 0.342 s | 82.2 MiB | 85620 |
+| EKKOLearnAI/ekko-studio | typescript-javascript | large | large | 313235 | 0.197 s | 306.7 MiB | 1591616 |
+| october-coder/api-check | typescript-javascript | small | small | 4317 | 0.008 s | 15.8 MiB | 530368 |
+| homer-dashboard/homer | typescript-javascript | small | small | 5020 | 0.010 s | 15.9 MiB | 485744 |
+| hslr-s/sun-panel | typescript-javascript | small | small | 8354 | 0.020 s | 23.2 MiB | 423676 |
+| kaangiray26/geddit-app | typescript-javascript | small | small | 3543 | 0.011 s | 17.3 MiB | 333579 |
+| varletjs/varlet | typescript-javascript | medium | medium | 41250 | 0.054 s | 46.6 MiB | 760879 |
+| kinopio-club/kinopio-client | typescript-javascript | large | large | 54932 | 0.039 s | 54.4 MiB | 1411181 |
+| Hacker233/resume-design | typescript-javascript | large | large | 95396 | 0.120 s | 81.0 MiB | 796970 |
+| JosephusPaye/Keen-UI | typescript-javascript | large | large | 85062 | 0.630 s | 211.4 MiB | 134932 |
+| yudaocode/yudao-ui-admin-vue3 | typescript-javascript | large | large | 244434 | 0.269 s | 163.3 MiB | 908358 |
+| itq5/OpenClaw-Admin | typescript-javascript | large | large | 55828 | 0.030 s | 52.4 MiB | 1890251 |
+| yenche123/liubai | typescript-javascript | large | large | 105213 | 0.065 s | 63.8 MiB | 1619995 |
+| epicmaxco/vuestic-ui | typescript-javascript | large | large | 65906 | 0.092 s | 87.9 MiB | 712531 |
+| arco-design/arco-design-vue | typescript-javascript | large | large | 123587 | 0.076 s | 103.6 MiB | 1620962 |
+| Simon-He95/markstream-vue | typescript-javascript | large | large | 170014 | 0.131 s | 152.2 MiB | 1295843 |
+| KunMoe/kun-galgame-forum | typescript-javascript | large | large | 58586 | 0.164 s | 189.9 MiB | 357792 |
+| staniel359/muffon | typescript-javascript | large | large | 93925 | 0.214 s | 52.1 MiB | 439539 |
 
-Largest repository: stablyai/orca with 3455327 Production lines, 4.302 s median wall time, and 2439.6 MiB peak RSS.
+Largest repository: stablyai/orca with 3455327 Production lines, 3.279 s median wall time, and 2467.2 MiB peak RSS.
 
 ## Before-after case studies
 
@@ -2139,7 +2139,7 @@ Reviewer: agent. These are agent-reviewed false positive rates; a person can rec
 | Category | Sampled | Reviewed | False positives | False positive rate |
 | --- | --- | --- | --- | --- |
 | Source sets | 100 | 100 | 3 | 3.00% |
-| Flagged lines | 100 | 100 | 15 | 15.00% |
+| Flagged lines | 100 | 88 | 10 | 11.36% |
 | Orphan files | 100 | 100 | 79 | 79.00% |
 
 ### Source sets
@@ -2249,13 +2249,13 @@ Seed `450845187fcf2345`; 100 of 602395 Findings.
 
 ### Flagged lines
 
-Seed `450845187fcf2345`; 100 of 121311 Findings.
+Seed `450845187fcf2345`; 100 of 118838 Findings.
 
 - `simolus3/drift sqlparser/lib/src/reader/tokenizer/token_source.dart:56 else-after-return`
 - `aarzilli/nucular text.go:445 else-after-return`
 - `matthiaskrgr/cargo-cache src/commands/query.rs:178 redundant-closure`
 - `xonsh/xonsh xonsh/tools.py:2671 else-after-return`
-- `sno-ai/sno-station-skills skills/J-peer-review-and-audit/peer-review/skill/scripts/run-adversarial-review.sh:1120 else-after-return`
+- `BrowserBox/BrowserBox bbx.sh:2160 else-after-return`
 - `rin-nas/postgresql-patterns-library DDL_log_to_table/do.4_views.sql:39 having-without-aggregate`
 - `dingo/api src/Routing/Router.php:158 else-after-return`
 - `gitkraken/vscode-gitlens scripts/contributions/whenParser.mts:1098 else-after-return`
@@ -2263,7 +2263,7 @@ Seed `450845187fcf2345`; 100 of 121311 Findings.
 - `SpecterOps/AzureHound models/azure/function_app.go:48 else-after-return`
 - `yuxino/Mimi shared/mimi-android-jni/src/runtime/contracts.rs:67 redundant-closure`
 - `piglei/ai-vocabulary-builder voc_builder/infras/ai.py:140 else-after-return`
-- `conversun/fnos-apps test/test-wizard.sh:22 else-after-return`
+- `telekom-security/tpotce docker/tpotinit/dist/bin/deprecated/export_kibana-objects.sh:14 else-after-return`
 - `pgspider/parquet_s3_fdw sql/17.0/parquet_s3_fdw_post.sql:1231 having-without-aggregate`
 - `firefly-iii/firefly-iii app/Services/Internal/Update/JournalUpdateService.php:773 ternary-yields-boolean`
 - `shadcn-ui/ui apps/v4/registry/bases/aria/blocks/preview/cards/bar-visualizer.tsx:235 else-after-return`
@@ -2271,7 +2271,7 @@ Seed `450845187fcf2345`; 100 of 121311 Findings.
 - `gruntwork-io/terragrunt pkg/config/config.go:1632 if-else-returns-boolean`
 - `jeremychone/rust-genai src/adapter/adapters/anthropic/ant_model.rs:132 else-after-return`
 - `harlanhong/CVPR2022-DaGAN face-alignment/face_alignment/api.py:266 else-after-return`
-- `dockur/windows src/mido.sh:616 else-after-return`
+- `getsentry/self-hosted _unit-test/migrate-pgbouncer-test.sh:190 else-after-return`
 - `darold/pgFormatter t/pg-test-files/sql/collate.icu.utf8.sql:882 having-without-aggregate`
 - `phpDocumentor/TypeResolver tests/benchmark/Assets/mpdf.php:2212 else-after-return`
 - `vuejs/vue packages/server-renderer/src/optimizing-compiler/modules.ts:86 else-after-return`
@@ -2279,7 +2279,7 @@ Seed `450845187fcf2345`; 100 of 121311 Findings.
 - `router-for-me/CLIProxyAPI internal/api/handlers/management/auth_files.go:1102 if-else-returns-boolean`
 - `crossbeam-rs/crossbeam crossbeam-channel/tests/select.rs:1520 else-after-return`
 - `D4Vinci/Scrapling scrapling/engines/_browsers/_stealth.py:162 else-after-return`
-- `kossakovsky/selfhost-ai scripts/05_configure_services.sh:158 else-after-return`
+- `hex/claude-council scripts/providers/opencode.sh:159 else-after-return`
 - `siqichen-usc/LeetCode-SQL-Summary Subquery/Simple-Subquery/614_Second_Degree_Follower.sql:4 having-without-aggregate`
 - `coollabsio/coolify app/Actions/Server/InstallDocker.php:69 else-after-return`
 - `appandflow/react-native-ease .yarn/releases/yarn-4.11.0.cjs:266 else-after-return`
@@ -2287,7 +2287,7 @@ Seed `450845187fcf2345`; 100 of 121311 Findings.
 - `mark3labs/mcp-go mcp/headers.go:166 if-else-returns-boolean`
 - `rtk-ai/rtk src/cmds/python/pytest_cmd.rs:144 else-after-return`
 - `Kuaishou-OneRec/OpenOneRec verl_distillation/verl/utils/rendezvous/ray_backend.py:67 else-after-return`
-- `1N3/Sn1per modes/flyover.sh:115 legacy-backticks`
+- `zplug/zplug base/utils/git.zsh:77 else-after-return`
 - `babelfish-for-postgresql/babelfish_extensions contrib/babelfishpg_tsql/sql/ownership.sql:684 or-chain-collapses-to-in`
 - `sebastianbergmann/php-code-coverage tests/_files/source_without_namespace.php:15 ternary-yields-boolean`
 - `anvaka/city-roads src/createOverlayManager.js:115 else-after-return`
@@ -2295,7 +2295,7 @@ Seed `450845187fcf2345`; 100 of 121311 Findings.
 - `NyaaPantsu/nyaa utils/validator/user/functions.go:18 if-else-returns-boolean`
 - `bbqsrc/cargo-ndk src/cargo.rs:95 redundant-closure`
 - `poljar/weechat-matrix matrix/colors.py:465 else-after-return`
-- `Danilop95/Proxmox-Enhanced-Configuration-Utility src/proxmox-configurator.sh:867 else-after-return`
+- `e-m-b-a/emba installer/I05_emba_docker_image_dl.sh:91 else-after-return`
 - `OHDSI/Vocabulary-v5.0 LPD_Australia/archive/load_stage.sql:975 or-chain-collapses-to-in`
 - `dompdf/dompdf tests/OutputTest/OutputTest.php:202 else-after-return`
 - `joBr99/nspanel-lovelace-ui ioBroker/NsPanelTs.ts:3649 else-after-return`
@@ -2303,7 +2303,7 @@ Seed `450845187fcf2345`; 100 of 121311 Findings.
 - `kubernetes-sigs/kubebuilder docs/book/utils/litgo/literate.go:143 if-else-returns-boolean`
 - `jpochyla/psst psst-gui/src/webapi/local.rs:395 else-after-return`
 - `HypothesisWorks/hypothesis hypothesis/src/hypothesis/control.py:384 else-after-return`
-- `Dicklesworthstone/agentic_coding_flywheel_setup install.sh:3072 else-after-return`
+- `spaceship-prompt/spaceship-prompt sections/haxe.zsh:31 redundant-exit-status-check`
 - `pgspider/sqlite_fdw sql/14.12/extra/select_having.sql:66 having-without-aggregate`
 - `opencart/opencart upload/system/library/cart/length.php:93 else-after-return`
 - `evolus/pencil app/lib/widget/MapView.js:1816 if-else-returns-boolean`
@@ -2311,7 +2311,7 @@ Seed `450845187fcf2345`; 100 of 121311 Findings.
 - `alibaba/open-code-review internal/tool/code_search.go:287 if-else-returns-boolean`
 - `vercel-labs/agent-browser cli/src/native/flow/hosts.rs:78 redundant-closure`
 - `google-deepmind/sonnet sonnet/src/utils.py:253 else-after-return`
-- `StressOzz/Zapret-Manager files/proxy_zms.sh:225 redundant-exit-status-check`
+- `frankbria/ralph-claude-code lib/response_analyzer.sh:1263 else-after-return`
 - `TexanInParis/Effective-SQL IBM DB2/Chapter 05/Listing 5.008.sql:10 having-without-aggregate`
 - `bobthecow/psysh src/Configuration.php:2522 else-after-return`
 - `Egonex-AI/Understand-Anything scripts/generate-large-graph.mjs:216 else-after-return`
@@ -2319,7 +2319,7 @@ Seed `450845187fcf2345`; 100 of 121311 Findings.
 - `MHSanaei/3x-ui internal/web/service/tgbot/tgbot_router.go:963 else-after-return`
 - `openai/codex codex-rs/tui/src/chatwidget/tests/exec_flow.rs:1674 redundant-closure`
 - `FoundationAgents/MetaGPT metagpt/ext/aflow/scripts/optimizer_utils/experience_utils.py:80 else-after-return`
-- `Chachamaru127/claude-code-harness scripts/auto-checkpoint.sh:108 else-after-return`
+- `conversun/fnos-apps test/test-wizard.sh:22 else-after-return`
 - `postgis/postgis regress/core/mvt.sql:374 or-chain-collapses-to-in`
 - `digininja/DVWA vulnerabilities/captcha/source/low.php:33 else-after-return`
 - `pastelsky/bundlephobia client/components/QuickStatsBar/QuickStatsBar.tsx:126 else-after-return`
@@ -2327,15 +2327,15 @@ Seed `450845187fcf2345`; 100 of 121311 Findings.
 - `gofiber/fiber req.go:631 if-else-returns-boolean`
 - `typst/typst crates/typst-library/src/model/link.rs:394 else-after-return`
 - `kennbroorg/iKy backend/modules/sherlock/sherlock_tasks.py:154 trailing-bare-return`
-- `z-shell/zi lib/zsh/install.zsh:1003 else-after-return`
-- `erikdarlingdata/DarlingData sp_PerfCheck/sp_PerfCheck.sql:2029 having-without-aggregate`
+- `Cloud-Wala-Banda/Labs-Solutions Configuring and Viewing Cloud Audit Logs/shell.sh:25 legacy-backticks`
+- `erikdarlingdata/DarlingData Install-All/DarlingData.sql:32816 having-without-aggregate`
 - `livewire/livewire src/Features/SupportPageComponents/SupportPageComponents.php:189 else-after-return`
 - `deepseek-ai/deepseek-harness vendor/schemastery/src/index.ts:870 else-after-return`
 - `gskinnerTeam/flutter-wonderous-app lib/ui/common/controls/buttons.dart:82 else-after-return`
 - `docker/compose cmd/compose/compose.go:244 else-after-return`
 - `pkgxdev/pkgx crates/lib/src/utils.rs:15 else-after-return`
 - `pymc-devs/pymc pymc/gp/cov.py:292 else-after-return`
-- `bin456789/reinstall trans.sh:6816 else-after-return`
+- `attogram/bash-screensavers gallery/life/life.sh:48 redundant-exit-status-check`
 - `microsoft/fhir-server src/Microsoft.Health.Fhir.SqlServer/Features/Schema/Migrations/94.sql:1364 or-chain-collapses-to-in`
 - `grokability/snipe-it app/Http/Controllers/SetupController.php:213 else-after-return`
 - `cloudflare/moltworker src/auth/middleware.ts:72 else-after-return`
@@ -2343,7 +2343,7 @@ Seed `450845187fcf2345`; 100 of 121311 Findings.
 - `usememos/memos server/api/attachment_service_storage.go:380 if-else-returns-boolean`
 - `FuelLabs/sway sway-core/src/semantic_analysis/namespace/namespace.rs:921 else-after-return`
 - `ytdl-org/youtube-dl youtube_dl/downloader/rtsp.py:45 else-after-return`
-- `HariSekhon/DevOps-Bash-tools cicd/gocd.sh:89 else-after-return`
+- `six2dez/reconftw modules/web.sh:1214 else-after-return`
 - `BrentOzarULTD/SQL-Server-First-Responder-Kit sp_Blitz.sql:6210 having-without-aggregate`
 - `PHP-CS-Fixer/PHP-CS-Fixer tests/Runner/RunnerTest.php:450 ternary-yields-boolean`
 - `LING71671/Open-ClaudeCode package/cli.js:1970 trailing-bare-return`

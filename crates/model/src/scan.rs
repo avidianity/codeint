@@ -327,7 +327,8 @@ pub fn resolve_relative_file(
     }
 }
 
-pub const CALIBRATION_PROVENANCE: &str = "ADR 0035, eval/panels.json, 2026-11-29, codeint 0.9.0";
+pub const CALIBRATION_PROVENANCE: &str =
+    "ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618";
 
 pub fn calibrated_source(panel: &str) -> String {
     format!("codeint stratified panel of {panel}, {CALIBRATION_PROVENANCE}")
