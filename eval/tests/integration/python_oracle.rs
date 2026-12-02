@@ -115,6 +115,19 @@ fn the_python_oracle_only_reads_encoding_declarations_on_the_first_two_physical_
 }
 
 #[test]
+fn the_python_oracle_reads_a_non_utf8_comment_on_the_encoding_declaration() {
+    let source: Vec<u8> = include_str!("../fixtures/python/latin1_import.py")
+        .chars()
+        .map(|character| u8::try_from(character).expect("Latin-1 character"))
+        .collect();
+    assert_oracle_record(
+        "latin_import.py",
+        &source,
+        json!({"path": "latin_import.py", "functions": [], "imports": ["from names import café"]}),
+    );
+}
+
+#[test]
 fn the_python_oracle_honors_a_coding_declaration_on_a_non_utf8_file() {
     assert_oracle_record(
         "latin.py",

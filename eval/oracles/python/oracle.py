@@ -6,6 +6,8 @@ import sys
 import tokenize
 from itertools import dropwhile, takewhile
 
+NON_ASCII_TO_PLACEHOLDER = bytes(range(128)) + b"?" * 128
+
 FUNCTION_NODES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 SINGLE_DECISIONS = (
     ast.If,
@@ -70,7 +72,12 @@ def is_type_checking_guard(node):
 
 def import_source_lines(source):
     physical_lines = source.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
-    encoding, _ = tokenize.detect_encoding(io.BytesIO(physical_lines).readline)
+    lines = io.BytesIO(physical_lines)
+    first = lines.readline()
+    bom = b"\xef\xbb\xbf" if first.startswith(b"\xef\xbb\xbf") else b""
+    header = first[len(bom):] + lines.readline()
+    encoding_header = bom + header.translate(NON_ASCII_TO_PLACEHOLDER)
+    encoding, _ = tokenize.detect_encoding(io.BytesIO(encoding_header).readline)
     decoded = source.decode(encoding)
     if decoded.isascii():
         return None
