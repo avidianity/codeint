@@ -1877,6 +1877,8 @@ Marked files in the Test, Generated, or Vendored Source sets stay out of entry p
 Production files unreachable from any Production entry point are reported as `unreferenced`, or as `test-only` when still imported by Test files.
 In Python, `from demo import worker` reaches `demo/worker.py` when `worker` is a child module of `demo`.
 The child module counts as a possible target even when the package exports a symbol with the same name.
+For a namespace package without `__init__.py`, a matching child module on a supported import root counts as a local import.
+When a namespace spans several import roots, codeint retains each possible child target within that namespace.
 Generated and Vendored Source sets and Tooling files (files inside universal repository tooling folders `.github/`, `scripts/`, `docs/`, `examples/`, `tools/`, and `benches/` at the repository root or a package root, plus language-specific Tooling files marked `is-tooling-file` by their owning Language plugin) are excluded from discovered entry-point roots and evaluated Production files.
 A Tooling file stays in the Production Source set for all other Production Metrics and Hazards, and listing a Tooling file under `entry_points` overrides its exclusion from Orphan files so it acts as a live entry point.
 When no runtime entry points exist for a language or isolated Workspace package, Orphan files reporting stays silently inactive.
