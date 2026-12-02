@@ -97,3 +97,4 @@ zlib-rs.opt-level = 1
 strip = true
 lto = "thin"
 codegen-units = 1
+
