@@ -10,7 +10,7 @@ Add `codeint` to your `pubspec.yaml`:
 
 ```yaml
 dev_dependencies:
-  codeint: ^0.10.3
+  codeint: ^0.10.4
 ```
 
 Pre-warm the verified native binary cache if desired:

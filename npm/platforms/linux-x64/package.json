@@ -1,6 +1,6 @@
 {
   "name": "@avidian/codeint-linux-x64",
-  "version": "0.10.3",
+  "version": "0.10.4",
   "description": "Linux x64 binary for codeint",
   "license": "MIT",
   "repository": {
