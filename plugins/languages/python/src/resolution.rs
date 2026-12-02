@@ -211,9 +211,6 @@ fn resolve_absolute_from(
             directories.truncate(1);
         }
     }
-    if !matches!(fallback, Resolution::External(_)) {
-        return fallback;
-    }
     let mut children: Vec<_> = names
         .split(',')
         .flat_map(|name| {

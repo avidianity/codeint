@@ -78,7 +78,7 @@ fn python_from_namespace_imports_reach_local_children_without_external_findings(
         ("pyproject.toml", "[project]\nname = 'demo-app'\n"),
         (
             "main.py",
-            "from demo import (worker as job, extra)\nfrom demo.ns import child\nfrom service.ns import task\nfrom requests import Session\nprint(job.value + extra.value + child.value + task.value)\n",
+            "from demo import (worker as job, extra)\nfrom demo.ns import child\nfrom service.ns import task\nfrom cgi import local\nfrom requests import Session\nprint(job.value + extra.value + child.value + task.value + local.value)\n",
         ),
         ("demo/worker.py", "value = 42\n"),
         ("demo.worker.py", "value = -1\n"),
@@ -91,6 +91,7 @@ fn python_from_namespace_imports_reach_local_children_without_external_findings(
         ("service/ns.py", "value = -1\n"),
         ("src/service/__init__.py", "value = 0\n"),
         ("src/service/ns/task.py", "value = 0\n"),
+        ("cgi/local.py", "value = 0\n"),
     ]);
 
     for target in [
@@ -98,6 +99,7 @@ fn python_from_namespace_imports_reach_local_children_without_external_findings(
         "src/demo/extra.py",
         "demo/ns/child.py",
         "src/service/ns/task.py",
+        "cgi/local.py",
     ] {
         let trace = run_json(
             repo.path(),
