@@ -1243,7 +1243,14 @@ fn diff_prunes_only_its_stale_result_in_a_shared_cache_folder() {
     let (stale_entry, _) = read_single_result_cache_entry(fixture.result_cache.path());
     let foreign = fixture.result_cache.path().join("other-tool-state.json");
     fs::write(&foreign, b"{}").expect("write foreign state");
-    for path in [&stale_entry, &foreign] {
+    let foreign_with_hashes = fixture
+        .result_cache
+        .path()
+        .join(format!("{:040x}-{:040x}.json", 1, 2));
+    fs::write(&foreign_with_hashes, b"{}").expect("write foreign hashed state");
+    let foreign_temp = fixture.result_cache.path().join(".writing-42-123-0.tmp");
+    fs::write(&foreign_temp, b"foreign temporary state").expect("write foreign temporary state");
+    for path in [&stale_entry, &foreign, &foreign_with_hashes, &foreign_temp] {
         fs::File::options()
             .write(true)
             .open(path)
@@ -1262,6 +1269,14 @@ fn diff_prunes_only_its_stale_result_in_a_shared_cache_folder() {
         "foreign JSON should survive cache pruning"
     );
     assert_eq!(fs::read(foreign).expect("read foreign state"), b"{}");
+    assert!(
+        foreign_with_hashes.exists(),
+        "foreign JSON using two hashes should survive cache pruning"
+    );
+    assert!(
+        foreign_temp.exists(),
+        "foreign temporary file should survive cache pruning"
+    );
 }
 
 #[test]

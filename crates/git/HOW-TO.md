@@ -130,7 +130,8 @@ let measurement = match cache.read(merge_base, &settings) {
 - Take the folder from the `result_cache` field of `Command::Diff` or `Command::Trend`; `None` means codeint runs without a cache.
 - `settings` is any `Serialize` value that holds everything, other than the commit, that changes the result: the codeint version, each Plugin and its version, and the effective `Configuration`.
   A different value names a different entry.
-- An entry is a JSON file named `{commit}-{SHA-1 of the settings}.json` that also stores the commit and the settings text; `read` returns the result only when both match.
+- An entry is a JSON file named `codeint-result-{commit}-{SHA-1 of the settings}.json` that also stores the commit and the settings text.
+  `read` returns the result only when both match.
 - `read` returns `None` for a missing, unreadable, or unparsable entry, so the caller measures again and `write` replaces it.
   A cache hit refreshes the entry's modification time.
 - `write` writes a temporary file in the same folder and renames it over the entry.

@@ -529,7 +529,7 @@ fn seed_cache_entry(cache_dir: &Path, name: &str, age_seconds: u64) -> PathBuf {
 }
 
 fn cache_entry_name(commit: usize, settings: usize) -> String {
-    format!("{commit:040x}-{settings:040x}.json")
+    format!("codeint-result-{commit:040x}-{settings:040x}.json")
 }
 
 fn seed_filler_cache_entries(cache_dir: &Path, count: usize, age_seconds: u64) {
@@ -680,6 +680,33 @@ fn seeded_cache(label: &str) -> (TempRepo, PathBuf, ResultCache, crate::CommitId
 }
 
 #[test]
+fn result_cache_reads_legacy_results_and_leaves_unprefixed_files_in_place() {
+    let (_temp, cache_dir, cache, first) = seeded_cache("result-cache-legacy-name");
+    cache
+        .write(first, &"legacy settings", &1u32)
+        .expect("write entry");
+    let entry = cache_json_files(&cache_dir).pop().expect("one cache entry");
+    let legacy_name = entry
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_prefix("codeint-result-"))
+        .expect("generated result cache filename");
+    let legacy_entry = cache_dir.join(legacy_name);
+    fs::rename(entry, &legacy_entry).expect("use the legacy filename");
+    set_mtime(&legacy_entry, SystemTime::UNIX_EPOCH);
+
+    cache
+        .write(first, &"new settings", &2u32)
+        .expect("write another entry");
+
+    assert!(
+        legacy_entry.exists(),
+        "pruning must leave the legacy file in place"
+    );
+    assert_eq!(cache.read::<u32>(first, &"legacy settings"), Some(1));
+}
+
+#[test]
 fn result_cache_prune_evicts_future_dated_entries_while_preserving_small_clock_skew() {
     let (_temp, cache_dir, cache, first) = seeded_cache("result-cache-future-mtime");
     let future_path = seed_cache_entry(&cache_dir, &cache_entry_name(0, 1), 0);
@@ -707,14 +734,22 @@ fn result_cache_prune_evicts_future_dated_entries_while_preserving_small_clock_s
 #[test]
 fn result_cache_prune_removes_stale_temporary_files_and_keeps_fresh_ones() {
     let (_temp, cache_dir, cache, first) = seeded_cache("result-cache-stale-temp");
-    let stale_temp = seed_cache_entry(&cache_dir, ".writing-99-1-0.tmp", 90 * 24 * 60 * 60);
-    let future_temp = seed_cache_entry(&cache_dir, ".writing-99-2-0.tmp", 0);
+    let stale_temp = seed_cache_entry(
+        &cache_dir,
+        ".codeint-result-writing-99-1-0.tmp",
+        90 * 24 * 60 * 60,
+    );
+    let future_temp = seed_cache_entry(&cache_dir, ".codeint-result-writing-99-2-0.tmp", 0);
     set_mtime(
         &future_temp,
         SystemTime::now() + Duration::from_secs(365 * 24 * 60 * 60),
     );
-    let fresh_temp = seed_cache_entry(&cache_dir, ".writing-99-3-0.tmp", 0);
-    let foreign_temp = seed_cache_entry(&cache_dir, ".writing-current.tmp", 90 * 24 * 60 * 60);
+    let fresh_temp = seed_cache_entry(&cache_dir, ".codeint-result-writing-99-3-0.tmp", 0);
+    let foreign_temp = seed_cache_entry(
+        &cache_dir,
+        ".codeint-result-writing-current.tmp",
+        90 * 24 * 60 * 60,
+    );
 
     cache.write(first, &"settings", &1u32).expect("write first");
 

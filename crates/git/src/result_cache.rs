@@ -52,6 +52,7 @@ struct StoredEntry<T> {
 
 struct EntryAddress {
     path: PathBuf,
+    legacy_path: PathBuf,
     commit: String,
     settings: String,
 }
@@ -62,7 +63,8 @@ const MAX_ENTRY_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const STALE_TEMP_AGE: Duration = Duration::from_secs(60 * 60);
 const MAX_FUTURE_CLOCK_SKEW: Duration = Duration::from_secs(300);
 const MAX_ENTRIES: usize = 5_000;
-const TEMPORARY_FILE_PREFIX: &str = ".writing-";
+const RESULT_FILE_PREFIX: &str = "codeint-result-";
+const TEMPORARY_FILE_PREFIX: &str = ".codeint-result-writing-";
 const TEMPORARY_FILE_SUFFIX: &str = ".tmp";
 
 impl ResultCache {
@@ -80,10 +82,17 @@ impl ResultCache {
         settings: &impl Serialize,
     ) -> Option<T> {
         let address = self.address(commit, settings).ok()?;
-        let bytes = std::fs::read(&address.path).ok()?;
+        let (path, bytes) = match std::fs::read(&address.path) {
+            Ok(bytes) => (&address.path, bytes),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (
+                &address.legacy_path,
+                std::fs::read(&address.legacy_path).ok()?,
+            ),
+            Err(_) => return None,
+        };
         let stored: StoredEntry<T> = serde_json::from_slice(&bytes).ok()?;
         if stored.commit == address.commit && stored.settings == address.settings {
-            touch_entry(&address.path);
+            touch_entry(path);
             Some(stored.result)
         } else {
             None
@@ -171,8 +180,12 @@ impl ResultCache {
         hasher.update(settings.as_bytes());
         let settings_id = hasher.try_finalize().map_err(ResultCacheError::EntryName)?;
         let commit = commit.to_string();
+        let legacy_name = format!("{commit}-{settings_id}.json");
         Ok(EntryAddress {
-            path: self.folder.join(format!("{commit}-{settings_id}.json")),
+            path: self
+                .folder
+                .join(format!("{RESULT_FILE_PREFIX}{legacy_name}")),
+            legacy_path: self.folder.join(legacy_name),
             commit,
             settings,
         })
@@ -202,7 +215,10 @@ enum CacheFileKind {
 
 fn classify_cache_file(path: &Path) -> Option<CacheFileKind> {
     let name = path.file_name()?.to_str()?;
-    if let Some(stem) = name.strip_suffix(".json") {
+    if let Some(stem) = name
+        .strip_prefix(RESULT_FILE_PREFIX)
+        .and_then(|name| name.strip_suffix(".json"))
+    {
         let (commit, settings) = stem.split_once('-')?;
         return (is_sha1_hex(commit) && is_sha1_hex(settings)).then_some(CacheFileKind::Entry);
     }
