@@ -21,7 +21,7 @@ use codeint_report::{
 };
 
 mod control_characters;
-mod coverage;
+pub(crate) mod coverage;
 mod errors;
 mod frameworks;
 mod lowering;

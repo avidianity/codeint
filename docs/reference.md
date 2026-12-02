@@ -430,7 +430,8 @@ Commits added to the base branch after your branch started are not part of the c
 
 Both sides use the configuration file of the working tree, so the comparison shows changes in the code, not in the configuration.
 Both sides follow the same file rules as `codeint check`.
-`codeint diff` computes Test gap for neither side; when a Coverage report is named, it prints one line stating that Test gap is left out because a Coverage report exists only for the code under measurement.
+`codeint diff` measures Test gap only for the Production [new-file Budget](#new-file-budgets).
+When a Coverage report is named, the report explains that Test gap is left out of the base and head comparison.
 
 The report classifies each Finding by its `id`, surrounding-line context anchors, and detected file renames: new when only the head side has it, resolved when only the merge-base has it, and unchanged when both have it.
 By default (`--rename-threshold 50`), `codeint diff` detects exact and similar file renames in process (for both the working tree and `--head`), keeps pre-existing Findings in renamed files classified as unchanged and hidden by `.codeint/baseline.json`, excludes rename destinations from `new_file_budgets`, and remaps `per_file` base numerators across renames.
@@ -1449,10 +1450,18 @@ codeint: the production erosion ratio 0.7986 is over its Budget 0.2
 `new_file_budgets` sets stricter per-Source-set Budgets that `codeint diff` enforces solely across files present in the head snapshot and absent at the merge-base.
 When a change adds no new files, `new_file_budgets` stays silent and adds no failures.
 Repository-wide Dependency hygiene keys are not allowed under `new_file_budgets`, and `orphan_files` and `test_gap` are accepted under `new_file_budgets.production` only; setting them under another Source set stops the run with exit code 2.
+
+`new_file_budgets.production.test_gap` uses the named `coverage_reports` to measure Test gap across newly added Production files.
+For a working-tree diff, codeint reads the reports from disk, including files Git ignores.
+For `codeint diff <base> --head <ref>`, codeint reads the reports at the configured paths from the selected head ref.
+If the selected head ref lacks a named report, codeint exits with code 2 and names the missing path.
+If new Production files need measurement and no report covers any of their languages, codeint exits with code 2.
+
 When a Metric across the newly added files exceeds its new-file Budget, `codeint diff` writes the full report, lists each failure under `over_new_file_budget` (and under `runs[0].properties.newFileBudgetFailures` in SARIF), names it on standard error, and exits with code 1:
 
 ```json codeint.json
 {
+  "coverage_reports": ["coverage/lcov.info"],
   "new_file_budgets": {
     "production": {
       "erosion": 0,
@@ -1521,7 +1530,7 @@ codeint: file src/route.ts regressed in production erosion: eroded_function_mass
 When `per_file` is `true`, each modified file is checked against its own base file-level numerator (and new Findings when `new_findings` is `any_new_finding`), while Metrics configured with `new_findings: "never"` skip per-file checks.
 Unmodified files and modified files that improve or stay equal pass.
 Setting `orphan_files` under `regression_limits.test`, `regression_limits.generated`, or `regression_limits.vendored` stops the run with exit code 2 and names the key, because Orphan files applies to the Production Source set only (use `regression_limits.orphan_files` or `regression_limits.production.orphan_files`).
-Setting `test_gap` under `regression_limits` (at the top level or under any Source set) stops the run with exit code 2 and names the key, because `codeint diff` leaves Test gap out.
+Setting `test_gap` under `regression_limits` (at the top level or under any Source set) stops the run with exit code 2 and names the key, because the base and head comparison omits Test gap.
 
 An invalid limit stops the run with exit code 2 and names the key:
 

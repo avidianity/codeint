@@ -97,6 +97,12 @@ pub enum GitError {
         #[source]
         source: gix::Error,
     },
+    #[error("{path} is {size_bytes} bytes, exceeding the {max_bytes}-byte limit")]
+    FileTooLarge {
+        path: RepoPath,
+        size_bytes: u64,
+        max_bytes: u64,
+    },
 }
 
 const HEAD: &str = "HEAD";

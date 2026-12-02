@@ -34,6 +34,14 @@ pub struct CommitMeasurement {
     dependencies: Option<DependenciesMeasurement>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     manifest_warnings: Vec<String>,
+    #[serde(skip)]
+    pub(crate) new_file_test_gap: Option<NewFileTestGap>,
+}
+
+#[derive(Debug)]
+pub(crate) struct NewFileTestGap {
+    pub(crate) ratio: f64,
+    pub(crate) unmatched_coverage_paths: Vec<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -250,6 +258,18 @@ impl CommitMeasurement {
         self
     }
 
+    pub fn with_new_file_test_gap(
+        mut self,
+        ratio: f64,
+        unmatched_coverage_paths: Vec<String>,
+    ) -> CommitMeasurement {
+        self.new_file_test_gap = Some(NewFileTestGap {
+            ratio,
+            unmatched_coverage_paths,
+        });
+        self
+    }
+
     pub(crate) fn manifest_warnings(&self) -> &[String] {
         &self.manifest_warnings
     }
@@ -333,6 +353,7 @@ impl CommitMeasurement {
             vendored: measure(SourceSet::Vendored, None)?,
             dependencies,
             manifest_warnings: Vec::new(),
+            new_file_test_gap: None,
         })
     }
 

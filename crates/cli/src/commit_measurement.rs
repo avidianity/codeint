@@ -2,12 +2,13 @@ use std::collections::{BTreeMap, HashSet};
 
 use codeint_config::Configuration;
 use codeint_git::{CommitId, Repository, ResultCache, Snapshot};
-use codeint_metrics::DependencyHygiene;
-use codeint_model::{CodeModel, Metric, RepoPath};
+use codeint_metrics::{DependencyHygiene, TestGap, apply_coverage_reports};
+use codeint_model::{CodeModel, Metric, RepoPath, SourceSet};
 use codeint_plugin_host::{PLUGIN_INTERFACE_VERSION, built_in_language_names};
 use codeint_report::{CommitMeasurement, CommitMeasurementOptions};
 use serde::Serialize;
 
+use crate::check::coverage::NewFileCoverageSource;
 use crate::check::{
     CheckError, LoadedPlugins, LoweringCache, MeasuredSnapshot, SelectedPackage,
     compute_dependency_hygiene, compute_orphan_files, compute_orphan_files_for_subset,
@@ -179,6 +180,7 @@ pub(crate) fn measure_all_languages_with_new_files(
     configuration: &Configuration,
     package: Option<&str>,
     lowering_cache: Option<&LoweringCache>,
+    coverage_source: NewFileCoverageSource<'_>,
 ) -> Result<
     (
         Option<SelectedPackage>,
@@ -196,6 +198,7 @@ pub(crate) fn measure_all_languages_with_new_files(
         plugins,
         configuration,
         selected.as_ref(),
+        coverage_source,
     )?;
     let measurement =
         measure_snapshot_to_commit(snapshot, plugins, configuration, selected.as_ref())?;
@@ -219,6 +222,7 @@ fn measure_new_files_subset(
     plugins: &LoadedPlugins,
     configuration: &Configuration,
     selected: Option<&SelectedPackage>,
+    coverage_source: NewFileCoverageSource<'_>,
 ) -> Result<Option<CommitMeasurement>, CheckError> {
     let orphan_files = compute_orphan_files_for_subset(snapshot, selected, new_files);
     let models: Vec<CodeModel> = snapshot
@@ -230,6 +234,23 @@ fn measure_new_files_subset(
     if models.is_empty() {
         return Ok(None);
     }
+    let test_gap = if configuration
+        .new_file_budgets
+        .production_test_gap()
+        .is_some()
+        && models.iter().flat_map(|model| &model.files).any(|file| {
+            file.model.source_set == SourceSet::Production && !file.model.functions.is_empty()
+        }) {
+        Some(measure_new_file_test_gap(
+            snapshot,
+            new_files,
+            selected,
+            coverage_source,
+            &configuration.coverage_reports,
+        )?)
+    } else {
+        None
+    };
     let metric_plugins = plugins.metric_plugins();
     let disabled_hazard_rules = configuration.hazards.disabled_rules_set();
     let empty_hygiene = DependencyHygiene::default();
@@ -247,7 +268,52 @@ fn measure_new_files_subset(
         },
     )
     .map_err(|error| CheckError::metric_plugin(configuration.config_file(), error))?;
+    let measurement = match test_gap {
+        Some((ratio, unmatched_paths)) => {
+            measurement.with_new_file_test_gap(ratio, unmatched_paths)
+        }
+        None => measurement,
+    };
     Ok(Some(measurement))
+}
+
+fn measure_new_file_test_gap(
+    snapshot: &MeasuredSnapshot,
+    new_files: &HashSet<RepoPath>,
+    selected: Option<&SelectedPackage>,
+    coverage_source: NewFileCoverageSource<'_>,
+    coverage_paths: &[String],
+) -> Result<(f64, Vec<String>), CheckError> {
+    let coverage = coverage_source.load(coverage_paths)?;
+    let mut models: Vec<_> = snapshot
+        .languages
+        .iter()
+        .map(|language| CodeModel {
+            files: language.model.files.clone(),
+            languages: language.model.languages.clone(),
+            ..CodeModel::default()
+        })
+        .collect();
+    let outcome = apply_coverage_reports(&coverage, &mut models, &snapshot.file_line_counts)?;
+    for (model, measured) in models.iter_mut().zip(&snapshot.languages) {
+        model.files.retain(|file| {
+            file.model.source_set == SourceSet::Production
+                && new_files.contains(&file.path)
+                && selected
+                    .is_none_or(|pkg| pkg.matches(measured.model.workspace.package_of(&file.path)))
+        });
+    }
+    let covered = CodeModel::merge(models.into_iter().filter(|model| {
+        model
+            .files
+            .iter()
+            .any(|file| !file.model.functions.is_empty())
+            && model.languages.iter().any(|facts| facts.has_coverage)
+    }))
+    .into_source_sets();
+    TestGap::measure(covered.get(SourceSet::Production))
+        .map(|test_gap| (test_gap.ratio(), outcome.unmatched_paths))
+        .ok_or(CheckError::NewFileTestGapBudgetWithoutCoverage)
 }
 
 fn filter_model_to_new_files(
