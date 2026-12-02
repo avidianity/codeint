@@ -1,24 +1,23 @@
 use std::collections::{HashMap, HashSet};
 
-use codeint_model::language::Manifest;
 use serde_json::Value;
 
-use crate::workspaces::{PACKAGE_MANIFEST, workspace_packages};
+pub(crate) const PACKAGE_MANIFEST: &str = "package.json";
 
-pub(super) struct PackageLink {
-    pub(super) name: String,
-    pub(super) folder: String,
+pub(crate) struct PackageLink {
+    pub(crate) name: String,
+    pub(crate) folder: String,
 }
 
-pub(super) fn package_links(manifests: &[Manifest]) -> Vec<PackageLink> {
-    let members: HashSet<String> = workspace_packages(manifests)
-        .unwrap_or_default()
-        .into_iter()
-        .collect();
+pub(crate) fn links_for_members<'manifest, T>(
+    mut manifests: impl Iterator<Item = (&'manifest str, T)> + Clone,
+    members: &[String],
+    package_name: impl Fn(T) -> Option<String>,
+) -> Vec<PackageLink> {
+    let members: HashSet<&str> = members.iter().map(String::as_str).collect();
     let mut folders_by_name: HashMap<String, Vec<&str>> = HashMap::new();
-    for manifest in manifests {
-        let Some(folder) = manifest
-            .path
+    for (path, manifest) in manifests.clone() {
+        let Some(folder) = path
             .strip_suffix(PACKAGE_MANIFEST)
             .and_then(|folder| folder.strip_suffix('/'))
         else {
@@ -27,7 +26,7 @@ pub(super) fn package_links(manifests: &[Manifest]) -> Vec<PackageLink> {
         if !members.contains(folder) {
             continue;
         }
-        if let Some(name) = package_name(&manifest.text) {
+        if let Some(name) = package_name(manifest) {
             folders_by_name.entry(name).or_default().push(folder);
         }
     }
@@ -41,8 +40,8 @@ pub(super) fn package_links(manifests: &[Manifest]) -> Vec<PackageLink> {
             _ => None,
         })
         .collect();
-    if let Some(root) = manifests.iter().find(|m| m.path == PACKAGE_MANIFEST)
-        && let Some(name) = package_name(&root.text)
+    if let Some((_, root)) = manifests.find(|(path, _)| *path == PACKAGE_MANIFEST)
+        && let Some(name) = package_name(root)
         && !folders_by_name.contains_key(&name)
     {
         links.push(PackageLink {
@@ -54,8 +53,11 @@ pub(super) fn package_links(manifests: &[Manifest]) -> Vec<PackageLink> {
     links
 }
 
-fn package_name(text: &str) -> Option<String> {
-    let manifest: Value = serde_json::from_str(text).ok()?;
+pub(crate) fn name_from_text(text: &str) -> Option<String> {
+    name_from_doc(&serde_json::from_str(text).ok()?)
+}
+
+pub(crate) fn name_from_doc(manifest: &Value) -> Option<String> {
     let name = manifest.get("name")?.as_str()?;
     is_package_name(name).then(|| name.to_owned())
 }

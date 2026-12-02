@@ -18,10 +18,7 @@ fn to_repo_paths(items: &[&str]) -> Vec<RepoPath> {
 fn make_requests(pairs: &[(&str, &str)]) -> Vec<ImportRequest> {
     pairs
         .iter()
-        .map(|(importer, specifier)| ImportRequest {
-            importer: (*importer).to_owned(),
-            specifier: (*specifier).to_owned(),
-        })
+        .map(|(importer, specifier)| ImportRequest::new(*importer, *specifier))
         .collect()
 }
 
@@ -518,7 +515,7 @@ func main() {
     let model = lower_ok("main.go", src);
     assert!(model.program_start);
     assert_eq!(
-        model.runtime_imports,
+        model.runtime_import_specifiers().collect::<Vec<_>>(),
         [
             "C",
             "example.com/replaced/util",
@@ -1077,7 +1074,7 @@ fn go_unquotes_escaped_and_raw_cr_imports_and_handles_utf8_escape_in_strings() {
     let src = "package imp\n\nimport (\n\t\"\\x66mt\"\n\t\"\\u0069o\"\n\t\"\\U00000073ort\"\n\t\"\\157s\"\n\t`net/http\r`\n)\n\nfunc Use() string {\n\treturn \"\\é\"\n}\n";
     let model = lower_ok("pkg/imp.go", src);
     assert_eq!(
-        model.runtime_imports,
+        model.runtime_import_specifiers().collect::<Vec<_>>(),
         ["fmt", "io", "net/http", "os", "sort"]
     );
     assert_eq!(fn_names(&model), [Some("Use")]);
@@ -1199,7 +1196,10 @@ func PlantedDefects[T ~int | ~string](x T, flag bool, ch chan int) int {
 }
 "#;
     let model = lower_ok("pkg/modern.go", src);
-    assert_eq!(model.runtime_imports, ["embed", "fmt", "io"]);
+    assert_eq!(
+        model.runtime_import_specifiers().collect::<Vec<_>>(),
+        ["embed", "fmt", "io"]
+    );
     assert_eq!(
         fn_names(&model),
         [

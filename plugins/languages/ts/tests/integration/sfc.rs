@@ -9,7 +9,10 @@ fn vue_2_options_api_extracts_script_and_preserves_line_numbers() {
         .lower(&RepoPath::new("src/Counter.vue").unwrap(), src, None)
         .unwrap();
     assert_eq!(model.source_set, SourceSet::Production);
-    assert_eq!(model.runtime_imports, ["./helper"]);
+    assert_eq!(
+        model.runtime_import_specifiers().collect::<Vec<_>>(),
+        ["./helper"]
+    );
     assert_eq!(model.functions.len(), 2);
     assert_eq!(model.functions[0].line, 8);
     assert_eq!(model.functions[0].name.as_deref(), Some("data"));
@@ -31,7 +34,10 @@ fn vue_3_dual_script_setup_ts_merges_both_blocks() {
     let model = TypeScriptAndJavaScript
         .lower(&RepoPath::new("src/App.vue").unwrap(), src, None)
         .unwrap();
-    assert_eq!(model.runtime_imports, ["./shared", "./Child.vue"]);
+    assert_eq!(
+        model.runtime_import_specifiers().collect::<Vec<_>>(),
+        ["./shared", "./Child.vue"]
+    );
     assert_eq!(model.functions.len(), 1);
     assert_eq!(model.functions[0].line, 9);
     assert_eq!(model.functions[0].name.as_deref(), Some("doubled"));
@@ -45,7 +51,10 @@ fn svelte_module_and_instance_scripts_and_cross_file_resolution() {
     let model = TypeScriptAndJavaScript
         .lower(&RepoPath::new("src/Page.svelte").unwrap(), src, None)
         .unwrap();
-    assert_eq!(model.runtime_imports, ["./Panel.svelte"]);
+    assert_eq!(
+        model.runtime_import_specifiers().collect::<Vec<_>>(),
+        ["./Panel.svelte"]
+    );
     assert_eq!(model.functions.len(), 1);
     assert_eq!(model.functions[0].line, 8);
 
@@ -58,18 +67,9 @@ fn svelte_module_and_instance_scripts_and_cross_file_resolution() {
     ]
     .map(|p| RepoPath::new(p).unwrap());
     let reqs = vec![
-        ImportRequest {
-            importer: "src/App.vue".into(),
-            specifier: "./Child.vue".into(),
-        },
-        ImportRequest {
-            importer: "src/App.vue".into(),
-            specifier: "./helper".into(),
-        },
-        ImportRequest {
-            importer: "src/Page.svelte".into(),
-            specifier: "./Panel.svelte".into(),
-        },
+        ImportRequest::new("src/App.vue", "./Child.vue"),
+        ImportRequest::new("src/App.vue", "./helper"),
+        ImportRequest::new("src/Page.svelte", "./Panel.svelte"),
     ];
     let res = TypeScriptAndJavaScript
         .resolve_imports(&files, vec![], reqs, &[])

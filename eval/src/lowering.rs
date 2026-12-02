@@ -69,7 +69,11 @@ fn lower_file(plugin: NamedLanguagePlugin<'_>, checkout: &Path, path: &str) -> L
                 .iter()
                 .map(|function| [function.line, function.end_line, function.decision_points])
                 .collect(),
-            imports: model.runtime_imports.into_iter().collect(),
+            imports: model
+                .runtime_imports
+                .into_iter()
+                .map(|edge| edge.specifier)
+                .collect(),
         },
         Err(LowerError::Unparsable { .. }) => LoweredOutcome::Unparsable,
         Err(_) => LoweredOutcome::NotMeasured,

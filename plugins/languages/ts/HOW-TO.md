@@ -68,17 +68,20 @@ fn find_empty_statements(program: &Program<'_>, _code: &str) -> Vec<Span> {
 - `src/resolution/snapshot.rs` is the virtual file system that `oxc_resolver` reads: the repository paths, the manifest texts, and a `node_modules` link for each package of the repository.
   It reads no real file, so a tsconfig never reaches outside the snapshot.
 - `manifest_paths` is also how the plugin asks for the `package.json` files that `analyze_manifests` reads, so the host reads each manifest once.
-- `src/resolution/packages.rs` links the `package.json` of each workspace package that the workspace declares, plus the root `package.json` when its `name` does not collide with a workspace member, so an import of a workspace package follows its `exports` field (falling back to source files or `Builtin` when build outputs are absent).
-  It finds the workspace packages with `src/workspaces.rs`, the same rule that splits the report by package.
+- `src/package_links.rs` selects the `package.json` of each workspace package that the workspace declares, plus the root `package.json` when its `name` does not collide with a workspace member, so an import of a workspace package follows its `exports` field (falling back to source files or `Builtin` when build outputs are absent).
+  Both callers pass the workspace packages discovered by `src/workspaces.rs`, which also splits the report by package.
   A non-root package outside the declared workspaces (including subfolder packages in a repository without workspaces) is not linked, because npm, Yarn, and Bun do not install it in `node_modules`.
   Two packages with the same name are both left unlinked.
-- The primary `exports` conditions are `bun`, `import`, `require`, `node`, and `default`, so runtime entry points precede declaration-only `types` targets.
+- The primary `exports` conditions include `bun`, `node`, and `default`.
+  Static imports, dynamic imports, and re-exports enable `import`.
+  A literal `require()` or TypeScript `import x = require()` enables `require`.
+  Requests with an unknown import kind enable both.
   When primary resolution fails on a non-relative specifier, `src/resolution.rs` retries with `types` included.
   It accepts that fallback only when the resolved file is not a TypeScript declaration file (`.d.ts`, `.d.mts`, `.d.cts`, or `.d.*.ts`).
 - `bun`, `bun:*`, `node:*`, `cloudflare:*`, and `deno:*` specifiers are always `Builtin` runtime modules, and `npm:` / `jsr:` specifiers strip their registry prefix and optional `@version` before normalizing the external package name.
 - When `oxc_resolver` fails to resolve an import, `classify_error` falls back to `Resolution::Builtin` for framework virtual modules (`virtual:*`, `$app`, `$app/*`, `$env/*`, and `$service-worker`), so real `tsconfig.json` `paths` aliases resolve first while unbuilt framework virtual modules never trigger false `Unresolved` or `unlisted_dependencies` Findings.
 - A bare specifier that fails to resolve is `External`, unless it names a linked package or matches a tsconfig `paths` key of the importer; then it is `Unresolved`.
-- `src/dependencies.rs` parses `package.json` dependency sections (`dependencies` as `Runtime`, `devDependencies` as `Dev`, and `optionalDependencies` / `peerDependencies` as `Optional`), excluding `workspace:` entries and local package names.
+- `src/dependencies.rs` parses `package.json` dependency sections (`dependencies` as `Runtime`, `devDependencies` as `Dev`, and `optionalDependencies` / `peerDependencies` as `Optional`), excluding `workspace:` entries and names linked by the same selection rule as import resolution.
   Ambient `@types/*` declarations emit as `Optional` so they are never flagged as unused and satisfy explicit imports without hiding undeclared `@types/*` imports.
 - Prove a change with `tests/integration/conformance.rs` through `manifest_paths` and `resolve_imports`, and with a cycle test in `crates/cli/tests/integration/check.rs`.
 

@@ -9,7 +9,7 @@ homepage.workspace = true
 keywords = ["codeint", "wasm", "plugin", "static-analysis", "metrics"]
 categories = ["development-tools", "wasm"]
 publish = true
-include = ["src/**", "wit/**", "Cargo.toml"]
+include = ["src/**", "wit/**", "wit-legacy/**", "Cargo.toml"]
 
 
 [lib]

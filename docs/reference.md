@@ -430,7 +430,8 @@ Commits added to the base branch after your branch started are not part of the c
 
 Both sides use the configuration file of the working tree, so the comparison shows changes in the code, not in the configuration.
 Both sides follow the same file rules as `codeint check`.
-`codeint diff` computes Test gap for neither side; when a Coverage report is named, it prints one line stating that Test gap is left out because a Coverage report exists only for the code under measurement.
+`codeint diff` measures Test gap only for the Production [new-file Budget](#new-file-budgets).
+When a Coverage report is named, the report explains that Test gap is left out of the base and head comparison.
 
 The report classifies each Finding by its `id`, surrounding-line context anchors, and detected file renames: new when only the head side has it, resolved when only the merge-base has it, and unchanged when both have it.
 By default (`--rename-threshold 50`), `codeint diff` detects exact and similar file renames in process (for both the working tree and `--head`), keeps pre-existing Findings in renamed files classified as unchanged and hidden by `.codeint/baseline.json`, excludes rename destinations from `new_file_budgets`, and remaps `per_file` base numerators across renames.
@@ -694,6 +695,10 @@ codeint impact src/sign.ts --package packages/missing
 
 ### `codeint trace`
 
+TypeScript and JavaScript trace paths follow the package export condition for each runtime import.
+Static imports, re-exports, and `import()` match `import`.
+Literal `require()` calls and TypeScript import assignments with `require()` match `require`.
+
 | Argument | Meaning |
 | -------- | ------- |
 | `<FROM>` | Repository-relative path of the starting module |
@@ -952,7 +957,7 @@ codeint agent help
 It needs no repository, no configuration file, and no network access.
 The runner checks a Language plugin for the following rules:
 
-- It is a valid WebAssembly component that exports `codeint:plugin/language@0.5.0` and imports no WASI or host interface.
+- It is a valid WebAssembly component that exports `codeint:plugin/language@0.6.0` or `codeint:plugin/language@0.5.0` and imports no WASI or host interface.
 - It claims at least one valid extension: not empty, no leading dot, and no `/` or whitespace, because such an extension never matches a repository file.
   Duplicate extensions are allowed.
 - Its `known-dialects` list holds no empty or duplicate dialect names.
@@ -975,7 +980,7 @@ The runner checks a Language plugin for the following rules:
 
 The runner checks a Metric plugin for the following rules:
 
-- It is a valid WebAssembly component that exports `codeint:plugin/metric@0.5.0` and imports no WASI or host interface.
+- It is a valid WebAssembly component that exports `codeint:plugin/metric@0.6.0` or `codeint:plugin/metric@0.5.0` and imports no WASI or host interface.
 - Its key is a valid snake_case key that collides with no built-in Metric or reserved report key, its version is 1 or higher, and its name and description are not empty.
 - `measure` is deterministic and stateless on an empty Code model and on Code models with functions, tokens, Hazard lines, runtime imports, several Production and Test files, and a Code model with function Coverage, Generated and Vendored files, anonymous functions, every token kind, and a program start, and it returns a ratio between 0 and 1, finite and non-negative numbers, Findings with a non-empty id, lines counted from 1, and paths relative to the repository root.
 - `codeint check` accepts it end to end: the real measurement pipeline measures a small TypeScript probe repository in a temporary Git repository that declares only this Plugin, and any error that makes `codeint check` exit with code 2 fails `end-to-end`.
@@ -1437,10 +1442,18 @@ codeint: the production erosion ratio 0.7986 is over its Budget 0.2
 `new_file_budgets` sets stricter per-Source-set Budgets that `codeint diff` enforces solely across files present in the head snapshot and absent at the merge-base.
 When a change adds no new files, `new_file_budgets` stays silent and adds no failures.
 Repository-wide Dependency hygiene keys are not allowed under `new_file_budgets`, and `orphan_files` and `test_gap` are accepted under `new_file_budgets.production` only; setting them under another Source set stops the run with exit code 2.
+
+`new_file_budgets.production.test_gap` uses the named `coverage_reports` to measure Test gap across newly added Production files.
+For a working-tree diff, codeint reads the reports from disk, including files Git ignores.
+For `codeint diff <base> --head <ref>`, codeint reads the reports at the configured paths from the selected head ref.
+If the selected head ref lacks a named report, codeint exits with code 2 and names the missing path.
+If new Production files need measurement and no report covers any of their languages, codeint exits with code 2.
+
 When a Metric across the newly added files exceeds its new-file Budget, `codeint diff` writes the full report, lists each failure under `over_new_file_budget` (and under `runs[0].properties.newFileBudgetFailures` in SARIF), names it on standard error, and exits with code 1:
 
 ```json codeint.json
 {
+  "coverage_reports": ["coverage/lcov.info"],
   "new_file_budgets": {
     "production": {
       "erosion": 0,
@@ -1509,7 +1522,7 @@ codeint: file src/route.ts regressed in production erosion: eroded_function_mass
 When `per_file` is `true`, each modified file is checked against its own base file-level numerator (and new Findings when `new_findings` is `any_new_finding`), while Metrics configured with `new_findings: "never"` skip per-file checks.
 Unmodified files and modified files that improve or stay equal pass.
 Setting `orphan_files` under `regression_limits.test`, `regression_limits.generated`, or `regression_limits.vendored` stops the run with exit code 2 and names the key, because Orphan files applies to the Production Source set only (use `regression_limits.orphan_files` or `regression_limits.production.orphan_files`).
-Setting `test_gap` under `regression_limits` (at the top level or under any Source set) stops the run with exit code 2 and names the key, because `codeint diff` leaves Test gap out.
+Setting `test_gap` under `regression_limits` (at the top level or under any Source set) stops the run with exit code 2 and names the key, because the base and head comparison omits Test gap.
 
 An invalid limit stops the run with exit code 2 and names the key:
 
@@ -1591,7 +1604,9 @@ In a multi-language repository, list each built-in Language plugin with its own 
 ### Plugins
 
 Each entry of `plugins` declares an external WebAssembly component Language plugin or Metric plugin loaded from either a local `path` or an HTTPS `url`, with a required 64-character hexadecimal SHA-256 digest.
-External Plugins implement `codeint:plugin@0.5.0` (`codeint:plugin/language@0.5.0` or `codeint:plugin/metric@0.5.0`).
+External Plugins implement `codeint:plugin@0.6.0` (`codeint:plugin/language@0.6.0` or `codeint:plugin/metric@0.6.0`).
+The host also supports `0.5.0` components.
+See [Plugin migration](plugins.md#moving-a-plugin-from-050-to-060).
 A Plugin built for another interface version (such as `0.4.0`) stops the run with exit code 2, naming the Plugin, both interface versions, and how to rebuild it.
 See [docs/plugins.md](./plugins.md) to build, hash, test, version, and upgrade external Plugins.
 Set `kind` to `"language"` (the default) for a Language plugin, or `"metric"` for a Metric plugin.
@@ -1728,6 +1743,9 @@ codeint compares declared manifest dependencies against imported external packag
   In JavaScript and TypeScript workspaces, a workspace member may import dependencies hoisted in the root `package.json`, crediting the root as used while still enforcing `dev_in_production_dependencies` for root dev dependencies imported by runtime Production files.
 - `dev_in_production_dependencies`: dependencies declared only as dev dependencies (including Go modules named only by `tool` directives without a plain `require` line) that are imported by runtime Production files.
   Dev dependencies imported by Test files or Tooling files (files inside universal repository tooling folders `.github/`, `scripts/`, `docs/`, `examples/`, `tools/`, and `benches/` at the repository root or a package root, plus language-specific Tooling files marked `is-tooling-file` by their owning Language plugin) are treated as used and are not flagged.
+
+For JavaScript and TypeScript, codeint excludes declarations for the same local package names that import resolution links.
+A nested manifest outside the declared workspaces leaves a matching external dependency declaration eligible for all three Metrics.
 
 List canonical external package names under `dependencies.ignore` to exclude them from all three dependency Metrics.
 Set independent Budgets under `budgets.unused_dependencies`, `budgets.unlisted_dependencies`, and `budgets.dev_in_production_dependencies`, and adjust `codeint diff` Regression limits under `regression_limits` (all three default to `new_findings: "any_new_finding"`):
@@ -2116,7 +2134,7 @@ codeint check
 ### Framework profiles
 
 A **Framework profile** is a package-level rule set inside a Language plugin that adds framework detection, convention entry points, framework-generated Source set paths, fallback import hints, and optional Reference ranges while keeping per-file lowering framework-blind ([ADR 0025](./adr/0025-framework-profiles.md)).
-`typescript-javascript` ships built-in Framework profiles for `react`, `vue2`, `vue3`, `svelte`, `nextjs`, `nuxt`, `sveltekit`, `angular`, and `nestjs`, `php` ships `laravel`, `symfony`, `cakephp`, and `codeigniter`, `python` ships `django`, `fastapi`, and `flask`, `dart` ships `flutter`, and external WebAssembly Language plugins may expose their own Framework profiles through `codeint:plugin@0.5.0`.
+`typescript-javascript` ships built-in Framework profiles for `react`, `vue2`, `vue3`, `svelte`, `nextjs`, `nuxt`, `sveltekit`, `angular`, and `nestjs`, `php` ships `laravel`, `symfony`, `cakephp`, and `codeigniter`, `python` ships `django`, `fastapi`, and `flask`, `dart` ships `flutter`, and external WebAssembly Language plugins may expose their own Framework profiles through `codeint:plugin@0.6.0`.
 Active Framework profile names appear under `framework_profiles` per language and per Workspace package in TOON, JSON, Markdown, and text reports (omitted when none are active).
 
 - **Automatic detection (default)**: each Workspace package resolves Framework profiles strictly from its own local manifest and files; a monorepo root manifest never activates a profile on a child package without a local signal, and `peerDependencies`-only UI libraries do not activate app-only conventions (`svelte`, `sveltekit`, and `nuxt` allow `devDependencies`).

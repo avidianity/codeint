@@ -34,6 +34,23 @@ docs/verification/verify.sh doctor "$RUN_DIR"
 | `bad_ref` | Unknown base ref `no-such-branch` | `2` | Standard error reports the unknown ref |
 | `unborn_head` | Empty repository with unborn `HEAD` | `2` | Standard error reports the missing ref |
 
+## Test gap new-file Budget
+
+The CLI integration tests cover the following states in temporary Git repositories:
+
+| State | Expected exit | Expected visible result |
+| ----- | ------------- | ----------------------- |
+| Add an uncovered Production Function with a zero Test gap Budget | `1` | JSON lists a `production.test_gap` new-file Budget failure with ratio `1` |
+| Give the new Function full coverage in the working-tree report | `0` | JSON shows no new-file Budget failure |
+| Compare a head ref whose committed report shows the Function is uncovered | `1` | JSON shows ratio `1` even when the local report shows full coverage |
+| Compare a head ref that lacks the configured report | `2` | Standard error names the missing path |
+| Edit only existing files | `0` | JSON shows no new-file Budget failure |
+| Add a Production Function in a language with no applicable report | `2` | Standard error names `new_file_budgets.production.test_gap` |
+
+```sh
+cargo test --locked -p codeint --test integration test_gap::diff_
+```
+
 ## Drive and Assert
 
 ```sh

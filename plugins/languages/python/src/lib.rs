@@ -47,7 +47,7 @@ fn lower_python(path: &str, text: &str) -> Result<FileModel, codeint_model::Lowe
     Ok(FileModel {
         functions: functions::extract(&lexed.tokens, &lexed.logical_lines, &lexed.code_lines),
         flagged_lines: rules::evaluate(&lexed.tokens, &lexed.logical_lines, &lexed.code_lines),
-        runtime_imports,
+        runtime_imports: runtime_imports.into_iter().map(Into::into).collect(),
         tokens,
         source_lines,
         is_tooling_file,

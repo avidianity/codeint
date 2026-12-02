@@ -82,7 +82,10 @@ fn loads_sample_external_plugin_with_zero_capabilities_and_valid_hash() {
     assert_eq!(model.functions[0].name.as_deref(), Some("main"));
     assert_eq!(model.functions[0].decision_points, 1);
     assert_eq!(model.functions[0].cognitive_complexity, 1);
-    assert_eq!(model.runtime_imports, vec!["./util"]);
+    assert_eq!(
+        model.runtime_import_specifiers().collect::<Vec<_>>(),
+        vec!["./util"]
+    );
     assert_eq!(model.flagged_lines.len(), 1);
     assert_eq!(model.flagged_lines[0].rule, "redundant-pass");
 
@@ -119,10 +122,7 @@ fn loads_sample_external_plugin_with_zero_capabilities_and_valid_hash() {
 
     let requests: Vec<ImportRequest> = ["./util", "external-pkg", "std:io"]
         .into_iter()
-        .map(|specifier| ImportRequest {
-            importer: "src/app.mini".to_owned(),
-            specifier: specifier.to_owned(),
-        })
+        .map(|specifier| ImportRequest::new("src/app.mini", specifier))
         .collect();
     let resolutions = plugin
         .resolve_imports(&repo_paths, Vec::new(), requests, &[])
@@ -547,12 +547,12 @@ fn built_in_and_sample_plugins_fit_comfortably_within_default_limits() {
 }
 
 #[test]
-fn verifies_0_5_0_contract_fields_and_methods_across_wasm_boundary() {
-    assert_eq!(PLUGIN_INTERFACE_VERSION, "0.5.0");
+fn verifies_0_6_0_contract_fields_and_methods_across_wasm_boundary() {
+    assert_eq!(PLUGIN_INTERFACE_VERSION, "0.6.0");
     let wasm_path = sample_plugin_wasm();
     let declaration = declaration_for("sample-mini", wasm_path);
     let plugin = load_language_plugin(Path::new("."), &declaration, &shared_host_config())
-        .expect("0.5.0 sample plugin loads");
+        .expect("0.6.0 sample plugin loads");
 
     assert_eq!(
         plugin.flagged_line_rules(),
@@ -628,22 +628,10 @@ fn verifies_0_5_0_contract_fields_and_methods_across_wasm_boundary() {
                 &repo_paths,
                 manifests,
                 vec![
-                    ImportRequest {
-                        importer: "src/main.mini".to_owned(),
-                        specifier: "./util".to_owned(),
-                    },
-                    ImportRequest {
-                        importer: "src/main.mini".to_owned(),
-                        specifier: "serde".to_owned(),
-                    },
-                    ImportRequest {
-                        importer: "src/main.mini".to_owned(),
-                        specifier: "std:fs".to_owned(),
-                    },
-                    ImportRequest {
-                        importer: "src/main.mini".to_owned(),
-                        specifier: "./missing".to_owned(),
-                    },
+                    ImportRequest::new("src/main.mini", "./util"),
+                    ImportRequest::new("src/main.mini", "serde"),
+                    ImportRequest::new("src/main.mini", "std:fs"),
+                    ImportRequest::new("src/main.mini", "./missing"),
                 ],
                 &[],
             )
@@ -733,10 +721,7 @@ fn verifies_0_5_0_contract_fields_and_methods_across_wasm_boundary() {
         Err(LanguagePluginError::FrameworkProfile { ref message }) if message.contains("nonexistent")
     ));
 
-    let alias_request = vec![ImportRequest {
-        importer: "pages/home.mini".to_owned(),
-        specifier: "@/util".to_owned(),
-    }];
+    let alias_request = vec![ImportRequest::new("pages/home.mini", "@/util")];
     assert_eq!(
         plugin
             .resolve_imports(&fw_paths, Vec::new(), alias_request.clone(), &[])
@@ -764,7 +749,7 @@ fn verifies_0_5_0_contract_fields_and_methods_across_wasm_boundary() {
         &declaration_with_kind("sample-metric", PluginKind::Metric, metric_wasm),
         &shared_host_config(),
     )
-    .expect("0.5.0 sample metric plugin loads");
+    .expect("0.6.0 sample metric plugin loads");
     assert_eq!(metric_plugin.version(), 1);
 }
 
@@ -805,12 +790,12 @@ fn rejects_v0_1_0_language_plugin_with_actionable_version_mismatch_error() {
 
     let error = load_language_plugin(Path::new("."), &declaration, &shared_host_config())
         .err()
-        .expect("0.1.0 Language plugin must be rejected by 0.5.0 host");
+        .expect("0.1.0 Language plugin must be rejected by 0.6.0 host");
 
     assert_incompatible_contract_error(
         error,
         "legacy-lang",
-        "codeint:plugin/language@0.5.0",
+        "codeint:plugin/language@0.6.0",
         "codeint:plugin/language@0.1.0",
     );
 }
@@ -822,12 +807,12 @@ fn rejects_v0_1_0_metric_plugin_with_actionable_version_mismatch_error() {
 
     let error = load_metric_plugin(Path::new("."), &declaration, &shared_host_config())
         .err()
-        .expect("0.1.0 Metric plugin must be rejected by 0.5.0 host");
+        .expect("0.1.0 Metric plugin must be rejected by 0.6.0 host");
 
     assert_incompatible_contract_error(
         error,
         "legacy-metric",
-        "codeint:plugin/metric@0.5.0",
+        "codeint:plugin/metric@0.6.0",
         "codeint:plugin/metric@0.1.0",
     );
 }
@@ -850,11 +835,11 @@ fn rejects_v0_2_0_and_v0_3_0_language_and_metric_plugins_with_actionable_version
         let lang_decl = declaration_for(label, &lang_path);
         let lang_err = load_language_plugin(Path::new("."), &lang_decl, &shared_host_config())
             .err()
-            .expect("legacy Language plugin must be rejected by 0.5.0 host");
+            .expect("legacy Language plugin must be rejected by 0.6.0 host");
         assert_incompatible_contract_error(
             lang_err,
             label,
-            "codeint:plugin/language@0.5.0",
+            "codeint:plugin/language@0.6.0",
             expected_found,
         );
         let legacy_lang_bytes = std::fs::read(&lang_path).expect("read legacy language wasm");
@@ -864,7 +849,7 @@ fn rejects_v0_2_0_and_v0_3_0_language_and_metric_plugins_with_actionable_version
         assert_incompatible_contract_error(
             verify_lang_err,
             label,
-            "codeint:plugin/language@0.5.0",
+            "codeint:plugin/language@0.6.0",
             expected_found,
         );
     }
@@ -885,11 +870,11 @@ fn rejects_v0_2_0_and_v0_3_0_language_and_metric_plugins_with_actionable_version
         let metric_decl = declaration_with_kind(label, PluginKind::Metric, &metric_path);
         let metric_err = load_metric_plugin(Path::new("."), &metric_decl, &shared_host_config())
             .err()
-            .expect("legacy Metric plugin must be rejected by 0.5.0 host");
+            .expect("legacy Metric plugin must be rejected by 0.6.0 host");
         assert_incompatible_contract_error(
             metric_err,
             label,
-            "codeint:plugin/metric@0.5.0",
+            "codeint:plugin/metric@0.6.0",
             expected_found,
         );
         let legacy_metric_bytes = std::fs::read(&metric_path).expect("read legacy metric wasm");
@@ -903,7 +888,7 @@ fn rejects_v0_2_0_and_v0_3_0_language_and_metric_plugins_with_actionable_version
         assert_incompatible_contract_error(
             verify_metric_err,
             label,
-            "codeint:plugin/metric@0.5.0",
+            "codeint:plugin/metric@0.6.0",
             expected_found,
         );
     }
@@ -937,7 +922,7 @@ fn rejects_v0_4_0_language_and_metric_plugins_with_actionable_version_mismatch_e
     let lang_decl = declaration_for("legacy-v04-lang", &lang_path);
     let lang_err = load_language_plugin(Path::new("."), &lang_decl, &shared_host_config())
         .err()
-        .expect("0.4.0 Language plugin must be rejected by 0.5.0 host");
+        .expect("0.4.0 Language plugin must be rejected by 0.6.0 host");
     let lang_rendered = lang_err.to_string();
     assert!(
         !lang_rendered.contains("codeint.json"),
@@ -946,7 +931,7 @@ fn rejects_v0_4_0_language_and_metric_plugins_with_actionable_version_mismatch_e
     assert_incompatible_contract_error(
         lang_err,
         "legacy-v04-lang",
-        "codeint:plugin/language@0.5.0",
+        "codeint:plugin/language@0.6.0",
         "codeint:plugin/language@0.4.0",
     );
 
@@ -954,7 +939,7 @@ fn rejects_v0_4_0_language_and_metric_plugins_with_actionable_version_mismatch_e
     let metric_decl = declaration_with_kind("legacy-v04-metric", PluginKind::Metric, &metric_path);
     let metric_err = load_metric_plugin(Path::new("."), &metric_decl, &shared_host_config())
         .err()
-        .expect("0.4.0 Metric plugin must be rejected by 0.5.0 host");
+        .expect("0.4.0 Metric plugin must be rejected by 0.6.0 host");
     let metric_rendered = metric_err.to_string();
     assert!(
         !metric_rendered.contains("codeint.json"),
@@ -963,7 +948,7 @@ fn rejects_v0_4_0_language_and_metric_plugins_with_actionable_version_mismatch_e
     assert_incompatible_contract_error(
         metric_err,
         "legacy-v04-metric",
-        "codeint:plugin/metric@0.5.0",
+        "codeint:plugin/metric@0.6.0",
         "codeint:plugin/metric@0.4.0",
     );
 }
@@ -1684,7 +1669,7 @@ fn metric_plugin_reads_per_language_hazard_rules_statement() {
 }
 
 #[test]
-fn language_plugin_resolves_multi_file_imports_and_metric_plugin_reads_them() {
+fn language_plugin_resolves_multi_file_imports_and_v05_metric_plugin_reads_them() {
     let language = load_probe_language("folder-import", "folder_import_language_plugin.wasm");
     let metric = load_probe_metric("imports-reader", "imports_reader_metric_plugin.wasm");
 
@@ -2480,11 +2465,18 @@ fn v05_wasm_plugin_round_trips_new_fields_and_enforces_host_and_conformance_guar
     let model = plugin
         .lower(
             &RepoPath::new("src/app.config.v05").expect("valid path"),
-            "DIAG_NOTE\nNOOP_FLAG\nSCOPE_RISK\n",
+            "DIAG_NOTE\nNOOP_FLAG\nSCOPE_RISK\nimport ./util\n",
             Some("alpha"),
         )
         .expect("v0.5.0 lower succeeds");
     assert!(model.is_tooling_file);
+    assert_eq!(
+        model.runtime_imports,
+        [codeint_model::language::ImportEdge {
+            specifier: "./util".to_owned(),
+            kind: codeint_model::language::ImportKind::Unknown,
+        }]
+    );
     assert_eq!(model.diagnostics.len(), 1);
     assert_eq!(model.diagnostics[0].kind, "note");
     assert_eq!(model.flagged_lines.len(), 1);

@@ -114,7 +114,10 @@ fn excludes_inline_cfg_test_blocks_from_production_files() {
     assert_eq!(model.functions.len(), 1);
     assert_eq!(model.functions[0].line, 3);
     assert!(model.flagged_lines.is_empty());
-    assert_eq!(model.runtime_imports, vec!["use:crate::helper"]);
+    assert_eq!(
+        model.runtime_import_specifiers().collect::<Vec<_>>(),
+        vec!["use:crate::helper"]
+    );
 
     let test_file = lower("tests/math.rs", source).expect("lower test file");
     assert_eq!(test_file.source_set, SourceSet::Test);
@@ -223,30 +226,12 @@ fn resolves_intra_crate_mod_and_use_imports_and_marks_external_crates() {
         text: "[package]\nname = \"demo\"\n".to_owned(),
     }];
     let requests = vec![
-        ImportRequest {
-            importer: "src/lib.rs".to_owned(),
-            specifier: "mod:alpha".to_owned(),
-        },
-        ImportRequest {
-            importer: "src/lib.rs".to_owned(),
-            specifier: "mod:beta".to_owned(),
-        },
-        ImportRequest {
-            importer: "src/alpha.rs".to_owned(),
-            specifier: "use:crate::beta::child::run".to_owned(),
-        },
-        ImportRequest {
-            importer: "src/beta/child.rs".to_owned(),
-            specifier: "use:super::super::alpha::Value".to_owned(),
-        },
-        ImportRequest {
-            importer: "src/alpha.rs".to_owned(),
-            specifier: "use:std::collections::HashMap".to_owned(),
-        },
-        ImportRequest {
-            importer: "src/alpha.rs".to_owned(),
-            specifier: "use:serde::Deserialize".to_owned(),
-        },
+        ImportRequest::new("src/lib.rs", "mod:alpha"),
+        ImportRequest::new("src/lib.rs", "mod:beta"),
+        ImportRequest::new("src/alpha.rs", "use:crate::beta::child::run"),
+        ImportRequest::new("src/beta/child.rs", "use:super::super::alpha::Value"),
+        ImportRequest::new("src/alpha.rs", "use:std::collections::HashMap"),
+        ImportRequest::new("src/alpha.rs", "use:serde::Deserialize"),
     ];
 
     let resolutions = plugin()
@@ -392,7 +377,7 @@ fn rust_builtins_external_crate_normalization_and_workspace_imports() {
     )
     .expect("extern crate lowers");
     assert_eq!(
-        lowered.runtime_imports,
+        lowered.runtime_import_specifiers().collect::<Vec<_>>(),
         vec!["use:alloc", "use:proc_macro2::Span", "use:serde_json"]
     );
 
@@ -436,10 +421,7 @@ fn rust_builtins_external_crate_normalization_and_workspace_imports() {
         ("crates/core/src/lib.rs", "use:demo_core::SelfRef"),
     ]
     .into_iter()
-    .map(|(importer, specifier)| ImportRequest {
-        importer: importer.to_owned(),
-        specifier: specifier.to_owned(),
-    })
+    .map(|(importer, specifier)| ImportRequest::new(importer, specifier))
     .collect();
 
     assert_eq!(
@@ -592,7 +574,7 @@ fn value_namespace_items_do_not_suppress_external_use_imports() {
     );
     let lowered = lower("src/lib.rs", source).expect("lower");
     assert_eq!(
-        lowered.runtime_imports,
+        lowered.runtime_import_specifiers().collect::<Vec<_>>(),
         vec![
             "use:anyhow::Result",
             "use:regex::Regex",
@@ -624,10 +606,7 @@ fn value_namespace_items_do_not_suppress_external_use_imports() {
     let requests: Vec<ImportRequest> = lowered
         .runtime_imports
         .iter()
-        .map(|specifier| ImportRequest {
-            importer: "src/lib.rs".to_owned(),
-            specifier: specifier.clone(),
-        })
+        .map(|specifier| ImportRequest::new("src/lib.rs", specifier.specifier.clone()))
         .collect();
     assert_eq!(
         plugin()
@@ -663,7 +642,7 @@ fn local_uses_inline_mods_bindgen_exports_pascalcase_and_nested_workspaces_are_n
     );
     let lowered = lower("crates/app/src/lib.rs", source).expect("lower");
     assert_eq!(
-        lowered.runtime_imports,
+        lowered.runtime_import_specifiers().collect::<Vec<_>>(),
         vec![
             "path:wit_bindgen",
             "use:crate::errors::AgentError",
@@ -750,10 +729,7 @@ fn assert_rust_resolutions(
     let mut requests = Vec::with_capacity(cases.len());
     let mut expected = Vec::with_capacity(cases.len());
     for (importer, specifier, outcome) in cases {
-        requests.push(ImportRequest {
-            importer: (*importer).to_owned(),
-            specifier: (*specifier).to_owned(),
-        });
+        requests.push(ImportRequest::new(*importer, *specifier));
         expected.push(outcome.clone());
     }
     assert_eq!(
@@ -775,7 +751,7 @@ fn emits_and_resolves_attributed_external_mods_path_attrs_and_skips_cfg_test() {
     );
     let lowered = lower("src/main.rs", source).expect("lower");
     assert_eq!(
-        lowered.runtime_imports,
+        lowered.runtime_import_specifiers().collect::<Vec<_>>(),
         [
             "mod-path:custom/alt.rs",
             "mod:error",
@@ -846,7 +822,8 @@ fn resolves_custom_bin_crate_root_bin_to_lib_and_qualified_crate_paths() {
     assert_eq!(
         lower("crates/cli/src/main.rs", main_src)
             .expect("main")
-            .runtime_imports,
+            .runtime_import_specifiers()
+            .collect::<Vec<_>>(),
         [
             "path:codeint_cli",
             "path:ctrlc",
@@ -859,7 +836,8 @@ fn resolves_custom_bin_crate_root_bin_to_lib_and_qualified_crate_paths() {
     assert_eq!(
         lower("crates/cli/src/lib.rs", lib_src)
             .expect("lib")
-            .runtime_imports,
+            .runtime_import_specifiers()
+            .collect::<Vec<_>>(),
         [
             "mod:check",
             "path:serde",
@@ -967,7 +945,8 @@ mod shared;
 "#,
         )
         .expect("lower")
-        .runtime_imports,
+        .runtime_import_specifiers()
+        .collect::<Vec<_>>(),
         [
             "mod-path:../../outside.rs",
             "mod-path:../../pkg_b/src/secret.rs",
@@ -1045,7 +1024,7 @@ pub fn kept() { let _ = libc::getpid(); }
 "#;
     let lowered = lower("src/lib.rs", source).expect("lower");
     assert_eq!(
-        lowered.runtime_imports,
+        lowered.runtime_import_specifiers().collect::<Vec<_>>(),
         ["mod:prod_only", "path:libc", "path:serde"]
     );
     assert_eq!(lowered.functions.len(), 1);
@@ -1089,7 +1068,10 @@ pub fn prod(v: u8) {
 }
 "#;
     let lowered = lower("src/lib.rs", source).expect("lower");
-    assert_eq!(lowered.runtime_imports, ["path:serde_json", "path:tracing"]);
+    assert_eq!(
+        lowered.runtime_import_specifiers().collect::<Vec<_>>(),
+        ["path:serde_json", "path:tracing"]
+    );
 }
 
 #[test]
@@ -1099,13 +1081,15 @@ fn qualified_path_matches_dev_dependencies_only_in_test_files() {
     assert_eq!(
         lower("src/service.rs", prod_src)
             .expect("prod")
-            .runtime_imports,
+            .runtime_import_specifiers()
+            .collect::<Vec<_>>(),
         ["path:time", "use:crate::*"]
     );
     assert_eq!(
         lower("tests/integration.rs", test_src)
             .expect("test")
-            .runtime_imports,
+            .runtime_import_specifiers()
+            .collect::<Vec<_>>(),
         ["path:time"]
     );
     let manifest = r#"
@@ -1186,7 +1170,7 @@ fn follows_reexports_through_parent_modules_and_preserves_sibling_cycles() {
     );
     let lowered_lib = lower("src/lib.rs", lib_src).expect("lower lib");
     assert_eq!(
-        lowered_lib.runtime_imports,
+        lowered_lib.runtime_import_specifiers().collect::<Vec<_>>(),
         [
             "mod:alpha",
             "mod:beta",
@@ -1315,7 +1299,8 @@ fn function_local_and_inline_mod_uses_do_not_pollute_reexport_bindings() {
     assert_eq!(
         lower("src/lib.rs", lib_src)
             .expect("lower lib")
-            .runtime_imports,
+            .runtime_import_specifiers()
+            .collect::<Vec<_>>(),
         [
             "mod:a",
             "mod:b",
@@ -1326,13 +1311,17 @@ fn function_local_and_inline_mod_uses_do_not_pollute_reexport_bindings() {
         ]
     );
     assert_eq!(
-        lower("src/a.rs", a_src).expect("lower a").runtime_imports,
+        lower("src/a.rs", a_src)
+            .expect("lower a")
+            .runtime_import_specifiers()
+            .collect::<Vec<_>>(),
         ["use-local:std::fmt::Display"]
     );
     assert_eq!(
         lower("src/foo/mod.rs", foo_src)
             .expect("lower foo")
-            .runtime_imports,
+            .runtime_import_specifiers()
+            .collect::<Vec<_>>(),
         ["use-local:super::LocalType"]
     );
 
@@ -1393,7 +1382,8 @@ fn glob_uses_preserve_marker_and_do_not_bind_reexports() {
     assert_eq!(
         lower("src/lib.rs", lib_src)
             .expect("lower lib")
-            .runtime_imports,
+            .runtime_import_specifiers()
+            .collect::<Vec<_>>(),
         [
             "mod:alpha",
             "mod:beta",
@@ -1548,7 +1538,8 @@ fn mod_parents_drive_crate_and_super_resolution_across_targets_and_path_attrs() 
     assert_eq!(
         lower("src/lib.rs", extern_src)
             .expect("lower extern crate")
-            .runtime_imports,
+            .runtime_import_specifiers()
+            .collect::<Vec<_>>(),
         ["use:log", "use:serde as _", "use:serde as ser"]
     );
 }

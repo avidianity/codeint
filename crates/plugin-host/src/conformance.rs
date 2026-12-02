@@ -299,7 +299,7 @@ fn pass_structural_checks(report: &mut ConformanceReport) {
 fn pass_load_check(report: &mut ConformanceReport, id: &'static str) {
     let message = match id {
         "component" => "valid WebAssembly component",
-        "wit-contract" => "WIT contract matches codeint:plugin@0.5.0",
+        "wit-contract" => "WIT contract matches a supported codeint:plugin interface",
         "zero-imports" => "no WASI or host imports",
         "metric-key" => "the key is valid and unique",
         _ => "the version is valid",
@@ -380,7 +380,7 @@ fn record_load_failure(report: &mut ConformanceReport, error: &PluginHostError, 
                     "component",
                     error.to_string(),
                     format!(
-                        "build a WebAssembly component that exports codeint:plugin/{expected_kind}@0.5.0; check that --kind matches the kind of the Plugin"
+                        "build a WebAssembly component that exports codeint:plugin/{expected_kind}@0.6.0; check that --kind matches the kind of the Plugin"
                     ),
                 );
             }
@@ -1267,10 +1267,10 @@ fn probe_importers(extensions: &[String]) -> Vec<SourceFile> {
                 path: repo_path(&format!("{prefix}/main.{extension}")),
                 model: FileModel {
                     runtime_imports: vec![
-                        "./lib".to_owned(),
-                        "./missing".to_owned(),
-                        "left-pad".to_owned(),
-                        "fs".to_owned(),
+                        "./lib".to_owned().into(),
+                        "./missing".to_owned().into(),
+                        "left-pad".to_owned().into(),
+                        "fs".to_owned().into(),
                     ],
                     ..empty_file_model(SourceSet::Production)
                 },
@@ -1929,7 +1929,11 @@ fn probe_file(path: &str, source_set: SourceSet) -> SourceFile {
                 line: 3,
                 rule: "probe-hazard".to_owned(),
             }],
-            runtime_imports: vec!["./util".to_owned(), "left-pad".to_owned(), "fs".to_owned()],
+            runtime_imports: vec![
+                "./util".to_owned().into(),
+                "left-pad".to_owned().into(),
+                "fs".to_owned().into(),
+            ],
             ..empty_file_model(source_set)
         },
     }

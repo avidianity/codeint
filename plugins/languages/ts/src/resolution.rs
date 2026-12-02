@@ -1,4 +1,3 @@
-mod packages;
 mod snapshot;
 #[cfg(test)]
 mod tests;
@@ -6,13 +5,13 @@ mod tests;
 use std::collections::HashMap;
 
 use codeint_model::is_valid_external_package_name;
-use codeint_model::language::{ImportRequest, Manifest, Resolution};
+use codeint_model::language::{ImportKind, ImportRequest, Manifest, Resolution};
 use oxc_resolver::{ResolveError, ResolveOptions, ResolverGeneric, TsconfigDiscovery};
 
 use crate::EXTENSIONS;
-use crate::resolution::packages::PackageLink;
+use crate::package_links::{self, PACKAGE_MANIFEST, links_for_members, name_from_text};
 use crate::resolution::snapshot::Snapshot;
-use crate::workspaces::{PACKAGE_MANIFEST, PNPM_WORKSPACE_MANIFEST};
+use crate::workspaces::{PNPM_WORKSPACE_MANIFEST, workspace_packages};
 
 const TYPESCRIPT_SOURCES_OF_JAVASCRIPT_OUTPUT: [(&str, &[&str]); 4] = [
     (".js", &[".js", ".ts", ".tsx"]),
@@ -21,14 +20,21 @@ const TYPESCRIPT_SOURCES_OF_JAVASCRIPT_OUTPUT: [(&str, &[&str]); 4] = [
     (".cjs", &[".cjs", ".cts"]),
 ];
 
-const RUNTIME_CONDITIONS: [&str; 5] = ["bun", "import", "require", "node", "default"];
-const TYPE_SOURCE_CONDITIONS: [&str; 6] = ["types", "bun", "import", "require", "node", "default"];
-
-fn resolve_options(conditions: &[&str]) -> ResolveOptions {
+fn resolve_options(kind: ImportKind, include_types: bool) -> ResolveOptions {
+    let runtime: &[&str] = match kind {
+        ImportKind::Import => &["bun", "import", "node", "default"],
+        ImportKind::Require => &["bun", "require", "node", "default"],
+        ImportKind::Unknown => &["bun", "import", "require", "node", "default"],
+    };
     ResolveOptions {
         cwd: Some(snapshot::root()),
         tsconfig: Some(TsconfigDiscovery::Auto),
-        condition_names: conditions.iter().map(ToString::to_string).collect(),
+        condition_names: include_types
+            .then_some("types")
+            .into_iter()
+            .chain(runtime.iter().copied())
+            .map(str::to_owned)
+            .collect(),
         extensions: EXTENSIONS
             .iter()
             .map(|extension| format!(".{extension}"))
@@ -66,9 +72,24 @@ fn file_name(path: &str) -> &str {
     path.rsplit_once('/').map_or(path, |(_, name)| name)
 }
 
+struct ResolutionConditions {
+    runtime: ResolverGeneric<Snapshot>,
+    types: ResolverGeneric<Snapshot>,
+}
+
+impl ResolutionConditions {
+    fn new(resolver: &ResolverGeneric<Snapshot>, kind: ImportKind) -> Self {
+        Self {
+            runtime: resolver.clone_with_options(resolve_options(kind, false)),
+            types: resolver.clone_with_options(resolve_options(kind, true)),
+        }
+    }
+}
+
 pub(crate) struct ProjectResolver {
-    resolver: ResolverGeneric<Snapshot>,
-    types_resolver: ResolverGeneric<Snapshot>,
+    unknown: ResolutionConditions,
+    import: ResolutionConditions,
+    require: ResolutionConditions,
     package_folders: HashMap<String, String>,
     manifest_package_roots: Vec<String>,
 }
@@ -97,7 +118,14 @@ impl ProjectResolver {
         manifest_package_roots
             .sort_by(|left, right| right.len().cmp(&left.len()).then_with(|| left.cmp(right)));
         manifest_package_roots.dedup();
-        let links: Vec<PackageLink> = packages::package_links(&manifests);
+        let members = workspace_packages(&manifests).unwrap_or_default();
+        let links = links_for_members(
+            manifests
+                .iter()
+                .map(|manifest| (manifest.path.as_str(), manifest.text.as_str())),
+            &members,
+            name_from_text,
+        );
         let package_folders = links
             .iter()
             .map(|link| (link.name.clone(), link.folder.clone()))
@@ -105,12 +133,15 @@ impl ProjectResolver {
         let file_system = Snapshot::new(repository_paths, manifests, links);
         let resolver = ResolverGeneric::new_with_file_system(
             file_system,
-            resolve_options(&RUNTIME_CONDITIONS),
+            resolve_options(ImportKind::Unknown, false),
         );
-        let types_resolver = resolver.clone_with_options(resolve_options(&TYPE_SOURCE_CONDITIONS));
         ProjectResolver {
-            resolver,
-            types_resolver,
+            import: ResolutionConditions::new(&resolver, ImportKind::Import),
+            require: ResolutionConditions::new(&resolver, ImportKind::Require),
+            unknown: ResolutionConditions {
+                types: resolver.clone_with_options(resolve_options(ImportKind::Unknown, true)),
+                runtime: resolver,
+            },
             package_folders,
             manifest_package_roots,
         }
@@ -126,7 +157,12 @@ impl ProjectResolver {
             return early;
         }
         let importer = snapshot::absolute(&request.importer);
-        let resolved = self.resolve_runtime(&importer, specifier);
+        let conditions = match request.kind {
+            ImportKind::Unknown => &self.unknown,
+            ImportKind::Import => &self.import,
+            ImportKind::Require => &self.require,
+        };
+        let resolved = resolve_runtime(conditions, &importer, specifier);
         self.classify_resolution(
             &request.importer,
             &importer,
@@ -134,32 +170,6 @@ impl ProjectResolver {
             resolved,
             active_profiles,
         )
-    }
-
-    fn resolve_runtime(
-        &self,
-        importer: &std::path::Path,
-        specifier: &str,
-    ) -> Result<oxc_resolver::Resolution, ResolveError> {
-        match resolve_ignoring_tsconfig_errors(&self.resolver, importer, specifier) {
-            Ok(resolution) => Ok(resolution),
-            Err(error) => {
-                if !is_relative(specifier)
-                    && matches!(
-                        error,
-                        ResolveError::NotFound(_)
-                            | ResolveError::PackagePathNotExported { .. }
-                            | ResolveError::PackageImportNotDefined(..)
-                    )
-                    && let Ok(fallback) =
-                        resolve_ignoring_tsconfig_errors(&self.types_resolver, importer, specifier)
-                    && !is_declaration_resolution(&fallback)
-                {
-                    return Ok(fallback);
-                }
-                Err(error)
-            }
-        }
     }
 
     fn classify_resolution(
@@ -281,7 +291,7 @@ impl ProjectResolver {
     ) -> Option<Resolution> {
         let pkg_dir = snapshot::absolute(package_root);
         for candidate in candidates {
-            if let Ok(resolution) = self.resolver.resolve(&pkg_dir, candidate)
+            if let Ok(resolution) = self.unknown.runtime.resolve(&pkg_dir, candidate)
                 && let Some(repo_path) = snapshot::repository_path(resolution.path())
                 && is_within_package(package_root, &repo_path)
                 && !crate::is_declaration_file(&repo_path)
@@ -304,13 +314,40 @@ impl ProjectResolver {
             return true;
         }
         let matches_path_alias = self
-            .resolver
+            .unknown
+            .runtime
             .find_tsconfig(importer)
             .ok()
             .flatten()
             .and_then(|tsconfig| tsconfig.compiler_options.paths.clone())
             .is_some_and(|paths| paths.keys().any(|key| alias_matches(key, specifier)));
         !matches_path_alias
+    }
+}
+
+fn resolve_runtime(
+    conditions: &ResolutionConditions,
+    importer: &std::path::Path,
+    specifier: &str,
+) -> Result<oxc_resolver::Resolution, ResolveError> {
+    match resolve_ignoring_tsconfig_errors(&conditions.runtime, importer, specifier) {
+        Ok(resolution) => Ok(resolution),
+        Err(error) => {
+            if !is_relative(specifier)
+                && matches!(
+                    error,
+                    ResolveError::NotFound(_)
+                        | ResolveError::PackagePathNotExported { .. }
+                        | ResolveError::PackageImportNotDefined(..)
+                )
+                && let Ok(fallback) =
+                    resolve_ignoring_tsconfig_errors(&conditions.types, importer, specifier)
+                && !is_declaration_resolution(&fallback)
+            {
+                return Ok(fallback);
+            }
+            Err(error)
+        }
     }
 }
 
@@ -446,7 +483,7 @@ fn package_name(specifier: &str) -> &str {
     let candidate = &body[..end];
     let resolved = if has_registry_prefix {
         let stripped = strip_registry_version(candidate);
-        if packages::is_package_name(stripped) {
+        if package_links::is_package_name(stripped) {
             stripped
         } else {
             ""

@@ -7,7 +7,7 @@ use codeint_config::{
 use codeint_git::GitError;
 use codeint_metrics::ImpactError;
 use codeint_model::{LanguagePluginError, MetricPluginError, WorkspaceError};
-use codeint_plugin_host::PluginHostError;
+use codeint_plugin_host::{PLUGIN_INTERFACE_VERSION, PluginHostError};
 use codeint_report::{SavedReportError, TraceError};
 
 use crate::CliError;
@@ -262,6 +262,9 @@ fn coverage_check_remedy(error: &CheckError) -> Option<&'static str> {
         CheckError::MissingCoverageReport { .. } => {
             "Check that the Coverage report path exists and generate it with your test runner before running codeint check."
         }
+        CheckError::MissingHeadCoverageReport { .. } => {
+            "Commit the Coverage report at the configured path in the selected head ref."
+        }
         CheckError::CoverageReportOutsideRepository { .. } => {
             "Pass a Coverage report file inside the Git repository; codeint refuses paths and symbolic links outside the repository."
         }
@@ -276,6 +279,9 @@ fn coverage_check_remedy(error: &CheckError) -> Option<&'static str> {
         }
         CheckError::TestGapBudgetWithoutCoverage { .. } => {
             "Name at least one LCOV or Cobertura XML Coverage report in coverage_reports or pass --coverage-report <PATH>, or remove budgets.production.test_gap."
+        }
+        CheckError::NewFileTestGapBudgetWithoutCoverage => {
+            "Name an LCOV or Cobertura XML report for the measured head in coverage_reports, or remove new_file_budgets.production.test_gap."
         }
         _ => return None,
     })
@@ -297,11 +303,13 @@ fn check_plugin_remedy(error: &CheckError) -> Cow<'static, str> {
         CheckError::ExtensionConflict { .. }
         | CheckError::UnknownWorkspacePackage { .. }
         | CheckError::MissingCoverageReport { .. }
+        | CheckError::MissingHeadCoverageReport { .. }
         | CheckError::CoverageReportOutsideRepository { .. }
         | CheckError::UnreadableCoverageReport { .. }
         | CheckError::InvalidCoverageReport { .. }
         | CheckError::CoverageApply(_)
         | CheckError::TestGapBudgetWithoutCoverage { .. }
+        | CheckError::NewFileTestGapBudgetWithoutCoverage
         | CheckError::DialectConflict { .. }
         | CheckError::UnknownHazardRule { .. }
         | CheckError::StateFile(_)
@@ -490,8 +498,8 @@ pub(crate) fn git_remedy(error: &GitError) -> &'static str {
         GitError::NonUtf8Path { .. } | GitError::InvalidPath(_) => {
             "Rename the file so that its path is valid UTF-8 with no backslash, then run codeint again."
         }
-        GitError::Read { .. } => {
-            "Check that you have permission to read the file, then run codeint again."
+        GitError::Read { .. } | GitError::FileTooLarge { .. } => {
+            "Check that the file is readable and within any stated size limit, then run codeint again."
         }
         GitError::UnknownRef { .. } => {
             "Pass a branch, tag, or commit that exists in this repository; fetch it first when it lives on a remote: git fetch origin main"
@@ -851,14 +859,14 @@ fn plugin_load_remedy(error: &PluginHostError, file: ConfigFileKind) -> Option<C
                 "Verify the plugin file has not been modified, then update sha256 in {file} to match the trusted file."
             ))
         }
-        PluginHostError::Compile { .. } => Cow::Borrowed(
-            "Build the plugin as a WebAssembly component targeting codeint:plugin@0.5.0.",
-        ),
+        PluginHostError::Compile { .. } => Cow::Owned(format!(
+            "Build the plugin as a WebAssembly component targeting codeint:plugin@{PLUGIN_INTERFACE_VERSION}."
+        )),
         PluginHostError::Instantiate { .. } => Cow::Borrowed(
-            "Ensure the plugin exports codeint:plugin/language@0.5.0 or codeint:plugin/metric@0.5.0 and imports no host capabilities.",
+            "Ensure the plugin exports a supported Language or Metric interface and imports no host capabilities.",
         ),
         PluginHostError::IncompatibleContractVersion { .. } => Cow::Owned(format!(
-            "Rebuild the plugin against codeint:plugin@0.5.0 and update its sha256 in {file}."
+            "Rebuild the plugin against codeint:plugin@{PLUGIN_INTERFACE_VERSION} and update its sha256 in {file}."
         )),
         _ => return None,
     })

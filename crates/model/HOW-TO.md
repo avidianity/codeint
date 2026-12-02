@@ -155,7 +155,7 @@ impl LanguagePlugin for Plain {
 }
 ```
 
-- The interface is defined once, in [wit/language.wit](../../wit/language.wit), as the versioned package `codeint:plugin@0.5.0`.
+- The interface is defined once, in [wit/language.wit](../../wit/language.wit), as the versioned package `codeint:plugin@0.6.0`.
 - `codeint_model::language` holds the Rust types that wit-bindgen generates from that file.
   Never write a second Rust copy of a WIT type.
 - A built-in Language plugin implements `LanguagePlugin` directly and borrows `&RepoPath`, `&str`, and `&[RepoPath]` to avoid per-file clones.
@@ -213,8 +213,9 @@ impl LanguagePlugin for Plain {
   A `HazardLine` never holds source text.
   A line that matches two rules appears once per rule.
   Return an empty list when `has_hazard_rules` returns `false`; six of the eight built-in Language plugins always return an empty list (`sql` and `shell` declare Hazard line rules).
-- `runtime_imports` lists the specifiers of imports that run when the file runs.
+- `runtime_imports` lists the specifier and import kind of each runtime import.
   Leave out type-only imports.
+  Use `ImportKind::Unknown` for languages without import and require forms.
   The Language plugin can normalize specifiers and group imported names from the same module.
 - `program_start` is `false` unless the source text marks the file as a program start, such as a Go `package main` file.
   Seven of the eight built-in Language plugins always set `program_start` to `false` (`go` sets it for `package main` files).
