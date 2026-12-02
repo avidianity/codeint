@@ -45,6 +45,10 @@ async function githubRequest(url, token, options = {}) {
       ...options.headers,
     },
   });
+  if (response.status === 403 && (options.method === "POST" || options.method === "PATCH")) {
+    console.log("::warning::GitHub returned HTTP 403 when publishing the pull request comment.");
+    return;
+  }
   if (!response.ok) {
     throw new Error(`GitHub API ${response.status} for ${url}`);
   }

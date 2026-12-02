@@ -6,6 +6,12 @@ See [Feedback budget](./checks/feedback-budget.md) for the checks and warning re
 [GLOSSARY.md](../GLOSSARY.md) defines every term on this page.
 For calling codeint from JavaScript, TypeScript, Rust, or Dart, see [docs/programmatic.md](./programmatic.md).
 
+## GitHub Action comment publishing
+
+If GitHub returns HTTP 403 when the Action creates or updates a pull-request comment, the Action warns and continues.
+The Action then enforces the analysis exit code according to `fail-on-regression`.
+See the [GitHub Actions guide](./guide/ci-and-github-actions.md) for workflow setup and inputs.
+
 ## Sample repository
 
 Every example on this page runs in the same sample repository at `/home/me/shop`.

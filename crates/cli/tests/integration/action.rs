@@ -528,6 +528,74 @@ fn action_install_latest_uses_latest_release_with_codeint_version_unset() {
 }
 
 #[test]
+fn action_keeps_the_analysis_result_when_github_forbids_comment_writes() {
+    use crate::common::MockGitHubServer;
+    use serde_json::json;
+
+    let workspace = TempDir::new().expect("create comment workspace");
+    let report = workspace.path().join("codeint-report.md");
+    fs::write(&report, "Analysis report\n").expect("write Markdown report");
+    let comments_url = "/repos/acme/demo/issues/763/comments";
+    let cases = [
+        ("POST", comments_url, json!([]), 403, "0", true),
+        (
+            "PATCH",
+            "/repos/acme/demo/issues/comments/42",
+            json!([{"id": 42, "body": "<!-- codeint-pr-comment -->"}]),
+            403,
+            "1",
+            true,
+        ),
+        ("POST", comments_url, json!([]), 201, "0", true),
+        ("POST", comments_url, json!([]), 500, "0", false),
+    ];
+    for (method, path, comments, status, diff_exit_code, succeeds) in cases {
+        let server = MockGitHubServer::spawn(vec![(200, comments), (status, json!({}))]);
+        let output = Command::new("node")
+            .arg(script_path("action-comment.mjs"))
+            .env("GITHUB_TOKEN", "comment-test")
+            .env("GITHUB_REPOSITORY", "acme/demo")
+            .env("GITHUB_API_URL", server.url())
+            .env("PR_NUMBER", "763")
+            .env("REPORT_FILE", &report)
+            .env("DIFF_EXIT_CODE", diff_exit_code)
+            .output()
+            .expect("run the sticky comment step");
+        let requests = server.finish();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[0].method, "GET");
+        assert_eq!(requests[0].path, format!("{comments_url}?per_page=100"));
+        assert_eq!(requests[1].method, method);
+        assert_eq!(requests[1].path, path);
+        let body = requests[1].body["body"].as_str().expect("comment body");
+        assert!(body.contains("Analysis report"));
+        assert!(body.contains(if diff_exit_code == "0" {
+            "Passed (no Budget or Regression failures)"
+        } else {
+            "Failed (Budget or Regression exceeded)"
+        }));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(
+            output.status.success(),
+            succeeds,
+            "{method} {status} with analysis exit {diff_exit_code}: {stderr}"
+        );
+        if status == 403 {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(stdout.contains("::warning::"));
+            assert!(stdout.contains("403"));
+        }
+        if succeeds {
+            let enforced = run_enforce_exit(Some(diff_exit_code), "true", false, None);
+            assert_eq!(
+                enforced.status.code(),
+                Some(if diff_exit_code == "0" { 0 } else { 1 })
+            );
+        }
+    }
+}
+
+#[test]
 fn action_check_run_script_publishes_via_codeint_report_and_skips_forks() {
     use crate::common::{MockGitHubServer, git_head_sha};
 
