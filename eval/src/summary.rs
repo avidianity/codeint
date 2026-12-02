@@ -45,6 +45,8 @@ pub struct MetricCalibration {
     pub measured_on: String,
     pub codeint_version: String,
     pub binary_commit: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

@@ -67,9 +67,7 @@ codeint_model::impl_builtin_language_plugin!(
     Python,
     ["py"],
     lower_ext(lower_python, ".py", "Python"),
-    PYTHON_RANGES.build(&codeint_model::scan::calibrated_source(
-        "100 Python repositories",
-    )),
+    PYTHON_RANGES.build_calibrated("100 Python repositories"),
     flagged_lines(flagged_line_rules()),
     imports(
         find_python_manifests,

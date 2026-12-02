@@ -191,11 +191,16 @@ fn header_and_panels_render_calibration_provenance() {
             measured_on: "2026-12-03".to_owned(),
             codeint_version: "codeint 0.10.4".to_owned(),
             binary_commit: "abcdef123456".to_owned(),
+            note: Some(
+                "The Python measurements succeeded and the import oracle failed.".to_owned(),
+            ),
         },
     );
     let mixed = render_markdown(&summary);
+    assert!(mixed.contains("Original evaluation result: PASS."));
     assert!(mixed.contains("on `eval/panels.json` (Erosion v2)."));
     assert!(mixed.contains(
         "Import cycles v3 calibration: measured on 2026-12-03 with `codeint 0.10.4` (commit `abcdef123456`) on `eval/panels.json`."
     ));
+    assert!(mixed.contains("The Python measurements succeeded and the import oracle failed."));
 }

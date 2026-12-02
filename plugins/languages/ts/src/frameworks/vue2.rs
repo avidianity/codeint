@@ -41,7 +41,7 @@ fn generated_paths(ctx: &PackageContext<'_>) -> Vec<String> {
 fn reference_ranges(ctx: &PackageContext<'_>) -> Option<Vec<ReferenceRange>> {
     vue_reference_ranges(
         ctx,
-        &codeint_model::scan::calibrated_source(VUE2_REFERENCE_PANEL),
+        VUE2_REFERENCE_PANEL,
         (0.025, 0.479),
         (0.033, 0.406),
         (0.000, 0.003),

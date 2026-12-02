@@ -15,7 +15,8 @@
     "import_cycles": {
       "measured_on": "2026-12-03",
       "codeint_version": "codeint 0.10.4",
-      "binary_commit": "2887c2d69196"
+      "binary_commit": "2887c2d69196",
+      "note": "All 750 CLI measurements succeeded.\nThe fresh native-parser oracle failed its static-import check for all 100 Python entries.\nIt compares module names against the plugin's grouped from-import specifiers.\nThe original evaluation's oracle results appear below."
     }
   },
   "machine": {

@@ -98,9 +98,7 @@ codeint_model::impl_builtin_language_plugin!(
     Go,
     ["go"],
     lower_go,
-    GO_RANGES.build(&codeint_model::scan::calibrated_source(
-        "100 Go repositories"
-    )),
+    GO_RANGES.build_calibrated("100 Go repositories"),
     flagged_lines(flagged_line_rules()),
     imports(
         resolution::find_go_mods,

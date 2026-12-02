@@ -99,7 +99,12 @@ fn format_metric_versions(summary: &EvaluationSummary) -> String {
 fn write_header(out: &mut String, summary: &EvaluationSummary) {
     let machine = &summary.machine;
     let _ = writeln!(out, "# codeint Evaluation\n");
-    let _ = writeln!(out, "Result: {}.", verdict(summary.passed));
+    let result_scope = if summary.metric_calibrations.is_empty() {
+        "Result"
+    } else {
+        "Original evaluation result"
+    };
+    let _ = writeln!(out, "{result_scope}: {}.", verdict(summary.passed));
     let _ = writeln!(out, "Corpus measured on {}.", summary.measured_on);
     let _ = writeln!(out, "Binary: {}.", format_binary_label(summary));
     if let Some(dataset) = &summary.dataset {
@@ -185,6 +190,9 @@ fn write_panels(out: &mut String, summary: &EvaluationSummary) {
                 "{title} v{version} calibration: measured on {} with `{}` (commit `{}`) on `{dataset}`.",
                 calibration.measured_on, calibration.codeint_version, calibration.binary_commit
             );
+            if let Some(note) = &calibration.note {
+                let _ = writeln!(out, "{note}");
+            }
         }
     }
     let _ = writeln!(out);

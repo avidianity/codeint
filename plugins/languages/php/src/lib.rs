@@ -75,9 +75,7 @@ codeint_model::impl_builtin_language_plugin!(
     Php,
     ["php"],
     lower_ext(lower_php, ".php", "PHP"),
-    PHP_RANGES.build(&codeint_model::scan::calibrated_source(
-        "100 PHP repositories"
-    )),
+    PHP_RANGES.build_calibrated("100 PHP repositories"),
     flagged_lines(flagged_line_rules()),
     imports(
         find_manifest_paths,

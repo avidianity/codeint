@@ -18,7 +18,7 @@ use codeint_model::frameworks::{
 use codeint_model::language::{
     FrameworkProfileResult, FrameworkProfileSelection, Manifest, ReferenceRange,
 };
-use codeint_model::scan::build_reference_ranges;
+use codeint_model::scan::CoreReferenceRanges;
 use serde_json::Value;
 
 const IGNORED_DIRS: [&str; 1] = ["node_modules"];
@@ -266,16 +266,16 @@ pub(crate) fn svelte_lib_fallback(specifier: &str) -> Vec<String> {
 pub(crate) fn extension_reference_ranges(
     ctx: &PackageContext<'_>,
     extensions: &[&str],
-    source: &str,
-    metrics: [(&str, u32, f64, f64); 5],
+    panel: &str,
+    ranges: CoreReferenceRanges,
 ) -> Option<Vec<ReferenceRange>> {
     ctx.has_any_extension(extensions)
-        .then(|| build_reference_ranges(source, metrics))
+        .then(|| ranges.build_calibrated(panel))
 }
 
 pub(crate) fn vue_reference_ranges(
     ctx: &PackageContext<'_>,
-    source: &str,
+    panel: &str,
     erosion: (f64, f64),
     cognitive_complexity: (f64, f64),
     verbosity: (f64, f64),
@@ -285,19 +285,14 @@ pub(crate) fn vue_reference_ranges(
     extension_reference_ranges(
         ctx,
         &["vue"],
-        source,
-        [
-            ("erosion", 2, erosion.0, erosion.1),
-            (
-                "cognitive_complexity",
-                2,
-                cognitive_complexity.0,
-                cognitive_complexity.1,
-            ),
-            ("verbosity", 4, verbosity.0, verbosity.1),
-            ("duplication", 3, duplication.0, duplication.1),
-            ("import_cycles", 3, import_cycles.0, import_cycles.1),
-        ],
+        panel,
+        CoreReferenceRanges::new(
+            erosion,
+            cognitive_complexity,
+            verbosity,
+            duplication,
+            Some(import_cycles),
+        ),
     )
 }
 

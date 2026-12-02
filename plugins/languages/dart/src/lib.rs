@@ -81,9 +81,7 @@ codeint_model::impl_builtin_language_plugin!(
     Dart,
     ["dart"],
     lower_ext(lower_dart, ".dart", "Dart"),
-    DART_RANGES.build(&codeint_model::scan::calibrated_source(
-        "100 Dart repositories"
-    )),
+    DART_RANGES.build_calibrated("100 Dart repositories"),
     flagged_lines(flagged_line_rules()),
     imports(
         resolution::find_pubspecs,

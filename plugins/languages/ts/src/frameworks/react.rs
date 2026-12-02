@@ -65,13 +65,13 @@ fn reference_ranges(ctx: &PackageContext<'_>) -> Option<Vec<ReferenceRange>> {
     extension_reference_ranges(
         ctx,
         &["jsx", "tsx"],
-        &codeint_model::scan::calibrated_source(REACT_REFERENCE_PANEL),
-        [
-            ("erosion", 2, 0.054, 0.566),
-            ("cognitive_complexity", 2, 0.038, 0.399),
-            ("verbosity", 4, 0.000, 0.001),
-            ("duplication", 3, 0.026, 0.315),
-            ("import_cycles", 3, 0.000, 0.202),
-        ],
+        REACT_REFERENCE_PANEL,
+        codeint_model::scan::CoreReferenceRanges::new(
+            (0.054, 0.566),
+            (0.038, 0.399),
+            (0.000, 0.001),
+            (0.026, 0.315),
+            Some((0.000, 0.202)),
+        ),
     )
 }

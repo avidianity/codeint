@@ -112,7 +112,7 @@ fn react_profile_detects_app_conventions_excludes_peer_only_libraries_and_sets_a
     assert_eq!(app.active_profiles, vec!["react"]);
     assert_eq!(app.entry_points, vec!["src/main.tsx"]);
     assert!(app.generated_paths.is_empty());
-    assert_panel_range(&app, "50 React repositories");
+    assert_panel_ranges(&app, "50 React repositories", 0.202);
     assert!(app.reference_ranges.iter().all(|range| {
         let expected = match range.metric.as_str() {
             "verbosity" => 4,
@@ -161,7 +161,7 @@ fn vue2_and_vue3_profiles_separate_versions_emit_conventions_and_honor_active_pr
     assert_eq!(vue2.active_profiles, vec!["vue2"]);
     assert_eq!(vue2.entry_points, vec!["src/main.js", "vue.config.js"]);
     assert_eq!(vue2.generated_paths, vec!["dist/bundle.js"]);
-    assert_panel_range(&vue2, "50 Vue 2 repositories");
+    assert_panel_ranges(&vue2, "50 Vue 2 repositories", 0.128);
 
     let vue3_files = [
         "package.json",
@@ -183,7 +183,7 @@ fn vue2_and_vue3_profiles_separate_versions_emit_conventions_and_honor_active_pr
         vue3.generated_paths,
         vec!["auto-imports.d.ts", "components.d.ts"]
     );
-    assert_panel_range(&vue3, "50 Vue 3 repositories");
+    assert_panel_ranges(&vue3, "50 Vue 3 repositories", 0.325);
 
     assert_alias_honors_profile(
         &vue3_files,
@@ -337,15 +337,27 @@ fn assert_profile_layout(
     assert_eq!(resolved.generated_paths, generated);
 }
 
-fn assert_panel_range(resolved: &FrameworkProfileResult, panel: &str) {
-    assert!(
-        resolved
-            .reference_ranges
-            .iter()
-            .any(|range| range.source.contains(panel) && range.source.contains("ADR 0035")),
-        "expected {panel} ADR 0035 range in {:?}",
-        resolved.reference_ranges
+fn assert_panel_ranges(resolved: &FrameworkProfileResult, panel: &str, cycles_high: f64) {
+    assert_eq!(resolved.reference_ranges.len(), 5);
+    let source = |provenance| {
+        format!("codeint stratified panel of {panel}, ADR 0035, eval/panels.json, {provenance}")
+    };
+    let cycles = resolved
+        .reference_ranges
+        .iter()
+        .find(|range| range.metric == "import_cycles")
+        .expect("Import cycles Reference range");
+    assert_eq!(
+        (cycles.metric_version, cycles.low, cycles.high),
+        (3, 0.0, cycles_high)
     );
+    assert_eq!(cycles.source, source("2026-12-03, commit 2887c2d69196"));
+    let original_source = source("2026-12-02, commit 9e3f53053618");
+    for range in &resolved.reference_ranges {
+        if range.metric != "import_cycles" {
+            assert_eq!(range.source, original_source, "{}", range.metric);
+        }
+    }
 }
 
 fn assert_no_profiles(files: &[&str], pkg_json: &str) {
@@ -394,7 +406,7 @@ fn nextjs_profile_detects_conventions_excludes_libraries_and_inherits_react_rang
         src/proxy.ts",
         &[".next/types/routes.ts", "next-env.d.ts", "out/chunk.js"],
     );
-    assert_panel_range(&app, "50 React repositories");
+    assert_panel_ranges(&app, "50 React repositories", 0.202);
     assert_eq!(app.reference_range_note, None);
 
     for (specifier, resolved_path, external) in [
@@ -456,7 +468,7 @@ fn nuxt_profile_handles_v3_v4_conventions_aliases_virtual_modules_and_vue_ranges
         shared/utils/math.ts",
         &[".nuxt/types/imports.ts", ".output/server/index.mjs"],
     );
-    assert_panel_range(&v4, "50 Vue 3 repositories");
+    assert_panel_ranges(&v4, "50 Vue 3 repositories", 0.325);
     assert_eq!(v4.reference_range_note, None);
 
     for (specifier, resolved_path, external) in [
@@ -499,7 +511,7 @@ fn nuxt_profile_handles_v3_v4_conventions_aliases_virtual_modules_and_vue_ranges
         r#"{"dependencies":{"nuxt":"^2.17.0","vue":"^2.7.16"}}"#,
     );
     assert_eq!(v2.active_profiles, vec!["nuxt", "vue2"]);
-    assert_panel_range(&v2, "50 Vue 2 repositories");
+    assert_panel_ranges(&v2, "50 Vue 2 repositories", 0.128);
 
     assert_no_profiles(
         &[

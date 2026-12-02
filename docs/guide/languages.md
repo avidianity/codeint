@@ -48,8 +48,7 @@ Measured across stratified panels of up to 100 current public repositories per b
 | SQL | 0.0% to 91.8% | 0.0% to 90.2% | 0.0% to 90.9% | 0.0% to 0.0% | N/A | [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) |
 | Shell | 36.4% to 93.0% | 21.8% to 82.8% | 0.3% to 71.3% | 0.0% to 3.1% | N/A | [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) |
 
-Measured on `2026-12-02` at commit `9e3f53053618` on `eval/panels.json` (Erosion v2, Cognitive complexity v2, Duplication v3, Verbosity v4).
-Import cycles v3 was measured on `2026-12-03` at commit `2887c2d69196` on the same panels.
+See the [calibration provenance](../evaluation.md#reference-range-panels) for the dataset and measured binary for each Metric.
 
 To add another language as an external WebAssembly plugin, see [docs/plugins.md](../plugins.md).
 

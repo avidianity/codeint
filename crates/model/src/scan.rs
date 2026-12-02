@@ -362,6 +362,16 @@ impl CoreReferenceRanges {
     }
 
     pub fn build(self, source: &str) -> Vec<ReferenceRange> {
+        self.build_with_sources(source, source)
+    }
+
+    pub fn build_calibrated(self, panel: &str) -> Vec<ReferenceRange> {
+        let import_cycles_source =
+            format!("codeint stratified panel of {panel}, {IMPORT_CYCLES_CALIBRATION_PROVENANCE}");
+        self.build_with_sources(&calibrated_source(panel), &import_cycles_source)
+    }
+
+    fn build_with_sources(self, source: &str, import_cycles_source: &str) -> Vec<ReferenceRange> {
         let mut ranges = build_reference_ranges(
             source,
             [
@@ -378,7 +388,7 @@ impl CoreReferenceRanges {
         );
         if let Some((low, high)) = self.import_cycles {
             ranges.extend(build_reference_ranges(
-                source,
+                import_cycles_source,
                 [("import_cycles", 3, low, high)],
             ));
         }
@@ -408,18 +418,9 @@ pub fn build_reference_ranges<const N: usize>(
             metric_version,
             low,
             high,
-            source: reference_range_source(metric, metric_version, source),
+            source: source.to_owned(),
         })
         .collect()
-}
-
-fn reference_range_source(metric: &str, metric_version: u32, source: &str) -> String {
-    if (metric, metric_version) == ("import_cycles", 3)
-        && let Some(panel) = source.strip_suffix(CALIBRATION_PROVENANCE)
-    {
-        return format!("{panel}{IMPORT_CYCLES_CALIBRATION_PROVENANCE}");
-    }
-    source.to_owned()
 }
 
 pub fn manifest_root_excluding<'a>(

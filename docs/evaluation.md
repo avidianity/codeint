@@ -1,6 +1,6 @@
 # codeint Evaluation
 
-Result: PASS.
+Original evaluation result: PASS.
 Corpus measured on 2026-12-02.
 Binary: `codeint 0.10.3` (commit `9e3f53053618`).
 Manifest: `eval/panels.json` (927 panel entries across 918 unique repositories).
@@ -20,6 +20,10 @@ Each Reference range is the 10th to 90th percentile (linear interpolation) of th
 The standard deviation is the population standard deviation.
 Calibration provenance: measured on 2026-12-02 with `codeint 0.10.3` (commit `9e3f53053618`) on `eval/panels.json` (Erosion v2, Cognitive complexity v2, Verbosity v4, Duplication v3).
 Import cycles v3 calibration: measured on 2026-12-03 with `codeint 0.10.4` (commit `2887c2d69196`) on `eval/panels.json`.
+All 750 CLI measurements succeeded.
+The fresh native-parser oracle failed its static-import check for all 100 Python entries.
+It compares module names against the plugin's grouped from-import specifiers.
+The original evaluation's oracle results appear below.
 
 ### dart
 
