@@ -84,6 +84,26 @@ fn warnings_under(report: &Value, key: &str) -> Vec<String> {
 }
 
 #[test]
+fn check_reports_invalid_nested_composer_path_repository() {
+    let repo = init_git_repo(&[
+        (
+            "app/composer.json",
+            r#"{"repositories":[{"type":"path","url":"../packages/["}]}"#,
+        ),
+        ("app/main.php", "<?php function run(): int { return 1; }"),
+    ]);
+
+    let report = check_report(repo.path());
+    let [warning]: [String; 1] = warnings(&report).try_into().expect("one manifest warning");
+    assert_contains(
+        &warning,
+        "Skipped the invalid php manifest app/composer.json",
+    );
+    assert_contains(&warning, "is not a valid glob");
+    assert_eq!(report["files"], 1);
+}
+
+#[test]
 fn check_skips_invalid_go_modules_with_warnings_and_measures_the_rest() {
     let repo = monorepo_with_invalid_go_modules();
 

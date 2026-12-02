@@ -1,15 +1,17 @@
-use std::cmp::Reverse;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use codeint_model::language::{ImportRequest, Manifest, PackageFrameworkProfiles, Resolution};
 use codeint_model::scan::{
     RelativeFileResolution, find_manifests, normalize_relative_path, resolve_relative_file,
 };
-use serde_json::Value;
 
 use crate::builtins::is_builtin_symbol;
 use crate::dependencies::declared_package_names;
 use crate::workspaces::COMPOSER_MANIFEST;
+
+use self::composer::{ComposerAutoload, Psr4Rule};
+
+mod composer;
 
 #[cfg(test)]
 mod tests;
@@ -18,13 +20,8 @@ pub(crate) fn manifest_paths<P: AsRef<str>>(repository_paths: &[P]) -> Vec<Strin
     find_manifests(repository_paths, COMPOSER_MANIFEST)
 }
 
-struct Psr4Rule {
-    prefix: String,
-    dirs: Vec<String>,
-}
-
 enum Psr4Match {
-    Resolved(Resolution),
+    Resolved(String),
     LocalNamespace,
     PrefixOnly,
     NoMatch,
@@ -57,26 +54,19 @@ pub(crate) fn resolve_batch_with_profiles<P: AsRef<str>>(
 
 struct PhpResolver {
     files: HashSet<String>,
-    rules: Vec<Psr4Rule>,
+    composer: ComposerAutoload,
     declared_packages: HashSet<String>,
-    manifest_package_roots: Vec<String>,
 }
 
 impl PhpResolver {
     fn new<P: AsRef<str>>(repository_paths: &[P], manifests: &[Manifest]) -> PhpResolver {
-        let mut rules = Vec::new();
-        for manifest in manifests {
-            collect_psr4_rules(manifest, &mut rules);
-        }
-        rules.sort_by_key(|rule| Reverse(rule.prefix.len()));
         PhpResolver {
             files: repository_paths
                 .iter()
                 .map(|path| path.as_ref().to_owned())
                 .collect(),
-            rules,
+            composer: ComposerAutoload::new(manifests),
             declared_packages: declared_package_names(manifests),
-            manifest_package_roots: composer_package_roots(manifests),
         }
     }
 
@@ -103,30 +93,39 @@ impl PhpResolver {
         if normalized.is_empty() {
             return Resolution::Unresolved(format!("empty PHP namespace import {ns_path:?}"));
         }
-        match self.scan_psr4_rules(importer, normalized) {
-            Psr4Match::Resolved(resolution) => resolution,
-            Psr4Match::LocalNamespace => unresolved_internal_namespace(normalized),
-            Psr4Match::PrefixOnly => self.resolve_psr4_prefix_fallback(normalized),
-            Psr4Match::NoMatch => self
-                .resolve_framework_fallback(importer, normalized, active_profiles)
-                .unwrap_or_else(|| self.resolve_non_psr4_namespace(normalized)),
+        let root = self.composer.importer_root(importer);
+        let mut targets = BTreeSet::new();
+        let mut resolves_to_importer = false;
+        let mut local_namespace = false;
+        let mut prefix_only = false;
+        for rules in self.composer.rules_for_package(root) {
+            match self.scan_psr4_rules(normalized, rules) {
+                Psr4Match::Resolved(path) if path == importer => resolves_to_importer = true,
+                Psr4Match::Resolved(path) => {
+                    targets.insert(path);
+                }
+                Psr4Match::LocalNamespace => local_namespace = true,
+                Psr4Match::PrefixOnly => prefix_only = true,
+                Psr4Match::NoMatch => {}
+            }
         }
-    }
-
-    fn importer_package_root(&self, importer: &str) -> &str {
-        self.manifest_package_roots
-            .iter()
-            .find(|root| {
-                root.is_empty()
-                    || importer
-                        .strip_prefix(root.as_str())
-                        .is_some_and(|rest| rest.starts_with('/'))
-            })
-            .map_or("", String::as_str)
+        if !targets.is_empty() {
+            Resolution::Resolved(targets.into_iter().collect())
+        } else if resolves_to_importer {
+            Resolution::Builtin
+        } else if local_namespace {
+            unresolved_internal_namespace(normalized)
+        } else if prefix_only {
+            self.resolve_psr4_prefix_fallback(normalized)
+        } else {
+            self.resolve_framework_fallback(root, importer, normalized, active_profiles)
+                .unwrap_or_else(|| self.resolve_non_psr4_namespace(normalized))
+        }
     }
 
     fn resolve_framework_fallback(
         &self,
+        root: &str,
         importer: &str,
         normalized: &str,
         active_profiles: &[String],
@@ -138,9 +137,8 @@ impl PhpResolver {
         if candidates.is_empty() {
             return None;
         }
-        let pkg_root = self.importer_package_root(importer);
         for rel in candidates {
-            let full = join_dir(pkg_root, &rel);
+            let full = join_dir(root, &rel);
             if self.files.contains(&full) {
                 return Some(if full == importer {
                     Resolution::Builtin
@@ -152,11 +150,11 @@ impl PhpResolver {
         None
     }
 
-    fn scan_psr4_rules(&self, importer: &str, normalized: &str) -> Psr4Match {
+    fn scan_psr4_rules(&self, normalized: &str, rules: &[Psr4Rule]) -> Psr4Match {
         let mut fallback = Psr4Match::NoMatch;
-        for rule in &self.rules {
-            match self.match_psr4_rule(importer, normalized, rule) {
-                Psr4Match::Resolved(resolution) => return Psr4Match::Resolved(resolution),
+        for rule in rules {
+            match self.match_psr4_rule(normalized, rule) {
+                Psr4Match::Resolved(path) => return Psr4Match::Resolved(path),
                 Psr4Match::LocalNamespace => fallback = Psr4Match::LocalNamespace,
                 Psr4Match::PrefixOnly if matches!(fallback, Psr4Match::NoMatch) => {
                     fallback = Psr4Match::PrefixOnly;
@@ -189,7 +187,7 @@ impl PhpResolver {
         }
     }
 
-    fn match_psr4_rule(&self, importer: &str, normalized: &str, rule: &Psr4Rule) -> Psr4Match {
+    fn match_psr4_rule(&self, normalized: &str, rule: &Psr4Rule) -> Psr4Match {
         let Some(rest) = normalized.strip_prefix(&rule.prefix) else {
             return if normalized == rule.prefix.trim_end_matches('\\') {
                 Psr4Match::LocalNamespace
@@ -202,12 +200,7 @@ impl PhpResolver {
         }
         let rel = rest.replace('\\', "/");
         if let Some(hit) = self.first_matching_file(&rule.dirs, &rel) {
-            let resolution = if hit == importer {
-                Resolution::Builtin
-            } else {
-                Resolution::Resolved(vec![hit])
-            };
-            return Psr4Match::Resolved(resolution);
+            return Psr4Match::Resolved(hit);
         }
         if self.has_local_files_under(&rule.dirs, &rel) {
             Psr4Match::LocalNamespace
@@ -529,64 +522,6 @@ fn push_hyphen(out: &mut String) {
     if !out.is_empty() && !out.ends_with('-') {
         out.push('-');
     }
-}
-
-fn collect_psr4_rules(manifest: &Manifest, out: &mut Vec<Psr4Rule>) {
-    let base_dir = manifest
-        .path
-        .strip_suffix(&format!("/{COMPOSER_MANIFEST}"))
-        .unwrap_or("");
-    let Ok(value) = serde_json::from_str::<Value>(&manifest.text) else {
-        return;
-    };
-    for section in ["autoload", "autoload-dev"] {
-        let Some(map) = value
-            .get(section)
-            .and_then(|v| v.get("psr-4"))
-            .and_then(Value::as_object)
-        else {
-            continue;
-        };
-        for (ns, target) in map {
-            let prefix = ns.trim_start_matches('\\').to_owned();
-            let dirs = target_dirs(base_dir, target);
-            if !prefix.is_empty() && !dirs.is_empty() {
-                out.push(Psr4Rule { prefix, dirs });
-            }
-        }
-    }
-}
-
-fn target_dirs(base_dir: &str, target: &Value) -> Vec<String> {
-    match target {
-        Value::String(s) => vec![join_dir(base_dir, s)],
-        Value::Array(items) => items
-            .iter()
-            .filter_map(Value::as_str)
-            .map(|d| join_dir(base_dir, d))
-            .collect(),
-        _ => Vec::new(),
-    }
-}
-
-fn composer_package_roots(manifests: &[Manifest]) -> Vec<String> {
-    let suffix = format!("/{COMPOSER_MANIFEST}");
-    let mut roots: Vec<String> = manifests
-        .iter()
-        .filter_map(|manifest| {
-            if manifest.path.split('/').any(|seg| seg == "vendor") {
-                return None;
-            }
-            if manifest.path == COMPOSER_MANIFEST {
-                Some(String::new())
-            } else {
-                manifest.path.strip_suffix(&suffix).map(str::to_owned)
-            }
-        })
-        .collect();
-    roots.sort_by(|left, right| right.len().cmp(&left.len()).then_with(|| left.cmp(right)));
-    roots.dedup();
-    roots
 }
 
 fn join_dir(base: &str, sub: &str) -> String {

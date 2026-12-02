@@ -34,6 +34,15 @@ docs/verification/verify.sh assert "$RUN_DIR" trace
 
 Assert checks connected, multi-path, and disconnected payloads, `--output` file creation with empty stdout, error exits, and `FIXTURE_REPO` cleanliness.
 
+Run the PHP CLI integration cases to check Composer PSR-4 imports across applications and local dependencies:
+
+```sh
+cargo test --locked -p codeint --test integration php_psr4
+```
+
+The application fixture reports `b/main.php -> b/src/Service.php` and `No runtime import path from b/main.php to a/src/Service.php`.
+The shared package fixture also traces the import to both applications' targets.
+
 ## Evidence and Cleanup
 
 Evidence files are stored under `$EVIDENCE_DIR/trace/` and `$EVIDENCE_DIR/verdict.json`.

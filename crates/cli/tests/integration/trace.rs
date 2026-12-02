@@ -437,3 +437,126 @@ fn trace_connects_rust_path_dependency_for_default_and_custom_lib_paths() {
         assert_eq!(parsed["paths"], json!([["src/lib.rs", dep_lib_path]]));
     }
 }
+
+#[test]
+fn trace_resolves_php_psr4_in_the_importing_application() {
+    let manifest = r#"{"autoload":{"psr-4":{"App\\":"src/"}}}"#;
+    let service = r"<?php namespace App; class Service {}";
+    let repo = init_git_repo(&[
+        ("a/composer.json", manifest),
+        ("a/src/Service.php", service),
+        ("b/composer.json", manifest),
+        ("b/main.php", r"<?php use App\Service; new Service();"),
+        ("b/src/Service.php", service),
+    ]);
+
+    assert_eq!(
+        [
+            trace_text(repo.path(), &["b/main.php", "b/src/Service.php"]),
+            trace_text(repo.path(), &["b/main.php", "a/src/Service.php"]),
+        ],
+        [
+            "b/main.php -> b/src/Service.php",
+            "No runtime import path from b/main.php to a/src/Service.php",
+        ],
+    );
+}
+
+const COMPOSER_SERVICE_MANIFEST: &str = r#"{"name":"demo/lib","require":{"demo/shared":"*"},"autoload":{"psr-4":{"Demo\\Lib\\":"src/"}},"autoload-dev":{"psr-4":{"Demo\\Tests\\":"tests/"}}}"#;
+const PHP_SERVICE: &str = r"<?php namespace Demo\Lib; use Demo\Shared\Helper; class Service {}";
+
+#[test]
+fn trace_resolves_php_psr4_through_declared_path_dependencies() {
+    let repo = init_git_repo(&[
+        (
+            "app/composer.json",
+            r#"{"repositories":[{"type":"path","url":"../packages/lib"},{"type":"path","url":"../packages/*"}],"require-dev":{"demo/lib":"*"}}"#,
+        ),
+        (
+            "app/main.php",
+            r"<?php use Demo\Lib\Service; use Demo\Other\Extra; use Demo\Tests\Fixture;",
+        ),
+        ("packages/lib/composer.json", COMPOSER_SERVICE_MANIFEST),
+        ("packages/lib/src/Service.php", PHP_SERVICE),
+        (
+            "packages/lib/tests/Fixture.php",
+            r"<?php namespace Demo\Tests; class Fixture {}",
+        ),
+        (
+            "packages/shared/composer.json",
+            r#"{"name":"demo/shared","autoload":{"psr-4":{"Demo\\Shared\\":"src/"}}}"#,
+        ),
+        (
+            "packages/shared/src/Helper.php",
+            r"<?php namespace Demo\Shared; class Helper {}",
+        ),
+        (
+            "packages/other/composer.json",
+            r#"{"name":"demo/other","autoload":{"psr-4":{"Demo\\Other\\":"src/"}}}"#,
+        ),
+        (
+            "packages/other/src/Extra.php",
+            r"<?php namespace Demo\Other; class Extra {}",
+        ),
+        (
+            "packages/a-shadow/composer.json",
+            r#"{"name":"demo/lib","autoload":{"psr-4":{"Demo\\Lib\\":"src/"}}}"#,
+        ),
+        (
+            "packages/a-shadow/src/Service.php",
+            r"<?php namespace Demo\Lib; class Service {}",
+        ),
+    ]);
+
+    for (target, expected_paths) in [
+        (
+            "packages/lib/src/Service.php",
+            json!([["app/main.php", "packages/lib/src/Service.php"]]),
+        ),
+        (
+            "packages/shared/src/Helper.php",
+            json!([[
+                "app/main.php",
+                "packages/lib/src/Service.php",
+                "packages/shared/src/Helper.php"
+            ]]),
+        ),
+        ("packages/other/src/Extra.php", json!([])),
+        ("packages/lib/tests/Fixture.php", json!([])),
+        ("packages/a-shadow/src/Service.php", json!([])),
+    ] {
+        let parsed = trace_json(repo.path(), &["app/main.php", target]);
+        assert_eq!(parsed["paths"], expected_paths, "trace to {target}");
+    }
+}
+
+#[test]
+fn trace_keeps_php_psr4_targets_from_each_consuming_application() {
+    let app = r"<?php use Demo\Lib\Service; new Service();";
+    let manifest = r#"{"repositories":[{"type":"path","url":"../lib"},{"type":"path","url":"./shared"}],"require":{"demo/lib":"*"}}"#;
+    let helper = r"<?php namespace Demo\Shared; class Helper {}";
+    let package = r#"{"name":"demo/shared","autoload":{"psr-4":{"Demo\\Shared\\":"src/"}}}"#;
+    let repo = init_git_repo(&[
+        ("a/composer.json", manifest),
+        ("a/main.php", app),
+        ("a/shared/composer.json", package),
+        ("a/shared/src/Helper.php", helper),
+        ("b/composer.json", manifest),
+        ("b/main.php", app),
+        ("b/shared/composer.json", package),
+        ("b/shared/src/Helper.php", helper),
+        ("lib/composer.json", COMPOSER_SERVICE_MANIFEST),
+        ("lib/src/Service.php", PHP_SERVICE),
+    ]);
+
+    for (importer, target) in [
+        ("a/main.php", "a/shared/src/Helper.php"),
+        ("b/main.php", "b/shared/src/Helper.php"),
+    ] {
+        let parsed = trace_json(repo.path(), &[importer, target]);
+        assert_eq!(
+            parsed["paths"],
+            json!([[importer, "lib/src/Service.php", target]])
+        );
+    }
+}
