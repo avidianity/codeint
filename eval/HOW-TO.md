@@ -93,6 +93,7 @@ The newest `analyzer` that admits Dart 3.0 is 6.4.1; it fails with "Expected an 
 - When a runtime is missing or too old, or an oracle does not build, the language's recall status is `skipped` with the reason.
 - Oracle comparison compares each file that the oracle parses with the codeint Language plugin's model of the same file:
   functions match by first and last line, decision points count up to the oracle's count per matched function, and static imports match by specifier.
+  The Python oracle groups named from-imports by module and sorts original names, including names imported with an alias.
   Actual counts are tracked alongside expected and matched counts so both recall (`matched / expected`) and precision (`matched / actual`) are measured; precision is `1.0` when both expected and actual are zero, and `0.0` when expected is zero and actual is positive.
   Functions that share a first and last line pair by decision points, highest first, so the order of the two lists never changes the score.
   The report shows each percentage cut off, not rounded, at two decimals, so a value below the bar never shows as the bar.

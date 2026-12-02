@@ -65,33 +65,38 @@ def is_type_checking_guard(node):
     return named or attribute
 
 
-def from_import_names(node):
+def record_from_import(node, found, grouped):
     dots = "." * node.level
     if node.level == 0 and node.module == "__future__":
-        return []
-    if node.module:
-        return [dots + node.module]
-    return [dots if alias.name == "*" else dots + alias.name for alias in node.names]
-
-
-def import_names(node):
-    if isinstance(node, ast.Import):
-        return [alias.name for alias in node.names]
-    if isinstance(node, ast.ImportFrom):
-        return from_import_names(node)
-    return []
+        return
+    if node.module is None:
+        found.update(dots if alias.name == "*" else dots + alias.name for alias in node.names)
+        return
+    module = dots + node.module
+    if node.names[0].name == "*":
+        found.add(module)
+    else:
+        grouped.setdefault(module, set()).update(alias.name for alias in node.names)
 
 
 def imports(tree):
     found = set()
+    grouped = {}
     pending = [tree]
     while pending:
         node = pending.pop()
         if isinstance(node, ast.If) and is_type_checking_guard(node):
             pending.extend(node.orelse)
             continue
-        found.update(import_names(node))
+        if isinstance(node, ast.Import):
+            found.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            record_from_import(node, found, grouped)
         pending.extend(ast.iter_child_nodes(node))
+    found.difference_update(grouped)
+    found.update(
+        f"from {module} import {','.join(sorted(names))}" for module, names in grouped.items()
+    )
     return sorted(found)
 
 

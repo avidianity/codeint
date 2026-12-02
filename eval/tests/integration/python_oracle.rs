@@ -49,7 +49,7 @@ fn the_python_oracle_reports_functions_decision_points_imports_and_syntax_errors
     assert_eq!(records.len(), 2, "{records:?}");
     assert_eq!(
         records[0],
-        json!({"path": "calc.py", "functions": [[5, 8, 2]], "imports": ["a", "os"]})
+        json!({"path": "calc.py", "functions": [[5, 8, 2]], "imports": ["from a import b", "os"]})
     );
     assert_eq!(records[1]["path"], "broken.py");
     assert!(
@@ -90,6 +90,26 @@ fn assert_oracle_record(file_name: &str, bytes: &[u8], expected: Value) {
     let records = run_oracle_on(checkout.path(), &[file_name]);
 
     assert_eq!(records, vec![expected]);
+}
+
+#[test]
+fn the_python_oracle_preserves_names_in_a_from_import() {
+    assert_oracle_record(
+        "counts.py",
+        concat!(
+            "from collections import Counter\n",
+            "\ndef count(values):\n    if values:\n        return Counter(values)\n    return Counter()\n",
+            "\nimport collections\n",
+            "from collections import defaultdict as default, Counter\n",
+            "from .pkg import Zeta as last, Alpha\n",
+            "from . import sibling as local\n",
+            "from another import *\n",
+        )
+        .as_bytes(),
+        json!({"path": "counts.py", "functions": [[3, 6, 1]], "imports": [
+            ".sibling", "another", "from .pkg import Alpha,Zeta", "from collections import Counter,defaultdict"
+        ]}),
+    );
 }
 
 #[test]
