@@ -424,6 +424,7 @@ fn trace_resolves_python_named_package_imports_and_keeps_possible_child_edges() 
             "DEFAULT = 1\ndef worker():\n    return 42\n",
         ),
         ("demo/worker.py", "def run():\n    return 0\n"),
+        ("demo.py", "DEFAULT = 0\n"),
         ("demo/DEFAULT.py", "VALUE = 2\n"),
         ("demo/DEFAULT/__init__.py", "VALUE = 3\n"),
     ]);
@@ -436,8 +437,10 @@ fn trace_resolves_python_named_package_imports_and_keeps_possible_child_edges() 
         let report = trace_json(repo.path(), &["main.py", target]);
         assert_eq!(report["paths"], json!([["main.py", target]]));
     }
-    let shadowed = trace_json(repo.path(), &["main.py", "demo/DEFAULT.py"]);
-    assert_eq!(shadowed["connected"], false);
+    for target in ["demo.py", "demo/DEFAULT.py"] {
+        let shadowed = trace_json(repo.path(), &["main.py", target]);
+        assert_eq!(shadowed["connected"], false);
+    }
 }
 
 #[test]

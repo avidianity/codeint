@@ -139,11 +139,18 @@ fn resolve_one(
         return resolve_relative(py_files, importer, module, names);
     }
     if let Some(target) = module_map.get(module).or_else(|| fallback_map.get(module)) {
-        let resolution = resolve_target(target.clone(), importer);
-        if let (Some(package), Some(names)) = (target.strip_suffix("/__init__.py"), names) {
-            return add_child_targets(py_files, importer, resolution, package, names);
+        if let Some(names) = names
+            && let Some(package) = target
+                .strip_suffix("/__init__.py")
+                .or_else(|| target.strip_suffix(".py"))
+        {
+            let package_init = init_path_for(package);
+            if py_files.contains(&package_init) {
+                let resolution = resolve_target(package_init, importer);
+                return add_child_targets(py_files, importer, resolution, package, names);
+            }
         }
-        return resolution;
+        return resolve_target(target.clone(), importer);
     }
     let top = module.split('.').next().unwrap_or("");
     if top.is_empty() {
@@ -178,6 +185,13 @@ fn resolve_relative(
     let remainder_segments: Vec<&str> = remainder.split('.').filter(|s| !s.is_empty()).collect();
     segments.extend(remainder_segments.iter().copied());
     let target_base = segments.join("/");
+    if let Some(names) = names {
+        let package_init = init_path_for(&target_base);
+        if py_files.contains(&package_init) {
+            let resolution = resolve_target(package_init, importer);
+            return add_child_targets(py_files, importer, resolution, &target_base, names);
+        }
+    }
     let resolution = find_relative_target(
         py_files,
         importer,
@@ -187,8 +201,7 @@ fn resolve_relative(
         remainder_segments.len() == 1,
     );
     if let Some(names) = names
-        && (py_files.contains(&init_path_for(&target_base))
-            || !py_files.contains(&format!("{target_base}.py")))
+        && !py_files.contains(&format!("{target_base}.py"))
     {
         return add_child_targets(py_files, importer, resolution, &target_base, names);
     }

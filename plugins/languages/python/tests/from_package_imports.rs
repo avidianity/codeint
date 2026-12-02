@@ -28,6 +28,7 @@ fn from_package_imports_resolve_original_names_to_child_modules() {
         "src/demo/tasks/batch/__init__.py",
         "src/demo/tasks/alias.py",
         "src/demo/jobs/__init__.py",
+        "src/demo/jobs.py",
         "src/demo/jobs/queue.py",
         "src/demo/settings.py",
         "src/demo/settings/CONFIG.py",
