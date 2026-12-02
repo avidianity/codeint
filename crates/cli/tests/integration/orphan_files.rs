@@ -72,6 +72,67 @@ fn diff_main_json(dir: &Path, cache: &Path, expected_code: i32) -> Value {
 }
 
 #[test]
+fn python_from_namespace_imports_reach_local_children_without_external_findings() {
+    let repo = init_git_repo(&[
+        ("codeint.yaml", "entry_points:\n  - main.py\n"),
+        ("pyproject.toml", "[project]\nname = 'demo-app'\n"),
+        (
+            "main.py",
+            "from demo import (worker as job, extra)\nfrom demo.ns import child\nfrom service.ns import task\nfrom service.__init__ import service_value\nfrom __init__ import root_value\nfrom cgi import local\nfrom requests import Session\nprint(job.value + extra.value + child.value + task.value + local.value + service_value + root_value)\n",
+        ),
+        ("demo/worker.py", "value = 42\n"),
+        ("demo.worker.py", "value = -1\n"),
+        ("demo.ns.py", "value = -1\n"),
+        ("demo/ns/child.py", "value = 0\n"),
+        ("requests.Session.py", "value = -1\n"),
+        ("src/demo/extra.py", "value = 0\n"),
+        ("demo/unused.py", "value = 1\n"),
+        ("service/ns/task.py", "value = -1\n"),
+        ("service/ns.py", "value = -1\n"),
+        ("__init__.py", "root_value = 0\n"),
+        ("src/service/__init__.py", "service_value = 0\n"),
+        ("src/service/ns/task.py", "value = 0\n"),
+        ("cgi/local.py", "value = 0\n"),
+    ]);
+
+    for target in [
+        "demo/worker.py",
+        "src/demo/extra.py",
+        "demo/ns/child.py",
+        "src/service/ns/task.py",
+        "src/service/__init__.py",
+        "__init__.py",
+        "cgi/local.py",
+    ] {
+        let trace = run_json(
+            repo.path(),
+            None,
+            &["trace", "main.py", target, "--format", "json"],
+            0,
+        );
+        assert_eq!(trace["paths"], json!([["main.py", target]]), "{target}");
+    }
+
+    let report = run_json(
+        repo.path(),
+        None,
+        &["check", "--all", "--format", "json"],
+        0,
+    );
+    let orphans = orphan_finding_paths(production_orphans(&report));
+    assert!(orphans.contains(&"demo/unused.py"));
+    assert!(orphans.contains(&"demo.worker.py"));
+    assert!(orphans.contains(&"demo.ns.py"));
+    assert!(orphans.contains(&"requests.Session.py"));
+    assert!(orphans.contains(&"service/ns/task.py"));
+    assert!(orphans.contains(&"service/ns.py"));
+    assert!(!orphans.contains(&"src/service/ns/task.py"));
+    let unlisted = &report["dependencies"]["unlisted_dependencies"]["findings"];
+    assert_eq!(unlisted.as_array().unwrap().len(), 1);
+    assert_eq!(unlisted[0]["dependency"], "requests");
+}
+
+#[test]
 fn ts_check_reports_orphan_files_across_toon_json_sarif_and_markdown_excluding_generated_and_vendored()
  {
     let repo = init_git_repo(&[
