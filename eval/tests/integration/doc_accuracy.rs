@@ -19,6 +19,9 @@ fn load_published_summary() -> EvaluationSummary {
 }
 
 fn audited_version_tag(summary: &EvaluationSummary) -> String {
+    if let Some(commit) = &summary.binary_commit {
+        return commit.clone();
+    }
     let version = summary
         .codeint_version
         .strip_prefix("codeint ")
@@ -60,7 +63,7 @@ fn verbosity_docs_qualify_accuracy_claims_against_published_audit() {
     let readme = fs::read_to_string(workspace_root().join("README.md")).expect("read README.md");
     let version_tag = audited_version_tag(&summary);
     let expected_counts = format!(
-        "{} false positives in {} sampled Flagged lines",
+        "{} false positives in {} reviewed Flagged lines",
         flagged_lines.false_positives, flagged_lines.reviewed
     );
     assert!(
@@ -266,6 +269,11 @@ fn assert_built_in_ranges_match_summary(
                     entry.name, range.metric
                 )
             });
+            assert_eq!(
+                range.metric_version, panel_metric.version,
+                "built-in `{}` range `{}` metric_version {} disagrees with docs/evaluation-summary.json {}",
+                entry.name, range.metric, range.metric_version, panel_metric.version
+            );
             let expected_low = round3(panel_metric.distribution.p10);
             let expected_high = round3(panel_metric.distribution.p90);
             assert_eq!(
