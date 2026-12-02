@@ -262,6 +262,9 @@ fn coverage_check_remedy(error: &CheckError) -> Option<&'static str> {
         CheckError::MissingCoverageReport { .. } => {
             "Check that the Coverage report path exists and generate it with your test runner before running codeint check."
         }
+        CheckError::MissingHeadCoverageReport { .. } => {
+            "Commit the Coverage report at the configured path in the selected head ref."
+        }
         CheckError::CoverageReportOutsideRepository { .. } => {
             "Pass a Coverage report file inside the Git repository; codeint refuses paths and symbolic links outside the repository."
         }
@@ -276,6 +279,9 @@ fn coverage_check_remedy(error: &CheckError) -> Option<&'static str> {
         }
         CheckError::TestGapBudgetWithoutCoverage { .. } => {
             "Name at least one LCOV or Cobertura XML Coverage report in coverage_reports or pass --coverage-report <PATH>, or remove budgets.production.test_gap."
+        }
+        CheckError::NewFileTestGapBudgetWithoutCoverage => {
+            "Name an LCOV or Cobertura XML report for the measured head in coverage_reports, or remove new_file_budgets.production.test_gap."
         }
         _ => return None,
     })
@@ -297,11 +303,13 @@ fn check_plugin_remedy(error: &CheckError) -> Cow<'static, str> {
         CheckError::ExtensionConflict { .. }
         | CheckError::UnknownWorkspacePackage { .. }
         | CheckError::MissingCoverageReport { .. }
+        | CheckError::MissingHeadCoverageReport { .. }
         | CheckError::CoverageReportOutsideRepository { .. }
         | CheckError::UnreadableCoverageReport { .. }
         | CheckError::InvalidCoverageReport { .. }
         | CheckError::CoverageApply(_)
         | CheckError::TestGapBudgetWithoutCoverage { .. }
+        | CheckError::NewFileTestGapBudgetWithoutCoverage
         | CheckError::DialectConflict { .. }
         | CheckError::UnknownHazardRule { .. }
         | CheckError::StateFile(_)

@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use codeint_git::{Snapshot, SnapshotFileLookup};
 use codeint_metrics::{
     CoverageApplyOutcome, CoverageParseError, MAX_COVERAGE_REPORT_BYTES, NamedCoverageReport,
     apply_coverage_reports, parse_coverage_report,
@@ -60,18 +61,70 @@ pub(crate) fn load_coverage_reports(
         .iter()
         .map(|target| {
             let bytes = read_bounded_coverage_file(repository_root, &target.display, &target.full)?;
-            let report = parse_coverage_report(&bytes).map_err(|source| {
-                CheckError::InvalidCoverageReport {
-                    path: target.display.clone(),
-                    source,
-                }
-            })?;
-            Ok(NamedCoverageReport {
-                path: target.display.clone(),
-                report,
-            })
+            parse_named_coverage_report(&target.display, &bytes)
         })
         .collect()
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum NewFileCoverageSource<'a> {
+    WorkingTree(&'a Path),
+    Head(&'a Snapshot),
+}
+
+impl NewFileCoverageSource<'_> {
+    pub(crate) fn load(self, paths: &[String]) -> Result<Vec<NamedCoverageReport>, CheckError> {
+        match self {
+            Self::WorkingTree(root) => {
+                let paths = select_coverage_report_paths(root, root, paths, None);
+                load_coverage_reports(root, &paths)
+            }
+            Self::Head(snapshot) => paths
+                .iter()
+                .map(|path| load_head_coverage_report(snapshot, path))
+                .collect(),
+        }
+    }
+}
+
+fn load_head_coverage_report(
+    snapshot: &Snapshot,
+    path: &str,
+) -> Result<NamedCoverageReport, CheckError> {
+    let missing = || CheckError::MissingHeadCoverageReport {
+        path: path.to_owned(),
+    };
+    let normalized = Path::new(path)
+        .components()
+        .filter(|part| !matches!(part, std::path::Component::CurDir))
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/");
+    let repo_path = RepoPath::new(normalized).map_err(|_| missing())?;
+    match snapshot.read_following_symlinks(&repo_path)? {
+        SnapshotFileLookup::File(bytes) => parse_named_coverage_report(path, &bytes),
+        SnapshotFileLookup::OutsideRepository => Err(CheckError::CoverageReportOutsideRepository {
+            path: path.to_owned(),
+        }),
+        SnapshotFileLookup::Missing
+        | SnapshotFileLookup::BrokenSymlink
+        | SnapshotFileLookup::NotAFile => Err(missing()),
+    }
+}
+
+fn parse_named_coverage_report(
+    path: &str,
+    bytes: &[u8],
+) -> Result<NamedCoverageReport, CheckError> {
+    let report =
+        parse_coverage_report(bytes).map_err(|source| CheckError::InvalidCoverageReport {
+            path: path.to_owned(),
+            source,
+        })?;
+    Ok(NamedCoverageReport {
+        path: path.to_owned(),
+        report,
+    })
 }
 
 pub(crate) fn apply_loaded_coverage_reports(

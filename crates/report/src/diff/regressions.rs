@@ -89,6 +89,9 @@ fn source_set_measurement_ratios(measurement: &SourceSetMeasurement) -> Vec<(&st
     if let Some(hazards) = &measurement.hazards {
         ratios.push((Metric::Hazards.key(), hazards.ratio));
     }
+    if let Some(test_gap) = measurement.new_file_test_gap {
+        ratios.push((Metric::TestGap.key(), test_gap));
+    }
     for (key, external) in &measurement.external_metrics {
         ratios.push((key.as_str(), external.measurement.ratio));
     }

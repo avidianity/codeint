@@ -661,6 +661,71 @@ fn test_gap_budget_passes_under_and_equal_fails_over_with_full_report_and_reject
 }
 
 #[test]
+fn diff_enforces_test_gap_budget_on_new_production_files() {
+    let repo = init_git_repo(&[
+        (
+            "codeint.json",
+            r#"{
+                "coverage_reports": ["coverage/ignored.info"],
+                "new_file_budgets": { "production": { "test_gap": 0 } }
+            }"#,
+        ),
+        (".gitignore", "/coverage/ignored.info\n"),
+        ("src/legacy.py", "def legacy():\n    return 1\n"),
+    ]);
+    let root = repo.path();
+    let diff = &["diff", "main", "--format", "json"];
+    let report = "coverage/ignored.info";
+    let legacy_only = "SF:src/legacy.py\nDA:2,1\nend_of_record\n";
+    write_file(root, report, legacy_only);
+    write_file(root, "src/worker.py", "def run():\n    return 2\n");
+
+    let (check, _) = check_json(root, &[], 0);
+    let findings = &prod_test_gap(&check)["findings"];
+    assert_eq!(findings[0]["path"], "src/worker.py");
+    assert_eq!(findings[0]["untested_share"], 1.0);
+
+    let (failure, stderr) = run_json(root, diff, None, 1);
+    assert_eq!(
+        failure["over_new_file_budget"],
+        json!([{ "source_set": "production", "metric": "test_gap", "ratio": 1.0,
+                 "budget": 0.0, "files": 1 }])
+    );
+    assert!(
+        stderr.contains("the new-file production test_gap ratio 1 is over its new-file Budget 0"),
+        "{stderr}"
+    );
+
+    crate::common::run_git(root, &["switch", "-c", "feature"]);
+    crate::common::commit_all(root, "add worker");
+    let committed_diff = &["diff", "main", "--head", "feature", "--format", "json"];
+    let missing = run_codeint(root, committed_diff, None);
+    assert_eq!(missing.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&missing.stderr);
+    assert!(
+        stderr.contains(
+            "Coverage report \"coverage/ignored.info\" does not exist at the selected --head ref"
+        ),
+        "{stderr}"
+    );
+
+    crate::common::run_git(root, &["add", "-f", report]);
+    crate::common::commit_all(root, "record head coverage");
+    write_file(root, report, "SF:src/worker.py\nDA:2,1\nend_of_record\n");
+    let (clean, _) = run_json(root, diff, None, 0);
+    assert!(clean.get("over_new_file_budget").is_none());
+    let (committed, _) = run_json(root, committed_diff, None, 1);
+    assert_eq!(
+        committed["over_new_file_budget"],
+        failure["over_new_file_budget"]
+    );
+    fs::remove_file(root.join(report)).expect("remove working-tree Coverage report");
+    write_file(root, "src/legacy.py", "def legacy():\n    return 3\n");
+    let (no_new_files, _) = run_json(root, &["diff", "HEAD", "--format", "json"], None, 0);
+    assert!(no_new_files.get("over_new_file_budget").is_none());
+}
+
+#[test]
 fn diff_trend_and_result_cache_handle_coverage_reports_and_emit_one_line_note_only_when_named() {
     let repo = init_git_repo(&[
         (

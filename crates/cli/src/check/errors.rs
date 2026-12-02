@@ -73,6 +73,8 @@ pub(crate) enum CheckError {
     },
     #[error("Coverage report {path:?} does not exist")]
     MissingCoverageReport { path: String },
+    #[error("Coverage report {path:?} does not exist at the selected --head ref")]
+    MissingHeadCoverageReport { path: String },
     #[error("Coverage report {path:?} is outside the Git repository")]
     CoverageReportOutsideRepository { path: String },
     #[error("cannot read Coverage report {path:?}")]
@@ -93,6 +95,10 @@ pub(crate) enum CheckError {
         "budgets.production.test_gap ({budget}) is set, but Test gap is absent; the Test gap Budget needs a Coverage report"
     )]
     TestGapBudgetWithoutCoverage { budget: f64 },
+    #[error(
+        "new_file_budgets.production.test_gap is set, but no Coverage report applies to the languages of newly added Production files"
+    )]
+    NewFileTestGapBudgetWithoutCoverage,
     #[error("{config_file}: dialects.{} conflict: {conflict}", conflict.language)]
     DialectConflict {
         config_file: ConfigFileKind,

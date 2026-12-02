@@ -65,6 +65,8 @@ pub(crate) struct SourceSetMeasurement {
     pub(crate) file_size: Option<MetricMeasurement<OversizedFileRow>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) hazards: Option<MetricMeasurement<HazardLineRow>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) new_file_test_gap: Option<f64>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) external_metrics: BTreeMap<String, ExternalMetricCommitMeasurement>,
 }
@@ -236,6 +238,11 @@ impl CommitMeasurement {
 
     pub fn with_manifest_warnings(mut self, warnings: Vec<String>) -> CommitMeasurement {
         self.manifest_warnings = warnings;
+        self
+    }
+
+    pub fn with_new_file_test_gap(mut self, ratio: f64) -> CommitMeasurement {
+        self.production.new_file_test_gap = Some(ratio);
         self
     }
 
@@ -504,6 +511,7 @@ impl SourceSetMeasurement {
             .collect();
         Ok(SourceSetMeasurement {
             files: model.files.len(),
+            new_file_test_gap: None,
             erosion: MetricMeasurement::from_items(
                 measured.erosion.ratio(),
                 measured.erosion.eroded_function_mass(),

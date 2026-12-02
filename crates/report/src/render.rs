@@ -23,7 +23,7 @@ pub(crate) const TEST_GAP_NO_LANGUAGE_COVERAGE_NOTE: &str =
     "Test gap is not measured because no named Coverage report covers this language.";
 pub(crate) const TEST_GAP_NO_REPO_COVERAGE_NOTE: &str =
     "Test gap is not measured because no named Coverage report covers any measured language.";
-pub(crate) const TEST_GAP_DIFF_NOTE: &str = "Test gap is left out of codeint diff because a Coverage report exists only for the code under measurement.";
+pub(crate) const TEST_GAP_DIFF_NOTE: &str = "Test gap is left out of the base and head comparison. The Production new-file Budget uses the head Coverage report.";
 pub(crate) const TEST_GAP_TREND_NOTE: &str = "Test gap is left out of codeint trend because a Coverage report exists only for the code under measurement.";
 
 #[derive(Debug, thiserror::Error)]

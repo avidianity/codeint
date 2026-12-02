@@ -8,6 +8,7 @@ use codeint_report::{
     BaseCommit, CommitMeasurement, DiffReport, DiffReportOptions, Head, HeadCommit,
 };
 
+use crate::check::coverage::NewFileCoverageSource;
 use crate::check::{
     CheckError, LoweringCache, PreparedOwnership, SelectedPackage, WorkspaceContext, WorkspaceRef,
 };
@@ -262,9 +263,7 @@ fn measure_head_with_snapshots(
         &base_snapshot,
         &head_snapshot,
         &rename_map,
-        request.package,
-        request.lowering_cache,
-        request.check_new_file_budgets,
+        &request,
     )? {
         return Ok(MeasuredHead {
             selected: measured.selected,
@@ -313,24 +312,28 @@ fn measure_head_if_new_files(
     base_snapshot: &Snapshot,
     head_snapshot: &Snapshot,
     renames: &RenameMap,
-    package: Option<&str>,
-    lowering_cache: &LoweringCache,
-    enabled: bool,
+    request: &MeasureHeadRequest<'_>,
 ) -> Result<Option<NewFilesHeadMeasurement>, CheckError> {
-    if !enabled {
+    if !request.check_new_file_budgets {
         return Ok(None);
     }
     let new_files = newly_added_files(base_snapshot, head_snapshot, renames);
     if new_files.is_empty() {
         return Ok(None);
     }
+    let coverage_source = if request.head_commit.is_some() {
+        NewFileCoverageSource::Head(head_snapshot)
+    } else {
+        NewFileCoverageSource::WorkingTree(context.repository.root())
+    };
     let (selected, measurement, new_files) = measure_all_languages_with_new_files(
         head_snapshot,
         &new_files,
         context.plugins,
         context.configuration,
-        package,
-        Some(lowering_cache),
+        request.package,
+        Some(request.lowering_cache),
+        coverage_source,
     )?;
     Ok(Some(NewFilesHeadMeasurement {
         selected,
