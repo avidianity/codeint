@@ -146,7 +146,8 @@ fn dependency_names<'a>(document: &'a Value, section: &str) -> impl Iterator<Ite
         .and_then(Value::as_object)
         .into_iter()
         .flat_map(|entries| entries.keys())
-        .filter_map(|name| normalize_composer_name(name))
+        .map(String::as_str)
+        .filter_map(normalize_composer_name)
 }
 
 fn collect_rules(root: &str, document: &Value, section: &str, rules: &mut Vec<Psr4Rule>) {

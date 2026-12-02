@@ -94,13 +94,24 @@ impl PhpResolver {
             return Resolution::Unresolved(format!("empty PHP namespace import {ns_path:?}"));
         }
         let root = self.composer.importer_root(importer);
+        self.resolve_composer_rules(root, importer, normalized)
+            .or_else(|| {
+                self.resolve_framework_fallback(root, importer, normalized, active_profiles)
+            })
+            .unwrap_or_else(|| self.resolve_non_psr4_namespace(normalized))
+    }
+
+    fn resolve_composer_rules(
+        &self,
+        root: &str,
+        importer: &str,
+        normalized: &str,
+    ) -> Option<Resolution> {
         let mut targets = BTreeSet::new();
-        let mut resolves_to_importer = false;
         let mut local_namespace = false;
         let mut prefix_only = false;
         for rules in self.composer.rules_for_package(root) {
             match self.scan_psr4_rules(normalized, rules) {
-                Psr4Match::Resolved(path) if path == importer => resolves_to_importer = true,
                 Psr4Match::Resolved(path) => {
                     targets.insert(path);
                 }
@@ -109,17 +120,17 @@ impl PhpResolver {
                 Psr4Match::NoMatch => {}
             }
         }
+        let resolves_to_importer = targets.remove(importer);
         if !targets.is_empty() {
-            Resolution::Resolved(targets.into_iter().collect())
+            Some(Resolution::Resolved(targets.into_iter().collect()))
         } else if resolves_to_importer {
-            Resolution::Builtin
+            Some(Resolution::Builtin)
         } else if local_namespace {
-            unresolved_internal_namespace(normalized)
+            Some(unresolved_internal_namespace(normalized))
         } else if prefix_only {
-            self.resolve_psr4_prefix_fallback(normalized)
+            Some(self.resolve_psr4_prefix_fallback(normalized))
         } else {
-            self.resolve_framework_fallback(root, importer, normalized, active_profiles)
-                .unwrap_or_else(|| self.resolve_non_psr4_namespace(normalized))
+            None
         }
     }
 
