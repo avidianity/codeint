@@ -235,7 +235,13 @@ When `--coverage-report` is present on the command line, it replaces `coverage_r
 - **Missing Coverage report with a Budget**: If `budgets.production.test_gap` is set and Test gap is absent, codeint stops the run with exit code `2` and reports that the Budget needs a Coverage report.
   A CI job that lost its Coverage report never passes silently.
 - **Invalid Budget or Regression keys**: Setting `test_gap` under `budgets.test`, `budgets.generated`, or `budgets.vendored`, or anywhere under `regression_limits`, stops the run with exit code `2` and names the key.
-- **`codeint diff` and `codeint trend`**: Neither command computes Test gap, because a Coverage report exists only for the code under measurement and not for the merge-base or past commits.
+- **New-file Budget**: Set `new_file_budgets.production.test_gap` to enforce Test gap on newly added Production files in `codeint diff`.
+  Name the Coverage reports in `coverage_reports`.
+  With `--head <ref>`, commit the reports at the configured paths in that ref.
+  With a working-tree diff, keep the reports on disk.
+  A missing report at the selected head or a lack of applicable coverage stops the Budget check with exit code `2`.
+  See [New-file Budgets](../reference.md#new-file-budgets).
+- **History**: The base and head comparison in `codeint diff` and all commits in `codeint trend` omit Test gap.
   When a Coverage report is named, both commands print one line stating that Test gap is left out.
 
 See [docs/reference.md#test-gap](../reference.md#test-gap) for every CLI flag, schema key, security bound, and report field.

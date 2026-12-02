@@ -85,6 +85,17 @@ impl DiffReport {
         if let Some(deps) = &dependencies {
             over_budget_failures.extend(deps.over_budget(options.budgets));
         }
+        let coverage_unmatched_note = options
+            .new_files
+            .as_ref()
+            .and_then(|measurement| measurement.new_file_test_gap.as_ref())
+            .and_then(|gap| crate::format_unmatched_coverage_note(&gap.unmatched_coverage_paths));
+        let test_gap_note = options
+            .include_test_gap_note
+            .then(|| match coverage_unmatched_note {
+                Some(note) => format!("{TEST_GAP_DIFF_NOTE}\n{note}"),
+                None => TEST_GAP_DIFF_NOTE.to_owned(),
+            });
         let over_new_file_budget_failures =
             options.new_file_budgets.map_or_else(Vec::new, |budgets| {
                 regressions::over_new_file_budget(options.new_files, budgets)
@@ -111,9 +122,7 @@ impl DiffReport {
             over_ratchet: Vec::new(),
             regressions: regression_failures,
             source_sets,
-            test_gap_note: options
-                .include_test_gap_note
-                .then(|| TEST_GAP_DIFF_NOTE.to_owned()),
+            test_gap_note,
             ratchet_note: None,
             manifest_warnings,
             dependencies,
