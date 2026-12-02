@@ -78,16 +78,18 @@ fn python_from_namespace_imports_reach_local_children_without_external_findings(
         ("pyproject.toml", "[project]\nname = 'demo-app'\n"),
         (
             "main.py",
-            "from demo import (worker as job, extra)\nfrom requests import Session\nprint(job.value + extra.value)\n",
+            "from demo import (worker as job, extra)\nfrom demo.ns import child\nfrom requests import Session\nprint(job.value + extra.value + child.value)\n",
         ),
         ("demo/worker.py", "value = 42\n"),
         ("demo.worker.py", "value = -1\n"),
+        ("demo.ns.py", "value = -1\n"),
+        ("demo/ns/child.py", "value = 0\n"),
         ("requests.Session.py", "value = -1\n"),
         ("src/demo/extra.py", "value = 0\n"),
         ("demo/unused.py", "value = 1\n"),
     ]);
 
-    for target in ["demo/worker.py", "src/demo/extra.py"] {
+    for target in ["demo/worker.py", "src/demo/extra.py", "demo/ns/child.py"] {
         let trace = run_json(
             repo.path(),
             None,
@@ -105,7 +107,12 @@ fn python_from_namespace_imports_reach_local_children_without_external_findings(
     );
     assert_eq!(
         orphan_finding_paths(production_orphans(&report)),
-        ["demo.worker.py", "demo/unused.py", "requests.Session.py"]
+        [
+            "demo.ns.py",
+            "demo.worker.py",
+            "demo/unused.py",
+            "requests.Session.py",
+        ]
     );
     let unlisted = &report["dependencies"]["unlisted_dependencies"]["findings"];
     assert_eq!(unlisted.as_array().unwrap().len(), 1);

@@ -141,19 +141,63 @@ fn resolve_one(
     if module.starts_with('.') {
         return resolve_relative(py_files, importer, module, names);
     }
+    if let Some(names) = names {
+        let module_path = module.replace('.', "/");
+        let directories: Vec<_> = module_index
+            .roots
+            .iter()
+            .chain(&fallback_index.roots)
+            .map(|root| {
+                if root.is_empty() {
+                    module_path.clone()
+                } else {
+                    format!("{root}/{module_path}")
+                }
+            })
+            .collect();
+        for directory in &directories {
+            let init = init_path_for(directory);
+            if py_files.contains(&init) {
+                let resolution = resolve_target(init, importer);
+                return add_child_targets(py_files, importer, resolution, directory, names);
+            }
+            let file = format!("{directory}.py");
+            if py_files.contains(&file) {
+                return resolve_target(file, importer);
+            }
+        }
+        let top = module.split('.').next().unwrap_or("");
+        if !top.is_empty() && !is_stdlib_module(top) {
+            let mut children: Vec<_> = names
+                .split(',')
+                .filter_map(|name| {
+                    directories
+                        .iter()
+                        .find_map(|dir| find_child_module(py_files, dir, name))
+                })
+                .collect();
+            if !children.is_empty() {
+                children.retain(|target| target != importer);
+                return if children.is_empty() {
+                    Resolution::Builtin
+                } else {
+                    Resolution::Resolved(children)
+                };
+            }
+        }
+        return classify_external(module, specifier);
+    }
     if let Some(target) = module_index
         .modules
         .get(module)
         .or_else(|| fallback_index.modules.get(module))
     {
-        if let Some(names) = names
-            && let Some((package, package_init)) = package_target(py_files, target)
-        {
-            let resolution = resolve_target(package_init, importer);
-            return add_child_targets(py_files, importer, resolution, package, names);
-        }
         return resolve_target(target.clone(), importer);
     }
+    classify_external(module, specifier)
+}
+
+fn classify_external(module: &str, specifier: &str) -> Resolution {
     let top = module.split('.').next().unwrap_or("");
     if top.is_empty() {
         return Resolution::Unresolved(format!("empty Python import specifier {specifier:?}"));
@@ -161,40 +205,7 @@ fn resolve_one(
     if is_stdlib_module(top) {
         return Resolution::Builtin;
     }
-    if let Some(names) = names {
-        let package = module.replace('.', "/");
-        let roots = module_index.roots.iter().chain(&fallback_index.roots);
-        let mut children: Vec<_> = names
-            .split(',')
-            .filter_map(|name| {
-                roots.clone().find_map(|root| {
-                    let dir = if root.is_empty() {
-                        package.clone()
-                    } else {
-                        format!("{root}/{package}")
-                    };
-                    find_child_module(py_files, &dir, name)
-                })
-            })
-            .collect();
-        if !children.is_empty() {
-            children.retain(|target| target != importer);
-            return if children.is_empty() {
-                Resolution::Builtin
-            } else {
-                Resolution::Resolved(children)
-            };
-        }
-    }
     Resolution::External(normalize_pep503(top))
-}
-
-fn package_target<'a>(py_files: &HashSet<String>, target: &'a str) -> Option<(&'a str, String)> {
-    let dir = target
-        .strip_suffix("/__init__.py")
-        .or_else(|| target.strip_suffix(".py"))?;
-    let init = init_path_for(dir);
-    py_files.contains(&init).then_some((dir, init))
 }
 
 fn resolve_relative(
