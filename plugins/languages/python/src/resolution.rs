@@ -142,50 +142,19 @@ fn resolve_one(
         return resolve_relative(py_files, importer, module, names);
     }
     if let Some(names) = names {
-        let module_path = module.replace('.', "/");
-        let directories: Vec<_> = module_index
-            .roots
-            .iter()
-            .chain(&fallback_index.roots)
-            .map(|root| {
-                if root.is_empty() {
-                    module_path.clone()
-                } else {
-                    format!("{root}/{module_path}")
-                }
-            })
-            .collect();
-        for directory in &directories {
-            let init = init_path_for(directory);
-            if py_files.contains(&init) {
-                let resolution = resolve_target(init, importer);
-                return add_child_targets(py_files, importer, resolution, directory, names);
-            }
-            let file = format!("{directory}.py");
-            if py_files.contains(&file) {
-                return resolve_target(file, importer);
-            }
-        }
-        let top = module.split('.').next().unwrap_or("");
-        if !top.is_empty() && !is_stdlib_module(top) {
-            let mut children: Vec<_> = names
-                .split(',')
-                .filter_map(|name| {
-                    directories
-                        .iter()
-                        .find_map(|dir| find_child_module(py_files, dir, name))
-                })
-                .collect();
-            if !children.is_empty() {
-                children.retain(|target| target != importer);
-                return if children.is_empty() {
-                    Resolution::Builtin
-                } else {
-                    Resolution::Resolved(children)
-                };
-            }
-        }
-        return classify_external(module, specifier);
+        return resolve_absolute_from(
+            py_files,
+            module_index
+                .roots
+                .iter()
+                .chain(&fallback_index.roots)
+                .cloned()
+                .collect(),
+            importer,
+            module,
+            names,
+            classify_external(module, specifier),
+        );
     }
     if let Some(target) = module_index
         .modules
@@ -195,6 +164,75 @@ fn resolve_one(
         return resolve_target(target.clone(), importer);
     }
     classify_external(module, specifier)
+}
+
+fn resolve_absolute_from(
+    py_files: &HashSet<String>,
+    mut directories: Vec<String>,
+    importer: &str,
+    module: &str,
+    names: &str,
+    fallback: Resolution,
+) -> Resolution {
+    let mut segments = module.split('.').peekable();
+    while let Some(segment) = segments.next() {
+        for directory in &mut directories {
+            if !directory.is_empty() {
+                directory.push('/');
+            }
+            directory.push_str(segment);
+        }
+        let last = segments.peek().is_none();
+        if let Some((index, path, is_package)) =
+            directories
+                .iter()
+                .enumerate()
+                .find_map(|(index, directory)| {
+                    let init = init_path_for(directory);
+                    if py_files.contains(&init) {
+                        return Some((index, init, true));
+                    }
+                    let file = format!("{directory}.py");
+                    py_files.contains(&file).then_some((index, file, false))
+                })
+        {
+            if last {
+                let resolution = resolve_target(path, importer);
+                return if is_package {
+                    add_child_targets(py_files, importer, resolution, &directories[index], names)
+                } else {
+                    resolution
+                };
+            }
+            if !is_package {
+                return fallback;
+            }
+            directories.swap(0, index);
+            directories.truncate(1);
+        }
+    }
+    if !matches!(fallback, Resolution::External(_)) {
+        return fallback;
+    }
+    let mut children: Vec<_> = names
+        .split(',')
+        .flat_map(|name| {
+            directories
+                .iter()
+                .filter_map(move |directory| find_child_module(py_files, directory, name))
+        })
+        .collect();
+    if children.is_empty() {
+        return fallback;
+    }
+    children.sort_unstable();
+    children.dedup();
+    children.retain(|target| target != importer);
+    if children.is_empty() {
+        Resolution::Builtin
+    } else {
+        Resolution::Resolved(children)
+    }
 }
 
 fn classify_external(module: &str, specifier: &str) -> Resolution {
