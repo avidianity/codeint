@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::finding_anchor::{
-    AnchorMatch, FindingAnchor, match_anchors, match_anchors_with_aliases,
+    AnchorMatch, CloneLineAnchor, FindingAnchor, clone_line_renames, match_anchors,
+    match_anchors_with_aliases,
 };
 use crate::repo_state::{
     DEPENDENCY_METRIC_KEYS, LoadedForUpdate, MetricVersionMismatch, RepoStateFile,
@@ -27,6 +28,38 @@ pub struct BaselineEntry {
     pub metric_version: u32,
     #[serde(default)]
     pub findings: Vec<FindingAnchor>,
+}
+
+impl BaselineEntry {
+    pub fn upgrade_clone_line_anchors(&mut self, measured: &[FindingAnchor]) {
+        let by_id: BTreeMap<_, _> = measured
+            .iter()
+            .map(|finding| (finding.id.as_str(), &finding.clone_lines))
+            .collect();
+        for finding in &mut self.findings {
+            if finding.clone_lines.is_empty()
+                && let Some(lines) = by_id.get(finding.id.as_str())
+            {
+                finding.clone_lines.clone_from(lines);
+            }
+        }
+    }
+
+    pub fn covered_clone_lines(
+        &self,
+        renames: &BTreeMap<String, String>,
+    ) -> BTreeSet<CloneLineAnchor> {
+        let renames = clone_line_renames(renames);
+        self.findings
+            .iter()
+            .flat_map(|finding| {
+                finding
+                    .clone_lines
+                    .iter()
+                    .map(|line| line.with_rename(&renames))
+            })
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -339,6 +372,9 @@ fn next_entry(
 ) -> BaselineEntry {
     let stored: &[FindingAnchor] = previous.map_or(&[], |entry| entry.findings.as_slice());
     let version_changed = previous.is_some_and(|entry| entry.metric_version != item.metric_version);
+    if item.metric == "duplication" && !accept_current && !version_changed {
+        return update_duplication(stored, item, summary);
+    }
     let matched = match_anchors(stored, &item.findings);
     let matched_count = matched.matched_pairs.len();
     let unmatched_current = item.findings.len() - matched_count;
@@ -357,6 +393,71 @@ fn next_entry(
     };
     findings.sort();
     summary.removed += unmatched_stored;
+    BaselineEntry {
+        metric_version: item.metric_version,
+        findings,
+    }
+}
+
+fn update_duplication(
+    stored: &[FindingAnchor],
+    item: &MeasuredBaselineMetric,
+    summary: &mut BaselineUpdateSummary,
+) -> BaselineEntry {
+    let current_lines: BTreeSet<_> = item
+        .findings
+        .iter()
+        .flat_map(|finding| finding.clone_lines.iter().copied())
+        .collect();
+    let legacy: Vec<_> = stored
+        .iter()
+        .filter(|finding| finding.clone_lines.is_empty())
+        .cloned()
+        .collect();
+    let matched = match_anchors(&legacy, &item.findings);
+    let mut findings: Vec<_> = matched
+        .matched_pairs
+        .iter()
+        .map(|&(previous, current)| {
+            let mut finding = item.findings[current].clone();
+            if legacy[previous].id != finding.id {
+                finding.clone_lines.clear();
+            }
+            finding
+        })
+        .collect();
+    findings.extend(
+        stored
+            .iter()
+            .filter(|finding| !finding.clone_lines.is_empty())
+            .filter_map(|finding| {
+                let mut finding = finding.clone();
+                finding
+                    .clone_lines
+                    .retain(|line| current_lines.contains(line));
+                (!finding.clone_lines.is_empty()).then_some(finding)
+            }),
+    );
+    let covered: BTreeSet<_> = findings
+        .iter()
+        .flat_map(|finding| &finding.clone_lines)
+        .collect();
+    let matched_current = matched.matched_candidates(item.findings.len());
+    summary.skipped_new += item
+        .findings
+        .iter()
+        .zip(matched_current)
+        .filter(|(finding, legacy_match)| {
+            !legacy_match
+                && (finding.clone_lines.is_empty()
+                    || finding
+                        .clone_lines
+                        .iter()
+                        .any(|line| !covered.contains(line)))
+        })
+        .count();
+    summary.removed += stored.len().saturating_sub(findings.len());
+    findings.sort();
     BaselineEntry {
         metric_version: item.metric_version,
         findings,

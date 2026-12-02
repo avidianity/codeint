@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashSet};
 
-use codeint_config::{BASELINE_PATH, Baseline, FindingAnchor};
+use codeint_config::{BASELINE_PATH, Baseline, FindingAnchor, match_anchors_with_aliases};
 use codeint_metrics::{FindingContext, FindingId};
 use codeint_model::SourceSet;
 use serde::{Deserialize, Serialize};
@@ -72,13 +72,83 @@ pub(crate) struct BaselineScope<'a> {
 }
 
 impl BaselineScope<'_> {
-    fn hidden_mask<R: Identified>(&self, metric: &str, rows: &[R]) -> Option<(Vec<bool>, usize)> {
-        let anchors: Vec<FindingAnchor> = rows.iter().map(Identified::anchor).collect();
-        let matched = self
-            .baseline
-            .match_findings(self.source_set, metric, &anchors);
-        let hidden_count = matched.matched_pairs.len();
-        (hidden_count > 0).then(|| (matched.matched_candidates(rows.len()), hidden_count))
+    fn coverage<R: Identified + BaselineWeight>(
+        &self,
+        metric: &str,
+        rows: &[R],
+        aliases: &[Option<FindingAnchor>],
+        renames: &BTreeMap<String, String>,
+    ) -> Option<(Vec<bool>, f64)> {
+        let anchors: Vec<_> = rows.iter().map(Identified::anchor).collect();
+        if metric == "duplication"
+            && let Some(coverage) = self.clone_coverage(&anchors, aliases, renames)
+        {
+            return Some(coverage);
+        }
+        let matched = self.baseline.match_findings_with_aliases(
+            self.source_set,
+            metric,
+            &anchors,
+            aliases,
+            renames,
+        );
+        if matched.matched_pairs.is_empty() {
+            return None;
+        }
+        let is_hidden = matched.matched_candidates(rows.len());
+        let retained_share = retained_share_from_mask(rows, &is_hidden);
+        Some((is_hidden, retained_share))
+    }
+
+    fn clone_coverage(
+        &self,
+        anchors: &[FindingAnchor],
+        aliases: &[Option<FindingAnchor>],
+        renames: &BTreeMap<String, String>,
+    ) -> Option<(Vec<bool>, f64)> {
+        let entry = self.baseline.entry(self.source_set, "duplication")?;
+        let mut covered = entry.covered_clone_lines(renames);
+        if covered.is_empty() {
+            return None;
+        }
+        let legacy: Vec<_> = entry
+            .findings
+            .iter()
+            .filter(|anchor| anchor.clone_lines.is_empty())
+            .cloned()
+            .collect();
+        let legacy_matched = match_anchors_with_aliases(&legacy, anchors, aliases, renames)
+            .matched_candidates(anchors.len());
+        covered.extend(
+            anchors
+                .iter()
+                .zip(&legacy_matched)
+                .filter(|(_, matched)| **matched)
+                .flat_map(|(anchor, _)| anchor.clone_lines.iter().copied()),
+        );
+        let measured: HashSet<_> = anchors
+            .iter()
+            .flat_map(|anchor| anchor.clone_lines.iter().copied())
+            .collect();
+        let uncovered = measured
+            .iter()
+            .filter(|line| !covered.contains(line))
+            .count();
+        let is_hidden: Vec<_> = anchors
+            .iter()
+            .zip(legacy_matched)
+            .map(|(anchor, legacy_match)| {
+                legacy_match
+                    || (!anchor.clone_lines.is_empty()
+                        && anchor.clone_lines.iter().all(|line| covered.contains(line)))
+            })
+            .collect();
+        let retained_share = if measured.is_empty() {
+            1.0
+        } else {
+            uncovered as f64 / measured.len() as f64
+        };
+        Some((is_hidden, retained_share))
     }
 
     pub(crate) fn split<R: Identified + BaselineWeight>(
@@ -86,26 +156,22 @@ impl BaselineScope<'_> {
         metric: &str,
         rows: Vec<R>,
     ) -> (Vec<R>, Baselined, HashSet<String>) {
-        let Some((is_hidden, hidden_count)) = self.hidden_mask(metric, &rows) else {
+        let Some((is_hidden, retained_share)) = self.coverage(metric, &rows, &[], &BTreeMap::new())
+        else {
             return (rows, Baselined::default(), HashSet::new());
         };
-        let mut hidden = Vec::with_capacity(hidden_count);
-        let mut visible = Vec::with_capacity(rows.len() - hidden_count);
+        let hidden_count = is_hidden.iter().filter(|&&hide| hide).count();
+        let mut visible = Vec::with_capacity(rows.len().saturating_sub(hidden_count));
         let mut hidden_ids = HashSet::with_capacity(hidden_count);
         for (row, hide) in rows.into_iter().zip(is_hidden) {
             if hide {
                 hidden_ids.insert(row.id().to_owned());
-                hidden.push(row);
             } else {
                 visible.push(row);
             }
         }
-        let retained_share = retained_weight_share(
-            &visible.iter().collect::<Vec<_>>(),
-            &hidden.iter().collect::<Vec<_>>(),
-        );
         let baselined = Baselined {
-            hidden: hidden.len(),
+            hidden: hidden_count,
             retained_share: Some(retained_share),
         };
         (visible, baselined, hidden_ids)
@@ -116,8 +182,7 @@ impl BaselineScope<'_> {
         metric: &str,
         rows: &[R],
     ) -> Option<f64> {
-        let (is_hidden, _) = self.hidden_mask(metric, rows)?;
-        Some(retained_share_from_mask(rows, &is_hidden))
+        self.retained_share_with_renames(metric, rows, &[], &BTreeMap::new())
     }
 
     pub(crate) fn retained_share_with_renames<R: Identified + BaselineWeight>(
@@ -127,20 +192,8 @@ impl BaselineScope<'_> {
         aliases: &[Option<FindingAnchor>],
         renames: &BTreeMap<String, String>,
     ) -> Option<f64> {
-        let anchors: Vec<FindingAnchor> = rows.iter().map(Identified::anchor).collect();
-        let matched = self.baseline.match_findings_with_aliases(
-            self.source_set,
-            metric,
-            &anchors,
-            aliases,
-            renames,
-        );
-        let hidden_count = matched.matched_pairs.len();
-        if hidden_count == 0 {
-            return None;
-        }
-        let is_hidden = matched.matched_candidates(rows.len());
-        Some(retained_share_from_mask(rows, &is_hidden))
+        self.coverage(metric, rows, aliases, renames)
+            .map(|(_, share)| share)
     }
 }
 

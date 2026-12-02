@@ -1,0 +1,20 @@
+export function first(item: Record<string, number>) {
+  let total = 0;
+  if (item.x === 0) { total = total * 2 + item.y; } else { total += item.z; }
+  if (item.x === 0) { total = total * 2 + item.y; } else { total += item.z; }
+  for (const n of [item.x, item.y, item.z]) total += n;
+  total += Math.sign(item.x) * (item.y - item.z);
+  total *= item.x > 0 ? item.y : item.z;
+  for (const n of [item.x, item.y, item.z]) total += n;
+  if (item.x === 0) { total = total * 2 + item.y; } else { total += item.z; }
+  total += Math.sign(item.x) * (item.y - item.z);
+  for (const n of [item.x, item.y, item.z]) total += n;
+  total *= item.x > 0 ? item.y : item.z;
+  switch (item.x) { case 3: total += item.y; break; default: total -= item.z; }
+  total *= item.x > 0 ? item.y : item.z;
+  total += Math.sign(item.x) * (item.y - item.z);
+  if (item.x === 0) { total = total * 2 + item.y; } else { total += item.z; }
+  total *= item.x > 0 ? item.y : item.z;
+  total += Math.sign(item.x) * (item.y - item.z);
+  return total;
+}

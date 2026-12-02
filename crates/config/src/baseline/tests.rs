@@ -148,6 +148,7 @@ fn parse_supports_schema_v1_and_v2_and_rejects_unknown_schema_and_zero_metric_ve
             before: Some("b1".to_owned()),
             after: None,
             line: Some(2),
+            clone_lines: Vec::new(),
         }]
     );
 }

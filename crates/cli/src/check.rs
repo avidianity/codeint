@@ -50,6 +50,7 @@ pub(crate) fn built_in_languages() -> Vec<LanguageSchema> {
         .collect()
 }
 
+#[derive(Default)]
 pub(crate) struct LoadedPlugins {
     external_languages: Vec<(String, WasmLanguagePlugin)>,
     external_metrics: Vec<(String, WasmMetricPlugin)>,

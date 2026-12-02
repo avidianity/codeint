@@ -1,0 +1,17 @@
+export const third = {
+  currency: 'USD',
+  region: 'north',
+  notes: ['manual', 'reviewed'],
+  offset: null,
+  retries: 2,
+  enabled: true,
+  aliases: new Set(['short', 'long']),
+  limit: 300,
+  window: { starts: 12, ends: 42 },
+  owner: { active: false },
+  account: { kind: 'sample' },
+  count: 91,
+  empty: [],
+  route: '/test',
+  threshold: 0.25,
+};

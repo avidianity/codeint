@@ -1100,6 +1100,12 @@ When `.codeint/baseline.json` exists, `codeint check` (including `--package` run
 `codeint check --ignore-baseline` ignores `.codeint/baseline.json`: it shows every Finding, evaluates Budgets on every Finding, and skips the Metric version check.
 
 When `.codeint/baseline.json` exists, `codeint diff` also compares each head Budget with the non-baselined ratio.
+New Duplication Baseline entries store hashed clone line occurrences.
+An unchanged occurrence stays covered when a Clone group loses a member or overlapping spans combine.
+The Duplication Budget counts only uncovered clone lines, and the report hides groups whose lines are all covered.
+Older entries still match by Clone group.
+Run `codeint baseline update` on the existing Baseline before editing clone spans to record anchors for unchanged Clone group IDs.
+This upgrade keeps the same Metric version and adds no Finding IDs for Duplication.
 Zero Budgets written by `codeint init --adopt` therefore pass on clean pull requests and fail on any new Finding.
 When a Baseline Metric version differs from the current Metric version, `codeint diff` stops with exit code 2 and names `codeint baseline update`.
 Base-versus-head Finding classification, Regressions, per-file checks, new-file Budgets, and Ratchet enforcement stay unchanged.
@@ -1115,7 +1121,9 @@ Base-versus-head Finding classification, Regressions, per-file checks, new-file 
 | ------ | ------- |
 | `-h, --help` | Print the help of `codeint state` |
 
-`codeint state check <BASE_REF> [PATH]` compares each revision's configured Ratchet file (`.codeint/ratchet.json` by default, or `ratchet.path` from that revision's configuration file) and `.codeint/baseline.json` in the working tree, or at `--head <REF>`, against the merge-base of `<BASE_REF>` without parsing source files or loading Plugins.
+`codeint state check <BASE_REF> [PATH]` compares each revision's configured Ratchet file (`.codeint/ratchet.json` by default, or `ratchet.path` from that revision's configuration file) and `.codeint/baseline.json` in the working tree, or at `--head <REF>`, against the merge-base of `<BASE_REF>`.
+It reads state files without parsing source files, except when verifying a legacy Duplication Baseline upgrade.
+For the upgrade, it measures the base commit with built-in Language plugins to check that new anchors cover existing clone lines.
 Repository-contained file and directory symlinks resolve consistently across Git commits and the working tree, while escaping or broken symlinks fail with exit code 2.
 It passes with exit code 0 when state files are adopted for the first time, unchanged, tightened, upgraded across a Metric version change, or when `.codeint/baseline.json` is deleted.
 It fails with exit code 1 when `.codeint/ratchet.json` is deleted, a recorded Ratchet entry is removed, a Ratchet ceiling is raised at the same Metric version, or `.codeint/baseline.json` adds unmatched Findings at the same Metric version.
