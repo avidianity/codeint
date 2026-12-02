@@ -1,7 +1,12 @@
 import ast
+import io
 import json
 import os
 import sys
+import tokenize
+from itertools import dropwhile, takewhile
+
+NON_ASCII_TO_PLACEHOLDER = bytes(range(128)) + b"?" * 128
 
 FUNCTION_NODES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 SINGLE_DECISIONS = (
@@ -65,43 +70,93 @@ def is_type_checking_guard(node):
     return named or attribute
 
 
-def from_import_names(node):
+def import_source_lines(source):
+    physical_lines = source.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    lines = io.BytesIO(physical_lines)
+    first = lines.readline()
+    bom = b"\xef\xbb\xbf" if first.startswith(b"\xef\xbb\xbf") else b""
+    header = first[len(bom):] + lines.readline()
+    encoding_header = bom + header.translate(NON_ASCII_TO_PLACEHOLDER)
+    encoding, _ = tokenize.detect_encoding(io.BytesIO(encoding_header).readline)
+    decoded = source.decode(encoding)
+    if decoded.isascii():
+        return None
+    return decoded.encode().splitlines()
+
+
+def source_spelling(node, lines, *, stop, after=None):
+    if lines is None:
+        return None
+    segment = lines[node.lineno - 1 : node.end_lineno]
+    segment[-1] = segment[-1][:node.end_col_offset]
+    segment[0] = segment[0][node.col_offset:]
+    source = b"\n".join(segment)
+    if source.isascii():
+        return None
+    tokens = tokenize.generate_tokens(io.StringIO(source.decode()).readline)
+    parts = (
+        token.string
+        for token in tokens
+        if token.type in (tokenize.NAME, tokenize.OP)
+        or (token.type == tokenize.ERRORTOKEN and not token.string.isspace())
+    )
+    if after is not None:
+        parts = dropwhile(lambda part: part != after, parts)
+        next(parts, None)
+    return "".join(takewhile(lambda part: part != stop, parts))
+
+
+def imported_name(alias, lines):
+    return source_spelling(alias, lines, stop="as") or alias.name
+
+
+def record_from_import(node, lines, found, grouped):
     dots = "." * node.level
-    if node.level == 0 and node.module == "__future__":
-        return []
-    if node.module:
-        return [dots + node.module]
-    return [dots if alias.name == "*" else dots + alias.name for alias in node.names]
+    if node.module is None:
+        found.update(
+            dots if alias.name == "*" else dots + imported_name(alias, lines)
+            for alias in node.names
+        )
+        return
+    module = source_spelling(node, lines, stop="import", after="from") or dots + node.module
+    if module == "__future__":
+        return
+    if node.names[0].name == "*":
+        found.add(module)
+    else:
+        grouped.setdefault(module, set()).update(imported_name(alias, lines) for alias in node.names)
 
 
-def import_names(node):
-    if isinstance(node, ast.Import):
-        return [alias.name for alias in node.names]
-    if isinstance(node, ast.ImportFrom):
-        return from_import_names(node)
-    return []
-
-
-def imports(tree):
+def imports(tree, lines):
     found = set()
+    grouped = {}
     pending = [tree]
     while pending:
         node = pending.pop()
         if isinstance(node, ast.If) and is_type_checking_guard(node):
             pending.extend(node.orelse)
             continue
-        found.update(import_names(node))
+        if isinstance(node, ast.Import):
+            found.update(imported_name(alias, lines) for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            record_from_import(node, lines, found, grouped)
         pending.extend(ast.iter_child_nodes(node))
+    found.difference_update(grouped)
+    found.update(
+        f"from {module} import {','.join(sorted(names))}" for module, names in grouped.items()
+    )
     return sorted(found)
 
 
 def describe(path):
     try:
         with open(path, "rb") as handle:
-            tree = ast.parse(handle.read(), filename=path)
-    except (SyntaxError, ValueError) as error:
+            source = handle.read()
+        tree = ast.parse(source, filename=path)
+        import_specifiers = imports(tree, import_source_lines(source))
+    except (SyntaxError, ValueError, tokenize.TokenError) as error:
         return {"path": path, "error": str(error)}
-    return {"path": path, "functions": functions(tree), "imports": imports(tree)}
+    return {"path": path, "functions": functions(tree), "imports": import_specifiers}
 
 
 def main():

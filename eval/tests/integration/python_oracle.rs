@@ -49,7 +49,7 @@ fn the_python_oracle_reports_functions_decision_points_imports_and_syntax_errors
     assert_eq!(records.len(), 2, "{records:?}");
     assert_eq!(
         records[0],
-        json!({"path": "calc.py", "functions": [[5, 8, 2]], "imports": ["a", "os"]})
+        json!({"path": "calc.py", "functions": [[5, 8, 2]], "imports": ["from a import b", "os"]})
     );
     assert_eq!(records[1]["path"], "broken.py");
     assert!(
@@ -90,6 +90,41 @@ fn assert_oracle_record(file_name: &str, bytes: &[u8], expected: Value) {
     let records = run_oracle_on(checkout.path(), &[file_name]);
 
     assert_eq!(records, vec![expected]);
+}
+
+#[test]
+fn the_python_oracle_preserves_names_in_a_from_import() {
+    assert_oracle_record(
+        "counts.py",
+        include_bytes!("../fixtures/python/grouped_from_imports.py"),
+        json!({"path": "counts.py", "functions": [[3, 6, 1]], "imports": [
+            ".sibling", "another", "from .pkg import Alpha,Zeta", "from K import B",
+            "from collections import Counter,defaultdict", "from names import K", "from K import A", "K.sub"
+        ]}),
+    );
+}
+
+#[test]
+fn the_python_oracle_only_reads_encoding_declarations_on_the_first_two_physical_lines() {
+    let source = include_str!("../fixtures/python/late_coding_cookie.py").replace('\n', "\r");
+    assert_oracle_record(
+        "cr.py",
+        source.as_bytes(),
+        json!({"path": "cr.py", "functions": [], "imports": ["from names import K"]}),
+    );
+}
+
+#[test]
+fn the_python_oracle_reads_a_non_utf8_comment_on_the_encoding_declaration() {
+    let source: Vec<u8> = include_str!("../fixtures/python/latin1_import.py")
+        .chars()
+        .map(|character| u8::try_from(character).expect("Latin-1 character"))
+        .collect();
+    assert_oracle_record(
+        "latin_import.py",
+        &source,
+        json!({"path": "latin_import.py", "functions": [], "imports": ["from names import café"]}),
+    );
 }
 
 #[test]
