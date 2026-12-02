@@ -72,6 +72,45 @@ fn diff_main_json(dir: &Path, cache: &Path, expected_code: i32) -> Value {
 }
 
 #[test]
+fn python_from_namespace_imports_reach_local_children_without_external_findings() {
+    let repo = init_git_repo(&[
+        ("codeint.yaml", "entry_points:\n  - main.py\n"),
+        ("pyproject.toml", "[project]\nname = 'demo-app'\n"),
+        (
+            "main.py",
+            "from demo import (worker as job, extra)\nfrom requests import Session\nprint(job.value + extra.value)\n",
+        ),
+        ("demo/worker.py", "value = 42\n"),
+        ("src/demo/extra.py", "value = 0\n"),
+        ("demo/unused.py", "value = 1\n"),
+    ]);
+
+    for target in ["demo/worker.py", "src/demo/extra.py"] {
+        let trace = run_json(
+            repo.path(),
+            None,
+            &["trace", "main.py", target, "--format", "json"],
+            0,
+        );
+        assert_eq!(trace["paths"], json!([["main.py", target]]), "{target}");
+    }
+
+    let report = run_json(
+        repo.path(),
+        None,
+        &["check", "--all", "--format", "json"],
+        0,
+    );
+    assert_eq!(
+        orphan_finding_paths(production_orphans(&report)),
+        ["demo/unused.py"]
+    );
+    let unlisted = &report["dependencies"]["unlisted_dependencies"]["findings"];
+    assert_eq!(unlisted.as_array().unwrap().len(), 1);
+    assert_eq!(unlisted[0]["dependency"], "requests");
+}
+
+#[test]
 fn ts_check_reports_orphan_files_across_toon_json_sarif_and_markdown_excluding_generated_and_vendored()
  {
     let repo = init_git_repo(&[

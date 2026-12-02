@@ -138,17 +138,13 @@ fn resolve_one(
     if module.starts_with('.') {
         return resolve_relative(py_files, importer, module, names);
     }
-    if let Some(target) = module_map.get(module).or_else(|| fallback_map.get(module)) {
+    let module_target = |name: &str| module_map.get(name).or_else(|| fallback_map.get(name));
+    if let Some(target) = module_target(module) {
         if let Some(names) = names
-            && let Some(package) = target
-                .strip_suffix("/__init__.py")
-                .or_else(|| target.strip_suffix(".py"))
+            && let Some((package, package_init)) = package_target(py_files, target)
         {
-            let package_init = init_path_for(package);
-            if py_files.contains(&package_init) {
-                let resolution = resolve_target(package_init, importer);
-                return add_child_targets(py_files, importer, resolution, package, names);
-            }
+            let resolution = resolve_target(package_init, importer);
+            return add_child_targets(py_files, importer, resolution, package, names);
         }
         return resolve_target(target.clone(), importer);
     }
@@ -159,7 +155,32 @@ fn resolve_one(
     if is_stdlib_module(top) {
         return Resolution::Builtin;
     }
+    if let Some(names) = names {
+        let mut children: Vec<_> = names
+            .split(',')
+            .filter_map(|name| module_target(&format!("{module}.{name}")))
+            .map(|target| {
+                package_target(py_files, target).map_or_else(|| target.clone(), |(_, init)| init)
+            })
+            .collect();
+        match children.as_slice() {
+            [] => {}
+            [target] => return resolve_target(target.clone(), importer),
+            _ => {
+                children.retain(|target| target != importer);
+                return Resolution::Resolved(children);
+            }
+        }
+    }
     Resolution::External(normalize_pep503(top))
+}
+
+fn package_target<'a>(py_files: &HashSet<String>, target: &'a str) -> Option<(&'a str, String)> {
+    let dir = target
+        .strip_suffix("/__init__.py")
+        .or_else(|| target.strip_suffix(".py"))?;
+    let init = init_path_for(dir);
+    py_files.contains(&init).then_some((dir, init))
 }
 
 fn resolve_relative(
