@@ -94,6 +94,7 @@ mod baseline_listing;
 mod baseline_rows;
 mod check_run;
 mod churn;
+mod clone_line_anchors;
 mod config;
 mod coupling;
 mod dependencies;

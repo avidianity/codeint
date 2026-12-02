@@ -26,6 +26,13 @@ docs/verification/verify.sh doctor "$RUN_DIR"
 | `corrupt_refused` | `.codeint/baseline.json` holds invalid JSON, then `codeint baseline update` | `2` | Standard error reports invalid Baseline JSON |
 | `corrupt_reset` | `codeint baseline update --reset --format json` on the corrupt file | `0` | JSON reports `replaced_invalid: true`; `.codeint/baseline.json` is valid JSON again |
 
+## Duplication
+
+Run `cargo test --locked -p codeint --test integration baseline::duplication_baseline`.
+The tests use temporary Git repositories with an exact-clone zero Budget and three files with overlapping duplicate spans.
+They verify that replacing one file reduces measured clone lines from 56 to 40, keeps the surviving spans covered, and allows a normal Baseline update.
+They also verify that copying a clone into a new file fails the Budget and that `codeint state check` rejects added coverage.
+
 ## Drive and Assert
 
 ```sh
