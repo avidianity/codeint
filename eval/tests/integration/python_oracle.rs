@@ -98,8 +98,19 @@ fn the_python_oracle_preserves_names_in_a_from_import() {
         "counts.py",
         include_bytes!("../fixtures/python/grouped_from_imports.py"),
         json!({"path": "counts.py", "functions": [[3, 6, 1]], "imports": [
-            ".sibling", "another", "from .pkg import Alpha,Zeta", "from collections import Counter,defaultdict", "from names import K"
+            ".sibling", "another", "from .pkg import Alpha,Zeta", "from K import B",
+            "from collections import Counter,defaultdict", "from names import K", "from K import A", "K.sub"
         ]}),
+    );
+}
+
+#[test]
+fn the_python_oracle_only_reads_encoding_declarations_on_the_first_two_physical_lines() {
+    let source = include_str!("../fixtures/python/late_coding_cookie.py").replace('\n', "\r");
+    assert_oracle_record(
+        "cr.py",
+        source.as_bytes(),
+        json!({"path": "cr.py", "functions": [], "imports": ["from names import K"]}),
     );
 }
 

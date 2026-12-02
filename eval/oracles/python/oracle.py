@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tokenize
+from itertools import islice, takewhile
 
 FUNCTION_NODES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 SINGLE_DECISIONS = (
@@ -68,32 +69,48 @@ def is_type_checking_guard(node):
 
 
 def import_source_lines(source):
+    physical_lines = source.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    encoding, _ = tokenize.detect_encoding(io.BytesIO(physical_lines).readline)
+    decoded = source.decode(encoding)
+    if decoded.isascii():
+        return None
+    return decoded.encode().splitlines()
+
+
+def source_spelling(node, lines, *, stop, skip=0):
+    if lines is None:
+        return None
+    segment = lines[node.lineno - 1 : node.end_lineno]
+    segment[-1] = segment[-1][:node.end_col_offset]
+    segment[0] = segment[0][node.col_offset:]
+    source = b"\n".join(segment)
     if source.isascii():
         return None
-    try:
-        encoding, _ = tokenize.detect_encoding(io.BytesIO(source).readline)
-        return source.decode(encoding).encode().splitlines()
-    except (SyntaxError, UnicodeError):
-        return None
+    tokens = tokenize.generate_tokens(io.StringIO(source.decode()).readline)
+    parts = (
+        token.string
+        for token in tokens
+        if token.type in (tokenize.NAME, tokenize.OP)
+        or (token.type == tokenize.ERRORTOKEN and not token.string.isspace())
+    )
+    return "".join(takewhile(lambda part: part != stop, islice(parts, skip, None)))
 
 
 def imported_name(alias, lines):
-    if lines is None:
-        return alias.name
-    end = alias.end_col_offset if alias.end_lineno == alias.lineno else None
-    segment = lines[alias.lineno - 1][alias.col_offset:end]
-    return segment.split(b"\\", 1)[0].split()[0].decode()
+    return source_spelling(alias, lines, stop="as") or alias.name
 
 
 def record_from_import(node, lines, found, grouped):
     dots = "." * node.level
-    if node.level == 0 and node.module == "__future__":
-        return
     if node.module is None:
-        found.update(dots if alias.name == "*" else dots + imported_name(alias, lines)
-                     for alias in node.names)
+        found.update(
+            dots if alias.name == "*" else dots + imported_name(alias, lines)
+            for alias in node.names
+        )
         return
-    module = dots + node.module
+    module = source_spelling(node, lines, stop="import", skip=1) or dots + node.module
+    if module == "__future__":
+        return
     if node.names[0].name == "*":
         found.add(module)
     else:
@@ -110,7 +127,7 @@ def imports(tree, lines):
             pending.extend(node.orelse)
             continue
         if isinstance(node, ast.Import):
-            found.update(alias.name for alias in node.names)
+            found.update(imported_name(alias, lines) for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
             record_from_import(node, lines, found, grouped)
         pending.extend(ast.iter_child_nodes(node))
@@ -126,9 +143,10 @@ def describe(path):
         with open(path, "rb") as handle:
             source = handle.read()
         tree = ast.parse(source, filename=path)
-    except (SyntaxError, ValueError) as error:
+        import_specifiers = imports(tree, import_source_lines(source))
+    except (SyntaxError, ValueError, tokenize.TokenError) as error:
         return {"path": path, "error": str(error)}
-    return {"path": path, "functions": functions(tree), "imports": imports(tree, import_source_lines(source))}
+    return {"path": path, "functions": functions(tree), "imports": import_specifiers}
 
 
 def main():
