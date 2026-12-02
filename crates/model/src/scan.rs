@@ -377,7 +377,7 @@ impl CoreReferenceRanges {
         if let Some((low, high)) = self.import_cycles {
             ranges.push(ReferenceRange {
                 metric: "import_cycles".to_owned(),
-                metric_version: 2,
+                metric_version: 3,
                 low,
                 high,
                 source: source.to_owned(),

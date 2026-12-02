@@ -180,7 +180,7 @@ fn ratchet_update_creates_tightens_refuses_regression_resets_and_refreshes_versi
     );
     assert_eq!(
         created["dependencies"]["unused_dependencies"]["metric_version"],
-        1
+        2
     );
 
     let (_, _) = run_codeint_text(repo.path(), &["check", "--format", "json"], 0);

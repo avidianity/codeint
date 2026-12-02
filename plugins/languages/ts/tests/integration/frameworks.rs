@@ -117,7 +117,8 @@ fn react_profile_detects_app_conventions_excludes_peer_only_libraries_and_sets_a
         let expected = match range.metric.as_str() {
             "verbosity" => 4,
             "duplication" => 3,
-            "erosion" | "cognitive_complexity" | "import_cycles" => 2,
+            "erosion" | "cognitive_complexity" => 2,
+            "import_cycles" => 3,
             _ => 1,
         };
         range.metric_version == expected

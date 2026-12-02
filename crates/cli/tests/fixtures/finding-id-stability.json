@@ -124,6 +124,19 @@
         "packages/lib/src/index.d.ts": "export declare function greet(name: string): string;\n",
         "packages/lib/src/index.ts": "import { helper } from '@ws/app';\nexport function greet(name: string): string { return helper(name); }\n"
       }
+    },
+    "php_composer_application_scope": {
+      "files": {
+        "a/composer.json": "{\"autoload\": {\"psr-4\": {\"App\\\\\": \"src/\"}}}",
+        "a/src/Dev/Impl.php": "<?php namespace App\\Dev; class Impl {}",
+        "a/src/Missing/Impl.php": "<?php namespace App\\Missing; class Impl {}",
+        "a/src/Run/Impl.php": "<?php namespace App\\Run; class Impl {}",
+        "a/src/Service.php": "<?php namespace App; use App\\Entry; class Service {}",
+        "b/composer.json": "{\"autoload\": {\"psr-4\": {\"App\\\\\": \"src/\"}}, \"require\": {\"app/run\": \"*\"}, \"require-dev\": {\"app/dev\": \"*\"}}",
+        "b/src/Entry.php": "<?php namespace App; use App\\Service; use App\\Run\\Impl; use App\\Dev\\Impl; use App\\Missing\\Impl; class Entry {}",
+        "b/src/Service.php": "<?php namespace App; class Service {}",
+        "codeint.json": "{\"entry_points\": [\"b/src/Entry.php\"], \"boundaries\": {\"zones\": {\"a\": {\"patterns\": [\"a/**\"]}, \"b\": {\"patterns\": [\"b/**\"]}}, \"rules\": [{\"from\": \"b\", \"deny\": [\"a\"]}]}}"
+      }
     }
   }
 }

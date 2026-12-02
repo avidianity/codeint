@@ -220,7 +220,7 @@ fn report_without_findings(files: usize, source_lines: u64) -> String {
          findings: []\n    \
          import_cycles:\n      \
          ratio: 0\n      \
-         metric_version: 2\n      \
+         metric_version: 3\n      \
          reference_range:\n        \
          low: 0\n        \
          high: 0.182\n        \
@@ -1734,7 +1734,7 @@ fn no_import_cycles(modules: usize) -> String {
     format!(
         "import_cycles:\n\
          \x20 ratio: 0\n\
-         \x20 metric_version: 2\n\
+         \x20 metric_version: 3\n\
          \x20 reference_range:\n\
          \x20   low: 0\n\
          \x20   high: 0.182\n\
@@ -1781,7 +1781,7 @@ fn three_files_that_import_each_other_in_a_ring_form_one_import_cycle() {
         concat!(
             "import_cycles:\n",
             "  ratio: 0.75\n",
-            "  metric_version: 2\n",
+            "  metric_version: 3\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
@@ -1829,7 +1829,7 @@ fn a_cycle_through_a_tsconfig_path_alias_is_an_import_cycle() {
         concat!(
             "import_cycles:\n",
             "  ratio: 0.6667\n",
-            "  metric_version: 2\n",
+            "  metric_version: 3\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
@@ -1893,7 +1893,7 @@ fn a_cycle_through_the_exports_of_a_workspace_package_is_an_import_cycle() {
         concat!(
             "import_cycles:\n",
             "  ratio: 0.6667\n",
-            "  metric_version: 2\n",
+            "  metric_version: 3\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
@@ -2038,7 +2038,7 @@ fn a_mixed_import_or_reexport_with_one_value_specifier_closes_an_import_cycle() 
         concat!(
             "import_cycles:\n",
             "  ratio: 1\n",
-            "  metric_version: 2\n",
+            "  metric_version: 3\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
@@ -2083,7 +2083,7 @@ fn each_import_cycle_is_a_finding_and_the_ratio_counts_every_module_in_one() {
         concat!(
             "import_cycles:\n",
             "  ratio: 0.7143\n",
-            "  metric_version: 2\n",
+            "  metric_version: 3\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
@@ -2190,7 +2190,7 @@ fn each_source_set_finds_import_cycles_only_among_its_own_modules() {
         concat!(
             "import_cycles:\n",
             "  ratio: 1\n",
-            "  metric_version: 2\n",
+            "  metric_version: 3\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
@@ -2230,7 +2230,7 @@ fn unresolved_imports_are_counted_and_listed_and_the_import_cycle_is_still_found
         concat!(
             "import_cycles:\n",
             "  ratio: 0.6667\n",
-            "  metric_version: 2\n",
+            "  metric_version: 3\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
@@ -2356,7 +2356,7 @@ fn an_unresolved_import_of_a_test_file_is_reported_in_the_test_source_set_only()
         concat!(
             "import_cycles:\n",
             "  ratio: 0\n",
-            "  metric_version: 2\n",
+            "  metric_version: 3\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
@@ -3389,7 +3389,7 @@ fn format_json_prints_the_report_as_json_with_the_documented_shape() {
       },
       "import_cycles": {
         "ratio": 0.0,
-        "metric_version": 2,
+        "metric_version": 3,
         "reference_range": {
           "low": 0.0,
           "high": 0.182,

@@ -358,16 +358,11 @@ fn report_schema_validates_metric_versions_for_built_ins_dependencies_and_extern
     validate_against_schema(&report_json, &schema);
 
     let prod = &report_json["source_sets"]["production"];
-    for metric in [
-        "erosion",
-        "cognitive_complexity",
-        "import_cycles",
-        "test_gap",
-        "hazards",
-    ] {
+    for metric in ["erosion", "cognitive_complexity", "test_gap", "hazards"] {
         assert_eq!(prod[metric]["metric_version"], 2, "{metric}");
     }
     assert_eq!(prod["duplication"]["metric_version"], 3);
+    assert_eq!(prod["import_cycles"]["metric_version"], 3);
     assert_eq!(prod["verbosity"]["metric_version"], 4);
     assert!(prod["verbosity"].get("clone_lines").is_none());
     assert_eq!(prod["custom_depth"]["metric_version"], 3);
@@ -377,15 +372,15 @@ fn report_schema_validates_metric_versions_for_built_ins_dependencies_and_extern
         "dev_in_production_dependencies",
     ] {
         assert_eq!(
-            report_json["dependencies"][dep_metric]["metric_version"], 1,
+            report_json["dependencies"][dep_metric]["metric_version"], 2,
             "{dep_metric}"
         );
     }
 
     let toon_text = report.render(ReportFormat::Toon).expect("toon");
-    assert!(toon_text.contains("metric_version: 1"));
     assert!(toon_text.contains("metric_version: 2"));
     assert!(toon_text.contains("metric_version: 3"));
+    assert!(toon_text.contains("metric_version: 4"));
 }
 
 #[test]

@@ -297,7 +297,7 @@ source_sets:
         2a57800b29941394,src/sign.ts,4,else-after-return
     import_cycles:
       ratio: 0
-      metric_version: 2
+      metric_version: 3
       reference_range:
         low: 0
         high: 0.182
@@ -412,7 +412,7 @@ source_sets:
     import_cycles:
       base_ratio: 0
       head_ratio: 0
-      metric_version: 2
+      metric_version: 3
       new: []
       resolved: []
       unchanged: 0
@@ -517,7 +517,7 @@ source_sets:
     import_cycles:
       base_ratio: 0
       head_ratio: 0
-      metric_version: 2
+      metric_version: 3
       new: []
       resolved: []
       unchanged: 0
@@ -591,7 +591,7 @@ metric_versions:
   cognitive_complexity: 2
   duplication: 3
   erosion: 2
-  import_cycles: 2
+  import_cycles: 3
   verbosity: 4
 source_sets:
   production[3]{commit,committed_on,files,erosion,cognitive_complexity,duplication,verbosity,import_cycles}:
@@ -621,7 +621,7 @@ metric_versions:
   cognitive_complexity: 2
   duplication: 3
   erosion: 2
-  import_cycles: 2
+  import_cycles: 3
   verbosity: 4
 source_sets:
   production[2]{commit,committed_on,files,erosion,cognitive_complexity,duplication,verbosity,import_cycles}:
@@ -2213,6 +2213,7 @@ codeint caches the measurement of each commit it reads from Git objects, so a se
 That covers the merge-base, the head ref of `--head`, and each commit of `codeint trend`.
 An entry keys on one commit and the settings that shape its measurement.
 Those settings are the codeint version, Plugin interface version, all Metric versions, all Language plugin versions, and the configuration file.
+See [ADR 0046](./adr/0046-metric-versions-after-composer-and-package-resolution-fixes.md) for the Metric versions changed by the Composer and package resolution fixes.
 Any change to the configuration file other than `$schema` or `format`, or any Metric version bump, measures again.
 Changing local working-tree Coverage reports never invalidates cached historical commits.
 The working tree is never cached, because it has no commit.
@@ -2402,7 +2403,7 @@ codeint check --format json
       },
       "import_cycles": {
         "ratio": 0.0,
-        "metric_version": 2,
+        "metric_version": 3,
         "reference_range": {
           "low": 0.0,
           "high": 0.182,

@@ -296,7 +296,7 @@ pub(crate) fn vue_reference_ranges(
             ),
             ("verbosity", 4, verbosity.0, verbosity.1),
             ("duplication", 3, duplication.0, duplication.1),
-            ("import_cycles", 2, import_cycles.0, import_cycles.1),
+            ("import_cycles", 3, import_cycles.0, import_cycles.1),
         ],
     )
 }
