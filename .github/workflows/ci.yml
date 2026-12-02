@@ -118,7 +118,7 @@ jobs:
           path: |
             target/wasm-fixtures/wasm32-wasip2/debug/*.wasm
             target/wasm-fixtures/wasm32-wasip2/debug/.fixtures-stamp
-          key: v0-wasm-fixtures-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', '.cargo/config.toml', 'wit/**', 'crates/plugin-sdk/**', 'crates/plugin-host/tests/fixtures/**') }}
+          key: v0-wasm-fixtures-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', '.cargo/config.toml', 'wit/**', 'crates/plugin-sdk/**', 'crates/plugin-host/tests/fixtures/**', 'crates/plugin-host/wit-legacy/**') }}
       - id: go
         run: echo "version=$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -346,7 +346,7 @@ jobs:
           path: |
             target/wasm-fixtures/wasm32-wasip2/debug/*.wasm
             target/wasm-fixtures/wasm32-wasip2/debug/.fixtures-stamp
-          key: v0-wasm-fixtures-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', '.cargo/config.toml', 'wit/**', 'crates/plugin-sdk/**', 'crates/plugin-host/tests/fixtures/**') }}
+          key: v0-wasm-fixtures-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', '.cargo/config.toml', 'wit/**', 'crates/plugin-sdk/**', 'crates/plugin-host/tests/fixtures/**', 'crates/plugin-host/wit-legacy/**') }}
       - uses: ./.github/actions/gitleaks
       - uses: ./.github/actions/lychee
       - id: go
