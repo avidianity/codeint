@@ -6,20 +6,23 @@ use codeint_model::{
     MetricPluginError, RepoPath, SourceSet, TokenKind, is_reserved_report_key,
 };
 use wasmtime::Store;
+use wasmtime::component::{ComponentType, Lower};
 
 use crate::PluginHostError;
+use crate::compatibility::{PluginInterface, Versioned};
 use crate::limits::{
     LiftedBudget, LiftedSize, LimitTrap, PluginStoreState, classify_trap, enforce_lifted_budget,
     slice_budget,
 };
 use crate::wasm::{
-    ContractSpec, SandboxedComponent, VerifiedBytes, VerifiedComponent,
+    ContractSpec, SandboxedComponent, VerifiedBytes, VerifiedComponent, call_wire,
     instantiate_sandboxed_component, prepare_sandboxed_component,
 };
 
 const METRIC_CONTRACT: ContractSpec = ContractSpec {
     interface_prefix: "codeint:plugin/metric@",
-    expected_interface: "codeint:plugin/metric@0.5.0",
+    expected_interface: "codeint:plugin/metric@0.6.0",
+    legacy_interface: "codeint:plugin/metric@0.5.0",
 };
 
 pub(crate) fn verify_metric_component(
@@ -30,7 +33,7 @@ pub(crate) fn verify_metric_component(
         verified,
         compiled_plugin_cache,
         METRIC_CONTRACT,
-        bindings::MetricPluginPre::new,
+        bind_versioned_component,
     )?;
     Ok(())
 }
@@ -42,6 +45,23 @@ mod bindings {
     });
 }
 
+mod legacy_bindings {
+    wasmtime::component::bindgen!({
+        world: "metric-plugin",
+        path: "wit-legacy",
+    });
+}
+
+versioned_component!(MetricPre, MetricBindings, MetricPluginPre, MetricPlugin);
+
+macro_rules! metric_metadata {
+    ($bindings:expr, $store:expr, $call:ident) => {
+        match $bindings {
+            MetricBindings::Current(bindings) => bindings.codeint_plugin_metric().$call($store),
+            MetricBindings::Legacy(bindings) => bindings.codeint_plugin_metric().$call($store),
+        }
+    };
+}
 use bindings::codeint::plugin::language as guest_language;
 use bindings::exports::codeint::plugin::metric as guest_metric;
 
@@ -57,7 +77,7 @@ pub struct WasmMetricPlugin {
     description: String,
     version: u32,
     declared_name_is_blank: bool,
-    component: SandboxedComponent<bindings::MetricPluginPre<PluginStoreState>>,
+    component: SandboxedComponent<MetricPre>,
 }
 
 impl WasmMetricPlugin {
@@ -78,8 +98,8 @@ impl WasmMetricPlugin {
         let mut component = instantiate_sandboxed_component(
             verified,
             METRIC_CONTRACT,
-            bindings::MetricPluginPre::new,
-            |pre, store| pre.instantiate(store),
+            bind_versioned_component,
+            instantiate_versioned_component,
         )?;
         let (key, display_name, description, version, declared_name_is_blank) =
             read_metric_metadata(&mut component, &plugin_name, path, limits)?;
@@ -125,11 +145,19 @@ impl WasmMetricPlugin {
         let guest_model = to_guest_code_model(model);
         let limits = self.component.limits();
         let measurement = self.component.call_fresh(
-            |pre, store| pre.instantiate(store),
-            |bindings, store| {
-                bindings
+            instantiate_versioned_component,
+            |bindings, store| match bindings {
+                MetricBindings::Current(bindings) => bindings
                     .codeint_plugin_metric()
-                    .call_measure(store, &guest_model)
+                    .call_measure(store, &guest_model),
+                MetricBindings::Legacy(bindings) => {
+                    let legacy = LegacyCodeModel::from(guest_model);
+                    call_wire(
+                        &bindings.codeint_plugin_metric().func_measure(),
+                        store,
+                        (&legacy,),
+                    )
+                }
             },
             |store, error| map_metric_trap(&self.plugin_name, limits, store, error),
             |store, error| map_metric_trap(&self.plugin_name, limits, store, error),
@@ -173,22 +201,19 @@ pub(crate) fn enforce_metric_lifted_budget(
 }
 
 fn read_metric_metadata(
-    component: &mut crate::wasm::InstantiatedComponent<
-        bindings::MetricPluginPre<PluginStoreState>,
-        bindings::MetricPlugin,
-    >,
+    component: &mut crate::wasm::InstantiatedComponent<MetricPre, MetricBindings>,
     plugin_name: &str,
     path: &Path,
     limits: PluginLimits,
 ) -> Result<(String, String, String, u32, bool), PluginHostError> {
     let mut init = component.init_session(plugin_name, path, limits);
-    let key = init.call_lifted("key", |b, s| b.codeint_plugin_metric().call_key(s))?;
+    let key = init.call_lifted("key", |b, s| metric_metadata!(b, s, call_key))?;
     validate_metric_key(plugin_name, &key)?;
-    let raw_name = init.call_lifted("name", |b, s| b.codeint_plugin_metric().call_name(s))?;
+    let raw_name = init.call_lifted("name", |b, s| metric_metadata!(b, s, call_name))?;
     let description = init.call_lifted("description", |b, s| {
-        b.codeint_plugin_metric().call_description(s)
+        metric_metadata!(b, s, call_description)
     })?;
-    let version = init.call("version", |b, s| b.codeint_plugin_metric().call_version(s))?;
+    let version = init.call("version", |b, s| metric_metadata!(b, s, call_version))?;
     validate_metric_version(plugin_name, version)?;
     let name_is_blank = raw_name.trim().is_empty();
     let display_name = if name_is_blank { key.clone() } else { raw_name };
@@ -309,6 +334,66 @@ fn to_guest_code_model(model: &CodeModel) -> guest_metric::CodeModel {
     }
 }
 
+legacy_file_model!(guest_language);
+
+impl From<guest_language::FileModel> for LegacyFileModel {
+    fn from(model: guest_language::FileModel) -> Self {
+        Self {
+            source_set: model.source_set,
+            source_lines: model.source_lines,
+            functions: model.functions,
+            tokens: model.tokens,
+            flagged_lines: model.flagged_lines,
+            hazard_lines: model.hazard_lines,
+            runtime_imports: model
+                .runtime_imports
+                .into_iter()
+                .map(|edge| edge.specifier)
+                .collect(),
+            program_start: model.program_start,
+            is_tooling_file: model.is_tooling_file,
+            diagnostics: model.diagnostics,
+            scope_artifact: model.scope_artifact,
+        }
+    }
+}
+
+#[derive(ComponentType, Lower)]
+#[component(record)]
+struct LegacySourceFile {
+    path: String,
+    model: LegacyFileModel,
+}
+
+#[derive(ComponentType, Lower)]
+#[component(record)]
+struct LegacyCodeModel {
+    files: Vec<LegacySourceFile>,
+    #[component(name = "runtime-imports")]
+    runtime_imports: Vec<guest_metric::RuntimeImport>,
+    #[component(name = "workspace-packages")]
+    workspace_packages: Vec<String>,
+    languages: Vec<guest_metric::LanguageFacts>,
+}
+
+impl From<guest_metric::CodeModel> for LegacyCodeModel {
+    fn from(model: guest_metric::CodeModel) -> Self {
+        Self {
+            files: model
+                .files
+                .into_iter()
+                .map(|file| LegacySourceFile {
+                    path: file.path,
+                    model: file.model.into(),
+                })
+                .collect(),
+            runtime_imports: model.runtime_imports,
+            workspace_packages: model.workspace_packages,
+            languages: model.languages,
+        }
+    }
+}
+
 fn to_guest_file_model(model: &FileModel) -> guest_language::FileModel {
     guest_language::FileModel {
         source_set: match model.source_set {
@@ -366,7 +451,24 @@ fn to_guest_file_model(model: &FileModel) -> guest_language::FileModel {
                 rule: hazard.rule.clone(),
             })
             .collect(),
-        runtime_imports: model.runtime_imports.clone(),
+        runtime_imports: model
+            .runtime_imports
+            .iter()
+            .map(|edge| guest_language::ImportEdge {
+                specifier: edge.specifier.clone(),
+                kind: match edge.kind {
+                    codeint_model::language::ImportKind::Unknown => {
+                        guest_language::ImportKind::Unknown
+                    }
+                    codeint_model::language::ImportKind::Import => {
+                        guest_language::ImportKind::Import
+                    }
+                    codeint_model::language::ImportKind::Require => {
+                        guest_language::ImportKind::Require
+                    }
+                },
+            })
+            .collect(),
         program_start: model.program_start,
         is_tooling_file: model.is_tooling_file,
         diagnostics: model

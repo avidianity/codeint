@@ -1,3 +1,5 @@
+mod package_conditions;
+
 use std::fs;
 use std::path::Path;
 use std::process::Output;

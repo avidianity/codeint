@@ -514,7 +514,7 @@ impl LanguagePlugin for SampleMiniPlugin {
             functions: state.functions,
             tokens: state.tokens,
             flagged_lines: state.flagged_lines,
-            runtime_imports: state.runtime_imports,
+            runtime_imports: state.runtime_imports.into_iter().map(Into::into).collect(),
             ..FileModel::empty(source_set_of(&path))
         })
     }
