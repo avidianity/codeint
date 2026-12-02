@@ -111,6 +111,7 @@ See [`codeint ratchet`](../reference.md#codeint-ratchet).
 ## The Baseline: `.codeint/baseline.json`
 
 The Baseline stores each existing Finding's identifier and hashed surrounding-line context anchors (never raw source text), with the Metric version that produced it.
+See [Duplication Baseline behavior](../reference.md#codeint-baseline) for how coverage survives changes to Clone groups.
 `codeint check` hides those Findings and both `codeint check` and `codeint diff` evaluate Budgets on the Findings that remain, pairing duplicate Findings by surrounding-line context so inserting an identical Finding above legacy code reports the new line.
 When a pull request renames or moves files, `codeint diff` detects those renames in process (controlled by `--rename-threshold`, defaulting to `50`) so moved files keep pre-existing Findings unchanged and baselined, skip `new_file_budgets`, and compare `per_file` numerators against their previous path.
 This lets you set a strict Budget, such as `"erosion": 0`, on day one without failing on legacy code; `codeint init --adopt` writes those zero Budgets for you.

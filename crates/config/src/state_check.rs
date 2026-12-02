@@ -273,12 +273,25 @@ fn compare_baseline_entry(
         return;
     }
     let matched = match_anchors_with_renames(&base_entry.findings, &head_entry.findings, renames);
-    let matched_head = matched.matched_candidates(head_entry.findings.len());
+    let mut matched_head = vec![None; head_entry.findings.len()];
+    for (base, head) in matched.matched_pairs {
+        matched_head[head] = Some(&base_entry.findings[base]);
+    }
+    let covered_clone_lines = base_entry.covered_clone_lines(renames);
     let mut added_ids: Vec<String> = head_entry
         .findings
         .iter()
         .enumerate()
-        .filter(|&(index, _)| !matched_head[index])
+        .filter(|&(index, finding)| {
+            if finding.clone_lines.is_empty() {
+                return matched_head[index].is_none_or(|old| !old.clone_lines.is_empty());
+            }
+            matched_head[index].is_none()
+                || finding
+                    .clone_lines
+                    .iter()
+                    .any(|line| !covered_clone_lines.contains(line))
+        })
         .map(|(_, finding)| finding.id.clone())
         .collect();
     if !added_ids.is_empty() {

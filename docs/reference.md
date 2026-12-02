@@ -1093,6 +1093,11 @@ When `.codeint/baseline.json` exists, `codeint check` (including `--package` run
 `codeint check --ignore-baseline` ignores `.codeint/baseline.json`: it shows every Finding, evaluates Budgets on every Finding, and skips the Metric version check.
 
 When `.codeint/baseline.json` exists, `codeint diff` also compares each head Budget with the non-baselined ratio.
+New Duplication Baseline entries store hashed clone line occurrences.
+An unchanged occurrence stays covered when a Clone group loses a member or overlapping spans combine.
+The Duplication Budget counts only uncovered clone lines, and the report hides groups whose lines are all covered.
+Older entries still match by Clone group.
+To record occurrence coverage, create a new Baseline or use `codeint baseline update --reset` to replace the existing Baseline.
 Zero Budgets written by `codeint init --adopt` therefore pass on clean pull requests and fail on any new Finding.
 When a Baseline Metric version differs from the current Metric version, `codeint diff` stops with exit code 2 and names `codeint baseline update`.
 Base-versus-head Finding classification, Regressions, per-file checks, new-file Budgets, and Ratchet enforcement stay unchanged.

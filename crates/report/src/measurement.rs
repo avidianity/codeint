@@ -16,6 +16,7 @@ use codeint_model::{
 use serde::{Deserialize, Serialize};
 
 use crate::baseline::Identified;
+use crate::clone_line_anchors::CloneLineAnchors;
 use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
     ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
@@ -502,6 +503,7 @@ impl SourceSetMeasurement {
             .iter()
             .map(MetricBodyHash::body_hash)
             .collect();
+        let clone_line_anchors = CloneLineAnchors::new(model, &measured.duplication);
         Ok(SourceSetMeasurement {
             files: model.files.len(),
             erosion: MetricMeasurement::from_items(
@@ -534,7 +536,7 @@ impl SourceSetMeasurement {
                 measured.duplication.ratio(),
                 measured.duplication.clone_lines.count() as f64,
                 &measured.duplication.clone_groups,
-                CloneGroupFinding::from,
+                |group| clone_line_anchors.finding(group),
             )
             .with_file_numerators(map_file_numerators(
                 measured

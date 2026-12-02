@@ -523,6 +523,7 @@ impl From<&ExternalFinding> for ExternalMetricFinding {
             before: None,
             after: None,
             line: Some(finding.line),
+            clone_lines: Vec::new(),
         });
         ExternalMetricFinding {
             id: finding.id.clone(),

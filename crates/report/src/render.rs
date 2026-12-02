@@ -327,7 +327,17 @@ impl FindingsView<'_> {
     where
         R: From<&'a T> + OwnedFinding + Identified + BaselineWeight,
     {
-        let rows: Vec<R> = items.iter().map(R::from).collect();
+        self.baselined_rows(metric, items.iter().map(R::from).collect())
+    }
+
+    pub(crate) fn baselined_rows<R>(
+        self,
+        metric: &str,
+        rows: Vec<R>,
+    ) -> (Findings<R>, HashSet<String>)
+    where
+        R: OwnedFinding + Identified + BaselineWeight,
+    {
         let (visible, baselined, hidden_ids) = match self.baseline {
             Some(scope) => scope.split(metric, rows),
             None => (rows, Baselined::default(), HashSet::new()),

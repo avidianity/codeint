@@ -46,6 +46,8 @@ if !report.over_budget().is_empty() {
 - `ratchet_metrics` returns every measured Metric's rounded ratio and `metric_version` for Ratchet checking or updating.
 - Set `ReportOptions::baseline` to a loaded `codeint_config::Baseline` to leave out baselined Findings before ownership filtering and truncation; each Metric then records `baselined_findings`, the report records `baseline` (`path`, `hidden_findings`), and each Budget compares with the non-baselined ratio (measured ratio times the unhidden share of Finding weight), marking such failures `non_baselined`.
 - `baseline_metrics` returns each measured Metric's `metric_version` and `FindingAnchor` entries of its listed Findings; build the report with `FindingsShown::All`, no ownership filter, and no Baseline before passing them to `Baseline::update`.
+- Duplication Findings carry anchors for hashed clone line occurrences.
+  The report hides a Clone group when all its lines are covered, and scales its Budget by the share of unique clone lines still uncovered.
 - `render_baseline_update(&summary, format)` prints the `codeint baseline update` summary as `text`, `toon`, or `json`.
 - `StateCheckReport::from_comparison(base, head, ratchet_path, baseline_path, comparison)` builds the `codeint state check` report (`STATE_CHECK_SCHEMA_VERSION == 1`), renders `toon`, `text`, or `json` via `render(StateCheckFormat)`, exposes `failure_messages()`, and validates against `ReportSchemaKind::StateCheck` (`schema/reports/state-check.schema.json`).
 

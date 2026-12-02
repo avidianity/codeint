@@ -3,7 +3,9 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use crate::common::{eroded_ts, finding_lines, init_git_repo, run_codeint_text, write_repo_files};
+use crate::common::{
+    eroded_ts, finding_lines, init_git_repo, run_codeint_text, run_git, write_repo_files,
+};
 
 const BASELINE_FILE: &str = ".codeint/baseline.json";
 const STRICT_EROSION_BUDGET: &str = r#"{ "budgets": { "production": { "erosion": 0 } } }"#;
@@ -46,6 +48,110 @@ fn legacy_repository() -> tempfile::TempDir {
         ("src/legacy.ts", &eroded_ts("legacy", 12)),
         ("src/clean.ts", &tidy_ts("clean")),
     ])
+}
+
+fn duplication_repository() -> tempfile::TempDir {
+    let first = include_str!("../fixtures/duplication-baseline/long.txt");
+    let short = include_str!("../fixtures/duplication-baseline/short.txt");
+    init_git_repo(&[
+        (
+            "codeint.yaml",
+            concat!(
+                "budgets:\n  production:\n    duplication: 0\n",
+                "duplication:\n  near_clones: false\n",
+                "regression_limits:\n  cognitive_complexity:\n    ratio_rise: 1\n",
+            ),
+        ),
+        ("a.ts", first),
+        ("b.ts", &first.replace("function first", "function second")),
+        ("c.ts", short),
+    ])
+}
+
+#[test]
+fn duplication_baseline_covers_surviving_overlapping_clone_spans() {
+    let repo = duplication_repository();
+    let before = check_json(repo.path(), &["--all"], 1);
+    let before = &before["source_sets"]["production"]["duplication"];
+    assert_eq!(before["clone_lines"], 56);
+    assert_eq!(before["clone_groups"].as_array().map(Vec::len), Some(2));
+    run_codeint_text(repo.path(), &["baseline", "update"], 0);
+    check_json(repo.path(), &["--all"], 0);
+    run_git(repo.path(), &["add", BASELINE_FILE]);
+    run_git(repo.path(), &["commit", "-qm", "record Baseline"]);
+
+    let replacement = include_str!("../fixtures/duplication-baseline/replacement.txt");
+    write_repo_files(repo.path(), &[("c.ts", replacement)]);
+    let after = check_json(repo.path(), &["--all"], 0);
+    assert_eq!(
+        after["source_sets"]["production"]["duplication"]["clone_lines"],
+        40
+    );
+    assert_eq!(
+        after["source_sets"]["production"]["duplication"]["clone_groups"],
+        json!([])
+    );
+    run_codeint_text(repo.path(), &["diff", "HEAD", "--format", "json"], 0);
+    run_codeint_text(repo.path(), &["baseline", "update"], 0);
+    run_codeint_text(repo.path(), &["state", "check", "HEAD"], 0);
+    check_json(repo.path(), &["--all"], 0);
+}
+
+#[test]
+fn duplication_baseline_does_not_cover_a_new_copy_of_a_baselined_clone() {
+    let repo = duplication_repository();
+    run_codeint_text(repo.path(), &["baseline", "update"], 0);
+    check_json(repo.path(), &["--all"], 0);
+
+    let first = include_str!("../fixtures/duplication-baseline/long.txt");
+    write_repo_files(
+        repo.path(),
+        &[("new.ts", &first.replace("function first", "function fresh"))],
+    );
+    let report = check_json(repo.path(), &["--all"], 1);
+    let groups = report["source_sets"]["production"]["duplication"]["clone_groups"]
+        .as_array()
+        .expect("clone groups");
+    assert!(groups.iter().any(|group| {
+        group["locations"]
+            .as_array()
+            .expect("clone locations")
+            .iter()
+            .any(|location| location["path"] == "new.ts")
+    }));
+    let budgets = report["over_budget"].as_array().expect("Budget failures");
+    assert!(budgets.iter().any(|budget| {
+        budget["metric"] == "duplication"
+            && budget["ratio"] == json!(0.2564)
+            && budget["non_baselined"] == true
+    }));
+}
+
+#[test]
+fn duplication_baseline_state_check_rejects_widened_clone_coverage() {
+    let repo = duplication_repository();
+    run_codeint_text(repo.path(), &["baseline", "update"], 0);
+    run_git(repo.path(), &["add", BASELINE_FILE]);
+    run_git(repo.path(), &["commit", "-qm", "record Baseline"]);
+    let mut edited = baseline_file(repo.path());
+    let finding = &mut edited["source_sets"]["production"]["duplication"]["findings"][0];
+    let lines = finding["clone_lines"]
+        .as_array_mut()
+        .expect("clone line anchors");
+    let mut added = lines[0].clone();
+    added["occurrence"] = json!(99);
+    lines.push(added);
+    fs::write(repo.path().join(BASELINE_FILE), edited.to_string()).expect("write wider Baseline");
+    let (stdout, _) = run_codeint_text(
+        repo.path(),
+        &["state", "check", "HEAD", "--format", "json"],
+        1,
+    );
+    let report: Value = serde_json::from_str(&stdout).expect("state check report");
+    let violation = &report["violations"][0];
+    assert_eq!(violation["kind"], "baseline_findings_added");
+    assert_eq!(violation["source_set"], "production");
+    assert_eq!(violation["metric"], "duplication");
 }
 
 #[test]

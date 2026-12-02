@@ -28,6 +28,40 @@ pub struct FindingAnchor {
     pub after: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clone_lines: Vec<CloneLineAnchor>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CloneLineAnchor {
+    path: u64,
+    occurrence: u32,
+    content: u64,
+}
+
+impl CloneLineAnchor {
+    pub fn new(path: &str, occurrence: u32, content: u64) -> Self {
+        Self {
+            path: anchor_path_digest(path),
+            occurrence,
+            content,
+        }
+    }
+
+    pub(crate) fn with_rename(self, renames: &HashMap<u64, u64>) -> Self {
+        Self {
+            path: renames.get(&self.path).copied().unwrap_or(self.path),
+            ..self
+        }
+    }
+}
+
+pub(crate) fn clone_line_renames(renames: &BTreeMap<String, String>) -> HashMap<u64, u64> {
+    renames
+        .iter()
+        .map(|(old, new)| (anchor_path_digest(old), anchor_path_digest(new)))
+        .collect()
 }
 
 impl FindingAnchor {
@@ -40,6 +74,7 @@ impl FindingAnchor {
             before: None,
             after: None,
             line: None,
+            clone_lines: Vec::new(),
         }
     }
 
@@ -58,6 +93,7 @@ impl FindingAnchor {
             before: before.map(|value| format!("{value:016x}")),
             after: after.map(|value| format!("{value:016x}")),
             line,
+            clone_lines: Vec::new(),
         }
     }
 
@@ -77,12 +113,15 @@ impl FindingAnchor {
 }
 
 fn hash_anchor_path(path: &str) -> String {
-    let digest = StableHasher::new()
+    format!("{:016x}", anchor_path_digest(path))
+}
+
+fn anchor_path_digest(path: &str) -> u64 {
+    StableHasher::new()
         .write_bytes(b"codeint.anchor.path.v1")
         .write_u64(path.len() as u64)
         .write_bytes(path.as_bytes())
-        .finish();
-    format!("{digest:016x}")
+        .finish()
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

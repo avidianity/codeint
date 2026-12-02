@@ -15,6 +15,7 @@ use codeint_model::{
 };
 
 use crate::baseline::BaselineScope;
+use crate::clone_line_anchors::CloneLineAnchors;
 use crate::findings::{
     CloneFamilyFinding, clustered_clone_group_ids, unlisted_clone_family_group_ids,
 };
@@ -353,6 +354,7 @@ impl HazardsSection {
 
 impl DuplicationSection {
     fn new(
+        model: &SourceSetModel,
         duplication: &Duplication,
         ranges: &ReferenceRangeScope,
         view: FindingsView<'_>,
@@ -371,8 +373,15 @@ impl DuplicationSection {
                 None,
             )
         };
-        let (clone_groups, hidden_group_ids) =
-            view.map_baselined_with_hidden(Metric::Duplication.key(), &duplication.clone_groups);
+        let anchors = CloneLineAnchors::new(model, duplication);
+        let (clone_groups, hidden_group_ids) = view.baselined_rows(
+            Metric::Duplication.key(),
+            duplication
+                .clone_groups
+                .iter()
+                .map(|group| anchors.finding(group))
+                .collect(),
+        );
         let all_clone_families = view.ownership.apply(
             duplication
                 .clone_families
@@ -602,6 +611,7 @@ impl SourceSetSection {
                 ),
             },
             duplication: DuplicationSection::new(
+                model,
                 &measured.duplication,
                 ranges,
                 view,

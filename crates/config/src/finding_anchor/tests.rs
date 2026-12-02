@@ -15,6 +15,7 @@ fn anchor(
         before: before.map(str::to_owned),
         after: after.map(str::to_owned),
         line: Some(line),
+        clone_lines: Vec::new(),
     }
 }
 

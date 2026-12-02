@@ -78,7 +78,7 @@ pub use coupling::{
 pub use dependencies::DependenciesConfig;
 pub use dialects::{DialectConflict, DialectRules, validate_dialects};
 pub use finding_anchor::{
-    AnchorMatch, FindingAnchor, match_anchors, match_anchors_with_aliases,
+    AnchorMatch, CloneLineAnchor, FindingAnchor, match_anchors, match_anchors_with_aliases,
     match_anchors_with_renames, remap_anchor_paths,
 };
 pub use framework_profiles::{FrameworkProfilesConfig, display_package_key};
