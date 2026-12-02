@@ -83,6 +83,19 @@ jobs:
           echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
           echo "Classified $count changed file(s): docs_only=$docs_only"
 
+  rust-lint:
+    name: rust-lint
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: ./.github/actions/rust-cache
+        with:
+          shared-key: "ubuntu-rust-lint"
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
   rust:
     name: rust
     needs: [changes]
@@ -116,12 +129,10 @@ jobs:
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f
         with:
           tool: cargo-nextest@0.9.152
-      - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo nextest run --workspace --locked --no-run
       - name: Test without network access
         run: |
-          sudo --preserve-env=PATH,HOME,CARGO_HOME,RUSTUP_HOME,CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER,CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS unshare --net -- bash -c '
+          sudo --preserve-env=PATH,HOME,CARGO_HOME,RUSTUP_HOME,CARGO_INCREMENTAL,CARGO_TERM_COLOR,CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER,CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS unshare --net -- bash -c '
             set -euo pipefail
             ip link set lo up
             setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups cargo nextest run --workspace --locked --offline --no-tests warn
@@ -135,9 +146,19 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Configure Windows build environment
+        shell: pwsh
+        run: |
+          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME ".cargo" }
+          Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $cargoHome -ErrorAction SilentlyContinue
+          if (Test-Path "C:\Program Files\LLVM\bin\lld-link.exe") {
+            "C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=lld-link" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          }
       - uses: ./.github/actions/rust-cache
-      - run: cargo test --locked --package codeint --test integration check::repository_root
-      - run: 'cargo test --locked --package codeint --test integration install_windows::'
+        with:
+          shared-key: "windows-rust-lld"
+      - run: 'cargo test --locked --package codeint --test integration check::repository_root install_windows::'
 
   packaging:
     name: packaging
@@ -173,6 +194,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends lld
       - uses: ./.github/actions/rust-cache
+        with:
+          shared-key: "ubuntu-rust-performance-lld"
       - run: cargo build --release --locked --bin codeint
       - run: cargo xtask perf-check
 
@@ -289,7 +312,7 @@ jobs:
   budget-measure:
     name: budget-measure
     if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true' }}
-    needs: [changes, rust, windows, packaging, performance, sdks, repository, risk-tier]
+    needs: [changes, rust, rust-lint, windows, packaging, performance, sdks, repository, risk-tier]
     runs-on: ubuntu-24.04
     permissions:
       actions: read
