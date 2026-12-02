@@ -19,6 +19,7 @@
 
 - `src/imports.rs` and `src/resolution.rs` extract runtime imports while ignoring imports inside `if TYPE_CHECKING:` (or `if typing.TYPE_CHECKING:`) guard blocks and `from __future__ import` directives.
 - Relative imports (`.foo`, `..bar`, and `from . import Symbol`) and repository-root or `src/`-layout package imports resolve to repository `.py` files, standard-library top-level modules are classified as `Builtin`, and third-party modules are classified as `External` with PEP 503 normalized package names.
+- A named import such as `from demo import worker` keeps the package import and adds an edge to a matching child module.
 - `src/entry_points.rs` discovers top-level package `__init__.py` and `__main__.py` entry points (excluding non-package tooling/test/docs folders) plus `[project.scripts]`, `[project.gui-scripts]`, `[project.entry-points]`, and Poetry script entry points from `pyproject.toml`.
 - `src/dependencies.rs` parses runtime, dev, and optional dependencies from `pyproject.toml` (`[project]`, `[dependency-groups]`, `[tool.uv]`, `[tool.pdm]`, and `[tool.poetry]`), `requirements*.txt`, `setup.cfg`, and `Pipfile` per Workspace package using PEP 503 normalization while excluding local workspace package names.
 

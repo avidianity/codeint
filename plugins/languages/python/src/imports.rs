@@ -141,12 +141,25 @@ fn parse_from_import_stmt(slice: &[PyToken], out: &mut BTreeSet<String>) {
     if dots.is_empty() && module == "__future__" {
         return;
     }
-    if !module.is_empty() {
-        out.insert(format!("{dots}{module}"));
-        return;
-    }
-    if !dots.is_empty() {
-        parse_relative_imported_names(&slice[import_pos + 1..], &dots, out);
+    let names = &slice[import_pos + 1..];
+    if module.is_empty() {
+        if !dots.is_empty() {
+            out.extend(imported_names(names).map(|name| {
+                if name == "*" {
+                    dots.clone()
+                } else {
+                    format!("{dots}{name}")
+                }
+            }));
+        }
+    } else {
+        let package = format!("{dots}{module}");
+        out.extend(
+            imported_names(names)
+                .filter(|name| *name != "*")
+                .map(|name| format!("from {package} import {name}")),
+        );
+        out.insert(package);
     }
 }
 
@@ -175,22 +188,16 @@ fn collect_dotted_module(tokens: &[PyToken]) -> String {
     module
 }
 
-fn parse_relative_imported_names(slice: &[PyToken], dots: &str, out: &mut BTreeSet<String>) {
-    let mut idx = 0usize;
-    while idx < slice.len() {
-        let tok = &slice[idx];
-        if tok.is_ident() {
-            out.insert(format!("{dots}{}", tok.text));
-            idx += if slice.get(idx + 1).is_some_and(|t| t.is_kw("as")) {
-                3
-            } else {
-                1
-            };
-        } else if tok.text == "*" {
-            out.insert(dots.to_owned());
-            idx += 1;
-        } else {
-            idx += 1;
+fn imported_names(slice: &[PyToken]) -> impl Iterator<Item = &str> {
+    let mut tokens = slice.iter();
+    std::iter::from_fn(move || {
+        while let Some(token) = tokens.next() {
+            if token.is_kw("as") {
+                let _ = tokens.next();
+            } else if token.is_ident() || token.text == "*" {
+                return Some(token.text.as_str());
+            }
         }
-    }
+        None
+    })
 }

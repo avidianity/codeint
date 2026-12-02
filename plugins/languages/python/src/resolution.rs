@@ -132,17 +132,34 @@ fn resolve_one(
     importer: &str,
     specifier: &str,
 ) -> Resolution {
+    let absolute_target =
+        |module: &str| module_map.get(module).or_else(|| fallback_map.get(module));
+    if let Some((package, name)) = specifier
+        .strip_prefix("from ")
+        .and_then(|import| import.split_once(" import "))
+    {
+        let child = format!("{package}.{name}");
+        if package.starts_with('.') {
+            return match resolve_relative(py_files, importer, &child) {
+                target @ Resolution::Resolved(_) => target,
+                _ => Resolution::Builtin,
+            };
+        }
+        let target = match absolute_target(package) {
+            Some(path) => path.strip_suffix("/__init__.py").and_then(|dir| {
+                find_module_file(py_files, &format!("{dir}/{name}")).filter(|child| child != path)
+            }),
+            None => absolute_target(&child).cloned(),
+        };
+        return target.map_or(Resolution::Builtin, |target| {
+            resolve_target(target, importer)
+        });
+    }
     if specifier.starts_with('.') {
         return resolve_relative(py_files, importer, specifier);
     }
-    if let Some(target) = module_map
-        .get(specifier)
-        .or_else(|| fallback_map.get(specifier))
-    {
-        if target == importer {
-            return Resolution::Builtin;
-        }
-        return Resolution::Resolved(vec![target.clone()]);
+    if let Some(target) = absolute_target(specifier) {
+        return resolve_target(target.clone(), importer);
     }
     let top = specifier.split('.').next().unwrap_or("");
     if top.is_empty() {
@@ -189,22 +206,8 @@ fn find_relative_target(
     target_base: &str,
     allow_init_fallback: bool,
 ) -> Resolution {
-    let candidates = if target_base.is_empty() {
-        vec!["__init__.py".to_owned()]
-    } else {
-        vec![
-            format!("{target_base}.py"),
-            format!("{target_base}/__init__.py"),
-        ]
-    };
-    for candidate in candidates {
-        if py_files.contains(&candidate) {
-            return if candidate == importer {
-                Resolution::Builtin
-            } else {
-                Resolution::Resolved(vec![candidate])
-            };
-        }
+    if let Some(path) = find_module_file(py_files, target_base) {
+        return resolve_target(path, importer);
     }
     if allow_init_fallback {
         let init_candidate = init_path_for(base_dir);
@@ -215,6 +218,25 @@ fn find_relative_target(
     Resolution::Unresolved(format!(
         "no Python module in the repository matches {specifier:?}"
     ))
+}
+
+fn find_module_file(py_files: &HashSet<String>, target_base: &str) -> Option<String> {
+    if !target_base.is_empty() {
+        let module = format!("{target_base}.py");
+        if py_files.contains(&module) {
+            return Some(module);
+        }
+    }
+    let package = init_path_for(target_base);
+    py_files.contains(&package).then_some(package)
+}
+
+fn resolve_target(target: String, importer: &str) -> Resolution {
+    if target == importer {
+        Resolution::Builtin
+    } else {
+        Resolution::Resolved(vec![target])
+    }
 }
 
 fn init_path_for(dir: &str) -> String {
