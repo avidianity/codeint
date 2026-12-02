@@ -7,7 +7,7 @@ use codeint_config::{
 use codeint_git::GitError;
 use codeint_metrics::ImpactError;
 use codeint_model::{LanguagePluginError, MetricPluginError, WorkspaceError};
-use codeint_plugin_host::PluginHostError;
+use codeint_plugin_host::{PLUGIN_INTERFACE_VERSION, PluginHostError};
 use codeint_report::{SavedReportError, TraceError};
 
 use crate::CliError;
@@ -851,14 +851,14 @@ fn plugin_load_remedy(error: &PluginHostError, file: ConfigFileKind) -> Option<C
                 "Verify the plugin file has not been modified, then update sha256 in {file} to match the trusted file."
             ))
         }
-        PluginHostError::Compile { .. } => Cow::Borrowed(
-            "Build the plugin as a WebAssembly component targeting codeint:plugin@0.5.0.",
-        ),
+        PluginHostError::Compile { .. } => Cow::Owned(format!(
+            "Build the plugin as a WebAssembly component targeting codeint:plugin@{PLUGIN_INTERFACE_VERSION}."
+        )),
         PluginHostError::Instantiate { .. } => Cow::Borrowed(
-            "Ensure the plugin exports codeint:plugin/language@0.5.0 or codeint:plugin/metric@0.5.0 and imports no host capabilities.",
+            "Ensure the plugin exports a supported Language or Metric interface and imports no host capabilities.",
         ),
         PluginHostError::IncompatibleContractVersion { .. } => Cow::Owned(format!(
-            "Rebuild the plugin against codeint:plugin@0.5.0 and update its sha256 in {file}."
+            "Rebuild the plugin against codeint:plugin@{PLUGIN_INTERFACE_VERSION} and update its sha256 in {file}."
         )),
         _ => return None,
     })

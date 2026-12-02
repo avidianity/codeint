@@ -3,13 +3,7 @@ use codeint_model::language::{ImportRequest, Manifest, Resolution};
 use super::{ProjectResolver, package_name};
 
 fn resolve_in(resolver: &ProjectResolver, importer: &str, specifier: &str) -> Resolution {
-    resolver.resolve(
-        &ImportRequest {
-            importer: importer.to_owned(),
-            specifier: specifier.to_owned(),
-        },
-        &[],
-    )
+    resolver.resolve(&ImportRequest::new(importer, specifier), &[])
 }
 
 fn resolve_specifier(specifier: &str) -> Resolution {
@@ -261,10 +255,7 @@ fn single_pass_resolve_imports_isolates_heterogeneous_monorepo_profiles() {
     ];
     let requests: Vec<ImportRequest> = ["packages/nuxt-app/app.ts", "packages/plain/app.ts"]
         .into_iter()
-        .map(|importer| ImportRequest {
-            importer: importer.into(),
-            specifier: "#imports".into(),
-        })
+        .map(|importer| ImportRequest::new(importer, "#imports"))
         .collect();
     let profiles = [PackageFrameworkProfiles {
         package_root: "packages/nuxt-app".into(),

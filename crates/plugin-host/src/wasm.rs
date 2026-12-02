@@ -13,10 +13,13 @@ use codeint_model::{
     validate_flagged_lines, validate_framework_profile_result, validate_manifest_analysis,
     validate_scope_analysis,
 };
-use wasmtime::component::{Component, Linker};
+use wasmtime::component::{
+    Component, ComponentNamedList, InstancePre, Lift, Linker, Lower, TypedFunc,
+};
 use wasmtime::{Cache, CacheConfig, Config, Engine, Store};
 
 use crate::PluginHostError;
+use crate::compatibility::{PluginInterface, Versioned};
 use crate::limits::{
     EpochTicker, LiftedBudget, LiftedSize, LimitTrap, PluginStoreState, arm_call_deadline,
     classify_trap, enforce_lifted_budget, new_limited_store, slice_budget,
@@ -128,14 +131,60 @@ mod bindings {
 
 use bindings::exports::codeint::plugin::language as guest;
 
+mod legacy_bindings {
+    wasmtime::component::bindgen!({
+        world: "language-plugin",
+        path: "wit-legacy",
+    });
+}
+
+use legacy_bindings::exports::codeint::plugin::language as legacy_guest;
+
+versioned_component!(
+    LanguagePre,
+    LanguageBindings,
+    LanguagePluginPre,
+    LanguagePlugin
+);
+
+pub(crate) fn call_wire<P, R, LegacyP, LegacyR>(
+    func: &TypedFunc<LegacyP, LegacyR>,
+    store: &mut Store<PluginStoreState>,
+    params: P,
+) -> wasmtime::Result<R>
+where
+    P: ComponentNamedList + Lower,
+    R: Lift,
+    LegacyP: ComponentNamedList + Lower,
+    LegacyR: ComponentNamedList + Lift,
+{
+    let result: (R,) = func.func().typed(&*store)?.call(store, params)?;
+    Ok(result.0)
+}
+
+macro_rules! language_call {
+    ($bindings:expr, $store:expr, $func:ident $(, $arg:expr)* $(,)?) => {
+        match $bindings {
+            LanguageBindings::Current(bindings) => {
+                bindings.codeint_plugin_language().$func().call($store, ($($arg,)*)).map(|(value,)| value)
+            }
+            LanguageBindings::Legacy(bindings) => {
+                call_wire(&bindings.codeint_plugin_language().$func(), $store, ($($arg,)*))
+            }
+        }
+    };
+}
+
 pub(crate) struct ContractSpec {
     pub(crate) interface_prefix: &'static str,
     pub(crate) expected_interface: &'static str,
+    pub(crate) legacy_interface: &'static str,
 }
 
 const LANGUAGE_CONTRACT: ContractSpec = ContractSpec {
     interface_prefix: "codeint:plugin/language@",
-    expected_interface: "codeint:plugin/language@0.5.0",
+    expected_interface: "codeint:plugin/language@0.6.0",
+    legacy_interface: "codeint:plugin/language@0.5.0",
 };
 
 pub(crate) fn check_contract_version(
@@ -144,16 +193,21 @@ pub(crate) fn check_contract_version(
     engine: &Engine,
     component: &Component,
     spec: ContractSpec,
-) -> Result<(), PluginHostError> {
+) -> Result<PluginInterface, PluginHostError> {
     let component_type = component.component_type();
     let mut incompatible: Option<String> = None;
+    let mut accepts_legacy = false;
     for (export_name, _) in component_type.exports(engine) {
         if export_name == spec.expected_interface {
-            return Ok(());
+            return Ok(PluginInterface::Current);
         }
+        accepts_legacy |= export_name == spec.legacy_interface;
         if export_name.starts_with(spec.interface_prefix) && incompatible.is_none() {
             incompatible = Some(export_name.to_owned());
         }
+    }
+    if accepts_legacy {
+        return Ok(PluginInterface::Legacy);
     }
     if let Some(found) = incompatible {
         return Err(PluginHostError::IncompatibleContractVersion {
@@ -163,7 +217,7 @@ pub(crate) fn check_contract_version(
             found,
         });
     }
-    Ok(())
+    Ok(PluginInterface::Current)
 }
 
 pub(crate) struct SandboxedComponent<Pre> {
@@ -239,7 +293,7 @@ pub struct WasmLanguagePlugin {
     hazard_rules_set: HashSet<String>,
     has_imports: bool,
     has_scope_analysis: bool,
-    component: SandboxedComponent<bindings::LanguagePluginPre<PluginStoreState>>,
+    component: SandboxedComponent<LanguagePre>,
 }
 
 fn compile_component(
@@ -272,13 +326,11 @@ pub(crate) fn prepare_sandboxed_component<Pre>(
     verified: &VerifiedBytes<'_>,
     compiled_plugin_cache: Option<&Path>,
     spec: ContractSpec,
-    bind: impl FnOnce(
-        wasmtime::component::InstancePre<PluginStoreState>,
-    ) -> Result<Pre, wasmtime::Error>,
+    bind: impl FnOnce(InstancePre<PluginStoreState>, PluginInterface) -> Result<Pre, wasmtime::Error>,
 ) -> Result<(Engine, Pre), PluginHostError> {
     let (name, path) = (verified.name, verified.path);
     let (engine, component) = compile_component(verified, compiled_plugin_cache)?;
-    check_contract_version(name, path, &engine, &component, spec)?;
+    let interface = check_contract_version(name, path, &engine, &component, spec)?;
     let linker: Linker<PluginStoreState> = Linker::new(&engine);
     let instance_pre =
         linker
@@ -288,7 +340,7 @@ pub(crate) fn prepare_sandboxed_component<Pre>(
                 path: path.to_path_buf(),
                 reason: error.to_string(),
             })?;
-    let pre = bind(instance_pre).map_err(|error| PluginHostError::Instantiate {
+    let pre = bind(instance_pre, interface).map_err(|error| PluginHostError::Instantiate {
         name: name.to_owned(),
         path: path.to_path_buf(),
         reason: error.to_string(),
@@ -304,7 +356,7 @@ pub(crate) fn verify_language_component(
         verified,
         compiled_plugin_cache,
         LANGUAGE_CONTRACT,
-        bindings::LanguagePluginPre::new,
+        bind_versioned_component,
     )?;
     Ok(())
 }
@@ -328,9 +380,7 @@ pub(crate) struct VerifiedComponent<'a> {
 pub(crate) fn instantiate_sandboxed_component<Pre, Bindings>(
     verified: VerifiedComponent<'_>,
     spec: ContractSpec,
-    bind: impl FnOnce(
-        wasmtime::component::InstancePre<PluginStoreState>,
-    ) -> Result<Pre, wasmtime::Error>,
+    bind: impl FnOnce(InstancePre<PluginStoreState>, PluginInterface) -> Result<Pre, wasmtime::Error>,
     instantiate: impl FnOnce(&Pre, &mut Store<PluginStoreState>) -> Result<Bindings, wasmtime::Error>,
 ) -> Result<InstantiatedComponent<Pre, Bindings>, PluginHostError> {
     let (engine, pre) = prepare_sandboxed_component(
@@ -434,34 +484,30 @@ impl WasmLanguagePlugin {
                 compiled_plugin_cache,
             },
             LANGUAGE_CONTRACT,
-            bindings::LanguagePluginPre::new,
-            |pre, store| pre.instantiate(store),
+            bind_versioned_component,
+            instantiate_versioned_component,
         )?;
         let mut init = component.init_session(&name, path, limits);
-        let extensions = init.call_lifted("extensions", |b, s| {
-            b.codeint_plugin_language().call_extensions(s)
-        })?;
-        let known_dialects = init.call_lifted("known-dialects", |b, s| {
-            b.codeint_plugin_language().call_known_dialects(s)
-        })?;
-        let flagged_line_rules = init.call_lifted("flagged-line-rules", |b, s| {
-            b.codeint_plugin_language().call_flagged_line_rules(s)
-        })?;
-        let known_framework_profiles = init.call_lifted("known-framework-profiles", |b, s| {
-            b.codeint_plugin_language().call_known_framework_profiles(s)
-        })?;
-        let has_hazard_rules = init.call("has-hazard-rules", |b, s| {
-            b.codeint_plugin_language().call_has_hazard_rules(s)
-        })?;
-        let hazard_rules = init.call_lifted("hazard-rules", |b, s| {
-            b.codeint_plugin_language().call_hazard_rules(s)
-        })?;
-        let has_imports = init.call("has-imports", |b, s| {
-            b.codeint_plugin_language().call_has_imports(s)
-        })?;
-        let has_scope_analysis = init.call("has-scope-analysis", |b, s| {
-            b.codeint_plugin_language().call_has_scope_analysis(s)
-        })?;
+        macro_rules! metadata {
+            ($method:ident, $name:literal, $func:ident) => {
+                init.$method($name, |bindings, store| {
+                    language_call!(bindings, store, $func)
+                })
+            };
+        }
+        let extensions = metadata!(call_lifted, "extensions", func_extensions)?;
+        let known_dialects = metadata!(call_lifted, "known-dialects", func_known_dialects)?;
+        let flagged_line_rules =
+            metadata!(call_lifted, "flagged-line-rules", func_flagged_line_rules)?;
+        let known_framework_profiles = metadata!(
+            call_lifted,
+            "known-framework-profiles",
+            func_known_framework_profiles
+        )?;
+        let has_hazard_rules = metadata!(call, "has-hazard-rules", func_has_hazard_rules)?;
+        let hazard_rules = metadata!(call_lifted, "hazard-rules", func_hazard_rules)?;
+        let has_imports = metadata!(call, "has-imports", func_has_imports)?;
+        let has_scope_analysis = metadata!(call, "has-scope-analysis", func_has_scope_analysis)?;
         let flagged_line_rules_set: HashSet<String> = flagged_line_rules.iter().cloned().collect();
         let hazard_rules_set: HashSet<String> = hazard_rules.iter().cloned().collect();
         Ok(WasmLanguagePlugin {
@@ -488,14 +534,14 @@ impl WasmLanguagePlugin {
         &self,
         call: &'static str,
         operation: impl FnOnce(
-            &guest::Guest,
+            &LanguageBindings,
             &mut Store<PluginStoreState>,
         ) -> Result<T, wasmtime::Error>,
     ) -> Result<T, PluginHostError> {
         let limits = self.component.limits();
         let value = self.component.call_fresh(
-            |pre, store| pre.instantiate(store),
-            |bindings, store| operation(bindings.codeint_plugin_language(), store),
+            instantiate_versioned_component,
+            operation,
             |store, error| map_call_trap(&self.name, "instantiate", limits, store, error),
             |store, error| map_call_trap(&self.name, call, limits, store, error),
         )?;
@@ -542,8 +588,18 @@ impl WasmLanguagePlugin {
         dialect: Option<&str>,
     ) -> Result<FileModel, LowerError> {
         let lowered = self
-            .call_checked("lower", |api, store| {
-                api.call_lower(store, path.as_str(), text, dialect)
+            .call_checked("lower", |api, store| match api {
+                LanguageBindings::Current(bindings) => bindings
+                    .codeint_plugin_language()
+                    .call_lower(store, path.as_str(), text, dialect),
+                LanguageBindings::Legacy(bindings) => {
+                    let lowered: Result<LegacyFileModel, guest::LowerError> = call_wire(
+                        &bindings.codeint_plugin_language().func_lower(),
+                        store,
+                        (path.as_str(), text, dialect),
+                    )?;
+                    Ok(lowered.map(Into::into))
+                }
             })
             .map_err(|error| match error {
                 PluginHostError::MemoryLimitExceeded { name, memory_mb } => {
@@ -593,7 +649,7 @@ impl WasmLanguagePlugin {
     ) -> Result<Vec<String>, PluginHostError> {
         let paths = owned_paths(repository_paths);
         self.call_checked("manifest-paths", |api, store| {
-            api.call_manifest_paths(store, &paths)
+            language_call!(api, store, func_manifest_paths, paths.as_slice())
         })
     }
 
@@ -613,7 +669,12 @@ impl WasmLanguagePlugin {
     ) -> Result<ManifestAnalysis, PluginHostError> {
         let host_manifests = to_guest_manifests(manifests);
         let analysis = self.call_checked("analyze-manifests", |api, store| {
-            api.call_analyze_manifests(store, &host_manifests)
+            language_call!(
+                api,
+                store,
+                func_analyze_manifests,
+                host_manifests.as_slice()
+            )
         })?;
         Ok(convert_manifest_analysis(analysis))
     }
@@ -632,6 +693,7 @@ impl WasmLanguagePlugin {
             .map(|request| guest::ImportRequest {
                 importer: request.importer,
                 specifier: request.specifier,
+                kind: to_guest_import_kind(request.kind),
             })
             .collect();
         let host_profiles: Vec<guest::PackageFrameworkProfiles> = package_profiles
@@ -642,14 +704,35 @@ impl WasmLanguagePlugin {
             })
             .collect();
         let resolutions = self
-            .call_checked("resolve-imports", |api, store| {
-                api.call_resolve_imports(
-                    store,
-                    &paths,
-                    &host_manifests,
-                    &host_requests,
-                    &host_profiles,
-                )
+            .call_checked("resolve-imports", |api, store| match api {
+                LanguageBindings::Current(bindings) => {
+                    bindings.codeint_plugin_language().call_resolve_imports(
+                        store,
+                        paths.as_slice(),
+                        host_manifests.as_slice(),
+                        &host_requests,
+                        &host_profiles,
+                    )
+                }
+                LanguageBindings::Legacy(bindings) => {
+                    let requests: Vec<legacy_guest::ImportRequest> = host_requests
+                        .iter()
+                        .map(|request| legacy_guest::ImportRequest {
+                            importer: request.importer.clone(),
+                            specifier: request.specifier.clone(),
+                        })
+                        .collect();
+                    call_wire(
+                        &bindings.codeint_plugin_language().func_resolve_imports(),
+                        store,
+                        (
+                            paths.as_slice(),
+                            host_manifests.as_slice(),
+                            requests.as_slice(),
+                            host_profiles.as_slice(),
+                        ),
+                    )
+                }
             })
             .map_err(map_language_plugin_error)?;
         Ok(resolutions.into_iter().map(convert_resolution).collect())
@@ -664,7 +747,13 @@ impl WasmLanguagePlugin {
         let host_manifests = to_guest_manifests(&manifests);
         let entries = self
             .call_checked("entry-points", |api, store| {
-                api.call_entry_points(store, &paths, &host_manifests)
+                language_call!(
+                    api,
+                    store,
+                    func_entry_points,
+                    paths.as_slice(),
+                    host_manifests.as_slice()
+                )
             })
             .map_err(map_language_plugin_error)?;
         validate_entry_points(repository_paths, entries)
@@ -673,7 +762,7 @@ impl WasmLanguagePlugin {
     pub(crate) fn reference_ranges_impl(&self) -> Result<ReferenceRanges, LanguagePluginError> {
         let ranges = self
             .call_checked("reference-ranges", |api, store| {
-                api.call_reference_ranges(store)
+                language_call!(api, store, func_reference_ranges)
             })
             .map_err(map_language_plugin_error)?
             .into_iter()
@@ -694,11 +783,13 @@ impl WasmLanguagePlugin {
         let guest_selection = to_guest_framework_profile_selection(selection);
         let resolved = self
             .call_checked("resolve-framework-profiles", |api, store| {
-                api.call_resolve_framework_profiles(
+                language_call!(
+                    api,
                     store,
+                    func_resolve_framework_profiles,
                     package_root,
-                    &file_paths,
-                    &host_manifests,
+                    file_paths.as_slice(),
+                    host_manifests.as_slice(),
                     &guest_selection,
                 )
             })
@@ -745,7 +836,14 @@ impl WasmLanguagePlugin {
             })
             .collect();
         let analysis = self.call_checked("analyze-scope", |api, store| {
-            api.call_analyze_scope(store, package_root, dialect, &guest_artifacts)
+            language_call!(
+                api,
+                store,
+                func_analyze_scope,
+                package_root,
+                dialect,
+                guest_artifacts.as_slice()
+            )
         })?;
         Ok(convert_scope_analysis(analysis))
     }
@@ -886,7 +984,9 @@ impl LiftedSize for Result<guest::FileModel, guest::LowerError> {
                     .saturating_add(tokens)
                     .saturating_add(flagged)
                     .saturating_add(hazards)
-                    .saturating_add(model.runtime_imports.lifted_budget())
+                    .saturating_add(slice_budget(&model.runtime_imports, |edge| {
+                        edge.specifier.len()
+                    }))
                     .saturating_add(diagnostics)
                     .saturating_add(artifact)
             }
@@ -945,6 +1045,41 @@ fn owned_paths(repository_paths: &[RepoPath]) -> Vec<String> {
         .collect()
 }
 
+fn to_guest_import_kind(kind: language::ImportKind) -> guest::ImportKind {
+    match kind {
+        language::ImportKind::Unknown => guest::ImportKind::Unknown,
+        language::ImportKind::Import => guest::ImportKind::Import,
+        language::ImportKind::Require => guest::ImportKind::Require,
+    }
+}
+
+legacy_file_model!(guest);
+
+impl From<LegacyFileModel> for guest::FileModel {
+    fn from(model: LegacyFileModel) -> Self {
+        Self {
+            source_set: model.source_set,
+            source_lines: model.source_lines,
+            functions: model.functions,
+            tokens: model.tokens,
+            flagged_lines: model.flagged_lines,
+            hazard_lines: model.hazard_lines,
+            runtime_imports: model
+                .runtime_imports
+                .into_iter()
+                .map(|specifier| guest::ImportEdge {
+                    specifier,
+                    kind: guest::ImportKind::Unknown,
+                })
+                .collect(),
+            program_start: model.program_start,
+            is_tooling_file: model.is_tooling_file,
+            diagnostics: model.diagnostics,
+            scope_artifact: model.scope_artifact,
+        }
+    }
+}
+
 fn convert_file_model(model: guest::FileModel) -> FileModel {
     FileModel {
         source_set: convert_source_set(model.source_set),
@@ -989,7 +1124,18 @@ fn convert_file_model(model: guest::FileModel) -> FileModel {
             .into_iter()
             .map(convert_hazard_line)
             .collect(),
-        runtime_imports: model.runtime_imports,
+        runtime_imports: model
+            .runtime_imports
+            .into_iter()
+            .map(|edge| language::ImportEdge {
+                specifier: edge.specifier,
+                kind: match edge.kind {
+                    guest::ImportKind::Unknown => language::ImportKind::Unknown,
+                    guest::ImportKind::Import => language::ImportKind::Import,
+                    guest::ImportKind::Require => language::ImportKind::Require,
+                },
+            })
+            .collect(),
         program_start: model.program_start,
         is_tooling_file: model.is_tooling_file,
         diagnostics: model

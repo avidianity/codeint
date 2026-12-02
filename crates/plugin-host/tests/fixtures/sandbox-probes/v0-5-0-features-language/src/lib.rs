@@ -10,7 +10,7 @@ use alloc::vec::Vec;
 
 wit_bindgen::generate!({
     world: "language-plugin",
-    path: "../../../../../../wit",
+    path: "../../../../wit-legacy",
 });
 
 use exports::codeint::plugin::language::{

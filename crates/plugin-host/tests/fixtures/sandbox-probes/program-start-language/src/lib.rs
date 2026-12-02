@@ -15,7 +15,8 @@ wit_bindgen::generate!({
 
 use exports::codeint::plugin::language::{
     DeclaredDep, FileModel, FrameworkProfileResult, FrameworkProfileSelection, Guest,
-    ImportRequest, LowerError, Manifest, ReferenceRange, Resolution, SourceSet, WorkspaceError,
+    ImportEdge, ImportKind, ImportRequest, LowerError, Manifest, ReferenceRange, Resolution,
+    SourceSet, WorkspaceError,
 };
 
 struct ProgramStartLanguagePlugin;
@@ -34,8 +35,12 @@ impl Guest for ProgramStartLanguagePlugin {
         let runtime_imports = text
             .lines()
             .filter_map(|line| line.trim().strip_prefix("use "))
-            .map(|spec| spec.trim().to_string())
+            .map(str::trim)
             .filter(|spec| !spec.is_empty())
+            .map(|specifier| ImportEdge {
+                specifier: specifier.to_string(),
+                kind: ImportKind::Unknown,
+            })
             .collect();
         Ok(probe_runtime::blank_file_model!(
             source_set,

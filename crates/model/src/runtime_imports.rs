@@ -84,13 +84,13 @@ pub fn resolve_runtime_imports(
     if !plugin.has_imports() {
         return Ok(Vec::new());
     }
-    let pending: Vec<(&RepoPath, &String)> = importers
+    let pending: Vec<(&RepoPath, &language::ImportEdge)> = importers
         .iter()
         .flat_map(|file| {
             file.model
                 .runtime_imports
                 .iter()
-                .map(|specifier| (&file.path, specifier))
+                .map(|edge| (&file.path, edge))
         })
         .collect();
     if pending.is_empty() {
@@ -98,9 +98,10 @@ pub fn resolve_runtime_imports(
     }
     let requests = pending
         .iter()
-        .map(|(importer, specifier)| language::ImportRequest {
+        .map(|(importer, edge)| language::ImportRequest {
             importer: importer.as_str().to_owned(),
-            specifier: (*specifier).clone(),
+            specifier: edge.specifier.clone(),
+            kind: edge.kind,
         })
         .collect();
     let resolutions =
@@ -115,7 +116,8 @@ pub fn resolve_runtime_imports(
     pending
         .into_iter()
         .zip(resolutions)
-        .map(|((importer, specifier), resolution)| {
+        .map(|((importer, edge), resolution)| {
+            let specifier = &edge.specifier;
             let resolution = validate_resolution(importer, specifier, resolution, &known_paths)?;
             Ok(RuntimeImport {
                 importer: importer.clone(),

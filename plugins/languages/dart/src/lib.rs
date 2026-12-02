@@ -67,7 +67,7 @@ fn lower_dart(path: &str, text: &str) -> Result<FileModel, codeint_model::LowerE
     let source_lines =
         u32::try_from(lexed.code_lines.len()).map_err(|_| codeint_model::LowerError::TooLarge)?;
     Ok(FileModel {
-        runtime_imports,
+        runtime_imports: runtime_imports.into_iter().map(Into::into).collect(),
         flagged_lines,
         tokens,
         functions,
