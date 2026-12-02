@@ -1968,7 +1968,7 @@ fn dynamic_import_and_require_are_runtime_imports_that_close_a_cycle() {
             "import_cycles:\n",
             "  ratio: 0.75\n",
             "  metric_version: ",
-            "2\n",
+            "3\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
