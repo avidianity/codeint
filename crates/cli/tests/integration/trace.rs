@@ -413,6 +413,37 @@ fn trace_lists_every_file_of_a_folder_import_and_explains_reachability() {
 }
 
 #[test]
+fn trace_resolves_python_named_package_imports_and_keeps_possible_child_edges() {
+    let repo = init_git_repo(&[
+        (
+            "main.py",
+            "from demo import (worker as job, DEFAULT)\nprint(job.run() if hasattr(job, 'run') else job())\n",
+        ),
+        (
+            "demo/__init__.py",
+            "DEFAULT = 1\ndef worker():\n    return 42\n",
+        ),
+        ("demo/worker.py", "def run():\n    return 0\n"),
+        ("demo.py", "DEFAULT = 0\n"),
+        ("demo/DEFAULT.py", "VALUE = 2\n"),
+        ("demo/DEFAULT/__init__.py", "VALUE = 3\n"),
+    ]);
+
+    for target in [
+        "demo/__init__.py",
+        "demo/worker.py",
+        "demo/DEFAULT/__init__.py",
+    ] {
+        let report = trace_json(repo.path(), &["main.py", target]);
+        assert_eq!(report["paths"], json!([["main.py", target]]));
+    }
+    for target in ["demo.py", "demo/DEFAULT.py"] {
+        let shadowed = trace_json(repo.path(), &["main.py", target]);
+        assert_eq!(shadowed["connected"], false);
+    }
+}
+
+#[test]
 fn trace_connects_rust_path_dependency_for_default_and_custom_lib_paths() {
     for (lib_section, dep_lib_path) in [
         ("\n[lib]\npath = \"lib.rs\"\n", "dep/lib.rs"),

@@ -5,6 +5,7 @@ use codeint_model::language::{ImportRequest, Manifest, PackageFrameworkProfiles,
 
 use crate::dependencies::{is_requirements_file, normalize_pep503};
 use crate::frameworks::{fallback_import_roots, has_ignored_dir};
+use crate::imports::split_from_specifier;
 use crate::stdlib::is_stdlib_module;
 
 #[cfg(test)]
@@ -132,19 +133,26 @@ fn resolve_one(
     importer: &str,
     specifier: &str,
 ) -> Resolution {
-    if specifier.starts_with('.') {
-        return resolve_relative(py_files, importer, specifier);
+    let (module, names) = split_from_specifier(specifier)
+        .map_or((specifier, None), |(module, names)| (module, Some(names)));
+    if module.starts_with('.') {
+        return resolve_relative(py_files, importer, module, names);
     }
-    if let Some(target) = module_map
-        .get(specifier)
-        .or_else(|| fallback_map.get(specifier))
-    {
-        if target == importer {
-            return Resolution::Builtin;
+    if let Some(target) = module_map.get(module).or_else(|| fallback_map.get(module)) {
+        if let Some(names) = names
+            && let Some(package) = target
+                .strip_suffix("/__init__.py")
+                .or_else(|| target.strip_suffix(".py"))
+        {
+            let package_init = init_path_for(package);
+            if py_files.contains(&package_init) {
+                let resolution = resolve_target(package_init, importer);
+                return add_child_targets(py_files, importer, resolution, package, names);
+            }
         }
-        return Resolution::Resolved(vec![target.clone()]);
+        return resolve_target(target.clone(), importer);
     }
-    let top = specifier.split('.').next().unwrap_or("");
+    let top = module.split('.').next().unwrap_or("");
     if top.is_empty() {
         return Resolution::Unresolved(format!("empty Python import specifier {specifier:?}"));
     }
@@ -154,7 +162,12 @@ fn resolve_one(
     Resolution::External(normalize_pep503(top))
 }
 
-fn resolve_relative(py_files: &HashSet<String>, importer: &str, specifier: &str) -> Resolution {
+fn resolve_relative(
+    py_files: &HashSet<String>,
+    importer: &str,
+    specifier: &str,
+    names: Option<&str>,
+) -> Resolution {
     let dots = specifier.bytes().take_while(|&b| b == b'.').count();
     let remainder = &specifier[dots..];
     let parent = importer.rsplit_once('/').map_or("", |(dir, _)| dir);
@@ -171,14 +184,28 @@ fn resolve_relative(py_files: &HashSet<String>, importer: &str, specifier: &str)
     let base_dir = segments.join("/");
     let remainder_segments: Vec<&str> = remainder.split('.').filter(|s| !s.is_empty()).collect();
     segments.extend(remainder_segments.iter().copied());
-    find_relative_target(
+    let target_base = segments.join("/");
+    if let Some(names) = names {
+        let package_init = init_path_for(&target_base);
+        if py_files.contains(&package_init) {
+            let resolution = resolve_target(package_init, importer);
+            return add_child_targets(py_files, importer, resolution, &target_base, names);
+        }
+    }
+    let resolution = find_relative_target(
         py_files,
         importer,
         specifier,
         &base_dir,
-        &segments.join("/"),
+        &target_base,
         remainder_segments.len() == 1,
-    )
+    );
+    if let Some(names) = names
+        && !py_files.contains(&format!("{target_base}.py"))
+    {
+        return add_child_targets(py_files, importer, resolution, &target_base, names);
+    }
+    resolution
 }
 
 fn find_relative_target(
@@ -189,22 +216,8 @@ fn find_relative_target(
     target_base: &str,
     allow_init_fallback: bool,
 ) -> Resolution {
-    let candidates = if target_base.is_empty() {
-        vec!["__init__.py".to_owned()]
-    } else {
-        vec![
-            format!("{target_base}.py"),
-            format!("{target_base}/__init__.py"),
-        ]
-    };
-    for candidate in candidates {
-        if py_files.contains(&candidate) {
-            return if candidate == importer {
-                Resolution::Builtin
-            } else {
-                Resolution::Resolved(vec![candidate])
-            };
-        }
+    if let Some(path) = find_module_file(py_files, target_base) {
+        return resolve_target(path, importer);
     }
     if allow_init_fallback {
         let init_candidate = init_path_for(base_dir);
@@ -215,6 +228,57 @@ fn find_relative_target(
     Resolution::Unresolved(format!(
         "no Python module in the repository matches {specifier:?}"
     ))
+}
+
+fn find_module_file(py_files: &HashSet<String>, target_base: &str) -> Option<String> {
+    if !target_base.is_empty() {
+        let module = format!("{target_base}.py");
+        if py_files.contains(&module) {
+            return Some(module);
+        }
+    }
+    let package = init_path_for(target_base);
+    py_files.contains(&package).then_some(package)
+}
+
+fn find_child_module(py_files: &HashSet<String>, package: &str, name: &str) -> Option<String> {
+    let child = format!("{package}/{name}");
+    let package_init = init_path_for(&child);
+    if py_files.contains(&package_init) {
+        return Some(package_init);
+    }
+    let file = format!("{child}.py");
+    (name != "__init__" && py_files.contains(&file)).then_some(file)
+}
+
+fn add_child_targets(
+    py_files: &HashSet<String>,
+    importer: &str,
+    resolution: Resolution,
+    package: &str,
+    names: &str,
+) -> Resolution {
+    let children: Vec<_> = names
+        .split(',')
+        .filter_map(|name| find_child_module(py_files, package, name))
+        .filter(|target| target != importer)
+        .collect();
+    if children.is_empty() {
+        return resolution;
+    }
+    if let Resolution::Resolved(mut paths) = resolution {
+        paths.extend(children);
+        return Resolution::Resolved(paths);
+    }
+    Resolution::Resolved(children)
+}
+
+fn resolve_target(target: String, importer: &str) -> Resolution {
+    if target == importer {
+        Resolution::Builtin
+    } else {
+        Resolution::Resolved(vec![target])
+    }
 }
 
 fn init_path_for(dir: &str) -> String {
