@@ -96,18 +96,9 @@ fn assert_oracle_record(file_name: &str, bytes: &[u8], expected: Value) {
 fn the_python_oracle_preserves_names_in_a_from_import() {
     assert_oracle_record(
         "counts.py",
-        concat!(
-            "from collections import Counter\n",
-            "\ndef count(values):\n    if values:\n        return Counter(values)\n    return Counter()\n",
-            "\nimport collections\n",
-            "from collections import defaultdict as default, Counter\n",
-            "from .pkg import Zeta as last, Alpha\n",
-            "from . import sibling as local\n",
-            "from another import *\n",
-        )
-        .as_bytes(),
+        include_bytes!("../fixtures/python/grouped_from_imports.py"),
         json!({"path": "counts.py", "functions": [[3, 6, 1]], "imports": [
-            ".sibling", "another", "from .pkg import Alpha,Zeta", "from collections import Counter,defaultdict"
+            ".sibling", "another", "from .pkg import Alpha,Zeta", "from collections import Counter,defaultdict", "from names import K"
         ]}),
     );
 }

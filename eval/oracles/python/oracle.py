@@ -1,7 +1,9 @@
 import ast
+import io
 import json
 import os
 import sys
+import tokenize
 
 FUNCTION_NODES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 SINGLE_DECISIONS = (
@@ -65,21 +67,40 @@ def is_type_checking_guard(node):
     return named or attribute
 
 
-def record_from_import(node, found, grouped):
+def import_source_lines(source):
+    if source.isascii():
+        return None
+    try:
+        encoding, _ = tokenize.detect_encoding(io.BytesIO(source).readline)
+        return source.decode(encoding).encode().splitlines()
+    except (SyntaxError, UnicodeError):
+        return None
+
+
+def imported_name(alias, lines):
+    if lines is None:
+        return alias.name
+    end = alias.end_col_offset if alias.end_lineno == alias.lineno else None
+    segment = lines[alias.lineno - 1][alias.col_offset:end]
+    return segment.split(b"\\", 1)[0].split()[0].decode()
+
+
+def record_from_import(node, lines, found, grouped):
     dots = "." * node.level
     if node.level == 0 and node.module == "__future__":
         return
     if node.module is None:
-        found.update(dots if alias.name == "*" else dots + alias.name for alias in node.names)
+        found.update(dots if alias.name == "*" else dots + imported_name(alias, lines)
+                     for alias in node.names)
         return
     module = dots + node.module
     if node.names[0].name == "*":
         found.add(module)
     else:
-        grouped.setdefault(module, set()).update(alias.name for alias in node.names)
+        grouped.setdefault(module, set()).update(imported_name(alias, lines) for alias in node.names)
 
 
-def imports(tree):
+def imports(tree, lines):
     found = set()
     grouped = {}
     pending = [tree]
@@ -91,7 +112,7 @@ def imports(tree):
         if isinstance(node, ast.Import):
             found.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
-            record_from_import(node, found, grouped)
+            record_from_import(node, lines, found, grouped)
         pending.extend(ast.iter_child_nodes(node))
     found.difference_update(grouped)
     found.update(
@@ -103,10 +124,11 @@ def imports(tree):
 def describe(path):
     try:
         with open(path, "rb") as handle:
-            tree = ast.parse(handle.read(), filename=path)
+            source = handle.read()
+        tree = ast.parse(source, filename=path)
     except (SyntaxError, ValueError) as error:
         return {"path": path, "error": str(error)}
-    return {"path": path, "functions": functions(tree), "imports": imports(tree)}
+    return {"path": path, "functions": functions(tree), "imports": imports(tree, import_source_lines(source))}
 
 
 def main():
