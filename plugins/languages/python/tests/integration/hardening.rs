@@ -192,11 +192,9 @@ def f():
         [
             "..first",
             "..second",
-            "from pkg.sub import alpha",
-            "from pkg.sub import beta",
+            "from pkg.sub import alpha,beta",
             "json",
             "msvcrt",
-            "pkg.sub",
         ]
     );
     assert!(

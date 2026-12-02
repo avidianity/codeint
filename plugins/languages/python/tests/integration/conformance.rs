@@ -99,11 +99,9 @@ fn python_imports_type_checking_resolution_and_workspaces() {
         model.runtime_imports,
         [
             ".helpers",
-            "demo.utils",
             "from demo.utils import run",
             "from typing import TYPE_CHECKING",
             "os",
-            "typing",
         ]
     );
     assert!(
@@ -326,21 +324,18 @@ def fetch(cfg: Mapping[str, str]) -> str:
         .resolve_imports(&repo, manifests.clone(), requests, &[])
         .expect("resolve imports");
     let expected = [
-        ("collections.abc", Resolution::Builtin),
         ("from collections.abc import Mapping", Resolution::Builtin),
         (
             "from pydantic_settings.sources import EnvSettingsSource",
-            Resolution::Builtin,
-        ),
-        ("from zope.interface import Interface", Resolution::Builtin),
-        ("httpx", Resolution::External("httpx".into())),
-        ("os.path", Resolution::Builtin),
-        (
-            "pydantic_settings.sources",
             Resolution::External("pydantic-settings".into()),
         ),
+        (
+            "from zope.interface import Interface",
+            Resolution::External("zope".into()),
+        ),
+        ("httpx", Resolution::External("httpx".into())),
+        ("os.path", Resolution::Builtin),
         ("tomllib", Resolution::Builtin),
-        ("zope.interface", Resolution::External("zope".into())),
     ];
     assert_eq!(model.runtime_imports.len(), expected.len());
     for ((spec, actual), (want_spec, want_res)) in

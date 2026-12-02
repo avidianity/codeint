@@ -5,6 +5,7 @@ use codeint_model::language::{ImportRequest, Manifest, PackageFrameworkProfiles,
 
 use crate::dependencies::{is_requirements_file, normalize_pep503};
 use crate::frameworks::{fallback_import_roots, has_ignored_dir};
+use crate::imports::split_from_specifier;
 use crate::stdlib::is_stdlib_module;
 
 #[cfg(test)]
@@ -132,36 +133,19 @@ fn resolve_one(
     importer: &str,
     specifier: &str,
 ) -> Resolution {
-    let absolute_target =
-        |module: &str| module_map.get(module).or_else(|| fallback_map.get(module));
-    if let Some((package, name)) = specifier
-        .strip_prefix("from ")
-        .and_then(|import| import.split_once(" import "))
-    {
-        let child = format!("{package}.{name}");
-        if package.starts_with('.') {
-            return match resolve_relative(py_files, importer, &child) {
-                target @ Resolution::Resolved(_) => target,
-                _ => Resolution::Builtin,
-            };
+    let (module, names) = split_from_specifier(specifier)
+        .map_or((specifier, None), |(module, names)| (module, Some(names)));
+    if module.starts_with('.') {
+        return resolve_relative(py_files, importer, module, names);
+    }
+    if let Some(target) = module_map.get(module).or_else(|| fallback_map.get(module)) {
+        let resolution = resolve_target(target.clone(), importer);
+        if let (Some(package), Some(names)) = (target.strip_suffix("/__init__.py"), names) {
+            return add_child_targets(py_files, importer, resolution, package, names);
         }
-        let target = match absolute_target(package) {
-            Some(path) => path.strip_suffix("/__init__.py").and_then(|dir| {
-                find_module_file(py_files, &format!("{dir}/{name}")).filter(|child| child != path)
-            }),
-            None => absolute_target(&child).cloned(),
-        };
-        return target.map_or(Resolution::Builtin, |target| {
-            resolve_target(target, importer)
-        });
+        return resolution;
     }
-    if specifier.starts_with('.') {
-        return resolve_relative(py_files, importer, specifier);
-    }
-    if let Some(target) = absolute_target(specifier) {
-        return resolve_target(target.clone(), importer);
-    }
-    let top = specifier.split('.').next().unwrap_or("");
+    let top = module.split('.').next().unwrap_or("");
     if top.is_empty() {
         return Resolution::Unresolved(format!("empty Python import specifier {specifier:?}"));
     }
@@ -171,7 +155,12 @@ fn resolve_one(
     Resolution::External(normalize_pep503(top))
 }
 
-fn resolve_relative(py_files: &HashSet<String>, importer: &str, specifier: &str) -> Resolution {
+fn resolve_relative(
+    py_files: &HashSet<String>,
+    importer: &str,
+    specifier: &str,
+    names: Option<&str>,
+) -> Resolution {
     let dots = specifier.bytes().take_while(|&b| b == b'.').count();
     let remainder = &specifier[dots..];
     let parent = importer.rsplit_once('/').map_or("", |(dir, _)| dir);
@@ -188,14 +177,22 @@ fn resolve_relative(py_files: &HashSet<String>, importer: &str, specifier: &str)
     let base_dir = segments.join("/");
     let remainder_segments: Vec<&str> = remainder.split('.').filter(|s| !s.is_empty()).collect();
     segments.extend(remainder_segments.iter().copied());
-    find_relative_target(
+    let target_base = segments.join("/");
+    let resolution = find_relative_target(
         py_files,
         importer,
         specifier,
         &base_dir,
-        &segments.join("/"),
+        &target_base,
         remainder_segments.len() == 1,
-    )
+    );
+    if let Some(names) = names
+        && (py_files.contains(&init_path_for(&target_base))
+            || !py_files.contains(&format!("{target_base}.py")))
+    {
+        return add_child_targets(py_files, importer, resolution, &target_base, names);
+    }
+    resolution
 }
 
 fn find_relative_target(
@@ -229,6 +226,38 @@ fn find_module_file(py_files: &HashSet<String>, target_base: &str) -> Option<Str
     }
     let package = init_path_for(target_base);
     py_files.contains(&package).then_some(package)
+}
+
+fn find_child_module(py_files: &HashSet<String>, package: &str, name: &str) -> Option<String> {
+    let child = format!("{package}/{name}");
+    let package_init = init_path_for(&child);
+    if py_files.contains(&package_init) {
+        return Some(package_init);
+    }
+    let file = format!("{child}.py");
+    (name != "__init__" && py_files.contains(&file)).then_some(file)
+}
+
+fn add_child_targets(
+    py_files: &HashSet<String>,
+    importer: &str,
+    resolution: Resolution,
+    package: &str,
+    names: &str,
+) -> Resolution {
+    let children: Vec<_> = names
+        .split(',')
+        .filter_map(|name| find_child_module(py_files, package, name))
+        .filter(|target| target != importer)
+        .collect();
+    if children.is_empty() {
+        return resolution;
+    }
+    if let Resolution::Resolved(mut paths) = resolution {
+        paths.extend(children);
+        return Resolution::Resolved(paths);
+    }
+    Resolution::Resolved(children)
 }
 
 fn resolve_target(target: String, importer: &str) -> Resolution {

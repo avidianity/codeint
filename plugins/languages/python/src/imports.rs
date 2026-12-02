@@ -1,13 +1,34 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::functions::find_top_level_colon;
 use crate::lexer::{LogicalLine, PyToken};
+
+#[derive(Default)]
+struct RuntimeImports {
+    modules: BTreeSet<String>,
+    from_modules: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl RuntimeImports {
+    fn into_specifiers(mut self) -> Vec<String> {
+        for (module, names) in self.from_modules {
+            self.modules.remove(&module);
+            let names = names.into_iter().collect::<Vec<_>>().join(",");
+            self.modules.insert(format!("from {module} import {names}"));
+        }
+        self.modules.into_iter().collect()
+    }
+}
+
+pub(crate) fn split_from_specifier(specifier: &str) -> Option<(&str, &str)> {
+    specifier.strip_prefix("from ")?.split_once(" import ")
+}
 
 pub(crate) fn scan_imports(
     tokens: &[PyToken],
     logical_lines: &[LogicalLine],
 ) -> (Vec<String>, BTreeSet<usize>) {
-    let mut runtime_imports = BTreeSet::new();
+    let mut runtime_imports = RuntimeImports::default();
     let mut marked_indices = BTreeSet::new();
     let mut type_checking_indent: Option<usize> = None;
     let mut inline_type_checking_line: Option<u32> = None;
@@ -50,7 +71,7 @@ pub(crate) fn scan_imports(
         );
     }
 
-    (runtime_imports.into_iter().collect(), marked_indices)
+    (runtime_imports.into_specifiers(), marked_indices)
 }
 
 fn process_import_stmt(
@@ -58,7 +79,7 @@ fn process_import_stmt(
     token_offset: usize,
     is_runtime: bool,
     marked_indices: &mut BTreeSet<usize>,
-    runtime_imports: &mut BTreeSet<String>,
+    runtime_imports: &mut RuntimeImports,
 ) {
     let Some((kw_pos, is_from)) = import_stmt_head(slice) else {
         return;
@@ -70,7 +91,7 @@ fn process_import_stmt(
     if is_from {
         parse_from_import_stmt(&slice[kw_pos + 1..], runtime_imports);
     } else {
-        parse_import_stmt(&slice[kw_pos + 1..], runtime_imports);
+        parse_import_stmt(&slice[kw_pos + 1..], &mut runtime_imports.modules);
     }
 }
 
@@ -132,7 +153,7 @@ fn parse_import_stmt(slice: &[PyToken], out: &mut BTreeSet<String>) {
     }
 }
 
-fn parse_from_import_stmt(slice: &[PyToken], out: &mut BTreeSet<String>) {
+fn parse_from_import_stmt(slice: &[PyToken], out: &mut RuntimeImports) {
     let Some(import_pos) = slice.iter().position(|t| t.is_kw("import")) else {
         return;
     };
@@ -144,7 +165,7 @@ fn parse_from_import_stmt(slice: &[PyToken], out: &mut BTreeSet<String>) {
     let names = &slice[import_pos + 1..];
     if module.is_empty() {
         if !dots.is_empty() {
-            out.extend(imported_names(names).map(|name| {
+            out.modules.extend(imported_names(names).map(|name| {
                 if name == "*" {
                     dots.clone()
                 } else {
@@ -153,13 +174,17 @@ fn parse_from_import_stmt(slice: &[PyToken], out: &mut BTreeSet<String>) {
             }));
         }
     } else {
-        let package = format!("{dots}{module}");
-        out.extend(
-            imported_names(names)
-                .filter(|name| *name != "*")
-                .map(|name| format!("from {package} import {name}")),
-        );
-        out.insert(package);
+        let module = format!("{dots}{module}");
+        let names = imported_names(names).filter(|name| *name != "*");
+        let mut names = names.peekable();
+        if names.peek().is_some() {
+            out.from_modules
+                .entry(module)
+                .or_default()
+                .extend(names.map(str::to_owned));
+        } else {
+            out.modules.insert(module);
+        }
     }
 }
 
