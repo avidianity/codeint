@@ -48,7 +48,7 @@ Five core Metrics are calibrated against stratified panels of current public rep
 - **Cognitive complexity**: share of total nesting-weighted cognitive complexity held by functions scoring over 15.
 - **Duplication**: share of source lines in per-language exact Clone groups (at least 75 normalized tokens and 14 distinct normalized tokens, catching renamed copy-paste while ignoring import lists and data tables), grouped into Clone families across three or more locations, with opt-in anchor-checked near-clone detection ([ADR 0037](./docs/adr/0037-metric-v2-duplication-and-boundaries.md)).
 - **Verbosity**: share of source lines in Flagged lines matching narrow redundant-construct rules (independent of Duplication, [ADR 0024](./docs/adr/0024-verbosity-decoupling.md)).
-  The [v0.9.0 agent-reviewed audit](./docs/evaluation.md#audit-sample) recorded 15 false positives in 100 sampled Flagged lines before the v0.10.0 rule fixes.
+  The [2026-12-02 agent-reviewed audit](./docs/evaluation.md#audit-sample) (commit `9e3f53053618`) recorded 10 false positives in 88 reviewed Flagged lines (of 100 sampled).
 - **Import cycles**: share of modules in at least one runtime Import cycle.
 
 Additional independent Metrics and structural checks run in the same pass:
@@ -108,7 +108,7 @@ Read [docs/guide/philosophy-and-architecture.md](./docs/guide/philosophy-and-arc
 | SQL | 0.0% to 91.8% | 0.0% to 90.2% | 0.0% to 90.9% | 0.0% to 0.0% | N/A | [ADR 0035](./docs/adr/0035-stratified-100-repository-reference-panels.md) |
 | Shell | 36.4% to 93.0% | 21.8% to 82.8% | 0.3% to 71.3% | 0.0% to 3.1% | N/A | [ADR 0035](./docs/adr/0035-stratified-100-repository-reference-panels.md) |
 
-Measured on `2026-11-29` with `codeint 0.9.0` on `eval/panels.json` (Erosion v1, Cognitive complexity v1, Duplication v2, Verbosity v2, Import cycles v1) and carried forward under [ADR 0043](./docs/adr/0043-metric-versions-after-parser-fixes.md) (Erosion v2, Cognitive complexity v2, Duplication v3, Verbosity v3, Import cycles v1).
+Measured on `2026-12-02` at commit `9e3f53053618` on `eval/panels.json` (Erosion v2, Cognitive complexity v2, Duplication v3, Verbosity v4, Import cycles v2).
 
 See [docs/guide/languages.md](./docs/guide/languages.md) for per-language rules and sample repository timings.
 See [docs/evaluation.md](./docs/evaluation.md) for the published calibration report (`eval/panels.json`: 927 panel entries across 918 unique repositories), native-parser recall, and agent-reviewed audit; `corpus-eval` CI validates the separate 40-repository `eval/corpus.json` manifest.
