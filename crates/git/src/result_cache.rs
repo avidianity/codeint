@@ -206,6 +206,10 @@ fn classify_cache_file(path: &Path) -> Option<CacheFileKind> {
         let (commit, settings) = stem.split_once('-')?;
         return (is_sha1_hex(commit) && is_sha1_hex(settings)).then_some(CacheFileKind::Entry);
     }
+    classify_temporary_file(name)
+}
+
+fn classify_temporary_file(name: &str) -> Option<CacheFileKind> {
     let stem = name
         .strip_prefix(TEMPORARY_FILE_PREFIX)?
         .strip_suffix(TEMPORARY_FILE_SUFFIX)?;
