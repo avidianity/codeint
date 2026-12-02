@@ -157,8 +157,14 @@ jobs:
           }
       - uses: ./.github/actions/rust-cache
         with:
-          shared-key: "windows-rust-lld"
-      - run: 'cargo test --locked --package codeint --test integration -- check::repository_root install_windows::'
+          shared-key: "windows-rust-lld-unopt"
+      - name: Run Windows integration tests
+        run: |
+          overrides=()
+          for pkg in cranelift-codegen cranelift-frontend gix-index gix-object gix-odb gix-pack globset oxc_allocator oxc_ast oxc_parser oxc_syntax regalloc2 regex-automata serde_core serde_json sha2 sqlparser syn wasmparser wasmtime wasmtime-environ wasmtime-internal-cranelift zlib-rs; do
+            overrides+=(--config "profile.dev.package.${pkg}.opt-level=0")
+          done
+          cargo test --locked "${overrides[@]}" --package codeint --test integration -- check::repository_root install_windows::
 
   packaging:
     name: packaging
