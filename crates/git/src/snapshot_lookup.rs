@@ -25,6 +25,15 @@ impl Repository {
         let index = self.repository.index_or_empty().map_err(GitError::Walk)?;
         read_working_tree_file(&self.root, &index, path)
     }
+
+    pub fn read_commit_file_following_symlinks_bounded(
+        &self,
+        commit: CommitId,
+        path: &RepoPath,
+        max_bytes: u64,
+    ) -> Result<SnapshotFileLookup, GitError> {
+        read_commit_file(&self.repository, commit, path, Some(max_bytes))
+    }
 }
 
 impl Snapshot {
@@ -33,7 +42,7 @@ impl Snapshot {
             Contents::WorkingTree { root, index, .. } => read_working_tree_file(root, index, path),
             Contents::Commit {
                 repository, commit, ..
-            } => read_commit_file(&repository.to_thread_local(), *commit, path),
+            } => read_commit_file(&repository.to_thread_local(), *commit, path, None),
         }
     }
 }
@@ -62,6 +71,25 @@ struct CommitTree<'a> {
     commit: CommitId,
     root_tree: &'a gix::Tree<'a>,
     requested_path: &'a RepoPath,
+    max_bytes: Option<u64>,
+}
+
+impl CommitTree<'_> {
+    fn read_blob(&self, oid: gix::ObjectId) -> Result<Vec<u8>, GitError> {
+        let read_error = |source| GitError::ReadBlob {
+            path: self.requested_path.clone(),
+            commit: self.commit,
+            source,
+        };
+        if let Some(max_bytes) = self.max_bytes {
+            let header = self.repository.find_header(oid).map_err(read_error)?;
+            enforce_size_limit(self.requested_path, header.size(), max_bytes)?;
+        }
+        self.repository
+            .find_blob(oid)
+            .map(|mut blob| blob.take_data())
+            .map_err(read_error)
+    }
 }
 
 impl PathTree for CommitTree<'_> {
@@ -77,12 +105,7 @@ impl PathTree for CommitTree<'_> {
         };
         let mode = entry.mode();
         if mode.is_link() {
-            let bytes = read_commit_blob(
-                self.repository,
-                entry.object_id(),
-                self.requested_path,
-                self.commit,
-            )?;
+            let bytes = self.read_blob(entry.object_id())?;
             return Ok(TreeNode::Symlink(
                 std::str::from_utf8(&bytes).ok().map(str::to_owned),
             ));
@@ -97,7 +120,7 @@ impl PathTree for CommitTree<'_> {
     }
 
     fn read_file(&self, oid: gix::ObjectId) -> Result<SnapshotFileLookup, GitError> {
-        let bytes = read_commit_blob(self.repository, oid, self.requested_path, self.commit)?;
+        let bytes = self.read_blob(oid)?;
         Ok(SnapshotFileLookup::File(bytes))
     }
 }
@@ -353,6 +376,7 @@ fn read_commit_file(
     repository: &gix::Repository,
     commit: CommitId,
     path: &RepoPath,
+    max_bytes: Option<u64>,
 ) -> Result<SnapshotFileLookup, GitError> {
     let root_tree = repository
         .find_commit(commit.0)
@@ -363,6 +387,7 @@ fn read_commit_file(
         commit,
         root_tree: &root_tree,
         requested_path: path,
+        max_bytes,
     };
     PathWalker::new(&tree, path).walk()
 }
@@ -397,20 +422,15 @@ fn lookup_tree_entry<'repo>(
         .map_err(|source| GitError::CommitTree { commit, source })
 }
 
-fn read_commit_blob(
-    repository: &gix::Repository,
-    oid: gix::ObjectId,
-    path: &RepoPath,
-    commit: CommitId,
-) -> Result<Vec<u8>, GitError> {
-    repository
-        .find_blob(oid)
-        .map(|mut blob| blob.take_data())
-        .map_err(|source| GitError::ReadBlob {
+fn enforce_size_limit(path: &RepoPath, size_bytes: u64, max_bytes: u64) -> Result<(), GitError> {
+    if size_bytes > max_bytes {
+        return Err(GitError::FileTooLarge {
             path: path.clone(),
-            commit,
-            source,
-        })
+            size_bytes,
+            max_bytes,
+        });
+    }
+    Ok(())
 }
 
 fn is_absolute_target(target: &str) -> bool {

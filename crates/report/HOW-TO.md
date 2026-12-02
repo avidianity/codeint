@@ -59,6 +59,7 @@ let measurement = CommitMeasurement::of(model);
 
 - `CommitMeasurement::of` splits the `CodeModel` by Source set and records the ratios, numerators, and worst-first Findings for all four Metrics.
 - `CommitMeasurement` derives `Serialize` and `Deserialize`, so callers can cache it per commit in `codeint_git::ResultCache`.
+- Apply `with_new_file_test_gap` only to the uncached subset measurement passed as `DiffReportOptions::new_files`.
 - Pass `CommitMeasurement` values into `DiffReport::compare` or `TrendReport::of`.
 
 ## Compare two snapshots with `DiffReport`

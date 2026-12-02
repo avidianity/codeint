@@ -54,6 +54,7 @@ Five core Metrics are calibrated against stratified panels of current public rep
 Additional independent Metrics and structural checks run in the same pass:
 
 - **Test gap**: share of total Production Function mass not executed by tests, read from user-named LCOV or Cobertura XML Coverage reports without running your test suite, listing the heaviest untested functions first ([Test gap guide](./docs/guide/test-gap.md), [ADR 0017](./docs/adr/0017-test-gap-from-coverage-reports.md)).
+  Set `new_file_budgets.production.test_gap` to enforce the ratio on newly added Production files in `codeint diff`.
 - **Orphan files**: Production files unreachable from manifest-declared, program-start, and configured `entry_points`, classified as `unreferenced` or `test-only`.
 - **File size** (opt-in): the share of Production source lines beyond the File size limit set in `file_size.max_source_lines`, with one Oversized file Finding per file over the limit.
 - **Dependency hygiene**: three independent Metrics (`unused_dependencies`, `unlisted_dependencies`, and `dev_in_production_dependencies`) comparing `package.json`, `Cargo.toml`, `pyproject.toml`, `composer.json`, `pubspec.yaml`, and `go.mod` against imported external packages while excluding standard-library built-ins.
