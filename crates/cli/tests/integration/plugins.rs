@@ -1204,13 +1204,13 @@ fn assert_legacy_plugin_stops_check(
             && lines[0].contains(found_interface)
             && lines[0].contains(found_version)
             && lines[0].contains(expected_interface)
-            && lines[0].contains("0.5.0"),
+            && lines[0].contains("0.6.0"),
         "expected stderr line 1 to name plugin and both versions, got: {}",
         lines[0]
     );
     assert!(
-        lines[1].to_ascii_lowercase().contains("rebuild") && lines[1].contains("0.5.0"),
-        "expected stderr line 2 to instruct rebuilding against 0.5.0, got: {}",
+        lines[1].to_ascii_lowercase().contains("rebuild") && lines[1].contains("0.6.0"),
+        "expected stderr line 2 to instruct rebuilding against 0.6.0, got: {}",
         lines[1]
     );
 }
@@ -1223,7 +1223,7 @@ fn v0_2_0_through_v0_4_0_language_plugins_stop_check_with_exit_2_and_rebuild_rem
         "legacy_v0_2_0_language_plugin.wasm",
         "codeint:plugin/language@0.2.0",
         "0.2.0",
-        "codeint:plugin/language@0.5.0",
+        "codeint:plugin/language@0.6.0",
     );
     assert_legacy_plugin_stops_check(
         "legacy-v03-lang",
@@ -1231,7 +1231,7 @@ fn v0_2_0_through_v0_4_0_language_plugins_stop_check_with_exit_2_and_rebuild_rem
         "legacy_v0_3_0_language_plugin.wasm",
         "codeint:plugin/language@0.3.0",
         "0.3.0",
-        "codeint:plugin/language@0.5.0",
+        "codeint:plugin/language@0.6.0",
     );
     assert_legacy_plugin_stops_check(
         "legacy-v04-lang",
@@ -1239,7 +1239,7 @@ fn v0_2_0_through_v0_4_0_language_plugins_stop_check_with_exit_2_and_rebuild_rem
         "legacy_v0_4_0_language_plugin.wasm",
         "codeint:plugin/language@0.4.0",
         "0.4.0",
-        "codeint:plugin/language@0.5.0",
+        "codeint:plugin/language@0.6.0",
     );
 }
 
@@ -1251,7 +1251,7 @@ fn v0_2_0_through_v0_4_0_metric_plugins_stop_check_with_exit_2_and_rebuild_remed
         "legacy_v0_2_0_metric_plugin.wasm",
         "codeint:plugin/metric@0.2.0",
         "0.2.0",
-        "codeint:plugin/metric@0.5.0",
+        "codeint:plugin/metric@0.6.0",
     );
     assert_legacy_plugin_stops_check(
         "legacy-v03-metric",
@@ -1259,7 +1259,7 @@ fn v0_2_0_through_v0_4_0_metric_plugins_stop_check_with_exit_2_and_rebuild_remed
         "legacy_v0_3_0_metric_plugin.wasm",
         "codeint:plugin/metric@0.3.0",
         "0.3.0",
-        "codeint:plugin/metric@0.5.0",
+        "codeint:plugin/metric@0.6.0",
     );
     assert_legacy_plugin_stops_check(
         "legacy-v04-metric",
@@ -1267,7 +1267,7 @@ fn v0_2_0_through_v0_4_0_metric_plugins_stop_check_with_exit_2_and_rebuild_remed
         "legacy_v0_4_0_metric_plugin.wasm",
         "codeint:plugin/metric@0.4.0",
         "0.4.0",
-        "codeint:plugin/metric@0.5.0",
+        "codeint:plugin/metric@0.6.0",
     );
 }
 

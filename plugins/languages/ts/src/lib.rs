@@ -5,6 +5,7 @@ mod entry_points;
 mod frameworks;
 mod functions;
 mod nesting;
+mod package_links;
 mod package_scripts;
 mod resolution;
 mod rules;
@@ -26,7 +27,7 @@ use oxc_span::SourceType;
 use crate::entry_points::entry_points as discover_entry_points;
 use crate::functions::{CodeLines, functions};
 use crate::resolution::{ProjectResolver, manifest_paths};
-use crate::runtime_imports::runtime_import_specifiers;
+use crate::runtime_imports::runtime_imports;
 use crate::source_set::source_set;
 use crate::tokens::tokens;
 
@@ -149,7 +150,7 @@ fn lower_script(path: &str, text: &str, source_type: SourceType) -> Result<FileM
         functions: functions(&parsed.program, &code_lines),
         tokens: tokens(text, &parsed.tokens, &parsed.program)?,
         flagged_lines: rules::flag(&parsed.program, &code, &code_lines)?,
-        runtime_imports: runtime_import_specifiers(&parsed.program),
+        runtime_imports: runtime_imports(&parsed.program),
         is_tooling_file: source_set::is_tooling_file(path),
         ..codeint_model::empty_file_model(source_set(path, header_comments))
     })
@@ -184,7 +185,7 @@ fn lower_sfc(path: &str, text: &str) -> Result<FileModel, LowerError> {
         all_tokens.extend(lowered.tokens);
         all_flagged.extend(lowered.flagged_lines);
         for spec in lowered.runtime_imports {
-            if seen_imports.insert(spec.clone()) {
+            if seen_imports.insert((spec.kind as u8, spec.specifier.clone())) {
                 all_imports.push(spec);
             }
         }

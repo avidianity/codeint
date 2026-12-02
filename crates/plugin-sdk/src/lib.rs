@@ -27,7 +27,7 @@ pub use runtime::link_runtime_symbols as __link_runtime_symbols;
 #[doc(hidden)]
 pub use wit_bindgen as __wit_bindgen;
 
-pub const PLUGIN_INTERFACE_VERSION: &str = "0.5.0";
+pub const PLUGIN_INTERFACE_VERSION: &str = "0.6.0";
 
 #[macro_export]
 macro_rules! export_language_plugin {

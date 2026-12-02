@@ -23,15 +23,18 @@ const DEP_SECTIONS: [(&str, u8); 4] = [
 pub(crate) fn extract_declared(manifests: &[Manifest]) -> Vec<DeclaredDep> {
     let active: Vec<(&str, &str, Value)> =
         manifests.iter().filter_map(parse_active_package).collect();
-    extract_declared_from_active(&active)
+    let members = crate::workspaces::workspace_packages(manifests).unwrap_or_default();
+    let local_names = crate::workspaces::linked_package_names(manifests, &active, &members);
+    extract_declared_from_active(&active, &local_names)
 }
 
-pub(crate) fn extract_declared_from_active(active: &[(&str, &str, Value)]) -> Vec<DeclaredDep> {
-    let local_names = collect_local_names(active);
-
+pub(crate) fn extract_declared_from_active(
+    active: &[(&str, &str, Value)],
+    local_names: &HashSet<String>,
+) -> Vec<DeclaredDep> {
     let mut collected = BTreeSet::new();
     for (root, _, doc) in active {
-        collect_package_deps(root, doc, &local_names, &mut collected);
+        collect_package_deps(root, doc, local_names, &mut collected);
     }
 
     collected
@@ -41,16 +44,6 @@ pub(crate) fn extract_declared_from_active(active: &[(&str, &str, Value)]) -> Ve
             name,
             kind: dep_kind_from_order(order),
         })
-        .collect()
-}
-
-fn collect_local_names(active: &[(&str, &str, Value)]) -> HashSet<String> {
-    active
-        .iter()
-        .filter_map(|(_, _, doc)| doc.get("name").and_then(Value::as_str))
-        .map(str::trim)
-        .filter(|name| !name.is_empty())
-        .map(str::to_owned)
         .collect()
 }
 

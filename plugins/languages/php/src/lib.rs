@@ -65,7 +65,7 @@ fn lower_php(path: &str, text: &str) -> Result<FileModel, codeint_model::LowerEr
         functions: functions::functions(&lexed.tokens, &lexed.code_lines),
         tokens: build_tokens(&lexed.tokens, &extracted.import_token_indices),
         flagged_lines: rules::flag(&lexed.tokens, &lexed.code_lines),
-        runtime_imports: extracted.specifiers,
+        runtime_imports: extracted.specifiers.into_iter().map(Into::into).collect(),
         is_tooling_file: source_set::is_tooling_file(path),
         ..codeint_model::empty_file_model(source_set::classify(path, &lexed.header_comments))
     })

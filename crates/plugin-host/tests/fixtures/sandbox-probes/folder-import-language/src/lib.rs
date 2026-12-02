@@ -15,8 +15,8 @@ wit_bindgen::generate!({
 
 use exports::codeint::plugin::language::{
     DeclaredDep, FileModel, FrameworkProfileResult, FrameworkProfileSelection, Function, Guest,
-    ImportRequest, LowerError, Manifest, ReferenceRange, Resolution, SourceSet, Token, TokenKind,
-    WorkspaceError,
+    ImportEdge, ImportKind, ImportRequest, LowerError, Manifest, ReferenceRange, Resolution,
+    SourceSet, Token, TokenKind, WorkspaceError,
 };
 
 struct FolderImportLanguagePlugin;
@@ -27,7 +27,7 @@ struct LowerAccumulator {
     source_lines: u32,
     functions: Vec<Function>,
     tokens: Vec<Token>,
-    runtime_imports: Vec<String>,
+    runtime_imports: Vec<ImportEdge>,
     program_start: bool,
 }
 
@@ -57,7 +57,10 @@ impl LowerAccumulator {
         let kind = if let Some(specifier) = trimmed.strip_prefix("use ") {
             let spec = specifier.trim();
             if !spec.is_empty() {
-                self.runtime_imports.push(spec.to_string());
+                self.runtime_imports.push(ImportEdge {
+                    specifier: spec.to_string(),
+                    kind: ImportKind::Unknown,
+                });
             }
             TokenKind::ImportOrExport
         } else {

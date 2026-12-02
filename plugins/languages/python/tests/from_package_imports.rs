@@ -13,7 +13,7 @@ fn from_package_imports_resolve_original_names_to_child_modules() {
         )
         .unwrap();
     assert_eq!(
-        model.runtime_imports,
+        model.runtime_import_specifiers().collect::<Vec<_>>(),
         [
             "from .jobs import queue",
             "from .settings import CONFIG",
@@ -37,10 +37,7 @@ fn from_package_imports_resolve_original_names_to_child_modules() {
     let requests = model
         .runtime_imports
         .into_iter()
-        .map(|specifier| ImportRequest {
-            importer: importer.to_string(),
-            specifier,
-        })
+        .map(|edge| ImportRequest::new(importer.as_str(), edge.specifier))
         .collect();
     let mut targets = Vec::new();
     for resolution in Python

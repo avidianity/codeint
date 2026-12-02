@@ -6,10 +6,19 @@ use alloc::vec::Vec;
 pub use crate::runtime::__bindings::language::exports::codeint::plugin::language::{
     DeclaredDep, DepKind, DependencyManifestOwner, FileDiagnostic, FileHazards, FileModel,
     FileScopeArtifact, FlaggedLine, FrameworkProfileResult, FrameworkProfileSelection, Function,
-    FunctionCoverage, HazardLine, ImportRequest, LowerError, Manifest, ManifestAnalysis,
-    PackageDependency, PackageFrameworkProfiles, ReferenceRange, Resolution, ScopeAnalysis,
-    ScopeSummary, SourceSet, SummaryField, Token, TokenKind, WorkspaceError,
+    FunctionCoverage, HazardLine, ImportEdge, ImportKind, ImportRequest, LowerError, Manifest,
+    ManifestAnalysis, PackageDependency, PackageFrameworkProfiles, ReferenceRange, Resolution,
+    ScopeAnalysis, ScopeSummary, SourceSet, SummaryField, Token, TokenKind, WorkspaceError,
 };
+
+impl From<String> for ImportEdge {
+    fn from(specifier: String) -> Self {
+        Self {
+            specifier,
+            kind: ImportKind::Unknown,
+        }
+    }
+}
 
 impl FileModel {
     pub fn empty(source_set: SourceSet) -> FileModel {

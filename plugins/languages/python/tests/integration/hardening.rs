@@ -188,7 +188,7 @@ def f():
 
     let model = lower(src);
     assert_eq!(
-        model.runtime_imports,
+        model.runtime_import_specifiers().collect::<Vec<_>>(),
         [
             "..first",
             "..second",

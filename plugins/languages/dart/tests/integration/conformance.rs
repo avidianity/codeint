@@ -78,7 +78,7 @@ fn dart_directives_and_resolution() {
     )
     .unwrap();
     assert_eq!(
-        model.runtime_imports,
+        model.runtime_import_specifiers().collect::<Vec<_>>(),
         ["dart:async", "h.dart", "package:demo/u.dart"]
     );
     assert!(
@@ -99,10 +99,7 @@ fn dart_directives_and_resolution() {
         "x.dart",
     ]
     .into_iter()
-    .map(|s| ImportRequest {
-        importer: "lib/main.dart".into(),
-        specifier: s.into(),
-    })
+    .map(|s| ImportRequest::new("lib/main.dart", s))
     .collect();
     let res = Dart
         .resolve_imports(
@@ -246,10 +243,7 @@ int run() => coreValue();
     .map(|p| RepoPath::new(p).unwrap());
     let mut requests = Vec::new();
     for specifier in &model.runtime_imports {
-        requests.push(ImportRequest {
-            importer: entry.to_owned(),
-            specifier: specifier.clone(),
-        });
+        requests.push(ImportRequest::new(entry, specifier.specifier.clone()));
     }
     let resolutions = Dart
         .resolve_imports(&files, pubspecs.clone(), requests, &[])
@@ -573,7 +567,7 @@ int ready() => 1;
 ";
     let model = lower("lib/src/adapter.dart", src).unwrap();
     assert_eq!(
-        model.runtime_imports,
+        model.runtime_import_specifiers().collect::<Vec<_>>(),
         [
             "adapters/browser_adapter.dart",
             "adapters/io_adapter.dart",

@@ -130,7 +130,7 @@ namespace Beta {
 "#;
     let model = lower_php("src/Imports.php", source);
     assert_eq!(
-        model.runtime_imports,
+        model.runtime_import_specifiers().collect::<Vec<_>>(),
         [
             "req:./static_helper.php",
             "use:Acme\\Other\\Three",

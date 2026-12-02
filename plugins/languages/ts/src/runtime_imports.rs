@@ -1,3 +1,4 @@
+use codeint_model::language::{ImportEdge, ImportKind};
 use oxc_ast::ast::{
     CallExpression, ExportAllDeclaration, ExportFromDeclaration, Expression, ImportDeclaration,
     ImportDeclarationSpecifier, ImportExpression, Program, TSImportEqualsDeclaration,
@@ -5,15 +6,15 @@ use oxc_ast::ast::{
 };
 use oxc_ast_visit::{Visit, walk};
 
-pub(crate) fn runtime_import_specifiers(program: &Program<'_>) -> Vec<String> {
+pub(crate) fn runtime_imports(program: &Program<'_>) -> Vec<ImportEdge> {
     let mut collector = RuntimeImportCollector::default();
     collector.visit_program(program);
-    collector.specifiers
+    collector.imports
 }
 
 #[derive(Default)]
 struct RuntimeImportCollector {
-    specifiers: Vec<String>,
+    imports: Vec<ImportEdge>,
 }
 
 impl<'a> Visit<'a> for RuntimeImportCollector {
@@ -30,7 +31,7 @@ impl<'a> Visit<'a> for RuntimeImportCollector {
                     })
             });
         if !imports_only_types {
-            self.push(declaration.source.value.as_str());
+            self.push(declaration.source.value.as_str(), ImportKind::Import);
         }
     }
 
@@ -42,13 +43,13 @@ impl<'a> Visit<'a> for RuntimeImportCollector {
                     .iter()
                     .all(|specifier| specifier.export_kind.is_type()));
         if !exports_only_types {
-            self.push(declaration.source.value.as_str());
+            self.push(declaration.source.value.as_str(), ImportKind::Import);
         }
     }
 
     fn visit_export_all_declaration(&mut self, declaration: &ExportAllDeclaration<'a>) {
         if !declaration.export_kind.is_type() {
-            self.push(declaration.source.value.as_str());
+            self.push(declaration.source.value.as_str(), ImportKind::Import);
         }
     }
 
@@ -56,27 +57,30 @@ impl<'a> Visit<'a> for RuntimeImportCollector {
         if let TSModuleReference::ExternalModuleReference(reference) = &declaration.module_reference
             && !declaration.import_kind.is_type()
         {
-            self.push(reference.expression.value.as_str());
+            self.push(reference.expression.value.as_str(), ImportKind::Require);
         }
     }
 
     fn visit_import_expression(&mut self, expression: &ImportExpression<'a>) {
-        self.push(literal_text(&expression.source));
+        self.push(literal_text(&expression.source), ImportKind::Import);
         walk::walk_import_expression(self, expression);
     }
 
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
         if let Some(specifier) = call.common_js_require() {
-            self.push(specifier.value.as_str());
+            self.push(specifier.value.as_str(), ImportKind::Require);
         }
         walk::walk_call_expression(self, call);
     }
 }
 
 impl RuntimeImportCollector {
-    fn push(&mut self, specifier: Option<&str>) {
+    fn push(&mut self, specifier: Option<&str>, kind: ImportKind) {
         if let Some(specifier) = specifier {
-            self.specifiers.push(specifier.to_owned());
+            self.imports.push(ImportEdge {
+                specifier: specifier.to_owned(),
+                kind,
+            });
         }
     }
 }

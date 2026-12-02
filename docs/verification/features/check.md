@@ -39,6 +39,14 @@ docs/verification/verify.sh assert "$RUN_DIR" check
 
 Assert also checks that `FIXTURE_REPO` has empty `git status --porcelain` and unchanged `HEAD`.
 
+Run the Dependency hygiene regression through the CLI integration test:
+
+```sh
+cargo test --locked -p codeint --test integration -- --exact dependencies::unrelated_manifest_preserves_the_external_dependency_declaration
+```
+
+The test compares all three Dependency hygiene Metrics before and after adding fixture manifests whose names match external dependencies.
+
 ## Evidence and Cleanup
 
 Evidence files are stored under `$EVIDENCE_DIR/check/` and `$EVIDENCE_DIR/verdict.json`.

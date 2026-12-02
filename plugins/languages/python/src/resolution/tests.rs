@@ -30,10 +30,7 @@ fn classifies_stdlib_and_normalizes_third_party_modules() {
     let files = vec!["src/app.py".to_owned()];
     let reqs = ["os.path", "urllib.parse", "typing_extensions", "My_Pkg.sub"]
         .into_iter()
-        .map(|spec| ImportRequest {
-            importer: "src/app.py".into(),
-            specifier: spec.into(),
-        })
+        .map(|spec| ImportRequest::new("src/app.py", spec))
         .collect::<Vec<_>>();
     assert_eq!(
         resolve_all(&files, &[], &reqs),
@@ -59,11 +56,8 @@ fn single_pass_resolve_imports_isolates_heterogeneous_monorepo_profiles() {
     .into_iter()
     .map(|raw| RepoPath::new(raw).expect("valid"))
     .collect();
-    let reqs =
-        ["packages/web/blog/views.py", "packages/cli/main.py"].map(|importer| ImportRequest {
-            importer: importer.into(),
-            specifier: "blog.models".into(),
-        });
+    let reqs = ["packages/web/blog/views.py", "packages/cli/main.py"]
+        .map(|importer| ImportRequest::new(importer, "blog.models"));
     let profiles = [PackageFrameworkProfiles {
         package_root: "packages/web".into(),
         active_profiles: vec!["django".into()],
