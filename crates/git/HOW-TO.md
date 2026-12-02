@@ -135,8 +135,6 @@ let measurement = match cache.read(merge_base, &settings) {
   A cache hit refreshes the entry's modification time.
 - `write` writes a temporary file in the same folder and renames it over the entry.
   A reader never sees a partial entry, and racing runs leave one whole entry.
-  After writing, `write` considers only files whose names match the generated entry or temporary-file formats.
-  It prunes entries untouched for more than 30 days.
-  When more than 5,000 entries remain, it evicts the oldest-touched entries.
+  After writing, `write` applies the [result cache pruning policy](../../docs/reference.md#result-cache).
 - A `write` failure must not fail the run: report it on standard error and continue.
 - The result type must read back exactly what it wrote; floating-point numbers round-trip because the git crate enables the `float_roundtrip` feature of serde_json.

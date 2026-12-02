@@ -62,6 +62,8 @@ const MAX_ENTRY_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const STALE_TEMP_AGE: Duration = Duration::from_secs(60 * 60);
 const MAX_FUTURE_CLOCK_SKEW: Duration = Duration::from_secs(300);
 const MAX_ENTRIES: usize = 5_000;
+const TEMPORARY_FILE_PREFIX: &str = ".writing-";
+const TEMPORARY_FILE_SUFFIX: &str = ".tmp";
 
 impl ResultCache {
     pub fn in_folder(folder: PathBuf) -> ResultCache {
@@ -181,11 +183,16 @@ impl ResultCache {
             .duration_since(UNIX_EPOCH)
             .map_or(0, |duration| duration.as_nanos());
         let sequence = TEMPORARY_FILES_OF_THIS_PROCESS.fetch_add(1, Ordering::Relaxed);
-        self.folder.join(format!(
-            ".writing-{}-{since_epoch}-{sequence}.tmp",
-            std::process::id()
+        self.folder.join(temporary_file_name(
+            std::process::id(),
+            since_epoch,
+            sequence,
         ))
     }
+}
+
+fn temporary_file_name(pid: u32, stamp: u128, sequence: u64) -> String {
+    format!("{TEMPORARY_FILE_PREFIX}{pid}-{stamp}-{sequence}{TEMPORARY_FILE_SUFFIX}")
 }
 
 enum CacheFileKind {
@@ -199,13 +206,15 @@ fn classify_cache_file(path: &Path) -> Option<CacheFileKind> {
         let (commit, settings) = stem.split_once('-')?;
         return (is_sha1_hex(commit) && is_sha1_hex(settings)).then_some(CacheFileKind::Entry);
     }
-    let stem = name.strip_prefix(".writing-")?.strip_suffix(".tmp")?;
+    let stem = name
+        .strip_prefix(TEMPORARY_FILE_PREFIX)?
+        .strip_suffix(TEMPORARY_FILE_SUFFIX)?;
     let (pid, stamp_and_sequence) = stem.split_once('-')?;
     let (stamp, sequence) = stamp_and_sequence.split_once('-')?;
     let pid = pid.parse::<u32>().ok()?;
     let stamp = stamp.parse::<u128>().ok()?;
     let sequence = sequence.parse::<u64>().ok()?;
-    (pid != 0 && name == format!(".writing-{pid}-{stamp}-{sequence}.tmp"))
+    (pid != 0 && name == temporary_file_name(pid, stamp, sequence))
         .then_some(CacheFileKind::Temporary)
 }
 
