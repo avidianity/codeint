@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use codeint_model::language::{
     DependencyManifestOwner, Manifest, ManifestAnalysis, WorkspaceError,
@@ -6,13 +6,13 @@ use codeint_model::language::{
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use serde_json::Value;
 
+use crate::package_links::{PACKAGE_MANIFEST, links_for_members, name_from_doc, name_from_text};
+
 mod pnpm;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use pnpm::PNPM_WORKSPACE_MANIFEST;
-
-pub(crate) const PACKAGE_MANIFEST: &str = "package.json";
 
 const WRONG_SHAPE: &str = "the workspaces field must be an array of folder patterns, or an object whose packages field is one";
 
@@ -24,6 +24,7 @@ pub(crate) fn analyze_manifests(manifests: &[Manifest]) -> ManifestAnalysis {
         &mut active_parsed,
         &mut invalid_manifests,
     );
+    let local_names = linked_package_names(manifests, &active_parsed, &workspace_packages);
     let dependency_manifests: Vec<DependencyManifestOwner> = active_parsed
         .iter()
         .map(|(root, path, _)| DependencyManifestOwner {
@@ -31,7 +32,8 @@ pub(crate) fn analyze_manifests(manifests: &[Manifest]) -> ManifestAnalysis {
             path: (*path).to_owned(),
         })
         .collect();
-    let declared_dependencies = crate::dependencies::extract_declared_from_active(&active_parsed);
+    let declared_dependencies =
+        crate::dependencies::extract_declared_from_active(&active_parsed, &local_names);
     let manifest_used_dependencies = crate::package_scripts::extract_manifest_used_dependencies(
         &active_parsed,
         &workspace_packages,
@@ -47,6 +49,29 @@ pub(crate) fn analyze_manifests(manifests: &[Manifest]) -> ManifestAnalysis {
         manifest_used_dependencies,
         root_dependency_inheritance,
     }
+}
+
+pub(crate) fn linked_package_names(
+    manifests: &[Manifest],
+    parsed: &[(&str, &str, Value)],
+    workspace_packages: &[String],
+) -> HashSet<String> {
+    let documents: HashMap<_, _> = parsed.iter().map(|(_, path, doc)| (*path, doc)).collect();
+    links_for_members(
+        manifests
+            .iter()
+            .map(|manifest| (manifest.path.as_str(), manifest)),
+        workspace_packages,
+        |manifest| {
+            if package_manifest_root(&manifest.path).is_none() {
+                return name_from_text(&manifest.text);
+            }
+            name_from_doc(documents.get(manifest.path.as_str())?)
+        },
+    )
+    .into_iter()
+    .map(|link| link.name)
+    .collect()
 }
 
 fn parse_package_manifests<'a>(

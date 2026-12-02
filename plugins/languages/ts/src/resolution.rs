@@ -1,4 +1,3 @@
-mod packages;
 mod snapshot;
 #[cfg(test)]
 mod tests;
@@ -10,9 +9,9 @@ use codeint_model::language::{ImportKind, ImportRequest, Manifest, Resolution};
 use oxc_resolver::{ResolveError, ResolveOptions, ResolverGeneric, TsconfigDiscovery};
 
 use crate::EXTENSIONS;
-use crate::resolution::packages::PackageLink;
+use crate::package_links::{self, PACKAGE_MANIFEST, links_for_members, name_from_text};
 use crate::resolution::snapshot::Snapshot;
-use crate::workspaces::{PACKAGE_MANIFEST, PNPM_WORKSPACE_MANIFEST};
+use crate::workspaces::{PNPM_WORKSPACE_MANIFEST, workspace_packages};
 
 const TYPESCRIPT_SOURCES_OF_JAVASCRIPT_OUTPUT: [(&str, &[&str]); 4] = [
     (".js", &[".js", ".ts", ".tsx"]),
@@ -119,7 +118,14 @@ impl ProjectResolver {
         manifest_package_roots
             .sort_by(|left, right| right.len().cmp(&left.len()).then_with(|| left.cmp(right)));
         manifest_package_roots.dedup();
-        let links: Vec<PackageLink> = packages::package_links(&manifests);
+        let members = workspace_packages(&manifests).unwrap_or_default();
+        let links = links_for_members(
+            manifests
+                .iter()
+                .map(|manifest| (manifest.path.as_str(), manifest.text.as_str())),
+            &members,
+            name_from_text,
+        );
         let package_folders = links
             .iter()
             .map(|link| (link.name.clone(), link.folder.clone()))
@@ -477,7 +483,7 @@ fn package_name(specifier: &str) -> &str {
     let candidate = &body[..end];
     let resolved = if has_registry_prefix {
         let stripped = strip_registry_version(candidate);
-        if packages::is_package_name(stripped) {
+        if package_links::is_package_name(stripped) {
             stripped
         } else {
             ""

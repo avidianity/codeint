@@ -1,3 +1,5 @@
+mod workspace_links;
+
 use std::fs;
 use std::path::Path;
 use std::process::Output;
@@ -95,6 +97,49 @@ fn assert_language_hygiene(
 }
 
 #[test]
+fn unrelated_manifest_preserves_the_external_dependency_declaration() {
+    let repo = init_git_repo(&[
+        (
+            "package.json",
+            r#"{
+                "workspaces": ["packages/*"],
+                "dependencies": {"lodash": "1", "unused": "1"},
+                "devDependencies": {"dev-only": "1"}
+            }"#,
+        ),
+        (
+            "src/index.ts",
+            "import lodash from 'lodash'; import dev from 'dev-only'; export default [lodash, dev];",
+        ),
+    ]);
+    let root = repo.path();
+    let before = expect_json(root, None, &["check", "--format", "json"], 0);
+    let expected = &before["dependencies"];
+    assert_eq!(dep_names(expected, "unused_dependencies"), ["unused"]);
+    assert!(dep_names(expected, "unlisted_dependencies").is_empty());
+    assert_eq!(
+        dep_names(expected, "dev_in_production_dependencies"),
+        ["dev-only"]
+    );
+
+    for name in ["lodash", "unused", "dev-only"] {
+        write_repo_file(
+            root,
+            &format!("fixtures/{name}/package.json"),
+            &json!({"name": name}).to_string(),
+        );
+    }
+
+    let after = expect_json(root, None, &["check", "--format", "json"], 0);
+    let dependencies = &after["dependencies"];
+    assert_eq!(
+        dep_names(dependencies, "unlisted_dependencies"),
+        Vec::<String>::new()
+    );
+    assert_eq!(dependencies, expected);
+}
+
+#[test]
 fn typescript_monorepo_reports_dependency_hygiene_across_all_formats_ignore_and_package_filter() {
     let root_manifest = json!({
         "name": "hygiene-workspace",
@@ -110,7 +155,7 @@ fn typescript_monorepo_reports_dependency_hygiene_across_all_formats_ignore_and_
     .to_string();
     let api_manifest = json!({
         "name": "@hygiene/api",
-        "dependencies": { "zod": "^3.0.0", "moment": "^2.30.0" },
+        "dependencies": { "@hygiene/shared": "1.0.0", "zod": "^3.0.0", "moment": "^2.30.0" },
         "devDependencies": { "vitest": "^1.0.0", "faker": "^8.0.0", "eslint": "^9.0.0" },
     })
     .to_string();

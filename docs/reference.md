@@ -1735,6 +1735,9 @@ codeint compares declared manifest dependencies against imported external packag
 - `dev_in_production_dependencies`: dependencies declared only as dev dependencies (including Go modules named only by `tool` directives without a plain `require` line) that are imported by runtime Production files.
   Dev dependencies imported by Test files or Tooling files (files inside universal repository tooling folders `.github/`, `scripts/`, `docs/`, `examples/`, `tools/`, and `benches/` at the repository root or a package root, plus language-specific Tooling files marked `is-tooling-file` by their owning Language plugin) are treated as used and are not flagged.
 
+For JavaScript and TypeScript, codeint excludes declarations for the same local package names that import resolution links.
+A nested manifest outside the declared workspaces leaves a matching external dependency declaration eligible for all three Metrics.
+
 List canonical external package names under `dependencies.ignore` to exclude them from all three dependency Metrics.
 Set independent Budgets under `budgets.unused_dependencies`, `budgets.unlisted_dependencies`, and `budgets.dev_in_production_dependencies`, and adjust `codeint diff` Regression limits under `regression_limits` (all three default to `new_findings: "any_new_finding"`):
 
