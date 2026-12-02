@@ -114,7 +114,7 @@ fn header_and_panels_render_calibration_provenance() {
     use std::collections::BTreeMap;
 
     use crate::stats::Distribution;
-    use crate::summary::{MachineProfile, PanelMetric, PerformanceSummary};
+    use crate::summary::{MachineProfile, MetricCalibration, PanelMetric, PerformanceSummary};
 
     let mut metrics = BTreeMap::new();
     metrics.insert(
@@ -131,6 +131,7 @@ fn header_and_panels_render_calibration_provenance() {
         binary_commit: Some("deadbeef1234".to_owned()),
         dataset: Some("eval/panels.json".to_owned()),
         metric_versions: [("erosion".to_owned(), 2)].into_iter().collect(),
+        metric_calibrations: BTreeMap::new(),
         machine: MachineProfile {
             os: "macos".to_owned(),
             arch: "aarch64".to_owned(),
@@ -179,4 +180,22 @@ fn header_and_panels_render_calibration_provenance() {
         markdown.contains("Calibration provenance: measured on 2026-12-02 with `codeint 0.10.3` (commit `deadbeef1234`) on `eval/panels.json` (Erosion v2)."),
         "{markdown}"
     );
+
+    let mut summary = summary;
+    summary
+        .metric_versions
+        .insert("import_cycles".to_owned(), 3);
+    summary.metric_calibrations.insert(
+        "import_cycles".to_owned(),
+        MetricCalibration {
+            measured_on: "2026-12-03".to_owned(),
+            codeint_version: "codeint 0.10.4".to_owned(),
+            binary_commit: "abcdef123456".to_owned(),
+        },
+    );
+    let mixed = render_markdown(&summary);
+    assert!(mixed.contains("on `eval/panels.json` (Erosion v2)."));
+    assert!(mixed.contains(
+        "Import cycles v3 calibration: measured on 2026-12-03 with `codeint 0.10.4` (commit `abcdef123456`) on `eval/panels.json`."
+    ));
 }

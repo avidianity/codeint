@@ -130,4 +130,6 @@ Calibrated Go Reference ranges come from a stratified panel of 100 current publi
 | Verbosity | 0.0% to 0.4% |
 | Import cycles | 0.0% to 0.0% |
 
+See the [Import cycles calibration](../evaluation.md#reference-range-panels) for this Metric's provenance.
+
 See [Built-in Languages](./languages.md) and [docs/reference.md](../reference.md) for all languages, CLI commands, options, and configuration keys.

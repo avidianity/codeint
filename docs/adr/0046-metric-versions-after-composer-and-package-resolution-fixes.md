@@ -35,5 +35,6 @@ Increment each affected Metric version once for this release, following [ADR 002
 
 Refresh Baseline and Ratchet entries for the affected Metrics when upgrading from v0.10.4.
 Commit-measurement caches invalidate automatically.
-Built-in Import cycles Reference ranges use version 3 and retain their calibration provenance.
+Built-in Import cycles Reference ranges use version 3 and record their new calibration.
+The other Metrics keep their previous measurements and provenance.
 Finding ID stability checks exercise the PHP application case and keep existing fixture inputs intact.

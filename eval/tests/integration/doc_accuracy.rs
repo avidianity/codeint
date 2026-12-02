@@ -287,15 +287,25 @@ fn assert_built_in_ranges_match_summary(
                 expected_low,
                 expected_high
             );
+            let (measured_on, binary_token) =
+                summary.metric_calibrations.get(&range.metric).map_or(
+                    (summary.measured_on.as_str(), binary_token),
+                    |calibration| {
+                        (
+                            calibration.measured_on.as_str(),
+                            calibration.binary_commit.as_str(),
+                        )
+                    },
+                );
             assert!(
                 range.source.contains(dataset)
-                    && range.source.contains(&summary.measured_on)
+                    && range.source.contains(measured_on)
                     && range.source.contains(binary_token),
                 "built-in `{}` range `{}` source `{}` must include dataset `{dataset}`, date `{}`, and binary `{binary_token}`",
                 entry.name,
                 range.metric,
                 range.source,
-                summary.measured_on
+                measured_on
             );
         }
     }
@@ -342,6 +352,13 @@ fn assert_published_table_matches_summary(
         "{relative} must record calibration provenance (date `{}`, binary `{binary_token}`, dataset `{dataset}`)",
         summary.measured_on
     );
+    for (key, calibration) in &summary.metric_calibrations {
+        assert!(
+            content.contains(&calibration.measured_on)
+                && content.contains(&calibration.binary_commit),
+            "{relative} is missing the separate calibration date or commit for {key}"
+        );
+    }
 }
 
 #[test]

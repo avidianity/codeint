@@ -68,7 +68,12 @@ fn go_plugin_shell_lexer_literals_comments_and_unparsable_files() {
             ("cognitive_complexity", 0.306, 0.671, src_label),
             ("verbosity", 0.000, 0.004, src_label),
             ("duplication", 0.034, 0.243, src_label),
-            ("import_cycles", 0.000, 0.000, src_label),
+            (
+                "import_cycles",
+                0.000,
+                0.000,
+                "codeint stratified panel of 100 Go repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196"
+            ),
         ]
     );
 

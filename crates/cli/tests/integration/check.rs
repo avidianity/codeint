@@ -224,7 +224,7 @@ fn report_without_findings(files: usize, source_lines: u64) -> String {
          reference_range:\n        \
          low: 0\n        \
          high: 0.182\n        \
-         source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n      \
+         source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196\"\n      \
          modules_in_import_cycles: 0\n      \
          modules: {files}\n      \
          findings: []\n      \
@@ -712,12 +712,13 @@ fn the_typescript_and_javascript_report_shows_the_approved_reference_ranges_with
 
     assert_success(&output);
     let source = "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618";
-    for (metric, low, high) in [
-        ("erosion", "0.187", "0.671"),
-        ("cognitive_complexity", "0.121", "0.532"),
-        ("duplication", "0.018", "0.252"),
-        ("verbosity", "0", "0.002"),
-        ("import_cycles", "0", "0.182"),
+    let import_cycles_source = "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196";
+    for (metric, low, high, source) in [
+        ("erosion", "0.187", "0.671", source),
+        ("cognitive_complexity", "0.121", "0.532", source),
+        ("duplication", "0.018", "0.252", source),
+        ("verbosity", "0", "0.002", source),
+        ("import_cycles", "0", "0.182", import_cycles_source),
     ] {
         let expected = format!(
             "  reference_range:\n    low: {low}\n    high: {high}\n    source: \"{source}\"\n"
@@ -1738,7 +1739,7 @@ fn no_import_cycles(modules: usize) -> String {
          \x20 reference_range:\n\
          \x20   low: 0\n\
          \x20   high: 0.182\n\
-         \x20   source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n\
+         \x20   source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196\"\n\
          \x20 modules_in_import_cycles: 0\n\
          \x20 modules: {modules}\n\
          \x20 findings: []\n\
@@ -1785,7 +1786,7 @@ fn three_files_that_import_each_other_in_a_ring_form_one_import_cycle() {
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196\"\n",
             "  modules_in_import_cycles: 3\n",
             "  modules: 4\n",
             "  findings[1]:\n",
@@ -1833,7 +1834,7 @@ fn a_cycle_through_a_tsconfig_path_alias_is_an_import_cycle() {
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196\"\n",
             "  modules_in_import_cycles: 2\n",
             "  modules: 3\n",
             "  findings[1]:\n",
@@ -1897,7 +1898,7 @@ fn a_cycle_through_the_exports_of_a_workspace_package_is_an_import_cycle() {
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196\"\n",
             "  modules_in_import_cycles: 2\n",
             "  modules: 3\n",
             "  findings[1]:\n",
@@ -1972,7 +1973,7 @@ fn dynamic_import_and_require_are_runtime_imports_that_close_a_cycle() {
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196\"\n",
             "  modules_in_import_cycles: 3\n",
             "  modules: 4\n",
             "  findings[1]:\n",
@@ -2042,7 +2043,7 @@ fn a_mixed_import_or_reexport_with_one_value_specifier_closes_an_import_cycle() 
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196\"\n",
             "  modules_in_import_cycles: 3\n",
             "  modules: 3\n",
             "  findings[1]:\n",
@@ -2087,7 +2088,7 @@ fn each_import_cycle_is_a_finding_and_the_ratio_counts_every_module_in_one() {
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196\"\n",
             "  modules_in_import_cycles: 5\n",
             "  modules: 7\n",
             "  findings[3]:\n",
@@ -2194,7 +2195,7 @@ fn each_source_set_finds_import_cycles_only_among_its_own_modules() {
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196\"\n",
             "  modules_in_import_cycles: 2\n",
             "  modules: 2\n",
             "  findings[1]:\n",
@@ -2234,7 +2235,7 @@ fn unresolved_imports_are_counted_and_listed_and_the_import_cycle_is_still_found
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196\"\n",
             "  modules_in_import_cycles: 2\n",
             "  modules: 3\n",
             "  findings[1]:\n",
@@ -2360,7 +2361,7 @@ fn an_unresolved_import_of_a_test_file_is_reported_in_the_test_source_set_only()
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196\"\n",
             "  modules_in_import_cycles: 0\n",
             "  modules: 1\n",
             "  findings: []\n",
@@ -3393,7 +3394,7 @@ fn format_json_prints_the_report_as_json_with_the_documented_shape() {
         "reference_range": {
           "low": 0.0,
           "high": 0.182,
-          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618"
+          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196"
         },
         "modules_in_import_cycles": 0,
         "modules": 1,
@@ -4188,7 +4189,7 @@ fn format_markdown_lists_each_metric_over_its_budget_after_the_metric_table_and_
     assert_eq!(output.status.code(), Some(1));
     assert!(
         stdout(&output).contains(
-            "| 0 to 0.182, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618 |\n\
+            "| 0 to 0.182, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196 |\n\
              \n\
              ## Over Budget\n\
              \n\
@@ -4212,7 +4213,7 @@ fn format_markdown_lists_the_ratios_of_each_workspace_package_after_the_metric_t
     assert_success(&output);
     assert!(
         stdout(&output).contains(
-            "| 0 to 0.182, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618 |\n\
+            "| 0 to 0.182, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196 |\n\
              \n\
              ## Workspace packages\n\
              \n\
@@ -5955,7 +5956,7 @@ fn check_calibrated_reference_ranges(
 
 #[test]
 fn go_check_displays_calibrated_reference_ranges_next_to_go_values() {
-    check_calibrated_reference_ranges(
+    let report = check_calibrated_reference_ranges(
         &[
             ("go.mod", "module example.com/demo\n\ngo 1.24\n"),
             (
@@ -5969,8 +5970,15 @@ fn go_check_displays_calibrated_reference_ranges_next_to_go_values() {
             ("cognitive_complexity", 0.306, 0.671),
             ("verbosity", 0.000, 0.004),
             ("duplication", 0.034, 0.243),
-            ("import_cycles", 0.0, 0.0),
         ],
+    );
+    assert_eq!(
+        report["source_sets"]["production"]["import_cycles"]["reference_range"],
+        serde_json::json!({
+            "low": 0.0,
+            "high": 0.0,
+            "source": "codeint stratified panel of 100 Go repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196"
+        })
     );
 }
 

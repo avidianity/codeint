@@ -18,7 +18,8 @@ CI corpus workflow `.github/workflows/corpus-eval.yml` validates the separate 40
 
 Each Reference range is the 10th to 90th percentile (linear interpolation) of the Production Source set ratios across the panel.
 The standard deviation is the population standard deviation.
-Calibration provenance: measured on 2026-12-02 with `codeint 0.10.3` (commit `9e3f53053618`) on `eval/panels.json` (Erosion v2, Cognitive complexity v2, Verbosity v4, Duplication v3, Import cycles v2).
+Calibration provenance: measured on 2026-12-02 with `codeint 0.10.3` (commit `9e3f53053618`) on `eval/panels.json` (Erosion v2, Cognitive complexity v2, Verbosity v4, Duplication v3).
+Import cycles v3 calibration: measured on 2026-12-03 with `codeint 0.10.4` (commit `2887c2d69196`) on `eval/panels.json`.
 
 ### dart
 
@@ -30,7 +31,7 @@ Calibration provenance: measured on 2026-12-02 with `codeint 0.10.3` (commit `9e
 | Cognitive complexity | 2 | 0.195 | 0.180 | 0.154 | 0.000 | 0.378 | 0.000 | 0.823 |
 | Verbosity | 4 | 0.004 | 0.002 | 0.006 | 0.000 | 0.011 | 0.000 | 0.033 |
 | Duplication | 3 | 0.130 | 0.102 | 0.107 | 0.027 | 0.257 | 0.000 | 0.570 |
-| Import cycles | 2 | 0.291 | 0.264 | 0.207 | 0.061 | 0.600 | 0.000 | 0.964 |
+| Import cycles | 3 | 0.291 | 0.264 | 0.207 | 0.061 | 0.600 | 0.000 | 0.964 |
 
 ### go
 
@@ -42,7 +43,7 @@ Calibration provenance: measured on 2026-12-02 with `codeint 0.10.3` (commit `9e
 | Cognitive complexity | 2 | 0.473 | 0.462 | 0.136 | 0.306 | 0.671 | 0.142 | 0.826 |
 | Verbosity | 4 | 0.002 | 0.001 | 0.005 | 0.000 | 0.004 | 0.000 | 0.030 |
 | Duplication | 3 | 0.117 | 0.093 | 0.098 | 0.034 | 0.243 | 0.000 | 0.581 |
-| Import cycles | 2 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 |
+| Import cycles | 3 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 |
 
 ### php
 
@@ -54,7 +55,7 @@ Calibration provenance: measured on 2026-12-02 with `codeint 0.10.3` (commit `9e
 | Cognitive complexity | 2 | 0.291 | 0.309 | 0.187 | 0.044 | 0.542 | 0.000 | 0.707 |
 | Verbosity | 4 | 0.002 | 0.000 | 0.003 | 0.000 | 0.004 | 0.000 | 0.024 |
 | Duplication | 3 | 0.116 | 0.079 | 0.099 | 0.025 | 0.209 | 0.000 | 0.676 |
-| Import cycles | 2 | 0.048 | 0.011 | 0.075 | 0.000 | 0.133 | 0.000 | 0.451 |
+| Import cycles | 3 | 0.047 | 0.009 | 0.075 | 0.000 | 0.133 | 0.000 | 0.451 |
 
 ### python
 
@@ -66,7 +67,7 @@ Calibration provenance: measured on 2026-12-02 with `codeint 0.10.3` (commit `9e
 | Cognitive complexity | 2 | 0.461 | 0.480 | 0.154 | 0.249 | 0.637 | 0.000 | 0.812 |
 | Verbosity | 4 | 0.005 | 0.003 | 0.007 | 0.000 | 0.011 | 0.000 | 0.051 |
 | Duplication | 3 | 0.101 | 0.061 | 0.125 | 0.011 | 0.220 | 0.000 | 0.739 |
-| Import cycles | 2 | 0.134 | 0.053 | 0.183 | 0.000 | 0.446 | 0.000 | 0.739 |
+| Import cycles | 3 | 0.149 | 0.057 | 0.198 | 0.000 | 0.492 | 0.000 | 0.739 |
 
 ### rust
 
@@ -78,7 +79,7 @@ Calibration provenance: measured on 2026-12-02 with `codeint 0.10.3` (commit `9e
 | Cognitive complexity | 2 | 0.378 | 0.379 | 0.163 | 0.176 | 0.585 | 0.000 | 0.766 |
 | Verbosity | 4 | 0.002 | 0.001 | 0.003 | 0.000 | 0.005 | 0.000 | 0.025 |
 | Duplication | 3 | 0.195 | 0.138 | 0.185 | 0.047 | 0.377 | 0.000 | 0.920 |
-| Import cycles | 2 | 0.260 | 0.221 | 0.234 | 0.000 | 0.611 | 0.000 | 0.943 |
+| Import cycles | 3 | 0.260 | 0.221 | 0.234 | 0.000 | 0.611 | 0.000 | 0.943 |
 
 ### shell
 
@@ -112,7 +113,7 @@ Calibration provenance: measured on 2026-12-02 with `codeint 0.10.3` (commit `9e
 | Cognitive complexity | 2 | 0.326 | 0.326 | 0.160 | 0.121 | 0.532 | 0.000 | 0.888 |
 | Verbosity | 4 | 0.000 | 0.000 | 0.001 | 0.000 | 0.002 | 0.000 | 0.004 |
 | Duplication | 3 | 0.130 | 0.075 | 0.173 | 0.018 | 0.252 | 0.000 | 0.845 |
-| Import cycles | 2 | 0.059 | 0.003 | 0.105 | 0.000 | 0.182 | 0.000 | 0.462 |
+| Import cycles | 3 | 0.059 | 0.003 | 0.105 | 0.000 | 0.182 | 0.000 | 0.462 |
 
 ### typescript-javascript (react Framework profile)
 
@@ -124,7 +125,7 @@ Calibration provenance: measured on 2026-12-02 with `codeint 0.10.3` (commit `9e
 | Cognitive complexity | 2 | 0.221 | 0.219 | 0.149 | 0.038 | 0.399 | 0.000 | 0.667 |
 | Verbosity | 4 | 0.000 | 0.000 | 0.001 | 0.000 | 0.001 | 0.000 | 0.004 |
 | Duplication | 3 | 0.142 | 0.092 | 0.172 | 0.026 | 0.315 | 0.007 | 0.826 |
-| Import cycles | 2 | 0.058 | 0.012 | 0.098 | 0.000 | 0.202 | 0.000 | 0.422 |
+| Import cycles | 3 | 0.058 | 0.012 | 0.098 | 0.000 | 0.202 | 0.000 | 0.422 |
 
 ### typescript-javascript (vue2 Framework profile)
 
@@ -136,7 +137,7 @@ Calibration provenance: measured on 2026-12-02 with `codeint 0.10.3` (commit `9e
 | Cognitive complexity | 2 | 0.199 | 0.192 | 0.140 | 0.033 | 0.406 | 0.000 | 0.511 |
 | Verbosity | 4 | 0.001 | 0.001 | 0.001 | 0.000 | 0.003 | 0.000 | 0.005 |
 | Duplication | 3 | 0.130 | 0.106 | 0.125 | 0.023 | 0.267 | 0.000 | 0.753 |
-| Import cycles | 2 | 0.042 | 0.001 | 0.074 | 0.000 | 0.128 | 0.000 | 0.306 |
+| Import cycles | 3 | 0.042 | 0.001 | 0.074 | 0.000 | 0.128 | 0.000 | 0.306 |
 
 ### typescript-javascript (vue3 Framework profile)
 
@@ -148,7 +149,7 @@ Calibration provenance: measured on 2026-12-02 with `codeint 0.10.3` (commit `9e
 | Cognitive complexity | 2 | 0.146 | 0.120 | 0.105 | 0.022 | 0.297 | 0.000 | 0.392 |
 | Verbosity | 4 | 0.001 | 0.001 | 0.001 | 0.000 | 0.002 | 0.000 | 0.004 |
 | Duplication | 3 | 0.135 | 0.093 | 0.150 | 0.021 | 0.297 | 0.003 | 0.871 |
-| Import cycles | 2 | 0.110 | 0.031 | 0.159 | 0.000 | 0.325 | 0.000 | 0.676 |
+| Import cycles | 3 | 0.110 | 0.031 | 0.159 | 0.000 | 0.325 | 0.000 | 0.676 |
 
 ## Native-parser recall and precision
 

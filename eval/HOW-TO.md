@@ -152,3 +152,5 @@ cargo run --release --locked -p codeint-eval -- --manifest eval/panels.json --ou
   The runner measures both commits once and reports the Production Metric ratios, never source.
   It skips case studies when `--language` or `--repository` narrows the run.
 - Regenerate the panels, the report, and the Reference ranges whenever a Metric version changes and before a major release.
+  For a partial recalibration, record its date, binary version, and commit in `metric_calibrations` in the summary.
+  Keep the previous calibration provenance for the other Metrics.

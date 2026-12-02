@@ -95,6 +95,7 @@ pub fn run_evaluation(config: &EvaluationConfig) -> Result<EvaluationSummary, Ev
         binary_commit: config.binary_commit.clone(),
         dataset,
         metric_versions,
+        metric_calibrations: BTreeMap::new(),
         machine: machine_profile(),
         runs_per_repository: config.runs.max(1),
         recall_bar: RECALL_BAR,

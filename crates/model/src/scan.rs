@@ -329,6 +329,8 @@ pub fn resolve_relative_file(
 
 pub const CALIBRATION_PROVENANCE: &str =
     "ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618";
+const IMPORT_CYCLES_CALIBRATION_PROVENANCE: &str =
+    "ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196";
 
 pub fn calibrated_source(panel: &str) -> String {
     format!("codeint stratified panel of {panel}, {CALIBRATION_PROVENANCE}")
@@ -375,13 +377,10 @@ impl CoreReferenceRanges {
             ],
         );
         if let Some((low, high)) = self.import_cycles {
-            ranges.push(ReferenceRange {
-                metric: "import_cycles".to_owned(),
-                metric_version: 3,
-                low,
-                high,
-                source: source.to_owned(),
-            });
+            ranges.extend(build_reference_ranges(
+                source,
+                [("import_cycles", 3, low, high)],
+            ));
         }
         ranges
     }
@@ -409,9 +408,18 @@ pub fn build_reference_ranges<const N: usize>(
             metric_version,
             low,
             high,
-            source: source.to_owned(),
+            source: reference_range_source(metric, metric_version, source),
         })
         .collect()
+}
+
+fn reference_range_source(metric: &str, metric_version: u32, source: &str) -> String {
+    if (metric, metric_version) == ("import_cycles", 3)
+        && let Some(panel) = source.strip_suffix(CALIBRATION_PROVENANCE)
+    {
+        return format!("{panel}{IMPORT_CYCLES_CALIBRATION_PROVENANCE}");
+    }
+    source.to_owned()
 }
 
 pub fn manifest_root_excluding<'a>(

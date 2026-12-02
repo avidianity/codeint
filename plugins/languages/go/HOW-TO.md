@@ -56,4 +56,6 @@ let rules: Vec<&str> = flagged_line_rules().collect();
 ## Reference ranges
 
 - `reference_ranges` returns the 10th to 90th percentile bands from the stratified 100-repository Go panel under [ADR 0035](../../../docs/adr/0035-stratified-100-repository-reference-panels.md).
-- Its source label is `codeint stratified panel of 100 Go repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618`.
+- The source label records the panel, dataset, date, and commit for each Metric's calibration.
+  Import cycles uses the 2026-12-03 calibration at `2887c2d69196`.
+  The other Metrics use the 2026-12-02 calibration at `9e3f53053618`.

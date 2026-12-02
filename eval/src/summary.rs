@@ -23,6 +23,8 @@ pub struct EvaluationSummary {
     pub dataset: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub metric_versions: BTreeMap<String, u32>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub metric_calibrations: BTreeMap<String, MetricCalibration>,
     pub machine: MachineProfile,
     pub runs_per_repository: u32,
     pub recall_bar: f64,
@@ -36,6 +38,13 @@ pub struct EvaluationSummary {
     pub case_studies: Vec<CaseStudyResult>,
     pub audit: Vec<AuditSample>,
     pub audit_review: Option<AuditReview>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MetricCalibration {
+    pub measured_on: String,
+    pub codeint_version: String,
+    pub binary_commit: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
