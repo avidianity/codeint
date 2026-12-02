@@ -643,4 +643,11 @@ A `0.5.0` Metric plugin receives specifier strings in each file's `runtime-impor
 4. Rebuild the WebAssembly component and update its SHA-256 digest in `plugins[].sha256`.
 5. Run `codeint plugin test` and `codeint check` with the rebuilt Plugin.
 
-The [0.5.0 migration](adr/0036-plugin-contract-0-5-0.md) lists the additional changes for plugins upgrading from `0.4.0` or earlier.
+### Updating a 0.4.0 Language plugin
+
+First update `lower` to accept an optional dialect and return tooling-file status, diagnostics, and a scope artifact.
+Replace `workspace_packages` and `declared_dependencies` with `analyze_manifests`.
+Pass per-package Framework profiles to `resolve_imports`.
+The SDK provides defaults for `known_dialects`, `flagged_line_rules`, `has_scope_analysis`, and `analyze_scope`.
+Then follow the 0.6.0 migration above.
+See [ADR 0036](adr/0036-plugin-contract-0-5-0.md) for the 0.5.0 interface changes.

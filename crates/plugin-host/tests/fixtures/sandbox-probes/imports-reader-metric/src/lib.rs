@@ -33,6 +33,9 @@ impl Guest for ImportsReaderMetricPlugin {
 
         for import in &model.runtime_imports {
             if let Resolution::Resolved(targets) = &import.resolution {
+                assert!(model.files.iter().any(|file| {
+                    file.path == import.importer && file.model.runtime_imports.contains(&import.specifier)
+                }));
                 resolved_imports += 1;
                 if targets.len() > 1 {
                     multi_target_imports += 1;

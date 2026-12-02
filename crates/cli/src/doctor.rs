@@ -608,13 +608,13 @@ fn plugin_component_error(
         PluginHostError::Instantiate { reason, .. } => DoctorCheck::error(
             id,
             format!(
-                "External Wasm Plugin {name:?} at {label} is not loadable: component does not satisfy the codeint:plugin@{PLUGIN_INTERFACE_VERSION} sandbox contract"
+                "External Wasm Plugin {name:?} at {label} is not loadable: component does not satisfy the Plugin sandbox contract"
             ),
         )
         .with_detail(reason.clone())
-        .with_remedy(format!(
-            "Ensure the Plugin exports codeint:plugin/language@{PLUGIN_INTERFACE_VERSION} or codeint:plugin/metric@{PLUGIN_INTERFACE_VERSION} and imports no host capabilities."
-        )),
+        .with_remedy(
+            "Ensure the Plugin exports a supported Language or Metric interface and imports no host capabilities.",
+        ),
         _ => DoctorCheck::error(
             id,
             format!("External Wasm Plugin {name:?} at {label} is not loadable: {error}"),
