@@ -2202,7 +2202,7 @@ Without any of these variables, codeint runs without a cache.
 
 You can delete the cache files to force codeint to measure again.
 In a shared folder, codeint only prunes files with its reserved result cache names, beginning with `codeint-result-` or `.codeint-result-writing-`.
-codeint can still read older results with unprefixed names and leaves those files out of pruning.
+codeint can still read older results with unprefixed names but never prunes those files because other tools can use the same names.
 codeint prunes entries untouched for more than 30 days.
 When more than 5,000 entries accumulate, it evicts the oldest-touched entries.
 codeint ignores an entry it cannot read or parse and writes it again.

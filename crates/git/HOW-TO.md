@@ -137,5 +137,6 @@ let measurement = match cache.read(merge_base, &settings) {
 - `write` writes a temporary file in the same folder and renames it over the entry.
   A reader never sees a partial entry, and racing runs leave one whole entry.
   After writing, `write` applies the [result cache pruning policy](../../docs/reference.md#result-cache).
+  Unprefixed legacy entries remain readable and are never pruned because other tools can use the same names.
 - A `write` failure must not fail the run: report it on standard error and continue.
 - The result type must read back exactly what it wrote; floating-point numbers round-trip because the git crate enables the `float_roundtrip` feature of serde_json.

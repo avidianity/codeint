@@ -680,30 +680,35 @@ fn seeded_cache(label: &str) -> (TempRepo, PathBuf, ResultCache, crate::CommitId
 }
 
 #[test]
-fn result_cache_reads_legacy_results_and_leaves_unprefixed_files_in_place() {
-    let (_temp, cache_dir, cache, first) = seeded_cache("result-cache-legacy-name");
-    cache
-        .write(first, &"legacy settings", &1u32)
-        .expect("write entry");
+fn result_cache_prunes_stale_entries_named_for_sha256_commits() {
+    let (_temp, cache_dir, cache, first) = seeded_cache("result-cache-sha256-name");
+    cache.write(first, &"stale", &1u32).expect("write entry");
     let entry = cache_json_files(&cache_dir).pop().expect("one cache entry");
-    let legacy_name = entry
+    let filename = entry
         .file_name()
         .and_then(|name| name.to_str())
-        .and_then(|name| name.strip_prefix("codeint-result-"))
-        .expect("generated result cache filename");
+        .expect("cache filename");
+    let legacy_name = filename
+        .strip_prefix("codeint-result-")
+        .expect("cache prefix");
     let legacy_entry = cache_dir.join(legacy_name);
-    fs::rename(entry, &legacy_entry).expect("use the legacy filename");
-    set_mtime(&legacy_entry, SystemTime::UNIX_EPOCH);
+    fs::copy(&entry, &legacy_entry).expect("copy to the legacy filename");
+    let sha256_name = filename.replacen(&first.to_string(), &"a".repeat(64), 1);
+    let stale_entry = cache_dir.join(sha256_name);
+    assert_ne!(entry, stale_entry);
+    fs::rename(entry, &stale_entry).expect("give entry a SHA-256 commit name");
+    for path in [&legacy_entry, &stale_entry] {
+        set_mtime(path, SystemTime::UNIX_EPOCH);
+    }
 
     cache
-        .write(first, &"new settings", &2u32)
+        .write(first, &"fresh", &2u32)
         .expect("write another entry");
 
-    assert!(
-        legacy_entry.exists(),
-        "pruning must leave the legacy file in place"
-    );
-    assert_eq!(cache.read::<u32>(first, &"legacy settings"), Some(1));
+    assert!(!stale_entry.exists(), "prune the stale SHA-256 entry");
+    assert!(legacy_entry.exists(), "leave the unprefixed entry in place");
+    assert_eq!(cache.read::<u32>(first, &"stale"), Some(1));
+    assert_eq!(cache.read::<u32>(first, &"fresh"), Some(2));
 }
 
 #[test]

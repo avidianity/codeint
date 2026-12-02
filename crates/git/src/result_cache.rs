@@ -220,7 +220,8 @@ fn classify_cache_file(path: &Path) -> Option<CacheFileKind> {
         .and_then(|name| name.strip_suffix(".json"))
     {
         let (commit, settings) = stem.split_once('-')?;
-        return (is_sha1_hex(commit) && is_sha1_hex(settings)).then_some(CacheFileKind::Entry);
+        return (is_hash_hex(commit, &[40, 64]) && is_hash_hex(settings, &[40]))
+            .then_some(CacheFileKind::Entry);
     }
     classify_temporary_file(name)
 }
@@ -238,8 +239,8 @@ fn classify_temporary_file(name: &str) -> Option<CacheFileKind> {
         .then_some(CacheFileKind::Temporary)
 }
 
-fn is_sha1_hex(value: &str) -> bool {
-    value.len() == 40
+fn is_hash_hex(value: &str, lengths: &[usize]) -> bool {
+    lengths.contains(&value.len())
         && value
             .bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
