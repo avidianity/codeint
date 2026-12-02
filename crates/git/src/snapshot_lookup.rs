@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use codeint_model::RepoPath;
@@ -23,17 +24,35 @@ impl Repository {
         path: &RepoPath,
     ) -> Result<SnapshotFileLookup, GitError> {
         let index = self.repository.index_or_empty().map_err(GitError::Walk)?;
-        read_working_tree_file(&self.root, &index, path)
+        read_working_tree_file(&self.root, &index, path, None)
     }
 }
 
 impl Snapshot {
     pub fn read_following_symlinks(&self, path: &RepoPath) -> Result<SnapshotFileLookup, GitError> {
+        self.read_path_following_symlinks(path, None)
+    }
+
+    pub fn read_following_symlinks_bounded(
+        &self,
+        path: &RepoPath,
+        max_bytes: u64,
+    ) -> Result<SnapshotFileLookup, GitError> {
+        self.read_path_following_symlinks(path, Some(max_bytes))
+    }
+
+    fn read_path_following_symlinks(
+        &self,
+        path: &RepoPath,
+        max_bytes: Option<u64>,
+    ) -> Result<SnapshotFileLookup, GitError> {
         match &self.contents {
-            Contents::WorkingTree { root, index, .. } => read_working_tree_file(root, index, path),
+            Contents::WorkingTree { root, index, .. } => {
+                read_working_tree_file(root, index, path, max_bytes)
+            }
             Contents::Commit {
                 repository, commit, ..
-            } => read_commit_file(&repository.to_thread_local(), *commit, path),
+            } => read_commit_file(&repository.to_thread_local(), *commit, path, max_bytes),
         }
     }
 }
@@ -62,6 +81,25 @@ struct CommitTree<'a> {
     commit: CommitId,
     root_tree: &'a gix::Tree<'a>,
     requested_path: &'a RepoPath,
+    max_bytes: Option<u64>,
+}
+
+impl CommitTree<'_> {
+    fn read_blob(&self, oid: gix::ObjectId) -> Result<Vec<u8>, GitError> {
+        let read_error = |source| GitError::ReadBlob {
+            path: self.requested_path.clone(),
+            commit: self.commit,
+            source,
+        };
+        if let Some(max_bytes) = self.max_bytes {
+            let header = self.repository.find_header(oid).map_err(read_error)?;
+            enforce_size_limit(self.requested_path, header.size(), max_bytes)?;
+        }
+        self.repository
+            .find_blob(oid)
+            .map(|mut blob| blob.take_data())
+            .map_err(read_error)
+    }
 }
 
 impl PathTree for CommitTree<'_> {
@@ -77,12 +115,7 @@ impl PathTree for CommitTree<'_> {
         };
         let mode = entry.mode();
         if mode.is_link() {
-            let bytes = read_commit_blob(
-                self.repository,
-                entry.object_id(),
-                self.requested_path,
-                self.commit,
-            )?;
+            let bytes = self.read_blob(entry.object_id())?;
             return Ok(TreeNode::Symlink(
                 std::str::from_utf8(&bytes).ok().map(str::to_owned),
             ));
@@ -97,7 +130,7 @@ impl PathTree for CommitTree<'_> {
     }
 
     fn read_file(&self, oid: gix::ObjectId) -> Result<SnapshotFileLookup, GitError> {
-        let bytes = read_commit_blob(self.repository, oid, self.requested_path, self.commit)?;
+        let bytes = self.read_blob(oid)?;
         Ok(SnapshotFileLookup::File(bytes))
     }
 }
@@ -107,6 +140,7 @@ struct WorkingTreeFs<'a> {
     canonical_root: PathBuf,
     index: &'a gix::worktree::Index,
     requested_path: &'a RepoPath,
+    max_bytes: Option<u64>,
 }
 
 impl WorkingTreeFs<'_> {
@@ -152,8 +186,24 @@ impl PathTree for WorkingTreeFs<'_> {
         if !canonical.starts_with(&self.canonical_root) {
             return Ok(SnapshotFileLookup::OutsideRepository);
         }
-        let bytes =
-            std::fs::read(&canonical).map_err(|source| read_error(self.requested_path, source))?;
+        let map_read_error = |source| read_error(self.requested_path, source);
+        let bytes = match self.max_bytes {
+            Some(max_bytes) => {
+                let file = std::fs::File::open(canonical).map_err(map_read_error)?;
+                enforce_size_limit(
+                    self.requested_path,
+                    file.metadata().map_err(map_read_error)?.len(),
+                    max_bytes,
+                )?;
+                let mut bytes = Vec::new();
+                file.take(max_bytes.saturating_add(1))
+                    .read_to_end(&mut bytes)
+                    .map_err(map_read_error)?;
+                enforce_size_limit(self.requested_path, bytes.len() as u64, max_bytes)?;
+                bytes
+            }
+            None => std::fs::read(canonical).map_err(map_read_error)?,
+        };
         Ok(SnapshotFileLookup::File(bytes))
     }
 }
@@ -353,6 +403,7 @@ fn read_commit_file(
     repository: &gix::Repository,
     commit: CommitId,
     path: &RepoPath,
+    max_bytes: Option<u64>,
 ) -> Result<SnapshotFileLookup, GitError> {
     let root_tree = repository
         .find_commit(commit.0)
@@ -363,6 +414,7 @@ fn read_commit_file(
         commit,
         root_tree: &root_tree,
         requested_path: path,
+        max_bytes,
     };
     PathWalker::new(&tree, path).walk()
 }
@@ -371,6 +423,7 @@ fn read_working_tree_file(
     root: &Path,
     index: &gix::worktree::Index,
     path: &RepoPath,
+    max_bytes: Option<u64>,
 ) -> Result<SnapshotFileLookup, GitError> {
     let canonical_root = canonicalize_path(root, path)?;
     let tree = WorkingTreeFs {
@@ -378,6 +431,7 @@ fn read_working_tree_file(
         canonical_root,
         index,
         requested_path: path,
+        max_bytes,
     };
     PathWalker::new(&tree, path).walk()
 }
@@ -397,20 +451,15 @@ fn lookup_tree_entry<'repo>(
         .map_err(|source| GitError::CommitTree { commit, source })
 }
 
-fn read_commit_blob(
-    repository: &gix::Repository,
-    oid: gix::ObjectId,
-    path: &RepoPath,
-    commit: CommitId,
-) -> Result<Vec<u8>, GitError> {
-    repository
-        .find_blob(oid)
-        .map(|mut blob| blob.take_data())
-        .map_err(|source| GitError::ReadBlob {
+fn enforce_size_limit(path: &RepoPath, size_bytes: u64, max_bytes: u64) -> Result<(), GitError> {
+    if size_bytes > max_bytes {
+        return Err(GitError::FileTooLarge {
             path: path.clone(),
-            commit,
-            source,
-        })
+            size_bytes,
+            max_bytes,
+        });
+    }
+    Ok(())
 }
 
 fn is_absolute_target(target: &str) -> bool {

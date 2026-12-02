@@ -269,7 +269,9 @@ fn measure_new_files_subset(
     )
     .map_err(|error| CheckError::metric_plugin(configuration.config_file(), error))?;
     let measurement = match test_gap {
-        Some(ratio) => measurement.with_new_file_test_gap(ratio),
+        Some((ratio, unmatched_paths)) => {
+            measurement.with_new_file_test_gap(ratio, unmatched_paths)
+        }
         None => measurement,
     };
     Ok(Some(measurement))
@@ -281,7 +283,7 @@ fn measure_new_file_test_gap(
     selected: Option<&SelectedPackage>,
     coverage_source: NewFileCoverageSource<'_>,
     coverage_paths: &[String],
-) -> Result<f64, CheckError> {
+) -> Result<(f64, Vec<String>), CheckError> {
     let coverage = coverage_source.load(coverage_paths)?;
     let mut models: Vec<_> = snapshot
         .languages
@@ -292,7 +294,7 @@ fn measure_new_file_test_gap(
             ..CodeModel::default()
         })
         .collect();
-    apply_coverage_reports(&coverage, &mut models, &snapshot.file_line_counts)?;
+    let outcome = apply_coverage_reports(&coverage, &mut models, &snapshot.file_line_counts)?;
     for (model, measured) in models.iter_mut().zip(&snapshot.languages) {
         model.files.retain(|file| {
             file.model.source_set == SourceSet::Production
@@ -302,11 +304,15 @@ fn measure_new_file_test_gap(
         });
     }
     let covered = CodeModel::merge(models.into_iter().filter(|model| {
-        !model.files.is_empty() && model.languages.iter().any(|facts| facts.has_coverage)
+        model
+            .files
+            .iter()
+            .any(|file| !file.model.functions.is_empty())
+            && model.languages.iter().any(|facts| facts.has_coverage)
     }))
     .into_source_sets();
     TestGap::measure(covered.get(SourceSet::Production))
-        .map(|test_gap| test_gap.ratio())
+        .map(|test_gap| (test_gap.ratio(), outcome.unmatched_paths))
         .ok_or(CheckError::NewFileTestGapBudgetWithoutCoverage)
 }
 

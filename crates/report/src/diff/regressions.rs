@@ -41,12 +41,19 @@ pub(super) fn over_new_file_budget(
     if budgets.is_empty() {
         return Vec::new();
     }
+    let test_gap = measurement.new_file_test_gap.as_ref().map(|gap| gap.ratio);
     let mut failures = Vec::new();
     for (source_set, set_measurement) in measurement.into_source_sets() {
         if set_measurement.files == 0 {
             continue;
         }
-        for (metric, ratio) in source_set_measurement_ratios(&set_measurement) {
+        let mut ratios = source_set_measurement_ratios(&set_measurement);
+        if source_set == SourceSet::Production
+            && let Some(ratio) = test_gap
+        {
+            ratios.push((Metric::TestGap.key(), ratio));
+        }
+        for (metric, ratio) in ratios {
             let rounded = Decimal::rounded(ratio);
             if let Some(budget) = budgets.budget_for_key(source_set, metric)
                 && !budget.admits(rounded.0)
@@ -88,9 +95,6 @@ fn source_set_measurement_ratios(measurement: &SourceSetMeasurement) -> Vec<(&st
     }
     if let Some(hazards) = &measurement.hazards {
         ratios.push((Metric::Hazards.key(), hazards.ratio));
-    }
-    if let Some(test_gap) = measurement.new_file_test_gap {
-        ratios.push((Metric::TestGap.key(), test_gap));
     }
     for (key, external) in &measurement.external_metrics {
         ratios.push((key.as_str(), external.measurement.ratio));

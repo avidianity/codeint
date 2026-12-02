@@ -52,6 +52,8 @@ let bytes = local.read(path)?;
 - A commit `Snapshot` follows the same rules as the working tree: regular and executable files are files, symbolic links are left out, and submodules are listed.
 - Measure both `Snapshot` values with the same code; the caller never knows which kind it holds.
 - Use `Snapshot::read_following_symlinks` or `Repository::read_working_tree_file_following_symlinks` when reading a specific repository-contained state or configuration file (such as `.codeint/ratchet.json`) across commits or the working tree; both run the same component-by-component symlink walker within repository containment (`SnapshotFileLookup::{Missing, File, OutsideRepository, BrokenSymlink, NotAFile}`) while leaving `Snapshot::files()` limited to regular files.
+- Use `Snapshot::read_following_symlinks_bounded` when the caller has a byte limit.
+  A committed blob over the limit returns `GitError::FileTooLarge` before its contents are read.
 - `CommitId` displays as the full hexadecimal object id; use it to name the commit in a report or a cache key.
 
 ## Read the merge-base of two refs

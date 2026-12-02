@@ -501,6 +501,7 @@ pub(crate) fn git_remedy(error: &GitError) -> &'static str {
         GitError::Read { .. } => {
             "Check that you have permission to read the file, then run codeint again."
         }
+        GitError::FileTooLarge { .. } => "Reduce the file size to the stated limit.",
         GitError::UnknownRef { .. } => {
             "Pass a branch, tag, or commit that exists in this repository; fetch it first when it lives on a remote: git fetch origin main"
         }

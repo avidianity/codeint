@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use codeint_git::{Snapshot, SnapshotFileLookup};
+use codeint_git::{GitError, Snapshot, SnapshotFileLookup};
 use codeint_metrics::{
     CoverageApplyOutcome, CoverageParseError, MAX_COVERAGE_REPORT_BYTES, NamedCoverageReport,
     apply_coverage_reports, parse_coverage_report,
@@ -101,14 +101,26 @@ fn load_head_coverage_report(
         .collect::<Vec<_>>()
         .join("/");
     let repo_path = RepoPath::new(normalized).map_err(|_| missing())?;
-    match snapshot.read_following_symlinks(&repo_path)? {
-        SnapshotFileLookup::File(bytes) => parse_named_coverage_report(path, &bytes),
-        SnapshotFileLookup::OutsideRepository => Err(CheckError::CoverageReportOutsideRepository {
+    match snapshot.read_following_symlinks_bounded(&repo_path, MAX_COVERAGE_REPORT_BYTES as u64) {
+        Err(GitError::FileTooLarge { size_bytes, .. }) => Err(CheckError::InvalidCoverageReport {
             path: path.to_owned(),
+            source: CoverageParseError::ReportTooLarge {
+                size_bytes: usize::try_from(size_bytes).unwrap_or(usize::MAX),
+                max_bytes: MAX_COVERAGE_REPORT_BYTES,
+            },
         }),
-        SnapshotFileLookup::Missing
-        | SnapshotFileLookup::BrokenSymlink
-        | SnapshotFileLookup::NotAFile => Err(missing()),
+        Err(error) => Err(error.into()),
+        Ok(SnapshotFileLookup::File(bytes)) => parse_named_coverage_report(path, &bytes),
+        Ok(SnapshotFileLookup::OutsideRepository) => {
+            Err(CheckError::CoverageReportOutsideRepository {
+                path: path.to_owned(),
+            })
+        }
+        Ok(
+            SnapshotFileLookup::Missing
+            | SnapshotFileLookup::BrokenSymlink
+            | SnapshotFileLookup::NotAFile,
+        ) => Err(missing()),
     }
 }
 

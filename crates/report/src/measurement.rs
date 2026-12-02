@@ -33,6 +33,14 @@ pub struct CommitMeasurement {
     dependencies: Option<DependenciesMeasurement>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     manifest_warnings: Vec<String>,
+    #[serde(skip)]
+    pub(crate) new_file_test_gap: Option<NewFileTestGap>,
+}
+
+#[derive(Debug)]
+pub(crate) struct NewFileTestGap {
+    pub(crate) ratio: f64,
+    pub(crate) unmatched_coverage_paths: Vec<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -65,8 +73,6 @@ pub(crate) struct SourceSetMeasurement {
     pub(crate) file_size: Option<MetricMeasurement<OversizedFileRow>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) hazards: Option<MetricMeasurement<HazardLineRow>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) new_file_test_gap: Option<f64>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) external_metrics: BTreeMap<String, ExternalMetricCommitMeasurement>,
 }
@@ -241,8 +247,15 @@ impl CommitMeasurement {
         self
     }
 
-    pub fn with_new_file_test_gap(mut self, ratio: f64) -> CommitMeasurement {
-        self.production.new_file_test_gap = Some(ratio);
+    pub fn with_new_file_test_gap(
+        mut self,
+        ratio: f64,
+        unmatched_coverage_paths: Vec<String>,
+    ) -> CommitMeasurement {
+        self.new_file_test_gap = Some(NewFileTestGap {
+            ratio,
+            unmatched_coverage_paths,
+        });
         self
     }
 
@@ -329,6 +342,7 @@ impl CommitMeasurement {
             vendored: measure(SourceSet::Vendored, None)?,
             dependencies,
             manifest_warnings: Vec::new(),
+            new_file_test_gap: None,
         })
     }
 
@@ -511,7 +525,6 @@ impl SourceSetMeasurement {
             .collect();
         Ok(SourceSetMeasurement {
             files: model.files.len(),
-            new_file_test_gap: None,
             erosion: MetricMeasurement::from_items(
                 measured.erosion.ratio(),
                 measured.erosion.eroded_function_mass(),
