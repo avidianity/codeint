@@ -98,6 +98,65 @@ fn duplication_baseline_covers_surviving_overlapping_clone_spans() {
 }
 
 #[test]
+fn duplication_baseline_update_upgrades_legacy_groups_without_adding_finding_ids() {
+    let repo = duplication_repository();
+    run_codeint_text(repo.path(), &["baseline", "update"], 0);
+    let mut old = baseline_file(repo.path());
+    let old_entry = &mut old["source_sets"]["production"]["duplication"];
+    let mut old_ids = Vec::new();
+    for finding in old_entry["findings"].as_array_mut().expect("clone groups") {
+        let fields = finding.as_object_mut().expect("clone group");
+        fields
+            .remove("clone_lines")
+            .expect("new Baseline has clone anchors");
+        old_ids.push(fields["id"].clone());
+    }
+    let metric_version = old_entry["metric_version"].clone();
+    fs::write(repo.path().join(BASELINE_FILE), old.to_string()).expect("write legacy Baseline");
+    run_git(repo.path(), &["add", BASELINE_FILE]);
+    run_git(repo.path(), &["commit", "-qm", "record legacy Baseline"]);
+    check_json(repo.path(), &["--all"], 0);
+
+    run_codeint_text(repo.path(), &["baseline", "update"], 0);
+    let updated = baseline_file(repo.path());
+    let entry = &updated["source_sets"]["production"]["duplication"];
+    assert_eq!(entry["metric_version"], metric_version);
+    let groups = entry["findings"].as_array().expect("clone groups");
+    assert_eq!(
+        groups
+            .iter()
+            .map(|group| group["id"].clone())
+            .collect::<Vec<_>>(),
+        old_ids
+    );
+    assert!(
+        groups.iter().all(|group| {
+            group["clone_lines"]
+                .as_array()
+                .is_some_and(|lines| !lines.is_empty())
+        }),
+        "plain Baseline update must add clone line anchors"
+    );
+    run_codeint_text(repo.path(), &["state", "check", "HEAD"], 0);
+
+    let mut widened = updated.clone();
+    let lines = widened["source_sets"]["production"]["duplication"]["findings"][0]["clone_lines"]
+        .as_array_mut()
+        .expect("clone line anchors");
+    let mut added = lines[0].clone();
+    added["occurrence"] = json!(99);
+    lines.push(added);
+    let baseline_path = repo.path().join(BASELINE_FILE);
+    fs::write(&baseline_path, widened.to_string()).expect("write widened upgrade");
+    run_codeint_text(repo.path(), &["state", "check", "HEAD"], 1);
+    fs::write(&baseline_path, updated.to_string()).expect("restore verified upgrade");
+
+    let replacement = include_str!("../fixtures/duplication-baseline/replacement.txt");
+    write_repo_files(repo.path(), &[("c.ts", replacement)]);
+    check_json(repo.path(), &["--all"], 0);
+}
+
+#[test]
 fn duplication_baseline_does_not_cover_a_new_copy_of_a_baselined_clone() {
     let repo = duplication_repository();
     run_codeint_text(repo.path(), &["baseline", "update"], 0);

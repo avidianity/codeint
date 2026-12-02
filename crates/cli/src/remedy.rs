@@ -339,6 +339,7 @@ fn state_check_remedy(error: &StateCheckError) -> Cow<'static, str> {
         StateCheckError::Git(error) => Cow::Borrowed(git_remedy(error)),
         StateCheckError::Configuration(error) => configuration_file_remedy(error),
         StateCheckError::StateFile(error) => state_file_remedy(error),
+        StateCheckError::BaselineMeasurement(error) => check_remedy(error),
         StateCheckError::InvalidRenameThreshold { .. } => {
             Cow::Borrowed("Pass an integer from 0 to 100 for --rename-threshold.")
         }

@@ -219,6 +219,16 @@ impl MetricBodyHash for ImportCycle {
 }
 
 impl CommitMeasurement {
+    pub fn clone_group_anchors(&self, source_set: SourceSet) -> &[FindingAnchor] {
+        let measurement = match source_set {
+            SourceSet::Production => &self.production,
+            SourceSet::Test => &self.test,
+            SourceSet::Generated => &self.generated,
+            SourceSet::Vendored => &self.vendored,
+        };
+        &measurement.duplication.finding_anchors
+    }
+
     pub fn has_missing_body_hashes(&self) -> bool {
         let sets_missing = [
             &self.production,

@@ -31,6 +31,20 @@ pub struct BaselineEntry {
 }
 
 impl BaselineEntry {
+    pub fn upgrade_clone_line_anchors(&mut self, measured: &[FindingAnchor]) {
+        let by_id: BTreeMap<_, _> = measured
+            .iter()
+            .map(|finding| (finding.id.as_str(), &finding.clone_lines))
+            .collect();
+        for finding in &mut self.findings {
+            if finding.clone_lines.is_empty()
+                && let Some(lines) = by_id.get(finding.id.as_str())
+            {
+                finding.clone_lines.clone_from(lines);
+            }
+        }
+    }
+
     pub fn covered_clone_lines(
         &self,
         renames: &BTreeMap<String, String>,
@@ -404,9 +418,11 @@ fn update_duplication(
     let mut findings: Vec<_> = matched
         .matched_pairs
         .iter()
-        .map(|&(_, current)| {
+        .map(|&(previous, current)| {
             let mut finding = item.findings[current].clone();
-            finding.clone_lines.clear();
+            if legacy[previous].id != finding.id {
+                finding.clone_lines.clear();
+            }
             finding
         })
         .collect();

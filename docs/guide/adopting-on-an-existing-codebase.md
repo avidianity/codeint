@@ -183,7 +183,8 @@ To prevent a pull request from raising Ratchet ceilings, deleting `.codeint/ratc
 codeint state check origin/main
 ```
 
-The command reads only Git state and `.codeint/` JSON files without parsing source files.
+The command reads Git state and `.codeint/` JSON files.
+See the [state check reference](../reference.md#codeint-state) for how it verifies legacy Duplication Baseline upgrades.
 It exits `0` for first-time adoption, tightening, Baseline removal, rename-matched moves, and Metric version upgrades, and exits `1` on any weakening.
 See [`codeint state`](../reference.md#codeint-state).
 

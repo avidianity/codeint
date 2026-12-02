@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use codeint_config::{
@@ -7,9 +7,11 @@ use codeint_config::{
     parse_configuration_files,
 };
 use codeint_git::{GitError, Repository, Snapshot, SnapshotFileLookup};
-use codeint_model::RepoPath;
+use codeint_model::{Metric, RepoPath, SourceSet};
 use codeint_report::{BaseCommit, StateCheckReport};
 
+use crate::check::{CheckError, LoadedPlugins};
+use crate::commit_measurement::measure_all_languages_for_package;
 use crate::diff::{Refs, Sides, sides};
 
 #[derive(Debug, thiserror::Error)]
@@ -20,6 +22,8 @@ pub(crate) enum StateCheckError {
     Configuration(#[from] ConfigurationFileError),
     #[error(transparent)]
     StateFile(#[from] StateFileError),
+    #[error("cannot verify the Duplication Baseline upgrade: {0}")]
+    BaselineMeasurement(#[source] Box<CheckError>),
     #[error("rename threshold {threshold} is out of range (0..={MAX_RENAME_THRESHOLD})")]
     InvalidRenameThreshold { threshold: u8 },
     #[error("invalid {file} path {path:?}")]
@@ -67,7 +71,8 @@ pub(crate) fn check(
     )?;
 
     let base_snapshot = repository.commit(merge_base)?;
-    let base_state = load_revision_state(RevisionSource::Commit(&base_snapshot), "base commit")?;
+    let mut base_state =
+        load_revision_state(RevisionSource::Commit(&base_snapshot), "base commit")?;
     let head_state = load_head_state(&repository, head_commit)?;
 
     let renames = detect_baseline_renames(
@@ -78,6 +83,9 @@ pub(crate) fn check(
         rename_threshold,
     )?;
 
+    if let (Some(base), Some(head)) = (&mut base_state.baseline, &head_state.baseline) {
+        verify_clone_anchor_upgrades(&base_snapshot, base, head)?;
+    }
     let comparison = compare_state(
         &base_state.ratchet_path,
         base_state.ratchet.as_ref(),
@@ -97,6 +105,56 @@ pub(crate) fn check(
         BASELINE_PATH,
         comparison,
     ))
+}
+
+fn verify_clone_anchor_upgrades(
+    base_snapshot: &Snapshot,
+    base: &mut Baseline,
+    head: &Baseline,
+) -> Result<(), StateCheckError> {
+    let metric = Metric::Duplication.key();
+    let upgraded_sets: Vec<SourceSet> = base
+        .source_sets
+        .iter()
+        .into_iter()
+        .filter_map(|(source_set, entries)| {
+            let before = entries.get(metric)?;
+            let after = head.entry(Some(source_set), metric)?;
+            if before.metric_version != after.metric_version {
+                return None;
+            }
+            let legacy_ids: BTreeSet<_> = before
+                .findings
+                .iter()
+                .filter(|finding| finding.clone_lines.is_empty())
+                .map(|finding| &finding.id)
+                .collect();
+            after
+                .findings
+                .iter()
+                .any(|finding| !finding.clone_lines.is_empty() && legacy_ids.contains(&finding.id))
+                .then_some(source_set)
+        })
+        .collect();
+    if upgraded_sets.is_empty() {
+        return Ok(());
+    }
+    let configuration =
+        load_revision_configuration(RevisionSource::Commit(base_snapshot), "base commit")?;
+    let (_, measurement) = measure_all_languages_for_package(
+        base_snapshot,
+        &LoadedPlugins::default(),
+        &configuration,
+        None,
+        None,
+    )
+    .map_err(|error| StateCheckError::BaselineMeasurement(Box::new(error)))?;
+    for source_set in upgraded_sets {
+        if let Some(entry) = base.source_sets.get_mut(source_set).get_mut(metric) {
+            entry.upgrade_clone_line_anchors(measurement.clone_group_anchors(source_set));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy)]
