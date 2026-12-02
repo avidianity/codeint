@@ -60,16 +60,14 @@ const PYTHON_RANGES: CoreReferenceRanges = CoreReferenceRanges::new(
     (0.249, 0.637),
     (0.000, 0.011),
     (0.011, 0.220),
-    Some((0.000, 0.446)),
+    Some((0.000, 0.492)),
 );
 
 codeint_model::impl_builtin_language_plugin!(
     Python,
     ["py"],
     lower_ext(lower_python, ".py", "Python"),
-    PYTHON_RANGES.build(&codeint_model::scan::calibrated_source(
-        "100 Python repositories",
-    )),
+    PYTHON_RANGES.build_calibrated("100 Python repositories"),
     flagged_lines(flagged_line_rules()),
     imports(
         find_python_manifests,

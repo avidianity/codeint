@@ -151,4 +151,18 @@ cargo run --release --locked -p codeint-eval -- --manifest eval/panels.json --ou
 - `case_studies` in the manifest pins before and after commits of a public repository.
   The runner measures both commits once and reports the Production Metric ratios, never source.
   It skips case studies when `--language` or `--repository` narrows the run.
-- Regenerate the panels, the report, and the Reference ranges whenever a Metric version changes and before a major release.
+- Regenerate the affected Reference ranges and the published report whenever a calibrated Metric version changes.
+  Regenerate all Reference ranges before a major release.
+
+For a partial recalibration:
+
+1. Run the evaluator with the pinned panel manifest, the measured binary's commit (`--binary-commit`), and a scratch `--output-dir`.
+   Repeat `--language` for every language with a range for the affected Metric, including languages with calibrated Framework profiles.
+2. Match each fresh reading to its published entry by name, language, panel, and commit.
+   Verify that every affected panel entry has a reading at the new Metric version and that its CLI measurement completed successfully.
+3. In a copy of the published summary, replace that Metric's repository readings, distributions, and version.
+   Record the actual run date, binary version, and commit in that Metric's `metric_calibrations` entry.
+   Keep other Metrics and historical oracle, audit, and performance data as published.
+   Record any calibration caveats in the optional `note` field of the Metric's calibration entry.
+4. Regenerate the Markdown with `--apply-verdicts-to <merged-summary> --audit-verdicts docs/evaluation-audit.json --output-dir <scratch-dir>`.
+   Review the resulting Reference range table and publish the merged summary and rendered report together.

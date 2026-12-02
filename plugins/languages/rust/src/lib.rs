@@ -75,9 +75,7 @@ codeint_model::impl_builtin_language_plugin!(
     Rust,
     EXTENSIONS,
     lower_ext(lower_rust, ".rs", "Rust"),
-    RUST_RANGES.build(&codeint_model::scan::calibrated_source(
-        "100 Rust repositories"
-    )),
+    RUST_RANGES.build_calibrated("100 Rust repositories"),
     flagged_lines(flagged_line_rules()),
     imports(
         manifest_paths,

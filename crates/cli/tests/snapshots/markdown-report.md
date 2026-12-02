@@ -10,7 +10,7 @@ Test gap is not measured because no Coverage report was named.
 | Production | Cognitive complexity | 0 | 0 of 2 cognitive complexity in functions over 15 | 0.121 to 0.532, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618 |
 | Production | Duplication | 0 | 0 clone lines of 7 source lines | 0.018 to 0.252, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618 |
 | Production | Verbosity | 0.1429 | 1 Flagged line of 7 source lines | 0 to 0.002, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618 |
-| Production | Import cycles | 0 | 0 of 1 module in an Import cycle | 0 to 0.182, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618 |
+| Production | Import cycles | 0 | 0 of 1 module in an Import cycle | 0 to 0.182, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196 |
 
 ## Production Findings
 

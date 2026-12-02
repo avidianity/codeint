@@ -3,7 +3,7 @@
   "source_sets": {
     "production": {
       "boundaries": {
-        "metric_version": 3,
+        "metric_version": 4,
         "findings": []
       },
       "cognitive_complexity": {
@@ -836,11 +836,11 @@
         "findings": []
       },
       "import_cycles": {
-        "metric_version": 2,
+        "metric_version": 3,
         "findings": []
       },
       "orphan_files": {
-        "metric_version": 1,
+        "metric_version": 2,
         "findings": []
       },
       "verbosity": {
@@ -2126,7 +2126,7 @@
         "findings": []
       },
       "import_cycles": {
-        "metric_version": 2,
+        "metric_version": 3,
         "findings": []
       },
       "verbosity": {
@@ -2175,7 +2175,7 @@
         "findings": []
       },
       "import_cycles": {
-        "metric_version": 2,
+        "metric_version": 3,
         "findings": []
       },
       "verbosity": {
@@ -2186,15 +2186,15 @@
   },
   "dependencies": {
     "dev_in_production_dependencies": {
-      "metric_version": 1,
+      "metric_version": 2,
       "findings": []
     },
     "unlisted_dependencies": {
-      "metric_version": 1,
+      "metric_version": 2,
       "findings": []
     },
     "unused_dependencies": {
-      "metric_version": 1,
+      "metric_version": 2,
       "findings": []
     }
   }

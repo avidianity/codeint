@@ -287,15 +287,25 @@ fn assert_built_in_ranges_match_summary(
                 expected_low,
                 expected_high
             );
+            let (measured_on, binary_token) =
+                summary.metric_calibrations.get(&range.metric).map_or(
+                    (summary.measured_on.as_str(), binary_token),
+                    |calibration| {
+                        (
+                            calibration.measured_on.as_str(),
+                            calibration.binary_commit.as_str(),
+                        )
+                    },
+                );
             assert!(
                 range.source.contains(dataset)
-                    && range.source.contains(&summary.measured_on)
+                    && range.source.contains(measured_on)
                     && range.source.contains(binary_token),
                 "built-in `{}` range `{}` source `{}` must include dataset `{dataset}`, date `{}`, and binary `{binary_token}`",
                 entry.name,
                 range.metric,
                 range.source,
-                summary.measured_on
+                measured_on
             );
         }
     }
@@ -305,8 +315,6 @@ fn assert_published_table_matches_summary(
     relative: &str,
     content: &str,
     summary: &EvaluationSummary,
-    dataset: &str,
-    binary_token: &str,
 ) {
     let table = parse_reference_range_table(content);
     let metric_order = [
@@ -335,13 +343,39 @@ fn assert_published_table_matches_summary(
             );
         }
     }
-    assert!(
-        content.contains(&summary.measured_on)
-            && content.contains(binary_token)
-            && content.contains(dataset),
-        "{relative} must record calibration provenance (date `{}`, binary `{binary_token}`, dataset `{dataset}`)",
-        summary.measured_on
-    );
+}
+
+fn assert_published_calibration_provenance(
+    report: &str,
+    summary: &EvaluationSummary,
+    dataset: &str,
+    binary_token: &str,
+) {
+    if summary.metric_versions.len() > summary.metric_calibrations.len() {
+        assert!(
+            report.lines().any(|line| {
+                line.starts_with("Calibration provenance:")
+                    && line.contains(&summary.measured_on)
+                    && line.contains(binary_token)
+                    && line.contains(dataset)
+            }),
+            "docs/evaluation.md must record the original calibration provenance"
+        );
+    }
+    for (key, calibration) in &summary.metric_calibrations {
+        let version = summary.metric_versions[key];
+        let heading = format!("{} v{version} calibration:", key.replace('_', " "));
+        assert!(
+            report.lines().any(|line| {
+                line.to_ascii_lowercase().starts_with(&heading)
+                    && line.contains(&calibration.measured_on)
+                    && line.contains(&calibration.codeint_version)
+                    && line.contains(&calibration.binary_commit)
+                    && line.contains(dataset)
+            }),
+            "docs/evaluation.md must record the calibration provenance for {key} v{version}"
+        );
+    }
 }
 
 #[test]
@@ -369,9 +403,23 @@ fn reference_ranges_and_published_tables_match_summary_provenance() {
     let panel_by_key = assert_panel_metric_versions(&summary);
     assert_built_in_ranges_match_summary(&summary, &panel_by_key, dataset, binary_token);
 
-    for relative in ["README.md", "docs/guide/languages.md"] {
+    let evaluation =
+        fs::read_to_string(root.join("docs/evaluation.md")).expect("read evaluation report");
+    assert_published_calibration_provenance(&evaluation, &summary, dataset, binary_token);
+
+    for (relative, link) in [
+        ("README.md", "./docs/evaluation.md#reference-range-panels"),
+        (
+            "docs/guide/languages.md",
+            "../evaluation.md#reference-range-panels",
+        ),
+    ] {
         let content = fs::read_to_string(root.join(relative))
             .unwrap_or_else(|error| panic!("read {relative}: {error}"));
-        assert_published_table_matches_summary(relative, &content, &summary, dataset, binary_token);
+        assert_published_table_matches_summary(relative, &content, &summary);
+        assert!(
+            content.contains(link),
+            "{relative} must link to calibration provenance"
+        );
     }
 }

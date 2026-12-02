@@ -297,11 +297,11 @@ source_sets:
         2a57800b29941394,src/sign.ts,4,else-after-return
     import_cycles:
       ratio: 0
-      metric_version: 2
+      metric_version: 3
       reference_range:
         low: 0
         high: 0.182
-        source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618"
+        source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196"
       modules_in_import_cycles: 0
       modules: 4
       findings: []
@@ -412,7 +412,7 @@ source_sets:
     import_cycles:
       base_ratio: 0
       head_ratio: 0
-      metric_version: 2
+      metric_version: 3
       new: []
       resolved: []
       unchanged: 0
@@ -517,7 +517,7 @@ source_sets:
     import_cycles:
       base_ratio: 0
       head_ratio: 0
-      metric_version: 2
+      metric_version: 3
       new: []
       resolved: []
       unchanged: 0
@@ -591,7 +591,7 @@ metric_versions:
   cognitive_complexity: 2
   duplication: 3
   erosion: 2
-  import_cycles: 2
+  import_cycles: 3
   verbosity: 4
 source_sets:
   production[3]{commit,committed_on,files,erosion,cognitive_complexity,duplication,verbosity,import_cycles}:
@@ -621,7 +621,7 @@ metric_versions:
   cognitive_complexity: 2
   duplication: 3
   erosion: 2
-  import_cycles: 2
+  import_cycles: 3
   verbosity: 4
 source_sets:
   production[2]{commit,committed_on,files,erosion,cognitive_complexity,duplication,verbosity,import_cycles}:
@@ -1571,7 +1571,7 @@ codeint ships eight built-in Language plugins:
 For Go (`go`), each folder with a `go.mod` file below the repository root is one Workspace package (`go.work` is not read), an import of a repository Go package leads to every non-test `.go` file in that folder, standard library and cgo (`"C"`) imports count as built in, every named function and method (`ReceiverType.MethodName`) with a body is one function, function literals inside a function count toward the enclosing function one nesting level deeper (package-level function literals are not separate functions), and decision points are `if`, `for`, `case` except `default`, `&&`, and `||`.
 Go Verbosity applies five Flagged line rules (never flagging idiomatic `if err != nil` checks):
 `else-after-return` (an `else` after a branch chain that always returns, silent when an `if` short variable is used in `else`), `if-else-returns-boolean` (an `if`/`else` or `if` followed by `return` returning `true` and `false`), `conditional-yields-boolean` (an `if`/`else` assigning `true` and `false` to the same variable), `trailing-bare-return` (a bare `return` as the last statement of a function with no results), and `redundant-break` (an unlabeled `break` as the last statement of a `switch` or `select` `case`).
-Calibrated Go Reference ranges come from a stratified panel of 100 current public Go repositories ([ADR 0035](./adr/0035-stratified-100-repository-reference-panels.md), source `codeint stratified panel of 100 Go repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618`): Erosion `30.4% to 74.6%`, Cognitive complexity `30.6% to 67.1%`, Duplication `3.4% to 24.3%`, Verbosity `0.0% to 0.4%`, and Import cycles `0.0% to 0.0%`.
+See the [Go Reference ranges](./guide/go.md#reference-ranges) for the calibrated values and [calibration provenance](./evaluation.md#reference-range-panels) for the measured binary for each Metric.
 See [docs/guide/go.md](./guide/go.md) for the full Go guide.
 
 For SQL (`sql`), codeint reads every `.sql` file in two layers with `sqlparser` ([ADR 0018](./adr/0018-sql-through-sqlparser-in-two-layers.md)), supports generic SQL by default plus `postgresql`, `mysql` (covering MariaDB), `sqlite`, and `duckdb` Dialects, defines 2 Flagged line rules and 32 Hazard line rules (27 statement rules and 5 schema-backed rules), builds schemas automatically from repository SQL files, and leaves import Metrics absent because SQL has no imports.
@@ -2213,6 +2213,7 @@ codeint caches the measurement of each commit it reads from Git objects, so a se
 That covers the merge-base, the head ref of `--head`, and each commit of `codeint trend`.
 An entry keys on one commit and the settings that shape its measurement.
 Those settings are the codeint version, Plugin interface version, all Metric versions, all Language plugin versions, and the configuration file.
+See [ADR 0046](./adr/0046-metric-versions-after-composer-and-package-resolution-fixes.md) for the Metric versions changed by the Composer and package resolution fixes.
 Any change to the configuration file other than `$schema` or `format`, or any Metric version bump, measures again.
 Changing local working-tree Coverage reports never invalidates cached historical commits.
 The working tree is never cached, because it has no commit.
@@ -2402,11 +2403,11 @@ codeint check --format json
       },
       "import_cycles": {
         "ratio": 0.0,
-        "metric_version": 2,
+        "metric_version": 3,
         "reference_range": {
           "low": 0.0,
           "high": 0.182,
-          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618"
+          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196"
         },
         "modules_in_import_cycles": 0,
         "modules": 4,
@@ -2727,7 +2728,7 @@ Test gap is not measured because no Coverage report was named.
 | Production | Cognitive complexity | 0 | 0 of 20 cognitive complexity in functions over 15 | 0.121 to 0.532, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618 |
 | Production | Duplication | 0 | 0 clone lines of 39 source lines | 0.018 to 0.252, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618 |
 | Production | Verbosity | 0.0256 | 1 Flagged line of 39 source lines | 0 to 0.002, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618 |
-| Production | Import cycles | 0 | 0 of 4 modules in an Import cycle | 0 to 0.182, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618 |
+| Production | Import cycles | 0 | 0 of 4 modules in an Import cycle | 0 to 0.182, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196 |
 
 ## Production Findings
 

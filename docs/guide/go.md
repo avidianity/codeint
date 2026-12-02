@@ -120,7 +120,7 @@ In a multi-module repository, each Go module is checked independently against it
 
 ## Reference ranges
 
-Calibrated Go Reference ranges come from a stratified panel of 100 current public Go repositories (10th to 90th percentile, [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md), source `codeint stratified panel of 100 Go repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618`):
+Calibrated Go Reference ranges come from a stratified panel of 100 current public Go repositories (10th to 90th percentile, [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md)).
 
 | Metric | Reference range |
 | ------ | --------------- |
@@ -129,5 +129,7 @@ Calibrated Go Reference ranges come from a stratified panel of 100 current publi
 | Duplication | 3.4% to 24.3% |
 | Verbosity | 0.0% to 0.4% |
 | Import cycles | 0.0% to 0.0% |
+
+See the [calibration provenance](../evaluation.md#reference-range-panels) for the dataset and measured binary for each Metric.
 
 See [Built-in Languages](./languages.md) and [docs/reference.md](../reference.md) for all languages, CLI commands, options, and configuration keys.

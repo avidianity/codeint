@@ -85,6 +85,7 @@ fn format_binary_label(summary: &EvaluationSummary) -> String {
 fn format_metric_versions(summary: &EvaluationSummary) -> String {
     METRIC_TITLES
         .iter()
+        .filter(|(key, _)| !summary.metric_calibrations.contains_key(*key))
         .filter_map(|(key, title)| {
             summary
                 .metric_versions
@@ -98,7 +99,12 @@ fn format_metric_versions(summary: &EvaluationSummary) -> String {
 fn write_header(out: &mut String, summary: &EvaluationSummary) {
     let machine = &summary.machine;
     let _ = writeln!(out, "# codeint Evaluation\n");
-    let _ = writeln!(out, "Result: {}.", verdict(summary.passed));
+    let result_scope = if summary.metric_calibrations.is_empty() {
+        "Result"
+    } else {
+        "Original evaluation result"
+    };
+    let _ = writeln!(out, "{result_scope}: {}.", verdict(summary.passed));
     let _ = writeln!(out, "Corpus measured on {}.", summary.measured_on);
     let _ = writeln!(out, "Binary: {}.", format_binary_label(summary));
     if let Some(dataset) = &summary.dataset {
@@ -165,15 +171,29 @@ fn write_panels(out: &mut String, summary: &EvaluationSummary) {
         out,
         "Each Reference range is the 10th to 90th percentile (linear interpolation) of the Production Source set ratios across the panel.\nThe standard deviation is the population standard deviation."
     );
+    let dataset = summary.dataset.as_deref().unwrap_or("eval/panels.json");
     let versions = format_metric_versions(summary);
     if !versions.is_empty() {
-        let dataset = summary.dataset.as_deref().unwrap_or("eval/panels.json");
         let _ = writeln!(
             out,
             "Calibration provenance: measured on {} with {} on `{dataset}` ({versions}).",
             summary.measured_on,
             format_binary_label(summary)
         );
+    }
+    for (key, title) in METRIC_TITLES {
+        if let Some(calibration) = summary.metric_calibrations.get(key)
+            && let Some(version) = summary.metric_versions.get(key)
+        {
+            let _ = writeln!(
+                out,
+                "{title} v{version} calibration: measured on {} with `{}` (commit `{}`) on `{dataset}`.",
+                calibration.measured_on, calibration.codeint_version, calibration.binary_commit
+            );
+            if let Some(note) = &calibration.note {
+                let _ = writeln!(out, "{note}");
+            }
+        }
     }
     let _ = writeln!(out);
     for panel in panels {

@@ -293,12 +293,13 @@ fn the_plugin_supplies_the_approved_reference_ranges_for_every_metric() {
     let ranges = plugin().reference_ranges().expect("valid Reference ranges");
     let source = "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618";
 
-    for (metric, low, high) in [
-        ("erosion", 0.187, 0.671),
-        ("cognitive_complexity", 0.121, 0.532),
-        ("verbosity", 0.000, 0.002),
-        ("duplication", 0.018, 0.252),
-        ("import_cycles", 0.000, 0.182),
+    let import_cycles_source = "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196";
+    for (metric, low, high, source) in [
+        ("erosion", 0.187, 0.671, source),
+        ("cognitive_complexity", 0.121, 0.532, source),
+        ("verbosity", 0.000, 0.002, source),
+        ("duplication", 0.018, 0.252, source),
+        ("import_cycles", 0.000, 0.182, import_cycles_source),
     ] {
         let range = ranges
             .for_metric(metric)

@@ -4,7 +4,7 @@
     "production": {
       "boundaries": {
         "ceiling": 0.0,
-        "metric_version": 3
+        "metric_version": 4
       },
       "cognitive_complexity": {
         "ceiling": 0.0311,
@@ -24,11 +24,11 @@
       },
       "import_cycles": {
         "ceiling": 0.0,
-        "metric_version": 2
+        "metric_version": 3
       },
       "orphan_files": {
         "ceiling": 0.0,
-        "metric_version": 1
+        "metric_version": 2
       },
       "verbosity": {
         "ceiling": 0.0002,
@@ -54,7 +54,7 @@
       },
       "import_cycles": {
         "ceiling": 0.0,
-        "metric_version": 2
+        "metric_version": 3
       },
       "verbosity": {
         "ceiling": 0.0,
@@ -80,7 +80,7 @@
       },
       "import_cycles": {
         "ceiling": 0.0,
-        "metric_version": 2
+        "metric_version": 3
       },
       "verbosity": {
         "ceiling": 0.0,
@@ -91,15 +91,15 @@
   "dependencies": {
     "dev_in_production_dependencies": {
       "ceiling": 0.0,
-      "metric_version": 1
+      "metric_version": 2
     },
     "unlisted_dependencies": {
       "ceiling": 0.0,
-      "metric_version": 1
+      "metric_version": 2
     },
     "unused_dependencies": {
       "ceiling": 0.0,
-      "metric_version": 1
+      "metric_version": 2
     }
   }
 }

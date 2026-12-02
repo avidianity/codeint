@@ -30,6 +30,6 @@ pub use scratch::{StaleSweep, sweep_stale_scratch_folders};
 pub use stats::Distribution;
 pub use summary::{
     CaseSnapshot, CaseStudyResult, EvaluationSummary, LanguageSummary, MachineProfile,
-    MetricReading, OracleReport, OracleStatus, PanelMetric, PanelSummary, PerformanceSummary,
-    RepositoryResult,
+    MetricCalibration, MetricReading, OracleReport, OracleStatus, PanelMetric, PanelSummary,
+    PerformanceSummary, RepositoryResult,
 };

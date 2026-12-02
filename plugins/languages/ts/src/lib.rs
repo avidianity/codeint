@@ -93,9 +93,7 @@ codeint_model::impl_builtin_language_plugin!(
     TypeScriptAndJavaScript,
     EXTENSIONS,
     lower_ts,
-    TS_RANGES.build(&codeint_model::scan::calibrated_source(
-        REFERENCE_RANGE_PANEL,
-    )),
+    TS_RANGES.build_calibrated(REFERENCE_RANGE_PANEL),
     flagged_lines(flagged_line_rules()),
     imports(
         manifest_paths,
