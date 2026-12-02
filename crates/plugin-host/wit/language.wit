@@ -114,7 +114,8 @@ interface language {
         /// Each Hazard line with the rule it matched; a line that matches two rules appears once per rule.
         /// Empty when `has-hazard-rules` returns false.
         hazard-lines: list<hazard-line>,
-        /// The module specifiers of the imports that run when the file runs, in source order, such as `./greet`.
+        /// The module specifiers of the imports that run when the file runs, such as `./greet`.
+        /// A Language plugin can normalize specifiers and group imported names from the same module.
         /// Type-only imports are left out.
         runtime-imports: list<string>,
         /// Whether the file starts a program as shown by its source text, such as a Go `package main` file.
@@ -134,7 +135,7 @@ interface language {
     record import-request {
         /// The importing file, relative to the repository root, with forward slashes.
         importer: string,
-        /// The module specifier exactly as the file writes it.
+        /// The module specifier supplied by the Language plugin, which may be normalized.
         specifier: string,
     }
 

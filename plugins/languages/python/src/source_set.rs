@@ -87,9 +87,11 @@ fn matches_tooling_import(filename: &str, runtime_imports: &[String]) -> bool {
 fn imports_any_module(runtime_imports: &[String], prefixes: &[&str]) -> bool {
     runtime_imports.iter().any(|specifier| {
         let trimmed = specifier.trim();
+        let module =
+            crate::imports::split_from_specifier(trimmed).map_or(trimmed, |(module, _)| module);
         prefixes.iter().any(|prefix| {
-            trimmed == *prefix
-                || trimmed
+            module == *prefix
+                || module
                     .strip_prefix(prefix)
                     .is_some_and(|rest| rest.starts_with('.'))
         })
