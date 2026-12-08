@@ -68,17 +68,6 @@ fn duplication_repository() -> tempfile::TempDir {
     ])
 }
 
-fn assert_duplication_coverage_survives_update(root: &Path, report: &Value) {
-    assert_eq!(
-        report["source_sets"]["production"]["duplication"]["clone_groups"],
-        json!([])
-    );
-    run_codeint_text(root, &["diff", "HEAD", "--format", "json"], 0);
-    run_codeint_text(root, &["baseline", "update"], 0);
-    run_codeint_text(root, &["state", "check", "HEAD"], 0);
-    check_json(root, &["--all"], 0);
-}
-
 #[test]
 fn duplication_baseline_covers_clones_after_adjacent_lines_change() {
     let repo = duplication_repository();
@@ -93,7 +82,18 @@ fn duplication_baseline_covers_clones_after_adjacent_lines_change() {
     let updated = format!("let total = 0;\n{fragment}recordAuditResult();\n");
     write_repo_files(repo.path(), &[("a.ts", &updated)]);
     let report = check_json(repo.path(), &["--all"], 0);
-    assert_duplication_coverage_survives_update(repo.path(), &report);
+    assert_eq!(
+        report["source_sets"]["production"]["duplication"]["baselined_findings"],
+        2
+    );
+    let (output, _) = run_codeint_text(repo.path(), &["diff", "HEAD", "--format", "json"], 0);
+    let diff: Value = serde_json::from_str(&output).expect("diff prints JSON");
+    assert_eq!(
+        diff["source_sets"]["production"]["duplication"]["unchanged"],
+        2
+    );
+    run_codeint_text(repo.path(), &["baseline", "update"], 0);
+    check_json(repo.path(), &["--all"], 0);
 }
 
 #[test]
@@ -143,7 +143,14 @@ fn duplication_baseline_covers_surviving_overlapping_clone_spans() {
         after["source_sets"]["production"]["duplication"]["clone_lines"],
         40
     );
-    assert_duplication_coverage_survives_update(repo.path(), &after);
+    assert_eq!(
+        after["source_sets"]["production"]["duplication"]["clone_groups"],
+        json!([])
+    );
+    run_codeint_text(repo.path(), &["diff", "HEAD", "--format", "json"], 0);
+    run_codeint_text(repo.path(), &["baseline", "update"], 0);
+    run_codeint_text(repo.path(), &["state", "check", "HEAD"], 0);
+    check_json(repo.path(), &["--all"], 0);
 }
 
 #[test]
