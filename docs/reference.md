@@ -1067,6 +1067,8 @@ codeint ratchet help
 
 A **Baseline** is a committed list of existing Findings in `.codeint/baseline.json` that `codeint check` hides and removes permanently as those Findings are fixed ([ADR 0030](./adr/0030-finding-baseline.md), [ADR 0032](./adr/0032-context-anchored-finding-matching.md)).
 In `schema_version` `2`, each recorded Finding stores its `id`, its occurrence-free content hash, optional one-way hashes of the nearest preceding and following non-empty token lines, and a 1-based line hint (never raw source text), alongside each Metric's positive integer Metric version per Source set and for Dependency hygiene.
+An unchanged Duplication Clone group keeps its Baseline coverage when the lines around its fragments change.
+When several occurrences share the same content, codeint uses the surrounding lines to choose which occurrence the Baseline covers.
 `codeint check` and `codeint baseline update` still read `schema_version` `1` files cleanly using exact `id` matching, and `codeint baseline update` upgrades them to `schema_version` `2`.
 A repository without `.codeint/baseline.json` reports exactly as before.
 
@@ -2450,6 +2452,9 @@ The top-level object has these fields:
 | `scope_summaries` | array, optional | Language-neutral summaries emitted by cross-file scope analysis per Workspace package (optional `package`, omitted for root) and optional `dialect`, each with `language`, `kind`, and `fields` |
 | `declaration_only` | array of strings, optional | Paths of files that hold only type declarations and add no source lines |
 | `over_budget` | array, optional | Metrics over their Budget, each with its `source_set`, `metric`, the `ratio` as the report shows it, and the `budget` |
+
+When a Duplication Budget fails with a Baseline, JSON and TOON include every contributing Clone group ID in `over_budget[].finding_ids`, in report order.
+Standard error shows up to ten IDs and the number of remaining IDs.
 
 A Source set section has `files` and `source_lines` for that Source set, and one object per measured Metric: `erosion`, `cognitive_complexity`, `duplication`, `verbosity`, (in `production` when covered by a Coverage report) `test_gap`, (when at least one measured language defines Hazard line rules) `hazards`, and (for languages with imports) `import_cycles`, `boundaries`, and `orphan_files`.
 Each Metric object has these fields:

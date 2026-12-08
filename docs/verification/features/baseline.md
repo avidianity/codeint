@@ -32,6 +32,8 @@ Run `cargo test --locked -p codeint --test integration baseline::duplication_bas
 The tests use temporary Git repositories with an exact-clone zero Budget and three files with overlapping duplicate spans.
 They verify that replacing one file reduces measured clone lines from 56 to 40, keeps the surviving spans covered, and allows a normal Baseline update.
 They also verify that copying a clone into a new file fails the Budget and that `codeint state check` rejects added coverage.
+The adjacent-edit tests verify that `check` and `diff` pass after changing the lines surrounding an unchanged clone fragment.
+They verify that a regular Baseline update keeps the existing coverage and that a distinct Clone group added beside the original still fails the zero Budget.
 
 ## Drive and Assert
 

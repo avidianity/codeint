@@ -107,7 +107,7 @@ impl BaselineScope<'_> {
         renames: &BTreeMap<String, String>,
     ) -> Option<(Vec<bool>, f64)> {
         let entry = self.baseline.entry(self.source_set, "duplication")?;
-        let mut covered = entry.covered_clone_lines(renames);
+        let mut covered = entry.covered_clone_lines_for(anchors, renames);
         if covered.is_empty() {
             return None;
         }

@@ -14,7 +14,7 @@ use codeint_model::{
     SourceSetModel, SourceSets,
 };
 
-use crate::baseline::BaselineScope;
+use crate::baseline::{BaselineScope, Identified};
 use crate::clone_line_anchors::CloneLineAnchors;
 use crate::findings::{
     CloneFamilyFinding, clustered_clone_group_ids, unlisted_clone_family_group_ids,
@@ -374,14 +374,25 @@ impl DuplicationSection {
             )
         };
         let anchors = CloneLineAnchors::new(model, duplication);
-        let (clone_groups, hidden_group_ids) = view.baselined_rows(
-            Metric::Duplication.key(),
-            duplication
-                .clone_groups
+        let rows = duplication
+            .clone_groups
+            .iter()
+            .map(|group| anchors.finding(group))
+            .collect();
+        let (visible, baselined, hidden_group_ids) =
+            view.split_baselined(Metric::Duplication.key(), rows);
+        let non_baselined_finding_ids = if view.baseline.is_some() {
+            visible
                 .iter()
-                .map(|group| anchors.finding(group))
-                .collect(),
-        );
+                .map(|finding| finding.id().to_owned())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let clone_groups = Findings {
+            baselined,
+            ..view.select(visible.into_iter())
+        };
         let all_clone_families = view.ownership.apply(
             duplication
                 .clone_families
@@ -414,6 +425,7 @@ impl DuplicationSection {
             clone_groups,
             clone_families,
             unlisted_clone_family_group_ids,
+            non_baselined_finding_ids,
         }
     }
 }

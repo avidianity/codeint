@@ -15,6 +15,10 @@ use crate::repo_state::{
     recover_invalid_for_update, write_state_file,
 };
 
+mod clone_coverage;
+
+use clone_coverage::CloneCoverage;
+
 #[cfg(test)]
 mod tests;
 
@@ -59,6 +63,14 @@ impl BaselineEntry {
                     .map(|line| line.with_rename(&renames))
             })
             .collect()
+    }
+
+    pub fn covered_clone_lines_for(
+        &self,
+        measured: &[FindingAnchor],
+        renames: &BTreeMap<String, String>,
+    ) -> BTreeSet<CloneLineAnchor> {
+        CloneCoverage::measure(&self.findings, measured, renames).covered_lines
     }
 }
 
@@ -404,6 +416,7 @@ fn update_duplication(
     item: &MeasuredBaselineMetric,
     summary: &mut BaselineUpdateSummary,
 ) -> BaselineEntry {
+    let coverage = CloneCoverage::measure(stored, &item.findings, &BTreeMap::new());
     let current_lines: BTreeSet<_> = item
         .findings
         .iter()
@@ -429,19 +442,26 @@ fn update_duplication(
     findings.extend(
         stored
             .iter()
-            .filter(|finding| !finding.clone_lines.is_empty())
-            .filter_map(|finding| {
+            .zip(coverage.matched_stored)
+            .filter(|(finding, _)| !finding.clone_lines.is_empty())
+            .filter_map(|(finding, matched)| {
                 let mut finding = finding.clone();
-                finding
-                    .clone_lines
-                    .retain(|line| current_lines.contains(line));
+                if !matched {
+                    finding
+                        .clone_lines
+                        .retain(|line| current_lines.contains(line));
+                }
                 (!finding.clone_lines.is_empty()).then_some(finding)
             }),
     );
-    let covered: BTreeSet<_> = findings
-        .iter()
-        .flat_map(|finding| &finding.clone_lines)
-        .collect();
+    let mut covered = coverage.covered_lines;
+    covered.extend(
+        matched
+            .matched_pairs
+            .iter()
+            .filter(|&&(previous, current)| legacy[previous].id == item.findings[current].id)
+            .flat_map(|&(_, current)| item.findings[current].clone_lines.iter().copied()),
+    );
     let matched_current = matched.matched_candidates(item.findings.len());
     summary.skipped_new += item
         .findings

@@ -2,8 +2,32 @@ use codeint_config::{Budgets, DuplicationConfig, FindingsShown, MinSimilarity, R
 use codeint_model::{CodeModel, FileModel, ReferenceRanges, RepoPath, SourceFile, SourceSet};
 
 use super::{
-    CommitMeasurement, CommitMeasurementOptions, Decimal, MeasuredLanguage, Report, ReportOptions,
+    BudgetFailure, CommitMeasurement, CommitMeasurementOptions, Decimal, MeasuredLanguage, Report,
+    ReportOptions, render_toon,
 };
+
+#[test]
+fn budget_failure_limits_only_the_displayed_finding_ids() {
+    let failure = BudgetFailure {
+        source_set: Some("production".to_owned()),
+        metric: "duplication".to_owned(),
+        ratio: Decimal(0.0167),
+        budget: 0.0,
+        non_baselined: true,
+        finding_ids: (1..=12).map(|id| format!("id-{id}")).collect(),
+    };
+    assert_eq!(
+        failure.to_string(),
+        concat!(
+            "the non-baselined production duplication ratio 0.0167 is over its Budget 0",
+            " (Finding IDs id-1, id-2, id-3, id-4, id-5, id-6, id-7, id-8, id-9, id-10, and 2 more)"
+        )
+    );
+    let json = serde_json::to_value(&failure).expect("serialize Budget failure");
+    assert_eq!(json["finding_ids"], serde_json::json!(failure.finding_ids));
+    let toon = render_toon(&failure).expect("render Budget failure as TOON");
+    assert!(toon.contains("finding_ids[12]:"));
+}
 
 #[test]
 fn a_negative_zero_from_an_empty_sum_is_reported_as_zero() {

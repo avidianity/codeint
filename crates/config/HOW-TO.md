@@ -155,7 +155,8 @@ updated.write_atomic(repository.root())?;
 - `remap_anchor_paths`, `match_anchors_with_renames`, `match_anchors_with_aliases`, `Baseline::match_findings_with_renames`, and `Baseline::match_findings_with_aliases` preserve both `schema_version` `1` and `schema_version` `2` Baseline matches across detected file renames (`old_path -> new_path`), matching opaque hashed anchors via `body` plus remapped `paths` and context-anchor disambiguation without parsing source files.
 - `Baseline::update` always writes `schema_version` `2`, records every Finding on the first run, later only removes fixed Findings (refreshing matched anchors and counting new ones in `skipped_new`), refreshes Metrics whose Metric version changed, replaces every measured Metric's Findings when `reset` is `true`, and keeps entries of unmeasured Metrics.
 - `BaselineEntry::covered_clone_lines` returns stored Duplication occurrence anchors, with detected renames applied to the hashed paths.
-- A regular Duplication Baseline update retains only clone line anchors that the current measurement still covers.
+- `BaselineEntry::covered_clone_lines_for` maps stored Duplication coverage onto measured occurrences, using unchanged Clone groups to align clone lines whose occurrence numbers have shifted.
+- A regular Duplication Baseline update retains the stored anchors of matched Clone groups and prunes other anchors to the measured clone lines.
 
 ## Compare Ratchet and Baseline state files
 
