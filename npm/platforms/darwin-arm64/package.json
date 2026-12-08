@@ -1,6 +1,6 @@
 {
   "name": "@avidian/codeint-darwin-arm64",
-  "version": "0.10.5",
+  "version": "0.10.6",
   "description": "macOS arm64 binary for codeint",
   "license": "MIT",
   "repository": {
