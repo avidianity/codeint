@@ -69,6 +69,24 @@ fn duplication_repository() -> tempfile::TempDir {
 }
 
 #[test]
+fn duplication_baseline_covers_clones_after_adjacent_lines_change() {
+    let repo = duplication_repository();
+    let fragment = include_str!("../fixtures/duplication-baseline/long.txt");
+    let original = format!("startAudit();\n{fragment}finishAudit();\n");
+    write_repo_files(repo.path(), &[("a.ts", &original)]);
+    run_codeint_text(repo.path(), &["baseline", "update"], 0);
+    check_json(repo.path(), &["--all"], 0);
+
+    let updated = format!("let total = 0;\n{fragment}recordAuditResult();\n");
+    write_repo_files(repo.path(), &[("a.ts", &updated)]);
+    let report = check_json(repo.path(), &["--all"], 0);
+    assert_eq!(
+        report["source_sets"]["production"]["duplication"]["clone_groups"],
+        json!([])
+    );
+}
+
+#[test]
 fn duplication_baseline_covers_surviving_overlapping_clone_spans() {
     let repo = duplication_repository();
     let before = check_json(repo.path(), &["--all"], 1);
