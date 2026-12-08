@@ -154,9 +154,10 @@ updated.write_atomic(repository.root())?;
 - `Baseline::match_findings(source_set, metric, candidates)` and `match_anchors(references, candidates)` match Findings by occurrence-free content hash and context anchors (exact `id` matching for id-only entries); pass `None` as the Source set for Dependency hygiene Metrics.
 - `remap_anchor_paths`, `match_anchors_with_renames`, `match_anchors_with_aliases`, `Baseline::match_findings_with_renames`, and `Baseline::match_findings_with_aliases` preserve both `schema_version` `1` and `schema_version` `2` Baseline matches across detected file renames (`old_path -> new_path`), matching opaque hashed anchors via `body` plus remapped `paths` and context-anchor disambiguation without parsing source files.
 - `Baseline::update` always writes `schema_version` `2`, records every Finding on the first run, later only removes fixed Findings (refreshing matched anchors and counting new ones in `skipped_new`), refreshes Metrics whose Metric version changed, replaces every measured Metric's Findings when `reset` is `true`, and keeps entries of unmeasured Metrics.
+- `BaselineEntry::has_clone_lines` reports whether the entry stores Duplication occurrence anchors.
 - `BaselineEntry::covered_clone_lines` returns stored Duplication occurrence anchors, with detected renames applied to the hashed paths.
-- `BaselineEntry::covered_clone_lines_for` maps stored Duplication coverage onto measured occurrences, using unchanged Clone groups to align clone lines whose occurrence numbers have shifted.
-- A regular Duplication Baseline update retains the stored anchors of matched Clone groups and prunes other anchors to the measured clone lines.
+- `BaselineEntry::covered_clone_lines_for` and `covered_clone_lines_for` map stored Duplication coverage onto measured occurrences, aligning shifted occurrences across unchanged Clone groups and covering re-keyed Clone groups whose lines all existed in the same files within the stored multiplicity.
+- A regular Duplication Baseline update retains only the stored clone line anchors claimed by surviving Clone groups.
 
 ## Compare Ratchet and Baseline state files
 
@@ -180,7 +181,7 @@ if !comparison.passed() {
 
 - `compare_state` verifies that neither `.codeint/ratchet.json` (or configured `ratchet.path`) nor `.codeint/baseline.json` was weakened between base and head without parsing any source files.
 - First-time adoption (`base` absent) passes for both files, and deleting `.codeint/baseline.json` passes because it drops exemptions.
-- Deleting the Ratchet file (`RatchetFileDeleted`), removing a recorded Ratchet entry (`RatchetEntryRemoved`), raising a Ratchet ceiling at the same Metric version (`RatchetCeilingRaised`), or adding unmatched Baseline Findings at the same Metric version (`BaselineFindingsAdded`, matching moved files via `match_anchors_with_renames`) produces structured `StateCheckViolation` entries.
+- Deleting the Ratchet file (`RatchetFileDeleted`), removing a recorded Ratchet entry (`RatchetEntryRemoved`), raising a Ratchet ceiling at the same Metric version (`RatchetCeilingRaised`), or adding unmatched Baseline Findings at the same Metric version (`BaselineFindingsAdded`, matching moved files via `match_anchors_with_renames` and accepting re-keyed or occurrence-shifted Duplication entries whose lines are all covered when neither Finding count nor unique clone lines grow) produces structured `StateCheckViolation` entries.
 - Entries whose Metric version changed between base and head are allowed as Metric version upgrades.
 
 ## Add a setting

@@ -1,11 +1,11 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use codeint_model::SourceSet;
 use serde::{Deserialize, Serialize};
 
 use crate::baseline::{Baseline, BaselineEntry};
-use crate::finding_anchor::match_anchors_with_renames;
+use crate::finding_anchor::{CloneLineAnchor, FindingAnchor, match_anchors_with_renames};
 use crate::ratchet::{Ratchet, RatchetEntry, round_ratchet_ratio};
 
 #[cfg(test)]
@@ -277,20 +277,19 @@ fn compare_baseline_entry(
     for (base, head) in matched.matched_pairs {
         matched_head[head] = Some(&base_entry.findings[base]);
     }
-    let covered_clone_lines = base_entry.covered_clone_lines(renames);
+    let covered_clone_lines = base_entry.covered_clone_lines_for(&head_entry.findings, renames);
+    let allow_rekeyed_clones = duplication_counts_did_not_grow(base_entry, head_entry, renames);
     let mut added_ids: Vec<String> = head_entry
         .findings
         .iter()
         .enumerate()
         .filter(|&(index, finding)| {
-            if finding.clone_lines.is_empty() {
-                return matched_head[index].is_none_or(|old| !old.clone_lines.is_empty());
-            }
-            matched_head[index].is_none()
-                || finding
-                    .clone_lines
-                    .iter()
-                    .any(|line| !covered_clone_lines.contains(line))
+            is_added_baseline_finding(
+                finding,
+                matched_head[index],
+                &covered_clone_lines,
+                allow_rekeyed_clones,
+            )
         })
         .map(|(_, finding)| finding.id.clone())
         .collect();
@@ -306,6 +305,38 @@ fn compare_baseline_entry(
             metric_version: head_entry.metric_version,
         });
     }
+}
+
+fn duplication_counts_did_not_grow(
+    base_entry: &BaselineEntry,
+    head_entry: &BaselineEntry,
+    renames: &BTreeMap<String, String>,
+) -> bool {
+    if head_entry.findings.len() > base_entry.findings.len() {
+        return false;
+    }
+    let base_clone_lines = base_entry.covered_clone_lines(renames).len();
+    let head_clone_lines = head_entry.covered_clone_lines(&BTreeMap::new()).len();
+    head_clone_lines <= base_clone_lines
+}
+
+fn is_added_baseline_finding(
+    finding: &FindingAnchor,
+    matched_base: Option<&FindingAnchor>,
+    covered_clone_lines: &BTreeSet<CloneLineAnchor>,
+    allow_rekeyed_clones: bool,
+) -> bool {
+    if finding.clone_lines.is_empty() {
+        return matched_base.is_none_or(|old| !old.clone_lines.is_empty());
+    }
+    let all_lines_covered = finding
+        .clone_lines
+        .iter()
+        .all(|line| covered_clone_lines.contains(line));
+    if !all_lines_covered {
+        return true;
+    }
+    matched_base.is_none() && !allow_rekeyed_clones
 }
 
 fn format_metric_label(source_set: Option<&str>, metric: &str) -> String {

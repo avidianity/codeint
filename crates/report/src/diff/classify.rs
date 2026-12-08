@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use codeint_config::{
-    AnchorMatch, Baseline, FindingAnchor, FindingsShown, match_anchors, remap_anchor_paths,
+    AnchorMatch, Baseline, FindingAnchor, FindingsShown, covered_clone_lines_for, match_anchors,
+    remap_anchor_paths,
 };
 use codeint_model::{Metric, SourceSet, StableHasher};
 
@@ -408,9 +409,13 @@ fn partition_diff<T: Identified + RenamePaths>(
     renames: &BTreeMap<String, String>,
 ) -> (Vec<T>, Vec<T>, usize) {
     let matched = match_findings_with_renames(metric_key, &base, &head, renames);
-    let unchanged = matched.matched_pairs.len();
+    let mut unchanged = matched.matched_pairs.len();
     let base_matched = matched.matched_references(base.len());
-    let head_matched = matched.matched_candidates(head.len());
+    let mut head_matched = matched.matched_candidates(head.len());
+    if metric_key == Metric::Duplication.key() && head_matched.iter().any(|&is_matched| !is_matched)
+    {
+        unchanged += mark_rekeyed_clone_groups(&base, &head, &mut head_matched, renames);
+    }
     let new_items: Vec<T> = head
         .into_iter()
         .zip(head_matched)
@@ -422,6 +427,34 @@ fn partition_diff<T: Identified + RenamePaths>(
         .filter_map(|(item, is_matched)| (!is_matched).then_some(item.finding))
         .collect();
     (new_items, resolved_items, unchanged)
+}
+
+fn mark_rekeyed_clone_groups<T: Identified>(
+    base: &[FindingWithBody<T>],
+    head: &[FindingWithBody<T>],
+    head_matched: &mut [bool],
+    renames: &BTreeMap<String, String>,
+) -> usize {
+    let base_anchors: Vec<FindingAnchor> = base.iter().map(|item| item.finding.anchor()).collect();
+    if !base_anchors
+        .iter()
+        .any(|anchor| !anchor.clone_lines.is_empty())
+    {
+        return 0;
+    }
+    let head_anchors: Vec<FindingAnchor> = head.iter().map(|item| item.finding.anchor()).collect();
+    let covered = covered_clone_lines_for(&base_anchors, &head_anchors, renames);
+    let mut rekeyed = 0;
+    for (matched, anchor) in head_matched.iter_mut().zip(&head_anchors) {
+        if !*matched
+            && !anchor.clone_lines.is_empty()
+            && anchor.clone_lines.iter().all(|line| covered.contains(line))
+        {
+            *matched = true;
+            rekeyed += 1;
+        }
+    }
+    rekeyed
 }
 
 fn match_findings_with_renames<T: Identified + RenamePaths>(

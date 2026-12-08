@@ -34,6 +34,7 @@ They verify that replacing one file reduces measured clone lines from 56 to 40, 
 They also verify that copying a clone into a new file fails the Budget and that `codeint state check` rejects added coverage.
 The adjacent-edit tests verify that `check` and `diff` pass after changing the lines surrounding an unchanged clone fragment.
 They verify that a regular Baseline update keeps the existing coverage and that a distinct Clone group added beside the original still fails the zero Budget.
+The adjacent-removal tests verify that removing one of two adjacent baselined clone blocks keeps the remaining Clone group covered in `check`, unchanged in `diff`, prunable with `baseline update`, and accepted by `state check` after `baseline update --reset`, while adding a genuinely new duplicated fragment still fails `check`, `diff`, and `state check`.
 
 ## Drive and Assert
 

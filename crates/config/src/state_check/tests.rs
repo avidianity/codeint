@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::baseline::{Baseline, BaselineEntry};
-use crate::finding_anchor::FindingAnchor;
+use crate::finding_anchor::{CloneLineAnchor, FindingAnchor};
 use crate::ratchet::{DEFAULT_RATCHET_PATH, Ratchet, RatchetEntry};
 use crate::state_check::{StateCheckViolation, compare_state};
 
@@ -440,5 +440,140 @@ fn baseline_matches_opaque_hash_anchors_with_body_and_paths_across_renames() {
     assert_eq!(
         new_check.violations,
         vec![baseline_added("erosion", 1, 2, &["4444444444444444"], 1)]
+    );
+}
+
+fn clone_anchor(id: &str, content: u64, body: u64, lines: &[(&str, u32, u64)]) -> FindingAnchor {
+    let mut paths: Vec<String> = lines
+        .iter()
+        .map(|(path, _, _)| (*path).to_owned())
+        .collect();
+    paths.sort();
+    paths.dedup();
+    let mut anchor = FindingAnchor::from_hashes(id.to_owned(), content, None, None, Some(1))
+        .with_body_and_paths(Some(body), paths);
+    anchor.clone_lines = lines
+        .iter()
+        .map(|&(path, occurrence, line)| CloneLineAnchor::new(path, occurrence, line))
+        .collect();
+    anchor.clone_lines.sort();
+    anchor.clone_lines.dedup();
+    anchor
+}
+
+#[test]
+fn duplication_state_check_allows_rekeyed_and_shifted_entries_without_growth() {
+    let renames = BTreeMap::new();
+    let base_shifted = clone_anchor(
+        "group-shifted",
+        0x1001,
+        0x2001,
+        &[
+            ("a.ts", 2, 0xaa),
+            ("a.ts", 2, 0xbb),
+            ("b.ts", 1, 0xaa),
+            ("b.ts", 1, 0xbb),
+        ],
+    );
+    let base_shrunk = clone_anchor(
+        "group-shrunk",
+        0x1002,
+        0x2002,
+        &[
+            ("a.ts", 3, 0xcc),
+            ("a.ts", 3, 0xdd),
+            ("a.ts", 4, 0xee),
+            ("b.ts", 2, 0xcc),
+            ("b.ts", 2, 0xdd),
+            ("b.ts", 2, 0xee),
+        ],
+    );
+    let head_shifted = clone_anchor(
+        "group-shifted",
+        0x1001,
+        0x2001,
+        &[
+            ("a.ts", 1, 0xaa),
+            ("a.ts", 1, 0xbb),
+            ("b.ts", 1, 0xaa),
+            ("b.ts", 1, 0xbb),
+        ],
+    );
+    let head_rekeyed = clone_anchor(
+        "group-rekeyed",
+        0x1003,
+        0x2003,
+        &[
+            ("a.ts", 2, 0xcc),
+            ("a.ts", 2, 0xdd),
+            ("b.ts", 2, 0xcc),
+            ("b.ts", 2, 0xdd),
+        ],
+    );
+
+    let base = baseline_with(&[("duplication", 3, vec![base_shifted, base_shrunk])], &[]);
+    let head = baseline_with(&[("duplication", 3, vec![head_shifted, head_rekeyed])], &[]);
+    let compared = compare_baselines(&base, &head, &renames);
+    assert!(
+        compared.passed(),
+        "unexpected violations: {:?}",
+        compared.violations
+    );
+}
+
+#[test]
+fn duplication_state_check_rejects_new_fragment_or_growth_even_when_rekeyed() {
+    let renames = BTreeMap::new();
+    let base_combined = clone_anchor(
+        "group-combined",
+        0x3001,
+        0x4001,
+        &[
+            ("a.ts", 1, 0x11),
+            ("a.ts", 1, 0x22),
+            ("a.ts", 1, 0x33),
+            ("b.ts", 1, 0x11),
+            ("b.ts", 1, 0x22),
+            ("b.ts", 1, 0x33),
+        ],
+    );
+    let base = baseline_with(&[("duplication", 3, vec![base_combined])], &[]);
+
+    let head_new_file = clone_anchor(
+        "group-new-file",
+        0x3002,
+        0x4002,
+        &[("a.ts", 1, 0x11), ("new.ts", 1, 0x11)],
+    );
+    let with_new_file = baseline_with(&[("duplication", 3, vec![head_new_file])], &[]);
+    let new_file_check = compare_baselines(&base, &with_new_file, &renames);
+    assert_eq!(
+        new_file_check.violations,
+        vec![baseline_added("duplication", 1, 1, &["group-new-file"], 3)]
+    );
+
+    let split_first = clone_anchor(
+        "group-split-1",
+        0x3003,
+        0x4003,
+        &[("a.ts", 1, 0x11), ("b.ts", 1, 0x11)],
+    );
+    let split_second = clone_anchor(
+        "group-split-2",
+        0x3004,
+        0x4004,
+        &[("a.ts", 1, 0x22), ("b.ts", 1, 0x22)],
+    );
+    let with_split = baseline_with(&[("duplication", 3, vec![split_first, split_second])], &[]);
+    let split_check = compare_baselines(&base, &with_split, &renames);
+    assert_eq!(
+        split_check.violations,
+        vec![baseline_added(
+            "duplication",
+            1,
+            2,
+            &["group-split-1", "group-split-2"],
+            3
+        )]
     );
 }

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use codeint_config::{
@@ -138,17 +138,15 @@ fn verify_clone_anchor_upgrades(
             if before.metric_version != after.metric_version {
                 return None;
             }
-            let legacy_ids: BTreeSet<_> = before
+            let has_legacy = before
                 .findings
                 .iter()
-                .filter(|finding| finding.clone_lines.is_empty())
-                .map(|finding| &finding.id)
-                .collect();
-            after
+                .any(|finding| finding.clone_lines.is_empty());
+            let has_anchors = after
                 .findings
                 .iter()
-                .any(|finding| !finding.clone_lines.is_empty() && legacy_ids.contains(&finding.id))
-                .then_some(source_set)
+                .any(|finding| !finding.clone_lines.is_empty());
+            (has_legacy && has_anchors).then_some(source_set)
         })
         .collect();
     if upgraded_sets.is_empty() {
