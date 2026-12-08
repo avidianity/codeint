@@ -219,10 +219,13 @@ pub struct BudgetFailure {
     budget: f64,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     non_baselined: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    finding_ids: Vec<String>,
 }
 
 impl std::fmt::Display for BudgetFailure {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        const FINDING_ID_LIMIT: usize = 10;
         let scope = if self.non_baselined {
             "the non-baselined"
         } else {
@@ -237,7 +240,21 @@ impl std::fmt::Display for BudgetFailure {
             formatter,
             "{scope}{source_set} {} ratio {} is over its Budget {}",
             self.metric, self.ratio.0, self.budget
-        )
+        )?;
+        if !self.finding_ids.is_empty() {
+            let shown = self.finding_ids.len().min(FINDING_ID_LIMIT);
+            write!(
+                formatter,
+                " (Finding IDs {}",
+                self.finding_ids[..shown].join(", ")
+            )?;
+            let remaining = self.finding_ids.len() - shown;
+            if remaining > 0 {
+                write!(formatter, ", and {remaining} more")?;
+            }
+            write!(formatter, ")")?;
+        }
+        Ok(())
     }
 }
 
@@ -254,6 +271,7 @@ impl BudgetFailure {
             ratio: Decimal(measured.ratio),
             budget: budget.ratio(),
             non_baselined: measured.non_baselined,
+            finding_ids: Vec::new(),
         })
     }
 }
@@ -306,15 +324,28 @@ impl DependenciesSection {
 
 impl SourceSetSections {
     fn over_budget(&self, budgets: &Budgets) -> Vec<BudgetFailure> {
-        over_budget(
-            budgets,
-            self.iter().flat_map(|(source_set, section)| {
+        self.iter()
+            .flat_map(|(source_set, section)| {
                 section
                     .metric_summaries()
                     .into_iter()
-                    .map(move |summary| (source_set, summary.key, summary.budgeted_ratio))
-            }),
-        )
+                    .filter_map(move |summary| {
+                        let budget = budgets.budget_for_key(source_set, summary.key)?;
+                        let mut failure = BudgetFailure::exceeding(
+                            Some(source_set),
+                            summary.key,
+                            summary.budgeted_ratio,
+                            budget,
+                        )?;
+                        if summary.key == Metric::Duplication.key() {
+                            failure
+                                .finding_ids
+                                .clone_from(&section.duplication.non_baselined_finding_ids);
+                        }
+                        Some(failure)
+                    })
+            })
+            .collect()
     }
 }
 

@@ -55,6 +55,10 @@ impl CloneLineAnchor {
             ..self
         }
     }
+
+    pub(crate) fn path_and_content(self) -> (u64, u64) {
+        (self.path, self.content)
+    }
 }
 
 pub(crate) fn clone_line_renames(renames: &BTreeMap<String, String>) -> HashMap<u64, u64> {

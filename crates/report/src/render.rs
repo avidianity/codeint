@@ -338,10 +338,7 @@ impl FindingsView<'_> {
     where
         R: OwnedFinding + Identified + BaselineWeight,
     {
-        let (visible, baselined, hidden_ids) = match self.baseline {
-            Some(scope) => scope.split(metric, rows),
-            None => (rows, Baselined::default(), HashSet::new()),
-        };
+        let (visible, baselined, hidden_ids) = self.split_baselined(metric, rows);
         (
             Findings {
                 baselined,
@@ -349,6 +346,17 @@ impl FindingsView<'_> {
             },
             hidden_ids,
         )
+    }
+
+    pub(crate) fn split_baselined<R: Identified + BaselineWeight>(
+        self,
+        metric: &str,
+        rows: Vec<R>,
+    ) -> (Vec<R>, Baselined, HashSet<String>) {
+        match self.baseline {
+            Some(scope) => scope.split(metric, rows),
+            None => (rows, Baselined::default(), HashSet::new()),
+        }
     }
 
     pub(crate) fn select<T: OwnedFinding>(self, items: impl Iterator<Item = T>) -> Findings<T> {

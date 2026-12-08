@@ -329,6 +329,8 @@ crate_structs! {
         clone_families: Findings<CloneFamilyFinding>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         unlisted_clone_family_group_ids: Vec<String>,
+        #[serde(skip)]
+        non_baselined_finding_ids: Vec<String>,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -605,6 +607,7 @@ impl<'de> Deserialize<'de> for DuplicationSection {
             },
             clone_families: Findings::listing(raw.clone_families, raw.clone_families_left_out),
             unlisted_clone_family_group_ids: raw.unlisted_clone_family_group_ids,
+            non_baselined_finding_ids: Vec::new(),
         })
     }
 }

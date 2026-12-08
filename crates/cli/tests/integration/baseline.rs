@@ -69,6 +69,61 @@ fn duplication_repository() -> tempfile::TempDir {
 }
 
 #[test]
+fn duplication_baseline_covers_clones_after_adjacent_lines_change() {
+    let repo = duplication_repository();
+    let fragment = include_str!("../fixtures/duplication-baseline/long.txt");
+    let original = format!("startAudit();\n{fragment}finishAudit();\n");
+    write_repo_files(repo.path(), &[("a.ts", &original)]);
+    run_codeint_text(repo.path(), &["baseline", "update"], 0);
+    check_json(repo.path(), &["--all"], 0);
+    run_git(repo.path(), &["add", "a.ts", BASELINE_FILE]);
+    run_git(repo.path(), &["commit", "-qm", "record Baseline"]);
+
+    let updated = format!("let total = 0;\n{fragment}recordAuditResult();\n");
+    write_repo_files(repo.path(), &[("a.ts", &updated)]);
+    let report = check_json(repo.path(), &["--all"], 0);
+    assert_eq!(
+        report["source_sets"]["production"]["duplication"]["baselined_findings"],
+        2
+    );
+    let (output, _) = run_codeint_text(repo.path(), &["diff", "HEAD", "--format", "json"], 0);
+    let diff: Value = serde_json::from_str(&output).expect("diff prints JSON");
+    assert_eq!(
+        diff["source_sets"]["production"]["duplication"]["unchanged"],
+        2
+    );
+    run_codeint_text(repo.path(), &["baseline", "update"], 0);
+    check_json(repo.path(), &["--all"], 0);
+}
+
+#[test]
+fn duplication_baseline_reports_a_new_clone_beside_a_baselined_clone() {
+    let fragment = include_str!("../fixtures/duplication-baseline/long.txt");
+    let new_clone = include_str!("../fixtures/duplication-baseline/replacement.txt");
+    let updated = format!("let total = 0;\n{fragment}{new_clone}");
+
+    let repo = duplication_repository();
+    run_codeint_text(repo.path(), &["baseline", "update"], 0);
+    write_repo_files(repo.path(), &[("a.ts", &updated), ("new.ts", new_clone)]);
+    let (output, stderr) =
+        run_codeint_text(repo.path(), &["check", "--format", "json", "--all"], 1);
+    let report: Value = serde_json::from_str(&output).expect("check prints JSON");
+    let groups = report["source_sets"]["production"]["duplication"]["clone_groups"]
+        .as_array()
+        .expect("clone groups");
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0]["locations"][0]["path"], "a.ts");
+    assert_eq!(groups[0]["locations"][1]["path"], "new.ts");
+    assert_eq!(report["over_budget"][0]["non_baselined"], true);
+    assert_eq!(
+        report["over_budget"][0]["finding_ids"],
+        json!([groups[0]["id"]])
+    );
+    let id = groups[0]["id"].as_str().expect("clone group ID");
+    assert!(stderr.trim_end().ends_with(&format!(" (Finding IDs {id})")));
+}
+
+#[test]
 fn duplication_baseline_covers_surviving_overlapping_clone_spans() {
     let repo = duplication_repository();
     let before = check_json(repo.path(), &["--all"], 1);

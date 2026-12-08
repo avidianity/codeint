@@ -1984,6 +1984,13 @@
         "non_baselined": {
           "type": "boolean",
           "description": "True when ratio counts only Findings that the Baseline does not hide."
+        },
+        "finding_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "IDs of the non-baselined Duplication Findings contributing to the ratio."
         }
       },
       "additionalProperties": false
