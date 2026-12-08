@@ -86,12 +86,33 @@ fn adjacent_clone_blocks_repository() -> tempfile::TempDir {
     repo
 }
 
+fn diff_head_json(root: &Path, expected_code: i32) -> Value {
+    let (output, _) = run_codeint_text(root, &["diff", "HEAD", "--format", "json"], expected_code);
+    serde_json::from_str(&output).expect("diff prints JSON")
+}
+
+fn reset_and_state_check_json(root: &Path, expected_code: i32) -> Value {
+    run_codeint_text(root, &["baseline", "update", "--reset"], 0);
+    let (output, _) = run_codeint_text(
+        root,
+        &["state", "check", "HEAD", "--format", "json"],
+        expected_code,
+    );
+    serde_json::from_str(&output).expect("state check prints JSON")
+}
+
+fn remove_first_adjacent_block(root: &Path, extra_files: &[(&str, &str)]) {
+    let second = include_str!("../fixtures/duplication-baseline/replacement.txt");
+    let updated_a = format!("export {{ first }} from './b';\n{second}");
+    let mut files = vec![("a.ts", updated_a.as_str())];
+    files.extend_from_slice(extra_files);
+    write_repo_files(root, &files);
+}
+
 #[test]
 fn duplication_baseline_keeps_remaining_block_covered_when_adjacent_block_is_removed() {
     let repo = adjacent_clone_blocks_repository();
-    let second = include_str!("../fixtures/duplication-baseline/replacement.txt");
-    let updated_a = format!("export {{ first }} from './b';\n{second}");
-    write_repo_files(repo.path(), &[("a.ts", &updated_a)]);
+    remove_first_adjacent_block(repo.path(), &[]);
 
     let report = check_json(repo.path(), &["--all"], 0);
     let duplication = &report["source_sets"]["production"]["duplication"];
@@ -99,8 +120,7 @@ fn duplication_baseline_keeps_remaining_block_covered_when_adjacent_block_is_rem
     assert_eq!(duplication["baselined_findings"], 1);
     assert_eq!(duplication["clone_groups"], json!([]));
 
-    let (diff_output, _) = run_codeint_text(repo.path(), &["diff", "HEAD", "--format", "json"], 0);
-    let diff: Value = serde_json::from_str(&diff_output).expect("diff prints JSON");
+    let diff = diff_head_json(repo.path(), 0);
     assert_eq!(
         diff["source_sets"]["production"]["duplication"]["new"],
         json!([])
@@ -118,13 +138,7 @@ fn duplication_baseline_keeps_remaining_block_covered_when_adjacent_block_is_rem
     run_codeint_text(repo.path(), &["state", "check", "HEAD"], 0);
     check_json(repo.path(), &["--all"], 0);
 
-    run_codeint_text(repo.path(), &["baseline", "update", "--reset"], 0);
-    let (state_output, _) = run_codeint_text(
-        repo.path(),
-        &["state", "check", "HEAD", "--format", "json"],
-        0,
-    );
-    let state: Value = serde_json::from_str(&state_output).expect("state check prints JSON");
+    let state = reset_and_state_check_json(repo.path(), 0);
     assert_eq!(state["passed"], true);
 }
 
@@ -132,8 +146,7 @@ fn duplication_baseline_keeps_remaining_block_covered_when_adjacent_block_is_rem
 fn duplication_baseline_and_state_check_reject_new_fragment_after_adjacent_removal() {
     let repo = adjacent_clone_blocks_repository();
     let second = include_str!("../fixtures/duplication-baseline/replacement.txt");
-    let updated_a = format!("export {{ first }} from './b';\n{second}");
-    write_repo_files(repo.path(), &[("a.ts", &updated_a), ("new.ts", second)]);
+    remove_first_adjacent_block(repo.path(), &[("new.ts", second)]);
 
     let report = check_json(repo.path(), &["--all"], 1);
     let groups = report["source_sets"]["production"]["duplication"]["clone_groups"]
@@ -149,8 +162,7 @@ fn duplication_baseline_and_state_check_reject_new_fragment_after_adjacent_remov
     );
     assert_eq!(report["over_budget"][0]["non_baselined"], true);
 
-    let (diff_output, _) = run_codeint_text(repo.path(), &["diff", "HEAD", "--format", "json"], 1);
-    let diff: Value = serde_json::from_str(&diff_output).expect("diff prints JSON");
+    let diff = diff_head_json(repo.path(), 1);
     assert_eq!(
         diff["source_sets"]["production"]["duplication"]["new"]
             .as_array()
@@ -158,13 +170,7 @@ fn duplication_baseline_and_state_check_reject_new_fragment_after_adjacent_remov
         Some(1)
     );
 
-    run_codeint_text(repo.path(), &["baseline", "update", "--reset"], 0);
-    let (state_output, _) = run_codeint_text(
-        repo.path(),
-        &["state", "check", "HEAD", "--format", "json"],
-        1,
-    );
-    let state: Value = serde_json::from_str(&state_output).expect("state check prints JSON");
+    let state = reset_and_state_check_json(repo.path(), 1);
     assert_eq!(state["passed"], false);
     assert_eq!(state["violations"][0]["kind"], "baseline_findings_added");
     assert_eq!(state["violations"][0]["metric"], "duplication");
