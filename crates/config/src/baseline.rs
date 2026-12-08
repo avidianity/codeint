@@ -35,6 +35,12 @@ pub struct BaselineEntry {
 }
 
 impl BaselineEntry {
+    pub fn has_clone_lines(&self) -> bool {
+        self.findings
+            .iter()
+            .any(|finding| !finding.clone_lines.is_empty())
+    }
+
     pub fn upgrade_clone_line_anchors(&mut self, measured: &[FindingAnchor]) {
         let by_id: BTreeMap<_, _> = measured
             .iter()
@@ -46,6 +52,25 @@ impl BaselineEntry {
             {
                 finding.clone_lines.clone_from(lines);
             }
+        }
+        let legacy_indices: Vec<usize> = self
+            .findings
+            .iter()
+            .enumerate()
+            .filter_map(|(index, finding)| finding.clone_lines.is_empty().then_some(index))
+            .collect();
+        if legacy_indices.is_empty() {
+            return;
+        }
+        let legacy: Vec<FindingAnchor> = legacy_indices
+            .iter()
+            .map(|&index| self.findings[index].clone())
+            .collect();
+        let matched = match_anchors(&legacy, measured);
+        for (local_index, measured_index) in matched.matched_pairs {
+            self.findings[legacy_indices[local_index]]
+                .clone_lines
+                .clone_from(&measured[measured_index].clone_lines);
         }
     }
 
@@ -70,8 +95,16 @@ impl BaselineEntry {
         measured: &[FindingAnchor],
         renames: &BTreeMap<String, String>,
     ) -> BTreeSet<CloneLineAnchor> {
-        CloneCoverage::measure(&self.findings, measured, renames).covered_lines
+        covered_clone_lines_for(&self.findings, measured, renames)
     }
+}
+
+pub fn covered_clone_lines_for(
+    stored: &[FindingAnchor],
+    measured: &[FindingAnchor],
+    renames: &BTreeMap<String, String>,
+) -> BTreeSet<CloneLineAnchor> {
+    CloneCoverage::measure(stored, measured, renames).covered_lines
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -417,11 +450,6 @@ fn update_duplication(
     summary: &mut BaselineUpdateSummary,
 ) -> BaselineEntry {
     let coverage = CloneCoverage::measure(stored, &item.findings, &BTreeMap::new());
-    let current_lines: BTreeSet<_> = item
-        .findings
-        .iter()
-        .flat_map(|finding| finding.clone_lines.iter().copied())
-        .collect();
     let legacy: Vec<_> = stored
         .iter()
         .filter(|finding| finding.clone_lines.is_empty())
@@ -442,15 +470,12 @@ fn update_duplication(
     findings.extend(
         stored
             .iter()
-            .zip(coverage.matched_stored)
-            .filter(|(finding, _)| !finding.clone_lines.is_empty())
-            .filter_map(|(finding, matched)| {
+            .filter(|finding| !finding.clone_lines.is_empty())
+            .filter_map(|finding| {
                 let mut finding = finding.clone();
-                if !matched {
-                    finding
-                        .clone_lines
-                        .retain(|line| current_lines.contains(line));
-                }
+                finding
+                    .clone_lines
+                    .retain(|line| coverage.claimed_stored.contains(line));
                 (!finding.clone_lines.is_empty()).then_some(finding)
             }),
     );

@@ -27,7 +27,7 @@ mod state_check;
 
 pub use baseline::{
     BASELINE_PATH, BASELINE_SCHEMA_VERSION, Baseline, BaselineEntry, BaselineFileError,
-    BaselineUpdateSummary, MeasuredBaselineMetric,
+    BaselineUpdateSummary, MeasuredBaselineMetric, covered_clone_lines_for,
 };
 pub use boundaries::{
     Boundaries, BoundaryDirective, BoundaryExternalPolicy, BoundaryPreset, BoundaryRuleDecision,

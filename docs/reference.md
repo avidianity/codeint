@@ -1103,7 +1103,8 @@ When `.codeint/baseline.json` exists, `codeint check` (including `--package` run
 
 When `.codeint/baseline.json` exists, `codeint diff` also compares each head Budget with the non-baselined ratio.
 New Duplication Baseline entries store hashed clone line occurrences.
-An unchanged occurrence stays covered when a Clone group loses a member or overlapping spans combine.
+An unchanged occurrence stays covered when a Clone group loses a member, overlapping spans combine, or removing an adjacent duplicated block shrinks or re-keys a neighbouring Clone group whose surviving lines already existed in the same files.
+`codeint diff` also treats those re-keyed Clone groups as unchanged rather than new.
 The Duplication Budget counts only uncovered clone lines, and the report hides groups whose lines are all covered.
 Older entries still match by Clone group.
 Run `codeint baseline update` on the existing Baseline before editing clone spans to record anchors for unchanged Clone group IDs.
@@ -1127,7 +1128,7 @@ Base-versus-head Finding classification, Regressions, per-file checks, new-file 
 It reads state files without parsing source files, except when verifying a legacy Duplication Baseline upgrade.
 For the upgrade, it measures the base commit with built-in Language plugins to check that new anchors cover existing clone lines.
 Repository-contained file and directory symlinks resolve consistently across Git commits and the working tree, while escaping or broken symlinks fail with exit code 2.
-It passes with exit code 0 when state files are adopted for the first time, unchanged, tightened, upgraded across a Metric version change, or when `.codeint/baseline.json` is deleted.
+It passes with exit code 0 when state files are adopted for the first time, unchanged, tightened, upgraded across a Metric version change, re-keyed or occurrence-shifted for Duplication without adding uncovered clone lines or growing Findings or unique clone lines, or when `.codeint/baseline.json` is deleted.
 It fails with exit code 1 when `.codeint/ratchet.json` is deleted, a recorded Ratchet entry is removed, a Ratchet ceiling is raised at the same Metric version, or `.codeint/baseline.json` adds unmatched Findings at the same Metric version.
 When both base and head Baselines exist and `--rename-threshold` is greater than `0` (`50` by default; `0` disables rename detection), `codeint state check` detects renamed files in process so moved Baseline Findings stay matched.
 `codeint state check` accepts `--head <REF>`, `--rename-threshold <PERCENT>` (`0` to `100`, default `50`), `--output <FILE>`, and `--format <toon|text|json>` (`toon` by default).
