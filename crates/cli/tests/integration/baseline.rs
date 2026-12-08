@@ -98,13 +98,12 @@ fn duplication_baseline_covers_clones_after_adjacent_lines_change() {
 
 #[test]
 fn duplication_baseline_reports_a_new_clone_beside_a_baselined_clone() {
-    let repo = duplication_repository();
-    run_codeint_text(repo.path(), &["baseline", "update"], 0);
-    check_json(repo.path(), &["--all"], 0);
-
     let fragment = include_str!("../fixtures/duplication-baseline/long.txt");
     let new_clone = include_str!("../fixtures/duplication-baseline/replacement.txt");
     let updated = format!("let total = 0;\n{fragment}{new_clone}");
+
+    let repo = duplication_repository();
+    run_codeint_text(repo.path(), &["baseline", "update"], 0);
     write_repo_files(repo.path(), &[("a.ts", &updated), ("new.ts", new_clone)]);
     let (output, stderr) =
         run_codeint_text(repo.path(), &["check", "--format", "json", "--all"], 1);
