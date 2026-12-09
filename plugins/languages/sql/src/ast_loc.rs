@@ -1,8 +1,8 @@
 use sqlparser::ast::{
-    CaseWhen, ConditionalStatementBlock, CreateFunctionBody, CreateProcedureBody, Expr, Function,
-    FunctionArg, FunctionArgExpr, FunctionArguments, Ident, InTarget, ObjectName, ObjectNamePart,
-    Query, Select, SelectItem, SelectItemQualifiedWildcardKind, SetExpr, Statement, TableFactor,
-    TableWithJoins,
+    CaseWhen, ConditionalStatementBlock, CreateFunctionBody, CreateProcedureBody, ExceptionWhen,
+    Expr, Function, FunctionArg, FunctionArgExpr, FunctionArguments, Ident, IfStatement, InTarget,
+    ObjectName, ObjectNamePart, Query, Select, SelectItem, SelectItemQualifiedWildcardKind,
+    SetExpr, Statement, TableFactor, TableWithJoins,
 };
 use sqlparser::tokenizer::Location;
 
@@ -17,51 +17,67 @@ pub(crate) enum MssqlCompoundPart<'a> {
 pub(crate) fn collect_mssql_compound_parts(stmt: &Statement) -> Vec<MssqlCompoundPart<'_>> {
     let mut parts = Vec::new();
     match stmt {
-        Statement::If(if_stmt) => {
-            push_conditional_block(&if_stmt.if_block, &mut parts);
-            for block in &if_stmt.elseif_blocks {
-                push_conditional_block(block, &mut parts);
-            }
-            if let Some(block) = &if_stmt.else_block {
-                push_conditional_block(block, &mut parts);
-            }
-        }
-        Statement::While(while_stmt) => {
-            push_conditional_block(&while_stmt.while_block, &mut parts);
-        }
+        Statement::If(if_stmt) => push_if_parts(if_stmt, &mut parts),
+        Statement::While(while_stmt) => push_conditional_block(&while_stmt.while_block, &mut parts),
         Statement::StartTransaction {
             statements,
             exception,
             ..
-        } => {
-            parts.extend(statements.iter().map(MssqlCompoundPart::Statement));
-            if let Some(arms) = exception {
-                for arm in arms {
-                    parts.extend(arm.statements.iter().map(MssqlCompoundPart::Statement));
-                }
-            }
-        }
-        Statement::CreateProcedure { body, .. } => match body {
-            CreateProcedureBody::As(cond) => {
-                parts.extend(cond.statements().iter().map(MssqlCompoundPart::Statement));
-            }
-            CreateProcedureBody::BeginAtomic(block) => {
-                parts.extend(block.statements.iter().map(MssqlCompoundPart::Statement));
-            }
-        },
+        } => push_transaction_parts(statements, exception.as_deref(), &mut parts),
+        _ => push_routine_compound_parts(stmt, &mut parts),
+    }
+    parts
+}
+
+fn push_routine_compound_parts<'a>(stmt: &'a Statement, out: &mut Vec<MssqlCompoundPart<'a>>) {
+    match stmt {
+        Statement::CreateProcedure { body, .. } => push_procedure_parts(body, out),
         Statement::CreateTrigger(trigger) => {
             if let Some(cond) = &trigger.statements {
-                parts.extend(cond.statements().iter().map(MssqlCompoundPart::Statement));
+                push_statements(cond.statements(), out);
             }
         }
         Statement::CreateFunction(func) => {
             if let Some(CreateFunctionBody::AsReturnSelect(select)) = &func.function_body {
-                parts.push(MssqlCompoundPart::ReturnSelect(select));
+                out.push(MssqlCompoundPart::ReturnSelect(select));
             }
         }
         _ => {}
     }
-    parts
+}
+
+fn push_if_parts<'a>(if_stmt: &'a IfStatement, out: &mut Vec<MssqlCompoundPart<'a>>) {
+    push_conditional_block(&if_stmt.if_block, out);
+    for block in &if_stmt.elseif_blocks {
+        push_conditional_block(block, out);
+    }
+    if let Some(block) = &if_stmt.else_block {
+        push_conditional_block(block, out);
+    }
+}
+
+fn push_transaction_parts<'a>(
+    statements: &'a [Statement],
+    exception: Option<&'a [ExceptionWhen]>,
+    out: &mut Vec<MssqlCompoundPart<'a>>,
+) {
+    push_statements(statements, out);
+    if let Some(arms) = exception {
+        for arm in arms {
+            push_statements(&arm.statements, out);
+        }
+    }
+}
+
+fn push_procedure_parts<'a>(body: &'a CreateProcedureBody, out: &mut Vec<MssqlCompoundPart<'a>>) {
+    match body {
+        CreateProcedureBody::As(cond) => push_statements(cond.statements(), out),
+        CreateProcedureBody::BeginAtomic(block) => push_statements(&block.statements, out),
+    }
+}
+
+fn push_statements<'a>(statements: &'a [Statement], out: &mut Vec<MssqlCompoundPart<'a>>) {
+    out.extend(statements.iter().map(MssqlCompoundPart::Statement));
 }
 
 fn push_conditional_block<'a>(
@@ -71,7 +87,7 @@ fn push_conditional_block<'a>(
     if let Some(cond) = &block.condition {
         out.push(MssqlCompoundPart::Condition(cond));
     }
-    out.extend(block.statements().iter().map(MssqlCompoundPart::Statement));
+    push_statements(block.statements(), out);
 }
 
 pub(crate) fn is_mssql_variable(ident: &Ident, dialect: SqlDialect) -> bool {

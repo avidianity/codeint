@@ -129,30 +129,32 @@ fn is_unquoted_ident_expr(expr: &Expr) -> bool {
     matches!(peel_nested(expr), Expr::Identifier(ident) if ident.quote_style.is_none())
 }
 
+fn is_datepart_unit_arg(idx: usize, expr: &Expr) -> bool {
+    idx == 0 && is_unquoted_ident_expr(expr)
+}
+
+fn push_mssql_datepart_children_rev<'a>(func: &'a Function, stack: &mut Vec<&'a Expr>) {
+    if let Some(filter) = &func.filter {
+        stack.push(filter);
+    }
+    let FunctionArguments::List(list) = &func.args else {
+        return;
+    };
+    let args = list.args.iter().enumerate().rev().filter_map(|(idx, arg)| {
+        function_arg_expr(arg).filter(|expr| !is_datepart_unit_arg(idx, expr))
+    });
+    stack.extend(args);
+}
+
 pub(super) fn expr_contains_column(root: &Expr, dialect: SqlDialect) -> bool {
     let mut stack = vec![root];
     while let Some(expr) = stack.pop() {
         match expr {
-            Expr::Identifier(ident) => {
-                if !is_mssql_variable(ident, dialect) {
-                    return true;
-                }
-            }
+            Expr::Identifier(ident) if !is_mssql_variable(ident, dialect) => return true,
+            Expr::Identifier(_) | Expr::Subquery(_) | Expr::Exists { .. } => {}
             Expr::CompoundIdentifier(_) => return true,
-            Expr::Subquery(_) | Expr::Exists { .. } => {}
             Expr::Function(func) if is_mssql_datepart_function(func, dialect) => {
-                if let Some(filter) = &func.filter {
-                    stack.push(filter);
-                }
-                if let FunctionArguments::List(list) = &func.args {
-                    for (idx, arg) in list.args.iter().enumerate().rev() {
-                        if let Some(arg_expr) = function_arg_expr(arg)
-                            && !(idx == 0 && is_unquoted_ident_expr(arg_expr))
-                        {
-                            stack.push(arg_expr);
-                        }
-                    }
-                }
+                push_mssql_datepart_children_rev(func, &mut stack);
             }
             other => push_expr_children_rev(other, &mut stack),
         }
@@ -169,7 +171,7 @@ pub(super) fn function_args_contain_column(func: &Function, dialect: SqlDialect)
         let Some(arg_expr) = function_arg_expr(arg) else {
             return false;
         };
-        if skip_datepart && idx == 0 && is_unquoted_ident_expr(arg_expr) {
+        if skip_datepart && is_datepart_unit_arg(idx, arg_expr) {
             return false;
         }
         expr_contains_column(arg_expr, dialect)

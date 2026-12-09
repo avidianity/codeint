@@ -853,12 +853,13 @@ fn large_union_and_operator_chains_do_not_overflow_two_mib_worker_stack() {
         .expect("2 MiB worker thread completed cleanly");
 }
 
+fn check_mssql_rule(rule: &str, hits: &[(&str, &[u32])], misses: &[&str]) {
+    check_rule(SqlDialect::Mssql, rule, hits, misses);
+}
+
 #[test]
 fn mssql_row_limits_offset_fetch_random_and_dynamic_execute_rules() {
-    let ms = SqlDialect::Mssql;
-
-    check_rule(
-        ms,
+    check_mssql_rule(
         "select-without-filter-or-limit",
         &[
             ("SELECT [Id]\nFROM [dbo].[Orders]\n", &[1]),
@@ -879,8 +880,7 @@ fn mssql_row_limits_offset_fetch_random_and_dynamic_execute_rules() {
         ],
     );
 
-    check_rule(
-        ms,
+    check_mssql_rule(
         "large-offset",
         &[
             (
@@ -903,8 +903,7 @@ fn mssql_row_limits_offset_fetch_random_and_dynamic_execute_rules() {
         ],
     );
 
-    check_rule(
-        ms,
+    check_mssql_rule(
         "order-by-random",
         &[
             (
@@ -930,8 +929,7 @@ fn mssql_row_limits_offset_fetch_random_and_dynamic_execute_rules() {
         ],
     );
 
-    check_rule(
-        ms,
+    check_mssql_rule(
         "sql-built-at-run-time",
         &[
             ("EXEC ('SELECT * FROM ' + @tbl)\n", &[1]),
@@ -962,10 +960,7 @@ fn mssql_row_limits_offset_fetch_random_and_dynamic_execute_rules() {
 
 #[test]
 fn mssql_compound_blocks_dml_predicates_joins_and_secrets() {
-    let ms = SqlDialect::Mssql;
-
-    check_rule(
-        ms,
+    check_mssql_rule(
         "update-without-filter",
         &[
             ("\nUPDATE [dbo].[Orders]\nSET [Status] = N'done'\n", &[2]),
@@ -984,8 +979,7 @@ fn mssql_compound_blocks_dml_predicates_joins_and_secrets() {
         ],
     );
 
-    check_rule(
-        ms,
+    check_mssql_rule(
         "delete-without-filter",
         &[
             ("\nDELETE FROM [dbo].[Orders]\n", &[2]),
@@ -1001,8 +995,7 @@ fn mssql_compound_blocks_dml_predicates_joins_and_secrets() {
         ],
     );
 
-    check_rule(
-        ms,
+    check_mssql_rule(
         "drop",
         &[
             (
@@ -1017,8 +1010,7 @@ fn mssql_compound_blocks_dml_predicates_joins_and_secrets() {
         &[],
     );
 
-    check_rule(
-        ms,
+    check_mssql_rule(
         "truncate",
         &[(
             "IF @Clean = 1\nBEGIN\n    TRUNCATE TABLE [dbo].[Staging]\nEND\n",
@@ -1027,8 +1019,7 @@ fn mssql_compound_blocks_dml_predicates_joins_and_secrets() {
         &[],
     );
 
-    check_rule(
-        ms,
+    check_mssql_rule(
         "select-star",
         &[(
             "CREATE PROC [dbo].[FetchOrders] (@Id INT)\nAS\nBEGIN\n    SELECT * FROM [dbo].[Orders] WHERE [Id] = @Id;\nEND\n",
@@ -1037,8 +1028,7 @@ fn mssql_compound_blocks_dml_predicates_joins_and_secrets() {
         &[],
     );
 
-    check_rule(
-        ms,
+    check_mssql_rule(
         "leading-wildcard-like",
         &[(
             "SELECT [Id]\nFROM [dbo].[Customers]\nWHERE [Email] LIKE N'%@example.com'\n",
@@ -1050,8 +1040,7 @@ fn mssql_compound_blocks_dml_predicates_joins_and_secrets() {
         ],
     );
 
-    check_rule(
-        ms,
+    check_mssql_rule(
         "function-on-filter-column",
         &[
             (
@@ -1070,8 +1059,7 @@ fn mssql_compound_blocks_dml_predicates_joins_and_secrets() {
         ],
     );
 
-    check_rule(
-        ms,
+    check_mssql_rule(
         "table-read-twice",
         &[(
             "SELECT [a].[Id]\nFROM [dbo].[Orders] AS [a]\nJOIN orders AS [b] ON [a].[ParentId] = [b].[Id]\nWHERE [a].[Active] = 1\n",
@@ -1083,8 +1071,7 @@ fn mssql_compound_blocks_dml_predicates_joins_and_secrets() {
         ],
     );
 
-    check_rule(
-        ms,
+    check_mssql_rule(
         "subquery-refers-to-outer-table",
         &[(
             "SELECT [Id]\nFROM [dbo].[Users]\nWHERE EXISTS (\n    SELECT 1\n    FROM [dbo].[Orders]\n    WHERE orders.userid = users.id\n)\n",
@@ -1093,8 +1080,7 @@ fn mssql_compound_blocks_dml_predicates_joins_and_secrets() {
         &[],
     );
 
-    check_rule(
-        ms,
+    check_mssql_rule(
         "plain-text-secret",
         &[(
             "UPDATE [dbo].[Users]\nSET [Password] = N'synthetic_plaintext_val'\nWHERE [Id] = 1\n",
@@ -1106,8 +1092,7 @@ fn mssql_compound_blocks_dml_predicates_joins_and_secrets() {
         ],
     );
 
-    check_rule(
-        ms,
+    check_mssql_rule(
         "always-true-condition",
         &[(
             "SELECT [Id]\nFROM [dbo].[Orders]\nWHERE [Status] = N'open'\n   OR 1 = 1\n",
@@ -1116,8 +1101,7 @@ fn mssql_compound_blocks_dml_predicates_joins_and_secrets() {
         &["SELECT [Id] FROM [dbo].[Orders] WHERE [Id] = @Id\n"],
     );
 
-    check_rule(
-        ms,
+    check_mssql_rule(
         "grant-or-revoke",
         &[
             ("GRANT SELECT ON [dbo].[Orders] TO [app_role]\n", &[1]),

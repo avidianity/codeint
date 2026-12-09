@@ -862,15 +862,45 @@ fn mssql_dialect_runs_check_end_to_end_with_batches_routines_and_scope_summary()
     );
     assert_doctor_counts_language_files(repo.path(), "sql: 4");
 
-    let unknown_repo = init_git_repo(&[
-        (
-            "codeint.json",
-            r#"{"dialects":{"sql":[{"dialect":"oracle","include":["mssql/**"]}]}}"#,
-        ),
-        ("mssql/q.sql", "SELECT 1;\n"),
-    ]);
-    let (_, stderr) = run_codeint_text(unknown_repo.path(), &["check"], 2);
-    assert!(stderr.contains("mssql"), "stderr: {stderr}");
+    assert_check_fails_with_stderr(
+        &[
+            (
+                "codeint.json",
+                &dialects_config(&[("oracle", &["mssql/**"])], &[]),
+            ),
+            ("mssql/q.sql", "SELECT 1;\n"),
+        ],
+        "mssql",
+    );
+}
+
+fn assert_check_fails_with_stderr(files: &[(&str, &str)], expected_substring: &str) {
+    let repo = init_git_repo(files);
+    let (_, stderr) = run_codeint_text(repo.path(), &["check"], 2);
+    assert!(stderr.contains(expected_substring), "stderr: {stderr}");
+}
+
+fn assert_path_hazards<'a>(
+    report: &'a Value,
+    path: &str,
+    expected: &[(u64, &str)],
+) -> Vec<(u64, &'a str)> {
+    let mut hits = Vec::new();
+    for finding in prod_hazard_findings(report) {
+        if finding["path"].as_str() == Some(path) {
+            hits.push((
+                finding["line"].as_u64().expect("line"),
+                finding["rule"].as_str().expect("rule"),
+            ));
+        }
+    }
+    for entry in expected {
+        assert!(
+            hits.contains(entry),
+            "expected {entry:?} in query_hits: {hits:?}"
+        );
+    }
+    hits
 }
 
 #[test]
@@ -941,18 +971,7 @@ fn mssql_hazards_dbo_cross_file_schema_and_generated_source_sets_end_to_end() {
     assert_eq!(report["source_sets"]["production"]["files"], 3, "{report}");
     assert_eq!(report["source_sets"]["generated"]["files"], 2, "{report}");
 
-    let query_hits: Vec<(u64, &str)> = prod_hazard_findings(&report)
-        .iter()
-        .filter(|f| f["path"] == "mssql/queries.sql")
-        .map(|f| {
-            (
-                f["line"].as_u64().expect("line"),
-                f["rule"].as_str().expect("rule"),
-            )
-        })
-        .collect();
-
-    for expected in [
+    let expected_hits = [
         (2, "large-offset"),
         (3, "order-by-random"),
         (4, "sql-built-at-run-time"),
@@ -961,12 +980,8 @@ fn mssql_hazards_dbo_cross_file_schema_and_generated_source_sets_end_to_end() {
         (7, "filter-on-unindexed-column"),
         (8, "order-by-unindexed-column"),
         (9, "join-on-unindexed-column"),
-    ] {
-        assert!(
-            query_hits.contains(&expected),
-            "expected {expected:?} in query_hits: {query_hits:?}"
-        );
-    }
+    ];
+    let query_hits = assert_path_hazards(&report, "mssql/queries.sql", &expected_hits);
 
     assert!(
         !query_hits

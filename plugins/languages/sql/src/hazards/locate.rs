@@ -48,11 +48,11 @@ pub(super) fn last_any_keyword_line_before(
     kws: &[Keyword],
     before_loc: Location,
 ) -> u32 {
-    let matches_any = |tok: &TokenWithSpan| kws.iter().any(|&kw| is_keyword(tok, kw));
+    let matches_any = |tok: &&TokenWithSpan| kws.iter().any(|&kw| is_keyword(tok, kw));
     if before_loc.line == 0 {
         return tokens
             .iter()
-            .find(|t| matches_any(t))
+            .find(matches_any)
             .map_or(0, |t| t.span.start.line as u32);
     }
     tokens

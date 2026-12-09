@@ -54,19 +54,13 @@ pub(crate) fn extract_ddl_ops(
 fn extract_statement_ddl(stmt: &Statement, dialect: SqlDialect, out: &mut Vec<DdlOp>) {
     match stmt {
         Statement::CreateTable(create_table) => {
-            if let Some(op) = extract_create_table(create_table, dialect) {
-                out.push(op);
-            }
+            out.extend(extract_create_table(create_table, dialect));
         }
         Statement::CreateIndex(create_index) => {
-            if let Some(op) = extract_create_index(create_index, dialect) {
-                out.push(op);
-            }
+            out.extend(extract_create_index(create_index, dialect));
         }
         Statement::AlterTable(alter_table) => {
-            if let Some(op) = extract_alter_table(alter_table, dialect) {
-                out.push(op);
-            }
+            out.extend(extract_alter_table(alter_table, dialect));
         }
         Statement::Drop {
             object_type,
@@ -75,22 +69,48 @@ fn extract_statement_ddl(stmt: &Statement, dialect: SqlDialect, out: &mut Vec<Dd
             ..
         } => extract_drop(*object_type, names, table.as_ref(), dialect, out),
         Statement::If(_) | Statement::StartTransaction { .. } if dialect == SqlDialect::Mssql => {
-            for part in collect_mssql_compound_parts(stmt) {
-                if let MssqlCompoundPart::Statement(inner) = part {
-                    extract_statement_ddl(inner, dialect, out);
-                }
-            }
+            extract_mssql_compound_ddl(stmt, dialect, out);
         }
         _ => {}
     }
 }
 
+fn extract_mssql_compound_ddl(stmt: &Statement, dialect: SqlDialect, out: &mut Vec<DdlOp>) {
+    for part in collect_mssql_compound_parts(stmt) {
+        if let MssqlCompoundPart::Statement(inner) = part {
+            extract_statement_ddl(inner, dialect, out);
+        }
+    }
+}
+
+fn is_non_persistent_create_table(create: &CreateTable) -> bool {
+    create.temporary || (create.columns.is_empty() && create.query.is_some())
+}
+
+fn is_mssql_temp_table(table_name: &str, dialect: SqlDialect) -> bool {
+    dialect == SqlDialect::Mssql && table_name.starts_with('#')
+}
+
+fn populate_table_schema(table: &mut TableSchema, create: &CreateTable, dialect: SqlDialect) {
+    for column in &create.columns {
+        apply_column_def(table, column, dialect);
+    }
+    for constraint in &create.constraints {
+        apply_table_constraint(table, constraint, dialect);
+    }
+    if table.primary_key.is_empty()
+        && let Some(expr) = &create.primary_key
+    {
+        table.primary_key = extract_pk_expr_columns(expr, dialect);
+    }
+}
+
 fn extract_create_table(create: &CreateTable, dialect: SqlDialect) -> Option<DdlOp> {
-    if create.temporary || (create.columns.is_empty() && create.query.is_some()) {
+    if is_non_persistent_create_table(create) {
         return None;
     }
     let (table_schema, table_name) = split_object_name(&create.name, dialect)?;
-    if dialect == SqlDialect::Mssql && table_name.starts_with('#') {
+    if is_mssql_temp_table(&table_name, dialect) {
         return None;
     }
     let mut table = TableSchema {
@@ -100,17 +120,7 @@ fn extract_create_table(create: &CreateTable, dialect: SqlDialect) -> Option<Ddl
         primary_key: Vec::new(),
         indexes: Vec::new(),
     };
-    for column in &create.columns {
-        apply_column_def(&mut table, column, dialect);
-    }
-    for constraint in &create.constraints {
-        apply_table_constraint(&mut table, constraint, dialect);
-    }
-    if table.primary_key.is_empty()
-        && let Some(expr) = &create.primary_key
-    {
-        table.primary_key = extract_pk_expr_columns(expr, dialect);
-    }
+    populate_table_schema(&mut table, create, dialect);
     Some(DdlOp::CreateTable {
         if_not_exists: create.if_not_exists,
         table,

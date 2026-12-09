@@ -102,6 +102,15 @@ impl ExprExtractor for SchemaCheckExtractor<'_> {
     }
 }
 
+fn statement_root_query(stmt: &Statement) -> Option<&Query> {
+    match stmt {
+        Statement::Query(query) => Some(query),
+        Statement::CreateView(view) => Some(&view.query),
+        Statement::CreateTable(table) => table.query.as_deref(),
+        _ => None,
+    }
+}
+
 impl SchemaCheckExtractor<'_> {
     fn alloc_scope(&mut self, parent: Option<u32>, bindings: Vec<TableBindingDef>) -> u32 {
         let depth = parent
@@ -117,19 +126,16 @@ impl SchemaCheckExtractor<'_> {
     }
 
     fn visit_statement(&mut self, stmt: &Statement) {
+        if let Some(query) = statement_root_query(stmt) {
+            self.visit_query(query, BTreeSet::new());
+            return;
+        }
         match stmt {
-            Statement::Query(query) => self.visit_query(query, BTreeSet::new()),
             Statement::Explain { statement, .. } => self.visit_statement(statement),
             Statement::Insert(insert) => self.visit_insert(insert),
             Statement::Update(update) => self.visit_update(update),
             Statement::Delete(delete) => self.visit_delete(delete),
             Statement::Merge(merge) => self.visit_merge(merge),
-            Statement::CreateView(view) => self.visit_query(&view.query, BTreeSet::new()),
-            Statement::CreateTable(table) => {
-                if let Some(query) = &table.query {
-                    self.visit_query(query, BTreeSet::new());
-                }
-            }
             _ if self.dialect == SqlDialect::Mssql => self.visit_mssql_compound(stmt),
             _ => {}
         }

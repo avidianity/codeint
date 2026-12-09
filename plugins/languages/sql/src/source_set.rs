@@ -49,10 +49,43 @@ fn has_dump_header(source: &str) -> bool {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum HeaderScanState {
     Normal,
-    SingleQuote,
-    DoubleQuote,
-    Bracket,
+    Quoted(u8),
     BlockComment(usize),
+}
+
+enum NormalChunkEnd {
+    LineComment(usize),
+    BlockComment(usize),
+    Quote { after_open: usize, close: u8 },
+    LineEnd,
+}
+
+fn closing_quote_for(byte: u8) -> Option<u8> {
+    match byte {
+        b'\'' => Some(b'\''),
+        b'"' => Some(b'"'),
+        b'[' => Some(b']'),
+        _ => None,
+    }
+}
+
+fn scan_normal_header_chunk(bytes: &[u8], mut pos: usize) -> NormalChunkEnd {
+    while pos < bytes.len() {
+        if bytes[pos..].starts_with(b"--") {
+            return NormalChunkEnd::LineComment(pos);
+        }
+        if bytes[pos..].starts_with(b"/*") {
+            return NormalChunkEnd::BlockComment(pos);
+        }
+        if let Some(close) = closing_quote_for(bytes[pos]) {
+            return NormalChunkEnd::Quote {
+                after_open: pos + 1,
+                close,
+            };
+        }
+        pos += 1;
+    }
+    NormalChunkEnd::LineEnd
 }
 
 fn has_ssms_script_date_header(source: &str) -> bool {
@@ -71,49 +104,60 @@ fn line_has_comment_script_date(line: &str, state: &mut HeaderScanState) -> bool
     let mut pos = 0usize;
     while pos < bytes.len() {
         match *state {
-            HeaderScanState::Normal => {
-                if bytes[pos] == b'-' && bytes.get(pos + 1) == Some(&b'-') {
-                    return contains_ascii_ignore_case(&line[pos + 2..], "script date:");
-                }
-                if bytes[pos] == b'/' && bytes.get(pos + 1) == Some(&b'*') {
-                    *state = HeaderScanState::BlockComment(1);
-                    pos += 2;
-                    continue;
-                }
-                match bytes[pos] {
-                    b'\'' => *state = HeaderScanState::SingleQuote,
-                    b'"' => *state = HeaderScanState::DoubleQuote,
-                    b'[' => *state = HeaderScanState::Bracket,
-                    _ => {}
-                }
-                pos += 1;
-            }
-            HeaderScanState::SingleQuote => {
-                pos = step_header_quote(bytes, pos, b'\'', state);
-            }
-            HeaderScanState::DoubleQuote => {
-                pos = step_header_quote(bytes, pos, b'"', state);
-            }
-            HeaderScanState::Bracket => {
-                pos = step_header_quote(bytes, pos, b']', state);
+            HeaderScanState::Normal => match step_normal_script_date(line, pos, state) {
+                Ok(next_pos) => pos = next_pos,
+                Err(found) => return found,
+            },
+            HeaderScanState::Quoted(close) => {
+                pos = scan_header_quote_to_end(bytes, pos, close, state);
             }
             HeaderScanState::BlockComment(depth) => {
-                let start = pos;
-                let (next_pos, next_state) = scan_block_comment_segment(bytes, pos, depth);
-                let comment_end = if next_state == HeaderScanState::Normal {
-                    next_pos.saturating_sub(2)
-                } else {
-                    next_pos
-                };
-                if contains_ascii_ignore_case(&line[start..comment_end], "script date:") {
+                if block_comment_segment_has_script_date(line, &mut pos, depth, state) {
                     return true;
                 }
-                *state = next_state;
-                pos = next_pos;
             }
         }
     }
     false
+}
+
+fn step_normal_script_date(
+    line: &str,
+    pos: usize,
+    state: &mut HeaderScanState,
+) -> Result<usize, bool> {
+    match scan_normal_header_chunk(line.as_bytes(), pos) {
+        NormalChunkEnd::LineComment(idx) => {
+            Err(contains_ascii_ignore_case(&line[idx + 2..], "script date:"))
+        }
+        NormalChunkEnd::BlockComment(idx) => {
+            *state = HeaderScanState::BlockComment(1);
+            Ok(idx + 2)
+        }
+        NormalChunkEnd::Quote { after_open, close } => {
+            *state = HeaderScanState::Quoted(close);
+            Ok(after_open)
+        }
+        NormalChunkEnd::LineEnd => Err(false),
+    }
+}
+
+fn block_comment_segment_has_script_date(
+    line: &str,
+    pos: &mut usize,
+    depth: usize,
+    state: &mut HeaderScanState,
+) -> bool {
+    let start = *pos;
+    let (next_pos, next_state) = scan_block_comment_segment(line.as_bytes(), start, depth);
+    let comment_end = if next_state == HeaderScanState::Normal {
+        next_pos.saturating_sub(2)
+    } else {
+        next_pos
+    };
+    *state = next_state;
+    *pos = next_pos;
+    contains_ascii_ignore_case(&line[start..comment_end], "script date:")
 }
 
 fn step_header_quote(bytes: &[u8], pos: usize, quote: u8, state: &mut HeaderScanState) -> usize {
@@ -132,10 +176,10 @@ fn scan_block_comment_segment(
     mut depth: usize,
 ) -> (usize, HeaderScanState) {
     while pos < bytes.len() {
-        if bytes[pos] == b'/' && bytes.get(pos + 1) == Some(&b'*') {
+        if bytes[pos..].starts_with(b"/*") {
             depth += 1;
             pos += 2;
-        } else if bytes[pos] == b'*' && bytes.get(pos + 1) == Some(&b'/') {
+        } else if bytes[pos..].starts_with(b"*/") {
             pos += 2;
             if depth <= 1 {
                 return (pos, HeaderScanState::Normal);
@@ -155,26 +199,34 @@ fn has_ef_migrations_header(source: &str) -> bool {
     for line in text.lines() {
         let code = extract_non_comment_segment(line, &mut state);
         let trimmed = code.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        if line_has_ef_object_id_check(trimmed) || line_has_ef_create_table(trimmed) {
-            return true;
-        }
-        if contains_ascii_ignore_case(trimmed, "if not exists") {
-            saw_if_not_exists = true;
-        }
-        if saw_if_not_exists && contains_ascii_ignore_case(trimmed, "[__efmigrationshistory]") {
-            return true;
-        }
-        if trimmed.contains(';')
-            || trimmed.eq_ignore_ascii_case("go")
-            || trimmed.eq_ignore_ascii_case("begin")
+        if !trimmed.is_empty() && line_matches_ef_migrations_header(trimmed, &mut saw_if_not_exists)
         {
-            saw_if_not_exists = false;
+            return true;
         }
     }
     false
+}
+
+fn line_matches_ef_migrations_header(trimmed: &str, saw_if_not_exists: &mut bool) -> bool {
+    if line_has_ef_object_id_check(trimmed) || line_has_ef_create_table(trimmed) {
+        return true;
+    }
+    if contains_ascii_ignore_case(trimmed, "if not exists") {
+        *saw_if_not_exists = true;
+    }
+    if *saw_if_not_exists && contains_ascii_ignore_case(trimmed, "[__efmigrationshistory]") {
+        return true;
+    }
+    if resets_ef_if_not_exists_guard(trimmed) {
+        *saw_if_not_exists = false;
+    }
+    false
+}
+
+fn resets_ef_if_not_exists_guard(trimmed: &str) -> bool {
+    trimmed.contains(';')
+        || trimmed.eq_ignore_ascii_case("go")
+        || trimmed.eq_ignore_ascii_case("begin")
 }
 
 fn line_has_ef_object_id_check(line: &str) -> bool {
@@ -208,56 +260,13 @@ fn extract_non_comment_segment(line: &str, state: &mut HeaderScanState) -> Strin
     while pos < bytes.len() {
         match *state {
             HeaderScanState::Normal => {
-                let start = pos;
-                let mut hit_line_comment = false;
-                while pos < bytes.len() {
-                    if bytes[pos] == b'-' && bytes.get(pos + 1) == Some(&b'-') {
-                        hit_line_comment = true;
-                        break;
-                    }
-                    if bytes[pos] == b'/' && bytes.get(pos + 1) == Some(&b'*') {
-                        *state = HeaderScanState::BlockComment(1);
-                        break;
-                    }
-                    match bytes[pos] {
-                        b'\'' => {
-                            *state = HeaderScanState::SingleQuote;
-                            pos += 1;
-                            break;
-                        }
-                        b'"' => {
-                            *state = HeaderScanState::DoubleQuote;
-                            pos += 1;
-                            break;
-                        }
-                        b'[' => {
-                            *state = HeaderScanState::Bracket;
-                            pos += 1;
-                            break;
-                        }
-                        _ => pos += 1,
-                    }
-                }
-                out.push_str(&line[start..pos]);
-                if hit_line_comment {
+                let Some(next) = step_normal_non_comment(line, pos, state, &mut out) else {
                     break;
-                }
-                if matches!(*state, HeaderScanState::BlockComment(_)) {
-                    pos += 2;
-                }
-            }
-            HeaderScanState::SingleQuote => {
-                let next = scan_header_quote_to_end(bytes, pos, b'\'', state);
-                out.push_str(&line[pos..next]);
+                };
                 pos = next;
             }
-            HeaderScanState::DoubleQuote => {
-                let next = scan_header_quote_to_end(bytes, pos, b'"', state);
-                out.push_str(&line[pos..next]);
-                pos = next;
-            }
-            HeaderScanState::Bracket => {
-                let next = scan_header_quote_to_end(bytes, pos, b']', state);
+            HeaderScanState::Quoted(close) => {
+                let next = scan_header_quote_to_end(bytes, pos, close, state);
                 out.push_str(&line[pos..next]);
                 pos = next;
             }
@@ -269,6 +278,34 @@ fn extract_non_comment_segment(line: &str, state: &mut HeaderScanState) -> Strin
         }
     }
     out
+}
+
+fn step_normal_non_comment(
+    line: &str,
+    pos: usize,
+    state: &mut HeaderScanState,
+    out: &mut String,
+) -> Option<usize> {
+    match scan_normal_header_chunk(line.as_bytes(), pos) {
+        NormalChunkEnd::LineComment(idx) => {
+            out.push_str(&line[pos..idx]);
+            None
+        }
+        NormalChunkEnd::BlockComment(idx) => {
+            out.push_str(&line[pos..idx]);
+            *state = HeaderScanState::BlockComment(1);
+            Some(idx + 2)
+        }
+        NormalChunkEnd::Quote { after_open, close } => {
+            out.push_str(&line[pos..after_open]);
+            *state = HeaderScanState::Quoted(close);
+            Some(after_open)
+        }
+        NormalChunkEnd::LineEnd => {
+            out.push_str(&line[pos..]);
+            None
+        }
+    }
 }
 
 fn scan_header_quote_to_end(
