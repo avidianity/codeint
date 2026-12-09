@@ -20,7 +20,12 @@ The `budget-report` job receives near-budget measurements and reports them only 
 It runs one filer at a time for each loop across the repository.
 A newer queued warning can replace an older queued warning for the same loop.
 The required `budget` check fails if measurement or reporting fails.
-The filer lists open issues labelled `budget` and matches the loop's key in the body, with the original title as a fallback for older issues.
+The filer lists open issues labelled `budget` first.
+It matches the loop key in the body, or the original title when an older issue lacks the key.
+When that query finds no match, it lists all open issues.
+In that list, it matches open issues labelled `budget` by the same rule.
+It matches an unlabelled issue only when its title and last non-empty body line match the loop.
+It adds the `budget` label before commenting on an unlabelled match.
 Closing an issue allows a later warning for the loop to open a new issue.
 
 **Error text**:

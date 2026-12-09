@@ -9,6 +9,10 @@ inputs:
     description: Optional extra key for Swatinem/rust-cache.
     required: false
     default: ""
+  save-if:
+    description: Whether to save the Rust cache at the end of the job.
+    required: false
+    default: "true"
 runs:
   using: composite
   steps:
@@ -20,3 +24,4 @@ runs:
         prefix-key: v0-rust-${{ steps.prefix.outputs.hash }}
         shared-key: ${{ inputs.shared-key }}
         key: ${{ inputs.key }}
+        save-if: ${{ inputs.save-if }}
