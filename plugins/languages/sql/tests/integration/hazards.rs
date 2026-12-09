@@ -1259,3 +1259,47 @@ fn mssql_function_bodies_grant_revoke_apply_and_variable_join_regressions() {
         ],
     );
 }
+
+#[test]
+fn mssql_join_qualifiers_datediff_date_bucket_and_postgres_invariance() {
+    check_rule(
+        SqlDialect::Postgresql,
+        "tables-without-join-condition",
+        &[
+            (
+                "SELECT a.id, b.id\nFROM orders AS a, customers AS b\nWHERE LEAST(a.score, b.score) > 10;\n",
+                &[2],
+            ),
+            (
+                "SELECT public.orders.id, public.customers.id\nFROM public.orders, public.customers\nWHERE public.orders.subtotal + orders.tax > 100;\n",
+                &[2],
+            ),
+        ],
+        &[],
+    );
+
+    let bucket_join = "SELECT a.Id, b.Id\nFROM dbo.Orders AS a, dbo.Customers AS b\nWHERE a.CreatedAt > DATE_BUCKET(day, 1, GETDATE());\n";
+    check_mssql_rule(
+        "tables-without-join-condition",
+        &[
+            (
+                "SELECT dbo.Orders.Id, dbo.Customers.Id\nFROM dbo.Orders, dbo.Customers\nWHERE DATEDIFF(day, dbo.Orders.CreatedAt, Orders.UpdatedAt) > 1;\n",
+                &[2],
+            ),
+            (bucket_join, &[2]),
+        ],
+        &[
+            "SELECT dbo.Orders.Id, dbo.Customers.Id\nFROM dbo.Orders, dbo.Customers\nWHERE DATEDIFF(day, dbo.Orders.CreatedAt, dbo.Customers.CreatedAt) > 1;\n",
+            "SELECT dbo.Orders.Id, dbo.Customers.Id\nFROM dbo.Orders, dbo.Customers\nWHERE dbo.Orders.CreatedAt > DATEADD(day, -7, dbo.Customers.CreatedAt);\n",
+        ],
+    );
+    check_mssql_rule("function-on-filter-column", &[], &[bucket_join]);
+
+    let bucket_single =
+        "SELECT a.Id FROM dbo.Orders AS a WHERE a.CreatedAt > DATE_BUCKET(day, 1, GETDATE());\n";
+    let hazards = hazards_for(SqlDialect::Mssql, bucket_single);
+    assert!(
+        hazards.is_empty(),
+        "expected 0 hazards for DATE_BUCKET filter, got: {hazards:?}"
+    );
+}

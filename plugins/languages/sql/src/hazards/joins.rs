@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sqlparser::ast::{
-    BinaryOperator, Distinct, Expr, Join, JoinConstraint, JoinOperator, Select, TableFactor,
-    TableWithJoins,
+    BinaryOperator, Distinct, Expr, FunctionArguments, Ident, Join, JoinConstraint, JoinOperator,
+    Select, TableFactor, TableWithJoins,
 };
 use sqlparser::keywords::Keyword;
 
@@ -14,8 +14,8 @@ use crate::ast_loc::{
 
 use super::HazardCtx;
 use super::expr_util::{
-    join_constraint, normalize_ident, object_name_key, peel_nested,
-    push_mssql_datepart_children_rev,
+    function_arg_expr, join_constraint, last_ident_lower, normalize_ident, object_name_key,
+    peel_nested, push_mssql_datepart_children_rev,
 };
 use super::locate::{
     first_keyword_line, keyword_line_at_or_after, keyword_line_before, keyword_pair_line_before,
@@ -160,13 +160,13 @@ fn expr_links_tables(root: &Expr, dialect: SqlDialect) -> bool {
 }
 
 fn sides_link_tables(left: &Expr, right: &Expr, dialect: SqlDialect) -> bool {
+    if dialect == SqlDialect::Mssql && mssql_datediff_side_links_tables(left, right) {
+        return true;
+    }
     let mut left_quals = BTreeSet::new();
     let mut right_quals = BTreeSet::new();
     let left_has_col = collect_column_qualifiers(left, dialect, &mut left_quals);
     let right_has_col = collect_column_qualifiers(right, dialect, &mut right_quals);
-    if left_quals.len() >= 2 || right_quals.len() >= 2 {
-        return true;
-    }
     if !left_has_col || !right_has_col {
         return false;
     }
@@ -174,6 +174,44 @@ fn sides_link_tables(left: &Expr, right: &Expr, dialect: SqlDialect) -> bool {
         return false;
     }
     true
+}
+
+fn mssql_datediff_side_links_tables(left: &Expr, right: &Expr) -> bool {
+    mssql_datediff_links_tables(left) || mssql_datediff_links_tables(right)
+}
+
+fn mssql_datediff_links_tables(expr: &Expr) -> bool {
+    let Some((start, end)) = mssql_datediff_date_args(expr) else {
+        return false;
+    };
+    sides_link_tables(start, end, SqlDialect::Mssql)
+}
+
+fn mssql_datediff_date_args(expr: &Expr) -> Option<(&Expr, &Expr)> {
+    let Expr::Function(func) = peel_nested(expr) else {
+        return None;
+    };
+    if !matches!(
+        last_ident_lower(&func.name).as_deref(),
+        Some("datediff" | "datediff_big")
+    ) {
+        return None;
+    }
+    let FunctionArguments::List(list) = &func.args else {
+        return None;
+    };
+    let [_, start, end] = list.args.as_slice() else {
+        return None;
+    };
+    Some((function_arg_expr(start)?, function_arg_expr(end)?))
+}
+
+fn qualifier_ident(idents: &[Ident], dialect: SqlDialect) -> &Ident {
+    if dialect == SqlDialect::Mssql {
+        &idents[idents.len() - 2]
+    } else {
+        &idents[0]
+    }
 }
 
 fn collect_column_qualifiers(
@@ -189,7 +227,7 @@ fn collect_column_qualifiers(
             Expr::Identifier(ident) if !is_mssql_variable(ident, dialect) => found = true,
             Expr::Identifier(_) => {}
             Expr::CompoundIdentifier(idents) if idents.len() >= 2 => {
-                quals.insert(normalize_ident(&idents[0], dialect));
+                quals.insert(normalize_ident(qualifier_ident(idents, dialect), dialect));
                 found = true;
             }
             Expr::Subquery(_) | Expr::Exists { .. } => {}

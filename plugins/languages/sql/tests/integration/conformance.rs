@@ -1941,10 +1941,24 @@ END
     assert_eq!(with_bulk.file_model.functions[0].cognitive_complexity, 5);
 }
 
+type MssqlSpanCase<'a> = (&'a str, &'a str, &'a [(u32, u32)]);
+
+fn assert_mssql_spans(cases: &[MssqlSpanCase<'_>]) {
+    for &(path, sql, expected_spans) in cases {
+        let out = lower_dialect(SqlDialect::Mssql, path, sql);
+        let actual: Vec<(u32, u32)> = out
+            .file_model
+            .functions
+            .iter()
+            .map(|f| (f.line, f.end_line))
+            .collect();
+        assert_eq!(actual, expected_spans, "{path}");
+    }
+}
+
 #[test]
 fn mssql_alter_database_and_index_do_not_swallow_following_set_statements() {
-    type SpanCase = (&'static str, &'static str, &'static [(u32, u32)]);
-    let cases: &[SpanCase] = &[
+    assert_mssql_spans(&[
         (
             "mssql/alter_db_set_seq.sql",
             "\
@@ -1982,17 +1996,73 @@ SET NOCOUNT ON
 ",
             &[(1, 1), (2, 2)],
         ),
-    ];
-    for &(path, sql, expected_spans) in cases {
-        let out = lower_dialect(SqlDialect::Mssql, path, sql);
-        let actual: Vec<(u32, u32)> = out
-            .file_model
-            .functions
-            .iter()
-            .map(|f| (f.line, f.end_line))
-            .collect();
-        assert_eq!(actual, expected_spans, "{path}");
-    }
+    ]);
+}
+
+#[test]
+fn mssql_alter_resource_workload_scoped_and_ag_split_before_set() {
+    let tail = "\nSET NOCOUNT ON\nSELECT [Id] FROM [dbo].[Orders] WHERE [Id] = 1\n";
+    let pool = format!("ALTER RESOURCE POOL [default] WITH (MAX_CPU_PERCENT = 50){tail}");
+    let workload = format!("ALTER WORKLOAD GROUP [default] WITH (IMPORTANCE = HIGH){tail}");
+    let scoped = format!("ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE{tail}");
+    let failover = format!("ALTER AVAILABILITY GROUP [AG1] FAILOVER{tail}");
+    assert_mssql_spans(&[
+        (
+            "mssql/alter_resource_pool.sql",
+            &pool,
+            &[(1, 1), (2, 2), (3, 3)],
+        ),
+        (
+            "mssql/alter_workload_group.sql",
+            &workload,
+            &[(1, 1), (2, 2), (3, 3)],
+        ),
+        (
+            "mssql/alter_scoped_clear.sql",
+            &scoped,
+            &[(1, 1), (2, 2), (3, 3)],
+        ),
+        (
+            "mssql/alter_ag_failover.sql",
+            &failover,
+            &[(1, 1), (2, 2), (3, 3)],
+        ),
+        (
+            "mssql/alter_ag_grant.sql",
+            "ALTER AVAILABILITY GROUP [AG1] GRANT CREATE ANY DATABASE\nSET NOCOUNT ON\n",
+            &[(1, 1), (2, 2)],
+        ),
+        (
+            "mssql/alter_ag_deny.sql",
+            "ALTER AVAILABILITY GROUP [AG1] DENY CREATE ANY DATABASE\nSET NOCOUNT ON\n",
+            &[(1, 1), (2, 2)],
+        ),
+        (
+            "mssql/alter_ag_revoke.sql",
+            "ALTER AVAILABILITY GROUP [AG1] REVOKE CREATE ANY DATABASE\nSET NOCOUNT ON\n",
+            &[(1, 1), (2, 2)],
+        ),
+        (
+            "mssql/alter_ag_force_failover.sql",
+            "ALTER AVAILABILITY GROUP [AG1] FORCE_FAILOVER_ALLOW_DATA_LOSS\nSET NOCOUNT ON\n",
+            &[(1, 1), (2, 2)],
+        ),
+        (
+            "mssql/alter_ag_join.sql",
+            "ALTER AVAILABILITY GROUP [AG1] JOIN\nSET NOCOUNT ON\n",
+            &[(1, 1), (2, 2)],
+        ),
+        (
+            "mssql/alter_ag_offline.sql",
+            "ALTER AVAILABILITY GROUP [AG1] OFFLINE\nSET NOCOUNT ON\n",
+            &[(1, 1), (2, 2)],
+        ),
+        (
+            "mssql/alter_ag_restart.sql",
+            "ALTER AVAILABILITY GROUP [AG1] RESTART LISTENER N'ag1_lst'\nSET NOCOUNT ON\n",
+            &[(1, 1), (2, 2)],
+        ),
+    ]);
 }
 
 #[test]

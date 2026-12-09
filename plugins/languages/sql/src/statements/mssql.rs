@@ -18,6 +18,7 @@ enum StmtClauseExpect {
     InsertSource,
     AlterTable,
     AlterDatabase,
+    AfterAlterJoin,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -641,9 +642,7 @@ fn alter_clause_expect(code: &[&TokenWithSpan], ci: usize) -> StmtClauseExpect {
     };
     match next.to_ascii_uppercase().as_str() {
         "TABLE" | "ROLE" => StmtClauseExpect::AlterTable,
-        "DATABASE" | "INDEX" | "AVAILABILITY" | "WORKLOAD" | "RESOURCE" => {
-            StmtClauseExpect::AlterDatabase
-        }
+        "DATABASE" | "INDEX" | "AVAILABILITY" => StmtClauseExpect::AlterDatabase,
         _ => StmtClauseExpect::None,
     }
 }
@@ -674,7 +673,7 @@ fn advance_stmt_expect(code: &[&TokenWithSpan], ci: usize, expect: &mut StmtClau
             true
         }
         StmtClauseExpect::AlterDatabase if is_alter_database_terminator(code, ci, &upper) => {
-            *expect = StmtClauseExpect::None;
+            *expect = next_after_alter_database(&upper);
             true
         }
         _ => false,
@@ -698,11 +697,35 @@ fn is_alter_database_terminator(code: &[&TokenWithSpan], ci: usize, upper: &str)
                 | "REMOVE"
                 | "MODIFY"
                 | "COLLATE"
+                | "CLEAR"
+                | "FAILOVER"
+                | "FORCE_FAILOVER_ALLOW_DATA_LOSS"
+                | "JOIN"
+                | "OFFLINE"
+                | "RESTART"
+                | "GRANT"
+                | "DENY"
+                | "REVOKE"
         )
 }
 
+fn next_after_alter_database(upper: &str) -> StmtClauseExpect {
+    if upper == "JOIN" {
+        StmtClauseExpect::AfterAlterJoin
+    } else {
+        StmtClauseExpect::None
+    }
+}
+
+fn is_blocked_by_prev(prev: &TokenWithSpan, stmt_expect: StmtClauseExpect) -> bool {
+    if stmt_expect == StmtClauseExpect::AfterAlterJoin && is_unquoted_kw(prev, "JOIN") {
+        return false;
+    }
+    is_continuation_prev(prev)
+}
+
 fn should_split_before(code: &[&TokenWithSpan], ci: usize, stmt_expect: StmtClauseExpect) -> bool {
-    if ci == 0 || is_continuation_prev(code[ci - 1]) {
+    if ci == 0 || is_blocked_by_prev(code[ci - 1], stmt_expect) {
         return false;
     }
     let Some(word) = unquoted_word(code[ci]) else {

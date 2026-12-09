@@ -121,7 +121,13 @@ pub(crate) fn is_mssql_datepart_function(func: &Function, dialect: SqlDialect) -
         .is_some_and(|ident| {
             matches!(
                 ident.value.to_ascii_lowercase().as_str(),
-                "dateadd" | "datediff" | "datediff_big" | "datepart" | "datename" | "datetrunc"
+                "dateadd"
+                    | "datediff"
+                    | "datediff_big"
+                    | "datepart"
+                    | "datename"
+                    | "datetrunc"
+                    | "date_bucket"
             )
         })
 }
