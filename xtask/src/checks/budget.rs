@@ -4,8 +4,12 @@ use std::process::Command;
 
 use crate::config::Settings;
 
+const BUDGET_LABEL: &str = "budget";
 const ISSUE_KEY_PREFIX: &str = "<!-- codeint-feedback-budget:";
 const ISSUE_KEY_SUFFIX: &str = " -->";
+const LABELLED_OPEN_ISSUES_ENDPOINT: &str =
+    "repos/{owner}/{repo}/issues?labels=budget&state=open&per_page=100";
+const ALL_OPEN_ISSUES_ENDPOINT: &str = "repos/{owner}/{repo}/issues?state=open&per_page=100";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum FeedbackLoop {
@@ -36,6 +40,14 @@ impl FeedbackLoop {
             FeedbackLoop::Relevant => "Relevant tier",
             FeedbackLoop::CiGate => "CI gate",
         }
+    }
+
+    fn issue_title(self) -> String {
+        format!("Feedback budget: {}", self.title())
+    }
+
+    fn issue_key(self) -> String {
+        format!("{ISSUE_KEY_PREFIX}{}{ISSUE_KEY_SUFFIX}", self.name())
     }
 
     pub(crate) fn budget_seconds(self, settings: &Settings) -> f64 {
@@ -286,6 +298,30 @@ fn gh(root: &Path, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct ExistingIssue {
+    number: u64,
+    needs_budget_label: bool,
+}
+
+fn is_open_issue(issue: &serde_json::Value) -> bool {
+    issue
+        .get("pull_request")
+        .is_none_or(serde_json::Value::is_null)
+}
+
+fn has_budget_label(issue: &serde_json::Value) -> bool {
+    issue
+        .get("labels")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|labels| {
+            labels.iter().any(|label| {
+                label.get("name").and_then(serde_json::Value::as_str) == Some(BUDGET_LABEL)
+                    || label.as_str() == Some(BUDGET_LABEL)
+            })
+        })
+}
+
 fn issue_feedback_loop(issue: &serde_json::Value) -> Option<&str> {
     issue.get("body")?.as_str()?.lines().find_map(|line| {
         line.strip_prefix(ISSUE_KEY_PREFIX)?
@@ -293,7 +329,29 @@ fn issue_feedback_loop(issue: &serde_json::Value) -> Option<&str> {
     })
 }
 
-fn list_open_issues(root: &Path, endpoint: &str) -> Result<Vec<Vec<serde_json::Value>>, String> {
+fn trailing_non_empty_line(issue: &serde_json::Value) -> Option<&str> {
+    issue
+        .get("body")?
+        .as_str()?
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+}
+
+fn issue_number(issue: &serde_json::Value, feedback_loop: FeedbackLoop) -> Result<u64, String> {
+    issue
+        .get("number")
+        .and_then(serde_json::Value::as_u64)
+        .ok_or_else(|| {
+            format!(
+                "open issue for {} has no issue number",
+                feedback_loop.issue_title()
+            )
+        })
+}
+
+fn list_open_issues(root: &Path, endpoint: &str) -> Result<Vec<serde_json::Value>, String> {
     let open = gh(
         root,
         &[
@@ -305,46 +363,90 @@ fn list_open_issues(root: &Path, endpoint: &str) -> Result<Vec<Vec<serde_json::V
             endpoint,
         ],
     )?;
-    serde_json::from_str(&open).map_err(|error| format!("cannot parse open budget issues: {error}"))
+    let pages: Vec<Vec<serde_json::Value>> = serde_json::from_str(&open)
+        .map_err(|error| format!("cannot parse open budget issues: {error}"))?;
+    Ok(pages.into_iter().flatten().collect())
 }
 
-fn find_existing_issue<'a>(
-    pages: &'a [Vec<serde_json::Value>],
-    loop_name: &str,
-    title: &str,
+fn find_matching_labelled_issue<'a>(
+    mut issues: impl Iterator<Item = &'a serde_json::Value> + Clone,
+    feedback_loop: FeedbackLoop,
 ) -> Option<&'a serde_json::Value> {
-    let mut open_issues = pages.iter().flatten().filter(|issue| {
-        issue
-            .get("pull_request")
-            .is_none_or(serde_json::Value::is_null)
-    });
-    open_issues
+    let loop_name = feedback_loop.name();
+    let title = feedback_loop.issue_title();
+    issues
         .clone()
         .find(|issue| issue_feedback_loop(issue) == Some(loop_name))
         .or_else(|| {
-            open_issues.find(|issue| {
+            issues.find(|issue| {
                 issue_feedback_loop(issue).is_none()
-                    && issue.get("title").and_then(serde_json::Value::as_str) == Some(title)
+                    && issue.get("title").and_then(serde_json::Value::as_str)
+                        == Some(title.as_str())
             })
         })
 }
 
-fn existing_issue_number(root: &Path, loop_name: &str, title: &str) -> Result<Option<u64>, String> {
-    let endpoints = [
-        "repos/{owner}/{repo}/issues?labels=budget&state=open&per_page=100",
-        "repos/{owner}/{repo}/issues?state=open&per_page=100",
-    ];
-    for endpoint in endpoints {
-        let pages = list_open_issues(root, endpoint)?;
-        if let Some(issue) = find_existing_issue(&pages, loop_name, title) {
-            let number = issue
-                .get("number")
-                .and_then(serde_json::Value::as_u64)
-                .ok_or_else(|| format!("open issue for {title} has no issue number"))?;
-            return Ok(Some(number));
-        }
+fn find_labelled_budget_issue(
+    issues: &[serde_json::Value],
+    feedback_loop: FeedbackLoop,
+) -> Result<Option<ExistingIssue>, String> {
+    find_matching_labelled_issue(
+        issues.iter().filter(|issue| is_open_issue(issue)),
+        feedback_loop,
+    )
+    .map(|issue| {
+        Ok(ExistingIssue {
+            number: issue_number(issue, feedback_loop)?,
+            needs_budget_label: false,
+        })
+    })
+    .transpose()
+}
+
+fn find_fallback_budget_issue(
+    issues: &[serde_json::Value],
+    feedback_loop: FeedbackLoop,
+) -> Result<Option<ExistingIssue>, String> {
+    if let Some(issue) = find_matching_labelled_issue(
+        issues
+            .iter()
+            .filter(|issue| is_open_issue(issue) && has_budget_label(issue)),
+        feedback_loop,
+    ) {
+        return Ok(Some(ExistingIssue {
+            number: issue_number(issue, feedback_loop)?,
+            needs_budget_label: false,
+        }));
     }
-    Ok(None)
+    let title = feedback_loop.issue_title();
+    let key = feedback_loop.issue_key();
+    issues
+        .iter()
+        .find(|issue| {
+            is_open_issue(issue)
+                && !has_budget_label(issue)
+                && issue.get("title").and_then(serde_json::Value::as_str) == Some(title.as_str())
+                && trailing_non_empty_line(issue) == Some(key.as_str())
+        })
+        .map(|issue| {
+            Ok(ExistingIssue {
+                number: issue_number(issue, feedback_loop)?,
+                needs_budget_label: true,
+            })
+        })
+        .transpose()
+}
+
+fn existing_issue(
+    root: &Path,
+    feedback_loop: FeedbackLoop,
+) -> Result<Option<ExistingIssue>, String> {
+    let labelled = list_open_issues(root, LABELLED_OPEN_ISSUES_ENDPOINT)?;
+    if let Some(issue) = find_labelled_budget_issue(&labelled, feedback_loop)? {
+        return Ok(Some(issue));
+    }
+    let open = list_open_issues(root, ALL_OPEN_ISSUES_ENDPOINT)?;
+    find_fallback_budget_issue(&open, feedback_loop)
 }
 
 pub(crate) fn report_near_budget(
@@ -353,19 +455,23 @@ pub(crate) fn report_near_budget(
     seconds: f64,
     budget: f64,
 ) -> Result<(), String> {
-    let title = format!("Feedback budget: {}", feedback_loop.title());
-    let loop_name = feedback_loop.name();
+    let title = feedback_loop.issue_title();
     let body = format!(
         "The {} loop took {seconds:.0} seconds, which is {:.0}% of its Feedback budget of {budget:.0} seconds.\nMake the loop faster before it reaches 100%; see docs/agents/testing.md.",
         feedback_loop.title(),
         seconds / budget * 100.0
     );
-    match existing_issue_number(root, loop_name, &title)? {
-        Some(number) => gh(
-            root,
-            &["issue", "comment", &number.to_string(), "--body", &body],
-        )
-        .map(|_| ()),
+    match existing_issue(root, feedback_loop)? {
+        Some(issue) => {
+            let number = issue.number.to_string();
+            if issue.needs_budget_label {
+                gh(
+                    root,
+                    &["issue", "edit", &number, "--add-label", BUDGET_LABEL],
+                )?;
+            }
+            gh(root, &["issue", "comment", &number, "--body", &body]).map(|_| ())
+        }
         None => gh(
             root,
             &[
@@ -374,9 +480,9 @@ pub(crate) fn report_near_budget(
                 "--title",
                 &title,
                 "--label",
-                "budget",
+                BUDGET_LABEL,
                 "--body",
-                &format!("{body}\n\n{ISSUE_KEY_PREFIX}{loop_name}{ISSUE_KEY_SUFFIX}"),
+                &format!("{body}\n\n{}", feedback_loop.issue_key()),
             ],
         )
         .map(|_| ()),

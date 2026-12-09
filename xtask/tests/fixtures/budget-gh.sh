@@ -21,15 +21,19 @@ issue_snapshot() {
     [[ "$has_slurp" == yes && "$has_no_cache" == yes ]] || return 1
     case "$endpoint" in
       'repos/{owner}/{repo}/issues?labels=budget&state=open&per_page=100')
-        if [[ -f issue && "${LABEL_FILTER_LAG:-no}" != yes ]]; then
-          printf '%s\n' '[[{"title":"Feedback budget: CI gate","number":681,"pull_request":{}},{"title":"Feedback budget: CI gate","number":682,"body":"<!-- codeint-feedback-budget:hook -->"}],[{"title":"CI gate is approaching its budget","number":683,"pull_request":null,"body":"<!-- codeint-feedback-budget:ci-gate -->"}]]'
+        if [[ -f labelled-issues.json ]]; then
+          cat labelled-issues.json
+        elif [[ -f issue && "${LABEL_FILTER_LAG:-no}" != yes ]]; then
+          printf '%s\n' '[[{"title":"Feedback budget: CI gate","number":681,"pull_request":{}},{"title":"Feedback budget: CI gate","number":682,"labels":[{"name":"budget"}],"body":"<!-- codeint-feedback-budget:hook -->"}],[{"title":"CI gate is approaching its budget","number":683,"pull_request":null,"labels":[{"name":"budget"}],"body":"<!-- codeint-feedback-budget:ci-gate -->"}]]'
         else
           printf '%s\n' '[[]]'
         fi
         ;;
       'repos/{owner}/{repo}/issues?state=open&per_page=100')
-        if [[ -f issue ]]; then
-          printf '%s\n' '[[{"title":"Feedback budget: CI gate","number":681,"pull_request":{}},{"title":"CI gate is approaching its budget","number":683,"pull_request":null,"body":"<!-- codeint-feedback-budget:ci-gate -->"}]]'
+        if [[ -f open-issues.json ]]; then
+          cat open-issues.json
+        elif [[ -f issue ]]; then
+          printf '%s\n' '[[{"title":"Feedback budget: CI gate","number":681,"pull_request":{}},{"title":"CI gate is approaching its budget","number":683,"pull_request":null,"labels":[{"name":"budget"}],"body":"<!-- codeint-feedback-budget:ci-gate -->"}]]'
         else
           printf '%s\n' '[[]]'
         fi
@@ -69,10 +73,15 @@ case "$1 $2" in
   "issue create")
     if [[ "${SERIALIZED:-yes}" == yes ]]; then
       [[ "$3" == --title && "$4" == 'Feedback budget: CI gate' ]]
+      [[ "$5" == --label && "$6" == budget ]]
       [[ "$8" == *'<!-- codeint-feedback-budget:ci-gate -->' ]]
     fi
     printf 'create\n' >> actions
     touch issue
+    ;;
+  "issue edit")
+    [[ $# -eq 5 && "$4" == --add-label && "$5" == budget ]]
+    printf 'edit %s --add-label %s\n' "$3" "$5" >> actions
     ;;
   "issue comment")
     printf 'comment %s\n' "$3" >> actions

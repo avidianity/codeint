@@ -214,6 +214,59 @@ fn report_reuses_an_open_issue_when_the_budget_label_filter_lags() {
     assert_eq!(actions, "comment 683\n");
 }
 
+#[cfg(unix)]
+fn budget_report_actions(labelled_issues: &str, open_issues: &str) -> String {
+    let repository = Repository::new();
+    install_fake_budget_gh(&repository);
+    repository.write("labelled-issues.json", labelled_issues);
+    repository.write("open-issues.json", open_issues);
+
+    let output = run_budget_report(&repository, &[]);
+    assert_passes(&output);
+
+    fs::read_to_string(repository.path.join("actions")).expect("read issue changes")
+}
+
+#[cfg(unix)]
+#[test]
+fn report_does_not_hijack_unlabelled_open_issue_with_matching_title() {
+    let actions = budget_report_actions(
+        "[[]]",
+        r#"[[{"title":"Feedback budget: CI gate","number":701,"labels":[],"body":"CI gate is slow on local runs."}]]"#,
+    );
+    assert_eq!(actions, "create\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn report_does_not_hijack_unlabelled_bug_quoting_budget_marker_in_code_fence() {
+    let actions = budget_report_actions(
+        "[[]]",
+        r#"[[{"title":"Bug: budget dedupe quotes marker","number":702,"labels":[],"body":"Seen in logs:\n\n```html\n<!-- codeint-feedback-budget:ci-gate -->\n```\n"},{"title":"Feedback budget: CI gate","number":703,"labels":[],"body":"Quoted:\n\n```html\n<!-- codeint-feedback-budget:ci-gate -->\n```\n"}]]"#,
+    );
+    assert_eq!(actions, "create\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn report_reuses_lagged_budget_labelled_issue_with_omitted_pull_request() {
+    let actions = budget_report_actions(
+        "[[]]",
+        r#"[[{"title":"Feedback budget: CI gate","number":704,"pull_request":{},"labels":[{"name":"budget"}],"body":"<!-- codeint-feedback-budget:ci-gate -->"},{"title":"Renamed CI gate budget","number":705,"labels":[{"name":"budget"}],"body":"Details\n\n<!-- codeint-feedback-budget:ci-gate -->"}]]"#,
+    );
+    assert_eq!(actions, "comment 705\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn report_adds_budget_label_when_reusing_in_flight_unlabelled_budget_issue() {
+    let actions = budget_report_actions(
+        "[[]]",
+        r#"[[{"title":"Feedback budget: CI gate","number":706,"labels":[],"body":"The CI gate loop took 527 seconds.\n\n<!-- codeint-feedback-budget:ci-gate -->\n"}]]"#,
+    );
+    assert_eq!(actions, "edit 706 --add-label budget\ncomment 706\n");
+}
+
 #[test]
 fn feedback_budget_exports_only_near_budget_measurements() {
     let repository = Repository::new();

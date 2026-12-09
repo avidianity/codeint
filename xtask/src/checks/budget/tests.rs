@@ -1,5 +1,6 @@
 use super::{
-    Verdict, ci_gate_seconds, gating_run_ids, gating_run_ids_excluding, median_of_odd_runs,
+    ExistingIssue, FeedbackLoop, Verdict, ci_gate_seconds, find_fallback_budget_issue,
+    find_labelled_budget_issue, gating_run_ids, gating_run_ids_excluding, median_of_odd_runs,
     parse_timestamp, pull_request_head_sha, verdict,
 };
 
@@ -305,5 +306,141 @@ fn pull_request_only_rust_jobs_share_a_main_branch_cache_key() {
     assert!(
         ci.contains("rust-cache-key: \"ubuntu-rust-xtask\""),
         "repository job in ci.yml should warm ubuntu-rust-xtask on main"
+    );
+}
+
+#[test]
+fn labelled_budget_match_uses_key_then_title_and_handles_omitted_or_null_pull_request() {
+    let omitted_pr = vec![
+        serde_json::json!({"number": 10, "title": "Feedback budget: CI gate", "pull_request": {}, "body": "<!-- codeint-feedback-budget:ci-gate -->"}),
+        serde_json::json!({"number": 11, "title": "Feedback budget: CI gate", "body": "<!-- codeint-feedback-budget:hook -->"}),
+        serde_json::json!({"number": 12, "title": "Renamed CI gate warning", "body": "Notes\n\n<!-- codeint-feedback-budget:ci-gate -->"}),
+    ];
+    assert_eq!(
+        find_labelled_budget_issue(&omitted_pr, FeedbackLoop::CiGate),
+        Ok(Some(ExistingIssue {
+            number: 12,
+            needs_budget_label: false,
+        }))
+    );
+
+    let legacy_title_with_null_pr = vec![serde_json::json!({
+        "number": 13,
+        "title": "Feedback budget: CI gate",
+        "pull_request": null,
+        "body": "Legacy issue before markers."
+    })];
+    assert_eq!(
+        find_labelled_budget_issue(&legacy_title_with_null_pr, FeedbackLoop::CiGate),
+        Ok(Some(ExistingIssue {
+            number: 13,
+            needs_budget_label: false,
+        }))
+    );
+}
+
+#[test]
+fn fallback_match_rejects_unlabelled_title_and_quoted_marker_bugs() {
+    let unrelated = vec![
+        serde_json::json!({
+            "number": 20,
+            "title": "Feedback budget: CI gate",
+            "labels": [],
+            "body": "CI gate feels slow locally."
+        }),
+        serde_json::json!({
+            "number": 21,
+            "title": "Bug: dedupe marker leaked",
+            "labels": [{"name": "bug"}],
+            "body": "Repro:\n```html\n<!-- codeint-feedback-budget:ci-gate -->\n```"
+        }),
+        serde_json::json!({
+            "number": 22,
+            "title": "Feedback budget: CI gate",
+            "labels": [],
+            "body": "Quoted:\n```html\n<!-- codeint-feedback-budget:ci-gate -->\n```"
+        }),
+        serde_json::json!({
+            "number": 23,
+            "title": "Renamed unlabelled issue",
+            "labels": [],
+            "body": "Notes\n\n<!-- codeint-feedback-budget:ci-gate -->"
+        }),
+        serde_json::json!({
+            "number": 24,
+            "title": "Feedback budget: CI gate",
+            "labels": [],
+            "body": "Wrong loop\n\n<!-- codeint-feedback-budget:hook -->"
+        }),
+    ];
+    assert_eq!(
+        find_fallback_budget_issue(&unrelated, FeedbackLoop::CiGate),
+        Ok(None)
+    );
+}
+
+#[test]
+fn fallback_match_reuses_lagged_labelled_issue_without_re_labelling() {
+    let with_omitted_pr = vec![
+        serde_json::json!({
+            "number": 30,
+            "title": "Feedback budget: CI gate",
+            "labels": [],
+            "body": "The CI gate loop took 500s.\n\n<!-- codeint-feedback-budget:ci-gate -->"
+        }),
+        serde_json::json!({
+            "number": 31,
+            "title": "Renamed budget warning",
+            "labels": [{"name": "budget"}],
+            "body": "Notes\n\n<!-- codeint-feedback-budget:ci-gate -->"
+        }),
+    ];
+    assert_eq!(
+        find_fallback_budget_issue(&with_omitted_pr, FeedbackLoop::CiGate),
+        Ok(Some(ExistingIssue {
+            number: 31,
+            needs_budget_label: false,
+        }))
+    );
+
+    let legacy_with_null_pr = vec![serde_json::json!({
+        "number": 32,
+        "title": "Feedback budget: CI gate",
+        "pull_request": null,
+        "labels": [{"name": "budget"}],
+        "body": "Older budget issue without marker."
+    })];
+    assert_eq!(
+        find_fallback_budget_issue(&legacy_with_null_pr, FeedbackLoop::CiGate),
+        Ok(Some(ExistingIssue {
+            number: 32,
+            needs_budget_label: false,
+        }))
+    );
+}
+
+#[test]
+fn fallback_match_flags_in_flight_unlabelled_issue_for_budget_label() {
+    let issues = vec![
+        serde_json::json!({
+            "number": 40,
+            "title": "Feedback budget: CI gate",
+            "pull_request": {},
+            "labels": [],
+            "body": "PR\n\n<!-- codeint-feedback-budget:ci-gate -->"
+        }),
+        serde_json::json!({
+            "number": 41,
+            "title": "Feedback budget: CI gate",
+            "labels": [],
+            "body": "The CI gate loop took 527 seconds.\r\n\r\n  <!-- codeint-feedback-budget:ci-gate -->  \r\n\r\n"
+        }),
+    ];
+    assert_eq!(
+        find_fallback_budget_issue(&issues, FeedbackLoop::CiGate),
+        Ok(Some(ExistingIssue {
+            number: 41,
+            needs_budget_label: true,
+        }))
     );
 }
