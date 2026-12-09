@@ -18,6 +18,7 @@ pub(crate) struct CSharpToken {
     pub(crate) kind: CSharpKind,
     pub(crate) line: u32,
     pub(crate) end_line: u32,
+    pub(crate) preproc_scope: u64,
     pub(crate) text: String,
 }
 
@@ -52,7 +53,11 @@ impl CSharpToken {
 }
 
 pub(crate) fn find_matching_delim_cs(tokens: &[CSharpToken], open_idx: usize) -> Option<usize> {
-    let open = tokens.get(open_idx)?.text.as_str();
+    let open_tok = tokens.get(open_idx)?;
+    if open_tok.kind != CSharpKind::Punct {
+        return None;
+    }
+    let open = open_tok.text.as_str();
     let (is_bracket, inc, dec) = match open {
         "(" => (false, "(", ")"),
         "{" => (false, "{", "}"),
@@ -61,6 +66,9 @@ pub(crate) fn find_matching_delim_cs(tokens: &[CSharpToken], open_idx: usize) ->
     };
     let mut depth = 0usize;
     for (idx, token) in tokens.iter().enumerate().skip(open_idx) {
+        if token.kind != CSharpKind::Punct {
+            continue;
+        }
         let text = token.text.as_str();
         if text == inc || (is_bracket && text == "?[") {
             depth += 1;
@@ -101,6 +109,7 @@ pub(crate) fn scan(text: &str) -> Result<ScannedCSharp, LowerError> {
 }
 
 struct PreprocFrame {
+    id: u32,
     branch_taken: bool,
     in_else: bool,
 }
@@ -127,6 +136,7 @@ struct LexState<'a> {
     delims: Vec<(u8, u32)>,
     interp_depth: usize,
     preproc: Vec<PreprocFrame>,
+    next_preproc_id: u32,
     out: ScannedCSharp,
 }
 
@@ -140,12 +150,29 @@ impl<'a> LexState<'a> {
             delims: Vec::new(),
             interp_depth: 0,
             preproc: Vec::new(),
+            next_preproc_id: 1,
             out: ScannedCSharp {
                 tokens: Vec::new(),
                 code_lines: BTreeSet::new(),
                 header_comments: String::new(),
             },
         }
+    }
+
+    fn alloc_preproc_id(&mut self) -> u32 {
+        let id = self.next_preproc_id;
+        self.next_preproc_id = self.next_preproc_id.wrapping_add(1);
+        id
+    }
+
+    fn current_preproc_scope(&self) -> u64 {
+        let mut hash = 0u64;
+        for frame in &self.preproc {
+            hash = hash
+                .wrapping_mul(0x1000_0000_01b3)
+                .wrapping_add(u64::from(frame.id));
+        }
+        hash
     }
 
     fn remaining(&self) -> &'a str {
@@ -210,7 +237,9 @@ impl<'a> LexState<'a> {
         match directive {
             "if" => {
                 let active = is_directive_condition_active(cond);
+                let id = self.alloc_preproc_id();
                 self.preproc.push(PreprocFrame {
+                    id,
                     branch_taken: active,
                     in_else: false,
                 });
@@ -219,9 +248,11 @@ impl<'a> LexState<'a> {
                 }
             }
             "elif" => {
+                let id = self.alloc_preproc_id();
                 if let Some(frame) = self.preproc.last_mut()
                     && !frame.in_else
                 {
+                    frame.id = id;
                     if frame.branch_taken {
                         self.skip_inactive_preproc();
                     } else if is_directive_condition_active(cond) {
@@ -232,9 +263,11 @@ impl<'a> LexState<'a> {
                 }
             }
             "else" => {
+                let id = self.alloc_preproc_id();
                 if let Some(frame) = self.preproc.last_mut()
                     && !frame.in_else
                 {
+                    frame.id = id;
                     frame.in_else = true;
                     if frame.branch_taken {
                         self.skip_inactive_preproc();
@@ -287,20 +320,24 @@ impl<'a> LexState<'a> {
                 }
             }
             "elif" if *nested == 0 => {
+                let id = self.alloc_preproc_id();
                 if let Some(frame) = self.preproc.last_mut()
                     && !frame.branch_taken
                     && !frame.in_else
                     && is_directive_condition_active(cond)
                 {
+                    frame.id = id;
                     frame.branch_taken = true;
                     return true;
                 }
                 false
             }
             "else" if *nested == 0 => {
+                let id = self.alloc_preproc_id();
                 if let Some(frame) = self.preproc.last_mut()
                     && !frame.in_else
                 {
+                    frame.id = id;
                     frame.in_else = true;
                     if !frame.branch_taken {
                         frame.branch_taken = true;
@@ -403,6 +440,7 @@ impl<'a> LexState<'a> {
         let open_line = self.line;
         let mut seg_start = self.pos;
         let mut seg_start_line = self.line;
+        let mut continuation = false;
         self.pos += if interpolated { 2 } else { 1 };
         while self.pos < self.src.len() {
             let byte = self.src.as_bytes()[self.pos];
@@ -418,17 +456,18 @@ impl<'a> LexState<'a> {
                     if !interpolated {
                         self.consume_utf8_suffix();
                     }
-                    self.emit_multiline(CSharpKind::StringLit, seg_start, seg_start_line);
+                    self.emit_string_segment(seg_start, seg_start_line, continuation);
                     return Ok(());
                 }
                 b'{' if interpolated => {
                     if self.src.as_bytes().get(self.pos + 1) == Some(&b'{') {
                         self.pos += 2;
                     } else {
-                        self.emit_multiline(CSharpKind::StringLit, seg_start, seg_start_line);
+                        self.emit_string_segment(seg_start, seg_start_line, continuation);
                         self.scan_interpolation_hole(1, open_line, false)?;
                         seg_start = self.pos;
                         seg_start_line = self.line;
+                        continuation = true;
                     }
                 }
                 b'}' if interpolated && self.src.as_bytes().get(self.pos + 1) == Some(&b'}') => {
@@ -450,6 +489,7 @@ impl<'a> LexState<'a> {
         let open_line = self.line;
         let mut seg_start = self.pos;
         let mut seg_start_line = self.line;
+        let mut continuation = false;
         self.pos += prefix_len;
         while self.pos < self.src.len() {
             let byte = self.src.as_bytes()[self.pos];
@@ -462,7 +502,7 @@ impl<'a> LexState<'a> {
                         if !interpolated {
                             self.consume_utf8_suffix();
                         }
-                        self.emit_multiline(CSharpKind::StringLit, seg_start, seg_start_line);
+                        self.emit_string_segment(seg_start, seg_start_line, continuation);
                         return Ok(());
                     }
                 }
@@ -470,10 +510,11 @@ impl<'a> LexState<'a> {
                     if self.src.as_bytes().get(self.pos + 1) == Some(&b'{') {
                         self.pos += 2;
                     } else {
-                        self.emit_multiline(CSharpKind::StringLit, seg_start, seg_start_line);
+                        self.emit_string_segment(seg_start, seg_start_line, continuation);
                         self.scan_interpolation_hole(1, open_line, true)?;
                         seg_start = self.pos;
                         seg_start_line = self.line;
+                        continuation = true;
                     }
                 }
                 b'}' if interpolated && self.src.as_bytes().get(self.pos + 1) == Some(&b'}') => {
@@ -499,6 +540,7 @@ impl<'a> LexState<'a> {
         let open_line = self.line;
         let mut seg_start = self.pos;
         let mut seg_start_line = self.line;
+        let mut continuation = false;
         self.pos += dollar_count + quote_count;
         while self.pos < self.src.len() {
             let byte = self.src.as_bytes()[self.pos];
@@ -510,7 +552,7 @@ impl<'a> LexState<'a> {
                         if dollar_count == 0 {
                             self.consume_utf8_suffix();
                         }
-                        self.emit_multiline(CSharpKind::StringLit, seg_start, seg_start_line);
+                        self.emit_string_segment(seg_start, seg_start_line, continuation);
                         return Ok(());
                     }
                     self.pos += run;
@@ -521,10 +563,11 @@ impl<'a> LexState<'a> {
                         self.pos += run;
                     } else {
                         self.pos += run - dollar_count;
-                        self.emit_multiline(CSharpKind::StringLit, seg_start, seg_start_line);
+                        self.emit_string_segment(seg_start, seg_start_line, continuation);
                         self.scan_interpolation_hole(dollar_count, open_line, true)?;
                         seg_start = self.pos;
                         seg_start_line = self.line;
+                        continuation = true;
                     }
                 }
                 b'\n' => {
@@ -813,24 +856,34 @@ impl<'a> LexState<'a> {
     fn emit(&mut self, kind: CSharpKind, text: &str, line: u32) {
         self.out.code_lines.insert(line);
         self.line_start = false;
+        let preproc_scope = self.current_preproc_scope();
         self.out.tokens.push(CSharpToken {
             kind,
             line,
             end_line: line,
+            preproc_scope,
             text: text.to_owned(),
         });
     }
 
-    fn emit_multiline(&mut self, kind: CSharpKind, start: usize, start_line: u32) {
+    fn emit_string_segment(&mut self, start: usize, start_line: u32, continuation: bool) {
         for ln in start_line..=self.line {
             self.out.code_lines.insert(ln);
         }
         self.line_start = false;
+        let preproc_scope = self.current_preproc_scope();
+        let raw = &self.src[start..self.pos];
+        let text = if continuation {
+            format!("\"{raw}")
+        } else {
+            raw.to_owned()
+        };
         self.out.tokens.push(CSharpToken {
-            kind,
+            kind: CSharpKind::StringLit,
             line: start_line,
             end_line: self.line,
-            text: self.src[start..self.pos].to_owned(),
+            preproc_scope,
+            text,
         });
     }
 }
