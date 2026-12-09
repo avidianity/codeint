@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod entry_points;
+mod frameworks;
 mod functions;
 mod imports;
 mod lexer;
@@ -67,6 +68,6 @@ codeint_model::impl_builtin_language_plugin!(
         resolution::resolve_imports,
         entry_points::discover,
     ),
-    frameworks(none),
+    frameworks(frameworks),
     hazards(none),
 );

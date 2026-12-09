@@ -3,7 +3,7 @@ use codeint_model::path_file_name;
 use codeint_model::scan::normalize_relative_path;
 
 use super::xml::{XmlElement, parse_xml};
-use super::{ends_with_ascii_ignore_case, parent_dir};
+use super::{ends_with_ascii_ignore_case, parent_dir, starts_with_ascii_ignore_case};
 
 const TEST_FRAMEWORK_PACKAGES: [&str; 8] = [
     "Microsoft.NET.Test.Sdk",
@@ -77,6 +77,12 @@ pub(crate) enum PackageOp {
     Remove(String),
 }
 
+#[derive(Clone, Debug)]
+pub(crate) enum FrameworkRefOp {
+    Include(String),
+    Remove(String),
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct MsbuildFragment {
     pub(crate) dir: String,
@@ -88,6 +94,7 @@ pub(crate) struct MsbuildFragment {
     pub(crate) is_test_project: Option<bool>,
     pub(crate) project_references: Vec<String>,
     pub(crate) package_ops: Vec<PackageOp>,
+    pub(crate) framework_reference_ops: Vec<FrameworkRefOp>,
 }
 
 #[derive(Clone, Debug)]
@@ -101,6 +108,7 @@ pub(crate) struct CsprojProject {
     pub(crate) is_test_project: bool,
     pub(crate) project_references: Vec<String>,
     pub(crate) package_references: Vec<PackageRef>,
+    pub(crate) framework_references: Vec<String>,
 }
 
 pub(crate) fn parse_project_xml(
@@ -177,6 +185,7 @@ pub(crate) fn build_csproj_project(
     let mut explicit_is_test: Option<bool> = None;
     let mut project_references = Vec::new();
     let mut package_references: Vec<PackageRef> = Vec::new();
+    let mut framework_references: Vec<String> = Vec::new();
 
     for layer in inherited_props
         .iter()
@@ -215,6 +224,7 @@ pub(crate) fn build_csproj_project(
             }
         }
         apply_package_ops(&layer.package_ops, &mut package_references);
+        apply_framework_ref_ops(&layer.framework_reference_ops, &mut framework_references);
     }
 
     let project_name = csproj_stem(manifest_path);
@@ -248,6 +258,7 @@ pub(crate) fn build_csproj_project(
         is_test_project,
         project_references,
         package_references,
+        framework_references,
     }
 }
 
@@ -376,6 +387,8 @@ fn collect_items(group: &XmlElement, dir: &str, out: &mut MsbuildFragment) {
             }
         } else if local.eq_ignore_ascii_case("PackageReference") {
             collect_package_reference(item, &mut out.package_ops);
+        } else if local.eq_ignore_ascii_case("FrameworkReference") {
+            collect_framework_reference(item, &mut out.framework_reference_ops);
         }
     }
 }
@@ -407,6 +420,37 @@ fn collect_package_reference(item: &XmlElement, out: &mut Vec<PackageOp>) {
     if let Some(raw) = item.attr("Remove") {
         for name in split_msbuild_list(raw) {
             out.push(PackageOp::Remove(name.to_owned()));
+        }
+    }
+}
+
+fn collect_framework_reference(item: &XmlElement, out: &mut Vec<FrameworkRefOp>) {
+    if let Some(raw) = item.attr("Include") {
+        for name in split_msbuild_list(raw) {
+            out.push(FrameworkRefOp::Include(name.to_owned()));
+        }
+    }
+    if let Some(raw) = item.attr("Remove") {
+        for name in split_msbuild_list(raw) {
+            out.push(FrameworkRefOp::Remove(name.to_owned()));
+        }
+    }
+}
+
+fn apply_framework_ref_ops(ops: &[FrameworkRefOp], target: &mut Vec<String>) {
+    for op in ops {
+        match op {
+            FrameworkRefOp::Include(name) => {
+                if !target
+                    .iter()
+                    .any(|existing| existing.eq_ignore_ascii_case(name))
+                {
+                    target.push(name.clone());
+                }
+            }
+            FrameworkRefOp::Remove(name) => {
+                target.retain(|existing| !existing.eq_ignore_ascii_case(name));
+            }
         }
     }
 }
@@ -499,11 +543,4 @@ fn split_msbuild_list(raw: &str) -> impl Iterator<Item = &str> {
     raw.split(';')
         .map(str::trim)
         .filter(|part| !part.is_empty())
-}
-
-fn starts_with_ascii_ignore_case(value: &str, prefix: &str) -> bool {
-    value
-        .as_bytes()
-        .get(..prefix.len())
-        .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
 }

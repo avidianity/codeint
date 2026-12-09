@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use codeint_model::frameworks::strip_package_root;
 use codeint_model::language::{DeclaredDep, DepKind, DependencyManifestOwner, WorkspaceError};
 use codeint_model::{Manifest, ManifestAnalysis, RepoPath, path_file_name};
 
@@ -183,6 +184,52 @@ pub(crate) fn parse_workspace(manifests: &[Manifest]) -> WorkspaceManifests {
     }
 }
 
+pub(crate) fn parse_package_projects(
+    package_root: &str,
+    manifests: &[Manifest],
+) -> Vec<CsprojProject> {
+    let mut local_build_props = Vec::new();
+    let mut raw_csprojs = Vec::new();
+
+    for manifest in manifests {
+        if has_ignored_folder(&manifest.path) {
+            continue;
+        }
+        let Some(rel) = strip_package_root(package_root, &manifest.path) else {
+            continue;
+        };
+        if rel.contains('/') {
+            continue;
+        }
+        match classify_manifest(&manifest.path) {
+            Some(ManifestKind::Csproj) => {
+                if let Ok(fragment) =
+                    csproj::parse_project_xml(&manifest.path, &manifest.text, ".csproj")
+                {
+                    raw_csprojs.push((manifest.path.as_str(), fragment));
+                }
+            }
+            Some(ManifestKind::BuildProps) => {
+                if let Ok(fragment) = csproj::parse_project_xml(
+                    &manifest.path,
+                    &manifest.text,
+                    "Directory.Build.props",
+                ) {
+                    local_build_props.push(fragment);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    raw_csprojs.sort_by(|left, right| left.0.cmp(right.0));
+    let prop_refs: Vec<&csproj::MsbuildFragment> = local_build_props.iter().collect();
+    raw_csprojs
+        .iter()
+        .map(|(path, fragment)| csproj::build_csproj_project(path, fragment, &prop_refs))
+        .collect()
+}
+
 pub(crate) fn owning_project_index(path: &str, projects: &[CsprojProject]) -> Option<usize> {
     projects
         .iter()
@@ -203,6 +250,13 @@ pub(crate) fn path_in_dir(path: &str, dir: &str) -> bool {
 
 pub(crate) fn parent_dir(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(dir, _)| dir)
+}
+
+pub(crate) fn starts_with_ascii_ignore_case(value: &str, prefix: &str) -> bool {
+    value
+        .as_bytes()
+        .get(..prefix.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
 }
 
 pub(crate) fn ends_with_ascii_ignore_case(value: &str, suffix: &str) -> bool {
