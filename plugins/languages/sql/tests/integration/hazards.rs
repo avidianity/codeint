@@ -1126,3 +1126,66 @@ fn mssql_compound_blocks_dml_predicates_joins_and_secrets() {
         &[],
     );
 }
+
+#[test]
+fn mssql_corpus_regressions_drop_if_exists_and_sqlcmd_shell_escape() {
+    let expected_spans = [(1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 7)];
+    let drop_path = RepoPath::new("mssql/drop_if_exists.sql").expect("valid path");
+    let drop_if_exists = Sql::with_dialect(SqlDialect::Mssql)
+        .lower_with_details(
+            &drop_path,
+            concat!(
+                "DROP TABLE IF EXISTS [dbo].[Orders];\n",
+                "DROP TABLE IF EXISTS dbo.OldAudit\n",
+                "SELECT [Id] FROM [dbo].[Items] WHERE [Id] = 1\n",
+                "ALTER TABLE [dbo].[Items] DROP COLUMN IF EXISTS [LegacyNote]\n",
+                "DROP TABLE dbo.Stale\n",
+                "IF EXISTS (SELECT 1 FROM [dbo].[Items])\n",
+                "    SELECT [Id] FROM [dbo].[Items] WHERE [Id] = 2\n",
+            ),
+        )
+        .expect("lower mssql drop-if-exists");
+    assert!(
+        drop_if_exists.rejected_statements.is_empty(),
+        "unexpected rejected statements: {:?}",
+        drop_if_exists.rejected_statements
+    );
+    assert_eq!(
+        drop_if_exists.file_model.functions.len(),
+        expected_spans.len()
+    );
+    for (func, (start, end)) in drop_if_exists
+        .file_model
+        .functions
+        .iter()
+        .zip(expected_spans)
+    {
+        assert_eq!((func.line, func.end_line), (start, end));
+    }
+    let drop_lines: Vec<u32> = drop_if_exists
+        .file_model
+        .hazard_lines
+        .iter()
+        .filter(|h| h.rule == "drop")
+        .map(|h| h.line)
+        .collect();
+    assert_eq!(drop_lines, [1, 2, 5]);
+
+    let shell_path = RepoPath::new("mssql/sqlcmd_shell.sql").expect("valid path");
+    let sqlcmd_shell = Sql::with_dialect(SqlDialect::Mssql)
+        .lower_with_details(&shell_path, ":setvar db AppDb\n:!! echo build\nSELECT 1\n")
+        .expect("lower mssql sqlcmd shell escape");
+    assert!(
+        sqlcmd_shell.rejected_statements.is_empty(),
+        "unexpected rejected statements: {:?}",
+        sqlcmd_shell.rejected_statements
+    );
+    assert_eq!(
+        (
+            sqlcmd_shell.file_model.source_lines,
+            sqlcmd_shell.file_model.functions.len(),
+            sqlcmd_shell.file_model.functions[0].line,
+        ),
+        (3, 1, 3)
+    );
+}

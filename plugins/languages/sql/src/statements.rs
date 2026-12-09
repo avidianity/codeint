@@ -946,7 +946,7 @@ impl ComplexityScorer {
     }
 }
 
-fn is_ddl_if_guard(code: &[&TokenWithSpan], idx: usize) -> bool {
+pub(super) fn is_ddl_if_guard(code: &[&TokenWithSpan], idx: usize) -> bool {
     let next_exists = code
         .get(idx + 1)
         .is_some_and(|t| is_unquoted_kw(t, "EXISTS"))

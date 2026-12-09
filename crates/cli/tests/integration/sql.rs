@@ -379,6 +379,7 @@ fn sql_dialects_errors_and_init_behavior() {
             && unknown_stderr.contains("mysql")
             && unknown_stderr.contains("sqlite")
             && unknown_stderr.contains("duckdb")
+            && unknown_stderr.contains("mssql")
             && !unknown_stderr.contains("generic"),
         "stderr: {unknown_stderr}"
     );
@@ -440,6 +441,10 @@ fn sql_dialects_errors_and_init_behavior() {
         fs::read_to_string(with_sql.path().join("codeint.jsonc")).expect("read codeint.jsonc");
     assert!(
         sql_config.contains("dialects.sql") && sql_config.contains("\"plugin\": \"sql\""),
+        "config: {sql_config}"
+    );
+    assert!(
+        sql_config.contains("dialects.sql (postgresql, mysql, sqlite, duckdb, mssql)"),
         "config: {sql_config}"
     );
     assert!(

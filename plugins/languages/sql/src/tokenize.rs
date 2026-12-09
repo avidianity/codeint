@@ -464,10 +464,13 @@ fn is_mssql_go_line(line: &str) -> bool {
 }
 
 fn is_sqlcmd_directive_line(line: &str) -> bool {
-    line.trim_start()
-        .strip_prefix(':')
-        .and_then(|rest| rest.chars().next())
-        .is_some_and(|ch| ch.is_ascii_alphabetic())
+    line.trim_start().strip_prefix(':').is_some_and(|rest| {
+        rest.starts_with("!!")
+            || rest
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_ascii_alphabetic())
+    })
 }
 
 fn append_segment(

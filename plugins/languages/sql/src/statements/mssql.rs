@@ -1,6 +1,6 @@
 use sqlparser::tokenizer::{Token, TokenWithSpan};
 
-use super::{find_matching_rparen, is_unquoted_kw, unquoted_word};
+use super::{find_matching_rparen, is_ddl_if_guard, is_unquoted_kw, unquoted_word};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum MssqlBlock {
@@ -493,9 +493,10 @@ fn is_mssql_stmt_starter(code: &[&TokenWithSpan], ci: usize, upper: &str) -> boo
     match upper {
         "SELECT" | "INSERT" | "UPDATE" | "DELETE" | "MERGE" | "CREATE" | "ALTER" | "DROP"
         | "TRUNCATE" | "GRANT" | "REVOKE" | "DENY" | "SET" | "DECLARE" | "USE" | "PRINT"
-        | "EXEC" | "EXECUTE" | "IF" | "WHILE" | "BEGIN" | "COMMIT" | "ROLLBACK" | "RETURN"
-        | "THROW" | "RAISERROR" | "WAITFOR" | "BREAK" | "CONTINUE" | "GOTO" | "OPEN" | "CLOSE"
+        | "EXEC" | "EXECUTE" | "WHILE" | "BEGIN" | "COMMIT" | "ROLLBACK" | "RETURN" | "THROW"
+        | "RAISERROR" | "WAITFOR" | "BREAK" | "CONTINUE" | "GOTO" | "OPEN" | "CLOSE"
         | "DEALLOCATE" | "FETCH" | "DBCC" | "BACKUP" | "RESTORE" | "CHECKPOINT" => true,
+        "IF" => !is_ddl_if_guard(code, ci),
         "WITH" => is_cte_with_start(code, ci),
         "SAVE" => is_next_kw(code, ci, "TRAN") || is_next_kw(code, ci, "TRANSACTION"),
         "BULK" => is_next_kw(code, ci, "INSERT"),

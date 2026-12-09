@@ -28,7 +28,7 @@ let scope = plugin.analyze_scope("", Some("postgresql"), artifacts)?;
 - Passing `None` to `lower` uses the `Sql` instance's default Dialect (`SqlDialect::Generic` for `Sql::new()`).
 - Passing an unknown Dialect name returns `LowerError::UnsupportedFile` from `lower` and `LanguagePluginError::Call` from `analyze_scope`.
 - `lower` returns `LowerError::UnsupportedFile` for non-`.sql` paths and `LowerError::Unparsable` for templated SQL containing `{{`, `{%`, `%}`, `<%`, or `%>` outside comments and string literals (including T-SQL nested block comments and `[bracket]` identifiers in `mssql`).
-- `src/tokenize.rs` handles dialect-specific pre-lexing: MySQL `DELIMITER` directives, PostgreSQL `\` and DuckDB `.` CLI commands, and MSSQL standalone `GO` / `GO <count>` batch delimiters plus `:` `sqlcmd` directives.
+- `src/tokenize.rs` handles dialect-specific pre-lexing: MySQL `DELIMITER` directives, PostgreSQL `\` and DuckDB `.` CLI commands, and MSSQL standalone `GO` / `GO <count>` batch delimiters plus `:` (including `:!!`) `sqlcmd` directives.
 - `src/statements.rs` and `src/statements/mssql.rs` split top-level statements (including semicolon-optional T-SQL statements and coherent `IF`/`WHILE`/`TRY`/`CATCH` blocks and stored routines in `mssql`) and map each statement to one `Function` entry with decision points and cognitive complexity.
 - `src/parser.rs` parses each statement individually with `sqlparser` and skips statements over 12,000 non-whitespace tokens; unparsed statements record a `rejected-statement` `FileDiagnostic` instead of failing the file.
 

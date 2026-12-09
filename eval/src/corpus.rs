@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use codeint_plugin_host::built_in_language_names;
+use codeint_plugin_host::{built_in_language_names, built_in_language_plugin};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{EvaluationError, io_error};
@@ -35,6 +35,8 @@ pub struct CorpusEntry {
     pub commit: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub panel: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dialect: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -67,6 +69,7 @@ pub fn load_corpus(path: &Path) -> Result<Corpus, EvaluationError> {
             entry.name.as_str(),
             entry.language.as_str(),
             entry.panel.as_deref(),
+            entry.dialect.as_deref(),
         )) {
             return Err(manifest_error(
                 path,
@@ -90,7 +93,10 @@ fn manifest_error(path: &Path, message: String) -> EvaluationError {
 impl CorpusEntry {
     pub fn label(&self) -> String {
         let scope = self.panel.as_deref().unwrap_or(self.language.as_str());
-        format!("{} ({scope})", self.name)
+        match &self.dialect {
+            Some(dialect) => format!("{} ({scope}:{dialect})", self.name),
+            None => format!("{} ({scope})", self.name),
+        }
     }
 }
 
@@ -137,6 +143,17 @@ fn validate_entry(entry: &CorpusEntry) -> Result<(), String> {
             "repository {} must pin commit to 40 lowercase hexadecimal digits",
             entry.name
         ));
+    }
+    if let Some(dialect) = &entry.dialect {
+        let known = built_in_language_plugin(&entry.language)
+            .map(|named| named.plugin.known_dialects())
+            .unwrap_or_default();
+        if !known.iter().any(|candidate| candidate == dialect) {
+            return Err(format!(
+                "repository {} names dialect {dialect} for {}, which supports {:?}",
+                entry.name, entry.language, known
+            ));
+        }
     }
     Ok(())
 }

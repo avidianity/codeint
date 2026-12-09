@@ -1309,7 +1309,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `file_size.max_source_lines` | integer from 1 to 1000000 | The File size limit: the most source lines one Production file may hold before its further lines count toward File size; unset by default |
 | `entry_points` | list of strings | Globs of repository-relative paths treated as additional Production entry points for Orphan files detection, including overriding the Orphan files exclusion (not `dev_in_production_dependencies`) for matching Tooling files; empty by default |
 | `coverage_reports` | list of strings | Paths relative to the repository root of LCOV or Cobertura XML Coverage reports used to measure Test gap; empty by default; see [Test gap](#test-gap) |
-| `dialects` | object | Per-language Dialect mappings keyed by Language plugin name (such as `dialects.sql`), where each entry lists a `dialect` accepted by that plugin's `known-dialects` export (for `sql`: `postgresql`, `mysql`, `sqlite`, or `duckdb`; unconfigured SQL files use generic SQL) and `include` globs of repository-relative folders or files; empty by default; see [SQL](#sql) |
+| `dialects` | object | Per-language Dialect mappings keyed by Language plugin name (such as `dialects.sql`), where each entry lists a `dialect` accepted by that plugin's `known-dialects` export (for `sql`: `postgresql`, `mysql`, `sqlite`, `duckdb`, or `mssql`; unconfigured SQL files use generic SQL) and `include` globs of repository-relative folders or files; empty by default; see [SQL](#sql) |
 | `hazards` | object | Hazards Metric settings; see [Hazards](#hazards) |
 | `hazards.disabled_rules` | list of strings | Names of Hazard line rules turned off across the repository; empty by default |
 | `framework_profiles` | boolean, list of strings, or object | Global Framework profile selection (`false` to disable all, `true` for auto-detection, a list of profile names or `{"only": [...]}` to allow-list, or `{"exclude": [...]}` to exclude named profiles); auto-detected by default; see [Framework profiles](#framework-profiles) |
@@ -1392,7 +1392,7 @@ Source sets settle in strict priority order from lowest to highest:
 - `python` puts a file in `test` when any folder in its path is named `test` or `tests`, when its name starts with `test_`, ends with `_test.py`, or is `conftest.py`, and puts files ending in `_pb2.py` or `_pb2_grpc.py` into `generated`.
 - `go` puts a file in `test` when its name ends in `_test.go` or when any folder in its path is named `testdata`, puts a file in `generated` when a line comment before any code matches `// Code generated ... DO NOT EDIT.`, and puts files under `vendor/` in `vendored`.
   `go` evaluates no build conditions, so platform-specific files are measured like any other file.
-- `sql` puts a file in `generated` when its first 20 lines contain a database dump header (`-- PostgreSQL database dump`, `-- Dumped by pg_dump`, `-- MySQL dump` followed by a space, `-- MariaDB database dump`, or `-- MariaDB dump` followed by a space) or `-- Code generated` with `DO NOT EDIT.` (case-insensitive), when any line starts with a migration tool marker (`--> statement-breakpoint`, `-- atlas:txmode`, or `-- atlas:nolint`), or when its path lies under `prisma/migrations/` or `drizzle/`; puts a file in `test` when any folder in its path is named `test`, `tests`, `fixtures`, or `testdata`, or when its file name ends with `.test.sql` or starts with `test_` (and ends with `.sql`); and puts every other `.sql` file (including hand-written migrations) in `production`.
+- `sql` puts a file in `generated` when its first 20 lines contain a database dump header (`-- PostgreSQL database dump`, `-- Dumped by pg_dump`, `-- MySQL dump` followed by a space, `-- MariaDB database dump`, or `-- MariaDB dump` followed by a space), an SSMS `Script Date:` comment header, or `-- Code generated` with `DO NOT EDIT.` (case-insensitive), when any line carries a migration tool marker (`--> statement-breakpoint`, `-- atlas:txmode`, or `-- atlas:nolint`) or an EF Core `__EFMigrationsHistory` script header (`OBJECT_ID`, `CREATE TABLE`, or `IF NOT EXISTS`), or when its path lies under `prisma/migrations/` or `drizzle/`; puts a file in `test` when any folder in its path is named `test`, `tests`, `fixtures`, or `testdata`, or when its file name ends with `.test.sql` or starts with `test_` (and ends with `.sql`); and puts every other `.sql` file (including hand-written migrations) in `production`.
 - `shell` puts a file in `test` when any folder in its path is named `test`, `tests`, or `spec`, or when its name starts with `test_` or ends with `_test` or `.test` before the `.sh`, `.bash`, or `.zsh` extension; puts Autotools helper scripts such as `ltmain.sh` and `configure.sh`, and files whose header comment contains a generated-file marker (such as `Code generated`, `DO NOT EDIT`, `do not modify by hand`, or `this file is generated`), in `generated`; and puts files under `vendor/` or `third_party/` in `vendored`.
 - Core rules put files under `vendor/` or `third_party/` into `vendored`, and files with generated-file markers (such as `@generated` or `GENERATED CODE`) into `generated`.
 
@@ -1577,7 +1577,7 @@ Go Verbosity applies five Flagged line rules (never flagging idiomatic `if err !
 See the [Go Reference ranges](./guide/go.md#reference-ranges) for the calibrated values and [calibration provenance](./evaluation.md#reference-range-panels) for the measured binary for each Metric.
 See [docs/guide/go.md](./guide/go.md) for the full Go guide.
 
-For SQL (`sql`), codeint reads every `.sql` file in two layers with `sqlparser` ([ADR 0018](./adr/0018-sql-through-sqlparser-in-two-layers.md)), supports generic SQL by default plus `postgresql`, `mysql` (covering MariaDB), `sqlite`, and `duckdb` Dialects, defines 2 Flagged line rules and 32 Hazard line rules (27 statement rules and 5 schema-backed rules), builds schemas automatically from repository SQL files, and leaves import Metrics absent because SQL has no imports.
+For SQL (`sql`), codeint reads every `.sql` file in two layers with `sqlparser` ([ADR 0018](./adr/0018-sql-through-sqlparser-in-two-layers.md)), supports generic SQL by default plus `postgresql`, `mysql` (covering MariaDB), `sqlite`, `duckdb`, and `mssql` (Microsoft SQL Server / T-SQL) Dialects, defines 2 Flagged line rules and 32 Hazard line rules (27 statement rules and 5 schema-backed rules), builds schemas automatically from repository SQL files, and leaves import Metrics absent because SQL has no imports.
 Calibrated SQL Reference ranges come from a stratified panel of 77 current public SQL repositories ([ADR 0035](./adr/0035-stratified-100-repository-reference-panels.md), source `codeint stratified panel of 77 SQL repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618`): Erosion `0.0% to 91.8%`, Cognitive complexity `0.0% to 90.2%`, Duplication `0.0% to 90.9%`, and Verbosity `0.0% to 0.0%` (Import cycles is absent because SQL has no imports).
 See [SQL](#sql) below and [docs/guide/sql.md](./guide/sql.md) for details.
 
@@ -1988,16 +1988,20 @@ See [docs/guide/sql.md](./guide/sql.md) for a walkthrough and monorepo examples.
 
 - **Statements and names**: each top-level statement is one function spanning its first and last line.
   A `CREATE` statement for a `TABLE`, `VIEW`, `INDEX`, `FUNCTION`, `PROCEDURE`, `TRIGGER`, `TYPE`, or `MACRO` takes the object's name, keeping schema prefixes; other statements have no name.
-- **Decision points and Cognitive complexity**: each `WHEN` arm of a `CASE`, each `AND` and `OR` in a condition (excluding `BETWEEN ... AND`, transaction `AND CHAIN`, and `CREATE OR REPLACE`), each `JOIN` (including `STRAIGHT_JOIN`), each subquery (`(SELECT ...)` or `(WITH ...)`), and each set operation (`UNION`, `INTERSECT`, or `EXCEPT`, excluding wildcard `EXCEPT`) adds `1`; window functions and `GROUP BY` add `0`.
-  Inside a stored routine (function, procedure, or trigger, including PostgreSQL dollar-quoted SQL/PLpgSQL bodies, MySQL `DELIMITER`-delimited routines, and SQLite triggers), each `IF`, `ELSIF`/`ELSEIF`, loop (`WHILE`, `FOR`, `REPEAT`, `LOOP`), and error handler (`EXCEPTION`, `HANDLER`) adds `1` and deepens block nesting.
+  Under `mssql`, `ALTER` and `CREATE OR ALTER` object definitions and the `PROC` shorthand take the object's name as well.
+- **Decision points and Cognitive complexity**: each `WHEN` arm of a `CASE`, each `AND` and `OR` in a condition (excluding `BETWEEN ... AND`, transaction `AND CHAIN`, `CREATE OR REPLACE`, and `CREATE OR ALTER`), each `JOIN` (including `STRAIGHT_JOIN`), each subquery (`(SELECT ...)` or `(WITH ...)`), and each set operation (`UNION`, `INTERSECT`, or `EXCEPT`, excluding wildcard `EXCEPT`) adds `1`; window functions and `GROUP BY` add `0`.
+  Inside a stored routine (function, procedure, or trigger, including PostgreSQL dollar-quoted SQL/PLpgSQL bodies, MySQL `DELIMITER`-delimited routines, SQLite triggers, and `mssql` `PROC`/`PROCEDURE`/`FUNCTION`/`TRIGGER` definitions and top-level `IF`/`WHILE`/`BEGIN ... END`/`BEGIN TRY ... BEGIN CATCH` blocks), each `IF`, `ELSIF`/`ELSEIF`, loop (`WHILE`, `FOR`, `REPEAT`, `LOOP`), and error handler (`EXCEPTION`, `HANDLER`, `CATCH`) adds `1` and deepens block nesting.
   Cognitive complexity uses subquery depth plus routine block depth.
-- **Dialects (`dialects.sql`)**: map repository-relative folder or file globs to `postgresql`, `mysql` (covers MariaDB), `sqlite`, or `duckdb`.
-  Files covered by no entry use generic SQL; ClickHouse, SQL Server, Oracle, BigQuery, and Snowflake stay generic SQL.
+- **Dialects (`dialects.sql`)**: map repository-relative folder or file globs to `postgresql`, `mysql` (covers MariaDB), `sqlite`, `duckdb`, or `mssql` (Microsoft SQL Server / T-SQL).
+  Files covered by no entry use generic SQL; ClickHouse, Oracle, BigQuery, and Snowflake stay generic SQL.
   An unknown Dialect name, an empty `include` list, or one file matched by entries with different Dialects stops the run with exit code 2.
-  PostgreSQL `psql` backslash commands and DuckDB CLI dot-commands count as source lines and are not parsed as statements.
-- **Templated SQL and file diagnostics**: files containing `{{`, `{%`, `%}`, `<%`, or `%>` outside SQL strings and comments are skipped under `skipped` with reason `cannot parse: templated SQL`.
+  PostgreSQL `psql` backslash commands, DuckDB CLI dot-commands, and `mssql` `sqlcmd` colon directives (lines starting with `:` followed by a letter or `!!`) count as source lines and are not parsed as statements.
+  Under `mssql`, standalone `GO` and `GO <count>` lines separate batches, and top-level statements split even without trailing semicolons.
+- **Templated SQL and file diagnostics**: files containing `{{`, `{%`, `%}`, `<%`, or `%>` outside SQL strings and comments (including T-SQL nested block comments and `[bracket]` identifiers under `mssql`) are skipped under `skipped` with reason `cannot parse: templated SQL`.
   A single statement that the parser rejects still counts in every token-layer Metric, receives no Flagged line or Hazard line rules, and is listed under `file_diagnostics` with `path`, `line`, `kind` (`rejected-statement`), and `message`.
 - **SQL Schema (`scope_summaries`)**: built automatically in repository-relative path order from `CREATE TABLE` (excluding `CREATE TEMP` / `CREATE TEMPORARY TABLE`), `CREATE INDEX`, `ALTER TABLE`, `DROP TABLE`, and `DROP INDEX` across Production, Test, and Generated SQL (never Vendored, and skipping rollback down-migration files named `down.sql` or ending in `.down.sql`), scoped per Workspace package and Dialect (plus root per Dialect; generic SQL is its own Dialect).
+  Quoted PostgreSQL identifiers preserve case; unquoted PostgreSQL identifiers and all identifiers (including bracketed `[...]` names) in `mysql`, `sqlite`, `duckdb`, `mssql`, and generic SQL fold to ASCII lowercase.
+  Under `mssql`, `dbo` is the default schema: `[dbo].[Orders]`, `dbo.Orders`, and unqualified `Orders` resolve to the same `dbo.orders` entry, non-`dbo` schemas stay separate, and unqualified lookups prefer `dbo` before a unique non-`dbo` match.
   Reports list each scope's table count under `scope_summaries`.
   The 5 schema-backed Hazard line rules stay silent when a table is unknown or an unqualified column is ambiguous.
 - **Flagged line rules (Verbosity)**:
@@ -2034,7 +2038,7 @@ All 32 built-in SQL Hazard line rules (27 statement rules and 5 schema-backed ru
 | `drop` | statement | `DROP` statement for any object |
 | `grant-or-revoke` | statement | `GRANT` or `REVOKE` statement |
 | `always-true-condition` | statement | A tautological filter condition such as `OR 1 = 1`, `TRUE`, or `NOT FALSE` (excluding `LEFT [OUTER] JOIN ... ON TRUE` and `INSERT ... SELECT ... WHERE TRUE ON CONFLICT`) |
-| `sql-built-at-run-time` | statement | Dynamic SQL execution such as `EXECUTE IMMEDIATE`, `EXECUTE '...'`, or `sp_executesql` |
+| `sql-built-at-run-time` | statement | Dynamic SQL execution such as `EXECUTE IMMEDIATE`, `EXEC`/`EXECUTE` with a string or variable expression (`EXEC(@sql)`, `EXECUTE '...'`), or `sp_executesql` |
 | `plain-text-secret` | statement | A non-empty string literal in a password/secret clause, or written to a column whose name contains `password`, `passwd`, `pwd`, `secret`, `token`, `api_key`, `apikey`, `private_key`, or `access_key` |
 | `filter-on-unindexed-column` | schema | A filter condition on a known table's column not covered by its primary key, index prefix, or a leading indexed column in the same `AND` chain |
 | `order-by-unindexed-column` | schema | An `ORDER BY` on a known table's column not covered by its primary key or composite index prefix (excluding aggregates and `CASE` in grouped queries) |
@@ -2053,6 +2057,10 @@ All 32 built-in SQL Hazard line rules (27 statement rules and 5 schema-backed ru
       {
         "dialect": "duckdb",
         "include": ["analytics"]
+      },
+      {
+        "dialect": "mssql",
+        "include": ["db/sqlserver"]
       }
     ]
   }

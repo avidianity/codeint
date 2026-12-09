@@ -361,3 +361,34 @@ fn init_emits_no_boundary_zones_for_flat_or_single_matching_folder_repository() 
         &["\"boundaries\""],
     );
 }
+
+#[test]
+fn init_on_sql_repository_lists_mssql_in_dialects_sql_starter_hint_across_commented_formats() {
+    let expected_hint = "dialects.sql (postgresql, mysql, sqlite, duckdb, mssql)";
+
+    let jsonc_repo = Repository::new();
+    jsonc_repo.add(
+        "db/schema.sql",
+        "CREATE TABLE [dbo].[Orders] ([Id] INT PRIMARY KEY)\n",
+    );
+    assert_exit_code(&codeint(&jsonc_repo.root(), &["init"]), 0);
+    let jsonc = jsonc_repo.configuration();
+    assert!(jsonc.contains(expected_hint), "{jsonc}");
+    assert!(
+        jsonc.contains("// \"dialects\": { \"sql\": [] }"),
+        "{jsonc}"
+    );
+    assert_exit_code(&codeint(&jsonc_repo.root(), &["check"]), 0);
+
+    for (format, file_name) in [("toml", "codeint.toml"), ("yaml", "codeint.yaml")] {
+        let repo = Repository::new();
+        repo.add(
+            "db/schema.sql",
+            "CREATE TABLE [dbo].[Orders] ([Id] INT PRIMARY KEY)\n",
+        );
+        assert_exit_code(&codeint(&repo.root(), &["init", "--format", format]), 0);
+        let text = fs::read_to_string(repo.root().join(file_name)).expect("read starter config");
+        assert!(text.contains(expected_hint), "{format}: {text}");
+        assert_exit_code(&codeint(&repo.root(), &["check"]), 0);
+    }
+}
