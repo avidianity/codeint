@@ -17,7 +17,9 @@ use sqlparser::ast::{
 };
 use sqlparser::tokenizer::TokenWithSpan;
 
-use crate::ast_loc::{function_arg_expr, push_expr_children_rev};
+use crate::ast_loc::{
+    MssqlCompoundPart, collect_mssql_compound_parts, function_arg_expr, push_expr_children_rev,
+};
 use crate::{ParsedSqlStatement, SqlDialect};
 
 pub const SQL_HAZARD_RULES: &[&str] = &[
@@ -65,7 +67,7 @@ pub(crate) fn collect_statement_hazards(
             tokens: &stmt.tokens,
             stmt_start_line: stmt.start_line,
             stmt_end_line: stmt.end_line,
-            _dialect: dialect,
+            dialect,
             hits: &mut hits,
         };
         let mut walker = StatementWalker::new(&mut ctx);
@@ -88,7 +90,7 @@ struct HazardCtx<'a> {
     tokens: &'a [TokenWithSpan],
     stmt_start_line: u32,
     stmt_end_line: u32,
-    _dialect: SqlDialect,
+    dialect: SqlDialect,
     hits: &'a mut BTreeSet<(u32, &'static str)>,
 }
 
@@ -173,7 +175,20 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
                 MacroDefinition::Expr(e) => self.visit_expr(e),
                 MacroDefinition::Table(q) => self.visit_query(q),
             },
+            _ if self.ctx.dialect == SqlDialect::Mssql => self.visit_mssql_compound(stmt),
             _ => {}
+        }
+    }
+
+    fn visit_mssql_compound(&mut self, stmt: &Statement) {
+        for part in collect_mssql_compound_parts(stmt) {
+            let mut child = StatementWalker::new(self.ctx);
+            match part {
+                MssqlCompoundPart::Condition(expr) => child.visit_expr(expr),
+                MssqlCompoundPart::Statement(inner) => child.visit_statement(inner),
+                MssqlCompoundPart::ReturnSelect(select) => child.visit_select(select),
+            }
+            child.finish();
         }
     }
 
@@ -200,16 +215,17 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
     }
 
     fn visit_update(&mut self, update: &Update) {
+        let dialect = self.ctx.dialect;
         let mut scope = BTreeSet::new();
         self.visit_table_with_joins(&update.table);
-        subqueries::collect_twj_bindings(&update.table, &mut scope);
+        subqueries::collect_twj_bindings(&update.table, dialect, &mut scope);
         if let Some(from_kind) = &update.from {
             let from_tables = match from_kind {
                 UpdateTableFromKind::BeforeSet(t) | UpdateTableFromKind::AfterSet(t) => t,
             };
             for twj in from_tables {
                 self.visit_table_with_joins(twj);
-                subqueries::collect_twj_bindings(twj, &mut scope);
+                subqueries::collect_twj_bindings(twj, dialect, &mut scope);
             }
         }
         self.outer_scopes.push(scope);
@@ -224,18 +240,19 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
     }
 
     fn visit_delete(&mut self, delete: &Delete) {
+        let dialect = self.ctx.dialect;
         let mut scope = BTreeSet::new();
         let from_tables = match &delete.from {
             FromTable::WithFromKeyword(t) | FromTable::WithoutKeyword(t) => t,
         };
         for twj in from_tables {
             self.visit_table_with_joins(twj);
-            subqueries::collect_twj_bindings(twj, &mut scope);
+            subqueries::collect_twj_bindings(twj, dialect, &mut scope);
         }
         if let Some(using) = &delete.using {
             for twj in using {
                 self.visit_table_with_joins(twj);
-                subqueries::collect_twj_bindings(twj, &mut scope);
+                subqueries::collect_twj_bindings(twj, dialect, &mut scope);
             }
         }
         self.outer_scopes.push(scope);
@@ -288,10 +305,11 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
         let Some(with) = &query.with else {
             return false;
         };
+        let dialect = self.ctx.dialect;
         let mut scope = BTreeSet::new();
         if with.recursive {
             for cte in &with.cte_tables {
-                scope.insert(expr_util::normalize_ident(&cte.alias.name));
+                scope.insert(expr_util::normalize_ident(&cte.alias.name, dialect));
             }
         }
         self.cte_scopes.push(scope);
@@ -304,7 +322,7 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
         for cte in &with.cte_tables {
             self.visit_query(&cte.query);
             if let Some(top) = self.cte_scopes.last_mut() {
-                top.insert(expr_util::normalize_ident(&cte.alias.name));
+                top.insert(expr_util::normalize_ident(&cte.alias.name, dialect));
             }
         }
         self.in_exists_direct = prev_exists;
@@ -384,7 +402,7 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
             self.visit_twj_with_lateral_scope(twj, &mut from_scope);
         }
 
-        let local_bindings = subqueries::collect_select_bindings(select);
+        let local_bindings = subqueries::collect_select_bindings(select, self.ctx.dialect);
         self.outer_scopes.push(local_bindings);
         self.visit_select_clauses(select, allow_where_true);
         self.outer_scopes.pop();
@@ -396,11 +414,12 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
         twj: &TableWithJoins,
         sibling_scope: &mut BTreeSet<String>,
     ) {
+        let dialect = self.ctx.dialect;
         self.visit_table_factor_with_siblings(&twj.relation, sibling_scope);
-        subqueries::collect_factor_bindings(&twj.relation, sibling_scope);
+        subqueries::collect_factor_bindings(&twj.relation, dialect, sibling_scope);
         for join in &twj.joins {
             self.visit_table_factor_with_siblings(&join.relation, sibling_scope);
-            subqueries::collect_factor_bindings(&join.relation, sibling_scope);
+            subqueries::collect_factor_bindings(&join.relation, dialect, sibling_scope);
             self.visit_join_operator(&join.join_operator);
         }
     }
@@ -410,7 +429,12 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
         factor: &TableFactor,
         sibling_scope: &mut BTreeSet<String>,
     ) {
-        joins::record_table_factor_read(factor, &self.cte_scopes, &mut self.table_reads);
+        joins::record_table_factor_read(
+            factor,
+            self.ctx.dialect,
+            &self.cte_scopes,
+            &mut self.table_reads,
+        );
         match factor {
             TableFactor::Derived {
                 lateral, subquery, ..

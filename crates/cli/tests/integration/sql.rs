@@ -867,3 +867,116 @@ fn mssql_dialect_runs_check_end_to_end_with_batches_routines_and_scope_summary()
     let (_, stderr) = run_codeint_text(unknown_repo.path(), &["check"], 2);
     assert!(stderr.contains("mssql"), "stderr: {stderr}");
 }
+
+#[test]
+fn mssql_hazards_dbo_cross_file_schema_and_generated_source_sets_end_to_end() {
+    let config = dialects_config(&[("mssql", &["mssql/**"])], &[]);
+    let repo = init_git_repo(&[
+        ("codeint.json", config.as_str()),
+        (
+            "mssql/migrations/001_init.sql",
+            concat!(
+                "CREATE TABLE [dbo].[Customers] (\n",
+                "    [Id] INT PRIMARY KEY,\n",
+                "    [Email] [nvarchar](255) NOT NULL\n",
+                ")\n",
+                "GO\n",
+                "CREATE TABLE [dbo].[Orders] (\n",
+                "    [Id] INT PRIMARY KEY,\n",
+                "    [CustomerId] INT NOT NULL,\n",
+                "    [Status] NVARCHAR(32) NOT NULL,\n",
+                "    [Notes] NVARCHAR(200)\n",
+                ")\n",
+            ),
+        ),
+        (
+            "mssql/migrations/002_index.sql",
+            concat!(
+                "CREATE INDEX [IX_Orders_Status] ON orders ([status])\n",
+                "ALTER TABLE DBO.orders ADD [Code] NVARCHAR(16)\n",
+            ),
+        ),
+        (
+            "mssql/exports/ssms_dump.sql",
+            concat!(
+                "USE [AppDb]\n",
+                "GO\n",
+                "/****** Object:  Table [dbo].[Audit]    Script Date: 2026-01-15 10:00:00 ******/\n",
+                "CREATE TABLE [dbo].[Audit] ([Id] INT PRIMARY KEY)\n",
+            ),
+        ),
+        (
+            "mssql/migrations/ef_idempotent.sql",
+            concat!(
+                "IF OBJECT_ID(N'[__EFMigrationsHistory]') IS NULL\n",
+                "BEGIN\n",
+                "    CREATE TABLE [__EFMigrationsHistory] ([MigrationId] nvarchar(150) NOT NULL);\n",
+                "END;\n",
+                "GO\n",
+            ),
+        ),
+        (
+            "mssql/queries.sql",
+            concat!(
+                "SELECT TOP 10 [Id] FROM orders\n",
+                "SELECT [Id] FROM [dbo].[Orders] ORDER BY [Id] OFFSET 2000 ROWS FETCH NEXT 10 ROWS ONLY\n",
+                "SELECT TOP 5 [Id] FROM orders ORDER BY NEWID()\n",
+                "EXEC sp_executesql @sql\n",
+                "SELECT [MissingCol] FROM orders WHERE [Id] = 1\n",
+                "SELECT [Id] FROM dbo.orders WHERE [Status] = 42\n",
+                "SELECT [Id] FROM orders WHERE [Notes] = N'urgent'\n",
+                "SELECT [Id] FROM [dbo].[Orders] WHERE [Id] = 1 ORDER BY [Notes]\n",
+                "SELECT [c].[Id], [o].[Id] FROM customers AS [c] JOIN [dbo].[Orders] AS [o] ON [o].[CustomerId] = [c].[Id]\n",
+                "SELECT [Id], [Code] FROM orders WHERE [Status] = N'open' AND [Id] = @OrderId\n",
+            ),
+        ),
+    ]);
+
+    let report = check_json(repo.path());
+    assert_eq!(report["source_sets"]["production"]["files"], 3, "{report}");
+    assert_eq!(report["source_sets"]["generated"]["files"], 2, "{report}");
+
+    let query_hits: Vec<(u64, &str)> = prod_hazard_findings(&report)
+        .iter()
+        .filter(|f| f["path"] == "mssql/queries.sql")
+        .map(|f| {
+            (
+                f["line"].as_u64().expect("line"),
+                f["rule"].as_str().expect("rule"),
+            )
+        })
+        .collect();
+
+    for expected in [
+        (2, "large-offset"),
+        (3, "order-by-random"),
+        (4, "sql-built-at-run-time"),
+        (5, "unknown-column"),
+        (6, "text-compared-to-number"),
+        (7, "filter-on-unindexed-column"),
+        (8, "order-by-unindexed-column"),
+        (9, "join-on-unindexed-column"),
+    ] {
+        assert!(
+            query_hits.contains(&expected),
+            "expected {expected:?} in query_hits: {query_hits:?}"
+        );
+    }
+
+    assert!(
+        !query_hits
+            .iter()
+            .any(|&(line, rule)| line == 1 && rule == "select-without-filter-or-limit"),
+        "SELECT TOP 10 must not trigger select-without-filter-or-limit: {query_hits:?}"
+    );
+    assert!(
+        !query_hits
+            .iter()
+            .any(|&(line, rule)| line == 2 && rule == "select-without-filter-or-limit"),
+        "OFFSET ... FETCH NEXT must not trigger select-without-filter-or-limit: {query_hits:?}"
+    );
+    assert!(
+        !query_hits.iter().any(|&(line, _)| line == 10),
+        "valid indexed dbo query with @OrderId must stay clean: {query_hits:?}"
+    );
+}

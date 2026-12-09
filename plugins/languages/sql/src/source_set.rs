@@ -23,7 +23,9 @@ const TEST_FOLDER_NAMES: &[&str] = &["test", "tests", "fixtures", "testdata"];
 pub(crate) fn classify(path: &RepoPath, source: &str) -> SourceSet {
     if has_dump_header(source)
         || has_generated_header(source)
+        || has_ssms_script_date_header(source)
         || has_migration_marker(source)
+        || has_ef_migrations_header(source)
         || is_generated_migration_folder(path)
     {
         return SourceSet::Generated;
@@ -42,6 +44,246 @@ fn has_dump_header(source: &str) -> bool {
             .iter()
             .any(|prefix| trimmed.starts_with(prefix))
     })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HeaderScanState {
+    Normal,
+    SingleQuote,
+    DoubleQuote,
+    Bracket,
+    BlockComment(usize),
+}
+
+fn has_ssms_script_date_header(source: &str) -> bool {
+    let text = source.strip_prefix('\u{feff}').unwrap_or(source);
+    let mut state = HeaderScanState::Normal;
+    for line in text.lines().take(DUMP_HEADER_LINES) {
+        if line_has_comment_script_date(line, &mut state) {
+            return true;
+        }
+    }
+    false
+}
+
+fn line_has_comment_script_date(line: &str, state: &mut HeaderScanState) -> bool {
+    let bytes = line.as_bytes();
+    let mut pos = 0usize;
+    while pos < bytes.len() {
+        match *state {
+            HeaderScanState::Normal => {
+                if bytes[pos] == b'-' && bytes.get(pos + 1) == Some(&b'-') {
+                    return contains_ascii_ignore_case(&line[pos + 2..], "script date:");
+                }
+                if bytes[pos] == b'/' && bytes.get(pos + 1) == Some(&b'*') {
+                    *state = HeaderScanState::BlockComment(1);
+                    pos += 2;
+                    continue;
+                }
+                match bytes[pos] {
+                    b'\'' => *state = HeaderScanState::SingleQuote,
+                    b'"' => *state = HeaderScanState::DoubleQuote,
+                    b'[' => *state = HeaderScanState::Bracket,
+                    _ => {}
+                }
+                pos += 1;
+            }
+            HeaderScanState::SingleQuote => {
+                pos = step_header_quote(bytes, pos, b'\'', state);
+            }
+            HeaderScanState::DoubleQuote => {
+                pos = step_header_quote(bytes, pos, b'"', state);
+            }
+            HeaderScanState::Bracket => {
+                pos = step_header_quote(bytes, pos, b']', state);
+            }
+            HeaderScanState::BlockComment(depth) => {
+                let start = pos;
+                let (next_pos, next_state) = scan_block_comment_segment(bytes, pos, depth);
+                let comment_end = if next_state == HeaderScanState::Normal {
+                    next_pos.saturating_sub(2)
+                } else {
+                    next_pos
+                };
+                if contains_ascii_ignore_case(&line[start..comment_end], "script date:") {
+                    return true;
+                }
+                *state = next_state;
+                pos = next_pos;
+            }
+        }
+    }
+    false
+}
+
+fn step_header_quote(bytes: &[u8], pos: usize, quote: u8, state: &mut HeaderScanState) -> usize {
+    if bytes[pos] == quote {
+        if bytes.get(pos + 1) == Some(&quote) {
+            return pos + 2;
+        }
+        *state = HeaderScanState::Normal;
+    }
+    pos + 1
+}
+
+fn scan_block_comment_segment(
+    bytes: &[u8],
+    mut pos: usize,
+    mut depth: usize,
+) -> (usize, HeaderScanState) {
+    while pos < bytes.len() {
+        if bytes[pos] == b'/' && bytes.get(pos + 1) == Some(&b'*') {
+            depth += 1;
+            pos += 2;
+        } else if bytes[pos] == b'*' && bytes.get(pos + 1) == Some(&b'/') {
+            pos += 2;
+            if depth <= 1 {
+                return (pos, HeaderScanState::Normal);
+            }
+            depth -= 1;
+        } else {
+            pos += 1;
+        }
+    }
+    (bytes.len(), HeaderScanState::BlockComment(depth))
+}
+
+fn has_ef_migrations_header(source: &str) -> bool {
+    let text = source.strip_prefix('\u{feff}').unwrap_or(source);
+    let mut state = HeaderScanState::Normal;
+    let mut saw_if_not_exists = false;
+    for line in text.lines() {
+        let code = extract_non_comment_segment(line, &mut state);
+        let trimmed = code.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if line_has_ef_object_id_check(trimmed) || line_has_ef_create_table(trimmed) {
+            return true;
+        }
+        if contains_ascii_ignore_case(trimmed, "if not exists") {
+            saw_if_not_exists = true;
+        }
+        if saw_if_not_exists && contains_ascii_ignore_case(trimmed, "[__efmigrationshistory]") {
+            return true;
+        }
+        if trimmed.contains(';')
+            || trimmed.eq_ignore_ascii_case("go")
+            || trimmed.eq_ignore_ascii_case("begin")
+        {
+            saw_if_not_exists = false;
+        }
+    }
+    false
+}
+
+fn line_has_ef_object_id_check(line: &str) -> bool {
+    contains_ascii_ignore_case(line, "__efmigrationshistory") && has_object_id_call(line)
+}
+
+fn has_object_id_call(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    let mut offset = 0usize;
+    while let Some(pos) = lower[offset..].find("object_id") {
+        let start = offset + pos;
+        let boundary_ok = start == 0 || !is_ident_byte(lower.as_bytes()[start - 1]);
+        let after = start + "object_id".len();
+        if boundary_ok && lower[after..].trim_start().starts_with('(') {
+            return true;
+        }
+        offset = after;
+    }
+    false
+}
+
+fn line_has_ef_create_table(line: &str) -> bool {
+    contains_ascii_ignore_case(line, "create table")
+        && contains_ascii_ignore_case(line, "[__efmigrationshistory]")
+}
+
+fn extract_non_comment_segment(line: &str, state: &mut HeaderScanState) -> String {
+    let bytes = line.as_bytes();
+    let mut out = String::with_capacity(line.len());
+    let mut pos = 0usize;
+    while pos < bytes.len() {
+        match *state {
+            HeaderScanState::Normal => {
+                let start = pos;
+                let mut hit_line_comment = false;
+                while pos < bytes.len() {
+                    if bytes[pos] == b'-' && bytes.get(pos + 1) == Some(&b'-') {
+                        hit_line_comment = true;
+                        break;
+                    }
+                    if bytes[pos] == b'/' && bytes.get(pos + 1) == Some(&b'*') {
+                        *state = HeaderScanState::BlockComment(1);
+                        break;
+                    }
+                    match bytes[pos] {
+                        b'\'' => {
+                            *state = HeaderScanState::SingleQuote;
+                            pos += 1;
+                            break;
+                        }
+                        b'"' => {
+                            *state = HeaderScanState::DoubleQuote;
+                            pos += 1;
+                            break;
+                        }
+                        b'[' => {
+                            *state = HeaderScanState::Bracket;
+                            pos += 1;
+                            break;
+                        }
+                        _ => pos += 1,
+                    }
+                }
+                out.push_str(&line[start..pos]);
+                if hit_line_comment {
+                    break;
+                }
+                if matches!(*state, HeaderScanState::BlockComment(_)) {
+                    pos += 2;
+                }
+            }
+            HeaderScanState::SingleQuote => {
+                let next = scan_header_quote_to_end(bytes, pos, b'\'', state);
+                out.push_str(&line[pos..next]);
+                pos = next;
+            }
+            HeaderScanState::DoubleQuote => {
+                let next = scan_header_quote_to_end(bytes, pos, b'"', state);
+                out.push_str(&line[pos..next]);
+                pos = next;
+            }
+            HeaderScanState::Bracket => {
+                let next = scan_header_quote_to_end(bytes, pos, b']', state);
+                out.push_str(&line[pos..next]);
+                pos = next;
+            }
+            HeaderScanState::BlockComment(depth) => {
+                let (next_pos, next_state) = scan_block_comment_segment(bytes, pos, depth);
+                *state = next_state;
+                pos = next_pos;
+            }
+        }
+    }
+    out
+}
+
+fn scan_header_quote_to_end(
+    bytes: &[u8],
+    mut pos: usize,
+    quote: u8,
+    state: &mut HeaderScanState,
+) -> usize {
+    while pos < bytes.len() {
+        pos = step_header_quote(bytes, pos, quote, state);
+        if *state == HeaderScanState::Normal {
+            return pos;
+        }
+    }
+    bytes.len()
 }
 
 fn has_generated_header(source: &str) -> bool {

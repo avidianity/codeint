@@ -573,3 +573,142 @@ fn postgresql_quoted_identifiers_preserve_case_while_other_dialects_fold() {
         &[],
     );
 }
+
+#[test]
+fn mssql_dbo_default_schema_and_bracket_case_folding_across_all_five_schema_rules() {
+    let m1 = parse(
+        SqlDialect::Mssql,
+        r#"
+        CREATE TABLE [dbo].[Customers] (
+            [Id] INT PRIMARY KEY,
+            [Email] [nvarchar](255) NOT NULL
+        )
+        CREATE TABLE [dbo].[Orders] (
+            [Id] INT PRIMARY KEY,
+            [CustomerId] INT NOT NULL,
+            [Status] NVARCHAR(32) NOT NULL,
+            [Notes] NCHAR(64),
+            [Amount] MONEY NOT NULL,
+            [IsActive] BIT NOT NULL,
+            [CreatedAt] DATETIME2(7) NOT NULL
+        )
+        CREATE TABLE UnqualifiedAudit (
+            [AuditId] INT PRIMARY KEY,
+            [Label] NTEXT NOT NULL
+        )
+        "#,
+    );
+    let m2 = parse(
+        SqlDialect::Mssql,
+        r#"
+        ALTER TABLE orders ADD [LegacyTag] NVARCHAR(50)
+        CREATE INDEX [IX_Orders_Status] ON orders ([status])
+        CREATE INDEX [IX_Audit_Label] ON [DBO].[UNQUALIFIEDAUDIT] ([label])
+        "#,
+    );
+    let schema = SqlSchema::build_for_dialect(SqlDialect::Mssql, [m1.as_slice(), m2.as_slice()]);
+
+    let query = parse(
+        SqlDialect::Mssql,
+        "\
+SELECT [Id], [MissingCol] FROM orders WHERE [ID] = @OrderId
+SELECT [id] FROM DBO.orders WHERE [STATUS] = 42
+SELECT [id] FROM [dbo].[Orders] WHERE [notes] = N'urgent'
+SELECT [id] FROM orders WHERE [Id] = 1 ORDER BY [Notes]
+SELECT [c].[Id], [o].[Id]
+FROM customers AS [c]
+JOIN [dbo].[Orders] AS [o]
+  ON [o].[customerid] = [c].[id]
+SELECT [AuditId] FROM [dbo].[UnqualifiedAudit] WHERE [label] = 7
+SELECT [dbo].[Orders].[MissingQualified] FROM orders WHERE [dbo].[Orders].[Id] = 1
+UPDATE [o] SET [o].[GhostField] = N'x' FROM [dbo].[Orders] AS [o] WHERE [o].[Id] = 1
+",
+    );
+
+    let actual = collect_schema_hazards(&query, &schema, SqlDialect::Mssql);
+    let expected: Vec<HazardLine> = [
+        (1, "unknown-column"),
+        (2, "text-compared-to-number"),
+        (3, "filter-on-unindexed-column"),
+        (4, "order-by-unindexed-column"),
+        (8, "filter-on-unindexed-column"),
+        (8, "join-on-unindexed-column"),
+        (9, "text-compared-to-number"),
+        (10, "unknown-column"),
+        (11, "unknown-column"),
+    ]
+    .into_iter()
+    .map(|(line, rule)| HazardLine {
+        line,
+        rule: rule.to_owned(),
+    })
+    .collect();
+    assert_eq!(actual, expected);
+
+    let clean = parse(
+        SqlDialect::Mssql,
+        "\
+SELECT [o].[Id], [o].[LegacyTag], @@ROWCOUNT AS [Cnt]
+FROM [dbo].[Orders] AS [o]
+WHERE [o].[Status] = N'open'
+  AND [o].[Amount] = 100
+  AND [o].[IsActive] = 1
+  AND [o].[CreatedAt] > DATEADD(day, -7, GETDATE())
+  AND [o].[Id] = @OrderId
+SELECT [c].[Id], [latest].[Id]
+FROM [dbo].[Customers] AS [c]
+CROSS APPLY (
+    SELECT TOP 1 [o].[Id]
+    FROM orders AS [o]
+    WHERE [o].[Id] = [c].[Id]
+) AS [latest]
+",
+    );
+    assert_eq!(
+        collect_schema_hazards(&clean, &schema, SqlDialect::Mssql),
+        []
+    );
+}
+
+#[test]
+fn mssql_non_dbo_schema_isolation_and_proc_body_schema_checks() {
+    let ddl = parse(
+        SqlDialect::Mssql,
+        r#"
+        CREATE TABLE [dbo].[Orders] ([Id] INT PRIMARY KEY, [DboCode] NVARCHAR(20))
+        CREATE TABLE [sales].[Orders] ([Id] INT PRIMARY KEY, [SalesCode] NVARCHAR(20))
+        CREATE TABLE [reporting].[Metrics] ([Id] INT PRIMARY KEY, [Label] NVARCHAR(20))
+        "#,
+    );
+    let schema = SqlSchema::build_for_dialect(SqlDialect::Mssql, [ddl.as_slice()]);
+
+    let query = parse(
+        SqlDialect::Mssql,
+        "\
+SELECT [DboCode] FROM orders WHERE [Id] = 1
+SELECT [SalesCode] FROM orders WHERE [Id] = 1
+SELECT [SalesCode] FROM [sales].[Orders] WHERE [Id] = 1
+SELECT [DboCode] FROM [sales].[Orders] WHERE [Id] = 1
+SELECT [Label] FROM metrics WHERE [Id] = 1
+SELECT [Ghost] FROM [dbo].[Metrics] WHERE [Id] = 1
+CREATE PROC [dbo].[CheckProc] (@Id INT)
+AS
+BEGIN
+    SELECT [NoSuchCol] FROM [dbo].[Orders] WHERE [Id] = @Id;
+END
+",
+    );
+    let actual = collect_schema_hazards(&query, &schema, SqlDialect::Mssql);
+    let expected: Vec<HazardLine> = [
+        (2, "unknown-column"),
+        (4, "unknown-column"),
+        (10, "unknown-column"),
+    ]
+    .into_iter()
+    .map(|(line, rule)| HazardLine {
+        line,
+        rule: rule.to_owned(),
+    })
+    .collect();
+    assert_eq!(actual, expected);
+}

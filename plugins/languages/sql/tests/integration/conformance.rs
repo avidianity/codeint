@@ -1386,3 +1386,176 @@ END
         3,
     );
 }
+
+#[test]
+fn mssql_generated_source_sets_and_flagged_line_rules() {
+    let ssms_block = "\
+USE [AppDb]
+GO
+/****** Object:  Table [dbo].[Orders]    Script Date: 2026-01-15 14:30:00 ******/
+SET ANSI_NULLS ON
+GO
+CREATE TABLE [dbo].[Orders] ([Id] INT PRIMARY KEY)
+";
+    assert_eq!(
+        lower_dialect(SqlDialect::Mssql, "db/ssms_export.sql", ssms_block)
+            .file_model
+            .source_set,
+        SourceSet::Generated
+    );
+
+    let ssms_line_comment = "\
+-- Object: Table [dbo].[Orders] Script Date: 2026-01-15 14:30:00
+CREATE TABLE [dbo].[Orders] ([Id] INT PRIMARY KEY)
+";
+    assert_eq!(
+        lower_dialect(SqlDialect::Mssql, "db/ssms_line.sql", ssms_line_comment)
+            .file_model
+            .source_set,
+        SourceSet::Generated
+    );
+
+    let ssms_late = format!(
+        "{}/****** Object: Table [dbo].[Orders] Script Date: 2026-01-15 ******/\nSELECT 1\n",
+        "\n".repeat(22)
+    );
+    assert_eq!(
+        lower_dialect(SqlDialect::Mssql, "db/late_ssms.sql", &ssms_late)
+            .file_model
+            .source_set,
+        SourceSet::Production
+    );
+
+    let ssms_string = "SELECT N'café /* Script Date: 2026-01-15 */' AS [Note]\n";
+    assert_eq!(
+        lower_dialect(SqlDialect::Mssql, "db/string_ssms.sql", ssms_string)
+            .file_model
+            .source_set,
+        SourceSet::Production
+    );
+
+    let ef_core_idempotent = "\
+IF OBJECT_ID(N'[__EFMigrationsHistory]') IS NULL
+BEGIN
+    CREATE TABLE [__EFMigrationsHistory] (
+        [MigrationId] nvarchar(150) NOT NULL,
+        [ProductVersion] nvarchar(32) NOT NULL,
+        CONSTRAINT [PK___EFMigrationsHistory] PRIMARY KEY ([MigrationId])
+    );
+END;
+GO
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260115_Init'
+)
+BEGIN
+    CREATE TABLE [dbo].[Orders] ([Id] INT PRIMARY KEY);
+END;
+GO
+";
+    assert_eq!(
+        lower_dialect(
+            SqlDialect::Mssql,
+            "migrations/ef_all.sql",
+            ef_core_idempotent
+        )
+        .file_model
+        .source_set,
+        SourceSet::Generated
+    );
+
+    let ef_core_dbo = "\
+IF OBJECT_ID(N'[dbo].[__EFMigrationsHistory]') IS NULL
+BEGIN
+    CREATE TABLE [dbo].[__EFMigrationsHistory] ([MigrationId] nvarchar(150) NOT NULL);
+END;
+";
+    assert_eq!(
+        lower_dialect(SqlDialect::Mssql, "migrations/ef_dbo.sql", ef_core_dbo)
+            .file_model
+            .source_set,
+        SourceSet::Generated
+    );
+
+    let ef_core_check_only = "\
+IF NOT EXISTS (SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20260115_AddCol')
+BEGIN
+    ALTER TABLE [dbo].[Orders] ADD [Notes] NVARCHAR(100);
+END;
+";
+    assert_eq!(
+        lower_dialect(
+            SqlDialect::Mssql,
+            "migrations/ef_step.sql",
+            ef_core_check_only
+        )
+        .file_model
+        .source_set,
+        SourceSet::Generated
+    );
+
+    let handwritten_migration = "\
+IF OBJECT_ID(N'[dbo].[Orders]', N'U') IS NULL
+BEGIN
+    CREATE TABLE [dbo].[Orders] ([Id] INT PRIMARY KEY, [Status] NVARCHAR(20));
+END;
+GO
+";
+    assert_eq!(
+        lower_dialect(
+            SqlDialect::Mssql,
+            "migrations/001_handwritten.sql",
+            handwritten_migration,
+        )
+        .file_model
+        .source_set,
+        SourceSet::Production
+    );
+
+    let handwritten_history_query =
+        "SELECT [MigrationId] FROM [__EFMigrationsHistory] ORDER BY [MigrationId]\n";
+    assert_eq!(
+        lower_dialect(
+            SqlDialect::Mssql,
+            "queries/check_migrations.sql",
+            handwritten_history_query,
+        )
+        .file_model
+        .source_set,
+        SourceSet::Production
+    );
+
+    let flagged_src = "\
+CREATE PROC [dbo].[VerboseReport]
+AS
+BEGIN
+    SELECT [Id]
+    FROM [dbo].[Orders]
+    WHERE [Status] = N'a'
+       OR status = N'b'
+       OR [STATUS] = N'c';
+    SELECT [Dept]
+    FROM [dbo].[Emp]
+    GROUP BY [Dept]
+    HAVING [Dept] = N'sales';
+    SELECT [Dept]
+    FROM [dbo].[Emp]
+    GROUP BY [Dept]
+    HAVING COUNT_BIG(*) > 5;
+END
+";
+    let flagged_out = lower_dialect(SqlDialect::Mssql, "mssql/verbose.sql", flagged_src);
+    let pairs: Vec<(u32, &str)> = flagged_out
+        .file_model
+        .flagged_lines
+        .iter()
+        .map(|f| (f.line, f.rule.as_str()))
+        .collect();
+    assert_eq!(
+        pairs,
+        [
+            (6, "or-chain-collapses-to-in"),
+            (12, "having-without-aggregate"),
+        ]
+    );
+}

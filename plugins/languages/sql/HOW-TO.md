@@ -35,7 +35,7 @@ let scope = plugin.analyze_scope("", Some("postgresql"), artifacts)?;
 ## Source sets
 
 - `src/source_set.rs` classifies a `.sql` file in this priority order:
-  1. `Generated` when the first 20 lines carry a database dump header or both `code generated` and `do not edit` in `--` comments, when any line starts with a migration marker (`--> statement-breakpoint`, `-- atlas:txmode`, `-- atlas:nolint`), or when the path is under `drizzle/` or `prisma/migrations/`.
+  1. `Generated` when the first 20 lines carry a database dump header, an SSMS `Script Date:` comment header, or both `code generated` and `do not edit` in `--` comments, when any line carries a migration marker (`--> statement-breakpoint`, `-- atlas:txmode`, `-- atlas:nolint`) or an EF Core `__EFMigrationsHistory` script header/check (`OBJECT_ID`, `CREATE TABLE`, or `IF NOT EXISTS`), or when the path is under `drizzle/` or `prisma/migrations/`.
   2. `Test` when the filename ends with `.test.sql` or starts with `test_` and ends with `.sql`, or when any folder segment is `test`, `tests`, `fixtures`, or `testdata`.
   3. `Production` otherwise.
 
@@ -53,7 +53,8 @@ let scope = plugin.analyze_scope("", Some("postgresql"), artifacts)?;
 - During `lower`, `schema::encode_file_artifact` serializes `is_down_migration`, extracted DDL operations, query scope trees, and deferred schema checks into `FileModel::scope_artifact` using the binary `SQL1` codec in `src/schema/codec.rs`.
 - `is_down_migration` is `true` for files named `down.sql` or ending with `.down.sql` (case-insensitive).
 - `analyze_scope` (`src/schema/artifact.rs`) sorts incoming `FileScopeArtifact` entries by `path`, decodes each `SQL1` payload (returning `LanguagePluginError::Call` on invalid bytes), and replays DDL operations from every file that is neither `SourceSet::Vendored` nor a down migration into `SqlSchema`.
-- Schema extraction and lookup (`SqlSchema::build_for_dialect`, `src/schema/types.rs`) preserve exact case for quoted PostgreSQL identifiers while folding unquoted PostgreSQL identifiers and all identifiers in MySQL, SQLite, DuckDB, MSSQL, and Generic SQL to ASCII lowercase.
+- Schema extraction and lookup (`SqlSchema::build_for_dialect`, `src/schema/types.rs`) preserve exact case for quoted PostgreSQL identifiers while folding unquoted PostgreSQL identifiers and all identifiers (including bracketed `[...]` names) in MySQL, SQLite, DuckDB, MSSQL, and Generic SQL to ASCII lowercase.
+- In `mssql`, `dbo` is the default schema: `[dbo].[TableName]`, `dbo.TableName`, and unqualified `TableName` canonicalize and resolve to the same `(Some("dbo"), "tablename")` entry, while non-`dbo` schemas stay separate and unqualified lookups prefer `dbo` before falling back to a unique non-`dbo` match.
 - When the resulting `SqlSchema` is non-empty, `analyze_scope` evaluates all deferred schema checks against it and returns `ScopeAnalysis` with per-file `extra_hazards` and one `sql-schema` `ScopeSummary` containing `dialect` and `tables`.
 
 ## Reference ranges

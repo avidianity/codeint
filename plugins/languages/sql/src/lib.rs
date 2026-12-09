@@ -133,7 +133,7 @@ impl Sql {
         let functions = build_functions(&extracted, &code_lines);
         let (parsed_statements, rejected_statements) =
             parse_all_statements(path, self.dialect, extracted);
-        let flagged_lines = flagged::evaluate(&parsed_statements, &code_lines);
+        let flagged_lines = flagged::evaluate(&parsed_statements, &code_lines, self.dialect);
         let hazard_lines = hazards::collect_statement_hazards(&parsed_statements, self.dialect);
         let source_set = source_set::classify(path, source);
         let diagnostics = rejected_statements

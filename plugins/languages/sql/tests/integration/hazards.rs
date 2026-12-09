@@ -852,3 +852,277 @@ fn large_union_and_operator_chains_do_not_overflow_two_mib_worker_stack() {
         .join()
         .expect("2 MiB worker thread completed cleanly");
 }
+
+#[test]
+fn mssql_row_limits_offset_fetch_random_and_dynamic_execute_rules() {
+    let ms = SqlDialect::Mssql;
+
+    check_rule(
+        ms,
+        "select-without-filter-or-limit",
+        &[
+            ("SELECT [Id]\nFROM [dbo].[Orders]\n", &[1]),
+            (
+                "SELECT [Id]\nFROM [dbo].[Orders]\nORDER BY [Id]\nOFFSET 5 ROWS\n",
+                &[1],
+            ),
+        ],
+        &[
+            "SELECT TOP 10 [Id] FROM [dbo].[Orders]\n",
+            "SELECT TOP (10) [Id] FROM [dbo].[Orders]\n",
+            "SELECT TOP 10 PERCENT [Id] FROM [dbo].[Orders]\n",
+            "SELECT TOP (10) WITH TIES [Id] FROM [dbo].[Orders] ORDER BY [Id]\n",
+            "SELECT [Id] FROM [dbo].[Orders] ORDER BY [Id] OFFSET 0 ROWS FETCH NEXT 10 ROWS ONLY\n",
+            "SELECT [Id] FROM [dbo].[Orders] ORDER BY [Id] OFFSET 2000 ROWS FETCH NEXT 10 ROWS ONLY\n",
+            "SELECT [Id] FROM [dbo].[Orders] WHERE [Active] = 1\n",
+            "CREATE OR ALTER VIEW [dbo].[AllOrders] AS SELECT [Id] FROM [dbo].[Orders]\n",
+        ],
+    );
+
+    check_rule(
+        ms,
+        "large-offset",
+        &[
+            (
+                "SELECT [Id]\nFROM [dbo].[Orders]\nWHERE [Active] = 1\nORDER BY [Id]\nOFFSET 2000 ROWS FETCH NEXT 10 ROWS ONLY\n",
+                &[5],
+            ),
+            (
+                "SELECT [Id]\nFROM [dbo].[Orders]\nORDER BY [Id]\nOFFSET 1001 ROWS\nFETCH NEXT 25 ROWS ONLY\n",
+                &[4],
+            ),
+            (
+                "SELECT [Id]\nFROM [dbo].[Orders]\nORDER BY [Id]\nOFFSET (1500) ROWS FETCH NEXT 10 ROWS ONLY\n",
+                &[4],
+            ),
+        ],
+        &[
+            "SELECT [Id] FROM [dbo].[Orders] ORDER BY [Id] OFFSET 1000 ROWS FETCH NEXT 10 ROWS ONLY\n",
+            "SELECT [Id] FROM [dbo].[Orders] ORDER BY [Id] OFFSET 0 ROWS FETCH NEXT 10 ROWS ONLY\n",
+            "SELECT [Id] FROM [dbo].[Orders] ORDER BY [Id] OFFSET @Skip ROWS FETCH NEXT 10 ROWS ONLY\n",
+        ],
+    );
+
+    check_rule(
+        ms,
+        "order-by-random",
+        &[
+            (
+                "SELECT TOP 10 [Id]\nFROM [dbo].[Orders]\nORDER BY NEWID()\n",
+                &[3],
+            ),
+            (
+                "SELECT [Id]\nFROM [dbo].[Orders]\nWHERE [Active] = 1\nORDER BY newid()\n",
+                &[4],
+            ),
+            (
+                "SELECT [Id]\nFROM [dbo].[Orders]\nWHERE [Active] = 1\nORDER BY RAND()\n",
+                &[4],
+            ),
+            (
+                "SELECT TOP 5 [Id]\nFROM [dbo].[Orders]\nORDER BY ABS(CHECKSUM(NEWID()))\n",
+                &[3],
+            ),
+        ],
+        &[
+            "SELECT NEWID() AS [Token]\n",
+            "SELECT TOP 10 [Id] FROM [dbo].[Orders] ORDER BY [CreatedAt] DESC\n",
+        ],
+    );
+
+    check_rule(
+        ms,
+        "sql-built-at-run-time",
+        &[
+            ("EXEC ('SELECT * FROM ' + @tbl)\n", &[1]),
+            ("\nEXECUTE ('DELETE FROM ' + @tbl)\n", &[2]),
+            ("EXEC (@sql)\n", &[1]),
+            ("EXECUTE (@sql)\n", &[1]),
+            ("EXEC sp_executesql @sql\n", &[1]),
+            ("EXEC dbo.sp_executesql N'SELECT 1'\n", &[1]),
+            ("EXEC sys.sp_executesql @stmt, N'@id INT', @id = 1\n", &[1]),
+            ("EXEC [sys].[sp_executesql] @stmt\n", &[1]),
+            ("EXEC @dynamicProc\n", &[1]),
+            (
+                "IF @Run = 1\nBEGIN\n    EXEC [dbo].[SafeLog];\n    EXEC ('SELECT * FROM ' + @tbl);\nEND\n",
+                &[4],
+            ),
+            (
+                "CREATE OR ALTER PROC [dbo].[RunDynamic] (@Sql NVARCHAR(MAX))\nAS\nBEGIN\n    EXECUTE [dbo].[LogStart];\n    EXEC sp_executesql @Sql;\nEND\n",
+                &[5],
+            ),
+        ],
+        &[
+            "EXEC [dbo].[RefreshCache]\n",
+            "EXECUTE [dbo].[GetOrders] @Status = N'open'\n",
+            "EXEC dbo.SyncLedger 1, 2\n",
+        ],
+    );
+}
+
+#[test]
+fn mssql_compound_blocks_dml_predicates_joins_and_secrets() {
+    let ms = SqlDialect::Mssql;
+
+    check_rule(
+        ms,
+        "update-without-filter",
+        &[
+            ("\nUPDATE [dbo].[Orders]\nSET [Status] = N'done'\n", &[2]),
+            (
+                "\nUPDATE [o]\nSET [o].[Status] = N'done'\nFROM [dbo].[Orders] AS [o]\nLEFT JOIN [dbo].[Batch] AS [b] ON [b].[OrderId] = [o].[Id]\n",
+                &[2],
+            ),
+            (
+                "CREATE PROC [dbo].[ResetAll]\nAS\nBEGIN\n    UPDATE [dbo].[Orders] SET [Status] = N'reset';\nEND\n",
+                &[4],
+            ),
+        ],
+        &[
+            "UPDATE [dbo].[Orders] SET [Status] = N'done' WHERE [Id] = @OrderId\n",
+            "UPDATE [o] SET [o].[Status] = N'done' FROM [dbo].[Orders] AS [o] INNER JOIN [dbo].[Batch] AS [b] ON [b].[OrderId] = [o].[Id]\n",
+        ],
+    );
+
+    check_rule(
+        ms,
+        "delete-without-filter",
+        &[
+            ("\nDELETE FROM [dbo].[Orders]\n", &[2]),
+            (
+                "\nDELETE [o]\nFROM [dbo].[Orders] AS [o]\nLEFT JOIN [dbo].[Expired] AS [e] ON [e].[OrderId] = [o].[Id]\n",
+                &[2],
+            ),
+            ("IF @Purge = 1\n    DELETE FROM [dbo].[Orders]\n", &[2]),
+        ],
+        &[
+            "DELETE FROM [dbo].[Orders] WHERE [Id] = @OrderId\n",
+            "DELETE [o] FROM [dbo].[Orders] AS [o] INNER JOIN [dbo].[Expired] AS [e] ON [e].[OrderId] = [o].[Id]\n",
+        ],
+    );
+
+    check_rule(
+        ms,
+        "drop",
+        &[
+            (
+                "IF OBJECT_ID(N'[dbo].[TempOrders]', N'U') IS NOT NULL\n    DROP TABLE [dbo].[TempOrders]\n",
+                &[2],
+            ),
+            (
+                "IF @Reset = 1\nBEGIN\n    DROP TABLE [dbo].[FirstOld]\n    DROP VIEW [dbo].[SecondOld]\nEND\n",
+                &[3, 4],
+            ),
+        ],
+        &[],
+    );
+
+    check_rule(
+        ms,
+        "truncate",
+        &[(
+            "IF @Clean = 1\nBEGIN\n    TRUNCATE TABLE [dbo].[Staging]\nEND\n",
+            &[3],
+        )],
+        &[],
+    );
+
+    check_rule(
+        ms,
+        "select-star",
+        &[(
+            "CREATE PROC [dbo].[FetchOrders] (@Id INT)\nAS\nBEGIN\n    SELECT * FROM [dbo].[Orders] WHERE [Id] = @Id;\nEND\n",
+            &[4],
+        )],
+        &[],
+    );
+
+    check_rule(
+        ms,
+        "leading-wildcard-like",
+        &[(
+            "SELECT [Id]\nFROM [dbo].[Customers]\nWHERE [Email] LIKE N'%@example.com'\n",
+            &[3],
+        )],
+        &[
+            "SELECT [Id] FROM [dbo].[Customers] WHERE [Email] LIKE N'alice%'\n",
+            "SELECT [Id] FROM [dbo].[Customers] WHERE [Email] LIKE @Pattern\n",
+        ],
+    );
+
+    check_rule(
+        ms,
+        "function-on-filter-column",
+        &[
+            (
+                "SELECT [Id]\nFROM [dbo].[Customers]\nWHERE LOWER([Email]) = @Email\n",
+                &[3],
+            ),
+            (
+                "SELECT [Id]\nFROM [dbo].[Orders]\nWHERE DATEDIFF(day, [CreatedAt], GETDATE()) > 7\n",
+                &[3],
+            ),
+        ],
+        &[
+            "SELECT [Id] FROM [dbo].[Customers] WHERE [Email] = LOWER(@Email)\n",
+            "SELECT [Id] FROM [dbo].[Orders] WHERE [CreatedAt] > DATEADD(day, -7, GETDATE())\n",
+            "SELECT [Dept] FROM [dbo].[Emp] GROUP BY [Dept] HAVING COUNT_BIG(*) > 5\n",
+        ],
+    );
+
+    check_rule(
+        ms,
+        "table-read-twice",
+        &[(
+            "SELECT [a].[Id]\nFROM [dbo].[Orders] AS [a]\nJOIN orders AS [b] ON [a].[ParentId] = [b].[Id]\nWHERE [a].[Active] = 1\n",
+            &[3],
+        )],
+        &[
+            "SELECT [a].[Id] FROM [dbo].[Orders] AS [a] JOIN [sales].[Orders] AS [b] ON [a].[Id] = [b].[Id] WHERE [a].[Active] = 1\n",
+            "CREATE PROC [dbo].[TouchTwice] (@Id INT)\nAS\nBEGIN\n    SELECT [Id] FROM [dbo].[Orders] WHERE [Id] = @Id;\n    UPDATE [dbo].[Orders] SET [Status] = N'done' WHERE [Id] = @Id;\nEND\n",
+        ],
+    );
+
+    check_rule(
+        ms,
+        "subquery-refers-to-outer-table",
+        &[(
+            "SELECT [Id]\nFROM [dbo].[Users]\nWHERE EXISTS (\n    SELECT 1\n    FROM [dbo].[Orders]\n    WHERE orders.userid = users.id\n)\n",
+            &[4],
+        )],
+        &[],
+    );
+
+    check_rule(
+        ms,
+        "plain-text-secret",
+        &[(
+            "UPDATE [dbo].[Users]\nSET [Password] = N'synthetic_plaintext_val'\nWHERE [Id] = 1\n",
+            &[2],
+        )],
+        &[
+            "UPDATE [dbo].[Users] SET [Password] = @Password WHERE [Id] = 1\n",
+            "UPDATE [dbo].[Users] SET [Password] = N'' WHERE [Id] = 1\n",
+        ],
+    );
+
+    check_rule(
+        ms,
+        "always-true-condition",
+        &[(
+            "SELECT [Id]\nFROM [dbo].[Orders]\nWHERE [Status] = N'open'\n   OR 1 = 1\n",
+            &[4],
+        )],
+        &["SELECT [Id] FROM [dbo].[Orders] WHERE [Id] = @Id\n"],
+    );
+
+    check_rule(
+        ms,
+        "grant-or-revoke",
+        &[
+            ("GRANT SELECT ON [dbo].[Orders] TO [app_role]\n", &[1]),
+            ("\nREVOKE DELETE ON [dbo].[Orders] FROM [app_role]\n", &[2]),
+        ],
+        &[],
+    );
+}

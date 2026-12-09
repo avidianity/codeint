@@ -43,6 +43,25 @@ pub(super) fn last_keyword_line_before(
     keyword_line_from(tokens.iter().rev(), kw, |t| t.span.start < before_loc)
 }
 
+pub(super) fn last_any_keyword_line_before(
+    tokens: &[TokenWithSpan],
+    kws: &[Keyword],
+    before_loc: Location,
+) -> u32 {
+    let matches_any = |tok: &TokenWithSpan| kws.iter().any(|&kw| is_keyword(tok, kw));
+    if before_loc.line == 0 {
+        return tokens
+            .iter()
+            .find(|t| matches_any(t))
+            .map_or(0, |t| t.span.start.line as u32);
+    }
+    tokens
+        .iter()
+        .rev()
+        .find(|t| t.span.start < before_loc && matches_any(t))
+        .map_or(0, |t| t.span.start.line as u32)
+}
+
 fn keyword_line_from<'a>(
     mut iter: impl Iterator<Item = &'a TokenWithSpan>,
     kw: Keyword,

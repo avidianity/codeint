@@ -6,6 +6,7 @@ use sqlparser::ast::{
     Statement, TableConstraint,
 };
 
+use crate::ast_loc::{MssqlCompoundPart, collect_mssql_compound_parts};
 use crate::schema::artifact::{AlterOp, ColumnAlterOp, DdlOp, TableAlterOp};
 use crate::schema::types::{
     ColumnTypeClass, IndexSchema, SqlSchema, TableKey, TableSchema, normalize_ident,
@@ -73,6 +74,13 @@ fn extract_statement_ddl(stmt: &Statement, dialect: SqlDialect, out: &mut Vec<Dd
             table,
             ..
         } => extract_drop(*object_type, names, table.as_ref(), dialect, out),
+        Statement::If(_) | Statement::StartTransaction { .. } if dialect == SqlDialect::Mssql => {
+            for part in collect_mssql_compound_parts(stmt) {
+                if let MssqlCompoundPart::Statement(inner) = part {
+                    extract_statement_ddl(inner, dialect, out);
+                }
+            }
+        }
         _ => {}
     }
 }
@@ -82,6 +90,9 @@ fn extract_create_table(create: &CreateTable, dialect: SqlDialect) -> Option<Ddl
         return None;
     }
     let (table_schema, table_name) = split_object_name(&create.name, dialect)?;
+    if dialect == SqlDialect::Mssql && table_name.starts_with('#') {
+        return None;
+    }
     let mut table = TableSchema {
         schema: table_schema,
         name: table_name,
@@ -422,9 +433,12 @@ fn apply_ddl_op(schema: &mut SqlSchema, op: &DdlOp) {
 }
 
 fn apply_create_table_op(schema: &mut SqlSchema, if_not_exists: bool, table: &TableSchema) {
-    let key = (table.schema.clone(), table.name.clone());
+    let canonical_schema = schema.canonicalize_table_schema(table.schema.clone());
+    let key = (canonical_schema.clone(), table.name.clone());
     if !(if_not_exists && schema.tables.contains_key(&key)) {
-        schema.tables.insert(key, table.clone());
+        let mut stored = table.clone();
+        stored.schema = canonical_schema;
+        schema.tables.insert(key, stored);
     }
 }
 
@@ -495,7 +509,8 @@ fn apply_extracted_alter(schema: &mut SqlSchema, key: TableKey, op: &AlterOp) ->
         let Some(mut table) = schema.tables.remove(&key) else {
             return key;
         };
-        let effective_schema = new_schema.clone().or(table.schema.clone());
+        let effective_schema =
+            schema.canonicalize_table_schema(new_schema.clone().or(table.schema.clone()));
         table.schema = effective_schema.clone();
         table.name = new_name.clone();
         let new_key = (effective_schema, new_name.clone());
@@ -800,7 +815,7 @@ pub(crate) fn classify_data_type(data_type: &DataType) -> ColumnTypeClass {
         | DataType::LongText
         | DataType::String(_)
         | DataType::FixedString(_) => ColumnTypeClass::Text,
-        DataType::Bool | DataType::Boolean => ColumnTypeClass::Boolean,
+        DataType::Bool | DataType::Boolean | DataType::Bit(None) => ColumnTypeClass::Boolean,
         DataType::Date
         | DataType::Date32
         | DataType::Time(_, _)
@@ -891,20 +906,19 @@ fn classify_custom_type(name: &ObjectName) -> ColumnTypeClass {
         return ColumnTypeClass::Other;
     };
     match last.as_str() {
-        "citext" | "bpchar" | "varchar2" | "nvarchar2" | "nchar" | "ntext" | "tinytext"
-        | "mediumtext" | "longtext" | "text" | "string" | "varchar" | "char" | "character"
-        | "clob" => ColumnTypeClass::Text,
+        "citext" | "bpchar" | "varchar2" | "nvarchar" | "nvarchar2" | "nchar" | "ntext"
+        | "tinytext" | "mediumtext" | "longtext" | "text" | "string" | "varchar" | "char"
+        | "character" | "clob" | "sysname" => ColumnTypeClass::Text,
         "serial" | "bigserial" | "smallserial" | "serial2" | "serial4" | "serial8" | "money"
         | "smallmoney" | "number" | "int" | "integer" | "bigint" | "smallint" | "tinyint"
         | "mediumint" | "decimal" | "numeric" | "float" | "double" | "real" => {
             ColumnTypeClass::Numeric
         }
-        "bool" | "boolean" => ColumnTypeClass::Boolean,
-        "date" | "time" | "timetz" | "timestamp" | "timestamptz" | "datetime" | "smalldatetime"
-        | "interval" | "year" => ColumnTypeClass::Temporal,
-        "blob" | "bytea" | "binary" | "varbinary" | "tinyblob" | "mediumblob" | "longblob" => {
-            ColumnTypeClass::Binary
-        }
+        "bool" | "boolean" | "bit" => ColumnTypeClass::Boolean,
+        "date" | "time" | "timetz" | "timestamp" | "timestamptz" | "datetime" | "datetime2"
+        | "datetimeoffset" | "smalldatetime" | "interval" | "year" => ColumnTypeClass::Temporal,
+        "blob" | "bytea" | "binary" | "varbinary" | "tinyblob" | "mediumblob" | "longblob"
+        | "image" | "rowversion" => ColumnTypeClass::Binary,
         _ => ColumnTypeClass::Other,
     }
 }

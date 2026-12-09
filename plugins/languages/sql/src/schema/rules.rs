@@ -9,6 +9,7 @@ use sqlparser::ast::{
 use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::TokenWithSpan;
 
+use crate::ast_loc::{MssqlCompoundPart, collect_mssql_compound_parts};
 use crate::flagged::{projection_contains_aggregate, select_has_group_by};
 use crate::schema::artifact::{
     ClauseKind, ConstrainedRef, SchemaCheck, ScopeDef, SqlFileArtifact, TableBindingDef,
@@ -129,7 +130,29 @@ impl SchemaCheckExtractor<'_> {
                     self.visit_query(query, BTreeSet::new());
                 }
             }
+            _ if self.dialect == SqlDialect::Mssql => self.visit_mssql_compound(stmt),
             _ => {}
+        }
+    }
+
+    fn visit_mssql_compound(&mut self, stmt: &Statement) {
+        for part in collect_mssql_compound_parts(stmt) {
+            match part {
+                MssqlCompoundPart::Condition(expr) => {
+                    let empty = BTreeSet::new();
+                    let scope_id = self.alloc_scope(None, Vec::new());
+                    extract_expr(
+                        self,
+                        expr,
+                        ExprContext::new(scope_id, &empty, &empty, ClauseKind::General, &[]),
+                    );
+                }
+                MssqlCompoundPart::Statement(inner) => self.visit_statement(inner),
+                MssqlCompoundPart::ReturnSelect(select) => {
+                    let empty = BTreeSet::new();
+                    self.visit_select(select, None, &empty, None);
+                }
+            }
         }
     }
 
@@ -148,23 +171,37 @@ impl SchemaCheckExtractor<'_> {
 
     fn visit_update(&mut self, update: &Update) {
         let empty = BTreeSet::new();
-        let mut bindings = Vec::new();
-        collect_table_with_joins_bindings(&update.table, &empty, self.dialect, &mut bindings);
-        if let Some(from) = &update.from {
-            let from_tables = match from {
-                UpdateTableFromKind::BeforeSet(tables) | UpdateTableFromKind::AfterSet(tables) => {
-                    tables
-                }
-            };
-            for twj in from_tables {
-                collect_table_with_joins_bindings(twj, &empty, self.dialect, &mut bindings);
-            }
+        let from_tables: &[TableWithJoins] = match &update.from {
+            Some(
+                UpdateTableFromKind::BeforeSet(tables) | UpdateTableFromKind::AfterSet(tables),
+            ) => tables,
+            None => &[],
+        };
+        let mut from_bindings = Vec::new();
+        for twj in from_tables {
+            collect_table_with_joins_bindings(twj, &empty, self.dialect, &mut from_bindings);
         }
+        let target_from_alias = (self.dialect == SqlDialect::Mssql)
+            .then(|| resolve_mssql_update_alias_target(&update.table, &from_bindings, self.dialect))
+            .flatten();
+
+        let mut bindings = Vec::new();
+        if target_from_alias.is_none() {
+            collect_table_with_joins_bindings(&update.table, &empty, self.dialect, &mut bindings);
+        }
+        bindings.extend(from_bindings);
+
         let scope_id = self.alloc_scope(None, bindings);
-        let target_table =
-            extract_single_factor_table(&update.table.relation, &empty, self.dialect);
+        let target_table = target_from_alias
+            .or_else(|| extract_single_factor_table(&update.table.relation, &empty, self.dialect));
         self.visit_table_with_joins_subqueries(&update.table, scope_id, &empty);
         self.check_table_with_joins_conditions(&update.table, scope_id, &empty);
+        if self.dialect == SqlDialect::Mssql {
+            for twj in from_tables {
+                self.visit_table_with_joins_subqueries(twj, scope_id, &empty);
+                self.check_table_with_joins_conditions(twj, scope_id, &empty);
+            }
+        }
 
         for assign in &update.assignments {
             if let Some((ref table_schema, ref table_name)) = target_table {
@@ -243,8 +280,8 @@ impl SchemaCheckExtractor<'_> {
         collect_table_factor_bindings(&merge.table, &empty, self.dialect, &mut bindings);
         collect_table_factor_bindings(&merge.source, &empty, self.dialect, &mut bindings);
         let scope_id = self.alloc_scope(None, bindings);
-        self.visit_table_factor_subqueries(&merge.table, scope_id, &empty);
-        self.visit_table_factor_subqueries(&merge.source, scope_id, &empty);
+        self.visit_table_factor_subqueries(&merge.table, scope_id, &empty, false);
+        self.visit_table_factor_subqueries(&merge.source, scope_id, &empty, false);
         extract_filter_expr(
             self,
             &merge.on,
@@ -417,7 +454,7 @@ impl SchemaCheckExtractor<'_> {
             && let OrderByKind::Expressions(exprs) = &order.kind
         {
             let order_prefix = collect_select_order_prefix(select, self.dialect);
-            let grouped = select_has_grouping_or_aggregates(select);
+            let grouped = select_has_grouping_or_aggregates(select, self.dialect);
             self.check_order_by_exprs(
                 exprs,
                 scope_id,
@@ -472,9 +509,14 @@ impl SchemaCheckExtractor<'_> {
         scope_id: u32,
         cte_names: &BTreeSet<String>,
     ) {
-        self.visit_table_factor_subqueries(&twj.relation, scope_id, cte_names);
+        self.visit_table_factor_subqueries(&twj.relation, scope_id, cte_names, false);
         for join in &twj.joins {
-            self.visit_table_factor_subqueries(&join.relation, scope_id, cte_names);
+            let apply_lateral = self.dialect == SqlDialect::Mssql
+                && matches!(
+                    join.join_operator,
+                    JoinOperator::CrossApply | JoinOperator::OuterApply
+                );
+            self.visit_table_factor_subqueries(&join.relation, scope_id, cte_names, apply_lateral);
         }
     }
 
@@ -483,12 +525,13 @@ impl SchemaCheckExtractor<'_> {
         factor: &TableFactor,
         scope_id: u32,
         cte_names: &BTreeSet<String>,
+        force_lateral: bool,
     ) {
         match factor {
             TableFactor::Derived {
                 lateral, subquery, ..
             } => {
-                if *lateral {
+                if *lateral || force_lateral {
                     self.visit_query_in_parent(subquery, scope_id, cte_names);
                 } else {
                     self.visit_query(subquery, cte_names.clone());
@@ -772,8 +815,35 @@ fn extract_single_factor_table(
     Some((table_schema, table_name))
 }
 
-fn select_has_grouping_or_aggregates(select: &Select) -> bool {
-    select_has_group_by(select) || projection_contains_aggregate(&select.projection)
+fn resolve_mssql_update_alias_target(
+    target: &TableWithJoins,
+    from_bindings: &[TableBindingDef],
+    dialect: SqlDialect,
+) -> Option<(Option<String>, String)> {
+    if !target.joins.is_empty() {
+        return None;
+    }
+    let TableFactor::Table {
+        name,
+        alias: None,
+        args: None,
+        ..
+    } = &target.relation
+    else {
+        return None;
+    };
+    let (None, alias_ref) = split_object_name(name, dialect)? else {
+        return None;
+    };
+    let matched = from_bindings
+        .iter()
+        .find(|binding| binding.alias.as_deref() == Some(alias_ref.as_str()))?;
+    let table_name = matched.table_name.clone()?;
+    Some((matched.schema.clone(), table_name))
+}
+
+fn select_has_grouping_or_aggregates(select: &Select, dialect: SqlDialect) -> bool {
+    select_has_group_by(select) || projection_contains_aggregate(&select.projection, dialect)
 }
 
 fn collect_select_order_prefix(select: &Select, dialect: SqlDialect) -> Vec<ConstrainedRef> {

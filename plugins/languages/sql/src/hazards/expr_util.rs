@@ -3,22 +3,23 @@ use sqlparser::ast::{
     UnaryOperator, Value,
 };
 
-use crate::ast_loc::push_expr_children_rev;
+use crate::SqlDialect;
 pub(super) use crate::ast_loc::{function_arg_expr, peel_nested};
+use crate::ast_loc::{is_mssql_datepart_function, is_mssql_variable, push_expr_children_rev};
 
-pub(super) fn normalize_ident(ident: &Ident) -> String {
-    if ident.quote_style.is_none() {
+pub(super) fn normalize_ident(ident: &Ident, dialect: SqlDialect) -> String {
+    if dialect == SqlDialect::Mssql || ident.quote_style.is_none() {
         ident.value.to_ascii_lowercase()
     } else {
         ident.value.clone()
     }
 }
 
-pub(super) fn object_name_key(name: &ObjectName) -> Option<Vec<String>> {
+pub(super) fn object_name_key(name: &ObjectName, dialect: SqlDialect) -> Option<Vec<String>> {
     let mut parts = Vec::with_capacity(name.0.len());
     for part in &name.0 {
         let ident = part.as_ident()?;
-        parts.push(normalize_ident(ident));
+        parts.push(normalize_ident(ident, dialect));
     }
     if parts.is_empty() { None } else { Some(parts) }
 }
@@ -124,21 +125,53 @@ fn parse_uint_value(value: &Value) -> Option<u128> {
     raw.parse::<u128>().ok()
 }
 
-pub(super) fn expr_contains_column(root: &Expr) -> bool {
+fn is_unquoted_ident_expr(expr: &Expr) -> bool {
+    matches!(peel_nested(expr), Expr::Identifier(ident) if ident.quote_style.is_none())
+}
+
+pub(super) fn expr_contains_column(root: &Expr, dialect: SqlDialect) -> bool {
     let mut stack = vec![root];
     while let Some(expr) = stack.pop() {
         match expr {
-            Expr::Identifier(_) | Expr::CompoundIdentifier(_) => return true,
+            Expr::Identifier(ident) => {
+                if !is_mssql_variable(ident, dialect) {
+                    return true;
+                }
+            }
+            Expr::CompoundIdentifier(_) => return true,
             Expr::Subquery(_) | Expr::Exists { .. } => {}
+            Expr::Function(func) if is_mssql_datepart_function(func, dialect) => {
+                if let Some(filter) = &func.filter {
+                    stack.push(filter);
+                }
+                if let FunctionArguments::List(list) = &func.args {
+                    for (idx, arg) in list.args.iter().enumerate().rev() {
+                        if let Some(arg_expr) = function_arg_expr(arg)
+                            && !(idx == 0 && is_unquoted_ident_expr(arg_expr))
+                        {
+                            stack.push(arg_expr);
+                        }
+                    }
+                }
+            }
             other => push_expr_children_rev(other, &mut stack),
         }
     }
     false
 }
 
-pub(super) fn function_args_any(func: &Function, pred: fn(&Expr) -> bool) -> bool {
+pub(super) fn function_args_contain_column(func: &Function, dialect: SqlDialect) -> bool {
     let FunctionArguments::List(list) = &func.args else {
         return false;
     };
-    list.args.iter().filter_map(function_arg_expr).any(pred)
+    let skip_datepart = is_mssql_datepart_function(func, dialect);
+    list.args.iter().enumerate().any(|(idx, arg)| {
+        let Some(arg_expr) = function_arg_expr(arg) else {
+            return false;
+        };
+        if skip_datepart && idx == 0 && is_unquoted_ident_expr(arg_expr) {
+            return false;
+        }
+        expr_contains_column(arg_expr, dialect)
+    })
 }

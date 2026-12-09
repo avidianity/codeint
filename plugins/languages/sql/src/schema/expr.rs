@@ -8,7 +8,10 @@ use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::{Token, TokenWithSpan};
 
 use crate::SqlDialect;
-use crate::ast_loc::{expr_start_line, function_arg_expr, push_expr_children_rev};
+use crate::ast_loc::{
+    expr_start_line, function_arg_expr, is_mssql_datepart_function, is_mssql_variable,
+    push_expr_children_rev,
+};
 use crate::flagged::{is_aggregate_call, is_bare_number_literal};
 use crate::schema::artifact::{ClauseKind, ColumnRefTarget, ConstrainedRef, SchemaCheck};
 use crate::schema::scope::peel_nested;
@@ -244,7 +247,9 @@ fn step_extract_expr<'e, V: ExprExtractor>(
             expr: inner,
         } if matches!(inner.as_ref(), Expr::Identifier(_)) => {}
         Expr::Identifier(ident) => {
-            if !is_sqlite_double_quoted_literal(visitor.dialect(), ident) {
+            if !is_sqlite_double_quoted_literal(visitor.dialect(), ident)
+                && !is_mssql_variable(ident, visitor.dialect())
+            {
                 record_column_ref(visitor, expr, ctx);
             }
         }
@@ -484,19 +489,27 @@ fn push_function_work<'e, V: ExprExtractor>(
     ctx: ExprContext<'_>,
     stack: &mut Vec<(&'e Expr, ClauseKind)>,
 ) {
-    let arg_clause = if ctx.clause == ClauseKind::OrderBy && is_aggregate_call(func) {
+    let dialect = visitor.dialect();
+    let arg_clause = if ctx.clause == ClauseKind::OrderBy && is_aggregate_call(func, dialect) {
         ClauseKind::General
     } else {
         ctx.clause
     };
+    let skip_datepart = is_mssql_datepart_function(func, dialect);
     push_function_modifiers_work(func, stack);
     match &func.args {
         FunctionArguments::Subquery(query) => {
             visitor.visit_subquery(query, ctx.scope_id, ctx.cte_names);
         }
         FunctionArguments::List(list) => {
-            for expr in list.args.iter().rev().filter_map(function_arg_expr) {
-                stack.push((expr, arg_clause));
+            for (idx, arg) in list.args.iter().enumerate().rev() {
+                if let Some(expr) = function_arg_expr(arg)
+                    && !(skip_datepart
+                        && idx == 0
+                        && matches!(peel_nested(expr), Expr::Identifier(id) if id.quote_style.is_none()))
+                {
+                    stack.push((expr, arg_clause));
+                }
             }
         }
         FunctionArguments::None => {}

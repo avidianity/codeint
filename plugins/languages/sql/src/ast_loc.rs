@@ -1,9 +1,98 @@
 use sqlparser::ast::{
-    CaseWhen, Expr, Function, FunctionArg, FunctionArgExpr, FunctionArguments, InTarget,
-    ObjectName, ObjectNamePart, Query, Select, SelectItem, SelectItemQualifiedWildcardKind,
-    SetExpr, TableFactor, TableWithJoins,
+    CaseWhen, ConditionalStatementBlock, CreateFunctionBody, CreateProcedureBody, Expr, Function,
+    FunctionArg, FunctionArgExpr, FunctionArguments, Ident, InTarget, ObjectName, ObjectNamePart,
+    Query, Select, SelectItem, SelectItemQualifiedWildcardKind, SetExpr, Statement, TableFactor,
+    TableWithJoins,
 };
 use sqlparser::tokenizer::Location;
+
+use crate::SqlDialect;
+
+pub(crate) enum MssqlCompoundPart<'a> {
+    Condition(&'a Expr),
+    Statement(&'a Statement),
+    ReturnSelect(&'a Select),
+}
+
+pub(crate) fn collect_mssql_compound_parts(stmt: &Statement) -> Vec<MssqlCompoundPart<'_>> {
+    let mut parts = Vec::new();
+    match stmt {
+        Statement::If(if_stmt) => {
+            push_conditional_block(&if_stmt.if_block, &mut parts);
+            for block in &if_stmt.elseif_blocks {
+                push_conditional_block(block, &mut parts);
+            }
+            if let Some(block) = &if_stmt.else_block {
+                push_conditional_block(block, &mut parts);
+            }
+        }
+        Statement::While(while_stmt) => {
+            push_conditional_block(&while_stmt.while_block, &mut parts);
+        }
+        Statement::StartTransaction {
+            statements,
+            exception,
+            ..
+        } => {
+            parts.extend(statements.iter().map(MssqlCompoundPart::Statement));
+            if let Some(arms) = exception {
+                for arm in arms {
+                    parts.extend(arm.statements.iter().map(MssqlCompoundPart::Statement));
+                }
+            }
+        }
+        Statement::CreateProcedure { body, .. } => match body {
+            CreateProcedureBody::As(cond) => {
+                parts.extend(cond.statements().iter().map(MssqlCompoundPart::Statement));
+            }
+            CreateProcedureBody::BeginAtomic(block) => {
+                parts.extend(block.statements.iter().map(MssqlCompoundPart::Statement));
+            }
+        },
+        Statement::CreateTrigger(trigger) => {
+            if let Some(cond) = &trigger.statements {
+                parts.extend(cond.statements().iter().map(MssqlCompoundPart::Statement));
+            }
+        }
+        Statement::CreateFunction(func) => {
+            if let Some(CreateFunctionBody::AsReturnSelect(select)) = &func.function_body {
+                parts.push(MssqlCompoundPart::ReturnSelect(select));
+            }
+        }
+        _ => {}
+    }
+    parts
+}
+
+fn push_conditional_block<'a>(
+    block: &'a ConditionalStatementBlock,
+    out: &mut Vec<MssqlCompoundPart<'a>>,
+) {
+    if let Some(cond) = &block.condition {
+        out.push(MssqlCompoundPart::Condition(cond));
+    }
+    out.extend(block.statements().iter().map(MssqlCompoundPart::Statement));
+}
+
+pub(crate) fn is_mssql_variable(ident: &Ident, dialect: SqlDialect) -> bool {
+    dialect == SqlDialect::Mssql && ident.quote_style.is_none() && ident.value.starts_with('@')
+}
+
+pub(crate) fn is_mssql_datepart_function(func: &Function, dialect: SqlDialect) -> bool {
+    if dialect != SqlDialect::Mssql {
+        return false;
+    }
+    func.name
+        .0
+        .last()
+        .and_then(|part| part.as_ident())
+        .is_some_and(|ident| {
+            matches!(
+                ident.value.to_ascii_lowercase().as_str(),
+                "dateadd" | "datediff" | "datediff_big" | "datepart" | "datename" | "datetrunc"
+            )
+        })
+}
 
 pub(crate) fn peel_nested(mut expr: &Expr) -> &Expr {
     while let Expr::Nested(inner) = expr {

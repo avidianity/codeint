@@ -6,6 +6,7 @@ use sqlparser::ast::{
 };
 use sqlparser::keywords::Keyword;
 
+use crate::SqlDialect;
 use crate::ast_loc::{
     object_name_start_loc, push_expr_children_rev, table_factor_start_loc,
     table_with_joins_start_loc,
@@ -19,7 +20,10 @@ use super::locate::{
 };
 
 pub(super) fn check_tables_without_join_condition(ctx: &mut HazardCtx<'_>, select: &Select) {
-    let where_links = select.selection.as_ref().is_some_and(expr_links_tables);
+    let where_links = select
+        .selection
+        .as_ref()
+        .is_some_and(|expr| expr_links_tables(expr, ctx.dialect));
     let non_lateral_from: Vec<&TableWithJoins> = select
         .from
         .iter()
@@ -112,7 +116,7 @@ fn join_has_no_constraint(op: &JoinOperator) -> bool {
         && matches!(join_constraint(op), Some(JoinConstraint::None))
 }
 
-fn expr_links_tables(root: &Expr) -> bool {
+fn expr_links_tables(root: &Expr, dialect: SqlDialect) -> bool {
     let mut stack = vec![root];
     while let Some(expr) = stack.pop() {
         match peel_nested(expr) {
@@ -136,12 +140,12 @@ fn expr_links_tables(root: &Expr) -> bool {
                     | BinaryOperator::Spaceship,
                 right,
             } => {
-                if sides_link_tables(left, right) {
+                if sides_link_tables(left, right, dialect) {
                     return true;
                 }
             }
             Expr::IsDistinctFrom(left, right) | Expr::IsNotDistinctFrom(left, right) => {
-                if sides_link_tables(left, right) {
+                if sides_link_tables(left, right, dialect) {
                     return true;
                 }
             }
@@ -152,11 +156,11 @@ fn expr_links_tables(root: &Expr) -> bool {
     false
 }
 
-fn sides_link_tables(left: &Expr, right: &Expr) -> bool {
+fn sides_link_tables(left: &Expr, right: &Expr, dialect: SqlDialect) -> bool {
     let mut left_quals = BTreeSet::new();
     let mut right_quals = BTreeSet::new();
-    let left_has_col = collect_column_qualifiers(left, &mut left_quals);
-    let right_has_col = collect_column_qualifiers(right, &mut right_quals);
+    let left_has_col = collect_column_qualifiers(left, dialect, &mut left_quals);
+    let right_has_col = collect_column_qualifiers(right, dialect, &mut right_quals);
     if !left_has_col || !right_has_col {
         return false;
     }
@@ -166,7 +170,11 @@ fn sides_link_tables(left: &Expr, right: &Expr) -> bool {
     true
 }
 
-fn collect_column_qualifiers(root: &Expr, quals: &mut BTreeSet<String>) -> bool {
+fn collect_column_qualifiers(
+    root: &Expr,
+    dialect: SqlDialect,
+    quals: &mut BTreeSet<String>,
+) -> bool {
     let mut found = false;
     let mut stack = vec![root];
     while let Some(expr) = stack.pop() {
@@ -174,7 +182,7 @@ fn collect_column_qualifiers(root: &Expr, quals: &mut BTreeSet<String>) -> bool 
         match unwrapped {
             Expr::Identifier(_) => found = true,
             Expr::CompoundIdentifier(idents) if idents.len() >= 2 => {
-                quals.insert(normalize_ident(&idents[0]));
+                quals.insert(normalize_ident(&idents[0], dialect));
                 found = true;
             }
             Expr::Subquery(_) | Expr::Exists { .. } => {}
@@ -293,6 +301,7 @@ fn count_factor_tables(factor: &TableFactor) -> usize {
 
 pub(super) fn record_table_factor_read(
     factor: &TableFactor,
+    dialect: SqlDialect,
     cte_scopes: &[BTreeSet<String>],
     reads: &mut BTreeMap<Vec<String>, Vec<u32>>,
 ) {
@@ -302,14 +311,27 @@ pub(super) fn record_table_factor_read(
     else {
         return;
     };
-    let Some(key) = object_name_key(name) else {
+    let Some(raw_key) = object_name_key(name, dialect) else {
         return;
     };
-    if key.len() == 1 && is_cte_in_scope(&key[0], cte_scopes) {
+    if raw_key.len() == 1 && is_cte_in_scope(&raw_key[0], cte_scopes) {
         return;
     }
+    let key = canonicalize_table_read_key(raw_key, dialect);
     let line = object_name_start_loc(name).line as u32;
     reads.entry(key).or_default().push(line);
+}
+
+fn canonicalize_table_read_key(parts: Vec<String>, dialect: SqlDialect) -> Vec<String> {
+    if dialect != SqlDialect::Mssql {
+        return parts;
+    }
+    match parts.as_slice() {
+        [table] => vec!["dbo".to_owned(), table.clone()],
+        [.., schema, table] if schema.is_empty() => vec!["dbo".to_owned(), table.clone()],
+        [.., schema, table] => vec![schema.clone(), table.clone()],
+        [] => parts,
+    }
 }
 
 fn is_cte_in_scope(name: &str, cte_scopes: &[BTreeSet<String>]) -> bool {
