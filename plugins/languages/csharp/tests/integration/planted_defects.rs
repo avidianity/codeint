@@ -1,0 +1,805 @@
+use std::collections::BTreeSet;
+
+use codeint_lang_csharp::{CSharp, flagged_line_rules};
+use codeint_model::language::Function;
+use codeint_model::{FileModel, LanguagePlugin, RepoPath, SourceSet, TokenKind};
+
+fn lower_cs(path: &str, source: &str) -> FileModel {
+    CSharp
+        .lower(&RepoPath::new(path).expect("valid repo path"), source, None)
+        .unwrap_or_else(|error| panic!("expected {path} to lower cleanly: {error}"))
+}
+
+fn function_named<'a>(model: &'a FileModel, name: &str) -> &'a Function {
+    model
+        .functions
+        .iter()
+        .find(|func| func.name.as_deref() == Some(name))
+        .unwrap_or_else(|| {
+            let names: Vec<Option<&str>> =
+                model.functions.iter().map(|f| f.name.as_deref()).collect();
+            panic!("expected function {name:?}, found {names:?}")
+        })
+}
+
+fn flagged_lines_for(model: &FileModel, rule: &str) -> Vec<u32> {
+    model
+        .flagged_lines
+        .iter()
+        .filter(|hit| hit.rule == rule)
+        .map(|hit| hit.line)
+        .collect()
+}
+
+fn assert_rule(rule: &str, hits: &[(&str, &str, &[u32])], misses: &[(&str, &str)]) {
+    for &(path, src, expected) in hits {
+        let model = lower_cs(path, src);
+        let got = flagged_lines_for(&model, rule);
+        assert_eq!(got, expected, "rule {rule} mismatch on {path}:\n{src}");
+    }
+    for &(path, src) in misses {
+        let model = lower_cs(path, src);
+        let got = flagged_lines_for(&model, rule);
+        assert!(
+            got.is_empty(),
+            "rule {rule} false positive at {got:?} on {path}:\n{src}"
+        );
+    }
+}
+
+#[test]
+fn flagged_line_rules_declare_all_six_csharp_rules() {
+    let declared: BTreeSet<&str> = flagged_line_rules().collect();
+    let expected: BTreeSet<&str> = [
+        "else-after-return",
+        "if-else-returns-boolean",
+        "ternary-yields-boolean",
+        "catch-only-rethrows",
+        "trailing-bare-return",
+        "constructor-only-forwards",
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(declared, expected);
+}
+
+#[test]
+fn planted_defects_all_six_flagged_line_rules_fire_with_zero_false_positives() {
+    assert_rule(
+        "else-after-return",
+        &[
+            (
+                "src/ElseReturn.cs",
+                "class C {\n    int Sign(int v) {\n        if (v < 0) {\n            return -1;\n        } else {\n            return 1;\n        }\n    }\n}\n",
+                &[5, 6, 7],
+            ),
+            (
+                "src/ElseThrow.cs",
+                "class C {\n    int Check(int v) {\n        if (v < 0) {\n            throw new Exception();\n        } else {\n            return v;\n        }\n    }\n}\n",
+                &[5, 6, 7],
+            ),
+        ],
+        &[
+            (
+                "src/CleanEarly.cs",
+                "class C {\n    int Sign(int v) {\n        if (v < 0) {\n            return -1;\n        }\n        return 1;\n    }\n}\n",
+            ),
+            (
+                "src/ElseIfChain.cs",
+                "class C {\n    int Sign(int v) {\n        if (v < 0) {\n            return -1;\n        } else if (v == 0) {\n            return 0;\n        }\n        return 1;\n    }\n}\n",
+            ),
+            (
+                "src/YieldReturn.cs",
+                "class C {\n    IEnumerable<int> Gen(bool flag) {\n        if (flag) {\n            yield return 1;\n        } else {\n            yield return 2;\n        }\n    }\n}\n",
+            ),
+        ],
+    );
+
+    assert_rule(
+        "if-else-returns-boolean",
+        &[
+            (
+                "src/IfElseBool.cs",
+                "class C {\n    bool Adult(int age) {\n        if (age >= 18) {\n            return true;\n        } else {\n            return false;\n        }\n    }\n}\n",
+                &[3, 4, 5, 6, 7],
+            ),
+            (
+                "src/IfNoElseBool.cs",
+                "class C {\n    bool Adult(int age) {\n        if (age >= 18) {\n            return true;\n        }\n        return false;\n    }\n}\n",
+                &[3, 4, 5, 6],
+            ),
+            (
+                "src/IfNegatedBool.cs",
+                "class C {\n    bool NotAdult(int age) {\n        if (age >= 18) {\n            return false;\n        }\n        return true;\n    }\n}\n",
+                &[3, 4, 5, 6],
+            ),
+        ],
+        &[
+            (
+                "src/DirectBool.cs",
+                "class C {\n    bool Adult(int age) => age >= 18;\n}\n",
+            ),
+            (
+                "src/ElseIfBool.cs",
+                "class C {\n    bool Check(bool a, bool b) {\n        if (a) {\n            return true;\n        } else if (b) {\n            return true;\n        }\n        return false;\n    }\n}\n",
+            ),
+            (
+                "src/SameBool.cs",
+                "class C {\n    bool Check(bool a) {\n        if (a) {\n            return true;\n        } else {\n            return true;\n        }\n    }\n}\n",
+            ),
+        ],
+    );
+
+    assert_rule(
+        "ternary-yields-boolean",
+        &[
+            (
+                "src/TernaryTrueFalse.cs",
+                "class C {\n    bool Ready(int n) => n > 3 ? true : false;\n}\n",
+                &[2],
+            ),
+            (
+                "src/TernaryFalseTrue.cs",
+                "class C {\n    bool Empty(int n) => n > 0 ? false : true;\n}\n",
+                &[2],
+            ),
+        ],
+        &[
+            (
+                "src/TernaryValues.cs",
+                "class C {\n    string Label(int n) => n > 3 ? \"many\" : \"few\";\n}\n",
+            ),
+            (
+                "src/TernaryOneBool.cs",
+                "class C {\n    bool Pick(bool a, bool b) => a ? true : b;\n}\n",
+            ),
+            (
+                "src/TernaryCompoundFalse.cs",
+                "class C {\n    bool Pick(bool a, bool b) => a ? false : true && b;\n}\n",
+            ),
+        ],
+    );
+
+    assert_rule(
+        "catch-only-rethrows",
+        &[
+            (
+                "src/CatchBare.cs",
+                "class C {\n    void Run() {\n        try {\n            Work();\n        } catch {\n            throw;\n        }\n    }\n}\n",
+                &[5, 6, 7],
+            ),
+            (
+                "src/CatchTyped.cs",
+                "class C {\n    void Run() {\n        try {\n            Work();\n        } catch (Exception) {\n            throw;\n        }\n    }\n}\n",
+                &[5, 6, 7],
+            ),
+            (
+                "src/CatchNamedBare.cs",
+                "class C {\n    void Run() {\n        try {\n            Work();\n        } catch (InvalidOperationException ex) {\n            throw;\n        }\n    }\n}\n",
+                &[5, 6, 7],
+            ),
+            (
+                "src/CatchNamedRethrow.cs",
+                "class C {\n    void Run() {\n        try {\n            Work();\n        } catch (Exception ex) {\n            throw ex;\n        }\n    }\n}\n",
+                &[5, 6, 7],
+            ),
+        ],
+        &[
+            (
+                "src/CatchLogs.cs",
+                "class C {\n    void Run() {\n        try {\n            Work();\n        } catch (Exception ex) {\n            Log(ex);\n            throw;\n        }\n    }\n}\n",
+            ),
+            (
+                "src/CatchWhen.cs",
+                "class C {\n    void Run() {\n        try {\n            Work();\n        } catch (Exception ex) when (Log(ex)) {\n            throw;\n        }\n    }\n}\n",
+            ),
+            (
+                "src/CatchSibling.cs",
+                "class C {\n    void Run() {\n        try {\n            Work();\n        } catch (OperationCanceledException) {\n            throw;\n        } catch (Exception ex) {\n            Handle(ex);\n        }\n    }\n}\n",
+            ),
+            (
+                "src/CatchFinally.cs",
+                "class C {\n    void Run() {\n        try {\n            Work();\n        } catch (Exception) {\n            throw;\n        } finally {\n            Cleanup();\n        }\n    }\n}\n",
+            ),
+            (
+                "src/CatchWrap.cs",
+                "class C {\n    void Run() {\n        try {\n            Work();\n        } catch (Exception ex) {\n            throw new ApplicationException(\"fail\", ex);\n        }\n    }\n}\n",
+            ),
+        ],
+    );
+
+    assert_rule(
+        "trailing-bare-return",
+        &[
+            (
+                "src/TrailingVoid.cs",
+                "class C {\n    void Notify() {\n        Send();\n        return;\n    }\n}\n",
+                &[4],
+            ),
+            (
+                "src/TrailingTask.cs",
+                "class C {\n    async Task NotifyAsync() {\n        await SendAsync();\n        return;\n    }\n}\n",
+                &[4],
+            ),
+        ],
+        &[
+            (
+                "src/EarlyReturn.cs",
+                "class C {\n    void Notify(bool enabled) {\n        if (!enabled) {\n            return;\n        }\n        Send();\n    }\n}\n",
+            ),
+            (
+                "src/BracelessGuard.cs",
+                "class C {\n    void Notify(bool enabled) {\n        if (!enabled)\n            return;\n    }\n}\n",
+            ),
+            (
+                "src/ValueReturn.cs",
+                "class C {\n    int Get() {\n        return 1;\n    }\n}\n",
+            ),
+            (
+                "src/LabeledReturn.cs",
+                "class C {\n    void Run(bool skip) {\n        if (skip) goto done;\n        Work();\n        done: return;\n    }\n}\n",
+            ),
+        ],
+    );
+
+    assert_rule(
+        "constructor-only-forwards",
+        &[
+            (
+                "src/CtorForwards.cs",
+                "class Child : Base {\n    public Child(string name, int age) : base(name, age)\n    {\n    }\n}\n",
+                &[2, 3, 4],
+            ),
+            (
+                "src/CtorForwardsEmpty.cs",
+                "class Child : Base {\n    public Child() : base() { }\n}\n",
+                &[2],
+            ),
+        ],
+        &[
+            (
+                "src/CtorTransforms.cs",
+                "class Child : Base {\n    public Child(string name, int age) : base(name.Trim(), age) { }\n}\n",
+            ),
+            (
+                "src/CtorNonEmpty.cs",
+                "class Child : Base {\n    public Child(string name) : base(name) {\n        Tag = name;\n    }\n}\n",
+            ),
+            (
+                "src/CtorThis.cs",
+                "class Child : Base {\n    public Child(string name) : this(name, 0) { }\n}\n",
+            ),
+            (
+                "src/CtorProtected.cs",
+                "class Child : Base {\n    protected Child(string name) : base(name) { }\n}\n",
+            ),
+            (
+                "src/CtorPrivate.cs",
+                "class Child : Base {\n    private Child(string name) : base(name) { }\n}\n",
+            ),
+            (
+                "src/CtorInternal.cs",
+                "class Child : Base {\n    internal Child(string name) : base(name) { }\n}\n",
+            ),
+            (
+                "src/CtorAttributed.cs",
+                "class Child : Base {\n    [JsonConstructor]\n    public Child(string name) : base(name) { }\n}\n",
+            ),
+            (
+                "src/CtorDefaultParam.cs",
+                "class Child : Base {\n    public Child(int code = 400) : base(code) { }\n}\n",
+            ),
+            (
+                "src/CtorParamAttr.cs",
+                "class Child : Base {\n    public Child([FromServices] ILogger log) : base(log) { }\n}\n",
+            ),
+            (
+                "src/CtorReorder.cs",
+                "class Child : Base {\n    public Child(int a, int b) : base(b, a) { }\n}\n",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn modern_csharp_literals_preprocessor_and_operators_lex_cleanly() {
+    let source = r##"/// <summary>XML doc comment</summary>
+#nullable enable
+#pragma warning disable CS0168
+global using System;
+using System.Collections.Generic;
+
+namespace Modern;
+
+public class SyntaxShowcase
+{
+    public string Run(int[]? arr, int @class, string @event)
+    {
+        char ch1 = 'a';
+        char ch2 = '\'';
+        char ch3 = '\u0041';
+        string regular = "hello \"world\"\n";
+        string verbatim = @"line 1 ""quoted""
+line 2 \not-escape";
+        string interp = $"val={{lit}} {(@class > 0 ? "pos" : "neg"):N2}";
+        string verbInterp1 = $@"v1 {{ok}} {arr?[0] ?? 0}";
+        string verbInterp2 = @$"v2 {arr?[1] ?? 1}";
+        string raw = """
+            raw "quotes" and ""two""
+            """;
+        string multiRaw = $$"""
+            {single} and {{(@class > 0 ? @event : "none")}} and {{{@class}}}
+            """;
+        int a = 1_000 + 0xFF + 0b1010_0001;
+        int hexSub = 0x1e-5;
+        decimal d = 1.5m;
+        float f = 1e-5f;
+        ulong u = 0x1_0UL;
+        int shift = a >>> 2;
+        shift >>>= 1;
+        int? nullable = null;
+        nullable ??= 42;
+        int[] nums = [.. arr ?? [], 1, 2];
+#if NET8_0_OR_GREATER
+        if (nums.Length > 0)
+        {
+#else
+        if (nums.Length > 1)
+        {
+#endif
+            return $"{ch1}{ch2}{ch3}{regular}{verbatim}{interp}{verbInterp1}{verbInterp2}{raw}{multiRaw}{hexSub}{d}{f}{u}{shift}{nullable}";
+        }
+        return "";
+    }
+}
+"##;
+
+    let model = lower_cs("src/SyntaxShowcase.cs", source);
+    assert_eq!(model.source_set, SourceSet::Production);
+    assert!(
+        model
+            .tokens
+            .iter()
+            .filter(|t| t.line == 4 || t.line == 5)
+            .all(|t| t.kind == TokenKind::ImportOrExport),
+        "global using and using tokens must be ImportOrExport"
+    );
+    let run = function_named(&model, "Run");
+    assert_eq!(run.decision_points, 7);
+    assert_eq!(model.flagged_lines, Vec::new());
+}
+
+#[test]
+fn callable_extraction_covers_all_csharp_constructs_and_excludes_auto_properties() {
+    let source = r#"namespace Shop;
+
+public record OrderRecord(int Id, string Label);
+
+public class Order(int seed)
+{
+    private int _value = seed;
+    private EventHandler? _changed;
+
+    public string AutoName { get; set; }
+    public string AutoInit { get; init; } = "";
+    public string AutoPrivateSet { get; private set; }
+    public int AutoReadOnly { get; }
+
+    public int ExprProp => _value > 0 ? _value : 0;
+
+    public int CustomProp
+    {
+        get { return _value; }
+        set
+        {
+            if (value >= 0)
+            {
+                _value = value;
+            }
+        }
+    }
+
+    public int CustomInitProp
+    {
+        get => _value;
+        init => _value = value > 0 ? value : 0;
+    }
+
+    public event EventHandler? Changed
+    {
+        add { _changed += value; }
+        remove => _changed -= value;
+    }
+
+    public Order(int seed, bool extra) : this(seed)
+    {
+        if (extra) _value += 1;
+    }
+
+    static Order()
+    {
+        _ = 1;
+    }
+
+    ~Order()
+    {
+        _value = 0;
+    }
+
+    public static Order operator +(Order a, Order b) => new(a._value + b._value);
+
+    public static implicit operator int(Order a) => a._value;
+
+    public (int Min, int Max) TupleBounds<T>(List<T> items) where T : struct
+    {
+        int Helper(int x)
+        {
+            return x > 0 ? x : -x;
+        }
+        Func<int, int> sq = x => x > 0 ? x * x : 0;
+        Func<int, int, int> add = (a, b) =>
+        {
+            if (a > b) return a;
+            return b;
+        };
+        Func<int, int> anon = delegate(int k)
+        {
+            return k > 0 ? k : 0;
+        };
+        return (Helper(sq(1)), add(anon(2), items.Count));
+    }
+
+    int IComparable.CompareTo(object? obj) => 0;
+}
+"#;
+
+    let model = lower_cs("src/Order.cs", source);
+    let named: Vec<&str> = model
+        .functions
+        .iter()
+        .filter_map(|f| f.name.as_deref())
+        .collect();
+    let anonymous_count = model.functions.iter().filter(|f| f.name.is_none()).count();
+
+    assert!(named.contains(&"ExprProp"), "found {named:?}");
+    assert!(named.contains(&"CustomProp.get"), "found {named:?}");
+    assert!(named.contains(&"CustomProp.set"), "found {named:?}");
+    assert!(named.contains(&"CustomInitProp.get"), "found {named:?}");
+    assert!(named.contains(&"CustomInitProp.init"), "found {named:?}");
+    assert!(named.contains(&"Changed.add"), "found {named:?}");
+    assert!(named.contains(&"Changed.remove"), "found {named:?}");
+    assert!(named.contains(&"~Order"), "found {named:?}");
+    assert!(named.contains(&"operator +"), "found {named:?}");
+    assert!(named.contains(&"implicit operator int"), "found {named:?}");
+    assert!(named.contains(&"TupleBounds"), "found {named:?}");
+    assert!(named.contains(&"Helper"), "found {named:?}");
+    assert!(named.contains(&"CompareTo"), "found {named:?}");
+    assert!(!named.iter().any(|n| n.contains("Auto")), "found {named:?}");
+    assert!(
+        !named.contains(&"OrderRecord"),
+        "primary ctor record has no body: {named:?}"
+    );
+    assert_eq!(anonymous_count, 3, "expected 2 lambdas + 1 delegate");
+
+    let bounds = function_named(&model, "TupleBounds");
+    assert_eq!(
+        bounds.decision_points, 0,
+        "nested local fn/lambdas/delegate must not add decisions to outer"
+    );
+    assert_eq!(
+        bounds.cognitive_complexity, 0,
+        "nested local fn/lambdas/delegate must not add cognitive complexity to outer"
+    );
+    assert_eq!(
+        bounds.source_lines, 4,
+        "nested local fn/lambdas/delegate lines must not count toward outer"
+    );
+
+    let helper = function_named(&model, "Helper");
+    assert_eq!(helper.decision_points, 1);
+    assert_eq!(helper.cognitive_complexity, 1);
+}
+
+#[test]
+fn erosion_and_cognitive_complexity_handle_patterns_switch_expressions_fallthrough_and_coalescing()
+{
+    let source = r#"namespace Scoring;
+
+public class Matcher
+{
+    public int Classify(int value, string? text, int? fallback, bool and, bool or)
+    {
+        if (value is > 0 and < 100 or 200)
+        {
+            text ??= "ok";
+        }
+        else if (and && or)
+        {
+            _ = text ?? "empty";
+        }
+
+        int mapped = value switch
+        {
+            1 => 10,
+            2 or 3 => 20,
+            _ => 0,
+        };
+
+        switch (mapped)
+        {
+            case 10:
+            case 20:
+                mapped += 1;
+                break;
+            default:
+                break;
+        }
+
+        int loops = 0;
+        do
+        {
+            loops++;
+        } while (loops < (fallback ?? 1));
+
+        return mapped + loops;
+    }
+}
+"#;
+
+    let model = lower_cs("src/Matcher.cs", source);
+    let func = function_named(&model, "Classify");
+    assert_eq!(
+        func.decision_points, 13,
+        "if + pattern(and, or) + ??= + else-if + && + ?? + switch-arms(1, 2 or 3, pattern or) + non-empty case 20 + do-while + ??"
+    );
+    assert_eq!(
+        func.cognitive_complexity, 12,
+        "if(1) + and(1) + or(1) + ??=(1) + else-if(1) + &&(1) + ??(1) + switch-expr(1) + or(1) + switch-stmt(1) + do(1) + ??(1)"
+    );
+}
+
+#[test]
+fn top_level_statements_and_static_main_set_program_start() {
+    let top_level = r#"using System;
+
+var greeting = args.Length > 0 ? args[0] : "world";
+Func<string, string> shout = s => s.Length > 0 ? s.ToUpper() : "";
+Console.WriteLine(shout(greeting));
+
+record Summary(string Text);
+"#;
+    let model = lower_cs("src/Program.cs", top_level);
+    assert!(model.program_start);
+    let synthetic = function_named(&model, "<top-level>");
+    assert_eq!(synthetic.line, 3);
+    assert_eq!(synthetic.end_line, 5);
+    assert_eq!(synthetic.source_lines, 2);
+    assert_eq!(synthetic.decision_points, 1);
+    assert_eq!(model.functions.len(), 2);
+
+    let static_main = r#"namespace App;
+public static class Program
+{
+    public static int Main(string[] args) => args.Length;
+}
+"#;
+    let main_model = lower_cs("src/Entry.cs", static_main);
+    assert!(main_model.program_start);
+    assert_eq!(main_model.functions.len(), 1);
+
+    let library = "namespace Lib;\npublic class Service { public int Run() => 1; }\n";
+    let lib_model = lower_cs("src/Service.cs", library);
+    assert!(!lib_model.program_start);
+}
+
+#[test]
+fn source_sets_and_tooling_files_classify_generated_tests_markers_and_tooling() {
+    let plain = "namespace App;\npublic class Item { public int Id => 1; }\n";
+
+    let cases = [
+        ("src/App/Item.cs", plain, SourceSet::Production, false),
+        ("src/App/Latest.cs", plain, SourceSet::Production, false),
+        ("src/App/Contest.cs", plain, SourceSet::Production, false),
+        (
+            "src/App/GlobalUsings.cs",
+            "global using System;\n",
+            SourceSet::Production,
+            true,
+        ),
+        (
+            "src/App/Properties/AssemblyInfo.cs",
+            "using System.Reflection;\n[assembly: AssemblyTitle(\"App\")]\n",
+            SourceSet::Production,
+            true,
+        ),
+        (
+            "src/App/globalusings.cs",
+            "global using System;\n",
+            SourceSet::Production,
+            true,
+        ),
+        (
+            "src/App/Migrations/AppDbContextModelSnapshot.cs",
+            plain,
+            SourceSet::Generated,
+            false,
+        ),
+        ("src/App/Page.g.i.cs", plain, SourceSet::Generated, false),
+        (
+            "src/App/Client.generated.cs",
+            plain,
+            SourceSet::Generated,
+            false,
+        ),
+        (
+            "src/App/HeaderGen.cs",
+            "// line 1\n// <AUTO-GENERATED />\nnamespace App;\nclass G {}\n",
+            SourceSet::Generated,
+            false,
+        ),
+        (
+            "src/App/DocCommentNotGenerated.cs",
+            "/// <summary>Parses files generated by users.</summary>\nnamespace App;\npublic class Parser { public int Run() => 1; }\n",
+            SourceSet::Production,
+            false,
+        ),
+        ("tests/OrderHelper.cs", plain, SourceSet::Test, false),
+        (
+            "src/MyApp.UnitTests/Helper.cs",
+            plain,
+            SourceSet::Test,
+            false,
+        ),
+        (
+            "src/MyApp.IntegrationTests/ApiFixture.cs",
+            plain,
+            SourceSet::Test,
+            false,
+        ),
+        (
+            "src/MyApp.FunctionalTests/Flow.cs",
+            plain,
+            SourceSet::Test,
+            false,
+        ),
+        ("src/MyApp.Specs/Billing.cs", plain, SourceSet::Test, false),
+        ("src/App/OrderSpec.cs", plain, SourceSet::Test, false),
+        ("src/App/OrderSpecs.cs", plain, SourceSet::Test, false),
+        (
+            "src/App/XunitCheck.cs",
+            "using Xunit;\nnamespace App;\npublic class Checks { [Fact] public void Works() {} }\n",
+            SourceSet::Test,
+            false,
+        ),
+        (
+            "src/App/NunitCheck.cs",
+            "using NUnit.Framework;\nnamespace App;\npublic class Checks { [Test] public void Works() {} }\n",
+            SourceSet::Test,
+            false,
+        ),
+        (
+            "src/App/MstestCheck.cs",
+            "using Microsoft.VisualStudio.TestTools.UnitTesting;\nnamespace App;\n[TestClass]\npublic class Checks { [TestMethod] public void Works() {} }\n",
+            SourceSet::Test,
+            false,
+        ),
+        (
+            "src/App/AttrOnlyCheck.cs",
+            "namespace App;\npublic class Checks { [Theory] public void Works(int x) {} }\n",
+            SourceSet::Test,
+            false,
+        ),
+        (
+            "src/App/IndexerCheck.cs",
+            "namespace App;\npublic class Holder { int Get(int[] a, int Test) => a[Test]; }\n",
+            SourceSet::Production,
+            false,
+        ),
+    ];
+
+    for (path, source, expected_set, expected_tooling) in cases {
+        let model = lower_cs(path, source);
+        assert_eq!(model.source_set, expected_set, "source_set for {path}");
+        assert_eq!(
+            model.is_tooling_file, expected_tooling,
+            "is_tooling_file for {path}"
+        );
+    }
+
+    let global_usings = lower_cs("src/App/GlobalUsings.cs", "global using System;\n");
+    assert!(global_usings.functions.is_empty());
+    assert!(!global_usings.program_start);
+
+    let assembly_info = lower_cs(
+        "Properties/AssemblyInfo.cs",
+        "using System.Reflection;\n[assembly: AssemblyTitle(\"App\")]\n",
+    );
+    assert!(assembly_info.functions.is_empty());
+    assert!(!assembly_info.program_start);
+}
+
+#[test]
+fn edge_cases_indexers_braceless_nesting_catch_when_record_ident_and_switch_return() {
+    let source = r#"using XunitHelper;
+
+namespace EdgeCases;
+
+public class Bag
+{
+    private readonly List<(int, int)> _pairs = [];
+    private string record = "not-a-type";
+    private readonly int[] _items = [1, 2, 3];
+
+    public int this[int i] => _items[i];
+
+    public string this[string key]
+    {
+        get => key;
+        set { record = value; }
+    }
+
+    public int BracelessAndCatchWhen(bool a, bool b, bool retry)
+    {
+        if (a)
+            if (b)
+                return 1;
+        try
+        {
+            return 0;
+        }
+        catch (InvalidOperationException ex) when (ex.HResult != 0 && retry)
+        {
+            if (a)
+            {
+                return 2;
+            }
+            return 3;
+        }
+    }
+
+    public void SwitchExitNotTrailing(int x)
+    {
+        switch (x)
+        {
+            case 1:
+                return;
+        }
+    }
+
+    public Func<int, Task<int>> AsyncAndBareDelegate()
+    {
+        Action bare = delegate { _ = record; };
+        bare();
+        return async x => await Task.FromResult(x + 1);
+    }
+}
+"#;
+    let model = lower_cs("src/EdgeCases/Bag.cs", source);
+    assert_eq!(model.source_set, SourceSet::Production);
+    assert!(
+        model.flagged_lines.is_empty(),
+        "unexpected flagged lines: {:?}",
+        model.flagged_lines
+    );
+
+    let names: Vec<&str> = model
+        .functions
+        .iter()
+        .filter_map(|f| f.name.as_deref())
+        .collect();
+    assert!(names.contains(&"this[]"), "found {names:?}");
+    assert!(names.contains(&"this[].get"), "found {names:?}");
+    assert!(names.contains(&"this[].set"), "found {names:?}");
+    assert_eq!(
+        model.functions.iter().filter(|f| f.name.is_none()).count(),
+        2,
+        "expected bare delegate + async single-param lambda"
+    );
+
+    let nested = function_named(&model, "BracelessAndCatchWhen");
+    assert_eq!(nested.decision_points, 5);
+    assert_eq!(
+        nested.cognitive_complexity, 7,
+        "if(1) + nested braceless if(2) + catch(1) + when &&(1) + nested if in catch(2)"
+    );
+}

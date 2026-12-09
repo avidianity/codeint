@@ -1,13 +1,46 @@
-use codeint_model::{
-    SourceSet, has_folder_named, has_generated_header_marker_with_extra, path_file_name,
-};
+use codeint_model::{SourceSet, has_generated_header_marker_with_extra, path_file_name};
+
+use crate::lexer::{CSharpKind, CSharpToken, find_matching_delim_cs};
 
 const VENDORED_FOLDERS: [&str; 2] = ["vendor", "third_party"];
 const GENERATED_FOLDERS: [&str; 2] = ["bin", "obj"];
-const GENERATED_SUFFIXES: [&str; 4] = [".g.cs", ".g.i.cs", ".generated.cs", ".designer.cs"];
-const TEST_SUFFIXES: [&str; 2] = ["Tests.cs", "Test.cs"];
+const GENERATED_SUFFIXES: [&str; 5] = [
+    ".g.cs",
+    ".g.i.cs",
+    ".generated.cs",
+    ".designer.cs",
+    "modelsnapshot.cs",
+];
+const TEST_FOLDER_EXACT: [&str; 6] = ["test", "tests", "spec", "specs", "fixtures", "testdata"];
+const TEST_FOLDER_SUFFIXES: [&str; 6] = [
+    ".test",
+    ".tests",
+    ".unittests",
+    ".integrationtests",
+    ".functionaltests",
+    ".specs",
+];
+const TEST_FILE_SUFFIXES: [&str; 4] = ["Tests.cs", "Test.cs", "Spec.cs", "Specs.cs"];
+const TEST_USING_PREFIXES: [&str; 3] = [
+    "Xunit",
+    "NUnit",
+    "Microsoft.VisualStudio.TestTools.UnitTesting",
+];
+const TEST_ATTRIBUTES: [&str; 6] = [
+    "Fact",
+    "Theory",
+    "Test",
+    "TestCase",
+    "TestMethod",
+    "TestClass",
+];
 
-pub(crate) fn classify(path: &str, header_comments: &str) -> SourceSet {
+pub(crate) fn classify(
+    path: &str,
+    header_comments: &str,
+    tokens: &[CSharpToken],
+    runtime_imports: &[String],
+) -> SourceSet {
     if is_vendored_path(path) {
         return SourceSet::Vendored;
     }
@@ -16,14 +49,16 @@ pub(crate) fn classify(path: &str, header_comments: &str) -> SourceSet {
     {
         return SourceSet::Generated;
     }
-    if is_test_path(path) {
+    if is_test_path(path) || has_test_framework_marker(tokens, runtime_imports) {
         return SourceSet::Test;
     }
     SourceSet::Production
 }
 
-pub(crate) fn is_tooling_file(_path: &str) -> bool {
-    false
+pub(crate) fn is_tooling_file(path: &str) -> bool {
+    let file_name = path_file_name(path);
+    file_name.eq_ignore_ascii_case("GlobalUsings.cs")
+        || file_name.eq_ignore_ascii_case("AssemblyInfo.cs")
 }
 
 pub(crate) fn is_non_production_path(path: &str) -> bool {
@@ -31,11 +66,19 @@ pub(crate) fn is_non_production_path(path: &str) -> bool {
 }
 
 fn is_vendored_path(path: &str) -> bool {
-    has_folder_named(path, &VENDORED_FOLDERS)
+    has_folder_matching(path, |seg| {
+        VENDORED_FOLDERS
+            .iter()
+            .any(|name| seg.eq_ignore_ascii_case(name))
+    })
 }
 
 fn is_generated_path(path: &str) -> bool {
-    if has_folder_named(path, &GENERATED_FOLDERS) {
+    if has_folder_matching(path, |seg| {
+        GENERATED_FOLDERS
+            .iter()
+            .any(|name| seg.eq_ignore_ascii_case(name))
+    }) {
         return true;
     }
     let file_name = path_file_name(path);
@@ -45,10 +88,121 @@ fn is_generated_path(path: &str) -> bool {
 }
 
 fn is_test_path(path: &str) -> bool {
+    if has_folder_matching(path, is_test_folder_segment) {
+        return true;
+    }
     let file_name = path_file_name(path);
-    TEST_SUFFIXES
+    TEST_FILE_SUFFIXES
         .iter()
         .any(|suffix| file_name.ends_with(suffix))
+}
+
+fn is_test_folder_segment(segment: &str) -> bool {
+    TEST_FOLDER_EXACT
+        .iter()
+        .any(|exact| segment.eq_ignore_ascii_case(exact))
+        || TEST_FOLDER_SUFFIXES
+            .iter()
+            .any(|suffix| ends_with_ascii_ignore_case(segment, suffix))
+}
+
+fn has_test_framework_marker(tokens: &[CSharpToken], runtime_imports: &[String]) -> bool {
+    if runtime_imports.iter().any(|spec| is_test_using(spec)) {
+        return true;
+    }
+    has_test_attribute(tokens)
+}
+
+fn is_test_using(specifier: &str) -> bool {
+    TEST_USING_PREFIXES.iter().any(|prefix| {
+        specifier == *prefix
+            || specifier
+                .strip_prefix(prefix)
+                .is_some_and(|rest| rest.starts_with('.'))
+    })
+}
+
+fn has_test_attribute(tokens: &[CSharpToken]) -> bool {
+    for (idx, tok) in tokens.iter().enumerate() {
+        if tok.text != "[" {
+            continue;
+        }
+        let valid_before =
+            idx == 0 || matches!(tokens[idx - 1].text.as_str(), "{" | "}" | ";" | "]");
+        if !valid_before {
+            continue;
+        }
+        let Some(close) = find_matching_delim_cs(tokens, idx) else {
+            continue;
+        };
+        if tokens
+            .get(close + 1)
+            .is_none_or(|after| matches!(after.text.as_str(), "}" | "," | ";" | ")"))
+        {
+            continue;
+        }
+        if attribute_list_has_test_attr(&tokens[idx + 1..close]) {
+            return true;
+        }
+    }
+    false
+}
+
+fn attribute_list_has_test_attr(slice: &[CSharpToken]) -> bool {
+    let mut idx = 0usize;
+    if slice.len() >= 2 && slice[0].kind == CSharpKind::Ident && slice[1].text == ":" {
+        idx = 2;
+    }
+    let mut depth = 0usize;
+    let mut expect_name = true;
+    let mut last_ident: Option<&str> = None;
+    while idx < slice.len() {
+        let tok = &slice[idx];
+        match tok.text.as_str() {
+            "(" | "[" | "?[" | "{" => {
+                if depth == 0 {
+                    if last_ident.is_some_and(is_test_attr_name) {
+                        return true;
+                    }
+                    expect_name = false;
+                }
+                depth += 1;
+            }
+            ")" | "]" | "}" => {
+                depth = depth.saturating_sub(1);
+            }
+            "," if depth == 0 => {
+                if last_ident.is_some_and(is_test_attr_name) {
+                    return true;
+                }
+                last_ident = None;
+                expect_name = true;
+            }
+            "." | "::" if depth == 0 && expect_name => {}
+            _ if depth == 0 && expect_name && tok.kind == CSharpKind::Ident => {
+                last_ident = Some(tok.text.trim_start_matches('@'));
+            }
+            _ if depth == 0 => {
+                expect_name = false;
+                last_ident = None;
+            }
+            _ => {}
+        }
+        idx += 1;
+    }
+    last_ident.is_some_and(is_test_attr_name)
+}
+
+fn is_test_attr_name(name: &str) -> bool {
+    let base = name.strip_suffix("Attribute").unwrap_or(name);
+    TEST_ATTRIBUTES.contains(&base)
+}
+
+fn has_folder_matching(path: &str, predicate: impl Fn(&str) -> bool) -> bool {
+    let Some((folders, _)) = path.rsplit_once('/') else {
+        return false;
+    };
+    folders.split('/').any(predicate)
 }
 
 fn ends_with_ascii_ignore_case(value: &str, suffix: &str) -> bool {

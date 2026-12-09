@@ -1,0 +1,170 @@
+use std::time::{Duration, Instant};
+
+use codeint_lang_csharp::CSharp;
+use codeint_model::{FileModel, LanguagePlugin, LowerError, RepoPath};
+
+const LARGE_INPUT_BOUND: Duration = Duration::from_secs(30);
+
+fn try_lower(path: &str, source: &str) -> Result<FileModel, LowerError> {
+    CSharp.lower(&RepoPath::new(path).expect("valid repo path"), source, None)
+}
+
+#[test]
+fn malformed_truncated_and_adversarial_utf8_inputs_never_panic() {
+    let inputs = [
+        "\"",
+        "@\"",
+        "$\"",
+        "$@\"",
+        "@$\"",
+        "\"\"\"",
+        "$$\"\"\"",
+        "$$\"\"\"{{",
+        "$\"{",
+        "$\"{\"unclosed",
+        "$\"{x:F2",
+        "$\"{new { a = 1 }",
+        "'",
+        "'\\'",
+        "'\\é'",
+        "\"\\é\"",
+        "\"\\",
+        "/*",
+        "@",
+        "@123",
+        "$",
+        "$$\"notraw\"",
+        "class C { void F() { var x = arr?[0; } }",
+        "class C { void F() { int a = 🚀; } }",
+        "#if DEBUG\nclass C {\n",
+        "#else\nclass C {}\n#endif\n",
+        "#elif FOO\nclass C {}\n",
+        "#endif\n",
+        "#if false\n{{{{ \"unterminated /* unclosed\n#endif\nclass C { void F() {} }\n",
+        "namespace A;\nclass C { void F() { switch (x) { case : break; } } }\n",
+        "namespace A;\nclass C { void F() { var x = a ? ; } }\n",
+        "namespace A;\nclass C { void F() { var x = y switch { => 1 }; } }\n",
+        "namespace A;\nclass C { (int, ) Broken() => (1, 2); }\n",
+        "namespace A;\nclass C { void F() { if () else {} } }\n",
+    ];
+
+    for (idx, src) in inputs.iter().enumerate() {
+        let _ = try_lower(&format!("src/Adversarial_{idx}.cs"), src);
+    }
+
+    let ok_if_false = try_lower(
+        "src/InactiveSkip.cs",
+        "#if false\n{{{{ \"unterminated /* unclosed\n#endif\nclass C { void F() {} }\n",
+    )
+    .expect("inactive #if false branch must be skipped cleanly");
+    assert_eq!(ok_if_false.functions.len(), 1);
+
+    let ok_unmatched = try_lower(
+        "src/UnmatchedDirective.cs",
+        "#else\nclass C { void F() {} }\n#endif\n",
+    )
+    .expect("unmatched preprocessor directives must not crash");
+    assert_eq!(ok_unmatched.functions.len(), 1);
+}
+
+#[test]
+fn deeply_nested_interpolations_and_delimiters_do_not_overflow_stack() {
+    let deep_interp = format!(
+        "class C {{ string S() => {}{}\"x\"{}; }}\n",
+        "$\"{".repeat(4_000),
+        "",
+        "}\"".repeat(4_000)
+    );
+    let interp_result = try_lower("src/DeepInterp.cs", &deep_interp);
+    assert!(matches!(interp_result, Err(LowerError::Unparsable { .. })));
+
+    let deep_parens = format!(
+        "class C {{ int F() => {}1{}; }}\n",
+        "(".repeat(4_000),
+        ")".repeat(4_000)
+    );
+    let paren_result = try_lower("src/DeepParens.cs", &deep_parens);
+    assert!(matches!(paren_result, Err(LowerError::Unparsable { .. })));
+
+    let deep_if = format!(
+        "class C {{ void F(bool a) {{ {}return;{} }} }}\n",
+        "if (a) { ".repeat(128),
+        " }".repeat(128)
+    );
+    let ok_if = try_lower("src/NestedIf.cs", &deep_if).expect("moderate nesting lowers");
+    assert_eq!(ok_if.functions.len(), 1);
+    assert_eq!(ok_if.functions[0].decision_points, 128);
+}
+
+#[test]
+fn unbalanced_preprocessor_branches_keep_active_branch_cleanly() {
+    let source = r#"namespace Preproc;
+
+public class Platform
+{
+#if NET8_0_OR_GREATER
+    public int Run(ReadOnlySpan<char> input)
+    {
+#elif NET6_0
+    public int Run(string input)
+    {
+#else
+    public int Run(object input)
+    {
+#endif
+        return input is not null ? 1 : 0;
+    }
+
+#if FEATURE_A
+#if NESTED_OFF
+    public void Unused() { }
+#else
+    public void SkippedInner() { }
+#endif
+#else
+    public void SkippedOuter() { { {
+#endif
+}
+"#;
+    let model = try_lower("src/Platform.cs", source).expect("preprocessor branches lower cleanly");
+    let names: Vec<Option<&str>> = model.functions.iter().map(|f| f.name.as_deref()).collect();
+    assert_eq!(names, vec![Some("Run"), Some("Unused")]);
+}
+
+#[test]
+fn large_sequential_and_nested_functions_lower_within_bound() {
+    let mut sequential = String::from("namespace Bench;\npublic class Many {\n");
+    for idx in 0..5_000 {
+        sequential.push_str(&format!("    public int F{idx}(int x) => x > 0 ? x : 0;\n"));
+    }
+    sequential.push_str("}\n");
+
+    let start = Instant::now();
+    let model = try_lower("src/Many.cs", &sequential).expect("sequential methods lower");
+    assert_eq!(model.functions.len(), 5_000);
+    assert!(
+        start.elapsed() < LARGE_INPUT_BOUND,
+        "sequential took {:?}",
+        start.elapsed()
+    );
+
+    let mut nested =
+        String::from("namespace Bench;\npublic class Deep {\n    public int Outer() {\n");
+    for idx in 0..80 {
+        nested.push_str(&format!("        int L{idx}() {{\n"));
+    }
+    nested.push_str("        return 1;\n");
+    for _ in 0..80 {
+        nested.push_str("        }\n");
+    }
+    nested.push_str("        return L0();\n    }\n}\n");
+
+    let start_nested = Instant::now();
+    let nested_model = try_lower("src/Deep.cs", &nested).expect("nested local functions lower");
+    assert_eq!(nested_model.functions.len(), 81);
+    assert!(
+        start_nested.elapsed() < LARGE_INPUT_BOUND,
+        "nested took {:?}",
+        start_nested.elapsed()
+    );
+}
