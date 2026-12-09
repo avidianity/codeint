@@ -1,5 +1,7 @@
 use codeint_lang_sql::{RejectedSqlStatement, Sql, SqlDialect, SqlLowerOutput, flagged_line_rules};
-use codeint_model::{LanguagePlugin, LowerError, RepoPath, SourceSet, TokenKind};
+use codeint_model::{
+    FileScopeArtifact, LanguagePlugin, LowerError, RepoPath, SourceSet, TokenKind,
+};
 
 fn repo_path(path: &str) -> RepoPath {
     RepoPath::new(path).unwrap()
@@ -933,4 +935,454 @@ $$ LANGUAGE plpgsql;
     assert_eq!(open_out.file_model.functions.len(), 1);
     assert_eq!(open_out.file_model.functions[0].cognitive_complexity, 1);
     assert_eq!(open_out.file_model.functions[0].decision_points, 1);
+}
+
+#[test]
+fn mssql_dialect_registration_lexing_scope_and_template_markers() {
+    let sql = Sql::new();
+    assert_eq!(
+        sql.known_dialects(),
+        vec!["postgresql", "mysql", "sqlite", "duckdb", "mssql"]
+    );
+    assert_eq!(SqlDialect::Mssql.as_str(), "mssql");
+    assert_eq!(SqlDialect::Mssql.display_name(), "mssql");
+    assert_eq!(SqlDialect::Mssql.to_string(), "mssql");
+
+    let unknown = sql.lower(&repo_path("q.sql"), "SELECT 1;\n", Some("oracle"));
+    assert!(matches!(unknown, Err(LowerError::UnsupportedFile { .. })));
+
+    let tsql_syntax = "\
+/* outer /* nested {{ ignored }} */ still comment {{ ignored }} */
+SELECT TOP 5
+    [Id],
+    [Label]]{{ok}}] AS [Label],
+    CONVERT(INT, '42') AS [Num],
+    TRY_CONVERT(DATE, '2026-01-01') AS [Dt],
+    N'hello {{ not_template }}' AS [Greeting],
+    $19.95 AS [Price],
+    @@ROWCOUNT AS [Rows]
+FROM [dbo].[Orders]
+WHERE [Owner] = @Owner AND [Bucket] IN (SELECT [Id] FROM #TempIds);
+";
+    let lowered = sql
+        .lower(&repo_path("mssql/query.sql"), tsql_syntax, Some("mssql"))
+        .expect("mssql query lowers cleanly");
+    assert_eq!(lowered.functions.len(), 1);
+    assert!(lowered.diagnostics.is_empty(), "{:?}", lowered.diagnostics);
+
+    let templated = sql.lower(
+        &repo_path("mssql/templated.sql"),
+        "SELECT [Id] FROM {{ ref('orders') }};\n",
+        Some("mssql"),
+    );
+    assert!(matches!(
+        templated,
+        Err(LowerError::Unparsable { ref message }) if message == "templated SQL"
+    ));
+
+    let ddl = sql
+        .lower(
+            &repo_path("mssql/schema.sql"),
+            "CREATE TABLE [dbo].[Orders] ([Id] INT PRIMARY KEY, [Total] MONEY);\n",
+            Some("mssql"),
+        )
+        .expect("mssql ddl lowers");
+    let scope = sql
+        .analyze_scope(
+            "",
+            Some("mssql"),
+            vec![FileScopeArtifact {
+                path: "mssql/schema.sql".to_owned(),
+                source_set: ddl.source_set,
+                artifact: ddl.scope_artifact.expect("scope artifact"),
+            }],
+        )
+        .expect("mssql scope analysis succeeds");
+    assert_eq!(scope.summaries.len(), 1);
+    assert!(
+        scope.summaries[0]
+            .fields
+            .iter()
+            .any(|field| field.key == "dialect" && field.value == "mssql")
+    );
+    assert!(
+        scope.summaries[0]
+            .fields
+            .iter()
+            .any(|field| field.key == "tables" && field.value == "1")
+    );
+}
+
+fn check_mssql_case(
+    path: &str,
+    src: &str,
+    expected: &[(Option<&str>, u32, u32, u32, u32)],
+    expected_parsed: usize,
+) -> SqlLowerOutput {
+    let out = lower_dialect(SqlDialect::Mssql, path, src);
+    assert_eq!(fn_summary(&out), expected, "unexpected summary for {path}");
+    assert_eq!(
+        out.parsed_statements.len(),
+        expected_parsed,
+        "unexpected parsed count for {path}; rejected: {:?}",
+        out.rejected_statements
+    );
+    out
+}
+
+#[test]
+fn mssql_go_batches_and_sqlcmd_directives() {
+    let out = check_mssql_case(
+        "mssql/batches.sql",
+        "\
+:setvar db AppDb
+:on error exit
+:r ./seed.sql
+USE [AppDb]
+GO
+SELECT 'line 1
+GO
+line 3' AS [MultiLine]
+go 3 -- repeat three times
+/* outer
+/* inner */
+GO
+:setvar ignored_inside_comment 1
+*/
+SELECT [Id] FROM [dbo].[Items] WHERE [Id] = 1
+:out stdout
+GO -- trailing comment
+SELECT [Name] FROM [dbo].[Items] WHERE [Id] = 2
+",
+        &[
+            (None, 4, 4, 0, 0),
+            (None, 6, 8, 0, 0),
+            (None, 15, 15, 0, 0),
+            (None, 18, 18, 0, 0),
+        ],
+        4,
+    );
+    assert!(out.rejected_statements.is_empty());
+    assert_eq!(out.file_model.source_lines, 10);
+
+    let bracket_out = lower_dialect(
+        SqlDialect::Mssql,
+        "mssql/bracket_go.sql",
+        "SELECT [col\nGO\nname] FROM [dbo].[Items] WHERE [Id] = 1\n",
+    );
+    assert_eq!(bracket_out.file_model.functions.len(), 1);
+    assert!(bracket_out.rejected_statements.is_empty());
+
+    let scope_out = lower_dialect(
+        SqlDialect::Mssql,
+        "mssql/double_colon.sql",
+        "SELECT ::fn_helpcollations() AS [C]\nGO\nSELECT 1\n",
+    );
+    assert_eq!(scope_out.file_model.functions.len(), 2);
+}
+
+#[test]
+fn mssql_semicolon_optional_statements_split_within_batch() {
+    let batch_dml = "\
+USE [SalesDb]
+SET NOCOUNT ON
+DECLARE @Cutoff INT = 10
+CREATE TABLE [dbo].[Items] ([Id] INT PRIMARY KEY, [Qty] INT, [Legacy] INT)
+CREATE NONCLUSTERED INDEX [IX_Items_Qty] ON [dbo].[Items] ([Qty])
+CREATE INDEX [IX_Items_Id] ON [dbo].[Items] ([Id])
+INSERT INTO [dbo].[Items] ([Id], [Qty], [Legacy]) VALUES (1, 5, 0)
+INSERT INTO [dbo].[Items] ([Id], [Qty], [Legacy]) SELECT [Id], [Qty], [Legacy] FROM [dbo].[Items]
+UPDATE [dbo].[Items] SET [Qty] = 20 WHERE [Id] = 1
+SET @Cutoff = @@ROWCOUNT
+DELETE FROM [dbo].[Items] WHERE [Qty] < @Cutoff
+SELECT [Id] FROM [dbo].[Items] UNION ALL SELECT [Id] FROM [dbo].[Items]
+SELECT [Id] FROM [dbo].[Items] ORDER BY [Id] OFFSET 0 ROWS FETCH NEXT 5 ROWS ONLY
+;WITH [TopItems] AS (SELECT [Id] FROM [dbo].[Items])
+SELECT [Id] FROM [TopItems]
+ALTER TABLE [dbo].[Items] DROP COLUMN [Legacy]
+ALTER TABLE [dbo].[Items] ALTER COLUMN [Qty] BIGINT
+TRUNCATE TABLE [dbo].[Items]
+GRANT SELECT, INSERT, UPDATE, DELETE ON [dbo].[Items] TO [app_role]
+REVOKE DELETE ON [dbo].[Items] FROM [app_role]
+MERGE INTO [dbo].[Items] AS [t] USING [dbo].[Items] AS [s] ON [t].[Id] = [s].[Id] WHEN MATCHED THEN UPDATE SET [Qty] = [s].[Qty] WHEN NOT MATCHED BY SOURCE THEN DELETE
+PRINT N'done'
+EXEC [dbo].[RefreshCache]
+BEGIN TRAN
+UPDATE [dbo].[Items] SET [Qty] = 1 WHERE [Id] = 1
+ROLLBACK TRAN
+COMMIT TRAN
+DROP TABLE [dbo].[Items]
+";
+    let out = lower_dialect(SqlDialect::Mssql, "mssql/no_semicolons.sql", batch_dml);
+    assert_eq!(out.file_model.functions.len(), 27);
+    assert_eq!(out.parsed_statements.len(), 25);
+    assert_eq!(
+        out.rejected_statements,
+        [
+            RejectedSqlStatement {
+                path: repo_path("mssql/no_semicolons.sql"),
+                line: 5,
+                dialect: SqlDialect::Mssql,
+            },
+            RejectedSqlStatement {
+                path: repo_path("mssql/no_semicolons.sql"),
+                line: 17,
+                dialect: SqlDialect::Mssql,
+            },
+        ]
+    );
+    assert_eq!(out.file_model.functions[3].line, 4);
+    assert_eq!(out.file_model.functions[13].line, 14);
+    assert_eq!(out.file_model.functions[13].end_line, 15);
+    assert_eq!(out.file_model.functions[26].line, 28);
+}
+
+#[test]
+fn mssql_control_flow_and_try_catch_blocks_stay_coherent_in_batch() {
+    check_mssql_case(
+        "mssql/blocks.sql",
+        "\
+IF OBJECT_ID('dbo.TempItems', 'U') IS NOT NULL
+    DROP TABLE [dbo].[TempItems]
+CREATE TABLE [dbo].[TempItems] ([Id] INT PRIMARY KEY)
+IF EXISTS (SELECT 1 FROM [dbo].[TempItems])
+BEGIN
+    UPDATE [dbo].[TempItems] SET [Id] = 2 WHERE [Id] = 1
+    DELETE FROM [dbo].[TempItems] WHERE [Id] = 2
+END
+ELSE
+BEGIN
+    INSERT INTO [dbo].[TempItems] ([Id]) VALUES (1)
+END
+WHILE @i < 3
+BEGIN
+    SET @i = @i + 1
+END
+BEGIN TRY
+    INSERT INTO [dbo].[TempItems] ([Id]) VALUES (2)
+    UPDATE [dbo].[TempItems] SET [Id] = 3 WHERE [Id] = 2
+END TRY
+BEGIN CATCH
+    SELECT ERROR_MESSAGE()
+END CATCH
+SELECT [Id] FROM [dbo].[TempItems] WHERE [Id] = 1
+",
+        &[
+            (None, 1, 2, 1, 1),
+            (Some("dbo.TempItems"), 3, 3, 0, 0),
+            (None, 4, 12, 2, 3),
+            (None, 13, 16, 1, 1),
+            (None, 17, 23, 1, 1),
+            (None, 24, 24, 0, 0),
+        ],
+        4,
+    );
+}
+
+#[test]
+fn mssql_named_objects_and_routines_create_alter_and_brackets() {
+    let out = lower_dialect(
+        SqlDialect::Mssql,
+        "mssql/objects.sql",
+        "\
+CREATE TABLE [dbo].[Orders] ([Id] INT PRIMARY KEY, [Status] NVARCHAR(20))
+CREATE NONCLUSTERED INDEX [IX_Orders_Status] ON [dbo].[Orders] ([Status])
+CREATE TYPE [dbo].[IdList] AS TABLE ([Id] INT)
+ALTER TABLE [dbo].[Orders] ADD [Notes] NVARCHAR(100)
+GO
+CREATE OR ALTER VIEW [dbo].[ActiveOrders] AS
+SELECT [Id] FROM [dbo].[Orders] WHERE [Status] = N'Active'
+GO
+CREATE PROC [dbo].[GetOrders] @Status NVARCHAR(20)
+AS
+SET NOCOUNT ON
+SELECT [Id] FROM [dbo].[Orders] WHERE [Status] = @Status
+GO
+CREATE OR ALTER PROCEDURE dbo.SyncUsers
+AS
+BEGIN
+    UPDATE [dbo].[Orders] SET [Status] = N'Synced' WHERE [Id] = 1
+END
+GO
+ALTER PROC [dbo].[ArchiveOrders]
+AS
+BEGIN
+    DELETE FROM [dbo].[Orders] WHERE [Status] = N'Old'
+END
+GO
+CREATE FUNCTION [dbo].[CalcTax](@Amt MONEY) RETURNS MONEY
+AS
+BEGIN
+    RETURN @Amt
+END
+GO
+ALTER FUNCTION dbo.CalcDiscount(@Amt MONEY) RETURNS MONEY
+AS
+BEGIN
+    RETURN @Amt
+END
+GO
+CREATE OR ALTER TRIGGER [dbo].[TrOrders] ON [dbo].[Orders] FOR INSERT, UPDATE
+AS
+BEGIN
+    UPDATE [dbo].[Orders] SET [Status] = N'Touched' WHERE [Id] = 1
+END
+GO
+ALTER TRIGGER dbo.TrAudit ON [dbo].[Orders] AFTER DELETE
+AS
+BEGIN
+    PRINT N'deleted'
+END
+",
+    );
+    let expected = [
+        ("dbo.Orders", 1, 1),
+        ("IX_Orders_Status", 2, 2),
+        ("dbo.IdList", 3, 3),
+        ("dbo.Orders", 4, 4),
+        ("dbo.ActiveOrders", 6, 7),
+        ("dbo.GetOrders", 9, 12),
+        ("dbo.SyncUsers", 14, 18),
+        ("dbo.ArchiveOrders", 20, 24),
+        ("dbo.CalcTax", 26, 30),
+        ("dbo.CalcDiscount", 32, 36),
+        ("dbo.TrOrders", 38, 42),
+        ("dbo.TrAudit", 44, 48),
+    ];
+    let actual: Vec<(&str, u32, u32)> = out
+        .file_model
+        .functions
+        .iter()
+        .map(|f| (f.name.as_deref().unwrap_or(""), f.line, f.end_line))
+        .collect();
+    assert_eq!(actual, expected);
+    assert!(
+        out.file_model
+            .functions
+            .iter()
+            .all(|f| f.decision_points == 0 && f.cognitive_complexity == 0)
+    );
+}
+
+#[test]
+fn mssql_routine_complexity_try_catch_if_while_and_rejected_diagnostics() {
+    let out = check_mssql_case(
+        "mssql/routines.sql",
+        "\
+CREATE OR ALTER PROCEDURE [dbo].[ProcessOrder] @Id INT, @Total INT
+AS
+BEGIN
+    IF (@Total > 100 AND @Id > 0)
+    BEGIN
+        BEGIN TRAN
+        IF @Total > 500
+        BEGIN
+            SELECT N'platinum'
+        END
+        COMMIT TRAN
+    END
+    ELSE IF @Total > 50
+    BEGIN
+        WHILE @Id > 0
+        BEGIN
+            SET @Id = @Id - 1
+        END
+    END
+    BEGIN TRY
+        UPDATE [dbo].[Orders] SET [Status] = N'done' WHERE [Id] = @Id
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0
+            ROLLBACK TRAN
+        IF ERROR_NUMBER() = 1205
+        BEGIN
+            SELECT ERROR_MESSAGE()
+        END
+    END CATCH
+    SELECT [o].[Id]
+    FROM [dbo].[Orders] AS [o]
+    INNER LOOP JOIN [dbo].[Customers] AS [c] ON [c].[Id] = [o].[CustomerId]
+    FOR JSON PATH
+END
+GO
+ALTER PROC [dbo].[RetrySafe] @Code INT
+AS
+BEGIN
+    BEGIN TRY
+        SELECT @Code
+    END TRY
+    BEGIN CATCH
+        SELECT CASE WHEN @Code = 1 THEN N'a' ELSE N'b' END
+    END CATCH
+END
+GO
+THIS IS BROKEN TSQL WHERE [a] = 1 AND [b] = 2
+GO
+SELECT [Id] FROM [dbo].[Orders] WHERE [Id] = 1
+",
+        &[
+            (Some("dbo.ProcessOrder"), 1, 35, 9, 14),
+            (Some("dbo.RetrySafe"), 37, 46, 2, 3),
+            (None, 48, 48, 1, 1),
+            (None, 50, 50, 0, 0),
+        ],
+        1,
+    );
+    assert!(
+        out.file_model
+            .diagnostics
+            .iter()
+            .any(|d| d.line == 48 && d.kind == "rejected-statement" && d.message.contains("mssql")),
+        "diagnostics: {:?}",
+        out.file_model.diagnostics
+    );
+
+    let shape = |src: &str| {
+        lower_dialect(SqlDialect::Mssql, "mssql/dup.sql", src)
+            .file_model
+            .tokens
+            .into_iter()
+            .map(|t| (t.kind, (t.kind == TokenKind::Other).then_some(t.text_hash)))
+            .collect::<Vec<_>>()
+    };
+    let shape_a = shape(
+        "CREATE PROC [dbo].[FirstProc] AS BEGIN SELECT [ColA] FROM [dbo].[TableA] WHERE [ColA] = 1 END\n",
+    );
+    let shape_b = shape(
+        "create proc [dbo].[SecondProc] as begin select [ColB] from [dbo].[TableB] where [ColB] = 2 end\n",
+    );
+    assert_eq!(shape_a, shape_b);
+}
+
+#[test]
+fn mssql_edge_cases_backslash_strings_semicolon_else_and_ddl_if_guard() {
+    check_mssql_case(
+        "mssql/edge_cases.sql",
+        "\
+SELECT N'C:\\data\\dir\\' AS [Path]
+GO
+IF @Flag = 1
+    PRINT N'yes';
+ELSE
+    PRINT N'no';
+SELECT 1
+GO
+CREATE PROC [dbo].[CleanupTemp]
+AS
+BEGIN
+    DROP TABLE IF EXISTS #Stage
+    IF EXISTS (SELECT 1 FROM [dbo].[Orders])
+    BEGIN
+        DELETE FROM [dbo].[Orders] WHERE [Id] = 1
+    END
+END
+",
+        &[
+            (None, 1, 1, 0, 0),
+            (None, 3, 6, 1, 1),
+            (None, 7, 7, 0, 0),
+            (Some("dbo.CleanupTemp"), 9, 17, 2, 3),
+        ],
+        3,
+    );
 }

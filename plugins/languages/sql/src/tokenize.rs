@@ -2,7 +2,8 @@ use std::collections::BTreeSet;
 
 use codeint_model::{LowerError, Token as ModelToken, TokenKind, token_text_hash};
 use sqlparser::dialect::{
-    Dialect, DuckDbDialect, GenericDialect, MySqlDialect, PostgreSqlDialect, SQLiteDialect,
+    Dialect, DuckDbDialect, GenericDialect, MsSqlDialect, MySqlDialect, PostgreSqlDialect,
+    SQLiteDialect,
 };
 use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::{Location, Token, TokenWithSpan, Tokenizer};
@@ -20,6 +21,7 @@ static POSTGRESQL: PostgreSqlDialect = PostgreSqlDialect {};
 static MYSQL: MySqlDialect = MySqlDialect {};
 static SQLITE: SQLiteDialect = SQLiteDialect {};
 static DUCKDB: DuckDbDialect = DuckDbDialect;
+static MSSQL: MsSqlDialect = MsSqlDialect {};
 
 pub(crate) fn sqlparser_dialect(dialect: SqlDialect) -> &'static dyn Dialect {
     match dialect {
@@ -28,6 +30,7 @@ pub(crate) fn sqlparser_dialect(dialect: SqlDialect) -> &'static dyn Dialect {
         SqlDialect::Mysql => &MYSQL,
         SqlDialect::Sqlite => &SQLITE,
         SqlDialect::Duckdb => &DUCKDB,
+        SqlDialect::Mssql => &MSSQL,
     }
 }
 
@@ -48,6 +51,7 @@ pub(crate) fn tokenize_source(
     let normalized = normalize_source(source);
     match dialect {
         SqlDialect::Mysql => tokenize_mysql(&normalized),
+        SqlDialect::Mssql => tokenize_mssql(&normalized),
         SqlDialect::Duckdb | SqlDialect::Postgresql => {
             tokenize_with_cli_commands(&normalized, dialect)
         }
@@ -114,12 +118,38 @@ fn shift_token_lines(tokens: &mut [TokenWithSpan], offset: u64) {
     }
 }
 
+#[derive(Clone, Copy)]
+struct ScanMode {
+    nested_comments: bool,
+    mysql: bool,
+    mssql: bool,
+}
+
+impl ScanMode {
+    const PG_OR_DUCKDB: Self = Self {
+        nested_comments: true,
+        mysql: false,
+        mssql: false,
+    };
+    const MYSQL: Self = Self {
+        nested_comments: false,
+        mysql: true,
+        mssql: false,
+    };
+    const MSSQL: Self = Self {
+        nested_comments: true,
+        mysql: false,
+        mssql: true,
+    };
+}
+
 #[derive(Clone, PartialEq, Eq)]
 enum ScanState {
     Normal,
     SingleQuote { backslash_escape: bool },
     DoubleQuote,
     Backtick,
+    Bracket,
     BlockComment(usize),
     DollarQuote(Vec<u8>),
     CopyPayload,
@@ -178,7 +208,7 @@ fn process_cli_line(
         return;
     }
     cleaned.push_str(line);
-    advance_scan_state(line, state, true, false);
+    advance_scan_state(line, state, ScanMode::PG_OR_DUCKDB);
     if dialect == SqlDialect::Postgresql
         && *state == ScanState::Normal
         && is_pg_copy_from_stdin_line(line)
@@ -205,7 +235,7 @@ fn is_pg_copy_from_stdin_line(line: &str) -> bool {
     trimmed.starts_with("COPY ") && trimmed.contains("FROM STDIN") && trimmed.ends_with(';')
 }
 
-struct MysqlRawChunk {
+struct RawChunk {
     text: String,
     base_line: u32,
     is_custom_delimited: bool,
@@ -213,12 +243,20 @@ struct MysqlRawChunk {
 
 fn tokenize_mysql(source: &str) -> Result<TokenizedFile, LowerError> {
     let raw_chunks = split_mysql_by_delimiters(source)?;
+    tokenize_raw_chunks(raw_chunks, SqlDialect::Mysql, BTreeSet::new())
+}
+
+fn tokenize_raw_chunks(
+    raw_chunks: Vec<RawChunk>,
+    dialect: SqlDialect,
+    command_lines: BTreeSet<u32>,
+) -> Result<TokenizedFile, LowerError> {
     let mut chunks = Vec::with_capacity(raw_chunks.len());
     for raw in raw_chunks {
         if raw.text.trim().is_empty() {
             continue;
         }
-        let tokens = run_tokenizer(&raw.text, SqlDialect::Mysql, raw.base_line)?;
+        let tokens = run_tokenizer(&raw.text, dialect, raw.base_line)?;
         chunks.push(TokenChunk {
             tokens,
             is_custom_delimited: raw.is_custom_delimited,
@@ -226,45 +264,79 @@ fn tokenize_mysql(source: &str) -> Result<TokenizedFile, LowerError> {
     }
     Ok(TokenizedFile {
         chunks,
-        command_lines: BTreeSet::new(),
+        command_lines,
     })
 }
 
-fn split_mysql_by_delimiters(source: &str) -> Result<Vec<MysqlRawChunk>, LowerError> {
+struct ChunkBuilder {
+    state: ScanState,
+    out: Vec<RawChunk>,
+    buf: String,
+    base_line: u32,
+}
+
+impl ChunkBuilder {
+    fn new() -> Self {
+        Self {
+            state: ScanState::Normal,
+            out: Vec::new(),
+            buf: String::new(),
+            base_line: 1,
+        }
+    }
+
+    fn flush(&mut self, is_custom_delimited: bool, next_base_line: u32) {
+        flush_raw_chunk(
+            &mut self.buf,
+            self.base_line,
+            is_custom_delimited,
+            &mut self.out,
+        );
+        self.base_line = next_base_line;
+    }
+
+    fn push_line(&mut self, line: &str, line_no: u32, mode: ScanMode) {
+        append_line_to_buf(&mut self.buf, &mut self.base_line, line, line_no);
+        advance_scan_state(line, &mut self.state, mode);
+    }
+
+    fn push_blank_placeholder(&mut self) {
+        if !self.buf.is_empty() {
+            self.buf.push('\n');
+        }
+    }
+}
+
+fn split_mysql_by_delimiters(source: &str) -> Result<Vec<RawChunk>, LowerError> {
     let mut active_delim = ";".to_owned();
-    let mut state = ScanState::Normal;
-    let mut out = Vec::new();
-    let mut buf = String::new();
-    let mut buf_base_line = 1u32;
+    let mut builder = ChunkBuilder::new();
 
     for (idx, line) in source.split('\n').enumerate() {
         let line_no = u32::try_from(idx + 1).map_err(|_| LowerError::TooLarge)?;
-        if state == ScanState::Normal
+        if builder.state == ScanState::Normal
             && let Some(new_delim) = parse_mysql_delimiter_directive(line)
         {
-            flush_mysql_chunk(&mut buf, buf_base_line, active_delim != ";", &mut out);
+            builder.flush(active_delim != ";", line_no + 1);
             active_delim = new_delim;
-            buf_base_line = line_no + 1;
             continue;
         }
         if active_delim == ";" {
-            append_line_to_buf(&mut buf, &mut buf_base_line, line, line_no);
-            advance_scan_state(line, &mut state, false, true);
+            builder.push_line(line, line_no, ScanMode::MYSQL);
         } else {
             process_custom_delim_line(
                 line,
                 line_no,
                 &active_delim,
-                &mut state,
-                &mut buf,
-                &mut buf_base_line,
-                &mut out,
+                &mut builder.state,
+                &mut builder.buf,
+                &mut builder.base_line,
+                &mut builder.out,
             );
         }
     }
 
-    flush_mysql_chunk(&mut buf, buf_base_line, active_delim != ";", &mut out);
-    Ok(out)
+    builder.flush(active_delim != ";", 1);
+    Ok(builder.out)
 }
 
 fn parse_mysql_delimiter_directive(line: &str) -> Option<String> {
@@ -289,14 +361,14 @@ fn append_line_to_buf(buf: &mut String, base_line: &mut u32, line: &str, line_no
     buf.push_str(line);
 }
 
-fn flush_mysql_chunk(
+fn flush_raw_chunk(
     buf: &mut String,
     base_line: u32,
     is_custom_delimited: bool,
-    out: &mut Vec<MysqlRawChunk>,
+    out: &mut Vec<RawChunk>,
 ) {
     if !buf.trim().is_empty() {
-        out.push(MysqlRawChunk {
+        out.push(RawChunk {
             text: std::mem::take(buf),
             base_line,
             is_custom_delimited,
@@ -313,7 +385,7 @@ fn process_custom_delim_line(
     state: &mut ScanState,
     buf: &mut String,
     base_line: &mut u32,
-    out: &mut Vec<MysqlRawChunk>,
+    out: &mut Vec<RawChunk>,
 ) {
     let bytes = line.as_bytes();
     let delim_bytes = delim.as_bytes();
@@ -329,13 +401,13 @@ fn process_custom_delim_line(
                 line_no,
                 seg_start == 0,
             );
-            flush_mysql_chunk(buf, *base_line, true, out);
+            flush_raw_chunk(buf, *base_line, true, out);
             pos += delim_bytes.len();
             seg_start = pos;
             *base_line = line_no;
             continue;
         }
-        pos = step_scan_state(bytes, pos, state, false, true);
+        pos = step_scan_state(bytes, pos, state, ScanMode::MYSQL);
     }
 
     if seg_start < line.len() {
@@ -343,6 +415,59 @@ fn process_custom_delim_line(
     } else if !buf.is_empty() && seg_start == 0 {
         buf.push('\n');
     }
+}
+
+fn tokenize_mssql(source: &str) -> Result<TokenizedFile, LowerError> {
+    let (raw_batches, command_lines) = split_mssql_batches(source)?;
+    tokenize_raw_chunks(raw_batches, SqlDialect::Mssql, command_lines)
+}
+
+fn split_mssql_batches(source: &str) -> Result<(Vec<RawChunk>, BTreeSet<u32>), LowerError> {
+    let mut builder = ChunkBuilder::new();
+    let mut command_lines = BTreeSet::new();
+
+    for (idx, line) in source.split('\n').enumerate() {
+        let line_no = u32::try_from(idx + 1).map_err(|_| LowerError::TooLarge)?;
+        if builder.state == ScanState::Normal && is_mssql_go_line(line) {
+            builder.flush(false, line_no + 1);
+            continue;
+        }
+        if builder.state == ScanState::Normal && is_sqlcmd_directive_line(line) {
+            command_lines.insert(line_no);
+            builder.push_blank_placeholder();
+            continue;
+        }
+        builder.push_line(line, line_no, ScanMode::MSSQL);
+    }
+
+    builder.flush(false, 1);
+    Ok((builder.out, command_lines))
+}
+
+fn is_mssql_go_line(line: &str) -> bool {
+    let head = line.split_once("--").map_or(line, |(before, _)| before);
+    let mut parts = head.trim().split_ascii_whitespace();
+    let Some(keyword) = parts.next() else {
+        return false;
+    };
+    if !keyword.eq_ignore_ascii_case("GO") {
+        return false;
+    }
+    match parts.next() {
+        None => true,
+        Some(count) => {
+            parts.next().is_none()
+                && count.bytes().all(|b| b.is_ascii_digit())
+                && count.bytes().any(|b| b != b'0')
+        }
+    }
+}
+
+fn is_sqlcmd_directive_line(line: &str) -> bool {
+    line.trim_start()
+        .strip_prefix(':')
+        .and_then(|rest| rest.chars().next())
+        .is_some_and(|ch| ch.is_ascii_alphabetic())
 }
 
 fn append_segment(
@@ -360,42 +485,37 @@ fn append_segment(
     buf.push_str(segment);
 }
 
-fn advance_scan_state(line: &str, state: &mut ScanState, nested_comments: bool, mysql_mode: bool) {
+fn advance_scan_state(line: &str, state: &mut ScanState, mode: ScanMode) {
     let bytes = line.as_bytes();
     let mut pos = 0usize;
     while pos < bytes.len() {
-        pos = step_scan_state(bytes, pos, state, nested_comments, mysql_mode);
+        pos = step_scan_state(bytes, pos, state, mode);
     }
 }
 
-fn step_scan_state(
-    bytes: &[u8],
-    pos: usize,
-    state: &mut ScanState,
-    nested_comments: bool,
-    mysql_mode: bool,
-) -> usize {
+fn step_scan_state(bytes: &[u8], pos: usize, state: &mut ScanState, mode: ScanMode) -> usize {
     match state {
-        ScanState::Normal => step_normal_state(bytes, pos, state, mysql_mode),
+        ScanState::Normal => step_normal_state(bytes, pos, state, mode),
         ScanState::SingleQuote { backslash_escape } => {
             let escape = *backslash_escape;
             step_quote_state(bytes, pos, b'\'', escape, state)
         }
-        ScanState::DoubleQuote => step_quote_state(bytes, pos, b'"', mysql_mode, state),
+        ScanState::DoubleQuote => step_quote_state(bytes, pos, b'"', mode.mysql, state),
         ScanState::Backtick => step_quote_state(bytes, pos, b'`', false, state),
+        ScanState::Bracket => step_quote_state(bytes, pos, b']', false, state),
         ScanState::BlockComment(depth) => {
-            step_block_comment_state(bytes, pos, *depth, nested_comments, state)
+            step_block_comment_state(bytes, pos, *depth, mode.nested_comments, state)
         }
         ScanState::DollarQuote(tag) => step_dollar_quote_state(bytes, pos, tag.clone(), state),
         ScanState::CopyPayload => bytes.len(),
     }
 }
 
-fn step_normal_state(bytes: &[u8], pos: usize, state: &mut ScanState, mysql_mode: bool) -> usize {
-    if let Some(next) = try_enter_comment(bytes, pos, state, mysql_mode) {
+fn step_normal_state(bytes: &[u8], pos: usize, state: &mut ScanState, mode: ScanMode) -> usize {
+    if let Some(next) = try_enter_comment(bytes, pos, state, mode.mysql) {
         return next;
     }
-    try_enter_quote(bytes, pos, state, mysql_mode).unwrap_or(pos + 1)
+    try_enter_quote(bytes, pos, state, mode).unwrap_or(pos + 1)
 }
 
 fn try_enter_comment(
@@ -422,30 +542,34 @@ fn try_enter_quote(
     bytes: &[u8],
     pos: usize,
     state: &mut ScanState,
-    mysql_mode: bool,
+    mode: ScanMode,
 ) -> Option<usize> {
     match bytes[pos] {
-        b'\'' => {
-            let backslash_escape = mysql_mode || is_pg_escaped_prefix(bytes, pos);
-            *state = ScanState::SingleQuote { backslash_escape };
-            Some(pos + 1)
-        }
-        b'"' => {
-            *state = ScanState::DoubleQuote;
-            Some(pos + 1)
-        }
-        b'`' => {
-            *state = ScanState::Backtick;
-            Some(pos + 1)
-        }
-        b'$' if !mysql_mode => {
-            let tag = parse_dollar_tag(bytes, pos)?;
-            let len = tag.len();
-            *state = ScanState::DollarQuote(tag.to_vec());
-            Some(pos + len)
-        }
+        b'\'' => Some(enter_single_quote(bytes, pos, state, mode)),
+        b'"' => enter_simple_quote(pos, ScanState::DoubleQuote, state),
+        b'[' if mode.mssql => enter_simple_quote(pos, ScanState::Bracket, state),
+        b'`' if !mode.mssql => enter_simple_quote(pos, ScanState::Backtick, state),
+        b'$' if !mode.mysql && !mode.mssql => enter_dollar_quote(bytes, pos, state),
         _ => None,
     }
+}
+
+fn enter_single_quote(bytes: &[u8], pos: usize, state: &mut ScanState, mode: ScanMode) -> usize {
+    let backslash_escape = mode.mysql || (!mode.mssql && is_pg_escaped_prefix(bytes, pos));
+    *state = ScanState::SingleQuote { backslash_escape };
+    pos + 1
+}
+
+fn enter_simple_quote(pos: usize, next_state: ScanState, state: &mut ScanState) -> Option<usize> {
+    *state = next_state;
+    Some(pos + 1)
+}
+
+fn enter_dollar_quote(bytes: &[u8], pos: usize, state: &mut ScanState) -> Option<usize> {
+    let tag = parse_dollar_tag(bytes, pos)?;
+    let len = tag.len();
+    *state = ScanState::DollarQuote(tag.to_vec());
+    Some(pos + len)
 }
 
 fn step_quote_state(

@@ -761,3 +761,109 @@ fn postgresql_quoted_column_names_do_not_collide_with_lowercase_columns() {
         "expected hazards only on lowercase text column price (line 3), got: {findings:?}"
     );
 }
+
+fn eroded_mssql_rebuild_proc() -> &'static str {
+    concat!(
+        "CREATE OR ALTER PROCEDURE [dbo].[RebuildLedger] @AccountId INT, @Limit INT\n",
+        "AS\n",
+        "BEGIN\n",
+        "    IF @Limit > 100 AND @AccountId > 0\n",
+        "    BEGIN\n",
+        "        IF @Limit > 500 OR @Limit = 250\n",
+        "        BEGIN\n",
+        "            WHILE @AccountId > 0\n",
+        "            BEGIN\n",
+        "                SET @AccountId = @AccountId - 1\n",
+        "            END\n",
+        "        END\n",
+        "    END\n",
+        "    ELSE IF @Limit > 10\n",
+        "    BEGIN\n",
+        "        SELECT [o].[Id]\n",
+        "        FROM [dbo].[Orders] AS [o]\n",
+        "        JOIN [dbo].[Accounts] AS [a] ON [a].[Id] = [o].[AccountId]\n",
+        "        WHERE [o].[Status] = N'open' AND [a].[Active] = 1 OR [o].[Priority] = 1\n",
+        "    END\n",
+        "    BEGIN TRY\n",
+        "        UPDATE [dbo].[Orders] SET [Status] = N'rebuilt' WHERE [Id] = @AccountId\n",
+        "    END TRY\n",
+        "    BEGIN CATCH\n",
+        "        IF @@TRANCOUNT > 0\n",
+        "            ROLLBACK TRAN\n",
+        "    END CATCH\n",
+        "END\n",
+        "GO\n",
+        "THIS IS BROKEN TSQL WHERE [a] = 1 AND [b] = 2\n",
+    )
+}
+
+#[test]
+fn mssql_dialect_runs_check_end_to_end_with_batches_routines_and_scope_summary() {
+    let schema_sql = concat!(
+        ":setvar db AppDb\n",
+        ":r ./seed.sql\n",
+        "USE [AppDb]\n",
+        "GO\n",
+        "CREATE TABLE [dbo].[Orders] ([Id] INT PRIMARY KEY, [AccountId] INT, [Status] NVARCHAR(20))\n",
+        "INSERT INTO [dbo].[Orders] ([Id], [AccountId], [Status]) VALUES (1, 1, N'open')\n",
+        "UPDATE [dbo].[Orders] SET [Status] = N'done' WHERE [Id] = 1\n",
+        "GO\n",
+        "SELECT [Id] FROM [dbo].[Orders] WHERE [Id] = 1\n",
+    );
+    let config = dialects_config(&[("mssql", &["mssql/**"]), ("postgresql", &["pg/**"])], &[]);
+    let repo = init_git_repo(&[
+        ("codeint.json", config.as_str()),
+        ("mssql/schema.sql", schema_sql),
+        ("mssql/routines.sql", eroded_mssql_rebuild_proc()),
+        (
+            "pg/users.sql",
+            "CREATE TABLE users (id INT PRIMARY KEY);\nSELECT id FROM users WHERE id = 1;\n",
+        ),
+        ("shared/generic.sql", "SELECT 1;\n"),
+    ]);
+
+    let report = check_json(repo.path());
+    assert_eq!(report["files"], 4, "{report}");
+    assert!(
+        !has_rejected(&report, "mssql/schema.sql", None),
+        "mssql schema + sqlcmd + GO batches should parse cleanly: {report}"
+    );
+    assert!(
+        has_rejected(&report, "mssql/routines.sql", Some("mssql")),
+        "expected rejected-statement diagnostic for mssql/routines.sql: {report}"
+    );
+
+    let prod = &report["source_sets"]["production"];
+    let eroded = finding_names(&prod["erosion"]["findings"]);
+    assert!(
+        eroded.contains(&"dbo.RebuildLedger"),
+        "expected dbo.RebuildLedger in erosion findings: {report}"
+    );
+
+    let mut summary_pairs: Vec<(&str, &str)> = scope_summaries(&report)
+        .iter()
+        .map(|s| {
+            (
+                s["fields"]["dialect"].as_str().expect("dialect"),
+                s["fields"]["tables"].as_str().expect("tables"),
+            )
+        })
+        .collect();
+    summary_pairs.sort_unstable();
+    assert_eq!(
+        summary_pairs,
+        [("generic SQL", "0"), ("mssql", "1"), ("postgresql", "1")],
+        "scope summaries: {report}"
+    );
+    assert_doctor_counts_language_files(repo.path(), "sql: 4");
+
+    let unknown_repo = init_git_repo(&[
+        (
+            "codeint.json",
+            r#"{"dialects":{"sql":[{"dialect":"oracle","include":["mssql/**"]}]}}"#,
+        ),
+        ("mssql/q.sql", "SELECT 1;\n"),
+    ]);
+    let (_, stderr) = run_codeint_text(unknown_repo.path(), &["check"], 2);
+    assert!(stderr.contains("mssql"), "stderr: {stderr}");
+}

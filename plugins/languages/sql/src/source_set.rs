@@ -98,17 +98,36 @@ fn is_test_file_name(file_name: &str) -> bool {
         || (file_name.starts_with("test_") && file_name.ends_with(".sql"))
 }
 
+#[derive(Clone, Copy)]
+struct TemplateScanMode {
+    nested_comments: bool,
+    mysql: bool,
+    mssql: bool,
+}
+
+impl TemplateScanMode {
+    fn for_dialect(dialect: SqlDialect) -> Self {
+        Self {
+            nested_comments: matches!(
+                dialect,
+                SqlDialect::Generic
+                    | SqlDialect::Postgresql
+                    | SqlDialect::Duckdb
+                    | SqlDialect::Mssql
+            ),
+            mysql: dialect == SqlDialect::Mysql,
+            mssql: dialect == SqlDialect::Mssql,
+        }
+    }
+}
+
 pub(crate) fn has_template_markers(source: &str, dialect: SqlDialect) -> bool {
     let bytes = source.as_bytes();
-    let nested_comments = matches!(
-        dialect,
-        SqlDialect::Generic | SqlDialect::Postgresql | SqlDialect::Duckdb
-    );
-    let mysql_mode = dialect == SqlDialect::Mysql;
+    let mode = TemplateScanMode::for_dialect(dialect);
     let mut pos = 0usize;
 
     while pos < bytes.len() {
-        if let Some(next) = skip_comment_or_string(bytes, pos, nested_comments, mysql_mode) {
+        if let Some(next) = skip_comment_or_string(bytes, pos, mode) {
             pos = next;
             continue;
         }
@@ -127,45 +146,44 @@ fn is_template_marker_at(bytes: &[u8], pos: usize) -> bool {
     matches!(&bytes[pos..pos + 2], b"{{" | b"{%" | b"%}" | b"<%" | b"%>")
 }
 
-fn skip_comment_or_string(
-    bytes: &[u8],
-    pos: usize,
-    nested_comments: bool,
-    mysql_mode: bool,
-) -> Option<usize> {
-    skip_comment(bytes, pos, nested_comments, mysql_mode)
-        .or_else(|| skip_quoted_or_dollar(bytes, pos, mysql_mode))
+fn skip_comment_or_string(bytes: &[u8], pos: usize, mode: TemplateScanMode) -> Option<usize> {
+    skip_comment(bytes, pos, mode).or_else(|| skip_quoted_or_dollar(bytes, pos, mode))
 }
 
-fn skip_comment(
-    bytes: &[u8],
-    pos: usize,
-    nested_comments: bool,
-    mysql_mode: bool,
-) -> Option<usize> {
+fn skip_comment(bytes: &[u8], pos: usize, mode: TemplateScanMode) -> Option<usize> {
     let ch = bytes[pos];
     if ch == b'-' && bytes.get(pos + 1) == Some(&b'-') {
         return Some(skip_to_line_end(bytes, pos + 2));
     }
-    if mysql_mode && ch == b'#' {
+    if mode.mysql && ch == b'#' {
         return Some(skip_to_line_end(bytes, pos + 1));
     }
     if ch == b'/' && bytes.get(pos + 1) == Some(&b'*') {
-        return Some(skip_block_comment(bytes, pos + 2, nested_comments));
+        return Some(skip_block_comment(bytes, pos + 2, mode.nested_comments));
     }
     None
 }
 
-fn skip_quoted_or_dollar(bytes: &[u8], pos: usize, mysql_mode: bool) -> Option<usize> {
+fn skip_quoted_or_dollar(bytes: &[u8], pos: usize, mode: TemplateScanMode) -> Option<usize> {
     match bytes[pos] {
-        b'\'' => {
-            let backslash = mysql_mode || is_pg_escaped_prefix(bytes, pos);
-            Some(skip_quoted(bytes, pos + 1, b'\'', backslash))
-        }
-        b'"' => Some(skip_quoted(bytes, pos + 1, b'"', mysql_mode)),
-        b'`' => Some(skip_quoted(bytes, pos + 1, b'`', false)),
-        b'$' => skip_dollar_quoted(bytes, pos),
+        b'\'' => Some(skip_single_quoted(bytes, pos, mode)),
+        b'"' => Some(skip_quoted(bytes, pos + 1, b'"', mode.mysql)),
+        b'[' if mode.mssql => Some(skip_quoted(bytes, pos + 1, b']', false)),
+        b'`' | b'$' if !mode.mssql => skip_backtick_or_dollar(bytes, pos),
         _ => None,
+    }
+}
+
+fn skip_single_quoted(bytes: &[u8], pos: usize, mode: TemplateScanMode) -> usize {
+    let backslash = mode.mysql || (!mode.mssql && is_pg_escaped_prefix(bytes, pos));
+    skip_quoted(bytes, pos + 1, b'\'', backslash)
+}
+
+fn skip_backtick_or_dollar(bytes: &[u8], pos: usize) -> Option<usize> {
+    if bytes[pos] == b'`' {
+        Some(skip_quoted(bytes, pos + 1, b'`', false))
+    } else {
+        skip_dollar_quoted(bytes, pos)
     }
 }
 

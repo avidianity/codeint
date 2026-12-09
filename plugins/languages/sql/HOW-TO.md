@@ -24,11 +24,12 @@ let scope = plugin.analyze_scope("", Some("postgresql"), artifacts)?;
 
 ## Dialects and lowering
 
-- `known_dialects` returns `["postgresql", "mysql", "sqlite", "duckdb"]`.
+- `known_dialects` returns `["postgresql", "mysql", "sqlite", "duckdb", "mssql"]`.
 - Passing `None` to `lower` uses the `Sql` instance's default Dialect (`SqlDialect::Generic` for `Sql::new()`).
 - Passing an unknown Dialect name returns `LowerError::UnsupportedFile` from `lower` and `LanguagePluginError::Call` from `analyze_scope`.
-- `lower` returns `LowerError::UnsupportedFile` for non-`.sql` paths and `LowerError::Unparsable` for templated SQL containing `{{`, `{%`, `%}`, `<%`, or `%>` outside comments and string literals.
-- `src/statements.rs` splits top-level statements and maps each statement to one `Function` entry with decision points and cognitive complexity.
+- `lower` returns `LowerError::UnsupportedFile` for non-`.sql` paths and `LowerError::Unparsable` for templated SQL containing `{{`, `{%`, `%}`, `<%`, or `%>` outside comments and string literals (including T-SQL nested block comments and `[bracket]` identifiers in `mssql`).
+- `src/tokenize.rs` handles dialect-specific pre-lexing: MySQL `DELIMITER` directives, PostgreSQL `\` and DuckDB `.` CLI commands, and MSSQL standalone `GO` / `GO <count>` batch delimiters plus `:` `sqlcmd` directives.
+- `src/statements.rs` and `src/statements/mssql.rs` split top-level statements (including semicolon-optional T-SQL statements and coherent `IF`/`WHILE`/`TRY`/`CATCH` blocks and stored routines in `mssql`) and map each statement to one `Function` entry with decision points and cognitive complexity.
 - `src/parser.rs` parses each statement individually with `sqlparser` and skips statements over 12,000 non-whitespace tokens; unparsed statements record a `rejected-statement` `FileDiagnostic` instead of failing the file.
 
 ## Source sets
@@ -52,7 +53,7 @@ let scope = plugin.analyze_scope("", Some("postgresql"), artifacts)?;
 - During `lower`, `schema::encode_file_artifact` serializes `is_down_migration`, extracted DDL operations, query scope trees, and deferred schema checks into `FileModel::scope_artifact` using the binary `SQL1` codec in `src/schema/codec.rs`.
 - `is_down_migration` is `true` for files named `down.sql` or ending with `.down.sql` (case-insensitive).
 - `analyze_scope` (`src/schema/artifact.rs`) sorts incoming `FileScopeArtifact` entries by `path`, decodes each `SQL1` payload (returning `LanguagePluginError::Call` on invalid bytes), and replays DDL operations from every file that is neither `SourceSet::Vendored` nor a down migration into `SqlSchema`.
-- Schema extraction and lookup (`SqlSchema::build_for_dialect`, `src/schema/types.rs`) preserve exact case for quoted PostgreSQL identifiers while folding unquoted PostgreSQL identifiers and all identifiers in MySQL, SQLite, DuckDB, and Generic SQL to ASCII lowercase.
+- Schema extraction and lookup (`SqlSchema::build_for_dialect`, `src/schema/types.rs`) preserve exact case for quoted PostgreSQL identifiers while folding unquoted PostgreSQL identifiers and all identifiers in MySQL, SQLite, DuckDB, MSSQL, and Generic SQL to ASCII lowercase.
 - When the resulting `SqlSchema` is non-empty, `analyze_scope` evaluates all deferred schema checks against it and returns `ScopeAnalysis` with per-file `extra_hazards` and one `sql-schema` `ScopeSummary` containing `dialect` and `tables`.
 
 ## Reference ranges
