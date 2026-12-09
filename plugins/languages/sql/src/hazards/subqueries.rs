@@ -9,7 +9,10 @@ use crate::SqlDialect;
 use crate::ast_loc::push_expr_children_rev;
 
 use super::HazardCtx;
-use super::expr_util::{join_constraint, normalize_ident, object_name_key, select_item_expr};
+use super::expr_util::{
+    canonicalize_mssql_table_parts, join_constraint, normalize_ident, object_name_key,
+    select_item_expr,
+};
 use super::query_shape::query_first_line;
 
 pub(super) fn collect_twj_bindings(
@@ -33,12 +36,7 @@ pub(super) fn collect_factor_bindings(
             if let Some(a) = alias {
                 out.insert(normalize_ident(&a.name, dialect));
             } else if let Some(parts) = object_name_key(name, dialect) {
-                if let Some(last) = parts.last() {
-                    out.insert(last.clone());
-                }
-                if parts.len() >= 2 {
-                    out.insert(parts.join("."));
-                }
+                insert_table_binding_keys(parts, dialect, out);
             }
         }
         TableFactor::Derived { alias: Some(a), .. }
@@ -59,6 +57,20 @@ pub(super) fn collect_factor_bindings(
             collect_twj_bindings(table_with_joins, dialect, out);
         }
         _ => {}
+    }
+}
+
+fn insert_table_binding_keys(parts: Vec<String>, dialect: SqlDialect, out: &mut BTreeSet<String>) {
+    if let Some(last) = parts.last() {
+        out.insert(last.clone());
+    }
+    if dialect == SqlDialect::Mssql {
+        let canonical = canonicalize_mssql_table_parts(parts);
+        if canonical.len() >= 2 {
+            out.insert(canonical.join("."));
+        }
+    } else if parts.len() >= 2 {
+        out.insert(parts.join("."));
     }
 }
 
@@ -248,6 +260,9 @@ fn compound_refers_to_outer(
     outer_scopes: &[BTreeSet<String>],
     dialect: SqlDialect,
 ) -> bool {
+    if dialect == SqlDialect::Mssql {
+        return mssql_compound_refers_to_outer(idents, local, outer_scopes);
+    }
     if idents.len() >= 3 {
         let two_part = format!(
             "{}.{}",
@@ -265,6 +280,32 @@ fn compound_refers_to_outer(
     }
     let qual = normalize_ident(&idents[0], dialect);
     !local.contains(&qual) && in_outer_scopes(&qual, outer_scopes)
+}
+
+fn mssql_compound_refers_to_outer(
+    idents: &[sqlparser::ast::Ident],
+    local: &BTreeSet<String>,
+    outer_scopes: &[BTreeSet<String>],
+) -> bool {
+    let table_parts: Vec<String> = idents[..idents.len() - 1]
+        .iter()
+        .map(|ident| normalize_ident(ident, SqlDialect::Mssql))
+        .collect();
+    let bare = table_parts[table_parts.len() - 1].clone();
+    let full = canonicalize_mssql_table_parts(table_parts).join(".");
+    if idents.len() == 2 {
+        if local.contains(&bare) || local.contains(&full) {
+            return false;
+        }
+        return in_outer_scopes(&bare, outer_scopes) || in_outer_scopes(&full, outer_scopes);
+    }
+    if local.contains(&full) {
+        return false;
+    }
+    if in_outer_scopes(&full, outer_scopes) {
+        return true;
+    }
+    !local.contains(&bare) && in_outer_scopes(&bare, outer_scopes)
 }
 
 fn in_outer_scopes(name: &str, outer_scopes: &[BTreeSet<String>]) -> bool {

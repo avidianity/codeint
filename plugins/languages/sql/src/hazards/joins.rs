@@ -14,8 +14,8 @@ use crate::ast_loc::{
 
 use super::HazardCtx;
 use super::expr_util::{
-    function_arg_expr, join_constraint, last_ident_lower, normalize_ident, object_name_key,
-    peel_nested, push_mssql_datepart_children_rev,
+    canonicalize_mssql_table_parts, function_arg_expr, join_constraint, last_ident_lower,
+    normalize_ident, object_name_key, peel_nested, push_mssql_datepart_children_rev,
 };
 use super::locate::{
     first_keyword_line, keyword_line_at_or_after, keyword_line_before, keyword_pair_line_before,
@@ -228,19 +228,6 @@ fn qualifier_key(idents: &[Ident], dialect: SqlDialect) -> Vec<String> {
         .map(|ident| normalize_ident(ident, dialect))
         .collect();
     canonicalize_mssql_table_parts(parts)
-}
-
-fn canonicalize_mssql_table_parts(mut parts: Vec<String>) -> Vec<String> {
-    match parts.as_mut_slice() {
-        [] => parts,
-        [table] => vec!["dbo".to_owned(), std::mem::take(table)],
-        [.., schema, _] => {
-            if schema.is_empty() {
-                *schema = "dbo".to_owned();
-            }
-            parts
-        }
-    }
 }
 
 fn collect_column_qualifiers(

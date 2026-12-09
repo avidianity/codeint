@@ -24,6 +24,19 @@ pub(super) fn object_name_key(name: &ObjectName, dialect: SqlDialect) -> Option<
     if parts.is_empty() { None } else { Some(parts) }
 }
 
+pub(super) fn canonicalize_mssql_table_parts(mut parts: Vec<String>) -> Vec<String> {
+    match parts.as_mut_slice() {
+        [] => parts,
+        [table] => vec!["dbo".to_owned(), std::mem::take(table)],
+        [.., schema, _] => {
+            if schema.is_empty() {
+                *schema = "dbo".to_owned();
+            }
+            parts
+        }
+    }
+}
+
 pub(super) fn last_ident_lower(name: &ObjectName) -> Option<String> {
     name.0
         .last()

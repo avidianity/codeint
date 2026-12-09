@@ -2252,3 +2252,142 @@ END
         [(Some("dbo.AlterCfgIfElse"), 1, 10, 2, 2)]
     );
 }
+
+#[test]
+fn mssql_security_policy_and_alter_drop_clauses_stay_intact() {
+    let single_clauses = [
+        "ALTER SECURITY POLICY [Pol] DROP FILTER PREDICATE ON dbo.Orders",
+        "ALTER SECURITY POLICY [Pol] DROP BLOCK PREDICATE ON dbo.Orders",
+        "ALTER SECURITY POLICY [Pol] ADD BLOCK PREDICATE dbo.fn(TenantId) ON dbo.Orders AFTER INSERT",
+        "CREATE SECURITY POLICY [Pol] ADD BLOCK PREDICATE dbo.fn(TenantId) ON dbo.Orders AFTER INSERT",
+        "ALTER SECURITY POLICY [Pol] ADD BLOCK PREDICATE dbo.fn(TenantId) ON dbo.Orders AFTER UPDATE",
+        "CREATE SECURITY POLICY [Pol] ADD BLOCK PREDICATE dbo.fn(TenantId) ON dbo.Orders BEFORE UPDATE",
+        "ALTER SECURITY POLICY [Pol] ADD BLOCK PREDICATE dbo.fn(TenantId) ON dbo.Orders BEFORE DELETE",
+        "ALTER EVENT SESSION [ES1] ON SERVER DROP EVENT sqlserver.sql_statement_completed",
+        "ALTER EVENT SESSION [ES1] ON SERVER DROP TARGET package0.ring_buffer",
+        "ALTER SYMMETRIC KEY [K1] DROP ENCRYPTION BY CERTIFICATE [Cert1]",
+        "ALTER MASTER KEY DROP ENCRYPTION BY SERVICE MASTER KEY",
+        "ALTER ASSEMBLY [MyAsm] DROP FILE ALL",
+        "ALTER FULLTEXT STOPLIST [MyList] DROP 'the' LANGUAGE 'English'",
+        "ALTER FULLTEXT STOPLIST [MyList] DROP N'the' LANGUAGE 'English'",
+        "ALTER FULLTEXT STOPLIST [MyList] DROP ALL LANGUAGE 'English'",
+        "ALTER COLUMN ENCRYPTION KEY [CEK1] DROP VALUE (COLUMN_MASTER_KEY = [CMK1])",
+    ];
+    for (idx, stmt) in single_clauses.iter().enumerate() {
+        let path = format!("mssql/alter_drop_clause_{idx}.sql");
+        let sql = format!("{stmt}\nSET NOCOUNT ON\n");
+        assert_mssql_spans(&[(&path, &sql, &[(1, 1), (2, 2)])]);
+    }
+
+    assert_mssql_spans(&[
+        (
+            "mssql/standalone_drop_event_session.sql",
+            "SELECT 1\nDROP EVENT SESSION [ES1] ON SERVER\n",
+            &[(1, 1), (2, 2)],
+        ),
+        (
+            "mssql/standalone_drop_event_notif.sql",
+            "SELECT 1\nDROP EVENT NOTIFICATION [EN1] ON SERVER\n",
+            &[(1, 1), (2, 2)],
+        ),
+        (
+            "mssql/if_else_semi_after_insert.sql",
+            "IF @a = 1\n    ALTER SECURITY POLICY [Pol] ADD BLOCK PREDICATE dbo.fn(TenantId) ON dbo.Orders AFTER INSERT;\nELSE\n    SELECT 1\nSET NOCOUNT ON\n",
+            &[(1, 4), (5, 5)],
+        ),
+        (
+            "mssql/if_else_semi_drop_filter.sql",
+            "IF @a = 1\n    ALTER SECURITY POLICY [Pol] DROP FILTER PREDICATE ON dbo.Orders;\nELSE\n    SELECT 1\nSET NOCOUNT ON\n",
+            &[(1, 4), (5, 5)],
+        ),
+        (
+            "mssql/set_on_then_dml.sql",
+            "SET NOCOUNT ON\nINSERT INTO dbo.Orders VALUES (1)\nSET NOCOUNT ON\nUPDATE dbo.Orders SET Status = 1 WHERE Id = 1\nSET NOCOUNT ON\nDELETE FROM dbo.Orders WHERE Id = 1\n",
+            &[(1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 6)],
+        ),
+    ]);
+
+    for (path, name, body_stmt) in [
+        (
+            "mssql/sec_pol_nested_after_insert.sql",
+            "dbo.SecPolAfterInsert",
+            "ALTER SECURITY POLICY [Pol] ADD BLOCK PREDICATE dbo.fn(TenantId) ON dbo.Orders AFTER INSERT",
+        ),
+        (
+            "mssql/sec_pol_nested_drop_filter.sql",
+            "dbo.SecPolDropFilter",
+            "ALTER SECURITY POLICY [Pol] DROP FILTER PREDICATE ON dbo.Orders",
+        ),
+    ] {
+        let proc_sql = format!(
+            "CREATE PROCEDURE {name} @outer INT, @a INT, @b INT\nAS\nBEGIN\n    IF @outer = 1\n        IF @a = 1\n            {body_stmt}\n        ELSE IF @b = 1\n            SELECT 1\nEND\n"
+        );
+        let out = lower_dialect(SqlDialect::Mssql, path, &proc_sql);
+        assert_eq!(fn_summary(&out), [(Some(name), 1, 9, 3, 5)], "{path}");
+    }
+}
+
+#[test]
+fn mssql_trigger_toggle_revert_reconfigure_and_no_browsetable_splitting() {
+    let split_cases: &[(&str, &[(u32, u32)])] = &[
+        (
+            "SELECT 1\nENABLE TRIGGER dbo.TrgOrders ON dbo.Orders\nSELECT 2\n",
+            &[(1, 1), (2, 2), (3, 3)],
+        ),
+        (
+            "SELECT 1\nDISABLE TRIGGER dbo.TrgOrders ON dbo.Orders\nSELECT 2\n",
+            &[(1, 1), (2, 2), (3, 3)],
+        ),
+        (
+            "SELECT 1\nDISABLE TRIGGER ALL ON DATABASE\nENABLE TRIGGER ALL ON ALL SERVER\n",
+            &[(1, 1), (2, 2), (3, 3)],
+        ),
+        (
+            "EXECUTE AS USER = 'app_user'\nSELECT SUSER_NAME()\nREVERT\nSELECT SUSER_NAME()\n",
+            &[(1, 1), (2, 2), (3, 3), (4, 4)],
+        ),
+        (
+            "EXECUTE AS USER = 'app_user'\nREVERT WITH COOKIE = @cookie\nSELECT 1\n",
+            &[(1, 1), (2, 2), (3, 3)],
+        ),
+        (
+            "EXEC sp_configure 'show advanced options', 1\nRECONFIGURE\n",
+            &[(1, 1), (2, 2)],
+        ),
+        (
+            "EXEC sp_configure 'max server memory', 4096\nRECONFIGURE WITH OVERRIDE\nSELECT 1\n",
+            &[(1, 1), (2, 2), (3, 3)],
+        ),
+        (
+            "ALTER INDEX [IX_Orders] ON [dbo].[Orders] REBUILD\nSET NO_BROWSETABLE ON\nSELECT 1\n",
+            &[(1, 1), (2, 2), (3, 3)],
+        ),
+        (
+            "ALTER TABLE dbo.Orders ADD Notes NVARCHAR(50)\nDISABLE TRIGGER dbo.TrgOrders ON dbo.Orders\n",
+            &[(1, 1), (2, 2)],
+        ),
+        ("ALTER TABLE dbo.Orders DISABLE TRIGGER ALL\n", &[(1, 1)]),
+        ("ALTER TABLE dbo.Orders ENABLE TRIGGER ALL\n", &[(1, 1)]),
+        (
+            "ALTER TABLE dbo.Orders DISABLE TRIGGER ALL\nSET NOCOUNT ON\n",
+            &[(1, 1), (2, 2)],
+        ),
+        (
+            "ALTER TABLE dbo.Orders ENABLE TRIGGER dbo.Trg1, dbo.Trg2\nCREATE INDEX IX_Foo ON dbo.Orders (Id)\n",
+            &[(1, 1), (2, 2)],
+        ),
+        (
+            "ALTER INDEX [IX_Orders] ON [dbo].[Orders] DISABLE\nSET NOCOUNT ON\n",
+            &[(1, 1), (2, 2)],
+        ),
+        ("ALTER RESOURCE GOVERNOR RECONFIGURE\n", &[(1, 1)]),
+        (
+            "ALTER RESOURCE GOVERNOR RECONFIGURE\nSET NOCOUNT ON\n",
+            &[(1, 1), (2, 2)],
+        ),
+    ];
+    for (idx, &(sql, expected)) in split_cases.iter().enumerate() {
+        let path = format!("mssql/starter_case_{idx}.sql");
+        assert_mssql_spans(&[(&path, sql, expected)]);
+    }
+}

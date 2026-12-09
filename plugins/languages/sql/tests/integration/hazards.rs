@@ -1402,3 +1402,97 @@ fn mssql_wrapped_datediff_expressions_link_distinct_tables() {
         ],
     );
 }
+
+#[test]
+fn non_mssql_dml_ddl_anchor_lines_preserve_first_keyword_behavior() {
+    let non_mssql = [
+        SqlDialect::Generic,
+        SqlDialect::Postgresql,
+        SqlDialect::Mysql,
+        SqlDialect::Sqlite,
+        SqlDialect::Duckdb,
+    ];
+    let cases = [
+        (
+            "EXEC sp_executesql\n(\n    execute\n);",
+            "sql-built-at-run-time",
+            3u32,
+        ),
+        ("PREPARE drop AS\nDROP TABLE users;", "drop", 1u32),
+        (
+            "PREPARE truncate AS\nTRUNCATE TABLE users;",
+            "truncate",
+            1u32,
+        ),
+        (
+            "PREPARE execute AS\nEXECUTE IMMEDIATE 'SELECT 1';",
+            "sql-built-at-run-time",
+            1u32,
+        ),
+    ];
+    for dialect in non_mssql {
+        for (sql, rule, expected_line) in cases {
+            assert_eq!(
+                rule_lines(dialect, sql, rule),
+                [expected_line],
+                "expected {rule} at line {expected_line} for {dialect:?} on:\n{sql}"
+            );
+        }
+    }
+
+    assert_eq!(
+        rule_lines(
+            SqlDialect::Mssql,
+            "EXEC sp_executesql\n(\n    execute\n);",
+            "sql-built-at-run-time",
+        ),
+        [1]
+    );
+}
+
+#[test]
+fn mssql_subquery_correlation_canonicalizes_dbo_and_four_part_table_refs() {
+    let misses = [
+        "SELECT dbo.Orders.Id\nFROM dbo.Orders\nWHERE EXISTS (\n    SELECT 1\n    FROM archive.Orders\n    WHERE Orders.Status = 1\n);\n",
+        "SELECT db1.dbo.Orders.Id\nFROM db1.dbo.Orders\nWHERE EXISTS (\n    SELECT 1\n    FROM db1.dbo.Orders\n    WHERE db1.dbo.Orders.Status = 1\n);\n",
+        "SELECT db1.dbo.Orders.Id\nFROM db1.dbo.Orders\nWHERE EXISTS (\n    SELECT 1\n    FROM db1..Orders\n    WHERE db1.dbo.Orders.Status = 1\n);\n",
+    ];
+    for sql in misses {
+        let out = Sql::with_dialect(SqlDialect::Mssql)
+            .lower_with_details(&repo_path("query.sql"), sql)
+            .unwrap();
+        assert!(out.rejected_statements.is_empty(), "rejected:\n{sql}");
+    }
+
+    check_mssql_rule(
+        "subquery-refers-to-outer-table",
+        &[
+            (
+                "SELECT Orders.Id\nFROM Orders\nWHERE EXISTS (\n    SELECT 1\n    FROM archive.Orders\n    WHERE archive.Orders.ParentId = dbo.Orders.Id\n);\n",
+                &[4],
+            ),
+            (
+                "SELECT db1.dbo.Orders.Id\nFROM db1.dbo.Orders\nWHERE EXISTS (\n    SELECT 1\n    FROM db2.dbo.Orders\n    WHERE db2.dbo.Orders.ParentId = db1.dbo.Orders.Id\n);\n",
+                &[4],
+            ),
+            (
+                "SELECT db1.dbo.Orders.Id, latest.Id\nFROM db1.dbo.Orders\nCROSS APPLY (\n    SELECT TOP 1 db2.dbo.Orders.Id\n    FROM db2.dbo.Orders\n    WHERE db2.dbo.Orders.ParentId = db1.dbo.Orders.Id\n) AS latest;\n",
+                &[4],
+            ),
+            (
+                "SELECT Orders.Id\nFROM AppDb..Orders\nWHERE EXISTS (\n    SELECT 1\n    FROM OtherDb.dbo.Orders\n    WHERE OtherDb.dbo.Orders.ParentId = AppDb.dbo.Orders.Id\n);\n",
+                &[4],
+            ),
+        ],
+        &misses,
+    );
+
+    check_rule(
+        SqlDialect::Postgresql,
+        "subquery-refers-to-outer-table",
+        &[],
+        &[
+            "SELECT orders.id\nFROM orders\nWHERE EXISTS (\n    SELECT 1\n    FROM archive.orders\n    WHERE archive.orders.parent_id = dbo.orders.id\n);\n",
+        ],
+    );
+}

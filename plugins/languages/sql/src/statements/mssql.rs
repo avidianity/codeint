@@ -707,6 +707,7 @@ const MSSQL_SESSION_SET_OPTIONS: &[&str] = &[
     "LOCK_TIMEOUT",
     "NOCOUNT",
     "NOEXEC",
+    "NO_BROWSETABLE",
     "NUMERIC_ROUNDABORT",
     "OFFSETS",
     "PARSEONLY",
@@ -748,6 +749,7 @@ const MSSQL_UNCONDITIONAL_STMT_STARTERS: &[&str] = &[
     "RAISERROR",
     "RESTORE",
     "RETURN",
+    "REVERT",
     "REVOKE",
     "ROLLBACK",
     "SELECT",
@@ -819,20 +821,49 @@ fn is_suppressed_clause_keyword(
     upper: &str,
     stmt_expect: StmtClauseExpect,
 ) -> bool {
-    if stmt_expect == StmtClauseExpect::AlterTable
-        && is_alter_table_internal_keyword(code, ci, upper)
-    {
-        return true;
+    is_alter_table_suppressed(code, ci, upper, stmt_expect)
+        || is_suppressed_dml_clause(code[ci - 1], upper)
+        || is_suppressed_non_dml_clause(code, ci, upper)
+}
+
+fn is_alter_table_suppressed(
+    code: &[&TokenWithSpan],
+    ci: usize,
+    upper: &str,
+    stmt_expect: StmtClauseExpect,
+) -> bool {
+    stmt_expect == StmtClauseExpect::AlterTable && is_alter_table_internal_keyword(code, ci, upper)
+}
+
+fn is_suppressed_dml_clause(prev: &TokenWithSpan, upper: &str) -> bool {
+    match upper {
+        "INSERT" => is_unquoted_kw(prev, "BULK") || is_dml_event_timing_prev(prev),
+        "UPDATE" | "DELETE" => is_dml_event_timing_prev(prev),
+        _ => false,
     }
+}
+
+fn is_suppressed_non_dml_clause(code: &[&TokenWithSpan], ci: usize, upper: &str) -> bool {
     match upper {
         "SELECT" => is_set_op_all_prev(code, ci),
-        "SET" => is_unquoted_kw(code[ci - 1], "UPDATE"),
-        "INSERT" => is_unquoted_kw(code[ci - 1], "BULK"),
-        "FETCH" => is_unquoted_kw(code[ci - 1], "ROW") || is_unquoted_kw(code[ci - 1], "ROWS"),
+        "SET" => is_suppressed_set_clause(code, ci),
+        "FETCH" => is_fetch_row_prev(code[ci - 1]),
         "WITH" => !is_cte_with_start(code, ci),
         "GRANT" | "DENY" | "REVOKE" => is_after_alter_availability_group_name(code, ci),
         _ => false,
     }
+}
+
+fn is_suppressed_set_clause(code: &[&TokenWithSpan], ci: usize) -> bool {
+    is_unquoted_kw(code[ci - 1], "UPDATE") && !(ci >= 2 && is_dml_event_timing_prev(code[ci - 2]))
+}
+
+fn is_fetch_row_prev(tok: &TokenWithSpan) -> bool {
+    is_unquoted_kw(tok, "ROW") || is_unquoted_kw(tok, "ROWS")
+}
+
+fn is_dml_event_timing_prev(tok: &TokenWithSpan) -> bool {
+    is_unquoted_kw(tok, "AFTER") || is_unquoted_kw(tok, "BEFORE")
 }
 
 fn is_set_op_all_prev(code: &[&TokenWithSpan], ci: usize) -> bool {
@@ -856,16 +887,26 @@ fn is_alter_table_internal_keyword(code: &[&TokenWithSpan], ci: usize, upper: &s
 }
 
 fn is_non_standalone_drop(code: &[&TokenWithSpan], ci: usize) -> bool {
-    if code.get(ci + 1).is_some_and(|t| t.token == Token::LParen) {
-        return true;
-    }
-    let Some(next) = code.get(ci + 1).copied().and_then(unquoted_word) else {
+    let Some(next_tok) = code.get(ci + 1) else {
         return false;
     };
-    matches!(
-        next.to_ascii_uppercase().as_str(),
-        "COLUMN" | "CONSTRAINT" | "MEMBER" | "PERIOD"
-    )
+    if matches!(
+        next_tok.token,
+        Token::LParen | Token::SingleQuotedString(_) | Token::NationalStringLiteral(_)
+    ) {
+        return true;
+    }
+    let Some(next) = unquoted_word(next_tok) else {
+        return false;
+    };
+    match next.to_ascii_uppercase().as_str() {
+        "COLUMN" | "CONSTRAINT" | "MEMBER" | "PERIOD" | "FILTER" | "BLOCK" | "TARGET"
+        | "ENCRYPTION" | "FILE" | "VALUE" | "ALL" => true,
+        "EVENT" => {
+            !(is_next_kw(code, ci + 1, "SESSION") || is_next_kw(code, ci + 1, "NOTIFICATION"))
+        }
+        _ => false,
+    }
 }
 
 fn next_is_variable(code: &[&TokenWithSpan], ci: usize) -> bool {
@@ -888,6 +929,7 @@ fn is_guarded_mssql_stmt_starter(code: &[&TokenWithSpan], ci: usize, upper: &str
         "ALTER" => !is_next_kw(code, ci, "COLUMN"),
         "UPDATE" => !code.get(ci + 1).is_some_and(|t| t.token == Token::LParen),
         "IF" => !is_ddl_if_guard(code, ci),
+        "RECONFIGURE" => ci == 0 || !is_unquoted_kw(code[ci - 1], "GOVERNOR"),
         _ => false,
     }
 }
@@ -897,8 +939,33 @@ fn is_prefixed_mssql_stmt_starter(code: &[&TokenWithSpan], ci: usize, upper: &st
         "WITH" => is_cte_with_start(code, ci),
         "SAVE" => is_next_kw(code, ci, "TRAN") || is_next_kw(code, ci, "TRANSACTION"),
         "BULK" => is_next_kw(code, ci, "INSERT"),
+        "ENABLE" | "DISABLE" => is_standalone_trigger_toggle(code, ci),
         _ => false,
     }
+}
+
+fn is_standalone_trigger_toggle(code: &[&TokenWithSpan], ci: usize) -> bool {
+    if !is_next_kw(code, ci, "TRIGGER") {
+        return false;
+    }
+    let mut expect_word = true;
+    for tok in &code[ci + 2..] {
+        if expect_word {
+            if !matches!(tok.token, Token::Word(_)) || is_unquoted_kw(tok, "ON") {
+                return false;
+            }
+            expect_word = false;
+            continue;
+        }
+        if is_unquoted_kw(tok, "ON") {
+            return true;
+        }
+        if !matches!(tok.token, Token::Period | Token::Comma) {
+            return false;
+        }
+        expect_word = true;
+    }
+    false
 }
 
 fn is_mssql_body_start(code: &[&TokenWithSpan], ci: usize) -> bool {

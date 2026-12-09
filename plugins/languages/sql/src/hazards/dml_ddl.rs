@@ -36,17 +36,25 @@ pub(super) fn check_statement(ctx: &mut HazardCtx<'_>, stmt: &Statement) {
 }
 
 fn check_truncate(ctx: &mut HazardCtx<'_>, trunc: &sqlparser::ast::Truncate) {
-    let anchor = trunc
-        .table_names
-        .first()
-        .map_or(Location::empty(), |t| object_name_start_loc(&t.name));
-    let line = last_keyword_line_before(ctx.tokens, Keyword::TRUNCATE, anchor);
+    let line = if ctx.dialect == SqlDialect::Mssql {
+        let anchor = trunc
+            .table_names
+            .first()
+            .map_or(Location::empty(), |t| object_name_start_loc(&t.name));
+        last_keyword_line_before(ctx.tokens, Keyword::TRUNCATE, anchor)
+    } else {
+        first_keyword_line(ctx.tokens, Keyword::TRUNCATE)
+    };
     ctx.emit(line, "truncate");
 }
 
 fn check_drop(ctx: &mut HazardCtx<'_>, stmt: &Statement) {
-    let anchor = drop_target_loc(stmt);
-    let line = last_keyword_line_before(ctx.tokens, Keyword::DROP, anchor);
+    let line = if ctx.dialect == SqlDialect::Mssql {
+        let anchor = drop_target_loc(stmt);
+        last_keyword_line_before(ctx.tokens, Keyword::DROP, anchor)
+    } else {
+        first_keyword_line(ctx.tokens, Keyword::DROP)
+    };
     ctx.emit(line, "drop");
 }
 
@@ -328,20 +336,36 @@ fn check_execute(
     parameters: &[Expr],
     immediate: bool,
 ) {
-    if is_dynamic_execute(name, parameters, immediate, ctx.dialect) {
-        let anchor = name
-            .map(object_name_start_loc)
-            .filter(|loc| loc.line > 0)
-            .or_else(|| {
-                parameters
-                    .first()
-                    .map(expr_start_loc)
-                    .filter(|loc| loc.line > 0)
-            })
-            .unwrap_or_else(Location::empty);
-        let line =
-            last_any_keyword_line_before(ctx.tokens, &[Keyword::EXECUTE, Keyword::EXEC], anchor);
-        ctx.emit(line, "sql-built-at-run-time");
+    if !is_dynamic_execute(name, parameters, immediate, ctx.dialect) {
+        return;
+    }
+    let line = if ctx.dialect == SqlDialect::Mssql {
+        let anchor = execute_anchor(name, parameters);
+        last_any_keyword_line_before(ctx.tokens, &[Keyword::EXECUTE, Keyword::EXEC], anchor)
+    } else {
+        first_execute_keyword_line(ctx.tokens)
+    };
+    ctx.emit(line, "sql-built-at-run-time");
+}
+
+fn execute_anchor(name: Option<&ObjectName>, parameters: &[Expr]) -> Location {
+    name.map(object_name_start_loc)
+        .filter(|loc| loc.line > 0)
+        .or_else(|| {
+            parameters
+                .first()
+                .map(expr_start_loc)
+                .filter(|loc| loc.line > 0)
+        })
+        .unwrap_or_else(Location::empty)
+}
+
+fn first_execute_keyword_line(tokens: &[sqlparser::tokenizer::TokenWithSpan]) -> u32 {
+    let line = first_keyword_line(tokens, Keyword::EXECUTE);
+    if line > 0 {
+        line
+    } else {
+        first_keyword_line(tokens, Keyword::EXEC)
     }
 }
 
