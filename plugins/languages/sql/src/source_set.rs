@@ -203,44 +203,129 @@ fn scan_block_comment_segment(
     (bytes.len(), HeaderScanState::BlockComment(depth))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EfIfNotExistsState {
+    Idle,
+    SawIf,
+    SawIfNot,
+    AwaitOpenParen,
+    InPredicate(usize),
+}
+
 fn has_ef_migrations_header(source: &str) -> bool {
     let text = source.strip_prefix('\u{feff}').unwrap_or(source);
     let mut state = HeaderScanState::Normal;
-    let mut saw_if_not_exists = false;
+    let mut guard = EfIfNotExistsState::Idle;
     for line in text.lines() {
         let (code, found_object_id) = extract_non_comment_segment(line, &mut state);
         if found_object_id {
             return true;
         }
         let trimmed = code.trim();
-        if !trimmed.is_empty() && line_matches_ef_migrations_header(trimmed, &mut saw_if_not_exists)
-        {
+        if !trimmed.is_empty() && line_matches_ef_migrations_header(trimmed, &mut guard) {
             return true;
         }
     }
     false
 }
 
-fn line_matches_ef_migrations_header(trimmed: &str, saw_if_not_exists: &mut bool) -> bool {
+fn line_matches_ef_migrations_header(trimmed: &str, guard: &mut EfIfNotExistsState) -> bool {
     if line_has_ef_create_table(trimmed) {
         return true;
     }
-    if contains_ascii_ignore_case(trimmed, "if not exists") {
-        *saw_if_not_exists = true;
+    if trimmed.eq_ignore_ascii_case("go") {
+        *guard = EfIfNotExistsState::Idle;
+        return false;
     }
-    if *saw_if_not_exists && contains_ascii_ignore_case(trimmed, "[__efmigrationshistory]") {
-        return true;
-    }
-    if resets_ef_if_not_exists_guard(trimmed) {
-        *saw_if_not_exists = false;
+    scan_ef_if_not_exists_line(trimmed, guard)
+}
+
+fn scan_ef_if_not_exists_line(line: &str, guard: &mut EfIfNotExistsState) -> bool {
+    let bytes = line.as_bytes();
+    let mut pos = 0usize;
+    while pos < bytes.len() {
+        let ch = bytes[pos];
+        if ch.is_ascii_whitespace() {
+            pos += 1;
+        } else if ch == b'[' {
+            let end = scan_bracket_token_end(bytes, pos);
+            if advance_ef_guard_bracket(guard, &line[pos..end]) {
+                return true;
+            }
+            pos = end;
+        } else if is_ident_byte(ch) {
+            let end = scan_ident_token_end(bytes, pos);
+            advance_ef_guard_word(guard, &line[pos..end]);
+            pos = end;
+        } else {
+            advance_ef_guard_punct(guard, ch);
+            pos += 1;
+        }
     }
     false
 }
 
-fn resets_ef_if_not_exists_guard(trimmed: &str) -> bool {
-    trimmed.contains(';')
-        || trimmed.eq_ignore_ascii_case("go")
-        || trimmed.eq_ignore_ascii_case("begin")
+fn advance_ef_guard_bracket(guard: &mut EfIfNotExistsState, token: &str) -> bool {
+    if matches!(*guard, EfIfNotExistsState::InPredicate(_)) {
+        return token.eq_ignore_ascii_case("[__efmigrationshistory]");
+    }
+    *guard = EfIfNotExistsState::Idle;
+    false
+}
+
+fn scan_bracket_token_end(bytes: &[u8], start: usize) -> usize {
+    let mut pos = start + 1;
+    while pos < bytes.len() {
+        if bytes[pos] == b']' {
+            if bytes.get(pos + 1) == Some(&b']') {
+                pos += 2;
+                continue;
+            }
+            return pos + 1;
+        }
+        pos += 1;
+    }
+    bytes.len()
+}
+
+fn scan_ident_token_end(bytes: &[u8], start: usize) -> usize {
+    let mut pos = start + 1;
+    while pos < bytes.len() && is_ident_byte(bytes[pos]) {
+        pos += 1;
+    }
+    pos
+}
+
+fn advance_ef_guard_word(guard: &mut EfIfNotExistsState, word: &str) {
+    if matches!(*guard, EfIfNotExistsState::InPredicate(_)) {
+        return;
+    }
+    *guard = match *guard {
+        EfIfNotExistsState::SawIf if word.eq_ignore_ascii_case("not") => {
+            EfIfNotExistsState::SawIfNot
+        }
+        EfIfNotExistsState::SawIfNot if word.eq_ignore_ascii_case("exists") => {
+            EfIfNotExistsState::AwaitOpenParen
+        }
+        _ if word.eq_ignore_ascii_case("if") => EfIfNotExistsState::SawIf,
+        _ => EfIfNotExistsState::Idle,
+    };
+}
+
+fn advance_ef_guard_punct(guard: &mut EfIfNotExistsState, ch: u8) {
+    *guard = match (*guard, ch) {
+        (EfIfNotExistsState::AwaitOpenParen, b'(') => EfIfNotExistsState::InPredicate(1),
+        (EfIfNotExistsState::InPredicate(depth), b'(') => {
+            EfIfNotExistsState::InPredicate(depth.saturating_add(1))
+        }
+        (EfIfNotExistsState::InPredicate(1), b')') => EfIfNotExistsState::Idle,
+        (EfIfNotExistsState::InPredicate(depth), b')') => {
+            EfIfNotExistsState::InPredicate(depth - 1)
+        }
+        (EfIfNotExistsState::InPredicate(_), b';') => EfIfNotExistsState::Idle,
+        (EfIfNotExistsState::InPredicate(depth), _) => EfIfNotExistsState::InPredicate(depth),
+        _ => EfIfNotExistsState::Idle,
+    };
 }
 
 fn ends_with_object_id_call(prefix: &str) -> bool {

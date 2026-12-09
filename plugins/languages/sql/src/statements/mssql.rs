@@ -673,8 +673,32 @@ fn advance_stmt_expect(code: &[&TokenWithSpan], ci: usize, expect: &mut StmtClau
             *expect = StmtClauseExpect::None;
             true
         }
+        StmtClauseExpect::AlterDatabase if is_alter_database_terminator(code, ci, &upper) => {
+            *expect = StmtClauseExpect::None;
+            true
+        }
         _ => false,
     }
+}
+
+fn is_alter_database_terminator(code: &[&TokenWithSpan], ci: usize, upper: &str) -> bool {
+    if ci == 0 || is_continuation_prev(code[ci - 1]) {
+        return false;
+    }
+    (upper == "SET" && !next_is_variable(code, ci))
+        || matches!(
+            upper,
+            "REBUILD"
+                | "REORGANIZE"
+                | "DISABLE"
+                | "RESUME"
+                | "PAUSE"
+                | "ABORT"
+                | "ADD"
+                | "REMOVE"
+                | "MODIFY"
+                | "COLLATE"
+        )
 }
 
 fn should_split_before(code: &[&TokenWithSpan], ci: usize, stmt_expect: StmtClauseExpect) -> bool {
@@ -697,21 +721,19 @@ fn is_suppressed_clause_keyword(
     upper: &str,
     stmt_expect: StmtClauseExpect,
 ) -> bool {
-    if upper == "SELECT" && is_set_op_all_prev(code, ci) {
-        return true;
-    }
-    if upper == "SET" && is_unquoted_kw(code[ci - 1], "UPDATE") {
-        return true;
-    }
-    if upper == "FETCH"
-        && (is_unquoted_kw(code[ci - 1], "ROW") || is_unquoted_kw(code[ci - 1], "ROWS"))
+    if stmt_expect == StmtClauseExpect::AlterTable
+        && is_alter_table_internal_keyword(code, ci, upper)
     {
         return true;
     }
-    if is_alter_internal_keyword(code, ci, upper, stmt_expect) {
-        return true;
+    match upper {
+        "SELECT" => is_set_op_all_prev(code, ci),
+        "SET" => is_unquoted_kw(code[ci - 1], "UPDATE"),
+        "INSERT" => is_unquoted_kw(code[ci - 1], "BULK"),
+        "FETCH" => is_unquoted_kw(code[ci - 1], "ROW") || is_unquoted_kw(code[ci - 1], "ROWS"),
+        "WITH" => !is_cte_with_start(code, ci),
+        _ => false,
     }
-    upper == "WITH" && !is_cte_with_start(code, ci)
 }
 
 fn is_set_op_all_prev(code: &[&TokenWithSpan], ci: usize) -> bool {
@@ -720,19 +742,6 @@ fn is_set_op_all_prev(code: &[&TokenWithSpan], ci: usize) -> bool {
         && (is_unquoted_kw(code[ci - 2], "UNION")
             || is_unquoted_kw(code[ci - 2], "INTERSECT")
             || is_unquoted_kw(code[ci - 2], "EXCEPT"))
-}
-
-fn is_alter_internal_keyword(
-    code: &[&TokenWithSpan],
-    ci: usize,
-    upper: &str,
-    stmt_expect: StmtClauseExpect,
-) -> bool {
-    match stmt_expect {
-        StmtClauseExpect::AlterTable => is_alter_table_internal_keyword(code, ci, upper),
-        StmtClauseExpect::AlterDatabase => upper == "SET" && !next_is_variable(code, ci),
-        _ => false,
-    }
 }
 
 fn is_alter_table_internal_keyword(code: &[&TokenWithSpan], ci: usize, upper: &str) -> bool {

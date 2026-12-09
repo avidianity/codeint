@@ -133,7 +133,7 @@ fn is_datepart_unit_arg(idx: usize, expr: &Expr) -> bool {
     idx == 0 && is_unquoted_ident_expr(expr)
 }
 
-fn push_mssql_datepart_children_rev<'a>(func: &'a Function, stack: &mut Vec<&'a Expr>) {
+pub(super) fn push_mssql_datepart_children_rev<'a>(func: &'a Function, stack: &mut Vec<&'a Expr>) {
     if let Some(filter) = &func.filter {
         stack.push(filter);
     }

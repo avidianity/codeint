@@ -1878,3 +1878,181 @@ END
         assert_eq!(flagged_pairs(&out), [expected], "{path}");
     }
 }
+
+#[test]
+fn mssql_bulk_insert_stays_single_statement_and_preserves_if_nesting() {
+    let standalone = lower_dialect(
+        SqlDialect::Mssql,
+        "mssql/bulk_insert.sql",
+        "BULK INSERT dbo.Orders FROM 'c:\\data.csv' WITH (FIELDTERMINATOR = ',')\n",
+    );
+    assert_eq!(fn_summary(&standalone), [(None, 1, 1, 0, 0)]);
+
+    let followed = lower_dialect(
+        SqlDialect::Mssql,
+        "mssql/bulk_insert_followed.sql",
+        "BULK INSERT dbo.Orders FROM 'c:\\data.csv' WITH (FIELDTERMINATOR = ',')\nSELECT 1\n",
+    );
+    assert_eq!(
+        fn_summary(&followed),
+        [(None, 1, 1, 0, 0), (None, 2, 2, 0, 0)]
+    );
+
+    let with_bulk = lower_dialect(
+        SqlDialect::Mssql,
+        "mssql/bulk_nested.sql",
+        "\
+CREATE PROCEDURE dbo.BulkNested @outer INT, @a INT, @b INT
+AS
+BEGIN
+    IF @outer = 1
+        IF @a = 1
+            BULK INSERT dbo.Orders FROM 'c:\\data.csv' WITH (FIELDTERMINATOR = ',')
+        ELSE IF @b = 1
+            SELECT 1
+END
+",
+    );
+    let with_insert = lower_dialect(
+        SqlDialect::Mssql,
+        "mssql/insert_nested.sql",
+        "\
+CREATE PROCEDURE dbo.InsertNested @outer INT, @a INT, @b INT
+AS
+BEGIN
+    IF @outer = 1
+        IF @a = 1
+            INSERT INTO dbo.Orders VALUES (1)
+        ELSE IF @b = 1
+            SELECT 1
+END
+",
+    );
+    assert_eq!(with_bulk.file_model.functions.len(), 1);
+    assert_eq!(with_insert.file_model.functions.len(), 1);
+    assert_eq!(
+        with_bulk.file_model.functions[0].cognitive_complexity,
+        with_insert.file_model.functions[0].cognitive_complexity
+    );
+    assert_eq!(
+        with_bulk.file_model.functions[0].decision_points,
+        with_insert.file_model.functions[0].decision_points
+    );
+    assert_eq!(with_bulk.file_model.functions[0].cognitive_complexity, 5);
+}
+
+#[test]
+fn mssql_alter_database_and_index_do_not_swallow_following_set_statements() {
+    type SpanCase = (&'static str, &'static str, &'static [(u32, u32)]);
+    let cases: &[SpanCase] = &[
+        (
+            "mssql/alter_db_set_seq.sql",
+            "\
+ALTER DATABASE [AppDb] SET RECOVERY SIMPLE
+SET NOCOUNT ON
+SET ANSI_NULLS ON
+SELECT [Id] FROM [dbo].[Orders] WHERE [Id] = 1
+",
+            &[(1, 1), (2, 2), (3, 3), (4, 4)],
+        ),
+        (
+            "mssql/alter_index_rebuild_set.sql",
+            "\
+ALTER INDEX [IX_Orders_Status] ON [dbo].[Orders] REBUILD
+SET NOCOUNT ON
+SELECT [Id] FROM [dbo].[Orders] WHERE [Id] = 1
+",
+            &[(1, 1), (2, 2), (3, 3)],
+        ),
+        (
+            "mssql/alter_db_single.sql",
+            "ALTER DATABASE [AppDb] SET RECOVERY SIMPLE\n",
+            &[(1, 1)],
+        ),
+        (
+            "mssql/alter_db_multi_opt.sql",
+            "ALTER DATABASE [AppDb] SET RECOVERY SIMPLE, AUTO_CLOSE OFF\n",
+            &[(1, 1)],
+        ),
+        (
+            "mssql/alter_index_set_then_set.sql",
+            "\
+ALTER INDEX [IX_Orders_Status] ON [dbo].[Orders] SET (ALLOW_PAGE_LOCKS = OFF)
+SET NOCOUNT ON
+",
+            &[(1, 1), (2, 2)],
+        ),
+    ];
+    for &(path, sql, expected_spans) in cases {
+        let out = lower_dialect(SqlDialect::Mssql, path, sql);
+        let actual: Vec<(u32, u32)> = out
+            .file_model
+            .functions
+            .iter()
+            .map(|f| (f.line, f.end_line))
+            .collect();
+        assert_eq!(actual, expected_spans, "{path}");
+    }
+}
+
+#[test]
+fn mssql_ef_if_not_exists_guard_is_scoped_to_predicate_parens() {
+    let cases = [
+        (
+            "migrations/ef_single_line.sql",
+            "IF NOT EXISTS (SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20260101_Init')\nBEGIN\n    CREATE TABLE [dbo].[Orders] ([Id] INT PRIMARY KEY)\nEND\n",
+            SourceSet::Generated,
+        ),
+        (
+            "migrations/ef_multi_line.sql",
+            "\
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20260101_Init'
+)
+BEGIN
+    CREATE TABLE [dbo].[Orders] ([Id] INT PRIMARY KEY)
+END
+",
+            SourceSet::Generated,
+        ),
+        (
+            "queries/handwritten_insert_then_history.sql",
+            "\
+IF NOT EXISTS (SELECT 1 FROM [dbo].[Users] WHERE [Id] = 1)
+    INSERT INTO [dbo].[Users] ([Id]) VALUES (1)
+
+SELECT [MigrationId] FROM [__EFMigrationsHistory]
+",
+            SourceSet::Production,
+        ),
+        (
+            "queries/handwritten_begin_same_line_then_history.sql",
+            "\
+IF NOT EXISTS (SELECT 1 FROM [dbo].[Users] WHERE [Id] = 1) BEGIN
+    PRINT N'no users'
+END
+SELECT TOP 10 [MigrationId] FROM [__EFMigrationsHistory]
+",
+            SourceSet::Production,
+        ),
+        (
+            "queries/handwritten_nested_parens_then_history.sql",
+            "\
+IF NOT EXISTS (SELECT 1 FROM [dbo].[Users] WHERE [Id] IN (1, 2))
+    INSERT INTO [dbo].[Users] ([Id]) VALUES (1)
+SELECT [MigrationId] FROM [__EFMigrationsHistory]
+",
+            SourceSet::Production,
+        ),
+    ];
+    for (path, sql, expected) in cases {
+        assert_eq!(
+            lower_dialect(SqlDialect::Mssql, path, sql)
+                .file_model
+                .source_set,
+            expected,
+            "{path}"
+        );
+    }
+}

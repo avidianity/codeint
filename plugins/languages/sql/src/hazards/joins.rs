@@ -8,12 +8,15 @@ use sqlparser::keywords::Keyword;
 
 use crate::SqlDialect;
 use crate::ast_loc::{
-    is_mssql_variable, object_name_start_loc, push_expr_children_rev, table_factor_start_loc,
-    table_with_joins_start_loc,
+    is_mssql_datepart_function, is_mssql_variable, object_name_start_loc, push_expr_children_rev,
+    table_factor_start_loc, table_with_joins_start_loc,
 };
 
 use super::HazardCtx;
-use super::expr_util::{join_constraint, normalize_ident, object_name_key, peel_nested};
+use super::expr_util::{
+    join_constraint, normalize_ident, object_name_key, peel_nested,
+    push_mssql_datepart_children_rev,
+};
 use super::locate::{
     first_keyword_line, keyword_line_at_or_after, keyword_line_before, keyword_pair_line_before,
     select_line, select_start_loc,
@@ -161,6 +164,9 @@ fn sides_link_tables(left: &Expr, right: &Expr, dialect: SqlDialect) -> bool {
     let mut right_quals = BTreeSet::new();
     let left_has_col = collect_column_qualifiers(left, dialect, &mut left_quals);
     let right_has_col = collect_column_qualifiers(right, dialect, &mut right_quals);
+    if left_quals.len() >= 2 || right_quals.len() >= 2 {
+        return true;
+    }
     if !left_has_col || !right_has_col {
         return false;
     }
@@ -187,6 +193,9 @@ fn collect_column_qualifiers(
                 found = true;
             }
             Expr::Subquery(_) | Expr::Exists { .. } => {}
+            Expr::Function(func) if is_mssql_datepart_function(func, dialect) => {
+                push_mssql_datepart_children_rev(func, &mut stack);
+            }
             other => push_expr_children_rev(other, &mut stack),
         }
     }

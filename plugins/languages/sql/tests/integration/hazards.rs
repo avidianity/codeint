@@ -1243,7 +1243,19 @@ fn mssql_function_bodies_grant_revoke_apply_and_variable_join_regressions() {
                 "SELECT a.Id\nFROM dbo.A AS a, dbo.B AS b\nWHERE a.Id = @id\n",
                 &[2],
             ),
+            (
+                "SELECT a.Id, b.Id\nFROM dbo.Orders AS a, dbo.Customers AS b\nWHERE a.CreatedAt > DATEADD(day, -7, GETDATE());\n",
+                &[2],
+            ),
+            (
+                "SELECT a.Id, b.Id\nFROM dbo.Orders AS a, dbo.Customers AS b\nWHERE DATEDIFF(day, a.CreatedAt, GETDATE()) > 7;\n",
+                &[2],
+            ),
         ],
-        &["SELECT a.Id FROM dbo.A AS a, dbo.B AS b WHERE a.Id = b.AId AND @flag = 1\n"],
+        &[
+            "SELECT a.Id FROM dbo.A AS a, dbo.B AS b WHERE a.Id = b.AId AND @flag = 1\n",
+            "SELECT a.Id, b.Id FROM dbo.Orders AS a, dbo.Customers AS b WHERE DATEDIFF(day, a.CreatedAt, b.CreatedAt) > 1;\n",
+            "SELECT a.Id, b.Id FROM dbo.Orders AS a, dbo.Customers AS b WHERE a.CreatedAt > DATEADD(day, -7, b.CreatedAt);\n",
+        ],
     );
 }
