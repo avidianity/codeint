@@ -1,4 +1,4 @@
-use crate::common::{check_json_with_config, finding_names, init_git_repo};
+use crate::common::{check_json_with_config, finding_names, init_git_repo, run_codeint_json};
 
 const ERODED_CSHARP: &str = concat!(
     "using System;\n\n",
@@ -166,5 +166,170 @@ fn csharp_check_reports_erosion_cognitive_duplication_file_size_and_omits_hazard
     assert!(
         report["source_sets"]["production"].get("hazards").is_none(),
         "expected top-level hazards absent in csharp-only repo: {report}"
+    );
+}
+
+const VERBOSE_CSHARP: &str = r#"using System;
+
+namespace Rules;
+
+public class BaseItem
+{
+    public BaseItem(string name)
+    {
+        Name = name;
+    }
+
+    public string Name { get; }
+}
+
+public class VerboseItem : BaseItem
+{
+    public VerboseItem(string name) : base(name)
+    {
+    }
+
+    public string ClassifyDelta(int delta)
+    {
+        if (delta < 0)
+        {
+            return "deficit";
+        }
+        else
+        {
+            return "surplus";
+        }
+    }
+
+    public bool CanShip(int weightGrams)
+    {
+        if (weightGrams > 0)
+        {
+            return true;
+        }
+        return false;
+    }
+
+    public bool HasStock(int remaining) => remaining > 0 ? true : false;
+
+    public void Dispatch(Action run)
+    {
+        try
+        {
+            run();
+        }
+        catch (InvalidOperationException failure)
+        {
+            throw failure;
+        }
+    }
+
+    public void EmitAudit(Action record)
+    {
+        record();
+        return;
+    }
+}
+"#;
+
+#[test]
+fn csharp_check_reports_all_six_verbosity_rules_source_sets_tooling_and_using_clone_exclusion() {
+    let usings_only_a = concat!(
+        "global using System;\n",
+        "global using System.Collections.Generic;\n",
+        "global using System.IO;\n",
+        "global using System.Linq;\n",
+        "global using System.Net.Http;\n",
+        "global using System.Text;\n",
+        "global using System.Text.Json;\n",
+        "global using System.Threading;\n",
+        "global using System.Threading.Tasks;\n",
+    );
+    let usings_only_b = concat!(
+        "using System;\n",
+        "using System.Collections.Generic;\n",
+        "using System.IO;\n",
+        "using System.Linq;\n",
+        "using System.Net.Http;\n",
+        "using System.Text;\n",
+        "using System.Text.Json;\n",
+        "using System.Threading;\n",
+        "using System.Threading.Tasks;\n",
+        "\nnamespace Rules;\npublic class CleanEmpty { public int Id => 1; }\n",
+    );
+    let program_cs = concat!(
+        "using System;\n",
+        "var msg = args.Length > 0 ? args[0] : \"ok\";\n",
+        "Console.WriteLine(msg);\n",
+    );
+
+    let repo = init_git_repo(&[
+        (
+            "src/Rules/Rules.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><RootNamespace>Rules</RootNamespace></PropertyGroup></Project>\n",
+        ),
+        ("src/Rules/GlobalUsings.cs", usings_only_a),
+        (
+            "src/Rules/Properties/AssemblyInfo.cs",
+            "[assembly: System.Reflection.AssemblyTitle(\"Rules\")]\n",
+        ),
+        ("src/Rules/CleanEmpty.cs", usings_only_b),
+        ("src/Rules/Program.cs", program_cs),
+        ("src/Rules/VerboseItem.cs", VERBOSE_CSHARP),
+        (
+            "src/Rules/Migrations/AppModelSnapshot.cs",
+            "namespace Rules;\npublic class AppModelSnapshot { public int Version => 1; }\n",
+        ),
+        (
+            "src/Rules.UnitTests/Smoke.cs",
+            "using Xunit;\nnamespace Rules.UnitTests;\npublic class Smoke { [Fact] public void Runs() {} }\n",
+        ),
+    ]);
+
+    let report = run_codeint_json(repo.path(), &["check", "--all"], 0);
+    let sets = &report["source_sets"];
+    let prod = &sets["production"];
+    assert_eq!(sets["generated"]["files"], 1, "report: {report}");
+    assert_eq!(sets["test"]["files"], 1, "report: {report}");
+
+    let orphan_paths: std::collections::BTreeSet<&str> = prod["orphan_files"]["findings"]
+        .as_array()
+        .expect("orphan findings")
+        .iter()
+        .filter_map(|finding| finding["path"].as_str())
+        .collect();
+    assert!(
+        !orphan_paths.contains("src/Rules/GlobalUsings.cs"),
+        "GlobalUsings.cs must be excluded as a Tooling file: {orphan_paths:?}"
+    );
+    assert!(
+        !orphan_paths.contains("src/Rules/Properties/AssemblyInfo.cs"),
+        "AssemblyInfo.cs must be excluded as a Tooling file: {orphan_paths:?}"
+    );
+
+    let rules_found: std::collections::BTreeSet<&str> = prod["verbosity"]["findings"]
+        .as_array()
+        .expect("verbosity findings")
+        .iter()
+        .filter_map(|finding| finding["rule"].as_str())
+        .collect();
+    let expected: std::collections::BTreeSet<&str> = [
+        "else-after-return",
+        "if-else-returns-boolean",
+        "ternary-yields-boolean",
+        "catch-only-rethrows",
+        "trailing-bare-return",
+        "constructor-only-forwards",
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(rules_found, expected, "report: {report}");
+
+    let duplication_ratio = prod["duplication"]["ratio"]
+        .as_f64()
+        .expect("duplication ratio");
+    assert_eq!(
+        duplication_ratio, 0.0,
+        "using and global using directives must not create clone groups: {prod}"
     );
 }

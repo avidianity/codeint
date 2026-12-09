@@ -22,11 +22,19 @@ fn lower_csharp(path: &str, text: &str) -> Result<FileModel, codeint_model::Lowe
     let source_lines =
         u32::try_from(lexed.code_lines.len()).map_err(|_| codeint_model::LowerError::TooLarge)?;
     let using_scan = imports::scan(&lexed.tokens);
-    let mut model =
-        codeint_model::empty_file_model(source_set::classify(path, &lexed.header_comments));
+    let source_set = source_set::classify(
+        path,
+        &lexed.header_comments,
+        &lexed.tokens,
+        &using_scan.specifiers,
+    );
+    let extracted = functions::extract(&lexed.tokens, &lexed.code_lines);
+    let mut model = codeint_model::empty_file_model(source_set);
     model.source_lines = source_lines;
-    model.functions = functions::extract(&lexed.tokens, &lexed.code_lines).functions;
-    model.flagged_lines = rules::evaluate(&lexed.tokens, &lexed.code_lines);
+    model.program_start = extracted.program_start;
+    model.flagged_lines =
+        rules::evaluate(&lexed.tokens, &lexed.code_lines, &extracted.block_bodies);
+    model.functions = extracted.functions;
     model.is_tooling_file = source_set::is_tooling_file(path);
     model.runtime_imports = using_scan.specifiers.into_iter().map(Into::into).collect();
     model.tokens = lexed
