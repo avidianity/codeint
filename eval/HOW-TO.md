@@ -83,13 +83,14 @@ Tighten the ceilings from the `evaluation.md` step summaries of real runner jobs
 | `go` | Standard library `go/parser` | `go` 1.24 or newer |
 | `php` | `PhpToken::tokenize` with `TOKEN_PARSE` | `php` 8.1 or newer |
 | `dart` | `package:analyzer` 14.5.0 | `dart` 3.11 or newer, and network access for `dart pub get` |
+| `csharp` | Roslyn `Microsoft.CodeAnalysis.CSharp` 5.12.0 | `dotnet` 8.0 or newer, and network access for NuGet restore |
 
 The Dart minimum is 3.11 because `analyzer` 14.5.0 requires it.
 The newest `analyzer` that admits Dart 3.0 is 6.4.1; it fails with "Expected an identifier." on dot shorthands and null-aware list elements, so it would mark current Dart files as oracle-unparsable.
 
 - The oracle sources live in [oracles/](./oracles/).
-  The runner writes them into a scratch folder outside the checkout, and builds the Go and Dart oracles there.
-  `dart pub get` uses a `PUB_CACHE` inside that scratch folder, so nothing outlives the run.
+  The runner writes them into a scratch folder outside the checkout, and builds the Go, Dart, and C# oracles there.
+  `dart pub get` uses a `PUB_CACHE` inside that scratch folder, and `dotnet build` uses `NUGET_PACKAGES` and `DOTNET_CLI_HOME` inside that scratch folder, so nothing outlives the run.
 - When a runtime is missing or too old, or an oracle does not build, the language's recall status is `skipped` with the reason.
 - Oracle comparison compares each file that the oracle parses with the codeint Language plugin's model of the same file:
   functions match by first and last line, decision points count up to the oracle's count per matched function, and static imports match by specifier.

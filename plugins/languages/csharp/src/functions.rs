@@ -282,7 +282,7 @@ impl SpanCollector<'_> {
                         return end;
                     };
                     self.collect_top_level(idx + 1, close, false);
-                    return close + 1;
+                    return self.skip_optional_semi(close + 1, end);
                 }
                 _ => idx += 1,
             }
@@ -293,23 +293,40 @@ impl SpanCollector<'_> {
     fn advance_type_decl(&mut self, start: usize, end: usize) -> usize {
         let mut idx = start;
         let type_name = self.extract_type_name(start, end);
+        let mut after_colon = false;
         while idx < end {
             match self.tokens[idx].text.as_str() {
                 ";" => return idx + 1,
-                "(" | "[" => {
-                    idx = self.ctx.matching_within(idx, end).map_or(end, |c| c + 1);
+                ":" => {
+                    after_colon = true;
+                    idx += 1;
+                }
+                "(" | "[" | "?[" => {
+                    let close = self.ctx.matching_within(idx, end).unwrap_or(end);
+                    if after_colon && self.tokens[idx].text == "(" && close < end {
+                        self.scan_body_nested(idx + 1, close, false);
+                    }
+                    idx = if close < end { close + 1 } else { end };
                 }
                 "{" => {
                     let Some(close) = self.ctx.matching_within(idx, end) else {
                         return end;
                     };
                     self.collect_type_members(idx + 1, close, type_name.as_deref());
-                    return close + 1;
+                    return self.skip_optional_semi(close + 1, end);
                 }
                 _ => idx += 1,
             }
         }
         end
+    }
+
+    fn skip_optional_semi(&self, next: usize, end: usize) -> usize {
+        if next < end && self.tokens[next].text == ";" {
+            next + 1
+        } else {
+            next
+        }
     }
 
     fn extract_type_name(&self, start: usize, end: usize) -> Option<String> {
@@ -342,6 +359,13 @@ impl SpanCollector<'_> {
             return end;
         }
         let mut cursor = member_start;
+        if type_name != Some("extension")
+            && let Some(open_brace) = self.match_extension_block_brace(member_start, end)
+            && let Some(close_brace) = self.ctx.matching_within(open_brace, end)
+        {
+            self.collect_type_members(open_brace + 1, close_brace, None);
+            return close_brace + 1;
+        }
         while cursor < end {
             let tok = &self.tokens[cursor];
             if is_type_decl_at(self.tokens, cursor) {
@@ -368,7 +392,7 @@ impl SpanCollector<'_> {
                 "{" => {
                     return self.parse_accessor_block(member_start, cursor, end);
                 }
-                "[" => {
+                "[" | "?[" => {
                     cursor = self.ctx.matching_within(cursor, end).map_or(end, |c| c + 1);
                 }
                 "(" => {
@@ -392,6 +416,23 @@ impl SpanCollector<'_> {
             }
         }
         end
+    }
+
+    fn match_extension_block_brace(&self, start: usize, end: usize) -> Option<usize> {
+        let first = self.tokens.get(start)?;
+        if first.kind != CSharpKind::Ident || first.text != "extension" {
+            return None;
+        }
+        let mut cursor = start + 1;
+        if cursor < end && self.tokens[cursor].text == "<" {
+            cursor = match_type_args(self.tokens, cursor)?;
+        }
+        if cursor >= end || self.tokens[cursor].text != "(" {
+            return None;
+        }
+        let close_paren = self.ctx.matching_within(cursor, end)?;
+        let brace = self.skip_where_clauses(close_paren + 1, end)?;
+        (brace < end && self.tokens[brace].text == "{").then_some(brace)
     }
 
     fn parse_accessor_block(
@@ -502,6 +543,9 @@ impl SpanCollector<'_> {
                     ctor_parens,
                     has_attributes,
                 );
+                if body_idx > close_paren + 1 {
+                    self.scan_body_nested(close_paren + 1, body_idx, false);
+                }
                 self.scan_body_nested(body_idx + 1, close_brace, true);
                 close_brace + 1
             }
@@ -509,6 +553,9 @@ impl SpanCollector<'_> {
                 self.claimed_arrows[body_idx] = true;
                 let semi = find_stmt_semi(self.tokens, body_idx + 1, end);
                 self.push_span(member_start, body_idx + 1, semi, name, false);
+                if body_idx > close_paren + 1 {
+                    self.scan_body_nested(close_paren + 1, body_idx, false);
+                }
                 self.scan_body_nested(body_idx + 1, semi, false);
                 (semi + 1).min(end)
             }
@@ -641,7 +688,7 @@ impl SpanCollector<'_> {
                     idx = match_type_args(self.tokens, idx)?;
                 }
                 "?" | "*" => idx += 1,
-                "[" => {
+                "[" | "?[" => {
                     idx = self.ctx.matching_within(idx, end)? + 1;
                 }
                 _ => break,
@@ -659,7 +706,7 @@ impl SpanCollector<'_> {
             if tok.kind == CSharpKind::Ident && tok.text == "where" {
                 idx += 1;
                 while idx < end && !matches!(self.tokens[idx].text.as_str(), "{" | "=>" | ";") {
-                    if matches!(self.tokens[idx].text.as_str(), "(" | "[") {
+                    if matches!(self.tokens[idx].text.as_str(), "(" | "[" | "?[") {
                         idx = self.ctx.matching_within(idx, end)? + 1;
                     } else {
                         idx += 1;
@@ -775,7 +822,7 @@ impl SpanCollector<'_> {
         while idx < end {
             match self.tokens[idx].text.as_str() {
                 "{" | "=>" | ";" => return idx,
-                "(" | "[" => {
+                "(" | "[" | "?[" => {
                     idx = self.ctx.matching_within(idx, end).map_or(end, |c| c + 1);
                 }
                 _ => idx += 1,
@@ -797,7 +844,12 @@ impl SpanCollector<'_> {
         while idx < end {
             match self.tokens[idx].text.as_str() {
                 ";" => return idx + 1,
-                "{" => return self.ctx.matching_within(idx, end).map_or(end, |c| c + 1),
+                "{" => {
+                    return self
+                        .ctx
+                        .matching_within(idx, end)
+                        .map_or(end, |c| self.skip_optional_semi(c + 1, end));
+                }
                 _ => idx += 1,
             }
         }

@@ -218,7 +218,7 @@ fn is_type_suffix_only(slice: &[CSharpToken]) -> bool {
     while idx < slice.len() {
         match slice[idx].text.as_str() {
             "?" | "*" => idx += 1,
-            "[" => {
+            "[" | "?[" => {
                 idx += 1;
                 while idx < slice.len() && slice[idx].text == "," {
                     idx += 1;

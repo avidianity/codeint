@@ -12,6 +12,8 @@ const GO_ORACLE: &str = include_str!("../oracles/go/oracle.go");
 const PHP_ORACLE: &str = include_str!("../oracles/php/oracle.php");
 const DART_PUBSPEC: &str = include_str!("../oracles/dart/pubspec.yaml");
 const DART_ORACLE: &str = include_str!("../oracles/dart/bin/oracle.dart");
+const CSHARP_CSPROJ: &str = include_str!("../oracles/csharp/Oracle.csproj");
+const CSHARP_ORACLE: &str = include_str!("../oracles/csharp/Program.cs");
 
 struct Runtime {
     language: &'static str,
@@ -20,7 +22,7 @@ struct Runtime {
     minimum: (u32, u32),
 }
 
-const RUNTIMES: [Runtime; 4] = [
+const RUNTIMES: [Runtime; 5] = [
     Runtime {
         language: "python",
         program: "python3",
@@ -44,6 +46,12 @@ const RUNTIMES: [Runtime; 4] = [
         program: "dart",
         version_args: &["--version"],
         minimum: (3, 11),
+    },
+    Runtime {
+        language: "csharp",
+        program: "dotnet",
+        version_args: &["--version"],
+        minimum: (8, 0),
     },
 ];
 
@@ -161,7 +169,8 @@ fn build_oracle(language: &str, folder: &Path) -> Result<OracleCommand, Evaluati
             })
         }
         "go" => build_go_oracle(folder),
-        _ => build_dart_oracle(folder),
+        "dart" => build_dart_oracle(folder),
+        _ => build_csharp_oracle(folder),
     }
 }
 
@@ -206,6 +215,24 @@ fn build_dart_oracle(folder: &Path) -> Result<OracleCommand, EvaluationError> {
             .current_dir(folder),
     )?;
     Ok(compiled(binary))
+}
+
+fn build_csharp_oracle(folder: &Path) -> Result<OracleCommand, EvaluationError> {
+    write_source(&folder.join("Oracle.csproj"), CSHARP_CSPROJ)?;
+    write_source(&folder.join("Program.cs"), CSHARP_ORACLE)?;
+    let out_dir = folder.join("out");
+    run_checked(
+        Command::new("dotnet")
+            .args(["build", "Oracle.csproj", "-c", "Release", "--nologo", "-o"])
+            .arg(&out_dir)
+            .env("NUGET_PACKAGES", folder.join(".nuget-packages"))
+            .env("DOTNET_CLI_HOME", folder.join(".dotnet-home"))
+            .env("DOTNET_CLI_TELEMETRY_OPTOUT", "1")
+            .env("DOTNET_SKIP_FIRST_TIME_EXPERIENCE", "1")
+            .env("DOTNET_NOLOGO", "1")
+            .current_dir(folder),
+    )?;
+    Ok(interpreted("dotnet", out_dir.join("Oracle.dll")))
 }
 
 fn invoke_oracle(

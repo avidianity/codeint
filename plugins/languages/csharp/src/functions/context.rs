@@ -151,6 +151,9 @@ fn compute_matching_delims(tokens: &[CSharpToken]) -> Vec<Option<usize>> {
     let mut pairs = vec![None; tokens.len()];
     let mut stack: Vec<(u8, usize)> = Vec::new();
     for (idx, tok) in tokens.iter().enumerate() {
+        if tok.kind != CSharpKind::Punct {
+            continue;
+        }
         match tok.text.as_str() {
             "(" => stack.push((b'(', idx)),
             "{" => stack.push((b'{', idx)),
@@ -374,7 +377,12 @@ fn is_type_arg_token(tok: &CSharpToken) -> bool {
                     "in" | "out" | "ref" | "readonly" | "params"
                 )
         }
-        CSharpKind::Punct => matches!(tok.text.as_str(), "." | "," | "?" | "[" | "]" | "::" | "*"),
+        CSharpKind::Punct => {
+            matches!(
+                tok.text.as_str(),
+                "." | "," | "?" | "[" | "?[" | "]" | "::" | "*"
+            )
+        }
         CSharpKind::NumberLit | CSharpKind::CharLit | CSharpKind::StringLit => false,
     }
 }
@@ -426,7 +434,7 @@ fn is_ternary_operator(
         return false;
     }
     let prev = &tokens[q_idx - 1];
-    if is_primitive_type_kw(prev)
+    if (is_primitive_type_kw(prev) && !is_preceded_by_is_pattern(tokens, q_idx - 1))
         || matches!(
             prev.text.as_str(),
             "{" | "[" | "?[" | "," | ":" | ";" | "=" | "=>" | "else" | "return" | "case"
@@ -459,6 +467,13 @@ fn is_ternary_operator(
         ternary_mask,
         switch_expr_arrows,
     )
+}
+
+fn is_preceded_by_is_pattern(tokens: &[CSharpToken], type_idx: usize) -> bool {
+    type_idx > 0
+        && (tokens[type_idx - 1].is_kw("is")
+            || (tokens[type_idx - 1].kind == CSharpKind::Ident
+                && matches!(tokens[type_idx - 1].text.as_str(), "not" | "and" | "or")))
 }
 
 fn is_non_ternary_follower(next: Option<&CSharpToken>) -> bool {

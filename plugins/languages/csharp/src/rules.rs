@@ -56,9 +56,16 @@ fn check_if_rules(
     code_lines: &BTreeSet<u32>,
     out: &mut BTreeSet<(u32, &'static str)>,
 ) {
-    check_c_style_if_else(tokens, if_idx, &CSHARP_EXITS, code_lines, out);
     if if_idx > 0 && tokens[if_idx - 1].is_kw("else") {
         return;
+    }
+    let same_else_scope = paren_then_brace(tokens, if_idx).is_none_or(|(_, _, _, then_close)| {
+        tokens
+            .get(then_close + 1)
+            .is_none_or(|next| next.preproc_scope == tokens[if_idx].preproc_scope)
+    });
+    if same_else_scope {
+        check_c_style_if_else(tokens, if_idx, &CSHARP_EXITS, code_lines, out);
     }
     check_if_returns_bool_without_else(tokens, if_idx, code_lines, out);
     check_braceless_if_else_bool(tokens, if_idx, code_lines, out);
@@ -70,10 +77,16 @@ fn check_if_returns_bool_without_else(
     code_lines: &BTreeSet<u32>,
     out: &mut BTreeSet<(u32, &'static str)>,
 ) {
+    if if_idx > 0 && !matches!(tokens[if_idx - 1].text.as_str(), "{" | ";" | "}" | ":") {
+        return;
+    }
     let Some((then_bool, after_if)) = match_if_then_bool(tokens, if_idx) else {
         return;
     };
-    if tokens.get(after_if).is_some_and(|t| t.is_kw("else")) {
+    if tokens
+        .get(after_if)
+        .is_none_or(|t| t.is_kw("else") || t.preproc_scope != tokens[if_idx].preproc_scope)
+    {
         return;
     }
     if let Some((next_bool, end_idx)) = match_return_bool_at(tokens, after_if)
@@ -106,7 +119,10 @@ fn check_braceless_if_else_bool(
         return;
     };
     let else_idx = then_semi + 1;
-    if tokens.get(else_idx).is_none_or(|t| !t.is_kw("else")) {
+    if tokens
+        .get(else_idx)
+        .is_none_or(|t| !t.is_kw("else") || t.preproc_scope != tokens[if_idx].preproc_scope)
+    {
         return;
     }
     if let Some((else_bool, else_semi)) = match_return_bool_at(tokens, else_idx + 1)
