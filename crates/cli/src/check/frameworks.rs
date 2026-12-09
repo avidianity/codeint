@@ -274,9 +274,35 @@ fn manifests_for_package(
 ) -> Vec<Manifest> {
     manifests
         .iter()
-        .filter(|manifest| manifest_belongs_to_package(workspace, package_root, &manifest.path))
+        .filter(|manifest| {
+            manifest_belongs_to_package(workspace, package_root, &manifest.path)
+                || is_msbuild_ancestor_props(package_root, &manifest.path)
+        })
         .cloned()
         .collect()
+}
+
+fn is_msbuild_ancestor_props(package_root: &str, manifest_path: &str) -> bool {
+    let file_name = codeint_model::path_file_name(manifest_path);
+    if !file_name.eq_ignore_ascii_case("Directory.Build.props")
+        && !file_name.eq_ignore_ascii_case("Directory.Packages.props")
+    {
+        return false;
+    }
+    let manifest_dir = manifest_path.rsplit_once('/').map_or("", |(dir, _)| dir);
+    is_strict_ancestor_dir(manifest_dir, package_root)
+}
+
+fn is_strict_ancestor_dir(ancestor: &str, package_root: &str) -> bool {
+    if package_root.is_empty() {
+        return false;
+    }
+    if ancestor.is_empty() {
+        return true;
+    }
+    package_root.len() > ancestor.len()
+        && package_root.as_bytes()[ancestor.len()] == b'/'
+        && package_root[..ancestor.len()].eq_ignore_ascii_case(ancestor)
 }
 
 fn manifest_belongs_to_package(

@@ -336,7 +336,7 @@ fn combined_profiles_isolation_test_projects_invalid_xml_and_selection_modes() {
         ],
         &[
             (
-                "Directory.Build.props",
+                "src/Api/Directory.Build.props",
                 "<Project><ItemGroup><PackageReference Include=\"Microsoft.AspNetCore.OpenApi\" /><PackageReference Include=\"Microsoft.EntityFrameworkCore\" /></ItemGroup></Project>",
             ),
             ("App.csproj", combined_csproj),
@@ -350,6 +350,29 @@ fn combined_profiles_isolation_test_projects_invalid_xml_and_selection_modes() {
     assert!(isolated_sibling.active_profiles.is_empty());
     assert!(isolated_sibling.entry_points.is_empty());
     assert!(isolated_sibling.generated_paths.is_empty());
+
+    let inherited_root_props = resolve_auto(
+        "src/Domain",
+        &[
+            "src/Domain/Domain.csproj",
+            "src/Domain/Controllers/OrdersController.cs",
+            "src/Domain/Migrations/20260101_Init.cs",
+        ],
+        &[
+            (
+                "Directory.Build.props",
+                "<Project><ItemGroup><FrameworkReference Include=\"Microsoft.AspNetCore.App\" /><PackageReference Include=\"Microsoft.EntityFrameworkCore\" Version=\"8.0.0\" /></ItemGroup></Project>",
+            ),
+            (
+                "src/Domain/Domain.csproj",
+                "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Library</OutputType></PropertyGroup></Project>",
+            ),
+        ],
+    );
+    assert_eq!(
+        inherited_root_props.active_profiles,
+        vec!["aspnet-core", "ef-core"]
+    );
 
     for (label, test_csproj) in [
         (

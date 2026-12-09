@@ -8,7 +8,7 @@ mod csproj;
 mod sln;
 mod xml;
 
-pub(crate) use csproj::CsprojProject;
+pub(crate) use csproj::{CsprojProject, is_optional_package_ref};
 
 const IGNORED_DIRS: [&str; 6] = [
     "bin",
@@ -158,12 +158,7 @@ impl<'a> WorkspaceAccumulator<'a> {
     }
 
     fn finish(mut self) -> WorkspaceManifests {
-        self.build_props.sort_by(|left, right| {
-            left.dir
-                .len()
-                .cmp(&right.dir.len())
-                .then_with(|| left.dir.cmp(&right.dir))
-        });
+        sort_build_props(&mut self.build_props);
         self.raw_csprojs.sort_by(|left, right| left.0.cmp(right.0));
 
         let projects = self
@@ -191,46 +186,54 @@ pub(crate) fn parse_package_projects(
     package_root: &str,
     manifests: &[Manifest],
 ) -> Vec<CsprojProject> {
-    let mut local_build_props = Vec::new();
+    let mut build_props = Vec::new();
     let mut raw_csprojs = Vec::new();
 
     for manifest in manifests {
         if has_ignored_folder(&manifest.path) {
             continue;
         }
-        let Some(rel) = strip_package_root(package_root, &manifest.path) else {
-            continue;
-        };
-        if rel.contains('/') {
-            continue;
-        }
         match classify_manifest(&manifest.path) {
             Some(ManifestKind::Csproj) => {
-                if let Ok(fragment) =
-                    csproj::parse_project_xml(&manifest.path, &manifest.text, ".csproj")
+                if let Some(rel) = strip_package_root(package_root, &manifest.path)
+                    && !rel.contains('/')
+                    && let Ok(fragment) =
+                        csproj::parse_project_xml(&manifest.path, &manifest.text, ".csproj")
                 {
                     raw_csprojs.push((manifest.path.as_str(), fragment));
                 }
             }
             Some(ManifestKind::BuildProps) => {
-                if let Ok(fragment) = csproj::parse_project_xml(
-                    &manifest.path,
-                    &manifest.text,
-                    "Directory.Build.props",
-                ) {
-                    local_build_props.push(fragment);
+                if is_ancestor_dir(parent_dir(&manifest.path), package_root)
+                    && let Ok(fragment) = csproj::parse_project_xml(
+                        &manifest.path,
+                        &manifest.text,
+                        "Directory.Build.props",
+                    )
+                {
+                    build_props.push(fragment);
                 }
             }
             _ => {}
         }
     }
 
+    sort_build_props(&mut build_props);
     raw_csprojs.sort_by(|left, right| left.0.cmp(right.0));
-    let prop_refs: Vec<&csproj::MsbuildFragment> = local_build_props.iter().collect();
+    let prop_refs: Vec<&csproj::MsbuildFragment> = build_props.iter().collect();
     raw_csprojs
         .iter()
         .map(|(path, fragment)| csproj::build_csproj_project(path, fragment, &prop_refs))
         .collect()
+}
+
+fn sort_build_props(props: &mut [csproj::MsbuildFragment]) {
+    props.sort_by(|left, right| {
+        left.dir
+            .len()
+            .cmp(&right.dir.len())
+            .then_with(|| left.dir.cmp(&right.dir))
+    });
 }
 
 pub(crate) fn owning_project_index(path: &str, projects: &[CsprojProject]) -> Option<usize> {

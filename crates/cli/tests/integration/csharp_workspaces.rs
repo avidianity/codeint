@@ -467,3 +467,67 @@ fn csharp_nuget_dependency_hygiene_tracks_unused_unlisted_dev_in_prod_cpm_option
     assert_dependency_findings(&ignored, "unlisted_dependencies", &[]);
     assert_dependency_findings(&ignored, "dev_in_production_dependencies", &[]);
 }
+
+#[test]
+fn csharp_builtin_sub_packages_stay_unused_and_test_project_helpers_are_not_orphans() {
+    let repo = init_git_repo(&[
+        (
+            "src/App/App.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup>\n",
+                "    <OutputType>Exe</OutputType>\n",
+                "    <RootNamespace>Acme</RootNamespace>\n",
+                "  </PropertyGroup>\n",
+                "  <ItemGroup>\n",
+                "    <PackageReference Include=\"System.Text.Json\" Version=\"8.0.0\" />\n",
+                "    <PackageReference Include=\"System.IO.Pipelines\" Version=\"8.0.0\" />\n",
+                "    <PackageReference Include=\"System.Threading.Channels\" Version=\"8.0.0\" />\n",
+                "    <PackageReference Include=\"Acme.Extras\" Version=\"1.0.0\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        (
+            "src/App/Sub/Runner.cs",
+            concat!(
+                "using System.Text;\n",
+                "using System.IO;\n",
+                "using System.Threading;\n",
+                "using Acme;\n\n",
+                "namespace Acme.Sub;\n\n",
+                "public class Runner { public static int Main() { return 0; } }\n",
+            ),
+        ),
+        (
+            "qa/Suite/Suite.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup></Project>\n",
+        ),
+        (
+            "qa/Suite/FakeClock.cs",
+            "namespace Suite;\npublic class FakeClock { public int Now() { return 1; } }\n",
+        ),
+    ]);
+
+    let report = run_check_json(repo.path());
+    assert_dependency_findings(
+        &report,
+        "unused_dependencies",
+        &[
+            ("src/App/App.csproj", "Acme.Extras"),
+            ("src/App/App.csproj", "System.IO.Pipelines"),
+            ("src/App/App.csproj", "System.Text.Json"),
+            ("src/App/App.csproj", "System.Threading.Channels"),
+        ],
+    );
+    let orphans: Vec<&str> = report["source_sets"]["production"]["orphan_files"]["findings"]
+        .as_array()
+        .expect("orphan findings")
+        .iter()
+        .filter_map(|row| row["path"].as_str())
+        .collect();
+    assert!(
+        !orphans.contains(&"qa/Suite/FakeClock.cs"),
+        "expected IsTestProject helper not to be flagged as orphan: {orphans:?}"
+    );
+}

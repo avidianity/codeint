@@ -74,6 +74,11 @@ fn planted_defects_all_six_flagged_line_rules_fire_with_zero_false_positives() {
                 "class C {\n    int Check(int v) {\n        if (v < 0) {\n            throw new Exception();\n        } else {\n            return v;\n        }\n    }\n}\n",
                 &[5, 6, 7],
             ),
+            (
+                "src/ElseAfterBracelessReturn.cs",
+                "class C {\n    int Sign(int a) {\n        if (a < 0) return -1;\n        else {\n            return 1;\n        }\n    }\n}\n",
+                &[4, 5, 6],
+            ),
         ],
         &[
             (
@@ -108,6 +113,16 @@ fn planted_defects_all_six_flagged_line_rules_fire_with_zero_false_positives() {
                 "src/IfNegatedBool.cs",
                 "class C {\n    bool NotAdult(int age) {\n        if (age >= 18) {\n            return false;\n        }\n        return true;\n    }\n}\n",
                 &[3, 4, 5, 6],
+            ),
+            (
+                "src/IfBracedElseBracelessBool.cs",
+                "class C {\n    bool Flag(bool a) {\n        if (a) { return true; }\n        else return false;\n    }\n}\n",
+                &[3, 4],
+            ),
+            (
+                "src/IfBracelessElseBracedBool.cs",
+                "class C {\n    bool Flag(bool a) {\n        if (a) return true;\n        else { return false; }\n    }\n}\n",
+                &[3, 4],
             ),
         ],
         &[
@@ -177,6 +192,11 @@ fn planted_defects_all_six_flagged_line_rules_fire_with_zero_false_positives() {
             (
                 "src/CatchNamedRethrow.cs",
                 "class C {\n    void Run() {\n        try {\n            Work();\n        } catch (Exception ex) {\n            throw ex;\n        }\n    }\n}\n",
+                &[5, 6, 7],
+            ),
+            (
+                "src/CatchVerbatimRethrow.cs",
+                "class C {\n    void Run() {\n        try {\n            Work();\n        } catch (Exception @ex) {\n            throw ex;\n        }\n    }\n}\n",
                 &[5, 6, 7],
             ),
         ],
@@ -272,6 +292,14 @@ fn planted_defects_all_six_flagged_line_rules_fire_with_zero_false_positives() {
             (
                 "src/CtorPrivate.cs",
                 "class Child : Base {\n    private Child(string name) : base(name) { }\n}\n",
+            ),
+            (
+                "src/CtorImplicitPrivate.cs",
+                "class Child : Base {\n    Child(string name) : base(name) { }\n}\n",
+            ),
+            (
+                "src/CtorInParam.cs",
+                "class Child : Base {\n    public Child(in Point p) : base(p) { }\n}\n",
             ),
             (
                 "src/CtorInternal.cs",
@@ -680,6 +708,24 @@ fn source_sets_and_tooling_files_classify_generated_tests_markers_and_tooling() 
         SourceSet::Production,
         false,
     );
+    assert_classification(
+        "src/App/ListPatternCheck.cs",
+        "namespace App;\npublic class Matcher { int Pick(int[] items, int Test) => items switch { [Test] => 1, _ => 0 }; }\n",
+        SourceSet::Production,
+        false,
+    );
+    assert_classification(
+        "src/App/GenericTestCase.cs",
+        "namespace App;\npublic class Checks { [TestCase<string>(\"a\")] public void Works(string x) {} }\n",
+        SourceSet::Test,
+        false,
+    );
+    assert_classification(
+        "src/App/GenericFact.cs",
+        "namespace App;\npublic class Checks { [Fact<int>] public void Works() {} }\n",
+        SourceSet::Test,
+        false,
+    );
 
     let global_usings = lower_cs("src/App/GlobalUsings.cs", "global using System;\n");
     assert!(global_usings.functions.is_empty());
@@ -777,4 +823,37 @@ public class Bag
         nested.cognitive_complexity, 7,
         "if(1) + nested braceless if(2) + catch(1) + when &&(1) + nested if in catch(2)"
     );
+}
+
+#[test]
+fn nested_ternary_in_true_branch_does_not_leak_cognitive_depth_to_following_statements() {
+    let two_ifs = r#"namespace Scoring;
+
+public class BranchDepth
+{
+    public int Pair(bool a, bool b, bool c)
+    {
+        int r = a ? b ? 1 : 2 : 3;
+        if (c) { r += 1; }
+        if (c) { r += 2; }
+        return r;
+    }
+}
+"#;
+    let model = lower_cs("src/BranchDepth.cs", two_ifs);
+    let pair = function_named(&model, "Pair");
+    assert_eq!(pair.decision_points, 4);
+    assert_eq!(pair.cognitive_complexity, 5);
+
+    let mut twelve_ifs = String::from(
+        "namespace Scoring;\npublic class ManyIfs {\n    public int Run(bool a, bool b, bool c) {\n        int r = a ? b ? 1 : 2 : 3;\n",
+    );
+    for idx in 1..=12 {
+        twelve_ifs.push_str(&format!("        if (c) {{ r += {idx}; }}\n"));
+    }
+    twelve_ifs.push_str("        return r;\n    }\n}\n");
+    let many = lower_cs("src/ManyIfs.cs", &twelve_ifs);
+    let run = function_named(&many, "Run");
+    assert_eq!(run.decision_points, 14);
+    assert_eq!(run.cognitive_complexity, 15);
 }

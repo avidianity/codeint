@@ -404,3 +404,66 @@ fn multi_project_solution_isolates_profiles_honors_overrides_and_fails_fast_on_u
         );
     }
 }
+
+#[test]
+fn ancestor_directory_build_props_drives_framework_profile_detection_and_test_exclusion() {
+    let repo = init_git_repo(&[
+        (
+            "Directory.Build.props",
+            concat!(
+                "<Project>\n",
+                "  <ItemGroup>\n",
+                "    <FrameworkReference Include=\"Microsoft.AspNetCore.App\" />\n",
+                "    <PackageReference Include=\"Microsoft.EntityFrameworkCore\" Version=\"8.0.0\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        (
+            "tests/Directory.Build.props",
+            concat!(
+                "<Project>\n",
+                "  <ItemGroup>\n",
+                "    <PackageReference Include=\"xunit\" Version=\"2.9.0\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        (
+            "src/Api/Api.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup></Project>\n",
+        ),
+        (
+            "src/Api/Program.cs",
+            "namespace Api;\npublic class Program { public static int Main() { return 0; } }\n",
+        ),
+        (
+            "src/Api/Controllers/StatusController.cs",
+            "namespace Api.Controllers;\npublic class StatusController { public int Get() { return 200; } }\n",
+        ),
+        (
+            "src/Api/Data/ApiDbContext.cs",
+            "namespace Api.Data;\npublic class ApiDbContext { public int Save() { return 1; } }\n",
+        ),
+        (
+            "tests/Api.Tests/Api.Tests.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n",
+        ),
+        (
+            "tests/Api.Tests/StatusTests.cs",
+            "namespace Api.Tests;\npublic class StatusTests { public int Run() { return 1; } }\n",
+        ),
+    ]);
+
+    let report = run_check_json(repo.path());
+    assert_eq!(
+        report["framework_profiles"],
+        json!(["aspnet-core", "ef-core"])
+    );
+    assert_package_profiles(&report, "src/Api", Some(&["aspnet-core", "ef-core"]));
+    assert_package_profiles(&report, "tests/Api.Tests", None);
+    assert!(
+        orphan_paths(&report).is_empty(),
+        "expected inherited framework conventions to mark controller and DbContext as entries: {report}"
+    );
+}

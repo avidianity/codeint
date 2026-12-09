@@ -36,6 +36,9 @@ pub(crate) fn discover(repository_paths: &[RepoPath], manifests: &[Manifest]) ->
     let mut entries = BTreeSet::new();
     for (project, project_files) in projects.iter().zip(&files_by_project) {
         if project.is_test_project {
+            for &path in project_files {
+                entries.insert(path.to_owned());
+            }
             continue;
         }
         collect_project_entries(project, project_files, &mut entries);

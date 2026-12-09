@@ -1,8 +1,7 @@
 use codeint_model::language::WorkspaceError;
-use codeint_model::scan::normalize_relative_path;
 
+use super::starts_with_ascii_ignore_case;
 use super::xml::{XmlElement, parse_xml_root};
-use super::{ends_with_ascii_ignore_case, parent_dir, starts_with_ascii_ignore_case};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SlnSection {
@@ -13,7 +12,6 @@ enum SlnSection {
 
 struct SlnValidator<'a> {
     path: &'a str,
-    base_dir: &'a str,
     saw_header: bool,
     section: SlnSection,
 }
@@ -22,7 +20,6 @@ impl<'a> SlnValidator<'a> {
     fn new(path: &'a str) -> Self {
         Self {
             path,
-            base_dir: parent_dir(path),
             saw_header: false,
             section: SlnSection::TopLevel,
         }
@@ -63,11 +60,7 @@ impl<'a> SlnValidator<'a> {
                 "unexpected Project entry before closing previous section",
             ));
         }
-        let rel_path = parse_project_header_path(self.path, line)?;
-        let normalized = rel_path.replace('\\', "/");
-        if ends_with_ascii_ignore_case(&normalized, ".csproj") {
-            let _ = normalize_relative_path(self.base_dir, &normalized);
-        }
+        let _ = parse_project_header_path(self.path, line)?;
         self.section = SlnSection::Project;
         Ok(())
     }

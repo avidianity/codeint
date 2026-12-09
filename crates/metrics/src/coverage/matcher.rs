@@ -13,8 +13,8 @@ struct IndexedRepoPath<'a> {
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct MatchScore {
-    common_segments: usize,
     exact: bool,
+    common_segments: usize,
 }
 
 enum MatchCandidateResult<'a> {
@@ -65,11 +65,14 @@ impl<'a> PathMatcher<'a> {
             let Some(segments) = normalize_segments(&combined) else {
                 continue;
             };
-            let MatchCandidateResult::Matched { score, paths } =
+            let MatchCandidateResult::Matched { mut score, paths } =
                 self.best_matches_for_segments(&segments)
             else {
                 continue;
             };
+            if is_bare_abs_root(trimmed_root) {
+                score.exact = false;
+            }
             match best_score {
                 Some(current) if score < current => {}
                 Some(current) if score == current => {
@@ -163,6 +166,10 @@ fn common_trailing_segments(report_segments: &[String], repo_segments: &[&str]) 
         .zip(repo_segments.iter().rev())
         .take_while(|(left, right)| left.as_str() == **right)
         .count()
+}
+
+fn is_bare_abs_root(root: &str) -> bool {
+    is_absolute_path(root) && normalize_segments(root).is_some_and(|segments| segments.is_empty())
 }
 
 fn is_absolute_path(raw: &str) -> bool {

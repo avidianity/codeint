@@ -111,7 +111,7 @@ fn has_test_attribute(tokens: &[CSharpToken]) -> bool {
         };
         if tokens
             .get(close + 1)
-            .is_none_or(|after| matches!(after.text.as_str(), "}" | "," | ";" | ")"))
+            .is_none_or(|after| matches!(after.text.as_str(), "}" | "," | ";" | ")" | "=>"))
         {
             continue;
         }
@@ -122,18 +122,88 @@ fn has_test_attribute(tokens: &[CSharpToken]) -> bool {
     false
 }
 
+struct AttrListScanner<'a> {
+    delim_depth: usize,
+    angle_depth: usize,
+    expect_name: bool,
+    last_ident: Option<&'a str>,
+}
+
+impl<'a> AttrListScanner<'a> {
+    fn step(&mut self, tok: &'a CSharpToken) -> bool {
+        let text = tok.text.as_str();
+        if self.delim_depth > 0 {
+            self.delim_depth = adjust_attr_depth(self.delim_depth, text);
+            return false;
+        }
+        if self.angle_depth > 0 {
+            self.step_angle(text);
+            return false;
+        }
+        self.step_top_level(tok, text)
+    }
+
+    fn step_angle(&mut self, text: &str) {
+        match text {
+            "(" | "[" | "?[" | "{" => self.delim_depth += 1,
+            "<" => self.angle_depth += 1,
+            ">" => self.angle_depth = self.angle_depth.saturating_sub(1),
+            ">>" => self.angle_depth = self.angle_depth.saturating_sub(2),
+            ">>>" => self.angle_depth = self.angle_depth.saturating_sub(3),
+            _ => {}
+        }
+    }
+
+    fn step_top_level(&mut self, tok: &'a CSharpToken, text: &str) -> bool {
+        match text {
+            "<" if self.last_ident.is_some() => {
+                self.angle_depth = 1;
+                self.expect_name = false;
+                false
+            }
+            "(" | "[" | "?[" | "{" => {
+                self.delim_depth = 1;
+                self.expect_name = false;
+                self.last_ident.is_some_and(is_test_attr_name)
+            }
+            "," => {
+                self.expect_name = true;
+                self.last_ident.take().is_some_and(is_test_attr_name)
+            }
+            _ => {
+                self.step_name_segment(tok, text);
+                false
+            }
+        }
+    }
+
+    fn step_name_segment(&mut self, tok: &'a CSharpToken, text: &str) {
+        if matches!(text, "." | "::") && (self.expect_name || self.last_ident.is_some()) {
+            self.expect_name = true;
+        } else if self.expect_name && tok.kind == CSharpKind::Ident {
+            self.last_ident = Some(tok.text.trim_start_matches('@'));
+        } else {
+            self.expect_name = false;
+            self.last_ident = None;
+        }
+    }
+}
+
 fn attribute_list_has_test_attr(slice: &[CSharpToken]) -> bool {
-    let mut depth = 0usize;
-    let mut expect_name = true;
-    let mut last_ident: Option<&str> = None;
+    let mut scanner = AttrListScanner {
+        delim_depth: 0,
+        angle_depth: 0,
+        expect_name: true,
+        last_ident: None,
+    };
     for tok in strip_attr_target_prefix(slice) {
-        if depth > 0 {
-            depth = adjust_attr_depth(depth, tok.text.as_str());
-        } else if step_top_level_attr_token(tok, &mut depth, &mut expect_name, &mut last_ident) {
+        if scanner.step(tok) {
             return true;
         }
     }
-    last_ident.is_some_and(is_test_attr_name)
+    scanner.delim_depth == 0
+        && scanner.angle_depth == 0
+        && scanner.last_ident.is_some_and(is_test_attr_name)
 }
 
 fn strip_attr_target_prefix(slice: &[CSharpToken]) -> &[CSharpToken] {
@@ -149,35 +219,6 @@ fn adjust_attr_depth(depth: usize, text: &str) -> usize {
         "(" | "[" | "?[" | "{" => depth + 1,
         ")" | "]" | "}" => depth.saturating_sub(1),
         _ => depth,
-    }
-}
-
-fn step_top_level_attr_token<'a>(
-    tok: &'a CSharpToken,
-    depth: &mut usize,
-    expect_name: &mut bool,
-    last_ident: &mut Option<&'a str>,
-) -> bool {
-    match tok.text.as_str() {
-        "(" | "[" | "?[" | "{" => {
-            *depth = 1;
-            *expect_name = false;
-            last_ident.is_some_and(is_test_attr_name)
-        }
-        "," => {
-            *expect_name = true;
-            last_ident.take().is_some_and(is_test_attr_name)
-        }
-        "." | "::" if *expect_name => false,
-        _ if *expect_name && tok.kind == CSharpKind::Ident => {
-            *last_ident = Some(tok.text.trim_start_matches('@'));
-            false
-        }
-        _ => {
-            *expect_name = false;
-            *last_ident = None;
-            false
-        }
     }
 }
 

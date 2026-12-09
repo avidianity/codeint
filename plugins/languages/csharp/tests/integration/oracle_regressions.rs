@@ -396,3 +396,92 @@ fn unicode_format_characters_such_as_repeated_bom_and_soft_hyphen_lower_cleanly(
     assert_eq!(model.functions[1].name.as_deref(), Some("Other"));
     assert_eq!(model.functions[1].decision_points, 0);
 }
+
+#[test]
+fn unicode_escapes_and_extern_alias_directives_match_roslyn() {
+    let escaped = scan(
+        "src/Escapes.cs",
+        concat!(
+            "namespace Escapes;\n",
+            "public class Sample {\n",
+            "    public int F\\u006fo(int \\u0061) {\n",
+            "        int b\\U00000061r = \\u0061;\n",
+            "        return b\\U00000061r;\n",
+            "    }\n",
+            "}\n",
+        ),
+    );
+    assert_eq!(escaped.functions.len(), 1);
+    assert_eq!(escaped.functions[0].name.as_deref(), Some("Foo"));
+
+    let aliased = scan(
+        "src/ExternClient.cs",
+        concat!(
+            "extern alias MyAlias;\n",
+            "using MyAlias::SomeNs.Sub;\n",
+            "namespace Consumer;\n",
+            "public class Client { public int Call() => 1; }\n",
+        ),
+    );
+    assert!(!aliased.program_start);
+    assert_eq!(aliased.functions.len(), 1);
+    assert_eq!(aliased.functions[0].name.as_deref(), Some("Call"));
+    assert_eq!(
+        aliased.runtime_import_specifiers().collect::<Vec<_>>(),
+        vec!["MyAlias.SomeNs.Sub"]
+    );
+}
+
+#[test]
+fn case_when_ternary_bitwise_is_pattern_and_explicit_lambda_return_match_roslyn() {
+    let case_when = scan(
+        "src/Guarded.cs",
+        r#"namespace Cases;
+public class Guarded
+{
+    public int Match(object obj, bool flag)
+    {
+        switch (obj)
+        {
+            case int n when flag ? n > 0 : default(bool):
+                return n;
+            default:
+                return 0;
+        }
+    }
+}
+"#,
+    );
+    assert_eq!(decisions_for(&case_when, "Match"), 2);
+
+    let bitwise = scan(
+        "src/Bitwise.cs",
+        "namespace Patterns;\npublic class Bitwise { public bool Check(int x, bool and, bool y) => x is > 0 & and & y; }\n",
+    );
+    assert_eq!(decisions_for(&bitwise, "Check"), 0);
+
+    let explicit_lambda = scan(
+        "src/ExplicitReturn.cs",
+        r#"using System;
+namespace Lambdas;
+public class ExplicitReturn
+{
+    public Func<int, int> Build()
+    {
+        return static
+            int
+            (int x) =>
+            {
+                return x + 1;
+            };
+    }
+}
+"#,
+    );
+    let anon = explicit_lambda
+        .functions
+        .iter()
+        .find(|f| f.name.is_none())
+        .expect("explicit return type lambda");
+    assert_eq!((anon.line, anon.end_line), (7, 12));
+}

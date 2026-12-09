@@ -115,6 +115,7 @@ impl ScopeStack {
     }
 
     fn enter_ternary_colon(&mut self) {
+        self.drop_ternaries(true);
         if let Some(ScopeKind::Ternary { past_colon }) = self.frames.last_mut()
             && !*past_colon
         {

@@ -23,18 +23,6 @@ const IGNORED_DIRS: [&str; 10] = [
     "coverage",
 ];
 
-const GENERATED_SUFFIXES: [&str; 5] = [
-    ".g.cs",
-    ".g.i.cs",
-    ".generated.cs",
-    ".designer.cs",
-    "modelsnapshot.cs",
-];
-
-const TEST_DIRS: [&str; 2] = ["test", "tests"];
-
-const TEST_SUFFIXES: [&str; 4] = ["Tests.cs", "Test.cs", "Specs.cs", "Spec.cs"];
-
 const PROFILES: [&CSharpProfile; 2] = [&aspnet_core::PROFILE, &ef_core::PROFILE];
 
 pub(crate) fn known_profiles() -> Vec<String> {
@@ -89,9 +77,7 @@ impl<'a> CSharpPackage<'a> {
         self.cs_files
             .iter()
             .filter(|&&(full, rel)| {
-                let file_name = path_file_name(rel);
-                !is_non_production_convention_file(full, rel, file_name)
-                    && predicate(rel, file_name)
+                !is_non_production_convention_file(full) && predicate(rel, path_file_name(rel))
             })
             .map(|&(full, _)| full.to_owned())
             .collect()
@@ -144,14 +130,8 @@ pub(super) fn empty_generated(_pkg: &CSharpPackage<'_>) -> Vec<String> {
     Vec::new()
 }
 
-fn is_non_production_convention_file(full: &str, rel: &str, file_name: &str) -> bool {
-    source_set::is_non_production_path(full)
-        || source_set::is_tooling_file(full)
-        || has_folder_segment_ignore_case(rel, &TEST_DIRS)
-        || ends_with_any_ignore_case(file_name, &GENERATED_SUFFIXES)
-        || TEST_SUFFIXES
-            .iter()
-            .any(|suffix| file_name.ends_with(suffix))
+fn is_non_production_convention_file(full: &str) -> bool {
+    source_set::is_non_production_path(full) || source_set::is_tooling_file(full)
 }
 
 pub(crate) fn resolve_framework_profiles(

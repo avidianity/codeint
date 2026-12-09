@@ -1,9 +1,7 @@
 use std::collections::BTreeSet;
 
 use codeint_model::language::FlaggedLine;
-use codeint_model::scan::{
-    check_c_style_if_else, check_ternary_bool, finalize_flagged, flag_range, paren_then_brace,
-};
+use codeint_model::scan::{check_ternary_bool, finalize_flagged, flag_range};
 
 use crate::functions::BlockBodyInfo;
 use crate::lexer::{CSharpKind, CSharpToken, find_matching_delim_cs};
@@ -76,33 +74,83 @@ fn check_if_rules(
     if if_idx > 0 && tokens[if_idx - 1].is_kw("else") {
         return;
     }
-    let same_else_scope = paren_then_brace(tokens, if_idx).is_none_or(|(_, _, _, then_close)| {
-        tokens
-            .get(then_close + 1)
-            .is_none_or(|next| next.preproc_scope == tokens[if_idx].preproc_scope)
-    });
-    if same_else_scope {
-        check_c_style_if_else(tokens, if_idx, &CSHARP_EXITS, code_lines, out);
+    let Some(paren_close) = match_if_condition(tokens, if_idx) else {
+        return;
+    };
+    let Some((then_slice, then_end)) = parse_if_branch(tokens, paren_close + 1) else {
+        return;
+    };
+    let after_then = then_end + 1;
+    if tokens.get(after_then).is_some_and(|tok| tok.is_kw("else")) {
+        if tokens[after_then].preproc_scope == tokens[if_idx].preproc_scope {
+            check_if_with_else(tokens, if_idx, then_slice, after_then, code_lines, out);
+        }
+        return;
     }
-    check_if_returns_bool_without_else(tokens, if_idx, code_lines, out);
-    check_braceless_if_else_bool(tokens, if_idx, code_lines, out);
+    check_if_returns_bool_without_else(tokens, if_idx, then_slice, after_then, code_lines, out);
+}
+
+fn match_if_condition(tokens: &[CSharpToken], if_idx: usize) -> Option<usize> {
+    let paren_open = if_idx + 1;
+    if tokens.get(paren_open)?.text != "(" {
+        return None;
+    }
+    find_matching_delim_cs(tokens, paren_open)
+}
+
+fn check_if_with_else(
+    tokens: &[CSharpToken],
+    if_idx: usize,
+    then_slice: &[CSharpToken],
+    else_idx: usize,
+    code_lines: &BTreeSet<u32>,
+    out: &mut BTreeSet<(u32, &'static str)>,
+) {
+    let Some((else_slice, else_end)) = parse_if_branch(tokens, else_idx + 1) else {
+        return;
+    };
+    if let (Some(then_bool), Some(else_bool)) = (
+        single_bool_return(then_slice),
+        single_bool_return(else_slice),
+    ) && then_bool != else_bool
+    {
+        flag_range(
+            tokens[if_idx].line,
+            tokens[else_end].line,
+            "if-else-returns-boolean",
+            code_lines,
+            out,
+        );
+        return;
+    }
+    if ends_with_unconditional_exit(then_slice) {
+        flag_range(
+            tokens[else_idx].line,
+            tokens[else_end].line,
+            "else-after-return",
+            code_lines,
+            out,
+        );
+    }
 }
 
 fn check_if_returns_bool_without_else(
     tokens: &[CSharpToken],
     if_idx: usize,
+    then_slice: &[CSharpToken],
+    after_if: usize,
     code_lines: &BTreeSet<u32>,
     out: &mut BTreeSet<(u32, &'static str)>,
 ) {
     if if_idx > 0 && !matches!(tokens[if_idx - 1].text.as_str(), "{" | ";" | "}" | ":") {
         return;
     }
-    let Some((then_bool, after_if)) = match_if_then_bool(tokens, if_idx) else {
+    let Some(then_bool) = single_bool_return(then_slice) else {
         return;
     };
     if tokens
         .get(after_if)
-        .is_none_or(|t| t.is_kw("else") || t.preproc_scope != tokens[if_idx].preproc_scope)
+        .is_none_or(|t| t.preproc_scope != tokens[if_idx].preproc_scope)
     {
         return;
     }
@@ -119,58 +167,78 @@ fn check_if_returns_bool_without_else(
     }
 }
 
-fn check_braceless_if_else_bool(
-    tokens: &[CSharpToken],
-    if_idx: usize,
-    code_lines: &BTreeSet<u32>,
-    out: &mut BTreeSet<(u32, &'static str)>,
-) {
-    let paren_open = if_idx + 1;
-    if tokens.get(paren_open).is_none_or(|t| t.text != "(") {
-        return;
+fn parse_if_branch(tokens: &[CSharpToken], start: usize) -> Option<(&[CSharpToken], usize)> {
+    let first = tokens.get(start)?;
+    if first.text == "{" {
+        let close = find_matching_delim_cs(tokens, start)?;
+        return Some((&tokens[start + 1..close], close));
     }
-    let Some(paren_close) = find_matching_delim_cs(tokens, paren_open) else {
-        return;
-    };
-    let Some((then_bool, then_semi)) = match_return_bool_at(tokens, paren_close + 1) else {
-        return;
-    };
-    let else_idx = then_semi + 1;
-    if tokens
-        .get(else_idx)
-        .is_none_or(|t| !t.is_kw("else") || t.preproc_scope != tokens[if_idx].preproc_scope)
-    {
-        return;
+    if is_compound_stmt_keyword(first) {
+        return None;
     }
-    if let Some((else_bool, else_semi)) = match_return_bool_at(tokens, else_idx + 1)
-        && then_bool != else_bool
-    {
-        flag_range(
-            tokens[if_idx].line,
-            tokens[else_semi].line,
-            "if-else-returns-boolean",
-            code_lines,
-            out,
-        );
-    }
+    let semi = find_simple_stmt_semi(tokens, start)?;
+    Some((&tokens[start..=semi], semi))
 }
 
-fn match_if_then_bool(tokens: &[CSharpToken], if_idx: usize) -> Option<(bool, usize)> {
-    if let Some((_, _, then_open, then_close)) = paren_then_brace(tokens, if_idx) {
-        let slice = &tokens[then_open + 1..then_close];
-        if slice.len() == 3 {
-            let (val, _) = match_return_bool_at(tokens, then_open + 1)?;
-            return Some((val, then_close + 1));
+fn is_compound_stmt_keyword(tok: &CSharpToken) -> bool {
+    tok.kind == CSharpKind::Keyword
+        && matches!(
+            tok.text.as_str(),
+            "if" | "for"
+                | "foreach"
+                | "while"
+                | "do"
+                | "switch"
+                | "try"
+                | "lock"
+                | "using"
+                | "fixed"
+                | "checked"
+                | "unchecked"
+                | "unsafe"
+        )
+}
+
+fn find_simple_stmt_semi(tokens: &[CSharpToken], start: usize) -> Option<usize> {
+    let mut idx = start;
+    while idx < tokens.len() {
+        let text = tokens[idx].text.as_str();
+        if text == ";" {
+            return Some(idx);
         }
-        return None;
+        if matches!(text, ")" | "]" | "}") {
+            return None;
+        }
+        idx = find_matching_delim_cs(tokens, idx).map_or(idx + 1, |close| close + 1);
     }
-    let paren_open = if_idx + 1;
-    if tokens.get(paren_open)?.text != "(" {
-        return None;
+    None
+}
+
+fn single_bool_return(slice: &[CSharpToken]) -> Option<bool> {
+    (slice.len() == 3)
+        .then(|| match_return_bool_at(slice, 0).map(|(value, _)| value))
+        .flatten()
+}
+
+fn ends_with_unconditional_exit(slice: &[CSharpToken]) -> bool {
+    if slice.last().is_none_or(|t| t.text != ";") {
+        return false;
     }
-    let paren_close = find_matching_delim_cs(tokens, paren_open)?;
-    let (val, semi) = match_return_bool_at(tokens, paren_close + 1)?;
-    Some((val, semi + 1))
+    let mut stmt_start = 0usize;
+    let mut idx = 0usize;
+    while idx + 1 < slice.len() {
+        if let Some(close) = find_matching_delim_cs(slice, idx) {
+            idx = close + 1;
+            continue;
+        }
+        if slice[idx].text == ";" {
+            stmt_start = idx + 1;
+        }
+        idx += 1;
+    }
+    slice
+        .get(stmt_start)
+        .is_some_and(|tok| CSHARP_EXITS.iter().any(|kw| tok.is_kw(kw)))
 }
 
 fn match_return_bool_at(tokens: &[CSharpToken], start: usize) -> Option<(bool, usize)> {
@@ -254,7 +322,9 @@ fn is_rethrow_only_body(body: &[CSharpToken], caught_var: Option<&str>) -> bool 
     }
     body.len() == 3
         && body[0].is_kw("throw")
-        && caught_var.is_some_and(|var| body[1].kind == CSharpKind::Ident && body[1].text == var)
+        && caught_var.is_some_and(|var| {
+            body[1].kind == CSharpKind::Ident && body[1].text.trim_start_matches('@') == var
+        })
         && body[2].text == ";"
 }
 
@@ -287,7 +357,7 @@ fn extract_catch_var(params: &[CSharpToken]) -> Option<&str> {
     let last = params.last()?;
     let prev = &params[params.len() - 2];
     if last.kind == CSharpKind::Ident && !matches!(prev.text.as_str(), "." | "::" | "<" | ",") {
-        Some(last.text.as_str())
+        Some(last.text.trim_start_matches('@'))
     } else {
         None
     }
@@ -323,7 +393,7 @@ fn check_forwarding_constructor(
     if body_info.has_attributes || body_info.open_brace + 1 != body_info.close_brace {
         return;
     }
-    if has_restrictive_ctor_modifier(&tokens[body_info.member_start..open_paren]) {
+    if !is_public_instance_ctor(&tokens[body_info.member_start..open_paren]) {
         return;
     }
     let Some(base_args) = extract_base_call_args(tokens, close_paren + 1, body_info.open_brace)
@@ -347,14 +417,15 @@ fn check_forwarding_constructor(
     }
 }
 
-fn has_restrictive_ctor_modifier(header: &[CSharpToken]) -> bool {
-    header.iter().any(|tok| {
-        tok.kind == CSharpKind::Keyword
-            && matches!(
-                tok.text.as_str(),
-                "private" | "protected" | "internal" | "static"
-            )
-    })
+fn is_public_instance_ctor(header: &[CSharpToken]) -> bool {
+    header.iter().any(|tok| tok.is_kw("public"))
+        && !header.iter().any(|tok| {
+            tok.kind == CSharpKind::Keyword
+                && matches!(
+                    tok.text.as_str(),
+                    "private" | "protected" | "internal" | "static"
+                )
+        })
 }
 
 fn extract_base_call_args(
@@ -397,7 +468,11 @@ fn parse_plain_ctor_param(chunk: &[CSharpToken]) -> Option<&str> {
 }
 
 fn is_disallowed_ctor_param_token(tok: &CSharpToken) -> bool {
-    tok.text == "=" || tok.is_kw("params") || tok.is_kw("out") || tok.is_kw("ref")
+    tok.text == "="
+        || tok.is_kw("params")
+        || tok.is_kw("out")
+        || tok.is_kw("ref")
+        || tok.is_kw("in")
 }
 
 fn parse_plain_base_args(slice: &[CSharpToken]) -> Option<Vec<&str>> {

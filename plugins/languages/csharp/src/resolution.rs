@@ -6,7 +6,9 @@ use codeint_model::{
     is_valid_external_package_name,
 };
 
-use crate::manifests::{CsprojProject, owning_project_index, parent_dir, parse_workspace};
+use crate::manifests::{
+    CsprojProject, is_optional_package_ref, owning_project_index, parent_dir, parse_workspace,
+};
 use crate::source_set;
 
 const BUILD_OUTPUT_FOLDERS: [&str; 4] = ["dist", "build", "out", "coverage"];
@@ -131,8 +133,7 @@ impl WorkspaceIndex {
 
         let owner_idx = owning_project_index(&request.importer, &self.projects);
         let owner = owner_idx.map(|idx| &self.projects[idx]);
-        let importer_is_test = source_set::classify(&request.importer, "", &[]) == SourceSet::Test
-            || owner.is_some_and(|proj| proj.is_test_project);
+        let importer_is_test = is_test_importer(&request.importer, owner);
 
         if let Some(idx) = owner_idx
             && let Some(local_resolution) =
@@ -140,17 +141,23 @@ impl WorkspaceIndex {
         {
             return local_resolution;
         }
+        self.resolve_non_local(specifier, owner)
+    }
 
+    fn resolve_non_local(&self, specifier: &str, owner: Option<&CsprojProject>) -> Resolution {
         if let Some(proj) = owner
-            && let Some(pkg) = match_declared_package(specifier, proj)
+            && let Some(pkg) = match_declared_package_prefix(specifier, proj)
         {
             return Resolution::External(pkg.to_owned());
         }
-
         if is_builtin_namespace(specifier, owner) {
             return Resolution::Builtin;
         }
-
+        if let Some(proj) = owner
+            && let Some(pkg) = match_declared_direct_sub_package(specifier, proj)
+        {
+            return Resolution::External(pkg.to_owned());
+        }
         let external = self.resolve_unlisted_external(specifier);
         if is_valid_external_package_name(&external) {
             Resolution::External(external)
@@ -178,7 +185,7 @@ impl WorkspaceIndex {
         if saw_self {
             return Some(Resolution::Builtin);
         }
-        if let Some(pkg) = match_declared_package(specifier, &self.projects[owner_idx])
+        if let Some(pkg) = match_declared_package_prefix(specifier, &self.projects[owner_idx])
             && pkg.len() > longest_root_len
         {
             return Some(Resolution::External(pkg.to_owned()));
@@ -256,6 +263,11 @@ impl WorkspaceIndex {
         }
         infer_external_package_name(specifier)
     }
+}
+
+fn is_test_importer(importer: &str, owner: Option<&CsprojProject>) -> bool {
+    source_set::classify(importer, "", &[]) == SourceSet::Test
+        || owner.is_some_and(|proj| proj.is_test_project)
 }
 
 fn index_files(
@@ -408,25 +420,37 @@ fn bfs_reachable(start: usize, adjacency: &[Vec<usize>]) -> Vec<usize> {
     order
 }
 
-fn match_declared_package<'a>(specifier: &str, project: &'a CsprojProject) -> Option<&'a str> {
-    if let Some(matched) = longest_matching_package(
+fn match_declared_package_prefix<'a>(
+    specifier: &str,
+    project: &'a CsprojProject,
+) -> Option<&'a str> {
+    longest_matching_package(
         specifier,
         project
             .package_references
             .iter()
             .map(|pkg| pkg.name.as_str()),
-    ) {
-        return Some(matched);
-    }
+    )
+}
+
+fn match_declared_direct_sub_package<'a>(
+    specifier: &str,
+    project: &'a CsprojProject,
+) -> Option<&'a str> {
     if is_bare_two_segment_vendor(specifier) {
         return None;
     }
     project
         .package_references
         .iter()
+        .filter(|pkg| is_direct_child_package(&pkg.name, specifier))
+        .min_by(|left, right| {
+            is_optional_package_ref(left)
+                .cmp(&is_optional_package_ref(right))
+                .then_with(|| left.name.len().cmp(&right.name.len()))
+                .then_with(|| left.name.cmp(&right.name))
+        })
         .map(|pkg| pkg.name.as_str())
-        .filter(|candidate| is_direct_child_package(candidate, specifier))
-        .min_by(|left, right| left.len().cmp(&right.len()).then_with(|| left.cmp(right)))
 }
 
 fn is_bare_two_segment_vendor(specifier: &str) -> bool {

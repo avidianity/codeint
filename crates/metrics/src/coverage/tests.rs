@@ -920,6 +920,19 @@ fn coverlet_path_matcher_resolves_windows_posix_empty_and_multi_source_roots() {
         ),
         Some(&repo_paths[1])
     );
+
+    let ts_paths = vec![
+        repo_path("src/service.ts"),
+        repo_path("packages/web/src/service.ts"),
+    ];
+    let ts_matcher = PathMatcher::new(&ts_paths);
+    assert_eq!(
+        ts_matcher.match_path(
+            "src/service.ts",
+            &[".".to_owned(), "/ci/workspace/packages/web".to_owned()]
+        ),
+        Some(&ts_paths[0])
+    );
 }
 
 #[test]

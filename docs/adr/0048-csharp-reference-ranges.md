@@ -4,37 +4,55 @@ status: accepted
 
 # C# Reference ranges come from a stratified panel of 100 public repositories
 
-This record establishes calibrated C# Reference ranges for Ticket #800 (Spec #790) on 2026-12-10 using the unified stratified 100-repository methodology of [ADR 0035](./0035-stratified-100-repository-reference-panels.md).
+This record establishes calibrated C# Reference ranges for Ticket #800 (Spec #790) on 2026-12-10.
+It follows the unified stratified 100-repository methodology in [ADR 0035](./0035-stratified-100-repository-reference-panels.md).
 
 ## Context
 
-The `csharp` Language plugin shipped under [ADR 0047](./0047-csharp-lexer-namespaces-and-nuget.md) without calibrated Reference ranges, so reports displayed `no published Reference range for this language` for every C# Metric.
-A Reference range must come from a committed, reproducible panel of real public repositories measured with an audited scanner.
-This record documents the stratified 100-repository C# panel selection, the Roslyn native-parser audit across all 100 repositories, one lexer fix made during calibration, and the resulting 10th to 90th percentile Reference ranges.
+The `csharp` plugin shipped under [ADR 0047](./0047-csharp-lexer-namespaces-and-nuget.md) without calibrated Reference ranges.
+Reports therefore displayed `no published Reference range for this language` for every C# Metric.
+Each Reference range must come from a committed, reproducible panel measured with an audited scanner.
+This record documents panel selection, the Roslyn audit, the Flagged-line audit, one lexer fix, and the resulting 10th to 90th percentile ranges.
 
 ### C# mechanical shape classification
 
 [ADR 0035](./0035-stratified-100-repository-reference-panels.md) requires mechanical topology and role classification for base Language plugins:
 
-1. **Topology (`single` versus `multi`)**: a repository is `multi` when it holds at least two non-test `.csproj` projects in distinct folders outside `bin/`, `obj/`, `vendor/`, `third_party/`, and `node_modules/`, and `single` otherwise.
-2. **Role (`app` versus `library`)**: a repository is `app` when any non-test `.csproj` declares `<OutputType>` as `Exe`, `WinExe`, or `AppContainerExe`, uses an application SDK (`Microsoft.NET.Sdk.Web`, `Microsoft.NET.Sdk.Worker`, `Microsoft.NET.Sdk.Razor`, `Microsoft.NET.Sdk.BlazorWebAssembly`, or `Microsoft.NET.Sdk.WindowsDesktop`), sets `<UseWPF>`, `<UseWindowsForms>`, or `<UseMaui>` to `true`, or ships a sibling `Program.cs` file.
+1. **Topology (`single` versus `multi`)**: a repository is `multi` when it holds at least two non-test `.csproj` projects in distinct folders.
+   Folders under `bin/`, `obj/`, `vendor/`, `third_party/`, and `node_modules/` are excluded.
+   Every other repository is `single`.
+2. **Role (`app` versus `library`)**: a repository is `app` when any non-test `.csproj` declares `<OutputType>` as `Exe`, `WinExe`, or `AppContainerExe`.
+   Using an application SDK (`Microsoft.NET.Sdk.Web`, `Microsoft.NET.Sdk.Worker`, `Microsoft.NET.Sdk.Razor`, `Microsoft.NET.Sdk.BlazorWebAssembly`, or `Microsoft.NET.Sdk.WindowsDesktop`) also marks `app`.
+   Setting `<UseWPF>`, `<UseWindowsForms>`, or `<UseMaui>` to `true`, or shipping a sibling `Program.cs`, also marks `app`.
    Every other repository is `library`.
 
 ### Selection rule and run
 
-- Query on 2026-12-10: `language:C# fork:false archived:false` across three GitHub star bands (`10,000+`, `1,000-9,999`, and `200-999`), sorted strictly by stars descending within each band and walked round-robin (`10,000+`, then `1,000-9,999`, then `200-999`).
-- Pre-screen: skip template repositories, repositories with excluded topics or the 19 deterministic metadata keywords from [ADR 0035](./0035-stratified-100-repository-reference-panels.md), repositories under `10` KB, and repositories over `600` MB.
-- Shallow-clone each candidate into an ephemeral scratch folder outside codeint, record the head commit and committer date, run `codeint check --format json --all`, and delete the clone immediately.
-- Admit a candidate when `codeint check` exits `0`, Production C# source lines are at least `2,000`, Generated plus Vendored C# source lines do not exceed Production, its size bucket is still open (`30` Small, `40` Medium, `30` Large), and admitting its `(topology, role)` leaves all ADR 0035 shape minimums feasible (`>= 30` single, `>= 20` multi, `>= 20` app, `>= 20` library).
-- Final panel balance: `100` repositories (`30` Small, `40` Medium, `30` Large); star bands `30` (`10,000+`), `34` (`1,000-9,999`), and `36` (`200-999`); topology `30` single and `70` multi; roles `80` app and `20` library.
-- Active Framework profiles across the panel: `25` repositories activated `aspnet-core` and `7` repositories activated `ef-core`.
-- Measured with a `codeint 0.10.7` release build at commit `667a53b6b3d9` using `codeint-eval --runs 1 --require-oracles` on Apple Silicon (`macos` on `aarch64`, 10 logical CPUs, 32.0 GiB memory).
-- Every percentile interpolates linearly between the two nearest ranked values (`idx = p * (n - 1)`), and standard deviation is the population standard deviation, matching `codeint-eval`.
-- Run time across the 100 panel repositories: `0.008s` to `48.897s` (`dotnet/aspnetcore`), totaling `74.50s` across `64,014` Production C# files and `6,353,816` Production C# source lines (median throughput `445,364` Production lines per second).
-- Largest panel repository by Production C# lines: `PowerShell/PowerShell` (`1,155` Production C# files, `452,692` Production C# source lines), which completed in `0.410s` with `292,192,256` bytes peak resident set size.
+- Query on 2026-12-10: `language:C# fork:false archived:false` across three star bands (`10,000+`, `1,000-9,999`, and `200-999`).
+  Each band sorted by stars descending and walked round-robin (`10,000+`, then `1,000-9,999`, then `200-999`).
+- Pre-screen skipped template repositories, excluded topics, and the 19 metadata keywords from [ADR 0035](./0035-stratified-100-repository-reference-panels.md).
+  It also skipped repositories under `10` KB or over `600` MB.
+- Each candidate was shallow-cloned into an ephemeral scratch folder outside codeint and measured with `codeint check --format json --all`.
+  Its head commit and committer date were recorded before deleting the clone.
+- Admission required `codeint check` exit `0`, at least `2,000` Production C# lines, and Generated plus Vendored lines not exceeding Production.
+  Each candidate had to fit an open size bucket (`30` Small, `40` Medium, `30` Large).
+  Admitting its shape also had to keep ADR 0035 minimums feasible (`>= 30` single, `>= 20` multi, `>= 20` app, `>= 20` library).
+- Final panel balance: `100` repositories (`30` Small, `40` Medium, `30` Large).
+  Star bands: `30` (`10,000+`), `34` (`1,000-9,999`), and `36` (`200-999`).
+  Shapes: `30` single, `70` multi, `80` app, and `20` library.
+- Active Framework profiles across the panel: `25` repositories activated `aspnet-core` and `7` activated `ef-core`.
+- Measured with `codeint 0.10.7` release build at commit `667a53b6b3d9` using `codeint-eval --runs 1 --require-oracles`.
+  Hardware: Apple Silicon (`macos` on `aarch64`, 10 logical CPUs, 32.0 GiB memory).
+- Percentiles use linear interpolation (`idx = p * (n - 1)`), and standard deviation is population standard deviation.
+- Run time across all 100 repositories ranged from `0.008s` to `48.897s` (`dotnet/aspnetcore`), totaling `74.50s`.
+  The panel covers `64,014` Production C# files and `6,353,816` Production C# lines (median `445,364` lines per second).
+- Largest repository by Production C# lines: `PowerShell/PowerShell` (`1,155` files, `452,692` lines).
+  It completed in `0.410s` with `292,192,256` bytes peak resident set size.
 - Highest peak resident set size across the panel: `dotnet/aspnetcore` at `1,546,698,752` bytes (`1,475.0` MiB).
 
-The full pinned panel lives in [`eval/panels.json`](../../eval/panels.json), the complete candidate selection log lives in [`eval/panel-selection.json`](../../eval/panel-selection.json), and the per-repository calibration measurements live in [`data/0048-csharp-reference-ranges.csv`](./data/0048-csharp-reference-ranges.csv).
+The pinned panel lives in [`eval/panels.json`](../../eval/panels.json).
+The candidate selection log lives in [`eval/panel-selection.json`](../../eval/panel-selection.json).
+Per-repository measurements live in [`data/0048-csharp-reference-ranges.csv`](./data/0048-csharp-reference-ranges.csv).
 
 ### Exclusions
 
@@ -155,10 +173,14 @@ The round-robin walk skipped `339` candidates before filling all `100` slots:
 
 ## Roslyn native-parser audit
 
-The Evaluation suite compared `codeint-lang-csharp` against the Roslyn native-parser oracle (`Microsoft.CodeAnalysis.CSharp` `5.12.0` running on `.NET` `10.0`) across all `82,633` tracked `.cs` files in the `100` panel repositories.
+The Evaluation suite compared `codeint-lang-csharp` against the Roslyn oracle (`Microsoft.CodeAnalysis.CSharp` `5.12.0` on `.NET` `10.0`).
+The audit covered all `82,633` tracked `.cs` files across the `100` panel repositories.
 
-On the initial pre-fix build (`c0c3b38aad66`), `95` of `100` repositories passed and `6` files across `5` repositories were reported as unexpected unparsable files: `5` files carried repeated or mid-file UTF-8 byte-order marks (`\u{feff}`) and `1` file carried a Unicode soft hyphen (`\u{00ad}`), both valid C# Unicode `Cf` formatting characters under ECMA-334.
-Fixing `plugins/languages/csharp/src/lexer.rs` at commit `667a53b6b3d9` (backed by a synthetic regression test in `plugins/languages/csharp/tests/integration/oracle_regressions.rs`) resolved all `6` files.
+On the initial pre-fix build (`c0c3b38aad66`), `95` of `100` repositories passed.
+`6` files across `5` repositories failed as unexpected unparsable files.
+`5` files held repeated or mid-file UTF-8 byte-order marks (`\u{feff}`), and `1` held a soft hyphen (`\u{00ad}`).
+Both are valid C# Unicode `Cf` format characters under ECMA-334.
+Fixing `plugins/languages/csharp/src/lexer.rs` at commit `667a53b6b3d9` resolved all `6` files, backed by a synthetic regression test in `plugins/languages/csharp/tests/integration/oracle_regressions.rs`.
 
 On the calibrated `667a53b6b3d9` build across all `100` repositories (`100` of `100` PASS):
 
@@ -168,9 +190,14 @@ On the calibrated `667a53b6b3d9` build across all `100` repositories (`100` of `
 | Decision points | 881,985 | 882,094 | 882,061 | 99.98% | 99.99% |
 | Static imports | 351,686 | 351,732 | 351,686 | 99.98% | 100.00% |
 
-- Oracle-unparsable files: `138` (primarily Visual Studio project template `.cs` files containing `$safeprojectname$` placeholders and intentional syntax-error fixtures).
+- Oracle-unparsable files: `138` (Visual Studio templates with `$safeprojectname$` placeholders and syntax-error fixtures).
 - Unexpected unparsable files: `0`.
 - Unmeasured files: `0`.
+
+## Flagged-line false-positive audit
+
+Ticket #799 audited all six C# Flagged line rules across `7` public C# repositories.
+The false-positive rate was `0.00%`: `0/32` stratified findings and `0/47` production findings were false positives, meeting the under-`2%` bar in [ADR 0047](./0047-csharp-lexer-namespaces-and-nuget.md).
 
 ## Measurements
 
@@ -291,15 +318,17 @@ On the calibrated `667a53b6b3d9` build across all `100` repositories (`100` of `
 
 ### Distribution notes
 
-- Erosion (`11.8%` to `70.4%`) and Cognitive complexity (`11.6%` to `57.8%`) sit between PHP and Python, reflecting a mix of concise library models, ASP.NET Core services, and complex desktop or game-tooling state machines.
-- Duplication (`3.3%` to `27.6%`) stays close to TypeScript, Dart, and Go; `using` and `global using` blocks are excluded from clone matching.
+- Erosion (`11.8%` to `70.4%`) and Cognitive complexity (`11.6%` to `57.8%`) sit between PHP and Python.
+  They reflect a mix of concise library models, ASP.NET Core services, and complex desktop or game-tooling state machines.
+- Duplication (`3.3%` to `27.6%`) stays close to TypeScript, Dart, and Go; `using` blocks are excluded from clone matching.
 - Verbosity (`0.1%` to `1.0%`) stays narrow because the six C# Flagged line rules target only explicit redundant constructs.
-- Import cycles (`0.0%` to `30.2%`, median `1.7%`) captures real namespace-folder cycles across multi-file namespaces while over half of the panel sits near zero.
-- Every admitted repository remains in the panel without outlier trimming, as [ADR 0035](./0035-stratified-100-repository-reference-panels.md) requires.
+- Import cycles (`0.0%` to `30.2%`, median `1.7%`) captures multi-file namespace cycles while over half the panel sits near zero.
+- Every admitted repository stays in the panel without outlier trimming, as [ADR 0035](./0035-stratified-100-repository-reference-panels.md) requires.
 
 ## Decision
 
-**The C# Language plugin publishes the 10th to 90th percentile of this stratified 100-repository panel as its Reference ranges for Erosion, Cognitive complexity, Verbosity, Duplication, and Import cycles.**
+**The C# plugin publishes the 10th to 90th percentile of this 100-repository panel as its Reference ranges.**
+The ranges cover Erosion, Cognitive complexity, Verbosity, Duplication, and Import cycles.
 The source label reads `codeint stratified panel of 100 C# repositories, ADR 0048, eval/panels.json, 2026-12-10, commit 667a53b6b3d9`.
 
 | Metric | Metric version | Reference range |
@@ -311,20 +340,22 @@ The source label reads `codeint stratified panel of 100 C# repositories, ADR 004
 | Import cycles | 3 | 0.000 to 0.302 |
 
 - C# publishes no Hazards Reference range because `csharp` defines no Hazard line rules in v1 ([ADR 0047](./0047-csharp-lexer-namespaces-and-nuget.md)).
-- `aspnet-core` and `ef-core` inherit the base C# Reference ranges until dedicated 50-repository Framework profile panels are calibrated in a future Spec.
+- `aspnet-core` and `ef-core` inherit base C# Reference ranges until dedicated 50-repository Framework panels calibrate in a future Spec.
 
 ## Considered options
 
 - **Publish Reference ranges from the pre-fix `c0c3b38aad66` build with 6 unexpected unparsable files.**
-  Rejected: fixing Unicode `Cf` formatting characters took one small lexer change, eliminated all 6 unexpected unparsable files across 82,633 files, and achieved 100/100 Roslyn oracle passes.
-- **Calibrate separate 50-repository `aspnet-core` and `ef-core` Framework profile panels in this change.**
-  Rejected: Spec #790 scopes this calibration to the base 100-repository C# panel, and separate Framework panels can be added later without changing the base ranges.
+  Rejected: fixing Unicode `Cf` format characters eliminated all 6 errors across 82,633 files and reached 100/100 Roslyn passes.
+- **Calibrate separate 50-repository `aspnet-core` and `ef-core` Framework panels in this change.**
+  Rejected: Spec #790 scopes this calibration to the base 100-repository C# panel.
+  Separate Framework panels can be added later without changing base ranges.
 - **Reuse the older `2026-12-02` provenance date from the other eight languages.**
-  Rejected: `codeint 0.10.3` did not contain the C# Language plugin; per-panel calibration provenance records the actual `2026-12-10` date and `667a53b6b3d9` binary commit honestly.
+  Rejected: `codeint 0.10.3` did not ship the C# plugin.
+  Per-panel provenance records the actual `2026-12-10` date and `667a53b6b3d9` binary commit.
 
 ## Consequences
 
 - `codeint check` displays calibrated C# Reference ranges next to C# Metrics in JSON, TOON, Markdown, and text reports.
-- `docs/evaluation-summary.json` and `docs/evaluation.md` include the C# 100-repository panel alongside the other eight built-in languages and three calibrated Framework profiles (`1,027` panel entries across `1,018` unique repositories).
-- No third-party source code, fixture, or text enters codeint; only repository names, pinned commits, selection metadata, and aggregate measurements are committed.
-- Future changes to C# function extraction, Flagged line rules, Source set classification, or namespace import resolution require re-measuring the pinned C# panel and updating this record.
+- `docs/evaluation-summary.json` and `docs/evaluation.md` list the C# panel alongside the other languages and Framework profiles (`1,027` entries across `1,018` unique repositories).
+- No third-party source code, fixture, or text enters codeint; only repository names, commits, selection metadata, and aggregate measurements are committed.
+- Future changes to C# functions, Flagged lines, Source sets, or namespace imports require re-measuring the pinned panel and updating this record.

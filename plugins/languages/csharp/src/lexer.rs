@@ -403,22 +403,19 @@ impl<'a> LexState<'a> {
 
     fn scan_word_or_punct(&mut self, rest: &str, first: u8) -> Result<(), LowerError> {
         if first == b'@' && rest.get(1..).is_some_and(starts_ident) {
-            let start = self.pos;
             self.pos += 1;
-            self.advance_ident();
-            self.emit(CSharpKind::Ident, &self.src[start..self.pos], self.line);
+            let (word, _) = self.scan_ident_word(true);
+            self.emit(CSharpKind::Ident, &word, self.line);
             return Ok(());
         }
         if starts_ident(rest) {
-            let start = self.pos;
-            self.advance_ident();
-            let word = &self.src[start..self.pos];
-            let kind = if is_csharp_keyword(word) {
+            let (word, had_escape) = self.scan_ident_word(false);
+            let kind = if !had_escape && is_csharp_keyword(&word) {
                 CSharpKind::Keyword
             } else {
                 CSharpKind::Ident
             };
-            self.emit(kind, word, self.line);
+            self.emit(kind, &word, self.line);
             return Ok(());
         }
         if starts_number(rest.as_bytes()) {
@@ -806,13 +803,32 @@ impl<'a> LexState<'a> {
         )))
     }
 
-    fn advance_ident(&mut self) {
-        for ch in self.remaining().chars() {
-            if ch == '_' || ch.is_alphanumeric() || is_ignorable_format_char(ch) {
-                self.pos += ch.len_utf8();
-            } else {
+    fn scan_ident_word(&mut self, verbatim: bool) -> (String, bool) {
+        let start = self.pos;
+        let mut decoded = String::new();
+        let mut had_escape = false;
+        while let Some((ch, len, escaped)) = next_ident_char(self.remaining()) {
+            if !is_ident_continue(ch) {
                 break;
             }
+            if escaped && !had_escape {
+                if verbatim {
+                    decoded.push('@');
+                }
+                decoded.push_str(&self.src[start..self.pos]);
+                had_escape = true;
+            }
+            if had_escape {
+                decoded.push(ch);
+            }
+            self.pos += len;
+        }
+        if had_escape {
+            (decoded, true)
+        } else if verbatim {
+            (self.src[start - 1..self.pos].to_owned(), false)
+        } else {
+            (self.src[start..self.pos].to_owned(), false)
         }
     }
 
@@ -1054,9 +1070,35 @@ fn is_ignorable_format_char(ch: char) -> bool {
 }
 
 fn starts_ident(rest: &str) -> bool {
-    rest.chars()
-        .next()
-        .is_some_and(|ch| ch == '_' || ch.is_alphabetic())
+    next_ident_char(rest).is_some_and(|(ch, _, _)| ch == '_' || ch.is_alphabetic())
+}
+
+fn is_ident_continue(ch: char) -> bool {
+    ch == '_' || ch.is_alphanumeric() || is_ignorable_format_char(ch)
+}
+
+fn next_ident_char(rest: &str) -> Option<(char, usize, bool)> {
+    if rest.starts_with('\\') {
+        let (ch, len) = parse_unicode_escape(rest)?;
+        return Some((ch, len, true));
+    }
+    let ch = rest.chars().next()?;
+    Some((ch, ch.len_utf8(), false))
+}
+
+fn parse_unicode_escape(rest: &str) -> Option<(char, usize)> {
+    let bytes = rest.as_bytes();
+    let hex_len = match *bytes.get(1)? {
+        b'u' => 4,
+        b'U' => 8,
+        _ => return None,
+    };
+    let hex = rest.get(2..2 + hex_len)?;
+    if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let code = u32::from_str_radix(hex, 16).ok()?;
+    Some((char::from_u32(code)?, 2 + hex_len))
 }
 
 fn starts_number(bytes: &[u8]) -> bool {

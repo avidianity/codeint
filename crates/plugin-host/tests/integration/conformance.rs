@@ -40,7 +40,6 @@ struct ConformanceFixture<'a> {
     unparsable_source: &'a str,
     unsupported_path: &'a str,
     imports: Option<ImportConformanceFixture<'a>>,
-    expect_erosion_reference_range: bool,
 }
 
 fn assert_valid_hazard_lines(
@@ -464,15 +463,13 @@ fn assert_reference_ranges_and_concurrency(
     let ranges = plugin
         .reference_ranges()
         .unwrap_or_else(|error| panic!("{label}: reference_ranges failed: {error}"));
-    if fixture.expect_erosion_reference_range {
-        let erosion = ranges
-            .for_metric("erosion")
-            .unwrap_or_else(|| panic!("{label}: expected erosion reference range"));
-        assert!(
-            erosion.metric_version >= 1,
-            "{label}: expected positive erosion reference range metric_version"
-        );
-    }
+    let erosion = ranges
+        .for_metric("erosion")
+        .unwrap_or_else(|| panic!("{label}: expected erosion reference range"));
+    assert!(
+        erosion.metric_version >= 1,
+        "{label}: expected positive erosion reference range metric_version"
+    );
     let known_profiles = plugin.known_framework_profiles();
     for profile in &known_profiles {
         assert!(
@@ -551,7 +548,6 @@ fn built_in_typescript_javascript_plugin_passes_seam_2_conformance() {
             ],
             expected_resolved_targets: &["packages/app/src/helper.ts"],
         }),
-        expect_erosion_reference_range: true,
     };
 
     assert_seam_2_conformance(&TypeScriptAndJavaScript, &fixture);
@@ -593,7 +589,6 @@ fn sample_external_wasm_plugin_passes_seam_2_conformance() {
             ],
             expected_resolved_targets: &["packages/app/src/helper.mini"],
         }),
-        expect_erosion_reference_range: true,
     };
 
     assert_seam_2_conformance(&plugin, &fixture);
@@ -634,7 +629,6 @@ fn built_in_rust_plugin_passes_seam_2_conformance() {
                 ("crates/app/src/lib.rs", "mod:missing"),
             ],
         ),
-        true,
     );
 }
 
@@ -662,7 +656,6 @@ fn run_simple_conformance(
     src: &str,
     files: SimpleFiles<'_>,
     workspace: SimpleWorkspace<'_>,
-    expect_erosion_reference_range: bool,
 ) {
     let crlf = src.replace('\n', "\r\n");
     assert_seam_2_conformance(
@@ -688,7 +681,6 @@ fn run_simple_conformance(
                 import_requests: workspace.5,
                 expected_resolved_targets: &[files.1],
             }),
-            expect_erosion_reference_range,
         },
     );
 }
@@ -739,7 +731,6 @@ fn built_in_php_plugin_passes_seam_2_conformance() {
             import_requests: &REQUESTS,
             expected_resolved_targets: &[REPO[3]],
         }),
-        expect_erosion_reference_range: true,
     };
     assert_seam_2_conformance(&Php, &fixture);
 }
@@ -786,54 +777,49 @@ fn built_in_dart_plugin_passes_seam_2_conformance() {
                 import_requests: &requests,
                 expected_resolved_targets: &[paths[3]],
             }),
-            expect_erosion_reference_range: true,
         },
     );
 }
 
 #[test]
 fn built_in_python_plugin_passes_seam_2_conformance() {
-    let prod = "from app.helper import value\n\n# comment\ndef run(flag):\n    if flag:\n        return value()\n    else:\n        return 0\n";
-    let prod_crlf = prod.replace('\n', "\r\n");
-    let fixture = ConformanceFixture {
-        imports: Some(ImportConformanceFixture {
-            expected_resolved_targets: &["packages/app/src/app/helper.py"],
-            import_requests: &[
-                ("packages/app/src/app/main.py", "app.helper"),
-                ("packages/app/src/app/main.py", "os"),
-                ("packages/app/src/app/main.py", ".missing"),
+    run_simple_conformance(
+        &Python,
+        "python",
+        "from app.helper import value\n\n# comment\ndef run(flag):\n    if flag:\n        return value()\n    else:\n        return 0\n",
+        (
+            "packages/app/src/app/main.py",
+            "packages/app/src/app/helper.py",
+            "packages/app/tests/test_main.py",
+            "def check():\n    return 1\n",
+            "packages/app/src/app/empty.py",
+            "packages/app/src/app/broken.py",
+            "def broken():\n    s = 'unclosed\n",
+        ),
+        (
+            "pyproject.toml",
+            "packages/app",
+            "[tool.uv.workspace\n",
+            &[
+                "pyproject.toml",
+                "packages/app/pyproject.toml",
+                "packages/app/src/app/main.py",
+                "packages/app/src/app/helper.py",
             ],
-            invalid_manifest_text: "[tool.uv.workspace\n",
-            expected_workspace_package: "packages/app",
-            valid_manifests: &[
+            &[
                 (
                     "pyproject.toml",
                     "[tool.uv.workspace]\nmembers = [\"packages/*\"]\n",
                 ),
                 ("packages/app/pyproject.toml", "[project]\nname = \"app\"\n"),
             ],
-            expected_manifest_path: "pyproject.toml",
-            repository_paths: &[
-                "pyproject.toml",
-                "packages/app/pyproject.toml",
-                "packages/app/src/app/main.py",
-                "packages/app/src/app/helper.py",
+            &[
+                ("packages/app/src/app/main.py", "app.helper"),
+                ("packages/app/src/app/main.py", "os"),
+                ("packages/app/src/app/main.py", ".missing"),
             ],
-        }),
-        unsupported_path: "scripts/tool.unknown",
-        unparsable_source: "def broken():\n    s = 'unclosed\n",
-        unparsable_path: "packages/app/src/app/broken.py",
-        declaration_only: None,
-        empty_path: "packages/app/src/app/empty.py",
-        test_source: "def check():\n    return 1\n",
-        test_path: "packages/app/tests/test_main.py",
-        production_source_crlf: &prod_crlf,
-        production_source: prod,
-        production_path: "packages/app/src/app/main.py",
-        name: "python",
-        expect_erosion_reference_range: true,
-    };
-    assert_seam_2_conformance(&Python, &fixture);
+        ),
+    );
 }
 
 #[test]
@@ -864,7 +850,6 @@ fn built_in_go_plugin_passes_seam_2_conformance() {
         ],
     };
     let fixture = ConformanceFixture {
-        expect_erosion_reference_range: true,
         name: "go",
         imports: Some(imports),
         unsupported_path: "scripts/tool.unknown",
@@ -917,7 +902,6 @@ fn assert_sandbox_probe_conformance(
             unparsable_source: "SYNTAX_ERROR\n",
             unsupported_path: "scripts/tool.unknown",
             imports,
-            expect_erosion_reference_range: true,
         },
     );
 }
@@ -965,7 +949,6 @@ fn run_no_imports_conformance(
     name: &str,
     src: &str,
     files: NoImportsFiles<'_>,
-    expect_erosion_reference_range: bool,
 ) {
     let crlf = src.replace('\n', "\r\n");
     assert_seam_2_conformance(
@@ -983,7 +966,6 @@ fn run_no_imports_conformance(
             unparsable_source: files.unparsable.1,
             unsupported_path: "scripts/tool.unknown",
             imports: None,
-            expect_erosion_reference_range,
         },
     );
 }
@@ -1000,7 +982,6 @@ fn built_in_sql_plugin_passes_seam_2_conformance() {
             empty_path: "queries/empty.sql",
             unparsable: ("queries/template.sql", "SELECT id FROM {{ table_name }};\n"),
         },
-        true,
     );
 }
 
@@ -1019,7 +1000,6 @@ fn built_in_shell_plugin_passes_seam_2_conformance() {
             empty_path: "scripts/empty.sh",
             unparsable: ("scripts/broken.sh", "echo 'unterminated\n"),
         },
-        true,
     );
 }
 
@@ -1058,7 +1038,6 @@ fn built_in_csharp_plugin_passes_seam_2_conformance() {
                 ("src/App/Runner.cs", "App.Missing"),
             ],
         ),
-        false,
     );
 }
 

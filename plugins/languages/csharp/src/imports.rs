@@ -183,7 +183,7 @@ fn parse_dotted_name(slice: &[CSharpToken], allow_type_modifiers: bool) -> Optio
 fn next_dotted_step(slice: &[CSharpToken], idx: usize, allow_type_modifiers: bool) -> DottedStep {
     match slice.get(idx) {
         None => DottedStep::Done,
-        Some(next) if next.text == "." => DottedStep::Continue(idx + 1),
+        Some(next) if next.text == "." || next.text == "::" => DottedStep::Continue(idx + 1),
         Some(_) if allow_type_modifiers && is_type_suffix_only(&slice[idx..]) => DottedStep::Done,
         Some(_) => DottedStep::Invalid,
     }

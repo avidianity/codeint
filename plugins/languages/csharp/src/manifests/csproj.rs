@@ -270,7 +270,7 @@ pub(crate) fn classify_package_ref(pkg: &PackageRef, is_test_project: bool) -> D
     }
 }
 
-fn is_optional_package_ref(pkg: &PackageRef) -> bool {
+pub(crate) fn is_optional_package_ref(pkg: &PackageRef) -> bool {
     has_asset_token(pkg.private_assets.as_deref(), "all")
         || has_asset_token(pkg.exclude_assets.as_deref(), "compile")
         || has_asset_token(pkg.exclude_assets.as_deref(), "all")
@@ -347,27 +347,62 @@ fn push_sdk(raw: &str, out: &mut Vec<String>) {
 }
 
 fn collect_properties(group: &XmlElement, out: &mut MsbuildFragment) {
+    let group_is_conditional = has_non_empty_condition(group);
     for prop in &group.children {
         let value = prop.text.trim();
-        if value.is_empty() {
-            continue;
+        if !value.is_empty() {
+            apply_property(prop, value, group_is_conditional, out);
         }
-        let local = prop.local_name();
-        if local.eq_ignore_ascii_case("RootNamespace") {
-            out.root_namespace = Some(value.to_owned());
-        } else if local.eq_ignore_ascii_case("AssemblyName") {
-            out.assembly_name = Some(value.to_owned());
-        } else if local.eq_ignore_ascii_case("OutputType") {
-            out.output_type = Some(value.to_owned());
-        } else if local.eq_ignore_ascii_case("StartupObject") {
-            out.startup_object = Some(value.to_owned());
-        } else if local.eq_ignore_ascii_case("IsTestProject") {
-            if value.eq_ignore_ascii_case("true") {
-                out.is_test_project = Some(true);
-            } else if value.eq_ignore_ascii_case("false") {
-                out.is_test_project = Some(false);
-            }
-        }
+    }
+}
+
+fn apply_property(
+    prop: &XmlElement,
+    value: &str,
+    group_is_conditional: bool,
+    out: &mut MsbuildFragment,
+) {
+    let local = prop.local_name();
+    if local.eq_ignore_ascii_case("RootNamespace") {
+        out.root_namespace = Some(value.to_owned());
+    } else if local.eq_ignore_ascii_case("AssemblyName") {
+        out.assembly_name = Some(value.to_owned());
+    } else if local.eq_ignore_ascii_case("OutputType") {
+        out.output_type = Some(value.to_owned());
+    } else if local.eq_ignore_ascii_case("StartupObject") {
+        out.startup_object = Some(value.to_owned());
+    } else if local.eq_ignore_ascii_case("IsTestProject") {
+        apply_is_test_project(prop, value, group_is_conditional, out);
+    }
+}
+
+fn apply_is_test_project(
+    prop: &XmlElement,
+    value: &str,
+    group_is_conditional: bool,
+    out: &mut MsbuildFragment,
+) {
+    if !group_is_conditional
+        && !has_non_empty_condition(prop)
+        && let Some(flag) = parse_msbuild_bool(value)
+    {
+        out.is_test_project = Some(flag);
+    }
+}
+
+fn has_non_empty_condition(element: &XmlElement) -> bool {
+    element
+        .attr("Condition")
+        .is_some_and(|value| !value.trim().is_empty())
+}
+
+fn parse_msbuild_bool(value: &str) -> Option<bool> {
+    if value.eq_ignore_ascii_case("true") {
+        Some(true)
+    } else if value.eq_ignore_ascii_case("false") {
+        Some(false)
+    } else {
+        None
     }
 }
 

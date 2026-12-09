@@ -632,6 +632,20 @@ fn entry_points_covers_executables_web_startup_object_and_library_public_folders
     );
 }
 
+fn resolve_pairs(
+    paths: &[RepoPath],
+    manifests: Vec<Manifest>,
+    pairs: &[(&str, &str)],
+) -> Vec<Resolution> {
+    let requests: Vec<ImportRequest> = pairs
+        .iter()
+        .map(|&(importer, specifier)| ImportRequest::new(importer, specifier))
+        .collect();
+    CSharp
+        .resolve_imports(paths, manifests, requests, &[])
+        .expect("resolve csharp imports")
+}
+
 #[test]
 fn xml_entities_doctype_nested_sdk_props_override_and_worker_sdk_work_cleanly() {
     let paths = repo_paths(&[
@@ -740,18 +754,19 @@ fn xml_entities_doctype_nested_sdk_props_override_and_worker_sdk_work_cleanly() 
         analyzed.declared_dependencies
     );
 
-    let requests = vec![
-        ImportRequest::new("src/Worker/Program.cs", "Microsoft.Extensions.Hosting"),
-        ImportRequest::new("src/Worker/Program.cs", "Microsoft.Extensions.Logging"),
-        ImportRequest::new("src/Worker/Program.cs", "Microsoft.AspNetCore.Builder"),
-        ImportRequest::new("src/Worker/Program.cs", "Acme.Worker.PluginSdk"),
-        ImportRequest::new("src/Worker/Program.cs", "Acme.Helpers"),
-        ImportRequest::new("src/Worker/Program.cs", "Acme.Helpers.Clock"),
-        ImportRequest::new("src/Worker/Program.cs", "Acme.TestOnly"),
-    ];
-    let resolved = CSharp
-        .resolve_imports(&paths, manifests.clone(), requests, &[])
-        .expect("resolve worker imports");
+    let resolved = resolve_pairs(
+        &paths,
+        manifests.clone(),
+        &[
+            ("src/Worker/Program.cs", "Microsoft.Extensions.Hosting"),
+            ("src/Worker/Program.cs", "Microsoft.Extensions.Logging"),
+            ("src/Worker/Program.cs", "Microsoft.AspNetCore.Builder"),
+            ("src/Worker/Program.cs", "Acme.Worker.PluginSdk"),
+            ("src/Worker/Program.cs", "Acme.Helpers"),
+            ("src/Worker/Program.cs", "Acme.Helpers.Clock"),
+            ("src/Worker/Program.cs", "Acme.TestOnly"),
+        ],
+    );
     assert_eq!(resolved[0], Resolution::Builtin);
     assert_eq!(
         resolved[1],
@@ -841,17 +856,17 @@ fn resolve_imports_matches_direct_sub_packages_without_hiding_bare_vendors_or_de
 </Project>"#,
     )];
 
-    let requests = vec![
-        ImportRequest::new("src/App/Program.cs", "Microsoft.Extensions.Logging"),
-        ImportRequest::new("src/App/Program.cs", "Microsoft.CodeAnalysis"),
-        ImportRequest::new("src/App/Program.cs", "Microsoft"),
-        ImportRequest::new("src/App/Program.cs", "Serilog"),
-        ImportRequest::new("src/App/Program.cs", "Polly"),
-    ];
-
-    let resolved = CSharp
-        .resolve_imports(&paths, manifests, requests, &[])
-        .expect("resolve sub-package imports");
+    let resolved = resolve_pairs(
+        &paths,
+        manifests,
+        &[
+            ("src/App/Program.cs", "Microsoft.Extensions.Logging"),
+            ("src/App/Program.cs", "Microsoft.CodeAnalysis"),
+            ("src/App/Program.cs", "Microsoft"),
+            ("src/App/Program.cs", "Serilog"),
+            ("src/App/Program.cs", "Polly"),
+        ],
+    );
 
     assert_eq!(
         resolved,
@@ -862,5 +877,137 @@ fn resolve_imports_matches_direct_sub_packages_without_hiding_bare_vendors_or_de
             Resolution::External("Serilog".to_owned()),
             Resolution::External("Polly.Core".to_owned()),
         ]
+    );
+}
+
+#[test]
+fn direct_sub_package_fallback_runs_after_builtins_prefers_non_optional_and_never_overrides_local_roots()
+ {
+    let paths = repo_paths(&[
+        "src/App/App.csproj",
+        "src/App/Sub/Program.cs",
+        "src/Web/Web.csproj",
+        "src/Web/Program.cs",
+    ]);
+    let manifests = vec![
+        manifest(
+            "src/App/App.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup><RootNamespace>Acme</RootNamespace></PropertyGroup>\n",
+                "  <ItemGroup>\n",
+                "    <PackageReference Include=\"System.Text.Json\" Version=\"8.0.0\" />\n",
+                "    <PackageReference Include=\"System.IO.Pipelines\" Version=\"8.0.0\" />\n",
+                "    <PackageReference Include=\"System.Threading.Channels\" Version=\"8.0.0\" />\n",
+                "    <PackageReference Include=\"Microsoft.Extensions.Logging.Abstractions\" Version=\"8.0.0\" />\n",
+                "    <PackageReference Include=\"Microsoft.Extensions.Logging.Gen\" Version=\"8.0.0\" PrivateAssets=\"all\" />\n",
+                "    <PackageReference Include=\"Microsoft.CodeAnalysis.CSharp\" Version=\"4.11.0\" />\n",
+                "    <PackageReference Include=\"Acme.Extras\" Version=\"1.0.0\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        manifest(
+            "src/Web/Web.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n",
+                "  <ItemGroup>\n",
+                "    <PackageReference Include=\"Microsoft.AspNetCore.OpenApi\" Version=\"8.0.0\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+    ];
+
+    let resolved = resolve_pairs(
+        &paths,
+        manifests,
+        &[
+            ("src/App/Sub/Program.cs", "System.Text"),
+            ("src/App/Sub/Program.cs", "System.IO"),
+            ("src/App/Sub/Program.cs", "System.Threading"),
+            ("src/Web/Program.cs", "Microsoft.AspNetCore"),
+            ("src/App/Sub/Program.cs", "Microsoft.Extensions.Logging"),
+            ("src/App/Sub/Program.cs", "Acme"),
+            ("src/App/Sub/Program.cs", "Microsoft.CodeAnalysis"),
+        ],
+    );
+
+    assert_eq!(resolved[0], Resolution::Builtin);
+    assert_eq!(resolved[1], Resolution::Builtin);
+    assert_eq!(resolved[2], Resolution::Builtin);
+    assert_eq!(resolved[3], Resolution::Builtin);
+    assert_eq!(
+        resolved[4],
+        Resolution::External("Microsoft.Extensions.Logging.Abstractions".to_owned())
+    );
+    assert!(
+        matches!(resolved[5], Resolution::Unresolved(_)),
+        "expected empty local root Acme to stay Unresolved, got {:?}",
+        resolved[5]
+    );
+    assert_eq!(
+        resolved[6],
+        Resolution::External("Microsoft.CodeAnalysis.CSharp".to_owned())
+    );
+}
+
+#[test]
+fn conditional_is_test_project_is_ignored_and_test_project_non_test_paths_are_entry_points() {
+    let paths = repo_paths(&[
+        "Directory.Build.props",
+        "src/App/App.csproj",
+        "src/App/Program.cs",
+        "qa/Suite/Suite.csproj",
+        "qa/Suite/FakeClock.cs",
+        "qa/Suite/Generated.g.cs",
+    ]);
+    let manifests = vec![
+        manifest(
+            "Directory.Build.props",
+            concat!(
+                "<Project>\n",
+                "  <PropertyGroup>\n",
+                "    <IsTestProject Condition=\"$(MSBuildProjectName.EndsWith('.Tests'))\">true</IsTestProject>\n",
+                "  </PropertyGroup>\n",
+                "  <PropertyGroup Condition=\"'$(Configuration)' == 'Test'\">\n",
+                "    <IsTestProject>true</IsTestProject>\n",
+                "  </PropertyGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        manifest(
+            "src/App/App.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>\n",
+                "  <ItemGroup><PackageReference Include=\"Dapper\" Version=\"2.1.35\" /></ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        manifest(
+            "qa/Suite/Suite.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup></Project>\n",
+        ),
+    ];
+
+    let analyzed = CSharp
+        .analyze_manifests(manifests.clone())
+        .expect("analyze manifests");
+    assert!(
+        analyzed.declared_dependencies.iter().any(|dep| {
+            dep.package_root == "src/App" && dep.name == "Dapper" && dep.kind == DepKind::Runtime
+        }),
+        "conditional IsTestProject must not demote production packages: {:?}",
+        analyzed.declared_dependencies
+    );
+
+    let entries = CSharp
+        .entry_points(&paths, manifests)
+        .expect("entry points");
+    let entry_strs: Vec<&str> = entries.iter().map(RepoPath::as_str).collect();
+    assert_eq!(
+        entry_strs,
+        vec!["qa/Suite/FakeClock.cs", "src/App/Program.cs"]
     );
 }

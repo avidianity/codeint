@@ -168,3 +168,54 @@ fn large_sequential_and_nested_functions_lower_within_bound() {
         start_nested.elapsed()
     );
 }
+
+#[test]
+fn chained_lambdas_and_chained_less_than_comparisons_complete_fast_without_stack_overflow() {
+    let mut chained_lambdas =
+        String::from("namespace Bench;\npublic class Chain {\n    public object Make() => ");
+    for idx in 0..15_000 {
+        chained_lambdas.push_str(&format!("x{idx} => "));
+    }
+    chained_lambdas.push_str("1;\n}\n");
+
+    let lambda_start = Instant::now();
+    let lambda_result = try_lower("src/ChainedLambdas.cs", &chained_lambdas);
+    assert!(
+        matches!(lambda_result, Err(LowerError::Unparsable { .. })),
+        "expected nesting depth error, got {lambda_result:?}"
+    );
+    assert!(
+        lambda_start.elapsed() < Duration::from_secs(5),
+        "chained lambdas took {:?}",
+        lambda_start.elapsed()
+    );
+
+    let mut chained_lt =
+        String::from("namespace Bench;\npublic class Compare {\n    public bool Check(int a) => a");
+    for _ in 0..10_000 {
+        chained_lt.push_str(" < a");
+    }
+    chained_lt.push_str(";\n}\n");
+
+    let lt_start = Instant::now();
+    let lt_model = try_lower("src/ChainedLessThan.cs", &chained_lt)
+        .expect("chained comparisons must lower cleanly");
+    assert_eq!(lt_model.functions.len(), 1);
+    assert_eq!(lt_model.functions[0].decision_points, 0);
+
+    let mut lambda_lt = String::from(
+        "namespace Bench;\npublic class LambdaCompare {\n    public object Make() => (int a) => a",
+    );
+    for _ in 0..10_000 {
+        lambda_lt.push_str(" < a");
+    }
+    lambda_lt.push_str(";\n}\n");
+    let lambda_lt_model =
+        try_lower("src/LambdaChainedLessThan.cs", &lambda_lt).expect("lambda comparisons lower");
+    assert_eq!(lambda_lt_model.functions.len(), 2);
+    assert!(
+        lt_start.elapsed() < Duration::from_secs(5),
+        "chained comparisons took {:?}",
+        lt_start.elapsed()
+    );
+}
