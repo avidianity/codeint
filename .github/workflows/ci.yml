@@ -172,6 +172,7 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
     steps:
@@ -191,6 +192,8 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     env:
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
     steps:
@@ -248,6 +251,8 @@ jobs:
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup
+        with:
+          rust-cache-key: "ubuntu-rust-xtask"
       - uses: ./.github/actions/gitleaks
       - run: cargo xtask merged-result
       - name: Choose the base of the change
@@ -294,6 +299,8 @@ jobs:
         with:
           fetch-depth: 0
       - uses: ./.github/actions/rust-cache
+        with:
+          shared-key: "ubuntu-rust-xtask"
       - id: tier
         env:
           BASE_REF: ${{ github.base_ref }}

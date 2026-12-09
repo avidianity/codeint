@@ -37,11 +37,20 @@ jobs:
     permissions:
       contents: read
       security-events: write
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
+      - name: Install lld
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends lld
       - uses: ./.github/actions/rust-cache
+        with:
+          shared-key: "ubuntu-rust-sdks"
       - name: Build codeint
         run: cargo build --locked --bin codeint
       - name: Check repository
