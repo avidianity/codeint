@@ -1000,3 +1000,64 @@ fn mssql_hazards_dbo_cross_file_schema_and_generated_source_sets_end_to_end() {
         "valid indexed dbo query with @OrderId must stay clean: {query_hits:?}"
     );
 }
+
+#[test]
+fn mssql_check_renders_json_toon_markdown_and_text_formats() {
+    let config = dialects_config(&[("mssql", &["mssql/**"])], &[]);
+    let repo = init_git_repo(&[
+        ("codeint.json", config.as_str()),
+        (
+            "mssql/schema.sql",
+            "CREATE TABLE [dbo].[Orders] ([Id] INT PRIMARY KEY, [Status] NVARCHAR(32))\n",
+        ),
+        (
+            "mssql/queries.sql",
+            concat!(
+                "CREATE OR ALTER PROCEDURE [dbo].[FindOrders] (@Id INT)\n",
+                "AS\n",
+                "BEGIN\n",
+                "    SELECT * FROM [dbo].[Orders] WHERE [Id] = @Id AND [Status] = 42;\n",
+                "END\n",
+            ),
+        ),
+    ]);
+
+    let json_report = check_json(repo.path());
+    assert_eq!(json_report["files"], 2, "{json_report}");
+    assert_eq!(
+        scope_summaries(&json_report)[0]["fields"]["dialect"],
+        "mssql"
+    );
+    assert_eq!(scope_summaries(&json_report)[0]["fields"]["tables"], "1");
+    assert_path_hazards(
+        &json_report,
+        "mssql/queries.sql",
+        &[(4, "select-star"), (4, "text-compared-to-number")],
+    );
+
+    assert_format_contains(
+        repo.path(),
+        "toon",
+        &[
+            "scope_summaries",
+            "mssql",
+            "select-star",
+            "text-compared-to-number",
+        ],
+    );
+    assert_format_contains(
+        repo.path(),
+        "markdown",
+        &[
+            "## Scope summaries",
+            "mssql",
+            "select-star",
+            "text-compared-to-number",
+        ],
+    );
+    assert_format_contains(
+        repo.path(),
+        "text",
+        &["PASS", "select-star", "text-compared-to-number"],
+    );
+}

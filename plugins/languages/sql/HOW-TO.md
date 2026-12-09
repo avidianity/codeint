@@ -27,15 +27,22 @@ let scope = plugin.analyze_scope("", Some("postgresql"), artifacts)?;
 - `known_dialects` returns `["postgresql", "mysql", "sqlite", "duckdb", "mssql"]`.
 - Passing `None` to `lower` uses the `Sql` instance's default Dialect (`SqlDialect::Generic` for `Sql::new()`).
 - Passing an unknown Dialect name returns `LowerError::UnsupportedFile` from `lower` and `LanguagePluginError::Call` from `analyze_scope`.
-- `lower` returns `LowerError::UnsupportedFile` for non-`.sql` paths and `LowerError::Unparsable` for templated SQL containing `{{`, `{%`, `%}`, `<%`, or `%>` outside comments and string literals (including T-SQL nested block comments and `[bracket]` identifiers in `mssql`).
-- `src/tokenize.rs` handles dialect-specific pre-lexing: MySQL `DELIMITER` directives, PostgreSQL `\` and DuckDB `.` CLI commands, and MSSQL standalone `GO` / `GO <count>` batch delimiters plus `:` (including `:!!`) `sqlcmd` directives.
-- `src/statements.rs` and `src/statements/mssql.rs` split top-level statements (including semicolon-optional T-SQL statements and coherent `IF`/`WHILE`/`TRY`/`CATCH` blocks and stored routines in `mssql`) and map each statement to one `Function` entry with decision points and cognitive complexity.
+- `lower` returns `LowerError::UnsupportedFile` for non-`.sql` paths.
+  It returns `LowerError::Unparsable` for templated SQL containing `{{`, `{%`, `%}`, `<%`, or `%>` outside strings and comments.
+  Under `mssql`, the template scan also respects nested block comments and `[bracket]` identifiers.
+- `src/tokenize.rs` handles MySQL `DELIMITER`, PostgreSQL `\`, and DuckDB `.` commands.
+  Under `mssql`, it also handles standalone `GO` / `GO <count>` batches and `:` (including `:!!`) `sqlcmd` directives.
+- `src/statements.rs` and `src/statements/mssql.rs` split top-level statements and map each to one `Function` with complexity scores.
+  Under `mssql`, splitting handles semicolon-optional statements, stored routines, and `IF`/`WHILE`/`TRY`/`CATCH` blocks.
 - `src/parser.rs` parses each statement individually with `sqlparser` and skips statements over 12,000 non-whitespace tokens; unparsed statements record a `rejected-statement` `FileDiagnostic` instead of failing the file.
 
 ## Source sets
 
 - `src/source_set.rs` classifies a `.sql` file in this priority order:
-  1. `Generated` when the first 20 lines carry a database dump header, an SSMS `Script Date:` comment header, or both `code generated` and `do not edit` in `--` comments, when any line carries a migration marker (`--> statement-breakpoint`, `-- atlas:txmode`, `-- atlas:nolint`) or an EF Core `__EFMigrationsHistory` script header/check (`OBJECT_ID`, `CREATE TABLE`, or `IF NOT EXISTS`), or when the path is under `drizzle/` or `prisma/migrations/`.
+  1. `Generated` for dump headers or `--` comments containing `code generated` and `do not edit` in the first 20 lines.
+     Also `Generated` when any line starts with a migration marker (`--> statement-breakpoint`, `-- atlas:txmode`, `-- atlas:nolint`).
+     Also `Generated` under `drizzle/` or `prisma/migrations/`.
+     Under `mssql`, also `Generated` for SSMS `Script Date:` header comments or EF Core `__EFMigrationsHistory` script checks.
   2. `Test` when the filename ends with `.test.sql` or starts with `test_` and ends with `.sql`, or when any folder segment is `test`, `tests`, `fixtures`, or `testdata`.
   3. `Production` otherwise.
 
@@ -53,8 +60,10 @@ let scope = plugin.analyze_scope("", Some("postgresql"), artifacts)?;
 - During `lower`, `schema::encode_file_artifact` serializes `is_down_migration`, extracted DDL operations, query scope trees, and deferred schema checks into `FileModel::scope_artifact` using the binary `SQL1` codec in `src/schema/codec.rs`.
 - `is_down_migration` is `true` for files named `down.sql` or ending with `.down.sql` (case-insensitive).
 - `analyze_scope` (`src/schema/artifact.rs`) sorts incoming `FileScopeArtifact` entries by `path`, decodes each `SQL1` payload (returning `LanguagePluginError::Call` on invalid bytes), and replays DDL operations from every file that is neither `SourceSet::Vendored` nor a down migration into `SqlSchema`.
-- Schema extraction and lookup (`SqlSchema::build_for_dialect`, `src/schema/types.rs`) preserve exact case for quoted PostgreSQL identifiers while folding unquoted PostgreSQL identifiers and all identifiers (including bracketed `[...]` names) in MySQL, SQLite, DuckDB, MSSQL, and Generic SQL to ASCII lowercase.
-- In `mssql`, `dbo` is the default schema: `[dbo].[TableName]`, `dbo.TableName`, and unqualified `TableName` canonicalize and resolve to the same `(Some("dbo"), "tablename")` entry, while non-`dbo` schemas stay separate and unqualified lookups prefer `dbo` before falling back to a unique non-`dbo` match.
+- `SqlSchema::build_for_dialect` (`src/schema/types.rs`) preserves case for quoted PostgreSQL identifiers.
+  Unquoted PostgreSQL identifiers and all identifiers (including `[...]` brackets) in other Dialects fold to ASCII lowercase.
+- In `mssql`, `dbo` is the default schema so `[dbo].[TableName]`, `dbo.TableName`, and `TableName` map to `(Some("dbo"), "tablename")`.
+  Non-`dbo` schemas stay separate, and unqualified lookups prefer `dbo` before a unique non-`dbo` match.
 - When the resulting `SqlSchema` is non-empty, `analyze_scope` evaluates all deferred schema checks against it and returns `ScopeAnalysis` with per-file `extra_hazards` and one `sql-schema` `ScopeSummary` containing `dialect` and `tables`.
 
 ## Reference ranges

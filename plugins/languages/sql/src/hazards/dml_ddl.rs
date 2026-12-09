@@ -1,6 +1,6 @@
 use sqlparser::ast::{
-    Delete, Expr, FromTable, JoinConstraint, JoinOperator, ObjectName, Statement, TableFactor,
-    TableWithJoins, Update, UpdateTableFromKind,
+    Delete, Expr, FromTable, GrantObjects, Grantee, GranteeName, Ident, JoinConstraint,
+    JoinOperator, ObjectName, Statement, TableFactor, TableWithJoins, Update, UpdateTableFromKind,
 };
 use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::Location;
@@ -16,35 +16,77 @@ pub(super) fn check_statement(ctx: &mut HazardCtx<'_>, stmt: &Statement) {
     match stmt {
         Statement::Update(update) => check_update(ctx, update),
         Statement::Delete(delete) => check_delete(ctx, delete),
-        Statement::Truncate(trunc) => {
-            let anchor = trunc
-                .table_names
-                .first()
-                .map_or(Location::empty(), |t| object_name_start_loc(&t.name));
-            let line = last_keyword_line_before(ctx.tokens, Keyword::TRUNCATE, anchor);
-            ctx.emit(line, "truncate");
-        }
-        Statement::Grant(_) | Statement::GrantRole(_) => {
-            let line = first_keyword_line(ctx.tokens, Keyword::GRANT);
-            ctx.emit(line, "grant-or-revoke");
-        }
-        Statement::Revoke(_) | Statement::RevokeRole(_) => {
-            let line = first_keyword_line(ctx.tokens, Keyword::REVOKE);
-            ctx.emit(line, "grant-or-revoke");
-        }
+        Statement::Truncate(trunc) => check_truncate(ctx, trunc),
+        Statement::Grant(_)
+        | Statement::GrantRole(_)
+        | Statement::Revoke(_)
+        | Statement::RevokeRole(_) => check_grant_or_revoke(ctx, stmt),
         Statement::Execute {
             name,
             parameters,
             immediate,
             ..
         } => check_execute(ctx, name.as_ref(), parameters, *immediate),
-        _ if is_drop_statement(stmt) => {
-            let anchor = drop_target_loc(stmt);
-            let line = last_keyword_line_before(ctx.tokens, Keyword::DROP, anchor);
-            ctx.emit(line, "drop");
-        }
+        _ if is_drop_statement(stmt) => check_drop(ctx, stmt),
         _ => {}
     }
+}
+
+fn check_truncate(ctx: &mut HazardCtx<'_>, trunc: &sqlparser::ast::Truncate) {
+    let anchor = trunc
+        .table_names
+        .first()
+        .map_or(Location::empty(), |t| object_name_start_loc(&t.name));
+    let line = last_keyword_line_before(ctx.tokens, Keyword::TRUNCATE, anchor);
+    ctx.emit(line, "truncate");
+}
+
+fn check_drop(ctx: &mut HazardCtx<'_>, stmt: &Statement) {
+    let anchor = drop_target_loc(stmt);
+    let line = last_keyword_line_before(ctx.tokens, Keyword::DROP, anchor);
+    ctx.emit(line, "drop");
+}
+
+fn check_grant_or_revoke(ctx: &mut HazardCtx<'_>, stmt: &Statement) {
+    let (kw, anchor) = match stmt {
+        Statement::Grant(grant) => (
+            Keyword::GRANT,
+            grant_or_revoke_anchor(
+                grant.objects.as_ref(),
+                &grant.grantees,
+                grant.as_grantor.as_ref().or(grant.granted_by.as_ref()),
+            ),
+        ),
+        Statement::GrantRole(grant) => (
+            Keyword::GRANT,
+            role_grant_anchor(
+                None,
+                &grant.roles,
+                &grant.grantees,
+                grant.granted_by.as_ref(),
+            ),
+        ),
+        Statement::Revoke(revoke) => (
+            Keyword::REVOKE,
+            grant_or_revoke_anchor(
+                revoke.objects.as_ref(),
+                &revoke.grantees,
+                revoke.granted_by.as_ref(),
+            ),
+        ),
+        Statement::RevokeRole(revoke) => (
+            Keyword::REVOKE,
+            role_grant_anchor(
+                revoke.option_for.as_ref(),
+                &revoke.roles,
+                &revoke.grantees,
+                revoke.granted_by.as_ref(),
+            ),
+        ),
+        _ => return,
+    };
+    let line = last_keyword_line_before(ctx.tokens, kw, anchor);
+    ctx.emit(line, "grant-or-revoke");
 }
 
 fn check_update(ctx: &mut HazardCtx<'_>, update: &Update) {
@@ -130,6 +172,97 @@ fn is_filtering_inner_join(op: &JoinOperator) -> bool {
                     | JoinConstraint::UsingAlias(_, _)
             )
     )
+}
+
+fn grant_or_revoke_anchor(
+    objects: Option<&GrantObjects>,
+    grantees: &[Grantee],
+    fallback_ident: Option<&Ident>,
+) -> Location {
+    objects
+        .map(grant_objects_start_loc)
+        .filter(|loc| loc.line > 0)
+        .or_else(|| grantees_start_loc(grantees))
+        .or_else(|| {
+            fallback_ident
+                .map(|id| id.span.start)
+                .filter(|loc| loc.line > 0)
+        })
+        .unwrap_or_else(Location::empty)
+}
+
+fn role_grant_anchor(
+    option_for: Option<&Ident>,
+    roles: &[Ident],
+    grantees: &[Grantee],
+    granted_by: Option<&Ident>,
+) -> Location {
+    option_for
+        .into_iter()
+        .chain(roles.iter())
+        .map(|id| id.span.start)
+        .find(|loc| loc.line > 0)
+        .or_else(|| grantees_start_loc(grantees))
+        .or_else(|| {
+            granted_by
+                .map(|id| id.span.start)
+                .filter(|loc| loc.line > 0)
+        })
+        .unwrap_or_else(Location::empty)
+}
+
+fn grantees_start_loc(grantees: &[Grantee]) -> Option<Location> {
+    grantees
+        .iter()
+        .filter_map(|grantee| match grantee.name.as_ref()? {
+            GranteeName::ObjectName(obj) => Some(object_name_start_loc(obj)),
+            GranteeName::UserHost { user, .. } => Some(user.span.start),
+        })
+        .find(|loc| loc.line > 0)
+}
+
+fn grant_objects_start_loc(objects: &GrantObjects) -> Location {
+    match objects {
+        GrantObjects::AllSequencesInSchema { schemas }
+        | GrantObjects::AllTablesInSchema { schemas }
+        | GrantObjects::AllViewsInSchema { schemas }
+        | GrantObjects::AllMaterializedViewsInSchema { schemas }
+        | GrantObjects::AllExternalTablesInSchema { schemas }
+        | GrantObjects::AllFunctionsInSchema { schemas }
+        | GrantObjects::AllProceduresInSchema { schemas }
+        | GrantObjects::AllRoutinesInSchema { schemas }
+        | GrantObjects::FutureTablesInSchema { schemas }
+        | GrantObjects::FutureViewsInSchema { schemas }
+        | GrantObjects::FutureExternalTablesInSchema { schemas }
+        | GrantObjects::FutureMaterializedViewsInSchema { schemas }
+        | GrantObjects::FutureSequencesInSchema { schemas } => first_object_name_loc(schemas),
+        GrantObjects::FutureSchemasInDatabase { databases } => first_object_name_loc(databases),
+        GrantObjects::Databases(objs)
+        | GrantObjects::Schemas(objs)
+        | GrantObjects::Sequences(objs)
+        | GrantObjects::Tables(objs)
+        | GrantObjects::Views(objs)
+        | GrantObjects::Warehouses(objs)
+        | GrantObjects::Integrations(objs)
+        | GrantObjects::ResourceMonitors(objs)
+        | GrantObjects::Users(objs)
+        | GrantObjects::ComputePools(objs)
+        | GrantObjects::Connections(objs)
+        | GrantObjects::FailoverGroup(objs)
+        | GrantObjects::ReplicationGroup(objs)
+        | GrantObjects::ExternalVolumes(objs) => first_object_name_loc(objs),
+        GrantObjects::Procedures(descs)
+        | GrantObjects::Functions(descs)
+        | GrantObjects::Routines(descs) => descs
+            .first()
+            .map_or(Location::empty(), |d| object_name_start_loc(&d.name)),
+    }
+}
+
+fn first_object_name_loc(names: &[ObjectName]) -> Location {
+    names
+        .first()
+        .map_or(Location::empty(), object_name_start_loc)
 }
 
 fn is_drop_statement(stmt: &Statement) -> bool {

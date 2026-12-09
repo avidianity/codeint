@@ -158,6 +158,9 @@ impl SchemaCheckExtractor<'_> {
                     let empty = BTreeSet::new();
                     self.visit_select(select, None, &empty, None);
                 }
+                MssqlCompoundPart::ReturnQuery(query) => {
+                    self.visit_query(query, BTreeSet::new());
+                }
             }
         }
     }

@@ -258,7 +258,13 @@ fn object_kind_start_pos(code: &[&TokenWithSpan], dialect: SqlDialect) -> Option
     let first = *code.first()?;
     if is_unquoted_kw(first, "CREATE") {
         Some(skip_create_modifiers(code, 1, dialect))
-    } else if dialect == SqlDialect::Mssql && is_unquoted_kw(first, "ALTER") {
+    } else if dialect == SqlDialect::Mssql
+        && is_unquoted_kw(first, "ALTER")
+        && code
+            .get(1)
+            .copied()
+            .is_some_and(|tok| is_routine_object_kind(tok, dialect))
+    {
         Some(1)
     } else {
         None
@@ -550,7 +556,7 @@ enum ActiveBlock {
     Loop,
     Try,
     Catch,
-    MssqlCtrlBegin,
+    MssqlCtrlBegin { is_if: bool },
 }
 
 struct ComplexityScorer {
@@ -564,8 +570,7 @@ struct ComplexityScorer {
     blocks: Vec<ActiveBlock>,
     between_paren_depths: Vec<usize>,
     expect_loop_keyword: bool,
-    mssql_ctrl_begins: Vec<usize>,
-    mssql_single_ends: Vec<usize>,
+    mssql_ctrl: mssql::MssqlCtrlTracker,
 }
 
 impl ComplexityScorer {
@@ -581,8 +586,7 @@ impl ComplexityScorer {
             blocks: Vec::new(),
             between_paren_depths: Vec::new(),
             expect_loop_keyword: false,
-            mssql_ctrl_begins: Vec::new(),
-            mssql_single_ends: Vec::new(),
+            mssql_ctrl: mssql::MssqlCtrlTracker::new(),
         }
     }
 
@@ -608,8 +612,15 @@ impl ComplexityScorer {
     }
 
     fn step(&mut self, code: &[&TokenWithSpan], idx: usize) -> usize {
-        if self.dialect == SqlDialect::Mssql {
-            self.pop_finished_mssql_single_bodies(idx);
+        if self.dialect == SqlDialect::Mssql && self.in_routine {
+            let popped = self.mssql_ctrl.before_token(
+                code,
+                idx,
+                self.paren_subquery_stack.len(),
+                self.blocks.len(),
+                self.blocks.last() == Some(&ActiveBlock::Case),
+            );
+            self.routine_block_depth = self.routine_block_depth.saturating_sub(popped);
         }
         let tok = code[idx];
         match &tok.token {
@@ -624,18 +635,6 @@ impl ComplexityScorer {
             Token::Word(_) => self.handle_word(code, idx),
             _ => idx + 1,
         }
-    }
-
-    fn pop_finished_mssql_single_bodies(&mut self, idx: usize) {
-        let mut remaining = Vec::with_capacity(self.mssql_single_ends.len());
-        for end_idx in self.mssql_single_ends.drain(..) {
-            if idx >= end_idx {
-                self.routine_block_depth = self.routine_block_depth.saturating_sub(1);
-            } else {
-                remaining.push(end_idx);
-            }
-        }
-        self.mssql_single_ends = remaining;
     }
 
     fn handle_lparen(&mut self, code: &[&TokenWithSpan], idx: usize) {
@@ -682,7 +681,9 @@ impl ComplexityScorer {
         }
         match upper {
             "AND" => self.handle_and_keyword(code, idx),
-            "OR" if !is_non_condition_or(code, idx) => self.add_decision(self.depth()),
+            "OR" if !is_non_condition_or(code, idx, self.dialect) => {
+                self.add_decision(self.depth())
+            }
             "OR" => {}
             "JOIN" | "STRAIGHT_JOIN" | "UNION" | "INTERSECT" => self.add_decision(self.depth()),
             "EXCEPT" if !is_wildcard_except(code, idx) => self.add_decision(self.depth()),
@@ -747,27 +748,40 @@ impl ComplexityScorer {
             "BEGIN" => self.handle_mssql_begin(code, idx),
             "END" => self.handle_mssql_end(code, idx),
             "IF" if !is_ddl_if_guard(code, idx) => {
-                self.enter_mssql_ctrl(code, idx);
+                self.enter_mssql_ctrl(idx, true);
                 idx + 1
             }
             "WHILE" => {
-                self.enter_mssql_ctrl(code, idx);
+                self.enter_mssql_ctrl(idx, false);
+                idx + 1
+            }
+            "ELSE" if self.blocks.last() != Some(&ActiveBlock::Case) => {
+                self.handle_mssql_else(code, idx);
                 idx + 1
             }
             _ => idx + 1,
         }
     }
 
-    fn enter_mssql_ctrl(&mut self, code: &[&TokenWithSpan], idx: usize) {
+    fn enter_mssql_ctrl(&mut self, idx: usize, is_if: bool) {
         self.add_decision(self.depth());
         self.routine_block_depth += 1;
-        match mssql::mssql_ctrl_body_target(code, idx) {
-            mssql::MssqlCtrlTarget::BlockBegin(begin_idx) => {
-                self.mssql_ctrl_begins.push(begin_idx);
-            }
-            mssql::MssqlCtrlTarget::SingleEnd(end_idx) => {
-                self.mssql_single_ends.push(end_idx);
-            }
+        self.mssql_ctrl.enter_condition(
+            idx,
+            self.paren_subquery_stack.len(),
+            self.blocks.len(),
+            is_if,
+        );
+    }
+
+    fn handle_mssql_else(&mut self, code: &[&TokenWithSpan], idx: usize) {
+        let is_else_if = code
+            .get(idx + 1)
+            .is_some_and(|t| is_unquoted_kw(t, "IF") && !is_ddl_if_guard(code, idx + 1));
+        if !is_else_if {
+            self.routine_block_depth += 1;
+            self.mssql_ctrl
+                .enter_else(self.paren_subquery_stack.len(), self.blocks.len());
         }
     }
 
@@ -788,9 +802,12 @@ impl ComplexityScorer {
         if mssql::is_mssql_non_block_begin(code, idx) {
             return idx + 1;
         }
-        if let Some(pos) = self.mssql_ctrl_begins.iter().position(|&b| b == idx) {
-            self.mssql_ctrl_begins.swap_remove(pos);
-            self.blocks.push(ActiveBlock::MssqlCtrlBegin);
+        if let Some(is_if) = self.mssql_ctrl.take_ctrl_block_begin(
+            idx,
+            self.paren_subquery_stack.len(),
+            self.blocks.len(),
+        ) {
+            self.blocks.push(ActiveBlock::MssqlCtrlBegin { is_if });
         } else {
             self.blocks.push(ActiveBlock::Begin {
                 has_exception: false,
@@ -809,15 +826,38 @@ impl ComplexityScorer {
             .is_some_and(|t| is_unquoted_kw(t, "CATCH"))
         {
             self.pop_routine_block(ActiveBlock::Catch);
+            self.unwind_mssql_child_frames(code, idx + 2, false);
             return idx + 2;
         }
-        if matches!(
-            self.blocks.pop(),
-            Some(ActiveBlock::MssqlCtrlBegin | ActiveBlock::Catch)
-        ) {
-            self.routine_block_depth = self.routine_block_depth.saturating_sub(1);
+        if let Some(popped) = self.blocks.pop() {
+            self.finish_mssql_popped_block(popped, code, idx + 1);
         }
         idx + 1
+    }
+
+    fn finish_mssql_popped_block(
+        &mut self,
+        popped: ActiveBlock,
+        code: &[&TokenWithSpan],
+        next_idx: usize,
+    ) {
+        if let ActiveBlock::MssqlCtrlBegin { is_if } = popped {
+            self.routine_block_depth = self.routine_block_depth.saturating_sub(1);
+            self.unwind_mssql_child_frames(code, next_idx, is_if);
+        } else if popped == ActiveBlock::Catch {
+            self.routine_block_depth = self.routine_block_depth.saturating_sub(1);
+        }
+    }
+
+    fn unwind_mssql_child_frames(&mut self, code: &[&TokenWithSpan], next_idx: usize, is_if: bool) {
+        let popped = self.mssql_ctrl.after_ctrl_block_end(
+            code,
+            next_idx,
+            self.paren_subquery_stack.len(),
+            self.blocks.len(),
+            is_if,
+        );
+        self.routine_block_depth = self.routine_block_depth.saturating_sub(popped);
     }
 
     fn pop_active_block(&mut self, target: ActiveBlock) {
@@ -1011,7 +1051,7 @@ fn is_non_loop_for_target(tok: &TokenWithSpan) -> bool {
     )
 }
 
-fn is_non_condition_or(code: &[&TokenWithSpan], idx: usize) -> bool {
+fn is_non_condition_or(code: &[&TokenWithSpan], idx: usize, dialect: SqlDialect) -> bool {
     if idx == 0 {
         return false;
     }
@@ -1020,7 +1060,8 @@ fn is_non_condition_or(code: &[&TokenWithSpan], idx: usize) -> bool {
         return false;
     };
     if is_unquoted_kw(prev, "CREATE")
-        && (is_unquoted_kw(next, "REPLACE") || is_unquoted_kw(next, "ALTER"))
+        && (is_unquoted_kw(next, "REPLACE")
+            || (dialect == SqlDialect::Mssql && is_unquoted_kw(next, "ALTER")))
     {
         return true;
     }

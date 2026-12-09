@@ -135,7 +135,7 @@ impl Sql {
             parse_all_statements(path, self.dialect, extracted);
         let flagged_lines = flagged::evaluate(&parsed_statements, &code_lines, self.dialect);
         let hazard_lines = hazards::collect_statement_hazards(&parsed_statements, self.dialect);
-        let source_set = source_set::classify(path, source);
+        let source_set = source_set::classify(path, source, self.dialect);
         let diagnostics = rejected_statements
             .iter()
             .map(|entry| FileDiagnostic {

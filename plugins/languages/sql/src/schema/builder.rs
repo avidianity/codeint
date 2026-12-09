@@ -213,7 +213,7 @@ fn extract_alter_operation(
             let (is_pk, unique_index) = extract_column_flags(&opts, &cnames, dialect);
             out.push(AlterOp::Column(ColumnAlterOp::AddColumn {
                 name: normalize_ident(&column_def.name, dialect),
-                ty: classify_data_type(&column_def.data_type),
+                ty: classify_data_type(&column_def.data_type, dialect),
                 is_pk,
                 unique_index,
             }));
@@ -243,7 +243,7 @@ fn extract_alter_operation(
             out.push(AlterOp::Column(ColumnAlterOp::ChangeColumn {
                 old: normalize_ident(old_name, dialect),
                 new: normalize_ident(new_name, dialect),
-                ty: classify_data_type(data_type),
+                ty: classify_data_type(data_type, dialect),
                 is_pk,
                 unique_index,
             }));
@@ -257,7 +257,7 @@ fn extract_alter_operation(
             let (is_pk, unique_index) = extract_column_flags(options, &[], dialect);
             out.push(AlterOp::Column(ColumnAlterOp::ModifyColumn {
                 name: normalize_ident(col_name, dialect),
-                ty: classify_data_type(data_type),
+                ty: classify_data_type(data_type, dialect),
                 is_pk,
                 unique_index,
             }));
@@ -267,7 +267,7 @@ fn extract_alter_operation(
             op: AlterColumnOperation::SetDataType { data_type, .. },
         } => out.push(AlterOp::Column(ColumnAlterOp::SetColumnType {
             name: normalize_ident(column_name, dialect),
-            ty: classify_data_type(data_type),
+            ty: classify_data_type(data_type, dialect),
         })),
         _ => extract_constraint_alter(operation, dialect, out),
     }
@@ -606,9 +606,10 @@ fn apply_table_alter_op(table: &mut TableSchema, op: &TableAlterOp) {
 
 fn apply_column_def(table: &mut TableSchema, column: &ColumnDef, dialect: SqlDialect) {
     let col_name = normalize_ident(&column.name, dialect);
-    table
-        .columns
-        .insert(col_name.clone(), classify_data_type(&column.data_type));
+    table.columns.insert(
+        col_name.clone(),
+        classify_data_type(&column.data_type, dialect),
+    );
     for opt_def in &column.options {
         apply_column_option(
             table,
@@ -804,48 +805,88 @@ fn extract_expr_column_ident(mut expr: &Expr, dialect: SqlDialect) -> Option<Str
     }
 }
 
-pub(crate) fn classify_data_type(data_type: &DataType) -> ColumnTypeClass {
+pub(crate) fn classify_data_type(data_type: &DataType, dialect: SqlDialect) -> ColumnTypeClass {
     match data_type {
         DataType::Nullable(inner)
         | DataType::LowCardinality(inner)
         | DataType::Collate(inner, _)
-        | DataType::Zerofill(inner) => classify_data_type(inner),
-        DataType::Character(_)
-        | DataType::Char(_)
-        | DataType::CharacterVarying(_)
-        | DataType::CharVarying(_)
-        | DataType::Varchar(_)
-        | DataType::Nvarchar(_)
-        | DataType::CharacterLargeObject(_)
-        | DataType::CharLargeObject(_)
-        | DataType::Clob(_)
-        | DataType::Text
-        | DataType::TinyText
-        | DataType::MediumText
-        | DataType::LongText
-        | DataType::String(_)
-        | DataType::FixedString(_) => ColumnTypeClass::Text,
-        DataType::Bool | DataType::Boolean | DataType::Bit(None) => ColumnTypeClass::Boolean,
-        DataType::Date
-        | DataType::Date32
-        | DataType::Time(_, _)
-        | DataType::Datetime(_)
-        | DataType::Datetime64(_, _)
-        | DataType::Timestamp(_, _)
-        | DataType::TimestampNtz(_)
-        | DataType::Interval { .. } => ColumnTypeClass::Temporal,
-        DataType::Binary(_)
-        | DataType::Varbinary(_)
-        | DataType::Blob(_)
-        | DataType::TinyBlob
-        | DataType::MediumBlob
-        | DataType::LongBlob
-        | DataType::Bytes(_)
-        | DataType::Bytea => ColumnTypeClass::Binary,
-        DataType::Custom(name, _) => classify_custom_type(name),
-        other if is_numeric_data_type(other) => ColumnTypeClass::Numeric,
-        _ => ColumnTypeClass::Other,
+        | DataType::Zerofill(inner) => classify_data_type(inner, dialect),
+        DataType::Custom(name, _) => classify_custom_type(name, dialect),
+        other => classify_primitive_data_type(other, dialect),
     }
+}
+
+fn classify_primitive_data_type(data_type: &DataType, dialect: SqlDialect) -> ColumnTypeClass {
+    if is_text_data_type(data_type) {
+        return ColumnTypeClass::Text;
+    }
+    if is_boolean_data_type(data_type, dialect) {
+        return ColumnTypeClass::Boolean;
+    }
+    if is_temporal_data_type(data_type) {
+        return ColumnTypeClass::Temporal;
+    }
+    if is_binary_data_type(data_type) {
+        return ColumnTypeClass::Binary;
+    }
+    if is_numeric_data_type(data_type) {
+        return ColumnTypeClass::Numeric;
+    }
+    ColumnTypeClass::Other
+}
+
+fn is_text_data_type(data_type: &DataType) -> bool {
+    matches!(
+        data_type,
+        DataType::Character(_)
+            | DataType::Char(_)
+            | DataType::CharacterVarying(_)
+            | DataType::CharVarying(_)
+            | DataType::Varchar(_)
+            | DataType::Nvarchar(_)
+            | DataType::CharacterLargeObject(_)
+            | DataType::CharLargeObject(_)
+            | DataType::Clob(_)
+            | DataType::Text
+            | DataType::TinyText
+            | DataType::MediumText
+            | DataType::LongText
+            | DataType::String(_)
+            | DataType::FixedString(_)
+    )
+}
+
+fn is_boolean_data_type(data_type: &DataType, dialect: SqlDialect) -> bool {
+    matches!(data_type, DataType::Bool | DataType::Boolean)
+        || (dialect == SqlDialect::Mssql && matches!(data_type, DataType::Bit(None)))
+}
+
+fn is_temporal_data_type(data_type: &DataType) -> bool {
+    matches!(
+        data_type,
+        DataType::Date
+            | DataType::Date32
+            | DataType::Time(_, _)
+            | DataType::Datetime(_)
+            | DataType::Datetime64(_, _)
+            | DataType::Timestamp(_, _)
+            | DataType::TimestampNtz(_)
+            | DataType::Interval { .. }
+    )
+}
+
+fn is_binary_data_type(data_type: &DataType) -> bool {
+    matches!(
+        data_type,
+        DataType::Binary(_)
+            | DataType::Varbinary(_)
+            | DataType::Blob(_)
+            | DataType::TinyBlob
+            | DataType::MediumBlob
+            | DataType::LongBlob
+            | DataType::Bytes(_)
+            | DataType::Bytea
+    )
 }
 
 fn is_numeric_data_type(data_type: &DataType) -> bool {
@@ -911,24 +952,36 @@ fn is_numeric_data_type(data_type: &DataType) -> bool {
     )
 }
 
-fn classify_custom_type(name: &ObjectName) -> ColumnTypeClass {
+fn classify_custom_type(name: &ObjectName, dialect: SqlDialect) -> ColumnTypeClass {
     let Some(last) = object_name_last_ident(name, SqlDialect::Generic) else {
         return ColumnTypeClass::Other;
     };
     match last.as_str() {
-        "citext" | "bpchar" | "varchar2" | "nvarchar" | "nvarchar2" | "nchar" | "ntext"
-        | "tinytext" | "mediumtext" | "longtext" | "text" | "string" | "varchar" | "char"
-        | "character" | "clob" | "sysname" => ColumnTypeClass::Text,
+        "citext" | "bpchar" | "varchar2" | "nvarchar2" | "nchar" | "ntext" | "tinytext"
+        | "mediumtext" | "longtext" | "text" | "string" | "varchar" | "char" | "character"
+        | "clob" => ColumnTypeClass::Text,
         "serial" | "bigserial" | "smallserial" | "serial2" | "serial4" | "serial8" | "money"
         | "smallmoney" | "number" | "int" | "integer" | "bigint" | "smallint" | "tinyint"
         | "mediumint" | "decimal" | "numeric" | "float" | "double" | "real" => {
             ColumnTypeClass::Numeric
         }
-        "bool" | "boolean" | "bit" => ColumnTypeClass::Boolean,
-        "date" | "time" | "timetz" | "timestamp" | "timestamptz" | "datetime" | "datetime2"
-        | "datetimeoffset" | "smalldatetime" | "interval" | "year" => ColumnTypeClass::Temporal,
-        "blob" | "bytea" | "binary" | "varbinary" | "tinyblob" | "mediumblob" | "longblob"
-        | "image" | "rowversion" => ColumnTypeClass::Binary,
+        "bool" | "boolean" => ColumnTypeClass::Boolean,
+        "date" | "time" | "timetz" | "timestamp" | "timestamptz" | "datetime" | "smalldatetime"
+        | "interval" | "year" => ColumnTypeClass::Temporal,
+        "blob" | "bytea" | "binary" | "varbinary" | "tinyblob" | "mediumblob" | "longblob" => {
+            ColumnTypeClass::Binary
+        }
+        other if dialect == SqlDialect::Mssql => classify_mssql_custom_type(other),
+        _ => ColumnTypeClass::Other,
+    }
+}
+
+fn classify_mssql_custom_type(name: &str) -> ColumnTypeClass {
+    match name {
+        "nvarchar" | "sysname" => ColumnTypeClass::Text,
+        "bit" => ColumnTypeClass::Boolean,
+        "datetime2" | "datetimeoffset" => ColumnTypeClass::Temporal,
+        "image" | "rowversion" => ColumnTypeClass::Binary,
         _ => ColumnTypeClass::Other,
     }
 }

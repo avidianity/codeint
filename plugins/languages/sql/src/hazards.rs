@@ -187,6 +187,7 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
                 MssqlCompoundPart::Condition(expr) => child.visit_expr(expr),
                 MssqlCompoundPart::Statement(inner) => child.visit_statement(inner),
                 MssqlCompoundPart::ReturnSelect(select) => child.visit_select(select),
+                MssqlCompoundPart::ReturnQuery(query) => child.visit_query(query),
             }
             child.finish();
         }
@@ -415,10 +416,15 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
         sibling_scope: &mut BTreeSet<String>,
     ) {
         let dialect = self.ctx.dialect;
-        self.visit_table_factor_with_siblings(&twj.relation, sibling_scope);
+        self.visit_table_factor_with_siblings(&twj.relation, sibling_scope, false);
         subqueries::collect_factor_bindings(&twj.relation, dialect, sibling_scope);
         for join in &twj.joins {
-            self.visit_table_factor_with_siblings(&join.relation, sibling_scope);
+            let apply_lateral = dialect == SqlDialect::Mssql
+                && matches!(
+                    join.join_operator,
+                    JoinOperator::CrossApply | JoinOperator::OuterApply
+                );
+            self.visit_table_factor_with_siblings(&join.relation, sibling_scope, apply_lateral);
             subqueries::collect_factor_bindings(&join.relation, dialect, sibling_scope);
             self.visit_join_operator(&join.join_operator);
         }
@@ -428,6 +434,7 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
         &mut self,
         factor: &TableFactor,
         sibling_scope: &mut BTreeSet<String>,
+        force_lateral: bool,
     ) {
         joins::record_table_factor_read(
             factor,
@@ -439,7 +446,7 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
             TableFactor::Derived {
                 lateral, subquery, ..
             } => {
-                if *lateral && !sibling_scope.is_empty() {
+                if (*lateral || force_lateral) && !sibling_scope.is_empty() {
                     self.outer_scopes.push(sibling_scope.clone());
                     self.visit_subquery(subquery, false, true);
                     self.outer_scopes.pop();

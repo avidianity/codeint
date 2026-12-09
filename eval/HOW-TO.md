@@ -49,9 +49,12 @@ cargo run --release --locked -p codeint-eval -- --language python --output-dir d
 - A repository's measured size bucket comes from its Production source lines, with the bands of [ADR 0035](../docs/adr/0035-stratified-100-repository-reference-panels.md).
   The `bucket` field of the manifest is the declared bucket; the report shows both.
 - Each corpus entry names a public repository, its URL, and an exact 40-digit commit SHA.
-  An entry may also set `dialect` to a Dialect accepted by that Language plugin (for example `"dialect": "mssql"` for `sql`); the runner writes a temporary `codeint.json` dialect mapping inside the ephemeral clone before measuring and passes that Dialect when lowering files, reporting SQL statement parse coverage under `## Statement parse coverage`.
+  An entry may also set `dialect` to a Dialect accepted by that Language plugin, such as `"mssql"` for `sql`.
+  The runner writes a temporary `codeint.json` dialect mapping inside the clone before measuring.
+  It passes that Dialect when lowering files and reports SQL statement parse coverage under `## Statement parse coverage`.
   Never commit third-party source code; the manifest holds only references.
-- [mssql.json](./mssql.json) pins a repeatable 5-repository public Microsoft SQL Server (T-SQL) verification slice (`"dialect": "mssql"` across Small, Medium, and Large buckets); run it into an external scratch folder with `cargo run --release --locked -p codeint-eval -- --manifest eval/mssql.json --output-dir /tmp/codeint-mssql-report`.
+- [mssql.json](./mssql.json) pins a 5-repository public Microsoft SQL Server (T-SQL) slice across Small, Medium, and Large buckets.
+  Run it with `cargo run --release --locked -p codeint-eval -- --manifest eval/mssql.json --output-dir /tmp/codeint-mssql-report`.
 
 ## Run it in CI
 

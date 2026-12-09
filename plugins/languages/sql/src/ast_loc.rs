@@ -1,8 +1,8 @@
 use sqlparser::ast::{
     CaseWhen, ConditionalStatementBlock, CreateFunctionBody, CreateProcedureBody, ExceptionWhen,
     Expr, Function, FunctionArg, FunctionArgExpr, FunctionArguments, Ident, IfStatement, InTarget,
-    ObjectName, ObjectNamePart, Query, Select, SelectItem, SelectItemQualifiedWildcardKind,
-    SetExpr, Statement, TableFactor, TableWithJoins,
+    ObjectName, ObjectNamePart, Query, ReturnStatementValue, Select, SelectItem,
+    SelectItemQualifiedWildcardKind, SetExpr, Statement, TableFactor, TableWithJoins,
 };
 use sqlparser::tokenizer::Location;
 
@@ -12,6 +12,7 @@ pub(crate) enum MssqlCompoundPart<'a> {
     Condition(&'a Expr),
     Statement(&'a Statement),
     ReturnSelect(&'a Select),
+    ReturnQuery(&'a Query),
 }
 
 pub(crate) fn collect_mssql_compound_parts(stmt: &Statement) -> Vec<MssqlCompoundPart<'_>> {
@@ -24,6 +25,11 @@ pub(crate) fn collect_mssql_compound_parts(stmt: &Statement) -> Vec<MssqlCompoun
             exception,
             ..
         } => push_transaction_parts(statements, exception.as_deref(), &mut parts),
+        Statement::Return(ret) => {
+            if let Some(ReturnStatementValue::Expr(expr)) = &ret.value {
+                parts.push(MssqlCompoundPart::Condition(expr));
+            }
+        }
         _ => push_routine_compound_parts(stmt, &mut parts),
     }
     parts
@@ -37,11 +43,21 @@ fn push_routine_compound_parts<'a>(stmt: &'a Statement, out: &mut Vec<MssqlCompo
                 push_statements(cond.statements(), out);
             }
         }
-        Statement::CreateFunction(func) => {
-            if let Some(CreateFunctionBody::AsReturnSelect(select)) = &func.function_body {
+        Statement::CreateFunction(func) => match &func.function_body {
+            Some(CreateFunctionBody::AsReturnSelect(select)) => {
                 out.push(MssqlCompoundPart::ReturnSelect(select));
             }
-        }
+            Some(CreateFunctionBody::AsReturnExpr(expr)) => match peel_nested(expr) {
+                Expr::Subquery(query) => out.push(MssqlCompoundPart::ReturnQuery(query)),
+                _ => out.push(MssqlCompoundPart::Condition(expr)),
+            },
+            Some(
+                CreateFunctionBody::AsBeginEnd(block) | CreateFunctionBody::BeginAtomic(block),
+            ) => {
+                push_statements(&block.statements, out);
+            }
+            _ => {}
+        },
         _ => {}
     }
 }

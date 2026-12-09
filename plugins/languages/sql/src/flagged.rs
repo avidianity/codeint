@@ -187,6 +187,7 @@ impl StatementChecker<'_> {
                 MssqlCompoundPart::Condition(expr) => self.visit_expr(expr),
                 MssqlCompoundPart::Statement(inner) => self.visit_statement(inner),
                 MssqlCompoundPart::ReturnSelect(select) => self.visit_select(select),
+                MssqlCompoundPart::ReturnQuery(query) => self.visit_query(query),
             }
         }
     }

@@ -1173,3 +1173,77 @@ fn mssql_corpus_regressions_drop_if_exists_and_sqlcmd_shell_escape() {
         (3, 1, 3)
     );
 }
+
+#[test]
+fn mssql_function_bodies_grant_revoke_apply_and_variable_join_regressions() {
+    check_mssql_rule(
+        "select-star",
+        &[
+            (
+                "CREATE FUNCTION dbo.F1(@Id INT)\nRETURNS TABLE\nAS\nRETURN (\n    SELECT * FROM dbo.Orders WHERE Id = @Id\n)\n",
+                &[5],
+            ),
+            (
+                "CREATE FUNCTION dbo.F2(@Id INT)\nRETURNS INT\nAS\nBEGIN\n    IF @Id > 0\n    BEGIN\n        SELECT * FROM dbo.Orders WHERE Id = @Id;\n    END;\n    RETURN 1;\nEND\n",
+                &[7],
+            ),
+            (
+                "CREATE FUNCTION dbo.F3(@Id INT)\nRETURNS @t TABLE (Id INT)\nAS\nBEGIN\n    INSERT INTO @t\n    SELECT * FROM dbo.Orders WHERE Id = @Id;\n    RETURN;\nEND\n",
+                &[6],
+            ),
+        ],
+        &[],
+    );
+
+    check_mssql_rule(
+        "grant-or-revoke",
+        &[
+            (
+                "IF @Admin = 1\nBEGIN\n    GRANT SELECT ON dbo.Orders TO app_role;\n    GRANT UPDATE ON dbo.Items TO app_role;\n    REVOKE DELETE ON dbo.Orders FROM app_role;\n    REVOKE INSERT ON dbo.Items FROM app_role;\nEND\n",
+                &[3, 4, 5, 6],
+            ),
+            (
+                "CREATE PROCEDURE dbo.ManagePerms\nAS\nBEGIN\n    GRANT SELECT ON dbo.Orders TO app_role;\n    GRANT UPDATE ON dbo.Items TO app_role;\n    REVOKE DELETE ON dbo.Orders FROM app_role;\n    REVOKE INSERT ON dbo.Items FROM app_role;\nEND\n",
+                &[4, 5, 6, 7],
+            ),
+        ],
+        &[],
+    );
+
+    check_mssql_rule(
+        "subquery-refers-to-outer-table",
+        &[
+            (
+                "SELECT c.Id, latest.Id\nFROM dbo.Customers AS c\nCROSS APPLY (\n    SELECT TOP 1 o.Id\n    FROM dbo.Orders AS o\n    WHERE o.CustomerId = c.Id\n) AS latest\n",
+                &[4],
+            ),
+            (
+                "SELECT c.Id, latest.Id\nFROM dbo.Customers AS c\nOUTER APPLY (\n    SELECT TOP 1 o.Id\n    FROM dbo.Orders AS o\n    WHERE o.CustomerId = c.Id\n) AS latest\n",
+                &[4],
+            ),
+        ],
+        &[
+            "SELECT c.Id, latest.Id FROM dbo.Customers AS c CROSS APPLY (SELECT TOP 1 o.Id FROM dbo.Orders AS o WHERE o.Active = 1) AS latest\n",
+            "SELECT c.Id, latest.Id FROM dbo.Customers AS c OUTER APPLY (SELECT TOP 1 o.Id FROM dbo.Orders AS o WHERE o.Active = 1) AS latest\n",
+        ],
+    );
+
+    check_mssql_rule(
+        "tables-without-join-condition",
+        &[
+            (
+                "SELECT a.Id\nFROM dbo.A AS a, dbo.B AS b\nWHERE @flag = 1\n",
+                &[2],
+            ),
+            (
+                "SELECT a.Id\nFROM dbo.A AS a, dbo.B AS b\nWHERE @flag = @other\n",
+                &[2],
+            ),
+            (
+                "SELECT a.Id\nFROM dbo.A AS a, dbo.B AS b\nWHERE a.Id = @id\n",
+                &[2],
+            ),
+        ],
+        &["SELECT a.Id FROM dbo.A AS a, dbo.B AS b WHERE a.Id = b.AId AND @flag = 1\n"],
+    );
+}

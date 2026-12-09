@@ -33,7 +33,10 @@ Each pull request can pass tests and linters while quietly adding copied blocks,
 Over dozens of changes, that structural drag compounds until both humans and agents slow down.
 
 codeint measures **Software entropy** directly from the shape of your source code so you see it grow before it compounds, and reports **Hazards** next to Software entropy ([ADR 0016](./docs/adr/0016-hazards-next-to-software-entropy.md)).
-It ships with eight built-in Language plugins covering TypeScript/JavaScript (with built-in `react`, `vue2`, `vue3`, `svelte`, `nextjs`, `nuxt`, `sveltekit`, `angular`, and `nestjs` Framework profiles plus framework-blind `.vue` and `.svelte` `<script>` lowering), Rust, PHP, Dart, Python, Go, SQL (generic SQL plus PostgreSQL, MySQL/MariaDB, SQLite, DuckDB, and Microsoft SQL Server `mssql` Dialects), and Shell (`.sh`, `.bash`, `.zsh`), plus sandboxed WebAssembly Plugins for other languages and custom Metrics.
+It ships with eight built-in Language plugins: TypeScript/JavaScript, Rust, PHP, Dart, Python, Go, SQL, and Shell (`.sh`, `.bash`, `.zsh`).
+TypeScript/JavaScript includes `react`, `vue2`, `vue3`, `svelte`, `nextjs`, `nuxt`, `sveltekit`, `angular`, and `nestjs` Framework profiles plus `.vue`/`.svelte` lowering.
+SQL covers generic SQL plus `postgresql`, `mysql` (MariaDB), `sqlite`, `duckdb`, and Microsoft SQL Server (`mssql`) Dialects.
+Sandboxed WebAssembly Plugins extend codeint to other languages and custom Metrics.
 
 ## How it works
 

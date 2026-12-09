@@ -20,12 +20,13 @@ const MIGRATION_MARKER_PREFIXES: &[&str] = &[
 
 const TEST_FOLDER_NAMES: &[&str] = &["test", "tests", "fixtures", "testdata"];
 
-pub(crate) fn classify(path: &RepoPath, source: &str) -> SourceSet {
+pub(crate) fn classify(path: &RepoPath, source: &str, dialect: SqlDialect) -> SourceSet {
+    let mssql_generated = dialect == SqlDialect::Mssql
+        && (has_ssms_script_date_header(source) || has_ef_migrations_header(source));
     if has_dump_header(source)
         || has_generated_header(source)
-        || has_ssms_script_date_header(source)
         || has_migration_marker(source)
-        || has_ef_migrations_header(source)
+        || mssql_generated
         || is_generated_migration_folder(path)
     {
         return SourceSet::Generated;
@@ -49,14 +50,18 @@ fn has_dump_header(source: &str) -> bool {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum HeaderScanState {
     Normal,
-    Quoted(u8),
+    Quoted { close: u8, check_ef_object_id: bool },
     BlockComment(usize),
 }
 
 enum NormalChunkEnd {
     LineComment(usize),
     BlockComment(usize),
-    Quote { after_open: usize, close: u8 },
+    Quote {
+        open: usize,
+        after_open: usize,
+        close: u8,
+    },
     LineEnd,
 }
 
@@ -79,6 +84,7 @@ fn scan_normal_header_chunk(bytes: &[u8], mut pos: usize) -> NormalChunkEnd {
         }
         if let Some(close) = closing_quote_for(bytes[pos]) {
             return NormalChunkEnd::Quote {
+                open: pos,
                 after_open: pos + 1,
                 close,
             };
@@ -108,7 +114,7 @@ fn line_has_comment_script_date(line: &str, state: &mut HeaderScanState) -> bool
                 Ok(next_pos) => pos = next_pos,
                 Err(found) => return found,
             },
-            HeaderScanState::Quoted(close) => {
+            HeaderScanState::Quoted { close, .. } => {
                 pos = scan_header_quote_to_end(bytes, pos, close, state);
             }
             HeaderScanState::BlockComment(depth) => {
@@ -134,8 +140,13 @@ fn step_normal_script_date(
             *state = HeaderScanState::BlockComment(1);
             Ok(idx + 2)
         }
-        NormalChunkEnd::Quote { after_open, close } => {
-            *state = HeaderScanState::Quoted(close);
+        NormalChunkEnd::Quote {
+            after_open, close, ..
+        } => {
+            *state = HeaderScanState::Quoted {
+                close,
+                check_ef_object_id: false,
+            };
             Ok(after_open)
         }
         NormalChunkEnd::LineEnd => Err(false),
@@ -197,7 +208,10 @@ fn has_ef_migrations_header(source: &str) -> bool {
     let mut state = HeaderScanState::Normal;
     let mut saw_if_not_exists = false;
     for line in text.lines() {
-        let code = extract_non_comment_segment(line, &mut state);
+        let (code, found_object_id) = extract_non_comment_segment(line, &mut state);
+        if found_object_id {
+            return true;
+        }
         let trimmed = code.trim();
         if !trimmed.is_empty() && line_matches_ef_migrations_header(trimmed, &mut saw_if_not_exists)
         {
@@ -208,7 +222,7 @@ fn has_ef_migrations_header(source: &str) -> bool {
 }
 
 fn line_matches_ef_migrations_header(trimmed: &str, saw_if_not_exists: &mut bool) -> bool {
-    if line_has_ef_object_id_check(trimmed) || line_has_ef_create_table(trimmed) {
+    if line_has_ef_create_table(trimmed) {
         return true;
     }
     if contains_ascii_ignore_case(trimmed, "if not exists") {
@@ -229,23 +243,27 @@ fn resets_ef_if_not_exists_guard(trimmed: &str) -> bool {
         || trimmed.eq_ignore_ascii_case("begin")
 }
 
-fn line_has_ef_object_id_check(line: &str) -> bool {
-    contains_ascii_ignore_case(line, "__efmigrationshistory") && has_object_id_call(line)
-}
-
-fn has_object_id_call(line: &str) -> bool {
-    let lower = line.to_ascii_lowercase();
-    let mut offset = 0usize;
-    while let Some(pos) = lower[offset..].find("object_id") {
-        let start = offset + pos;
-        let boundary_ok = start == 0 || !is_ident_byte(lower.as_bytes()[start - 1]);
-        let after = start + "object_id".len();
-        if boundary_ok && lower[after..].trim_start().starts_with('(') {
-            return true;
-        }
-        offset = after;
+fn ends_with_object_id_call(prefix: &str) -> bool {
+    let mut rest = prefix.trim_end();
+    if let Some(before_n) = rest.strip_suffix(['n', 'N'])
+        && before_n
+            .as_bytes()
+            .last()
+            .is_none_or(|&b| !is_ident_byte(b))
+    {
+        rest = before_n.trim_end();
     }
-    false
+    let Some(before_paren) = rest.strip_suffix('(') else {
+        return false;
+    };
+    let bytes = before_paren.trim_end().as_bytes();
+    let kw_len = "object_id".len();
+    if bytes.len() < kw_len {
+        return false;
+    }
+    let start = bytes.len() - kw_len;
+    let boundary_ok = start == 0 || !is_ident_byte(bytes[start - 1]);
+    boundary_ok && bytes[start..].eq_ignore_ascii_case(b"object_id")
 }
 
 fn line_has_ef_create_table(line: &str) -> bool {
@@ -253,9 +271,10 @@ fn line_has_ef_create_table(line: &str) -> bool {
         && contains_ascii_ignore_case(line, "[__efmigrationshistory]")
 }
 
-fn extract_non_comment_segment(line: &str, state: &mut HeaderScanState) -> String {
+fn extract_non_comment_segment(line: &str, state: &mut HeaderScanState) -> (String, bool) {
     let bytes = line.as_bytes();
     let mut out = String::with_capacity(line.len());
+    let mut found_object_id = false;
     let mut pos = 0usize;
     while pos < bytes.len() {
         match *state {
@@ -265,10 +284,19 @@ fn extract_non_comment_segment(line: &str, state: &mut HeaderScanState) -> Strin
                 };
                 pos = next;
             }
-            HeaderScanState::Quoted(close) => {
-                let next = scan_header_quote_to_end(bytes, pos, close, state);
-                out.push_str(&line[pos..next]);
-                pos = next;
+            HeaderScanState::Quoted {
+                close,
+                check_ef_object_id,
+            } => {
+                pos = step_quoted_non_comment(
+                    line,
+                    pos,
+                    close,
+                    check_ef_object_id,
+                    state,
+                    &mut out,
+                    &mut found_object_id,
+                );
             }
             HeaderScanState::BlockComment(depth) => {
                 let (next_pos, next_state) = scan_block_comment_segment(bytes, pos, depth);
@@ -277,7 +305,36 @@ fn extract_non_comment_segment(line: &str, state: &mut HeaderScanState) -> Strin
             }
         }
     }
-    out
+    (out, found_object_id)
+}
+
+fn step_quoted_non_comment(
+    line: &str,
+    pos: usize,
+    close: u8,
+    check_ef_object_id: bool,
+    state: &mut HeaderScanState,
+    out: &mut String,
+    found_object_id: &mut bool,
+) -> usize {
+    let next = scan_header_quote_to_end(line.as_bytes(), pos, close, state);
+    if check_ef_object_id {
+        let content_end = if *state == HeaderScanState::Normal {
+            next.saturating_sub(1)
+        } else {
+            next
+        };
+        if contains_ascii_ignore_case(&line[pos..content_end], "__efmigrationshistory") {
+            *found_object_id = true;
+        }
+    } else if close == b']'
+        && *state == HeaderScanState::Normal
+        && !line[pos..next].bytes().any(|b| b.is_ascii_whitespace())
+    {
+        out.push('[');
+        out.push_str(&line[pos..next]);
+    }
+    next
 }
 
 fn step_normal_non_comment(
@@ -296,9 +353,20 @@ fn step_normal_non_comment(
             *state = HeaderScanState::BlockComment(1);
             Some(idx + 2)
         }
-        NormalChunkEnd::Quote { after_open, close } => {
-            out.push_str(&line[pos..after_open]);
-            *state = HeaderScanState::Quoted(close);
+        NormalChunkEnd::Quote {
+            open,
+            after_open,
+            close,
+        } => {
+            out.push_str(&line[pos..open]);
+            let check_ef_object_id = close == b'\'' && ends_with_object_id_call(out);
+            if close != b']' {
+                out.push(' ');
+            }
+            *state = HeaderScanState::Quoted {
+                close,
+                check_ef_object_id,
+            };
             Some(after_open)
         }
         NormalChunkEnd::LineEnd => {

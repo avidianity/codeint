@@ -28,9 +28,285 @@ enum CtrlPhase {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum MssqlCtrlTarget {
-    BlockBegin(usize),
-    SingleEnd(usize),
+enum MssqlFramePhase {
+    InCondition { start: usize },
+    AfterElse,
+    SingleStmt { expect: StmtClauseExpect },
+    ChildStmt,
+}
+
+#[derive(Clone, Copy)]
+struct MssqlCtrlFrame {
+    phase: MssqlFramePhase,
+    base_paren: usize,
+    base_blocks: usize,
+    is_if: bool,
+}
+
+pub(super) struct MssqlCtrlTracker {
+    frames: Vec<MssqlCtrlFrame>,
+    pending_block_else: bool,
+}
+
+impl MssqlCtrlTracker {
+    pub(super) fn new() -> Self {
+        Self {
+            frames: Vec::new(),
+            pending_block_else: false,
+        }
+    }
+
+    pub(super) fn enter_condition(
+        &mut self,
+        start: usize,
+        paren: usize,
+        blocks: usize,
+        is_if: bool,
+    ) {
+        self.frames.push(MssqlCtrlFrame {
+            phase: MssqlFramePhase::InCondition { start },
+            base_paren: paren,
+            base_blocks: blocks,
+            is_if,
+        });
+    }
+
+    pub(super) fn enter_else(&mut self, paren: usize, blocks: usize) {
+        self.frames.push(MssqlCtrlFrame {
+            phase: MssqlFramePhase::AfterElse,
+            base_paren: paren,
+            base_blocks: blocks,
+            is_if: false,
+        });
+    }
+
+    pub(super) fn take_ctrl_block_begin(
+        &mut self,
+        idx: usize,
+        paren: usize,
+        blocks: usize,
+    ) -> Option<bool> {
+        let top = self.frames.last()?;
+        if top.base_paren != paren || top.base_blocks != blocks {
+            return None;
+        }
+        let matches_body = match top.phase {
+            MssqlFramePhase::InCondition { start } => idx > start + 1,
+            MssqlFramePhase::AfterElse => true,
+            MssqlFramePhase::SingleStmt { .. } | MssqlFramePhase::ChildStmt => false,
+        };
+        matches_body
+            .then(|| self.frames.pop().map(|f| f.is_if))
+            .flatten()
+    }
+
+    pub(super) fn before_token(
+        &mut self,
+        code: &[&TokenWithSpan],
+        idx: usize,
+        paren: usize,
+        blocks: usize,
+        in_case: bool,
+    ) -> u32 {
+        if self.consume_pending_block_else(code[idx], in_case) {
+            return 0;
+        }
+        if !self.top_matches_depth(paren, blocks) {
+            return 0;
+        }
+        if let Some(popped) = self.pop_boundary_token(code, idx, paren, blocks, in_case) {
+            return popped;
+        }
+        self.advance_top_frame(code, idx, paren, blocks)
+    }
+
+    fn consume_pending_block_else(&mut self, tok: &TokenWithSpan, in_case: bool) -> bool {
+        if !in_case && is_unquoted_kw(tok, "ELSE") && self.pending_block_else {
+            self.pending_block_else = false;
+            return true;
+        }
+        false
+    }
+
+    fn top_matches_depth(&self, paren: usize, blocks: usize) -> bool {
+        self.frames
+            .last()
+            .is_some_and(|top| top.base_paren == paren && top.base_blocks == blocks)
+    }
+
+    fn pop_boundary_token(
+        &mut self,
+        code: &[&TokenWithSpan],
+        idx: usize,
+        paren: usize,
+        blocks: usize,
+        in_case: bool,
+    ) -> Option<u32> {
+        if code[idx].token == Token::SemiColon {
+            return Some(self.pop_on_semicolon(code, idx, paren, blocks));
+        }
+        if in_case {
+            return None;
+        }
+        if is_unquoted_kw(code[idx], "END") {
+            return Some(self.pop_all_at(paren, blocks));
+        }
+        if is_unquoted_kw(code[idx], "ELSE") {
+            return Some(self.pop_for_else(paren, blocks));
+        }
+        None
+    }
+
+    pub(super) fn after_ctrl_block_end(
+        &mut self,
+        code: &[&TokenWithSpan],
+        next_idx: usize,
+        paren: usize,
+        blocks: usize,
+        is_if: bool,
+    ) -> u32 {
+        if next_non_semi_is_else(code, next_idx) {
+            if is_if {
+                self.pending_block_else = true;
+            }
+            return 0;
+        }
+        self.pop_child_frames(paren, blocks)
+    }
+
+    fn pop_on_semicolon(
+        &mut self,
+        code: &[&TokenWithSpan],
+        idx: usize,
+        paren: usize,
+        blocks: usize,
+    ) -> u32 {
+        let has_else = next_non_semi_is_else(code, idx + 1);
+        if self
+            .frames
+            .last()
+            .is_some_and(|f| f.phase == MssqlFramePhase::ChildStmt)
+        {
+            return if has_else {
+                0
+            } else {
+                self.pop_child_frames(paren, blocks)
+            };
+        }
+        let Some(popped) = self.frames.pop() else {
+            return 0;
+        };
+        if has_else {
+            if popped.is_if {
+                self.pending_block_else = true;
+            }
+            return 1;
+        }
+        1 + self.pop_child_frames(paren, blocks)
+    }
+
+    fn pop_all_at(&mut self, paren: usize, blocks: usize) -> u32 {
+        let mut popped = 0u32;
+        while let Some(top) = self.frames.last() {
+            if top.base_paren != paren || top.base_blocks != blocks {
+                break;
+            }
+            self.frames.pop();
+            popped += 1;
+        }
+        popped
+    }
+
+    fn pop_for_else(&mut self, paren: usize, blocks: usize) -> u32 {
+        let mut popped = 0u32;
+        while let Some(top) = self.frames.last() {
+            if top.base_paren != paren || top.base_blocks != blocks {
+                break;
+            }
+            let was_if = top.is_if;
+            self.frames.pop();
+            popped += 1;
+            if was_if {
+                break;
+            }
+        }
+        popped
+    }
+
+    fn pop_child_frames(&mut self, paren: usize, blocks: usize) -> u32 {
+        let mut popped = 0u32;
+        while let Some(top) = self.frames.last() {
+            if top.base_paren != paren
+                || top.base_blocks != blocks
+                || top.phase != MssqlFramePhase::ChildStmt
+            {
+                break;
+            }
+            self.frames.pop();
+            popped += 1;
+        }
+        popped
+    }
+
+    fn advance_top_frame(
+        &mut self,
+        code: &[&TokenWithSpan],
+        idx: usize,
+        paren: usize,
+        blocks: usize,
+    ) -> u32 {
+        let Some(top) = self.frames.last_mut() else {
+            return 0;
+        };
+        match &mut top.phase {
+            MssqlFramePhase::SingleStmt { expect } => {
+                if advance_stmt_expect(code, idx, expect)
+                    || !should_split_before(code, idx, *expect)
+                {
+                    return 0;
+                }
+                self.frames.pop();
+                1 + self.pop_child_frames(paren, blocks)
+            }
+            MssqlFramePhase::InCondition { start } => {
+                if idx > *start + 1 && is_mssql_body_start(code, idx) {
+                    transition_body_start(code, idx, &mut top.phase);
+                }
+                0
+            }
+            MssqlFramePhase::AfterElse => {
+                transition_body_start(code, idx, &mut top.phase);
+                0
+            }
+            MssqlFramePhase::ChildStmt => 0,
+        }
+    }
+}
+
+fn transition_body_start(code: &[&TokenWithSpan], idx: usize, phase: &mut MssqlFramePhase) {
+    if is_ctrl_block_begin(code, idx) {
+        return;
+    }
+    *phase = if is_compound_child_start(code, idx) {
+        MssqlFramePhase::ChildStmt
+    } else {
+        MssqlFramePhase::SingleStmt {
+            expect: initial_stmt_expect(code, idx),
+        }
+    };
+}
+
+fn is_ctrl_block_begin(code: &[&TokenWithSpan], idx: usize) -> bool {
+    is_unquoted_kw(code[idx], "BEGIN")
+        && !is_mssql_non_block_begin(code, idx)
+        && !is_next_kw(code, idx, "TRY")
+        && !is_next_kw(code, idx, "CATCH")
+}
+
+fn is_compound_child_start(code: &[&TokenWithSpan], idx: usize) -> bool {
+    (is_unquoted_kw(code[idx], "IF") && !is_ddl_if_guard(code, idx))
+        || is_unquoted_kw(code[idx], "WHILE")
+        || (is_unquoted_kw(code[idx], "BEGIN") && is_next_kw(code, idx, "TRY"))
 }
 
 struct MssqlSplitState {
@@ -319,7 +595,7 @@ fn step_in_condition(
         state.blocks.push(MssqlBlock::Case);
         return ci + 1;
     }
-    if ci > cond_start && is_mssql_body_start(code, ci) {
+    if ci > cond_start + 1 && is_mssql_body_start(code, ci) {
         return enter_stmt_head(code, ci, state);
     }
     ci + 1
@@ -478,7 +754,7 @@ fn is_alter_drop_target(code: &[&TokenWithSpan], ci: usize) -> bool {
     };
     matches!(
         next.to_ascii_uppercase().as_str(),
-        "COLUMN" | "CONSTRAINT" | "MEMBER" | "DEFAULT"
+        "COLUMN" | "CONSTRAINT" | "MEMBER" | "DEFAULT" | "PERIOD"
     )
 }
 
@@ -491,11 +767,12 @@ fn next_is_variable(code: &[&TokenWithSpan], ci: usize) -> bool {
 
 fn is_mssql_stmt_starter(code: &[&TokenWithSpan], ci: usize, upper: &str) -> bool {
     match upper {
-        "SELECT" | "INSERT" | "UPDATE" | "DELETE" | "MERGE" | "CREATE" | "ALTER" | "DROP"
-        | "TRUNCATE" | "GRANT" | "REVOKE" | "DENY" | "SET" | "DECLARE" | "USE" | "PRINT"
-        | "EXEC" | "EXECUTE" | "WHILE" | "BEGIN" | "COMMIT" | "ROLLBACK" | "RETURN" | "THROW"
+        "SELECT" | "INSERT" | "DELETE" | "MERGE" | "CREATE" | "ALTER" | "DROP" | "TRUNCATE"
+        | "GRANT" | "REVOKE" | "DENY" | "SET" | "DECLARE" | "USE" | "PRINT" | "EXEC"
+        | "EXECUTE" | "WHILE" | "BEGIN" | "COMMIT" | "ROLLBACK" | "RETURN" | "THROW"
         | "RAISERROR" | "WAITFOR" | "BREAK" | "CONTINUE" | "GOTO" | "OPEN" | "CLOSE"
         | "DEALLOCATE" | "FETCH" | "DBCC" | "BACKUP" | "RESTORE" | "CHECKPOINT" => true,
+        "UPDATE" => !code.get(ci + 1).is_some_and(|t| t.token == Token::LParen),
         "IF" => !is_ddl_if_guard(code, ci),
         "WITH" => is_cte_with_start(code, ci),
         "SAVE" => is_next_kw(code, ci, "TRAN") || is_next_kw(code, ci, "TRANSACTION"),
@@ -663,85 +940,6 @@ pub(super) fn is_mssql_top_level_procedural_start(code: &[&TokenWithSpan]) -> bo
         return true;
     }
     is_unquoted_kw(first, "BEGIN") && !is_mssql_non_block_begin(code, 0)
-}
-
-pub(super) fn mssql_ctrl_body_target(code: &[&TokenWithSpan], idx: usize) -> MssqlCtrlTarget {
-    let Some(body_start) = find_ctrl_body_start(code, idx) else {
-        return MssqlCtrlTarget::SingleEnd(code.len());
-    };
-    if is_unquoted_kw(code[body_start], "BEGIN")
-        && !is_mssql_non_block_begin(code, body_start)
-        && !is_next_kw(code, body_start, "TRY")
-        && !is_next_kw(code, body_start, "CATCH")
-    {
-        return MssqlCtrlTarget::BlockBegin(body_start);
-    }
-    MssqlCtrlTarget::SingleEnd(find_single_body_end(code, body_start))
-}
-
-fn find_ctrl_body_start(code: &[&TokenWithSpan], ctrl_idx: usize) -> Option<usize> {
-    let mut paren_depth = 0usize;
-    let mut case_depth = 0usize;
-    for ci in (ctrl_idx + 1)..code.len() {
-        match code[ci].token {
-            Token::LParen => paren_depth += 1,
-            Token::RParen => paren_depth = paren_depth.saturating_sub(1),
-            Token::SemiColon if paren_depth == 0 && case_depth == 0 => return None,
-            _ if paren_depth == 0 => {
-                if let Some(found) = check_ctrl_body_token(code, ctrl_idx, ci, &mut case_depth) {
-                    return found;
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
-fn check_ctrl_body_token(
-    code: &[&TokenWithSpan],
-    ctrl_idx: usize,
-    ci: usize,
-    case_depth: &mut usize,
-) -> Option<Option<usize>> {
-    if is_unquoted_kw(code[ci], "CASE") {
-        *case_depth += 1;
-        return None;
-    }
-    if is_unquoted_kw(code[ci], "END") {
-        if *case_depth == 0 {
-            return Some(None);
-        }
-        *case_depth -= 1;
-        return None;
-    }
-    if *case_depth == 0 && ci > ctrl_idx + 1 && is_mssql_body_start(code, ci) {
-        return Some(Some(ci));
-    }
-    None
-}
-
-fn find_single_body_end(code: &[&TokenWithSpan], body_start: usize) -> usize {
-    let mut state = MssqlSplitState::new();
-    state.stmt_start = body_start;
-    let mut ranges = Vec::new();
-    let mut ci = body_start;
-
-    while ci < code.len() {
-        if state.paren_depth == 0 && state.blocks.is_empty() && ci > body_start {
-            if is_unquoted_kw(code[ci], "END") {
-                return ci;
-            }
-            if is_unquoted_kw(code[ci], "ELSE") && state.pending_else == 0 {
-                return ci;
-            }
-        }
-        ci = step_mssql_split(code, ci, &mut state, &mut ranges);
-        if let Some(&(_, end)) = ranges.first() {
-            return end;
-        }
-    }
-    code.len()
 }
 
 fn is_next_kw(code: &[&TokenWithSpan], ci: usize, expected: &str) -> bool {

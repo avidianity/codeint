@@ -8,7 +8,7 @@ use sqlparser::keywords::Keyword;
 
 use crate::SqlDialect;
 use crate::ast_loc::{
-    object_name_start_loc, push_expr_children_rev, table_factor_start_loc,
+    is_mssql_variable, object_name_start_loc, push_expr_children_rev, table_factor_start_loc,
     table_with_joins_start_loc,
 };
 
@@ -180,7 +180,8 @@ fn collect_column_qualifiers(
     while let Some(expr) = stack.pop() {
         let unwrapped = peel_nested(expr);
         match unwrapped {
-            Expr::Identifier(_) => found = true,
+            Expr::Identifier(ident) if !is_mssql_variable(ident, dialect) => found = true,
+            Expr::Identifier(_) => {}
             Expr::CompoundIdentifier(idents) if idents.len() >= 2 => {
                 quals.insert(normalize_ident(&idents[0], dialect));
                 found = true;

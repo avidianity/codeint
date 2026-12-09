@@ -1239,7 +1239,7 @@ END
         ("dbo.Orders", 1, 1),
         ("IX_Orders_Status", 2, 2),
         ("dbo.IdList", 3, 3),
-        ("dbo.Orders", 4, 4),
+        ("", 4, 4),
         ("dbo.ActiveOrders", 6, 7),
         ("dbo.GetOrders", 9, 12),
         ("dbo.SyncUsers", 14, 18),
@@ -1385,6 +1385,14 @@ END
         ],
         3,
     );
+}
+
+fn flagged_pairs(out: &SqlLowerOutput) -> Vec<(u32, &str)> {
+    out.file_model
+        .flagged_lines
+        .iter()
+        .map(|f| (f.line, f.rule.as_str()))
+        .collect()
 }
 
 #[test]
@@ -1545,17 +1553,328 @@ BEGIN
 END
 ";
     let flagged_out = lower_dialect(SqlDialect::Mssql, "mssql/verbose.sql", flagged_src);
-    let pairs: Vec<(u32, &str)> = flagged_out
-        .file_model
-        .flagged_lines
-        .iter()
-        .map(|f| (f.line, f.rule.as_str()))
-        .collect();
     assert_eq!(
-        pairs,
+        flagged_pairs(&flagged_out),
         [
             (6, "or-chain-collapses-to-in"),
             (12, "having-without-aggregate"),
         ]
     );
+}
+
+#[test]
+fn mssql_source_set_classifiers_are_dialect_gated_and_ignore_string_literals() {
+    let non_mssql_dialects = [
+        SqlDialect::Postgresql,
+        SqlDialect::Mysql,
+        SqlDialect::Sqlite,
+        SqlDialect::Duckdb,
+        SqlDialect::Generic,
+    ];
+    let common_samples = [
+        "-- Migration Script Date: 2026-01-15\nSELECT 1;\n",
+        "SELECT 'CREATE TABLE [__EFMigrationsHistory]';\n",
+        "IF OBJECT_ID(N'[__EFMigrationsHistory]') IS NULL\nCREATE TABLE [__EFMigrationsHistory] ([MigrationId] nvarchar(150));\n",
+    ];
+    for dialect in non_mssql_dialects {
+        for sample in common_samples {
+            assert_eq!(
+                lower_dialect(dialect, "db/handwritten.sql", sample)
+                    .file_model
+                    .source_set,
+                SourceSet::Production,
+                "expected Production for {dialect:?} on:\n{sample}"
+            );
+        }
+    }
+
+    let dialect_specific_non_mssql = [
+        (
+            SqlDialect::Postgresql,
+            "SELECT $$-- Script Date: 2026-01-15$$;\n",
+        ),
+        (
+            SqlDialect::Mysql,
+            "SELECT 'it\\'s -- Script Date: 2026-01-15';\n",
+        ),
+        (
+            SqlDialect::Mysql,
+            "/* /* */\nSELECT '-- Script Date: 2026-01-15';\n",
+        ),
+        (
+            SqlDialect::Sqlite,
+            "/* /* */\nSELECT '-- Script Date: 2026-01-15';\n",
+        ),
+    ];
+    for (dialect, sample) in dialect_specific_non_mssql {
+        assert_eq!(
+            lower_dialect(dialect, "db/dialect_literal.sql", sample)
+                .file_model
+                .source_set,
+            SourceSet::Production,
+            "expected Production for {dialect:?} on:\n{sample}"
+        );
+    }
+
+    let mssql_production_samples = [
+        "SELECT 'CREATE TABLE [__EFMigrationsHistory]'\n",
+        "SELECT 'IF OBJECT_ID(N''[__EFMigrationsHistory]'') IS NULL'\n",
+        "SELECT N'IF NOT EXISTS (SELECT * FROM [__EFMigrationsHistory])'\n",
+        "IF OBJECT_ID(N'[dbo].[Orders]') IS NULL SELECT N'[__EFMigrationsHistory]'\n",
+        "SELECT N'it''s -- Script Date: 2026-01-15'\n",
+        "SELECT [col]] /* Script Date: 2026-01-15 */] FROM [dbo].[Orders]\n",
+        "SELECT \"col\"\" -- Script Date: 2026-01-15\" FROM [dbo].[Orders]\n",
+    ];
+    for sample in mssql_production_samples {
+        assert_eq!(
+            lower_dialect(SqlDialect::Mssql, "mssql/literal.sql", sample)
+                .file_model
+                .source_set,
+            SourceSet::Production,
+            "expected Production for mssql on:\n{sample}"
+        );
+    }
+
+    let mssql_generated_samples = [
+        "/* outer /* inner */ Script Date: 2026-01-15 09:00:00 */\nSELECT 1\n",
+        "IF OBJECT_ID(N'[__EFMigrationsHistory]') IS NULL\n    PRINT N'missing'\n",
+    ];
+    for sample in mssql_generated_samples {
+        assert_eq!(
+            lower_dialect(SqlDialect::Mssql, "mssql/generated.sql", sample)
+                .file_model
+                .source_set,
+            SourceSet::Generated,
+            "expected Generated for mssql on:\n{sample}"
+        );
+    }
+}
+
+#[test]
+fn mssql_if_update_predicate_and_alter_drop_period_splitting() {
+    check_mssql_case(
+        "mssql/if_update.sql",
+        "IF UPDATE(Status)\n    SELECT Id FROM dbo.Orders WHERE Id = 1\n",
+        &[(None, 1, 2, 1, 1)],
+        1,
+    );
+    check_mssql_case(
+        "mssql/if_and_update.sql",
+        "IF @a = 1 AND UPDATE(Status)\n    SELECT Id FROM dbo.Orders WHERE Id = 1\n",
+        &[(None, 1, 2, 2, 3)],
+        1,
+    );
+    check_mssql_case(
+        "mssql/if_update_body.sql",
+        "IF @a = 1\n    UPDATE dbo.Orders SET Status = 1 WHERE Id = 1\n",
+        &[(None, 1, 2, 1, 1)],
+        1,
+    );
+    let period_out = lower_dialect(
+        SqlDialect::Mssql,
+        "mssql/drop_period.sql",
+        "ALTER TABLE dbo.Orders DROP PERIOD FOR SYSTEM_TIME\n",
+    );
+    assert_eq!(fn_summary(&period_out), [(None, 1, 1, 0, 0)]);
+}
+
+#[test]
+fn mssql_else_block_nesting_else_if_and_linear_chained_if_scaling() {
+    let else_nested = "\
+CREATE PROCEDURE dbo.ElseNested @a INT, @b INT
+AS
+BEGIN
+    IF @a = 1
+    BEGIN
+        SELECT 1
+    END
+    ELSE
+    BEGIN
+        IF @b = 1
+        BEGIN
+            SELECT 1
+        END
+    END
+END
+";
+    let else_nested_out = lower_dialect(SqlDialect::Mssql, "mssql/else_nested.sql", else_nested);
+    assert_eq!(
+        fn_summary(&else_nested_out),
+        [(Some("dbo.ElseNested"), 1, 15, 2, 3)]
+    );
+
+    let else_if_chain = "\
+CREATE PROCEDURE dbo.ElseIfChain @a INT, @b INT, @c INT
+AS
+BEGIN
+    IF @a = 1
+    BEGIN
+        SELECT 1
+    END
+    ELSE IF @b = 1
+    BEGIN
+        SELECT 2
+    END
+    ELSE
+    BEGIN
+        SELECT 3
+    END
+END
+";
+    let else_if_chain_out =
+        lower_dialect(SqlDialect::Mssql, "mssql/else_if_chain.sql", else_if_chain);
+    assert_eq!(
+        fn_summary(&else_if_chain_out),
+        [(Some("dbo.ElseIfChain"), 1, 16, 2, 2)]
+    );
+
+    let else_if_with_nested = "\
+CREATE PROCEDURE dbo.ElseIfNested @a INT, @b INT, @c INT
+AS
+BEGIN
+    IF @a = 1
+    BEGIN
+        SELECT 1
+    END
+    ELSE IF @b = 1
+    BEGIN
+        SELECT 2
+    END
+    ELSE
+    BEGIN
+        IF @c = 1
+        BEGIN
+            SELECT 3
+        END
+    END
+END
+";
+    let else_if_nested_out = lower_dialect(
+        SqlDialect::Mssql,
+        "mssql/else_if_nested.sql",
+        else_if_with_nested,
+    );
+    assert_eq!(
+        fn_summary(&else_if_nested_out),
+        [(Some("dbo.ElseIfNested"), 1, 19, 3, 4)]
+    );
+
+    let chain_len = 5_000usize;
+    let mut big_if = String::from("CREATE PROCEDURE dbo.BigIf @a INT AS BEGIN\n");
+    for _ in 0..chain_len {
+        big_if.push_str("IF @a = 1 ");
+    }
+    big_if.push_str("SELECT 1\nEND\n");
+    let start = std::time::Instant::now();
+    let big_out = lower_dialect(SqlDialect::Mssql, "mssql/big_if.sql", &big_if);
+    let elapsed = start.elapsed();
+    assert!(
+        elapsed < std::time::Duration::from_secs(2),
+        "expected linear O(N) scoring for {chain_len} chained IFs, took {elapsed:?}"
+    );
+    assert_eq!(big_out.file_model.functions.len(), 1);
+    assert_eq!(
+        big_out.file_model.functions[0].decision_points,
+        chain_len as u32
+    );
+    assert_eq!(
+        big_out.file_model.functions[0].cognitive_complexity,
+        (chain_len * (chain_len + 1) / 2) as u32
+    );
+}
+
+#[test]
+fn mssql_alter_naming_only_applies_to_routines_and_create_or_alter_is_dialect_gated() {
+    let out = lower_dialect(
+        SqlDialect::Mssql,
+        "mssql/alter_naming.sql",
+        "\
+ALTER PROCEDURE dbo.Foo AS BEGIN SELECT 1 END
+GO
+ALTER FUNCTION dbo.Bar(@x INT) RETURNS INT AS BEGIN RETURN @x END
+GO
+ALTER TRIGGER dbo.Baz ON dbo.Orders AFTER INSERT AS BEGIN SELECT 1 END
+GO
+ALTER TABLE dbo.Orders ADD Notes NVARCHAR(50)
+GO
+ALTER INDEX IX_Orders ON dbo.Orders REBUILD
+",
+    );
+    let names: Vec<Option<&str>> = out
+        .file_model
+        .functions
+        .iter()
+        .map(|f| f.name.as_deref())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            Some("dbo.Foo"),
+            Some("dbo.Bar"),
+            Some("dbo.Baz"),
+            None,
+            None,
+        ]
+    );
+
+    let generic_view = lower_dialect(
+        SqlDialect::Generic,
+        "generic/create_or_alter.sql",
+        "CREATE OR ALTER VIEW v AS SELECT 1;\n",
+    );
+    assert_eq!(generic_view.file_model.functions[0].decision_points, 1);
+
+    let mssql_view = lower_dialect(
+        SqlDialect::Mssql,
+        "mssql/create_or_alter.sql",
+        "CREATE OR ALTER VIEW v AS SELECT 1\n",
+    );
+    assert_eq!(mssql_view.file_model.functions[0].decision_points, 0);
+}
+
+#[test]
+fn mssql_create_function_bodies_report_flagged_lines() {
+    let cases = [
+        (
+            "mssql/tvf_flagged.sql",
+            "\
+CREATE FUNCTION dbo.F1(@Id INT)
+RETURNS TABLE
+AS
+RETURN (
+    SELECT [Id]
+    FROM [dbo].[Orders]
+    WHERE [Status] = N'a'
+       OR [Status] = N'b'
+       OR [Status] = N'c'
+)
+",
+            (7, "or-chain-collapses-to-in"),
+        ),
+        (
+            "mssql/scalar_flagged.sql",
+            "\
+CREATE FUNCTION dbo.F2(@Id INT)
+RETURNS INT
+AS
+BEGIN
+    IF @Id > 0
+    BEGIN
+        SELECT [Id]
+        FROM [dbo].[Orders]
+        WHERE [Status] = N'a'
+           OR [Status] = N'b'
+           OR [Status] = N'c';
+    END;
+    RETURN 1;
+END
+",
+            (9, "or-chain-collapses-to-in"),
+        ),
+    ];
+    for (path, sql, expected) in cases {
+        let out = lower_dialect(SqlDialect::Mssql, path, sql);
+        assert!(out.rejected_statements.is_empty(), "{path}");
+        assert_eq!(flagged_pairs(&out), [expected], "{path}");
+    }
 }

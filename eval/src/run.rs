@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -616,7 +617,7 @@ impl TemporaryDialectConfig {
     ) -> Result<TemporaryDialectConfig, EvaluationError> {
         for existing in EXISTING_CONFIG_PATHS {
             let candidate = checkout.join(existing);
-            if candidate.exists() {
+            if std::fs::symlink_metadata(&candidate).is_ok() {
                 return Err(EvaluationError::Command {
                     command: format!(
                         "write temporary dialect configuration for {language}:{dialect}"
@@ -641,7 +642,13 @@ impl TemporaryDialectConfig {
             }
         });
         let path = checkout.join("codeint.json");
-        std::fs::write(&path, payload.to_string()).map_err(io_error(&path))?;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .map_err(io_error(&path))?;
+        file.write_all(payload.to_string().as_bytes())
+            .map_err(io_error(&path))?;
         Ok(TemporaryDialectConfig { path })
     }
 }

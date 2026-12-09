@@ -712,3 +712,55 @@ END
     .collect();
     assert_eq!(actual, expected);
 }
+
+#[test]
+fn mssql_function_bodies_check_schema_rules_and_pg_sysname_is_not_text() {
+    let mssql_ddl =
+        "CREATE TABLE dbo.Orders (Id INT PRIMARY KEY, Status NVARCHAR(20), Label SYSNAME)\n";
+    let mssql_funcs = "\
+CREATE FUNCTION dbo.F1(@Id INT)
+RETURNS TABLE
+AS
+RETURN (
+    SELECT NoSuchCol FROM dbo.Orders WHERE Id = @Id
+)
+GO
+CREATE FUNCTION dbo.F2(@Id INT)
+RETURNS INT
+AS
+BEGIN
+    SELECT NoSuchCol FROM dbo.Orders WHERE Id = @Id;
+    RETURN 1;
+END
+GO
+CREATE FUNCTION dbo.F3(@Id INT)
+RETURNS @t TABLE (Id INT)
+AS
+BEGIN
+    INSERT INTO @t
+    SELECT NoSuchCol FROM dbo.Orders WHERE Id = @Id;
+    RETURN;
+END
+GO
+SELECT Id FROM dbo.Orders WHERE Id = 1 AND Label = 42
+";
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        mssql_ddl,
+        mssql_funcs,
+        &[
+            (5, "unknown-column"),
+            (12, "unknown-column"),
+            (21, "unknown-column"),
+            (25, "text-compared-to-number"),
+        ],
+    );
+
+    let pg_ddl = "CREATE TABLE pg_items (id INT PRIMARY KEY, label sysname);\n";
+    assert_hits_dialect(
+        SqlDialect::Postgresql,
+        pg_ddl,
+        "SELECT id FROM pg_items WHERE id = 1 AND label = 42;\n",
+        &[],
+    );
+}
