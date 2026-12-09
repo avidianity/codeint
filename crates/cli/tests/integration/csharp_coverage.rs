@@ -447,10 +447,23 @@ fn csharp_coverlet_cobertura_resolves_windows_posix_empty_and_multi_source_roots
         ],
     );
 
-    for report_path in [
-        "reports/win-root.xml",
-        "reports/win-empty-source.xml",
-        "reports/posix-root.xml",
+    for (report_path, expected_path, expected_name) in [
+        (
+            "reports/win-root.xml",
+            "src/Billing/BillingService.cs",
+            "Charge",
+        ),
+        (
+            "reports/win-empty-source.xml",
+            "src/Billing/BillingService.cs",
+            "Charge",
+        ),
+        (
+            "reports/posix-root.xml",
+            "src/Billing/BillingService.cs",
+            "Charge",
+        ),
+        ("reports/multi-source.xml", "Program.cs", "<top-level>"),
     ] {
         let report = run_codeint_json(repo.path(), &["check", "--coverage-report", report_path], 0);
         assert!(
@@ -461,25 +474,8 @@ fn csharp_coverlet_cobertura_resolves_windows_posix_empty_and_multi_source_roots
         assert_eq!(gap["measured_functions"], 4, "{report_path}: {gap}");
         let findings = gap["findings"].as_array().expect("findings");
         assert_eq!(findings.len(), 1, "{report_path}: {findings:?}");
-        assert_eq!(findings[0]["path"], "src/Billing/BillingService.cs");
-        assert_eq!(findings[0]["name"], "Charge");
+        assert_eq!(findings[0]["path"], expected_path);
+        assert_eq!(findings[0]["name"], expected_name);
         assert_eq!(findings[0]["untested_share"], 1.0);
     }
-
-    let multi = run_codeint_json(
-        repo.path(),
-        &["check", "--coverage-report", "reports/multi-source.xml"],
-        0,
-    );
-    assert!(
-        multi.get("coverage_unmatched_note").is_none(),
-        "unexpected unmatched paths for multi-source: {multi}"
-    );
-    let multi_gap = &multi["source_sets"]["production"]["test_gap"];
-    assert_eq!(multi_gap["measured_functions"], 4, "{multi_gap}");
-    let multi_findings = multi_gap["findings"].as_array().expect("multi findings");
-    assert_eq!(multi_findings.len(), 1, "{multi_findings:?}");
-    assert_eq!(multi_findings[0]["path"], "Program.cs");
-    assert_eq!(multi_findings[0]["name"], "<top-level>");
-    assert_eq!(multi_findings[0]["untested_share"], 1.0);
 }

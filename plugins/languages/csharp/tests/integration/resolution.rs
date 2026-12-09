@@ -325,39 +325,44 @@ fn analyze_manifests_omits_repo_root_from_workspace_packages_but_tracks_root_dep
     );
 }
 
+fn assert_runtime_imports(path: &str, source: &str, expected: &[&str]) -> codeint_model::FileModel {
+    let model = lower_cs(path, source);
+    let specifiers: Vec<&str> = model.runtime_import_specifiers().collect();
+    assert_eq!(specifiers, expected);
+    model
+}
+
 #[test]
 fn using_scanner_extracts_all_directive_forms_and_skips_disposal_statements() {
-    let source = concat!(
-        "global using System;\n",
-        "global using static Acme.Core.MathTools;\n",
-        "global using CoreAlias = global::Acme.Core.Models;\n",
-        "using Newtonsoft.Json.Linq;\n",
-        "using static global::Acme.App.Helpers.Formatters;\n",
-        "using Dict = System.Collections.Generic.Dictionary<string, int>;\n",
-        "using TuplePair = (int Left, int Right);\n",
-        "\n",
-        "using var topStream = OpenStream();\n",
-        "using StreamReader topReader = new StreamReader(\"a.txt\");\n",
-        "await using var asyncStream = OpenAsync();\n",
-        "await using MemoryStream asyncMem = new MemoryStream();\n",
-        "using (var scoped = OpenScope())\n",
-        "{\n",
-        "    var x = 1;\n",
-        "}\n",
-    );
+    let source = r#"global using System;
+global using static Acme.Core.MathTools;
+global using CoreAlias = global::Acme.Core.Models;
+using Newtonsoft.Json.Linq;
+using static global::Acme.App.Helpers.Formatters;
+using Dict = System.Collections.Generic.Dictionary<string, int>;
+using TuplePair = (int Left, int Right);
 
-    let model = lower_cs("src/App/Program.cs", source);
-    let specifiers: Vec<&str> = model.runtime_import_specifiers().collect();
-    assert_eq!(
-        specifiers,
-        vec![
+using var topStream = OpenStream();
+using StreamReader topReader = new StreamReader("a.txt");
+await using var asyncStream = OpenAsync();
+await using MemoryStream asyncMem = new MemoryStream();
+using (var scoped = OpenScope())
+{
+    var x = 1;
+}
+"#;
+
+    let model = assert_runtime_imports(
+        "src/App/Program.cs",
+        source,
+        &[
             "Acme.App.Helpers.Formatters",
             "Acme.Core.MathTools",
             "Acme.Core.Models",
             "Newtonsoft.Json.Linq",
             "System",
             "System.Collections.Generic.Dictionary",
-        ]
+        ],
     );
 
     assert!(
@@ -790,34 +795,72 @@ fn xml_entities_doctype_nested_sdk_props_override_and_worker_sdk_work_cleanly() 
 
 #[test]
 fn using_scanner_handles_nested_generic_aliases_verbatim_identifiers_and_block_namespaces() {
-    let source = concat!(
-        "namespace Acme.App\n",
-        "{\n",
-        "    using System;\n",
-        "    using Acme.@internal.Tools;\n",
-        "    using Nested = System.Collections.Generic.List<System.Collections.Generic.Dictionary<string, int>>;\n",
-        "    using NullableArr = Acme.Core.Models.Item[]?;\n",
-        "    using PrimAlias = int[];\n",
-        "    public class Runner\n",
-        "    {\n",
-        "        public void Run()\n",
-        "        {\n",
-        "            using var inner = Create();\n",
-        "            using StreamReader reader = CreateReader();\n",
-        "        }\n",
-        "    }\n",
-        "}\n",
-    );
+    let source = r#"namespace Acme.App
+{
+    using System;
+    using Acme.@internal.Tools;
+    using Nested = System.Collections.Generic.List<System.Collections.Generic.Dictionary<string, int>>;
+    using NullableArr = Acme.Core.Models.Item[]?;
+    using PrimAlias = int[];
+    public class Runner
+    {
+        public void Run()
+        {
+            using var inner = Create();
+            using StreamReader reader = CreateReader();
+        }
+    }
+}
+"#;
 
-    let model = lower_cs("src/App/Runner.cs", source);
-    let specifiers: Vec<&str> = model.runtime_import_specifiers().collect();
-    assert_eq!(
-        specifiers,
-        vec![
+    assert_runtime_imports(
+        "src/App/Runner.cs",
+        source,
+        &[
             "Acme.Core.Models.Item",
             "Acme.internal.Tools",
             "System",
             "System.Collections.Generic.List",
+        ],
+    );
+}
+
+#[test]
+fn resolve_imports_matches_direct_sub_packages_without_hiding_bare_vendors_or_deeper_transitives() {
+    let paths = repo_paths(&["src/App/App.csproj", "src/App/Program.cs"]);
+    let manifests = vec![manifest(
+        "src/App/App.csproj",
+        r#"<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Common" Version="5.12.0" />
+    <PackageReference Include="Polly.Core" Version="8.0.0" />
+    <PackageReference Include="Serilog.Sinks.Console" Version="6.0.0" />
+  </ItemGroup>
+</Project>"#,
+    )];
+
+    let requests = vec![
+        ImportRequest::new("src/App/Program.cs", "Microsoft.Extensions.Logging"),
+        ImportRequest::new("src/App/Program.cs", "Microsoft.CodeAnalysis"),
+        ImportRequest::new("src/App/Program.cs", "Microsoft"),
+        ImportRequest::new("src/App/Program.cs", "Serilog"),
+        ImportRequest::new("src/App/Program.cs", "Polly"),
+    ];
+
+    let resolved = CSharp
+        .resolve_imports(&paths, manifests, requests, &[])
+        .expect("resolve sub-package imports");
+
+    assert_eq!(
+        resolved,
+        vec![
+            Resolution::External("Microsoft.Extensions.Logging.Abstractions".to_owned()),
+            Resolution::External("Microsoft.CodeAnalysis.CSharp".to_owned()),
+            Resolution::External("Microsoft".to_owned()),
+            Resolution::External("Serilog".to_owned()),
+            Resolution::External("Polly.Core".to_owned()),
         ]
     );
 }

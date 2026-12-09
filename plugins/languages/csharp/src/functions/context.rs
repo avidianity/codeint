@@ -1,5 +1,12 @@
 use crate::lexer::{CSharpKind, CSharpToken};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DelimStep {
+    Nested,
+    TopLevel,
+    Exited,
+}
+
 pub(crate) struct TokenContext {
     pub(crate) matching_delim: Vec<Option<usize>>,
     pub(crate) switch_expr_arrows: Vec<bool>,
@@ -39,8 +46,8 @@ impl TokenContext {
             }
         }
 
-        let in_type_args = compute_type_arg_mask(tokens);
-        let ternary_mask = compute_ternary_mask(
+        let in_type_args = mark_generic_type_arg_tokens(tokens);
+        let ternary_mask = build_ternary_operator_mask(
             tokens,
             &switch_expr_arrows,
             &in_pattern,
@@ -105,6 +112,38 @@ impl TokenContext {
             .flatten()
             .filter(|&close| close > open && close < limit)
     }
+}
+
+fn step_delim(
+    depth: &mut usize,
+    text: &str,
+    enters: fn(&str) -> bool,
+    exits: fn(&str) -> bool,
+) -> DelimStep {
+    if enters(text) {
+        *depth += 1;
+        DelimStep::Nested
+    } else if exits(text) {
+        match depth.checked_sub(1) {
+            Some(next) => {
+                *depth = next;
+                DelimStep::Nested
+            }
+            None => DelimStep::Exited,
+        }
+    } else if *depth > 0 {
+        DelimStep::Nested
+    } else {
+        DelimStep::TopLevel
+    }
+}
+
+pub(crate) fn step_delim_forward(depth: &mut usize, text: &str) -> DelimStep {
+    step_delim(depth, text, is_open_delim, is_close_delim)
+}
+
+fn step_delim_backward(depth: &mut usize, text: &str) -> DelimStep {
+    step_delim(depth, text, is_close_delim, is_open_delim)
 }
 
 pub(crate) fn angle_close_count(text: &str) -> usize {
@@ -199,33 +238,63 @@ fn mark_case_pattern(
 ) -> Option<usize> {
     let mut depth = 0usize;
     let mut saw_when = false;
-    let mut idx = start;
-    while idx < tokens.len() {
-        let text = tokens[idx].text.as_str();
-        if is_open_delim(text) {
-            depth += 1;
-        } else if is_close_delim(text) {
-            if depth == 0 {
-                return None;
-            }
-            depth -= 1;
-        } else if depth == 0 {
-            if text == ":" {
-                return Some(idx);
-            }
-            if text == ";" {
-                return None;
-            }
-            if tokens[idx].kind == CSharpKind::Ident && text == "when" {
-                saw_when = true;
-            }
+    for (idx, tok) in tokens.iter().enumerate().skip(start) {
+        match step_delim_forward(&mut depth, tok.text.as_str()) {
+            DelimStep::Exited => return None,
+            DelimStep::TopLevel => match tok.text.as_str() {
+                ":" => return Some(idx),
+                ";" => return None,
+                "when" if tok.kind == CSharpKind::Ident => saw_when = true,
+                _ => {}
+            },
+            DelimStep::Nested => {}
         }
         if !saw_when {
             in_pattern[idx] = true;
         }
-        idx += 1;
     }
     None
+}
+
+struct SwitchArmState {
+    arm_start: usize,
+    arm_when: Option<usize>,
+    seen_arrow: bool,
+}
+
+impl SwitchArmState {
+    fn new(arm_start: usize) -> Self {
+        Self {
+            arm_start,
+            arm_when: None,
+            seen_arrow: false,
+        }
+    }
+
+    fn record_arrow(
+        &mut self,
+        tokens: &[CSharpToken],
+        idx: usize,
+        switch_expr_arrows: &mut [bool],
+        switch_expr_arm_weight: &mut [u32],
+        in_pattern: &mut [bool],
+    ) {
+        switch_expr_arrows[idx] = true;
+        let pattern_end = self.arm_when.unwrap_or(idx);
+        in_pattern[self.arm_start..pattern_end].fill(true);
+        let is_discard = self.arm_when.is_none()
+            && pattern_end == self.arm_start + 1
+            && tokens[self.arm_start].kind == CSharpKind::Ident
+            && tokens[self.arm_start].text == "_";
+        switch_expr_arm_weight[idx] = u32::from(!is_discard);
+        self.seen_arrow = true;
+    }
+
+    fn reset(&mut self, next_start: usize) {
+        self.seen_arrow = false;
+        self.arm_start = next_start;
+        self.arm_when = None;
+    }
 }
 
 fn scan_switch_expression(
@@ -237,40 +306,33 @@ fn scan_switch_expression(
     in_pattern: &mut [bool],
 ) {
     let mut depth = 0usize;
-    let mut arm_start = open_brace + 1;
-    let mut arm_when: Option<usize> = None;
-    let mut seen_arrow = false;
-
-    for idx in (open_brace + 1)..close_brace {
-        let tok = &tokens[idx];
-        let text = tok.text.as_str();
-        if is_open_delim(text) {
-            depth += 1;
+    let mut arm = SwitchArmState::new(open_brace + 1);
+    for (idx, tok) in tokens
+        .iter()
+        .enumerate()
+        .take(close_brace)
+        .skip(open_brace + 1)
+    {
+        if step_delim_forward(&mut depth, tok.text.as_str()) != DelimStep::TopLevel {
             continue;
         }
-        if is_close_delim(text) {
-            depth = depth.saturating_sub(1);
-            continue;
-        }
-        if depth > 0 {
-            continue;
-        }
-        if tok.kind == CSharpKind::Ident && text == "when" && !seen_arrow && arm_when.is_none() {
-            arm_when = Some(idx);
-        } else if text == "=>" && !seen_arrow {
-            switch_expr_arrows[idx] = true;
-            let pattern_end = arm_when.unwrap_or(idx);
-            in_pattern[arm_start..pattern_end].fill(true);
-            let is_discard = arm_when.is_none()
-                && pattern_end == arm_start + 1
-                && tokens[arm_start].kind == CSharpKind::Ident
-                && tokens[arm_start].text == "_";
-            switch_expr_arm_weight[idx] = u32::from(!is_discard);
-            seen_arrow = true;
-        } else if text == "," {
-            seen_arrow = false;
-            arm_start = idx + 1;
-            arm_when = None;
+        match tok.text.as_str() {
+            "when"
+                if tok.kind == CSharpKind::Ident && !arm.seen_arrow && arm.arm_when.is_none() =>
+            {
+                arm.arm_when = Some(idx);
+            }
+            "=>" if !arm.seen_arrow => {
+                arm.record_arrow(
+                    tokens,
+                    idx,
+                    switch_expr_arrows,
+                    switch_expr_arm_weight,
+                    in_pattern,
+                );
+            }
+            "," => arm.reset(idx + 1),
+            _ => {}
         }
     }
 }
@@ -282,86 +344,124 @@ fn mark_is_pattern(
     in_pattern: &mut [bool],
 ) {
     let mut depth = 0usize;
-    let mut idx = start;
-    while idx < tokens.len() {
-        let tok = &tokens[idx];
-        let text = tok.text.as_str();
-        if is_open_delim(text) {
-            depth += 1;
-        } else if is_close_delim(text) {
-            if depth == 0 {
-                break;
-            }
-            depth -= 1;
-        } else if depth == 0
-            && (ternary_mask[idx]
-                || matches!(
-                    text,
-                    ";" | "," | "&&" | "||" | "??" | "??=" | "=>" | ":" | "=" | "==" | "!="
-                )
-                || (tok.kind == CSharpKind::Ident && text == "when")
-                || (tok.kind == CSharpKind::Keyword
-                    && matches!(
-                        text,
-                        "return" | "throw" | "if" | "else" | "case" | "default"
-                    )))
-        {
-            break;
+    for (idx, tok) in tokens.iter().enumerate().skip(start) {
+        match step_delim_forward(&mut depth, tok.text.as_str()) {
+            DelimStep::Exited => break,
+            DelimStep::TopLevel if ends_is_pattern(tok, ternary_mask[idx]) => break,
+            _ => in_pattern[idx] = true,
         }
-        in_pattern[idx] = true;
-        idx += 1;
     }
 }
 
-fn compute_type_arg_mask(tokens: &[CSharpToken]) -> Vec<bool> {
-    let mut mask = vec![false; tokens.len()];
-    let mut idx = 0usize;
-    while idx < tokens.len() {
-        if tokens[idx].text == "<"
-            && let Some(after) = match_type_args(tokens, idx)
-        {
-            mask[(idx + 1)..after].fill(true);
-            idx = after;
-            continue;
-        }
-        idx += 1;
+fn ends_is_pattern(tok: &CSharpToken, is_ternary_q: bool) -> bool {
+    if is_ternary_q {
+        return true;
     }
-    mask
+    let text = tok.text.as_str();
+    matches!(
+        text,
+        ";" | "," | "&&" | "||" | "??" | "??=" | "=>" | ":" | "=" | "==" | "!="
+    ) || (tok.kind == CSharpKind::Ident && text == "when")
+        || (tok.kind == CSharpKind::Keyword
+            && matches!(
+                text,
+                "return" | "throw" | "if" | "else" | "case" | "default"
+            ))
+}
+
+fn mark_generic_type_arg_tokens(tokens: &[CSharpToken]) -> Vec<bool> {
+    let mut flagged = vec![false; tokens.len()];
+    let mut cursor = 0usize;
+    while let Some(tok) = tokens.get(cursor) {
+        let next = if tok.text == "<"
+            && let Some(end_idx) = match_type_args(tokens, cursor)
+        {
+            flagged[(cursor + 1)..end_idx].fill(true);
+            end_idx
+        } else {
+            cursor + 1
+        };
+        cursor = next;
+    }
+    flagged
+}
+
+#[derive(Clone, Copy)]
+enum TypeArgStep {
+    Continue,
+    Matched,
+    Reject,
+}
+
+struct TypeArgScanner {
+    angle_depth: usize,
+    paren_depth: usize,
+}
+
+impl TypeArgScanner {
+    fn step(&mut self, tok: &CSharpToken, next: Option<&CSharpToken>) -> TypeArgStep {
+        match tok.text.as_str() {
+            "(" => {
+                self.paren_depth += 1;
+                TypeArgStep::Continue
+            }
+            ")" => match self.paren_depth.checked_sub(1) {
+                Some(next_depth) => {
+                    self.paren_depth = next_depth;
+                    TypeArgStep::Continue
+                }
+                None => TypeArgStep::Reject,
+            },
+            "<" => {
+                self.angle_depth += 1;
+                TypeArgStep::Continue
+            }
+            text => self.step_non_open(tok, text, next),
+        }
+    }
+
+    fn step_non_open(
+        &mut self,
+        tok: &CSharpToken,
+        text: &str,
+        next: Option<&CSharpToken>,
+    ) -> TypeArgStep {
+        let closes = angle_close_count(text);
+        if closes > 0 {
+            if closes < self.angle_depth {
+                self.angle_depth -= closes;
+                return TypeArgStep::Continue;
+            }
+            let valid_follower = next.is_none_or(|follower| {
+                !matches!(
+                    follower.kind,
+                    CSharpKind::StringLit | CSharpKind::CharLit | CSharpKind::NumberLit
+                )
+            });
+            return if self.paren_depth == 0 && valid_follower {
+                TypeArgStep::Matched
+            } else {
+                TypeArgStep::Reject
+            };
+        }
+        if is_type_arg_token(tok) {
+            TypeArgStep::Continue
+        } else {
+            TypeArgStep::Reject
+        }
+    }
 }
 
 pub(crate) fn match_type_args(tokens: &[CSharpToken], open_angle: usize) -> Option<usize> {
-    let mut angle_depth = 1usize;
-    let mut paren_depth = 0usize;
+    let mut scanner = TypeArgScanner {
+        angle_depth: 1,
+        paren_depth: 0,
+    };
     for (idx, tok) in tokens.iter().enumerate().skip(open_angle + 1) {
-        let text = tok.text.as_str();
-        if text == "(" {
-            paren_depth += 1;
-            continue;
-        }
-        if text == ")" {
-            if paren_depth == 0 {
-                return None;
-            }
-            paren_depth -= 1;
-            continue;
-        }
-        if text == "<" {
-            angle_depth += 1;
-            continue;
-        }
-        let closes = angle_close_count(text);
-        if closes > 0 {
-            if closes < angle_depth {
-                angle_depth -= closes;
-                continue;
-            }
-            if paren_depth == 0 && is_valid_after_type_args(tokens.get(idx + 1)) {
-                return Some(idx + 1);
-            }
-            return None;
-        }
-        if !is_type_arg_token(tok) {
-            return None;
+        match scanner.step(tok, tokens.get(idx + 1)) {
+            TypeArgStep::Continue => {}
+            TypeArgStep::Matched => return Some(idx + 1),
+            TypeArgStep::Reject => return None,
         }
     }
     None
@@ -387,17 +487,7 @@ fn is_type_arg_token(tok: &CSharpToken) -> bool {
     }
 }
 
-fn is_valid_after_type_args(next: Option<&CSharpToken>) -> bool {
-    let Some(tok) = next else {
-        return true;
-    };
-    !matches!(
-        tok.kind,
-        CSharpKind::StringLit | CSharpKind::CharLit | CSharpKind::NumberLit
-    )
-}
-
-fn compute_ternary_mask(
+fn build_ternary_operator_mask(
     tokens: &[CSharpToken],
     switch_expr_arrows: &[bool],
     in_pattern: &[bool],
@@ -405,18 +495,22 @@ fn compute_ternary_mask(
     matching_delim: &[Option<usize>],
 ) -> Vec<bool> {
     let mut mask = vec![false; tokens.len()];
-    for idx in (0..tokens.len()).rev() {
-        if tokens[idx].kind == CSharpKind::Punct && tokens[idx].text == "?" {
-            mask[idx] = is_ternary_operator(
-                tokens,
-                idx,
-                &mask,
-                switch_expr_arrows,
-                in_pattern,
-                in_type_args,
-                matching_delim,
-            );
-        }
+    let question_positions: Vec<usize> = tokens
+        .iter()
+        .enumerate()
+        .rev()
+        .filter_map(|(idx, tok)| (tok.kind == CSharpKind::Punct && tok.text == "?").then_some(idx))
+        .collect();
+    for idx in question_positions {
+        mask[idx] = is_ternary_operator(
+            tokens,
+            idx,
+            &mask,
+            switch_expr_arrows,
+            in_pattern,
+            in_type_args,
+            matching_delim,
+        );
     }
     mask
 }
@@ -433,26 +527,9 @@ fn is_ternary_operator(
     if q_idx == 0 || in_pattern[q_idx] || in_type_args[q_idx] {
         return false;
     }
-    let prev = &tokens[q_idx - 1];
-    if (is_primitive_type_kw(prev) && !is_preceded_by_is_pattern(tokens, q_idx - 1))
-        || matches!(
-            prev.text.as_str(),
-            "{" | "[" | "?[" | "," | ":" | ";" | "=" | "=>" | "else" | "return" | "case"
-        )
+    if is_blocked_before_ternary(tokens, q_idx, matching_delim)
+        || is_non_ternary_follower(tokens.get(q_idx + 1))
     {
-        return false;
-    }
-    if prev.text == ")"
-        && let Some(open) = matching_delim[q_idx - 1]
-        && open > 0
-        && matches!(
-            tokens[open - 1].text.as_str(),
-            "if" | "for" | "foreach" | "while" | "switch" | "catch" | "lock" | "using"
-        )
-    {
-        return false;
-    }
-    if is_non_ternary_follower(tokens.get(q_idx + 1)) {
         return false;
     }
     let required_colons = if is_inside_case_when_guard(tokens, q_idx) {
@@ -467,6 +544,30 @@ fn is_ternary_operator(
         ternary_mask,
         switch_expr_arrows,
     )
+}
+
+fn is_blocked_before_ternary(
+    tokens: &[CSharpToken],
+    q_idx: usize,
+    matching_delim: &[Option<usize>],
+) -> bool {
+    let prev = &tokens[q_idx - 1];
+    if (is_primitive_type_kw(prev) && !is_preceded_by_is_pattern(tokens, q_idx - 1))
+        || matches!(
+            prev.text.as_str(),
+            "{" | "[" | "?[" | "," | ":" | ";" | "=" | "=>" | "else" | "return" | "case"
+        )
+    {
+        return true;
+    }
+    prev.text == ")"
+        && matching_delim[q_idx - 1].is_some_and(|open| {
+            open > 0
+                && matches!(
+                    tokens[open - 1].text.as_str(),
+                    "if" | "for" | "foreach" | "while" | "switch" | "catch" | "lock" | "using"
+                )
+        })
 }
 
 fn is_preceded_by_is_pattern(tokens: &[CSharpToken], type_idx: usize) -> bool {
@@ -520,33 +621,30 @@ fn is_non_ternary_follower(next: Option<&CSharpToken>) -> bool {
 fn is_inside_case_when_guard(tokens: &[CSharpToken], q_idx: usize) -> bool {
     let mut depth = 0usize;
     let mut saw_when = false;
-    for idx in (0..q_idx).rev() {
-        let tok = &tokens[idx];
+    for tok in tokens[..q_idx].iter().rev() {
         let text = tok.text.as_str();
-        if is_close_delim(text) {
-            depth += 1;
-            continue;
-        }
-        if is_open_delim(text) {
-            if depth == 0 {
-                return false;
+        match step_delim_backward(&mut depth, text) {
+            DelimStep::Exited => return false,
+            DelimStep::Nested => {}
+            DelimStep::TopLevel => {
+                if matches!(text, ";" | ":") {
+                    return false;
+                }
+                if tok.kind == CSharpKind::Ident && text == "when" {
+                    saw_when = true;
+                } else if tok.is_kw("case") {
+                    return saw_when;
+                }
             }
-            depth -= 1;
-            continue;
-        }
-        if depth > 0 {
-            continue;
-        }
-        if matches!(text, ";" | ":") {
-            return false;
-        }
-        if tok.kind == CSharpKind::Ident && text == "when" {
-            saw_when = true;
-        } else if tok.is_kw("case") {
-            return saw_when;
         }
     }
     false
+}
+
+enum ColonScanStep {
+    Advance(usize),
+    Found,
+    Abort,
 }
 
 fn has_required_ternary_colons(
@@ -561,53 +659,70 @@ fn has_required_ternary_colons(
     let mut colons = 0usize;
     let mut idx = q_idx + 1;
     while idx < tokens.len() {
-        let tok = &tokens[idx];
-        let text = tok.text.as_str();
-        if is_open_delim(text) {
-            depth += 1;
-            idx += 1;
-            continue;
+        let text = tokens[idx].text.as_str();
+        match step_delim_forward(&mut depth, text) {
+            DelimStep::Exited => return false,
+            DelimStep::Nested => idx += 1,
+            DelimStep::TopLevel => match step_ternary_colon_top_level(
+                tokens,
+                idx,
+                required_colons,
+                ternary_mask,
+                switch_expr_arrows,
+                &mut nested,
+                &mut colons,
+            ) {
+                ColonScanStep::Advance(next) => idx = next,
+                ColonScanStep::Found => return true,
+                ColonScanStep::Abort => return false,
+            },
         }
-        if is_close_delim(text) {
-            if depth == 0 {
-                return false;
-            }
-            depth -= 1;
-            idx += 1;
-            continue;
-        }
-        if depth > 0 {
-            idx += 1;
-            continue;
-        }
-        if text == "<"
-            && let Some(after) = match_type_args(tokens, idx)
-        {
-            idx = after;
-            continue;
-        }
-        if ternary_mask[idx] {
-            nested += 1;
-            idx += 1;
-            continue;
-        }
-        if text == ":" {
-            if nested > 0 {
-                nested -= 1;
-                idx += 1;
-                continue;
-            }
-            colons += 1;
-            if colons >= required_colons {
-                return true;
-            }
-            idx += 1;
-            continue;
-        }
-        if matches!(text, ";" | ",") || (text == "=>" && switch_expr_arrows[idx]) {
-            return false;
-        }
-        idx += 1;
     }
     false
+}
+
+fn step_ternary_colon_top_level(
+    tokens: &[CSharpToken],
+    idx: usize,
+    required_colons: usize,
+    ternary_mask: &[bool],
+    switch_expr_arrows: &[bool],
+    nested: &mut usize,
+    colons: &mut usize,
+) -> ColonScanStep {
+    let text = tokens[idx].text.as_str();
+    if text == "<"
+        && let Some(after) = match_type_args(tokens, idx)
+    {
+        return ColonScanStep::Advance(after);
+    }
+    if ternary_mask[idx] {
+        *nested += 1;
+        return ColonScanStep::Advance(idx + 1);
+    }
+    if text == ":" {
+        return step_colon_counter(idx, required_colons, nested, colons);
+    }
+    if matches!(text, ";" | ",") || (text == "=>" && switch_expr_arrows[idx]) {
+        return ColonScanStep::Abort;
+    }
+    ColonScanStep::Advance(idx + 1)
+}
+
+fn step_colon_counter(
+    idx: usize,
+    required_colons: usize,
+    nested: &mut usize,
+    colons: &mut usize,
+) -> ColonScanStep {
+    if *nested > 0 {
+        *nested -= 1;
+        return ColonScanStep::Advance(idx + 1);
+    }
+    *colons += 1;
+    if *colons >= required_colons {
+        ColonScanStep::Found
+    } else {
+        ColonScanStep::Advance(idx + 1)
+    }
 }

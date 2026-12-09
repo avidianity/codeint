@@ -109,52 +109,16 @@ impl WorkspaceIndex {
         let parsed = parse_workspace(manifests);
         let projects = parsed.projects;
         let reachable_projects = compute_reachable_projects(&projects);
-
-        let mut prod_files = FileLookup::new();
-        let mut all_non_gen_files = FileLookup::new();
-        for repo_path in repository_paths {
-            let path = repo_path.as_str();
-            if !path.ends_with(".cs") {
-                continue;
-            }
-            if has_folder_named(path, &BUILD_OUTPUT_FOLDERS) {
-                continue;
-            }
-            let base_set = source_set::classify(path, "", &[]);
-            if matches!(base_set, SourceSet::Generated | SourceSet::Vendored) {
-                continue;
-            }
-            all_non_gen_files.insert(path);
-            let in_test_project = owning_project_index(path, &projects)
-                .is_some_and(|idx| projects[idx].is_test_project);
-            if base_set == SourceSet::Production && !in_test_project {
-                prod_files.insert(path);
-            }
-        }
-        prod_files.finalize();
-        all_non_gen_files.finalize();
-
-        let mut known_external = BTreeSet::new();
-        for name in parsed.central_package_names {
-            if !name.trim().is_empty() {
-                known_external.insert(name);
-            }
-        }
-        for project in &projects {
-            for pkg in &project.package_references {
-                let trimmed = pkg.name.trim();
-                if !trimmed.is_empty() {
-                    known_external.insert(trimmed.to_owned());
-                }
-            }
-        }
+        let (prod_files, all_non_gen_files) = index_files(repository_paths, &projects);
+        let known_external_packages =
+            collect_known_external_packages(parsed.central_package_names, &projects);
 
         Self {
             projects,
             reachable_projects,
             prod_files,
             all_non_gen_files,
-            known_external_packages: known_external.into_iter().collect(),
+            known_external_packages,
         }
     }
 
@@ -202,50 +166,11 @@ impl WorkspaceIndex {
         importer: &str,
         specifier: &str,
     ) -> Option<Resolution> {
-        let mut matched_projects: Vec<(&CsprojProject, &str)> = self.reachable_projects[owner_idx]
-            .iter()
-            .filter_map(|&idx| {
-                let proj = &self.projects[idx];
-                if !importer_is_test && proj.is_test_project {
-                    return None;
-                }
-                let remainder =
-                    strip_dot_prefix_ignore_ascii_case(specifier, &proj.root_namespace)?;
-                Some((proj, remainder))
-            })
-            .collect();
-
-        if matched_projects.is_empty() {
-            return None;
-        }
-        matched_projects.sort_by(|(left, _), (right, _)| {
-            right.root_namespace.len().cmp(&left.root_namespace.len())
-        });
-        let longest_root_len = matched_projects[0].0.root_namespace.len();
-
-        let mut targets = BTreeSet::new();
-        let mut saw_self = false;
-        let mut matched_len: Option<usize> = None;
-
-        for (proj, remainder) in &matched_projects {
-            if let Some(best) = matched_len
-                && proj.root_namespace.len() < best
-            {
-                break;
-            }
-            let lookup = if importer_is_test && proj.is_test_project {
-                &self.all_non_gen_files
-            } else {
-                &self.prod_files
-            };
-            let (proj_targets, proj_self) =
-                collect_project_targets(proj, remainder, importer, lookup);
-            if !proj_targets.is_empty() || proj_self {
-                matched_len = Some(proj.root_namespace.len());
-                targets.extend(proj_targets);
-                saw_self |= proj_self;
-            }
-        }
+        let matched_projects =
+            self.matching_reachable_projects(owner_idx, importer_is_test, specifier);
+        let longest_root_len = matched_projects.first()?.0.root_namespace.len();
+        let (targets, saw_self) =
+            self.collect_best_local_targets(&matched_projects, importer_is_test, importer);
 
         if !targets.is_empty() {
             return Some(Resolution::Resolved(targets.into_iter().collect()));
@@ -253,7 +178,6 @@ impl WorkspaceIndex {
         if saw_self {
             return Some(Resolution::Builtin);
         }
-
         if let Some(pkg) = match_declared_package(specifier, &self.projects[owner_idx])
             && pkg.len() > longest_root_len
         {
@@ -265,6 +189,64 @@ impl WorkspaceIndex {
         )))
     }
 
+    fn matching_reachable_projects<'a>(
+        &'a self,
+        owner_idx: usize,
+        importer_is_test: bool,
+        specifier: &'a str,
+    ) -> Vec<(&'a CsprojProject, &'a str)> {
+        let mut matched: Vec<(&CsprojProject, &str)> = self.reachable_projects[owner_idx]
+            .iter()
+            .filter_map(|&idx| {
+                let proj = &self.projects[idx];
+                if !importer_is_test && proj.is_test_project {
+                    return None;
+                }
+                let remainder =
+                    strip_dot_prefix_ignore_ascii_case(specifier, &proj.root_namespace)?;
+                Some((proj, remainder))
+            })
+            .collect();
+        matched.sort_by(|(left, _), (right, _)| {
+            right.root_namespace.len().cmp(&left.root_namespace.len())
+        });
+        matched
+    }
+
+    fn collect_best_local_targets(
+        &self,
+        matched_projects: &[(&CsprojProject, &str)],
+        importer_is_test: bool,
+        importer: &str,
+    ) -> (BTreeSet<String>, bool) {
+        let mut targets = BTreeSet::new();
+        let mut saw_self = false;
+        let mut matched_len: Option<usize> = None;
+
+        for &(proj, remainder) in matched_projects {
+            if matched_len.is_some_and(|best| proj.root_namespace.len() < best) {
+                break;
+            }
+            let lookup = self.lookup_for_project(importer_is_test, proj);
+            let (proj_targets, proj_self) =
+                collect_project_targets(proj, remainder, importer, lookup);
+            if !proj_targets.is_empty() || proj_self {
+                matched_len = Some(proj.root_namespace.len());
+                targets.extend(proj_targets);
+                saw_self |= proj_self;
+            }
+        }
+        (targets, saw_self)
+    }
+
+    fn lookup_for_project(&self, importer_is_test: bool, proj: &CsprojProject) -> &FileLookup {
+        if importer_is_test && proj.is_test_project {
+            &self.all_non_gen_files
+        } else {
+            &self.prod_files
+        }
+    }
+
     fn resolve_unlisted_external(&self, specifier: &str) -> String {
         if let Some(known) = longest_matching_package(
             specifier,
@@ -274,6 +256,65 @@ impl WorkspaceIndex {
         }
         infer_external_package_name(specifier)
     }
+}
+
+fn index_files(
+    repository_paths: &[RepoPath],
+    projects: &[CsprojProject],
+) -> (FileLookup, FileLookup) {
+    let mut prod_files = FileLookup::new();
+    let mut all_non_gen_files = FileLookup::new();
+    for repo_path in repository_paths {
+        index_single_file(
+            repo_path.as_str(),
+            projects,
+            &mut prod_files,
+            &mut all_non_gen_files,
+        );
+    }
+    prod_files.finalize();
+    all_non_gen_files.finalize();
+    (prod_files, all_non_gen_files)
+}
+
+fn index_single_file(
+    path: &str,
+    projects: &[CsprojProject],
+    prod_files: &mut FileLookup,
+    all_non_gen_files: &mut FileLookup,
+) {
+    if !path.ends_with(".cs") || has_folder_named(path, &BUILD_OUTPUT_FOLDERS) {
+        return;
+    }
+    let base_set = source_set::classify(path, "", &[]);
+    if matches!(base_set, SourceSet::Generated | SourceSet::Vendored) {
+        return;
+    }
+    all_non_gen_files.insert(path);
+    let in_test_project =
+        owning_project_index(path, projects).is_some_and(|idx| projects[idx].is_test_project);
+    if base_set == SourceSet::Production && !in_test_project {
+        prod_files.insert(path);
+    }
+}
+
+fn collect_known_external_packages(
+    central_package_names: Vec<String>,
+    projects: &[CsprojProject],
+) -> Vec<String> {
+    central_package_names
+        .into_iter()
+        .chain(projects.iter().flat_map(|project| {
+            project
+                .package_references
+                .iter()
+                .map(|pkg| pkg.name.clone())
+        }))
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
 }
 
 fn collect_project_targets(
@@ -368,13 +409,38 @@ fn bfs_reachable(start: usize, adjacency: &[Vec<usize>]) -> Vec<usize> {
 }
 
 fn match_declared_package<'a>(specifier: &str, project: &'a CsprojProject) -> Option<&'a str> {
-    longest_matching_package(
+    if let Some(matched) = longest_matching_package(
         specifier,
         project
             .package_references
             .iter()
             .map(|pkg| pkg.name.as_str()),
-    )
+    ) {
+        return Some(matched);
+    }
+    if is_bare_two_segment_vendor(specifier) {
+        return None;
+    }
+    project
+        .package_references
+        .iter()
+        .map(|pkg| pkg.name.as_str())
+        .filter(|candidate| is_direct_child_package(candidate, specifier))
+        .min_by(|left, right| left.len().cmp(&right.len()).then_with(|| left.cmp(right)))
+}
+
+fn is_bare_two_segment_vendor(specifier: &str) -> bool {
+    !specifier.contains('.')
+        && TWO_SEGMENT_EXTERNAL_VENDORS
+            .iter()
+            .any(|vendor| specifier.eq_ignore_ascii_case(vendor))
+}
+
+fn is_direct_child_package(candidate: &str, specifier: &str) -> bool {
+    let Some(remainder) = strip_dot_prefix_ignore_ascii_case(candidate, specifier) else {
+        return false;
+    };
+    !remainder.is_empty() && !remainder.contains('.')
 }
 
 fn longest_matching_package<'a>(

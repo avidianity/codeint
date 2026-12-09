@@ -742,71 +742,71 @@ fn apply_separates_shell_script_lines_from_named_functions_across_merged_reports
 
 #[test]
 fn coverlet_cobertura_parses_windows_bom_branch_conditions_and_merges_compiler_classes() {
-    let xml = concat!(
-        "\u{feff}<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n",
-        "<coverage line-rate=\"0.75\" branch-rate=\"0.5\" version=\"1.9\" timestamp=\"1711000000\" lines-covered=\"9\" lines-valid=\"12\" branches-covered=\"1\" branches-valid=\"2\">\r\n",
-        "  <sources>\r\n",
-        "    <source>C:\\</source>\r\n",
-        "  </sources>\r\n",
-        "  <packages>\r\n",
-        "    <package name=\"MyApp\" line-rate=\"0.75\" branch-rate=\"0.5\" complexity=\"8\">\r\n",
-        "      <classes>\r\n",
-        "        <class name=\"MyApp.OrderService\" filename=\"Users\\dev\\repo\\src\\App\\OrderService.cs\" line-rate=\"0.75\" branch-rate=\"0.5\" complexity=\"5\">\r\n",
-        "          <methods>\r\n",
-        "            <method name=\"Calculate\" signature=\"(System.Int32,System.Boolean)\" line-rate=\"0.75\" branch-rate=\"0.5\" complexity=\"3\">\r\n",
-        "              <lines>\r\n",
-        "                <line number=\"999\" hits=\"1\" branch=\"False\" />\r\n",
-        "              </lines>\r\n",
-        "            </method>\r\n",
-        "          </methods>\r\n",
-        "          <lines>\r\n",
-        "            <line number=\"10\" hits=\"2\" branch=\"False\" />\r\n",
-        "            <line number=\"12\" hits=\"1\" branch=\"True\" condition-coverage=\"50% (1/2)\">\r\n",
-        "              <conditions>\r\n",
-        "                <condition number=\"7\" type=\"jump\" coverage=\"50%\" />\r\n",
-        "              </conditions>\r\n",
-        "            </line>\r\n",
-        "            <line number=\"14\" hits=\"0\" branch=\"False\" />\r\n",
-        "            <line number=\"20\" hits=\"0\" branch=\"False\" />\r\n",
-        "          </lines>\r\n",
-        "        </class>\r\n",
-        "        <class name=\"MyApp.OrderService+Nested\" filename=\"Users\\dev\\repo\\src\\App\\OrderService.cs\" line-rate=\"1\" branch-rate=\"1\" complexity=\"1\">\r\n",
-        "          <lines>\r\n",
-        "            <line number=\"10\" hits=\"0\" branch=\"False\" />\r\n",
-        "            <line number=\"30\" hits=\"3\" branch=\"False\" />\r\n",
-        "          </lines>\r\n",
-        "        </class>\r\n",
-        "        <class name=\"MyApp.OrderService/&lt;ProcessAsync&gt;d__4\" filename=\"Users\\dev\\repo\\src\\App\\OrderService.cs\" line-rate=\"1\" branch-rate=\"1\" complexity=\"2\">\r\n",
-        "          <lines>\r\n",
-        "            <line number=\"40\" hits=\"1\" branch=\"False\" />\r\n",
-        "            <line number=\"41\" hits=\"2\" branch=\"True\" condition-coverage=\"100% (2/2)\">\r\n",
-        "              <conditions>\r\n",
-        "                <condition number=\"3\" type=\"jump\" coverage=\"100%\" />\r\n",
-        "              </conditions>\r\n",
-        "            </line>\r\n",
-        "          </lines>\r\n",
-        "        </class>\r\n",
-        "        <class name=\"MyApp.OrderService/&lt;&gt;c__DisplayClass2_0\" filename=\"Users\\dev\\repo\\src\\App\\OrderService.cs\" line-rate=\"0.5\" branch-rate=\"1\" complexity=\"1\">\r\n",
-        "          <lines>\r\n",
-        "            <line number=\"20\" hits=\"1\" branch=\"False\" />\r\n",
-        "            <line number=\"50\" hits=\"0\" branch=\"False\" />\r\n",
-        "          </lines>\r\n",
-        "        </class>\r\n",
-        "      </classes>\r\n",
-        "    </package>\r\n",
-        "    <package name=\"MyApp.Worker\" line-rate=\"1\" branch-rate=\"1\" complexity=\"1\">\r\n",
-        "      <classes>\r\n",
-        "        <class name=\"MyApp.OrderService\" filename=\"Users\\dev\\repo\\src\\App\\OrderService.cs\" line-rate=\"1\" branch-rate=\"1\" complexity=\"1\">\r\n",
-        "          <lines>\r\n",
-        "            <line number=\"12\" hits=\"3\" branch=\"False\" />\r\n",
-        "            <line number=\"50\" hits=\"0\" branch=\"False\" />\r\n",
-        "          </lines>\r\n",
-        "        </class>\r\n",
-        "      </classes>\r\n",
-        "    </package>\r\n",
-        "  </packages>\r\n",
-        "</coverage>\r\n",
-    );
+    let body = r#"<?xml version="1.0" encoding="utf-8"?>
+<coverage line-rate="0.75" branch-rate="0.5" version="1.9" timestamp="1711000000" lines-covered="9" lines-valid="12" branches-covered="1" branches-valid="2">
+  <sources>
+    <source>C:\</source>
+  </sources>
+  <packages>
+    <package name="MyApp" line-rate="0.75" branch-rate="0.5" complexity="8">
+      <classes>
+        <class name="MyApp.OrderService" filename="Users\dev\repo\src\App\OrderService.cs" line-rate="0.75" branch-rate="0.5" complexity="5">
+          <methods>
+            <method name="Calculate" signature="(System.Int32,System.Boolean)" line-rate="0.75" branch-rate="0.5" complexity="3">
+              <lines>
+                <line number="999" hits="1" branch="False" />
+              </lines>
+            </method>
+          </methods>
+          <lines>
+            <line number="10" hits="2" branch="False" />
+            <line number="12" hits="1" branch="True" condition-coverage="50% (1/2)">
+              <conditions>
+                <condition number="7" type="jump" coverage="50%" />
+              </conditions>
+            </line>
+            <line number="14" hits="0" branch="False" />
+            <line number="20" hits="0" branch="False" />
+          </lines>
+        </class>
+        <class name="MyApp.OrderService+Nested" filename="Users\dev\repo\src\App\OrderService.cs" line-rate="1" branch-rate="1" complexity="1">
+          <lines>
+            <line number="10" hits="0" branch="False" />
+            <line number="30" hits="3" branch="False" />
+          </lines>
+        </class>
+        <class name="MyApp.OrderService/&lt;ProcessAsync&gt;d__4" filename="Users\dev\repo\src\App\OrderService.cs" line-rate="1" branch-rate="1" complexity="2">
+          <lines>
+            <line number="40" hits="1" branch="False" />
+            <line number="41" hits="2" branch="True" condition-coverage="100% (2/2)">
+              <conditions>
+                <condition number="3" type="jump" coverage="100%" />
+              </conditions>
+            </line>
+          </lines>
+        </class>
+        <class name="MyApp.OrderService/&lt;&gt;c__DisplayClass2_0" filename="Users\dev\repo\src\App\OrderService.cs" line-rate="0.5" branch-rate="1" complexity="1">
+          <lines>
+            <line number="20" hits="1" branch="False" />
+            <line number="50" hits="0" branch="False" />
+          </lines>
+        </class>
+      </classes>
+    </package>
+    <package name="MyApp.Worker" line-rate="1" branch-rate="1" complexity="1">
+      <classes>
+        <class name="MyApp.OrderService" filename="Users\dev\repo\src\App\OrderService.cs" line-rate="1" branch-rate="1" complexity="1">
+          <lines>
+            <line number="12" hits="3" branch="False" />
+            <line number="50" hits="0" branch="False" />
+          </lines>
+        </class>
+      </classes>
+    </package>
+  </packages>
+</coverage>
+"#;
+    let xml = format!("\u{feff}{}", body.replace('\n', "\r\n"));
 
     let parsed = parse_coverage_report(xml.as_bytes()).expect("valid Coverlet Cobertura XML");
     assert_eq!(parsed.format, CoverageFormat::Cobertura);
@@ -818,14 +818,17 @@ fn coverlet_cobertura_parses_windows_bom_branch_conditions_and_merges_compiler_c
         order_service.path,
         r"Users\dev\repo\src\App\OrderService.cs"
     );
-    assert_eq!(order_service.lines.get(&10), Some(&2));
-    assert_eq!(order_service.lines.get(&12), Some(&4));
-    assert_eq!(order_service.lines.get(&14), Some(&0));
-    assert_eq!(order_service.lines.get(&20), Some(&1));
-    assert_eq!(order_service.lines.get(&30), Some(&3));
-    assert_eq!(order_service.lines.get(&40), Some(&1));
-    assert_eq!(order_service.lines.get(&41), Some(&2));
-    assert_eq!(order_service.lines.get(&50), Some(&0));
+    let expected_lines = BTreeMap::from([
+        (10, 2),
+        (12, 4),
+        (14, 0),
+        (20, 1),
+        (30, 3),
+        (40, 1),
+        (41, 2),
+        (50, 0),
+    ]);
+    assert_eq!(order_service.lines, expected_lines);
     assert!(!order_service.lines.contains_key(&999));
 }
 
@@ -937,41 +940,40 @@ fn apply_merges_coverlet_compiler_classes_with_mixed_separators_onto_csharp_func
         ],
     );
     let mut models = vec![language_model("csharp", vec![service])];
-    let xml = concat!(
-        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n",
-        "<coverage version=\"1.9\">\n",
-        "  <sources>\n",
-        "    <source>C:\\</source>\n",
-        "  </sources>\n",
-        "  <packages>\n",
-        "    <package name=\"App\">\n",
-        "      <classes>\n",
-        "        <class name=\"App.OrderService\" filename=\"Users\\dev\\repo\\src\\App\\OrderService.cs\">\n",
-        "          <lines>\n",
-        "            <line number=\"7\" hits=\"1\" branch=\"False\" />\n",
-        "            <line number=\"13\" hits=\"2\" branch=\"False\" />\n",
-        "            <line number=\"17\" hits=\"0\" branch=\"False\" />\n",
-        "            <line number=\"22\" hits=\"1\" branch=\"False\" />\n",
-        "            <line number=\"28\" hits=\"1\" branch=\"False\" />\n",
-        "          </lines>\n",
-        "        </class>\n",
-        "        <class name=\"App.OrderService/&lt;&gt;c__DisplayClass2_0\" filename=\"Users/dev/repo/src/App/OrderService.cs\">\n",
-        "          <lines>\n",
-        "            <line number=\"22\" hits=\"0\" branch=\"False\" />\n",
-        "            <line number=\"26\" hits=\"0\" branch=\"False\" />\n",
-        "          </lines>\n",
-        "        </class>\n",
-        "        <class name=\"App.OrderService/&lt;ProcessAsync&gt;d__4\" filename=\"Users\\dev\\repo\\src\\App\\OrderService.cs\">\n",
-        "          <lines>\n",
-        "            <line number=\"33\" hits=\"1\" branch=\"False\" />\n",
-        "            <line number=\"34\" hits=\"0\" branch=\"False\" />\n",
-        "          </lines>\n",
-        "        </class>\n",
-        "      </classes>\n",
-        "    </package>\n",
-        "  </packages>\n",
-        "</coverage>\n",
-    );
+    let xml = r#"<?xml version="1.0" encoding="utf-8"?>
+<coverage version="1.9">
+  <sources>
+    <source>C:\</source>
+  </sources>
+  <packages>
+    <package name="App">
+      <classes>
+        <class name="App.OrderService" filename="Users\dev\repo\src\App\OrderService.cs">
+          <lines>
+            <line number="7" hits="1" branch="False" />
+            <line number="13" hits="2" branch="False" />
+            <line number="17" hits="0" branch="False" />
+            <line number="22" hits="1" branch="False" />
+            <line number="28" hits="1" branch="False" />
+          </lines>
+        </class>
+        <class name="App.OrderService/&lt;&gt;c__DisplayClass2_0" filename="Users/dev/repo/src/App/OrderService.cs">
+          <lines>
+            <line number="22" hits="0" branch="False" />
+            <line number="26" hits="0" branch="False" />
+          </lines>
+        </class>
+        <class name="App.OrderService/&lt;ProcessAsync&gt;d__4" filename="Users\dev\repo\src\App\OrderService.cs">
+          <lines>
+            <line number="33" hits="1" branch="False" />
+            <line number="34" hits="0" branch="False" />
+          </lines>
+        </class>
+      </classes>
+    </package>
+  </packages>
+</coverage>
+"#;
     let report = named_report("coverage.cobertura.xml", xml.as_bytes());
     let line_counts = BTreeMap::from([(repo_path("src/App/OrderService.cs"), 40)]);
 

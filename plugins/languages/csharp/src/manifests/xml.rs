@@ -1,3 +1,5 @@
+use codeint_model::language::WorkspaceError;
+
 const MAX_XML_DEPTH: usize = 128;
 
 #[derive(Clone, Debug)]
@@ -29,6 +31,25 @@ impl XmlElement {
             .map(|child| child.text.trim())
             .filter(|value| !value.is_empty())
     }
+}
+
+pub(crate) fn parse_xml_root(
+    path: &str,
+    text: &str,
+    kind_label: &str,
+    expected_root: &str,
+) -> Result<XmlElement, WorkspaceError> {
+    let root = parse_xml(text).map_err(|reason| WorkspaceError {
+        path: path.to_owned(),
+        message: format!("malformed {kind_label} XML: {reason}"),
+    })?;
+    if !root.local_name().eq_ignore_ascii_case(expected_root) {
+        return Err(WorkspaceError {
+            path: path.to_owned(),
+            message: format!("malformed {kind_label} XML: expected <{expected_root}> root element"),
+        });
+    }
+    Ok(root)
 }
 
 pub(crate) fn parse_xml(raw: &str) -> Result<XmlElement, String> {

@@ -7,8 +7,8 @@ use codeint_model::language::Function;
 
 use crate::functions::cognitive::compute_cognitive;
 use crate::functions::context::{
-    TokenContext, angle_close_count, is_close_delim, is_open_delim, is_primitive_type_kw,
-    match_type_args,
+    DelimStep, TokenContext, angle_close_count, is_close_delim, is_open_delim,
+    is_primitive_type_kw, match_type_args, step_delim_forward,
 };
 use crate::lexer::{CSharpKind, CSharpToken};
 
@@ -106,33 +106,43 @@ impl SpanCollector<'_> {
         let mut idx = start;
         let mut in_file_scoped_namespace = false;
         while idx < end {
-            if allow_top_level_stmts && !in_file_scoped_namespace {
-                if let Some(next) = self.try_skip_file_using(idx, end) {
-                    idx = next;
-                    continue;
-                }
-                if let Some(next) = self.try_skip_assembly_attr(idx, end) {
-                    idx = next;
-                    continue;
-                }
-            }
-            if let Some(decl_end) =
-                self.try_collect_top_decl(idx, end, &mut in_file_scoped_namespace)
-            {
-                idx = decl_end;
-                continue;
-            }
-            if allow_top_level_stmts && !in_file_scoped_namespace {
-                let stmt_end = self.find_top_level_stmt_end(idx, end);
-                if stmt_end > idx {
-                    self.top_level_ranges.push((idx, stmt_end));
-                    self.scan_body_nested(idx, stmt_end, true);
-                    idx = stmt_end;
-                    continue;
-                }
-            }
-            idx += 1;
+            idx = self.step_top_level(
+                idx,
+                end,
+                allow_top_level_stmts,
+                &mut in_file_scoped_namespace,
+            );
         }
+    }
+
+    fn step_top_level(
+        &mut self,
+        idx: usize,
+        end: usize,
+        allow_top_level_stmts: bool,
+        in_file_scoped_namespace: &mut bool,
+    ) -> usize {
+        let can_have_top_stmts = allow_top_level_stmts && !*in_file_scoped_namespace;
+        if can_have_top_stmts && let Some(next) = self.try_skip_top_preamble(idx, end) {
+            return next;
+        }
+        if let Some(decl_end) = self.try_collect_top_decl(idx, end, in_file_scoped_namespace) {
+            return decl_end;
+        }
+        if can_have_top_stmts {
+            let stmt_end = self.find_top_level_stmt_end(idx, end);
+            if stmt_end > idx {
+                self.top_level_ranges.push((idx, stmt_end));
+                self.scan_body_nested(idx, stmt_end, true);
+                return stmt_end;
+            }
+        }
+        idx + 1
+    }
+
+    fn try_skip_top_preamble(&self, idx: usize, end: usize) -> Option<usize> {
+        self.try_skip_file_using(idx, end)
+            .or_else(|| self.try_skip_assembly_attr(idx, end))
     }
 
     fn try_skip_file_using(&self, start: usize, end: usize) -> Option<usize> {
@@ -358,72 +368,110 @@ impl SpanCollector<'_> {
         if member_start >= end {
             return end;
         }
-        let mut cursor = member_start;
-        if type_name != Some("extension")
-            && let Some(open_brace) = self.match_extension_block_brace(member_start, end)
-            && let Some(close_brace) = self.ctx.matching_within(open_brace, end)
-        {
-            self.collect_type_members(open_brace + 1, close_brace, None);
-            return close_brace + 1;
+        if let Some(after) = self.try_collect_extension_block(member_start, end, type_name) {
+            return after;
         }
+        let mut cursor = member_start;
         while cursor < end {
-            let tok = &self.tokens[cursor];
-            if is_type_decl_at(self.tokens, cursor) {
-                return self.advance_type_decl(cursor + 1, end);
-            }
-            if tok.is_kw("enum") || tok.is_kw("delegate") {
-                return self.skip_braced_or_semi(cursor + 1, end);
-            }
-            match tok.text.as_str() {
-                ";" => return cursor + 1,
-                "=" => {
-                    let semi = find_stmt_semi(self.tokens, cursor + 1, end);
-                    self.scan_body_nested(cursor + 1, semi, false);
-                    return (semi + 1).min(end);
-                }
-                "=>" => {
-                    self.claimed_arrows[cursor] = true;
-                    let semi = find_stmt_semi(self.tokens, cursor + 1, end);
-                    let name = extract_property_or_indexer_name(self.tokens, member_start, cursor);
-                    self.push_span(member_start, cursor + 1, semi, name, false);
-                    self.scan_body_nested(cursor + 1, semi, false);
-                    return (semi + 1).min(end);
-                }
-                "{" => {
-                    return self.parse_accessor_block(member_start, cursor, end);
-                }
-                "[" | "?[" => {
-                    cursor = self.ctx.matching_within(cursor, end).map_or(end, |c| c + 1);
-                }
-                "(" => {
-                    let Some(close_paren) = self.ctx.matching_within(cursor, end) else {
-                        return end;
-                    };
-                    if is_tuple_type_paren(self.tokens, member_start, cursor, close_paren) {
-                        cursor = close_paren + 1;
-                    } else {
-                        return self.parse_callable_member(
-                            member_start,
-                            cursor,
-                            close_paren,
-                            end,
-                            type_name,
-                            has_attributes,
-                        );
-                    }
-                }
-                _ => cursor += 1,
+            match self.step_member_cursor(member_start, cursor, end, type_name, has_attributes) {
+                MemberStep::Continue(next) => cursor = next,
+                MemberStep::Done(next) => return next,
             }
         }
         end
     }
 
-    fn match_extension_block_brace(&self, start: usize, end: usize) -> Option<usize> {
-        let first = self.tokens.get(start)?;
-        if first.kind != CSharpKind::Ident || first.text != "extension" {
+    fn try_collect_extension_block(
+        &mut self,
+        member_start: usize,
+        end: usize,
+        type_name: Option<&str>,
+    ) -> Option<usize> {
+        if type_name == Some("extension") {
             return None;
         }
-        let mut cursor = start + 1;
+        let open_brace = self.match_extension_block_brace(member_start, end)?;
+        let close_brace = self.ctx.matching_within(open_brace, end)?;
+        self.collect_type_members(open_brace + 1, close_brace, None);
+        Some(close_brace + 1)
+    }
+
+    fn step_member_cursor(
+        &mut self,
+        member_start: usize,
+        cursor: usize,
+        end: usize,
+        type_name: Option<&str>,
+        has_attributes: bool,
+    ) -> MemberStep {
+        let tok = &self.tokens[cursor];
+        if is_type_decl_at(self.tokens, cursor) {
+            return MemberStep::Done(self.advance_type_decl(cursor + 1, end));
+        }
+        if tok.is_kw("enum") || tok.is_kw("delegate") {
+            return MemberStep::Done(self.skip_braced_or_semi(cursor + 1, end));
+        }
+        match tok.text.as_str() {
+            ";" => MemberStep::Done(cursor + 1),
+            "=" => MemberStep::Done(self.scan_field_initializer(cursor, end)),
+            "=>" => MemberStep::Done(self.scan_expr_bodied_property(member_start, cursor, end)),
+            "{" => MemberStep::Done(self.parse_accessor_block(member_start, cursor, end)),
+            "[" | "?[" => {
+                let next = self.ctx.matching_within(cursor, end).map_or(end, |c| c + 1);
+                MemberStep::Continue(next)
+            }
+            "(" => self.step_member_paren(member_start, cursor, end, type_name, has_attributes),
+            _ => MemberStep::Continue(cursor + 1),
+        }
+    }
+
+    fn scan_field_initializer(&mut self, eq_idx: usize, end: usize) -> usize {
+        let semi = find_stmt_semi(self.tokens, eq_idx + 1, end);
+        self.scan_body_nested(eq_idx + 1, semi, false);
+        (semi + 1).min(end)
+    }
+
+    fn scan_expr_bodied_property(
+        &mut self,
+        member_start: usize,
+        arrow_idx: usize,
+        end: usize,
+    ) -> usize {
+        self.claimed_arrows[arrow_idx] = true;
+        let semi = find_stmt_semi(self.tokens, arrow_idx + 1, end);
+        let name = extract_property_or_indexer_name(self.tokens, member_start, arrow_idx);
+        self.push_span(member_start, arrow_idx + 1, semi, name, false);
+        self.scan_body_nested(arrow_idx + 1, semi, false);
+        (semi + 1).min(end)
+    }
+
+    fn step_member_paren(
+        &mut self,
+        member_start: usize,
+        open_paren: usize,
+        end: usize,
+        type_name: Option<&str>,
+        has_attributes: bool,
+    ) -> MemberStep {
+        let Some(close_paren) = self.ctx.matching_within(open_paren, end) else {
+            return MemberStep::Done(end);
+        };
+        if is_tuple_type_paren(self.tokens, member_start, open_paren, close_paren) {
+            MemberStep::Continue(close_paren + 1)
+        } else {
+            MemberStep::Done(self.parse_callable_member(
+                member_start,
+                open_paren,
+                close_paren,
+                end,
+                type_name,
+                has_attributes,
+            ))
+        }
+    }
+
+    fn match_params_and_where(&self, after_name: usize, end: usize) -> Option<usize> {
+        let mut cursor = after_name;
         if cursor < end && self.tokens[cursor].text == "<" {
             cursor = match_type_args(self.tokens, cursor)?;
         }
@@ -431,7 +479,15 @@ impl SpanCollector<'_> {
             return None;
         }
         let close_paren = self.ctx.matching_within(cursor, end)?;
-        let brace = self.skip_where_clauses(close_paren + 1, end)?;
+        self.skip_where_clauses(close_paren + 1, end)
+    }
+
+    fn match_extension_block_brace(&self, start: usize, end: usize) -> Option<usize> {
+        let first = self.tokens.get(start)?;
+        if first.kind != CSharpKind::Ident || first.text != "extension" {
+            return None;
+        }
+        let brace = self.match_params_and_where(start + 1, end)?;
         (brace < end && self.tokens[brace].text == "{").then_some(brace)
     }
 
@@ -448,9 +504,7 @@ impl SpanCollector<'_> {
         self.scan_property_accessors(open_brace + 1, close_brace, prop_name.as_deref());
         let after = close_brace + 1;
         if after < end && self.tokens[after].text == "=" {
-            let semi = find_stmt_semi(self.tokens, after + 1, end);
-            self.scan_body_nested(after + 1, semi, false);
-            return (semi + 1).min(end);
+            return self.scan_field_initializer(after, end);
         }
         after
     }
@@ -458,51 +512,62 @@ impl SpanCollector<'_> {
     fn scan_property_accessors(&mut self, start: usize, end: usize, prop_name: Option<&str>) {
         let mut idx = start;
         while idx < end {
-            let acc_start = self.skip_attributes(idx, end);
-            if acc_start >= end {
+            let Some(next) = self.step_property_accessor(idx, end, prop_name) else {
                 break;
+            };
+            idx = next;
+        }
+    }
+
+    fn step_property_accessor(
+        &mut self,
+        start: usize,
+        end: usize,
+        prop_name: Option<&str>,
+    ) -> Option<usize> {
+        let acc_start = self.skip_attributes(start, end);
+        let mut cursor = acc_start;
+        while cursor < end && is_accessor_modifier(&self.tokens[cursor]) {
+            cursor += 1;
+        }
+        if cursor >= end {
+            return None;
+        }
+        let tok = &self.tokens[cursor];
+        if !is_accessor_name_token(tok) {
+            return Some(cursor + 1);
+        }
+        let body_idx = cursor + 1;
+        if body_idx >= end {
+            return None;
+        }
+        let name = prop_name.map(|base| format!("{base}.{}", tok.text));
+        self.record_accessor_body(acc_start, body_idx, end, name)
+    }
+
+    fn record_accessor_body(
+        &mut self,
+        acc_start: usize,
+        body_idx: usize,
+        end: usize,
+        name: Option<String>,
+    ) -> Option<usize> {
+        match self.tokens[body_idx].text.as_str() {
+            ";" => Some(body_idx + 1),
+            "{" => {
+                let close = self.ctx.matching_within(body_idx, end)?;
+                self.push_block_span(acc_start, body_idx, close, name, None, false);
+                self.scan_body_nested(body_idx + 1, close, true);
+                Some(close + 1)
             }
-            let mut cursor = acc_start;
-            while cursor < end && is_accessor_modifier(&self.tokens[cursor]) {
-                cursor += 1;
+            "=>" => {
+                self.claimed_arrows[body_idx] = true;
+                let semi = find_stmt_semi(self.tokens, body_idx + 1, end);
+                self.push_span(acc_start, body_idx + 1, semi, name, false);
+                self.scan_body_nested(body_idx + 1, semi, false);
+                Some((semi + 1).min(end))
             }
-            if cursor >= end {
-                break;
-            }
-            let tok = &self.tokens[cursor];
-            if tok.kind == CSharpKind::Ident
-                && matches!(tok.text.as_str(), "get" | "set" | "init" | "add" | "remove")
-            {
-                let accessor = tok.text.as_str();
-                let body_idx = cursor + 1;
-                if body_idx >= end {
-                    break;
-                }
-                let name = prop_name.map(|base| format!("{base}.{accessor}"));
-                match self.tokens[body_idx].text.as_str() {
-                    ";" => {
-                        idx = body_idx + 1;
-                    }
-                    "{" => {
-                        let Some(close) = self.ctx.matching_within(body_idx, end) else {
-                            break;
-                        };
-                        self.push_block_span(acc_start, body_idx, close, name, None, false);
-                        self.scan_body_nested(body_idx + 1, close, true);
-                        idx = close + 1;
-                    }
-                    "=>" => {
-                        self.claimed_arrows[body_idx] = true;
-                        let semi = find_stmt_semi(self.tokens, body_idx + 1, end);
-                        self.push_span(acc_start, body_idx + 1, semi, name, false);
-                        self.scan_body_nested(body_idx + 1, semi, false);
-                        idx = (semi + 1).min(end);
-                    }
-                    _ => idx = body_idx + 1,
-                }
-                continue;
-            }
-            idx = cursor + 1;
+            _ => Some(body_idx + 1),
         }
     }
 
@@ -568,50 +633,73 @@ impl SpanCollector<'_> {
         let mut at_stmt_start = allow_local_fns;
         let mut paren_depth = 0usize;
         while idx < end {
-            if allow_local_fns
-                && at_stmt_start
-                && paren_depth == 0
-                && let Some(after) = self.try_parse_local_function(idx, end)
-            {
+            if let Some((after, next_stmt_start)) = self.try_parse_nested_callable(
+                idx,
+                start,
+                end,
+                allow_local_fns,
+                at_stmt_start,
+                paren_depth,
+            ) {
                 idx = after;
-                at_stmt_start = true;
+                at_stmt_start = next_stmt_start;
                 continue;
             }
-            if let Some(after) = self.try_parse_anonymous_method(idx, start, end) {
-                idx = after;
-                at_stmt_start = false;
-                continue;
-            }
-            if self.tokens[idx].text == "=>"
-                && !self.claimed_arrows[idx]
-                && !self.ctx.switch_expr_arrows[idx]
-                && let Some(after) = self.try_parse_lambda(idx, start, end)
-            {
-                idx = after;
-                at_stmt_start = false;
-                continue;
-            }
-            let text = self.tokens[idx].text.as_str();
-            match text {
-                "(" | "[" | "?[" => {
-                    paren_depth += 1;
-                    at_stmt_start = false;
-                }
-                ")" | "]" => {
-                    paren_depth = paren_depth.saturating_sub(1);
-                    at_stmt_start = false;
-                }
-                "{" | "}" | ";" if paren_depth == 0 => {
-                    at_stmt_start = allow_local_fns;
-                }
-                ":" if paren_depth == 0 && !self.ctx.ternary_mask[idx] => {
-                    at_stmt_start = allow_local_fns;
-                }
-                _ => {
-                    at_stmt_start = false;
-                }
-            }
+            self.advance_nested_cursor(idx, allow_local_fns, &mut paren_depth, &mut at_stmt_start);
             idx += 1;
+        }
+    }
+
+    fn try_parse_nested_callable(
+        &mut self,
+        idx: usize,
+        start: usize,
+        end: usize,
+        allow_local_fns: bool,
+        at_stmt_start: bool,
+        paren_depth: usize,
+    ) -> Option<(usize, bool)> {
+        if allow_local_fns
+            && at_stmt_start
+            && paren_depth == 0
+            && let Some(after) = self.try_parse_local_function(idx, end)
+        {
+            return Some((after, true));
+        }
+        if let Some(after) = self.try_parse_anonymous_method(idx, start, end) {
+            return Some((after, false));
+        }
+        if self.tokens[idx].text == "=>"
+            && !self.claimed_arrows[idx]
+            && !self.ctx.switch_expr_arrows[idx]
+            && let Some(after) = self.try_parse_lambda(idx, start, end)
+        {
+            return Some((after, false));
+        }
+        None
+    }
+
+    fn advance_nested_cursor(
+        &self,
+        idx: usize,
+        allow_local_fns: bool,
+        paren_depth: &mut usize,
+        at_stmt_start: &mut bool,
+    ) {
+        match self.tokens[idx].text.as_str() {
+            "(" | "[" | "?[" => {
+                *paren_depth += 1;
+                *at_stmt_start = false;
+            }
+            ")" | "]" => {
+                *paren_depth = paren_depth.saturating_sub(1);
+                *at_stmt_start = false;
+            }
+            "{" | "}" | ";" if *paren_depth == 0 => *at_stmt_start = allow_local_fns,
+            ":" if *paren_depth == 0 && !self.ctx.ternary_mask[idx] => {
+                *at_stmt_start = allow_local_fns;
+            }
+            _ => *at_stmt_start = false,
         }
     }
 
@@ -622,26 +710,25 @@ impl SpanCollector<'_> {
             cursor += 1;
         }
         let after_type = self.skip_return_type(cursor, end)?;
-        if after_type >= end {
-            return None;
-        }
-        let name_tok = &self.tokens[after_type];
+        let name_tok = self.tokens.get(after_type).filter(|_| after_type < end)?;
         if name_tok.kind != CSharpKind::Ident || is_non_local_fn_name(&name_tok.text) {
             return None;
         }
         let name = name_tok.text.trim_start_matches('@').to_owned();
-        let mut after_name = after_type + 1;
-        if after_name < end && self.tokens[after_name].text == "<" {
-            after_name = match_type_args(self.tokens, after_name)?;
-        }
-        if after_name >= end || self.tokens[after_name].text != "(" {
-            return None;
-        }
-        let close_paren = self.ctx.matching_within(after_name, end)?;
-        let body_idx = self.skip_where_clauses(close_paren + 1, end)?;
+        let body_idx = self.match_params_and_where(after_type + 1, end)?;
         if body_idx >= end {
             return None;
         }
+        self.record_local_fn_body(header_start, body_idx, end, name)
+    }
+
+    fn record_local_fn_body(
+        &mut self,
+        header_start: usize,
+        body_idx: usize,
+        end: usize,
+        name: String,
+    ) -> Option<usize> {
         match self.tokens[body_idx].text.as_str() {
             "{" => {
                 let close_brace = self.ctx.matching_within(body_idx, end)?;
@@ -661,40 +748,50 @@ impl SpanCollector<'_> {
     }
 
     fn skip_return_type(&self, start: usize, end: usize) -> Option<usize> {
+        let mut idx = self.skip_return_type_head(start, end)?;
+        while idx < end {
+            match self.step_return_type_suffix(idx, end) {
+                ReturnTypeStep::Continue(next) => idx = next,
+                ReturnTypeStep::Done => break,
+                ReturnTypeStep::Invalid => return None,
+            }
+        }
+        Some(idx)
+    }
+
+    fn skip_return_type_head(&self, start: usize, end: usize) -> Option<usize> {
         if start >= end {
             return None;
         }
         let first = &self.tokens[start];
-        let mut idx = if first.text == "(" {
-            self.ctx.matching_within(start, end)? + 1
-        } else if is_primitive_type_kw(first)
-            || (first.kind == CSharpKind::Ident && !is_non_return_type_ident(&first.text))
-        {
-            start + 1
-        } else {
-            return None;
-        };
-        while idx < end {
-            let text = self.tokens[idx].text.as_str();
-            match text {
-                "." | "::" => {
-                    if idx + 1 < end && self.tokens[idx + 1].kind == CSharpKind::Ident {
-                        idx += 2;
-                    } else {
-                        return None;
-                    }
-                }
-                "<" => {
-                    idx = match_type_args(self.tokens, idx)?;
-                }
-                "?" | "*" => idx += 1,
-                "[" | "?[" => {
-                    idx = self.ctx.matching_within(idx, end)? + 1;
-                }
-                _ => break,
-            }
+        if first.text == "(" {
+            return Some(self.ctx.matching_within(start, end)? + 1);
         }
-        Some(idx)
+        let valid_word = is_primitive_type_kw(first)
+            || (first.kind == CSharpKind::Ident && !is_non_return_type_ident(&first.text));
+        valid_word.then_some(start + 1)
+    }
+
+    fn step_return_type_suffix(&self, idx: usize, end: usize) -> ReturnTypeStep {
+        match self.tokens[idx].text.as_str() {
+            "." | "::" => {
+                if idx + 1 < end && self.tokens[idx + 1].kind == CSharpKind::Ident {
+                    ReturnTypeStep::Continue(idx + 2)
+                } else {
+                    ReturnTypeStep::Invalid
+                }
+            }
+            "<" => match_type_args(self.tokens, idx)
+                .map_or(ReturnTypeStep::Invalid, ReturnTypeStep::Continue),
+            "?" | "*" => ReturnTypeStep::Continue(idx + 1),
+            "[" | "?[" => self
+                .ctx
+                .matching_within(idx, end)
+                .map_or(ReturnTypeStep::Invalid, |close| {
+                    ReturnTypeStep::Continue(close + 1)
+                }),
+            _ => ReturnTypeStep::Done,
+        }
     }
 
     fn skip_where_clauses(&self, mut idx: usize, end: usize) -> Option<usize> {
@@ -876,6 +973,22 @@ fn build_direct_children(spans: &[FunctionSpan]) -> Vec<Vec<usize>> {
     children
 }
 
+struct ChildBounds {
+    skips: Vec<(usize, usize)>,
+    lines: Vec<(u32, u32)>,
+}
+
+fn collect_child_bounds(child_indices: &[usize], all_spans: &[FunctionSpan]) -> ChildBounds {
+    let mut skips = Vec::with_capacity(child_indices.len());
+    let mut lines = Vec::with_capacity(child_indices.len());
+    for &idx in child_indices {
+        let child = &all_spans[idx];
+        skips.push((child.header_start, child.body_end));
+        lines.push((child.start_line, child.end_line));
+    }
+    ChildBounds { skips, lines }
+}
+
 fn score_span(
     tokens: &[CSharpToken],
     code_lines: &BTreeSet<u32>,
@@ -889,21 +1002,18 @@ fn score_span(
     } else {
         (span.body_start, span.body_end + 1)
     };
-    let child_skips: Vec<(usize, usize)> = child_indices
-        .iter()
-        .map(|&idx| (all_spans[idx].header_start, all_spans[idx].body_end))
-        .collect();
-    let child_lines: Vec<(u32, u32)> = child_indices
-        .iter()
-        .map(|&idx| (all_spans[idx].start_line, all_spans[idx].end_line))
-        .collect();
+    let child_bounds = collect_child_bounds(child_indices, all_spans);
 
     let decision_points =
-        count_decisions_in_ranges(tokens, &[(scan_start, scan_end)], &child_skips, ctx);
+        count_decisions_in_ranges(tokens, &[(scan_start, scan_end)], &child_bounds.skips, ctx);
     let cognitive_complexity =
-        compute_cognitive(tokens, &[(scan_start, scan_end)], &child_skips, ctx);
-    let source_lines =
-        count_lines_excluding(code_lines, span.start_line, span.end_line, &child_lines);
+        compute_cognitive(tokens, &[(scan_start, scan_end)], &child_bounds.skips, ctx);
+    let source_lines = count_lines_excluding(
+        code_lines,
+        span.start_line,
+        span.end_line,
+        &child_bounds.lines,
+    );
 
     Function {
         line: span.start_line,
@@ -944,14 +1054,7 @@ fn score_top_level(
         top_children.push(idx);
     }
 
-    let child_skips: Vec<(usize, usize)> = top_children
-        .iter()
-        .map(|&idx| (all_spans[idx].header_start, all_spans[idx].body_end))
-        .collect();
-    let child_lines: Vec<(u32, u32)> = top_children
-        .iter()
-        .map(|&idx| (all_spans[idx].start_line, all_spans[idx].end_line))
-        .collect();
+    let child_bounds = collect_child_bounds(&top_children, all_spans);
 
     let mut source_lines = 0u32;
     for &(s, e) in top_ranges {
@@ -960,13 +1063,13 @@ fn score_top_level(
                 code_lines,
                 tokens[s].line,
                 tokens[last].end_line,
-                &child_lines,
+                &child_bounds.lines,
             ));
         }
     }
 
-    let decision_points = count_decisions_in_ranges(tokens, top_ranges, &child_skips, ctx);
-    let cognitive_complexity = compute_cognitive(tokens, top_ranges, &child_skips, ctx);
+    let decision_points = count_decisions_in_ranges(tokens, top_ranges, &child_bounds.skips, ctx);
+    let cognitive_complexity = compute_cognitive(tokens, top_ranges, &child_bounds.skips, ctx);
 
     Some(Function {
         line: start_line,
@@ -1079,41 +1182,45 @@ fn extract_callable_name(
     if open_paren <= member_start {
         return None;
     }
-    if let Some(op_idx) = (member_start..open_paren)
-        .rev()
-        .find(|&idx| tokens[idx].is_kw("operator"))
-    {
-        let conv_prefix = if op_idx > member_start
-            && (tokens[op_idx - 1].is_kw("implicit") || tokens[op_idx - 1].is_kw("explicit"))
-        {
-            format!("{} ", tokens[op_idx - 1].text)
-        } else {
-            String::new()
-        };
-        let target: String = tokens[op_idx + 1..open_paren]
-            .iter()
-            .map(|t| t.text.as_str())
-            .collect::<Vec<_>>()
-            .join(" ");
-        return Some(format!("{conv_prefix}operator {target}").trim().to_owned());
+    if let Some(op_name) = extract_operator_name(tokens, member_start, open_paren) {
+        return Some(op_name);
     }
     let mut idx = open_paren - 1;
     if angle_close_count(tokens[idx].text.as_str()) > 0 {
         idx = find_matching_open_angle(tokens, member_start, idx)?.checked_sub(1)?;
     }
-    if idx < member_start {
+    if idx < member_start || tokens[idx].kind != CSharpKind::Ident {
         return None;
     }
-    let tok = &tokens[idx];
-    if tok.kind != CSharpKind::Ident {
-        return None;
-    }
-    let clean = tok.text.trim_start_matches('@');
+    let clean = tokens[idx].text.trim_start_matches('@');
     if idx > member_start && tokens[idx - 1].text == "~" {
         Some(format!("~{clean}"))
     } else {
         Some(clean.to_owned())
     }
+}
+
+fn extract_operator_name(
+    tokens: &[CSharpToken],
+    member_start: usize,
+    open_paren: usize,
+) -> Option<String> {
+    let op_idx = (member_start..open_paren)
+        .rev()
+        .find(|&idx| tokens[idx].is_kw("operator"))?;
+    let conv_prefix = if op_idx > member_start
+        && (tokens[op_idx - 1].is_kw("implicit") || tokens[op_idx - 1].is_kw("explicit"))
+    {
+        format!("{} ", tokens[op_idx - 1].text)
+    } else {
+        String::new()
+    };
+    let target: String = tokens[op_idx + 1..open_paren]
+        .iter()
+        .map(|t| t.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    Some(format!("{conv_prefix}operator {target}").trim().to_owned())
 }
 
 fn extract_property_or_indexer_name(
@@ -1217,6 +1324,22 @@ fn walk_back_lambda_modifiers(tokens: &[CSharpToken], mut pos: usize, min_idx: u
     pos
 }
 
+enum MemberStep {
+    Continue(usize),
+    Done(usize),
+}
+
+enum ReturnTypeStep {
+    Continue(usize),
+    Done,
+    Invalid,
+}
+
+enum LambdaStep {
+    Advance(usize),
+    End,
+}
+
 fn find_lambda_expr_end(
     tokens: &[CSharpToken],
     start: usize,
@@ -1227,49 +1350,49 @@ fn find_lambda_expr_end(
     let mut nested_ternary = 0usize;
     let mut idx = start;
     while idx < end {
-        let text = tokens[idx].text.as_str();
-        if is_open_delim(text) {
-            depth += 1;
-            idx += 1;
-            continue;
-        }
-        if is_close_delim(text) {
-            if depth == 0 {
-                return idx.saturating_sub(1);
+        match step_delim_forward(&mut depth, tokens[idx].text.as_str()) {
+            DelimStep::Exited => return idx.saturating_sub(1),
+            DelimStep::Nested => idx += 1,
+            DelimStep::TopLevel => {
+                match step_lambda_top_level(tokens, idx, end, ctx, &mut nested_ternary) {
+                    LambdaStep::Advance(next) => idx = next,
+                    LambdaStep::End => return idx.saturating_sub(1),
+                }
             }
-            depth -= 1;
-            idx += 1;
-            continue;
         }
-        if depth > 0 {
-            idx += 1;
-            continue;
-        }
-        if ctx.ternary_mask[idx] {
-            nested_ternary += 1;
-            idx += 1;
-            continue;
-        }
-        if text == ":" {
-            if nested_ternary == 0 {
-                return idx.saturating_sub(1);
-            }
-            nested_ternary -= 1;
-            idx += 1;
-            continue;
-        }
-        if matches!(text, ";" | ",") {
-            return idx.saturating_sub(1);
-        }
-        if text == "<"
-            && let Some(after) = match_type_args(tokens, idx)
-        {
-            idx = after.min(end);
-            continue;
-        }
-        idx += 1;
     }
     end.saturating_sub(1)
+}
+
+fn step_lambda_top_level(
+    tokens: &[CSharpToken],
+    idx: usize,
+    end: usize,
+    ctx: &TokenContext,
+    nested_ternary: &mut usize,
+) -> LambdaStep {
+    if ctx.ternary_mask[idx] {
+        *nested_ternary += 1;
+        return LambdaStep::Advance(idx + 1);
+    }
+    match tokens[idx].text.as_str() {
+        ":" if *nested_ternary == 0 => LambdaStep::End,
+        ":" => {
+            *nested_ternary -= 1;
+            LambdaStep::Advance(idx + 1)
+        }
+        ";" | "," => LambdaStep::End,
+        "<" => {
+            let next = match_type_args(tokens, idx).map_or(idx + 1, |after| after.min(end));
+            LambdaStep::Advance(next)
+        }
+        _ => LambdaStep::Advance(idx + 1),
+    }
+}
+
+fn is_accessor_name_token(tok: &CSharpToken) -> bool {
+    tok.kind == CSharpKind::Ident
+        && matches!(tok.text.as_str(), "get" | "set" | "init" | "add" | "remove")
 }
 
 fn find_stmt_semi(tokens: &[CSharpToken], start: usize, end: usize) -> usize {
@@ -1348,13 +1471,16 @@ fn is_accessor_modifier(tok: &CSharpToken) -> bool {
         || (tok.kind == CSharpKind::Ident && tok.text == "scoped")
 }
 
+const LOCAL_FN_KW_MODIFIERS: [&str; 5] = ["static", "unsafe", "extern", "ref", "readonly"];
+const LOCAL_FN_IDENT_MODIFIERS: [&str; 2] = ["async", "scoped"];
+
 fn is_local_fn_modifier(tok: &CSharpToken) -> bool {
-    (tok.kind == CSharpKind::Keyword
-        && matches!(
-            tok.text.as_str(),
-            "static" | "unsafe" | "extern" | "ref" | "readonly"
-        ))
-        || (tok.kind == CSharpKind::Ident && matches!(tok.text.as_str(), "async" | "scoped"))
+    let text = tok.text.as_str();
+    match tok.kind {
+        CSharpKind::Keyword => LOCAL_FN_KW_MODIFIERS.contains(&text),
+        CSharpKind::Ident => LOCAL_FN_IDENT_MODIFIERS.contains(&text),
+        _ => false,
+    }
 }
 
 fn is_non_return_type_ident(word: &str) -> bool {

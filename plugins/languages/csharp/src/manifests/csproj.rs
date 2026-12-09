@@ -2,7 +2,7 @@ use codeint_model::language::{DepKind, WorkspaceError};
 use codeint_model::path_file_name;
 use codeint_model::scan::normalize_relative_path;
 
-use super::xml::{XmlElement, parse_xml};
+use super::xml::{XmlElement, parse_xml_root};
 use super::{ends_with_ascii_ignore_case, parent_dir, starts_with_ascii_ignore_case};
 
 const TEST_FRAMEWORK_PACKAGES: [&str; 8] = [
@@ -116,16 +116,7 @@ pub(crate) fn parse_project_xml(
     text: &str,
     kind_label: &str,
 ) -> Result<MsbuildFragment, WorkspaceError> {
-    let root = parse_xml(text).map_err(|reason| WorkspaceError {
-        path: path.to_owned(),
-        message: format!("malformed {kind_label} XML: {reason}"),
-    })?;
-    if !root.local_name().eq_ignore_ascii_case("Project") {
-        return Err(WorkspaceError {
-            path: path.to_owned(),
-            message: format!("malformed {kind_label} XML: expected <Project> root element"),
-        });
-    }
+    let root = parse_xml_root(path, text, kind_label, "Project")?;
     let dir = parent_dir(path).to_owned();
     let mut fragment = MsbuildFragment {
         dir: dir.clone(),
@@ -143,17 +134,7 @@ pub(crate) fn parse_project_xml(
 }
 
 pub(crate) fn parse_packages_props(path: &str, text: &str) -> Result<Vec<String>, WorkspaceError> {
-    let root = parse_xml(text).map_err(|reason| WorkspaceError {
-        path: path.to_owned(),
-        message: format!("malformed Directory.Packages.props XML: {reason}"),
-    })?;
-    if !root.local_name().eq_ignore_ascii_case("Project") {
-        return Err(WorkspaceError {
-            path: path.to_owned(),
-            message: "malformed Directory.Packages.props XML: expected <Project> root element"
-                .to_owned(),
-        });
-    }
+    let root = parse_xml_root(path, text, "Directory.Packages.props", "Project")?;
     let mut names = Vec::new();
     for group in &root.children {
         if !group.local_name().eq_ignore_ascii_case("ItemGroup") {
@@ -172,94 +153,111 @@ pub(crate) fn parse_packages_props(path: &str, text: &str) -> Result<Vec<String>
     Ok(names)
 }
 
+#[derive(Default)]
+struct MergedProjectState {
+    sdks: Vec<String>,
+    raw_root_namespace: Option<String>,
+    raw_assembly_name: Option<String>,
+    output_type: Option<String>,
+    startup_object: Option<String>,
+    explicit_is_test: Option<bool>,
+    project_references: Vec<String>,
+    package_references: Vec<PackageRef>,
+    framework_references: Vec<String>,
+}
+
+impl MergedProjectState {
+    fn merge_layer(&mut self, layer: &MsbuildFragment) {
+        push_unique_ignore_case(&mut self.sdks, &layer.sdks);
+        override_option(&mut self.raw_root_namespace, &layer.root_namespace);
+        override_option(&mut self.raw_assembly_name, &layer.assembly_name);
+        override_option(&mut self.output_type, &layer.output_type);
+        override_option(&mut self.startup_object, &layer.startup_object);
+        if let Some(value) = layer.is_test_project {
+            self.explicit_is_test = Some(value);
+        }
+        push_unique_ignore_case(&mut self.project_references, &layer.project_references);
+        apply_package_ops(&layer.package_ops, &mut self.package_references);
+        apply_framework_ref_ops(
+            &layer.framework_reference_ops,
+            &mut self.framework_references,
+        );
+    }
+
+    fn into_project(self, manifest_path: &str, package_root: String) -> CsprojProject {
+        let project_name = csproj_stem(manifest_path);
+        let assembly_name = self
+            .raw_assembly_name
+            .as_deref()
+            .map(|raw| expand_msbuild_vars(raw, project_name, project_name))
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| project_name.to_owned());
+        let root_namespace = self
+            .raw_root_namespace
+            .as_deref()
+            .map(|raw| expand_msbuild_vars(raw, project_name, &assembly_name))
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| project_name.replace(' ', "_"));
+        let is_test_project = self
+            .explicit_is_test
+            .unwrap_or_else(|| infer_is_test_project(&self.sdks, &self.package_references));
+
+        CsprojProject {
+            manifest_path: manifest_path.to_owned(),
+            package_root,
+            root_namespace,
+            sdks: self.sdks,
+            output_type: self.output_type,
+            startup_object: self.startup_object,
+            is_test_project,
+            project_references: self.project_references,
+            package_references: self.package_references,
+            framework_references: self.framework_references,
+        }
+    }
+}
+
 pub(crate) fn build_csproj_project(
     manifest_path: &str,
     csproj: &MsbuildFragment,
     inherited_props: &[&MsbuildFragment],
 ) -> CsprojProject {
-    let mut sdks = Vec::new();
-    let mut raw_root_namespace: Option<String> = None;
-    let mut raw_assembly_name: Option<String> = None;
-    let mut output_type: Option<String> = None;
-    let mut startup_object: Option<String> = None;
-    let mut explicit_is_test: Option<bool> = None;
-    let mut project_references = Vec::new();
-    let mut package_references: Vec<PackageRef> = Vec::new();
-    let mut framework_references: Vec<String> = Vec::new();
-
+    let mut state = MergedProjectState::default();
     for layer in inherited_props
         .iter()
         .copied()
         .chain(std::iter::once(csproj))
     {
-        for sdk in &layer.sdks {
-            if !sdks
-                .iter()
-                .any(|existing: &String| existing.eq_ignore_ascii_case(sdk))
-            {
-                sdks.push(sdk.clone());
-            }
-        }
-        if let Some(value) = &layer.root_namespace {
-            raw_root_namespace = Some(value.clone());
-        }
-        if let Some(value) = &layer.assembly_name {
-            raw_assembly_name = Some(value.clone());
-        }
-        if let Some(value) = &layer.output_type {
-            output_type = Some(value.clone());
-        }
-        if let Some(value) = &layer.startup_object {
-            startup_object = Some(value.clone());
-        }
-        if let Some(value) = layer.is_test_project {
-            explicit_is_test = Some(value);
-        }
-        for proj_ref in &layer.project_references {
-            if !project_references
-                .iter()
-                .any(|existing: &String| existing.eq_ignore_ascii_case(proj_ref))
-            {
-                project_references.push(proj_ref.clone());
-            }
-        }
-        apply_package_ops(&layer.package_ops, &mut package_references);
-        apply_framework_ref_ops(&layer.framework_reference_ops, &mut framework_references);
+        state.merge_layer(layer);
     }
+    state.into_project(manifest_path, csproj.dir.clone())
+}
 
-    let project_name = csproj_stem(manifest_path);
-    let assembly_name = raw_assembly_name
-        .as_deref()
-        .map(|raw| expand_msbuild_vars(raw, project_name, project_name))
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| project_name.to_owned());
-    let root_namespace = raw_root_namespace
-        .as_deref()
-        .map(|raw| expand_msbuild_vars(raw, project_name, &assembly_name))
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| project_name.replace(' ', "_"));
-    let is_test_project = explicit_is_test.unwrap_or_else(|| {
-        sdks.iter()
-            .any(|sdk| sdk.eq_ignore_ascii_case("MSTest.Sdk"))
-            || package_references.iter().any(|pkg| {
-                TEST_FRAMEWORK_PACKAGES
-                    .iter()
-                    .any(|test_pkg| pkg.name.eq_ignore_ascii_case(test_pkg))
-            })
-    });
-
-    CsprojProject {
-        manifest_path: manifest_path.to_owned(),
-        package_root: csproj.dir.clone(),
-        root_namespace,
-        sdks,
-        output_type,
-        startup_object,
-        is_test_project,
-        project_references,
-        package_references,
-        framework_references,
+fn push_unique_ignore_case(target: &mut Vec<String>, values: &[String]) {
+    for value in values {
+        if !target
+            .iter()
+            .any(|existing| existing.eq_ignore_ascii_case(value))
+        {
+            target.push(value.clone());
+        }
     }
+}
+
+fn override_option(slot: &mut Option<String>, next: &Option<String>) {
+    if let Some(value) = next {
+        *slot = Some(value.clone());
+    }
+}
+
+fn infer_is_test_project(sdks: &[String], package_references: &[PackageRef]) -> bool {
+    sdks.iter()
+        .any(|sdk| sdk.eq_ignore_ascii_case("MSTest.Sdk"))
+        || package_references.iter().any(|pkg| {
+            TEST_FRAMEWORK_PACKAGES
+                .iter()
+                .any(|test_pkg| pkg.name.eq_ignore_ascii_case(test_pkg))
+        })
 }
 
 pub(crate) fn classify_package_ref(pkg: &PackageRef, is_test_project: bool) -> DepKind {
@@ -377,18 +375,23 @@ fn collect_items(group: &XmlElement, dir: &str, out: &mut MsbuildFragment) {
     for item in &group.children {
         let local = item.local_name();
         if local.eq_ignore_ascii_case("ProjectReference") {
-            if let Some(raw) = item.attr("Include") {
-                for entry in split_msbuild_list(raw) {
-                    let posix = entry.replace('\\', "/");
-                    if let Some(resolved) = normalize_relative_path(dir, &posix) {
-                        out.project_references.push(resolved);
-                    }
-                }
-            }
+            collect_project_references(item, dir, &mut out.project_references);
         } else if local.eq_ignore_ascii_case("PackageReference") {
             collect_package_reference(item, &mut out.package_ops);
         } else if local.eq_ignore_ascii_case("FrameworkReference") {
             collect_framework_reference(item, &mut out.framework_reference_ops);
+        }
+    }
+}
+
+fn collect_project_references(item: &XmlElement, dir: &str, out: &mut Vec<String>) {
+    let Some(raw) = item.attr("Include") else {
+        return;
+    };
+    for entry in split_msbuild_list(raw) {
+        let posix = entry.replace('\\', "/");
+        if let Some(resolved) = normalize_relative_path(dir, &posix) {
+            out.push(resolved);
         }
     }
 }

@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
@@ -5,31 +6,65 @@ use codeint_lang_csharp::CSharp;
 use codeint_model::language::{FrameworkProfileResult, Manifest};
 use codeint_model::{FrameworkProfileSelection, LanguagePlugin, RepoPath};
 
-fn resolve_with(
-    package_root: &str,
-    raw_files: &[&str],
-    raw_manifests: &[(&str, &str)],
-    selection: FrameworkProfileSelection,
-) -> Result<FrameworkProfileResult, String> {
-    let files: Vec<RepoPath> = raw_files
-        .iter()
-        .map(|entry| RepoPath::new(*entry).expect("valid repo path"))
-        .collect();
-    let manifests: Vec<Manifest> = raw_manifests
-        .iter()
-        .map(|&(path, text)| Manifest {
-            path: path.to_owned(),
-            text: text.to_owned(),
-        })
-        .collect();
-    CSharp
-        .resolve_framework_profiles(package_root, &files, manifests, selection)
-        .map_err(|error| error.to_string())
+struct CSharpProfileCase<'a> {
+    root: &'a str,
+    files: Vec<RepoPath>,
+    manifests: Vec<Manifest>,
 }
 
-fn resolve_auto(root: &str, files: &[&str], manifests: &[(&str, &str)]) -> FrameworkProfileResult {
-    resolve_with(root, files, manifests, FrameworkProfileSelection::Auto)
-        .expect("auto framework profile resolution")
+impl<'a> CSharpProfileCase<'a> {
+    fn from_paths(root: &'a str, paths: &[&str], manifests: &[(&str, &str)]) -> Self {
+        Self {
+            root,
+            files: paths
+                .iter()
+                .map(|path| RepoPath::new(*path).expect("valid repo path"))
+                .collect(),
+            manifests: manifests
+                .iter()
+                .map(|&(path, text)| Manifest {
+                    path: path.to_owned(),
+                    text: text.to_owned(),
+                })
+                .collect(),
+        }
+    }
+
+    fn from_lines(root: &'a str, path_lines: &str, manifests: &[(&str, &str)]) -> Self {
+        let paths: Vec<&str> = path_lines.lines().filter(|line| !line.is_empty()).collect();
+        Self::from_paths(root, &paths, manifests)
+    }
+
+    fn resolve(
+        self,
+        selection: FrameworkProfileSelection,
+    ) -> Result<FrameworkProfileResult, String> {
+        CSharp
+            .resolve_framework_profiles(self.root, &self.files, self.manifests, selection)
+            .map_err(|err| err.to_string())
+    }
+
+    fn resolve_auto(self) -> FrameworkProfileResult {
+        self.resolve(FrameworkProfileSelection::Auto)
+            .expect("auto framework profile resolution")
+    }
+}
+
+fn resolve_with(
+    root: &str,
+    paths: &[&str],
+    manifests: &[(&str, &str)],
+    selection: FrameworkProfileSelection,
+) -> Result<FrameworkProfileResult, String> {
+    CSharpProfileCase::from_paths(root, paths, manifests).resolve(selection)
+}
+
+fn resolve_auto(root: &str, paths: &[&str], manifests: &[(&str, &str)]) -> FrameworkProfileResult {
+    CSharpProfileCase::from_paths(root, paths, manifests).resolve_auto()
+}
+
+fn expected_lines(block: &str) -> Vec<&str> {
+    block.lines().filter(|line| !line.is_empty()).collect()
 }
 
 #[test]
@@ -40,76 +75,84 @@ fn known_framework_profiles_lists_aspnet_core_and_ef_core() {
     );
 }
 
-#[test]
-fn aspnet_core_detects_manifest_signals_and_collects_convention_entry_points() {
-    let files = [
-        "Web.csproj",
-        "Program.cs",
-        "Startup.cs",
-        "Controllers/OrdersController.cs",
-        "Areas/Admin/Controllers/Users.cs",
-        "Endpoints/Health.cs",
-        "Middleware/RequestTiming.cs",
-        "Middlewares/RateLimit.cs",
-        "Hubs/Chat.cs",
-        "Filters/Audit.cs",
-        "BackgroundServices/Outbox.cs",
-        "HostedServices/Cleanup.cs",
-        "Workers/QueueRunner.cs",
-        "Features/Orders/CreateOrderEndpoint.cs",
-        "Features/Orders/OrderEndpoints.cs",
-        "Features/Billing/BillingController.cs",
-        "Pipeline/CorrelationMiddleware.cs",
-        "Realtime/NotificationsHub.cs",
-        "Validation/InputFilter.cs",
-        "Jobs/EmailBackgroundService.cs",
-        "Jobs/SyncHostedService.cs",
-        "Services/OrderService.cs",
-        "Domain/Order.cs",
-        "Nested/Program.cs",
-        "Nested/Startup.cs",
-        "Controllers/OrdersControllerTests.cs",
-        "Controllers/OrdersControllerTest.cs",
-        "Tests/Controllers/FakeController.cs",
-        "Controllers/OrdersController.g.cs",
-        "Controllers/OrdersController.Designer.cs",
-        "bin/Debug/Controllers/BuiltController.cs",
-        "obj/Debug/App.g.cs",
-        "vendor/ThirdParty/Controllers/ExtController.cs",
-    ];
-
-    let web_sdk_csproj = r#"<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>"#;
-    let resolved = resolve_auto("", &files, &[("Web.csproj", web_sdk_csproj)]);
-
-    assert_eq!(resolved.active_profiles, vec!["aspnet-core"]);
-    assert_eq!(
-        resolved.entry_points,
-        vec![
-            "Areas/Admin/Controllers/Users.cs",
-            "BackgroundServices/Outbox.cs",
-            "Controllers/OrdersController.cs",
-            "Endpoints/Health.cs",
-            "Features/Billing/BillingController.cs",
-            "Features/Orders/CreateOrderEndpoint.cs",
-            "Features/Orders/OrderEndpoints.cs",
-            "Filters/Audit.cs",
-            "HostedServices/Cleanup.cs",
-            "Hubs/Chat.cs",
-            "Jobs/EmailBackgroundService.cs",
-            "Jobs/SyncHostedService.cs",
-            "Middleware/RequestTiming.cs",
-            "Middlewares/RateLimit.cs",
-            "Pipeline/CorrelationMiddleware.cs",
-            "Program.cs",
-            "Realtime/NotificationsHub.cs",
-            "Startup.cs",
-            "Validation/InputFilter.cs",
-            "Workers/QueueRunner.cs",
-        ]
-    );
-    assert!(resolved.generated_paths.is_empty());
+fn assert_single_profile_case(
+    files_block: &str,
+    manifest: (&str, &str),
+    expected_profile: &str,
+    expected_entries: &str,
+    expected_generated: &[&str],
+) {
+    let resolved = CSharpProfileCase::from_lines("", files_block, &[manifest]).resolve_auto();
+    assert_eq!(resolved.active_profiles, vec![expected_profile]);
+    assert_eq!(resolved.entry_points, expected_lines(expected_entries));
+    assert_eq!(resolved.generated_paths, expected_generated);
     assert!(resolved.reference_ranges.is_empty());
     assert_eq!(resolved.reference_range_note, None);
+}
+
+#[test]
+fn aspnet_core_detects_manifest_signals_and_collects_convention_entry_points() {
+    let files = r#"Web.csproj
+Program.cs
+Startup.cs
+Controllers/OrdersController.cs
+Areas/Admin/Controllers/Users.cs
+Endpoints/Health.cs
+Middleware/RequestTiming.cs
+Middlewares/RateLimit.cs
+Hubs/Chat.cs
+Filters/Audit.cs
+BackgroundServices/Outbox.cs
+HostedServices/Cleanup.cs
+Workers/QueueRunner.cs
+Features/Orders/CreateOrderEndpoint.cs
+Features/Orders/OrderEndpoints.cs
+Features/Billing/BillingController.cs
+Pipeline/CorrelationMiddleware.cs
+Realtime/NotificationsHub.cs
+Validation/InputFilter.cs
+Jobs/EmailBackgroundService.cs
+Jobs/SyncHostedService.cs
+Services/OrderService.cs
+Domain/Order.cs
+Nested/Program.cs
+Nested/Startup.cs
+Controllers/OrdersControllerTests.cs
+Controllers/OrdersControllerTest.cs
+Tests/Controllers/FakeController.cs
+Controllers/OrdersController.g.cs
+Controllers/OrdersController.Designer.cs
+bin/Debug/Controllers/BuiltController.cs
+obj/Debug/App.g.cs
+vendor/ThirdParty/Controllers/ExtController.cs"#;
+
+    let web_sdk_csproj = r#"<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>"#;
+    assert_single_profile_case(
+        files,
+        ("Web.csproj", web_sdk_csproj),
+        "aspnet-core",
+        r#"Areas/Admin/Controllers/Users.cs
+BackgroundServices/Outbox.cs
+Controllers/OrdersController.cs
+Endpoints/Health.cs
+Features/Billing/BillingController.cs
+Features/Orders/CreateOrderEndpoint.cs
+Features/Orders/OrderEndpoints.cs
+Filters/Audit.cs
+HostedServices/Cleanup.cs
+Hubs/Chat.cs
+Jobs/EmailBackgroundService.cs
+Jobs/SyncHostedService.cs
+Middleware/RequestTiming.cs
+Middlewares/RateLimit.cs
+Pipeline/CorrelationMiddleware.cs
+Program.cs
+Realtime/NotificationsHub.cs
+Startup.cs
+Validation/InputFilter.cs
+Workers/QueueRunner.cs"#,
+        &[],
+    );
 
     for (label, manifest_xml) in [
         (
@@ -154,74 +197,64 @@ fn aspnet_core_detects_manifest_signals_and_collects_convention_entry_points() {
 
 #[test]
 fn ef_core_detects_package_references_and_separates_editable_migrations_from_generated_files() {
-    let files = [
-        "Data.csproj",
-        "Migrations/20260101000000_Init.cs",
-        "Migrations/20260101000000_Init.Designer.cs",
-        "Migrations/AppDbContextModelSnapshot.cs",
-        "Data/Migrations/20260201000000_AddIndexes.cs",
-        "Data/Migrations/20260201000000_AddIndexes.Designer.cs",
-        "Data/Migrations/ShopDbContextModelSnapshot.cs",
-        "Configurations/OrderMap.cs",
-        "EntityConfigurations/UserMap.cs",
-        "Data/Configurations/InvoiceMap.cs",
-        "Persistence/Configurations/TenantMap.cs",
-        "AppDbContext.cs",
-        "Data/ShopContext.cs",
-        "Persistence/BillingContext.cs",
-        "Database/LedgerContext.cs",
-        "Infrastructure/ReportingContext.cs",
-        "Data/OrderConfiguration.cs",
-        "Persistence/UserConfiguration.cs",
-        "Domain/ProductEntityTypeConfiguration.cs",
-        "Design/AppContextFactory.cs",
-        "Design/ShopDbContextFactory.cs",
-        "Services/OrderService.cs",
-        "Services/RequestContext.cs",
-        "Services/LoggingConfiguration.cs",
-        "Migrations/20260101000000_InitTests.cs",
-        "Tests/Data/FakeDbContext.cs",
-        "vendor/Ext/Migrations/VendorMigration.cs",
-        "vendor/Ext/Migrations/VendorModelSnapshot.cs",
-        "vendor/Ext/Migrations/VendorMigration.Designer.cs",
-    ];
+    let files = r#"Data.csproj
+Migrations/20260101000000_Init.cs
+Migrations/20260101000000_Init.Designer.cs
+Migrations/AppDbContextModelSnapshot.cs
+Data/Migrations/20260201000000_AddIndexes.cs
+Data/Migrations/20260201000000_AddIndexes.Designer.cs
+Data/Migrations/ShopDbContextModelSnapshot.cs
+Configurations/OrderMap.cs
+EntityConfigurations/UserMap.cs
+Data/Configurations/InvoiceMap.cs
+Persistence/Configurations/TenantMap.cs
+AppDbContext.cs
+Data/ShopContext.cs
+Persistence/BillingContext.cs
+Database/LedgerContext.cs
+Infrastructure/ReportingContext.cs
+Data/OrderConfiguration.cs
+Persistence/UserConfiguration.cs
+Domain/ProductEntityTypeConfiguration.cs
+Design/AppContextFactory.cs
+Design/ShopDbContextFactory.cs
+Services/OrderService.cs
+Services/RequestContext.cs
+Services/LoggingConfiguration.cs
+Migrations/20260101000000_InitTests.cs
+Tests/Data/FakeDbContext.cs
+vendor/Ext/Migrations/VendorMigration.cs
+vendor/Ext/Migrations/VendorModelSnapshot.cs
+vendor/Ext/Migrations/VendorMigration.Designer.cs"#;
 
     let ef_csproj = r#"<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="8.0.0" /></ItemGroup></Project>"#;
-    let resolved = resolve_auto("", &files, &[("Data.csproj", ef_csproj)]);
-
-    assert_eq!(resolved.active_profiles, vec!["ef-core"]);
-    assert_eq!(
-        resolved.entry_points,
-        vec![
-            "AppDbContext.cs",
-            "Configurations/OrderMap.cs",
-            "Data/Configurations/InvoiceMap.cs",
-            "Data/Migrations/20260201000000_AddIndexes.cs",
-            "Data/OrderConfiguration.cs",
-            "Data/ShopContext.cs",
-            "Database/LedgerContext.cs",
-            "Design/AppContextFactory.cs",
-            "Design/ShopDbContextFactory.cs",
-            "Domain/ProductEntityTypeConfiguration.cs",
-            "EntityConfigurations/UserMap.cs",
-            "Infrastructure/ReportingContext.cs",
-            "Migrations/20260101000000_Init.cs",
-            "Persistence/BillingContext.cs",
-            "Persistence/Configurations/TenantMap.cs",
-            "Persistence/UserConfiguration.cs",
-        ]
-    );
-    assert_eq!(
-        resolved.generated_paths,
-        vec![
+    assert_single_profile_case(
+        files,
+        ("Data.csproj", ef_csproj),
+        "ef-core",
+        r#"AppDbContext.cs
+Configurations/OrderMap.cs
+Data/Configurations/InvoiceMap.cs
+Data/Migrations/20260201000000_AddIndexes.cs
+Data/OrderConfiguration.cs
+Data/ShopContext.cs
+Database/LedgerContext.cs
+Design/AppContextFactory.cs
+Design/ShopDbContextFactory.cs
+Domain/ProductEntityTypeConfiguration.cs
+EntityConfigurations/UserMap.cs
+Infrastructure/ReportingContext.cs
+Migrations/20260101000000_Init.cs
+Persistence/BillingContext.cs
+Persistence/Configurations/TenantMap.cs
+Persistence/UserConfiguration.cs"#,
+        &[
             "Data/Migrations/20260201000000_AddIndexes.Designer.cs",
             "Data/Migrations/ShopDbContextModelSnapshot.cs",
             "Migrations/20260101000000_Init.Designer.cs",
             "Migrations/AppDbContextModelSnapshot.cs",
-        ]
+        ],
     );
-    assert!(resolved.reference_ranges.is_empty());
-    assert_eq!(resolved.reference_range_note, None);
 
     let exact_pkg = resolve_auto(
         "",
@@ -434,28 +467,37 @@ fn combined_profiles_isolation_test_projects_invalid_xml_and_selection_modes() {
 
 #[test]
 fn sibling_framework_modules_do_not_import_each_other() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/frameworks");
-    let mut modules: Vec<(String, String)> = fs::read_dir(&dir)
-        .expect("list C# framework modules")
-        .filter_map(|entry| {
-            let path = entry.ok()?.path();
-            let stem = path.file_stem()?.to_str()?.to_owned();
-            if stem == "mod" || path.extension().and_then(|ext| ext.to_str()) != Some("rs") {
-                return None;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/frameworks");
+    let mut stems = BTreeSet::new();
+    for entry in fs::read_dir(&root).expect("read src/frameworks") {
+        let path = entry.expect("dir entry").path();
+        if path.extension().is_some_and(|ext| ext == "rs") {
+            let stem = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .expect("utf8 stem");
+            if stem != "mod" {
+                stems.insert(stem.to_owned());
             }
-            Some((stem, fs::read_to_string(&path).expect("read module source")))
-        })
-        .collect();
-    modules.sort_by(|left, right| left.0.cmp(&right.0));
-    let names: Vec<&str> = modules.iter().map(|(name, _)| name.as_str()).collect();
-    assert_eq!(names, vec!["aspnet_core", "ef_core"]);
-    for (current, contents) in &modules {
-        for peer in names.iter().filter(|peer| **peer != current.as_str()) {
-            assert!(
-                !contents.contains(&format!("super::{peer}"))
-                    && !contents.contains(&format!("frameworks::{peer}")),
-                "C# framework module {current} must stay isolated from {peer}"
-            );
+        }
+    }
+    assert_eq!(
+        stems,
+        BTreeSet::from(["aspnet_core".to_owned(), "ef_core".to_owned()])
+    );
+    for module in &stems {
+        let source =
+            fs::read_to_string(root.join(format!("{module}.rs"))).expect("read module source");
+        for sibling in stems.iter().filter(|other| *other != module) {
+            for pattern in [
+                format!("super::{sibling}"),
+                format!("frameworks::{sibling}"),
+            ] {
+                assert!(
+                    !source.contains(&pattern),
+                    "C# framework module {module} must not reference {pattern}"
+                );
+            }
         }
     }
 }

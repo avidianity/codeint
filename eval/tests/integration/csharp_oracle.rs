@@ -2,22 +2,18 @@ use std::path::Path;
 
 #[test]
 fn csharp_oracle_project_pins_roslyn_package_and_enables_major_roll_forward() {
-    let csproj = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("oracles/csharp/Oracle.csproj"),
-    )
-    .expect("read Oracle.csproj");
-    assert!(
-        csproj.contains("<TargetFramework>net8.0</TargetFramework>"),
-        "{csproj}"
-    );
-    assert!(
-        csproj.contains("<RollForward>Major</RollForward>"),
-        "{csproj}"
-    );
-    assert!(
-        csproj.contains("Include=\"Microsoft.CodeAnalysis.CSharp\" Version=\"[5.12.0]\""),
-        "{csproj}"
-    );
+    let manifest_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("oracles/csharp/Oracle.csproj");
+    let csproj = std::fs::read_to_string(&manifest_path).expect("read Oracle.csproj");
+    for required in [
+        "<TargetFramework>net8.0</TargetFramework>",
+        "<RollForward>Major</RollForward>",
+        "Include=\"Microsoft.CodeAnalysis.CSharp\" Version=\"[5.12.0]\"",
+    ] {
+        assert!(
+            csproj.contains(required),
+            "missing {required} in Oracle.csproj:\n{csproj}"
+        );
+    }
 }
 
 #[cfg(unix)]
@@ -80,6 +76,24 @@ mod offline_contract {
 
     const BROKEN_CS: &str = "public class Broken { void F( {\n";
 
+    fn write_executable(path: &Path, body: &str) {
+        std::fs::write(path, body).expect("write executable script");
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
+            .expect("chmod executable script");
+    }
+
+    fn write_corpus_manifest(work_dir: &Path, source_dir: &Path, commit: &str) {
+        let entry = json!({
+            "name": "local/csharp-demo",
+            "language": "csharp",
+            "bucket": "small",
+            "url": format!("file://{}", source_dir.display()),
+            "commit": commit,
+        });
+        let payload = json!({ "measured_on": "2026-12-09", "repositories": [entry] });
+        std::fs::write(work_dir.join("corpus.json"), payload.to_string()).expect("write manifest");
+    }
+
     struct CSharpEvalFixture {
         _source: TempDir,
         work: TempDir,
@@ -101,23 +115,8 @@ mod offline_contract {
             let commit = git_ok(source.path(), &["rev-parse", "HEAD"]);
 
             let work = TempDir::new().expect("work folder");
-            let corpus = json!({
-                "measured_on": "2026-12-09",
-                "repositories": [{
-                    "name": "local/csharp-demo",
-                    "language": "csharp",
-                    "bucket": "small",
-                    "url": format!("file://{}", source.path().display()),
-                    "commit": commit,
-                }]
-            });
-            std::fs::write(work.path().join("corpus.json"), corpus.to_string())
-                .expect("write manifest");
-
-            let codeint = work.path().join("codeint");
-            std::fs::write(&codeint, FAKE_CODEINT).expect("write fake codeint");
-            std::fs::set_permissions(&codeint, std::fs::Permissions::from_mode(0o755))
-                .expect("chmod fake codeint");
+            write_corpus_manifest(work.path(), source.path(), &commit);
+            write_executable(&work.path().join("codeint"), FAKE_CODEINT);
 
             Self {
                 _source: source,
@@ -127,9 +126,7 @@ mod offline_contract {
 
         fn write_stub_oracle(&self, script_body: &str) -> String {
             let script = self.work.path().join("csharp-oracle.sh");
-            std::fs::write(&script, script_body).expect("write stub oracle");
-            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
-                .expect("chmod stub oracle");
+            write_executable(&script, script_body);
             format!("csharp={}", script.display())
         }
 

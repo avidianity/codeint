@@ -13,21 +13,27 @@ fn orphan_paths(report: &Value) -> Vec<&str> {
         .collect()
 }
 
-fn assert_package_profiles(report: &Value, pkg_path: &str, expected: Option<&[&str]>) {
-    let packages = report["source_sets"]["production"]["packages"]
+fn package_profiles<'a>(report: &'a Value, pkg_path: &str) -> Option<Vec<&'a str>> {
+    let pkg = report["source_sets"]["production"]["packages"]
         .as_array()
-        .expect("production packages");
-    let entry = packages
+        .expect("production packages")
         .iter()
-        .find(|pkg| pkg["path"] == pkg_path)
+        .find(|candidate| candidate["path"] == pkg_path)
         .unwrap_or_else(|| panic!("package {pkg_path} missing from {report}"));
-    match expected {
-        Some(profiles) => assert_eq!(entry["framework_profiles"], json!(profiles)),
-        None => assert!(
-            entry.get("framework_profiles").is_none(),
-            "unexpected framework_profiles on {pkg_path}: {entry}"
-        ),
-    }
+    pkg.get("framework_profiles").map(|value| {
+        value
+            .as_array()
+            .expect("framework_profiles array")
+            .iter()
+            .map(|item| item.as_str().expect("profile name"))
+            .collect()
+    })
+}
+
+fn assert_package_profiles(report: &Value, pkg_path: &str, expected: Option<&[&str]>) {
+    let actual = package_profiles(report, pkg_path);
+    let expected_vec = expected.map(|slice| slice.to_vec());
+    assert_eq!(actual, expected_vec, "profiles mismatch for {pkg_path}");
 }
 
 #[test]

@@ -1,18 +1,28 @@
+use std::collections::BTreeSet;
+
 use serde_json::{Value, json};
 
 use crate::common::{check_json_with_config, init_git_repo, run_check_json, run_codeint_json};
 
-fn dependency_findings<'a>(report: &'a Value, key: &str) -> Vec<(&'a str, &'a str)> {
-    report["dependencies"][key]["findings"]
+fn assert_dependency_findings(report: &Value, key: &str, expected: &[(&str, &str)]) {
+    let mut actual = Vec::new();
+    for entry in report["dependencies"][key]["findings"]
         .as_array()
         .expect("dependency findings")
+    {
+        let manifest = entry["manifest"].as_str().expect("manifest path");
+        let dependency = entry["dependency"].as_str().expect("dependency name");
+        actual.push((manifest, dependency));
+    }
+    assert_eq!(actual, expected, "dependency findings mismatch for {key}");
+}
+
+fn production_package_paths(report: &Value) -> BTreeSet<&str> {
+    report["source_sets"]["production"]["packages"]
+        .as_array()
+        .expect("workspace packages")
         .iter()
-        .map(|row| {
-            (
-                row["manifest"].as_str().expect("manifest path"),
-                row["dependency"].as_str().expect("dependency name"),
-            )
-        })
+        .filter_map(|entry| entry["path"].as_str())
         .collect()
 }
 
@@ -107,18 +117,12 @@ fn csharp_sln_slnx_multi_project_discovery_cross_project_imports_and_malformed_m
         "expected malformed csproj path in warnings: {warnings:?}"
     );
 
-    let packages = report["source_sets"]["production"]["packages"]
-        .as_array()
-        .expect("workspace packages");
-    let pkg_paths: Vec<&str> = packages
-        .iter()
-        .map(|pkg| pkg["path"].as_str().expect("package path"))
-        .collect();
-    assert!(pkg_paths.contains(&"src/Web"), "packages: {packages:?}");
-    assert!(pkg_paths.contains(&"src/Domain"), "packages: {packages:?}");
+    let pkg_paths = production_package_paths(&report);
+    assert!(pkg_paths.contains("src/Web"), "packages: {pkg_paths:?}");
+    assert!(pkg_paths.contains("src/Domain"), "packages: {pkg_paths:?}");
     assert!(
-        !pkg_paths.contains(&"src/Broken"),
-        "broken csproj must not become workspace package: {packages:?}"
+        !pkg_paths.contains("src/Broken"),
+        "broken csproj must not become workspace package: {pkg_paths:?}"
     );
 
     let unresolved = &report["source_sets"]["production"]["import_cycles"]["unresolved_imports"];
@@ -436,27 +440,30 @@ fn csharp_nuget_dependency_hygiene_tracks_unused_unlisted_dev_in_prod_cpm_option
     ]);
 
     let report = run_check_json(repo.path());
-    assert_eq!(
-        dependency_findings(&report, "unused_dependencies"),
-        vec![
+    assert_dependency_findings(
+        &report,
+        "unused_dependencies",
+        &[
             ("src/Leaky/Leaky.csproj", "UnusedDevPkg"),
             ("src/Web/Web.csproj", "UnusedRuntimePkg"),
-        ]
+        ],
     );
-    assert_eq!(
-        dependency_findings(&report, "unlisted_dependencies"),
-        vec![("src/Web/Web.csproj", "Polly")]
+    assert_dependency_findings(
+        &report,
+        "unlisted_dependencies",
+        &[("src/Web/Web.csproj", "Polly")],
     );
-    assert_eq!(
-        dependency_findings(&report, "dev_in_production_dependencies"),
-        vec![("src/Leaky/Leaky.csproj", "xunit")]
+    assert_dependency_findings(
+        &report,
+        "dev_in_production_dependencies",
+        &[("src/Leaky/Leaky.csproj", "xunit")],
     );
 
     let ignored = check_json_with_config(
         repo.path(),
         r#"{"dependencies": {"ignore": ["UnusedRuntimePkg", "UnusedDevPkg", "Polly", "xunit"]}}"#,
     );
-    assert!(dependency_findings(&ignored, "unused_dependencies").is_empty());
-    assert!(dependency_findings(&ignored, "unlisted_dependencies").is_empty());
-    assert!(dependency_findings(&ignored, "dev_in_production_dependencies").is_empty());
+    assert_dependency_findings(&ignored, "unused_dependencies", &[]);
+    assert_dependency_findings(&ignored, "unlisted_dependencies", &[]);
+    assert_dependency_findings(&ignored, "dev_in_production_dependencies", &[]);
 }

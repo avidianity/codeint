@@ -111,76 +111,79 @@ pub(crate) fn analyze_manifests(manifests: &[Manifest]) -> ManifestAnalysis {
 }
 
 pub(crate) fn parse_workspace(manifests: &[Manifest]) -> WorkspaceManifests {
-    let mut build_props = Vec::new();
-    let mut raw_csprojs = Vec::new();
-    let mut central_package_names = Vec::new();
-    let mut invalid_manifests = Vec::new();
-    let mut seen_invalid = BTreeSet::new();
-
+    let mut acc = WorkspaceAccumulator::default();
     for manifest in manifests {
+        acc.ingest(manifest);
+    }
+    acc.finish()
+}
+
+#[derive(Default)]
+struct WorkspaceAccumulator<'a> {
+    build_props: Vec<csproj::MsbuildFragment>,
+    raw_csprojs: Vec<(&'a str, csproj::MsbuildFragment)>,
+    central_package_names: Vec<String>,
+    invalid_manifests: Vec<WorkspaceError>,
+    seen_invalid: BTreeSet<String>,
+}
+
+impl<'a> WorkspaceAccumulator<'a> {
+    fn ingest(&mut self, manifest: &'a Manifest) {
         if has_ignored_folder(&manifest.path) {
-            continue;
+            return;
         }
         let Some(kind) = classify_manifest(&manifest.path) else {
-            continue;
+            return;
         };
-        match kind {
-            ManifestKind::Csproj => {
-                match csproj::parse_project_xml(&manifest.path, &manifest.text, ".csproj") {
-                    Ok(fragment) => raw_csprojs.push((manifest.path.as_str(), fragment)),
-                    Err(error) => push_invalid(&mut invalid_manifests, &mut seen_invalid, error),
-                }
+        let path = manifest.path.as_str();
+        let text = manifest.text.as_str();
+        let error = match kind {
+            ManifestKind::Csproj => csproj::parse_project_xml(path, text, ".csproj")
+                .map(|fragment| self.raw_csprojs.push((path, fragment)))
+                .err(),
+            ManifestKind::BuildProps => {
+                csproj::parse_project_xml(path, text, "Directory.Build.props")
+                    .map(|fragment| self.build_props.push(fragment))
+                    .err()
             }
-            ManifestKind::BuildProps => match csproj::parse_project_xml(
-                &manifest.path,
-                &manifest.text,
-                "Directory.Build.props",
-            ) {
-                Ok(fragment) => build_props.push(fragment),
-                Err(error) => push_invalid(&mut invalid_manifests, &mut seen_invalid, error),
-            },
-            ManifestKind::PackagesProps => {
-                match csproj::parse_packages_props(&manifest.path, &manifest.text) {
-                    Ok(names) => central_package_names.extend(names),
-                    Err(error) => push_invalid(&mut invalid_manifests, &mut seen_invalid, error),
-                }
-            }
-            ManifestKind::Sln => {
-                if let Err(error) = sln::validate_sln(&manifest.path, &manifest.text) {
-                    push_invalid(&mut invalid_manifests, &mut seen_invalid, error);
-                }
-            }
-            ManifestKind::Slnx => {
-                if let Err(error) = sln::validate_slnx(&manifest.path, &manifest.text) {
-                    push_invalid(&mut invalid_manifests, &mut seen_invalid, error);
-                }
-            }
+            ManifestKind::PackagesProps => csproj::parse_packages_props(path, text)
+                .map(|names| self.central_package_names.extend(names))
+                .err(),
+            ManifestKind::Sln => sln::validate_sln(path, text).err(),
+            ManifestKind::Slnx => sln::validate_slnx(path, text).err(),
+        };
+        if let Some(error) = error {
+            push_invalid(&mut self.invalid_manifests, &mut self.seen_invalid, error);
         }
     }
 
-    build_props.sort_by(|left, right| {
-        left.dir
-            .len()
-            .cmp(&right.dir.len())
-            .then_with(|| left.dir.cmp(&right.dir))
-    });
-    raw_csprojs.sort_by(|left, right| left.0.cmp(right.0));
+    fn finish(mut self) -> WorkspaceManifests {
+        self.build_props.sort_by(|left, right| {
+            left.dir
+                .len()
+                .cmp(&right.dir.len())
+                .then_with(|| left.dir.cmp(&right.dir))
+        });
+        self.raw_csprojs.sort_by(|left, right| left.0.cmp(right.0));
 
-    let projects = raw_csprojs
-        .iter()
-        .map(|(path, fragment)| {
-            let ancestors: Vec<&csproj::MsbuildFragment> = build_props
-                .iter()
-                .filter(|props| is_ancestor_dir(&props.dir, &fragment.dir))
-                .collect();
-            csproj::build_csproj_project(path, fragment, &ancestors)
-        })
-        .collect();
+        let projects = self
+            .raw_csprojs
+            .iter()
+            .map(|(path, fragment)| {
+                let ancestors: Vec<&csproj::MsbuildFragment> = self
+                    .build_props
+                    .iter()
+                    .filter(|props| is_ancestor_dir(&props.dir, &fragment.dir))
+                    .collect();
+                csproj::build_csproj_project(path, fragment, &ancestors)
+            })
+            .collect();
 
-    WorkspaceManifests {
-        projects,
-        central_package_names,
-        invalid_manifests,
+        WorkspaceManifests {
+            projects,
+            central_package_names: self.central_package_names,
+            invalid_manifests: self.invalid_manifests,
+        }
     }
 }
 

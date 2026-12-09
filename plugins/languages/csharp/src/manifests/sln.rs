@@ -1,94 +1,119 @@
 use codeint_model::language::WorkspaceError;
 use codeint_model::scan::normalize_relative_path;
 
-use super::xml::{XmlElement, parse_xml};
-use super::{ends_with_ascii_ignore_case, parent_dir};
+use super::xml::{XmlElement, parse_xml_root};
+use super::{ends_with_ascii_ignore_case, parent_dir, starts_with_ascii_ignore_case};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SlnSection {
+    TopLevel,
+    Project,
+    Global,
+}
+
+struct SlnValidator<'a> {
+    path: &'a str,
+    base_dir: &'a str,
+    saw_header: bool,
+    section: SlnSection,
+}
+
+impl<'a> SlnValidator<'a> {
+    fn new(path: &'a str) -> Self {
+        Self {
+            path,
+            base_dir: parent_dir(path),
+            saw_header: false,
+            section: SlnSection::TopLevel,
+        }
+    }
+
+    fn step(&mut self, line: &str) -> Result<(), WorkspaceError> {
+        if starts_with_ascii_ignore_case(line, "Microsoft Visual Studio Solution File") {
+            self.saw_header = true;
+            return Ok(());
+        }
+        if line.starts_with("Project(") {
+            return self.enter_project(line);
+        }
+        match line {
+            "EndProject" => self.transition(
+                SlnSection::Project,
+                SlnSection::TopLevel,
+                "unexpected EndProject without matching Project",
+            ),
+            "Global" => self.transition(
+                SlnSection::TopLevel,
+                SlnSection::Global,
+                "unexpected Global section",
+            ),
+            "EndGlobal" => self.transition(
+                SlnSection::Global,
+                SlnSection::TopLevel,
+                "unexpected EndGlobal without matching Global",
+            ),
+            _ => Ok(()),
+        }
+    }
+
+    fn enter_project(&mut self, line: &str) -> Result<(), WorkspaceError> {
+        if self.section != SlnSection::TopLevel {
+            return Err(sln_error(
+                self.path,
+                "unexpected Project entry before closing previous section",
+            ));
+        }
+        let rel_path = parse_project_header_path(self.path, line)?;
+        let normalized = rel_path.replace('\\', "/");
+        if ends_with_ascii_ignore_case(&normalized, ".csproj") {
+            let _ = normalize_relative_path(self.base_dir, &normalized);
+        }
+        self.section = SlnSection::Project;
+        Ok(())
+    }
+
+    fn transition(
+        &mut self,
+        expected: SlnSection,
+        next: SlnSection,
+        reason: &str,
+    ) -> Result<(), WorkspaceError> {
+        if self.section != expected {
+            return Err(sln_error(self.path, reason));
+        }
+        self.section = next;
+        Ok(())
+    }
+
+    fn finish(self) -> Result<(), WorkspaceError> {
+        if !self.saw_header {
+            return Err(sln_error(
+                self.path,
+                "missing Microsoft Visual Studio Solution File header",
+            ));
+        }
+        match self.section {
+            SlnSection::TopLevel => Ok(()),
+            SlnSection::Project => Err(sln_error(self.path, "unclosed Project block")),
+            SlnSection::Global => Err(sln_error(self.path, "unclosed Global section")),
+        }
+    }
+}
 
 pub(crate) fn validate_sln(path: &str, text: &str) -> Result<(), WorkspaceError> {
     let body = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let base_dir = parent_dir(path);
-    let mut saw_header = false;
-    let mut in_project = false;
-    let mut in_global = false;
-
-    for raw_line in body.lines() {
-        let line = raw_line.trim();
+    let mut validator = SlnValidator::new(path);
+    for line in body.lines().map(str::trim) {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        if starts_with_ascii_ignore_case(line, "Microsoft Visual Studio Solution File") {
-            saw_header = true;
-            continue;
-        }
-        if line.starts_with("Project(") {
-            if in_project || in_global {
-                return Err(sln_error(
-                    path,
-                    "unexpected Project entry before closing previous section",
-                ));
-            }
-            let rel_path = parse_project_header_path(path, line)?;
-            let normalized = rel_path.replace('\\', "/");
-            if ends_with_ascii_ignore_case(&normalized, ".csproj") {
-                let _ = normalize_relative_path(base_dir, &normalized);
-            }
-            in_project = true;
-            continue;
-        }
-        if line == "EndProject" {
-            if !in_project {
-                return Err(sln_error(
-                    path,
-                    "unexpected EndProject without matching Project",
-                ));
-            }
-            in_project = false;
-            continue;
-        }
-        if line == "Global" {
-            if in_project || in_global {
-                return Err(sln_error(path, "unexpected Global section"));
-            }
-            in_global = true;
-            continue;
-        }
-        if line == "EndGlobal" {
-            if !in_global {
-                return Err(sln_error(
-                    path,
-                    "unexpected EndGlobal without matching Global",
-                ));
-            }
-            in_global = false;
-        }
+        validator.step(line)?;
     }
-
-    if !saw_header {
-        return Err(sln_error(
-            path,
-            "missing Microsoft Visual Studio Solution File header",
-        ));
-    }
-    if in_project {
-        return Err(sln_error(path, "unclosed Project block"));
-    }
-    if in_global {
-        return Err(sln_error(path, "unclosed Global section"));
-    }
-    Ok(())
+    validator.finish()
 }
 
 pub(crate) fn validate_slnx(path: &str, text: &str) -> Result<(), WorkspaceError> {
-    let root = parse_xml(text).map_err(|reason| WorkspaceError {
-        path: path.to_owned(),
-        message: format!("malformed .slnx XML: {reason}"),
-    })?;
-    if !root.local_name().eq_ignore_ascii_case("Solution") {
-        return Err(WorkspaceError {
-            path: path.to_owned(),
-            message: "malformed .slnx XML: expected <Solution> root element".to_owned(),
-        });
-    }
+    let root = parse_xml_root(path, text, ".slnx", "Solution")?;
     let mut stack: Vec<&XmlElement> = vec![&root];
     while let Some(element) = stack.pop() {
         if element.local_name().eq_ignore_ascii_case("Project") {
@@ -160,11 +185,4 @@ fn sln_error(path: &str, reason: &str) -> WorkspaceError {
         path: path.to_owned(),
         message: format!("malformed .sln file: {reason}"),
     }
-}
-
-fn starts_with_ascii_ignore_case(value: &str, prefix: &str) -> bool {
-    value
-        .as_bytes()
-        .get(..prefix.len())
-        .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
 }

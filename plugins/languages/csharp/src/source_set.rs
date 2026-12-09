@@ -123,48 +123,62 @@ fn has_test_attribute(tokens: &[CSharpToken]) -> bool {
 }
 
 fn attribute_list_has_test_attr(slice: &[CSharpToken]) -> bool {
-    let mut idx = 0usize;
-    if slice.len() >= 2 && slice[0].kind == CSharpKind::Ident && slice[1].text == ":" {
-        idx = 2;
-    }
     let mut depth = 0usize;
     let mut expect_name = true;
     let mut last_ident: Option<&str> = None;
-    while idx < slice.len() {
-        let tok = &slice[idx];
-        match tok.text.as_str() {
-            "(" | "[" | "?[" | "{" => {
-                if depth == 0 {
-                    if last_ident.is_some_and(is_test_attr_name) {
-                        return true;
-                    }
-                    expect_name = false;
-                }
-                depth += 1;
-            }
-            ")" | "]" | "}" => {
-                depth = depth.saturating_sub(1);
-            }
-            "," if depth == 0 => {
-                if last_ident.is_some_and(is_test_attr_name) {
-                    return true;
-                }
-                last_ident = None;
-                expect_name = true;
-            }
-            "." | "::" if depth == 0 && expect_name => {}
-            _ if depth == 0 && expect_name && tok.kind == CSharpKind::Ident => {
-                last_ident = Some(tok.text.trim_start_matches('@'));
-            }
-            _ if depth == 0 => {
-                expect_name = false;
-                last_ident = None;
-            }
-            _ => {}
+    for tok in strip_attr_target_prefix(slice) {
+        if depth > 0 {
+            depth = adjust_attr_depth(depth, tok.text.as_str());
+        } else if step_top_level_attr_token(tok, &mut depth, &mut expect_name, &mut last_ident) {
+            return true;
         }
-        idx += 1;
     }
     last_ident.is_some_and(is_test_attr_name)
+}
+
+fn strip_attr_target_prefix(slice: &[CSharpToken]) -> &[CSharpToken] {
+    if slice.len() >= 2 && slice[0].kind == CSharpKind::Ident && slice[1].text == ":" {
+        &slice[2..]
+    } else {
+        slice
+    }
+}
+
+fn adjust_attr_depth(depth: usize, text: &str) -> usize {
+    match text {
+        "(" | "[" | "?[" | "{" => depth + 1,
+        ")" | "]" | "}" => depth.saturating_sub(1),
+        _ => depth,
+    }
+}
+
+fn step_top_level_attr_token<'a>(
+    tok: &'a CSharpToken,
+    depth: &mut usize,
+    expect_name: &mut bool,
+    last_ident: &mut Option<&'a str>,
+) -> bool {
+    match tok.text.as_str() {
+        "(" | "[" | "?[" | "{" => {
+            *depth = 1;
+            *expect_name = false;
+            last_ident.is_some_and(is_test_attr_name)
+        }
+        "," => {
+            *expect_name = true;
+            last_ident.take().is_some_and(is_test_attr_name)
+        }
+        "." | "::" if *expect_name => false,
+        _ if *expect_name && tok.kind == CSharpKind::Ident => {
+            *last_ident = Some(tok.text.trim_start_matches('@'));
+            false
+        }
+        _ => {
+            *expect_name = false;
+            *last_ident = None;
+            false
+        }
+    }
 }
 
 fn is_test_attr_name(name: &str) -> bool {

@@ -5,7 +5,6 @@ using System.Text.Json.Serialization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using Microsoft.CodeAnalysis.Text;
 
 var jsonOptions = new JsonSerializerOptions
 {
@@ -59,44 +58,63 @@ static OracleReport Describe(string path, Encoding utf8Strict, CSharpParseOption
 static SyntaxTree ParseActiveBranches(string content, CSharpParseOptions parseOptions, string path)
 {
     var initial = CSharpSyntaxTree.ParseText(content, parseOptions, path);
-    var edits = new List<(TextSpan Span, string Replacement)>();
-    foreach (var trivia in initial.GetRoot().DescendantTrivia(descendIntoTrivia: true))
-    {
-        if (!trivia.HasStructure)
-        {
-            continue;
-        }
-
-        ExpressionSyntax? condition = trivia.GetStructure() switch
-        {
-            IfDirectiveTriviaSyntax ifDirective => ifDirective.Condition,
-            ElifDirectiveTriviaSyntax elifDirective => elifDirective.Condition,
-            _ => null,
-        };
-        if (condition is null || condition.IsMissing)
-        {
-            continue;
-        }
-
-        var normalized = new string(condition.ToString().Where(character => !char.IsWhiteSpace(character)).ToArray());
-        var active = normalized is not ("false" or "!true" or "0" or "(false)");
-        edits.Add((condition.Span, active ? "true" : "false"));
-    }
-
+    var edits = CollectDirectiveEdits(initial);
     if (edits.Count == 0)
     {
         return initial;
     }
 
-    edits.Sort((left, right) => right.Span.Start.CompareTo(left.Span.Start));
-    var builder = new StringBuilder(content);
-    foreach (var (span, replacement) in edits)
+    return CSharpSyntaxTree.ParseText(ApplyDirectiveEdits(content, edits), parseOptions, path);
+}
+
+static List<DirectiveEdit> CollectDirectiveEdits(SyntaxTree tree)
+{
+    var edits = new List<DirectiveEdit>();
+    foreach (var trivia in tree.GetRoot().DescendantTrivia(descendIntoTrivia: true))
     {
-        builder.Remove(span.Start, span.Length);
-        builder.Insert(span.Start, replacement);
+        if (TryBuildDirectiveEdit(trivia) is { } edit)
+        {
+            edits.Add(edit);
+        }
     }
 
-    return CSharpSyntaxTree.ParseText(builder.ToString(), parseOptions, path);
+    return edits;
+}
+
+static DirectiveEdit? TryBuildDirectiveEdit(SyntaxTrivia trivia)
+{
+    if (!trivia.HasStructure)
+    {
+        return null;
+    }
+
+    ExpressionSyntax? condition = trivia.GetStructure() switch
+    {
+        IfDirectiveTriviaSyntax ifDirective => ifDirective.Condition,
+        ElifDirectiveTriviaSyntax elifDirective => elifDirective.Condition,
+        _ => null,
+    };
+    if (condition is null || condition.IsMissing)
+    {
+        return null;
+    }
+
+    var normalized = new string(condition.ToString().Where(character => !char.IsWhiteSpace(character)).ToArray());
+    var active = normalized is not ("false" or "!true" or "0" or "(false)");
+    return new DirectiveEdit(condition.Span.Start, condition.Span.Length, active ? "true" : "false");
+}
+
+static string ApplyDirectiveEdits(string content, List<DirectiveEdit> edits)
+{
+    edits.Sort((left, right) => right.Start.CompareTo(left.Start));
+    var builder = new StringBuilder(content);
+    foreach (var (start, length, replacement) in edits)
+    {
+        builder.Remove(start, length);
+        builder.Insert(start, replacement);
+    }
+
+    return builder.ToString();
 }
 
 static List<string> CollectImports(CompilationUnitSyntax root)
@@ -152,6 +170,8 @@ static string ExtractName(NameSyntax name) => name switch
         : $"{aliasQualified.Alias.Identifier.ValueText}.{ExtractName(aliasQualified.Name)}",
     _ => string.Empty,
 };
+
+readonly record struct DirectiveEdit(int Start, int Length, string Replacement);
 
 sealed record OracleReport(
     [property: JsonPropertyName("path")] string Path,
@@ -301,85 +321,37 @@ sealed class FunctionCollector(SyntaxTree tree) : CSharpSyntaxWalker
         }
     }
 
-    public override void VisitMethodDeclaration(MethodDeclarationSyntax node)
+    public override void Visit(SyntaxNode? node)
     {
-        RecordBody(node, node.AttributeLists, (SyntaxNode?)node.Body ?? node.ExpressionBody);
-        base.VisitMethodDeclaration(node);
-    }
-
-    public override void VisitConstructorDeclaration(ConstructorDeclarationSyntax node)
-    {
-        RecordBody(node, node.AttributeLists, (SyntaxNode?)node.Body ?? node.ExpressionBody);
-        base.VisitConstructorDeclaration(node);
-    }
-
-    public override void VisitDestructorDeclaration(DestructorDeclarationSyntax node)
-    {
-        RecordBody(node, node.AttributeLists, (SyntaxNode?)node.Body ?? node.ExpressionBody);
-        base.VisitDestructorDeclaration(node);
-    }
-
-    public override void VisitOperatorDeclaration(OperatorDeclarationSyntax node)
-    {
-        RecordBody(node, node.AttributeLists, (SyntaxNode?)node.Body ?? node.ExpressionBody);
-        base.VisitOperatorDeclaration(node);
-    }
-
-    public override void VisitConversionOperatorDeclaration(ConversionOperatorDeclarationSyntax node)
-    {
-        RecordBody(node, node.AttributeLists, (SyntaxNode?)node.Body ?? node.ExpressionBody);
-        base.VisitConversionOperatorDeclaration(node);
-    }
-
-    public override void VisitPropertyDeclaration(PropertyDeclarationSyntax node)
-    {
-        if (node.ExpressionBody is not null)
+        if (node is not null && TryExtractCallable(node, out var attributes, out var body))
         {
-            RecordBody(node, node.AttributeLists, node.ExpressionBody);
+            RecordBody(node, attributes, body);
         }
 
-        base.VisitPropertyDeclaration(node);
+        base.Visit(node);
     }
 
-    public override void VisitIndexerDeclaration(IndexerDeclarationSyntax node)
+    private static bool TryExtractCallable(
+        SyntaxNode node,
+        out SyntaxList<AttributeListSyntax> attributes,
+        out SyntaxNode? body)
     {
-        if (node.ExpressionBody is not null)
+        (attributes, body) = node switch
         {
-            RecordBody(node, node.AttributeLists, node.ExpressionBody);
-        }
-
-        base.VisitIndexerDeclaration(node);
+            BaseMethodDeclarationSyntax method => (method.AttributeLists, CoalesceBody(method.Body, method.ExpressionBody)),
+            PropertyDeclarationSyntax property => (property.AttributeLists, property.ExpressionBody),
+            IndexerDeclarationSyntax indexer => (indexer.AttributeLists, indexer.ExpressionBody),
+            AccessorDeclarationSyntax accessor => (accessor.AttributeLists, CoalesceBody(accessor.Body, accessor.ExpressionBody)),
+            LocalFunctionStatementSyntax local => (local.AttributeLists, CoalesceBody(local.Body, local.ExpressionBody)),
+            LambdaExpressionSyntax lambda => (lambda.AttributeLists, lambda.Body),
+            AnonymousMethodExpressionSyntax anonymous => (default, anonymous.Block),
+            _ => (default, null),
+        };
+        return body is not null;
     }
 
-    public override void VisitAccessorDeclaration(AccessorDeclarationSyntax node)
-    {
-        RecordBody(node, node.AttributeLists, (SyntaxNode?)node.Body ?? node.ExpressionBody);
-        base.VisitAccessorDeclaration(node);
-    }
-
-    public override void VisitLocalFunctionStatement(LocalFunctionStatementSyntax node)
-    {
-        RecordBody(node, node.AttributeLists, (SyntaxNode?)node.Body ?? node.ExpressionBody);
-        base.VisitLocalFunctionStatement(node);
-    }
-
-    public override void VisitSimpleLambdaExpression(SimpleLambdaExpressionSyntax node)
-    {
-        RecordBody(node, node.AttributeLists, node.Body);
-        base.VisitSimpleLambdaExpression(node);
-    }
-
-    public override void VisitParenthesizedLambdaExpression(ParenthesizedLambdaExpressionSyntax node)
-    {
-        RecordBody(node, node.AttributeLists, node.Body);
-        base.VisitParenthesizedLambdaExpression(node);
-    }
-
-    public override void VisitAnonymousMethodExpression(AnonymousMethodExpressionSyntax node)
-    {
-        RecordBody(node, default, node.Block);
-        base.VisitAnonymousMethodExpression(node);
-    }
+    private static SyntaxNode? CoalesceBody(BlockSyntax? block, ArrowExpressionClauseSyntax? expressionBody) =>
+        (SyntaxNode?)block ?? expressionBody;
 
     private void RecordBody(SyntaxNode node, SyntaxList<AttributeListSyntax> attributes, SyntaxNode? body)
     {

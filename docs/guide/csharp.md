@@ -53,6 +53,8 @@ codeint reads `using`, `global using`, `using static`, and aliased `using` direc
    A matching folder resolves to every Production `.cs` file in that folder, extending [ADR 0019](../adr/0019-go-imports-lead-to-packages.md).
    An unmatched local-root prefix is reported as an **Unresolved import**.
 2. **Declared NuGet packages**: match explicit `<PackageReference>` names in the owning project by longest prefix so explicit `Microsoft.*` packages stay tracked before built-in checks.
+   When no prefix matches, a namespace also matches a direct one-segment child package such as `Microsoft.Extensions.Logging.Abstractions` or `Microsoft.CodeAnalysis.CSharp`.
+   Bare multi-segment vendor prefixes such as `Microsoft` and deeper transitive sub-packages never match through this fallback.
 3. **Built-in .NET and SDK namespaces**: classify `System`, `Microsoft.CSharp`, `Microsoft.VisualBasic`, and `Microsoft.Win32` as built-in, plus `Microsoft.AspNetCore`, `Microsoft.Extensions`, and `Microsoft.JSInterop` for web SDK projects (`Microsoft.NET.Sdk.Web`, `Microsoft.NET.Sdk.Razor`, `Microsoft.NET.Sdk.BlazorWebAssembly`), and hosting/DI/logging/configuration `Microsoft.Extensions.*` namespaces for `Microsoft.NET.Sdk.Worker`.
 4. **External packages**: classify remaining unmatched namespaces as external using Central Package Management names or root package prefixes so unlisted dependencies surface.
 

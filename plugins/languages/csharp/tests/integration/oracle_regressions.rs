@@ -221,20 +221,20 @@ public class extension
 "#;
 
     let model = scan("src/NumericExtensions.cs", source);
-    let entries: Vec<(Option<&str>, u32, u32, u32)> = model
-        .functions
-        .iter()
-        .map(|f| (f.name.as_deref(), f.line, f.end_line, f.decision_points))
-        .collect();
-    assert_eq!(
-        entries,
-        vec![
-            (Some("IsPositive"), 9, 12, 1),
-            (Some("Zero"), 14, 14, 0),
-            (Some("SafeCount"), 19, 19, 1),
-            (Some("extension"), 25, 27, 0),
-        ]
-    );
+    let expected = [
+        ("IsPositive", 9, 12, 1),
+        ("Zero", 14, 14, 0),
+        ("SafeCount", 19, 19, 1),
+        ("extension", 25, 27, 0),
+    ];
+    assert_eq!(model.functions.len(), expected.len());
+    for (actual, (name, line, end_line, decisions)) in model.functions.iter().zip(expected) {
+        assert_eq!(actual.name.as_deref(), Some(name));
+        assert_eq!(
+            (actual.line, actual.end_line, actual.decision_points),
+            (line, end_line, decisions)
+        );
+    }
 }
 
 #[test]
@@ -261,8 +261,9 @@ namespace InnerBox
 "#;
 
     let model = scan("src/ServiceBag.cs", source);
-    assert!(
-        model.functions.is_empty(),
+    assert_eq!(
+        model.functions.len(),
+        0,
         "unexpected functions: {:?}",
         model.functions
     );

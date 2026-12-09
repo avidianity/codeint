@@ -173,6 +173,14 @@ boundaries:
       patterns:
         - plugins/languages/python/src/frameworks/flask.rs
         - plugins/languages/python/src/frameworks/flask/**
+    csharp_framework_aspnet_core:
+      patterns:
+        - plugins/languages/csharp/src/frameworks/aspnet_core.rs
+        - plugins/languages/csharp/src/frameworks/aspnet_core/**
+    csharp_framework_ef_core:
+      patterns:
+        - plugins/languages/csharp/src/frameworks/ef_core.rs
+        - plugins/languages/csharp/src/frameworks/ef_core/**
     npm_wrapper:
       patterns: [npm/**]
     dart_sdk:
@@ -230,8 +238,17 @@ boundaries:
       allow: [model, plugin_host]
       reason: codeint-eval is repository tooling that reads Language plugins through codeint-plugin-host and codeint-model only.
     - from: lang_csharp
-      allow: [model]
-      reason: Built-in Language plugins depend only on codeint-model.
+      allow:
+        - model
+        - csharp_framework_aspnet_core
+        - csharp_framework_ef_core
+      reason: codeint-lang-csharp depends only on codeint-model and registers its own Framework profiles.
+    - from: csharp_framework_aspnet_core
+      allow: [model, lang_csharp]
+      reason: C# Framework profiles are isolated from sibling Framework profiles and depend only on codeint-model and shared lang_csharp modules.
+    - from: csharp_framework_ef_core
+      allow: [model, lang_csharp]
+      reason: C# Framework profiles are isolated from sibling Framework profiles and depend only on codeint-model and shared lang_csharp modules.
     - from: lang_dart
       allow: [model]
       reason: Built-in Language plugins depend only on codeint-model.

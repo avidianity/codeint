@@ -57,29 +57,37 @@ pub(crate) fn find_matching_delim_cs(tokens: &[CSharpToken], open_idx: usize) ->
     if open_tok.kind != CSharpKind::Punct {
         return None;
     }
-    let open = open_tok.text.as_str();
-    let (is_bracket, inc, dec) = match open {
-        "(" => (false, "(", ")"),
-        "{" => (false, "{", "}"),
-        "[" | "?[" => (true, "[", "]"),
-        _ => return None,
-    };
+    let (is_bracket, inc, dec) = delim_pair_for(open_tok.text.as_str())?;
     let mut depth = 0usize;
     for (idx, token) in tokens.iter().enumerate().skip(open_idx) {
         if token.kind != CSharpKind::Punct {
             continue;
         }
-        let text = token.text.as_str();
-        if text == inc || (is_bracket && text == "?[") {
-            depth += 1;
-        } else if text == dec {
-            depth -= 1;
-            if depth == 0 {
-                return Some(idx);
-            }
+        depth = step_delim_pair(depth, token.text.as_str(), is_bracket, inc, dec);
+        if depth == 0 {
+            return Some(idx);
         }
     }
     None
+}
+
+fn delim_pair_for(open: &str) -> Option<(bool, &'static str, &'static str)> {
+    match open {
+        "(" => Some((false, "(", ")")),
+        "{" => Some((false, "{", "}")),
+        "[" | "?[" => Some((true, "[", "]")),
+        _ => None,
+    }
+}
+
+fn step_delim_pair(depth: usize, text: &str, is_bracket: bool, inc: &str, dec: &str) -> usize {
+    if text == inc || (is_bracket && text == "?[") {
+        depth + 1
+    } else if text == dec {
+        depth.saturating_sub(1)
+    } else {
+        depth
+    }
 }
 
 const CSHARP_KEYWORDS: &str = "abstract as base bool break byte case catch char checked class const continue decimal default delegate do double else enum event explicit extern false finally fixed float for foreach goto if implicit in int interface internal is lock long namespace new null object operator out override params private protected public readonly ref return sbyte sealed short sizeof stackalloc static string struct switch this throw true try typeof uint ulong unchecked unsafe ushort using virtual void volatile while";
@@ -112,6 +120,20 @@ struct PreprocFrame {
     id: u32,
     branch_taken: bool,
     in_else: bool,
+}
+
+enum StringStep {
+    Continue,
+    Closed,
+    Unterminated,
+}
+
+#[derive(Clone, Copy)]
+struct StringSegment {
+    open_line: u32,
+    start: usize,
+    start_line: u32,
+    continuation: bool,
 }
 
 enum StringStart {
@@ -235,51 +257,54 @@ impl<'a> LexState<'a> {
         let line_text = &self.src[line_start_pos..self.pos];
         let (directive, cond) = parse_directive_line(line_text);
         match directive {
-            "if" => {
-                let active = is_directive_condition_active(cond);
-                let id = self.alloc_preproc_id();
-                self.preproc.push(PreprocFrame {
-                    id,
-                    branch_taken: active,
-                    in_else: false,
-                });
-                if !active {
-                    self.skip_inactive_preproc();
-                }
-            }
-            "elif" => {
-                let id = self.alloc_preproc_id();
-                if let Some(frame) = self.preproc.last_mut()
-                    && !frame.in_else
-                {
-                    frame.id = id;
-                    if frame.branch_taken {
-                        self.skip_inactive_preproc();
-                    } else if is_directive_condition_active(cond) {
-                        frame.branch_taken = true;
-                    } else {
-                        self.skip_inactive_preproc();
-                    }
-                }
-            }
-            "else" => {
-                let id = self.alloc_preproc_id();
-                if let Some(frame) = self.preproc.last_mut()
-                    && !frame.in_else
-                {
-                    frame.id = id;
-                    frame.in_else = true;
-                    if frame.branch_taken {
-                        self.skip_inactive_preproc();
-                    } else {
-                        frame.branch_taken = true;
-                    }
-                }
-            }
+            "if" => self.enter_preproc_if(cond),
+            "elif" => self.handle_preproc_elif(cond),
+            "else" => self.handle_preproc_else(),
             "endif" => {
                 self.preproc.pop();
             }
             _ => {}
+        }
+    }
+
+    fn enter_preproc_if(&mut self, cond: &str) {
+        let active = is_directive_condition_active(cond);
+        let id = self.alloc_preproc_id();
+        self.preproc.push(PreprocFrame {
+            id,
+            branch_taken: active,
+            in_else: false,
+        });
+        if !active {
+            self.skip_inactive_preproc();
+        }
+    }
+
+    fn handle_preproc_elif(&mut self, cond: &str) {
+        let id = self.alloc_preproc_id();
+        let Some(frame) = self.preproc.last_mut().filter(|frame| !frame.in_else) else {
+            return;
+        };
+        frame.id = id;
+        let activate = !frame.branch_taken && is_directive_condition_active(cond);
+        if activate {
+            frame.branch_taken = true;
+        } else {
+            self.skip_inactive_preproc();
+        }
+    }
+
+    fn handle_preproc_else(&mut self) {
+        let id = self.alloc_preproc_id();
+        let Some(frame) = self.preproc.last_mut().filter(|frame| !frame.in_else) else {
+            return;
+        };
+        frame.id = id;
+        frame.in_else = true;
+        if frame.branch_taken {
+            self.skip_inactive_preproc();
+        } else {
+            frame.branch_taken = true;
         }
     }
 
@@ -310,44 +335,48 @@ impl<'a> LexState<'a> {
                 *nested += 1;
                 false
             }
-            "endif" => {
-                if *nested > 0 {
-                    *nested -= 1;
-                    false
-                } else {
-                    self.preproc.pop();
-                    true
-                }
-            }
-            "elif" if *nested == 0 => {
-                let id = self.alloc_preproc_id();
-                if let Some(frame) = self.preproc.last_mut()
-                    && !frame.branch_taken
-                    && !frame.in_else
-                    && is_directive_condition_active(cond)
-                {
-                    frame.id = id;
-                    frame.branch_taken = true;
-                    return true;
-                }
-                false
-            }
-            "else" if *nested == 0 => {
-                let id = self.alloc_preproc_id();
-                if let Some(frame) = self.preproc.last_mut()
-                    && !frame.in_else
-                {
-                    frame.id = id;
-                    frame.in_else = true;
-                    if !frame.branch_taken {
-                        frame.branch_taken = true;
-                        return true;
-                    }
-                }
-                false
-            }
+            "endif" => self.step_skipped_endif(nested),
+            "elif" if *nested == 0 => self.try_activate_skipped_elif(cond),
+            "else" if *nested == 0 => self.try_activate_skipped_else(),
             _ => false,
         }
+    }
+
+    fn step_skipped_endif(&mut self, nested: &mut usize) -> bool {
+        if *nested > 0 {
+            *nested -= 1;
+            false
+        } else {
+            self.preproc.pop();
+            true
+        }
+    }
+
+    fn try_activate_skipped_elif(&mut self, cond: &str) -> bool {
+        let id = self.alloc_preproc_id();
+        let Some(frame) = self.preproc.last_mut() else {
+            return false;
+        };
+        if frame.branch_taken || frame.in_else || !is_directive_condition_active(cond) {
+            return false;
+        }
+        frame.id = id;
+        frame.branch_taken = true;
+        true
+    }
+
+    fn try_activate_skipped_else(&mut self) -> bool {
+        let id = self.alloc_preproc_id();
+        let Some(frame) = self.preproc.last_mut().filter(|frame| !frame.in_else) else {
+            return false;
+        };
+        frame.id = id;
+        frame.in_else = true;
+        if frame.branch_taken {
+            return false;
+        }
+        frame.branch_taken = true;
+        true
     }
 
     fn try_scan_literal(&mut self, rest: &str, first: u8) -> Result<bool, LowerError> {
@@ -437,48 +466,60 @@ impl<'a> LexState<'a> {
     }
 
     fn scan_regular_string(&mut self, interpolated: bool) -> Result<(), LowerError> {
-        let open_line = self.line;
-        let mut seg_start = self.pos;
-        let mut seg_start_line = self.line;
-        let mut continuation = false;
-        self.pos += if interpolated { 2 } else { 1 };
+        let mut seg = self.begin_string_segment(if interpolated { 2 } else { 1 });
         while self.pos < self.src.len() {
-            let byte = self.src.as_bytes()[self.pos];
-            match byte {
-                b'\\' => {
-                    if !self.advance_escape_in_line() {
-                        break;
-                    }
-                }
-                b'\n' | b'\r' => break,
-                b'"' => {
-                    self.pos += 1;
-                    if !interpolated {
-                        self.consume_utf8_suffix();
-                    }
-                    self.emit_string_segment(seg_start, seg_start_line, continuation);
-                    return Ok(());
-                }
-                b'{' if interpolated => {
-                    if self.src.as_bytes().get(self.pos + 1) == Some(&b'{') {
-                        self.pos += 2;
-                    } else {
-                        self.emit_string_segment(seg_start, seg_start_line, continuation);
-                        self.scan_interpolation_hole(1, open_line, false)?;
-                        seg_start = self.pos;
-                        seg_start_line = self.line;
-                        continuation = true;
-                    }
-                }
-                b'}' if interpolated && self.src.as_bytes().get(self.pos + 1) == Some(&b'}') => {
-                    self.pos += 2;
-                }
-                _ => self.pos += 1,
+            match self.step_regular_string_byte(&mut seg, interpolated)? {
+                StringStep::Continue => {}
+                StringStep::Closed => return Ok(()),
+                StringStep::Unterminated => break,
             }
         }
         Err(LowerError::Unparsable(format!(
-            "unterminated string literal at line {open_line}"
+            "unterminated string literal at line {}",
+            seg.open_line
         )))
+    }
+
+    fn step_regular_string_byte(
+        &mut self,
+        seg: &mut StringSegment,
+        interpolated: bool,
+    ) -> Result<StringStep, LowerError> {
+        match self.src.as_bytes()[self.pos] {
+            b'\\' => Ok(if self.advance_escape_in_line() {
+                StringStep::Continue
+            } else {
+                StringStep::Unterminated
+            }),
+            b'\n' | b'\r' => Ok(StringStep::Unterminated),
+            b'"' => {
+                self.pos += 1;
+                self.finish_string_segment(*seg, !interpolated);
+                Ok(StringStep::Closed)
+            }
+            byte if interpolated && matches!(byte, b'{' | b'}') => {
+                self.step_interpolated_brace(seg, byte, false)?;
+                Ok(StringStep::Continue)
+            }
+            _ => {
+                self.pos += 1;
+                Ok(StringStep::Continue)
+            }
+        }
+    }
+
+    fn step_interpolated_brace(
+        &mut self,
+        seg: &mut StringSegment,
+        byte: u8,
+        multiline_format: bool,
+    ) -> Result<(), LowerError> {
+        if byte == b'{' {
+            self.step_interpolated_open(seg, multiline_format)
+        } else {
+            self.step_interpolated_close();
+            Ok(())
+        }
     }
 
     fn scan_verbatim_string(
@@ -486,40 +527,16 @@ impl<'a> LexState<'a> {
         interpolated: bool,
         prefix_len: usize,
     ) -> Result<(), LowerError> {
-        let open_line = self.line;
-        let mut seg_start = self.pos;
-        let mut seg_start_line = self.line;
-        let mut continuation = false;
-        self.pos += prefix_len;
+        let mut seg = self.begin_string_segment(prefix_len);
         while self.pos < self.src.len() {
-            let byte = self.src.as_bytes()[self.pos];
-            match byte {
+            match self.src.as_bytes()[self.pos] {
                 b'"' => {
-                    if self.src.as_bytes().get(self.pos + 1) == Some(&b'"') {
-                        self.pos += 2;
-                    } else {
-                        self.pos += 1;
-                        if !interpolated {
-                            self.consume_utf8_suffix();
-                        }
-                        self.emit_string_segment(seg_start, seg_start_line, continuation);
+                    if self.step_verbatim_quote(seg, !interpolated) {
                         return Ok(());
                     }
                 }
-                b'{' if interpolated => {
-                    if self.src.as_bytes().get(self.pos + 1) == Some(&b'{') {
-                        self.pos += 2;
-                    } else {
-                        self.emit_string_segment(seg_start, seg_start_line, continuation);
-                        self.scan_interpolation_hole(1, open_line, true)?;
-                        seg_start = self.pos;
-                        seg_start_line = self.line;
-                        continuation = true;
-                    }
-                }
-                b'}' if interpolated && self.src.as_bytes().get(self.pos + 1) == Some(&b'}') => {
-                    self.pos += 2;
-                }
+                b'{' if interpolated => self.step_interpolated_open(&mut seg, true)?,
+                b'}' if interpolated => self.step_interpolated_close(),
                 b'\n' => {
                     self.line += 1;
                     self.pos += 1;
@@ -528,8 +545,62 @@ impl<'a> LexState<'a> {
             }
         }
         Err(LowerError::Unparsable(format!(
-            "unterminated verbatim string literal at line {open_line}"
+            "unterminated verbatim string literal at line {}",
+            seg.open_line
         )))
+    }
+
+    fn begin_string_segment(&mut self, prefix_len: usize) -> StringSegment {
+        let seg = StringSegment {
+            open_line: self.line,
+            start: self.pos,
+            start_line: self.line,
+            continuation: false,
+        };
+        self.pos += prefix_len;
+        seg
+    }
+
+    fn finish_string_segment(&mut self, seg: StringSegment, allow_utf8_suffix: bool) {
+        if allow_utf8_suffix {
+            self.consume_utf8_suffix();
+        }
+        self.emit_string_segment(seg.start, seg.start_line, seg.continuation);
+    }
+
+    fn step_verbatim_quote(&mut self, seg: StringSegment, allow_utf8_suffix: bool) -> bool {
+        if self.src.as_bytes().get(self.pos + 1) == Some(&b'"') {
+            self.pos += 2;
+            return false;
+        }
+        self.pos += 1;
+        self.finish_string_segment(seg, allow_utf8_suffix);
+        true
+    }
+
+    fn step_interpolated_open(
+        &mut self,
+        seg: &mut StringSegment,
+        multiline_format: bool,
+    ) -> Result<(), LowerError> {
+        if self.src.as_bytes().get(self.pos + 1) == Some(&b'{') {
+            self.pos += 2;
+            return Ok(());
+        }
+        self.emit_string_segment(seg.start, seg.start_line, seg.continuation);
+        self.scan_interpolation_hole(1, seg.open_line, multiline_format)?;
+        seg.start = self.pos;
+        seg.start_line = self.line;
+        seg.continuation = true;
+        Ok(())
+    }
+
+    fn step_interpolated_close(&mut self) {
+        if self.src.as_bytes().get(self.pos + 1) == Some(&b'}') {
+            self.pos += 2;
+        } else {
+            self.pos += 1;
+        }
     }
 
     fn scan_raw_string(
@@ -537,38 +608,19 @@ impl<'a> LexState<'a> {
         dollar_count: usize,
         quote_count: usize,
     ) -> Result<(), LowerError> {
-        let open_line = self.line;
-        let mut seg_start = self.pos;
-        let mut seg_start_line = self.line;
-        let mut continuation = false;
-        self.pos += dollar_count + quote_count;
+        let mut seg = self.begin_string_segment(dollar_count + quote_count);
         while self.pos < self.src.len() {
-            let byte = self.src.as_bytes()[self.pos];
-            match byte {
+            match self.src.as_bytes()[self.pos] {
                 b'"' => {
                     let run = count_leading_byte(&self.src.as_bytes()[self.pos..], b'"');
+                    self.pos += run;
                     if run >= quote_count {
-                        self.pos += run;
-                        if dollar_count == 0 {
-                            self.consume_utf8_suffix();
-                        }
-                        self.emit_string_segment(seg_start, seg_start_line, continuation);
+                        self.finish_string_segment(seg, dollar_count == 0);
                         return Ok(());
                     }
-                    self.pos += run;
                 }
                 b'{' if dollar_count > 0 => {
-                    let run = count_leading_byte(&self.src.as_bytes()[self.pos..], b'{');
-                    if run < dollar_count {
-                        self.pos += run;
-                    } else {
-                        self.pos += run - dollar_count;
-                        self.emit_string_segment(seg_start, seg_start_line, continuation);
-                        self.scan_interpolation_hole(dollar_count, open_line, true)?;
-                        seg_start = self.pos;
-                        seg_start_line = self.line;
-                        continuation = true;
-                    }
+                    self.step_raw_interpolation_open(&mut seg, dollar_count)?;
                 }
                 b'\n' => {
                     self.line += 1;
@@ -578,8 +630,28 @@ impl<'a> LexState<'a> {
             }
         }
         Err(LowerError::Unparsable(format!(
-            "unterminated raw string literal at line {open_line}"
+            "unterminated raw string literal at line {}",
+            seg.open_line
         )))
+    }
+
+    fn step_raw_interpolation_open(
+        &mut self,
+        seg: &mut StringSegment,
+        dollar_count: usize,
+    ) -> Result<(), LowerError> {
+        let run = count_leading_byte(&self.src.as_bytes()[self.pos..], b'{');
+        if run < dollar_count {
+            self.pos += run;
+            return Ok(());
+        }
+        self.pos += run - dollar_count;
+        self.emit_string_segment(seg.start, seg.start_line, seg.continuation);
+        self.scan_interpolation_hole(dollar_count, seg.open_line, true)?;
+        seg.start = self.pos;
+        seg.start_line = self.line;
+        seg.continuation = true;
+        Ok(())
     }
 
     fn scan_interpolation_hole(
@@ -746,40 +818,42 @@ impl<'a> LexState<'a> {
 
     fn scan_number(&mut self) {
         let start = self.pos;
-        let bytes = self.src.as_bytes();
-        if bytes[self.pos] == b'0'
-            && bytes
-                .get(self.pos + 1)
-                .is_some_and(|b| matches!(b, b'x' | b'X'))
-        {
+        if self.has_radix_prefix(b'x', b'X') {
             self.pos += 2;
             self.consume_while(|b| b.is_ascii_hexdigit() || b == b'_');
-            self.consume_number_suffix();
-        } else if bytes[self.pos] == b'0'
-            && bytes
-                .get(self.pos + 1)
-                .is_some_and(|b| matches!(b, b'b' | b'B'))
-        {
+        } else if self.has_radix_prefix(b'b', b'B') {
             self.pos += 2;
             self.consume_while(|b| matches!(b, b'0' | b'1' | b'_'));
-            self.consume_number_suffix();
         } else {
-            self.consume_while(|b| b.is_ascii_digit() || b == b'_');
-            if bytes.get(self.pos) == Some(&b'.')
-                && bytes.get(self.pos + 1).is_some_and(u8::is_ascii_digit)
-            {
-                self.pos += 1;
-                self.consume_while(|b| b.is_ascii_digit() || b == b'_');
-            }
-            if bytes
-                .get(self.pos)
-                .is_some_and(|b| matches!(b, b'e' | b'E'))
-            {
-                self.consume_exponent();
-            }
-            self.consume_number_suffix();
+            self.scan_decimal_body();
         }
+        self.consume_number_suffix();
         self.emit(CSharpKind::NumberLit, &self.src[start..self.pos], self.line);
+    }
+
+    fn has_radix_prefix(&self, lower: u8, upper: u8) -> bool {
+        let bytes = self.src.as_bytes();
+        bytes[self.pos] == b'0'
+            && bytes
+                .get(self.pos + 1)
+                .is_some_and(|&b| b == lower || b == upper)
+    }
+
+    fn scan_decimal_body(&mut self) {
+        let bytes = self.src.as_bytes();
+        self.consume_while(|b| b.is_ascii_digit() || b == b'_');
+        if bytes.get(self.pos) == Some(&b'.')
+            && bytes.get(self.pos + 1).is_some_and(u8::is_ascii_digit)
+        {
+            self.pos += 1;
+            self.consume_while(|b| b.is_ascii_digit() || b == b'_');
+        }
+        if bytes
+            .get(self.pos)
+            .is_some_and(|b| matches!(b, b'e' | b'E'))
+        {
+            self.consume_exponent();
+        }
     }
 
     fn consume_while(&mut self, predicate: impl Fn(u8) -> bool) {

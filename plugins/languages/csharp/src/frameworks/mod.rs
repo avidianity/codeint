@@ -37,6 +37,13 @@ const TEST_SUFFIXES: [&str; 4] = ["Tests.cs", "Test.cs", "Specs.cs", "Spec.cs"];
 
 const PROFILES: [&CSharpProfile; 2] = [&aspnet_core::PROFILE, &ef_core::PROFILE];
 
+pub(crate) fn known_profiles() -> Vec<String> {
+    PROFILES
+        .iter()
+        .map(|profile| profile.name.to_owned())
+        .collect()
+}
+
 pub(super) struct CSharpProfile {
     pub(super) name: &'static str,
     pub(super) detect: fn(&CSharpPackage<'_>) -> bool,
@@ -100,6 +107,20 @@ impl<'a> CSharpPackage<'a> {
             .map(|&(full, _)| full.to_owned())
             .collect()
     }
+
+    fn resolve(
+        &self,
+        selection: FrameworkProfileSelection,
+    ) -> Result<FrameworkProfileResult, String> {
+        let chosen = select_framework_profiles(
+            &PROFILES,
+            |entry| entry.name,
+            |entry| (entry.detect)(self),
+            selection,
+            unknown_csharp_profile_error,
+        )?;
+        Ok(assemble_profile_result(self, &chosen))
+    }
 }
 
 pub(super) fn has_folder_segment_ignore_case(rel: &str, targets: &[&str]) -> bool {
@@ -133,51 +154,50 @@ fn is_non_production_convention_file(full: &str, rel: &str, file_name: &str) -> 
             .any(|suffix| file_name.ends_with(suffix))
 }
 
-pub(crate) fn known_profiles() -> Vec<String> {
-    PROFILES
-        .iter()
-        .map(|profile| profile.name.to_owned())
-        .collect()
-}
-
 pub(crate) fn resolve_framework_profiles(
     package_root: &str,
     files: &[RepoPath],
     manifests: &[Manifest],
     selection: FrameworkProfileSelection,
 ) -> Result<FrameworkProfileResult, String> {
-    let pkg = CSharpPackage::build(package_root, files, manifests);
-    let selected = select_framework_profiles(
-        &PROFILES,
-        |profile| profile.name,
-        |profile| (profile.detect)(&pkg),
-        selection,
-        |unknown| format!("unknown C# Framework profile {unknown:?}"),
-    )?;
+    CSharpPackage::build(package_root, files, manifests).resolve(selection)
+}
 
-    let mut result = codeint_model::empty_framework_profile_result();
-    if selected.is_empty() {
-        return Ok(result);
+fn unknown_csharp_profile_error(unknown: &str) -> String {
+    format!("unknown C# Framework profile {unknown:?}")
+}
+
+fn assemble_profile_result(
+    package: &CSharpPackage<'_>,
+    chosen: &[&CSharpProfile],
+) -> FrameworkProfileResult {
+    if chosen.is_empty() {
+        return codeint_model::empty_framework_profile_result();
     }
-    result.active_profiles = selected
+    let active_profiles = chosen
         .iter()
-        .map(|profile| profile.name.to_owned())
+        .map(|entry| entry.name.to_owned())
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    result.entry_points = union_profile_paths(&selected, |profile| (profile.entry_points)(&pkg));
-    result.generated_paths =
-        union_profile_paths(&selected, |profile| (profile.generated_paths)(&pkg));
-    Ok(result)
+    let entry_points = merge_profile_outputs(chosen, |entry| (entry.entry_points)(package));
+    let generated_paths = merge_profile_outputs(chosen, |entry| (entry.generated_paths)(package));
+    FrameworkProfileResult {
+        active_profiles,
+        entry_points,
+        generated_paths,
+        ..codeint_model::empty_framework_profile_result()
+    }
 }
 
-fn union_profile_paths(
+fn merge_profile_outputs(
     profiles: &[&CSharpProfile],
     extract: impl Fn(&CSharpProfile) -> Vec<String>,
 ) -> Vec<String> {
     profiles
         .iter()
-        .flat_map(|profile| extract(profile))
+        .copied()
+        .flat_map(extract)
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect()

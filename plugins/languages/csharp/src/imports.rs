@@ -153,6 +153,12 @@ fn strip_global_qualifier(slice: &[CSharpToken]) -> &[CSharpToken] {
     }
 }
 
+enum DottedStep {
+    Done,
+    Continue(usize),
+    Invalid,
+}
+
 fn parse_dotted_name(slice: &[CSharpToken], allow_type_modifiers: bool) -> Option<String> {
     if slice.is_empty() {
         return None;
@@ -165,52 +171,61 @@ fn parse_dotted_name(slice: &[CSharpToken], allow_type_modifiers: bool) -> Optio
             return None;
         }
         parts.push(tok.text.trim_start_matches('@'));
-        idx += 1;
-        if allow_type_modifiers && slice.get(idx).is_some_and(|next| next.text == "<") {
-            idx = skip_generic_args(slice, idx)?;
+        idx = advance_after_name_segment(slice, idx + 1, allow_type_modifiers)?;
+        match next_dotted_step(slice, idx, allow_type_modifiers) {
+            DottedStep::Done => return Some(parts.join(".")),
+            DottedStep::Continue(next) => idx = next,
+            DottedStep::Invalid => return None,
         }
-        let Some(next) = slice.get(idx) else {
-            return Some(parts.join("."));
-        };
-        if next.text == "." {
-            idx += 1;
-            continue;
-        }
-        if allow_type_modifiers && is_type_suffix_only(&slice[idx..]) {
-            return Some(parts.join("."));
-        }
-        return None;
+    }
+}
+
+fn next_dotted_step(slice: &[CSharpToken], idx: usize, allow_type_modifiers: bool) -> DottedStep {
+    match slice.get(idx) {
+        None => DottedStep::Done,
+        Some(next) if next.text == "." => DottedStep::Continue(idx + 1),
+        Some(_) if allow_type_modifiers && is_type_suffix_only(&slice[idx..]) => DottedStep::Done,
+        Some(_) => DottedStep::Invalid,
+    }
+}
+
+fn advance_after_name_segment(
+    slice: &[CSharpToken],
+    idx: usize,
+    allow_type_modifiers: bool,
+) -> Option<usize> {
+    if allow_type_modifiers && slice.get(idx).is_some_and(|next| next.text == "<") {
+        skip_generic_args(slice, idx)
+    } else {
+        Some(idx)
     }
 }
 
 fn skip_generic_args(slice: &[CSharpToken], start: usize) -> Option<usize> {
     let mut depth = 0usize;
     for (idx, tok) in slice.iter().enumerate().skip(start) {
-        match tok.text.as_str() {
-            "<" => depth += 1,
-            ">" => {
-                depth = depth.checked_sub(1)?;
-                if depth == 0 {
-                    return Some(idx + 1);
-                }
+        let text = tok.text.as_str();
+        if text == "<" {
+            depth += 1;
+        } else if let Some(close_count) = closing_angle_count(text) {
+            depth = depth.checked_sub(close_count)?;
+            if depth == 0 {
+                return Some(idx + 1);
             }
-            ">>" => {
-                depth = depth.checked_sub(2)?;
-                if depth == 0 {
-                    return Some(idx + 1);
-                }
-            }
-            ">>>" => {
-                depth = depth.checked_sub(3)?;
-                if depth == 0 {
-                    return Some(idx + 1);
-                }
-            }
-            ";" | "{" | "}" | "=" => return None,
-            _ => {}
+        } else if matches!(text, ";" | "{" | "}" | "=") {
+            return None;
         }
     }
     None
+}
+
+fn closing_angle_count(text: &str) -> Option<usize> {
+    match text {
+        ">" => Some(1),
+        ">>" => Some(2),
+        ">>>" => Some(3),
+        _ => None,
+    }
 }
 
 fn is_type_suffix_only(slice: &[CSharpToken]) -> bool {

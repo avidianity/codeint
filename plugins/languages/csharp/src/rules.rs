@@ -8,7 +8,7 @@ use codeint_model::scan::{
 use crate::functions::BlockBodyInfo;
 use crate::lexer::{CSharpKind, CSharpToken, find_matching_delim_cs};
 
-const RULE_IDS: [&str; 6] = [
+const CSHARP_RULE_IDS: [&str; 6] = [
     "else-after-return",
     "if-else-returns-boolean",
     "ternary-yields-boolean",
@@ -17,38 +17,55 @@ const RULE_IDS: [&str; 6] = [
     "constructor-only-forwards",
 ];
 
-const CSHARP_EXITS: [&str; 4] = ["return", "throw", "break", "continue"];
-
-pub fn flagged_line_rules() -> impl Iterator<Item = &'static str> {
-    RULE_IDS.into_iter()
-}
-
 pub(crate) fn evaluate(
     tokens: &[CSharpToken],
     code_lines: &BTreeSet<u32>,
     block_bodies: &[BlockBodyInfo],
 ) -> Vec<FlaggedLine> {
     let mut hits = BTreeSet::new();
+    evaluate_token_rules(tokens, code_lines, &mut hits);
+    evaluate_body_rules(tokens, block_bodies, code_lines, &mut hits);
+    finalize_flagged(hits)
+}
+
+fn evaluate_token_rules(
+    tokens: &[CSharpToken],
+    code_lines: &BTreeSet<u32>,
+    hits: &mut BTreeSet<(u32, &'static str)>,
+) {
     for (idx, tok) in tokens.iter().enumerate() {
         match tok.kind {
             CSharpKind::Keyword if tok.text == "if" => {
-                check_if_rules(tokens, idx, code_lines, &mut hits);
+                check_if_rules(tokens, idx, code_lines, hits);
             }
             CSharpKind::Keyword if tok.text == "catch" => {
-                check_catch(tokens, idx, code_lines, &mut hits);
+                check_catch(tokens, idx, code_lines, hits);
             }
             CSharpKind::Punct if tok.text == "?" => {
-                check_csharp_ternary_bool(tokens, idx, code_lines, &mut hits);
+                check_csharp_ternary_bool(tokens, idx, code_lines, hits);
             }
             _ => {}
         }
     }
-    for body in block_bodies {
-        check_trailing_bare_return(tokens, body, code_lines, &mut hits);
-        check_forwarding_constructor(tokens, body, code_lines, &mut hits);
-    }
-    finalize_flagged(hits)
 }
+
+fn evaluate_body_rules(
+    tokens: &[CSharpToken],
+    block_bodies: &[BlockBodyInfo],
+    code_lines: &BTreeSet<u32>,
+    hits: &mut BTreeSet<(u32, &'static str)>,
+) {
+    for body in block_bodies {
+        check_trailing_bare_return(tokens, body, code_lines, hits);
+        check_forwarding_constructor(tokens, body, code_lines, hits);
+    }
+}
+
+pub fn flagged_line_rules() -> impl Iterator<Item = &'static str> {
+    CSHARP_RULE_IDS.into_iter()
+}
+
+const CSHARP_EXITS: [&str; 4] = ["return", "throw", "break", "continue"];
 
 fn check_if_rules(
     tokens: &[CSharpToken],
@@ -210,19 +227,11 @@ fn check_catch(
     let Some((caught_var, open_brace, close_brace)) = parse_catch_clause(tokens, catch_idx) else {
         return;
     };
-    if tokens
-        .get(close_brace + 1)
-        .is_some_and(|next| next.is_kw("catch") || next.is_kw("finally"))
-    {
+    if has_following_catch_or_finally(tokens, close_brace) {
         return;
     }
     let body = &tokens[open_brace + 1..close_brace];
-    let bare_rethrow = body.len() == 2 && body[0].is_kw("throw") && body[1].text == ";";
-    let named_rethrow = body.len() == 3
-        && body[0].is_kw("throw")
-        && caught_var.is_some_and(|var| body[1].kind == CSharpKind::Ident && body[1].text == var)
-        && body[2].text == ";";
-    if bare_rethrow || named_rethrow {
+    if is_rethrow_only_body(body, caught_var) {
         flag_range(
             tokens[catch_idx].line,
             tokens[close_brace].line,
@@ -231,6 +240,22 @@ fn check_catch(
             out,
         );
     }
+}
+
+fn has_following_catch_or_finally(tokens: &[CSharpToken], close_brace: usize) -> bool {
+    tokens
+        .get(close_brace + 1)
+        .is_some_and(|next| next.is_kw("catch") || next.is_kw("finally"))
+}
+
+fn is_rethrow_only_body(body: &[CSharpToken], caught_var: Option<&str>) -> bool {
+    if body.len() == 2 {
+        return body[0].is_kw("throw") && body[1].text == ";";
+    }
+    body.len() == 3
+        && body[0].is_kw("throw")
+        && caught_var.is_some_and(|var| body[1].kind == CSharpKind::Ident && body[1].text == var)
+        && body[2].text == ";"
 }
 
 fn parse_catch_clause(
@@ -357,25 +382,22 @@ fn parse_plain_ctor_params(slice: &[CSharpToken]) -> Option<Vec<&str>> {
     if slice.is_empty() {
         return Some(Vec::new());
     }
-    let mut names = Vec::new();
-    for chunk in split_top_level_commas(slice) {
-        if chunk.len() < 2 {
-            return None;
-        }
-        if chunk[0].text == "["
-            || chunk
-                .iter()
-                .any(|t| t.text == "=" || t.is_kw("params") || t.is_kw("out") || t.is_kw("ref"))
-        {
-            return None;
-        }
-        let name = chunk.last()?;
-        if name.kind != CSharpKind::Ident {
-            return None;
-        }
-        names.push(name.text.as_str());
+    split_top_level_commas(slice)
+        .into_iter()
+        .map(parse_plain_ctor_param)
+        .collect()
+}
+
+fn parse_plain_ctor_param(chunk: &[CSharpToken]) -> Option<&str> {
+    if chunk.len() < 2 || chunk[0].text == "[" || chunk.iter().any(is_disallowed_ctor_param_token) {
+        return None;
     }
-    Some(names)
+    let name = chunk.last()?;
+    (name.kind == CSharpKind::Ident).then_some(name.text.as_str())
+}
+
+fn is_disallowed_ctor_param_token(tok: &CSharpToken) -> bool {
+    tok.text == "=" || tok.is_kw("params") || tok.is_kw("out") || tok.is_kw("ref")
 }
 
 fn parse_plain_base_args(slice: &[CSharpToken]) -> Option<Vec<&str>> {
