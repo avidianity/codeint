@@ -2,6 +2,7 @@ use crate::common;
 
 use std::path::Path;
 
+use codeint_lang_csharp::CSharp;
 use codeint_lang_dart::Dart;
 use codeint_lang_go::Go;
 use codeint_lang_php::Php;
@@ -633,6 +634,7 @@ fn built_in_rust_plugin_passes_seam_2_conformance() {
                 ("crates/app/src/lib.rs", "mod:missing"),
             ],
         ),
+        true,
     );
 }
 
@@ -660,6 +662,7 @@ fn run_simple_conformance(
     src: &str,
     files: SimpleFiles<'_>,
     workspace: SimpleWorkspace<'_>,
+    expect_erosion_reference_range: bool,
 ) {
     let crlf = src.replace('\n', "\r\n");
     assert_seam_2_conformance(
@@ -685,7 +688,7 @@ fn run_simple_conformance(
                 import_requests: workspace.5,
                 expected_resolved_targets: &[files.1],
             }),
-            expect_erosion_reference_range: true,
+            expect_erosion_reference_range,
         },
     );
 }
@@ -1017,6 +1020,45 @@ fn built_in_shell_plugin_passes_seam_2_conformance() {
             unparsable: ("scripts/broken.sh", "echo 'unterminated\n"),
         },
         true,
+    );
+}
+
+#[test]
+fn built_in_csharp_plugin_passes_seam_2_conformance() {
+    run_simple_conformance(
+        &CSharp,
+        "csharp",
+        "using System;\nusing App.Helpers;\n\n// comment\nnamespace App;\n\npublic class Runner {\n    public int Run(bool flag) {\n        if (flag) {\n            return Helper.Value();\n        } else {\n            return 0;\n        }\n    }\n}\n",
+        (
+            "src/App/Runner.cs",
+            "src/App/Helpers/Helper.cs",
+            "src/App/RunnerTests.cs",
+            "namespace App;\npublic class RunnerTests { public int Check() { return 1; } }\n",
+            "src/App/Empty.cs",
+            "src/App/Broken.cs",
+            "namespace App;\npublic class Broken { string s = \"unclosed;\n}\n",
+        ),
+        (
+            "src/App/App.csproj",
+            "src/App",
+            "<Project><PropertyGroup>\n",
+            &[
+                "src/App/App.csproj",
+                "src/App/Runner.cs",
+                "src/App/Helpers/Helper.cs",
+                "src/App/Helpers/HelperTests.cs",
+            ],
+            &[(
+                "src/App/App.csproj",
+                "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><RootNamespace>App</RootNamespace></PropertyGroup></Project>\n",
+            )],
+            &[
+                ("src/App/Runner.cs", "App.Helpers"),
+                ("src/App/Runner.cs", "System"),
+                ("src/App/Runner.cs", "App.Missing"),
+            ],
+        ),
+        false,
     );
 }
 

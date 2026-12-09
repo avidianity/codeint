@@ -91,6 +91,8 @@ boundaries:
       patterns: [xtask/**]
     eval:
       patterns: [eval/**]
+    lang_csharp:
+      patterns: [plugins/languages/csharp/**]
     lang_dart:
       patterns: [plugins/languages/dart/**]
     lang_go:
@@ -199,6 +201,7 @@ boundaries:
       allow:
         - model
         - config
+        - lang_csharp
         - lang_dart
         - lang_go
         - lang_php
@@ -226,6 +229,9 @@ boundaries:
     - from: eval
       allow: [model, plugin_host]
       reason: codeint-eval is repository tooling that reads Language plugins through codeint-plugin-host and codeint-model only.
+    - from: lang_csharp
+      allow: [model]
+      reason: Built-in Language plugins depend only on codeint-model.
     - from: lang_dart
       allow: [model]
       reason: Built-in Language plugins depend only on codeint-model.

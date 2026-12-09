@@ -16,6 +16,7 @@ mod codeowners;
 mod config;
 mod config_formats;
 mod coupling;
+mod csharp;
 mod dependencies;
 mod diff;
 mod diff_per_file;

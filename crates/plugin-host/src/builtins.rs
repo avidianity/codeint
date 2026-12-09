@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use codeint_lang_csharp::CSharp;
 use codeint_lang_dart::Dart;
 use codeint_lang_go::Go;
 use codeint_lang_php::Php;
@@ -26,7 +27,7 @@ pub struct BuiltInLanguageDescriptor {
     pub extensions: Vec<String>,
 }
 
-const BUILT_IN_LANGUAGE_PLUGINS: [NamedLanguagePlugin<'static>; 8] = [
+const BUILT_IN_LANGUAGE_PLUGINS: [NamedLanguagePlugin<'static>; 9] = [
     NamedLanguagePlugin {
         name: TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME,
         plugin: &TypeScriptAndJavaScript,
@@ -58,6 +59,10 @@ const BUILT_IN_LANGUAGE_PLUGINS: [NamedLanguagePlugin<'static>; 8] = [
     NamedLanguagePlugin {
         name: "shell",
         plugin: &Shell,
+    },
+    NamedLanguagePlugin {
+        name: "csharp",
+        plugin: &CSharp,
     },
 ];
 
