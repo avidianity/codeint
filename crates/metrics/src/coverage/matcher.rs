@@ -13,8 +13,8 @@ struct IndexedRepoPath<'a> {
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct MatchScore {
-    exact: bool,
     common_segments: usize,
+    exact: bool,
 }
 
 enum MatchCandidateResult<'a> {
@@ -151,8 +151,8 @@ fn score_match(report_segments: &[String], repo_segments: &[&str]) -> Option<Mat
         return None;
     }
     Some(MatchScore {
-        exact: report_segments.len() == repo_segments.len() && common == repo_segments.len(),
         common_segments: common,
+        exact: report_segments.len() == repo_segments.len() && common == repo_segments.len(),
     })
 }
 

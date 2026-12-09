@@ -739,3 +739,248 @@ fn apply_separates_shell_script_lines_from_named_functions_across_merged_reports
     );
     assert_eq!(models[0].files[1].model.functions[0].coverage, None);
 }
+
+#[test]
+fn coverlet_cobertura_parses_windows_bom_branch_conditions_and_merges_compiler_classes() {
+    let xml = concat!(
+        "\u{feff}<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n",
+        "<coverage line-rate=\"0.75\" branch-rate=\"0.5\" version=\"1.9\" timestamp=\"1711000000\" lines-covered=\"9\" lines-valid=\"12\" branches-covered=\"1\" branches-valid=\"2\">\r\n",
+        "  <sources>\r\n",
+        "    <source>C:\\</source>\r\n",
+        "  </sources>\r\n",
+        "  <packages>\r\n",
+        "    <package name=\"MyApp\" line-rate=\"0.75\" branch-rate=\"0.5\" complexity=\"8\">\r\n",
+        "      <classes>\r\n",
+        "        <class name=\"MyApp.OrderService\" filename=\"Users\\dev\\repo\\src\\App\\OrderService.cs\" line-rate=\"0.75\" branch-rate=\"0.5\" complexity=\"5\">\r\n",
+        "          <methods>\r\n",
+        "            <method name=\"Calculate\" signature=\"(System.Int32,System.Boolean)\" line-rate=\"0.75\" branch-rate=\"0.5\" complexity=\"3\">\r\n",
+        "              <lines>\r\n",
+        "                <line number=\"999\" hits=\"1\" branch=\"False\" />\r\n",
+        "              </lines>\r\n",
+        "            </method>\r\n",
+        "          </methods>\r\n",
+        "          <lines>\r\n",
+        "            <line number=\"10\" hits=\"2\" branch=\"False\" />\r\n",
+        "            <line number=\"12\" hits=\"1\" branch=\"True\" condition-coverage=\"50% (1/2)\">\r\n",
+        "              <conditions>\r\n",
+        "                <condition number=\"7\" type=\"jump\" coverage=\"50%\" />\r\n",
+        "              </conditions>\r\n",
+        "            </line>\r\n",
+        "            <line number=\"14\" hits=\"0\" branch=\"False\" />\r\n",
+        "            <line number=\"20\" hits=\"0\" branch=\"False\" />\r\n",
+        "          </lines>\r\n",
+        "        </class>\r\n",
+        "        <class name=\"MyApp.OrderService+Nested\" filename=\"Users\\dev\\repo\\src\\App\\OrderService.cs\" line-rate=\"1\" branch-rate=\"1\" complexity=\"1\">\r\n",
+        "          <lines>\r\n",
+        "            <line number=\"10\" hits=\"0\" branch=\"False\" />\r\n",
+        "            <line number=\"30\" hits=\"3\" branch=\"False\" />\r\n",
+        "          </lines>\r\n",
+        "        </class>\r\n",
+        "        <class name=\"MyApp.OrderService/&lt;ProcessAsync&gt;d__4\" filename=\"Users\\dev\\repo\\src\\App\\OrderService.cs\" line-rate=\"1\" branch-rate=\"1\" complexity=\"2\">\r\n",
+        "          <lines>\r\n",
+        "            <line number=\"40\" hits=\"1\" branch=\"False\" />\r\n",
+        "            <line number=\"41\" hits=\"2\" branch=\"True\" condition-coverage=\"100% (2/2)\">\r\n",
+        "              <conditions>\r\n",
+        "                <condition number=\"3\" type=\"jump\" coverage=\"100%\" />\r\n",
+        "              </conditions>\r\n",
+        "            </line>\r\n",
+        "          </lines>\r\n",
+        "        </class>\r\n",
+        "        <class name=\"MyApp.OrderService/&lt;&gt;c__DisplayClass2_0\" filename=\"Users\\dev\\repo\\src\\App\\OrderService.cs\" line-rate=\"0.5\" branch-rate=\"1\" complexity=\"1\">\r\n",
+        "          <lines>\r\n",
+        "            <line number=\"20\" hits=\"1\" branch=\"False\" />\r\n",
+        "            <line number=\"50\" hits=\"0\" branch=\"False\" />\r\n",
+        "          </lines>\r\n",
+        "        </class>\r\n",
+        "      </classes>\r\n",
+        "    </package>\r\n",
+        "    <package name=\"MyApp.Worker\" line-rate=\"1\" branch-rate=\"1\" complexity=\"1\">\r\n",
+        "      <classes>\r\n",
+        "        <class name=\"MyApp.OrderService\" filename=\"Users\\dev\\repo\\src\\App\\OrderService.cs\" line-rate=\"1\" branch-rate=\"1\" complexity=\"1\">\r\n",
+        "          <lines>\r\n",
+        "            <line number=\"12\" hits=\"3\" branch=\"False\" />\r\n",
+        "            <line number=\"50\" hits=\"0\" branch=\"False\" />\r\n",
+        "          </lines>\r\n",
+        "        </class>\r\n",
+        "      </classes>\r\n",
+        "    </package>\r\n",
+        "  </packages>\r\n",
+        "</coverage>\r\n",
+    );
+
+    let parsed = parse_coverage_report(xml.as_bytes()).expect("valid Coverlet Cobertura XML");
+    assert_eq!(parsed.format, CoverageFormat::Cobertura);
+    assert_eq!(parsed.source_roots, vec![r"C:\".to_owned()]);
+    assert_eq!(parsed.files.len(), 1);
+
+    let order_service = &parsed.files[0];
+    assert_eq!(
+        order_service.path,
+        r"Users\dev\repo\src\App\OrderService.cs"
+    );
+    assert_eq!(order_service.lines.get(&10), Some(&2));
+    assert_eq!(order_service.lines.get(&12), Some(&4));
+    assert_eq!(order_service.lines.get(&14), Some(&0));
+    assert_eq!(order_service.lines.get(&20), Some(&1));
+    assert_eq!(order_service.lines.get(&30), Some(&3));
+    assert_eq!(order_service.lines.get(&40), Some(&1));
+    assert_eq!(order_service.lines.get(&41), Some(&2));
+    assert_eq!(order_service.lines.get(&50), Some(&0));
+    assert!(!order_service.lines.contains_key(&999));
+}
+
+#[test]
+fn coverlet_path_matcher_resolves_windows_posix_empty_and_multi_source_roots() {
+    let repo_paths: Vec<RepoPath> = vec![
+        repo_path("Program.cs"),
+        repo_path("src/App/Program.cs"),
+        repo_path("src/App/OrderService.cs"),
+        repo_path("src/Billing/OrderService.cs"),
+        repo_path("src/Shared/Guard.cs"),
+    ];
+    let matcher = PathMatcher::new(&repo_paths);
+
+    assert_eq!(
+        matcher.match_path(
+            r"Users\dev\repo\src\App\OrderService.cs",
+            &[r"C:\".to_owned()]
+        ),
+        Some(&repo_paths[2])
+    );
+    assert_eq!(
+        matcher.match_path(r"src\App\OrderService.cs", &[r"C:\repo\".to_owned()]),
+        Some(&repo_paths[2])
+    );
+    assert_eq!(
+        matcher.match_path(r"C:\repo\src\App\OrderService.cs", &[]),
+        Some(&repo_paths[2])
+    );
+    assert_eq!(
+        matcher.match_path(r"c:\repo\src\Billing\OrderService.cs", &[]),
+        Some(&repo_paths[3])
+    );
+    assert_eq!(
+        matcher.match_path(
+            "home/runner/work/repo/repo/src/App/OrderService.cs",
+            &["/".to_owned()]
+        ),
+        Some(&repo_paths[2])
+    );
+    assert_eq!(
+        matcher.match_path(
+            "/home/runner/work/repo/repo/src/Billing/OrderService.cs",
+            &["/".to_owned()]
+        ),
+        Some(&repo_paths[3])
+    );
+    assert_eq!(
+        matcher.match_path(
+            r"Users\dev\repo\src\App\OrderService.cs",
+            &[r"C:\".to_owned(), r"D:\".to_owned()]
+        ),
+        Some(&repo_paths[2])
+    );
+    assert_eq!(
+        matcher.match_path(
+            "Guard.cs",
+            &[
+                r"C:\repo\src\App\".to_owned(),
+                r"D:\repo\src\Shared\".to_owned()
+            ]
+        ),
+        Some(&repo_paths[4])
+    );
+    assert_eq!(
+        matcher.match_path(
+            "OrderService.cs",
+            &[
+                r"C:\repo\src\App\".to_owned(),
+                r"D:\repo\src\Billing\".to_owned()
+            ]
+        ),
+        None
+    );
+    assert_eq!(
+        matcher.match_path(
+            "Program.cs",
+            &[r"C:\".to_owned(), r"C:\repo\src\App\".to_owned()]
+        ),
+        Some(&repo_paths[1])
+    );
+    assert_eq!(
+        matcher.match_path(
+            "Program.cs",
+            &[
+                "/".to_owned(),
+                "/home/runner/work/repo/repo/src/App/".to_owned()
+            ]
+        ),
+        Some(&repo_paths[1])
+    );
+}
+
+#[test]
+fn apply_merges_coverlet_compiler_classes_with_mixed_separators_onto_csharp_functions() {
+    let mut lambda = make_function("", 24, 27);
+    lambda.name = None;
+    let service = source_file_with_functions(
+        "src/App/OrderService.cs",
+        SourceSet::Production,
+        40,
+        vec![
+            make_function("OrderService", 5, 8),
+            make_function("TaxRate.get", 11, 14),
+            make_function("TaxRate.set", 15, 18),
+            make_function("FilterOrders", 20, 29),
+            lambda,
+            make_function("ProcessAsync", 31, 35),
+        ],
+    );
+    let mut models = vec![language_model("csharp", vec![service])];
+    let xml = concat!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n",
+        "<coverage version=\"1.9\">\n",
+        "  <sources>\n",
+        "    <source>C:\\</source>\n",
+        "  </sources>\n",
+        "  <packages>\n",
+        "    <package name=\"App\">\n",
+        "      <classes>\n",
+        "        <class name=\"App.OrderService\" filename=\"Users\\dev\\repo\\src\\App\\OrderService.cs\">\n",
+        "          <lines>\n",
+        "            <line number=\"7\" hits=\"1\" branch=\"False\" />\n",
+        "            <line number=\"13\" hits=\"2\" branch=\"False\" />\n",
+        "            <line number=\"17\" hits=\"0\" branch=\"False\" />\n",
+        "            <line number=\"22\" hits=\"1\" branch=\"False\" />\n",
+        "            <line number=\"28\" hits=\"1\" branch=\"False\" />\n",
+        "          </lines>\n",
+        "        </class>\n",
+        "        <class name=\"App.OrderService/&lt;&gt;c__DisplayClass2_0\" filename=\"Users/dev/repo/src/App/OrderService.cs\">\n",
+        "          <lines>\n",
+        "            <line number=\"22\" hits=\"0\" branch=\"False\" />\n",
+        "            <line number=\"26\" hits=\"0\" branch=\"False\" />\n",
+        "          </lines>\n",
+        "        </class>\n",
+        "        <class name=\"App.OrderService/&lt;ProcessAsync&gt;d__4\" filename=\"Users\\dev\\repo\\src\\App\\OrderService.cs\">\n",
+        "          <lines>\n",
+        "            <line number=\"33\" hits=\"1\" branch=\"False\" />\n",
+        "            <line number=\"34\" hits=\"0\" branch=\"False\" />\n",
+        "          </lines>\n",
+        "        </class>\n",
+        "      </classes>\n",
+        "    </package>\n",
+        "  </packages>\n",
+        "</coverage>\n",
+    );
+    let report = named_report("coverage.cobertura.xml", xml.as_bytes());
+    let line_counts = BTreeMap::from([(repo_path("src/App/OrderService.cs"), 40)]);
+
+    let outcome = apply_coverage_reports(&[report], &mut models, &line_counts)
+        .expect("Coverlet coverage application should succeed");
+    assert!(outcome.unmatched_paths.is_empty());
+    assert!(models[0].languages[0].has_coverage);
+    assert_function_coverages(
+        &models[0].files[0].model.functions,
+        &[(1, 1), (1, 1), (1, 0), (2, 2), (1, 0), (2, 1)],
+    );
+}
