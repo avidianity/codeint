@@ -339,39 +339,52 @@ fn labelled_budget_match_uses_key_then_title_and_handles_omitted_or_null_pull_re
     );
 }
 
+fn fake_issue(number: u64, title: &str, labels: &[&str], body: &str) -> serde_json::Value {
+    let label_objects: Vec<serde_json::Value> = labels
+        .iter()
+        .map(|name| serde_json::json!({ "name": name }))
+        .collect();
+    serde_json::json!({
+        "number": number,
+        "title": title,
+        "labels": label_objects,
+        "body": body,
+    })
+}
+
 #[test]
 fn fallback_match_rejects_unlabelled_title_and_quoted_marker_bugs() {
     let unrelated = vec![
-        serde_json::json!({
-            "number": 20,
-            "title": "Feedback budget: CI gate",
-            "labels": [],
-            "body": "CI gate feels slow locally."
-        }),
-        serde_json::json!({
-            "number": 21,
-            "title": "Bug: dedupe marker leaked",
-            "labels": [{"name": "bug"}],
-            "body": "Repro:\n```html\n<!-- codeint-feedback-budget:ci-gate -->\n```"
-        }),
-        serde_json::json!({
-            "number": 22,
-            "title": "Feedback budget: CI gate",
-            "labels": [],
-            "body": "Quoted:\n```html\n<!-- codeint-feedback-budget:ci-gate -->\n```"
-        }),
-        serde_json::json!({
-            "number": 23,
-            "title": "Renamed unlabelled issue",
-            "labels": [],
-            "body": "Notes\n\n<!-- codeint-feedback-budget:ci-gate -->"
-        }),
-        serde_json::json!({
-            "number": 24,
-            "title": "Feedback budget: CI gate",
-            "labels": [],
-            "body": "Wrong loop\n\n<!-- codeint-feedback-budget:hook -->"
-        }),
+        fake_issue(
+            20,
+            "Feedback budget: CI gate",
+            &[],
+            "CI gate feels slow locally.",
+        ),
+        fake_issue(
+            21,
+            "Bug: dedupe marker leaked",
+            &["bug"],
+            "Repro:\n```html\n<!-- codeint-feedback-budget:ci-gate -->\n```",
+        ),
+        fake_issue(
+            22,
+            "Feedback budget: CI gate",
+            &[],
+            "Quoted:\n```html\n<!-- codeint-feedback-budget:ci-gate -->\n```",
+        ),
+        fake_issue(
+            23,
+            "Renamed unlabelled issue",
+            &[],
+            "Notes\n\n<!-- codeint-feedback-budget:ci-gate -->",
+        ),
+        fake_issue(
+            24,
+            "Feedback budget: CI gate",
+            &[],
+            "Wrong loop\n\n<!-- codeint-feedback-budget:hook -->",
+        ),
     ];
     assert_eq!(
         find_fallback_budget_issue(&unrelated, FeedbackLoop::CiGate),
@@ -382,18 +395,18 @@ fn fallback_match_rejects_unlabelled_title_and_quoted_marker_bugs() {
 #[test]
 fn fallback_match_reuses_lagged_labelled_issue_without_re_labelling() {
     let with_omitted_pr = vec![
-        serde_json::json!({
-            "number": 30,
-            "title": "Feedback budget: CI gate",
-            "labels": [],
-            "body": "The CI gate loop took 500s.\n\n<!-- codeint-feedback-budget:ci-gate -->"
-        }),
-        serde_json::json!({
-            "number": 31,
-            "title": "Renamed budget warning",
-            "labels": [{"name": "budget"}],
-            "body": "Notes\n\n<!-- codeint-feedback-budget:ci-gate -->"
-        }),
+        fake_issue(
+            30,
+            "Feedback budget: CI gate",
+            &[],
+            "The CI gate loop took 500s.\n\n<!-- codeint-feedback-budget:ci-gate -->",
+        ),
+        fake_issue(
+            31,
+            "Renamed budget warning",
+            &["budget"],
+            "Notes\n\n<!-- codeint-feedback-budget:ci-gate -->",
+        ),
     ];
     assert_eq!(
         find_fallback_budget_issue(&with_omitted_pr, FeedbackLoop::CiGate),
@@ -429,12 +442,12 @@ fn fallback_match_flags_in_flight_unlabelled_issue_for_budget_label() {
             "labels": [],
             "body": "PR\n\n<!-- codeint-feedback-budget:ci-gate -->"
         }),
-        serde_json::json!({
-            "number": 41,
-            "title": "Feedback budget: CI gate",
-            "labels": [],
-            "body": "The CI gate loop took 527 seconds.\r\n\r\n  <!-- codeint-feedback-budget:ci-gate -->  \r\n\r\n"
-        }),
+        fake_issue(
+            41,
+            "Feedback budget: CI gate",
+            &[],
+            "The CI gate loop took 527 seconds.\r\n\r\n  <!-- codeint-feedback-budget:ci-gate -->  \r\n\r\n",
+        ),
     ];
     assert_eq!(
         find_fallback_budget_issue(&issues, FeedbackLoop::CiGate),
