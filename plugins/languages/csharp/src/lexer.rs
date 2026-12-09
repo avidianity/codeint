@@ -188,7 +188,7 @@ impl<'a> LexState<'a> {
         }
         if !first.is_ascii()
             && let Some(ch) = rest.chars().next()
-            && ch.is_whitespace()
+            && (ch.is_whitespace() || is_ignorable_format_char(ch))
         {
             self.pos += ch.len_utf8();
             return Ok(());
@@ -736,7 +736,7 @@ impl<'a> LexState<'a> {
 
     fn advance_ident(&mut self) {
         for ch in self.remaining().chars() {
-            if ch == '_' || ch.is_alphanumeric() {
+            if ch == '_' || ch.is_alphanumeric() || is_ignorable_format_char(ch) {
                 self.pos += ch.len_utf8();
             } else {
                 break;
@@ -966,6 +966,17 @@ fn detect_string_start(rest: &str) -> Option<StringStart> {
         });
     }
     None
+}
+
+fn is_ignorable_format_char(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{00ad}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}'
+            | '\u{feff}'
+    )
 }
 
 fn starts_ident(rest: &str) -> bool {
