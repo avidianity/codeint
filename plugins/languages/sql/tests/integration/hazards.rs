@@ -1303,3 +1303,102 @@ fn mssql_join_qualifiers_datediff_date_bucket_and_postgres_invariance() {
         "expected 0 hazards for DATE_BUCKET filter, got: {hazards:?}"
     );
 }
+
+#[test]
+fn grant_with_grant_option_and_granted_by_preserves_non_mssql_and_mssql_lines() {
+    let grant_sql = "GRANT ALL PRIVILEGES\nTO PUBLIC\nWITH GRANT OPTION\nGRANTED BY admin;\n";
+    let non_mssql = [
+        SqlDialect::Postgresql,
+        SqlDialect::Generic,
+        SqlDialect::Mysql,
+        SqlDialect::Sqlite,
+        SqlDialect::Duckdb,
+    ];
+    for dialect in non_mssql {
+        assert_eq!(
+            rule_lines(dialect, grant_sql, "grant-or-revoke"),
+            [1],
+            "expected line 1 for {dialect:?}"
+        );
+    }
+
+    check_mssql_rule(
+        "grant-or-revoke",
+        &[
+            (
+                "IF @Admin = 1 BEGIN GRANT ALL PRIVILEGES TO PUBLIC WITH GRANT OPTION GRANTED BY admin; END\n",
+                &[1],
+            ),
+            (
+                "IF @Admin = 1\nBEGIN\n    GRANT ALL PRIVILEGES\n    TO PUBLIC\n    WITH GRANT OPTION\n    GRANTED BY admin;\nEND\n",
+                &[3],
+            ),
+            (
+                "IF @Admin = 1\nBEGIN\n    GRANT SELECT ON dbo.Orders TO app_role;\n    GRANT ALL PRIVILEGES\n    TO PUBLIC\n    WITH GRANT OPTION\n    GRANTED BY admin;\nEND\n",
+                &[3, 4],
+            ),
+        ],
+        &[],
+    );
+}
+
+#[test]
+fn mssql_canonical_schema_and_database_join_qualifiers_and_table_reads() {
+    let cross_db_join = "SELECT db1.dbo.Orders.Id, db2.dbo.Orders.Id\nFROM db1.dbo.Orders, db2.dbo.Orders\nWHERE db1.dbo.Orders.Id = db2.dbo.Orders.Id;\n";
+    check_mssql_rule(
+        "tables-without-join-condition",
+        &[
+            (
+                "SELECT dbo.Orders.Id, dbo.Customers.Id\nFROM dbo.Orders, dbo.Customers\nWHERE DATEDIFF(day, dbo.Orders.CreatedAt, Orders.UpdatedAt) > 1;\n",
+                &[2],
+            ),
+            (
+                "SELECT dbo.Orders.Id, dbo.Customers.Id\nFROM dbo.Orders, dbo.Customers\nWHERE dbo.Orders.Id = Orders.ParentId;\n",
+                &[2],
+            ),
+        ],
+        &[
+            "SELECT sales.Orders.Id, archive.Orders.Id\nFROM sales.Orders, archive.Orders\nWHERE sales.Orders.Id = archive.Orders.Id;\n",
+            "SELECT dbo.Orders.Id, staging.Orders.Id\nFROM dbo.Orders, staging.Orders\nWHERE dbo.Orders.Id = staging.Orders.Id;\n",
+            "SELECT sales.Orders.Id, archive.Orders.Id\nFROM sales.Orders, archive.Orders\nWHERE DATEDIFF(day, sales.Orders.CreatedAt, archive.Orders.CreatedAt) > 1;\n",
+            cross_db_join,
+        ],
+    );
+
+    check_mssql_rule(
+        "table-read-twice",
+        &[(
+            "SELECT a.Id\nFROM AppDb..Orders AS a\nJOIN AppDb.dbo.Orders AS b ON a.Id = b.Id\nWHERE a.Id = 1;\n",
+            &[3],
+        )],
+        &[
+            cross_db_join,
+            "SELECT a.Id\nFROM db1..Orders AS a\nJOIN db2..Orders AS b ON a.Id = b.Id\nWHERE a.Id = 1;\n",
+        ],
+    );
+}
+
+#[test]
+fn mssql_wrapped_datediff_expressions_link_distinct_tables() {
+    check_mssql_rule(
+        "tables-without-join-condition",
+        &[
+            (
+                "SELECT a.Id, b.Id\nFROM dbo.Orders AS a, dbo.Customers AS b\nWHERE ABS(DATEDIFF(day, a.X + a.Y, a.Z)) <= 7;\n",
+                &[2],
+            ),
+            (
+                "SELECT a.Id, b.Id\nFROM dbo.Orders AS a, dbo.Customers AS b\nWHERE ISNULL((SELECT DATEDIFF(day, a.CreatedAt, b.CreatedAt) FROM dbo.Other), 0) <= 7;\n",
+                &[2],
+            ),
+        ],
+        &[
+            "SELECT a.Id, b.Id\nFROM dbo.Orders AS a, dbo.Customers AS b\nWHERE ABS(DATEDIFF(day, a.CreatedAt, b.CreatedAt)) <= 7;\n",
+            "SELECT a.Id, b.Id\nFROM dbo.Orders AS a, dbo.Customers AS b\nWHERE ISNULL(DATEDIFF(day, a.CreatedAt, b.CreatedAt), 0) <= 7;\n",
+            "SELECT a.Id, b.Id\nFROM dbo.Orders AS a, dbo.Customers AS b\nWHERE CAST(DATEDIFF(day, a.CreatedAt, b.CreatedAt) AS INT) > 1;\n",
+            "SELECT a.Id, b.Id\nFROM dbo.Orders AS a, dbo.Customers AS b\nWHERE -DATEDIFF(day, a.CreatedAt, b.CreatedAt) > 1;\n",
+            "SELECT a.Id, b.Id\nFROM dbo.Orders AS a, dbo.Customers AS b\nWHERE DATEDIFF(day, a.CreatedAt, b.CreatedAt) + 1 <= 7;\n",
+            "SELECT a.Id, b.Id\nFROM dbo.Orders AS a, dbo.Customers AS b\nWHERE COALESCE(DATEDIFF_BIG(day, a.CreatedAt, b.CreatedAt), 0) <= 7;\n",
+        ],
+    );
+}

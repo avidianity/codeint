@@ -17,8 +17,7 @@ enum StmtClauseExpect {
     UpdateSet,
     InsertSource,
     AlterTable,
-    AlterDatabase,
-    AfterAlterJoin,
+    AlterSet,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -637,13 +636,10 @@ fn initial_stmt_expect(code: &[&TokenWithSpan], ci: usize) -> StmtClauseExpect {
 }
 
 fn alter_clause_expect(code: &[&TokenWithSpan], ci: usize) -> StmtClauseExpect {
-    let Some(next) = code.get(ci + 1).copied().and_then(unquoted_word) else {
-        return StmtClauseExpect::None;
-    };
-    match next.to_ascii_uppercase().as_str() {
-        "TABLE" | "ROLE" => StmtClauseExpect::AlterTable,
-        "DATABASE" | "INDEX" | "AVAILABILITY" => StmtClauseExpect::AlterDatabase,
-        _ => StmtClauseExpect::None,
+    if is_next_kw(code, ci, "TABLE") {
+        StmtClauseExpect::AlterTable
+    } else {
+        StmtClauseExpect::AlterSet
     }
 }
 
@@ -672,60 +668,139 @@ fn advance_stmt_expect(code: &[&TokenWithSpan], ci: usize, expect: &mut StmtClau
             *expect = StmtClauseExpect::None;
             true
         }
-        StmtClauseExpect::AlterDatabase if is_alter_database_terminator(code, ci, &upper) => {
-            *expect = next_after_alter_database(&upper);
+        StmtClauseExpect::AlterSet if upper == "SET" && is_alter_internal_set(code, ci) => {
+            *expect = StmtClauseExpect::None;
             true
         }
         _ => false,
     }
 }
 
-fn is_alter_database_terminator(code: &[&TokenWithSpan], ci: usize, upper: &str) -> bool {
-    if ci == 0 || is_continuation_prev(code[ci - 1]) {
+fn is_alter_internal_set(code: &[&TokenWithSpan], ci: usize) -> bool {
+    if ci == 0 || is_continuation_prev(code[ci - 1]) || next_is_variable(code, ci) {
         return false;
     }
-    (upper == "SET" && !next_is_variable(code, ci))
-        || matches!(
-            upper,
-            "REBUILD"
-                | "REORGANIZE"
-                | "DISABLE"
-                | "RESUME"
-                | "PAUSE"
-                | "ABORT"
-                | "ADD"
-                | "REMOVE"
-                | "MODIFY"
-                | "COLLATE"
-                | "CLEAR"
-                | "FAILOVER"
-                | "FORCE_FAILOVER_ALLOW_DATA_LOSS"
-                | "JOIN"
-                | "OFFLINE"
-                | "RESTART"
-                | "GRANT"
-                | "DENY"
-                | "REVOKE"
-        )
+    is_alter_database_direct_set(code, ci) || !is_next_mssql_session_set_option(code, ci)
 }
 
-fn next_after_alter_database(upper: &str) -> StmtClauseExpect {
-    if upper == "JOIN" {
-        StmtClauseExpect::AfterAlterJoin
-    } else {
-        StmtClauseExpect::None
-    }
+const MSSQL_SESSION_SET_OPTIONS: &[&str] = &[
+    "ANSI_DEFAULTS",
+    "ANSI_NULLS",
+    "ANSI_NULL_DFLT_OFF",
+    "ANSI_NULL_DFLT_ON",
+    "ANSI_PADDING",
+    "ANSI_WARNINGS",
+    "ARITHABORT",
+    "ARITHIGNORE",
+    "CONCAT_NULL_YIELDS_NULL",
+    "CONTEXT_INFO",
+    "CURSOR_CLOSE_ON_COMMIT",
+    "DATEFIRST",
+    "DATEFORMAT",
+    "DEADLOCK_PRIORITY",
+    "FIPS_FLAGGER",
+    "FMTONLY",
+    "FORCEPLAN",
+    "IDENTITY_INSERT",
+    "IMPLICIT_TRANSACTIONS",
+    "LANGUAGE",
+    "LOCK_TIMEOUT",
+    "NOCOUNT",
+    "NOEXEC",
+    "NUMERIC_ROUNDABORT",
+    "OFFSETS",
+    "PARSEONLY",
+    "QUERY_GOVERNOR_COST_LIMIT",
+    "QUOTED_IDENTIFIER",
+    "REMOTE_PROC_TRANSACTIONS",
+    "ROWCOUNT",
+    "SHOWPLAN_ALL",
+    "SHOWPLAN_TEXT",
+    "SHOWPLAN_XML",
+    "STATISTICS",
+    "TEXTSIZE",
+    "TRANSACTION",
+    "XACT_ABORT",
+];
+
+const MSSQL_UNCONDITIONAL_STMT_STARTERS: &[&str] = &[
+    "BACKUP",
+    "BEGIN",
+    "BREAK",
+    "CHECKPOINT",
+    "CLOSE",
+    "COMMIT",
+    "CONTINUE",
+    "CREATE",
+    "DBCC",
+    "DEALLOCATE",
+    "DECLARE",
+    "DELETE",
+    "DENY",
+    "EXEC",
+    "EXECUTE",
+    "FETCH",
+    "GOTO",
+    "GRANT",
+    "INSERT",
+    "OPEN",
+    "PRINT",
+    "RAISERROR",
+    "RESTORE",
+    "RETURN",
+    "REVOKE",
+    "ROLLBACK",
+    "SELECT",
+    "SET",
+    "THROW",
+    "TRUNCATE",
+    "USE",
+    "WAITFOR",
+    "WHILE",
+];
+
+fn has_unquoted_prefix_before_word(code: &[&TokenWithSpan], ci: usize, prefix: &[&str]) -> bool {
+    let needed = prefix.len() + 1;
+    ci >= needed
+        && matches!(code[ci - 1].token, Token::Word(_))
+        && prefix
+            .iter()
+            .enumerate()
+            .all(|(offset, kw)| is_unquoted_kw(code[ci - needed + offset], kw))
 }
 
-fn is_blocked_by_prev(prev: &TokenWithSpan, stmt_expect: StmtClauseExpect) -> bool {
-    if stmt_expect == StmtClauseExpect::AfterAlterJoin && is_unquoted_kw(prev, "JOIN") {
+fn is_alter_database_direct_set(code: &[&TokenWithSpan], ci: usize) -> bool {
+    has_unquoted_prefix_before_word(code, ci, &["ALTER", "DATABASE"])
+}
+
+fn is_next_mssql_session_set_option(code: &[&TokenWithSpan], ci: usize) -> bool {
+    code.get(ci + 1)
+        .copied()
+        .and_then(unquoted_word)
+        .is_some_and(|word| is_mssql_session_set_option(&word.to_ascii_uppercase()))
+}
+
+fn is_mssql_session_set_option(upper: &str) -> bool {
+    MSSQL_SESSION_SET_OPTIONS.contains(&upper)
+}
+
+pub(super) fn is_mssql_alter_ag_join(code: &[&TokenWithSpan], ci: usize) -> bool {
+    is_unquoted_kw(code[ci], "JOIN") && is_after_alter_availability_group_name(code, ci)
+}
+
+fn is_after_alter_availability_group_name(code: &[&TokenWithSpan], ci: usize) -> bool {
+    has_unquoted_prefix_before_word(code, ci, &["ALTER", "AVAILABILITY", "GROUP"])
+}
+
+fn is_blocked_by_prev(code: &[&TokenWithSpan], ci: usize) -> bool {
+    if is_mssql_alter_ag_join(code, ci - 1) {
         return false;
     }
-    is_continuation_prev(prev)
+    is_continuation_prev(code[ci - 1])
 }
 
 fn should_split_before(code: &[&TokenWithSpan], ci: usize, stmt_expect: StmtClauseExpect) -> bool {
-    if ci == 0 || is_blocked_by_prev(code[ci - 1], stmt_expect) {
+    if ci == 0 || is_blocked_by_prev(code, ci) {
         return false;
     }
     let Some(word) = unquoted_word(code[ci]) else {
@@ -755,6 +830,7 @@ fn is_suppressed_clause_keyword(
         "INSERT" => is_unquoted_kw(code[ci - 1], "BULK"),
         "FETCH" => is_unquoted_kw(code[ci - 1], "ROW") || is_unquoted_kw(code[ci - 1], "ROWS"),
         "WITH" => !is_cte_with_start(code, ci),
+        "GRANT" | "DENY" | "REVOKE" => is_after_alter_availability_group_name(code, ci),
         _ => false,
     }
 }
@@ -769,8 +845,7 @@ fn is_set_op_all_prev(code: &[&TokenWithSpan], ci: usize) -> bool {
 
 fn is_alter_table_internal_keyword(code: &[&TokenWithSpan], ci: usize, upper: &str) -> bool {
     match upper {
-        "DROP" => is_alter_drop_target(code, ci),
-        "ALTER" => is_next_kw(code, ci, "COLUMN"),
+        "DROP" => is_next_kw(code, ci, "DEFAULT"),
         "DELETE" | "UPDATE" => is_unquoted_kw(code[ci - 1], "ON"),
         "SET" => {
             is_unquoted_kw(code[ci - 1], "DELETE")
@@ -780,13 +855,16 @@ fn is_alter_table_internal_keyword(code: &[&TokenWithSpan], ci: usize, upper: &s
     }
 }
 
-fn is_alter_drop_target(code: &[&TokenWithSpan], ci: usize) -> bool {
+fn is_non_standalone_drop(code: &[&TokenWithSpan], ci: usize) -> bool {
+    if code.get(ci + 1).is_some_and(|t| t.token == Token::LParen) {
+        return true;
+    }
     let Some(next) = code.get(ci + 1).copied().and_then(unquoted_word) else {
         return false;
     };
     matches!(
         next.to_ascii_uppercase().as_str(),
-        "COLUMN" | "CONSTRAINT" | "MEMBER" | "DEFAULT" | "PERIOD"
+        "COLUMN" | "CONSTRAINT" | "MEMBER" | "PERIOD"
     )
 }
 
@@ -798,14 +876,24 @@ fn next_is_variable(code: &[&TokenWithSpan], ci: usize) -> bool {
 }
 
 fn is_mssql_stmt_starter(code: &[&TokenWithSpan], ci: usize, upper: &str) -> bool {
+    MSSQL_UNCONDITIONAL_STMT_STARTERS.contains(&upper)
+        || is_guarded_mssql_stmt_starter(code, ci, upper)
+        || is_prefixed_mssql_stmt_starter(code, ci, upper)
+}
+
+fn is_guarded_mssql_stmt_starter(code: &[&TokenWithSpan], ci: usize, upper: &str) -> bool {
     match upper {
-        "SELECT" | "INSERT" | "DELETE" | "MERGE" | "CREATE" | "ALTER" | "DROP" | "TRUNCATE"
-        | "GRANT" | "REVOKE" | "DENY" | "SET" | "DECLARE" | "USE" | "PRINT" | "EXEC"
-        | "EXECUTE" | "WHILE" | "BEGIN" | "COMMIT" | "ROLLBACK" | "RETURN" | "THROW"
-        | "RAISERROR" | "WAITFOR" | "BREAK" | "CONTINUE" | "GOTO" | "OPEN" | "CLOSE"
-        | "DEALLOCATE" | "FETCH" | "DBCC" | "BACKUP" | "RESTORE" | "CHECKPOINT" => true,
+        "DROP" => !is_non_standalone_drop(code, ci),
+        "MERGE" => !is_next_kw(code, ci, "RANGE"),
+        "ALTER" => !is_next_kw(code, ci, "COLUMN"),
         "UPDATE" => !code.get(ci + 1).is_some_and(|t| t.token == Token::LParen),
         "IF" => !is_ddl_if_guard(code, ci),
+        _ => false,
+    }
+}
+
+fn is_prefixed_mssql_stmt_starter(code: &[&TokenWithSpan], ci: usize, upper: &str) -> bool {
+    match upper {
         "WITH" => is_cte_with_start(code, ci),
         "SAVE" => is_next_kw(code, ci, "TRAN") || is_next_kw(code, ci, "TRANSACTION"),
         "BULK" => is_next_kw(code, ci, "INSERT"),

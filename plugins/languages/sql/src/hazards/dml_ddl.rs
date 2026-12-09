@@ -10,7 +10,10 @@ use crate::ast_loc::{expr_start_loc, object_name_start_loc};
 
 use super::HazardCtx;
 use super::expr_util::last_ident_lower;
-use super::locate::{first_keyword_line, last_any_keyword_line_before, last_keyword_line_before};
+use super::locate::{
+    first_keyword_line, last_any_keyword_line_before, last_keyword_line_before,
+    last_statement_grant_line_before,
+};
 
 pub(super) fn check_statement(ctx: &mut HazardCtx<'_>, stmt: &Statement) {
     match stmt {
@@ -48,45 +51,58 @@ fn check_drop(ctx: &mut HazardCtx<'_>, stmt: &Statement) {
 }
 
 fn check_grant_or_revoke(ctx: &mut HazardCtx<'_>, stmt: &Statement) {
-    let (kw, anchor) = match stmt {
-        Statement::Grant(grant) => (
-            Keyword::GRANT,
-            grant_or_revoke_anchor(
-                grant.objects.as_ref(),
-                &grant.grantees,
-                grant.as_grantor.as_ref().or(grant.granted_by.as_ref()),
-            ),
-        ),
-        Statement::GrantRole(grant) => (
-            Keyword::GRANT,
-            role_grant_anchor(
-                None,
-                &grant.roles,
-                &grant.grantees,
-                grant.granted_by.as_ref(),
-            ),
-        ),
-        Statement::Revoke(revoke) => (
-            Keyword::REVOKE,
-            grant_or_revoke_anchor(
-                revoke.objects.as_ref(),
-                &revoke.grantees,
-                revoke.granted_by.as_ref(),
-            ),
-        ),
-        Statement::RevokeRole(revoke) => (
-            Keyword::REVOKE,
-            role_grant_anchor(
-                revoke.option_for.as_ref(),
-                &revoke.roles,
-                &revoke.grantees,
-                revoke.granted_by.as_ref(),
-            ),
-        ),
+    let kw = match stmt {
+        Statement::Grant(_) | Statement::GrantRole(_) => Keyword::GRANT,
+        Statement::Revoke(_) | Statement::RevokeRole(_) => Keyword::REVOKE,
         _ => return,
     };
-    let line = last_keyword_line_before(ctx.tokens, kw, anchor);
+    let line = if ctx.dialect == SqlDialect::Mssql {
+        mssql_grant_or_revoke_line(ctx.tokens, kw, stmt)
+    } else {
+        first_keyword_line(ctx.tokens, kw)
+    };
     ctx.emit(line, "grant-or-revoke");
+}
+
+fn mssql_grant_or_revoke_line(
+    tokens: &[sqlparser::tokenizer::TokenWithSpan],
+    kw: Keyword,
+    stmt: &Statement,
+) -> u32 {
+    let anchor = grant_or_revoke_stmt_anchor(stmt);
+    if kw == Keyword::GRANT {
+        last_statement_grant_line_before(tokens, anchor)
+    } else {
+        last_keyword_line_before(tokens, kw, anchor)
+    }
+}
+
+fn grant_or_revoke_stmt_anchor(stmt: &Statement) -> Location {
+    match stmt {
+        Statement::Grant(grant) => grant_or_revoke_anchor(
+            grant.objects.as_ref(),
+            &grant.grantees,
+            grant.as_grantor.as_ref().or(grant.granted_by.as_ref()),
+        ),
+        Statement::GrantRole(grant) => role_grant_anchor(
+            None,
+            &grant.roles,
+            &grant.grantees,
+            grant.granted_by.as_ref(),
+        ),
+        Statement::Revoke(revoke) => grant_or_revoke_anchor(
+            revoke.objects.as_ref(),
+            &revoke.grantees,
+            revoke.granted_by.as_ref(),
+        ),
+        Statement::RevokeRole(revoke) => role_grant_anchor(
+            revoke.option_for.as_ref(),
+            &revoke.roles,
+            &revoke.grantees,
+            revoke.granted_by.as_ref(),
+        ),
+        _ => Location::empty(),
+    }
 }
 
 fn check_update(ctx: &mut HazardCtx<'_>, update: &Update) {

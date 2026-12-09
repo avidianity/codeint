@@ -679,18 +679,17 @@ impl ComplexityScorer {
         if self.handle_case_or_between(upper) {
             return true;
         }
-        match upper {
-            "AND" => self.handle_and_keyword(code, idx),
-            "OR" if !is_non_condition_or(code, idx, self.dialect) => {
-                self.add_decision(self.depth())
-            }
-            "OR" => {}
-            "JOIN" | "STRAIGHT_JOIN" | "UNION" | "INTERSECT" => self.add_decision(self.depth()),
-            "EXCEPT" if !is_wildcard_except(code, idx) => self.add_decision(self.depth()),
-            "EXCEPT" => {}
-            _ => return false,
+        if upper == "AND" {
+            self.handle_and_keyword(code, idx);
+            return true;
         }
-        true
+        if let Some(scores) = classify_query_decision_keyword(code, idx, upper, self.dialect) {
+            if scores {
+                self.add_decision(self.depth());
+            }
+            return true;
+        }
+        false
     }
 
     fn handle_case_or_between(&mut self, upper: &str) -> bool {
@@ -1049,6 +1048,21 @@ fn is_non_loop_for_target(tok: &TokenWithSpan) -> bool {
         word.to_ascii_uppercase().as_str(),
         "EACH" | "UPDATE" | "SHARE" | "NO" | "KEY" | "SELECT" | "EXECUTE" | "VALUES" | "WITH"
     )
+}
+
+fn classify_query_decision_keyword(
+    code: &[&TokenWithSpan],
+    idx: usize,
+    upper: &str,
+    dialect: SqlDialect,
+) -> Option<bool> {
+    match upper {
+        "OR" => Some(!is_non_condition_or(code, idx, dialect)),
+        "JOIN" => Some(!(dialect == SqlDialect::Mssql && mssql::is_mssql_alter_ag_join(code, idx))),
+        "STRAIGHT_JOIN" | "UNION" | "INTERSECT" => Some(true),
+        "EXCEPT" => Some(!is_wildcard_except(code, idx)),
+        _ => None,
+    }
 }
 
 fn is_non_condition_or(code: &[&TokenWithSpan], idx: usize, dialect: SqlDialect) -> bool {

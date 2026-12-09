@@ -163,6 +163,10 @@ fn sides_link_tables(left: &Expr, right: &Expr, dialect: SqlDialect) -> bool {
     if dialect == SqlDialect::Mssql && mssql_datediff_side_links_tables(left, right) {
         return true;
     }
+    columns_link_tables(left, right, dialect)
+}
+
+fn columns_link_tables(left: &Expr, right: &Expr, dialect: SqlDialect) -> bool {
     let mut left_quals = BTreeSet::new();
     let mut right_quals = BTreeSet::new();
     let left_has_col = collect_column_qualifiers(left, dialect, &mut left_quals);
@@ -170,25 +174,34 @@ fn sides_link_tables(left: &Expr, right: &Expr, dialect: SqlDialect) -> bool {
     if !left_has_col || !right_has_col {
         return false;
     }
-    if left_quals.len() == 1 && left_quals == right_quals {
-        return false;
-    }
-    true
+    !(left_quals.len() == 1 && left_quals == right_quals)
 }
 
 fn mssql_datediff_side_links_tables(left: &Expr, right: &Expr) -> bool {
     mssql_datediff_links_tables(left) || mssql_datediff_links_tables(right)
 }
 
-fn mssql_datediff_links_tables(expr: &Expr) -> bool {
-    let Some((start, end)) = mssql_datediff_date_args(expr) else {
-        return false;
-    };
-    sides_link_tables(start, end, SqlDialect::Mssql)
+fn mssql_datediff_links_tables(root: &Expr) -> bool {
+    let mut stack = vec![root];
+    while let Some(expr) = stack.pop() {
+        let unwrapped = peel_nested(expr);
+        match unwrapped {
+            Expr::Subquery(_) | Expr::Exists { .. } => {}
+            other => {
+                if let Some((start, end)) = mssql_datediff_date_args(other)
+                    && columns_link_tables(start, end, SqlDialect::Mssql)
+                {
+                    return true;
+                }
+                push_expr_children_rev(other, &mut stack);
+            }
+        }
+    }
+    false
 }
 
 fn mssql_datediff_date_args(expr: &Expr) -> Option<(&Expr, &Expr)> {
-    let Expr::Function(func) = peel_nested(expr) else {
+    let Expr::Function(func) = expr else {
         return None;
     };
     if !matches!(
@@ -206,18 +219,34 @@ fn mssql_datediff_date_args(expr: &Expr) -> Option<(&Expr, &Expr)> {
     Some((function_arg_expr(start)?, function_arg_expr(end)?))
 }
 
-fn qualifier_ident(idents: &[Ident], dialect: SqlDialect) -> &Ident {
-    if dialect == SqlDialect::Mssql {
-        &idents[idents.len() - 2]
-    } else {
-        &idents[0]
+fn qualifier_key(idents: &[Ident], dialect: SqlDialect) -> Vec<String> {
+    if dialect != SqlDialect::Mssql {
+        return vec![normalize_ident(&idents[0], dialect)];
+    }
+    let parts = idents[..idents.len() - 1]
+        .iter()
+        .map(|ident| normalize_ident(ident, dialect))
+        .collect();
+    canonicalize_mssql_table_parts(parts)
+}
+
+fn canonicalize_mssql_table_parts(mut parts: Vec<String>) -> Vec<String> {
+    match parts.as_mut_slice() {
+        [] => parts,
+        [table] => vec!["dbo".to_owned(), std::mem::take(table)],
+        [.., schema, _] => {
+            if schema.is_empty() {
+                *schema = "dbo".to_owned();
+            }
+            parts
+        }
     }
 }
 
 fn collect_column_qualifiers(
     root: &Expr,
     dialect: SqlDialect,
-    quals: &mut BTreeSet<String>,
+    quals: &mut BTreeSet<Vec<String>>,
 ) -> bool {
     let mut found = false;
     let mut stack = vec![root];
@@ -227,7 +256,7 @@ fn collect_column_qualifiers(
             Expr::Identifier(ident) if !is_mssql_variable(ident, dialect) => found = true,
             Expr::Identifier(_) => {}
             Expr::CompoundIdentifier(idents) if idents.len() >= 2 => {
-                quals.insert(normalize_ident(qualifier_ident(idents, dialect), dialect));
+                quals.insert(qualifier_key(idents, dialect));
                 found = true;
             }
             Expr::Subquery(_) | Expr::Exists { .. } => {}
@@ -374,12 +403,7 @@ fn canonicalize_table_read_key(parts: Vec<String>, dialect: SqlDialect) -> Vec<S
     if dialect != SqlDialect::Mssql {
         return parts;
     }
-    match parts.as_slice() {
-        [table] => vec!["dbo".to_owned(), table.clone()],
-        [.., schema, table] if schema.is_empty() => vec!["dbo".to_owned(), table.clone()],
-        [.., schema, table] => vec![schema.clone(), table.clone()],
-        [] => parts,
-    }
+    canonicalize_mssql_table_parts(parts)
 }
 
 fn is_cte_in_scope(name: &str, cte_scopes: &[BTreeSet<String>]) -> bool {

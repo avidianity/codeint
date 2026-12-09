@@ -43,6 +43,32 @@ pub(super) fn last_keyword_line_before(
     keyword_line_from(tokens.iter().rev(), kw, |t| t.span.start < before_loc)
 }
 
+pub(super) fn last_statement_grant_line_before(
+    tokens: &[TokenWithSpan],
+    before_loc: Location,
+) -> u32 {
+    let code: Vec<&TokenWithSpan> = tokens
+        .iter()
+        .filter(|t| is_code_token(t) && (before_loc.line == 0 || t.span.start < before_loc))
+        .collect();
+    if before_loc.line == 0 {
+        return (0..code.len())
+            .find(|&idx| is_statement_grant_at(&code, idx))
+            .map_or(0, |idx| code[idx].span.start.line as u32);
+    }
+    (0..code.len())
+        .rev()
+        .find(|&idx| is_statement_grant_at(&code, idx))
+        .map_or(0, |idx| code[idx].span.start.line as u32)
+}
+
+fn is_statement_grant_at(code: &[&TokenWithSpan], idx: usize) -> bool {
+    is_keyword(code[idx], Keyword::GRANT)
+        && !(idx > 0
+            && (is_keyword(code[idx - 1], Keyword::WITH)
+                || is_keyword(code[idx - 1], Keyword::REVOKE)))
+}
+
 pub(super) fn last_any_keyword_line_before(
     tokens: &[TokenWithSpan],
     kws: &[Keyword],

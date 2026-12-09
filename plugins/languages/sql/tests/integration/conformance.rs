@@ -2126,3 +2126,129 @@ SELECT [MigrationId] FROM [__EFMigrationsHistory]
         );
     }
 }
+
+type MssqlSummaryRow<'a> = (Option<&'a str>, u32, u32, u32, u32);
+type MssqlSummaryCase<'a> = (&'a str, &'a str, &'a [MssqlSummaryRow<'a>]);
+
+#[test]
+fn mssql_alter_availability_group_join_does_not_score_as_query_join() {
+    let cases: &[MssqlSummaryCase<'_>] = &[
+        (
+            "mssql/ag_join_only.sql",
+            "ALTER AVAILABILITY GROUP [AG1] JOIN\n",
+            &[(None, 1, 1, 0, 0)],
+        ),
+        (
+            "mssql/ag_join_top_level.sql",
+            "IF @a = 1 ALTER AVAILABILITY GROUP [AG1] JOIN\nSET ROWCOUNT (10)\nIF @b = 1 IF @c = 1 SELECT 1\n",
+            &[(None, 1, 1, 1, 1), (None, 2, 2, 0, 0), (None, 3, 3, 2, 3)],
+        ),
+        (
+            "mssql/ag_join_proc.sql",
+            "CREATE PROCEDURE dbo.AgJoinCheck @a INT, @b INT, @c INT\nAS\nBEGIN\n    IF @a = 1 ALTER AVAILABILITY GROUP [AG1] JOIN\n    SET ROWCOUNT (10)\n    IF @b = 1 IF @c = 1 SELECT 1\nEND\n",
+            &[(Some("dbo.AgJoinCheck"), 1, 7, 3, 4)],
+        ),
+    ];
+    for &(path, sql, expected) in cases {
+        let out = lower_dialect(SqlDialect::Mssql, path, sql);
+        assert_eq!(fn_summary(&out), expected, "{path}");
+    }
+}
+
+#[test]
+fn mssql_alter_session_set_drop_parens_and_merge_range_splitting() {
+    let tail_sel = "\nSET NOCOUNT ON\nSELECT [Id] FROM [dbo].[Orders] WHERE [Id] = 1\n";
+    let tail_set = "\nSET NOCOUNT ON\n";
+    let three_stmt_alters = [
+        (
+            "mssql/alter_dek_regen.sql",
+            "ALTER DATABASE ENCRYPTION KEY REGENERATE WITH ALGORITHM = AES_256",
+        ),
+        (
+            "mssql/alter_dek_cert.sql",
+            "ALTER DATABASE ENCRYPTION KEY ENCRYPTION BY SERVER CERTIFICATE MyCert",
+        ),
+        (
+            "mssql/alter_audit_state.sql",
+            "ALTER DATABASE AUDIT SPECIFICATION [AuditSpec] WITH (STATE = OFF)",
+        ),
+        (
+            "mssql/alter_scoped_cred.sql",
+            "ALTER DATABASE SCOPED CREDENTIAL [MyCred] WITH IDENTITY = 'user', SECRET = 'pass'",
+        ),
+        (
+            "mssql/alter_server_cfg.sql",
+            "ALTER SERVER CONFIGURATION SET PROCESS AFFINITY AUTO",
+        ),
+    ];
+    for (path, alter_stmt) in three_stmt_alters {
+        let sql = format!("{alter_stmt}{tail_sel}");
+        assert_mssql_spans(&[(path, &sql, &[(1, 1), (2, 2), (3, 3)])]);
+    }
+
+    let two_stmt_alters = [
+        (
+            "mssql/alter_fulltext.sql",
+            "ALTER FULLTEXT INDEX ON dbo.Orders SET CHANGE_TRACKING AUTO",
+        ),
+        (
+            "mssql/alter_ext_ds.sql",
+            "ALTER EXTERNAL DATA SOURCE [ds] SET LOCATION = 'https://example.com'",
+        ),
+        (
+            "mssql/alter_part_fn.sql",
+            "ALTER PARTITION FUNCTION [pf]() MERGE RANGE (10)",
+        ),
+        (
+            "mssql/alter_audit_drop.sql",
+            "ALTER DATABASE AUDIT SPECIFICATION [AuditSpec] DROP (SELECT ON dbo.Orders BY public)",
+        ),
+    ];
+    for (path, alter_stmt) in two_stmt_alters {
+        let sql = format!("{alter_stmt}{tail_set}");
+        assert_mssql_spans(&[(path, &sql, &[(1, 1), (2, 2)])]);
+    }
+
+    assert_mssql_spans(&[
+        (
+            "mssql/alter_db_ansi_nulls.sql",
+            "ALTER DATABASE [AppDb] SET ANSI_NULLS OFF\nSET ANSI_NULLS ON\n",
+            &[(1, 1), (2, 2)],
+        ),
+        (
+            "mssql/alter_server_cfg_if_else.sql",
+            "IF @a = 1\n    ALTER SERVER CONFIGURATION SET PROCESS AFFINITY AUTO\nELSE\n    SELECT 1\nSET NOCOUNT ON\n",
+            &[(1, 4), (5, 5)],
+        ),
+    ]);
+
+    for (path, alter_stmt) in three_stmt_alters {
+        let proc_sql = format!(
+            "CREATE PROCEDURE dbo.CheckAlter @a INT, @b INT\nAS\nBEGIN\n    IF @a = 1\n        {alter_stmt}\n    SET ROWCOUNT (CASE WHEN @b = 1 THEN 10 ELSE 20 END)\nEND\n"
+        );
+        let out = lower_dialect(SqlDialect::Mssql, path, &proc_sql);
+        assert_eq!(
+            fn_summary(&out),
+            [(Some("dbo.CheckAlter"), 1, 7, 2, 2)],
+            "leaked IF depth for {path}"
+        );
+    }
+
+    let if_else_proc = "\
+CREATE PROCEDURE dbo.AlterCfgIfElse @a INT, @b INT
+AS
+BEGIN
+    IF @a = 1
+        ALTER SERVER CONFIGURATION SET PROCESS AFFINITY AUTO
+    ELSE
+        SELECT 1
+    IF @b = 1
+        SELECT 2
+END
+";
+    let if_else_out = lower_dialect(SqlDialect::Mssql, "mssql/alter_cfg_proc.sql", if_else_proc);
+    assert_eq!(
+        fn_summary(&if_else_out),
+        [(Some("dbo.AlterCfgIfElse"), 1, 10, 2, 2)]
+    );
+}
