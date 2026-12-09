@@ -17,6 +17,7 @@ mod config;
 mod config_formats;
 mod coupling;
 mod csharp;
+mod csharp_frameworks;
 mod csharp_workspaces;
 mod dependencies;
 mod diff;

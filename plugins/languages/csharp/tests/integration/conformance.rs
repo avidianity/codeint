@@ -16,7 +16,10 @@ fn csharp_plugin_declares_contract_capabilities_and_empty_reference_ranges() {
     assert!(!CSharp.has_hazard_rules());
     assert!(CSharp.hazard_rules().is_empty());
     assert!(!CSharp.has_scope_analysis());
-    assert!(CSharp.known_framework_profiles().is_empty());
+    assert_eq!(
+        CSharp.known_framework_profiles(),
+        vec!["aspnet-core", "ef-core"]
+    );
     assert!(!flagged_line_rules().collect::<Vec<_>>().is_empty());
 
     let ranges = CSharp.reference_ranges().expect("reference ranges valid");
