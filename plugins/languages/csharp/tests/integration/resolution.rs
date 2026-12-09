@@ -1,0 +1,823 @@
+use codeint_lang_csharp::CSharp;
+use codeint_model::language::{
+    DeclaredDep, DepKind, DependencyManifestOwner, ImportRequest, Resolution,
+};
+use codeint_model::{LanguagePlugin, Manifest, RepoPath, TokenKind};
+
+fn repo_paths(paths: &[&str]) -> Vec<RepoPath> {
+    paths
+        .iter()
+        .map(|path| RepoPath::new(*path).expect("valid repo path"))
+        .collect()
+}
+
+fn manifest(path: &str, text: &str) -> Manifest {
+    Manifest {
+        path: path.to_owned(),
+        text: text.to_owned(),
+    }
+}
+
+fn lower_cs(path: &str, source: &str) -> codeint_model::FileModel {
+    CSharp
+        .lower(&RepoPath::new(path).expect("valid repo path"), source, None)
+        .unwrap_or_else(|error| panic!("expected {path} to lower cleanly: {error}"))
+}
+
+#[test]
+fn manifest_paths_selects_msbuild_and_solution_files_skipping_ignored_folders() {
+    let paths = repo_paths(&[
+        "Acme.sln",
+        "Acme.slnx",
+        "Directory.Build.props",
+        "directory.packages.props",
+        "src/App/App.csproj",
+        "src/Core/Core.CSPROJ",
+        "src/App/bin/Debug/App.csproj",
+        "src/App/obj/Release/Generated.csproj",
+        "vendor/Lib/Lib.csproj",
+        "third_party/Ext/Ext.csproj",
+        "node_modules/pkg/Tool.csproj",
+        ".git/hooks/Fake.csproj",
+        "src/App/Program.cs",
+        "README.md",
+    ]);
+
+    let selected = CSharp.manifest_paths(&paths).expect("manifest paths");
+    assert_eq!(
+        selected,
+        vec![
+            "Acme.sln",
+            "Acme.slnx",
+            "Directory.Build.props",
+            "directory.packages.props",
+            "src/App/App.csproj",
+            "src/Core/Core.CSPROJ",
+        ]
+    );
+}
+
+#[test]
+fn analyze_manifests_discovers_packages_inherits_props_cpm_classifies_deps_and_skips_invalid() {
+    let manifests = vec![
+        manifest(
+            "Acme.sln",
+            concat!(
+                "\u{feff}Microsoft Visual Studio Solution File, Format Version 12.00\n",
+                "Project(\"{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}\") = \"App\", \"src\\App\\App.csproj\", \"{11111111-1111-1111-1111-111111111111}\"\n",
+                "EndProject\n",
+                "Project(\"{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}\") = \"Core\", \"src\\Core\\Core.csproj\", \"{22222222-2222-2222-2222-222222222222}\"\n",
+                "EndProject\n",
+                "Global\n",
+                "EndGlobal\n",
+            ),
+        ),
+        manifest(
+            "Acme.slnx",
+            concat!(
+                "<Solution>\n",
+                "  <Folder Name=\"/src/\">\n",
+                "    <Project Path=\"src/App/App.csproj\" />\n",
+                "    <Project Path=\"src/Core/Core.csproj\" />\n",
+                "  </Folder>\n",
+                "</Solution>\n",
+            ),
+        ),
+        manifest(
+            "Directory.Build.props",
+            concat!(
+                "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n",
+                "<!-- shared build properties -->\n",
+                "<Project>\n",
+                "  <PropertyGroup>\n",
+                "    <RootNamespace>Acme.$(MSBuildProjectName)</RootNamespace>\n",
+                "    <ImplicitUsings>enable</ImplicitUsings>\n",
+                "  </PropertyGroup>\n",
+                "  <ItemGroup>\n",
+                "    <PackageReference Include=\"StyleCop.Analyzers\" PrivateAssets=\"all\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        manifest(
+            "Directory.Packages.props",
+            concat!(
+                "<Project>\n",
+                "  <PropertyGroup>\n",
+                "    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>\n",
+                "  </PropertyGroup>\n",
+                "  <ItemGroup>\n",
+                "    <PackageVersion Include=\"Newtonsoft.Json\" Version=\"13.0.3\" />\n",
+                "    <PackageVersion Include=\"Dapper\" Version=\"2.1.35\" />\n",
+                "    <PackageVersion Include=\"UnusedCentralOnly\" Version=\"1.0.0\" />\n",
+                "    <PackageVersion Include=\"xunit\" Version=\"2.9.0\" />\n",
+                "    <PackageVersion Include=\"StyleCop.Analyzers\" Version=\"1.2.0\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        manifest(
+            "src/App/App.csproj",
+            concat!(
+                "\u{feff}<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n",
+                "  <ItemGroup>\n",
+                "    <ProjectReference Include=\"..\\Core\\Core.csproj\" />\n",
+                "    <PackageReference Include=\"Newtonsoft.Json\" />\n",
+                "    <PackageReference Include=\"Microsoft.Extensions.Logging\" Version=\"8.0.0\" />\n",
+                "    <PackageReference Include=\"Roslynator.Analyzers\" Version=\"4.12.0\">\n",
+                "      <PrivateAssets>all</PrivateAssets>\n",
+                "      <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>\n",
+                "    </PackageReference>\n",
+                "    <PackageReference Include=\"CustomBuildTool\" Version=\"1.0.0\" ExcludeAssets=\"compile\" />\n",
+                "    <PackageReference Include=\"CustomAnalyzerTool\" Version=\"1.0.0\" IncludeAssets=\"analyzers;build\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        manifest(
+            "src/Core/Core.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup>\n",
+                "    <OutputType>Library</OutputType>\n",
+                "  </PropertyGroup>\n",
+                "  <ItemGroup>\n",
+                "    <PackageReference Include=\"Dapper\" />\n",
+                "    <PackageReference Include=\"SonarAnalyzer.CSharp\" Version=\"9.0.0\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        manifest(
+            "tests/Core.Tests/Core.Tests.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup>\n",
+                "    <IsTestProject>true</IsTestProject>\n",
+                "  </PropertyGroup>\n",
+                "  <ItemGroup>\n",
+                "    <ProjectReference Include=\"../../src/Core/Core.csproj\" />\n",
+                "    <PackageReference Include=\"Microsoft.NET.Test.Sdk\" Version=\"17.10.0\" />\n",
+                "    <PackageReference Include=\"xunit\" />\n",
+                "    <PackageReference Include=\"xunit.runner.visualstudio\" Version=\"2.8.0\" />\n",
+                "    <PackageReference Include=\"coverlet.collector\" Version=\"6.0.2\" />\n",
+                "    <PackageReference Include=\"FluentAssertions\" Version=\"6.12.0\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        manifest(
+            "src/Broken/Broken.csproj",
+            "<Project><PropertyGroup></Project>",
+        ),
+        manifest(
+            "Broken.slnx",
+            "<Solution><Project Path=\"src/App/App.csproj\" /></Wrong>",
+        ),
+        manifest(
+            "Broken.sln",
+            "Microsoft Visual Studio Solution File, Format Version 12.00\nProject(\"{BAD}\") = \"MissingClose\n",
+        ),
+        manifest("sub/Directory.Build.props", "<Project><Unclosed>"),
+    ];
+
+    let analysis = CSharp
+        .analyze_manifests(manifests)
+        .expect("analyze manifests");
+
+    assert_eq!(
+        analysis.workspace_packages,
+        vec!["src/App", "src/Core", "tests/Core.Tests"]
+    );
+
+    let mut invalid_paths: Vec<&str> = analysis
+        .invalid_manifests
+        .iter()
+        .map(|err| err.path.as_str())
+        .collect();
+    invalid_paths.sort_unstable();
+    assert_eq!(
+        invalid_paths,
+        vec![
+            "Broken.sln",
+            "Broken.slnx",
+            "src/Broken/Broken.csproj",
+            "sub/Directory.Build.props",
+        ]
+    );
+
+    assert_eq!(
+        analysis.dependency_manifests,
+        vec![
+            DependencyManifestOwner {
+                package_root: "src/App".to_owned(),
+                path: "src/App/App.csproj".to_owned(),
+            },
+            DependencyManifestOwner {
+                package_root: "src/Core".to_owned(),
+                path: "src/Core/Core.csproj".to_owned(),
+            },
+            DependencyManifestOwner {
+                package_root: "tests/Core.Tests".to_owned(),
+                path: "tests/Core.Tests/Core.Tests.csproj".to_owned(),
+            },
+        ]
+    );
+
+    assert!(
+        !analysis
+            .declared_dependencies
+            .iter()
+            .any(|dep| dep.name == "UnusedCentralOnly"),
+        "Directory.Packages.props PackageVersion alone must not declare unused deps: {:?}",
+        analysis.declared_dependencies
+    );
+
+    let dep_kind = |root: &str, name: &str| -> Option<DepKind> {
+        analysis
+            .declared_dependencies
+            .iter()
+            .find(|dep| dep.package_root == root && dep.name == name)
+            .map(|dep| dep.kind)
+    };
+
+    assert_eq!(
+        dep_kind("src/App", "Newtonsoft.Json"),
+        Some(DepKind::Runtime)
+    );
+    assert_eq!(
+        dep_kind("src/App", "Microsoft.Extensions.Logging"),
+        Some(DepKind::Runtime)
+    );
+    assert_eq!(
+        dep_kind("src/App", "StyleCop.Analyzers"),
+        Some(DepKind::Optional)
+    );
+    assert_eq!(
+        dep_kind("src/App", "Roslynator.Analyzers"),
+        Some(DepKind::Optional)
+    );
+    assert_eq!(
+        dep_kind("src/App", "CustomBuildTool"),
+        Some(DepKind::Optional)
+    );
+    assert_eq!(
+        dep_kind("src/App", "CustomAnalyzerTool"),
+        Some(DepKind::Optional)
+    );
+
+    assert_eq!(dep_kind("src/Core", "Dapper"), Some(DepKind::Runtime));
+    assert_eq!(
+        dep_kind("src/Core", "SonarAnalyzer.CSharp"),
+        Some(DepKind::Optional)
+    );
+
+    assert_eq!(
+        dep_kind("tests/Core.Tests", "Microsoft.NET.Test.Sdk"),
+        Some(DepKind::Optional)
+    );
+    assert_eq!(
+        dep_kind("tests/Core.Tests", "xunit.runner.visualstudio"),
+        Some(DepKind::Optional)
+    );
+    assert_eq!(
+        dep_kind("tests/Core.Tests", "coverlet.collector"),
+        Some(DepKind::Optional)
+    );
+    assert_eq!(dep_kind("tests/Core.Tests", "xunit"), Some(DepKind::Dev));
+    assert_eq!(
+        dep_kind("tests/Core.Tests", "FluentAssertions"),
+        Some(DepKind::Dev)
+    );
+}
+
+#[test]
+fn analyze_manifests_omits_repo_root_from_workspace_packages_but_tracks_root_dependencies() {
+    let manifests = vec![manifest(
+        "SingleApp.csproj",
+        concat!(
+            "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+            "  <ItemGroup>\n",
+            "    <PackageReference Include=\"Serilog\" Version=\"4.0.0\" />\n",
+            "  </ItemGroup>\n",
+            "</Project>\n",
+        ),
+    )];
+
+    let analysis = CSharp
+        .analyze_manifests(manifests)
+        .expect("analyze root csproj");
+    assert!(analysis.workspace_packages.is_empty());
+    assert_eq!(
+        analysis.dependency_manifests,
+        vec![DependencyManifestOwner {
+            package_root: String::new(),
+            path: "SingleApp.csproj".to_owned(),
+        }]
+    );
+    assert_eq!(
+        analysis.declared_dependencies,
+        vec![DeclaredDep {
+            package_root: String::new(),
+            name: "Serilog".to_owned(),
+            kind: DepKind::Runtime,
+        }]
+    );
+}
+
+#[test]
+fn using_scanner_extracts_all_directive_forms_and_skips_disposal_statements() {
+    let source = concat!(
+        "global using System;\n",
+        "global using static Acme.Core.MathTools;\n",
+        "global using CoreAlias = global::Acme.Core.Models;\n",
+        "using Newtonsoft.Json.Linq;\n",
+        "using static global::Acme.App.Helpers.Formatters;\n",
+        "using Dict = System.Collections.Generic.Dictionary<string, int>;\n",
+        "using TuplePair = (int Left, int Right);\n",
+        "\n",
+        "using var topStream = OpenStream();\n",
+        "using StreamReader topReader = new StreamReader(\"a.txt\");\n",
+        "await using var asyncStream = OpenAsync();\n",
+        "await using MemoryStream asyncMem = new MemoryStream();\n",
+        "using (var scoped = OpenScope())\n",
+        "{\n",
+        "    var x = 1;\n",
+        "}\n",
+    );
+
+    let model = lower_cs("src/App/Program.cs", source);
+    let specifiers: Vec<&str> = model.runtime_import_specifiers().collect();
+    assert_eq!(
+        specifiers,
+        vec![
+            "Acme.App.Helpers.Formatters",
+            "Acme.Core.MathTools",
+            "Acme.Core.Models",
+            "Newtonsoft.Json.Linq",
+            "System",
+            "System.Collections.Generic.Dictionary",
+        ]
+    );
+
+    assert!(
+        model
+            .tokens
+            .iter()
+            .filter(|tok| tok.line <= 7)
+            .all(|tok| tok.kind == TokenKind::ImportOrExport),
+        "all using directive tokens must be marked ImportOrExport"
+    );
+    assert!(
+        model
+            .tokens
+            .iter()
+            .filter(|tok| tok.line >= 9)
+            .all(|tok| tok.kind != TokenKind::ImportOrExport),
+        "using disposal statements must never be marked ImportOrExport"
+    );
+}
+
+#[test]
+fn resolve_imports_enforces_priority_order_project_references_case_insensitive_and_test_isolation()
+{
+    let paths = repo_paths(&[
+        "Directory.Build.props",
+        "Directory.Packages.props",
+        "src/Web/Web.csproj",
+        "src/Web/Program.cs",
+        "src/Web/Controllers/OrdersController.cs",
+        "src/Web/Services/BillingService.cs",
+        "src/Web/Services/BillingFormatter.cs",
+        "src/Web/Services/BillingServiceTests.cs",
+        "src/Core/Core.csproj",
+        "src/Core/Orders/Order.cs",
+        "src/Core/Orders/OrderValidator.cs",
+        "src/Core/Orders/Order.g.cs",
+        "src/Core/MathHelper.cs",
+        "src/Shared/Shared.csproj",
+        "src/Shared/Clock/UtcClock.cs",
+        "src/Unreferenced/Unreferenced.csproj",
+        "src/Unreferenced/Hidden/Secret.cs",
+        "tests/Web.Tests/Web.Tests.csproj",
+        "tests/Web.Tests/Fixtures/OrderBuilder.cs",
+        "tests/Web.Tests/OrdersTests.cs",
+    ]);
+
+    let manifests = vec![
+        manifest(
+            "Directory.Build.props",
+            "<Project><PropertyGroup><RootNamespace>Acme.$(MSBuildProjectName)</RootNamespace></PropertyGroup></Project>",
+        ),
+        manifest(
+            "Directory.Packages.props",
+            concat!(
+                "<Project><ItemGroup>",
+                "<PackageVersion Include=\"Newtonsoft.Json\" Version=\"13.0.3\" />",
+                "<PackageVersion Include=\"Vendor.HttpClient\" Version=\"2.0.0\" />",
+                "</ItemGroup></Project>",
+            ),
+        ),
+        manifest(
+            "src/Web/Web.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n",
+                "  <ItemGroup>\n",
+                "    <ProjectReference Include=\"..\\Core\\Core.csproj\" />\n",
+                "    <PackageReference Include=\"Newtonsoft.Json\" />\n",
+                "    <PackageReference Include=\"Microsoft.AspNetCore.Authentication.JwtBearer\" Version=\"8.0.0\" />\n",
+                "    <PackageReference Include=\"Microsoft.Extensions.Logging\" Version=\"8.0.0\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        manifest(
+            "src/Core/Core.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <ItemGroup>\n",
+                "    <ProjectReference Include=\"../Shared/Shared.csproj\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        manifest(
+            "src/Shared/Shared.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>",
+        ),
+        manifest(
+            "src/Unreferenced/Unreferenced.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>",
+        ),
+        manifest(
+            "tests/Web.Tests/Web.Tests.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup>\n",
+                "  <ItemGroup>\n",
+                "    <ProjectReference Include=\"..\\..\\src\\Web\\Web.csproj\" />\n",
+                "    <PackageReference Include=\"xunit\" Version=\"2.9.0\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+    ];
+
+    let requests = vec![
+        ImportRequest::new("src/Web/Program.cs", "Acme.Web.Services"),
+        ImportRequest::new("src/Web/Program.cs", "acme.core.orders"),
+        ImportRequest::new("src/Web/Program.cs", "Acme.Shared.Clock"),
+        ImportRequest::new("src/Web/Program.cs", "Acme.Core.MathHelper"),
+        ImportRequest::new("src/Web/Program.cs", "Acme.Core.MissingFolder"),
+        ImportRequest::new("src/Web/Program.cs", "Newtonsoft.Json.Linq"),
+        ImportRequest::new(
+            "src/Web/Program.cs",
+            "Microsoft.AspNetCore.Authentication.JwtBearer",
+        ),
+        ImportRequest::new(
+            "src/Web/Program.cs",
+            "Microsoft.Extensions.Logging.Abstractions",
+        ),
+        ImportRequest::new("src/Web/Program.cs", "Microsoft.AspNetCore.Builder"),
+        ImportRequest::new("src/Web/Program.cs", "Microsoft.Extensions.Configuration"),
+        ImportRequest::new("src/Web/Program.cs", "System.Text.Json"),
+        ImportRequest::new("src/Web/Program.cs", "Dapper"),
+        ImportRequest::new("src/Web/Program.cs", "Vendor.HttpClient.Retries"),
+        ImportRequest::new("src/Web/Program.cs", "Polly.Retry"),
+        ImportRequest::new(
+            "src/Web/Controllers/OrdersController.cs",
+            "Acme.Web.Controllers",
+        ),
+        ImportRequest::new("tests/Web.Tests/OrdersTests.cs", "Xunit"),
+        ImportRequest::new("tests/Web.Tests/OrdersTests.cs", "Acme.Web.Services"),
+        ImportRequest::new("tests/Web.Tests/OrdersTests.cs", "Acme.Web.Tests.Fixtures"),
+    ];
+
+    let resolved = CSharp
+        .resolve_imports(&paths, manifests, requests, &[])
+        .expect("resolve imports");
+
+    assert_eq!(
+        resolved[0],
+        Resolution::Resolved(vec![
+            "src/Web/Services/BillingFormatter.cs".to_owned(),
+            "src/Web/Services/BillingService.cs".to_owned(),
+        ])
+    );
+    assert_eq!(
+        resolved[1],
+        Resolution::Resolved(vec![
+            "src/Core/Orders/Order.cs".to_owned(),
+            "src/Core/Orders/OrderValidator.cs".to_owned(),
+        ])
+    );
+    assert_eq!(
+        resolved[2],
+        Resolution::Resolved(vec!["src/Shared/Clock/UtcClock.cs".to_owned()])
+    );
+    assert_eq!(
+        resolved[3],
+        Resolution::Resolved(vec!["src/Core/MathHelper.cs".to_owned()])
+    );
+    assert!(
+        matches!(resolved[4], Resolution::Unresolved(_)),
+        "expected unmatched local prefix to be Unresolved, got {:?}",
+        resolved[4]
+    );
+    assert_eq!(
+        resolved[5],
+        Resolution::External("Newtonsoft.Json".to_owned())
+    );
+    assert_eq!(
+        resolved[6],
+        Resolution::External("Microsoft.AspNetCore.Authentication.JwtBearer".to_owned())
+    );
+    assert_eq!(
+        resolved[7],
+        Resolution::External("Microsoft.Extensions.Logging".to_owned())
+    );
+    assert_eq!(resolved[8], Resolution::Builtin);
+    assert_eq!(resolved[9], Resolution::Builtin);
+    assert_eq!(resolved[10], Resolution::Builtin);
+    assert_eq!(resolved[11], Resolution::External("Dapper".to_owned()));
+    assert_eq!(
+        resolved[12],
+        Resolution::External("Vendor.HttpClient".to_owned())
+    );
+    assert_eq!(resolved[13], Resolution::External("Polly".to_owned()));
+    assert_eq!(resolved[14], Resolution::Builtin);
+    assert_eq!(resolved[15], Resolution::External("xunit".to_owned()));
+    assert_eq!(
+        resolved[16],
+        Resolution::Resolved(vec![
+            "src/Web/Services/BillingFormatter.cs".to_owned(),
+            "src/Web/Services/BillingService.cs".to_owned(),
+        ])
+    );
+    assert_eq!(
+        resolved[17],
+        Resolution::Resolved(vec!["tests/Web.Tests/Fixtures/OrderBuilder.cs".to_owned()])
+    );
+}
+
+#[test]
+fn entry_points_covers_executables_web_startup_object_and_library_public_folders_excluding_tests() {
+    let paths = repo_paths(&[
+        "src/Cli/Cli.csproj",
+        "src/Cli/Program.cs",
+        "src/Cli/Boot/CustomEntry.cs",
+        "src/Cli/Commands/RunCommand.cs",
+        "src/Web/Web.csproj",
+        "src/Web/Program.cs",
+        "src/Web/Startup.cs",
+        "src/Web/Endpoints/Health.cs",
+        "src/Lib/Lib.csproj",
+        "src/Lib/PublicApi.cs",
+        "src/Lib/Models/Order.cs",
+        "src/Lib/Internal/SecretEngine.cs",
+        "src/Lib/Internal/Deep/Hidden.cs",
+        "src/Lib/Generated.g.cs",
+        "tests/Lib.Tests/Lib.Tests.csproj",
+        "tests/Lib.Tests/Program.cs",
+        "tests/Lib.Tests/Helper.cs",
+        "tests/Lib.Tests/OrderTests.cs",
+    ]);
+
+    let manifests = vec![
+        manifest(
+            "src/Cli/Cli.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup>\n",
+                "    <OutputType>Exe</OutputType>\n",
+                "    <RootNamespace>Acme.Cli</RootNamespace>\n",
+                "    <StartupObject>Acme.Cli.Boot.CustomEntry</StartupObject>\n",
+                "  </PropertyGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        manifest(
+            "src/Web/Web.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>",
+        ),
+        manifest(
+            "src/Lib/Lib.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Library</OutputType></PropertyGroup></Project>",
+        ),
+        manifest(
+            "tests/Lib.Tests/Lib.Tests.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><PackageReference Include=\"xunit\" Version=\"2.9.0\" /></ItemGroup></Project>",
+        ),
+    ];
+
+    let entries = CSharp
+        .entry_points(&paths, manifests)
+        .expect("entry points");
+    let entry_strs: Vec<&str> = entries.iter().map(RepoPath::as_str).collect();
+    assert_eq!(
+        entry_strs,
+        vec![
+            "src/Cli/Boot/CustomEntry.cs",
+            "src/Cli/Program.cs",
+            "src/Lib/Models/Order.cs",
+            "src/Lib/PublicApi.cs",
+            "src/Web/Program.cs",
+            "src/Web/Startup.cs",
+        ]
+    );
+}
+
+#[test]
+fn xml_entities_doctype_nested_sdk_props_override_and_worker_sdk_work_cleanly() {
+    let paths = repo_paths(&[
+        "Directory.Build.props",
+        "src/Worker/Directory.Build.props",
+        "src/Worker/Worker.csproj",
+        "src/Worker/Program.cs",
+        "src/Worker/Jobs/PollJob.cs",
+        "src/Shared/Shared.csproj",
+        "src/Shared/Helpers/Clock.cs",
+        "src/Shared/TestOnly/OnlyTests.cs",
+        "src/TestHelperLib/TestHelperLib.csproj",
+        "src/TestHelperLib/Builders/FakeBuilder.cs",
+    ]);
+
+    let manifests = vec![
+        manifest(
+            "Directory.Build.props",
+            concat!(
+                "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n",
+                "<!DOCTYPE Project>\n",
+                "<Project>\n",
+                "  <PropertyGroup>\n",
+                "    <RootNamespace>Acme</RootNamespace>\n",
+                "    <Description>A &amp; B &lt;tag&gt; &quot;q&quot; &apos;s&apos;</Description>\n",
+                "  </PropertyGroup>\n",
+                "  <ItemGroup>\n",
+                "    <PackageReference Include=\"SharedTool\" Version=\"1.0.0\" />\n",
+                "    <PackageReference Include=\"RemovedTool\" Version=\"1.0.0\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        manifest(
+            "src/Worker/Directory.Build.props",
+            concat!(
+                "<Project>\n",
+                "  <ItemGroup>\n",
+                "    <PackageReference Update=\"SharedTool\" PrivateAssets=\"all\" />\n",
+                "    <PackageReference Remove=\"RemovedTool\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        manifest(
+            "src/Worker/Worker.csproj",
+            concat!(
+                "<Project>\n",
+                "  <Sdk Name=\"Microsoft.NET.Sdk.Worker\" />\n",
+                "  <PropertyGroup><RootNamespace><![CDATA[Acme.Worker]]></RootNamespace></PropertyGroup>\n",
+                "  <ItemGroup>\n",
+                "    <ProjectReference Include=\"../Shared/Shared.csproj\" />\n",
+                "    <PackageReference Include=\"Microsoft.Extensions.Logging\" Version=\"8.0.0\" />\n",
+                "    <PackageReference Include=\"Acme.Worker.PluginSdk\" Version=\"1.0.0\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        manifest(
+            "src/Shared/Shared.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Library</OutputType></PropertyGroup></Project>",
+        ),
+        manifest(
+            "src/TestHelperLib/TestHelperLib.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup>\n",
+                "    <OutputType>Library</OutputType>\n",
+                "    <IsTestProject>false</IsTestProject>\n",
+                "  </PropertyGroup>\n",
+                "  <ItemGroup>\n",
+                "    <PackageReference Include=\"xunit\" Version=\"2.9.0\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+    ];
+
+    let analyzed = CSharp
+        .analyze_manifests(manifests.clone())
+        .expect("analyze manifests");
+    assert!(analyzed.invalid_manifests.is_empty());
+
+    let worker_deps: Vec<(&str, DepKind)> = analyzed
+        .declared_dependencies
+        .iter()
+        .filter(|dep| dep.package_root == "src/Worker")
+        .map(|dep| (dep.name.as_str(), dep.kind))
+        .collect();
+    assert!(
+        worker_deps.contains(&("SharedTool", DepKind::Optional)),
+        "expected Update PrivateAssets=all to mark SharedTool optional: {worker_deps:?}"
+    );
+    assert!(
+        !worker_deps.iter().any(|(name, _)| *name == "RemovedTool"),
+        "expected Remove to drop RemovedTool: {worker_deps:?}"
+    );
+    assert!(
+        analyzed
+            .declared_dependencies
+            .iter()
+            .any(|dep| dep.package_root == "src/TestHelperLib"
+                && dep.name == "xunit"
+                && dep.kind == DepKind::Runtime),
+        "explicit IsTestProject=false must keep dependencies Runtime: {:?}",
+        analyzed.declared_dependencies
+    );
+
+    let requests = vec![
+        ImportRequest::new("src/Worker/Program.cs", "Microsoft.Extensions.Hosting"),
+        ImportRequest::new("src/Worker/Program.cs", "Microsoft.Extensions.Logging"),
+        ImportRequest::new("src/Worker/Program.cs", "Microsoft.AspNetCore.Builder"),
+        ImportRequest::new("src/Worker/Program.cs", "Acme.Worker.PluginSdk"),
+        ImportRequest::new("src/Worker/Program.cs", "Acme.Helpers"),
+        ImportRequest::new("src/Worker/Program.cs", "Acme.Helpers.Clock"),
+        ImportRequest::new("src/Worker/Program.cs", "Acme.TestOnly"),
+    ];
+    let resolved = CSharp
+        .resolve_imports(&paths, manifests.clone(), requests, &[])
+        .expect("resolve worker imports");
+    assert_eq!(resolved[0], Resolution::Builtin);
+    assert_eq!(
+        resolved[1],
+        Resolution::External("Microsoft.Extensions.Logging".to_owned())
+    );
+    assert_eq!(
+        resolved[2],
+        Resolution::External("Microsoft.AspNetCore".to_owned())
+    );
+    assert_eq!(
+        resolved[3],
+        Resolution::External("Acme.Worker.PluginSdk".to_owned())
+    );
+    assert_eq!(
+        resolved[4],
+        Resolution::Resolved(vec!["src/Shared/Helpers/Clock.cs".to_owned()])
+    );
+    assert_eq!(
+        resolved[5],
+        Resolution::Resolved(vec!["src/Shared/Helpers/Clock.cs".to_owned()])
+    );
+    assert!(
+        matches!(resolved[6], Resolution::Unresolved(_)),
+        "Production importer must not resolve test-only folder: {:?}",
+        resolved[6]
+    );
+
+    let entries = CSharp
+        .entry_points(&paths, manifests)
+        .expect("entry points");
+    let entry_strs: Vec<&str> = entries.iter().map(RepoPath::as_str).collect();
+    assert_eq!(
+        entry_strs,
+        vec![
+            "src/Shared/Helpers/Clock.cs",
+            "src/TestHelperLib/Builders/FakeBuilder.cs",
+            "src/Worker/Program.cs",
+        ]
+    );
+}
+
+#[test]
+fn using_scanner_handles_nested_generic_aliases_verbatim_identifiers_and_block_namespaces() {
+    let source = concat!(
+        "namespace Acme.App\n",
+        "{\n",
+        "    using System;\n",
+        "    using Acme.@internal.Tools;\n",
+        "    using Nested = System.Collections.Generic.List<System.Collections.Generic.Dictionary<string, int>>;\n",
+        "    using NullableArr = Acme.Core.Models.Item[]?;\n",
+        "    using PrimAlias = int[];\n",
+        "    public class Runner\n",
+        "    {\n",
+        "        public void Run()\n",
+        "        {\n",
+        "            using var inner = Create();\n",
+        "            using StreamReader reader = CreateReader();\n",
+        "        }\n",
+        "    }\n",
+        "}\n",
+    );
+
+    let model = lower_cs("src/App/Runner.cs", source);
+    let specifiers: Vec<&str> = model.runtime_import_specifiers().collect();
+    assert_eq!(
+        specifiers,
+        vec![
+            "Acme.Core.Models.Item",
+            "Acme.internal.Tools",
+            "System",
+            "System.Collections.Generic.List",
+        ]
+    );
+}

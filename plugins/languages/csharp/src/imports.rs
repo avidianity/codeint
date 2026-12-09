@@ -2,6 +2,11 @@ use std::collections::BTreeSet;
 
 use crate::lexer::{CSharpKind, CSharpToken};
 
+const PRIMITIVE_TYPE_KEYWORDS: [&str; 18] = [
+    "bool", "byte", "sbyte", "char", "decimal", "double", "float", "int", "uint", "long", "ulong",
+    "short", "ushort", "object", "string", "void", "dynamic", "nint",
+];
+
 pub(crate) struct UsingScan {
     pub(crate) import_token_indices: BTreeSet<usize>,
     pub(crate) specifiers: Vec<String>,
@@ -63,8 +68,10 @@ pub(crate) fn scan(tokens: &[CSharpToken]) -> UsingScan {
             && let Some((end_idx, target)) = parse_using_directive(tokens, pos)
         {
             marked.extend(pos..=end_idx);
-            if !target.is_empty() {
-                found.insert(target);
+            if let Some(specifier) = target
+                && !specifier.is_empty()
+            {
+                found.insert(specifier);
             }
             pos = end_idx + 1;
             continue;
@@ -78,19 +85,31 @@ pub(crate) fn scan(tokens: &[CSharpToken]) -> UsingScan {
     }
 }
 
-fn parse_using_directive(tokens: &[CSharpToken], start: usize) -> Option<(usize, String)> {
+fn parse_using_directive(tokens: &[CSharpToken], start: usize) -> Option<(usize, Option<String>)> {
     let after_using = skip_using_intro(tokens, start)?;
-    let target_start = skip_using_modifiers(tokens, after_using)?;
-    let semi = find_directive_semi(tokens, target_start)?;
-    Some((semi, collect_dotted_name(&tokens[target_start..semi])))
+    let next = tokens.get(after_using)?;
+    if matches!(next.text.as_str(), "(" | "var") {
+        return None;
+    }
+    if next.is_kw("static") {
+        return parse_qualified_directive(tokens, after_using + 1, true);
+    }
+    if is_name_token(next)
+        && tokens
+            .get(after_using + 1)
+            .is_some_and(|tok| tok.text == "=")
+    {
+        return parse_alias_directive(tokens, after_using + 2);
+    }
+    parse_qualified_directive(tokens, after_using, false)
 }
 
 fn skip_using_intro(tokens: &[CSharpToken], start: usize) -> Option<usize> {
-    if start > 0 && tokens[start - 1].text == "await" {
+    if start > 0 && matches!(tokens[start - 1].text.as_str(), "await" | "." | "::") {
         return None;
     }
     let mut cursor = start;
-    if tokens[cursor].kind == CSharpKind::Ident && tokens[cursor].text == "global" {
+    if tokens[cursor].text == "global" {
         cursor += 1;
     }
     tokens
@@ -99,23 +118,129 @@ fn skip_using_intro(tokens: &[CSharpToken], start: usize) -> Option<usize> {
         .map(|_| cursor + 1)
 }
 
-fn skip_using_modifiers(tokens: &[CSharpToken], mut cursor: usize) -> Option<usize> {
-    let next = tokens.get(cursor)?;
-    if matches!(next.text.as_str(), "(" | "var") {
+fn parse_alias_directive(tokens: &[CSharpToken], start: usize) -> Option<(usize, Option<String>)> {
+    let semi = find_directive_semi(tokens, start)?;
+    let slice = &tokens[start..semi];
+    let first = slice.first()?;
+    if first.text == "(" || first.is_kw("unsafe") {
+        return Some((semi, None));
+    }
+    let body = strip_global_qualifier(slice);
+    let body_first = body.first()?;
+    if is_primitive_type_token(body_first) && is_type_suffix_only(&body[1..]) {
+        return Some((semi, None));
+    }
+    let dotted = parse_dotted_name(body, true)?;
+    Some((semi, Some(dotted)))
+}
+
+fn parse_qualified_directive(
+    tokens: &[CSharpToken],
+    start: usize,
+    allow_generics: bool,
+) -> Option<(usize, Option<String>)> {
+    let semi = find_directive_semi(tokens, start)?;
+    let body = strip_global_qualifier(&tokens[start..semi]);
+    let dotted = parse_dotted_name(body, allow_generics)?;
+    Some((semi, Some(dotted)))
+}
+
+fn strip_global_qualifier(slice: &[CSharpToken]) -> &[CSharpToken] {
+    if slice.len() >= 2 && slice[0].text == "global" && slice[1].text == "::" {
+        &slice[2..]
+    } else {
+        slice
+    }
+}
+
+fn parse_dotted_name(slice: &[CSharpToken], allow_type_modifiers: bool) -> Option<String> {
+    if slice.is_empty() {
         return None;
     }
-    if next.is_kw("static") {
-        cursor += 1;
+    let mut parts = Vec::new();
+    let mut idx = 0usize;
+    loop {
+        let tok = slice.get(idx)?;
+        if !is_name_token(tok) {
+            return None;
+        }
+        parts.push(tok.text.trim_start_matches('@'));
+        idx += 1;
+        if allow_type_modifiers && slice.get(idx).is_some_and(|next| next.text == "<") {
+            idx = skip_generic_args(slice, idx)?;
+        }
+        let Some(next) = slice.get(idx) else {
+            return Some(parts.join("."));
+        };
+        if next.text == "." {
+            idx += 1;
+            continue;
+        }
+        if allow_type_modifiers && is_type_suffix_only(&slice[idx..]) {
+            return Some(parts.join("."));
+        }
+        return None;
     }
-    if tokens.get(cursor + 1).is_some_and(|tok| tok.text == "=") {
-        cursor += 2;
+}
+
+fn skip_generic_args(slice: &[CSharpToken], start: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (idx, tok) in slice.iter().enumerate().skip(start) {
+        match tok.text.as_str() {
+            "<" => depth += 1,
+            ">" => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(idx + 1);
+                }
+            }
+            ">>" => {
+                depth = depth.checked_sub(2)?;
+                if depth == 0 {
+                    return Some(idx + 1);
+                }
+            }
+            ">>>" => {
+                depth = depth.checked_sub(3)?;
+                if depth == 0 {
+                    return Some(idx + 1);
+                }
+            }
+            ";" | "{" | "}" | "=" => return None,
+            _ => {}
+        }
     }
-    if tokens.get(cursor).is_some_and(|tok| tok.text == "global")
-        && tokens.get(cursor + 1).is_some_and(|tok| tok.text == "::")
-    {
-        cursor += 2;
+    None
+}
+
+fn is_type_suffix_only(slice: &[CSharpToken]) -> bool {
+    let mut idx = 0usize;
+    while idx < slice.len() {
+        match slice[idx].text.as_str() {
+            "?" | "*" => idx += 1,
+            "[" => {
+                idx += 1;
+                while idx < slice.len() && slice[idx].text == "," {
+                    idx += 1;
+                }
+                if slice.get(idx).is_some_and(|tok| tok.text == "]") {
+                    idx += 1;
+                } else {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
     }
-    Some(cursor)
+    true
+}
+
+fn is_name_token(tok: &CSharpToken) -> bool {
+    tok.kind == CSharpKind::Ident
+}
+
+fn is_primitive_type_token(tok: &CSharpToken) -> bool {
+    tok.text == "nuint" || PRIMITIVE_TYPE_KEYWORDS.iter().any(|kw| tok.text == *kw)
 }
 
 fn find_directive_semi(tokens: &[CSharpToken], start: usize) -> Option<usize> {
@@ -128,22 +253,4 @@ fn find_directive_semi(tokens: &[CSharpToken], start: usize) -> Option<usize> {
         }
     }
     None
-}
-
-fn collect_dotted_name(slice: &[CSharpToken]) -> String {
-    let mut parts = Vec::new();
-    let mut angle_depth = 0usize;
-    for tok in slice {
-        match tok.text.as_str() {
-            "<" => angle_depth += 1,
-            ">" => angle_depth = angle_depth.saturating_sub(1),
-            _ if angle_depth == 0
-                && matches!(tok.kind, CSharpKind::Ident | CSharpKind::Keyword) =>
-            {
-                parts.push(tok.text.trim_start_matches('@'));
-            }
-            _ => {}
-        }
-    }
-    parts.join(".")
 }

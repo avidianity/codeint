@@ -1,0 +1,462 @@
+use serde_json::{Value, json};
+
+use crate::common::{check_json_with_config, init_git_repo, run_check_json, run_codeint_json};
+
+fn dependency_findings<'a>(report: &'a Value, key: &str) -> Vec<(&'a str, &'a str)> {
+    report["dependencies"][key]["findings"]
+        .as_array()
+        .expect("dependency findings")
+        .iter()
+        .map(|row| {
+            (
+                row["manifest"].as_str().expect("manifest path"),
+                row["dependency"].as_str().expect("dependency name"),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn csharp_sln_slnx_multi_project_discovery_cross_project_imports_and_malformed_manifests() {
+    let repo = init_git_repo(&[
+        (
+            "Shop.sln",
+            concat!(
+                "Microsoft Visual Studio Solution File, Format Version 12.00\n",
+                "Project(\"{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}\") = \"Web\", \"src\\Web\\Web.csproj\", \"{11111111-1111-1111-1111-111111111111}\"\n",
+                "EndProject\n",
+                "Project(\"{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}\") = \"Domain\", \"src\\Domain\\Domain.csproj\", \"{22222222-2222-2222-2222-222222222222}\"\n",
+                "EndProject\n",
+                "Global\n",
+                "EndGlobal\n",
+            ),
+        ),
+        (
+            "Shop.slnx",
+            concat!(
+                "<Solution>\n",
+                "  <Folder Name=\"/src/\">\n",
+                "    <Project Path=\"src/Web/Web.csproj\" />\n",
+                "    <Project Path=\"src/Domain/Domain.csproj\" />\n",
+                "  </Folder>\n",
+                "</Solution>\n",
+            ),
+        ),
+        (
+            "Directory.Build.props",
+            "<Project><PropertyGroup><RootNamespace>Shop.$(MSBuildProjectName)</RootNamespace></PropertyGroup></Project>\n",
+        ),
+        (
+            "src/Web/Web.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n",
+                "  <ItemGroup>\n",
+                "    <ProjectReference Include=\"..\\Domain\\Domain.csproj\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        (
+            "src/Web/GlobalUsings.cs",
+            "global using Shop.Domain.Orders;\n",
+        ),
+        (
+            "src/Web/Program.cs",
+            concat!(
+                "using Microsoft.AspNetCore.Builder;\n",
+                "using Shop.Domain.Missing;\n\n",
+                "namespace Shop.Web;\n\n",
+                "public class Program\n",
+                "{\n",
+                "    public static int Main() { return 0; }\n",
+                "}\n",
+            ),
+        ),
+        (
+            "src/Domain/Domain.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Library</OutputType></PropertyGroup></Project>\n",
+        ),
+        (
+            "src/Domain/Orders/Order.cs",
+            "namespace Shop.Domain.Orders;\n\npublic class Order { public int Id() { return 1; } }\n",
+        ),
+        (
+            "src/Domain/Orders/OrderPricing.cs",
+            "namespace Shop.Domain.Orders;\n\npublic class OrderPricing { public int Price() { return 10; } }\n",
+        ),
+        (
+            "src/Broken/Broken.csproj",
+            "<Project><PropertyGroup><RootNamespace>Broken</Project>\n",
+        ),
+        (
+            "src/Broken/Stub.cs",
+            "namespace Broken;\n\npublic class Stub { public int Ok() { return 1; } }\n",
+        ),
+    ]);
+
+    let report = run_check_json(repo.path());
+    let warnings = report["manifest_warnings"]
+        .as_array()
+        .expect("manifest warnings");
+    assert_eq!(warnings.len(), 1, "warnings: {warnings:?}");
+    assert!(
+        warnings[0]
+            .as_str()
+            .unwrap_or_default()
+            .contains("src/Broken/Broken.csproj"),
+        "expected malformed csproj path in warnings: {warnings:?}"
+    );
+
+    let packages = report["source_sets"]["production"]["packages"]
+        .as_array()
+        .expect("workspace packages");
+    let pkg_paths: Vec<&str> = packages
+        .iter()
+        .map(|pkg| pkg["path"].as_str().expect("package path"))
+        .collect();
+    assert!(pkg_paths.contains(&"src/Web"), "packages: {packages:?}");
+    assert!(pkg_paths.contains(&"src/Domain"), "packages: {packages:?}");
+    assert!(
+        !pkg_paths.contains(&"src/Broken"),
+        "broken csproj must not become workspace package: {packages:?}"
+    );
+
+    let unresolved = &report["source_sets"]["production"]["import_cycles"]["unresolved_imports"];
+    assert_eq!(unresolved["count"], 1, "report: {report}");
+    assert_eq!(
+        unresolved["imports"][0]["specifier"],
+        json!("Shop.Domain.Missing")
+    );
+
+    let scoped = run_codeint_json(repo.path(), &["check", "--package", "src/Domain"], 0);
+    assert_eq!(scoped["source_sets"]["production"]["files"], 2);
+}
+
+#[test]
+fn csharp_import_cycles_and_boundaries_enforce_folder_project_and_nuget_rules() {
+    let config = r#"{
+  "boundaries": {
+    "zones": {
+      "domain": { "patterns": ["src/Domain/**"] },
+      "infra": { "patterns": ["src/Infra/**"] }
+    },
+    "rules": [
+      {
+        "from": "domain",
+        "deny": ["infra"],
+        "deny_external": ["Dapper"],
+        "reason": "Domain must stay isolated from infra and Dapper"
+      }
+    ]
+  }
+}"#;
+
+    let repo = init_git_repo(&[
+        ("codeint.json", config),
+        (
+            "src/Domain/Domain.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup><RootNamespace>Acme.Domain</RootNamespace></PropertyGroup>\n",
+                "  <ItemGroup>\n",
+                "    <ProjectReference Include=\"..\\Infra\\Infra.csproj\" />\n",
+                "    <PackageReference Include=\"Dapper\" Version=\"2.1.35\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        (
+            "src/Infra/Infra.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup><RootNamespace>Acme.Infra</RootNamespace></PropertyGroup>\n",
+                "  <ItemGroup>\n",
+                "    <ProjectReference Include=\"..\\Domain\\Domain.csproj\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        (
+            "src/Domain/Orders/OrderService.cs",
+            concat!(
+                "using System;\n",
+                "using Dapper;\n",
+                "using Acme.Infra.Db;\n\n",
+                "namespace Acme.Domain.Orders;\n\n",
+                "public class OrderService { public int Count() { return 1; } }\n",
+            ),
+        ),
+        (
+            "src/Infra/Db/OrderStore.cs",
+            concat!(
+                "using Acme.Domain.Orders;\n\n",
+                "namespace Acme.Infra.Db;\n\n",
+                "public class OrderStore { public int Save() { return 1; } }\n",
+            ),
+        ),
+        (
+            "src/Infra/Db/ConnectionPool.cs",
+            concat!(
+                "namespace Acme.Infra.Db;\n\n",
+                "public class ConnectionPool { public int Open() { return 1; } }\n",
+            ),
+        ),
+    ]);
+
+    let report = run_check_json(repo.path());
+    let cycles = &report["source_sets"]["production"]["import_cycles"];
+    assert_eq!(cycles["modules_in_import_cycles"], 2, "cycles: {cycles}");
+    assert_eq!(
+        cycles["findings"][0]["modules"],
+        json!([
+            "src/Domain/Orders/OrderService.cs",
+            "src/Infra/Db/OrderStore.cs"
+        ])
+    );
+
+    let boundary_findings = report["source_sets"]["production"]["boundaries"]["findings"]
+        .as_array()
+        .expect("boundary findings");
+    assert_eq!(
+        boundary_findings.len(),
+        3,
+        "expected 2 zone edges + 1 external Dapper finding: {boundary_findings:?}"
+    );
+    assert!(
+        boundary_findings
+            .iter()
+            .any(|finding| finding["kind"] == "external_package"
+                && finding["external_package"] == "Dapper"),
+        "expected external_package finding for Dapper: {boundary_findings:?}"
+    );
+    assert!(
+        boundary_findings
+            .iter()
+            .any(|finding| finding["kind"] == "zone_rule"
+                && finding["target"] == "src/Infra/Db/OrderStore.cs"),
+        "expected zone_rule finding for OrderStore.cs: {boundary_findings:?}"
+    );
+    assert!(
+        boundary_findings
+            .iter()
+            .any(|finding| finding["kind"] == "zone_rule"
+                && finding["target"] == "src/Infra/Db/ConnectionPool.cs"),
+        "expected zone_rule finding for ConnectionPool.cs: {boundary_findings:?}"
+    );
+}
+
+#[test]
+fn csharp_orphan_files_covers_exe_startup_object_and_library_internal_and_test_only() {
+    let repo = init_git_repo(&[
+        (
+            "src/App/App.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup>\n",
+                "    <OutputType>Exe</OutputType>\n",
+                "    <RootNamespace>Acme.App</RootNamespace>\n",
+                "    <StartupObject>Acme.App.Boot.Launcher</StartupObject>\n",
+                "  </PropertyGroup>\n",
+                "  <ItemGroup>\n",
+                "    <ProjectReference Include=\"..\\Core\\Core.csproj\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        (
+            "src/App/Boot/Launcher.cs",
+            concat!(
+                "using Acme.App.Active;\n\n",
+                "namespace Acme.App.Boot;\n\n",
+                "public class Launcher { public static int Main() { return 0; } }\n",
+            ),
+        ),
+        (
+            "src/App/Active/Worker.cs",
+            "namespace Acme.App.Active;\n\npublic class Worker { public int Run() { return 1; } }\n",
+        ),
+        (
+            "src/App/Dead/StaleWorker.cs",
+            "namespace Acme.App.Dead;\n\npublic class StaleWorker { public int Run() { return 0; } }\n",
+        ),
+        (
+            "src/Core/Core.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup>\n",
+                "    <OutputType>Library</OutputType>\n",
+                "    <RootNamespace>Acme.Core</RootNamespace>\n",
+                "  </PropertyGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        (
+            "src/Core/PublicApi.cs",
+            concat!(
+                "using Acme.Core.Internal.Engine;\n\n",
+                "namespace Acme.Core;\n\n",
+                "public class PublicApi { public int Run() { return 1; } }\n",
+            ),
+        ),
+        (
+            "src/Core/Internal/Engine/Kernel.cs",
+            "namespace Acme.Core.Internal.Engine;\n\npublic class Kernel { public int Step() { return 1; } }\n",
+        ),
+        (
+            "src/Core/Internal/Unused/DeadInternal.cs",
+            "namespace Acme.Core.Internal.Unused;\n\npublic class DeadInternal { public int Nope() { return 0; } }\n",
+        ),
+        (
+            "src/Core/Internal/Fixtures/TestStub.cs",
+            "namespace Acme.Core.Internal.Fixtures;\n\npublic class TestStub { public int Fake() { return 1; } }\n",
+        ),
+        (
+            "tests/Core.Tests/Core.Tests.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup>\n",
+                "  <ItemGroup>\n",
+                "    <ProjectReference Include=\"..\\..\\src\\Core\\Core.csproj\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        (
+            "tests/Core.Tests/KernelTests.cs",
+            concat!(
+                "using Acme.Core.Internal.Fixtures;\n\n",
+                "namespace Core.Tests;\n\n",
+                "public class KernelTests { public int Verify() { return 1; } }\n",
+            ),
+        ),
+    ]);
+
+    let report = run_check_json(repo.path());
+    let orphans: Vec<(&str, &str)> =
+        report["source_sets"]["production"]["orphan_files"]["findings"]
+            .as_array()
+            .expect("orphan findings")
+            .iter()
+            .map(|row| {
+                (
+                    row["path"].as_str().expect("path"),
+                    row["kind"].as_str().expect("kind"),
+                )
+            })
+            .collect();
+    assert_eq!(
+        orphans,
+        vec![
+            ("src/App/Dead/StaleWorker.cs", "unreferenced"),
+            ("src/Core/Internal/Fixtures/TestStub.cs", "test-only"),
+            ("src/Core/Internal/Unused/DeadInternal.cs", "unreferenced"),
+        ]
+    );
+    assert_eq!(
+        report["source_sets"]["production"]["orphan_files"]["findings"][1]["test_importers"],
+        json!(["tests/Core.Tests/KernelTests.cs"])
+    );
+}
+
+#[test]
+fn csharp_nuget_dependency_hygiene_tracks_unused_unlisted_dev_in_prod_cpm_optional_and_ignore() {
+    let repo = init_git_repo(&[
+        (
+            "Directory.Packages.props",
+            concat!(
+                "<Project>\n",
+                "  <PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup>\n",
+                "  <ItemGroup>\n",
+                "    <PackageVersion Include=\"Newtonsoft.Json\" Version=\"13.0.3\" />\n",
+                "    <PackageVersion Include=\"UnusedRuntimePkg\" Version=\"1.0.0\" />\n",
+                "    <PackageVersion Include=\"Microsoft.Extensions.Logging\" Version=\"8.0.0\" />\n",
+                "    <PackageVersion Include=\"UnreferencedCentralPkg\" Version=\"2.0.0\" />\n",
+                "    <PackageVersion Include=\"xunit\" Version=\"2.9.0\" />\n",
+                "    <PackageVersion Include=\"UnusedDevPkg\" Version=\"1.0.0\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        (
+            "src/Web/Web.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n",
+                "  <ItemGroup>\n",
+                "    <PackageReference Include=\"Newtonsoft.Json\" />\n",
+                "    <PackageReference Include=\"UnusedRuntimePkg\" />\n",
+                "    <PackageReference Include=\"Microsoft.Extensions.Logging\" />\n",
+                "    <PackageReference Include=\"StyleCop.Analyzers\" Version=\"1.2.0\" PrivateAssets=\"all\" />\n",
+                "    <PackageReference Include=\"Roslynator.Analyzers\" Version=\"4.12.0\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        (
+            "src/Web/Program.cs",
+            concat!(
+                "using System;\n",
+                "using Microsoft.AspNetCore.Builder;\n",
+                "using Microsoft.Extensions.Logging;\n",
+                "using Newtonsoft.Json.Linq;\n",
+                "using Polly.Retry;\n\n",
+                "namespace Web;\n\n",
+                "public class Program { public static int Main() { return 0; } }\n",
+            ),
+        ),
+        (
+            "src/Leaky/Leaky.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <ItemGroup>\n",
+                "    <PackageReference Include=\"Microsoft.NET.Test.Sdk\" Version=\"17.10.0\" />\n",
+                "    <PackageReference Include=\"xunit\" />\n",
+                "    <PackageReference Include=\"xunit.runner.visualstudio\" Version=\"2.8.0\" />\n",
+                "    <PackageReference Include=\"coverlet.collector\" Version=\"6.0.2\" />\n",
+                "    <PackageReference Include=\"UnusedDevPkg\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        (
+            "src/Leaky/ProdLeak.cs",
+            concat!(
+                "using Xunit;\n\n",
+                "namespace Leaky;\n\n",
+                "public class ProdLeak { public int Run() { return 1; } }\n",
+            ),
+        ),
+        (
+            "src/Leaky/ProdLeakTests.cs",
+            concat!(
+                "using Xunit;\n\n",
+                "namespace Leaky;\n\n",
+                "public class ProdLeakTests { public int Test() { return 1; } }\n",
+            ),
+        ),
+    ]);
+
+    let report = run_check_json(repo.path());
+    assert_eq!(
+        dependency_findings(&report, "unused_dependencies"),
+        vec![
+            ("src/Leaky/Leaky.csproj", "UnusedDevPkg"),
+            ("src/Web/Web.csproj", "UnusedRuntimePkg"),
+        ]
+    );
+    assert_eq!(
+        dependency_findings(&report, "unlisted_dependencies"),
+        vec![("src/Web/Web.csproj", "Polly")]
+    );
+    assert_eq!(
+        dependency_findings(&report, "dev_in_production_dependencies"),
+        vec![("src/Leaky/Leaky.csproj", "xunit")]
+    );
+
+    let ignored = check_json_with_config(
+        repo.path(),
+        r#"{"dependencies": {"ignore": ["UnusedRuntimePkg", "UnusedDevPkg", "Polly", "xunit"]}}"#,
+    );
+    assert!(dependency_findings(&ignored, "unused_dependencies").is_empty());
+    assert!(dependency_findings(&ignored, "unlisted_dependencies").is_empty());
+    assert!(dependency_findings(&ignored, "dev_in_production_dependencies").is_empty());
+}
