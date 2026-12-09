@@ -257,3 +257,53 @@ fn every_rust_cache_restore_goes_through_the_shared_action() {
         "restore the Rust cache with ./.github/actions/rust-cache so a version bump keeps the cache warm"
     );
 }
+
+#[test]
+fn release_tag_builds_do_not_save_unreadable_rust_caches() {
+    let release = std::fs::read_to_string(repository_root().join(".github/workflows/release.yml"))
+        .expect("read release workflow");
+    let rust_cache_uses = release
+        .matches("uses: ./.github/actions/rust-cache")
+        .count();
+    let guarded_saves = release
+        .matches("save-if: ${{ !startsWith(github.ref, 'refs/tags/') }}")
+        .count();
+    assert!(rust_cache_uses > 0);
+    assert_eq!(
+        guarded_saves, rust_cache_uses,
+        "tag builds in release.yml must disable saving Rust caches so tag refs do not evict main caches"
+    );
+}
+
+#[test]
+fn pull_request_only_rust_jobs_share_a_main_branch_cache_key() {
+    let ci = std::fs::read_to_string(repository_root().join(".github/workflows/ci.yml"))
+        .expect("read ci workflow");
+    let codeint = std::fs::read_to_string(repository_root().join(".github/workflows/codeint.yml"))
+        .expect("read codeint workflow");
+    let pull_request =
+        std::fs::read_to_string(repository_root().join(".github/workflows/pull-request.yml"))
+            .expect("read pull-request workflow");
+    assert!(
+        codeint.contains("shared-key: \"ubuntu-rust-sdks\""),
+        "codeint.yml should reuse the main-warmed ubuntu-rust-sdks cache"
+    );
+    assert!(
+        pull_request.contains("CARGO_TERM_COLOR: never")
+            && pull_request.contains("shared-key: \"ubuntu-rust-xtask\""),
+        "pull-request.yml should share the main-warmed ubuntu-rust-xtask cache"
+    );
+    let risk_tier = ci
+        .split_once("\n  risk-tier:\n")
+        .and_then(|(_, rest)| rest.split_once("\n  budget-measure:\n"))
+        .map(|(section, _)| section)
+        .expect("find risk-tier job in ci.yml");
+    assert!(
+        risk_tier.contains("shared-key: \"ubuntu-rust-xtask\""),
+        "risk-tier should share the main-warmed ubuntu-rust-xtask cache"
+    );
+    assert!(
+        ci.contains("rust-cache-key: \"ubuntu-rust-xtask\""),
+        "repository job in ci.yml should warm ubuntu-rust-xtask on main"
+    );
+}

@@ -293,6 +293,60 @@ fn issue_feedback_loop(issue: &serde_json::Value) -> Option<&str> {
     })
 }
 
+fn list_open_issues(root: &Path, endpoint: &str) -> Result<Vec<Vec<serde_json::Value>>, String> {
+    let open = gh(
+        root,
+        &[
+            "api",
+            "--paginate",
+            "--slurp",
+            "-H",
+            "Cache-Control: no-cache",
+            endpoint,
+        ],
+    )?;
+    serde_json::from_str(&open).map_err(|error| format!("cannot parse open budget issues: {error}"))
+}
+
+fn find_existing_issue<'a>(
+    pages: &'a [Vec<serde_json::Value>],
+    loop_name: &str,
+    title: &str,
+) -> Option<&'a serde_json::Value> {
+    let mut open_issues = pages.iter().flatten().filter(|issue| {
+        issue
+            .get("pull_request")
+            .is_none_or(serde_json::Value::is_null)
+    });
+    open_issues
+        .clone()
+        .find(|issue| issue_feedback_loop(issue) == Some(loop_name))
+        .or_else(|| {
+            open_issues.find(|issue| {
+                issue_feedback_loop(issue).is_none()
+                    && issue.get("title").and_then(serde_json::Value::as_str) == Some(title)
+            })
+        })
+}
+
+fn existing_issue_number(root: &Path, loop_name: &str, title: &str) -> Result<Option<u64>, String> {
+    let endpoints = [
+        "repos/{owner}/{repo}/issues?labels=budget&state=open&per_page=100",
+        "repos/{owner}/{repo}/issues?state=open&per_page=100",
+    ];
+    for endpoint in endpoints {
+        let pages = list_open_issues(root, endpoint)?;
+        if let Some(issue) = find_existing_issue(&pages, loop_name, title) {
+            let number = issue
+                .get("number")
+                .and_then(serde_json::Value::as_u64)
+                .ok_or_else(|| format!("open issue for {title} has no issue number"))?;
+            return Ok(Some(number));
+        }
+    }
+    Ok(None)
+}
+
 pub(crate) fn report_near_budget(
     root: &Path,
     feedback_loop: FeedbackLoop,
@@ -306,43 +360,12 @@ pub(crate) fn report_near_budget(
         feedback_loop.title(),
         seconds / budget * 100.0
     );
-    let open = gh(
-        root,
-        &[
-            "api",
-            "--paginate",
-            "--slurp",
-            "repos/{owner}/{repo}/issues?labels=budget&state=open&per_page=100",
-        ],
-    )?;
-    let open: Vec<Vec<serde_json::Value>> = serde_json::from_str(&open)
-        .map_err(|error| format!("cannot parse open budget issues: {error}"))?;
-    let mut open_issues = open
-        .iter()
-        .flatten()
-        .filter(|issue| issue.get("pull_request").is_none());
-    let existing = open_issues
-        .clone()
-        .find(|issue| issue_feedback_loop(issue) == Some(loop_name))
-        .or_else(|| {
-            open_issues.find(|issue| {
-                issue_feedback_loop(issue).is_none()
-                    && issue.get("title").and_then(serde_json::Value::as_str)
-                        == Some(title.as_str())
-            })
-        });
-    match existing {
-        Some(issue) => {
-            let number = issue
-                .get("number")
-                .and_then(serde_json::Value::as_u64)
-                .ok_or_else(|| format!("open issue for {title} has no issue number"))?;
-            gh(
-                root,
-                &["issue", "comment", &number.to_string(), "--body", &body],
-            )
-            .map(|_| ())
-        }
+    match existing_issue_number(root, loop_name, &title)? {
+        Some(number) => gh(
+            root,
+            &["issue", "comment", &number.to_string(), "--body", &body],
+        )
+        .map(|_| ()),
         None => gh(
             root,
             &[

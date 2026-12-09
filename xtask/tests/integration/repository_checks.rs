@@ -115,9 +115,43 @@ fn assert_passes(output: &Output) {
 }
 
 #[cfg(unix)]
+fn install_fake_budget_gh(repository: &Repository) {
+    use std::os::unix::fs::PermissionsExt;
+
+    repository.write("gh", include_str!("../fixtures/budget-gh.sh"));
+    fs::set_permissions(
+        repository.path.join("gh"),
+        fs::Permissions::from_mode(0o700),
+    )
+    .expect("make fake gh executable");
+}
+
+#[cfg(unix)]
+fn run_budget_report(repository: &Repository, env: &[(&str, &str)]) -> Output {
+    let mut command = Command::new("sh");
+    command
+        .args([
+            "-c",
+            "PATH=\"$PWD:$PATH\" exec \"$@\"",
+            "budget-test",
+            env!("CARGO_BIN_EXE_xtask"),
+            "feedback-budget",
+            "--loop",
+            "ci-gate",
+            "--seconds",
+            "527",
+            "--report",
+        ])
+        .current_dir(&repository.path);
+    for (key, value) in env {
+        command.env(key, value);
+    }
+    command.output().expect("run Feedback budget report")
+}
+
+#[cfg(unix)]
 #[test]
 fn concurrent_pull_requests_file_one_budget_issue_per_loop() {
-    use std::os::unix::fs::PermissionsExt;
     use std::sync::{Barrier, Mutex};
 
     let repository = Repository::new();
@@ -138,12 +172,7 @@ fn concurrent_pull_requests_file_one_budget_issue_per_loop() {
                         ]
                 })
         });
-    repository.write("gh", include_str!("../fixtures/budget-gh.sh"));
-    fs::set_permissions(
-        repository.path.join("gh"),
-        fs::Permissions::from_mode(0o700),
-    )
-    .expect("make fake gh executable");
+    install_fake_budget_gh(&repository);
 
     let job_lock = Mutex::new(());
     let start = Barrier::new(2);
@@ -155,26 +184,9 @@ fn concurrent_pull_requests_file_one_budget_issue_per_loop() {
             scope.spawn(move || {
                 start.wait();
                 let _job = shared_group.then(|| job_lock.lock().expect("acquire job group"));
-                let output = Command::new("sh")
-                    .args([
-                        "-c",
-                        "PATH=\"$PWD:$PATH\" exec \"$@\"",
-                        "budget-test",
-                        env!("CARGO_BIN_EXE_xtask"),
-                    ])
-                    .args([
-                        "feedback-budget",
-                        "--loop",
-                        "ci-gate",
-                        "--seconds",
-                        "527",
-                        "--report",
-                    ])
-                    .current_dir(&repository.path)
-                    .env("FILER", filer)
-                    .env("SERIALIZED", if shared_group { "yes" } else { "no" })
-                    .output()
-                    .expect("run Feedback budget report");
+                let serialized = if shared_group { "yes" } else { "no" };
+                let output =
+                    run_budget_report(repository, &[("FILER", filer), ("SERIALIZED", serialized)]);
                 assert_passes(&output);
             });
         }
@@ -186,6 +198,20 @@ fn concurrent_pull_requests_file_one_budget_issue_per_loop() {
         1
     );
     assert_eq!(actions, "create\ncomment 683\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn report_reuses_an_open_issue_when_the_budget_label_filter_lags() {
+    let repository = Repository::new();
+    install_fake_budget_gh(&repository);
+    repository.write("issue", "");
+
+    let output = run_budget_report(&repository, &[("LABEL_FILTER_LAG", "yes")]);
+    assert_passes(&output);
+
+    let actions = fs::read_to_string(repository.path.join("actions")).expect("read issue changes");
+    assert_eq!(actions, "comment 683\n");
 }
 
 #[test]
