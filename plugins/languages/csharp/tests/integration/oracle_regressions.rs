@@ -386,7 +386,12 @@ fn flagged_line_rules_avoid_false_positives_on_else_if_chains_preproc_guards_and
 fn unicode_format_characters_such_as_repeated_bom_and_soft_hyphen_lower_cleanly() {
     let double_bom = "\u{feff}\u{feff}using System;\n\u{feff}namespace Formatting;\npublic class Sample\n{\n    public int Check\u{00ad}Value(int x) => x > 0 ? x : 0;\n    public int \u{00ad}Other() { return 1; }\n}\n";
     let model = scan("src/Formatting.cs", double_bom);
-    let names: Vec<Option<&str>> = model.functions.iter().map(|f| f.name.as_deref()).collect();
-    assert_eq!(names, vec![Some("Check\u{00ad}Value"), Some("Other")]);
-    assert_eq!(decisions_for(&model, "Check\u{00ad}Value"), 1);
+    assert_eq!(model.functions.len(), 2);
+    assert_eq!(
+        model.functions[0].name.as_deref(),
+        Some("Check\u{00ad}Value")
+    );
+    assert_eq!(model.functions[0].decision_points, 1);
+    assert_eq!(model.functions[1].name.as_deref(), Some("Other"));
+    assert_eq!(model.functions[1].decision_points, 0);
 }

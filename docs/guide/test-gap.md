@@ -200,6 +200,17 @@ coverage run -m pytest
 coverage xml -o coverage.xml
 ```
 
+### .NET (Coverlet)
+
+With `coverlet.collector` referenced by your test project, collect Cobertura XML with `dotnet test`:
+
+```sh
+dotnet test --collect:"XPlat Code Coverage" --results-directory ./TestResults
+```
+
+This writes `TestResults/<run-id>/coverage.cobertura.xml`.
+Pass that path to `--coverage-report` or copy it to a fixed path listed in `coverage_reports`.
+
 ## Configuring codeint
 
 List your Coverage reports in the configuration file under `coverage_reports`, using paths relative to the repository root.

@@ -159,6 +159,7 @@ fn header_and_panels_render_calibration_provenance() {
             small: 1,
             medium: 1,
             large: 0,
+            calibration: None,
             metrics,
         }],
         repositories: Vec::new(),
@@ -203,4 +204,15 @@ fn header_and_panels_render_calibration_provenance() {
         "Import cycles v3 calibration: measured on 2026-12-03 with `codeint 0.10.4` (commit `abcdef123456`) on `eval/panels.json`."
     ));
     assert!(mixed.contains("The Python measurements succeeded and the import oracle failed."));
+
+    summary.panels[0].calibration = Some(MetricCalibration {
+        measured_on: "2026-12-10".to_owned(),
+        codeint_version: "codeint 0.10.7".to_owned(),
+        binary_commit: "667a53b6b3d9".to_owned(),
+        note: None,
+    });
+    let panel_calibrated = render_markdown(&summary);
+    assert!(panel_calibrated.contains(
+        "rust calibration: measured on 2026-12-10 with `codeint 0.10.7` (commit `667a53b6b3d9`) on `eval/panels.json`."
+    ));
 }

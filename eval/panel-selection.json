@@ -29169,6 +29169,3071 @@
       ]
     },
     {
+      "panel": "csharp",
+      "language": "csharp",
+      "target": {
+        "small": 30,
+        "medium": 40,
+        "large": 30
+      },
+      "counts": {
+        "small": 30,
+        "medium": 40,
+        "large": 30
+      },
+      "star_bands": {
+        "10000+": 30,
+        "1000-9999": 34,
+        "200-999": 36
+      },
+      "topology": {
+        "single": 30,
+        "multi": 70
+      },
+      "roles": {
+        "app": 80,
+        "library": 20
+      },
+      "selected": [
+        {
+          "name": "2dust/v2rayN",
+          "stars": 122484,
+          "band": "10000+",
+          "production_lines": 52352,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "Unity-Technologies/HLODSystem",
+          "stars": 999,
+          "band": "200-999",
+          "production_lines": 11751,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "jellyfin/jellyfin",
+          "stars": 60333,
+          "band": "10000+",
+          "production_lines": 160247,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "AutoDarkMode/Windows-Auto-Night-Mode",
+          "stars": 9909,
+          "band": "1000-9999",
+          "production_lines": 20234,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "shadowsocks/shadowsocks-windows",
+          "stars": 59473,
+          "band": "10000+",
+          "production_lines": 11184,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "MahApps/MahApps.Metro",
+          "stars": 9843,
+          "band": "1000-9999",
+          "production_lines": 53020,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "PowerShell/PowerShell",
+          "stars": 56459,
+          "band": "10000+",
+          "production_lines": 452692,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "restsharp/RestSharp",
+          "stars": 9803,
+          "band": "1000-9999",
+          "production_lines": 5084,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "files-community/Files",
+          "stars": 47103,
+          "band": "10000+",
+          "production_lines": 112925,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "lepoco/wpfui",
+          "stars": 9796,
+          "band": "1000-9999",
+          "production_lines": 45121,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "ShareX/ShareX",
+          "stars": 42000,
+          "band": "10000+",
+          "production_lines": 213462,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "FluentValidation/FluentValidation",
+          "stars": 9782,
+          "band": "1000-9999",
+          "production_lines": 6733,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "huiyadanli/RevokeMsgPatcher",
+          "stars": 39594,
+          "band": "10000+",
+          "production_lines": 3593,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "bchavez/Bogus",
+          "stars": 9753,
+          "band": "1000-9999",
+          "production_lines": 7652,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "dotnet/aspnetcore",
+          "stars": 38569,
+          "band": "10000+",
+          "production_lines": 435465,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "Perfare/Il2CppDumper",
+          "stars": 9737,
+          "band": "1000-9999",
+          "production_lines": 9209,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "EasyHttp/EasyHttp",
+          "stars": 996,
+          "band": "200-999",
+          "production_lines": 2140,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "dotnet/yarp",
+          "stars": 9668,
+          "band": "1000-9999",
+          "production_lines": 20942,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "linvi/tweetinvi",
+          "stars": 995,
+          "band": "200-999",
+          "production_lines": 41735,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "iOfficeAI/OfficeCLI",
+          "stars": 33871,
+          "band": "10000+",
+          "production_lines": 193804,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "felixse/FluentTerminal",
+          "stars": 9596,
+          "band": "1000-9999",
+          "production_lines": 23581,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "k1tbyte/Wand-Enhancer",
+          "stars": 33710,
+          "band": "10000+",
+          "production_lines": 6247,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "LibreHardwareMonitor/LibreHardwareMonitor",
+          "stars": 9590,
+          "band": "1000-9999",
+          "production_lines": 51387,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "DevToys-app/DevToys",
+          "stars": 32389,
+          "band": "10000+",
+          "production_lines": 27868,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "reactiveui/refit",
+          "stars": 9587,
+          "band": "1000-9999",
+          "production_lines": 44262,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "inthehand/32feet",
+          "stars": 994,
+          "band": "200-999",
+          "production_lines": 80711,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "AvaloniaUI/Avalonia",
+          "stars": 31921,
+          "band": "10000+",
+          "production_lines": 330198,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "gibbed/SteamAchievementManager",
+          "stars": 9562,
+          "band": "1000-9999",
+          "production_lines": 3516,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "ClassicDIY/ModbusTool",
+          "stars": 992,
+          "band": "200-999",
+          "production_lines": 3833,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "microsoft/calculator",
+          "stars": 31103,
+          "band": "10000+",
+          "production_lines": 20953,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "git-ecosystem/git-credential-manager",
+          "stars": 9519,
+          "band": "1000-9999",
+          "production_lines": 26256,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "microsoft/semantic-kernel",
+          "stars": 28862,
+          "band": "10000+",
+          "production_lines": 94497,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "litedb-org/LiteDB",
+          "stars": 9497,
+          "band": "1000-9999",
+          "production_lines": 72582,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "reactiveui/splat",
+          "stars": 992,
+          "band": "200-999",
+          "production_lines": 18262,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "BeyondDimension/SteamTools",
+          "stars": 28145,
+          "band": "10000+",
+          "production_lines": 81939,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "SignalR/SignalR",
+          "stars": 9400,
+          "band": "1000-9999",
+          "production_lines": 29080,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "andydbc/HologramShader",
+          "stars": 991,
+          "band": "200-999",
+          "production_lines": 8402,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "NickeManarin/ScreenToGif",
+          "stars": 28067,
+          "band": "10000+",
+          "production_lines": 61444,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "HenJigg/wpf-abp",
+          "stars": 991,
+          "band": "200-999",
+          "production_lines": 45190,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "RayWangQvQ/BiliBiliToolPro",
+          "stars": 9256,
+          "band": "1000-9999",
+          "production_lines": 20784,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "Unity-Technologies/UnityPlayground",
+          "stars": 991,
+          "band": "200-999",
+          "production_lines": 20329,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "icsharpcode/ILSpy",
+          "stars": 27302,
+          "band": "10000+",
+          "production_lines": 191267,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "aritchie/userdialogs",
+          "stars": 990,
+          "band": "200-999",
+          "production_lines": 5810,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "QL-Win/QuickLook",
+          "stars": 26173,
+          "band": "10000+",
+          "production_lines": 35433,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "nilaoda/N_m3u8DL-RE",
+          "stars": 9199,
+          "band": "1000-9999",
+          "production_lines": 20968,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "aspnet/AspNetKatana",
+          "stars": 989,
+          "band": "200-999",
+          "production_lines": 27430,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "BepInEx/BepInEx",
+          "stars": 9182,
+          "band": "1000-9999",
+          "production_lines": 10196,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "LykosAI/StabilityMatrix",
+          "stars": 9123,
+          "band": "1000-9999",
+          "production_lines": 144275,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "codeproject/CodeProject.AI-Server",
+          "stars": 989,
+          "band": "200-999",
+          "production_lines": 13995,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "BCUninstaller/Bulk-Crap-Uninstaller",
+          "stars": 23129,
+          "band": "10000+",
+          "production_lines": 53197,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "AssetRipper/AssetRipper",
+          "stars": 9116,
+          "band": "1000-9999",
+          "production_lines": 79564,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "sbroenne/mcp-server-excel",
+          "stars": 989,
+          "band": "200-999",
+          "production_lines": 74562,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "QuantConnect/Lean",
+          "stars": 22960,
+          "band": "10000+",
+          "production_lines": 301333,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "BornToBeRoot/NETworkManager",
+          "stars": 9034,
+          "band": "1000-9999",
+          "production_lines": 86206,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "GtkSharp/GtkSharp",
+          "stars": 988,
+          "band": "200-999",
+          "production_lines": 38248,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "ntdevlabs/tiny11builder",
+          "stars": 22906,
+          "band": "10000+",
+          "production_lines": 8238,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "JeffreySu/WeiXinMPSDK",
+          "stars": 8928,
+          "band": "1000-9999",
+          "production_lines": 144957,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "2881099/FreeRedis",
+          "stars": 987,
+          "band": "200-999",
+          "production_lines": 14911,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "STranslate/STranslate",
+          "stars": 8870,
+          "band": "1000-9999",
+          "production_lines": 39721,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "Group3r/Group3r",
+          "stars": 987,
+          "band": "200-999",
+          "production_lines": 13835,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "ThreeMammals/Ocelot",
+          "stars": 8725,
+          "band": "1000-9999",
+          "production_lines": 17851,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "kevin-montrose/Sigil",
+          "stars": 987,
+          "band": "200-999",
+          "production_lines": 16235,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "Mimetis/Dotmim.Sync",
+          "stars": 987,
+          "band": "200-999",
+          "production_lines": 41198,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "gitextensions/gitextensions",
+          "stars": 8652,
+          "band": "1000-9999",
+          "production_lines": 117208,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "ical-org/ical.net",
+          "stars": 986,
+          "band": "200-999",
+          "production_lines": 13261,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "BluePointLilac/ContextMenuManager",
+          "stars": 20556,
+          "band": "10000+",
+          "production_lines": 14286,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "ZyperWave/ZyperWinOptimize",
+          "stars": 8584,
+          "band": "1000-9999",
+          "production_lines": 4584,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "BlogEngine/BlogEngine.NET",
+          "stars": 985,
+          "band": "200-999",
+          "production_lines": 40133,
+          "shape": [
+            "multi",
+            "library"
+          ]
+        },
+        {
+          "name": "lively-community/lively",
+          "stars": 20405,
+          "band": "10000+",
+          "production_lines": 31935,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "reactiveui/ReactiveUI",
+          "stars": 8560,
+          "band": "1000-9999",
+          "production_lines": 36473,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "wudixiaop/ShaderlabVS",
+          "stars": 985,
+          "band": "200-999",
+          "production_lines": 2441,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "V1ck3s/octo-fiesta",
+          "stars": 984,
+          "band": "200-999",
+          "production_lines": 16669,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "TGSAN/CMWTAT_Digital_Edition",
+          "stars": 19819,
+          "band": "10000+",
+          "production_lines": 6394,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "maximmax42/Discord-CustomRP",
+          "stars": 983,
+          "band": "200-999",
+          "production_lines": 3061,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "ppy/osu",
+          "stars": 19663,
+          "band": "10000+",
+          "production_lines": 305613,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "beeradmoore/dlss-swapper",
+          "stars": 8264,
+          "band": "1000-9999",
+          "production_lines": 20761,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "babalae/better-genshin-impact",
+          "stars": 18660,
+          "band": "10000+",
+          "production_lines": 217186,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "EllanJiang/StarForce",
+          "stars": 981,
+          "band": "200-999",
+          "production_lines": 7974,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "hellzerg/optimizer",
+          "stars": 18570,
+          "band": "10000+",
+          "production_lines": 26069,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "romanvht/ByeDPIManager",
+          "stars": 979,
+          "band": "200-999",
+          "production_lines": 2860,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "TheAlgorithms/C-Sharp",
+          "stars": 8224,
+          "band": "1000-9999",
+          "production_lines": 16261,
+          "shape": [
+            "multi",
+            "library"
+          ]
+        },
+        {
+          "name": "TheAxelander/OpenBudgeteer",
+          "stars": 979,
+          "band": "200-999",
+          "production_lines": 16489,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "PixiEditor/PixiEditor",
+          "stars": 8192,
+          "band": "1000-9999",
+          "production_lines": 141570,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "uholeschak/ediabaslib",
+          "stars": 979,
+          "band": "200-999",
+          "production_lines": 426712,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "DapperLib/Dapper",
+          "stars": 18418,
+          "band": "10000+",
+          "production_lines": 10612,
+          "shape": [
+            "multi",
+            "app"
+          ]
+        },
+        {
+          "name": "SixLabors/ImageSharp",
+          "stars": 8059,
+          "band": "1000-9999",
+          "production_lines": 397332,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "CoplayDev/unity-mcp",
+          "stars": 16564,
+          "band": "10000+",
+          "production_lines": 86354,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "SebLague/Clouds",
+          "stars": 976,
+          "band": "200-999",
+          "production_lines": 6051,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "Orbmu2k/nvidiaProfileInspector",
+          "stars": 7788,
+          "band": "1000-9999",
+          "production_lines": 17234,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "nilaoda/N_m3u8DL-CLI",
+          "stars": 16177,
+          "band": "10000+",
+          "production_lines": 5889,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "valheimPlus/ValheimPlus",
+          "stars": 972,
+          "band": "200-999",
+          "production_lines": 8221,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "CCob/BeaconEye",
+          "stars": 964,
+          "band": "200-999",
+          "production_lines": 2813,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "misprit7/WireHead",
+          "stars": 964,
+          "band": "200-999",
+          "production_lines": 4477,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "mob-sakai/ParticleEffectForUGUI",
+          "stars": 6067,
+          "band": "1000-9999",
+          "production_lines": 4968,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "frgnca/AudioDeviceCmdlets",
+          "stars": 931,
+          "band": "200-999",
+          "production_lines": 2941,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "slipster216/VertexPaint",
+          "stars": 928,
+          "band": "200-999",
+          "production_lines": 5128,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "VedalAI/neuro-sdk",
+          "stars": 925,
+          "band": "200-999",
+          "production_lines": 2824,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "dbrizov/NaughtyAttributes",
+          "stars": 5238,
+          "band": "1000-9999",
+          "production_lines": 4091,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "OndrejNepozitek/Edgar-Unity",
+          "stars": 920,
+          "band": "200-999",
+          "production_lines": 9007,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "Unity-Technologies/ProjectTinySamples",
+          "stars": 918,
+          "band": "200-999",
+          "production_lines": 7677,
+          "shape": [
+            "single",
+            "library"
+          ]
+        }
+      ],
+      "skipped": [
+        {
+          "name": "egametang/ET",
+          "stars": 9976,
+          "band": "1000-9999",
+          "reason": "repo size 688609KB > 600MB pre-screen"
+        },
+        {
+          "name": "mxgmn/TextureSynthesis",
+          "stars": 998,
+          "band": "200-999",
+          "reason": "excluded term examples"
+        },
+        {
+          "name": "riperiperi/FreeSO",
+          "stars": 998,
+          "band": "200-999",
+          "reason": "repo size 674381KB > 600MB pre-screen"
+        },
+        {
+          "name": "Unity-Technologies/com.unity.perception",
+          "stars": 998,
+          "band": "200-999",
+          "reason": "excluded term learning"
+        },
+        {
+          "name": "AgOpenGPS-Official/AgOpenGPS",
+          "stars": 997,
+          "band": "200-999",
+          "reason": "Generated+Vendored 68924 > Production 53752"
+        },
+        {
+          "name": "mob-sakai/UnmaskForUGUI",
+          "stars": 997,
+          "band": "200-999",
+          "reason": "Production lines 345 < 2000"
+        },
+        {
+          "name": "KnifeLemon/Filee",
+          "stars": 35104,
+          "band": "10000+",
+          "reason": "excluded term book"
+        },
+        {
+          "name": "ViewFaceCore/ViewFaceCore",
+          "stars": 997,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "lukakldiashvili/Unified-Universal-Blur",
+          "stars": 995,
+          "band": "200-999",
+          "reason": "Production lines 559 < 2000"
+        },
+        {
+          "name": "PimDeWitte/UnityMainThreadDispatcher",
+          "stars": 995,
+          "band": "200-999",
+          "reason": "Production lines 68 < 2000"
+        },
+        {
+          "name": "CodeMazeBlog/CodeMazeGuides",
+          "stars": 992,
+          "band": "200-999",
+          "reason": "excluded term tutorial"
+        },
+        {
+          "name": "dotnet/machinelearning",
+          "stars": 9359,
+          "band": "1000-9999",
+          "reason": "excluded term learning"
+        },
+        {
+          "name": "Devolutions/UniGetUI",
+          "stars": 27612,
+          "band": "10000+",
+          "reason": "repo size 952561KB > 600MB pre-screen"
+        },
+        {
+          "name": "XINCGer/Unity3DTraining",
+          "stars": 9235,
+          "band": "1000-9999",
+          "reason": "repo size 753878KB > 600MB pre-screen"
+        },
+        {
+          "name": "mxgmn/WaveFunctionCollapse",
+          "stars": 25605,
+          "band": "10000+",
+          "reason": "excluded term learning"
+        },
+        {
+          "name": "dotnet/maui",
+          "stars": 23321,
+          "band": "10000+",
+          "reason": "repo size 2427403KB > 600MB pre-screen"
+        },
+        {
+          "name": "atifaziz/NCrontab",
+          "stars": 989,
+          "band": "200-999",
+          "reason": "Production lines 948 < 2000"
+        },
+        {
+          "name": "jynew/jynew",
+          "stars": 9013,
+          "band": "1000-9999",
+          "reason": "repo size 5331482KB > 600MB pre-screen"
+        },
+        {
+          "name": "thangchung/awesome-dotnet-core",
+          "stars": 21480,
+          "band": "10000+",
+          "reason": "topic awesome"
+        },
+        {
+          "name": "keijiro/FFmpegOut",
+          "stars": 988,
+          "band": "200-999",
+          "reason": "Production lines 752 < 2000"
+        },
+        {
+          "name": "peass-ng/PEASS-ng",
+          "stars": 20950,
+          "band": "10000+",
+          "reason": "excluded term awesome"
+        },
+        {
+          "name": "dotnet/roslyn",
+          "stars": 20811,
+          "band": "10000+",
+          "reason": "repo size 2726889KB > 600MB pre-screen"
+        },
+        {
+          "name": "mxgmn/MarkovJunior",
+          "stars": 8655,
+          "band": "1000-9999",
+          "reason": "excluded term examples"
+        },
+        {
+          "name": "jasontaylordev/CleanArchitecture",
+          "stars": 20755,
+          "band": "10000+",
+          "reason": "topic template"
+        },
+        {
+          "name": "bitwarden/server",
+          "stars": 20816,
+          "band": "10000+",
+          "reason": "Generated+Vendored 1153107 > Production 222060"
+        },
+        {
+          "name": "Unity-Technologies/ml-agents",
+          "stars": 19949,
+          "band": "10000+",
+          "reason": "excluded term learning"
+        },
+        {
+          "name": "davidfowl/AspNetCoreDiagnosticScenarios",
+          "stars": 8509,
+          "band": "1000-9999",
+          "reason": "excluded term examples"
+        },
+        {
+          "name": "thebookisclosed/ViVe",
+          "stars": 8299,
+          "band": "1000-9999",
+          "reason": "excluded term book"
+        },
+        {
+          "name": "RefactoringGuru/design-patterns-csharp",
+          "stars": 982,
+          "band": "200-999",
+          "reason": "excluded term examples"
+        },
+        {
+          "name": "OrchardCMS/OrchardCore",
+          "stars": 8237,
+          "band": "1000-9999",
+          "reason": "timeout"
+        },
+        {
+          "name": "Unity-Technologies/EntityComponentSystemSamples",
+          "stars": 8232,
+          "band": "1000-9999",
+          "reason": "excluded term tutorial"
+        },
+        {
+          "name": "ardalis/CleanArchitecture",
+          "stars": 18566,
+          "band": "10000+",
+          "reason": "template repository"
+        },
+        {
+          "name": "dotnet/runtime",
+          "stars": 18490,
+          "band": "10000+",
+          "reason": "repo size 1277492KB > 600MB pre-screen"
+        },
+        {
+          "name": "builtbybel/FluentCleaner",
+          "stars": 8141,
+          "band": "1000-9999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "jm33-m0/kms-activate",
+          "stars": 978,
+          "band": "200-999",
+          "reason": "Production lines 676 < 2000"
+        },
+        {
+          "name": "Sonarr/Sonarr",
+          "stars": 18003,
+          "band": "10000+",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "serilog/serilog",
+          "stars": 8061,
+          "band": "1000-9999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "microsoft/vstest",
+          "stars": 978,
+          "band": "200-999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "netchx/netch",
+          "stars": 17983,
+          "band": "10000+",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "todbot/blink1",
+          "stars": 978,
+          "band": "200-999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "OpenRA/OpenRA",
+          "stars": 17960,
+          "band": "10000+",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "dvf/blockchain",
+          "stars": 8046,
+          "band": "1000-9999",
+          "reason": "Production lines 318 < 2000"
+        },
+        {
+          "name": "hardcodet/wpf-notifyicon",
+          "stars": 977,
+          "band": "200-999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "Tyrrrz/YoutubeDownloader",
+          "stars": 16888,
+          "band": "10000+",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "stride3d/stride",
+          "stars": 7993,
+          "band": "1000-9999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "security-code-scan/security-code-scan",
+          "stars": 977,
+          "band": "200-999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "btcpayserver/btcpayserver",
+          "stars": 7961,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "erfg12/memory.dll",
+          "stars": 976,
+          "band": "200-999",
+          "reason": "Production lines 1668 < 2000"
+        },
+        {
+          "name": "Jackett/Jackett",
+          "stars": 16499,
+          "band": "10000+",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "seerge/g-helper",
+          "stars": 16387,
+          "band": "10000+",
+          "reason": "excluded term book"
+        },
+        {
+          "name": "elsa-workflows/elsa-core",
+          "stars": 7952,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "NickvisionApps/Parabolic",
+          "stars": 7934,
+          "band": "1000-9999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "sunsvip/GF_X",
+          "stars": 976,
+          "band": "200-999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "MaterialDesignInXAML/MaterialDesignInXamlToolkit",
+          "stars": 16309,
+          "band": "10000+",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "MassTransit/MassTransit",
+          "stars": 7809,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "keijiro/KinoFog",
+          "stars": 975,
+          "band": "200-999",
+          "reason": "Production lines 469 < 2000"
+        },
+        {
+          "name": "Flow-Launcher/Flow.Launcher",
+          "stars": 16224,
+          "band": "10000+",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "thangchung/clean-code-dotnet",
+          "stars": 7762,
+          "band": "1000-9999",
+          "reason": "topic awesome"
+        },
+        {
+          "name": "kou-yeung/WebGLInput",
+          "stars": 974,
+          "band": "200-999",
+          "reason": "Production lines 1231 < 2000"
+        },
+        {
+          "name": "dotnet/wpf",
+          "stars": 7778,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "microsoft/microsoft-ui-reactor",
+          "stars": 974,
+          "band": "200-999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "Tichau/FileConverter",
+          "stars": 15883,
+          "band": "10000+",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "ikpil/DotRecast",
+          "stars": 972,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "memstechtips/Winhance",
+          "stars": 15568,
+          "band": "10000+",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "mob-sakai/UIEffect",
+          "stars": 7750,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "VahidN/EFCoreSecondLevelCacheInterceptor",
+          "stars": 972,
+          "band": "200-999",
+          "reason": "shape multi/library would make minimums infeasible"
+        },
+        {
+          "name": "SubtitleEdit/subtitleedit",
+          "stars": 15270,
+          "band": "10000+",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "Prowlarr/Prowlarr",
+          "stars": 7746,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "duplicati/duplicati",
+          "stars": 15256,
+          "band": "10000+",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "sschmid/Entitas",
+          "stars": 7685,
+          "band": "1000-9999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "JiepengTan/LockstepEngine",
+          "stars": 971,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "srwi/EverythingToolbar",
+          "stars": 15223,
+          "band": "10000+",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "ElectronNET/Electron.NET",
+          "stars": 7598,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "uknowsec/SharpSQLTools",
+          "stars": 971,
+          "band": "200-999",
+          "reason": "Production lines 807 < 2000"
+        },
+        {
+          "name": "d2phap/ImageGlass",
+          "stars": 15214,
+          "band": "10000+",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "xM4ddy/OFGB",
+          "stars": 7519,
+          "band": "1000-9999",
+          "reason": "Production lines 157 < 2000"
+        },
+        {
+          "name": "efcore/EFCore.NamingConventions",
+          "stars": 968,
+          "band": "200-999",
+          "reason": "Production lines 987 < 2000"
+        },
+        {
+          "name": "Radarr/Radarr",
+          "stars": 14974,
+          "band": "10000+",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "RicoSuter/NSwag",
+          "stars": 7370,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "LorisYounger/VPet",
+          "stars": 7364,
+          "band": "1000-9999",
+          "reason": "repo size 1627236KB > 600MB pre-screen"
+        },
+        {
+          "name": "modern-forms/Modern.Forms",
+          "stars": 968,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "dotnet/efcore",
+          "stars": 14827,
+          "band": "10000+",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "builtbybel/Flyoobe",
+          "stars": 7364,
+          "band": "1000-9999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "dbrizov/Unity-WaterBuoyancy",
+          "stars": 967,
+          "band": "200-999",
+          "reason": "Production lines 1154 < 2000"
+        },
+        {
+          "name": "JosefNemec/Playnite",
+          "stars": 14710,
+          "band": "10000+",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "head-first-csharp/fourth-edition",
+          "stars": 967,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "MonoGame/MonoGame",
+          "stars": 14709,
+          "band": "10000+",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "HandyOrg/HandyControl",
+          "stars": 7240,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "abpframework/abp",
+          "stars": 14474,
+          "band": "10000+",
+          "reason": "excluded term template"
+        },
+        {
+          "name": "streetwriters/notesnook-sync-server",
+          "stars": 967,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "winsw/winsw",
+          "stars": 14489,
+          "band": "10000+",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "dotnet/reactive",
+          "stars": 7192,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "Pathoschild/StardewMods",
+          "stars": 966,
+          "band": "200-999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "dotnetcore/CAP",
+          "stars": 7136,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "focus-creative-games/hybridclr_trial",
+          "stars": 965,
+          "band": "200-999",
+          "reason": "Production lines 421 < 2000"
+        },
+        {
+          "name": "App-vNext/Polly",
+          "stars": 14262,
+          "band": "10000+",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "quartznet/quartznet",
+          "stars": 7117,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "QuestPDF/QuestPDF",
+          "stars": 14232,
+          "band": "10000+",
+          "reason": "repo size 1042038KB > 600MB pre-screen"
+        },
+        {
+          "name": "praeclarum/Netjs",
+          "stars": 965,
+          "band": "200-999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "Diorser/LiteMonitor",
+          "stars": 7107,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "kgrzybek/modular-monolith-with-ddd",
+          "stars": 14174,
+          "band": "10000+",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "louthy/language-ext",
+          "stars": 7087,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "eladshamir/Whisker",
+          "stars": 964,
+          "band": "200-999",
+          "reason": "Production lines 1492 < 2000"
+        },
+        {
+          "name": "itsfatduck/optimizerDuck",
+          "stars": 14149,
+          "band": "10000+",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "randyrants/sharpkeys",
+          "stars": 6996,
+          "band": "1000-9999",
+          "reason": "Production lines 1593 < 2000"
+        },
+        {
+          "name": "dotnet/AspNetCore.Docs",
+          "stars": 13158,
+          "band": "10000+",
+          "reason": "repo size 873546KB > 600MB pre-screen"
+        },
+        {
+          "name": "GhostPack/KeeThief",
+          "stars": 964,
+          "band": "200-999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "MiniMax-AI/skills",
+          "stars": 13997,
+          "band": "10000+",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "EllanJiang/GameFramework",
+          "stars": 6947,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "JustArchiNET/ArchiSteamFarm",
+          "stars": 13880,
+          "band": "10000+",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "jstedfast/MailKit",
+          "stars": 6884,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "n00mkrad/text2image-gui",
+          "stars": 964,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "PrismLibrary/Prism",
+          "stars": 6883,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "fullstackhero/dotnet-starter-kit",
+          "stars": 6877,
+          "band": "1000-9999",
+          "reason": "template repository"
+        },
+        {
+          "name": "luolangaga/tubatools",
+          "stars": 6875,
+          "band": "1000-9999",
+          "reason": "repo size 880370KB > 600MB pre-screen"
+        },
+        {
+          "name": "dotnet/dotnet-api-docs",
+          "stars": 962,
+          "band": "200-999",
+          "reason": "repo size 1329653KB > 600MB pre-screen"
+        },
+        {
+          "name": "cube0x0/KrbRelay",
+          "stars": 963,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "Unity-Technologies/UnityCsReference",
+          "stars": 13096,
+          "band": "10000+",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "gaseous-project/gaseous-server",
+          "stars": 963,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "OdysseusYuan/LKY_OfficeTools",
+          "stars": 13089,
+          "band": "10000+",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "daem0nc0re/TangledWinExec",
+          "stars": 962,
+          "band": "200-999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "wmjordan/PDFPatcher",
+          "stars": 12797,
+          "band": "10000+",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "Cysharp/MessagePack-CSharp",
+          "stars": 6850,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "dotnet/csharplang",
+          "stars": 12748,
+          "band": "10000+",
+          "reason": "Production lines 556 < 2000"
+        },
+        {
+          "name": "ScottPlot/ScottPlot",
+          "stars": 6820,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "halak/unity-editor-icons",
+          "stars": 962,
+          "band": "200-999",
+          "reason": "Production lines 136 < 2000"
+        },
+        {
+          "name": "Tyrrrz/DiscordChatExporter",
+          "stars": 12543,
+          "band": "10000+",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "mgth/LittleBigMouse",
+          "stars": 6794,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "Wouterdek/NodeNetwork",
+          "stars": 962,
+          "band": "200-999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "lostindark/DriverStoreExplorer",
+          "stars": 12317,
+          "band": "10000+",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "EduardoPires/EquinoxProject",
+          "stars": 6783,
+          "band": "1000-9999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "StateSmith/StateSmith",
+          "stars": 961,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "StefanTheCode/dotnet_interview_questions",
+          "stars": 961,
+          "band": "200-999",
+          "reason": "excluded term interview"
+        },
+        {
+          "name": "aspnetboilerplate/aspnetboilerplate",
+          "stars": 12001,
+          "band": "10000+",
+          "reason": "excluded term boilerplate"
+        },
+        {
+          "name": "Kareadita/Kavita",
+          "stars": 12269,
+          "band": "10000+",
+          "reason": "timeout"
+        },
+        {
+          "name": "sharpemu/sharpemu",
+          "stars": 6761,
+          "band": "1000-9999",
+          "reason": "timeout"
+        },
+        {
+          "name": "microsoft/garnet",
+          "stars": 12116,
+          "band": "10000+",
+          "reason": "timeout"
+        },
+        {
+          "name": "pardeike/Harmony",
+          "stars": 6759,
+          "band": "1000-9999",
+          "reason": "timeout"
+        },
+        {
+          "name": "trueai-org/module-shop",
+          "stars": 960,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "andrewmd5/Borderless-Gaming",
+          "stars": 6730,
+          "band": "1000-9999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "adamralph/bullseye",
+          "stars": 959,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "lucasg/Dependencies",
+          "stars": 11996,
+          "band": "10000+",
+          "reason": "Generated+Vendored 6520 > Production 5587"
+        },
+        {
+          "name": "asus4/tf-lite-unity-sample",
+          "stars": 959,
+          "band": "200-999",
+          "reason": "excluded term learning"
+        },
+        {
+          "name": "sourcegit-org/sourcegit",
+          "stars": 6691,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "LuckyPennySoftware/MediatR",
+          "stars": 11844,
+          "band": "10000+",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "microsoft/FASTER",
+          "stars": 6640,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "Norbyte/lslib",
+          "stars": 959,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "spectreconsole/spectre.console",
+          "stars": 11737,
+          "band": "10000+",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "Uahh/ToastFish",
+          "stars": 6616,
+          "band": "1000-9999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "dotnet-bluetooth-le/dotnet-bluetooth-le",
+          "stars": 958,
+          "band": "200-999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "JiaFeiMiao-K-Cat/DiscImageStudio",
+          "stars": 11723,
+          "band": "10000+",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "Facepunch/sbox-public",
+          "stars": 6615,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "T0biasCZe/AdbFileManager",
+          "stars": 957,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "File-New-Project/EarTrumpet",
+          "stars": 11646,
+          "band": "10000+",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "rmcrackan/Libation",
+          "stars": 6601,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "CopyPlusPlus/CopyPlusPlus",
+          "stars": 956,
+          "band": "200-999",
+          "reason": "Production lines 1065 < 2000"
+        },
+        {
+          "name": "chocolatey/choco",
+          "stars": 11581,
+          "band": "10000+",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "NLog/NLog",
+          "stars": 6546,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "DomCR/ACadSharp",
+          "stars": 956,
+          "band": "200-999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "dotnet/skills",
+          "stars": 6533,
+          "band": "1000-9999",
+          "reason": "repo size 648681KB > 600MB pre-screen"
+        },
+        {
+          "name": "dotnet/BenchmarkDotNet",
+          "stars": 11540,
+          "band": "10000+",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "getcellm/cellm",
+          "stars": 956,
+          "band": "200-999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "mono/mono",
+          "stars": 11477,
+          "band": "10000+",
+          "reason": "timeout"
+        },
+        {
+          "name": "microsoft/aspire",
+          "stars": 6482,
+          "band": "1000-9999",
+          "reason": "timeout"
+        },
+        {
+          "name": "litedb-org/LiteDB.Studio",
+          "stars": 956,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "Cysharp/UniTask",
+          "stars": 11340,
+          "band": "10000+",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "PhilippC/keepass2android",
+          "stars": 6464,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "SnapHutaoRemasteringProject/Snap.Hutao.Remastered",
+          "stars": 956,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "tui-cs/Terminal.Gui",
+          "stars": 11338,
+          "band": "10000+",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "openhardwaremonitor/openhardwaremonitor",
+          "stars": 6454,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "dotnet/LLVMSharp",
+          "stars": 954,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "JamesNK/Newtonsoft.Json",
+          "stars": 11326,
+          "band": "10000+",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "actions/runner",
+          "stars": 6446,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "dathlin/OpcUaHelper",
+          "stars": 953,
+          "band": "200-999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "mRemoteNG/mRemoteNG",
+          "stars": 11262,
+          "band": "10000+",
+          "reason": "Generated+Vendored 119691 > Production 72606"
+        },
+        {
+          "name": "MirrorNetworking/Mirror",
+          "stars": 6429,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "Listenarrs/Listenarr",
+          "stars": 953,
+          "band": "200-999",
+          "reason": "excluded term book"
+        },
+        {
+          "name": "StockSharp/StockSharp",
+          "stars": 11222,
+          "band": "10000+",
+          "reason": "repo size 2058486KB > 600MB pre-screen"
+        },
+        {
+          "name": "YSGStudyHards/DotNetGuide",
+          "stars": 11181,
+          "band": "10000+",
+          "reason": "topic awesome-list"
+        },
+        {
+          "name": "coding-horror/basic-computer-games",
+          "stars": 11090,
+          "band": "10000+",
+          "reason": "excluded term book"
+        },
+        {
+          "name": "devlooped/moq",
+          "stars": 6407,
+          "band": "1000-9999",
+          "reason": "shape multi/library would make minimums infeasible"
+        },
+        {
+          "name": "microsoft/artifacts-credprovider",
+          "stars": 953,
+          "band": "200-999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "Sylinko/Everywhere",
+          "stars": 6399,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "sandrohanea/whisper.net",
+          "stars": 953,
+          "band": "200-999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "dorssel/usbipd-win",
+          "stars": 6370,
+          "band": "1000-9999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "CristianQiu/Unity-URP-Volumetric-Light",
+          "stars": 952,
+          "band": "200-999",
+          "reason": "Production lines 592 < 2000"
+        },
+        {
+          "name": "dotnet/eShop",
+          "stars": 11062,
+          "band": "10000+",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "dotnet-state-machine/stateless",
+          "stars": 6299,
+          "band": "1000-9999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "Unity-Technologies/ProjectAuditor",
+          "stars": 952,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "dotnet/orleans",
+          "stars": 10937,
+          "band": "10000+",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "naudio/NAudio",
+          "stars": 6272,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "paulbartrum/jurassic",
+          "stars": 951,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "MathewSachin/Captura",
+          "stars": 10909,
+          "band": "10000+",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "nissl-lab/npoi",
+          "stars": 6210,
+          "band": "1000-9999",
+          "reason": "timeout"
+        },
+        {
+          "name": "SebLague/Boids",
+          "stars": 951,
+          "band": "200-999",
+          "reason": "Production lines 223 < 2000"
+        },
+        {
+          "name": "MudBlazor/MudBlazor",
+          "stars": 10678,
+          "band": "10000+",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "seredis/StackExchange.Redis",
+          "stars": 6206,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "SolrNet/SolrNet",
+          "stars": 951,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "Tianyu199509/DeskBox",
+          "stars": 10662,
+          "band": "10000+",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "ldqk/Masuit.Tools",
+          "stars": 6197,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "JDArmy/SharpXDecrypt",
+          "stars": 950,
+          "band": "200-999",
+          "reason": "Production lines 374 < 2000"
+        },
+        {
+          "name": "studyzy/imewlconverter",
+          "stars": 10630,
+          "band": "10000+",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "1Remote/1Remote",
+          "stars": 6191,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "p0dalirius/LDAPmonitor",
+          "stars": 950,
+          "band": "200-999",
+          "reason": "Production lines 387 < 2000"
+        },
+        {
+          "name": "aalhour/C-Sharp-Algorithms",
+          "stars": 6163,
+          "band": "1000-9999",
+          "reason": "excluded term book"
+        },
+        {
+          "name": "TechnitiumSoftware/DnsServer",
+          "stars": 10558,
+          "band": "10000+",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "ant-design-blazor/ant-design-blazor",
+          "stars": 6182,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "TransposonY/GestureSign",
+          "stars": 947,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "dodyg/practical-aspnetcore",
+          "stars": 10415,
+          "band": "10000+",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "mcintyre321/ValueOf",
+          "stars": 946,
+          "band": "200-999",
+          "reason": "Production lines 79 < 2000"
+        },
+        {
+          "name": "0x7c13/Notepads",
+          "stars": 10392,
+          "band": "10000+",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "microsoft/VFSForGit",
+          "stars": 6150,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "microsoft/vs-streamjsonrpc",
+          "stars": 946,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "shimat/opencvsharp",
+          "stars": 6137,
+          "band": "1000-9999",
+          "reason": "excluded term learning"
+        },
+        {
+          "name": "nopSolutions/nopCommerce",
+          "stars": 10191,
+          "band": "10000+",
+          "reason": "repo size 1746022KB > 600MB pre-screen"
+        },
+        {
+          "name": "UnityTechnologies/open-project-1",
+          "stars": 6118,
+          "band": "1000-9999",
+          "reason": "repo size 4876097KB > 600MB pre-screen"
+        },
+        {
+          "name": "runcat-dev/RunCat365",
+          "stars": 10385,
+          "band": "10000+",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "VeriorPies/ParrelSync",
+          "stars": 6146,
+          "band": "1000-9999",
+          "reason": "Production lines 1204 < 2000"
+        },
+        {
+          "name": "NebulaModTeam/nebula",
+          "stars": 946,
+          "band": "200-999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "cefsharp/CefSharp",
+          "stars": 10269,
+          "band": "10000+",
+          "reason": "Generated+Vendored 79977 > Production 28708"
+        },
+        {
+          "name": "runceel/ReactiveProperty",
+          "stars": 946,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "favoyang/unity-addressable-importer",
+          "stars": 944,
+          "band": "200-999",
+          "reason": "Production lines 1321 < 2000"
+        },
+        {
+          "name": "LuckyPennySoftware/AutoMapper",
+          "stars": 10168,
+          "band": "10000+",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "gerardog/gsudo",
+          "stars": 6094,
+          "band": "1000-9999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "microsoft/MixedRealityToolkit-Unity",
+          "stars": 6078,
+          "band": "1000-9999",
+          "reason": "repo size 1919944KB > 600MB pre-screen"
+        },
+        {
+          "name": "Azure/azure-sdk-for-net",
+          "stars": 6076,
+          "band": "1000-9999",
+          "reason": "repo size 4778357KB > 600MB pre-screen"
+        },
+        {
+          "name": "dotnet/designs",
+          "stars": 943,
+          "band": "200-999",
+          "reason": "Production lines 262 < 2000"
+        },
+        {
+          "name": "HangfireIO/Hangfire",
+          "stars": 10160,
+          "band": "10000+",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "sta/websocket-sharp",
+          "stars": 6079,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "xoofx/zio",
+          "stars": 943,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "unoplatform/uno",
+          "stars": 10144,
+          "band": "10000+",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "ChainSafe/web3.unity",
+          "stars": 942,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "Humanizr/Humanizer",
+          "stars": 10033,
+          "band": "10000+",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "keijiro/PuppetTest",
+          "stars": 942,
+          "band": "200-999",
+          "reason": "Production lines 324 < 2000"
+        },
+        {
+          "name": "FirelyTeam/firely-net-sdk",
+          "stars": 941,
+          "band": "200-999",
+          "reason": "repo size 1915161KB > 600MB pre-screen"
+        },
+        {
+          "name": "lachydotmcg/capri-desktop",
+          "stars": 942,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "FastEndpoints/FastEndpoints",
+          "stars": 6032,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "MaxwellGengYF/Unity-MPipeline",
+          "stars": 942,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "graphql-dotnet/graphql-dotnet",
+          "stars": 5983,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "ramjke/Translumo",
+          "stars": 5981,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "JustInvoke/Randomation-Vehicle-Physics",
+          "stars": 941,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "builtbybel/Bloatynosy",
+          "stars": 5980,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "FlameskyDexive/Legends-Of-Heroes",
+          "stars": 940,
+          "band": "200-999",
+          "reason": "repo size 1239771KB > 600MB pre-screen"
+        },
+        {
+          "name": "TeamWheelWizard/WheelWizard",
+          "stars": 941,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "danielgerlag/workflow-core",
+          "stars": 5942,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "abbaye/WpfHexEditorIDE",
+          "stars": 940,
+          "band": "200-999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "kurrent-io/KurrentDB",
+          "stars": 5890,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "Lidarr/Lidarr",
+          "stars": 5877,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "madskristensen/WebEssentials2013",
+          "stars": 940,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "dockersamples/example-voting-app",
+          "stars": 5875,
+          "band": "1000-9999",
+          "reason": "Production lines 135 < 2000"
+        },
+        {
+          "name": "Pik-4/HsMod",
+          "stars": 940,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "tModLoader/tModLoader",
+          "stars": 5862,
+          "band": "1000-9999",
+          "reason": "repo size 862540KB > 600MB pre-screen"
+        },
+        {
+          "name": "BayatGames/RedRunner",
+          "stars": 937,
+          "band": "200-999",
+          "reason": "excluded term awesome"
+        },
+        {
+          "name": "apache/logging-log4net",
+          "stars": 938,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "win-acme/win-acme",
+          "stars": 5856,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "Kodrin/URP-PSX",
+          "stars": 938,
+          "band": "200-999",
+          "reason": "Production lines 426 < 2000"
+        },
+        {
+          "name": "DotNetNext/SqlSugar",
+          "stars": 5845,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "nomi-san/parsec-vdd",
+          "stars": 5807,
+          "band": "1000-9999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "bing-framework/Bing.NetCore",
+          "stars": 937,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "hanmin0822/MisakaTranslator",
+          "stars": 5776,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "dotnetcore/FlubuCore",
+          "stars": 937,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "ChilliCream/graphql-platform",
+          "stars": 5773,
+          "band": "1000-9999",
+          "reason": "excluded term awesome"
+        },
+        {
+          "name": "FernRP/FernRPExample",
+          "stars": 936,
+          "band": "200-999",
+          "reason": "repo size 1462453KB > 600MB pre-screen"
+        },
+        {
+          "name": "EslaMx7/ScreenTask",
+          "stars": 936,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "ClosedXML/ClosedXML",
+          "stars": 5767,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "microsoft/WPF-Samples",
+          "stars": 5748,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "microsoft/mcp-gateway",
+          "stars": 936,
+          "band": "200-999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "proxysu/ProxySU",
+          "stars": 5717,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "SebLague/Portals",
+          "stars": 936,
+          "band": "200-999",
+          "reason": "Production lines 541 < 2000"
+        },
+        {
+          "name": "rayenghanmi/RyTuneX",
+          "stars": 5675,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "Unity-Technologies/EditorXR",
+          "stars": 936,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "dotnetzoom/AspNetCore-WebApi-Course",
+          "stars": 935,
+          "band": "200-999",
+          "reason": "excluded term course"
+        },
+        {
+          "name": "mono/SkiaSharp",
+          "stars": 5659,
+          "band": "1000-9999",
+          "reason": "repo size 1062733KB > 600MB pre-screen"
+        },
+        {
+          "name": "VaughnVernon/IDDD_Samples_NET",
+          "stars": 935,
+          "band": "200-999",
+          "reason": "excluded term book"
+        },
+        {
+          "name": "Mzying2001/CefFlashBrowser",
+          "stars": 5669,
+          "band": "1000-9999",
+          "reason": "timeout"
+        },
+        {
+          "name": "nota-daw/nota",
+          "stars": 935,
+          "band": "200-999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "the1812/Malware-Patch",
+          "stars": 5656,
+          "band": "1000-9999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "pact-foundation/pact-net",
+          "stars": 935,
+          "band": "200-999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "liangxiegame/QFramework",
+          "stars": 5644,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "mpvnet-player/mpv.net",
+          "stars": 5625,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "katboi01/UmaViewer",
+          "stars": 933,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "TelegramMessenger/Unigram",
+          "stars": 5606,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "dotnet/msbuild",
+          "stars": 5563,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "meverett/InfluxDBStudio",
+          "stars": 931,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "pythonnet/pythonnet",
+          "stars": 5552,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "meziantou/Meziantou.Framework",
+          "stars": 931,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "AngleSharp/AngleSharp",
+          "stars": 5550,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "SuRGeoNix/Flyleaf",
+          "stars": 931,
+          "band": "200-999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "Live-Charts/LiveCharts2",
+          "stars": 5514,
+          "band": "1000-9999",
+          "reason": "timeout"
+        },
+        {
+          "name": "twcclegg/libphonenumber-csharp",
+          "stars": 931,
+          "band": "200-999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "ServiceStack/ServiceStack",
+          "stars": 5499,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "andydbc/unity-texture-packer",
+          "stars": 930,
+          "band": "200-999",
+          "reason": "Production lines 682 < 2000"
+        },
+        {
+          "name": "domaindrivendev/Swashbuckle.AspNetCore",
+          "stars": 5492,
+          "band": "1000-9999",
+          "reason": "Generated+Vendored 26945 > Production 9100"
+        },
+        {
+          "name": "protobuf-net/protobuf-net.Grpc",
+          "stars": 930,
+          "band": "200-999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "IgorMundstein/WinMemoryCleaner",
+          "stars": 5484,
+          "band": "1000-9999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "boo-lang/boo",
+          "stars": 929,
+          "band": "200-999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "timschneeb/GalaxyBudsClient",
+          "stars": 5425,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "Flangvik/SharpDllProxy",
+          "stars": 929,
+          "band": "200-999",
+          "reason": "excluded term template"
+        },
+        {
+          "name": "xoofx/markdig",
+          "stars": 5365,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "besley/Slickflow",
+          "stars": 928,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "k8gege/Ladon",
+          "stars": 5348,
+          "band": "1000-9999",
+          "reason": "Production lines 15 < 2000"
+        },
+        {
+          "name": "Jeric-X/SyncClipboard",
+          "stars": 5332,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "AtomUI/AtomUI",
+          "stars": 927,
+          "band": "200-999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "Cysharp/ZLinq",
+          "stars": 5328,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "TheOtherRolesAU/TheOtherRoles",
+          "stars": 927,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "Amitpnk/Onion-architecture-ASP.NET-Core",
+          "stars": 926,
+          "band": "200-999",
+          "reason": "template repository"
+        },
+        {
+          "name": "firebase/quickstart-unity",
+          "stars": 925,
+          "band": "200-999",
+          "reason": "excluded term tutorial"
+        },
+        {
+          "name": "greenshot/greenshot",
+          "stars": 5323,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "umbraco/Umbraco-CMS",
+          "stars": 5316,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "davidortinau/WeatherTwentyOne",
+          "stars": 926,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "openiddict/openiddict-core",
+          "stars": 5313,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "kwsch/PKHeX",
+          "stars": 5309,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "lingarr-translate/lingarr",
+          "stars": 925,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "MicaForEveryone/MicaForEveryone",
+          "stars": 5298,
+          "band": "1000-9999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "MultiPoolMiner/MultiPoolMiner",
+          "stars": 925,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "dotnet/Silk.NET",
+          "stars": 5275,
+          "band": "1000-9999",
+          "reason": "repo size 1860244KB > 600MB pre-screen"
+        },
+        {
+          "name": "laochiangx/Common.Utility",
+          "stars": 5285,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "SonarSource/sonar-dotnet",
+          "stars": 925,
+          "band": "200-999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "anjoy8/Blog.Core",
+          "stars": 5280,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "udndc/X.PagedList",
+          "stars": 925,
+          "band": "200-999",
+          "reason": "Production lines 1721 < 2000"
+        },
+        {
+          "name": "PCL-Community/PCL-CE",
+          "stars": 5263,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "SaladLab/Json.Net.Unity3D",
+          "stars": 924,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "atom0s/Steamless",
+          "stars": 5261,
+          "band": "1000-9999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "tixl3d/tixl",
+          "stars": 5242,
+          "band": "1000-9999",
+          "reason": "repo size 996246KB > 600MB pre-screen"
+        },
+        {
+          "name": "benaclejames/VRCFaceTracking",
+          "stars": 923,
+          "band": "200-999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "GhostPack/Rubeus",
+          "stars": 5258,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "j-brooke/FracturedJson",
+          "stars": 922,
+          "band": "200-999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "Sophia-Community/SophiApp",
+          "stars": 5257,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "keijiro/KlakNDI",
+          "stars": 922,
+          "band": "200-999",
+          "reason": "Production lines 1106 < 2000"
+        },
+        {
+          "name": "shanselman/PeekDesktop",
+          "stars": 922,
+          "band": "200-999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "pnp/powershell",
+          "stars": 921,
+          "band": "200-999",
+          "reason": "large bucket full"
+        },
+        {
+          "name": "microsoftgraph/msgraph-sdk-powershell",
+          "stars": 920,
+          "band": "200-999",
+          "reason": "repo size 1116017KB > 600MB pre-screen"
+        },
+        {
+          "name": "JoshClose/CsvHelper",
+          "stars": 5225,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "imchillin/Anamnesis",
+          "stars": 920,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "MapsterMapper/Mapster",
+          "stars": 5196,
+          "band": "1000-9999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "SpaceTimee/Sheas-Cealer",
+          "stars": 5196,
+          "band": "1000-9999",
+          "reason": "Production lines 1626 < 2000"
+        },
+        {
+          "name": "Shane32/QRCoder",
+          "stars": 5185,
+          "band": "1000-9999",
+          "reason": "shape multi/app would make minimums infeasible"
+        },
+        {
+          "name": "madskristensen/MiniBlog",
+          "stars": 919,
+          "band": "200-999",
+          "reason": "Production lines 1208 < 2000"
+        },
+        {
+          "name": "Unity-Technologies/FPSSample",
+          "stars": 5138,
+          "band": "1000-9999",
+          "reason": "large bucket full"
+        }
+      ]
+    },
+    {
       "panel": "react",
       "language": "typescript-javascript",
       "target": {

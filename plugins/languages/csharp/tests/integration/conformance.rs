@@ -9,7 +9,7 @@ fn lower_cs(path: &str, source: &str) -> codeint_model::FileModel {
 }
 
 #[test]
-fn csharp_plugin_declares_contract_capabilities_and_empty_reference_ranges() {
+fn csharp_plugin_declares_contract_capabilities_and_calibrated_reference_ranges() {
     assert_eq!(CSharp.extensions(), vec!["cs"]);
     assert!(CSharp.known_dialects().is_empty());
     assert!(CSharp.has_imports());
@@ -23,7 +23,33 @@ fn csharp_plugin_declares_contract_capabilities_and_empty_reference_ranges() {
     assert!(!flagged_line_rules().collect::<Vec<_>>().is_empty());
 
     let ranges = CSharp.reference_ranges().expect("reference ranges valid");
-    assert_eq!(ranges.iter().count(), 0);
+    let entries: Vec<(&str, u32, f64, f64)> = ranges
+        .iter()
+        .map(|range| {
+            (
+                range.metric.as_str(),
+                range.metric_version,
+                range.low,
+                range.high,
+            )
+        })
+        .collect();
+    assert_eq!(
+        entries,
+        vec![
+            ("cognitive_complexity", 2, 0.116, 0.578),
+            ("duplication", 3, 0.033, 0.276),
+            ("erosion", 2, 0.118, 0.704),
+            ("import_cycles", 3, 0.000, 0.302),
+            ("verbosity", 4, 0.001, 0.010),
+        ]
+    );
+    for range in ranges.iter() {
+        assert_eq!(
+            range.source,
+            "codeint stratified panel of 100 C# repositories, ADR 0048, eval/panels.json, 2026-12-10, commit 667a53b6b3d9"
+        );
+    }
 
     let unsupported = CSharp.lower(
         &RepoPath::new("README.md").expect("valid path"),

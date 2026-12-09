@@ -333,3 +333,51 @@ fn csharp_check_reports_all_six_verbosity_rules_source_sets_tooling_and_using_cl
         "using and global using directives must not create clone groups: {prod}"
     );
 }
+
+#[test]
+fn csharp_check_displays_calibrated_reference_ranges_in_json_toon_markdown_and_text() {
+    let repo = init_git_repo(&[
+        (
+            "src/Billing/Billing.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><RootNamespace>Billing</RootNamespace></PropertyGroup></Project>\n",
+        ),
+        ("src/Billing/PricingEngine.cs", ERODED_CSHARP),
+    ]);
+
+    let json = run_codeint_json(repo.path(), &["check"], 0);
+    let prod = &json["source_sets"]["production"];
+    for (metric, low, high) in [
+        ("erosion", 0.118, 0.704),
+        ("cognitive_complexity", 0.116, 0.578),
+        ("verbosity", 0.001, 0.010),
+        ("duplication", 0.033, 0.276),
+        ("import_cycles", 0.000, 0.302),
+    ] {
+        let range = &prod[metric]["reference_range"];
+        assert_eq!(range["low"].as_f64(), Some(low), "{metric}: {range}");
+        assert_eq!(range["high"].as_f64(), Some(high), "{metric}: {range}");
+        let source = range["source"].as_str().expect("reference range source");
+        assert!(
+            source.contains("100 C# repositories") && source.contains("ADR 0048"),
+            "{metric}: {source}"
+        );
+    }
+
+    for (format, expected_snippets) in [
+        ("toon", &["low: 0.118", "high: 0.704", "ADR 0048"][..]),
+        (
+            "markdown",
+            &["0.118 to 0.704", "0 to 0.302", "ADR 0048"][..],
+        ),
+        ("text", &["0.118-0.704", "0.116-0.578", "0-0.302"][..]),
+    ] {
+        let (stdout, _) =
+            crate::common::run_codeint_text(repo.path(), &["check", "--format", format], 0);
+        for snippet in expected_snippets {
+            assert!(
+                stdout.contains(snippet),
+                "format `{format}` missing `{snippet}`:\n{stdout}"
+            );
+        }
+    }
+}

@@ -521,6 +521,7 @@ fn summarize_panels(repositories: &[RepositoryResult]) -> Vec<PanelSummary> {
                 small: in_bucket(SizeBucket::Small),
                 medium: in_bucket(SizeBucket::Medium),
                 large: in_bucket(SizeBucket::Large),
+                calibration: None,
                 metrics,
             }
         })

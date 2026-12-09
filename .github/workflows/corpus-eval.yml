@@ -74,6 +74,7 @@ jobs:
           - dart
           - sql
           - shell
+          - csharp
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -106,6 +107,10 @@ jobs:
         uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b
         with:
           sdk: "3.11"
+      - if: matrix.language == 'csharp'
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: "8.0.x"
       - name: Evaluate the pinned repositories
         env:
           LANGUAGE: ${{ matrix.language }}

@@ -212,13 +212,13 @@ impl LanguagePlugin for Plain {
 - `hazard_lines` lists each Hazard line as `HazardLine { line, rule }`, with `line` counted from 1 and `rule` a stable rule name listed by `hazard_rules`.
   A `HazardLine` never holds source text.
   A line that matches two rules appears once per rule.
-  Return an empty list when `has_hazard_rules` returns `false`; six of the eight built-in Language plugins always return an empty list (`sql` and `shell` declare Hazard line rules).
+  Return an empty list when `has_hazard_rules` returns `false`; seven of the nine built-in Language plugins always return an empty list (`sql` and `shell` declare Hazard line rules).
 - `runtime_imports` lists the specifier and import kind of each runtime import.
   Leave out type-only imports.
   Use `ImportKind::Unknown` for languages without import and require forms.
   The Language plugin can normalize specifiers and group imported names from the same module.
 - `program_start` is `false` unless the source text marks the file as a program start, such as a Go `package main` file.
-  Seven of the eight built-in Language plugins always set `program_start` to `false` (`go` sets it for `package main` files).
+  Seven of the nine built-in Language plugins always set `program_start` to `false` (`go` sets it for `package main` files and `csharp` sets it for top-level programs and `static Main` methods).
 - `is_tooling_file` is `false` unless the Language plugin classifies the file as a language-specific Tooling file, such as a config or build script.
   The core combines `file.model.is_tooling_file` with universal repository tooling folders (`.github/`, `scripts/`, `docs/`, `examples/`, `tools/`, and `benches/` at the repository root or a package root) via `UniversalToolingPaths` and `CodeModel::is_tooling_file`.
 - `manifest_paths` receives every file path of the repository snapshot and returns the paths of the files that finding workspace packages and resolving imports need to read, such as each `package.json` and `tsconfig.json` file.

@@ -280,6 +280,41 @@
       "bucket": "large",
       "url": "https://github.com/acmesh-official/acme.sh",
       "commit": "5567d7fe7298fd37aca53194885ba444c6678669"
+    },
+    {
+      "name": "FluentValidation/FluentValidation",
+      "language": "csharp",
+      "bucket": "small",
+      "url": "https://github.com/FluentValidation/FluentValidation",
+      "commit": "5903fa65863ec66dabf10646b9c09b33130a03e8"
+    },
+    {
+      "name": "restsharp/RestSharp",
+      "language": "csharp",
+      "bucket": "small",
+      "url": "https://github.com/restsharp/RestSharp",
+      "commit": "6da3160c6a201af4ae4189ef865ca063cb66aa68"
+    },
+    {
+      "name": "DapperLib/Dapper",
+      "language": "csharp",
+      "bucket": "medium",
+      "url": "https://github.com/DapperLib/Dapper",
+      "commit": "050288cf5c186af282848fbe760322c25de9a9ae"
+    },
+    {
+      "name": "dotnet/yarp",
+      "language": "csharp",
+      "bucket": "medium",
+      "url": "https://github.com/dotnet/yarp",
+      "commit": "ce1321f907765e2b7ea768b806d5192b06b9d1da"
+    },
+    {
+      "name": "jellyfin/jellyfin",
+      "language": "csharp",
+      "bucket": "large",
+      "url": "https://github.com/jellyfin/jellyfin",
+      "commit": "8cee3f045c1e67744674b7b650be0aab0a410012"
     }
   ]
 }
