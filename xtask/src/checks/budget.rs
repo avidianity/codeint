@@ -304,7 +304,7 @@ struct ExistingIssue {
     needs_budget_label: bool,
 }
 
-fn is_open_issue(issue: &serde_json::Value) -> bool {
+fn is_open_issue(issue: &&serde_json::Value) -> bool {
     issue
         .get("pull_request")
         .is_none_or(serde_json::Value::is_null)
@@ -390,17 +390,14 @@ fn find_labelled_budget_issue(
     issues: &[serde_json::Value],
     feedback_loop: FeedbackLoop,
 ) -> Result<Option<ExistingIssue>, String> {
-    find_matching_labelled_issue(
-        issues.iter().filter(|issue| is_open_issue(issue)),
-        feedback_loop,
-    )
-    .map(|issue| {
-        Ok(ExistingIssue {
-            number: issue_number(issue, feedback_loop)?,
-            needs_budget_label: false,
+    find_matching_labelled_issue(issues.iter().filter(is_open_issue), feedback_loop)
+        .map(|issue| {
+            Ok(ExistingIssue {
+                number: issue_number(issue, feedback_loop)?,
+                needs_budget_label: false,
+            })
         })
-    })
-    .transpose()
+        .transpose()
 }
 
 fn find_fallback_budget_issue(
