@@ -307,8 +307,8 @@ fn csharp_orphan_files_covers_exe_startup_object_and_library_internal_and_test_o
             "namespace Acme.Core.Internal.Unused;\n\npublic class DeadInternal { public int Nope() { return 0; } }\n",
         ),
         (
-            "src/Core/Internal/Fixtures/TestStub.cs",
-            "namespace Acme.Core.Internal.Fixtures;\n\npublic class TestStub { public int Fake() { return 1; } }\n",
+            "src/Core/Internal/Diagnostics/ProbeStub.cs",
+            "namespace Acme.Core.Internal.Diagnostics;\n\npublic class ProbeStub { public int Fake() { return 1; } }\n",
         ),
         (
             "tests/Core.Tests/Core.Tests.csproj",
@@ -324,7 +324,7 @@ fn csharp_orphan_files_covers_exe_startup_object_and_library_internal_and_test_o
         (
             "tests/Core.Tests/KernelTests.cs",
             concat!(
-                "using Acme.Core.Internal.Fixtures;\n\n",
+                "using Acme.Core.Internal.Diagnostics;\n\n",
                 "namespace Core.Tests;\n\n",
                 "public class KernelTests { public int Verify() { return 1; } }\n",
             ),
@@ -348,7 +348,7 @@ fn csharp_orphan_files_covers_exe_startup_object_and_library_internal_and_test_o
         orphans,
         vec![
             ("src/App/Dead/StaleWorker.cs", "unreferenced"),
-            ("src/Core/Internal/Fixtures/TestStub.cs", "test-only"),
+            ("src/Core/Internal/Diagnostics/ProbeStub.cs", "test-only"),
             ("src/Core/Internal/Unused/DeadInternal.cs", "unreferenced"),
         ]
     );

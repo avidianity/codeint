@@ -21,11 +21,6 @@ const TEST_FOLDER_SUFFIXES: [&str; 6] = [
     ".specs",
 ];
 const TEST_FILE_SUFFIXES: [&str; 4] = ["Tests.cs", "Test.cs", "Spec.cs", "Specs.cs"];
-const TEST_USING_PREFIXES: [&str; 3] = [
-    "Xunit",
-    "NUnit",
-    "Microsoft.VisualStudio.TestTools.UnitTesting",
-];
 const TEST_ATTRIBUTES: [&str; 6] = [
     "Fact",
     "Theory",
@@ -35,12 +30,7 @@ const TEST_ATTRIBUTES: [&str; 6] = [
     "TestClass",
 ];
 
-pub(crate) fn classify(
-    path: &str,
-    header_comments: &str,
-    tokens: &[CSharpToken],
-    runtime_imports: &[String],
-) -> SourceSet {
+pub(crate) fn classify(path: &str, header_comments: &str, tokens: &[CSharpToken]) -> SourceSet {
     if is_vendored_path(path) {
         return SourceSet::Vendored;
     }
@@ -49,7 +39,7 @@ pub(crate) fn classify(
     {
         return SourceSet::Generated;
     }
-    if is_test_path(path) || has_test_framework_marker(tokens, runtime_imports) {
+    if is_test_path(path) || has_test_attribute(tokens) {
         return SourceSet::Test;
     }
     SourceSet::Production
@@ -104,22 +94,6 @@ fn is_test_folder_segment(segment: &str) -> bool {
         || TEST_FOLDER_SUFFIXES
             .iter()
             .any(|suffix| ends_with_ascii_ignore_case(segment, suffix))
-}
-
-fn has_test_framework_marker(tokens: &[CSharpToken], runtime_imports: &[String]) -> bool {
-    if runtime_imports.iter().any(|spec| is_test_using(spec)) {
-        return true;
-    }
-    has_test_attribute(tokens)
-}
-
-fn is_test_using(specifier: &str) -> bool {
-    TEST_USING_PREFIXES.iter().any(|prefix| {
-        specifier == *prefix
-            || specifier
-                .strip_prefix(prefix)
-                .is_some_and(|rest| rest.starts_with('.'))
-    })
 }
 
 fn has_test_attribute(tokens: &[CSharpToken]) -> bool {

@@ -120,7 +120,7 @@ impl WorkspaceIndex {
             if has_folder_named(path, &BUILD_OUTPUT_FOLDERS) {
                 continue;
             }
-            let base_set = source_set::classify(path, "");
+            let base_set = source_set::classify(path, "", &[]);
             if matches!(base_set, SourceSet::Generated | SourceSet::Vendored) {
                 continue;
             }
@@ -167,7 +167,7 @@ impl WorkspaceIndex {
 
         let owner_idx = owning_project_index(&request.importer, &self.projects);
         let owner = owner_idx.map(|idx| &self.projects[idx]);
-        let importer_is_test = source_set::classify(&request.importer, "") == SourceSet::Test
+        let importer_is_test = source_set::classify(&request.importer, "", &[]) == SourceSet::Test
             || owner.is_some_and(|proj| proj.is_test_project);
 
         if let Some(idx) = owner_idx
