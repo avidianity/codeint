@@ -894,3 +894,103 @@ WHERE Status = 42
     let mysql_alter_view = "ALTER VIEW active_orders AS SELECT id, missing_col FROM orders WHERE status = 42 AND notes = 'open';\n";
     assert_hits_dialect(SqlDialect::Mysql, mysql_ddl, mysql_alter_view, &[]);
 }
+
+#[test]
+fn mssql_update_from_shadowing_cte_preserves_target_schema_hazards() {
+    let ddl = "\
+CREATE TABLE [dbo].[Audit] ([Id] INT PRIMARY KEY, [OrderId] INT NOT NULL)
+CREATE TABLE [dbo].[Customers] ([Id] INT PRIMARY KEY, [Region] NVARCHAR(32) NOT NULL)
+CREATE TABLE [dbo].[Orders] (
+    [Id] INT PRIMARY KEY,
+    [CustomerId] INT NOT NULL,
+    [Status] NVARCHAR(32) NOT NULL,
+    [Notes] NVARCHAR(64)
+)
+CREATE TABLE [dbo].[OrdersArchive] ([Id] INT PRIMARY KEY, [Status] NVARCHAR(32) NOT NULL)
+CREATE INDEX [IX_Orders_Status] ON [dbo].[Orders] ([Status])
+";
+    let expected_case1 = &[
+        (5, "unknown-column"),
+        (7, "filter-on-unindexed-column"),
+        (8, "text-compared-to-number"),
+        (9, "unknown-column"),
+        (10, "filter-on-unindexed-column"),
+    ];
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        &super::mssql_shadowing_cte_update_case1("AuditRows"),
+        expected_case1,
+    );
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        &super::mssql_shadowing_cte_update_case1("Orders"),
+        expected_case1,
+    );
+
+    let case3 = |cte: &str| {
+        format!(
+            "\
+WITH {cte} AS (
+    SELECT Id, Status, 1 AS CteOnly FROM dbo.Orders WHERE Id = 1
+)
+UPDATE {cte}
+SET CteOnly = 2
+FROM dbo.Orders AS src
+WHERE CteOnly = 1
+   OR src.Notes = N'urgent';
+"
+        )
+    };
+    let expected_case3 = &[(8, "filter-on-unindexed-column")];
+    assert_hits_dialect(SqlDialect::Mssql, ddl, &case3("OrderCte"), expected_case3);
+    assert_hits_dialect(SqlDialect::Mssql, ddl, &case3("Orders"), expected_case3);
+
+    let alias_on_cte = "\
+WITH Orders AS (
+    SELECT 1 AS CteOnly
+)
+UPDATE Orders
+SET CteOnly = 2
+FROM Orders AS Orders
+WHERE Orders.CteOnly = 1;
+";
+    assert_hits_dialect(SqlDialect::Mssql, ddl, alias_on_cte, &[]);
+
+    let alias_on_archive = "\
+WITH Orders AS (
+    SELECT Id FROM dbo.Audit WHERE Id = 1
+)
+UPDATE Orders
+SET GhostField = N'done'
+FROM dbo.OrdersArchive AS Orders
+WHERE Orders.Id = 1;
+";
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        alias_on_archive,
+        &[(5, "unknown-column")],
+    );
+
+    let pg_ddl = "\
+CREATE TABLE audit (id INT PRIMARY KEY);
+CREATE TABLE orders (id INT PRIMARY KEY, status TEXT NOT NULL);
+";
+    let pg_update = "\
+WITH orders AS (
+    SELECT id FROM audit WHERE id = 1
+)
+UPDATE orders
+SET ghost_field = 'done'
+FROM orders AS c
+WHERE orders.id = c.id;
+";
+    assert_hits_dialect(
+        SqlDialect::Postgresql,
+        pg_ddl,
+        pg_update,
+        &[(5, "unknown-column")],
+    );
+}

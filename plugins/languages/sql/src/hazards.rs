@@ -234,7 +234,7 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
         });
         let skip_target_read = dialect == SqlDialect::Mssql
             && from_tables.is_some_and(|from| {
-                joins::is_mssql_update_target_bound_in_from(&update.table, from)
+                joins::is_mssql_update_target_bound_in_from(&update.table, from, &self.cte_scopes)
             });
         if !skip_target_read {
             self.visit_table_with_joins(&update.table);

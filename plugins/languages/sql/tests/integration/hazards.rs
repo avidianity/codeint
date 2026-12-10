@@ -1654,3 +1654,96 @@ WHERE EXISTS (SELECT 1 FROM dbo.Orders AS live WHERE live.Id = Orders.Id);
     }
     check_mssql_rule("table-read-twice", &[(derived_alias_update, &[4])], &[]);
 }
+
+#[test]
+fn mssql_update_from_shadowing_cte_matches_renamed_cte_controls() {
+    let case2 = |cte: &str| {
+        format!(
+            "\
+WITH {cte} AS (
+    SELECT Id FROM dbo.Orders WHERE Id = 1
+)
+UPDATE dbo.Orders
+SET Status = N'done'
+FROM {cte} AS c
+WHERE dbo.Orders.Id = c.Id
+  AND EXISTS (SELECT 1 FROM dbo.Audit AS a WHERE a.OrderId = dbo.Orders.Id);
+"
+        )
+    };
+    let case3 = |cte: &str| {
+        format!(
+            "\
+WITH {cte} AS (
+    SELECT Id, Status FROM dbo.Orders WHERE Id = 1
+)
+UPDATE {cte}
+SET Status = N'done'
+FROM dbo.Orders AS src
+WHERE {cte}.Id = src.Id
+  AND EXISTS (SELECT 1 FROM dbo.Audit AS a WHERE a.OrderId = {cte}.Id);
+"
+        )
+    };
+
+    let pairs = [
+        (
+            super::mssql_shadowing_cte_update_case1("Orders"),
+            super::mssql_shadowing_cte_update_case1("AuditRows"),
+            vec![(10, "subquery-refers-to-outer-table")],
+        ),
+        (
+            case2("Orders"),
+            case2("OrderIds"),
+            vec![
+                (4, "table-read-twice"),
+                (8, "subquery-refers-to-outer-table"),
+            ],
+        ),
+        (
+            case3("Orders"),
+            case3("OrderCte"),
+            vec![
+                (6, "table-read-twice"),
+                (8, "subquery-refers-to-outer-table"),
+            ],
+        ),
+    ];
+
+    for (shadowing, control, expected) in &pairs {
+        assert_mssql_parses_all(&[shadowing.as_str(), control.as_str()]);
+        let shadow_hits: Vec<(u32, String)> = hazards_for(SqlDialect::Mssql, shadowing)
+            .into_iter()
+            .map(|h| (h.line, h.rule))
+            .collect();
+        let control_hits: Vec<(u32, String)> = hazards_for(SqlDialect::Mssql, control)
+            .into_iter()
+            .map(|h| (h.line, h.rule))
+            .collect();
+        let expected_owned: Vec<(u32, String)> = expected
+            .iter()
+            .map(|&(line, rule)| (line, rule.to_owned()))
+            .collect();
+        assert_eq!(control_hits, expected_owned, "control mismatch:\n{control}");
+        assert_eq!(shadow_hits, control_hits, "shadow mismatch:\n{shadowing}");
+    }
+
+    let alias_overrides_cte = "\
+WITH Orders AS (
+    SELECT Id FROM dbo.Audit WHERE Id = 1
+)
+UPDATE Orders
+SET Status = N'done'
+FROM dbo.OrdersArchive AS Orders
+WHERE EXISTS (SELECT 1 FROM dbo.Orders AS live WHERE live.Id = Orders.Id);
+";
+    assert_mssql_parses_all(&[alias_overrides_cte]);
+    let alias_hits: Vec<(u32, String)> = hazards_for(SqlDialect::Mssql, alias_overrides_cte)
+        .into_iter()
+        .map(|h| (h.line, h.rule))
+        .collect();
+    assert_eq!(
+        alias_hits,
+        [(7, "subquery-refers-to-outer-table".to_owned())]
+    );
+}
