@@ -559,6 +559,16 @@ enum ActiveBlock {
     MssqlCtrlBegin { is_if: bool },
 }
 
+impl mssql::TryCatchBlock for ActiveBlock {
+    fn try_catch_kind(self) -> Option<mssql::TryCatchKind> {
+        match self {
+            Self::Try => Some(mssql::TryCatchKind::Try),
+            Self::Catch => Some(mssql::TryCatchKind::Catch),
+            _ => None,
+        }
+    }
+}
+
 struct ComplexityScorer {
     decision_points: u32,
     cognitive_complexity: u32,
@@ -568,6 +578,7 @@ struct ComplexityScorer {
     subquery_depth: u32,
     routine_block_depth: u32,
     blocks: Vec<ActiveBlock>,
+    mssql_try_catch: mssql::TryCatchCounts,
     between_paren_depths: Vec<usize>,
     expect_loop_keyword: bool,
     mssql_ctrl: mssql::MssqlCtrlTracker,
@@ -584,6 +595,7 @@ impl ComplexityScorer {
             subquery_depth: 0,
             routine_block_depth: 0,
             blocks: Vec::new(),
+            mssql_try_catch: mssql::TryCatchCounts::new(),
             between_paren_depths: Vec::new(),
             expect_loop_keyword: false,
             mssql_ctrl: mssql::MssqlCtrlTracker::new(),
@@ -786,7 +798,8 @@ impl ComplexityScorer {
 
     fn handle_mssql_begin(&mut self, code: &[&TokenWithSpan], idx: usize) -> usize {
         if code.get(idx + 1).is_some_and(|t| is_unquoted_kw(t, "TRY")) {
-            self.blocks.push(ActiveBlock::Try);
+            self.mssql_try_catch
+                .push(&mut self.blocks, ActiveBlock::Try);
             return idx + 2;
         }
         if code
@@ -794,41 +807,48 @@ impl ComplexityScorer {
             .is_some_and(|t| is_unquoted_kw(t, "CATCH"))
         {
             self.add_decision(self.depth());
-            self.blocks.push(ActiveBlock::Catch);
+            self.mssql_try_catch
+                .push(&mut self.blocks, ActiveBlock::Catch);
             self.routine_block_depth += 1;
             return idx + 2;
         }
         if mssql::is_mssql_non_block_begin(code, idx) {
             return idx + 1;
         }
-        if let Some(is_if) = self.mssql_ctrl.take_ctrl_block_begin(
+        let block = if let Some(is_if) = self.mssql_ctrl.take_ctrl_block_begin(
             idx,
             self.paren_subquery_stack.len(),
             self.blocks.len(),
         ) {
-            self.blocks.push(ActiveBlock::MssqlCtrlBegin { is_if });
+            ActiveBlock::MssqlCtrlBegin { is_if }
         } else {
-            self.blocks.push(ActiveBlock::Begin {
+            ActiveBlock::Begin {
                 has_exception: false,
-            });
-        }
+            }
+        };
+        self.mssql_try_catch.push(&mut self.blocks, block);
         idx + 1
     }
 
     fn handle_mssql_end(&mut self, code: &[&TokenWithSpan], idx: usize) -> usize {
+        if self.blocks.last() != Some(&ActiveBlock::Case)
+            && mssql::is_mssql_non_block_end(code, idx)
+        {
+            return idx + 2;
+        }
         if code.get(idx + 1).is_some_and(|t| is_unquoted_kw(t, "TRY")) {
-            self.pop_active_block(ActiveBlock::Try);
+            self.pop_mssql_block_until(ActiveBlock::Try);
             return idx + 2;
         }
         if code
             .get(idx + 1)
             .is_some_and(|t| is_unquoted_kw(t, "CATCH"))
         {
-            self.pop_routine_block(ActiveBlock::Catch);
+            self.pop_mssql_block_until(ActiveBlock::Catch);
             self.unwind_mssql_child_frames(code, idx + 2, false);
             return idx + 2;
         }
-        if let Some(popped) = self.blocks.pop() {
+        if let Some(popped) = self.mssql_try_catch.pop(&mut self.blocks) {
             self.finish_mssql_popped_block(popped, code, idx + 1);
         }
         idx + 1
@@ -859,10 +879,19 @@ impl ComplexityScorer {
         self.routine_block_depth = self.routine_block_depth.saturating_sub(popped);
     }
 
-    fn pop_active_block(&mut self, target: ActiveBlock) {
-        if let Some(pos) = self.blocks.iter().rposition(|&b| b == target) {
-            self.blocks.remove(pos);
-        }
+    fn pop_mssql_block_until(&mut self, target: ActiveBlock) {
+        let depth = &mut self.routine_block_depth;
+        self.mssql_try_catch
+            .pop_until(&mut self.blocks, target, |popped| {
+                if matches!(
+                    popped,
+                    ActiveBlock::Catch | ActiveBlock::MssqlCtrlBegin { .. }
+                ) {
+                    *depth = depth.saturating_sub(1);
+                }
+            });
+        let stale = self.mssql_ctrl.pop_frames_above_blocks(self.blocks.len());
+        self.routine_block_depth = self.routine_block_depth.saturating_sub(stale);
     }
 
     fn handle_routine_branch_keyword(

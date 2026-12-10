@@ -218,15 +218,21 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
     fn visit_update(&mut self, update: &Update) {
         let dialect = self.ctx.dialect;
         let mut scope = BTreeSet::new();
-        self.visit_table_with_joins(&update.table);
-        subqueries::collect_twj_bindings(&update.table, dialect, &mut scope);
-        if let Some(from_kind) = &update.from {
-            let from_tables = match from_kind {
-                UpdateTableFromKind::BeforeSet(t) | UpdateTableFromKind::AfterSet(t) => t,
-            };
+        let from_tables = update.from.as_ref().map(|from_kind| match from_kind {
+            UpdateTableFromKind::BeforeSet(t) | UpdateTableFromKind::AfterSet(t) => t.as_slice(),
+        });
+        let skip_target_read = dialect == SqlDialect::Mssql
+            && from_tables.is_some_and(|from| {
+                joins::is_mssql_update_target_repeated_in_from(&update.table, from)
+            });
+        if !skip_target_read {
+            self.visit_table_with_joins(&update.table);
+        }
+        subqueries::collect_twj_bindings(&update.table, dialect, &self.cte_scopes, &mut scope);
+        if let Some(from_tables) = from_tables {
             for twj in from_tables {
                 self.visit_table_with_joins(twj);
-                subqueries::collect_twj_bindings(twj, dialect, &mut scope);
+                subqueries::collect_twj_bindings(twj, dialect, &self.cte_scopes, &mut scope);
             }
         }
         self.outer_scopes.push(scope);
@@ -248,12 +254,12 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
         };
         for twj in from_tables {
             self.visit_table_with_joins(twj);
-            subqueries::collect_twj_bindings(twj, dialect, &mut scope);
+            subqueries::collect_twj_bindings(twj, dialect, &self.cte_scopes, &mut scope);
         }
         if let Some(using) = &delete.using {
             for twj in using {
                 self.visit_table_with_joins(twj);
-                subqueries::collect_twj_bindings(twj, dialect, &mut scope);
+                subqueries::collect_twj_bindings(twj, dialect, &self.cte_scopes, &mut scope);
             }
         }
         self.outer_scopes.push(scope);
@@ -403,7 +409,8 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
             self.visit_twj_with_lateral_scope(twj, &mut from_scope);
         }
 
-        let local_bindings = subqueries::collect_select_bindings(select, self.ctx.dialect);
+        let local_bindings =
+            subqueries::collect_select_bindings(select, self.ctx.dialect, &self.cte_scopes);
         self.outer_scopes.push(local_bindings);
         self.visit_select_clauses(select, allow_where_true);
         self.outer_scopes.pop();
@@ -417,7 +424,12 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
     ) {
         let dialect = self.ctx.dialect;
         self.visit_table_factor_with_siblings(&twj.relation, sibling_scope, false);
-        subqueries::collect_factor_bindings(&twj.relation, dialect, sibling_scope);
+        subqueries::collect_factor_bindings(
+            &twj.relation,
+            dialect,
+            &self.cte_scopes,
+            sibling_scope,
+        );
         for join in &twj.joins {
             let apply_lateral = dialect == SqlDialect::Mssql
                 && matches!(
@@ -425,7 +437,12 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
                     JoinOperator::CrossApply | JoinOperator::OuterApply
                 );
             self.visit_table_factor_with_siblings(&join.relation, sibling_scope, apply_lateral);
-            subqueries::collect_factor_bindings(&join.relation, dialect, sibling_scope);
+            subqueries::collect_factor_bindings(
+                &join.relation,
+                dialect,
+                &self.cte_scopes,
+                sibling_scope,
+            );
             self.visit_join_operator(&join.join_operator);
         }
     }
@@ -519,7 +536,12 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
 
     fn visit_subquery(&mut self, subquery: &Query, is_exists: bool, check_correlation: bool) {
         if check_correlation {
-            subqueries::check_correlated_subquery(self.ctx, subquery, &self.outer_scopes);
+            subqueries::check_correlated_subquery(
+                self.ctx,
+                subquery,
+                &self.outer_scopes,
+                &mut self.cte_scopes,
+            );
         }
         self.subquery_depth += 1;
         if self.subquery_depth >= 3 {

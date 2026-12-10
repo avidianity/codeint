@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use sqlparser::ast::{
     Expr, Function, FunctionArguments, Ident, JoinConstraint, JoinOperator, ObjectName, SelectItem,
     UnaryOperator, Value,
@@ -22,6 +24,10 @@ pub(super) fn object_name_key(name: &ObjectName, dialect: SqlDialect) -> Option<
         parts.push(normalize_ident(ident, dialect));
     }
     if parts.is_empty() { None } else { Some(parts) }
+}
+
+pub(super) fn is_cte_in_scope(name: &str, cte_scopes: &[BTreeSet<String>]) -> bool {
+    cte_scopes.iter().any(|scope| scope.contains(name))
 }
 
 pub(super) fn canonicalize_mssql_table_parts(mut parts: Vec<String>) -> Vec<String> {

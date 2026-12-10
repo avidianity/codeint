@@ -2391,3 +2391,259 @@ fn mssql_trigger_toggle_revert_reconfigure_and_no_browsetable_splitting() {
         assert_mssql_spans(&[(&path, sql, expected)]);
     }
 }
+
+#[test]
+fn mssql_block_popping_and_semicolon_runs_scale_linearly() {
+    let n = 20_000usize;
+    let mismatched_try = format!("{}SELECT 1 {}\n", "BEGIN ".repeat(n), "END TRY ".repeat(n));
+    let mismatched_catch = format!(
+        "{}SELECT 1 {}\n",
+        "BEGIN ".repeat(n),
+        "END CATCH ".repeat(n)
+    );
+    let nested_try_begin = format!(
+        "{}{}SELECT 1 {}\n",
+        "BEGIN TRY ".repeat(n / 2),
+        "BEGIN ".repeat(n / 2),
+        "END TRY ".repeat(n / 2)
+    );
+    let semi_if_else = format!("IF @a = 1 SELECT 1 {} ELSE SELECT 2\n", ";".repeat(n));
+    let proc_semi_child_else = format!(
+        "CREATE PROCEDURE dbo.SemiChild @a INT, @b INT AS BEGIN IF @a = 1 IF @b = 1 SELECT 1 {} ELSE SELECT 2 END\n",
+        ";".repeat(n)
+    );
+    let proc_block_end_semi_else = format!(
+        "CREATE PROCEDURE dbo.BlockSemi @a INT, @b INT AS BEGIN IF @a = 1 IF @b = 1 BEGIN SELECT 1 END {} ELSE SELECT 2 END\n",
+        ";".repeat(n)
+    );
+    let cases: &[(&str, &str, u32, u32)] = &[
+        ("mssql/mismatched_begin_end_try.sql", &mismatched_try, 0, 0),
+        (
+            "mssql/mismatched_begin_end_catch.sql",
+            &mismatched_catch,
+            0,
+            0,
+        ),
+        ("mssql/nested_try_begin.sql", &nested_try_begin, 0, 0),
+        ("mssql/semi_if_else.sql", &semi_if_else, 1, 1),
+        (
+            "mssql/proc_semi_child_else.sql",
+            &proc_semi_child_else,
+            2,
+            3,
+        ),
+        (
+            "mssql/proc_block_end_semi_else.sql",
+            &proc_block_end_semi_else,
+            2,
+            3,
+        ),
+    ];
+    for &(path, sql, expected_dp, expected_cc) in cases {
+        let start = std::time::Instant::now();
+        let out = lower_dialect(SqlDialect::Mssql, path, sql);
+        let elapsed = start.elapsed();
+        assert!(
+            elapsed < std::time::Duration::from_secs(2),
+            "expected linear O(N) lowering for {path}, took {elapsed:?}"
+        );
+        assert_eq!(out.file_model.functions.len(), 1, "{path}");
+        assert_eq!(
+            out.file_model.functions[0].decision_points, expected_dp,
+            "{path}"
+        );
+        assert_eq!(
+            out.file_model.functions[0].cognitive_complexity, expected_cc,
+            "{path}"
+        );
+    }
+
+    let multi_semi = lower_dialect(
+        SqlDialect::Mssql,
+        "mssql/multi_semi_if_else.sql",
+        "IF @a = 1 SELECT 1 ;;; ELSE SELECT 2\nSELECT 3\n",
+    );
+    assert_eq!(
+        fn_summary(&multi_semi),
+        [(None, 1, 1, 1, 1), (None, 2, 2, 0, 0)]
+    );
+}
+
+#[test]
+fn mssql_drop_column_keys_alter_column_drop_and_alter_login_credential() {
+    let cek_sql = "SELECT * FROM dbo.Orders\nDROP COLUMN ENCRYPTION KEY [CEK_Auto1]\n";
+    let cmk_sql = "SELECT * FROM dbo.Orders\nDROP COLUMN MASTER KEY [CMK_Auto1]\n";
+    for (path, sql) in [
+        ("mssql/drop_cek.sql", cek_sql),
+        ("mssql/drop_cmk.sql", cmk_sql),
+    ] {
+        let out = lower_dialect(SqlDialect::Mssql, path, sql);
+        assert_eq!(
+            fn_summary(&out),
+            [(None, 1, 1, 0, 0), (None, 2, 2, 0, 0)],
+            "{path}"
+        );
+        let rules: Vec<(u32, &str)> = out
+            .file_model
+            .hazard_lines
+            .iter()
+            .map(|h| (h.line, h.rule.as_str()))
+            .collect();
+        assert_eq!(
+            rules,
+            [(1, "select-star"), (1, "select-without-filter-or-limit")],
+            "{path}"
+        );
+    }
+
+    let proc_cek = lower_dialect(
+        SqlDialect::Mssql,
+        "mssql/proc_drop_cek.sql",
+        "CREATE PROCEDURE dbo.P @a INT, @b INT\nAS\nBEGIN\n    IF @a = 1\n        DROP COLUMN ENCRYPTION KEY [CEK_Auto1]\n    IF @b = 2\n        SELECT 1\nEND\n",
+    );
+    assert_eq!(fn_summary(&proc_cek), [(Some("dbo.P"), 1, 8, 2, 2)]);
+
+    let alter_drops = [
+        "ALTER TABLE dbo.Users ALTER COLUMN Email DROP MASKED",
+        "ALTER TABLE dbo.Users ALTER COLUMN FullName DROP PERSISTED",
+        "ALTER TABLE dbo.Users ALTER COLUMN Notes DROP SPARSE",
+        "ALTER TABLE dbo.Users ALTER COLUMN RowId DROP ROWGUIDCOL",
+        "ALTER TABLE dbo.Users ALTER COLUMN ValidFrom DROP HIDDEN",
+        "ALTER TABLE dbo.Users ALTER COLUMN Id DROP NOT FOR REPLICATION",
+        "ALTER LOGIN [app_user] DROP CREDENTIAL",
+    ];
+    for (idx, stmt) in alter_drops.iter().enumerate() {
+        let seq_sql = format!("{stmt}\nSELECT 1\n");
+        let if_else_sql = format!("IF @a = 1\n    {stmt};\nELSE\n    SELECT 1\nSET NOCOUNT ON\n");
+        let nested_sql = format!(
+            "CREATE PROCEDURE dbo.AlterDrop{idx} @outer INT, @a INT, @b INT\nAS\nBEGIN\n    IF @outer = 1\n        IF @a = 1\n            {stmt}\n        ELSE IF @b = 1\n            SELECT 1\nEND\n"
+        );
+        assert_mssql_spans(&[
+            (
+                &format!("mssql/alter_drop_seq_{idx}.sql"),
+                &seq_sql,
+                &[(1, 1), (2, 2)],
+            ),
+            (
+                &format!("mssql/alter_drop_if_else_{idx}.sql"),
+                &if_else_sql,
+                &[(1, 4), (5, 5)],
+            ),
+        ]);
+        let nested_out = lower_dialect(
+            SqlDialect::Mssql,
+            &format!("mssql/alter_drop_nested_{idx}.sql"),
+            &nested_sql,
+        );
+        let expected_name = format!("dbo.AlterDrop{idx}");
+        assert_eq!(
+            fn_summary(&nested_out),
+            [(Some(expected_name.as_str()), 1, 9, 3, 5)],
+            "nested IF depth mismatch for {stmt}"
+        );
+    }
+
+    assert_mssql_spans(&[
+        (
+            "mssql/standalone_drop_cred.sql",
+            "SELECT 1\nDROP CREDENTIAL [MyCred]\n",
+            &[(1, 1), (2, 2)],
+        ),
+        (
+            "mssql/alter_drop_column_master.sql",
+            "ALTER TABLE dbo.Orders DROP COLUMN Master\nSELECT 1\n",
+            &[(1, 1), (2, 2)],
+        ),
+    ]);
+}
+
+#[test]
+fn mssql_merge_join_end_conversation_and_with_xmlnamespaces() {
+    assert_mssql_spans(&[
+        (
+            "mssql/inner_merge_join.sql",
+            "SELECT o.Id\nFROM dbo.Orders AS o\nINNER MERGE JOIN dbo.Customers AS c ON c.Id = o.CustomerId\nSELECT 1\n",
+            &[(1, 3), (4, 4)],
+        ),
+        (
+            "mssql/left_outer_merge_join.sql",
+            "SELECT o.Id\nFROM dbo.Orders AS o\nLEFT OUTER MERGE JOIN dbo.Customers AS c ON c.Id = o.CustomerId\n",
+            &[(1, 3)],
+        ),
+        (
+            "mssql/update_merge_join.sql",
+            "UPDATE o\nSET o.Status = 1\nFROM dbo.Orders AS o\nINNER MERGE JOIN dbo.Customers AS c ON c.Id = o.CustomerId\nSELECT 1\n",
+            &[(1, 4), (5, 5)],
+        ),
+        (
+            "mssql/standalone_merge_still_splits.sql",
+            "SELECT 1\nMERGE dbo.Orders AS t USING dbo.Stage AS s ON t.Id = s.Id WHEN MATCHED THEN DELETE\n",
+            &[(1, 1), (2, 2)],
+        ),
+        (
+            "mssql/begin_end_conversation.sql",
+            "BEGIN\n    BEGIN DIALOG CONVERSATION @h FROM SERVICE [S1] TO SERVICE 'S2';\n    END CONVERSATION @h;\n    SELECT * FROM dbo.Orders WHERE Id = 1;\nEND\n",
+            &[(1, 5)],
+        ),
+        (
+            "mssql/top_level_end_conversation.sql",
+            "SELECT 1\nEND CONVERSATION @h\nSELECT 2\n",
+            &[(1, 1), (2, 2), (3, 3)],
+        ),
+        (
+            "mssql/if_single_end_conversation.sql",
+            "IF @done = 1\n    END CONVERSATION @h\nSELECT 1\n",
+            &[(1, 2), (3, 3)],
+        ),
+        (
+            "mssql/case_end_conversation_alias.sql",
+            "SELECT CASE WHEN x = 1 THEN 1 END conversation FROM dbo.Orders\nSELECT 1\n",
+            &[(1, 1), (2, 2)],
+        ),
+        (
+            "mssql/with_xmlnamespaces_cte.sql",
+            "WITH XMLNAMESPACES ('http://example.com' AS ns), Cte AS (SELECT 1 AS Id) SELECT Id FROM Cte\n",
+            &[(1, 1)],
+        ),
+    ]);
+
+    let merge_proc = lower_dialect(
+        SqlDialect::Mssql,
+        "mssql/merge_join_proc.sql",
+        "CREATE PROCEDURE dbo.MergeJoinProc @a INT, @b INT\nAS\nBEGIN\n    IF @a = 1\n        SELECT o.Id\n        FROM dbo.Orders AS o\n        INNER MERGE JOIN dbo.Customers AS c ON c.Id = o.CustomerId\n        WHERE o.Status = 1 AND o.Total > 0\n    IF @b = 2\n        SELECT 1\nEND\n",
+    );
+    assert_eq!(
+        fn_summary(&merge_proc),
+        [(Some("dbo.MergeJoinProc"), 1, 11, 4, 6)]
+    );
+
+    let queue_proc = lower_dialect(
+        SqlDialect::Mssql,
+        "mssql/process_queue.sql",
+        "CREATE PROCEDURE dbo.ProcessQueue @done INT, @audit INT\nAS\nBEGIN\n    IF @done = 1\n    BEGIN\n        END CONVERSATION @h;\n        IF @audit = 1\n            SELECT 1;\n    END\nEND\n",
+    );
+    assert_eq!(
+        fn_summary(&queue_proc),
+        [(Some("dbo.ProcessQueue"), 1, 10, 2, 3)]
+    );
+
+    let xml_ns = lower_dialect(
+        SqlDialect::Mssql,
+        "mssql/with_xmlnamespaces.sql",
+        "SELECT * FROM dbo.Orders\nWITH XMLNAMESPACES ('http://example.com' AS ns)\nSELECT Id FROM dbo.Orders WHERE Id = 1\n",
+    );
+    assert_eq!(
+        fn_summary(&xml_ns),
+        [(None, 1, 1, 0, 0), (None, 2, 3, 0, 0)]
+    );
+    let xml_hazards: Vec<(u32, &str)> = xml_ns
+        .file_model
+        .hazard_lines
+        .iter()
+        .map(|h| (h.line, h.rule.as_str()))
+        .collect();
+    assert_eq!(
+        xml_hazards,
+        [(1, "select-star"), (1, "select-without-filter-or-limit")]
+    );
+}

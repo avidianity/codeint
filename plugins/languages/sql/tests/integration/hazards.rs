@@ -1450,6 +1450,15 @@ fn non_mssql_dml_ddl_anchor_lines_preserve_first_keyword_behavior() {
     );
 }
 
+fn assert_mssql_parses_all(queries: &[&str]) {
+    for &sql in queries {
+        let out = Sql::with_dialect(SqlDialect::Mssql)
+            .lower_with_details(&repo_path("query.sql"), sql)
+            .unwrap();
+        assert!(out.rejected_statements.is_empty(), "rejected:\n{sql}");
+    }
+}
+
 #[test]
 fn mssql_subquery_correlation_canonicalizes_dbo_and_four_part_table_refs() {
     let misses = [
@@ -1457,12 +1466,7 @@ fn mssql_subquery_correlation_canonicalizes_dbo_and_four_part_table_refs() {
         "SELECT db1.dbo.Orders.Id\nFROM db1.dbo.Orders\nWHERE EXISTS (\n    SELECT 1\n    FROM db1.dbo.Orders\n    WHERE db1.dbo.Orders.Status = 1\n);\n",
         "SELECT db1.dbo.Orders.Id\nFROM db1.dbo.Orders\nWHERE EXISTS (\n    SELECT 1\n    FROM db1..Orders\n    WHERE db1.dbo.Orders.Status = 1\n);\n",
     ];
-    for sql in misses {
-        let out = Sql::with_dialect(SqlDialect::Mssql)
-            .lower_with_details(&repo_path("query.sql"), sql)
-            .unwrap();
-        assert!(out.rejected_statements.is_empty(), "rejected:\n{sql}");
-    }
+    assert_mssql_parses_all(&misses);
 
     check_mssql_rule(
         "subquery-refers-to-outer-table",
@@ -1493,6 +1497,61 @@ fn mssql_subquery_correlation_canonicalizes_dbo_and_four_part_table_refs() {
         &[],
         &[
             "SELECT orders.id\nFROM orders\nWHERE EXISTS (\n    SELECT 1\n    FROM archive.orders\n    WHERE archive.orders.parent_id = dbo.orders.id\n);\n",
+        ],
+    );
+}
+
+#[test]
+fn mssql_update_from_same_target_and_inner_cte_correlation() {
+    let update_misses = [
+        "UPDATE dbo.Orders\nSET Status = 1\nFROM dbo.Orders\nINNER JOIN dbo.Customers AS c ON c.Id = dbo.Orders.CustomerId\nWHERE c.Active = 1;\n",
+        "UPDATE Orders\nSET Status = 1\nFROM dbo.Orders\nINNER JOIN dbo.Customers AS c ON c.Id = dbo.Orders.CustomerId\nWHERE c.Active = 1;\n",
+        "UPDATE dbo.Orders\nSET Status = 1\nFROM dbo.Orders AS o\nINNER JOIN dbo.Customers AS c ON c.Id = o.CustomerId\nWHERE c.Active = 1;\n",
+        "UPDATE dbo.Orders\nSET Status = 1\nFROM dbo.Customers AS c\nINNER JOIN dbo.Orders AS o ON o.CustomerId = c.Id\nWHERE c.Active = 1;\n",
+    ];
+    assert_mssql_parses_all(&update_misses);
+    check_mssql_rule(
+        "table-read-twice",
+        &[
+            (
+                "UPDATE dbo.Orders\nSET Status = 1\nFROM dbo.Orders AS a\nINNER JOIN dbo.Orders AS b ON a.ParentId = b.Id\nWHERE b.Active = 1;\n",
+                &[4],
+            ),
+            (
+                "UPDATE dbo.Orders\nSET Total = sub.Total\nFROM (SELECT CustomerId, SUM(Amount) AS Total FROM dbo.Orders GROUP BY CustomerId) AS sub\nWHERE dbo.Orders.CustomerId = sub.CustomerId;\n",
+                &[3],
+            ),
+        ],
+        &update_misses,
+    );
+    check_rule(
+        SqlDialect::Postgresql,
+        "table-read-twice",
+        &[(
+            "UPDATE orders\nSET status = 1\nFROM orders\nINNER JOIN customers AS c ON c.id = orders.customer_id\nWHERE c.active = true;\n",
+            &[3],
+        )],
+        &[],
+    );
+
+    let cte_correlated = "SELECT Id\nFROM dbo.Orders\nWHERE EXISTS (\n    WITH Orders AS (SELECT 1 AS Id)\n    SELECT 1\n    FROM Orders\n    WHERE dbo.Orders.Id = Orders.Id\n);\n";
+    let cte_uncorrelated = "SELECT Id\nFROM dbo.Orders\nWHERE EXISTS (\n    WITH Orders AS (SELECT 1 AS Id)\n    SELECT 1\n    FROM Orders\n    WHERE Orders.Id = 1\n);\n";
+    let outer_cte_correlated = "WITH Orders AS (SELECT 1 AS Id)\nSELECT Id\nFROM dbo.Orders\nWHERE EXISTS (\n    SELECT 1\n    FROM Orders\n    WHERE dbo.Orders.Id = Orders.Id\n);\n";
+    assert_mssql_parses_all(&[cte_correlated, cte_uncorrelated, outer_cte_correlated]);
+    check_mssql_rule(
+        "subquery-refers-to-outer-table",
+        &[(cte_correlated, &[5]), (outer_cte_correlated, &[5])],
+        &[cte_uncorrelated],
+    );
+    check_rule(
+        SqlDialect::Postgresql,
+        "subquery-refers-to-outer-table",
+        &[(
+            "SELECT id\nFROM public.orders\nWHERE EXISTS (\n    WITH orders AS (SELECT 1 AS id)\n    SELECT 1\n    FROM orders\n    WHERE public.orders.id = orders.id\n);\n",
+            &[5],
+        )],
+        &[
+            "SELECT id\nFROM public.orders\nWHERE EXISTS (\n    WITH orders AS (SELECT 1 AS id)\n    SELECT 1\n    FROM orders\n    WHERE orders.id = 1\n);\n",
         ],
     );
 }

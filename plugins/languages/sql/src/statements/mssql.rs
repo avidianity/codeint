@@ -3,11 +3,88 @@ use sqlparser::tokenizer::{Token, TokenWithSpan};
 use super::{find_matching_rparen, is_ddl_if_guard, is_unquoted_kw, unquoted_word};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum TryCatchKind {
+    Try,
+    Catch,
+}
+
+pub(super) trait TryCatchBlock: Copy + Eq {
+    fn try_catch_kind(self) -> Option<TryCatchKind>;
+}
+
+pub(super) struct TryCatchCounts {
+    open_try: usize,
+    open_catch: usize,
+}
+
+impl TryCatchCounts {
+    pub(super) fn new() -> Self {
+        Self {
+            open_try: 0,
+            open_catch: 0,
+        }
+    }
+
+    pub(super) fn push<T: TryCatchBlock>(&mut self, blocks: &mut Vec<T>, block: T) {
+        if let Some(kind) = block.try_catch_kind() {
+            match kind {
+                TryCatchKind::Try => self.open_try += 1,
+                TryCatchKind::Catch => self.open_catch += 1,
+            }
+        }
+        blocks.push(block);
+    }
+
+    pub(super) fn pop<T: TryCatchBlock>(&mut self, blocks: &mut Vec<T>) -> Option<T> {
+        let popped = blocks.pop()?;
+        if let Some(kind) = popped.try_catch_kind() {
+            match kind {
+                TryCatchKind::Try => self.open_try = self.open_try.saturating_sub(1),
+                TryCatchKind::Catch => self.open_catch = self.open_catch.saturating_sub(1),
+            }
+        }
+        Some(popped)
+    }
+
+    pub(super) fn pop_until<T: TryCatchBlock>(
+        &mut self,
+        blocks: &mut Vec<T>,
+        target: T,
+        mut on_pop: impl FnMut(T),
+    ) {
+        let has_target = match target.try_catch_kind() {
+            Some(TryCatchKind::Try) => self.open_try > 0,
+            Some(TryCatchKind::Catch) => self.open_catch > 0,
+            None => false,
+        };
+        if !has_target {
+            return;
+        }
+        while let Some(popped) = self.pop(blocks) {
+            on_pop(popped);
+            if popped == target {
+                break;
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum MssqlBlock {
     Begin,
     Try,
     Catch,
     Case,
+}
+
+impl TryCatchBlock for MssqlBlock {
+    fn try_catch_kind(self) -> Option<TryCatchKind> {
+        match self {
+            Self::Try => Some(TryCatchKind::Try),
+            Self::Catch => Some(TryCatchKind::Catch),
+            Self::Begin | Self::Case => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -46,6 +123,7 @@ struct MssqlCtrlFrame {
 pub(super) struct MssqlCtrlTracker {
     frames: Vec<MssqlCtrlFrame>,
     pending_block_else: bool,
+    semi_run_cache: Option<(usize, usize, bool)>,
 }
 
 impl MssqlCtrlTracker {
@@ -53,6 +131,7 @@ impl MssqlCtrlTracker {
         Self {
             frames: Vec::new(),
             pending_block_else: false,
+            semi_run_cache: None,
         }
     }
 
@@ -148,13 +227,25 @@ impl MssqlCtrlTracker {
         if in_case {
             return None;
         }
-        if is_unquoted_kw(code[idx], "END") {
+        if is_unquoted_kw(code[idx], "END") && !is_mssql_non_block_end(code, idx) {
             return Some(self.pop_all_at(paren, blocks));
         }
         if is_unquoted_kw(code[idx], "ELSE") {
             return Some(self.pop_for_else(paren, blocks));
         }
         None
+    }
+
+    pub(super) fn pop_frames_above_blocks(&mut self, blocks: usize) -> u32 {
+        let mut popped = 0u32;
+        while let Some(top) = self.frames.last() {
+            if top.base_blocks <= blocks {
+                break;
+            }
+            self.frames.pop();
+            popped += 1;
+        }
+        popped
     }
 
     pub(super) fn after_ctrl_block_end(
@@ -165,13 +256,26 @@ impl MssqlCtrlTracker {
         blocks: usize,
         is_if: bool,
     ) -> u32 {
-        if next_non_semi_is_else(code, next_idx) {
+        if self.cached_next_non_semi_is_else(code, next_idx) {
             if is_if {
                 self.pending_block_else = true;
             }
             return 0;
         }
         self.pop_child_frames(paren, blocks)
+    }
+
+    fn cached_next_non_semi_is_else(&mut self, code: &[&TokenWithSpan], idx: usize) -> bool {
+        if let Some((start, end, has_else)) = self.semi_run_cache
+            && idx >= start
+            && idx <= end
+        {
+            return has_else;
+        }
+        let end = skip_semicolons(code, idx);
+        let has_else = code.get(end).is_some_and(|tok| is_unquoted_kw(tok, "ELSE"));
+        self.semi_run_cache = Some((idx, end, has_else));
+        has_else
     }
 
     fn pop_on_semicolon(
@@ -181,7 +285,7 @@ impl MssqlCtrlTracker {
         paren: usize,
         blocks: usize,
     ) -> u32 {
-        let has_else = next_non_semi_is_else(code, idx + 1);
+        let has_else = self.cached_next_non_semi_is_else(code, idx + 1);
         if self
             .frames
             .last()
@@ -312,6 +416,7 @@ fn is_compound_child_start(code: &[&TokenWithSpan], idx: usize) -> bool {
 struct MssqlSplitState {
     paren_depth: usize,
     blocks: Vec<MssqlBlock>,
+    try_catch: TryCatchCounts,
     stmt_expect: StmtClauseExpect,
     ctrl_phase: CtrlPhase,
     pending_else: usize,
@@ -324,12 +429,25 @@ impl MssqlSplitState {
         Self {
             paren_depth: 0,
             blocks: Vec::new(),
+            try_catch: TryCatchCounts::new(),
             stmt_expect: StmtClauseExpect::None,
             ctrl_phase: CtrlPhase::None,
             pending_else: 0,
             just_ended_try: false,
             stmt_start: 0,
         }
+    }
+
+    fn push_block(&mut self, block: MssqlBlock) {
+        self.try_catch.push(&mut self.blocks, block);
+    }
+
+    fn pop_block(&mut self) -> Option<MssqlBlock> {
+        self.try_catch.pop(&mut self.blocks)
+    }
+
+    fn pop_matching_block(&mut self, target: MssqlBlock) {
+        self.try_catch.pop_until(&mut self.blocks, target, |_| {});
     }
 
     fn reset_for_next(&mut self, next_start: usize) {
@@ -420,11 +538,11 @@ fn step_mssql_split(
 fn step_inside_block(code: &[&TokenWithSpan], ci: usize, state: &mut MssqlSplitState) -> usize {
     let tok = code[ci];
     if is_unquoted_kw(tok, "CASE") {
-        state.blocks.push(MssqlBlock::Case);
+        state.push_block(MssqlBlock::Case);
         return ci + 1;
     }
     if is_unquoted_kw(tok, "BEGIN") {
-        return handle_begin_inside_block(code, ci, &mut state.blocks);
+        return handle_begin_inside_block(code, ci, state);
     }
     if is_unquoted_kw(tok, "END") {
         return handle_end_inside_block(code, ci, state);
@@ -435,18 +553,18 @@ fn step_inside_block(code: &[&TokenWithSpan], ci: usize, state: &mut MssqlSplitS
 fn handle_begin_inside_block(
     code: &[&TokenWithSpan],
     ci: usize,
-    blocks: &mut Vec<MssqlBlock>,
+    state: &mut MssqlSplitState,
 ) -> usize {
     if is_next_kw(code, ci, "TRY") {
-        blocks.push(MssqlBlock::Try);
+        state.push_block(MssqlBlock::Try);
         return ci + 2;
     }
     if is_next_kw(code, ci, "CATCH") {
-        blocks.push(MssqlBlock::Catch);
+        state.push_block(MssqlBlock::Catch);
         return ci + 2;
     }
     if !is_mssql_non_block_begin(code, ci) {
-        blocks.push(MssqlBlock::Begin);
+        state.push_block(MssqlBlock::Begin);
     }
     ci + 1
 }
@@ -456,25 +574,22 @@ fn handle_end_inside_block(
     ci: usize,
     state: &mut MssqlSplitState,
 ) -> usize {
+    if state.blocks.last() != Some(&MssqlBlock::Case) && is_mssql_non_block_end(code, ci) {
+        return ci + 2;
+    }
     if is_next_kw(code, ci, "TRY") {
-        pop_matching_block(&mut state.blocks, MssqlBlock::Try);
+        state.pop_matching_block(MssqlBlock::Try);
         if state.blocks.is_empty() {
             state.just_ended_try = true;
         }
         return ci + 2;
     }
     if is_next_kw(code, ci, "CATCH") {
-        pop_matching_block(&mut state.blocks, MssqlBlock::Catch);
+        state.pop_matching_block(MssqlBlock::Catch);
         return ci + 2;
     }
-    state.blocks.pop();
+    state.pop_block();
     ci + 1
-}
-
-fn pop_matching_block(blocks: &mut Vec<MssqlBlock>, target: MssqlBlock) {
-    if let Some(pos) = blocks.iter().rposition(|&b| b == target) {
-        blocks.truncate(pos);
-    }
 }
 
 fn step_at_stmt_start(code: &[&TokenWithSpan], ci: usize, state: &mut MssqlSplitState) -> usize {
@@ -502,7 +617,7 @@ fn enter_stmt_head(code: &[&TokenWithSpan], ci: usize, state: &mut MssqlSplitSta
         return enter_top_level_begin(code, ci, state);
     }
     if is_unquoted_kw(tok, "CASE") {
-        state.blocks.push(MssqlBlock::Case);
+        state.push_block(MssqlBlock::Case);
     }
     state.ctrl_phase = CtrlPhase::None;
     state.stmt_expect = initial_stmt_expect(code, ci);
@@ -512,18 +627,7 @@ fn enter_stmt_head(code: &[&TokenWithSpan], ci: usize, state: &mut MssqlSplitSta
 fn enter_top_level_begin(code: &[&TokenWithSpan], ci: usize, state: &mut MssqlSplitState) -> usize {
     state.ctrl_phase = CtrlPhase::None;
     state.stmt_expect = StmtClauseExpect::None;
-    if is_next_kw(code, ci, "TRY") {
-        state.blocks.push(MssqlBlock::Try);
-        return ci + 2;
-    }
-    if is_next_kw(code, ci, "CATCH") {
-        state.blocks.push(MssqlBlock::Catch);
-        return ci + 2;
-    }
-    if !is_mssql_non_block_begin(code, ci) {
-        state.blocks.push(MssqlBlock::Begin);
-    }
-    ci + 1
+    handle_begin_inside_block(code, ci, state)
 }
 
 fn step_at_top_level(
@@ -549,7 +653,7 @@ fn try_enter_post_try_catch(
 ) -> Option<usize> {
     let was_try = std::mem::take(&mut state.just_ended_try);
     if was_try && is_unquoted_kw(code[ci], "BEGIN") && is_next_kw(code, ci, "CATCH") {
-        state.blocks.push(MssqlBlock::Catch);
+        state.push_block(MssqlBlock::Catch);
         return Some(ci + 2);
     }
     None
@@ -571,7 +675,7 @@ fn step_plain_top_level(
         return ci + 1;
     }
     if is_unquoted_kw(code[ci], "CASE") {
-        state.blocks.push(MssqlBlock::Case);
+        state.push_block(MssqlBlock::Case);
         return ci + 1;
     }
     if advance_stmt_expect(code, ci, &mut state.stmt_expect) {
@@ -592,7 +696,7 @@ fn step_in_condition(
     state: &mut MssqlSplitState,
 ) -> usize {
     if is_unquoted_kw(code[ci], "CASE") {
-        state.blocks.push(MssqlBlock::Case);
+        state.push_block(MssqlBlock::Case);
         return ci + 1;
     }
     if ci > cond_start + 1 && is_mssql_body_start(code, ci) {
@@ -607,19 +711,28 @@ fn handle_top_level_semicolon(
     state: &mut MssqlSplitState,
     ranges: &mut Vec<(usize, usize)>,
 ) -> usize {
-    if state.pending_else > 0 && next_non_semi_is_else(code, ci + 1) {
-        return ci + 1;
+    if state.pending_else > 0 {
+        let after_semis = skip_semicolons(code, ci + 1);
+        if code
+            .get(after_semis)
+            .is_some_and(|tok| is_unquoted_kw(tok, "ELSE"))
+        {
+            return after_semis;
+        }
+        ranges.push((state.stmt_start, ci));
+        state.reset_for_next(after_semis);
+        return after_semis;
     }
     ranges.push((state.stmt_start, ci));
     state.reset_for_next(ci + 1);
     ci + 1
 }
 
-fn next_non_semi_is_else(code: &[&TokenWithSpan], mut ci: usize) -> bool {
+fn skip_semicolons(code: &[&TokenWithSpan], mut ci: usize) -> usize {
     while ci < code.len() && code[ci].token == Token::SemiColon {
         ci += 1;
     }
-    code.get(ci).is_some_and(|tok| is_unquoted_kw(tok, "ELSE"))
+    ci
 }
 
 fn initial_stmt_expect(code: &[&TokenWithSpan], ci: usize) -> StmtClauseExpect {
@@ -627,7 +740,7 @@ fn initial_stmt_expect(code: &[&TokenWithSpan], ci: usize) -> StmtClauseExpect {
         return StmtClauseExpect::None;
     };
     match word.to_ascii_uppercase().as_str() {
-        "WITH" if is_cte_with_start(code, ci) => StmtClauseExpect::CteMainDml,
+        "WITH" if is_mssql_with_query_start(code, ci) => StmtClauseExpect::CteMainDml,
         "UPDATE" if !is_next_kw(code, ci, "STATISTICS") => StmtClauseExpect::UpdateSet,
         "INSERT" => StmtClauseExpect::InsertSource,
         "ALTER" => alter_clause_expect(code, ci),
@@ -848,7 +961,7 @@ fn is_suppressed_non_dml_clause(code: &[&TokenWithSpan], ci: usize, upper: &str)
         "SELECT" => is_set_op_all_prev(code, ci),
         "SET" => is_suppressed_set_clause(code, ci),
         "FETCH" => is_fetch_row_prev(code[ci - 1]),
-        "WITH" => !is_cte_with_start(code, ci),
+        "WITH" => !is_mssql_with_query_start(code, ci),
         "GRANT" | "DENY" | "REVOKE" => is_after_alter_availability_group_name(code, ci),
         _ => false,
     }
@@ -876,12 +989,23 @@ fn is_set_op_all_prev(code: &[&TokenWithSpan], ci: usize) -> bool {
 
 fn is_alter_table_internal_keyword(code: &[&TokenWithSpan], ci: usize, upper: &str) -> bool {
     match upper {
-        "DROP" => is_next_kw(code, ci, "DEFAULT"),
+        "DROP" => is_alter_table_column_drop(code, ci),
         "DELETE" | "UPDATE" => is_unquoted_kw(code[ci - 1], "ON"),
         "SET" => {
             is_unquoted_kw(code[ci - 1], "DELETE")
                 || code.get(ci + 1).is_some_and(|t| t.token == Token::LParen)
         }
+        _ => false,
+    }
+}
+
+fn is_alter_table_column_drop(code: &[&TokenWithSpan], ci: usize) -> bool {
+    let Some(next) = code.get(ci + 1).copied().and_then(unquoted_word) else {
+        return false;
+    };
+    match next.to_ascii_uppercase().as_str() {
+        "DEFAULT" | "MASKED" | "PERSISTED" | "SPARSE" | "ROWGUIDCOL" | "HIDDEN" => true,
+        "NOT" => is_next_kw(code, ci + 1, "FOR") && is_next_kw(code, ci + 2, "REPLICATION"),
         _ => false,
     }
 }
@@ -900,8 +1024,13 @@ fn is_non_standalone_drop(code: &[&TokenWithSpan], ci: usize) -> bool {
         return false;
     };
     match next.to_ascii_uppercase().as_str() {
-        "COLUMN" | "CONSTRAINT" | "MEMBER" | "PERIOD" | "FILTER" | "BLOCK" | "TARGET"
-        | "ENCRYPTION" | "FILE" | "VALUE" | "ALL" => true,
+        "CONSTRAINT" | "MEMBER" | "PERIOD" | "FILTER" | "BLOCK" | "TARGET" | "ENCRYPTION"
+        | "FILE" | "VALUE" | "ALL" => true,
+        "COLUMN" => {
+            !((is_next_kw(code, ci + 1, "ENCRYPTION") || is_next_kw(code, ci + 1, "MASTER"))
+                && is_next_kw(code, ci + 2, "KEY"))
+        }
+        "CREDENTIAL" => has_unquoted_prefix_before_word(code, ci, &["ALTER", "LOGIN"]),
         "EVENT" => {
             !(is_next_kw(code, ci + 1, "SESSION") || is_next_kw(code, ci + 1, "NOTIFICATION"))
         }
@@ -925,7 +1054,7 @@ fn is_mssql_stmt_starter(code: &[&TokenWithSpan], ci: usize, upper: &str) -> boo
 fn is_guarded_mssql_stmt_starter(code: &[&TokenWithSpan], ci: usize, upper: &str) -> bool {
     match upper {
         "DROP" => !is_non_standalone_drop(code, ci),
-        "MERGE" => !is_next_kw(code, ci, "RANGE"),
+        "MERGE" => !is_next_kw(code, ci, "RANGE") && !is_next_kw(code, ci, "JOIN"),
         "ALTER" => !is_next_kw(code, ci, "COLUMN"),
         "UPDATE" => !code.get(ci + 1).is_some_and(|t| t.token == Token::LParen),
         "IF" => !is_ddl_if_guard(code, ci),
@@ -936,7 +1065,8 @@ fn is_guarded_mssql_stmt_starter(code: &[&TokenWithSpan], ci: usize, upper: &str
 
 fn is_prefixed_mssql_stmt_starter(code: &[&TokenWithSpan], ci: usize, upper: &str) -> bool {
     match upper {
-        "WITH" => is_cte_with_start(code, ci),
+        "WITH" => is_mssql_with_query_start(code, ci),
+        "END" => is_mssql_non_block_end(code, ci),
         "SAVE" => is_next_kw(code, ci, "TRAN") || is_next_kw(code, ci, "TRANSACTION"),
         "BULK" => is_next_kw(code, ci, "INSERT"),
         "ENABLE" | "DISABLE" => is_standalone_trigger_toggle(code, ci),
@@ -1063,6 +1193,15 @@ fn is_continuation_keyword(upper: &str) -> bool {
     )
 }
 
+fn is_mssql_with_query_start(code: &[&TokenWithSpan], ci: usize) -> bool {
+    is_cte_with_start(code, ci) || is_xmlnamespaces_with_start(code, ci)
+}
+
+fn is_xmlnamespaces_with_start(code: &[&TokenWithSpan], ci: usize) -> bool {
+    is_next_kw(code, ci, "XMLNAMESPACES")
+        && code.get(ci + 2).is_some_and(|t| t.token == Token::LParen)
+}
+
 fn is_cte_with_start(code: &[&TokenWithSpan], ci: usize) -> bool {
     let Some(name_tok) = code.get(ci + 1) else {
         return false;
@@ -1089,6 +1228,10 @@ pub(super) fn is_mssql_non_block_begin(code: &[&TokenWithSpan], ci: usize) -> bo
         next.to_ascii_uppercase().as_str(),
         "TRAN" | "TRANSACTION" | "WORK" | "DISTRIBUTED" | "DIALOG" | "CONVERSATION"
     )
+}
+
+pub(super) fn is_mssql_non_block_end(code: &[&TokenWithSpan], ci: usize) -> bool {
+    is_next_kw(code, ci, "CONVERSATION")
 }
 
 pub(super) fn is_mssql_batch_definition_start(code: &[&TokenWithSpan], ci: usize) -> bool {

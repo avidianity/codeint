@@ -14,8 +14,9 @@ use crate::ast_loc::{
 
 use super::HazardCtx;
 use super::expr_util::{
-    canonicalize_mssql_table_parts, function_arg_expr, join_constraint, last_ident_lower,
-    normalize_ident, object_name_key, peel_nested, push_mssql_datepart_children_rev,
+    canonicalize_mssql_table_parts, function_arg_expr, is_cte_in_scope, join_constraint,
+    last_ident_lower, normalize_ident, object_name_key, peel_nested,
+    push_mssql_datepart_children_rev,
 };
 use super::locate::{
     first_keyword_line, keyword_line_at_or_after, keyword_line_before, keyword_pair_line_before,
@@ -393,8 +394,47 @@ fn canonicalize_table_read_key(parts: Vec<String>, dialect: SqlDialect) -> Vec<S
     canonicalize_mssql_table_parts(parts)
 }
 
-fn is_cte_in_scope(name: &str, cte_scopes: &[BTreeSet<String>]) -> bool {
-    cte_scopes.iter().any(|scope| scope.contains(name))
+pub(super) fn is_mssql_update_target_repeated_in_from(
+    target: &TableWithJoins,
+    from_tables: &[TableWithJoins],
+) -> bool {
+    if !target.joins.is_empty() {
+        return false;
+    }
+    let Some(target_key) = mssql_plain_table_key(&target.relation) else {
+        return false;
+    };
+    from_tables
+        .iter()
+        .any(|twj| twj_contains_mssql_table_key(twj, &target_key))
+}
+
+fn mssql_plain_table_key(factor: &TableFactor) -> Option<Vec<String>> {
+    let TableFactor::Table {
+        name, args: None, ..
+    } = factor
+    else {
+        return None;
+    };
+    let raw = object_name_key(name, SqlDialect::Mssql)?;
+    Some(canonicalize_mssql_table_parts(raw))
+}
+
+fn twj_contains_mssql_table_key(twj: &TableWithJoins, target_key: &[String]) -> bool {
+    factor_contains_mssql_table_key(&twj.relation, target_key)
+        || twj
+            .joins
+            .iter()
+            .any(|join| factor_contains_mssql_table_key(&join.relation, target_key))
+}
+
+fn factor_contains_mssql_table_key(factor: &TableFactor, target_key: &[String]) -> bool {
+    match factor {
+        TableFactor::NestedJoin {
+            table_with_joins, ..
+        } => twj_contains_mssql_table_key(table_with_joins, target_key),
+        _ => mssql_plain_table_key(factor).as_deref() == Some(target_key),
+    }
 }
 
 pub(super) fn emit_table_read_twice(

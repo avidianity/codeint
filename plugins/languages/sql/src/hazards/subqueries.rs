@@ -10,25 +10,27 @@ use crate::ast_loc::push_expr_children_rev;
 
 use super::HazardCtx;
 use super::expr_util::{
-    canonicalize_mssql_table_parts, join_constraint, normalize_ident, object_name_key,
-    select_item_expr,
+    canonicalize_mssql_table_parts, is_cte_in_scope, join_constraint, normalize_ident,
+    object_name_key, select_item_expr,
 };
 use super::query_shape::query_first_line;
 
 pub(super) fn collect_twj_bindings(
     twj: &TableWithJoins,
     dialect: SqlDialect,
+    cte_scopes: &[BTreeSet<String>],
     out: &mut BTreeSet<String>,
 ) {
-    collect_factor_bindings(&twj.relation, dialect, out);
+    collect_factor_bindings(&twj.relation, dialect, cte_scopes, out);
     for join in &twj.joins {
-        collect_factor_bindings(&join.relation, dialect, out);
+        collect_factor_bindings(&join.relation, dialect, cte_scopes, out);
     }
 }
 
 pub(super) fn collect_factor_bindings(
     factor: &TableFactor,
     dialect: SqlDialect,
+    cte_scopes: &[BTreeSet<String>],
     out: &mut BTreeSet<String>,
 ) {
     match factor {
@@ -36,7 +38,7 @@ pub(super) fn collect_factor_bindings(
             if let Some(a) = alias {
                 out.insert(normalize_ident(&a.name, dialect));
             } else if let Some(parts) = object_name_key(name, dialect) {
-                insert_table_binding_keys(parts, dialect, out);
+                insert_table_binding_keys(parts, dialect, cte_scopes, out);
             }
         }
         TableFactor::Derived { alias: Some(a), .. }
@@ -54,17 +56,25 @@ pub(super) fn collect_factor_bindings(
             if let Some(a) = alias {
                 out.insert(normalize_ident(&a.name, dialect));
             }
-            collect_twj_bindings(table_with_joins, dialect, out);
+            collect_twj_bindings(table_with_joins, dialect, cte_scopes, out);
         }
         _ => {}
     }
 }
 
-fn insert_table_binding_keys(parts: Vec<String>, dialect: SqlDialect, out: &mut BTreeSet<String>) {
+fn insert_table_binding_keys(
+    parts: Vec<String>,
+    dialect: SqlDialect,
+    cte_scopes: &[BTreeSet<String>],
+    out: &mut BTreeSet<String>,
+) {
     if let Some(last) = parts.last() {
         out.insert(last.clone());
     }
     if dialect == SqlDialect::Mssql {
+        if parts.len() == 1 && is_cte_in_scope(&parts[0], cte_scopes) {
+            return;
+        }
         let canonical = canonicalize_mssql_table_parts(parts);
         if canonical.len() >= 2 {
             out.insert(canonical.join("."));
@@ -74,10 +84,14 @@ fn insert_table_binding_keys(parts: Vec<String>, dialect: SqlDialect, out: &mut 
     }
 }
 
-pub(super) fn collect_select_bindings(select: &Select, dialect: SqlDialect) -> BTreeSet<String> {
+pub(super) fn collect_select_bindings(
+    select: &Select,
+    dialect: SqlDialect,
+    cte_scopes: &[BTreeSet<String>],
+) -> BTreeSet<String> {
     let mut bindings = BTreeSet::new();
     for twj in &select.from {
-        collect_twj_bindings(twj, dialect, &mut bindings);
+        collect_twj_bindings(twj, dialect, cte_scopes, &mut bindings);
     }
     bindings
 }
@@ -86,11 +100,12 @@ pub(super) fn check_correlated_subquery(
     ctx: &mut HazardCtx<'_>,
     subquery: &Query,
     outer_scopes: &[BTreeSet<String>],
+    cte_scopes: &mut Vec<BTreeSet<String>>,
 ) {
     if outer_scopes.is_empty() {
         return;
     }
-    if query_refers_to_outer(subquery, outer_scopes, ctx.dialect) {
+    if query_refers_to_outer(subquery, outer_scopes, cte_scopes, ctx.dialect) {
         let line = query_first_line(ctx, subquery, ctx.stmt_start_line);
         ctx.emit(line, "subquery-refers-to-outer-table");
     }
@@ -101,12 +116,47 @@ pub(super) fn emit_deep_nesting(ctx: &mut HazardCtx<'_>, subquery: &Query) {
     ctx.emit(line, "deep-subquery-nesting");
 }
 
+fn push_query_ctes(
+    query: &Query,
+    dialect: SqlDialect,
+    cte_scopes: &mut Vec<BTreeSet<String>>,
+) -> bool {
+    if dialect != SqlDialect::Mssql {
+        return false;
+    }
+    let Some(with) = &query.with else {
+        return false;
+    };
+    let names = with
+        .cte_tables
+        .iter()
+        .map(|cte| normalize_ident(&cte.alias.name, dialect))
+        .collect();
+    cte_scopes.push(names);
+    true
+}
+
 fn query_refers_to_outer(
     query: &Query,
     outer_scopes: &[BTreeSet<String>],
+    cte_scopes: &mut Vec<BTreeSet<String>>,
     dialect: SqlDialect,
 ) -> bool {
-    if set_expr_refers_to_outer(&query.body, outer_scopes, dialect) {
+    let pushed_cte = push_query_ctes(query, dialect, cte_scopes);
+    let refers = query_body_or_order_refers_to_outer(query, outer_scopes, cte_scopes, dialect);
+    if pushed_cte {
+        cte_scopes.pop();
+    }
+    refers
+}
+
+fn query_body_or_order_refers_to_outer(
+    query: &Query,
+    outer_scopes: &[BTreeSet<String>],
+    cte_scopes: &mut Vec<BTreeSet<String>>,
+    dialect: SqlDialect,
+) -> bool {
+    if set_expr_refers_to_outer(&query.body, outer_scopes, cte_scopes, dialect) {
         return true;
     }
     let Some(order_by) = &query.order_by else {
@@ -115,37 +165,50 @@ fn query_refers_to_outer(
     let OrderByKind::Expressions(exprs) = &order_by.kind else {
         return false;
     };
-    let body_bindings = set_expr_bindings(&query.body, dialect);
+    let body_bindings = set_expr_bindings(&query.body, dialect, cte_scopes);
     exprs
         .iter()
         .any(|o| expr_refers_to_outer(&o.expr, &body_bindings, outer_scopes, dialect))
 }
 
-fn set_expr_bindings(mut body: &SetExpr, dialect: SqlDialect) -> BTreeSet<String> {
+fn set_expr_bindings(
+    mut body: &SetExpr,
+    dialect: SqlDialect,
+    cte_scopes: &mut Vec<BTreeSet<String>>,
+) -> BTreeSet<String> {
+    let mut pushed = 0usize;
     while let SetExpr::Query(q) = body {
+        if push_query_ctes(q, dialect, cte_scopes) {
+            pushed += 1;
+        }
         body = &q.body;
     }
-    match body {
-        SetExpr::Select(sel) => collect_select_bindings(sel, dialect),
+    let bindings = match body {
+        SetExpr::Select(sel) => collect_select_bindings(sel, dialect, cte_scopes),
         _ => BTreeSet::new(),
+    };
+    for _ in 0..pushed {
+        cte_scopes.pop();
     }
+    bindings
 }
 
 fn set_expr_refers_to_outer(
     body: &SetExpr,
     outer_scopes: &[BTreeSet<String>],
+    cte_scopes: &mut Vec<BTreeSet<String>>,
     dialect: SqlDialect,
 ) -> bool {
     let mut stack = vec![body];
     while let Some(current) = stack.pop() {
         match current {
             SetExpr::Select(select) => {
-                if select_refers_to_outer(select, outer_scopes, dialect) {
+                if select_refers_to_outer(select, outer_scopes, cte_scopes, dialect) {
                     return true;
                 }
             }
             SetExpr::Query(inner) => {
-                if query_refers_to_outer(inner, outer_scopes, dialect) {
+                if query_refers_to_outer(inner, outer_scopes, cte_scopes, dialect) {
                     return true;
                 }
             }
@@ -162,9 +225,10 @@ fn set_expr_refers_to_outer(
 fn select_refers_to_outer(
     select: &Select,
     outer_scopes: &[BTreeSet<String>],
+    cte_scopes: &[BTreeSet<String>],
     dialect: SqlDialect,
 ) -> bool {
-    let local = collect_select_bindings(select, dialect);
+    let local = collect_select_bindings(select, dialect, cte_scopes);
     if projection_refers_to_outer(&select.projection, &local, outer_scopes, dialect) {
         return true;
     }
