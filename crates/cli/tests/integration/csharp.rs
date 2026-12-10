@@ -1,0 +1,383 @@
+use crate::common::{check_json_with_config, finding_names, init_git_repo, run_codeint_json};
+
+const ERODED_CSHARP: &str = concat!(
+    "using System;\n\n",
+    "namespace Billing;\n\n",
+    "public class PricingEngine\n",
+    "{\n",
+    "    public PricingEngine(int baseRate)\n",
+    "    {\n",
+    "        BaseRate = baseRate;\n",
+    "    }\n\n",
+    "    public int BaseRate { get; }\n\n",
+    "    public int CalculateTier(int amount, int region, bool vip, bool seasonal, bool promo)\n",
+    "    {\n",
+    "        int score = BaseRate;\n",
+    "        if (amount > 10)\n",
+    "        {\n",
+    "            if (region == 1)\n",
+    "            {\n",
+    "                if (vip && seasonal)\n",
+    "                {\n",
+    "                    if (promo || amount > 500)\n",
+    "                    {\n",
+    "                        score += amount > 1000 ? 40 : 25;\n",
+    "                    }\n",
+    "                }\n",
+    "            }\n",
+    "            else if (region == 2)\n",
+    "            {\n",
+    "                switch (amount)\n",
+    "                {\n",
+    "                    case 20:\n",
+    "                        score += 5;\n",
+    "                        break;\n",
+    "                    case 30:\n",
+    "                        score += 8;\n",
+    "                        break;\n",
+    "                    default:\n",
+    "                        score += 2;\n",
+    "                        break;\n",
+    "                }\n",
+    "            }\n",
+    "        }\n",
+    "        for (int step = 0; step < 3; step++)\n",
+    "        {\n",
+    "            if (step > 0 && score > 20)\n",
+    "            {\n",
+    "                score += step;\n",
+    "            }\n",
+    "        }\n",
+    "        return score;\n",
+    "    }\n",
+    "}\n",
+);
+
+const CLONE_ONE_CSHARP: &str = concat!(
+    "using System;\n\n",
+    "namespace Billing;\n\n",
+    "public class InvoiceFormatterAlpha\n",
+    "{\n",
+    "    public int ComputeTotal(int unitPrice, int quantity, int discount, int shipping, int tax)\n",
+    "    {\n",
+    "        int subtotal = unitPrice * quantity;\n",
+    "        int discounted = subtotal - discount;\n",
+    "        int taxed = discounted + tax;\n",
+    "        int withShipping = taxed + shipping;\n",
+    "        int capped = withShipping > 5000 ? 5000 : withShipping;\n",
+    "        int floorChecked = capped < 0 ? 0 : capped;\n",
+    "        int adjustment = floorChecked / 10;\n",
+    "        int finalAmount = floorChecked + adjustment;\n",
+    "        return finalAmount;\n",
+    "    }\n",
+    "}\n",
+);
+
+const CLONE_TWO_CSHARP: &str = concat!(
+    "using System;\n\n",
+    "namespace Billing;\n\n",
+    "public class InvoiceFormatterBeta\n",
+    "{\n",
+    "    public int BuildTotal(int itemCost, int count, int rebate, int freight, int levy)\n",
+    "    {\n",
+    "        int baseSum = itemCost * count;\n",
+    "        int afterRebate = baseSum - rebate;\n",
+    "        int withLevy = afterRebate + levy;\n",
+    "        int delivered = withLevy + freight;\n",
+    "        int bounded = delivered > 5000 ? 5000 : delivered;\n",
+    "        int clamped = bounded < 0 ? 0 : bounded;\n",
+    "        int fee = clamped / 10;\n",
+    "        int resultAmount = clamped + fee;\n",
+    "        return resultAmount;\n",
+    "    }\n",
+    "}\n",
+);
+
+#[test]
+fn csharp_check_reports_erosion_cognitive_duplication_file_size_and_omits_hazards() {
+    let repo = init_git_repo(&[
+        (
+            "src/Billing/Billing.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <RootNamespace>Billing</RootNamespace>\n  </PropertyGroup>\n</Project>\n",
+        ),
+        ("src/Billing/PricingEngine.cs", ERODED_CSHARP),
+        ("src/Billing/InvoiceFormatterAlpha.cs", CLONE_ONE_CSHARP),
+        ("src/Billing/InvoiceFormatterBeta.cs", CLONE_TWO_CSHARP),
+        (
+            "src/Billing/PricingEngineTests.cs",
+            "namespace Billing;\npublic class PricingEngineTests { public int Smoke() { return 1; } }\n",
+        ),
+        (
+            "src/Billing/Auto.g.cs",
+            "namespace Billing;\npublic class GeneratedStub { public int Id() { return 0; } }\n",
+        ),
+    ]);
+
+    let report = check_json_with_config(
+        repo.path(),
+        r#"{ "file_size": { "max_source_lines": 25 } }"#,
+    );
+
+    let sets = &report["source_sets"];
+    let prod = &sets["production"];
+    assert_eq!(prod["files"], 3, "report: {report}");
+    assert_eq!(sets["test"]["files"], 1, "report: {report}");
+    assert_eq!(sets["generated"]["files"], 1, "report: {report}");
+
+    let erosion_ratio = prod["erosion"]["ratio"].as_f64().expect("erosion ratio");
+    assert!(erosion_ratio > 0.0, "expected positive erosion: {prod}");
+    assert!(
+        finding_names(&prod["erosion"]["findings"]).contains(&"CalculateTier"),
+        "expected CalculateTier in erosion findings: {prod}"
+    );
+
+    let cognitive_ratio = prod["cognitive_complexity"]["ratio"]
+        .as_f64()
+        .expect("cognitive complexity ratio");
+    assert!(
+        cognitive_ratio > 0.0,
+        "expected positive cognitive complexity: {prod}"
+    );
+    assert!(
+        finding_names(&prod["cognitive_complexity"]["findings"]).contains(&"CalculateTier"),
+        "expected CalculateTier in cognitive findings: {prod}"
+    );
+
+    let duplication_ratio = prod["duplication"]["ratio"]
+        .as_f64()
+        .expect("duplication ratio");
+    assert!(
+        duplication_ratio > 0.0,
+        "expected duplication clone group across InvoiceFormatter files: {prod}"
+    );
+
+    let file_size_ratio = prod["file_size"]["ratio"]
+        .as_f64()
+        .expect("file_size ratio");
+    assert!(
+        file_size_ratio > 0.0,
+        "expected PricingEngine.cs to exceed max_source_lines: {prod}"
+    );
+
+    assert!(
+        prod.get("hazards").is_none(),
+        "expected hazards absent for csharp in v1: {prod}"
+    );
+    assert!(
+        report["source_sets"]["production"].get("hazards").is_none(),
+        "expected top-level hazards absent in csharp-only repo: {report}"
+    );
+}
+
+const VERBOSE_CSHARP: &str = r#"using System;
+
+namespace Rules;
+
+public class BaseItem
+{
+    public BaseItem(string name)
+    {
+        Name = name;
+    }
+
+    public string Name { get; }
+}
+
+public class VerboseItem : BaseItem
+{
+    public VerboseItem(string name) : base(name)
+    {
+    }
+
+    public string ClassifyDelta(int delta)
+    {
+        if (delta < 0)
+        {
+            return "deficit";
+        }
+        else
+        {
+            return "surplus";
+        }
+    }
+
+    public bool CanShip(int weightGrams)
+    {
+        if (weightGrams > 0)
+        {
+            return true;
+        }
+        return false;
+    }
+
+    public bool HasStock(int remaining) => remaining > 0 ? true : false;
+
+    public void Dispatch(Action run)
+    {
+        try
+        {
+            run();
+        }
+        catch (InvalidOperationException failure)
+        {
+            throw failure;
+        }
+    }
+
+    public void EmitAudit(Action record)
+    {
+        record();
+        return;
+    }
+}
+"#;
+
+#[test]
+fn csharp_check_reports_all_six_verbosity_rules_source_sets_tooling_and_using_clone_exclusion() {
+    let usings_only_a = concat!(
+        "global using System;\n",
+        "global using System.Collections.Generic;\n",
+        "global using System.IO;\n",
+        "global using System.Linq;\n",
+        "global using System.Net.Http;\n",
+        "global using System.Text;\n",
+        "global using System.Text.Json;\n",
+        "global using System.Threading;\n",
+        "global using System.Threading.Tasks;\n",
+    );
+    let usings_only_b = concat!(
+        "using System;\n",
+        "using System.Collections.Generic;\n",
+        "using System.IO;\n",
+        "using System.Linq;\n",
+        "using System.Net.Http;\n",
+        "using System.Text;\n",
+        "using System.Text.Json;\n",
+        "using System.Threading;\n",
+        "using System.Threading.Tasks;\n",
+        "\nnamespace Rules;\npublic class CleanEmpty { public int Id => 1; }\n",
+    );
+    let program_cs = concat!(
+        "using System;\n",
+        "var msg = args.Length > 0 ? args[0] : \"ok\";\n",
+        "Console.WriteLine(msg);\n",
+    );
+
+    let repo = init_git_repo(&[
+        (
+            "src/Rules/Rules.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><RootNamespace>Rules</RootNamespace></PropertyGroup></Project>\n",
+        ),
+        ("src/Rules/GlobalUsings.cs", usings_only_a),
+        (
+            "src/Rules/Properties/AssemblyInfo.cs",
+            "[assembly: System.Reflection.AssemblyTitle(\"Rules\")]\n",
+        ),
+        ("src/Rules/CleanEmpty.cs", usings_only_b),
+        ("src/Rules/Program.cs", program_cs),
+        ("src/Rules/VerboseItem.cs", VERBOSE_CSHARP),
+        (
+            "src/Rules/Migrations/AppModelSnapshot.cs",
+            "namespace Rules;\npublic class AppModelSnapshot { public int Version => 1; }\n",
+        ),
+        (
+            "src/Rules.UnitTests/Smoke.cs",
+            "using Xunit;\nnamespace Rules.UnitTests;\npublic class Smoke { [Fact] public void Runs() {} }\n",
+        ),
+    ]);
+
+    let report = run_codeint_json(repo.path(), &["check", "--all"], 0);
+    let sets = &report["source_sets"];
+    let prod = &sets["production"];
+    assert_eq!(sets["generated"]["files"], 1, "report: {report}");
+    assert_eq!(sets["test"]["files"], 1, "report: {report}");
+
+    let orphan_paths: std::collections::BTreeSet<&str> = prod["orphan_files"]["findings"]
+        .as_array()
+        .expect("orphan findings")
+        .iter()
+        .filter_map(|finding| finding["path"].as_str())
+        .collect();
+    assert!(
+        !orphan_paths.contains("src/Rules/GlobalUsings.cs"),
+        "GlobalUsings.cs must be excluded as a Tooling file: {orphan_paths:?}"
+    );
+    assert!(
+        !orphan_paths.contains("src/Rules/Properties/AssemblyInfo.cs"),
+        "AssemblyInfo.cs must be excluded as a Tooling file: {orphan_paths:?}"
+    );
+
+    let rules_found: std::collections::BTreeSet<&str> = prod["verbosity"]["findings"]
+        .as_array()
+        .expect("verbosity findings")
+        .iter()
+        .filter_map(|finding| finding["rule"].as_str())
+        .collect();
+    let expected: std::collections::BTreeSet<&str> = [
+        "else-after-return",
+        "if-else-returns-boolean",
+        "ternary-yields-boolean",
+        "catch-only-rethrows",
+        "trailing-bare-return",
+        "constructor-only-forwards",
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(rules_found, expected, "report: {report}");
+
+    let duplication_ratio = prod["duplication"]["ratio"]
+        .as_f64()
+        .expect("duplication ratio");
+    assert_eq!(
+        duplication_ratio, 0.0,
+        "using and global using directives must not create clone groups: {prod}"
+    );
+}
+
+#[test]
+fn csharp_check_displays_calibrated_reference_ranges_in_json_toon_markdown_and_text() {
+    let repo = init_git_repo(&[
+        (
+            "src/Billing/Billing.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><RootNamespace>Billing</RootNamespace></PropertyGroup></Project>\n",
+        ),
+        ("src/Billing/PricingEngine.cs", ERODED_CSHARP),
+    ]);
+
+    let json = run_codeint_json(repo.path(), &["check"], 0);
+    let prod = &json["source_sets"]["production"];
+    for (metric, low, high) in [
+        ("erosion", 0.122, 0.704),
+        ("cognitive_complexity", 0.116, 0.578),
+        ("verbosity", 0.001, 0.012),
+        ("duplication", 0.033, 0.276),
+        ("import_cycles", 0.000, 0.285),
+    ] {
+        let range = &prod[metric]["reference_range"];
+        assert_eq!(range["low"].as_f64(), Some(low), "{metric}: {range}");
+        assert_eq!(range["high"].as_f64(), Some(high), "{metric}: {range}");
+        let source = range["source"].as_str().expect("reference range source");
+        assert!(
+            source.contains("100 C# repositories") && source.contains("ADR 0048"),
+            "{metric}: {source}"
+        );
+    }
+
+    for (format, expected_snippets) in [
+        ("toon", &["low: 0.122", "high: 0.704", "ADR 0048"][..]),
+        (
+            "markdown",
+            &["0.122 to 0.704", "0 to 0.285", "ADR 0048"][..],
+        ),
+        ("text", &["0.122-0.704", "0.116-0.578", "0-0.285"][..]),
+    ] {
+        let (stdout, _) =
+            crate::common::run_codeint_text(repo.path(), &["check", "--format", format], 0);
+        for snippet in expected_snippets {
+            assert!(
+                stdout.contains(snippet),
+                "format `{format}` missing `{snippet}`:\n{stdout}"
+            );
+        }
+    }
+}

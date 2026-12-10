@@ -16,6 +16,7 @@ include = ["src/**", "wit/**", "wit-legacy/**", "Cargo.toml"]
 doctest = false
 [dependencies]
 codeint-config = { workspace = true }
+codeint-lang-csharp = { workspace = true }
 codeint-lang-dart = { workspace = true }
 codeint-lang-go = { workspace = true }
 codeint-lang-php = { workspace = true }

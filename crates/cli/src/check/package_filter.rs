@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use codeint_model::{CodeModel, Package, RepoPath, Workspace};
 use codeint_report::MeasuredLanguage;
@@ -79,24 +79,35 @@ pub(crate) fn workspace_of_languages(languages: &[MeasuredLanguage]) -> Workspac
 
 pub(super) fn filter_model_to_package(model: &mut CodeModel, selected: &SelectedPackage) {
     let workspace = std::mem::take(&mut model.workspace);
-    model
-        .files
-        .retain(|file| selected.matches(workspace.package_of(&file.path)));
+    let matches_file = |path: &RepoPath| {
+        selected.matches(package_of_path(
+            &workspace,
+            &model.file_dependency_owners,
+            path,
+        ))
+    };
+    model.files.retain(|file| matches_file(&file.path));
     if model.files.is_empty() {
         model.languages.clear();
     }
-    model
-        .skipped
-        .retain(|file| selected.matches(workspace.package_of(&file.path)));
-    model
-        .declaration_only
-        .retain(|path| selected.matches(workspace.package_of(path)));
+    model.skipped.retain(|file| matches_file(&file.path));
+    model.declaration_only.retain(matches_file);
     model
         .runtime_imports
-        .retain(|import| selected.matches(workspace.package_of(&import.importer)));
+        .retain(|import| matches_file(&import.importer));
     model
         .dependency_manifests
         .retain(|manifest| selected.matches(workspace.package_of(&manifest.path)));
+    let retained_paths: HashSet<RepoPath> = model
+        .files
+        .iter()
+        .map(|file| file.path.clone())
+        .chain(model.skipped.iter().map(|file| file.path.clone()))
+        .chain(model.declaration_only.iter().cloned())
+        .collect();
+    model
+        .file_dependency_owners
+        .retain(|path, _| retained_paths.contains(path));
     let retained_roots: HashSet<String> = model
         .dependency_manifests
         .iter()
@@ -113,6 +124,17 @@ pub(super) fn filter_model_to_package(model: &mut CodeModel, selected: &Selected
     model.root_dependency_inheritance.retain(|root| {
         retained_roots.contains(root) || matches_selected_package_root(selected, root)
     });
+}
+
+fn package_of_path<'a>(
+    workspace: &'a Workspace,
+    file_dependency_owners: &BTreeMap<RepoPath, String>,
+    path: &RepoPath,
+) -> Package<'a> {
+    if let Some(owner) = file_dependency_owners.get(path) {
+        return workspace.package_for_root(owner);
+    }
+    workspace.package_of(path)
 }
 
 fn matches_selected_package_root(selected: &SelectedPackage, package_root: &str) -> bool {

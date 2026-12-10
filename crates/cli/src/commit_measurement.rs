@@ -300,7 +300,7 @@ fn measure_new_file_test_gap(
             file.model.source_set == SourceSet::Production
                 && new_files.contains(&file.path)
                 && selected
-                    .is_none_or(|pkg| pkg.matches(measured.model.workspace.package_of(&file.path)))
+                    .is_none_or(|pkg| pkg.matches(measured.model.package_of_file(&file.path)))
         });
     }
     let covered = CodeModel::merge(models.into_iter().filter(|model| {
@@ -323,7 +323,7 @@ fn filter_model_to_new_files(
 ) -> CodeModel {
     let matches = |path: &RepoPath| {
         new_files.contains(path)
-            && selected.is_none_or(|pkg| pkg.matches(model.workspace.package_of(path)))
+            && selected.is_none_or(|pkg| pkg.matches(model.package_of_file(path)))
     };
     let files: Vec<_> = model
         .files

@@ -363,6 +363,94 @@ fn init_emits_no_boundary_zones_for_flat_or_single_matching_folder_repository() 
 }
 
 #[test]
+fn init_detects_csharp_solution_with_csproj_and_sln_and_emits_valid_starter_configuration() {
+    assert_init_starter_boundaries(
+        &[
+            (
+                "Shop.sln",
+                "Microsoft Visual Studio Solution File, Format Version 12.00\n",
+            ),
+            (
+                "src/Shop.Api/Shop.Api.csproj",
+                concat!(
+                    "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n",
+                    "  <PropertyGroup><RootNamespace>Shop.Api</RootNamespace></PropertyGroup>\n",
+                    "  <ItemGroup><ProjectReference Include=\"..\\Shop.Core\\Shop.Core.csproj\" /></ItemGroup>\n",
+                    "</Project>\n",
+                ),
+            ),
+            (
+                "src/Shop.Api/Program.cs",
+                "using Shop.Core;\nnamespace Shop.Api;\npublic class Program { public static int Main() { return Order.Count(); } }\n",
+            ),
+            (
+                "src/Shop.Core/Shop.Core.csproj",
+                "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><RootNamespace>Shop.Core</RootNamespace></PropertyGroup></Project>\n",
+            ),
+            (
+                "src/Shop.Core/Order.cs",
+                "namespace Shop.Core;\npublic static class Order { public static int Count() { return 1; } }\n",
+            ),
+            (
+                "tests/Shop.Tests/Shop.Tests.csproj",
+                "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup></Project>\n",
+            ),
+            (
+                "tests/Shop.Tests/OrderTests.cs",
+                "namespace Shop.Tests;\npublic class OrderTests { public void Smoke() {} }\n",
+            ),
+        ],
+        &[
+            "\"plugin\": \"csharp\"",
+            "\"src\"",
+            "\"tests\"",
+            "// \"boundaries\": {\n",
+            "//     \"Shop.Api\": { \"patterns\": [\"src/Shop.Api/**\"] }",
+            "//     \"Shop.Core\": { \"patterns\": [\"src/Shop.Core/**\"] }",
+            "//     \"Shop.Tests\": { \"patterns\": [\"tests/Shop.Tests/**\"] }",
+        ],
+        &[],
+    );
+}
+
+#[test]
+fn init_detects_single_project_csharp_slnx_repository_and_check_measures_every_cs_file() {
+    let repository = Repository::new();
+    repository.add(
+        "Billing.slnx",
+        "<Solution><Project Path=\"Billing.csproj\" /></Solution>\n",
+    );
+    repository.add(
+        "Billing.csproj",
+        "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><RootNamespace>Billing</RootNamespace></PropertyGroup></Project>\n",
+    );
+    repository.add(
+        "Program.cs",
+        "using Billing.Services;\nnamespace Billing;\npublic class Program { public static int Main() { return InvoiceService.Total(); } }\n",
+    );
+    repository.add(
+        "Services/InvoiceService.cs",
+        "namespace Billing.Services;\npublic static class InvoiceService { public static int Total() { return 42; } }\n",
+    );
+
+    assert_exit_code(&codeint(&repository.root(), &["init"]), 0);
+    let configuration = repository.configuration();
+    assert!(
+        configuration.contains("\"plugin\": \"csharp\"")
+            && configuration.contains("\"Program.cs\"")
+            && configuration.contains("\"Services\""),
+        "{configuration}"
+    );
+    assert!(!configuration.contains("\"boundaries\""), "{configuration}");
+
+    let check = codeint(&repository.root(), &["check", "--format", "json"]);
+    assert_exit_code(&check, 0);
+    let parsed: serde_json::Value =
+        serde_json::from_slice(&check.stdout).expect("check JSON output");
+    assert_eq!(parsed["files"], 2);
+}
+
+#[test]
 fn init_on_sql_repository_lists_mssql_in_dialects_sql_starter_hint_across_commented_formats() {
     let expected_hint = "dialects.sql (postgresql, mysql, sqlite, duckdb, mssql)";
 

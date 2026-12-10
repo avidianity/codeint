@@ -1,5 +1,7 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use codeint_lang_csharp::CSharp;
+pub use codeint_lang_csharp::{CSharpProjectOwnership, CSharpWithTestFiles};
 use codeint_lang_dart::Dart;
 use codeint_lang_go::Go;
 use codeint_lang_php::Php;
@@ -11,6 +13,7 @@ use codeint_lang_ts::TypeScriptAndJavaScript;
 use codeint_model::LanguagePlugin;
 
 pub const TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME: &str = "typescript-javascript";
+pub const CSHARP_PLUGIN_NAME: &str = "csharp";
 
 const BUILT_IN_SQL: Sql = Sql::new();
 
@@ -26,7 +29,7 @@ pub struct BuiltInLanguageDescriptor {
     pub extensions: Vec<String>,
 }
 
-const BUILT_IN_LANGUAGE_PLUGINS: [NamedLanguagePlugin<'static>; 8] = [
+const BUILT_IN_LANGUAGE_PLUGINS: [NamedLanguagePlugin<'static>; 9] = [
     NamedLanguagePlugin {
         name: TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME,
         plugin: &TypeScriptAndJavaScript,
@@ -59,7 +62,19 @@ const BUILT_IN_LANGUAGE_PLUGINS: [NamedLanguagePlugin<'static>; 8] = [
         name: "shell",
         plugin: &Shell,
     },
+    NamedLanguagePlugin {
+        name: CSHARP_PLUGIN_NAME,
+        plugin: &CSharp,
+    },
 ];
+
+pub fn csharp_project_ownership(manifests: &[codeint_model::Manifest]) -> CSharpProjectOwnership {
+    codeint_lang_csharp::project_ownership(manifests)
+}
+
+pub fn csharp_plugin_with_test_files(test_files: BTreeSet<String>) -> CSharpWithTestFiles {
+    codeint_lang_csharp::with_test_files(test_files)
+}
 
 pub fn built_in_language_plugins() -> &'static [NamedLanguagePlugin<'static>] {
     &BUILT_IN_LANGUAGE_PLUGINS

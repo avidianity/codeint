@@ -702,9 +702,7 @@ fn package_sections<'a>(
     }
     let mut files: BTreeMap<Package<'a>, usize> = BTreeMap::new();
     for file in &model.files {
-        *files
-            .entry(model.workspace.package_of(&file.path))
-            .or_default() += 1;
+        *files.entry(model.package_of_file(&file.path)).or_default() += 1;
     }
     let mut cognitive = measured.cognitive_complexity.by_package(model);
     let mut duplication = measured.duplication.by_package(model);

@@ -123,7 +123,7 @@ fn write_header(out: &mut String, summary: &EvaluationSummary) {
         if dataset == "eval/panels.json" {
             let _ = writeln!(
                 out,
-                "CI corpus workflow `.github/workflows/corpus-eval.yml` validates the separate 40-repository `eval/corpus.json` manifest (5 per built-in Language plugin) and does not run `eval/panels.json`."
+                "CI corpus workflow `.github/workflows/corpus-eval.yml` validates the separate 45-repository `eval/corpus.json` manifest (5 per built-in Language plugin) and does not run `eval/panels.json`."
             );
         }
     }
@@ -198,43 +198,55 @@ fn write_panels(out: &mut String, summary: &EvaluationSummary) {
     }
     let _ = writeln!(out);
     for panel in panels {
-        let _ = writeln!(
-            out,
-            "### {}\n\n{} repositories: {} Small, {} Medium, {} Large.\n",
-            panel_title(panel),
-            panel.repositories,
-            panel.small,
-            panel.medium,
-            panel.large
-        );
-        let _ = writeln!(
-            out,
-            "| Metric | Version | Mean | Median | Standard deviation | 10th percentile | 90th percentile | Lowest | Highest |"
-        );
-        let _ = writeln!(
-            out,
-            "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"
-        );
-        for (key, title) in METRIC_TITLES {
-            let Some(metric) = panel.metrics.get(key) else {
-                continue;
-            };
-            let d = &metric.distribution;
-            let _ = writeln!(
-                out,
-                "| {title} | {} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} |",
-                metric.version,
-                d.mean,
-                d.median,
-                d.standard_deviation,
-                d.p10,
-                d.p90,
-                d.lowest,
-                d.highest
-            );
-        }
-        out.push('\n');
+        write_panel_section(out, panel, dataset);
     }
+}
+
+fn write_panel_section(out: &mut String, panel: &PanelSummary, dataset: &str) {
+    let title = panel_title(panel);
+    let _ = writeln!(
+        out,
+        "### {title}\n\n{} repositories: {} Small, {} Medium, {} Large.",
+        panel.repositories, panel.small, panel.medium, panel.large
+    );
+    if let Some(calibration) = &panel.calibration {
+        let _ = writeln!(
+            out,
+            "{title} calibration: measured on {} with `{}` (commit `{}`) on `{dataset}`.",
+            calibration.measured_on, calibration.codeint_version, calibration.binary_commit
+        );
+        if let Some(note) = &calibration.note {
+            let _ = writeln!(out, "{note}");
+        }
+    }
+    out.push('\n');
+    let _ = writeln!(
+        out,
+        "| Metric | Version | Mean | Median | Standard deviation | 10th percentile | 90th percentile | Lowest | Highest |"
+    );
+    let _ = writeln!(
+        out,
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"
+    );
+    for (key, title) in METRIC_TITLES {
+        let Some(metric) = panel.metrics.get(key) else {
+            continue;
+        };
+        let d = &metric.distribution;
+        let _ = writeln!(
+            out,
+            "| {title} | {} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} |",
+            metric.version,
+            d.mean,
+            d.median,
+            d.standard_deviation,
+            d.p10,
+            d.p90,
+            d.lowest,
+            d.highest
+        );
+    }
+    out.push('\n');
 }
 
 fn ratio_cell(snapshot: &CaseSnapshot, key: &str) -> String {

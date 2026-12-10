@@ -3,8 +3,8 @@
 Original evaluation result: PASS.
 Corpus measured on 2026-12-02.
 Binary: `codeint 0.10.3` (commit `9e3f53053618`).
-Manifest: `eval/panels.json` (927 panel entries across 918 unique repositories).
-CI corpus workflow `.github/workflows/corpus-eval.yml` validates the separate 40-repository `eval/corpus.json` manifest (5 per built-in Language plugin) and does not run `eval/panels.json`.
+Manifest: `eval/panels.json` (1027 panel entries across 1018 unique repositories).
+CI corpus workflow `.github/workflows/corpus-eval.yml` validates the separate 45-repository `eval/corpus.json` manifest (5 per built-in Language plugin) and does not run `eval/panels.json`.
 
 ## Machine profile
 
@@ -24,6 +24,19 @@ All 750 CLI measurements succeeded.
 The fresh native-parser oracle failed its static-import check for all 100 Python entries.
 It compares module names against the plugin's grouped from-import specifiers.
 The original evaluation's oracle results appear below.
+
+### csharp
+
+100 repositories: 30 Small, 40 Medium, 30 Large.
+csharp calibration: measured on 2026-12-10 with `codeint 0.10.7` (commit `81ed601f1889`) on `eval/panels.json`.
+
+| Metric | Version | Mean | Median | Standard deviation | 10th percentile | 90th percentile | Lowest | Highest |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Erosion | 2 | 0.388 | 0.366 | 0.222 | 0.122 | 0.704 | 0.000 | 0.933 |
+| Cognitive complexity | 2 | 0.316 | 0.291 | 0.191 | 0.116 | 0.578 | 0.000 | 0.848 |
+| Verbosity | 4 | 0.005 | 0.004 | 0.005 | 0.001 | 0.012 | 0.000 | 0.023 |
+| Duplication | 3 | 0.129 | 0.102 | 0.091 | 0.033 | 0.276 | 0.000 | 0.434 |
+| Import cycles | 3 | 0.089 | 0.017 | 0.140 | 0.000 | 0.285 | 0.000 | 0.590 |
 
 ### dart
 
@@ -162,6 +175,7 @@ A file that the oracle parses and codeint did not measure counts as a miss on ev
 
 | Language | Oracle | Functions recall | Functions precision | Decision points recall | Decision points precision | Static imports recall | Static imports precision | Oracle-unparsable files | Unexpected unparsable files | Unmeasured files | Result |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| csharp | measured | 99.99% (835376/835415) | 99.99% (835376/835390) | 99.99% (882069/882094) | 99.99% (882069/882071) | 100.00% (351730/351730) | 100.00% (351730/351730) | 138 | 0 | 0 | PASS |
 | dart | measured | 99.99% (969875/969939) | 99.99% (969875/969907) | 99.98% (732501/732643) | 99.98% (732501/732625) | 99.99% (276153/276160) | 100.00% (276153/276153) | 297 | 0 | 1 | PASS |
 | go | measured | 99.98% (418129/418197) | 100.00% (418129/418129) | 99.98% (1311725/1311877) | 100.00% (1311725/1311725) | 99.98% (362279/362341) | 100.00% (362279/362279) | 5 | 0 | 11 | PASS |
 | php | measured | 99.99% (681967/681986) | 100.00% (681967/681967) | 99.99% (646876/646911) | 99.99% (646876/646890) | 99.99% (463290/463298) | 100.00% (463290/463290) | 102 | 0 | 6 | PASS |
@@ -994,6 +1008,106 @@ Files the python oracle parses and codeint did not measure count as recall misse
 | alexbelgium/hassio-addons | shell | medium | medium | 16048 | 0.034 s | 24.4 MiB | 478330 |
 | matryer/xbar-plugins | shell | medium | medium | 18045 | 0.031 s | 37.2 MiB | 573112 |
 | oneinstack/oneinstack | shell | medium | medium | 19691 | 0.022 s | 27.5 MiB | 904533 |
+| 2dust/v2rayN | csharp | large | large | 52352 | 0.227 s | 62.7 MiB | 230518 |
+| Unity-Technologies/HLODSystem | csharp | medium | medium | 11751 | 0.022 s | 19.6 MiB | 530613 |
+| jellyfin/jellyfin | csharp | large | large | 160247 | 0.584 s | 217.2 MiB | 274404 |
+| AutoDarkMode/Windows-Auto-Night-Mode | csharp | medium | medium | 20234 | 0.058 s | 29.1 MiB | 349466 |
+| shadowsocks/shadowsocks-windows | csharp | medium | medium | 11184 | 0.068 s | 21.9 MiB | 164748 |
+| MahApps/MahApps.Metro | csharp | large | large | 53020 | 0.170 s | 61.1 MiB | 311142 |
+| PowerShell/PowerShell | csharp | large | large | 452692 | 0.543 s | 302.9 MiB | 834011 |
+| restsharp/RestSharp | csharp | small | small | 5084 | 0.043 s | 27.6 MiB | 117501 |
+| files-community/Files | csharp | large | large | 112925 | 0.110 s | 69.9 MiB | 1023935 |
+| lepoco/wpfui | csharp | medium | medium | 45121 | 13.579 s | 448.9 MiB | 3323 |
+| ShareX/ShareX | csharp | large | large | 213462 | 0.488 s | 144.0 MiB | 437037 |
+| FluentValidation/FluentValidation | csharp | small | small | 6733 | 0.049 s | 28.3 MiB | 138080 |
+| huiyadanli/RevokeMsgPatcher | csharp | small | small | 3593 | 0.019 s | 14.6 MiB | 186986 |
+| bchavez/Bogus | csharp | small | small | 7652 | 0.055 s | 25.7 MiB | 140256 |
+| dotnet/aspnetcore | csharp | large | large | 435465 | 87.645 s | 1558.5 MiB | 4968 |
+| Perfare/Il2CppDumper | csharp | small | small | 9209 | 0.026 s | 18.2 MiB | 356029 |
+| EasyHttp/EasyHttp | csharp | small | small | 2140 | 0.062 s | 13.0 MiB | 34256 |
+| dotnet/yarp | csharp | medium | medium | 20942 | 0.177 s | 57.6 MiB | 118123 |
+| linvi/tweetinvi | csharp | medium | medium | 41735 | 1.261 s | 159.4 MiB | 33109 |
+| iOfficeAI/OfficeCLI | csharp | large | large | 193804 | 0.772 s | 200.5 MiB | 250897 |
+| felixse/FluentTerminal | csharp | medium | medium | 23581 | 0.307 s | 37.2 MiB | 76841 |
+| k1tbyte/Wand-Enhancer | csharp | small | small | 6247 | 0.092 s | 22.4 MiB | 68270 |
+| LibreHardwareMonitor/LibreHardwareMonitor | csharp | large | large | 51387 | 0.427 s | 67.6 MiB | 120309 |
+| DevToys-app/DevToys | csharp | medium | medium | 27868 | 0.207 s | 43.7 MiB | 134894 |
+| reactiveui/refit | csharp | medium | medium | 44154 | 0.386 s | 65.0 MiB | 114443 |
+| inthehand/32feet | csharp | large | large | 80795 | 2.124 s | 168.1 MiB | 38039 |
+| AvaloniaUI/Avalonia | csharp | large | large | 330198 | 1.689 s | 393.7 MiB | 195551 |
+| gibbed/SteamAchievementManager | csharp | small | small | 3516 | 0.123 s | 14.8 MiB | 28629 |
+| ClassicDIY/ModbusTool | csharp | small | small | 3833 | 0.089 s | 14.6 MiB | 43119 |
+| microsoft/calculator | csharp | medium | medium | 19563 | 0.140 s | 36.7 MiB | 139787 |
+| git-ecosystem/git-credential-manager | csharp | medium | medium | 26256 | 0.228 s | 47.5 MiB | 115070 |
+| microsoft/semantic-kernel | csharp | large | large | 87807 | 1.303 s | 289.4 MiB | 67414 |
+| litedb-org/LiteDB | csharp | large | large | 72582 | 0.278 s | 143.3 MiB | 260918 |
+| reactiveui/splat | csharp | medium | medium | 18262 | 0.294 s | 45.7 MiB | 62031 |
+| BeyondDimension/SteamTools | csharp | large | large | 81916 | 0.388 s | 82.6 MiB | 211110 |
+| SignalR/SignalR | csharp | medium | medium | 29142 | 1.569 s | 182.4 MiB | 18574 |
+| andydbc/HologramShader | csharp | small | small | 8402 | 0.113 s | 17.6 MiB | 74520 |
+| NickeManarin/ScreenToGif | csharp | large | large | 61444 | 0.211 s | 56.0 MiB | 291340 |
+| HenJigg/wpf-abp | csharp | medium | medium | 45190 | 1.017 s | 154.0 MiB | 44419 |
+| RayWangQvQ/BiliBiliToolPro | csharp | medium | medium | 20784 | 0.281 s | 43.4 MiB | 74027 |
+| Unity-Technologies/UnityPlayground | csharp | medium | medium | 20329 | 0.101 s | 21.5 MiB | 201467 |
+| icsharpcode/ILSpy | csharp | large | large | 190864 | 0.827 s | 219.2 MiB | 230706 |
+| aritchie/userdialogs | csharp | small | small | 5810 | 0.047 s | 15.0 MiB | 122986 |
+| QL-Win/QuickLook | csharp | medium | medium | 35433 | 9.762 s | 500.6 MiB | 3630 |
+| nilaoda/N_m3u8DL-RE | csharp | medium | medium | 20968 | 0.113 s | 31.8 MiB | 185721 |
+| aspnet/AspNetKatana | csharp | medium | medium | 27430 | 0.285 s | 63.1 MiB | 96268 |
+| BepInEx/BepInEx | csharp | medium | medium | 10196 | 0.027 s | 20.4 MiB | 380322 |
+| LykosAI/StabilityMatrix | csharp | large | large | 143544 | 0.485 s | 117.4 MiB | 295780 |
+| codeproject/CodeProject.AI-Server | csharp | medium | medium | 13995 | 0.227 s | 36.2 MiB | 61698 |
+| BCUninstaller/Bulk-Crap-Uninstaller | csharp | large | large | 53183 | 0.294 s | 49.1 MiB | 180726 |
+| AssetRipper/AssetRipper | csharp | large | large | 79564 | 0.274 s | 81.4 MiB | 290254 |
+| sbroenne/mcp-server-excel | csharp | large | large | 74562 | 0.426 s | 174.8 MiB | 174849 |
+| QuantConnect/Lean | csharp | large | large | 301333 | 0.783 s | 505.2 MiB | 384792 |
+| BornToBeRoot/NETworkManager | csharp | large | large | 86221 | 0.167 s | 103.7 MiB | 516941 |
+| GtkSharp/GtkSharp | csharp | medium | medium | 38248 | 0.059 s | 48.9 MiB | 645984 |
+| ntdevlabs/tiny11builder | csharp | small | small | 8238 | 0.022 s | 23.6 MiB | 369319 |
+| JeffreySu/WeiXinMPSDK | csharp | large | large | 144874 | 1.445 s | 304.8 MiB | 100273 |
+| 2881099/FreeRedis | csharp | medium | medium | 14911 | 0.034 s | 36.0 MiB | 437641 |
+| STranslate/STranslate | csharp | medium | medium | 39721 | 0.054 s | 50.3 MiB | 737302 |
+| Group3r/Group3r | csharp | medium | medium | 13835 | 0.058 s | 20.7 MiB | 237653 |
+| ThreeMammals/Ocelot | csharp | medium | medium | 16393 | 0.075 s | 61.9 MiB | 217287 |
+| kevin-montrose/Sigil | csharp | medium | medium | 16235 | 0.037 s | 31.7 MiB | 439443 |
+| Mimetis/Dotmim.Sync | csharp | medium | medium | 41198 | 0.200 s | 196.7 MiB | 205809 |
+| gitextensions/gitextensions | csharp | large | large | 117208 | 0.231 s | 145.5 MiB | 507351 |
+| ical-org/ical.net | csharp | medium | medium | 13261 | 0.040 s | 36.5 MiB | 332171 |
+| BluePointLilac/ContextMenuManager | csharp | medium | medium | 14286 | 0.078 s | 20.0 MiB | 182630 |
+| ZyperWave/ZyperWinOptimize | csharp | small | small | 4584 | 0.019 s | 18.7 MiB | 240602 |
+| BlogEngine/BlogEngine.NET | csharp | medium | medium | 40133 | 1.344 s | 268.2 MiB | 29859 |
+| lively-community/lively | csharp | medium | medium | 31935 | 0.049 s | 29.5 MiB | 657355 |
+| reactiveui/ReactiveUI | csharp | medium | medium | 36473 | 0.173 s | 100.8 MiB | 211174 |
+| wudixiaop/ShaderlabVS | csharp | small | small | 2441 | 0.014 s | 13.4 MiB | 168674 |
+| V1ck3s/octo-fiesta | csharp | medium | medium | 16669 | 0.030 s | 27.9 MiB | 551475 |
+| TGSAN/CMWTAT_Digital_Edition | csharp | small | small | 6394 | 0.013 s | 14.9 MiB | 479984 |
+| maximmax42/Discord-CustomRP | csharp | small | small | 3061 | 0.017 s | 17.0 MiB | 180576 |
+| ppy/osu | csharp | large | large | 64996 | 0.637 s | 393.7 MiB | 102001 |
+| beeradmoore/dlss-swapper | csharp | medium | medium | 20761 | 0.046 s | 31.6 MiB | 454565 |
+| babalae/better-genshin-impact | csharp | large | large | 217186 | 0.258 s | 186.1 MiB | 841476 |
+| EllanJiang/StarForce | csharp | small | small | 7974 | 0.017 s | 15.5 MiB | 465832 |
+| hellzerg/optimizer | csharp | medium | medium | 26069 | 0.094 s | 48.2 MiB | 276263 |
+| romanvht/ByeDPIManager | csharp | small | small | 2860 | 0.008 s | 13.2 MiB | 353105 |
+| TheAlgorithms/C-Sharp | csharp | medium | medium | 16261 | 0.045 s | 40.7 MiB | 362931 |
+| TheAxelander/OpenBudgeteer | csharp | medium | medium | 16489 | 0.069 s | 44.7 MiB | 239576 |
+| PixiEditor/PixiEditor | csharp | large | large | 141570 | 0.150 s | 123.4 MiB | 944941 |
+| uholeschak/ediabaslib | csharp | large | large | 426712 | 0.837 s | 394.4 MiB | 509947 |
+| DapperLib/Dapper | csharp | medium | medium | 10612 | 0.030 s | 25.0 MiB | 359416 |
+| SixLabors/ImageSharp | csharp | large | large | 397332 | 0.768 s | 590.9 MiB | 517468 |
+| CoplayDev/unity-mcp | csharp | large | large | 86354 | 0.139 s | 114.5 MiB | 619467 |
+| SebLague/Clouds | csharp | small | small | 6051 | 0.015 s | 17.9 MiB | 399938 |
+| Orbmu2k/nvidiaProfileInspector | csharp | medium | medium | 17234 | 0.018 s | 21.2 MiB | 965193 |
+| nilaoda/N_m3u8DL-CLI | csharp | small | small | 5889 | 0.141 s | 44.7 MiB | 41864 |
+| valheimPlus/ValheimPlus | csharp | small | small | 8221 | 0.066 s | 19.9 MiB | 124779 |
+| CCob/BeaconEye | csharp | small | small | 2813 | 0.012 s | 13.3 MiB | 226795 |
+| misprit7/WireHead | csharp | small | small | 4477 | 0.013 s | 15.8 MiB | 332743 |
+| mob-sakai/ParticleEffectForUGUI | csharp | small | small | 4968 | 0.008 s | 14.0 MiB | 592575 |
+| frgnca/AudioDeviceCmdlets | csharp | small | small | 2941 | 0.010 s | 12.7 MiB | 309346 |
+| slipster216/VertexPaint | csharp | small | small | 5128 | 0.014 s | 16.8 MiB | 357457 |
+| VedalAI/neuro-sdk | csharp | small | small | 2824 | 0.010 s | 14.8 MiB | 282487 |
+| dbrizov/NaughtyAttributes | csharp | small | small | 4091 | 0.088 s | 25.1 MiB | 46740 |
+| OndrejNepozitek/Edgar-Unity | csharp | small | small | 9007 | 0.018 s | 16.9 MiB | 502755 |
+| Unity-Technologies/ProjectTinySamples | csharp | small | small | 7677 | 0.017 s | 16.0 MiB | 458429 |
 | keystonejs/keystone | typescript-javascript | large | large | 64285 | 0.070 s | 83.6 MiB | 912178 |
 | open-slide/open-slide | typescript-javascript | large | large | 125745 | 0.054 s | 99.8 MiB | 2334075 |
 | usekaneo/kaneo | typescript-javascript | large | large | 252983 | 0.223 s | 238.9 MiB | 1133420 |
@@ -1984,6 +2098,106 @@ Before: `8e3f49d5024ba64c5f93e8f71013a8079a495d80`; after: `9c532f069caa54107675
 | [alexbelgium/hassio-addons](https://github.com/alexbelgium/hassio-addons) | `285495acb859` | PASS (exit code 0) |
 | [matryer/xbar-plugins](https://github.com/matryer/xbar-plugins) | `44180ccde937` | PASS (exit code 0) |
 | [oneinstack/oneinstack](https://github.com/oneinstack/oneinstack) | `fa0995bd466b` | PASS (exit code 0) |
+| [2dust/v2rayN](https://github.com/2dust/v2rayN) | `931f5efebd99` | PASS (exit code 0) |
+| [Unity-Technologies/HLODSystem](https://github.com/Unity-Technologies/HLODSystem) | `04be7e86357c` | PASS (exit code 0) |
+| [jellyfin/jellyfin](https://github.com/jellyfin/jellyfin) | `8cee3f045c1e` | PASS (exit code 0) |
+| [AutoDarkMode/Windows-Auto-Night-Mode](https://github.com/AutoDarkMode/Windows-Auto-Night-Mode) | `d1d8e24c5866` | PASS (exit code 0) |
+| [shadowsocks/shadowsocks-windows](https://github.com/shadowsocks/shadowsocks-windows) | `891d971682ee` | PASS (exit code 0) |
+| [MahApps/MahApps.Metro](https://github.com/MahApps/MahApps.Metro) | `9466e8acd965` | PASS (exit code 0) |
+| [PowerShell/PowerShell](https://github.com/PowerShell/PowerShell) | `fbf6e0988d65` | PASS (exit code 0) |
+| [restsharp/RestSharp](https://github.com/restsharp/RestSharp) | `6da3160c6a20` | PASS (exit code 0) |
+| [files-community/Files](https://github.com/files-community/Files) | `b36fcbd50f8f` | PASS (exit code 0) |
+| [lepoco/wpfui](https://github.com/lepoco/wpfui) | `35eae0e69756` | PASS (exit code 0) |
+| [ShareX/ShareX](https://github.com/ShareX/ShareX) | `9a806cad31da` | PASS (exit code 0) |
+| [FluentValidation/FluentValidation](https://github.com/FluentValidation/FluentValidation) | `5903fa65863e` | PASS (exit code 0) |
+| [huiyadanli/RevokeMsgPatcher](https://github.com/huiyadanli/RevokeMsgPatcher) | `b34c243a46b5` | PASS (exit code 0) |
+| [bchavez/Bogus](https://github.com/bchavez/Bogus) | `6ece18c5c226` | PASS (exit code 0) |
+| [dotnet/aspnetcore](https://github.com/dotnet/aspnetcore) | `a9f154a72dfa` | PASS (exit code 0) |
+| [Perfare/Il2CppDumper](https://github.com/Perfare/Il2CppDumper) | `4741d46ba9cd` | PASS (exit code 0) |
+| [EasyHttp/EasyHttp](https://github.com/EasyHttp/EasyHttp) | `dab39a59e113` | PASS (exit code 0) |
+| [dotnet/yarp](https://github.com/dotnet/yarp) | `ce1321f90776` | PASS (exit code 0) |
+| [linvi/tweetinvi](https://github.com/linvi/tweetinvi) | `c2dd628e9986` | PASS (exit code 0) |
+| [iOfficeAI/OfficeCLI](https://github.com/iOfficeAI/OfficeCLI) | `95b66e3392a3` | PASS (exit code 0) |
+| [felixse/FluentTerminal](https://github.com/felixse/FluentTerminal) | `4917b5f2a5fa` | PASS (exit code 0) |
+| [k1tbyte/Wand-Enhancer](https://github.com/k1tbyte/Wand-Enhancer) | `e8aecad4f9ea` | PASS (exit code 0) |
+| [LibreHardwareMonitor/LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | `1c8a1456d1c8` | PASS (exit code 0) |
+| [DevToys-app/DevToys](https://github.com/DevToys-app/DevToys) | `2dbbc8aa5949` | PASS (exit code 0) |
+| [reactiveui/refit](https://github.com/reactiveui/refit) | `3cd68cddec33` | PASS (exit code 0) |
+| [inthehand/32feet](https://github.com/inthehand/32feet) | `7c742b2397dc` | PASS (exit code 0) |
+| [AvaloniaUI/Avalonia](https://github.com/AvaloniaUI/Avalonia) | `7deedaadc759` | PASS (exit code 0) |
+| [gibbed/SteamAchievementManager](https://github.com/gibbed/SteamAchievementManager) | `de8b71048a0c` | PASS (exit code 0) |
+| [ClassicDIY/ModbusTool](https://github.com/ClassicDIY/ModbusTool) | `eede3f3a26d7` | PASS (exit code 0) |
+| [microsoft/calculator](https://github.com/microsoft/calculator) | `e6b8a4e94b5a` | PASS (exit code 0) |
+| [git-ecosystem/git-credential-manager](https://github.com/git-ecosystem/git-credential-manager) | `ccf360b6c02f` | PASS (exit code 0) |
+| [microsoft/semantic-kernel](https://github.com/microsoft/semantic-kernel) | `954afe44d358` | PASS (exit code 0) |
+| [litedb-org/LiteDB](https://github.com/litedb-org/LiteDB) | `b3c440623190` | PASS (exit code 0) |
+| [reactiveui/splat](https://github.com/reactiveui/splat) | `b87b8aedb087` | PASS (exit code 0) |
+| [BeyondDimension/SteamTools](https://github.com/BeyondDimension/SteamTools) | `b082fbd3b738` | PASS (exit code 0) |
+| [SignalR/SignalR](https://github.com/SignalR/SignalR) | `37b5a2db9682` | PASS (exit code 0) |
+| [andydbc/HologramShader](https://github.com/andydbc/HologramShader) | `45177a182edb` | PASS (exit code 0) |
+| [NickeManarin/ScreenToGif](https://github.com/NickeManarin/ScreenToGif) | `a4d0a67c2131` | PASS (exit code 0) |
+| [HenJigg/wpf-abp](https://github.com/HenJigg/wpf-abp) | `fa83dae95acb` | PASS (exit code 0) |
+| [RayWangQvQ/BiliBiliToolPro](https://github.com/RayWangQvQ/BiliBiliToolPro) | `b7fa477e547f` | PASS (exit code 0) |
+| [Unity-Technologies/UnityPlayground](https://github.com/Unity-Technologies/UnityPlayground) | `1784663d1790` | PASS (exit code 0) |
+| [icsharpcode/ILSpy](https://github.com/icsharpcode/ILSpy) | `296f786ddcf8` | PASS (exit code 0) |
+| [aritchie/userdialogs](https://github.com/aritchie/userdialogs) | `9325592beca7` | PASS (exit code 0) |
+| [QL-Win/QuickLook](https://github.com/QL-Win/QuickLook) | `fb6c56d74a74` | PASS (exit code 0) |
+| [nilaoda/N_m3u8DL-RE](https://github.com/nilaoda/N_m3u8DL-RE) | `739eb8572d8a` | PASS (exit code 0) |
+| [aspnet/AspNetKatana](https://github.com/aspnet/AspNetKatana) | `096e22505b42` | PASS (exit code 0) |
+| [BepInEx/BepInEx](https://github.com/BepInEx/BepInEx) | `dbc82f05b8ea` | PASS (exit code 0) |
+| [LykosAI/StabilityMatrix](https://github.com/LykosAI/StabilityMatrix) | `3e85ca63da18` | PASS (exit code 0) |
+| [codeproject/CodeProject.AI-Server](https://github.com/codeproject/CodeProject.AI-Server) | `e3468c831b16` | PASS (exit code 0) |
+| [BCUninstaller/Bulk-Crap-Uninstaller](https://github.com/BCUninstaller/Bulk-Crap-Uninstaller) | `30da609384c9` | PASS (exit code 0) |
+| [AssetRipper/AssetRipper](https://github.com/AssetRipper/AssetRipper) | `f60b38cc3726` | PASS (exit code 0) |
+| [sbroenne/mcp-server-excel](https://github.com/sbroenne/mcp-server-excel) | `f5914b6244cd` | PASS (exit code 0) |
+| [QuantConnect/Lean](https://github.com/QuantConnect/Lean) | `58c3d0e53eae` | PASS (exit code 0) |
+| [BornToBeRoot/NETworkManager](https://github.com/BornToBeRoot/NETworkManager) | `261e9f9202bd` | PASS (exit code 0) |
+| [GtkSharp/GtkSharp](https://github.com/GtkSharp/GtkSharp) | `c01f5f97d0a0` | PASS (exit code 0) |
+| [ntdevlabs/tiny11builder](https://github.com/ntdevlabs/tiny11builder) | `38f7ab6b1f17` | PASS (exit code 0) |
+| [JeffreySu/WeiXinMPSDK](https://github.com/JeffreySu/WeiXinMPSDK) | `622fd511e2df` | PASS (exit code 0) |
+| [2881099/FreeRedis](https://github.com/2881099/FreeRedis) | `b685beb08c4e` | PASS (exit code 0) |
+| [STranslate/STranslate](https://github.com/STranslate/STranslate) | `22eb74a685b7` | PASS (exit code 0) |
+| [Group3r/Group3r](https://github.com/Group3r/Group3r) | `3c4911ed65e0` | PASS (exit code 0) |
+| [ThreeMammals/Ocelot](https://github.com/ThreeMammals/Ocelot) | `d7ca7dbefbe3` | PASS (exit code 0) |
+| [kevin-montrose/Sigil](https://github.com/kevin-montrose/Sigil) | `186afec71682` | PASS (exit code 0) |
+| [Mimetis/Dotmim.Sync](https://github.com/Mimetis/Dotmim.Sync) | `f4378baac80c` | PASS (exit code 0) |
+| [gitextensions/gitextensions](https://github.com/gitextensions/gitextensions) | `232ffdc6f359` | PASS (exit code 0) |
+| [ical-org/ical.net](https://github.com/ical-org/ical.net) | `a22257038d48` | PASS (exit code 0) |
+| [BluePointLilac/ContextMenuManager](https://github.com/BluePointLilac/ContextMenuManager) | `55507155dd8e` | PASS (exit code 0) |
+| [ZyperWave/ZyperWinOptimize](https://github.com/ZyperWave/ZyperWinOptimize) | `d20e78bbd906` | PASS (exit code 0) |
+| [BlogEngine/BlogEngine.NET](https://github.com/BlogEngine/BlogEngine.NET) | `95c84261ed94` | PASS (exit code 0) |
+| [lively-community/lively](https://github.com/lively-community/lively) | `bbffe033a85e` | PASS (exit code 0) |
+| [reactiveui/ReactiveUI](https://github.com/reactiveui/ReactiveUI) | `8e5f72ad1b46` | PASS (exit code 0) |
+| [wudixiaop/ShaderlabVS](https://github.com/wudixiaop/ShaderlabVS) | `e8c78b16c92e` | PASS (exit code 0) |
+| [V1ck3s/octo-fiesta](https://github.com/V1ck3s/octo-fiesta) | `fe01a582e9fa` | PASS (exit code 0) |
+| [TGSAN/CMWTAT_Digital_Edition](https://github.com/TGSAN/CMWTAT_Digital_Edition) | `db2ff03fbf6e` | PASS (exit code 0) |
+| [maximmax42/Discord-CustomRP](https://github.com/maximmax42/Discord-CustomRP) | `a9400c0a27f4` | PASS (exit code 0) |
+| [ppy/osu](https://github.com/ppy/osu) | `64c6aab946ed` | PASS (exit code 0) |
+| [beeradmoore/dlss-swapper](https://github.com/beeradmoore/dlss-swapper) | `fa60fdb6c2df` | PASS (exit code 0) |
+| [babalae/better-genshin-impact](https://github.com/babalae/better-genshin-impact) | `5d99958ea5c9` | PASS (exit code 0) |
+| [EllanJiang/StarForce](https://github.com/EllanJiang/StarForce) | `d4ce803353f8` | PASS (exit code 0) |
+| [hellzerg/optimizer](https://github.com/hellzerg/optimizer) | `ca1b76381bb2` | PASS (exit code 0) |
+| [romanvht/ByeDPIManager](https://github.com/romanvht/ByeDPIManager) | `cab497c91f3d` | PASS (exit code 0) |
+| [TheAlgorithms/C-Sharp](https://github.com/TheAlgorithms/C-Sharp) | `6d3b02a6b026` | PASS (exit code 0) |
+| [TheAxelander/OpenBudgeteer](https://github.com/TheAxelander/OpenBudgeteer) | `48eba0855d63` | PASS (exit code 0) |
+| [PixiEditor/PixiEditor](https://github.com/PixiEditor/PixiEditor) | `14e9caadfa5f` | PASS (exit code 0) |
+| [uholeschak/ediabaslib](https://github.com/uholeschak/ediabaslib) | `1088e16800f1` | PASS (exit code 0) |
+| [DapperLib/Dapper](https://github.com/DapperLib/Dapper) | `050288cf5c18` | PASS (exit code 0) |
+| [SixLabors/ImageSharp](https://github.com/SixLabors/ImageSharp) | `c6708863a809` | PASS (exit code 0) |
+| [CoplayDev/unity-mcp](https://github.com/CoplayDev/unity-mcp) | `19b66ecef4ac` | PASS (exit code 0) |
+| [SebLague/Clouds](https://github.com/SebLague/Clouds) | `fcc997c40d36` | PASS (exit code 0) |
+| [Orbmu2k/nvidiaProfileInspector](https://github.com/Orbmu2k/nvidiaProfileInspector) | `7864606ed1ea` | PASS (exit code 0) |
+| [nilaoda/N_m3u8DL-CLI](https://github.com/nilaoda/N_m3u8DL-CLI) | `985f6e57c33d` | PASS (exit code 0) |
+| [valheimPlus/ValheimPlus](https://github.com/valheimPlus/ValheimPlus) | `24fd70709f5b` | PASS (exit code 0) |
+| [CCob/BeaconEye](https://github.com/CCob/BeaconEye) | `ab2622d505d5` | PASS (exit code 0) |
+| [misprit7/WireHead](https://github.com/misprit7/WireHead) | `e6009d010ca5` | PASS (exit code 0) |
+| [mob-sakai/ParticleEffectForUGUI](https://github.com/mob-sakai/ParticleEffectForUGUI) | `d3d52f0ba9ef` | PASS (exit code 0) |
+| [frgnca/AudioDeviceCmdlets](https://github.com/frgnca/AudioDeviceCmdlets) | `26d08d30e9d8` | PASS (exit code 0) |
+| [slipster216/VertexPaint](https://github.com/slipster216/VertexPaint) | `4a5335dca308` | PASS (exit code 0) |
+| [VedalAI/neuro-sdk](https://github.com/VedalAI/neuro-sdk) | `3957516556cf` | PASS (exit code 0) |
+| [dbrizov/NaughtyAttributes](https://github.com/dbrizov/NaughtyAttributes) | `577d0dcbff8b` | PASS (exit code 0) |
+| [OndrejNepozitek/Edgar-Unity](https://github.com/OndrejNepozitek/Edgar-Unity) | `15426945e47b` | PASS (exit code 0) |
+| [Unity-Technologies/ProjectTinySamples](https://github.com/Unity-Technologies/ProjectTinySamples) | `1a807f7eb4fe` | PASS (exit code 0) |
 | [keystonejs/keystone](https://github.com/keystonejs/keystone) | `c34ec685c3af` | PASS (exit code 0) |
 | [open-slide/open-slide](https://github.com/open-slide/open-slide) | `30b9f7f93fbb` | PASS (exit code 0) |
 | [usekaneo/kaneo](https://github.com/usekaneo/kaneo) | `e46680d28a00` | PASS (exit code 0) |

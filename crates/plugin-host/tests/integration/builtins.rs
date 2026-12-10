@@ -9,7 +9,7 @@ use codeint_plugin_host::{
 };
 
 #[test]
-fn built_in_language_plugins_register_all_eight_languages_with_descriptors_and_hazard_rules() {
+fn built_in_language_plugins_register_all_nine_languages_with_descriptors_and_hazard_rules() {
     let expected_names = [
         "typescript-javascript",
         "rust",
@@ -19,18 +19,20 @@ fn built_in_language_plugins_register_all_eight_languages_with_descriptors_and_h
         "go",
         "sql",
         "shell",
+        "csharp",
     ];
     let names = built_in_language_names();
     assert_eq!(names, expected_names);
 
     let plugins = built_in_language_plugins();
-    assert_eq!(plugins.len(), 8);
+    assert_eq!(plugins.len(), 9);
     assert!(built_in_language_plugin(TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME).is_some());
     assert!(built_in_language_plugin("sql").is_some());
+    assert!(built_in_language_plugin("csharp").is_some());
     assert!(built_in_language_plugin("unknown-language").is_none());
 
     let descriptors = built_in_language_descriptors();
-    assert_eq!(descriptors.len(), 8);
+    assert_eq!(descriptors.len(), 9);
     for (plugin, descriptor) in plugins.iter().zip(&descriptors) {
         assert_eq!(plugin.name, descriptor.name);
         assert_eq!(plugin.plugin.extensions(), descriptor.extensions);
@@ -56,7 +58,13 @@ fn built_in_language_plugins_register_all_eight_languages_with_descriptors_and_h
             .any(|descriptor| descriptor.name == "shell"
                 && descriptor.extensions == ["sh", "bash", "zsh"])
     );
+    assert!(
+        descriptors
+            .iter()
+            .any(|descriptor| descriptor.name == "csharp" && descriptor.extensions == ["cs"])
+    );
     assert!(!hazard_rules.contains_key(TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME));
+    assert!(!hazard_rules.contains_key("csharp"));
 }
 
 #[test]

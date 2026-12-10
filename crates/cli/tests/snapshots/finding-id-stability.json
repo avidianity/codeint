@@ -1,6 +1,94 @@
 {
   "schema_version": 1,
   "suites": {
+    "csharp": {
+      "input_hash": "48144fcc5771201b",
+      "metrics": {
+        "dependencies.dev_in_production_dependencies": {
+          "finding_ids": [
+            "c706a100ca20224f"
+          ],
+          "metric_version": 2
+        },
+        "dependencies.unlisted_dependencies": {
+          "finding_ids": [
+            "016e75059cecbe2d"
+          ],
+          "metric_version": 2
+        },
+        "dependencies.unused_dependencies": {
+          "finding_ids": [
+            "a5f85d8f8da3def0"
+          ],
+          "metric_version": 2
+        },
+        "production.cognitive_complexity": {
+          "finding_ids": [
+            "0d254d5dee1cb9e1"
+          ],
+          "metric_version": 2
+        },
+        "production.duplication": {
+          "finding_ids": [
+            "df7b42504433fa69"
+          ],
+          "metric_version": 3
+        },
+        "production.erosion": {
+          "finding_ids": [
+            "daa2eeefac905753"
+          ],
+          "metric_version": 2
+        },
+        "production.import_cycles": {
+          "finding_ids": [
+            "4f123ae3082e01a9"
+          ],
+          "metric_version": 3
+        },
+        "production.orphan_files": {
+          "finding_ids": [
+            "132f2d87cabf081c"
+          ],
+          "metric_version": 2
+        },
+        "production.verbosity": {
+          "finding_ids": [
+            "0410eb5aa6308048",
+            "230bb263b11fca69",
+            "23e0bb75b89b9926",
+            "2c0ac0c37fe1266d",
+            "3a57020a91e37314",
+            "9f2eb52e733b3e6c",
+            "d9117f07d065867c",
+            "f80c4610db54d09d"
+          ],
+          "metric_version": 4
+        },
+        "test.cognitive_complexity": {
+          "finding_ids": [],
+          "metric_version": 2
+        },
+        "test.duplication": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "test.erosion": {
+          "finding_ids": [],
+          "metric_version": 2
+        },
+        "test.import_cycles": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "test.verbosity": {
+          "finding_ids": [
+            "d8ba4c3a58051a52"
+          ],
+          "metric_version": 4
+        }
+      }
+    },
     "dart": {
       "input_hash": "58486088d59ec89b",
       "metrics": {

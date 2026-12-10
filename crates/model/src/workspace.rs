@@ -96,6 +96,23 @@ impl Workspace {
         }
         Package::Root
     }
+
+    pub fn package_for_root(&self, package_root: &str) -> Package<'_> {
+        if package_root.is_empty() {
+            return Package::Root;
+        }
+        if let Some(root) = self.member_roots.get(package_root) {
+            return Package::Member(root);
+        }
+        let mut folder = package_root;
+        while let Some((parent, _)) = folder.rsplit_once('/') {
+            if let Some(root) = self.member_roots.get(parent) {
+                return Package::Member(root);
+            }
+            folder = parent;
+        }
+        Package::Root
+    }
 }
 
 impl fmt::Display for Package<'_> {

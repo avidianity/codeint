@@ -358,6 +358,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "codeint-lang-csharp"
+version = "0.10.7"
+dependencies = [
+ "codeint-model",
+]
+
+[[package]]
 name = "codeint-lang-dart"
 version = "0.10.7"
 dependencies = [
@@ -460,6 +467,7 @@ name = "codeint-plugin-host"
 version = "0.10.7"
 dependencies = [
  "codeint-config",
+ "codeint-lang-csharp",
  "codeint-lang-dart",
  "codeint-lang-go",
  "codeint-lang-php",

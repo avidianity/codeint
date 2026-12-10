@@ -58,14 +58,14 @@ cargo run --release --locked -p codeint-eval -- --language python --output-dir d
 
 ## Run it in CI
 
-`.github/workflows/corpus-eval.yml` validates the 40-repository pinned CI corpus in `eval/corpus.json` (5 repositories per built-in Language plugin) on GitHub Actions.
-It does not run `eval/panels.json` (927 panel entries across 918 unique repositories), which is run manually to calibrate Reference ranges and publish `docs/evaluation.md`.
+`.github/workflows/corpus-eval.yml` validates the 45-repository pinned CI corpus in `eval/corpus.json` (5 repositories per built-in Language plugin) on GitHub Actions.
+It does not run `eval/panels.json` (1027 panel entries across 1018 unique repositories), which is run manually to calibrate Reference ranges and publish `docs/evaluation.md`.
 It starts on a push to `main` that changes more than Markdown, `LICENSE`, or `llms.txt`, on a weekly schedule (Monday 03:17 UTC), and on manual dispatch.
 It never runs on a pull request, so the pull-request CI gate and its Feedback budget do not count it.
 
 - The `build` job builds `codeint` and `codeint-eval` once with `cargo build --release --locked` and shares both binaries as the `corpus-eval-binaries` artifact.
 - The `evaluate` job is a matrix with one job per Language plugin.
-  Each job downloads the binaries, installs only that language's oracle runtime at its minimum version (Python 3.12, Go 1.24, PHP 8.1, Dart 3.11), and runs `codeint-eval --language {language} --require-oracles --max-wall-seconds 30 --max-rss-mib 2048`.
+  Each job downloads the binaries, installs only that language's oracle runtime at its minimum version (Python 3.12, Go 1.24, PHP 8.1, Dart 3.11, .NET 8.0), and runs `codeint-eval --language {language} --require-oracles --max-wall-seconds 30 --max-rss-mib 2048`.
 - A job fails on a non-zero `codeint check` exit code, an unexpected unparsable file, recall or precision below 98%, a skipped oracle, or a ceiling breach.
 - Each job writes `evaluation.md` to its step summary, then checks that no `codeint-eval-*` scratch folder remains, deletes the scratch root, and fails when one does.
 
@@ -88,13 +88,14 @@ Tighten the ceilings from the `evaluation.md` step summaries of real runner jobs
 | `go` | Standard library `go/parser` | `go` 1.24 or newer |
 | `php` | `PhpToken::tokenize` with `TOKEN_PARSE` | `php` 8.1 or newer |
 | `dart` | `package:analyzer` 14.5.0 | `dart` 3.11 or newer, and network access for `dart pub get` |
+| `csharp` | Roslyn `Microsoft.CodeAnalysis.CSharp` 5.12.0 | `dotnet` 8.0 or newer, and network access for NuGet restore |
 
 The Dart minimum is 3.11 because `analyzer` 14.5.0 requires it.
 The newest `analyzer` that admits Dart 3.0 is 6.4.1; it fails with "Expected an identifier." on dot shorthands and null-aware list elements, so it would mark current Dart files as oracle-unparsable.
 
 - The oracle sources live in [oracles/](./oracles/).
-  The runner writes them into a scratch folder outside the checkout, and builds the Go and Dart oracles there.
-  `dart pub get` uses a `PUB_CACHE` inside that scratch folder, so nothing outlives the run.
+  The runner writes them into a scratch folder outside the checkout, and builds the Go, Dart, and C# oracles there.
+  `dart pub get` uses a `PUB_CACHE` inside that scratch folder, and `dotnet build` uses `NUGET_PACKAGES` and `DOTNET_CLI_HOME` inside that scratch folder, so nothing outlives the run.
 - When a runtime is missing or too old, or an oracle does not build, the language's recall status is `skipped` with the reason.
 - Oracle comparison compares each file that the oracle parses with the codeint Language plugin's model of the same file:
   functions match by first and last line, decision points count up to the oracle's count per matched function, and static imports match by specifier.
@@ -149,7 +150,7 @@ Each function is `[first line, last line, decision points]`.
 cargo run --release --locked -p codeint-eval -- --manifest eval/panels.json --output-dir docs --audit-verdicts docs/evaluation-audit.json
 ```
 
-- [panels.json](./panels.json) pins the stratified panels of [ADR 0035](../docs/adr/0035-stratified-100-repository-reference-panels.md): 927 panel entries across 918 unique repositories, with up to 100 repositories per base **Language plugin** (30 Small, 40 Medium, 30 Large) and up to 50 per calibrated **Framework profile** (15 Small, 20 Medium, 15 Large), sampled round-robin across three star bands with a `200+`-star quality floor.
+- [panels.json](./panels.json) pins the stratified panels of [ADR 0035](../docs/adr/0035-stratified-100-repository-reference-panels.md): 1027 panel entries across 1018 unique repositories, with up to 100 repositories per base **Language plugin** (30 Small, 40 Medium, 30 Large) and up to 50 per calibrated **Framework profile** (15 Small, 20 Medium, 15 Large), sampled round-robin across three star bands with a `200+`-star quality floor.
   An entry with a `panel` field belongs to that Framework profile's panel, and the same repository may join several panels or base languages.
 - [panel-selection.json](./panel-selection.json) is the selection log: every selected repository with its stars, star band, Production lines, and shape, and every skipped candidate with the reason.
 - The report prints the mean, median, standard deviation, 10th and 90th percentile (linear interpolation), lowest, and highest of each calibrated Metric (`Erosion`, `Cognitive complexity`, `Duplication`, `Verbosity`, and `Import cycles`) per panel, with the Metric version of each reading.

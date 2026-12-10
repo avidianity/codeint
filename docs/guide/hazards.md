@@ -8,7 +8,7 @@ Every other Metric in codeint measures Software entropy, the maintainability cos
 
 - **Ratio**: `hazard_lines / source_lines`, measured per Source set (`production`, `test`, `generated`, `vendored`), per language, and per Workspace package.
   A line that matches several rules counts as one Hazard line in `hazard_lines` and produces one Finding per matched rule.
-- **Absent when no rules exist**: for any language whose Language plugin defines no Hazard line rules (`typescript-javascript`, `rust`, `php`, `dart`, `python`, and `go`), Hazards is absent rather than `0`.
+- **Absent when no rules exist**: for any language whose Language plugin defines no Hazard line rules (`typescript-javascript`, `rust`, `php`, `dart`, `python`, `go`, and `csharp`), Hazards is absent rather than `0`.
   In a multi-language repository, repository Hazards totals count only files of languages that define Hazard line rules on both numerator and denominator.
 - **Equal weight, no severity levels**: every Hazard line counts equally, with no severity tiers, grades, or weights ([ADR 0016](../adr/0016-hazards-next-to-software-entropy.md)).
   Turn off any rule that does not fit your codebase in `hazards.disabled_rules`.

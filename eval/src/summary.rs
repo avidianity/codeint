@@ -64,6 +64,8 @@ pub struct PanelSummary {
     pub small: u64,
     pub medium: u64,
     pub large: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calibration: Option<MetricCalibration>,
     pub metrics: BTreeMap<String, PanelMetric>,
 }
 

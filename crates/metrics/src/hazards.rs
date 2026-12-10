@@ -79,7 +79,7 @@ impl Hazards {
         let mut grouped: BTreeMap<Package<'model>, HazardLines> = BTreeMap::new();
         for (path, &lines) in &self.lines_by_file {
             grouped
-                .entry(model.workspace.package_of(path))
+                .entry(model.package_of_file(path))
                 .or_default()
                 .add(lines);
         }

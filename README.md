@@ -33,9 +33,10 @@ Each pull request can pass tests and linters while quietly adding copied blocks,
 Over dozens of changes, that structural drag compounds until both humans and agents slow down.
 
 codeint measures **Software entropy** directly from the shape of your source code so you see it grow before it compounds, and reports **Hazards** next to Software entropy ([ADR 0016](./docs/adr/0016-hazards-next-to-software-entropy.md)).
-It ships with eight built-in Language plugins: TypeScript/JavaScript, Rust, PHP, Dart, Python, Go, SQL, and Shell (`.sh`, `.bash`, `.zsh`).
+It ships with nine built-in Language plugins: TypeScript/JavaScript, Rust, PHP, Dart, Python, Go, SQL, Shell (`.sh`, `.bash`, `.zsh`), and C#.
 TypeScript/JavaScript includes `react`, `vue2`, `vue3`, `svelte`, `nextjs`, `nuxt`, `sveltekit`, `angular`, and `nestjs` Framework profiles plus `.vue`/`.svelte` lowering.
 SQL covers generic SQL plus `postgresql`, `mysql` (MariaDB), `sqlite`, `duckdb`, and Microsoft SQL Server (`mssql`) Dialects.
+C# includes `aspnet-core` and `ef-core` Framework profiles.
 Sandboxed WebAssembly Plugins extend codeint to other languages and custom Metrics.
 
 ## How it works
@@ -60,7 +61,7 @@ Additional independent Metrics and structural checks run in the same pass:
   Set `new_file_budgets.production.test_gap` to enforce the ratio on newly added Production files in `codeint diff`.
 - **Orphan files**: Production files unreachable from manifest-declared, program-start, and configured `entry_points`, classified as `unreferenced` or `test-only`.
 - **File size** (opt-in): the share of Production source lines beyond the File size limit set in `file_size.max_source_lines`, with one Oversized file Finding per file over the limit.
-- **Dependency hygiene**: three independent Metrics (`unused_dependencies`, `unlisted_dependencies`, and `dev_in_production_dependencies`) comparing `package.json`, `Cargo.toml`, `pyproject.toml`, `composer.json`, `pubspec.yaml`, and `go.mod` against imported external packages while excluding standard-library built-ins.
+- **Dependency hygiene**: three independent Metrics (`unused_dependencies`, `unlisted_dependencies`, and `dev_in_production_dependencies`) comparing `package.json`, `Cargo.toml`, `pyproject.toml`, `composer.json`, `pubspec.yaml`, `go.mod`, and `.csproj` (with `Directory.Packages.props`) against imported external packages while excluding standard-library built-ins.
 - **Architectural import boundaries**: named zones, built-in `layered` and `hexagonal` presets, `public_files` encapsulation, directional internal `allow`/`deny` rules, external-package `allow_external`/`deny_external` glob rules, and pre-edit `codeint guard <path>` checks before a file even exists on disk ([Import boundaries guide](./docs/guide/import-boundaries.md)).
 - **Hazards**: share of source lines matching AST-only Hazard line rules for patterns likely to cause wrong results, slow execution, or a security exposure, reported next to Software entropy with strict non-leakage (path, line, and rule name only, never source text), 32 built-in SQL rules including 5 schema-backed rules, and 10 built-in Shell rules ([Hazards guide](./docs/guide/hazards.md), [SQL guide](./docs/guide/sql.md), [Shell guide](./docs/guide/shell.md), [ADR 0016](./docs/adr/0016-hazards-next-to-software-entropy.md)).
 
@@ -111,11 +112,12 @@ Read [docs/guide/philosophy-and-architecture.md](./docs/guide/philosophy-and-arc
 | Go | 30.4% to 74.6% | 30.6% to 67.1% | 3.4% to 24.3% | 0.0% to 0.4% | 0.0% to 0.0% | [ADR 0035](./docs/adr/0035-stratified-100-repository-reference-panels.md) |
 | SQL | 0.0% to 91.8% | 0.0% to 90.2% | 0.0% to 90.9% | 0.0% to 0.0% | N/A | [ADR 0035](./docs/adr/0035-stratified-100-repository-reference-panels.md) |
 | Shell | 36.4% to 93.0% | 21.8% to 82.8% | 0.3% to 71.3% | 0.0% to 3.1% | N/A | [ADR 0035](./docs/adr/0035-stratified-100-repository-reference-panels.md) |
+| C# | 12.2% to 70.4% | 11.6% to 57.8% | 3.3% to 27.6% | 0.1% to 1.2% | 0.0% to 28.5% | [ADR 0048](./docs/adr/0048-csharp-reference-ranges.md) |
 
 See the [calibration provenance](./docs/evaluation.md#reference-range-panels) for the dataset and measured binary for each Metric.
 
 See [docs/guide/languages.md](./docs/guide/languages.md) for per-language rules and sample repository timings.
-See [docs/evaluation.md](./docs/evaluation.md) for the published calibration report (`eval/panels.json`: 927 panel entries across 918 unique repositories), native-parser recall, and agent-reviewed audit; `corpus-eval` CI validates the separate 40-repository `eval/corpus.json` manifest.
+See [docs/evaluation.md](./docs/evaluation.md) for the published calibration report (`eval/panels.json`: 1027 panel entries across 1018 unique repositories), native-parser recall, and agent-reviewed audit; `corpus-eval` CI validates the separate 45-repository `eval/corpus.json` manifest.
 
 ## Quick start
 

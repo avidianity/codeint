@@ -206,7 +206,7 @@ println!("dev-in-production ratio {}", hygiene.dev_in_production_ratio());
 ```
 
 - `DependencyHygiene::measure` reads one language's `CodeModel` across all Source sets before splitting by Source set, and never knows the source language.
-- It matches each file to the deepest package root in `model.dependency_manifests` (falling back to the root package `""` when present).
+- It matches each file to `model.file_dependency_owners` when present and matching a known manifest root, otherwise to the deepest package root in `model.dependency_manifests` (falling back to the root package `""` when present).
 - When a model has no dependency manifests, `measure` returns an empty result with no Findings.
 - `unused` lists declared `Runtime` and `Dev` dependencies not imported by any Production, Test, or Generated file in their package (and not credited in `model.manifest_used_dependencies`, such as CLI `devDependencies` invoked in `package.json` `scripts`); `Optional` declarations satisfy imports without being flagged as unused.
 - `unlisted` lists external packages (`ImportResolution::External`) imported by Production or Test files in a package that has a manifest but does not declare them; built-ins, resolved internal imports, and unresolved imports are never flagged.

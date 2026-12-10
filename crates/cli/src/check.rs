@@ -310,7 +310,7 @@ pub(crate) fn compute_orphan_files(
     selected: Option<&SelectedPackage>,
 ) -> (Option<OrphanFiles>, BTreeMap<String, OrphanFiles>) {
     compute_orphan_files_matching(snapshot, |language, path| {
-        selected.is_none_or(|pkg| pkg.matches(language.model.workspace.package_of(path)))
+        selected.is_none_or(|pkg| pkg.matches(language.model.package_of_file(path)))
     })
 }
 
@@ -321,7 +321,7 @@ pub(crate) fn compute_orphan_files_for_subset(
 ) -> Option<OrphanFiles> {
     compute_orphan_files_matching(snapshot, |language, path| {
         subset.contains(path)
-            && selected.is_none_or(|pkg| pkg.matches(language.model.workspace.package_of(path)))
+            && selected.is_none_or(|pkg| pkg.matches(language.model.package_of_file(path)))
     })
     .0
 }
@@ -540,13 +540,14 @@ fn apply_selected_package(
     let Some((selected_pkg, workspace)) = selected else {
         return Ok(());
     };
-    filter_languages_to_package(&mut snapshot.languages, selected_pkg);
     scope::filter_extras_to_package(
         &mut snapshot.file_diagnostics,
         &mut snapshot.scope_summaries,
+        &snapshot.languages,
         workspace,
         selected_pkg,
     );
+    filter_languages_to_package(&mut snapshot.languages, selected_pkg);
     manifests::refresh_profiles_for_package(
         &mut snapshot.languages,
         plugins,
@@ -673,9 +674,13 @@ fn measure(
         &workspace,
         configuration,
     )?;
-    for (model, profiles) in collected.models.iter_mut().zip(&profiles_by_plugin) {
-        frameworks::apply_source_set_priority(model, profiles, &configuration.source_set_overrides);
-    }
+    frameworks::apply_all_source_set_priorities(
+        &named_plugins,
+        &mut collected.models,
+        &profiles_by_plugin,
+        &manifests_by_plugin,
+        &configuration.source_set_overrides,
+    );
     let scope_summaries = scope::apply_scope_analysis(
         &named_plugins,
         &mut collected.models,

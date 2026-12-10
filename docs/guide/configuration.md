@@ -140,6 +140,7 @@ If your config file pins an official schema tag newer than the running binary, c
     { "plugin": "go", "include": ["cmd", "internal"], "exclude": [] },
     { "plugin": "sql", "include": ["db", "analytics"], "exclude": [] },
     { "plugin": "shell", "include": ["scripts"], "exclude": [] },
+    { "plugin": "csharp", "include": ["dotnet"], "exclude": [] },
   ],
 }
 ```

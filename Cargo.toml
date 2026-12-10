@@ -17,6 +17,7 @@ clap = { version = "=4.6.9", features = ["derive"] }
 codeint-config = { path = "crates/config", version = "=0.10.7" }
 codeint-eval = { path = "eval" }
 codeint-git = { path = "crates/git", version = "=0.10.7" }
+codeint-lang-csharp = { path = "plugins/languages/csharp", version = "=0.10.7" }
 codeint-lang-dart = { path = "plugins/languages/dart", version = "=0.10.7" }
 codeint-lang-go = { path = "plugins/languages/go", version = "=0.10.7" }
 codeint-lang-php = { path = "plugins/languages/php", version = "=0.10.7" }

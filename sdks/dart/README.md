@@ -2,7 +2,7 @@
 
 Official pure Dart client SDK and CLI runner for [codeint](https://github.com/avidianity/codeint).
 
-`codeint` measures the Software entropy of a codebase and reports Hazards next to Software entropy across TypeScript, JavaScript, Rust, PHP, Dart, Python, Go, SQL, and Shell.
+`codeint` measures the Software entropy of a codebase and reports Hazards next to Software entropy across TypeScript, JavaScript, Rust, PHP, Dart, Python, Go, SQL, Shell, and C#.
 
 ## Installation
 

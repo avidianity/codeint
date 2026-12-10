@@ -6,7 +6,9 @@ use codeint_model::{
     CodeModel, FrameworkProfileResult, FrameworkProfileSelection, LanguagePluginError, Manifest,
     Package, ReferenceRange, ReferenceRanges, RepoPath, SourceSet, Workspace,
 };
-use codeint_plugin_host::NamedLanguagePlugin;
+use codeint_plugin_host::{
+    CSHARP_PLUGIN_NAME, CSharpProjectOwnership, NamedLanguagePlugin, csharp_project_ownership,
+};
 
 use super::errors::CheckError;
 
@@ -194,10 +196,17 @@ pub(crate) fn resolve_all_language_profiles(
             resolved.push(ResolvedLanguageProfiles::default());
             continue;
         }
-        let active_packages = measured_packages(model, workspace);
+        let csharp_ownership =
+            (named.name == CSHARP_PLUGIN_NAME).then(|| csharp_project_ownership(manifests));
+        let active_packages = measured_packages(model, workspace, csharp_ownership.as_ref());
+        let csharp_files = csharp_ownership
+            .as_ref()
+            .map(|ownership| group_csharp_paths_by_package(tree.files(), workspace, ownership));
         let mut by_package = BTreeMap::new();
         for package_root in active_packages {
-            let package_files = files_by_package
+            let package_files = csharp_files
+                .as_ref()
+                .unwrap_or(&files_by_package)
                 .get(&package_root)
                 .map(Vec::as_slice)
                 .unwrap_or(&[]);
@@ -224,15 +233,40 @@ pub(crate) fn resolve_all_language_profiles(
     Ok(resolved)
 }
 
-pub(crate) fn apply_source_set_priority(
+pub(crate) fn apply_all_source_set_priorities(
+    plugins: &[NamedLanguagePlugin<'_>],
+    models: &mut [CodeModel],
+    profiles_by_plugin: &[ResolvedLanguageProfiles],
+    manifests_by_plugin: &[Vec<Manifest>],
+    overrides: &SourceSetOverrides,
+) {
+    for (((named, model), profiles), manifests) in plugins
+        .iter()
+        .zip(models)
+        .zip(profiles_by_plugin)
+        .zip(manifests_by_plugin)
+    {
+        let csharp_ownership =
+            (named.name == CSHARP_PLUGIN_NAME).then(|| csharp_project_ownership(manifests));
+        apply_source_set_priority(model, profiles, csharp_ownership.as_ref(), overrides);
+    }
+}
+
+fn apply_source_set_priority(
     model: &mut CodeModel,
     profiles: &ResolvedLanguageProfiles,
+    csharp_ownership: Option<&CSharpProjectOwnership>,
     overrides: &SourceSetOverrides,
 ) {
     let generated_paths = profiles.generated_paths();
     for file in &mut model.files {
         if generated_paths.contains(&file.path) && file.model.source_set != SourceSet::Vendored {
             file.model.source_set = SourceSet::Generated;
+        } else if file.model.source_set == SourceSet::Production
+            && csharp_ownership
+                .is_some_and(|ownership| ownership.is_test_project_file(file.path.as_str()))
+        {
+            file.model.source_set = SourceSet::Test;
         }
         file.model.source_set = overrides.source_set(&file.path, file.model.source_set);
     }
@@ -259,11 +293,45 @@ fn group_paths_by_package(
     grouped
 }
 
-fn measured_packages(model: &CodeModel, workspace: &Workspace) -> BTreeSet<String> {
+fn group_csharp_paths_by_package(
+    paths: &[RepoPath],
+    workspace: &Workspace,
+    ownership: &CSharpProjectOwnership,
+) -> BTreeMap<String, Vec<RepoPath>> {
+    let mut grouped: BTreeMap<String, Vec<RepoPath>> = BTreeMap::new();
+    for path in paths {
+        let package_root = ownership
+            .owning_package_root(path.as_str(), false)
+            .map_or_else(
+                || package_root_key(workspace.package_of(path)),
+                |owner| package_root_key(workspace.package_for_root(owner)),
+            );
+        grouped.entry(package_root).or_default().push(path.clone());
+    }
+    grouped
+}
+
+fn measured_packages(
+    model: &CodeModel,
+    workspace: &Workspace,
+    csharp_ownership: Option<&CSharpProjectOwnership>,
+) -> BTreeSet<String> {
     model
         .files
         .iter()
-        .map(|file| package_root_key(workspace.package_of(&file.path)))
+        .map(|file| {
+            csharp_ownership
+                .and_then(|ownership| {
+                    ownership.owning_package_root(
+                        file.path.as_str(),
+                        file.model.source_set == SourceSet::Test,
+                    )
+                })
+                .map_or_else(
+                    || package_root_key(workspace.package_of(&file.path)),
+                    |owner| package_root_key(workspace.package_for_root(owner)),
+                )
+        })
         .collect()
 }
 
@@ -274,9 +342,33 @@ fn manifests_for_package(
 ) -> Vec<Manifest> {
     manifests
         .iter()
-        .filter(|manifest| manifest_belongs_to_package(workspace, package_root, &manifest.path))
+        .filter(|manifest| {
+            manifest_belongs_to_package(workspace, package_root, &manifest.path)
+                || is_msbuild_ancestor_props(package_root, &manifest.path)
+        })
         .cloned()
         .collect()
+}
+
+fn is_msbuild_ancestor_props(package_root: &str, manifest_path: &str) -> bool {
+    let file_name = codeint_model::path_file_name(manifest_path);
+    if !file_name.eq_ignore_ascii_case("Directory.Build.props") {
+        return false;
+    }
+    let manifest_dir = manifest_path.rsplit_once('/').map_or("", |(dir, _)| dir);
+    is_strict_ancestor_dir(manifest_dir, package_root)
+}
+
+fn is_strict_ancestor_dir(ancestor: &str, package_root: &str) -> bool {
+    if package_root.is_empty() {
+        return false;
+    }
+    if ancestor.is_empty() {
+        return true;
+    }
+    package_root.len() > ancestor.len()
+        && package_root.as_bytes()[ancestor.len()] == b'/'
+        && package_root[..ancestor.len()].eq_ignore_ascii_case(ancestor)
 }
 
 fn manifest_belongs_to_package(

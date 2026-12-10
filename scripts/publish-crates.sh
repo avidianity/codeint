@@ -6,6 +6,7 @@ CRATES=(
   codeint-plugin-sdk
   codeint-config
   codeint-git
+  codeint-lang-csharp
   codeint-lang-dart
   codeint-lang-go
   codeint-lang-php

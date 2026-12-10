@@ -18,13 +18,15 @@ let framework_profiles = built_in_language_framework_profiles();
 let ts_plugin = built_in_language_plugin("typescript-javascript");
 ```
 
-- `built_in_language_plugins` returns the static slice of all eight built-in `NamedLanguagePlugin` entries (`typescript-javascript`, `rust`, `php`, `dart`, `python`, `go`, `sql`, `shell`).
+- `built_in_language_plugins` returns the static slice of all nine built-in `NamedLanguagePlugin` entries (`typescript-javascript`, `rust`, `php`, `dart`, `python`, `go`, `sql`, `shell`, `csharp`).
 - `built_in_language_plugin` looks up a single built-in Language plugin by name.
 - `built_in_language_names` returns the reserved built-in plugin names in registration order.
 - `built_in_language_descriptors` returns each built-in Language plugin's name and claimed extensions for schema and discovery reporting.
 - `built_in_language_flagged_line_rules` returns each built-in Language plugin's name mapped to the Flagged line rule names its crate declares; every built-in Language plugin has an entry.
 - `built_in_language_hazard_rules` returns the map of built-in Language plugins that expose Hazard line rules to their declared rule names.
 - `built_in_language_framework_profiles` returns the map of built-in Language plugins that expose Framework profiles to their declared profile names.
+- `csharp_project_ownership`, `CSharpProjectOwnership::is_test_project_file`, and `CSharpProjectOwnership::owning_package_root` delegate to `codeint_lang_csharp` so `crates/cli` resolves longest matching `.csproj` ownership (including `<Compile>` membership in shared and nested folders) without depending on `codeint-lang-csharp` directly.
+- `csharp_plugin_with_test_files` wraps `CSharp` in `CSharpWithTestFiles` so `crates/cli` passes the settled `SourceSet::Test` path set into C# import resolution through `resolve_runtime_imports` without altering the WIT contract or other Language plugins.
 
 ## Dialects and cross-file scope analysis
 

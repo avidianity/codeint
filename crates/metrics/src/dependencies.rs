@@ -367,7 +367,7 @@ fn collect_imports(
         if source_set == SourceSet::Vendored {
             continue;
         }
-        let Some(owner) = package_root_of(&import.importer, manifests) else {
+        let Some(owner) = dependency_owner_of(model, &import.importer, manifests) else {
             continue;
         };
         record_package_import(
@@ -429,6 +429,22 @@ fn record_package_import(
             .or_default()
             .insert(importer.clone());
     }
+}
+
+fn dependency_owner_of<'a>(
+    model: &CodeModel,
+    importer: &RepoPath,
+    manifests: &'a BTreeMap<String, RepoPath>,
+) -> Option<&'a str> {
+    model
+        .file_dependency_owners
+        .get(importer)
+        .and_then(|root| {
+            manifests
+                .get_key_value(root.as_str())
+                .map(|(key, _)| key.as_str())
+        })
+        .or_else(|| package_root_of(importer, manifests))
 }
 
 fn package_root_of<'a>(

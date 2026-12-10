@@ -333,7 +333,7 @@ fn active_packages_of<'model>(
         .iter()
         .enumerate()
         .filter(|&(_, &is_live)| is_live)
-        .map(|(index, _)| model.workspace.package_of(&model.files[index].path))
+        .map(|(index, _)| model.package_of_file(&model.files[index].path))
         .collect();
     Some(active)
 }
@@ -553,7 +553,7 @@ fn is_evaluated_production_file<'model>(
         return false;
     }
     if let Some(active) = active_packages
-        && !active.contains(&model.workspace.package_of(path))
+        && !active.contains(&model.package_of_file(path))
     {
         return false;
     }

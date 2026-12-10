@@ -167,7 +167,7 @@ fn package_name_for(
     path: &RepoPath,
     has_workspace_members: bool,
 ) -> Option<String> {
-    has_workspace_members.then(|| model.workspace.package_of(path).to_string())
+    has_workspace_members.then(|| model.package_of_file(path).to_string())
 }
 
 fn build_target_rows(

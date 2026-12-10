@@ -204,6 +204,7 @@ const PANEL_ROW_LABELS: &[(&str, Option<&str>, &str)] = &[
     ("go", None, "Go"),
     ("sql", None, "SQL"),
     ("shell", None, "Shell"),
+    ("csharp", None, "C#"),
 ];
 
 fn panel_row_label(panel: &PanelSummary) -> &'static str {
@@ -287,7 +288,12 @@ fn assert_built_in_ranges_match_summary(
                 expected_low,
                 expected_high
             );
-            let (measured_on, binary_token) =
+            let (measured_on, binary_token) = if let Some(calibration) = &panel.calibration {
+                (
+                    calibration.measured_on.as_str(),
+                    calibration.binary_commit.as_str(),
+                )
+            } else {
                 summary.metric_calibrations.get(&range.metric).map_or(
                     (summary.measured_on.as_str(), binary_token),
                     |calibration| {
@@ -296,7 +302,8 @@ fn assert_built_in_ranges_match_summary(
                             calibration.binary_commit.as_str(),
                         )
                     },
-                );
+                )
+            };
             assert!(
                 range.source.contains(dataset)
                     && range.source.contains(measured_on)
@@ -374,6 +381,26 @@ fn assert_published_calibration_provenance(
                     && line.contains(dataset)
             }),
             "docs/evaluation.md must record the calibration provenance for {key} v{version}"
+        );
+    }
+    for panel in &summary.panels {
+        let Some(calibration) = &panel.calibration else {
+            continue;
+        };
+        let heading = match &panel.panel {
+            Some(name) => format!("{} ({name} Framework profile) calibration:", panel.language),
+            None => format!("{} calibration:", panel.language),
+        };
+        assert!(
+            report.lines().any(|line| {
+                line.starts_with(&heading)
+                    && line.contains(&calibration.measured_on)
+                    && line.contains(&calibration.codeint_version)
+                    && line.contains(&calibration.binary_commit)
+                    && line.contains(dataset)
+            }),
+            "docs/evaluation.md must record the calibration provenance for panel {}",
+            panel.language
         );
     }
 }

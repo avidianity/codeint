@@ -1,14 +1,17 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use codeint_config::{ConfigFileKind, display_package_key};
 use codeint_git::Snapshot;
 use codeint_model::{
-    CodeModel, DeclaredDep, DependencyManifest, LanguageFacts, LanguagePluginError, Manifest,
-    ManifestUsedDep, PackageFrameworkProfiles, RepoPath, ResolveError, RuntimeImport,
-    SkippedManifest, SourceFile, Workspace, WorkspaceError, choose_manifests,
+    CodeModel, DeclaredDep, DependencyManifest, LanguageFacts, LanguagePlugin, LanguagePluginError,
+    Manifest, ManifestUsedDep, PackageFrameworkProfiles, RepoPath, ResolveError, RuntimeImport,
+    SkippedManifest, SourceFile, SourceSet, Workspace, WorkspaceError, choose_manifests,
     resolve_runtime_imports,
 };
-use codeint_plugin_host::NamedLanguagePlugin;
+use codeint_plugin_host::{
+    CSHARP_PLUGIN_NAME, NamedLanguagePlugin, csharp_plugin_with_test_files,
+    csharp_project_ownership,
+};
 use codeint_report::MeasuredLanguage;
 
 use super::control_characters::escape_control_characters;
@@ -238,6 +241,10 @@ pub(super) fn finalize_language_model(
         inheritance.sort();
         inheritance.dedup();
         model.root_dependency_inheritance = inheritance;
+        if named.name == CSHARP_PLUGIN_NAME {
+            model.file_dependency_owners =
+                csharp_dependency_owners(&model, &manifest_facts.valid_manifests);
+        }
         model.runtime_imports = resolve_imports_with_profiles(
             named,
             &model,
@@ -279,7 +286,7 @@ fn resolve_imports_with_profiles(
     }
     let mut package_roots: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for file in &model.files {
-        let pkg_root = package_root_key(model.workspace.package_of(&file.path));
+        let pkg_root = package_root_key(model.package_of_file(&file.path));
         package_roots
             .entry(pkg_root.clone())
             .or_insert_with(|| profiles.active_profiles_for_package(&pkg_root));
@@ -292,8 +299,20 @@ fn resolve_imports_with_profiles(
         })
         .collect();
     let importers: Vec<&SourceFile> = model.files.iter().collect();
+    let csharp_adapter = (named.name == CSHARP_PLUGIN_NAME).then(|| {
+        let test_files: BTreeSet<String> = model
+            .files
+            .iter()
+            .filter(|file| file.model.source_set == SourceSet::Test)
+            .map(|file| file.path.as_str().to_owned())
+            .collect();
+        csharp_plugin_with_test_files(test_files)
+    });
+    let plugin: &dyn LanguagePlugin = csharp_adapter
+        .as_ref()
+        .map_or(named.plugin, |adapter| adapter);
     resolve_runtime_imports(
-        named.plugin,
+        plugin,
         repository_paths,
         manifests,
         &importers,
@@ -306,6 +325,31 @@ fn resolve_imports_with_profiles(
             source: other,
         },
     })
+}
+
+fn csharp_dependency_owners(
+    model: &CodeModel,
+    manifests: &[Manifest],
+) -> BTreeMap<RepoPath, String> {
+    let ownership = csharp_project_ownership(manifests);
+    let mut owners = BTreeMap::new();
+    for file in &model.files {
+        let prefer_test = file.model.source_set == SourceSet::Test;
+        if let Some(root) = ownership.owning_package_root(file.path.as_str(), prefer_test) {
+            owners.insert(file.path.clone(), root.to_owned());
+        }
+    }
+    for skipped in &model.skipped {
+        if let Some(root) = ownership.owning_package_root(skipped.path.as_str(), false) {
+            owners.insert(skipped.path.clone(), root.to_owned());
+        }
+    }
+    for path in &model.declaration_only {
+        if let Some(root) = ownership.owning_package_root(path.as_str(), false) {
+            owners.insert(path.clone(), root.to_owned());
+        }
+    }
+    owners
 }
 
 fn filter_active_dependency_manifests(

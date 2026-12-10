@@ -534,3 +534,29 @@ fn monorepo_tooling_named_packages_and_nested_app_configs_still_flag_dev_in_prod
         ]
     );
 }
+
+#[test]
+fn file_dependency_owners_routes_excluded_nested_file_imports_to_enclosing_manifest() {
+    let mut model = model_with(
+        source_files(&[
+            ("src/Shared/Sub/SubOwned.cs", SourceSet::Production),
+            ("src/Shared/Sub/SubHelper.cs", SourceSet::Test),
+        ]),
+        vec![
+            manifest("src/Shared", "src/Shared/App.csproj"),
+            manifest("src/Shared/Sub", "src/Shared/Sub/Sub.csproj"),
+        ],
+        declared_list(&[("src/Shared", "xunit", DepKind::Dev)]),
+        externals(&[("src/Shared/Sub/SubHelper.cs", "xunit")]),
+    );
+    model.file_dependency_owners.insert(
+        RepoPath::new("src/Shared/Sub/SubHelper.cs").expect("valid path"),
+        "src/Shared".to_owned(),
+    );
+
+    let result = DependencyHygiene::measure(&model, &BTreeSet::new());
+
+    assert!(result.unused().is_empty());
+    assert!(result.unlisted().is_empty());
+    assert!(result.dev_in_production().is_empty());
+}

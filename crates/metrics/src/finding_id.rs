@@ -240,7 +240,7 @@ pub(crate) fn group_by_package<'model, T: Default + Copy>(
         .collect();
     for (path, file_value) in by_file {
         merge(
-            totals.entry(workspace.package_of(path)).or_default(),
+            totals.entry(model.package_of_file(path)).or_default(),
             *file_value,
         );
     }
