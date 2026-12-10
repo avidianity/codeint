@@ -123,6 +123,12 @@ pub(crate) fn is_mssql_variable(ident: &Ident, dialect: SqlDialect) -> bool {
     dialect == SqlDialect::Mssql && ident.quote_style.is_none() && ident.value.starts_with('@')
 }
 
+pub(crate) fn is_mssql_variable_compound(idents: &[Ident], dialect: SqlDialect) -> bool {
+    idents
+        .first()
+        .is_some_and(|ident| is_mssql_variable(ident, dialect))
+}
+
 pub(crate) fn is_mssql_niladic_or_default(ident: &Ident, dialect: SqlDialect) -> bool {
     dialect == SqlDialect::Mssql
         && ident.quote_style.is_none()

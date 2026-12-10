@@ -2164,3 +2164,62 @@ CREATE INDEX ix_logs_su_status ON logs (system_user, status);
         &[],
     );
 }
+
+#[test]
+fn mssql_variable_property_access_not_treated_as_table_column_in_schema_rules() {
+    let ddl = "\
+CREATE TABLE [dbo].[@g] (
+    [Id] INT PRIMARY KEY,
+    [STSrid] NVARCHAR(32) NOT NULL,
+    [Status] NVARCHAR(32) NOT NULL
+);
+CREATE INDEX [IX_AtG_Srid_Status] ON [dbo].[@g] ([STSrid], [Status]);
+";
+    let check = |sql: &str, expected: &[(u32, &str)]| {
+        let details = Sql::with_dialect(SqlDialect::Mssql)
+            .lower_with_details(&RepoPath::new("queries/test.sql").unwrap(), sql)
+            .unwrap();
+        assert!(
+            details.rejected_statements.is_empty(),
+            "unexpected rejected MSSQL statement in:\n{sql}"
+        );
+        assert_hits_dialect(SqlDialect::Mssql, ddl, sql, expected);
+    };
+
+    check(
+        "SELECT Id FROM dbo.[@g] WHERE @g.STSrid = N'4326' AND Status = N'open';\n",
+        &[(1, "filter-on-unindexed-column")],
+    );
+    check(
+        "SELECT Id FROM dbo.[@g] WHERE Id = 1 AND @g.STSrid = 4326;\n",
+        &[],
+    );
+    check(
+        "SELECT Id FROM dbo.[@g] WHERE Id = 1 AND @g.Lat = 4326;\n",
+        &[],
+    );
+    check(
+        "SELECT Id FROM dbo.[@g] WHERE [@g].STSrid = 4326 AND Status = N'open';\n",
+        &[(1, "text-compared-to-number")],
+    );
+    check(
+        "SELECT Id FROM dbo.[@g] WHERE Id = 1 AND (@g).Lat = N'x';\n",
+        &[],
+    );
+    check(
+        "SELECT Id FROM dbo.[@g] WHERE Id = 1 AND ([@g]).Lat = N'x';\n",
+        &[(1, "unknown-column")],
+    );
+    let generic_ddl = "CREATE TABLE \"@g\" (id INT PRIMARY KEY, srid TEXT NOT NULL, status TEXT NOT NULL);\nCREATE INDEX ix_g ON \"@g\" (srid, status);\n";
+    let generic_sql = "SELECT id FROM \"@g\" WHERE @g.srid = 4326 AND status = 'open';\n";
+    let generic_details = Sql::with_dialect(SqlDialect::Generic)
+        .lower_with_details(&RepoPath::new("queries/test.sql").unwrap(), generic_sql)
+        .unwrap();
+    assert!(generic_details.rejected_statements.is_empty());
+    assert_hits_dialect(
+        SqlDialect::Generic,
+        generic_ddl,
+        generic_sql,
+        &[(1, "text-compared-to-number")],
+    );
+}

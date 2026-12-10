@@ -8,7 +8,8 @@ use sqlparser::ast::{
 use crate::SqlDialect;
 pub(super) use crate::ast_loc::{function_arg_expr, peel_nested};
 use crate::ast_loc::{
-    is_mssql_datepart_function, is_mssql_non_column_ident, push_expr_children_rev,
+    is_mssql_datepart_function, is_mssql_non_column_ident, is_mssql_variable_compound,
+    push_expr_children_rev,
 };
 pub(super) use crate::mssql_target::canonicalize_mssql_table_parts;
 
@@ -160,8 +161,13 @@ pub(super) fn expr_contains_column(root: &Expr, dialect: SqlDialect) -> bool {
     while let Some(expr) = stack.pop() {
         match expr {
             Expr::Identifier(ident) if !is_mssql_non_column_ident(ident, dialect) => return true,
-            Expr::Identifier(_) | Expr::Subquery(_) | Expr::Exists { .. } => {}
-            Expr::CompoundIdentifier(_) => return true,
+            Expr::CompoundIdentifier(idents) if !is_mssql_variable_compound(idents, dialect) => {
+                return true;
+            }
+            Expr::Identifier(_)
+            | Expr::CompoundIdentifier(_)
+            | Expr::Subquery(_)
+            | Expr::Exists { .. } => {}
             Expr::Function(func) if is_mssql_datepart_function(func, dialect) => {
                 push_mssql_datepart_children_rev(func, &mut stack);
             }

@@ -9,8 +9,8 @@ use sqlparser::keywords::Keyword;
 use crate::SqlDialect;
 use crate::ast_loc::{
     is_mssql_datepart_function, is_mssql_non_column_ident, is_mssql_tvf_args,
-    object_name_start_loc, push_expr_children_rev, table_factor_start_loc_for_dialect,
-    table_with_joins_start_loc_for_dialect,
+    is_mssql_variable_compound, object_name_start_loc, push_expr_children_rev,
+    table_factor_start_loc_for_dialect, table_with_joins_start_loc_for_dialect,
 };
 
 use super::HazardCtx;
@@ -239,6 +239,10 @@ fn qualifier_key(idents: &[Ident], dialect: SqlDialect) -> Vec<String> {
     canonicalize_mssql_table_parts(parts)
 }
 
+fn is_column_compound_ident(idents: &[Ident], dialect: SqlDialect) -> bool {
+    idents.len() >= 2 && !is_mssql_variable_compound(idents, dialect)
+}
+
 fn collect_column_qualifiers(
     root: &Expr,
     dialect: SqlDialect,
@@ -247,13 +251,15 @@ fn collect_column_qualifiers(
     let mut found = false;
     let mut stack = vec![root];
     while let Some(expr) = stack.pop() {
-        let unwrapped = peel_nested(expr);
-        match unwrapped {
-            Expr::Identifier(ident) if !is_mssql_non_column_ident(ident, dialect) => found = true,
-            Expr::Identifier(_) => {}
-            Expr::CompoundIdentifier(idents) if idents.len() >= 2 => {
-                quals.insert(qualifier_key(idents, dialect));
-                found = true;
+        match peel_nested(expr) {
+            Expr::Identifier(ident) => {
+                found |= !is_mssql_non_column_ident(ident, dialect);
+            }
+            Expr::CompoundIdentifier(idents) => {
+                if is_column_compound_ident(idents, dialect) {
+                    quals.insert(qualifier_key(idents, dialect));
+                    found = true;
+                }
             }
             Expr::Subquery(_) | Expr::Exists { .. } => {}
             Expr::Function(func) if is_mssql_datepart_function(func, dialect) => {

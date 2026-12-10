@@ -6,7 +6,7 @@ use sqlparser::ast::{
 };
 
 use crate::SqlDialect;
-use crate::ast_loc::{mssql_tvf_arg_exprs, push_expr_children_rev};
+use crate::ast_loc::{is_mssql_variable_compound, mssql_tvf_arg_exprs, push_expr_children_rev};
 
 use super::HazardCtx;
 use super::expr_util::{
@@ -491,6 +491,9 @@ fn compound_refers_to_outer(
     outer_scopes: &[BTreeSet<String>],
     dialect: SqlDialect,
 ) -> bool {
+    if is_mssql_variable_compound(idents, dialect) {
+        return false;
+    }
     if dialect == SqlDialect::Mssql {
         return mssql_compound_refers_to_outer(idents, local, outer_scopes);
     }

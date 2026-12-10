@@ -10,7 +10,7 @@ use sqlparser::tokenizer::{Token, TokenWithSpan};
 use crate::SqlDialect;
 use crate::ast_loc::{
     expr_start_line, function_arg_expr, is_mssql_datepart_function, is_mssql_non_column_ident,
-    push_expr_children_rev,
+    is_mssql_variable, is_mssql_variable_compound, push_expr_children_rev,
 };
 use crate::flagged::{is_aggregate_call, is_bare_number_literal};
 use crate::schema::artifact::{ClauseKind, ColumnRefTarget, ConstrainedRef, SchemaCheck};
@@ -188,18 +188,20 @@ pub(crate) fn expr_to_column_target(expr: &Expr, dialect: SqlDialect) -> Option<
         Expr::Identifier(ident) if !is_mssql_non_column_ident(ident, dialect) => Some(
             ColumnRefTarget::Unqualified(normalize_ident(ident, dialect)),
         ),
-        Expr::CompoundIdentifier(idents) => match idents.as_slice() {
-            [qual, col] => Some(ColumnRefTarget::Qualified2(
-                normalize_ident(qual, dialect),
-                normalize_ident(col, dialect),
-            )),
-            [schema, table, col] => Some(ColumnRefTarget::Qualified3(
-                normalize_ident(schema, dialect),
-                normalize_ident(table, dialect),
-                normalize_ident(col, dialect),
-            )),
-            _ => None,
-        },
+        Expr::CompoundIdentifier(idents) if !is_mssql_variable_compound(idents, dialect) => {
+            match idents.as_slice() {
+                [qual, col] => Some(ColumnRefTarget::Qualified2(
+                    normalize_ident(qual, dialect),
+                    normalize_ident(col, dialect),
+                )),
+                [schema, table, col] => Some(ColumnRefTarget::Qualified3(
+                    normalize_ident(schema, dialect),
+                    normalize_ident(table, dialect),
+                    normalize_ident(col, dialect),
+                )),
+                _ => None,
+            }
+        }
         _ => None,
     }
 }
@@ -254,7 +256,11 @@ fn step_extract_expr<'e, V: ExprExtractor>(
                 record_column_ref(visitor, expr, ctx);
             }
         }
-        Expr::CompoundIdentifier(_) => record_column_ref(visitor, expr, ctx),
+        Expr::CompoundIdentifier(idents) => {
+            if !is_mssql_variable_compound(idents, visitor.dialect()) {
+                record_column_ref(visitor, expr, ctx);
+            }
+        }
         Expr::CompoundFieldAccess { root, access_chain } => {
             extract_compound_field_access(visitor, expr, root, access_chain, ctx, stack);
         }
@@ -329,6 +335,9 @@ fn extract_compound_field_access<'e, V: ExprExtractor>(
         return;
     };
     let dialect = visitor.dialect();
+    if is_mssql_variable(first, dialect) {
+        return;
+    }
     let mut leading = vec![normalize_ident(first, dialect)];
     for step in access_chain {
         if let AccessExpr::Dot(Expr::Identifier(ident)) = step {

@@ -2531,3 +2531,61 @@ WHERE EXISTS (
 ";
     assert!(hazards_for(SqlDialect::Postgresql, pg_nested_on).is_empty());
 }
+
+#[test]
+fn mssql_variable_property_access_not_treated_as_column_in_hazards() {
+    assert_mssql_exact_hazards(
+        "SELECT o.Id FROM dbo.Orders AS o WHERE o.Latitude = ROUND(@p.Lat, 2);\n",
+        &[],
+    );
+    assert_mssql_exact_hazards(
+        "SELECT o.Id FROM dbo.Orders AS o WHERE o.Srid = ABS(@g.STSrid);\n",
+        &[],
+    );
+    assert_mssql_exact_hazards(
+        "SELECT o.Id FROM dbo.Orders AS o WHERE o.Latitude = ROUND(o.Location.Lat, 2);\n",
+        &[(1, "function-on-filter-column")],
+    );
+    assert_mssql_exact_hazards(
+        "SELECT o.Id FROM dbo.Orders AS o WHERE o.Srid = ABS([@g].STSrid);\n",
+        &[(1, "function-on-filter-column")],
+    );
+    assert_mssql_exact_hazards(
+        "SELECT o.Id, c.Id FROM dbo.Orders AS o, dbo.Customers AS c WHERE o.Srid = @g.STSrid;\n",
+        &[(1, "tables-without-join-condition")],
+    );
+    assert_mssql_exact_hazards(
+        "SELECT o.Id, c.Id FROM dbo.Orders AS o, dbo.Customers AS c WHERE DATEDIFF(day, o.CreatedAt, @u.CutoffDate) < 7;\n",
+        &[
+            (1, "function-on-filter-column"),
+            (1, "tables-without-join-condition"),
+        ],
+    );
+    assert_mssql_exact_hazards(
+        "SELECT o.Id, [@g].Id FROM dbo.Orders AS o, dbo.Geoms AS [@g] WHERE o.Srid = [@g].STSrid;\n",
+        &[],
+    );
+    assert_mssql_exact_hazards(
+        "SELECT [@g].Id FROM dbo.Orders AS [@g] WHERE EXISTS (SELECT 1 FROM dbo.Audit AS a WHERE a.Id = @g.STSrid);\n",
+        &[],
+    );
+    assert_mssql_exact_hazards(
+        "SELECT [@g].Id FROM dbo.Orders AS [@g] WHERE EXISTS (SELECT 1 FROM dbo.Audit AS a WHERE a.Id = [@g].STSrid);\n",
+        &[(1, "subquery-refers-to-outer-table")],
+    );
+    assert_eq!(
+        rule_lines(
+            SqlDialect::Generic,
+            "SELECT o.id FROM orders AS o WHERE o.srid = ABS(@g.srid);\n",
+            "function-on-filter-column",
+        ),
+        vec![1]
+    );
+    let generic_join =
+        "SELECT o.id, c.id FROM orders AS o, customers AS c WHERE o.srid = @g.srid;\n";
+    let generic_join_out = Sql::with_dialect(SqlDialect::Generic)
+        .lower_with_details(&repo_path("query.sql"), generic_join)
+        .unwrap();
+    assert!(generic_join_out.rejected_statements.is_empty());
+    assert!(generic_join_out.file_model.hazard_lines.is_empty());
+}
