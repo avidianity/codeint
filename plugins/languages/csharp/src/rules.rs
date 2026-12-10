@@ -228,6 +228,9 @@ fn ends_with_unconditional_exit(slice: &[CSharpToken]) -> bool {
     let mut idx = 0usize;
     while idx + 1 < slice.len() {
         if let Some(close) = find_matching_delim_cs(slice, idx) {
+            if slice[idx].text == "{" && !is_exit_keyword_at(slice, stmt_start) {
+                stmt_start = close + 1;
+            }
             idx = close + 1;
             continue;
         }
@@ -236,8 +239,12 @@ fn ends_with_unconditional_exit(slice: &[CSharpToken]) -> bool {
         }
         idx += 1;
     }
+    is_exit_keyword_at(slice, stmt_start)
+}
+
+fn is_exit_keyword_at(slice: &[CSharpToken], idx: usize) -> bool {
     slice
-        .get(stmt_start)
+        .get(idx)
         .is_some_and(|tok| CSHARP_EXITS.iter().any(|kw| tok.is_kw(kw)))
 }
 
@@ -262,24 +269,23 @@ fn check_csharp_ternary_bool(
     out: &mut BTreeSet<(u32, &'static str)>,
 ) {
     if tokens.get(q_idx + 4).is_some_and(|after| {
-        matches!(
-            after.text.as_str(),
-            "." | "?."
-                | "?["
-                | "["
-                | "("
-                | "&&"
-                | "||"
-                | "??"
-                | "=="
-                | "!="
-                | "&"
-                | "|"
-                | "^"
-                | "?"
-                | "as"
-                | "is"
-        )
+        after.is_any_kw(&["as", "is"])
+            || matches!(
+                after.text.as_str(),
+                "." | "?."
+                    | "?["
+                    | "["
+                    | "("
+                    | "&&"
+                    | "||"
+                    | "??"
+                    | "=="
+                    | "!="
+                    | "&"
+                    | "|"
+                    | "^"
+                    | "?"
+            )
     }) {
         return;
     }

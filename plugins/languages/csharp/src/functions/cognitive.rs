@@ -215,10 +215,7 @@ impl CognitiveScorer<'_> {
     }
 
     fn try_visit_contextual_ident(&mut self, tok: &CSharpToken, idx: usize) -> bool {
-        if self.pending == PendingTarget::CatchWhen
-            && tok.kind == CSharpKind::Ident
-            && tok.text == "when"
-        {
+        if self.pending == PendingTarget::CatchWhen && tok.is_contextual_kw("when") {
             self.pending = PendingTarget::CondThenBody;
             self.scopes.clear_logic();
             return true;
@@ -295,9 +292,7 @@ impl CognitiveScorer<'_> {
             "catch" => {
                 let next_target = match self.tokens.get(idx + 1) {
                     Some(next) if next.text == "(" => PendingTarget::CatchParen,
-                    Some(next) if next.kind == CSharpKind::Ident && next.text == "when" => {
-                        PendingTarget::CatchWhen
-                    }
+                    Some(next) if next.is_contextual_kw("when") => PendingTarget::CatchWhen,
                     _ => PendingTarget::Body,
                 };
                 self.enter_nested(next_target);
@@ -415,10 +410,7 @@ impl CognitiveScorer<'_> {
     }
 
     fn catch_after_paren_target(&self, next_idx: usize, range_end: usize) -> PendingTarget {
-        if next_idx < range_end
-            && self.tokens[next_idx].kind == CSharpKind::Ident
-            && self.tokens[next_idx].text == "when"
-        {
+        if next_idx < range_end && self.tokens[next_idx].is_contextual_kw("when") {
             PendingTarget::CatchWhen
         } else {
             PendingTarget::Body

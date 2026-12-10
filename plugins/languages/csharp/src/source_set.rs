@@ -55,6 +55,10 @@ pub(crate) fn is_non_production_path(path: &str) -> bool {
     is_vendored_path(path) || is_generated_path(path) || is_test_path(path)
 }
 
+pub(crate) fn is_test_folder_path(path: &str) -> bool {
+    has_folder_matching(path, is_test_folder_segment)
+}
+
 fn is_vendored_path(path: &str) -> bool {
     has_folder_matching(path, |seg| {
         VENDORED_FOLDERS
@@ -98,21 +102,16 @@ fn is_test_folder_segment(segment: &str) -> bool {
 
 fn has_test_attribute(tokens: &[CSharpToken]) -> bool {
     for (idx, tok) in tokens.iter().enumerate() {
-        if tok.text != "[" {
-            continue;
-        }
-        let valid_before =
-            idx == 0 || matches!(tokens[idx - 1].text.as_str(), "{" | "}" | ";" | "]");
-        if !valid_before {
+        if tok.text != "[" || !is_valid_before_attr(tokens, idx) {
             continue;
         }
         let Some(close) = find_matching_delim_cs(tokens, idx) else {
             continue;
         };
-        if tokens
-            .get(close + 1)
-            .is_none_or(|after| matches!(after.text.as_str(), "}" | "," | ";" | ")" | "=>"))
-        {
+        let Some(after_idx) = skip_following_attr_lists(tokens, close + 1) else {
+            continue;
+        };
+        if !is_valid_attribute_target(tokens, after_idx) {
             continue;
         }
         if attribute_list_has_test_attr(&tokens[idx + 1..close]) {
@@ -120,6 +119,116 @@ fn has_test_attribute(tokens: &[CSharpToken]) -> bool {
         }
     }
     false
+}
+
+fn is_valid_before_attr(tokens: &[CSharpToken], idx: usize) -> bool {
+    if idx == 0 {
+        return true;
+    }
+    let prev = &tokens[idx - 1];
+    if prev.text == "{" {
+        return !(idx >= 2 && tokens[idx - 2].is_kw("switch"));
+    }
+    matches!(prev.text.as_str(), "}" | ";" | "]" | "(" | ",")
+}
+
+fn skip_following_attr_lists(tokens: &[CSharpToken], mut idx: usize) -> Option<usize> {
+    while tokens.get(idx).is_some_and(|tok| tok.text == "[") {
+        idx = find_matching_delim_cs(tokens, idx)? + 1;
+    }
+    Some(idx)
+}
+
+fn is_valid_attribute_target(tokens: &[CSharpToken], idx: usize) -> bool {
+    let Some(tok) = tokens.get(idx) else {
+        return false;
+    };
+    match tok.kind {
+        CSharpKind::Keyword => is_attr_target_keyword(tok),
+        CSharpKind::Ident => is_attr_target_ident(tokens, idx, tok),
+        CSharpKind::Punct => tok.text == "(" && is_tuple_return_after_attr(tokens, idx),
+        _ => false,
+    }
+}
+
+fn is_attr_target_keyword(tok: &CSharpToken) -> bool {
+    tok.is_any_kw(&[
+        "public",
+        "private",
+        "protected",
+        "internal",
+        "static",
+        "abstract",
+        "sealed",
+        "virtual",
+        "override",
+        "extern",
+        "unsafe",
+        "new",
+        "readonly",
+        "ref",
+        "volatile",
+        "const",
+        "event",
+        "delegate",
+        "in",
+        "out",
+        "params",
+        "this",
+        "class",
+        "struct",
+        "interface",
+        "enum",
+        "bool",
+        "byte",
+        "sbyte",
+        "char",
+        "decimal",
+        "double",
+        "float",
+        "int",
+        "uint",
+        "long",
+        "ulong",
+        "short",
+        "ushort",
+        "object",
+        "string",
+        "void",
+    ])
+}
+
+fn is_attr_target_ident(tokens: &[CSharpToken], idx: usize, tok: &CSharpToken) -> bool {
+    if tok.is_any_contextual_kw(&["when", "and", "or", "not", "var", "_"]) {
+        return false;
+    }
+    if tok.is_any_contextual_kw(&[
+        "async",
+        "partial",
+        "record",
+        "file",
+        "scoped",
+        "required",
+        "extension",
+    ]) {
+        return true;
+    }
+    tokens.get(idx + 1).is_some_and(|next| {
+        next.kind == CSharpKind::Ident
+            || matches!(
+                next.text.as_str(),
+                "." | "::" | "<" | "?" | "[" | "?[" | "*" | "("
+            )
+    })
+}
+
+fn is_tuple_return_after_attr(tokens: &[CSharpToken], open_paren: usize) -> bool {
+    let Some(close) = find_matching_delim_cs(tokens, open_paren) else {
+        return false;
+    };
+    tokens.get(close + 1).is_some_and(|next| {
+        next.kind == CSharpKind::Ident || matches!(next.text.as_str(), "?" | "[" | "?[")
+    })
 }
 
 struct AttrListScanner<'a> {
@@ -207,7 +316,10 @@ fn attribute_list_has_test_attr(slice: &[CSharpToken]) -> bool {
 }
 
 fn strip_attr_target_prefix(slice: &[CSharpToken]) -> &[CSharpToken] {
-    if slice.len() >= 2 && slice[0].kind == CSharpKind::Ident && slice[1].text == ":" {
+    if slice.len() >= 2
+        && (slice[0].kind == CSharpKind::Ident || slice[0].is_any_kw(&["return", "event"]))
+        && slice[1].text == ":"
+    {
         &slice[2..]
     } else {
         slice

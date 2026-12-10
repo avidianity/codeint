@@ -857,3 +857,54 @@ public class BranchDepth
     assert_eq!(run.decision_points, 14);
     assert_eq!(run.cognitive_complexity, 15);
 }
+
+#[test]
+fn list_patterns_and_dictionary_initializers_stay_production_while_test_attributes_stay_test() {
+    let production_cases = [
+        (
+            "src/App/ListPatternWhen.cs",
+            "namespace App;\npublic class M { int Pick(int[] xs, int Test) => xs switch { [Test] when xs.Length > 0 => 1, _ => 0 }; }\n",
+        ),
+        (
+            "src/App/ListPatternOr.cs",
+            "namespace App;\npublic class M { int Pick(int[] xs, int Test) => xs switch { [Test] or [1, 2] => 1, _ => 0 }; }\n",
+        ),
+        (
+            "src/App/ListPatternAnd.cs",
+            "namespace App;\npublic class M { int Pick(int[] xs, int Test) => xs switch { [Test] and var m => 1, _ => 0 }; }\n",
+        ),
+        (
+            "src/App/DictInit.cs",
+            "namespace App;\npublic class M { Dictionary<int, int> Build(int Test) => new() { [Test] = 1 }; }\n",
+        ),
+    ];
+    for (path, source) in production_cases {
+        assert_classification(path, source, SourceSet::Production, false);
+    }
+
+    let test_cases = [
+        (
+            "src/App/QualifiedGenericFact.cs",
+            "namespace App;\npublic class C { [Xunit.Fact<Dictionary<string, List<int>>>] public void Works() {} }\n",
+        ),
+        (
+            "src/App/StackedAfter.cs",
+            "namespace App;\npublic class C { [Serializable] [Fact] public void Works() {} }\n",
+        ),
+        (
+            "src/App/StackedBefore.cs",
+            "namespace App;\npublic class C { [Fact] [Trait(\"A\", \"B\")] public void Works() {} }\n",
+        ),
+        (
+            "src/App/ParamAttr.cs",
+            "namespace App;\npublic class C { void Works([Test] int x) {} }\n",
+        ),
+        (
+            "src/App/DefaultVisibilityTask.cs",
+            "namespace App;\npublic class C { [Fact] Task Works() => Task.CompletedTask; }\n",
+        ),
+    ];
+    for (path, source) in test_cases {
+        assert_classification(path, source, SourceSet::Test, false);
+    }
+}

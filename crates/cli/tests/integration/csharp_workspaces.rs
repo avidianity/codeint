@@ -531,3 +531,58 @@ fn csharp_builtin_sub_packages_stay_unused_and_test_project_helpers_are_not_orph
         "expected IsTestProject helper not to be flagged as orphan: {orphans:?}"
     );
 }
+
+#[test]
+fn csharp_conditional_items_test_project_helpers_and_extern_alias_avoid_dependency_false_positives()
+{
+    let cond_csproj = r#"<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Library</OutputType></PropertyGroup>
+  <ItemGroup Condition="'$(Configuration)' == 'Test'">
+    <PackageReference Include="xunit" Version="2.9.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Dapper" Version="2.1.0" />
+  </ItemGroup>
+</Project>
+"#;
+    let suite_csproj = r#"<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="FluentAssertions" Version="6.12.0" />
+  </ItemGroup>
+</Project>
+"#;
+    let extern_csproj = r#"<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Library</OutputType></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="SomeNs.Sub" Version="1.0.0" />
+  </ItemGroup>
+</Project>
+"#;
+    let repo = init_git_repo(&[
+        ("src/CondItem/CondItem.csproj", cond_csproj),
+        (
+            "src/CondItem/Repo.cs",
+            "using Dapper;\nnamespace CondItem;\npublic class Repo { public int Query() => 1; }\n",
+        ),
+        ("qa/Suite/Suite.csproj", suite_csproj),
+        (
+            "qa/Suite/FakeClock.cs",
+            "using FluentAssertions;\nnamespace Suite;\npublic class FakeClock { public int Now() => 1; }\n",
+        ),
+        ("src/ExternAlias/ExternAlias.csproj", extern_csproj),
+        (
+            "src/ExternAlias/Client.cs",
+            "extern alias MyAlias;\nusing MyAlias::SomeNs.Sub;\nnamespace ExternAlias;\npublic class Client { public int Call() => 1; }\n",
+        ),
+    ]);
+
+    let report = run_check_json(repo.path());
+    for key in [
+        "dev_in_production_dependencies",
+        "unused_dependencies",
+        "unlisted_dependencies",
+    ] {
+        assert_dependency_findings(&report, key, &[]);
+    }
+}

@@ -1011,3 +1011,51 @@ fn conditional_is_test_project_is_ignored_and_test_project_non_test_paths_are_en
         vec!["qa/Suite/FakeClock.cs", "src/App/Program.cs"]
     );
 }
+
+#[test]
+fn conditional_item_group_test_packages_do_not_demote_production_dependencies() {
+    let manifests = vec![
+        manifest(
+            "src/CondItem/CondItem.csproj",
+            r#"<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Library</OutputType></PropertyGroup>
+  <ItemGroup Condition="'$(Configuration)' == 'Test'">
+    <PackageReference Include="xunit" Version="2.9.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="NUnit" Version="4.0.0" Condition="'$(Configuration)' == 'Test'" />
+    <PackageReference Include="Dapper" Version="2.1.0" />
+  </ItemGroup>
+</Project>
+"#,
+        ),
+        manifest(
+            "qa/Suite/Suite.csproj",
+            r#"<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="FluentAssertions" Version="6.12.0" />
+  </ItemGroup>
+</Project>
+"#,
+        ),
+    ];
+
+    let analyzed = CSharp
+        .analyze_manifests(manifests)
+        .expect("analyze conditional manifests");
+    let actual: Vec<(&str, &str, DepKind)> = analyzed
+        .declared_dependencies
+        .iter()
+        .map(|dep| (dep.package_root.as_str(), dep.name.as_str(), dep.kind))
+        .collect();
+    assert_eq!(
+        actual,
+        vec![
+            ("qa/Suite", "FluentAssertions", DepKind::Runtime),
+            ("src/CondItem", "Dapper", DepKind::Runtime),
+            ("src/CondItem", "NUnit", DepKind::Optional),
+            ("src/CondItem", "xunit", DepKind::Optional),
+        ]
+    );
+}

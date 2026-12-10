@@ -60,12 +60,15 @@ pub(crate) fn analyze_manifests(manifests: &[Manifest]) -> ManifestAnalysis {
             package_root: project.package_root.clone(),
             path: project.manifest_path.clone(),
         });
+        let use_dev_dep_kind = project.is_test_project
+            && (!project.explicit_test_project
+                || crate::source_set::is_test_folder_path(&project.manifest_path));
         for pkg in &project.package_references {
             let trimmed = pkg.name.trim();
             if trimmed.is_empty() {
                 continue;
             }
-            let kind = csproj::classify_package_ref(pkg, project.is_test_project);
+            let kind = csproj::classify_package_ref(pkg, use_dev_dep_kind);
             let key = (project.package_root.clone(), trimmed.to_ascii_lowercase());
             deps_by_key
                 .entry(key)

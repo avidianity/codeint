@@ -51,6 +51,7 @@ Without overrides, the `csharp` plugin classifies each `.cs` file by path, heade
 Source set classification inspects each `.cs` file on its own, not its `.csproj` manifest.
 When a test `.csproj` sits outside test-named folders (such as `qa/Suite/FakeClock.cs`), non-generated files stay in `Production` for per-file Metrics.
 `entry_points` marks those files as entry points so Orphan files does not flag them.
+Explicit `<IsTestProject>true</IsTestProject>` (or `MSTest.Sdk`) projects outside test-named folders keep non-optional packages as `Runtime` so helper files importing test libraries do not trigger false `dev_in_production_dependencies` Findings while still enforcing `unused_dependencies` and `unlisted_dependencies`.
 
 `GlobalUsings.cs` and `AssemblyInfo.cs` (case-insensitive, at any depth) are **Tooling files** (`is_tooling_file`).
 They stay in the Production Source set for all Production Metrics except Orphan files and `dev_in_production_dependencies`.
@@ -62,13 +63,14 @@ It skips `bin/`, `obj/`, `vendor/`, `third_party/`, and `node_modules/`:
 
 - Each `.csproj` project folder below the repository root becomes one **Workspace package**.
 - Ancestor `Directory.Build.props` files merge `<RootNamespace>`, `<OutputType>`, `<IsTestProject>`, `<ProjectReference>`, `<PackageReference>`, `<FrameworkReference>`, and SDK attributes root-to-leaf.
-  Conditional `<IsTestProject Condition="...">` elements and conditional `<PropertyGroup>` blocks do not set `is_test_project`.
+  Conditional `<IsTestProject Condition="...">` elements, conditional `<PropertyGroup>` blocks, conditional `<ItemGroup Condition="...">` blocks, and conditional `<PackageReference Condition="...">` entries do not set `is_test_project`.
 - `Directory.Packages.props` registers `<PackageVersion>` names for Central Package Management.
 - Malformed manifests are skipped with a `manifest_warnings` entry and do not stop the run; see [Invalid manifests](../reference.md#invalid-manifests).
 
 ## Imports, `<RootNamespace>`, and Import boundaries
 
 codeint extracts `using`, `global using`, `using static`, alias-qualified `Alias::Ns`, and aliased `using` directives.
+Declared `extern alias` qualifiers (such as `MyAlias::SomeNs.Sub`) are stripped like `global::` so namespace imports resolve cleanly against declared packages.
 It resolves each namespace specifier in strict priority order:
 
 1. **Local namespaces**: match the importing project and transitive `<ProjectReference>` projects using `<RootNamespace>` (defaulting to the `.csproj` stem) plus folder path.
@@ -126,12 +128,13 @@ Control Framework profiles globally or per project in `codeint.jsonc`:
 
 codeint compares `<PackageReference>` entries from each `.csproj` and inherited `Directory.Build.props` against imported external namespaces per Workspace package:
 
-- **Optional dependencies**: references with `PrivateAssets="all"` or non-compile assets satisfy imports without triggering `unused_dependencies`.
+- **Optional dependencies**: references with `PrivateAssets="all"`, non-compile assets, or MSBuild `Condition="..."` attributes satisfy imports without triggering `unused_dependencies`.
   That includes Roslyn analyzers, build tools, test runners, and coverage collectors such as `coverlet.collector`.
 - **Dev dependencies**: packages declared in test projects detected from MSBuild metadata.
   A project is a test project when it sets unconditional `<IsTestProject>true</IsTestProject>` or uses `MSTest.Sdk`.
-  Referencing `Microsoft.NET.Test.Sdk`, `xunit`, `xunit.v3`, `xunit.core`, `NUnit`, `MSTest.TestFramework`, `MSTest`, or `TUnit` also marks a test project.
+  Referencing unconditional `Microsoft.NET.Test.Sdk`, `xunit`, `xunit.v3`, `xunit.core`, `NUnit`, `MSTest.TestFramework`, `MSTest`, or `TUnit` also marks a test project.
   Set `<IsTestProject>false</IsTestProject>` on test-helper libraries whose dependencies should stay `Runtime`.
+  Explicit `<IsTestProject>true</IsTestProject>` projects outside test-named folders keep non-optional packages as `Runtime` so helper files outside test paths do not trigger false `dev_in_production_dependencies`.
 - **Runtime dependencies**: all other `<PackageReference>` entries in Production projects.
 
 Runtime NuGet packages registered without a direct `using` directive stay visible rather than hidden by a hardcoded allow-list ([ADR 0047](../adr/0047-csharp-lexer-namespaces-and-nuget.md)).

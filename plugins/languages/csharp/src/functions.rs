@@ -179,8 +179,7 @@ impl SpanCollector<'_> {
     fn try_skip_extern_alias(&self, start: usize, end: usize) -> Option<usize> {
         if start + 3 < end
             && self.tokens[start].is_kw("extern")
-            && self.tokens[start + 1].kind == CSharpKind::Ident
-            && self.tokens[start + 1].text == "alias"
+            && self.tokens[start + 1].is_contextual_kw("alias")
             && self.tokens[start + 2].kind == CSharpKind::Ident
             && self.tokens[start + 3].text == ";"
         {
@@ -192,7 +191,7 @@ impl SpanCollector<'_> {
 
     fn try_skip_file_using(&self, start: usize, end: usize) -> Option<usize> {
         let mut cursor = start;
-        if self.tokens[cursor].kind == CSharpKind::Ident && self.tokens[cursor].text == "global" {
+        if self.tokens[cursor].is_contextual_kw("global") {
             cursor += 1;
         }
         if cursor >= end || !self.tokens[cursor].is_kw("using") {
@@ -202,7 +201,8 @@ impl SpanCollector<'_> {
         if after_using >= end {
             return None;
         }
-        if matches!(self.tokens[after_using].text.as_str(), "(" | "var") {
+        if self.tokens[after_using].text == "(" || self.tokens[after_using].is_contextual_kw("var")
+        {
             return None;
         }
         if self.is_using_var_declaration(after_using, end) {
@@ -241,8 +241,7 @@ impl SpanCollector<'_> {
         }
         let close = self.ctx.matching_within(start, end)?;
         if start + 2 < close
-            && self.tokens[start + 1].kind == CSharpKind::Ident
-            && matches!(self.tokens[start + 1].text.as_str(), "assembly" | "module")
+            && self.tokens[start + 1].is_any_contextual_kw(&["assembly", "module"])
             && self.tokens[start + 2].text == ":"
         {
             return Some(close + 1);
@@ -602,7 +601,7 @@ impl SpanCollector<'_> {
 
     fn match_extension_block_brace(&self, start: usize, end: usize) -> Option<usize> {
         let first = self.tokens.get(start)?;
-        if first.kind != CSharpKind::Ident || first.text != "extension" {
+        if !first.is_contextual_kw("extension") {
             return None;
         }
         let brace = self.match_params_and_where(start + 1, end)?;
@@ -887,7 +886,7 @@ impl SpanCollector<'_> {
         let Some(name_tok) = self.tokens.get(after_type).filter(|_| after_type < end) else {
             return Ok(None);
         };
-        if name_tok.kind != CSharpKind::Ident || is_non_local_fn_name(&name_tok.text) {
+        if name_tok.kind != CSharpKind::Ident || is_non_local_fn_name(name_tok) {
             return Ok(None);
         }
         let name = name_tok.text.trim_start_matches('@').to_owned();
@@ -948,7 +947,7 @@ impl SpanCollector<'_> {
             return Some(self.ctx.matching_within(start, end)? + 1);
         }
         let valid_word = is_primitive_type_kw(first)
-            || (first.kind == CSharpKind::Ident && !is_non_return_type_ident(&first.text));
+            || (first.kind == CSharpKind::Ident && !is_non_return_type_ident(first));
         valid_word.then_some(start + 1)
     }
 
@@ -980,7 +979,7 @@ impl SpanCollector<'_> {
             if matches!(tok.text.as_str(), "{" | "=>") {
                 return Some(idx);
             }
-            if tok.kind == CSharpKind::Ident && tok.text == "where" {
+            if tok.is_contextual_kw("where") {
                 idx += 1;
                 while idx < end && !matches!(self.tokens[idx].text.as_str(), "{" | "=>" | ";") {
                     if matches!(self.tokens[idx].text.as_str(), "(" | "[" | "?[") {
@@ -1503,11 +1502,8 @@ fn is_tuple_type_paren(
             .is_some_and(|next| next.text == "(");
     }
     is_decl_modifier(prev)
-        || matches!(prev.text.as_str(), "<" | "," | "(" | "ref" | "readonly")
-        || prev.is_kw("override")
-        || prev.is_kw("virtual")
-        || prev.is_kw("extern")
-        || prev.is_kw("new")
+        || matches!(prev.text.as_str(), "<" | "," | "(")
+        || prev.is_any_kw(&["ref", "readonly", "override", "virtual", "extern", "new"])
 }
 
 fn find_matching_open_angle(
@@ -1542,11 +1538,36 @@ fn walk_back_lambda_header(
         && let Some(type_start) = walk_back_explicit_return_type(tokens, ctx, param_start, min_idx)
     {
         let mod_start = walk_back_lambda_modifiers(tokens, type_start, min_idx);
-        if is_lambda_start_boundary(tokens, mod_start, min_idx) {
-            return mod_start;
+        let full_start = walk_back_lambda_attributes(tokens, ctx, mod_start, min_idx);
+        if is_lambda_start_boundary(tokens, full_start, min_idx) {
+            return full_start;
         }
     }
-    walk_back_lambda_modifiers(tokens, param_start, min_idx)
+    let mod_start = walk_back_lambda_modifiers(tokens, param_start, min_idx);
+    walk_back_lambda_attributes(tokens, ctx, mod_start, min_idx)
+}
+
+fn walk_back_lambda_attributes(
+    tokens: &[CSharpToken],
+    ctx: &TokenContext,
+    pos: usize,
+    min_idx: usize,
+) -> usize {
+    let mut candidate = pos;
+    while candidate > min_idx && tokens[candidate - 1].text == "]" {
+        let Some(open) = ctx.matching_delim[candidate - 1] else {
+            break;
+        };
+        if open < min_idx {
+            break;
+        }
+        candidate = open;
+    }
+    if candidate < pos && is_lambda_start_boundary(tokens, candidate, min_idx) {
+        candidate
+    } else {
+        pos
+    }
 }
 
 fn walk_back_explicit_return_type(
@@ -1625,8 +1646,8 @@ fn walk_back_type_segment(tokens: &[CSharpToken], mut pos: usize, min_idx: usize
     }
     let name = &tokens[pos - 1];
     let valid_ident = name.kind == CSharpKind::Ident
-        && !is_non_return_type_ident(&name.text)
-        && name.text != "async";
+        && !is_non_return_type_ident(name)
+        && !name.is_contextual_kw("async");
     valid_ident.then_some(pos - 1)
 }
 
@@ -1648,19 +1669,14 @@ fn is_lambda_start_boundary(tokens: &[CSharpToken], pos: usize, min_idx: usize) 
     matches!(
         prev.text.as_str(),
         "=" | "+=" | "-=" | "??=" | "=>" | "(" | "[" | "?[" | "{" | "," | ":" | "?" | "??" | ";"
-    ) || prev.is_kw("return")
-        || prev.is_kw("throw")
-        || prev.is_kw("in")
-        || prev.is_kw("out")
-        || prev.is_kw("ref")
-        || (prev.kind == CSharpKind::Ident && matches!(prev.text.as_str(), "await" | "yield"))
+    ) || prev.is_any_kw(&["return", "throw", "in", "out", "ref"])
+        || prev.is_any_contextual_kw(&["await", "yield"])
 }
 
 fn walk_back_lambda_modifiers(tokens: &[CSharpToken], mut pos: usize, min_idx: usize) -> usize {
     while pos > min_idx {
         let prev = &tokens[pos - 1];
-        let is_mod =
-            prev.is_kw("static") || (prev.kind == CSharpKind::Ident && prev.text == "async");
+        let is_mod = prev.is_kw("static") || prev.is_contextual_kw("async");
         let preceded_by_dot =
             pos >= 2 && matches!(tokens[pos - 2].text.as_str(), "." | "?." | "::");
         if is_mod && !preceded_by_dot {
@@ -1739,8 +1755,7 @@ fn step_lambda_top_level(
 }
 
 fn is_accessor_name_token(tok: &CSharpToken) -> bool {
-    tok.kind == CSharpKind::Ident
-        && matches!(tok.text.as_str(), "get" | "set" | "init" | "add" | "remove")
+    tok.is_any_contextual_kw(&["get", "set", "init", "add", "remove"])
 }
 
 fn find_stmt_semi(tokens: &[CSharpToken], start: usize, end: usize) -> usize {
@@ -1763,81 +1778,64 @@ fn is_type_decl_at(tokens: &[CSharpToken], idx: usize) -> bool {
     if tok.is_kw("class") || tok.is_kw("struct") || tok.is_kw("interface") {
         return true;
     }
-    tok.kind == CSharpKind::Ident
-        && tok.text == "record"
+    tok.is_contextual_kw("record")
         && tokens.get(idx + 1).is_some_and(|next| {
             next.is_kw("class") || next.is_kw("struct") || next.kind == CSharpKind::Ident
         })
 }
 
 fn is_decl_modifier(tok: &CSharpToken) -> bool {
-    matches!(
-        tok.kind,
-        CSharpKind::Keyword
-            if matches!(
-                tok.text.as_str(),
-                "public"
-                    | "private"
-                    | "protected"
-                    | "internal"
-                    | "static"
-                    | "abstract"
-                    | "sealed"
-                    | "readonly"
-                    | "ref"
-                    | "unsafe"
-                    | "new"
-            )
-    ) || (tok.kind == CSharpKind::Ident
-        && matches!(
-            tok.text.as_str(),
-            "partial" | "file" | "async" | "required" | "scoped"
-        ))
+    tok.is_any_kw(&[
+        "public",
+        "private",
+        "protected",
+        "internal",
+        "static",
+        "abstract",
+        "sealed",
+        "readonly",
+        "ref",
+        "unsafe",
+        "new",
+    ]) || tok.is_any_contextual_kw(&["partial", "file", "async", "required", "scoped"])
 }
 
 fn is_ctor_modifier(tok: &CSharpToken) -> bool {
-    tok.kind == CSharpKind::Keyword
-        && matches!(
-            tok.text.as_str(),
-            "public" | "private" | "protected" | "internal" | "static" | "extern" | "unsafe"
-        )
+    tok.is_any_kw(&[
+        "public",
+        "private",
+        "protected",
+        "internal",
+        "static",
+        "extern",
+        "unsafe",
+    ])
 }
 
 fn is_accessor_modifier(tok: &CSharpToken) -> bool {
-    (tok.kind == CSharpKind::Keyword
-        && matches!(
-            tok.text.as_str(),
-            "public"
-                | "private"
-                | "protected"
-                | "internal"
-                | "readonly"
-                | "unsafe"
-                | "extern"
-                | "ref"
-        ))
-        || (tok.kind == CSharpKind::Ident && tok.text == "scoped")
+    tok.is_any_kw(&[
+        "public",
+        "private",
+        "protected",
+        "internal",
+        "readonly",
+        "unsafe",
+        "extern",
+        "ref",
+    ]) || tok.is_contextual_kw("scoped")
 }
 
 const LOCAL_FN_KW_MODIFIERS: [&str; 5] = ["static", "unsafe", "extern", "ref", "readonly"];
 const LOCAL_FN_IDENT_MODIFIERS: [&str; 2] = ["async", "scoped"];
 
 fn is_local_fn_modifier(tok: &CSharpToken) -> bool {
-    let text = tok.text.as_str();
-    match tok.kind {
-        CSharpKind::Keyword => LOCAL_FN_KW_MODIFIERS.contains(&text),
-        CSharpKind::Ident => LOCAL_FN_IDENT_MODIFIERS.contains(&text),
-        _ => false,
-    }
+    tok.is_any_kw(&LOCAL_FN_KW_MODIFIERS) || tok.is_any_contextual_kw(&LOCAL_FN_IDENT_MODIFIERS)
 }
 
-fn is_non_return_type_ident(word: &str) -> bool {
-    matches!(word, "var" | "await" | "yield")
+fn is_non_return_type_ident(tok: &CSharpToken) -> bool {
+    tok.is_any_contextual_kw(&["var", "await", "yield"])
 }
 
-fn is_non_local_fn_name(word: &str) -> bool {
-    matches!(
-        word,
-        "var" | "await" | "yield" | "when" | "where" | "and" | "or" | "not"
-    )
+fn is_non_local_fn_name(tok: &CSharpToken) -> bool {
+    tok.is_any_contextual_kw(&["var", "await", "yield", "when", "where", "and", "or", "not"])
 }

@@ -2,31 +2,47 @@ use std::collections::BTreeSet;
 
 use crate::lexer::{CSharpKind, CSharpToken};
 
-const PRIMITIVE_TYPE_KEYWORDS: [&str; 18] = [
+const PRIMITIVE_TYPE_KEYWORDS: [&str; 16] = [
     "bool", "byte", "sbyte", "char", "decimal", "double", "float", "int", "uint", "long", "ulong",
-    "short", "ushort", "object", "string", "void", "dynamic", "nint",
+    "short", "ushort", "object", "string", "void",
 ];
+
+const CONTEXTUAL_PRIMITIVE_TYPES: [&str; 3] = ["dynamic", "nint", "nuint"];
 
 pub(crate) struct UsingScan {
     pub(crate) import_token_indices: BTreeSet<usize>,
     pub(crate) specifiers: Vec<String>,
 }
 
-struct ScopeTracker {
+struct ScopeTracker<'a> {
     namespace_braces: Vec<bool>,
+    extern_aliases: Vec<Vec<&'a str>>,
     pending_namespace: bool,
 }
 
-impl ScopeTracker {
+impl<'a> ScopeTracker<'a> {
     fn new() -> Self {
         Self {
             namespace_braces: Vec::new(),
+            extern_aliases: vec![Vec::new()],
             pending_namespace: false,
         }
     }
 
     fn in_namespace(&self) -> bool {
         self.namespace_braces.iter().all(|&flag| flag)
+    }
+
+    fn record_extern_alias(&mut self, alias: &'a str) {
+        if let Some(scope) = self.extern_aliases.last_mut() {
+            scope.push(alias);
+        }
+    }
+
+    fn has_extern_alias(&self, alias: &str) -> bool {
+        self.extern_aliases
+            .iter()
+            .any(|scope| scope.contains(&alias))
     }
 
     fn observe(&mut self, tok: &CSharpToken) -> bool {
@@ -40,12 +56,18 @@ impl ScopeTracker {
                 true
             }
             "{" => {
-                self.namespace_braces.push(self.pending_namespace);
+                let is_ns = self.pending_namespace;
+                self.namespace_braces.push(is_ns);
+                if is_ns {
+                    self.extern_aliases.push(Vec::new());
+                }
                 self.pending_namespace = false;
                 true
             }
             "}" => {
-                self.namespace_braces.pop();
+                if self.namespace_braces.pop() == Some(true) && self.extern_aliases.len() > 1 {
+                    self.extern_aliases.pop();
+                }
                 true
             }
             _ => false,
@@ -65,7 +87,14 @@ pub(crate) fn scan(tokens: &[CSharpToken]) -> UsingScan {
             continue;
         }
         if tracker.in_namespace()
-            && let Some((end_idx, target)) = parse_using_directive(tokens, pos)
+            && let Some((end_idx, alias)) = parse_extern_alias_directive(tokens, pos)
+        {
+            tracker.record_extern_alias(alias);
+            pos = end_idx + 1;
+            continue;
+        }
+        if tracker.in_namespace()
+            && let Some((end_idx, target)) = parse_using_directive(tokens, pos, &tracker)
         {
             marked.extend(pos..=end_idx);
             if let Some(specifier) = target
@@ -85,31 +114,51 @@ pub(crate) fn scan(tokens: &[CSharpToken]) -> UsingScan {
     }
 }
 
-fn parse_using_directive(tokens: &[CSharpToken], start: usize) -> Option<(usize, Option<String>)> {
+fn parse_extern_alias_directive(tokens: &[CSharpToken], start: usize) -> Option<(usize, &str)> {
+    if start + 3 < tokens.len()
+        && tokens[start].is_kw("extern")
+        && tokens[start + 1].is_contextual_kw("alias")
+        && is_name_token(&tokens[start + 2])
+        && tokens[start + 3].text == ";"
+    {
+        Some((start + 3, tokens[start + 2].text.trim_start_matches('@')))
+    } else {
+        None
+    }
+}
+
+fn parse_using_directive(
+    tokens: &[CSharpToken],
+    start: usize,
+    tracker: &ScopeTracker<'_>,
+) -> Option<(usize, Option<String>)> {
     let after_using = skip_using_intro(tokens, start)?;
     let next = tokens.get(after_using)?;
-    if matches!(next.text.as_str(), "(" | "var") {
+    if next.text == "(" || next.is_contextual_kw("var") {
         return None;
     }
     if next.is_kw("static") {
-        return parse_qualified_directive(tokens, after_using + 1, true);
+        return parse_qualified_directive(tokens, after_using + 1, true, tracker);
     }
     if is_name_token(next)
         && tokens
             .get(after_using + 1)
             .is_some_and(|tok| tok.text == "=")
     {
-        return parse_alias_directive(tokens, after_using + 2);
+        return parse_alias_directive(tokens, after_using + 2, tracker);
     }
-    parse_qualified_directive(tokens, after_using, false)
+    parse_qualified_directive(tokens, after_using, false, tracker)
 }
 
 fn skip_using_intro(tokens: &[CSharpToken], start: usize) -> Option<usize> {
-    if start > 0 && matches!(tokens[start - 1].text.as_str(), "await" | "." | "::") {
+    if start > 0
+        && (tokens[start - 1].is_contextual_kw("await")
+            || matches!(tokens[start - 1].text.as_str(), "." | "::"))
+    {
         return None;
     }
     let mut cursor = start;
-    if tokens[cursor].text == "global" {
+    if tokens[cursor].is_contextual_kw("global") {
         cursor += 1;
     }
     tokens
@@ -118,14 +167,18 @@ fn skip_using_intro(tokens: &[CSharpToken], start: usize) -> Option<usize> {
         .map(|_| cursor + 1)
 }
 
-fn parse_alias_directive(tokens: &[CSharpToken], start: usize) -> Option<(usize, Option<String>)> {
+fn parse_alias_directive(
+    tokens: &[CSharpToken],
+    start: usize,
+    tracker: &ScopeTracker<'_>,
+) -> Option<(usize, Option<String>)> {
     let semi = find_directive_semi(tokens, start)?;
     let slice = &tokens[start..semi];
     let first = slice.first()?;
     if first.text == "(" || first.is_kw("unsafe") {
         return Some((semi, None));
     }
-    let body = strip_global_qualifier(slice);
+    let body = strip_namespace_alias_qualifier(slice, tracker);
     let body_first = body.first()?;
     if is_primitive_type_token(body_first) && is_type_suffix_only(&body[1..]) {
         return Some((semi, None));
@@ -138,15 +191,24 @@ fn parse_qualified_directive(
     tokens: &[CSharpToken],
     start: usize,
     allow_generics: bool,
+    tracker: &ScopeTracker<'_>,
 ) -> Option<(usize, Option<String>)> {
     let semi = find_directive_semi(tokens, start)?;
-    let body = strip_global_qualifier(&tokens[start..semi]);
+    let body = strip_namespace_alias_qualifier(&tokens[start..semi], tracker);
     let dotted = parse_dotted_name(body, allow_generics)?;
     Some((semi, Some(dotted)))
 }
 
-fn strip_global_qualifier(slice: &[CSharpToken]) -> &[CSharpToken] {
-    if slice.len() >= 2 && slice[0].text == "global" && slice[1].text == "::" {
+fn strip_namespace_alias_qualifier<'a>(
+    slice: &'a [CSharpToken],
+    tracker: &ScopeTracker<'_>,
+) -> &'a [CSharpToken] {
+    if slice.len() >= 2
+        && slice[1].text == "::"
+        && (slice[0].is_contextual_kw("global")
+            || (is_name_token(&slice[0])
+                && tracker.has_extern_alias(slice[0].text.trim_start_matches('@'))))
+    {
         &slice[2..]
     } else {
         slice
@@ -255,7 +317,7 @@ fn is_name_token(tok: &CSharpToken) -> bool {
 }
 
 fn is_primitive_type_token(tok: &CSharpToken) -> bool {
-    tok.text == "nuint" || PRIMITIVE_TYPE_KEYWORDS.iter().any(|kw| tok.text == *kw)
+    tok.is_any_kw(&PRIMITIVE_TYPE_KEYWORDS) || tok.is_any_contextual_kw(&CONTEXTUAL_PRIMITIVE_TYPES)
 }
 
 fn find_directive_semi(tokens: &[CSharpToken], start: usize) -> Option<usize> {

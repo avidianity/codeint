@@ -428,7 +428,34 @@ fn unicode_escapes_and_extern_alias_directives_match_roslyn() {
     assert_eq!(aliased.functions[0].name.as_deref(), Some("Call"));
     assert_eq!(
         aliased.runtime_import_specifiers().collect::<Vec<_>>(),
-        vec!["MyAlias.SomeNs.Sub"]
+        vec!["SomeNs.Sub"]
+    );
+
+    let all_extern_forms = scan(
+        "src/ExternForms.cs",
+        concat!(
+            "extern alias Primary;\n",
+            "extern alias @extra;\n",
+            "using Primary::Acme.Widgets;\n",
+            "using static Primary::Acme.Helpers.MathOps;\n",
+            "using SubType = @extra::Acme.Models.Item;\n",
+            "namespace Inner {\n",
+            "    extern alias Scoped;\n",
+            "    using Scoped::Acme.ScopedLib;\n",
+            "    public class Box { public int Id() => 1; }\n",
+            "}\n",
+        ),
+    );
+    assert_eq!(
+        all_extern_forms
+            .runtime_import_specifiers()
+            .collect::<Vec<_>>(),
+        vec![
+            "Acme.Helpers.MathOps",
+            "Acme.Models.Item",
+            "Acme.ScopedLib",
+            "Acme.Widgets",
+        ]
     );
 }
 
@@ -484,4 +511,247 @@ public class ExplicitReturn
         .find(|f| f.name.is_none())
         .expect("explicit return type lambda");
     assert_eq!((anon.line, anon.end_line), (7, 12));
+}
+
+fn cognitive_for(model: &FileModel, name: &str) -> u32 {
+    model
+        .functions
+        .iter()
+        .find(|func| func.name.as_deref() == Some(name))
+        .expect("named function")
+        .cognitive_complexity
+}
+
+fn lambda_summaries(model: &FileModel) -> Vec<(u32, u32, u32, u32)> {
+    model
+        .functions
+        .iter()
+        .filter(|func| func.name.is_none())
+        .map(|func| {
+            (
+                func.line,
+                func.end_line,
+                func.decision_points,
+                func.cognitive_complexity,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn relational_comparisons_with_ternaries_and_lambdas_are_not_misclassified_as_generics() {
+    let source = r#"using System;
+using System.Collections.Generic;
+
+namespace Comparisons;
+
+public class Relations
+{
+    public bool DirectTernary(int a, int b, int c, int d)
+    {
+        return a < b ? c > d : false;
+    }
+
+    public bool MemberTernary(int a, int b, List<int> xs, int min)
+    {
+        return a < b ? xs.Count > min : false;
+    }
+
+    public (bool, bool) PairedTernary(int a, int b, int c, int d, bool flag)
+    {
+        return Pair(a < b, flag ? c > d : false);
+    }
+
+    public void LambdaSiblingArg(int a, int b, int c, bool flag)
+    {
+        Call(x => x < a, c > b && flag);
+    }
+
+    public Func<int, bool> LambdaTernary(int a, int b, int c)
+    {
+        return x => x < a ? c > b : false;
+    }
+
+    public Dictionary<string, List<Func<int?, bool>>> ValidGenerics(
+        List<List<int>> nested,
+        Func<(int?, Func<int, bool>)> tupleFn,
+        bool flag,
+        bool ok)
+    {
+        Call(x => new Dictionary<int, string>(), flag && ok);
+        return new Dictionary<string, List<Func<int?, bool>>>();
+    }
+}
+"#;
+
+    let model = scan("src/Relations.cs", source);
+    assert_eq!(
+        (
+            decisions_for(&model, "DirectTernary"),
+            cognitive_for(&model, "DirectTernary")
+        ),
+        (1, 1)
+    );
+    assert_eq!(
+        (
+            decisions_for(&model, "MemberTernary"),
+            cognitive_for(&model, "MemberTernary")
+        ),
+        (1, 1)
+    );
+    assert_eq!(
+        (
+            decisions_for(&model, "PairedTernary"),
+            cognitive_for(&model, "PairedTernary")
+        ),
+        (1, 1)
+    );
+    assert_eq!(
+        (
+            decisions_for(&model, "LambdaSiblingArg"),
+            cognitive_for(&model, "LambdaSiblingArg")
+        ),
+        (1, 1)
+    );
+    assert_eq!(
+        (
+            decisions_for(&model, "LambdaTernary"),
+            cognitive_for(&model, "LambdaTernary")
+        ),
+        (0, 0)
+    );
+    assert_eq!(
+        (
+            decisions_for(&model, "ValidGenerics"),
+            cognitive_for(&model, "ValidGenerics")
+        ),
+        (1, 1)
+    );
+
+    assert_eq!(
+        lambda_summaries(&model),
+        vec![(25, 25, 0, 0), (30, 30, 1, 1), (39, 39, 0, 0)]
+    );
+}
+
+#[test]
+fn unicode_escaped_keyword_identifiers_do_not_suppress_ternaries() {
+    let source = concat!(
+        "namespace EscapedKeywords;\n",
+        "public class Sample\n",
+        "{\n",
+        "    public bool \\u0069f(int x) => x > 0;\n",
+        "    public int CallIf(int x) { return \\u0069f(x) ? 1 : 2; }\n",
+        "    public int UseElse(bool \\u0065lse) { return \\u0065lse ? 1 : 2; }\n",
+        "    public int UseIs(bool flag, int \\u0069s) { return flag ? \\u0069s : 0; }\n",
+        "}\n",
+    );
+
+    let model = scan("src/EscapedKeywords.cs", source);
+    for method in ["CallIf", "UseElse", "UseIs"] {
+        assert_eq!(decisions_for(&model, method), 1, "decisions for {method}");
+        assert_eq!(cognitive_for(&model, method), 1, "cognitive for {method}");
+    }
+}
+
+#[test]
+fn else_after_return_handles_inner_braced_blocks_without_false_positives() {
+    let after_block = scan(
+        "src/ElseAfterBlock.cs",
+        r#"class C {
+    public int ElseAfterBlockThenReturn(bool a, bool b)
+    {
+        if (a) {
+            if (b) {
+                Console.WriteLine("hi");
+            }
+            return 1;
+        } else {
+            return 2;
+        }
+    }
+
+    public object ReturnInitializerThenElse(bool a)
+    {
+        if (a) {
+            return new { Value = 1 };
+        } else {
+            return new { Value = 2 };
+        }
+    }
+}
+"#,
+    );
+    assert_eq!(
+        rule_lines(&after_block, "else-after-return"),
+        vec![9, 10, 11, 18, 19, 20]
+    );
+
+    let conditional_inner = scan(
+        "src/ConditionalInnerReturn.cs",
+        r#"class C {
+    public int OnlyInnerReturn(bool a, bool b)
+    {
+        if (a) {
+            if (b) {
+                return 1;
+            }
+        } else {
+            return 2;
+        }
+        return 3;
+    }
+
+    public int InnerElseBracelessReturn(bool a, bool b)
+    {
+        if (a) {
+            if (b) {
+                Console.WriteLine("hi");
+            } else return 1;
+        } else {
+            return 2;
+        }
+        return 3;
+    }
+}
+"#,
+    );
+    assert!(
+        rule_lines(&conditional_inner, "else-after-return").is_empty(),
+        "unexpected else-after-return: {:?}",
+        conditional_inner.flagged_lines
+    );
+}
+
+#[test]
+fn attributed_explicit_return_and_plain_lambdas_include_leading_attributes_in_span() {
+    let source = r#"using System;
+namespace Lambdas;
+public class AttributedReturn
+{
+    public Func<int, int> Build(int offset)
+    {
+        return [MyAttr]
+            static
+            int
+            (int x) =>
+            {
+                if (x > 0) { return x + offset; }
+                return 0;
+            };
+    }
+
+    public Func<int, int> BuildPlain()
+    {
+        return [First]
+            [Second]
+            (int x) => x > 0 ? x : 0;
+    }
+}
+"#;
+    let model = scan("src/AttributedReturn.cs", source);
+    assert_eq!(
+        lambda_summaries(&model),
+        vec![(7, 14, 1, 1), (19, 21, 1, 1)]
+    );
 }

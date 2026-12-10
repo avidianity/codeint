@@ -41,7 +41,7 @@ let rules: Vec<&str> = flagged_line_rules().collect();
   It supports verbatim identifiers, `\uXXXX` and `\UXXXXXXXX` identifier escapes, and Unicode `Cf` format characters.
   It scans modern numeric literals, multi-character operators, and active-branch preprocessor directives.
   Malformed literals, mismatched delimiters, and excessive nesting return `LowerError::Unparsable`.
-- `src/imports.rs` extracts `using`, `global using`, `using static`, alias-qualified `Alias::Ns`, and aliased `using` directives.
+- `src/imports.rs` extracts `using`, `global using`, `using static`, alias-qualified `Alias::Ns`, and aliased `using` directives, stripping `global::` and declared `extern alias` qualifiers.
   It marks their tokens as `TokenKind::ImportOrExport`.
 - `src/functions.rs` (with `src/functions/context.rs` and `src/functions/cognitive.rs`) extracts C# callables and scores complexity.
   It covers methods, constructors, finalizers, custom property and event accessors, operators, local functions, lambdas, anonymous methods, C# 14 `extension` block members, and `<top-level>` statements.
@@ -57,8 +57,9 @@ let rules: Vec<&str> = flagged_line_rules().collect();
 - `src/manifests.rs` (with `src/manifests/{csproj,sln,xml}.rs`) selects `.csproj`, `.sln`, `.slnx`, `Directory.Build.props`, and `Directory.Packages.props` manifests.
   It ignores `bin/`, `obj/`, `vendor/`, `third_party/`, and `node_modules/`.
   It merges ancestor `Directory.Build.props` files root-to-leaf and skips conditional `<IsTestProject Condition="...">` elements.
+  Conditional `<ItemGroup Condition="...">` and `<PackageReference Condition="...">` entries never infer `is_test_project`.
   Each `.csproj` folder below the repository root becomes one Workspace package.
-  NuGet `<PackageReference>` entries classify as optional (`PrivateAssets="all"` or non-compile assets), dev (test projects), or runtime.
+  NuGet `<PackageReference>` entries classify as optional (`PrivateAssets="all"`, non-compile assets, or conditional references), dev (test projects in test-named folders or inferred test projects), or runtime (production projects and explicit test projects outside test-named folders so helper files do not trigger false `dev_in_production_dependencies`).
   Malformed manifests are recorded in `invalid_manifests`.
 - `src/resolution.rs` resolves `using` directives in strict priority order:
   1. Local `<RootNamespace>` plus folder path across the owning project and transitive `<ProjectReference>` links.

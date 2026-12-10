@@ -68,6 +68,7 @@ pub(crate) struct PackageRef {
     pub(crate) private_assets: Option<String>,
     pub(crate) include_assets: Option<String>,
     pub(crate) exclude_assets: Option<String>,
+    pub(crate) conditional: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -106,6 +107,7 @@ pub(crate) struct CsprojProject {
     pub(crate) output_type: Option<String>,
     pub(crate) startup_object: Option<String>,
     pub(crate) is_test_project: bool,
+    pub(crate) explicit_test_project: bool,
     pub(crate) project_references: Vec<String>,
     pub(crate) package_references: Vec<PackageRef>,
     pub(crate) framework_references: Vec<String>,
@@ -198,6 +200,8 @@ impl MergedProjectState {
             .map(|raw| expand_msbuild_vars(raw, project_name, &assembly_name))
             .filter(|value| !value.is_empty())
             .unwrap_or_else(|| project_name.replace(' ', "_"));
+        let explicit_test_project = self.explicit_is_test == Some(true)
+            || (self.explicit_is_test.is_none() && has_mstest_sdk(&self.sdks));
         let is_test_project = self
             .explicit_is_test
             .unwrap_or_else(|| infer_is_test_project(&self.sdks, &self.package_references));
@@ -210,6 +214,7 @@ impl MergedProjectState {
             output_type: self.output_type,
             startup_object: self.startup_object,
             is_test_project,
+            explicit_test_project,
             project_references: self.project_references,
             package_references: self.package_references,
             framework_references: self.framework_references,
@@ -250,20 +255,25 @@ fn override_option(slot: &mut Option<String>, next: &Option<String>) {
     }
 }
 
-fn infer_is_test_project(sdks: &[String], package_references: &[PackageRef]) -> bool {
+fn has_mstest_sdk(sdks: &[String]) -> bool {
     sdks.iter()
         .any(|sdk| sdk.eq_ignore_ascii_case("MSTest.Sdk"))
+}
+
+fn infer_is_test_project(sdks: &[String], package_references: &[PackageRef]) -> bool {
+    has_mstest_sdk(sdks)
         || package_references.iter().any(|pkg| {
-            TEST_FRAMEWORK_PACKAGES
-                .iter()
-                .any(|test_pkg| pkg.name.eq_ignore_ascii_case(test_pkg))
+            !pkg.conditional
+                && TEST_FRAMEWORK_PACKAGES
+                    .iter()
+                    .any(|test_pkg| pkg.name.eq_ignore_ascii_case(test_pkg))
         })
 }
 
-pub(crate) fn classify_package_ref(pkg: &PackageRef, is_test_project: bool) -> DepKind {
+pub(crate) fn classify_package_ref(pkg: &PackageRef, use_dev_dep_kind: bool) -> DepKind {
     if is_optional_package_ref(pkg) {
         DepKind::Optional
-    } else if is_test_project {
+    } else if use_dev_dep_kind {
         DepKind::Dev
     } else {
         DepKind::Runtime
@@ -271,7 +281,8 @@ pub(crate) fn classify_package_ref(pkg: &PackageRef, is_test_project: bool) -> D
 }
 
 pub(crate) fn is_optional_package_ref(pkg: &PackageRef) -> bool {
-    has_asset_token(pkg.private_assets.as_deref(), "all")
+    pkg.conditional
+        || has_asset_token(pkg.private_assets.as_deref(), "all")
         || has_asset_token(pkg.exclude_assets.as_deref(), "compile")
         || has_asset_token(pkg.exclude_assets.as_deref(), "all")
         || include_assets_excludes_compile(pkg.include_assets.as_deref())
@@ -328,6 +339,7 @@ fn collect_sdks(root: &XmlElement, out: &mut Vec<String>) {
     }
     for child in &root.children {
         if child.local_name().eq_ignore_ascii_case("Sdk")
+            && !has_non_empty_condition(child)
             && let Some(name) = child.attr("Name")
         {
             push_sdk(name.trim(), out);
@@ -407,14 +419,19 @@ fn parse_msbuild_bool(value: &str) -> Option<bool> {
 }
 
 fn collect_items(group: &XmlElement, dir: &str, out: &mut MsbuildFragment) {
+    let group_is_conditional = has_non_empty_condition(group);
     for item in &group.children {
         let local = item.local_name();
         if local.eq_ignore_ascii_case("ProjectReference") {
             collect_project_references(item, dir, &mut out.project_references);
         } else if local.eq_ignore_ascii_case("PackageReference") {
-            collect_package_reference(item, &mut out.package_ops);
+            collect_package_reference(item, group_is_conditional, &mut out.package_ops);
         } else if local.eq_ignore_ascii_case("FrameworkReference") {
-            collect_framework_reference(item, &mut out.framework_reference_ops);
+            collect_framework_reference(
+                item,
+                group_is_conditional,
+                &mut out.framework_reference_ops,
+            );
         }
     }
 }
@@ -431,7 +448,12 @@ fn collect_project_references(item: &XmlElement, dir: &str, out: &mut Vec<String
     }
 }
 
-fn collect_package_reference(item: &XmlElement, out: &mut Vec<PackageOp>) {
+fn collect_package_reference(
+    item: &XmlElement,
+    group_is_conditional: bool,
+    out: &mut Vec<PackageOp>,
+) {
+    let conditional = group_is_conditional || has_non_empty_condition(item);
     let private_assets = metadata_value(item, "PrivateAssets");
     let include_assets = metadata_value(item, "IncludeAssets");
     let exclude_assets = metadata_value(item, "ExcludeAssets");
@@ -442,6 +464,7 @@ fn collect_package_reference(item: &XmlElement, out: &mut Vec<PackageOp>) {
                 private_assets: private_assets.clone(),
                 include_assets: include_assets.clone(),
                 exclude_assets: exclude_assets.clone(),
+                conditional,
             }));
         }
     }
@@ -452,23 +475,29 @@ fn collect_package_reference(item: &XmlElement, out: &mut Vec<PackageOp>) {
                 private_assets: private_assets.clone(),
                 include_assets: include_assets.clone(),
                 exclude_assets: exclude_assets.clone(),
+                conditional,
             }));
         }
     }
-    if let Some(raw) = item.attr("Remove") {
+    if !conditional && let Some(raw) = item.attr("Remove") {
         for name in split_msbuild_list(raw) {
             out.push(PackageOp::Remove(name.to_owned()));
         }
     }
 }
 
-fn collect_framework_reference(item: &XmlElement, out: &mut Vec<FrameworkRefOp>) {
+fn collect_framework_reference(
+    item: &XmlElement,
+    group_is_conditional: bool,
+    out: &mut Vec<FrameworkRefOp>,
+) {
+    let conditional = group_is_conditional || has_non_empty_condition(item);
     if let Some(raw) = item.attr("Include") {
         for name in split_msbuild_list(raw) {
             out.push(FrameworkRefOp::Include(name.to_owned()));
         }
     }
-    if let Some(raw) = item.attr("Remove") {
+    if !conditional && let Some(raw) = item.attr("Remove") {
         for name in split_msbuild_list(raw) {
             out.push(FrameworkRefOp::Remove(name.to_owned()));
         }
@@ -512,6 +541,7 @@ fn apply_package_ops(ops: &[PackageOp], target: &mut Vec<PackageRef>) {
                     .find(|entry| entry.name.eq_ignore_ascii_case(&pkg.name))
                 {
                     merge_package_metadata(existing, pkg);
+                    existing.conditional &= pkg.conditional;
                 } else {
                     target.push(pkg.clone());
                 }

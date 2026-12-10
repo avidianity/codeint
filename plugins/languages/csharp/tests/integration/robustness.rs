@@ -219,3 +219,31 @@ fn chained_lambdas_and_chained_less_than_comparisons_complete_fast_without_stack
         lt_start.elapsed()
     );
 }
+
+fn assert_linear_ternary(path: &str, source: &str, count: u32) {
+    let expected_cognitive = count * (count + 1) / 2;
+    let start = Instant::now();
+    let model = try_lower(path, source).expect("chained ternaries lower");
+    let elapsed = start.elapsed();
+    assert_eq!(model.functions.len(), 1);
+    assert_eq!(model.functions[0].decision_points, count);
+    assert_eq!(model.functions[0].cognitive_complexity, expected_cognitive);
+    assert!(elapsed < Duration::from_secs(1), "{path} took {elapsed:?}");
+}
+
+#[test]
+fn deeply_chained_true_and_false_branch_ternaries_lower_in_linear_time() {
+    let count: u32 = 5_000;
+    let true_branch = format!(
+        "namespace Bench;\npublic class TernaryTrue {{\n    public int Eval(bool a) => {}1{};\n}}\n",
+        "a ? ".repeat(count as usize),
+        " : 2".repeat(count as usize),
+    );
+    assert_linear_ternary("src/TernaryTrue.cs", &true_branch, count);
+
+    let false_branch = format!(
+        "namespace Bench;\npublic class TernaryFalse {{\n    public int Eval(bool a) => {}2;\n}}\n",
+        "a ? 1 : ".repeat(count as usize),
+    );
+    assert_linear_ternary("src/TernaryFalse.cs", &false_branch, count);
+}

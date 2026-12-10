@@ -19,6 +19,7 @@ pub(crate) struct CSharpToken {
     pub(crate) line: u32,
     pub(crate) end_line: u32,
     pub(crate) preproc_scope: u64,
+    pub(crate) escaped: bool,
     pub(crate) text: String,
 }
 
@@ -49,6 +50,18 @@ impl ScanToken for CSharpToken {
 impl CSharpToken {
     pub(crate) fn is_kw(&self, kw: &str) -> bool {
         matches!(self.kind, CSharpKind::Keyword) && self.text == kw
+    }
+
+    pub(crate) fn is_any_kw(&self, kws: &[&str]) -> bool {
+        matches!(self.kind, CSharpKind::Keyword) && kws.contains(&self.text.as_str())
+    }
+
+    pub(crate) fn is_contextual_kw(&self, kw: &str) -> bool {
+        matches!(self.kind, CSharpKind::Ident) && !self.escaped && self.text == kw
+    }
+
+    pub(crate) fn is_any_contextual_kw(&self, kws: &[&str]) -> bool {
+        matches!(self.kind, CSharpKind::Ident) && !self.escaped && kws.contains(&self.text.as_str())
     }
 }
 
@@ -405,7 +418,7 @@ impl<'a> LexState<'a> {
         if first == b'@' && rest.get(1..).is_some_and(starts_ident) {
             self.pos += 1;
             let (word, _) = self.scan_ident_word(true);
-            self.emit(CSharpKind::Ident, &word, self.line);
+            self.emit_token(CSharpKind::Ident, &word, self.line, true);
             return Ok(());
         }
         if starts_ident(rest) {
@@ -415,7 +428,7 @@ impl<'a> LexState<'a> {
             } else {
                 CSharpKind::Ident
             };
-            self.emit(kind, &word, self.line);
+            self.emit_token(kind, &word, self.line, had_escape);
             return Ok(());
         }
         if starts_number(rest.as_bytes()) {
@@ -944,6 +957,10 @@ impl<'a> LexState<'a> {
     }
 
     fn emit(&mut self, kind: CSharpKind, text: &str, line: u32) {
+        self.emit_token(kind, text, line, false);
+    }
+
+    fn emit_token(&mut self, kind: CSharpKind, text: &str, line: u32, escaped: bool) {
         self.out.code_lines.insert(line);
         self.line_start = false;
         let preproc_scope = self.current_preproc_scope();
@@ -952,6 +969,7 @@ impl<'a> LexState<'a> {
             line,
             end_line: line,
             preproc_scope,
+            escaped,
             text: text.to_owned(),
         });
     }
@@ -973,6 +991,7 @@ impl<'a> LexState<'a> {
             line: start_line,
             end_line: self.line,
             preproc_scope,
+            escaped: false,
             text,
         });
     }
