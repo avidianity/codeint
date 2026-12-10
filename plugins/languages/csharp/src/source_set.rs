@@ -339,6 +339,11 @@ fn classify_paren_attr(
     result
 }
 
+fn is_bare_pattern_combinator_kw(tokens: &[CSharpToken], idx: usize) -> bool {
+    tokens[idx].is_any_contextual_kw(&["and", "or", "not"])
+        && !(idx >= 1 && matches!(tokens[idx - 1].text.as_str(), "." | "::"))
+}
+
 fn positional_type_anchor(
     tokens: &[CSharpToken],
     open_delim: usize,
@@ -347,13 +352,112 @@ fn positional_type_anchor(
     if tokens[open_delim].text != "(" || open_delim == 0 {
         return open_delim;
     }
-    let prev = &tokens[open_delim - 1];
-    if prev.is_any_contextual_kw(&["and", "or", "not"])
-        && !(open_delim >= 2 && matches!(tokens[open_delim - 2].text.as_str(), "." | "::"))
-    {
+    if is_bare_pattern_combinator_kw(tokens, open_delim - 1) {
         return open_delim;
     }
-    walk_back_type_name(tokens, open_delim - 1, ctx).unwrap_or(open_delim)
+    walk_back_type_expr(tokens, open_delim - 1, ctx, false, false).unwrap_or(open_delim)
+}
+
+fn is_predefined_type_keyword(tok: &CSharpToken) -> bool {
+    tok.is_any_kw(&[
+        "bool", "byte", "sbyte", "short", "ushort", "int", "uint", "long", "ulong", "float",
+        "double", "decimal", "char", "string", "object",
+    ])
+}
+
+fn is_decl_modifier_before_return_type(tok: &CSharpToken) -> bool {
+    tok.is_any_kw(&[
+        "public",
+        "private",
+        "protected",
+        "internal",
+        "static",
+        "abstract",
+        "sealed",
+        "virtual",
+        "override",
+        "extern",
+        "unsafe",
+        "new",
+        "readonly",
+        "ref",
+    ]) || tok.is_any_contextual_kw(&["async", "partial", "scoped"])
+}
+
+fn is_non_type_decl_keyword(tok: &CSharpToken) -> bool {
+    is_attr_target_keyword(tok) && !is_predefined_type_keyword(tok)
+}
+
+fn walk_back_type_suffixes(
+    tokens: &[CSharpToken],
+    mut cursor: usize,
+    ctx: &BracketContext,
+) -> Option<usize> {
+    loop {
+        match tokens[cursor].text.as_str() {
+            "?" | "*" => {
+                cursor = cursor.checked_sub(1)?;
+            }
+            "]" => {
+                let open = ctx.matching_delim[cursor]?;
+                if open == 0 || !is_array_rank_interior(&tokens[open + 1..cursor]) {
+                    return Some(cursor);
+                }
+                cursor = open - 1;
+            }
+            _ => return Some(cursor),
+        }
+    }
+}
+
+fn is_array_rank_interior(slice: &[CSharpToken]) -> bool {
+    slice.iter().all(|tok| tok.text == ",")
+}
+
+fn walk_back_type_expr(
+    tokens: &[CSharpToken],
+    cursor: usize,
+    ctx: &BracketContext,
+    allow_tuple: bool,
+    allow_void: bool,
+) -> Option<usize> {
+    let base = walk_back_type_suffixes(tokens, cursor, ctx)?;
+    if allow_void && tokens[base].is_kw("void") {
+        return Some(base);
+    }
+    if allow_tuple && tokens[base].text == ")" {
+        let open = ctx.matching_delim[base]?;
+        return paren_has_top_level_comma(tokens, open, base, ctx).then_some(open);
+    }
+    walk_back_type_name(tokens, base, ctx)
+}
+
+fn paren_has_top_level_comma(
+    tokens: &[CSharpToken],
+    open_paren: usize,
+    close_paren: usize,
+    ctx: &BracketContext,
+) -> bool {
+    let mut idx = open_paren + 1;
+    let mut angle_depth = 0usize;
+    while idx < close_paren {
+        let tok = &tokens[idx];
+        if tok.kind == CSharpKind::Punct {
+            match tok.text.as_str() {
+                "," if angle_depth == 0 => return true,
+                "(" | "[" | "?[" | "{" => {
+                    let Some(close) = ctx.matching_delim[idx] else {
+                        return false;
+                    };
+                    idx = close + 1;
+                    continue;
+                }
+                text => angle_depth = step_tuple_angle_depth(angle_depth, text),
+            }
+        }
+        idx += 1;
+    }
+    false
 }
 
 fn walk_back_type_name(
@@ -361,6 +465,9 @@ fn walk_back_type_name(
     mut cursor: usize,
     ctx: &BracketContext,
 ) -> Option<usize> {
+    if is_predefined_type_keyword(&tokens[cursor]) {
+        return Some(cursor);
+    }
     loop {
         if matches!(tokens[cursor].text.as_str(), ">" | ">>" | ">>>") {
             let open_angle = ctx.matching_angle[cursor]?;
@@ -378,6 +485,45 @@ fn walk_back_type_name(
             return Some(cursor);
         }
     }
+}
+
+fn property_pattern_anchor(
+    tokens: &[CSharpToken],
+    open_brace: usize,
+    ctx: &BracketContext,
+) -> usize {
+    if open_brace == 0 {
+        return open_brace;
+    }
+    let mut anchor = open_brace;
+    let mut saw_positional = false;
+    if tokens[anchor - 1].text == ")"
+        && let Some(open_paren) = ctx.matching_delim[anchor - 1]
+    {
+        anchor = open_paren;
+        saw_positional = true;
+        if anchor == 0 {
+            return anchor;
+        }
+    }
+    if is_bare_pattern_combinator_kw(tokens, anchor - 1) {
+        return anchor;
+    }
+    if let Some(type_start) = walk_back_type_expr(tokens, anchor - 1, ctx, !saw_positional, false) {
+        anchor = type_start;
+    }
+    anchor
+}
+
+fn is_property_pattern_close(
+    tokens: &[CSharpToken],
+    close_brace: usize,
+    ctx: &BracketContext,
+) -> bool {
+    ctx.matching_delim[close_brace].is_some_and(|open| {
+        let anchor = property_pattern_anchor(tokens, open, ctx);
+        is_pattern_prefix_at(tokens, anchor, ctx)
+    })
 }
 
 fn is_pattern_open_delim(
@@ -425,7 +571,7 @@ fn is_binary_pattern_combinator(
     }
     let prev = &tokens[kw_idx - 1];
     if matches!(prev.text.as_str(), "{" | ";")
-        || is_attr_target_keyword(prev)
+        || is_non_type_decl_keyword(prev)
         || prev.is_any_contextual_kw(&[
             "async",
             "partial",
@@ -439,20 +585,69 @@ fn is_binary_pattern_combinator(
         return false;
     }
     if prev.text == "}" {
-        return ctx.matching_delim[kw_idx - 1]
-            .is_some_and(|open| is_pattern_prefix_at(tokens, open, ctx));
+        return is_property_pattern_close(tokens, kw_idx - 1, ctx);
+    }
+    if tokens.get(kw_idx + 1).is_some_and(|next| next.text == "(")
+        && let Some(type_start) = walk_back_type_expr(tokens, kw_idx - 1, ctx, true, true)
+        && is_method_return_type_prefix(tokens, type_start, ctx)
+    {
+        return false;
     }
     if prev.text == "]" {
-        return ctx.matching_delim[kw_idx - 1]
-            .is_some_and(|open| open > 0 && !is_decl_boundary_before_attr(tokens, open));
+        return !is_decl_attribute_list(tokens, kw_idx - 1, ctx);
     }
     true
 }
 
-fn is_decl_boundary_before_attr(tokens: &[CSharpToken], open_bracket: usize) -> bool {
-    let prev = &tokens[open_bracket - 1];
-    matches!(prev.text.as_str(), "}" | ";" | "]")
-        || (prev.text == "{" && !(open_bracket >= 2 && tokens[open_bracket - 2].is_kw("switch")))
+fn is_decl_attribute_list(
+    tokens: &[CSharpToken],
+    mut close_bracket: usize,
+    ctx: &BracketContext,
+) -> bool {
+    loop {
+        let Some(open) = ctx.matching_delim[close_bracket] else {
+            return false;
+        };
+        if open == 0 {
+            return true;
+        }
+        if tokens[open - 1].text == "]" {
+            close_bracket = open - 1;
+            continue;
+        }
+        return is_decl_boundary_before_token(tokens, open, ctx);
+    }
+}
+
+fn is_decl_boundary_before_token(tokens: &[CSharpToken], pos: usize, ctx: &BracketContext) -> bool {
+    if pos == 0 {
+        return true;
+    }
+    let prev = &tokens[pos - 1];
+    match prev.text.as_str() {
+        ";" => true,
+        "{" => !(pos >= 2 && tokens[pos - 2].is_kw("switch")),
+        "}" => !is_property_pattern_close(tokens, pos - 1, ctx),
+        _ => false,
+    }
+}
+
+fn is_method_return_type_prefix(
+    tokens: &[CSharpToken],
+    type_start: usize,
+    ctx: &BracketContext,
+) -> bool {
+    if type_start == 0 {
+        return true;
+    }
+    let prev = &tokens[type_start - 1];
+    if is_decl_modifier_before_return_type(prev) {
+        return true;
+    }
+    if prev.text == "]" {
+        return is_decl_attribute_list(tokens, type_start - 1, ctx);
+    }
+    is_decl_boundary_before_token(tokens, type_start, ctx)
 }
 
 fn enclosing_non_lambda_delim(

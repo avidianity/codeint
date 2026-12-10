@@ -29,12 +29,12 @@ pub(crate) fn line_shares_by_package<'model, 'path>(
         .collect();
     for file in &model.files {
         shares
-            .entry(workspace.package_of(&file.path))
+            .entry(model.package_of_file(&file.path))
             .or_default()
             .source_lines += u64::from(file.model.source_lines);
     }
     for (path, lines) in lines_by_file {
-        shares.entry(workspace.package_of(path)).or_default().lines += lines;
+        shares.entry(model.package_of_file(path)).or_default().lines += lines;
     }
     shares
 }

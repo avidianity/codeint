@@ -98,8 +98,13 @@ pub(super) fn filter_model_to_package(model: &mut CodeModel, selected: &Selected
     model
         .dependency_manifests
         .retain(|manifest| selected.matches(workspace.package_of(&manifest.path)));
-    let retained_paths: HashSet<RepoPath> =
-        model.files.iter().map(|file| file.path.clone()).collect();
+    let retained_paths: HashSet<RepoPath> = model
+        .files
+        .iter()
+        .map(|file| file.path.clone())
+        .chain(model.skipped.iter().map(|file| file.path.clone()))
+        .chain(model.declaration_only.iter().cloned())
+        .collect();
     model
         .file_dependency_owners
         .retain(|path, _| retained_paths.contains(path));

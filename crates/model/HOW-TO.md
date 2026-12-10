@@ -287,7 +287,7 @@ let package = model.workspace.package_of(&RepoPath::new("packages/app/src/main.t
   `Package::Root` holds every file outside all member packages, and displays as `.`.
 - `Workspace::package_of` gives the deepest member package whose root folder holds the file, or `Package::Root`.
 - `Workspace::package_for_root` maps an explicit package root string (`""` for `Package::Root`, otherwise a member root or its deepest ancestor member) to a `Package`.
-- `CodeModel::package_of_file` resolves a file's package through `CodeModel::file_dependency_owners` when present, falling back to `Workspace::package_of`.
+- `CodeModel::package_of_file` and `SourceSetModel::package_of_file` resolve a file's package through `file_dependency_owners` when present, falling back to `Workspace::package_of`.
 - A `Workspace` without members is one package; `has_members` tells the report whether to list packages.
 
 ## Settle the Source set of a lowered file
@@ -323,7 +323,7 @@ for (source_set, files) in source_sets.iter() {
 ```
 
 - `into_source_sets` moves each file into the focused `SourceSetModel` of its Source set.
-- `SourceSetModel` holds only the per-Source-set fields (`source_set`, `files`, `workspace`, `runtime_imports`, and `languages`), leaving out repository-wide fields such as `skipped`, `declaration_only`, `declared_dependencies`, `dependency_manifests`, `manifest_used_dependencies`, and `root_dependency_inheritance`.
+- `SourceSetModel` holds only the per-Source-set fields (`source_set`, `files`, `workspace`, `runtime_imports`, `file_dependency_owners`, and `languages`), leaving out repository-wide fields such as `skipped`, `declaration_only`, `declared_dependencies`, `dependency_manifests`, `manifest_used_dependencies`, and `root_dependency_inheritance`.
 - It moves each `RuntimeImport` into the `SourceSetModel` of its importer's Source set, so an import of a file in another Source set adds no edge there.
 - Every Source set gets a `SourceSetModel`, empty when no file belongs to it.
 - Every Source set's `SourceSetModel` keeps the whole `workspace` and `languages`, so each Source set splits into the same workspace packages and carries the same per-language facts.

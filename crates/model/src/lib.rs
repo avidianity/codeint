@@ -221,6 +221,7 @@ pub struct SourceSetModel {
     pub files: Vec<SourceFile>,
     pub workspace: Workspace,
     pub runtime_imports: Vec<RuntimeImport>,
+    pub file_dependency_owners: BTreeMap<RepoPath, String>,
     pub languages: Vec<LanguageFacts>,
 }
 
@@ -237,8 +238,16 @@ impl SourceSetModel {
             files: Vec::new(),
             workspace: Workspace::default(),
             runtime_imports: Vec::new(),
+            file_dependency_owners: BTreeMap::new(),
             languages: Vec::new(),
         }
+    }
+
+    pub fn package_of_file(&self, path: &RepoPath) -> Package<'_> {
+        if let Some(owner) = self.file_dependency_owners.get(path) {
+            return self.workspace.package_for_root(owner);
+        }
+        self.workspace.package_of(path)
     }
 
     pub fn merge(
@@ -251,6 +260,9 @@ impl SourceSetModel {
             merged.files.extend(model.files);
             merged.runtime_imports.extend(model.runtime_imports);
             merged.workspace.join(model.workspace);
+            merged
+                .file_dependency_owners
+                .extend(model.file_dependency_owners);
             merge_language_facts(&mut languages, model.languages);
         }
         merged
@@ -265,6 +277,7 @@ impl SourceSetModel {
             files: self.files.clone(),
             workspace: self.workspace.clone(),
             runtime_imports: self.runtime_imports.clone(),
+            file_dependency_owners: self.file_dependency_owners.clone(),
             languages: self.languages.clone(),
             ..CodeModel::default()
         }
@@ -379,6 +392,14 @@ impl CodeModel {
         for import in self.runtime_imports {
             if let Some(&source_set) = source_set_of_importer.get(&import.importer) {
                 source_sets.get_mut(source_set).runtime_imports.push(import);
+            }
+        }
+        for (path, owner) in self.file_dependency_owners {
+            if let Some(&source_set) = source_set_of_importer.get(&path) {
+                source_sets
+                    .get_mut(source_set)
+                    .file_dependency_owners
+                    .insert(path, owner);
             }
         }
         source_sets

@@ -456,6 +456,58 @@ fn code_model_package_of_file_prefers_file_dependency_owners_and_falls_back_to_w
 }
 
 #[test]
+fn source_set_model_retains_file_dependency_owners_across_split_merge_and_to_code_model() {
+    let shared = path("src/Shared");
+    let sub = path("src/Shared/Sub");
+    let sub_prod = path("src/Shared/Sub/SubProd.cs");
+    let sub_test = path("src/Shared/Sub/SubHelper.cs");
+    let sub_owned = path("src/Shared/Sub/SubOwned.cs");
+
+    let model = CodeModel {
+        files: vec![
+            SourceFile {
+                path: sub_prod.clone(),
+                model: empty_file_model(SourceSet::Production),
+            },
+            SourceFile {
+                path: sub_owned.clone(),
+                model: empty_file_model(SourceSet::Production),
+            },
+            SourceFile {
+                path: sub_test.clone(),
+                model: empty_file_model(SourceSet::Test),
+            },
+        ],
+        workspace: Workspace::new([shared.clone(), sub.clone()]),
+        file_dependency_owners: BTreeMap::from([
+            (sub_prod.clone(), "src/Shared".to_owned()),
+            (sub_test.clone(), "src/Shared".to_owned()),
+        ]),
+        ..CodeModel::default()
+    };
+
+    let split = model.into_source_sets();
+    let prod = split.get(SourceSet::Production);
+    let test = split.get(SourceSet::Test);
+
+    assert_eq!(prod.package_of_file(&sub_prod), Package::Member(&shared));
+    assert_eq!(prod.package_of_file(&sub_owned), Package::Member(&sub));
+    assert!(!prod.file_dependency_owners.contains_key(&sub_test));
+    assert_eq!(test.package_of_file(&sub_test), Package::Member(&shared));
+    assert!(!test.file_dependency_owners.contains_key(&sub_prod));
+
+    let merged_prod = super::SourceSetModel::merge(SourceSet::Production, [prod.clone()]);
+    assert_eq!(
+        merged_prod.package_of_file(&sub_prod),
+        Package::Member(&shared)
+    );
+    assert_eq!(
+        merged_prod.to_code_model().package_of_file(&sub_prod),
+        Package::Member(&shared)
+    );
+}
+
+#[test]
 fn function_coverage_distinguishes_absent_from_zero_executed_lines() {
     let absent = super::language::Function {
         line: 1,

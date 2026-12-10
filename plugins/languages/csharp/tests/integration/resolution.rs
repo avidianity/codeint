@@ -1933,3 +1933,58 @@ fn sibling_prod_csproj_shared_files_and_test_files_in_non_test_csproj_resolve_lo
         non_test_resolved[1]
     );
 }
+
+#[test]
+fn test_project_resolves_referenced_non_test_helper_library_while_production_stays_isolated() {
+    let paths = repo_paths(&[
+        "src/App/App.csproj",
+        "src/App/Program.cs",
+        "tests/TestSupport/TestSupport.csproj",
+        "tests/TestSupport/OrderBuilder.cs",
+        "tests/App.Tests/App.Tests.csproj",
+        "tests/App.Tests/OrderTests.cs",
+    ]);
+    let helper_variants = [
+        (
+            "plain library",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Library</OutputType><RootNamespace>TestSupport</RootNamespace></PropertyGroup></Project>",
+        ),
+        (
+            "explicit IsTestProject=false",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Library</OutputType><IsTestProject>false</IsTestProject><RootNamespace>TestSupport</RootNamespace></PropertyGroup></Project>",
+        ),
+    ];
+
+    for (label, helper_xml) in helper_variants {
+        let manifests = vec![
+            manifest(
+                "src/App/App.csproj",
+                "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><RootNamespace>App</RootNamespace></PropertyGroup><ItemGroup><ProjectReference Include=\"../../tests/TestSupport/TestSupport.csproj\" /></ItemGroup></Project>",
+            ),
+            manifest("tests/TestSupport/TestSupport.csproj", helper_xml),
+            manifest(
+                "tests/App.Tests/App.Tests.csproj",
+                "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><IsTestProject>true</IsTestProject><RootNamespace>App.Tests</RootNamespace></PropertyGroup><ItemGroup><ProjectReference Include=\"../TestSupport/TestSupport.csproj\" /></ItemGroup></Project>",
+            ),
+        ];
+
+        let resolved = resolve_pairs(
+            &paths,
+            manifests,
+            &[
+                ("tests/App.Tests/OrderTests.cs", "TestSupport"),
+                ("src/App/Program.cs", "TestSupport"),
+            ],
+        );
+        assert_eq!(
+            resolved[0],
+            Resolution::Resolved(vec!["tests/TestSupport/OrderBuilder.cs".to_owned()]),
+            "{label}: test project must resolve referenced test-helper library"
+        );
+        assert!(
+            matches!(resolved[1], Resolution::Unresolved(_)),
+            "{label}: production importer must not resolve Test files in TestSupport: {:?}",
+            resolved[1]
+        );
+    }
+}

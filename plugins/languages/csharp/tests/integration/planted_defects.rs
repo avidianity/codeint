@@ -1542,3 +1542,126 @@ fn nested_list_and_positional_type_patterns_stay_production_while_pattern_kw_arr
         ],
     );
 }
+
+#[test]
+fn typed_property_and_predefined_positional_patterns_stay_production_while_methods_named_and_or_classify_as_test()
+ {
+    assert_production_and_test(
+        &[
+            (
+                "src/App/ArrayPropertyPatternAnd.cs",
+                "namespace App;\npublic class M { const int Test = 1; bool Check(object o) => o is int[] { Length: 1 } and ([Test] and Array); }\n",
+            ),
+            (
+                "src/App/TypedPropertyPatternAnd.cs",
+                "namespace App;\npublic record Box(int Value);\npublic class M { const int Test = 1; bool Check(object o) => o is Box { Value: 1 } and ([Test] and Array); }\n",
+            ),
+            (
+                "src/App/GenericPropertyPatternAnd.cs",
+                "namespace App;\npublic record Box<T>(T Value);\npublic class M { const int Test = 1; bool Check(object o) => o is Box<int[]> { Value: not null } and ([Test] and Array); }\n",
+            ),
+            (
+                "src/App/PositionalPropertyPatternAnd.cs",
+                "namespace App;\npublic record Pair(int A, int B) { public int Tag => A; }\npublic class M { const int Test = 1; bool Check(object o) => o is Pair(_, 1) { Tag: 2 } and ([Test] and Array); }\n",
+            ),
+            (
+                "src/App/TypedPropertyPatternOr.cs",
+                "namespace App;\npublic record Box(int Value);\npublic class M { const int Test = 1; bool Check(object o) => o is Box { Value: 1 } or ([Test] and Array); }\n",
+            ),
+            (
+                "src/App/PredefinedStringPositionalPattern.cs",
+                "namespace App;\npublic class M { const int Test = 1; bool Check(object o) => o is string([Test] and Array, _); }\n",
+            ),
+            (
+                "src/App/PredefinedIntPositionalPattern.cs",
+                "namespace App;\npublic class M { const int Test = 1; bool Check(object o) => o is int([Test] and Array, _); }\n",
+            ),
+            (
+                "src/App/PredefinedObjectPositionalPattern.cs",
+                "namespace App;\npublic class M { const int Test = 1; bool Check(object o) => o is object([Test] and Array, _); }\n",
+            ),
+            (
+                "src/App/UntypedPropertyPatternAndControl.cs",
+                "namespace App;\npublic class M { const int Test = 1; bool Check(object o) => o is { Length: 1 } and ([Test] and Array); }\n",
+            ),
+            (
+                "src/App/PredefinedTypePatternAndControl.cs",
+                "namespace App;\npublic class M { const int Test = 1; bool Check(object o) => o is int and ([Test] and Array); }\n",
+            ),
+            (
+                "src/App/ArrayTypePatternAndControl.cs",
+                "namespace App;\npublic class M { const int Test = 1; bool Check(object o) => o is int[] and ([Test] and Array); }\n",
+            ),
+            (
+                "src/App/PropertyPatternDesignationAndControl.cs",
+                "namespace App;\npublic record Box(int Value);\npublic class M { const int Test = 1; bool Check(object o) => o is Box { Value: 1 } b and ([Test] and Array); }\n",
+            ),
+            (
+                "src/App/ConstantPatternAndControl.cs",
+                "namespace App;\npublic class M { const int Test = 1; bool Check(object o) => o is 1 and ([Test] and Array); }\n",
+            ),
+            (
+                "src/App/StringConstantPatternAndControl.cs",
+                "namespace App;\npublic class M { const int Test = 1; bool Check(object o) => o is \"a\" and ([Test] and Array); }\n",
+            ),
+            (
+                "src/App/ListPatternDesignationAndControl.cs",
+                "namespace App;\npublic class M { const int Test = 1; bool Check(int[] xs) => xs is [1] items and ([Test] and Array); }\n",
+            ),
+            (
+                "src/App/OrUntypedPropertyPatternAndControl.cs",
+                "namespace App;\npublic class M { const int Test = 1; bool Check(object o) => o is 1 or { Length: 1 } and ([Test] and Array); }\n",
+            ),
+            (
+                "src/App/OrPositionalPropertyPatternAndControl.cs",
+                "namespace App;\npublic class M { const int Test = 1; bool Check(object o) => o is 1 or (1, 2) { Tag: 1 } and ([Test] and Array); }\n",
+            ),
+            (
+                "src/App/TupleArrayPropertyPatternAndControl.cs",
+                "namespace App;\npublic class M { const int Test = 1; bool Check(object o) => o is (int, int)[] { Length: 1 } and ([Test] and Array); }\n",
+            ),
+        ],
+        &[
+            (
+                "src/App/MethodTaskAnd.cs",
+                "namespace App;\nclass Suite { public Task and([Test] int x) => Task.CompletedTask; }\n",
+            ),
+            (
+                "src/App/MethodAsyncTaskAnd.cs",
+                "namespace App;\nclass Suite { public async Task and([Test] int x) => await Task.CompletedTask; }\n",
+            ),
+            (
+                "src/App/MethodCustomReturnOr.cs",
+                "namespace App;\nclass Suite { public Res or([Test] int x) => new(); }\n",
+            ),
+            (
+                "src/App/MethodArrayReturnAnd.cs",
+                "namespace App;\nclass Suite { public int[] and([Test] int x) => []; }\n",
+            ),
+            (
+                "src/App/MethodNullableReturnAnd.cs",
+                "namespace App;\nclass Suite { public int? and([Test] int x) => null; }\n",
+            ),
+            (
+                "src/App/MethodGenericReturnOr.cs",
+                "namespace App;\nclass Suite { public Task<int> or([Test] int x) => Task.FromResult(x); }\n",
+            ),
+            (
+                "src/App/MethodTupleReturnAnd.cs",
+                "namespace App;\nclass Suite { public (int, int) and([Test] int x) => (x, x); }\n",
+            ),
+            (
+                "src/App/InterfaceTaskAnd.cs",
+                "namespace App;\npublic interface ISuite { Task and([Test] int x); }\n",
+            ),
+            (
+                "src/App/AttributedTaskAnd.cs",
+                "namespace App;\nclass Suite { [Pure] Task and([Test] int x) => Task.CompletedTask; }\n",
+            ),
+            (
+                "src/App/DefaultAccessTaskAndAfterMethod.cs",
+                "namespace App;\nclass Suite { void Other() {} Task and([Test] int x) => Task.CompletedTask; }\n",
+            ),
+        ],
+    );
+}

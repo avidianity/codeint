@@ -98,7 +98,7 @@ fn analyze_language_scopes(
         if file.model.scope_artifact.is_none() {
             continue;
         }
-        let package = match model.workspace.package_of(&file.path) {
+        let package = match model.package_of_file(&file.path) {
             Package::Root => None,
             Package::Member(root) => Some(root.clone()),
         };

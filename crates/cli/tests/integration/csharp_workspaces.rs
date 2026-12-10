@@ -851,10 +851,13 @@ fn csharp_polyglot_nested_package_and_nested_prod_csproj_respect_csproj_ownershi
         package_file_counts(&report, "production"),
         vec![(".", 1), ("qa/Suite/SubProd", 1), ("qa/Suite/sub", 1)]
     );
-    assert_eq!(
-        package_file_counts(&report, "test"),
-        vec![("qa/Suite", 1), ("qa/Suite/sub", 1)]
-    );
+    assert_eq!(package_file_counts(&report, "test"), vec![("qa/Suite", 2)]);
+
+    let suite_scoped = run_codeint_json(repo.path(), &["check", "--package", "qa/Suite"], 0);
+    assert_eq!(suite_scoped["source_sets"]["test"]["files"], json!(2));
+    let sub_scoped = run_codeint_json(repo.path(), &["check", "--package", "qa/Suite/sub"], 0);
+    assert_eq!(sub_scoped["source_sets"]["production"]["files"], json!(1));
+    assert_eq!(sub_scoped["source_sets"]["test"], Value::Null);
 
     let root_test_repo = init_git_repo(&[
         ("Root.csproj", suite_csproj),
@@ -2228,4 +2231,248 @@ fn csharp_package_filter_and_trace_follow_file_dependency_owners_for_nested_excl
     );
     assert_eq!(e3_trace["connected"], json!(true));
     assert_eq!(e3_trace["shortest_distance"], json!(1));
+
+    let e3_whole = run_codeint_json(shared_with_program_repo.path(), &["check", "--all"], 0);
+    assert_eq!(
+        package_file_counts(&e3_whole, "test"),
+        vec![("src/Shared", 1)],
+        "whole-repo test packages must match --package for nested excluded test file: {e3_whole}"
+    );
+}
+
+fn find_package<'a>(report: &'a Value, source_set: &str, package_path: &str) -> &'a Value {
+    report["source_sets"][source_set]["packages"]
+        .as_array()
+        .expect("source set packages")
+        .iter()
+        .find(|entry| entry["path"] == json!(package_path))
+        .unwrap_or_else(|| panic!("missing package {package_path} in {source_set}: {report}"))
+}
+
+fn nested_excluded_sub_repo(
+    app_sdk: &str,
+    app_output_type: &str,
+    compile_remove: &str,
+    extra_files: &[(&str, &str)],
+) -> tempfile::TempDir {
+    let app_csproj = format!(
+        "<Project Sdk=\"{app_sdk}\">\n  <PropertyGroup>\n    <OutputType>{app_output_type}</OutputType>\n    <RootNamespace>Shared</RootNamespace>\n  </PropertyGroup>\n</Project>\n"
+    );
+    let sub_csproj = format!(
+        "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <OutputType>Library</OutputType>\n    <RootNamespace>Sub</RootNamespace>\n  </PropertyGroup>\n  <ItemGroup>\n    <Compile Remove=\"{compile_remove}\" />\n  </ItemGroup>\n</Project>\n"
+    );
+    let mut files: Vec<(&str, &str)> = vec![
+        ("src/Shared/App.csproj", app_csproj.as_str()),
+        ("src/Shared/Sub/Sub.csproj", sub_csproj.as_str()),
+        (
+            "src/Shared/Sub/SubOwned.cs",
+            "namespace Sub;\n\npublic class SubOwned { public int Owned() => 1; }\n",
+        ),
+    ];
+    files.extend_from_slice(extra_files);
+    init_git_repo(&files)
+}
+
+fn assert_scoped_production_matches_whole_package(
+    repo_path: &std::path::Path,
+    package_path: &str,
+    whole_pkg: &Value,
+) -> Value {
+    let scoped = run_codeint_json(repo_path, &["check", "--all", "--package", package_path], 0);
+    assert_eq!(
+        scoped["source_sets"]["production"]["files"],
+        whole_pkg["files"]
+    );
+    assert_eq!(
+        scoped["source_sets"]["production"]["source_lines"],
+        whole_pkg["source_lines"]
+    );
+    assert_eq!(
+        scoped["source_sets"]["production"]["erosion"]["total_function_mass"],
+        whole_pkg["erosion"]["total_function_mass"]
+    );
+    assert_eq!(
+        scoped["source_sets"]["production"]["import_cycles"]["modules_in_import_cycles"],
+        whole_pkg["import_cycles"]["modules_in_import_cycles"]
+    );
+    scoped
+}
+
+#[test]
+fn csharp_whole_repo_packages_breakdown_matches_package_filter_and_framework_profiles() {
+    let repo = nested_excluded_sub_repo(
+        "Microsoft.NET.Sdk.Web",
+        "Exe",
+        "SubProd.cs;Other/SubOther.cs",
+        &[
+            (
+                "src/Shared/Sub/SubProd.cs",
+                "using Shared.Sub.Other;\n\nnamespace Shared.Sub;\n\npublic class SubProd { public int Run() => 1; }\n",
+            ),
+            (
+                "src/Shared/Sub/Other/SubOther.cs",
+                "using Shared.Sub;\n\nnamespace Shared.Sub.Other;\n\npublic class SubOther { public int Run() => 2; }\n",
+            ),
+        ],
+    );
+
+    let whole = run_codeint_json(repo.path(), &["check", "--all"], 0);
+    let shared = find_package(&whole, "production", "src/Shared");
+    let sub = find_package(&whole, "production", "src/Shared/Sub");
+
+    assert_eq!(shared["files"], json!(2), "whole={whole}");
+    assert_eq!(
+        shared["import_cycles"]["modules_in_import_cycles"],
+        json!(2),
+        "whole={whole}"
+    );
+    assert_eq!(
+        shared["import_cycles"]["ratio"],
+        json!(1.0),
+        "whole={whole}"
+    );
+    assert_eq!(
+        shared["framework_profiles"],
+        json!(["aspnet-core"]),
+        "whole={whole}"
+    );
+
+    assert_eq!(sub["files"], json!(1), "whole={whole}");
+    assert_eq!(
+        sub["import_cycles"]["modules_in_import_cycles"],
+        json!(0),
+        "whole={whole}"
+    );
+    assert_eq!(sub["import_cycles"]["ratio"], json!(0.0), "whole={whole}");
+
+    let scoped_shared =
+        assert_scoped_production_matches_whole_package(repo.path(), "src/Shared", shared);
+    assert_eq!(
+        scoped_shared["framework_profiles"],
+        shared["framework_profiles"]
+    );
+    let _ = assert_scoped_production_matches_whole_package(repo.path(), "src/Shared/Sub", sub);
+}
+
+#[test]
+fn csharp_skipped_nested_excluded_file_follows_enclosing_package_under_package_filter() {
+    let repo = nested_excluded_sub_repo(
+        "Microsoft.NET.Sdk",
+        "Library",
+        "Broken.cs",
+        &[(
+            "src/Shared/Sub/Broken.cs",
+            "namespace Shared.Sub;\npublic class Broken { string s = \"unterminated;\n",
+        )],
+    );
+
+    let shared_pkg = run_codeint_json(
+        repo.path(),
+        &["check", "--all", "--package", "src/Shared"],
+        0,
+    );
+    let shared_skipped: Vec<&str> = shared_pkg["skipped"]
+        .as_array()
+        .expect("src/Shared skipped array")
+        .iter()
+        .filter_map(|entry| entry["path"].as_str())
+        .collect();
+    assert_eq!(
+        shared_skipped,
+        vec!["src/Shared/Sub/Broken.cs"],
+        "shared_pkg={shared_pkg}"
+    );
+
+    let sub_pkg = run_codeint_json(
+        repo.path(),
+        &["check", "--all", "--package", "src/Shared/Sub"],
+        0,
+    );
+    assert_eq!(
+        sub_pkg["skipped"],
+        Value::Null,
+        "excluded skipped file must not appear in src/Shared/Sub: {sub_pkg}"
+    );
+}
+
+#[test]
+fn csharp_test_project_resolves_referenced_non_test_helper_library_under_tests_folder() {
+    let variants = [
+        (
+            "plain library",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup>\n",
+                "    <OutputType>Library</OutputType>\n",
+                "    <RootNamespace>TestSupport</RootNamespace>\n",
+                "  </PropertyGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        (
+            "explicit IsTestProject=false",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup>\n",
+                "    <OutputType>Library</OutputType>\n",
+                "    <IsTestProject>false</IsTestProject>\n",
+                "    <RootNamespace>TestSupport</RootNamespace>\n",
+                "  </PropertyGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+    ];
+
+    for (label, helper_csproj) in variants {
+        let repo = init_git_repo(&[
+            ("tests/TestSupport/TestSupport.csproj", helper_csproj),
+            (
+                "tests/TestSupport/OrderBuilder.cs",
+                "namespace TestSupport;\n\npublic class OrderBuilder { public int Build() => 1; }\n",
+            ),
+            (
+                "tests/App.Tests/App.Tests.csproj",
+                concat!(
+                    "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                    "  <PropertyGroup>\n",
+                    "    <IsTestProject>true</IsTestProject>\n",
+                    "    <RootNamespace>App.Tests</RootNamespace>\n",
+                    "  </PropertyGroup>\n",
+                    "  <ItemGroup>\n",
+                    "    <ProjectReference Include=\"../TestSupport/TestSupport.csproj\" />\n",
+                    "    <PackageReference Include=\"xunit\" Version=\"2.9.0\" />\n",
+                    "  </ItemGroup>\n",
+                    "</Project>\n",
+                ),
+            ),
+            (
+                "tests/App.Tests/OrderTests.cs",
+                concat!(
+                    "using Xunit;\n",
+                    "using TestSupport;\n\n",
+                    "namespace App.Tests;\n\n",
+                    "public class OrderTests { [Fact] public void Builds() => _ = new OrderBuilder().Build(); }\n",
+                ),
+            ),
+        ]);
+
+        let report = run_codeint_json(repo.path(), &["check", "--all"], 0);
+        assert_eq!(
+            report["source_sets"]["test"]["import_cycles"]["unresolved_imports"]["count"],
+            json!(0),
+            "{label}: {report}"
+        );
+
+        let trace = run_codeint_json(
+            repo.path(),
+            &[
+                "trace",
+                "tests/App.Tests/OrderTests.cs",
+                "tests/TestSupport/OrderBuilder.cs",
+            ],
+            0,
+        );
+        assert_eq!(trace["connected"], json!(true), "{label}: {trace}");
+        assert_eq!(trace["shortest_distance"], json!(1), "{label}: {trace}");
+    }
 }

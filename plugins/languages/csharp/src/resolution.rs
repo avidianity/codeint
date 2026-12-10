@@ -385,9 +385,13 @@ impl WorkspaceIndex {
             if matched_len.is_some_and(|best| proj.root_namespace.len() < best) {
                 break;
             }
-            let lookup = self.lookup_for_project(importer_is_test, proj_idx, owner_indices);
-            let (proj_targets, proj_self) =
-                self.collect_project_targets(proj_idx, proj, remainder, importer, lookup);
+            let (proj_targets, proj_self) = self.collect_project_targets_for_importer(
+                proj_idx,
+                remainder,
+                importer,
+                importer_is_test,
+                owner_indices,
+            );
             if !proj_targets.is_empty() || proj_self {
                 matched_len = Some(proj.root_namespace.len());
                 targets.extend(proj_targets);
@@ -395,6 +399,32 @@ impl WorkspaceIndex {
             }
         }
         (targets, saw_self)
+    }
+
+    fn collect_project_targets_for_importer(
+        &self,
+        proj_idx: usize,
+        remainder: &str,
+        importer: &str,
+        importer_is_test: bool,
+        owner_indices: &[usize],
+    ) -> (Vec<String>, bool) {
+        let proj = &self.projects[proj_idx];
+        if importer_is_test && (proj.is_test_project || owner_indices.contains(&proj_idx)) {
+            return self.collect_project_targets(
+                proj_idx,
+                proj,
+                remainder,
+                importer,
+                &self.all_non_gen_files,
+            );
+        }
+        let result =
+            self.collect_project_targets(proj_idx, proj, remainder, importer, &self.prod_files);
+        if !result.0.is_empty() || result.1 || !importer_is_test {
+            return result;
+        }
+        self.collect_project_targets(proj_idx, proj, remainder, importer, &self.all_non_gen_files)
     }
 
     fn collect_project_targets(
@@ -469,21 +499,6 @@ impl WorkspaceIndex {
     fn file_belongs_to_project(&self, path: &str, project_idx: usize) -> bool {
         let prefer_test = self.test_files.is_test_file(path);
         project_owns_file(path, &self.projects, project_idx, prefer_test)
-    }
-
-    fn lookup_for_project(
-        &self,
-        importer_is_test: bool,
-        proj_idx: usize,
-        owner_indices: &[usize],
-    ) -> &FileLookup {
-        if importer_is_test
-            && (self.projects[proj_idx].is_test_project || owner_indices.contains(&proj_idx))
-        {
-            &self.all_non_gen_files
-        } else {
-            &self.prod_files
-        }
     }
 
     fn resolve_unlisted_external(&self, specifier: &str) -> String {

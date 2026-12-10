@@ -138,13 +138,13 @@ impl ImportCycles {
             .collect();
         for file in &model.files {
             shares
-                .entry(workspace.package_of(&file.path))
+                .entry(model.package_of_file(&file.path))
                 .or_default()
                 .modules += 1;
         }
         for module in self.cycles.iter().flat_map(|cycle| &cycle.modules) {
             shares
-                .entry(workspace.package_of(module))
+                .entry(model.package_of_file(module))
                 .or_default()
                 .modules_in_import_cycles += 1;
         }

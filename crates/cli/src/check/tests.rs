@@ -1625,6 +1625,8 @@ fn lowering_clears_language_plugin_coverage_and_unmeasured_plugins_emit_no_langu
     let sub_root = RepoPath::new("src/Shared/Sub").expect("path");
     let sub_prod = RepoPath::new("src/Shared/Sub/SubProd.cs").expect("path");
     let sub_owned = RepoPath::new("src/Shared/Sub/SubOwned.cs").expect("path");
+    let broken_path = RepoPath::new("src/Shared/Sub/Broken.cs").expect("valid path");
+    let decl_only_path = RepoPath::new("src/Shared/Sub/Decl.cs").expect("valid path");
     let mut owned_model = CodeModel {
         files: vec![
             SourceFile {
@@ -1636,10 +1638,17 @@ fn lowering_clears_language_plugin_coverage_and_unmeasured_plugins_emit_no_langu
                 model: lines_of("y\n").expect("file model"),
             },
         ],
+        skipped: vec![codeint_model::SkippedFile {
+            path: broken_path.clone(),
+            reason: "cannot parse".to_owned(),
+        }],
+        declaration_only: vec![decl_only_path.clone()],
         workspace: Workspace::new([shared_root.clone(), sub_root.clone()]),
         file_dependency_owners: BTreeMap::from([
             (sub_prod.clone(), "src/Shared".to_owned()),
             (sub_owned.clone(), "src/Shared/Sub".to_owned()),
+            (broken_path.clone(), "src/Shared".to_owned()),
+            (decl_only_path.clone(), "src/Shared".to_owned()),
         ]),
         languages: vec![plain_language_facts("csharp", true)],
         ..CodeModel::default()
@@ -1650,16 +1659,22 @@ fn lowering_clears_language_plugin_coverage_and_unmeasured_plugins_emit_no_langu
     );
     assert_eq!(owned_model.files.len(), 1);
     assert_eq!(owned_model.files[0].path, sub_prod);
+    assert_eq!(owned_model.skipped.len(), 1);
+    assert_eq!(owned_model.skipped[0].path, broken_path);
+    assert_eq!(owned_model.declaration_only, vec![decl_only_path.clone()]);
     assert_eq!(owned_model.languages.len(), 1);
     assert_eq!(owned_model.languages[0].language, "csharp");
-    assert_eq!(owned_model.file_dependency_owners.len(), 1);
-    assert_eq!(
-        owned_model
-            .file_dependency_owners
-            .get(&sub_prod)
-            .map(String::as_str),
-        Some("src/Shared")
-    );
+    assert_eq!(owned_model.file_dependency_owners.len(), 3);
+    for retained in [&sub_prod, &broken_path, &decl_only_path] {
+        assert_eq!(
+            owned_model
+                .file_dependency_owners
+                .get(retained)
+                .map(String::as_str),
+            Some("src/Shared"),
+            "missing retained owner for {retained}"
+        );
+    }
 }
 
 struct PickyManifests;

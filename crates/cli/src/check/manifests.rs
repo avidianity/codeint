@@ -243,7 +243,7 @@ pub(super) fn finalize_language_model(
         model.root_dependency_inheritance = inheritance;
         if named.name == CSHARP_PLUGIN_NAME {
             model.file_dependency_owners =
-                csharp_dependency_owners(&model.files, &manifest_facts.valid_manifests);
+                csharp_dependency_owners(&model, &manifest_facts.valid_manifests);
         }
         model.runtime_imports = resolve_imports_with_profiles(
             named,
@@ -328,18 +328,28 @@ fn resolve_imports_with_profiles(
 }
 
 fn csharp_dependency_owners(
-    files: &[SourceFile],
+    model: &CodeModel,
     manifests: &[Manifest],
 ) -> BTreeMap<RepoPath, String> {
     let ownership = csharp_project_ownership(manifests);
-    files
-        .iter()
-        .filter_map(|file| {
-            let prefer_test = file.model.source_set == SourceSet::Test;
-            let root = ownership.owning_package_root(file.path.as_str(), prefer_test)?;
-            Some((file.path.clone(), root.to_owned()))
-        })
-        .collect()
+    let mut owners = BTreeMap::new();
+    for file in &model.files {
+        let prefer_test = file.model.source_set == SourceSet::Test;
+        if let Some(root) = ownership.owning_package_root(file.path.as_str(), prefer_test) {
+            owners.insert(file.path.clone(), root.to_owned());
+        }
+    }
+    for skipped in &model.skipped {
+        if let Some(root) = ownership.owning_package_root(skipped.path.as_str(), false) {
+            owners.insert(skipped.path.clone(), root.to_owned());
+        }
+    }
+    for path in &model.declaration_only {
+        if let Some(root) = ownership.owning_package_root(path.as_str(), false) {
+            owners.insert(path.clone(), root.to_owned());
+        }
+    }
+    owners
 }
 
 fn filter_active_dependency_manifests(
