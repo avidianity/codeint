@@ -891,11 +891,12 @@ fn csharp_polyglot_nested_package_and_nested_prod_csproj_respect_csproj_ownershi
     assert_dependency_findings(&root_prod_report, "dev_in_production_dependencies", &[]);
 }
 
-fn check_shared_dir_repo(
+fn check_shared_dir_workspace(
     prod_name: &str,
     test_name: &str,
-    prod_compile_items: &str,
-    extra_test_items: &str,
+    prod_sdk: &str,
+    prod_extra: &str,
+    test_items: &str,
     extra_files: &[(&str, &str)],
 ) -> Value {
     let config = r#"boundaries:
@@ -912,21 +913,19 @@ fn check_shared_dir_repo(
     let prod_csproj_path = format!("src/Shared/{prod_name}");
     let test_csproj_path = format!("src/Shared/{test_name}");
     let prod_csproj = format!(
-        "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <PropertyGroup>\n    <OutputType>Library</OutputType>\n    <RootNamespace>Shared</RootNamespace>\n  </PropertyGroup>\n{prod_compile_items}</Project>\n"
+        "<Project Sdk=\"{prod_sdk}\">\n  <PropertyGroup>\n    <OutputType>Library</OutputType>\n    <RootNamespace>Shared</RootNamespace>\n  </PropertyGroup>\n{prod_extra}</Project>\n"
     );
     let test_csproj = format!(
-        "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <IsTestProject>true</IsTestProject>\n    <RootNamespace>Shared.Tests</RootNamespace>\n  </PropertyGroup>\n  <ItemGroup>\n    <ProjectReference Include=\"{prod_name}\" />\n    <PackageReference Include=\"xunit\" Version=\"2.9.0\" />\n    <PackageReference Include=\"Microsoft.AspNetCore.Mvc.Testing\" Version=\"8.0.0\" />\n{extra_test_items}  </ItemGroup>\n</Project>\n"
+        "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <IsTestProject>true</IsTestProject>\n    <RootNamespace>Shared.Tests</RootNamespace>\n  </PropertyGroup>\n  <ItemGroup>\n    <ProjectReference Include=\"{prod_name}\" />\n    <PackageReference Include=\"xunit\" Version=\"2.9.0\" />\n{test_items}  </ItemGroup>\n</Project>\n"
     );
     let consumer_csproj = format!(
         "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <OutputType>Exe</OutputType>\n    <RootNamespace>Consumer</RootNamespace>\n  </PropertyGroup>\n  <ItemGroup>\n    <ProjectReference Include=\"..\\Shared\\{prod_name}\" />\n  </ItemGroup>\n</Project>\n"
     );
-    let greeter = "using Microsoft.AspNetCore.Http;\n\nnamespace Shared;\n\npublic class Greeter { public int Greet() => 1; }\n";
     let program = "using Shared;\n\nnamespace Consumer;\n\npublic class Program { public static int Main() => 0; }\n";
     let mut files: Vec<(&str, &str)> = vec![
         ("codeint.yaml", config),
         (&prod_csproj_path, &prod_csproj),
         (&test_csproj_path, &test_csproj),
-        ("src/Shared/Greeter.cs", greeter),
         ("src/Consumer/Consumer.csproj", &consumer_csproj),
         ("src/Consumer/Program.cs", program),
     ];
@@ -935,7 +934,30 @@ fn check_shared_dir_repo(
     run_check_json(repo.path())
 }
 
-fn assert_greeter_only_boundary(report: &Value, label: &str) {
+fn check_shared_dir_repo(
+    prod_name: &str,
+    test_name: &str,
+    prod_compile_items: &str,
+    extra_test_items: &str,
+    extra_files: &[(&str, &str)],
+) -> Value {
+    let test_items = format!(
+        "    <PackageReference Include=\"Microsoft.AspNetCore.Mvc.Testing\" Version=\"8.0.0\" />\n{extra_test_items}"
+    );
+    let greeter = "using Microsoft.AspNetCore.Http;\n\nnamespace Shared;\n\npublic class Greeter { public int Greet() => 1; }\n";
+    let mut files = vec![("src/Shared/Greeter.cs", greeter)];
+    files.extend_from_slice(extra_files);
+    check_shared_dir_workspace(
+        prod_name,
+        test_name,
+        "Microsoft.NET.Sdk.Web",
+        prod_compile_items,
+        &test_items,
+        &files,
+    )
+}
+
+fn assert_single_boundary_target(report: &Value, expected_target: &str, label: &str) {
     let boundaries = report["source_sets"]["production"]["boundaries"]["findings"]
         .as_array()
         .expect("boundary findings");
@@ -945,7 +967,11 @@ fn assert_greeter_only_boundary(report: &Value, label: &str) {
         "{label}: boundary findings: {boundaries:?}"
     );
     assert_eq!(boundaries[0]["importer"], json!("src/Consumer/Program.cs"));
-    assert_eq!(boundaries[0]["target"], json!("src/Shared/Greeter.cs"));
+    assert_eq!(boundaries[0]["target"], json!(expected_target));
+}
+
+fn assert_greeter_only_boundary(report: &Value, label: &str) {
+    assert_single_boundary_target(report, "src/Shared/Greeter.cs", label);
 }
 
 fn check_same_directory_prod_and_test_csproj(prod_name: &str, test_name: &str) -> Value {
@@ -1080,5 +1106,167 @@ fn csharp_same_directory_attribute_test_helper_resolves_against_test_csproj_with
     for (prod_name, test_name, compile_items, label) in cases {
         let report = check_same_directory_attr_test_helper(prod_name, test_name, compile_items);
         assert_same_directory_attr_test_helper_report(&report, label);
+    }
+}
+
+fn check_shared_dir_sdk_builtins(
+    prod_name: &str,
+    test_name: &str,
+    prod_sdk: &str,
+    prod_extra_items: &str,
+    include_http: bool,
+) -> Value {
+    let http_pkg = if include_http {
+        "    <PackageReference Include=\"Microsoft.AspNetCore.Http\" Version=\"2.2.2\" />\n    <PackageReference Include=\"Microsoft.AspNetCore.Mvc.Testing\" Version=\"8.0.0\" />\n"
+    } else {
+        ""
+    };
+    let test_items = format!(
+        "    <PackageReference Include=\"Microsoft.Extensions.Logging\" Version=\"8.0.0\" />\n{http_pkg}"
+    );
+    let http_using = if include_http {
+        "using Microsoft.AspNetCore.Http;\n"
+    } else {
+        ""
+    };
+    let prod_service = format!(
+        "using Microsoft.Extensions.Logging;\n{http_using}\nnamespace Shared;\n\npublic class ProdService {{ public int Serve() => 1; }}\n"
+    );
+    let tests_cs = format!(
+        "using Xunit;\nusing Microsoft.Extensions.Logging;\n{http_using}using Shared;\n\nnamespace Shared.Tests;\n\npublic class ProdServiceTests {{ [Fact] public void Works() {{}} }}\n"
+    );
+    let helper_cs = "using Microsoft.AspNetCore.Mvc.Testing;\nusing Shared;\n\nnamespace Shared.Tests;\n\npublic class Helper { [Fact] public void Boots() {} }\n";
+    let mut files: Vec<(&str, &str)> = vec![
+        ("src/Shared/ProdService.cs", &prod_service),
+        ("src/Shared/ProdServiceTests.cs", &tests_cs),
+    ];
+    if include_http {
+        files.push(("src/Shared/Helper.cs", helper_cs));
+    }
+    check_shared_dir_workspace(
+        prod_name,
+        test_name,
+        prod_sdk,
+        prod_extra_items,
+        &test_items,
+        &files,
+    )
+}
+
+#[test]
+fn csharp_shared_dir_prod_sdk_and_framework_ref_builtins_resist_test_package_refs() {
+    let framework_ref = "  <ItemGroup>\n    <FrameworkReference Include=\"Microsoft.AspNetCore.App\" />\n  </ItemGroup>\n";
+    let variants = [
+        ("Microsoft.NET.Sdk.Web", "", true, "Web SDK"),
+        ("Microsoft.NET.Sdk.Worker", "", false, "Worker SDK"),
+        (
+            "Microsoft.NET.Sdk",
+            framework_ref,
+            true,
+            "FrameworkReference",
+        ),
+    ];
+    let orders = [
+        ("App.csproj", "Tests.csproj", "prod-first"),
+        ("ZApp.csproj", "ATests.csproj", "test-first"),
+    ];
+    for (sdk, extra_items, include_http, variant_label) in variants {
+        for (prod_name, test_name, order_label) in orders {
+            let label = format!("{variant_label} ({order_label})");
+            let report =
+                check_shared_dir_sdk_builtins(prod_name, test_name, sdk, extra_items, include_http);
+            let expected_tests = if include_http { 2 } else { 1 };
+            assert_eq!(
+                report["source_sets"]["production"]["files"], 2,
+                "{label}: production files: {report}"
+            );
+            assert_eq!(
+                report["source_sets"]["test"]["files"], expected_tests,
+                "{label}: test files: {report}"
+            );
+            assert_eq!(
+                report["source_sets"]["production"]["import_cycles"]["unresolved_imports"]["count"],
+                0,
+                "{label}: prod unresolved: {report}"
+            );
+            assert_eq!(
+                report["source_sets"]["test"]["import_cycles"]["unresolved_imports"]["count"], 0,
+                "{label}: test unresolved: {report}"
+            );
+            for key in [
+                "dev_in_production_dependencies",
+                "unlisted_dependencies",
+                "unused_dependencies",
+            ] {
+                assert_dependency_findings(&report, key, &[]);
+            }
+            assert_single_boundary_target(&report, "src/Shared/ProdService.cs", &label);
+        }
+    }
+}
+
+#[test]
+fn csharp_shared_dir_plain_test_helper_excluded_from_prod_csproj_promotes_to_test_source_set() {
+    let support_helper = "using AutoFixture;\nusing Xunit;\nusing Microsoft.AspNetCore.Mvc.Testing;\n\nnamespace Shared.Tests;\n\npublic class SupportHelper { public int Seed() => 1; }\n";
+    let compile_remove =
+        "  <ItemGroup>\n    <Compile Remove=\"SupportHelper.cs\" />\n  </ItemGroup>\n";
+    let explicit_compile = concat!(
+        "  <PropertyGroup>\n",
+        "    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>\n",
+        "  </PropertyGroup>\n",
+        "  <ItemGroup>\n",
+        "    <Compile Include=\"Greeter.cs\" />\n",
+        "  </ItemGroup>\n",
+    );
+    let cases = [
+        (
+            "App.csproj",
+            "Tests.csproj",
+            compile_remove,
+            "prod-first Compile Remove",
+        ),
+        (
+            "ZApp.csproj",
+            "ATests.csproj",
+            compile_remove,
+            "test-first Compile Remove",
+        ),
+        (
+            "App.csproj",
+            "Tests.csproj",
+            explicit_compile,
+            "prod-first EnableDefaultCompileItems=false",
+        ),
+        (
+            "ZApp.csproj",
+            "ATests.csproj",
+            explicit_compile,
+            "test-first EnableDefaultCompileItems=false",
+        ),
+    ];
+    for (prod_name, test_name, compile_items, label) in cases {
+        let report = check_shared_dir_repo(
+            prod_name,
+            test_name,
+            compile_items,
+            "    <PackageReference Include=\"AutoFixture\" Version=\"4.18.1\" />\n",
+            &[("src/Shared/SupportHelper.cs", support_helper)],
+        );
+        assert_eq!(
+            report["source_sets"]["production"]["files"], 2,
+            "{label}: production files: {report}"
+        );
+        assert_eq!(
+            report["source_sets"]["test"]["files"], 1,
+            "{label}: test files: {report}"
+        );
+        for key in [
+            "dev_in_production_dependencies",
+            "unlisted_dependencies",
+            "unused_dependencies",
+        ] {
+            assert_dependency_findings(&report, key, &[]);
+        }
+        assert_greeter_only_boundary(&report, label);
     }
 }

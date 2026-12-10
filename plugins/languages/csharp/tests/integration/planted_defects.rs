@@ -1260,3 +1260,26 @@ fn test_attributes_on_default_access_expr_properties_and_multi_fields_named_afte
         ],
     );
 }
+
+#[test]
+fn test_attributes_on_explicit_interface_impls_named_after_pattern_keywords_classify_as_test() {
+    for kw in ["when", "and", "or", "not"] {
+        let path = format!("src/App/ExplicitInterface_{kw}.cs");
+        let src =
+            format!("namespace App;\nclass Suite {{ [Test] Payload {kw}.Run() => new(); }}\n");
+        assert_classification(&path, &src, SourceSet::Test, false);
+    }
+    assert_production_and_test(
+        &[
+            (
+                "src/App/ListPatternGuardControl.cs",
+                "namespace App;\npublic class M { const int Test = 1; int Pick(int[] xs) => xs switch { [Test] items when items.Length > 0 => 1, _ => 0 }; }\n",
+            ),
+            (
+                "src/App/ListPatternCombinatorControl.cs",
+                "namespace App;\npublic class M { const int Test = 1; bool Check(int[] xs) => xs is [Test] items and not null or [1]; }\n",
+            ),
+        ],
+        &[],
+    );
+}

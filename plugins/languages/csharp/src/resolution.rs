@@ -28,6 +28,11 @@ const BUILTIN_ROOTS: [&str; 4] = [
     "Microsoft.Win32",
 ];
 
+const TEST_ONLY_FRAMEWORK_PREFIXES: [&str; 2] = [
+    "Microsoft.AspNetCore.Mvc.Testing",
+    "Microsoft.AspNetCore.TestHost",
+];
+
 const ASPNET_FRAMEWORK_REF: &str = "Microsoft.AspNetCore.App";
 
 const WEB_SDK_NAMES: [&str; 3] = [
@@ -531,25 +536,43 @@ fn has_test_exclusive_package(
 ) -> bool {
     let prod_prefix_len = longest_declared_package_len(specifier, prod_indices, projects);
     let test_prefix_len = longest_declared_package_len(specifier, test_indices, projects);
+    let is_prod_builtin = is_prod_builtin_namespace(specifier, prod_indices, projects);
     if test_prefix_len > prod_prefix_len
         && test_prefix_len > prod_root_len
-        && !matches_any_prefix(specifier, &BUILTIN_ROOTS)
+        && (!is_prod_builtin || is_test_only_framework_namespace(specifier))
     {
         return true;
     }
     let matched_by_prod = prod_root_len > 0
         || prod_prefix_len > 0
-        || prod_indices.iter().any(|&idx| {
-            let proj = &projects[idx];
-            is_builtin_namespace(specifier, Some(proj))
-                || match_declared_direct_sub_package(specifier, proj).is_some()
-        });
+        || is_prod_builtin
+        || prod_indices
+            .iter()
+            .any(|&idx| match_declared_direct_sub_package(specifier, &projects[idx]).is_some());
     !matched_by_prod
         && test_indices.iter().any(|&idx| {
             let proj = &projects[idx];
             !is_builtin_namespace(specifier, Some(proj))
                 && match_declared_direct_sub_package(specifier, proj).is_some()
         })
+}
+
+fn is_prod_builtin_namespace(
+    specifier: &str,
+    prod_indices: &[usize],
+    projects: &[CsprojProject],
+) -> bool {
+    is_builtin_namespace(specifier, None)
+        || prod_indices
+            .iter()
+            .any(|&idx| is_builtin_namespace(specifier, Some(&projects[idx])))
+}
+
+fn is_test_only_framework_namespace(specifier: &str) -> bool {
+    matches_any_prefix(specifier, &TEST_ONLY_FRAMEWORK_PREFIXES)
+        || specifier
+            .split('.')
+            .any(|segment| segment.eq_ignore_ascii_case("Testing"))
 }
 
 fn longest_declared_package_len(

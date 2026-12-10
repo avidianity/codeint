@@ -1,4 +1,4 @@
-use codeint_lang_csharp::CSharp;
+use codeint_lang_csharp::{CSharp, project_ownership};
 use codeint_model::language::{
     DeclaredDep, DepKind, DependencyManifestOwner, ImportRequest, Resolution,
 };
@@ -1294,4 +1294,229 @@ fn same_directory_compile_items_and_test_exclusive_imports_assign_files_without_
             Resolution::Resolved(vec!["src/Shared/Fixtures/FakeClock.cs".to_owned()]),
         ]
     );
+}
+
+#[test]
+fn shared_dir_prod_sdk_and_framework_ref_builtins_are_not_hijacked_by_test_package_refs() {
+    let paths = repo_paths(&[
+        "src/Shared/App.csproj",
+        "src/Shared/Tests.csproj",
+        "src/Shared/ProdService.cs",
+        "src/Shared/Helper.cs",
+        "src/Consumer/Consumer.csproj",
+        "src/Consumer/Program.cs",
+    ]);
+    let consumer_xml = "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><RootNamespace>Consumer</RootNamespace></PropertyGroup><ItemGroup><ProjectReference Include=\"../Shared/App.csproj\" /></ItemGroup></Project>";
+    let test_xml = concat!(
+        "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+        "  <PropertyGroup><IsTestProject>true</IsTestProject><RootNamespace>Shared.Tests</RootNamespace></PropertyGroup>\n",
+        "  <ItemGroup>\n",
+        "    <ProjectReference Include=\"App.csproj\" />\n",
+        "    <PackageReference Include=\"xunit\" Version=\"2.9.0\" />\n",
+        "    <PackageReference Include=\"Microsoft.Extensions.Logging\" Version=\"8.0.0\" />\n",
+        "    <PackageReference Include=\"Microsoft.AspNetCore.Http\" Version=\"2.2.2\" />\n",
+        "    <PackageReference Include=\"Microsoft.AspNetCore.Mvc.Testing\" Version=\"8.0.0\" />\n",
+        "  </ItemGroup>\n",
+        "</Project>\n",
+    );
+
+    let web_cases = [
+        (
+            "web sdk",
+            "<Project Sdk=\"Microsoft.NET.Sdk.Web\"><PropertyGroup><OutputType>Library</OutputType><RootNamespace>Shared</RootNamespace></PropertyGroup></Project>",
+        ),
+        (
+            "framework reference",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Library</OutputType><RootNamespace>Shared</RootNamespace></PropertyGroup><ItemGroup><FrameworkReference Include=\"Microsoft.AspNetCore.App\" /></ItemGroup></Project>",
+        ),
+    ];
+    for (label, prod_xml) in web_cases {
+        let manifests = vec![
+            manifest("src/Shared/App.csproj", prod_xml),
+            manifest("src/Shared/Tests.csproj", test_xml),
+            manifest("src/Consumer/Consumer.csproj", consumer_xml),
+        ];
+        let resolved = resolve_pairs(
+            &paths,
+            manifests,
+            &[
+                ("src/Consumer/Program.cs", "Shared"),
+                ("src/Shared/ProdService.cs", "Microsoft.Extensions.Logging"),
+                ("src/Shared/ProdService.cs", "Microsoft.AspNetCore.Http"),
+                ("src/Shared/Helper.cs", "Microsoft.AspNetCore.Mvc.Testing"),
+            ],
+        );
+        assert_eq!(
+            resolved,
+            vec![
+                Resolution::Resolved(vec!["src/Shared/ProdService.cs".to_owned()]),
+                Resolution::Builtin,
+                Resolution::Builtin,
+                Resolution::External("Microsoft.AspNetCore.Mvc.Testing".to_owned()),
+            ],
+            "failed for {label}"
+        );
+    }
+
+    let worker_manifests = vec![
+        manifest(
+            "src/Shared/App.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk.Worker\"><PropertyGroup><OutputType>Library</OutputType><RootNamespace>Shared</RootNamespace></PropertyGroup></Project>",
+        ),
+        manifest("src/Shared/Tests.csproj", test_xml),
+        manifest("src/Consumer/Consumer.csproj", consumer_xml),
+    ];
+    let worker_resolved = resolve_pairs(
+        &paths,
+        worker_manifests,
+        &[
+            ("src/Consumer/Program.cs", "Shared"),
+            ("src/Shared/ProdService.cs", "Microsoft.Extensions.Logging"),
+            ("src/Shared/Helper.cs", "Microsoft.AspNetCore.Mvc.Testing"),
+        ],
+    );
+    assert_eq!(
+        worker_resolved,
+        vec![
+            Resolution::Resolved(vec!["src/Shared/ProdService.cs".to_owned()]),
+            Resolution::Builtin,
+            Resolution::External("Microsoft.AspNetCore.Mvc.Testing".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn compile_include_exclude_only_filters_its_own_element_and_honors_conditional_exclude() {
+    let paths = repo_paths(&[
+        "src/Shared/App.csproj",
+        "src/Shared/Tests.csproj",
+        "src/Shared/Greeter.cs",
+        "src/Shared/Other.cs",
+        "src/Shared/Helper.cs",
+        "src/Consumer/Consumer.csproj",
+        "src/Consumer/Program.cs",
+    ]);
+    let test_xml = "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup><ItemGroup><ProjectReference Include=\"App.csproj\" /><PackageReference Include=\"xunit\" Version=\"2.9.0\" /></ItemGroup></Project>";
+    let consumer_xml = "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><RootNamespace>Consumer</RootNamespace></PropertyGroup><ItemGroup><ProjectReference Include=\"../Shared/App.csproj\" /></ItemGroup></Project>";
+
+    let cases = [
+        (
+            "prior include preserved",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup><OutputType>Library</OutputType><RootNamespace>Shared</RootNamespace><EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup>\n",
+                "  <ItemGroup>\n",
+                "    <Compile Include=\"Greeter.cs\" />\n",
+                "    <Compile Include=\"**/*.cs\" Exclude=\"Greeter.cs;Helper.cs\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        (
+            "conditional exclude honored",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup><OutputType>Library</OutputType><RootNamespace>Shared</RootNamespace><EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup>\n",
+                "  <ItemGroup>\n",
+                "    <Compile Include=\"**/*.cs\" Exclude=\"Helper.cs\" Condition=\"'$(TargetFramework)' == 'net10.0'\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+    ];
+    for (label, prod_xml) in cases {
+        let manifests = vec![
+            manifest("src/Shared/App.csproj", prod_xml),
+            manifest("src/Shared/Tests.csproj", test_xml),
+            manifest("src/Consumer/Consumer.csproj", consumer_xml),
+        ];
+        let ownership = project_ownership(&manifests);
+        assert!(
+            !ownership.is_test_project_file("src/Shared/Greeter.cs"),
+            "{label}"
+        );
+        assert!(
+            !ownership.is_test_project_file("src/Shared/Other.cs"),
+            "{label}"
+        );
+        assert!(
+            ownership.is_test_project_file("src/Shared/Helper.cs"),
+            "{label}"
+        );
+        let resolved = resolve_pairs(
+            &paths,
+            manifests,
+            &[
+                ("src/Consumer/Program.cs", "Shared"),
+                ("src/Shared/Helper.cs", "Xunit"),
+            ],
+        );
+        assert_eq!(
+            resolved,
+            vec![
+                Resolution::Resolved(vec![
+                    "src/Shared/Greeter.cs".to_owned(),
+                    "src/Shared/Other.cs".to_owned(),
+                ]),
+                Resolution::External("xunit".to_owned()),
+            ],
+            "{label}"
+        );
+    }
+}
+
+#[test]
+fn enable_default_items_false_is_not_overridden_by_enable_default_compile_items_true() {
+    let paths = repo_paths(&[
+        "Directory.Build.props",
+        "src/Shared/App.csproj",
+        "src/Shared/Tests.csproj",
+        "src/Shared/Greeter.cs",
+        "src/Shared/Helper.cs",
+        "src/Consumer/Consumer.csproj",
+        "src/Consumer/Program.cs",
+    ]);
+    let test_xml = "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup><ItemGroup><ProjectReference Include=\"App.csproj\" /></ItemGroup></Project>";
+    let consumer_xml = "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><RootNamespace>Consumer</RootNamespace></PropertyGroup><ItemGroup><ProjectReference Include=\"../Shared/App.csproj\" /></ItemGroup></Project>";
+
+    let variants = [
+        (
+            "inherited Directory.Build.props",
+            Some(
+                "<Project><PropertyGroup><EnableDefaultCompileItems>true</EnableDefaultCompileItems></PropertyGroup></Project>",
+            ),
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Library</OutputType><RootNamespace>Shared</RootNamespace><EnableDefaultItems>false</EnableDefaultItems></PropertyGroup><ItemGroup><Compile Include=\"Greeter.cs\" /></ItemGroup></Project>",
+        ),
+        (
+            "both properties in csproj",
+            None,
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Library</OutputType><RootNamespace>Shared</RootNamespace><EnableDefaultItems>false</EnableDefaultItems><EnableDefaultCompileItems>true</EnableDefaultCompileItems></PropertyGroup><ItemGroup><Compile Include=\"Greeter.cs\" /></ItemGroup></Project>",
+        ),
+    ];
+    for (label, props_xml, app_xml) in variants {
+        let mut manifests = Vec::new();
+        if let Some(props) = props_xml {
+            manifests.push(manifest("Directory.Build.props", props));
+        }
+        manifests.push(manifest("src/Shared/App.csproj", app_xml));
+        manifests.push(manifest("src/Shared/Tests.csproj", test_xml));
+        manifests.push(manifest("src/Consumer/Consumer.csproj", consumer_xml));
+        let ownership = project_ownership(&manifests);
+        assert!(
+            !ownership.is_test_project_file("src/Shared/Greeter.cs"),
+            "{label}"
+        );
+        assert!(
+            ownership.is_test_project_file("src/Shared/Helper.cs"),
+            "{label}"
+        );
+        let resolved = resolve_pairs(&paths, manifests, &[("src/Consumer/Program.cs", "Shared")]);
+        assert_eq!(
+            resolved,
+            vec![Resolution::Resolved(vec![
+                "src/Shared/Greeter.cs".to_owned(),
+            ])],
+            "{label}"
+        );
+    }
 }

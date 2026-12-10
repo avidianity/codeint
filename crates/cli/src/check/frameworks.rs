@@ -7,8 +7,7 @@ use codeint_model::{
     Package, ReferenceRange, ReferenceRanges, RepoPath, SourceSet, Workspace,
 };
 use codeint_plugin_host::{
-    CSHARP_PLUGIN_NAME, NamedLanguagePlugin, csharp_project_ownership_roots,
-    is_file_in_csharp_test_project,
+    CSHARP_PLUGIN_NAME, CSharpProjectOwnership, NamedLanguagePlugin, csharp_project_ownership,
 };
 
 use super::errors::CheckError;
@@ -240,19 +239,16 @@ pub(crate) fn apply_all_source_set_priorities(
         .zip(profiles_by_plugin)
         .zip(manifests_by_plugin)
     {
-        let csharp_project_roots = if named.name == CSHARP_PLUGIN_NAME {
-            csharp_project_ownership_roots(manifests)
-        } else {
-            Vec::new()
-        };
-        apply_source_set_priority(model, profiles, &csharp_project_roots, overrides);
+        let csharp_ownership =
+            (named.name == CSHARP_PLUGIN_NAME).then(|| csharp_project_ownership(manifests));
+        apply_source_set_priority(model, profiles, csharp_ownership.as_ref(), overrides);
     }
 }
 
 fn apply_source_set_priority(
     model: &mut CodeModel,
     profiles: &ResolvedLanguageProfiles,
-    csharp_project_roots: &[(String, bool)],
+    csharp_ownership: Option<&CSharpProjectOwnership>,
     overrides: &SourceSetOverrides,
 ) {
     let generated_paths = profiles.generated_paths();
@@ -260,8 +256,8 @@ fn apply_source_set_priority(
         if generated_paths.contains(&file.path) && file.model.source_set != SourceSet::Vendored {
             file.model.source_set = SourceSet::Generated;
         } else if file.model.source_set == SourceSet::Production
-            && !csharp_project_roots.is_empty()
-            && is_file_in_csharp_test_project(file.path.as_str(), csharp_project_roots)
+            && csharp_ownership
+                .is_some_and(|ownership| ownership.is_test_project_file(file.path.as_str()))
         {
             file.model.source_set = SourceSet::Test;
         }

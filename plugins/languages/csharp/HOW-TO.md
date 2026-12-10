@@ -61,7 +61,7 @@ let rules: Vec<&str> = flagged_line_rules().collect();
   Each `.csproj` folder below the repository root becomes one Workspace package.
   Project ownership respects `<EnableDefaultItems>`, `<EnableDefaultCompileItems>`, and `<Compile Include/Remove/Exclude>` patterns when multiple `.csproj` files share a folder.
   NuGet `<PackageReference>` entries classify as optional (`PrivateAssets="all"`, non-compile assets, or conditional references), dev (every non-optional package in a test project, plus unconditional test framework packages in non-test projects), or runtime (all other references in non-test projects).
-  `project_ownership_roots` returns each `.csproj` project root paired with whether all `.csproj` manifests in that folder classify as test projects, and `is_file_in_test_project` resolves longest matching `.csproj` ownership so the CLI promotes Production `.cs` files in test projects to `SourceSet::Test` before applying `source_sets` overrides.
+  `project_ownership` parses `.csproj` manifests into an opaque `CSharpProjectOwnership`, and `CSharpProjectOwnership::is_test_project_file` resolves longest matching `.csproj` ownership (including `<Compile>` membership in shared folders) so the CLI promotes Production `.cs` files owned by test projects to `SourceSet::Test` before applying `source_sets` overrides.
   Malformed manifests are recorded in `invalid_manifests`.
 - `src/resolution.rs` resolves `using` directives in strict priority order:
   1. Local `<RootNamespace>` plus folder path across the owning project and transitive `<ProjectReference>` links.

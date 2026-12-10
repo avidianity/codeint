@@ -86,8 +86,11 @@ pub(crate) enum FrameworkRefOp {
 
 #[derive(Clone, Debug)]
 pub(crate) enum CompileOp {
-    Include(Vec<String>),
-    Remove(Vec<String>),
+    Include {
+        include: Vec<Vec<String>>,
+        exclude: Vec<Vec<String>>,
+    },
+    Remove(Vec<Vec<String>>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -146,10 +149,13 @@ impl CsprojProject {
         };
         for op in &self.compile_ops {
             match op {
-                CompileOp::Include(pattern) if msbuild_glob_matches(pattern, &target_segments) => {
+                CompileOp::Include { include, exclude }
+                    if matches_any_glob(include, &target_segments)
+                        && !matches_any_glob(exclude, &target_segments) =>
+                {
                     membership = CompileMembership::ExplicitIncluded;
                 }
-                CompileOp::Remove(pattern) if msbuild_glob_matches(pattern, &target_segments) => {
+                CompileOp::Remove(patterns) if matches_any_glob(patterns, &target_segments) => {
                     membership = CompileMembership::Excluded;
                 }
                 _ => {}
@@ -256,10 +262,8 @@ impl MergedProjectState {
         let is_test_project = self
             .explicit_is_test
             .unwrap_or_else(|| infer_is_test_project(&self.sdks, &self.package_references));
-        let enable_default_compile_items = self
-            .enable_default_compile_items
-            .or(self.enable_default_items)
-            .unwrap_or(true);
+        let enable_default_compile_items = self.enable_default_items.unwrap_or(true)
+            && self.enable_default_compile_items.unwrap_or(true);
 
         CsprojProject {
             manifest_path: manifest_path.to_owned(),
@@ -707,27 +711,33 @@ fn collect_compile_item(
 ) {
     let conditional = group_is_conditional || has_non_empty_condition(item);
     if let Some(raw) = item.attr("Include") {
-        push_compile_patterns(raw, dir, CompileOp::Include, out);
-        if !conditional && let Some(raw_exclude) = item.attr("Exclude") {
-            push_compile_patterns(raw_exclude, dir, CompileOp::Remove, out);
+        let include = parse_compile_patterns(raw, dir);
+        if !include.is_empty() {
+            let exclude = item
+                .attr("Exclude")
+                .map(|raw_exclude| parse_compile_patterns(raw_exclude, dir))
+                .unwrap_or_default();
+            out.push(CompileOp::Include { include, exclude });
         }
     }
     if !conditional && let Some(raw) = item.attr("Remove") {
-        push_compile_patterns(raw, dir, CompileOp::Remove, out);
+        let remove = parse_compile_patterns(raw, dir);
+        if !remove.is_empty() {
+            out.push(CompileOp::Remove(remove));
+        }
     }
 }
 
-fn push_compile_patterns(
-    raw: &str,
-    dir: &str,
-    wrap: fn(Vec<String>) -> CompileOp,
-    out: &mut Vec<CompileOp>,
-) {
-    for entry in split_msbuild_list(raw) {
-        if let Some(segments) = normalize_compile_pattern(dir, entry) {
-            out.push(wrap(segments));
-        }
-    }
+fn parse_compile_patterns(raw: &str, dir: &str) -> Vec<Vec<String>> {
+    split_msbuild_list(raw)
+        .filter_map(|entry| normalize_compile_pattern(dir, entry))
+        .collect()
+}
+
+fn matches_any_glob(patterns: &[Vec<String>], target_segments: &[&str]) -> bool {
+    patterns
+        .iter()
+        .any(|pattern| msbuild_glob_matches(pattern, target_segments))
 }
 
 fn normalize_compile_pattern(dir: &str, raw: &str) -> Option<Vec<String>> {

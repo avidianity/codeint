@@ -364,7 +364,7 @@ fn is_list_pattern_after_designation(
         return !after.is_some_and(|tok| {
             matches!(
                 tok.text.as_str(),
-                "(" | "<" | "{" | ";" | "=" | ":" | "=>" | ","
+                "(" | "<" | "{" | ";" | "=" | ":" | "=>" | "," | "."
             )
         });
     }

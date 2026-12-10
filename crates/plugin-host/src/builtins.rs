@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use codeint_lang_csharp::CSharp;
+pub use codeint_lang_csharp::CSharpProjectOwnership;
 use codeint_lang_dart::Dart;
 use codeint_lang_go::Go;
 use codeint_lang_php::Php;
@@ -67,14 +68,8 @@ const BUILT_IN_LANGUAGE_PLUGINS: [NamedLanguagePlugin<'static>; 9] = [
     },
 ];
 
-pub fn csharp_project_ownership_roots(
-    manifests: &[codeint_model::Manifest],
-) -> Vec<(String, bool)> {
-    codeint_lang_csharp::project_ownership_roots(manifests)
-}
-
-pub fn is_file_in_csharp_test_project(path: &str, project_roots: &[(String, bool)]) -> bool {
-    codeint_lang_csharp::is_file_in_test_project(path, project_roots)
+pub fn csharp_project_ownership(manifests: &[codeint_model::Manifest]) -> CSharpProjectOwnership {
+    codeint_lang_csharp::project_ownership(manifests)
 }
 
 pub fn built_in_language_plugins() -> &'static [NamedLanguagePlugin<'static>] {

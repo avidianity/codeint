@@ -15,14 +15,11 @@ use codeint_model::{FileModel, Token, TokenKind, token_text_hash};
 
 use crate::lexer::CSharpKind;
 
+pub use manifests::CSharpProjectOwnership;
 pub use rules::flagged_line_rules;
 
-pub fn project_ownership_roots(manifests: &[codeint_model::Manifest]) -> Vec<(String, bool)> {
-    manifests::project_ownership_roots(manifests)
-}
-
-pub fn is_file_in_test_project(path: &str, project_roots: &[(String, bool)]) -> bool {
-    manifests::is_file_in_test_project(path, project_roots)
+pub fn project_ownership(manifests: &[codeint_model::Manifest]) -> CSharpProjectOwnership {
+    CSharpProjectOwnership::from_manifests(manifests)
 }
 
 pub struct CSharp;
