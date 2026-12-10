@@ -196,10 +196,17 @@ pub(crate) fn resolve_all_language_profiles(
             resolved.push(ResolvedLanguageProfiles::default());
             continue;
         }
-        let active_packages = measured_packages(model, workspace);
+        let csharp_ownership =
+            (named.name == CSHARP_PLUGIN_NAME).then(|| csharp_project_ownership(manifests));
+        let active_packages = measured_packages(model, workspace, csharp_ownership.as_ref());
+        let csharp_files = csharp_ownership
+            .as_ref()
+            .map(|ownership| group_csharp_paths_by_package(tree.files(), workspace, ownership));
         let mut by_package = BTreeMap::new();
         for package_root in active_packages {
-            let package_files = files_by_package
+            let package_files = csharp_files
+                .as_ref()
+                .unwrap_or(&files_by_package)
                 .get(&package_root)
                 .map(Vec::as_slice)
                 .unwrap_or(&[]);
@@ -286,11 +293,45 @@ fn group_paths_by_package(
     grouped
 }
 
-fn measured_packages(model: &CodeModel, workspace: &Workspace) -> BTreeSet<String> {
+fn group_csharp_paths_by_package(
+    paths: &[RepoPath],
+    workspace: &Workspace,
+    ownership: &CSharpProjectOwnership,
+) -> BTreeMap<String, Vec<RepoPath>> {
+    let mut grouped: BTreeMap<String, Vec<RepoPath>> = BTreeMap::new();
+    for path in paths {
+        let package_root = ownership
+            .owning_package_root(path.as_str(), false)
+            .map_or_else(
+                || package_root_key(workspace.package_of(path)),
+                |owner| package_root_key(workspace.package_for_root(owner)),
+            );
+        grouped.entry(package_root).or_default().push(path.clone());
+    }
+    grouped
+}
+
+fn measured_packages(
+    model: &CodeModel,
+    workspace: &Workspace,
+    csharp_ownership: Option<&CSharpProjectOwnership>,
+) -> BTreeSet<String> {
     model
         .files
         .iter()
-        .map(|file| package_root_key(workspace.package_of(&file.path)))
+        .map(|file| {
+            csharp_ownership
+                .and_then(|ownership| {
+                    ownership.owning_package_root(
+                        file.path.as_str(),
+                        file.model.source_set == SourceSet::Test,
+                    )
+                })
+                .map_or_else(
+                    || package_root_key(workspace.package_of(&file.path)),
+                    |owner| package_root_key(workspace.package_for_root(owner)),
+                )
+        })
         .collect()
 }
 

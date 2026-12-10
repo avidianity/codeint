@@ -99,6 +99,7 @@ fn is_test_folder_segment(segment: &str) -> bool {
 struct BracketContext {
     matching_delim: Vec<Option<usize>>,
     enclosing_delim: Vec<Option<usize>>,
+    matching_angle: Vec<Option<usize>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -111,26 +112,124 @@ enum BeforeAttr {
 fn compute_bracket_context(tokens: &[CSharpToken]) -> BracketContext {
     let mut matching_delim = vec![None; tokens.len()];
     let mut enclosing_delim = vec![None; tokens.len()];
+    let mut matching_angle = vec![None; tokens.len()];
     let mut stack: Vec<(u8, usize)> = Vec::new();
+    let mut angle_stack: Vec<(usize, usize)> = Vec::new();
     for (idx, tok) in tokens.iter().enumerate() {
         enclosing_delim[idx] = stack.last().map(|&(_, open)| open);
         if tok.kind != CSharpKind::Punct {
+            if !is_type_arg_word(tok) {
+                angle_stack.clear();
+            }
             continue;
         }
-        match tok.text.as_str() {
-            "(" => stack.push((b'(', idx)),
-            "{" => stack.push((b'{', idx)),
-            "[" | "?[" => stack.push((b'[', idx)),
-            ")" => pop_bracket_pair(&mut stack, &mut matching_delim, b'(', idx),
-            "}" => pop_bracket_pair(&mut stack, &mut matching_delim, b'{', idx),
-            "]" => pop_bracket_pair(&mut stack, &mut matching_delim, b'[', idx),
-            _ => {}
-        }
+        step_bracket_punct(
+            tok.text.as_str(),
+            idx,
+            &mut stack,
+            &mut angle_stack,
+            &mut matching_delim,
+            &mut matching_angle,
+        );
     }
     BracketContext {
         matching_delim,
         enclosing_delim,
+        matching_angle,
     }
+}
+
+fn step_bracket_punct(
+    text: &str,
+    idx: usize,
+    stack: &mut Vec<(u8, usize)>,
+    angle_stack: &mut Vec<(usize, usize)>,
+    matching_delim: &mut [Option<usize>],
+    matching_angle: &mut [Option<usize>],
+) {
+    match text {
+        "(" => stack.push((b'(', idx)),
+        "{" => {
+            stack.push((b'{', idx));
+            angle_stack.clear();
+        }
+        "[" | "?[" => stack.push((b'[', idx)),
+        ")" => close_delim_pair(stack, angle_stack, matching_delim, b'(', idx),
+        "}" => {
+            angle_stack.clear();
+            pop_bracket_pair(stack, matching_delim, b'{', idx);
+        }
+        "]" => close_delim_pair(stack, angle_stack, matching_delim, b'[', idx),
+        _ => step_angle_punct(text, idx, stack.len(), angle_stack, matching_angle),
+    }
+}
+
+fn close_delim_pair(
+    stack: &mut Vec<(u8, usize)>,
+    angle_stack: &mut Vec<(usize, usize)>,
+    matching_delim: &mut [Option<usize>],
+    expected: u8,
+    idx: usize,
+) {
+    pop_angles_above(angle_stack, stack.len());
+    pop_bracket_pair(stack, matching_delim, expected, idx);
+}
+
+fn step_angle_punct(
+    text: &str,
+    idx: usize,
+    depth: usize,
+    angle_stack: &mut Vec<(usize, usize)>,
+    matching_angle: &mut [Option<usize>],
+) {
+    match text {
+        "<" => angle_stack.push((depth, idx)),
+        ">" => pop_angle_group(angle_stack, matching_angle, depth, 1, idx),
+        ">>" => pop_angle_group(angle_stack, matching_angle, depth, 2, idx),
+        ">>>" => pop_angle_group(angle_stack, matching_angle, depth, 3, idx),
+        "," | "." | "::" | "?" | "*" => {}
+        _ => angle_stack.clear(),
+    }
+}
+
+fn is_type_arg_word(tok: &CSharpToken) -> bool {
+    tok.kind == CSharpKind::Ident
+        || tok.is_any_kw(&[
+            "bool", "byte", "sbyte", "char", "decimal", "double", "float", "int", "uint", "long",
+            "ulong", "short", "ushort", "object", "string", "void", "delegate", "in", "out", "ref",
+            "readonly",
+        ])
+}
+
+fn pop_angles_above(angle_stack: &mut Vec<(usize, usize)>, min_depth: usize) {
+    while angle_stack
+        .last()
+        .is_some_and(|&(depth, _)| depth >= min_depth)
+    {
+        angle_stack.pop();
+    }
+}
+
+fn pop_angle_group(
+    angle_stack: &mut Vec<(usize, usize)>,
+    matching_angle: &mut [Option<usize>],
+    depth: usize,
+    count: usize,
+    close_idx: usize,
+) {
+    let mut matched = None;
+    for _ in 0..count {
+        if let Some(&(entry_depth, open_idx)) = angle_stack.last()
+            && entry_depth == depth
+        {
+            angle_stack.pop();
+            matched = Some(open_idx);
+        } else {
+            angle_stack.clear();
+            return;
+        }
+    }
+    matching_angle[close_idx] = matched;
 }
 
 fn pop_bracket_pair(
@@ -150,11 +249,12 @@ fn pop_bracket_pair(
 
 fn has_test_attribute(tokens: &[CSharpToken]) -> bool {
     let ctx = compute_bracket_context(tokens);
+    let mut delim_cache = vec![None; tokens.len()];
     for (idx, tok) in tokens.iter().enumerate() {
         if tok.text != "[" || (idx > 0 && tokens[idx - 1].text == "]") {
             continue;
         }
-        let before = classify_before_attr_run(tokens, idx, &ctx);
+        let before = classify_before_attr_run(tokens, idx, &ctx, &mut delim_cache);
         if before == BeforeAttr::Invalid {
             continue;
         }
@@ -180,6 +280,7 @@ fn classify_before_attr_run(
     tokens: &[CSharpToken],
     run_start: usize,
     ctx: &BracketContext,
+    delim_cache: &mut [Option<BeforeAttr>],
 ) -> BeforeAttr {
     if run_start == 0 {
         return BeforeAttr::Decl;
@@ -194,9 +295,11 @@ fn classify_before_attr_run(
                 BeforeAttr::Decl
             }
         }
-        "(" => classify_paren_attr(tokens, run_start - 1, ctx),
+        "(" => classify_paren_attr(tokens, run_start - 1, ctx, delim_cache),
         "," => match ctx.enclosing_delim[run_start] {
-            Some(open) if tokens[open].text == "(" => classify_paren_attr(tokens, open, ctx),
+            Some(open) if tokens[open].text == "(" => {
+                classify_paren_attr(tokens, open, ctx, delim_cache)
+            }
             _ => BeforeAttr::Invalid,
         },
         _ => BeforeAttr::Invalid,
@@ -205,75 +308,182 @@ fn classify_before_attr_run(
 
 fn classify_paren_attr(
     tokens: &[CSharpToken],
-    mut open_paren: usize,
+    start_delim: usize,
     ctx: &BracketContext,
+    delim_cache: &mut [Option<BeforeAttr>],
 ) -> BeforeAttr {
-    while open_paren > 0 {
-        let before = &tokens[open_paren - 1];
-        if is_pattern_open_paren(tokens, open_paren, before, ctx) {
-            return BeforeAttr::Invalid;
+    let mut visited = Vec::new();
+    let mut open_delim = start_delim;
+    let result = loop {
+        if let Some(cached) = delim_cache[open_delim] {
+            break cached;
         }
-        let Some(enclosing) = enclosing_non_lambda_paren(tokens, open_paren, before, ctx) else {
-            return BeforeAttr::Param;
+        visited.push(open_delim);
+        let anchor = positional_type_anchor(tokens, open_delim, ctx);
+        if anchor == 0 {
+            break BeforeAttr::Param;
+        }
+        let before = &tokens[anchor - 1];
+        if is_pattern_open_delim(tokens, open_delim, anchor, before, ctx) {
+            break BeforeAttr::Invalid;
+        }
+        let Some(enclosing) = enclosing_non_lambda_delim(tokens, open_delim, anchor, before, ctx)
+        else {
+            break BeforeAttr::Param;
         };
-        open_paren = enclosing;
+        open_delim = enclosing;
+    };
+    for idx in visited {
+        delim_cache[idx] = Some(result);
     }
-    BeforeAttr::Param
+    result
 }
 
-fn is_pattern_open_paren(
+fn positional_type_anchor(
     tokens: &[CSharpToken],
-    open_paren: usize,
+    open_delim: usize,
+    ctx: &BracketContext,
+) -> usize {
+    if tokens[open_delim].text != "(" || open_delim == 0 {
+        return open_delim;
+    }
+    let prev = &tokens[open_delim - 1];
+    if prev.is_any_contextual_kw(&["and", "or", "not"])
+        && !(open_delim >= 2 && matches!(tokens[open_delim - 2].text.as_str(), "." | "::"))
+    {
+        return open_delim;
+    }
+    walk_back_type_name(tokens, open_delim - 1, ctx).unwrap_or(open_delim)
+}
+
+fn walk_back_type_name(
+    tokens: &[CSharpToken],
+    mut cursor: usize,
+    ctx: &BracketContext,
+) -> Option<usize> {
+    loop {
+        if matches!(tokens[cursor].text.as_str(), ">" | ">>" | ">>>") {
+            let open_angle = ctx.matching_angle[cursor]?;
+            if open_angle == 0 {
+                return None;
+            }
+            cursor = open_angle - 1;
+        }
+        if tokens[cursor].kind != CSharpKind::Ident {
+            return None;
+        }
+        if cursor >= 2 && matches!(tokens[cursor - 1].text.as_str(), "." | "::") {
+            cursor -= 2;
+        } else {
+            return Some(cursor);
+        }
+    }
+}
+
+fn is_pattern_open_delim(
+    tokens: &[CSharpToken],
+    open_delim: usize,
+    anchor: usize,
     before: &CSharpToken,
     ctx: &BracketContext,
 ) -> bool {
     before.is_any_kw(&["is", "case"])
-        || before.is_any_contextual_kw(&["and", "or", "not"])
-        || is_switch_arm_open_paren(tokens, open_paren, before, ctx)
-        || is_positional_type_pattern_paren(tokens, open_paren, before, ctx)
-        || (before.text == ":" && !is_lambda_paren(tokens, open_paren, ctx))
+        || is_pattern_combinator(tokens, anchor - 1, ctx)
+        || is_switch_arm_open(tokens, anchor, before, ctx)
+        || (before.text == ":" && !is_lambda_paren(tokens, open_delim, ctx))
 }
 
-fn enclosing_non_lambda_paren(
+fn is_pattern_combinator(tokens: &[CSharpToken], kw_idx: usize, ctx: &BracketContext) -> bool {
+    let tok = &tokens[kw_idx];
+    if tok.is_contextual_kw("not") {
+        return is_pattern_prefix_at(tokens, kw_idx, ctx);
+    }
+    if tok.is_any_contextual_kw(&["and", "or"]) {
+        return is_binary_pattern_combinator(tokens, kw_idx, ctx);
+    }
+    false
+}
+
+fn is_pattern_prefix_at(tokens: &[CSharpToken], pos: usize, ctx: &BracketContext) -> bool {
+    if pos == 0 {
+        return false;
+    }
+    let prev = &tokens[pos - 1];
+    prev.is_any_kw(&["is", "case"])
+        || prev.is_any_contextual_kw(&["and", "or", "not"])
+        || matches!(prev.text.as_str(), ":" | "(" | "[" | "," | "..")
+        || is_switch_arm_open(tokens, pos, prev, ctx)
+}
+
+fn is_binary_pattern_combinator(
     tokens: &[CSharpToken],
-    open_paren: usize,
+    kw_idx: usize,
+    ctx: &BracketContext,
+) -> bool {
+    if kw_idx == 0 {
+        return false;
+    }
+    let prev = &tokens[kw_idx - 1];
+    if matches!(prev.text.as_str(), "{" | ";")
+        || is_attr_target_keyword(prev)
+        || prev.is_any_contextual_kw(&[
+            "async",
+            "partial",
+            "record",
+            "file",
+            "scoped",
+            "required",
+            "extension",
+        ])
+    {
+        return false;
+    }
+    if prev.text == "}" {
+        return ctx.matching_delim[kw_idx - 1]
+            .is_some_and(|open| is_pattern_prefix_at(tokens, open, ctx));
+    }
+    if prev.text == "]" {
+        return ctx.matching_delim[kw_idx - 1]
+            .is_some_and(|open| open > 0 && !is_decl_boundary_before_attr(tokens, open));
+    }
+    true
+}
+
+fn is_decl_boundary_before_attr(tokens: &[CSharpToken], open_bracket: usize) -> bool {
+    let prev = &tokens[open_bracket - 1];
+    matches!(prev.text.as_str(), "}" | ";" | "]")
+        || (prev.text == "{" && !(open_bracket >= 2 && tokens[open_bracket - 2].is_kw("switch")))
+}
+
+fn enclosing_non_lambda_delim(
+    tokens: &[CSharpToken],
+    open_delim: usize,
+    anchor: usize,
     before: &CSharpToken,
     ctx: &BracketContext,
 ) -> Option<usize> {
-    if !matches!(before.text.as_str(), "(" | ",") || is_lambda_paren(tokens, open_paren, ctx) {
+    if !matches!(before.text.as_str(), "(" | "[" | "," | "..")
+        || (tokens[open_delim].text == "(" && is_lambda_paren(tokens, open_delim, ctx))
+    {
         return None;
     }
-    let enclosing = ctx.enclosing_delim[open_paren]?;
-    (tokens[enclosing].text == "(").then_some(enclosing)
+    let enclosing = ctx.enclosing_delim[anchor]?;
+    matches!(tokens[enclosing].text.as_str(), "(" | "[").then_some(enclosing)
 }
 
-fn is_switch_arm_open_paren(
+fn is_switch_arm_open(
     tokens: &[CSharpToken],
-    open_paren: usize,
+    pos: usize,
     before: &CSharpToken,
     ctx: &BracketContext,
 ) -> bool {
     match before.text.as_str() {
-        "{" => open_paren >= 2 && tokens[open_paren - 2].is_kw("switch"),
-        "," => ctx.enclosing_delim[open_paren].is_some_and(|open| {
+        "{" => pos >= 2 && tokens[pos - 2].is_kw("switch"),
+        "," => ctx.enclosing_delim[pos].is_some_and(|open| {
             tokens[open].text == "{" && open > 0 && tokens[open - 1].is_kw("switch")
         }),
         _ => false,
     }
-}
-
-fn is_positional_type_pattern_paren(
-    tokens: &[CSharpToken],
-    open_paren: usize,
-    before: &CSharpToken,
-    ctx: &BracketContext,
-) -> bool {
-    if before.kind != CSharpKind::Ident || open_paren < 2 {
-        return false;
-    }
-    let before_ident = &tokens[open_paren - 2];
-    before_ident.is_any_kw(&["is", "case"])
-        || is_switch_arm_open_paren(tokens, open_paren - 1, before_ident, ctx)
 }
 
 fn is_lambda_paren(tokens: &[CSharpToken], open_paren: usize, ctx: &BracketContext) -> bool {
@@ -408,6 +618,7 @@ fn is_attr_target_ident(
         return true;
     }
     next.kind == CSharpKind::Ident
+        || is_indexer_this_at(tokens, idx + 1, in_parens)
         || matches!(
             next.text.as_str(),
             "." | "::" | "<" | "?" | "[" | "?[" | "*" | "("
@@ -419,16 +630,28 @@ fn is_pattern_kw_type_target(tokens: &[CSharpToken], idx: usize, in_parens: bool
     if matches!(next.text.as_str(), "::" | "." | "<" | "?" | "*") {
         return true;
     }
-    if next.text == "[" {
-        return !in_parens
-            && tokens
-                .get(idx + 2)
-                .is_some_and(|tok| matches!(tok.text.as_str(), "]" | ","));
+    let name_idx = if next.text == "[" {
+        let Some(after_ranks) = skip_array_rank_suffixes(tokens, idx + 1) else {
+            return false;
+        };
+        after_ranks
+    } else {
+        idx + 1
+    };
+    is_pattern_kw_member_or_param(tokens, name_idx, in_parens)
+}
+
+fn is_pattern_kw_member_or_param(tokens: &[CSharpToken], name_idx: usize, in_parens: bool) -> bool {
+    if is_indexer_this_at(tokens, name_idx, in_parens) {
+        return true;
     }
-    if next.kind != CSharpKind::Ident {
+    let Some(name) = tokens.get(name_idx) else {
+        return false;
+    };
+    if name.kind != CSharpKind::Ident {
         return false;
     }
-    let after = tokens.get(idx + 2);
+    let after = tokens.get(name_idx + 1);
     if in_parens {
         after.is_some_and(|tok| matches!(tok.text.as_str(), ")" | "," | "="))
     } else {
@@ -439,6 +662,35 @@ fn is_pattern_kw_type_target(tokens: &[CSharpToken], idx: usize, in_parens: bool
             )
         })
     }
+}
+
+fn is_indexer_this_at(tokens: &[CSharpToken], idx: usize, in_parens: bool) -> bool {
+    !in_parens
+        && tokens.get(idx).is_some_and(|tok| tok.is_kw("this"))
+        && tokens.get(idx + 1).is_some_and(|tok| tok.text == "[")
+}
+
+fn skip_array_rank_suffixes(tokens: &[CSharpToken], mut idx: usize) -> Option<usize> {
+    let mut saw_bracket = false;
+    while let Some(tok) = tokens.get(idx) {
+        match tok.text.as_str() {
+            "[" => {
+                saw_bracket = true;
+                idx += 1;
+                while tokens.get(idx).is_some_and(|t| t.text == ",") {
+                    idx += 1;
+                }
+                if tokens.get(idx).is_some_and(|t| t.text == "]") {
+                    idx += 1;
+                } else {
+                    return None;
+                }
+            }
+            "?" | "*" if saw_bracket => idx += 1,
+            _ => break,
+        }
+    }
+    saw_bracket.then_some(idx)
 }
 
 fn is_list_pattern_after_designation(

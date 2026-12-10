@@ -267,14 +267,61 @@ pub(crate) fn owning_project_index(
         .iter()
         .enumerate()
         .filter(|(_, project)| path_in_dir(path, &project.package_root))
-        .max_by_key(|(_, project)| {
-            (
-                project.compiles_file(path),
-                project.package_root.len(),
-                project.is_test_project == prefer_test,
-            )
+        .max_by_key(|(_, project)| ownership_key(path, project, prefer_test))
+        .map(|(index, _)| index)
+}
+
+pub(crate) fn owning_project_indices(
+    path: &str,
+    projects: &[CsprojProject],
+    prefer_test: bool,
+) -> Vec<usize> {
+    let Some(best_key) = best_ownership_key(path, projects, prefer_test) else {
+        return Vec::new();
+    };
+    projects
+        .iter()
+        .enumerate()
+        .filter(|(_, project)| {
+            path_in_dir(path, &project.package_root)
+                && ownership_key(path, project, prefer_test) == best_key
         })
         .map(|(index, _)| index)
+        .collect()
+}
+
+pub(crate) fn project_owns_file(
+    path: &str,
+    projects: &[CsprojProject],
+    project_idx: usize,
+    prefer_test: bool,
+) -> bool {
+    let Some(target) = projects.get(project_idx) else {
+        return false;
+    };
+    path_in_dir(path, &target.package_root)
+        && best_ownership_key(path, projects, prefer_test)
+            == Some(ownership_key(path, target, prefer_test))
+}
+
+fn best_ownership_key(
+    path: &str,
+    projects: &[CsprojProject],
+    prefer_test: bool,
+) -> Option<(bool, usize, bool)> {
+    projects
+        .iter()
+        .filter(|project| path_in_dir(path, &project.package_root))
+        .map(|project| ownership_key(path, project, prefer_test))
+        .max()
+}
+
+fn ownership_key(path: &str, project: &CsprojProject, prefer_test: bool) -> (bool, usize, bool) {
+    (
+        project.compiles_file(path),
+        project.package_root.len(),
+        project.is_test_project == prefer_test,
+    )
 }
 
 pub(crate) fn path_in_dir(path: &str, dir: &str) -> bool {

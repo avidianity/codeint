@@ -286,7 +286,7 @@ fn resolve_imports_with_profiles(
     }
     let mut package_roots: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for file in &model.files {
-        let pkg_root = package_root_key(model.workspace.package_of(&file.path));
+        let pkg_root = package_root_key(model.package_of_file(&file.path));
         package_roots
             .entry(pkg_root.clone())
             .or_insert_with(|| profiles.active_profiles_for_package(&pkg_root));

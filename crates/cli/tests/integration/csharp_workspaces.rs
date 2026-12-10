@@ -1760,3 +1760,472 @@ fn csharp_nested_excluded_files_under_enclosing_shared_dir_resolve_ownership_and
         assert_zero_dependency_findings(&report);
     }
 }
+
+fn assert_trace_distance(
+    repo_root: &std::path::Path,
+    from: &str,
+    to: &str,
+    expected_distance: Option<u64>,
+) {
+    let trace = run_codeint_json(repo_root, &["trace", from, to], 0);
+    match expected_distance {
+        Some(distance) => {
+            assert_eq!(trace["connected"], json!(true), "{from} -> {to}: {trace}");
+            assert_eq!(
+                trace["shortest_distance"],
+                json!(distance),
+                "{from} -> {to}: {trace}"
+            );
+        }
+        None => assert_eq!(trace["connected"], json!(false), "{from} -> {to}: {trace}"),
+    }
+}
+
+fn check_sibling_lib_repo(
+    referenced_csproj: &str,
+    consumer_usings: &str,
+    lib_files: &[(&str, &str)],
+    expected_connected: &[&str],
+    expected_disconnected: &[&str],
+    label: &str,
+) {
+    let consumer_csproj = format!(
+        "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup><OutputType>Exe</OutputType><RootNamespace>Consumer</RootNamespace></PropertyGroup>\n  <ItemGroup><ProjectReference Include=\"..\\Lib\\{referenced_csproj}\" /></ItemGroup>\n</Project>\n"
+    );
+    let program = format!(
+        "{consumer_usings}\nnamespace Consumer;\n\npublic class Program {{ public static int Main() => 0; }}\n"
+    );
+    let mut files: Vec<(&str, &str)> = vec![
+        ("src/Consumer/Consumer.csproj", &consumer_csproj),
+        ("src/Consumer/Program.cs", &program),
+    ];
+    files.extend_from_slice(lib_files);
+    let repo = init_git_repo(&files);
+    let report = run_check_json(repo.path());
+    assert_eq!(
+        report["source_sets"]["production"]["import_cycles"]["unresolved_imports"]["count"], 0,
+        "{label} unresolved imports: {report}"
+    );
+    for target in expected_connected {
+        assert_trace_distance(repo.path(), "src/Consumer/Program.cs", target, Some(1));
+    }
+    for target in expected_disconnected {
+        assert_trace_distance(repo.path(), "src/Consumer/Program.cs", target, None);
+    }
+}
+
+#[test]
+fn csharp_sibling_prod_csproj_shared_files_resolve_cleanly_for_referenced_earlier_project() {
+    let lib_base = "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Library</OutputType><RootNamespace>Lib</RootNamespace></PropertyGroup>";
+    let lib_a =
+        format!("{lib_base}<ItemGroup><Compile Remove=\"OnlyB.cs\" /></ItemGroup></Project>\n");
+    let lib_b =
+        format!("{lib_base}<ItemGroup><Compile Remove=\"OnlyA.cs\" /></ItemGroup></Project>\n");
+    let lib_plain = format!("{lib_base}</Project>\n");
+
+    check_sibling_lib_repo(
+        "LibA.csproj",
+        "using Lib;\nusing Lib.Common;\n",
+        &[
+            ("src/Lib/LibA.csproj", &lib_a),
+            ("src/Lib/LibB.csproj", &lib_b),
+            (
+                "src/Lib/OnlyA.cs",
+                "using Lib.Common;\n\nnamespace Lib;\n\npublic class OnlyA { public int Run() => 1; }\n",
+            ),
+            (
+                "src/Lib/OnlyB.cs",
+                "using Lib.Common;\n\nnamespace Lib;\n\npublic class OnlyB { public int Run() => 2; }\n",
+            ),
+            (
+                "src/Lib/Common/Util.cs",
+                "namespace Lib.Common;\n\npublic class Util { public int Compute() => 3; }\n",
+            ),
+        ],
+        &["src/Lib/Common/Util.cs", "src/Lib/OnlyA.cs"],
+        &["src/Lib/OnlyB.cs"],
+        "LibA/LibB",
+    );
+
+    check_sibling_lib_repo(
+        "Lib.Aot.csproj",
+        "using Lib.Core;\n",
+        &[
+            ("src/Lib/Lib.Aot.csproj", &lib_plain),
+            ("src/Lib/Lib.Standard.csproj", &lib_plain),
+            (
+                "src/Lib/Core/Engine.cs",
+                "namespace Lib.Core;\n\npublic class Engine { public int Start() => 1; }\n",
+            ),
+        ],
+        &["src/Lib/Core/Engine.cs"],
+        &[],
+        "Lib.Aot/Lib.Standard",
+    );
+}
+
+#[test]
+fn csharp_test_files_inside_non_test_csproj_resolve_sibling_test_helpers() {
+    let override_repo = init_git_repo(&[
+        (
+            "codeint.yaml",
+            concat!(
+                "source_sets:\n",
+                "  test:\n",
+                "    - \"src/App/TestSupport/**\"\n",
+                "    - \"src/App/TestCases/**\"\n",
+            ),
+        ),
+        (
+            "src/App/App.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><RootNamespace>App</RootNamespace></PropertyGroup></Project>\n",
+        ),
+        (
+            "src/App/Program.cs",
+            "namespace App;\n\npublic class Program { public static int Main() => 0; }\n",
+        ),
+        (
+            "src/App/TestSupport/HelperB.cs",
+            "namespace App.TestSupport;\n\npublic class HelperB { public int Seed() => 1; }\n",
+        ),
+        (
+            "src/App/TestCases/Runner.cs",
+            "using App.TestSupport;\n\nnamespace App.TestCases;\n\npublic class Runner { public int Run() => 2; }\n",
+        ),
+    ]);
+    let override_report = run_check_json(override_repo.path());
+    assert_eq!(
+        override_report["source_sets"]["test"]["import_cycles"]["unresolved_imports"]["count"], 0,
+        "source_sets.test override unresolved: {override_report}"
+    );
+    assert_eq!(
+        override_report["source_sets"]["production"]["import_cycles"]["unresolved_imports"]["count"],
+        0,
+        "prod unresolved: {override_report}"
+    );
+    let trace_helper = run_codeint_json(
+        override_repo.path(),
+        &[
+            "trace",
+            "src/App/TestCases/Runner.cs",
+            "src/App/TestSupport/HelperB.cs",
+        ],
+        0,
+    );
+    assert_eq!(trace_helper["connected"], json!(true));
+    assert_eq!(trace_helper["shortest_distance"], json!(1));
+
+    let is_test_false_repo = init_git_repo(&[
+        (
+            "src/App/App.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup>\n",
+                "    <OutputType>Library</OutputType>\n",
+                "    <RootNamespace>App</RootNamespace>\n",
+                "    <IsTestProject>false</IsTestProject>\n",
+                "  </PropertyGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        (
+            "src/App/Service.cs",
+            "namespace App;\n\npublic class Service { public int Run() => 1; }\n",
+        ),
+        (
+            "src/App/Tests/Helpers/TestHelper.cs",
+            "namespace App.Tests.Helpers;\n\npublic class TestHelper { public int Seed() => 1; }\n",
+        ),
+        (
+            "src/App/Tests/ServiceTests.cs",
+            "using App.Tests.Helpers;\n\nnamespace App.Tests;\n\npublic class ServiceTests { public int Verify() => 1; }\n",
+        ),
+    ]);
+    let is_test_false_report = run_check_json(is_test_false_repo.path());
+    assert_eq!(
+        is_test_false_report["source_sets"]["test"]["import_cycles"]["unresolved_imports"]["count"],
+        0,
+        "IsTestProject=false unresolved: {is_test_false_report}"
+    );
+
+    let conditional_xunit_repo = init_git_repo(&[
+        (
+            "src/App/App.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup>\n",
+                "    <OutputType>Library</OutputType>\n",
+                "    <RootNamespace>App</RootNamespace>\n",
+                "  </PropertyGroup>\n",
+                "  <ItemGroup Condition=\"'$(Configuration)' == 'Test'\">\n",
+                "    <PackageReference Include=\"xunit\" Version=\"2.9.0\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        (
+            "src/App/Service.cs",
+            "namespace App;\n\npublic class Service { public int Run() => 1; }\n",
+        ),
+        (
+            "src/App/Helpers/AssertHelper.cs",
+            "using Xunit;\n\nnamespace App.Helpers;\n\npublic class AssertHelper { [Fact] public void Checks() {} }\n",
+        ),
+        (
+            "src/App/Suite/Runner.cs",
+            "using Xunit;\nusing App.Helpers;\n\nnamespace App.Suite;\n\npublic class Runner { [Fact] public void Runs() {} }\n",
+        ),
+    ]);
+    let conditional_report = run_check_json(conditional_xunit_repo.path());
+    assert_eq!(
+        conditional_report["source_sets"]["test"]["import_cycles"]["unresolved_imports"]["count"],
+        0,
+        "conditional xunit unresolved: {conditional_report}"
+    );
+}
+
+#[test]
+fn csharp_bcl_system_namespaces_flag_unused_child_packages_while_non_bcl_allow_list_resolves() {
+    let repo = init_git_repo(&[
+        (
+            "src/App/App.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup>\n",
+                "    <OutputType>Exe</OutputType>\n",
+                "    <RootNamespace>App</RootNamespace>\n",
+                "  </PropertyGroup>\n",
+                "  <ItemGroup>\n",
+                "    <PackageReference Include=\"System.Text.Json.JsonDiffPatch\" Version=\"2.0.0\" />\n",
+                "    <PackageReference Include=\"System.IO.Pipes.AccessControl\" Version=\"5.0.0\" />\n",
+                "    <PackageReference Include=\"System.Net.WebSockets.Client\" Version=\"4.3.2\" />\n",
+                "    <PackageReference Include=\"System.Xml.XPath.XDocument\" Version=\"4.3.0\" />\n",
+                "    <PackageReference Include=\"System.Threading.Channels.Extensions\" Version=\"1.0.0\" />\n",
+                "    <PackageReference Include=\"System.Collections.Immutable.Extensions\" Version=\"1.0.0\" />\n",
+                "    <PackageReference Include=\"System.Security.Cryptography.X509Certificates.Extensions\" Version=\"1.0.0\" />\n",
+                "    <PackageReference Include=\"System.IO.Abstractions.TestingHelpers\" Version=\"21.0.0\" />\n",
+                "    <PackageReference Include=\"System.Reactive.Linq\" Version=\"6.0.0\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        (
+            "src/App/Program.cs",
+            concat!(
+                "using System.Text.Json;\n",
+                "using System.IO.Pipes;\n",
+                "using System.Net.WebSockets;\n",
+                "using System.Xml.XPath;\n",
+                "using System.Threading.Channels;\n",
+                "using System.Collections.Immutable;\n",
+                "using System.Security.Cryptography.X509Certificates;\n",
+                "using System.IO.Abstractions;\n",
+                "using System.Reactive;\n\n",
+                "namespace App;\n\n",
+                "public class Program { public static int Main() => 0; }\n",
+            ),
+        ),
+    ]);
+
+    let report = run_check_json(repo.path());
+    assert_dependency_findings(
+        &report,
+        "unused_dependencies",
+        &[
+            (
+                "src/App/App.csproj",
+                "System.Collections.Immutable.Extensions",
+            ),
+            ("src/App/App.csproj", "System.IO.Pipes.AccessControl"),
+            ("src/App/App.csproj", "System.Net.WebSockets.Client"),
+            (
+                "src/App/App.csproj",
+                "System.Security.Cryptography.X509Certificates.Extensions",
+            ),
+            ("src/App/App.csproj", "System.Text.Json.JsonDiffPatch"),
+            ("src/App/App.csproj", "System.Threading.Channels.Extensions"),
+            ("src/App/App.csproj", "System.Xml.XPath.XDocument"),
+        ],
+    );
+    assert_dependency_findings(&report, "unlisted_dependencies", &[]);
+    assert_dependency_findings(&report, "dev_in_production_dependencies", &[]);
+}
+
+#[test]
+fn csharp_package_filter_and_trace_follow_file_dependency_owners_for_nested_excluded_files() {
+    let indirect_only_repo = init_git_repo(&[
+        (
+            "src/Shared/App.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup>\n",
+                "    <OutputType>Library</OutputType>\n",
+                "    <RootNamespace>Shared</RootNamespace>\n",
+                "  </PropertyGroup>\n",
+                "  <ItemGroup>\n",
+                "    <PackageReference Include=\"Dapper\" Version=\"2.1.35\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        (
+            "src/Shared/Sub/Sub.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup>\n",
+                "    <OutputType>Library</OutputType>\n",
+                "    <RootNamespace>Sub</RootNamespace>\n",
+                "  </PropertyGroup>\n",
+                "  <ItemGroup>\n",
+                "    <Compile Remove=\"SubProd.cs\" />\n",
+                "    <PackageReference Include=\"Serilog\" Version=\"4.0.0\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        (
+            "src/Shared/Sub/SubOwned.cs",
+            "using Serilog;\n\nnamespace Sub;\n\npublic class SubOwned { public int Owned() => 1; }\n",
+        ),
+        (
+            "src/Shared/Sub/SubProd.cs",
+            "using Dapper;\n\nnamespace Shared.Sub;\n\npublic class SubProd { public int Run() => 1; }\n",
+        ),
+    ]);
+
+    let shared_pkg = run_codeint_json(
+        indirect_only_repo.path(),
+        &["check", "--package", "src/Shared"],
+        0,
+    );
+    assert_eq!(shared_pkg["files"], json!(1));
+    assert_eq!(shared_pkg["source_sets"]["production"]["files"], json!(1));
+    assert!(
+        shared_pkg["source_sets"]["production"]["erosion"]["reference_range"]["source"]
+            .as_str()
+            .is_some_and(|source| source.contains("C#")),
+        "expected C# language reference range for src/Shared: {shared_pkg}"
+    );
+    assert_zero_dependency_findings(&shared_pkg);
+
+    let sub_pkg = run_codeint_json(
+        indirect_only_repo.path(),
+        &["check", "--package", "src/Shared/Sub"],
+        0,
+    );
+    assert_eq!(sub_pkg["files"], json!(1));
+    assert_eq!(sub_pkg["source_sets"]["production"]["files"], json!(1));
+    assert!(
+        sub_pkg["source_sets"]["production"]["erosion"]["reference_range"]["source"]
+            .as_str()
+            .is_some_and(|source| source.contains("C#")),
+        "expected C# language reference range for src/Shared/Sub: {sub_pkg}"
+    );
+    assert_zero_dependency_findings(&sub_pkg);
+
+    let shared_with_program_repo = init_git_repo(&[
+        (
+            "src/Shared/App.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup>\n",
+                "    <OutputType>Exe</OutputType>\n",
+                "    <RootNamespace>Shared</RootNamespace>\n",
+                "  </PropertyGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        (
+            "src/Shared/Tests.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup>\n",
+                "    <IsTestProject>true</IsTestProject>\n",
+                "    <RootNamespace>Shared.Tests</RootNamespace>\n",
+                "  </PropertyGroup>\n",
+                "  <ItemGroup>\n",
+                "    <ProjectReference Include=\"App.csproj\" />\n",
+                "    <PackageReference Include=\"xunit\" Version=\"2.9.0\" />\n",
+                "    <PackageReference Include=\"Microsoft.AspNetCore.Authentication.JwtBearer\" Version=\"8.0.0\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        (
+            "src/Shared/Program.cs",
+            "using Shared.Sub;\n\nnamespace Shared;\n\npublic class Program { public static int Main() => 0; }\n",
+        ),
+        (
+            "src/Shared/Sub/Sub.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup>\n",
+                "    <OutputType>Library</OutputType>\n",
+                "    <RootNamespace>Sub</RootNamespace>\n",
+                "  </PropertyGroup>\n",
+                "  <ItemGroup>\n",
+                "    <Compile Remove=\"SubHelper.cs;SubProd.cs\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        (
+            "src/Shared/Sub/SubOwned.cs",
+            "namespace Sub;\n\npublic class SubOwned { public int Owned() => 1; }\n",
+        ),
+        (
+            "src/Shared/Sub/SubProd.cs",
+            "namespace Shared.Sub;\n\npublic class SubProd { public int Run() => 1; }\n",
+        ),
+        (
+            "src/Shared/Sub/SubHelper.cs",
+            concat!(
+                "using Xunit;\n",
+                "using Microsoft.AspNetCore.Authentication.JwtBearer;\n",
+                "using Shared.Sub;\n\n",
+                "namespace Shared.Tests;\n\n",
+                "public class SubHelper { [Fact] public void Checks() {} }\n",
+            ),
+        ),
+    ]);
+
+    let e3_shared = run_codeint_json(
+        shared_with_program_repo.path(),
+        &["check", "--package", "src/Shared"],
+        0,
+    );
+    assert_eq!(e3_shared["source_sets"]["production"]["files"], json!(2));
+    assert_eq!(e3_shared["source_sets"]["test"]["files"], json!(1));
+    assert_eq!(
+        e3_shared["source_sets"]["production"]["import_cycles"]["unresolved_imports"]["count"],
+        json!(0)
+    );
+    assert_eq!(
+        e3_shared["source_sets"]["test"]["import_cycles"]["unresolved_imports"]["count"],
+        json!(0)
+    );
+    assert_zero_dependency_findings(&e3_shared);
+
+    let e3_sub = run_codeint_json(
+        shared_with_program_repo.path(),
+        &["check", "--package", "src/Shared/Sub"],
+        0,
+    );
+    assert_eq!(e3_sub["source_sets"]["production"]["files"], json!(1));
+    assert_eq!(e3_sub["source_sets"]["test"], Value::Null);
+    assert_eq!(e3_sub["dependencies"], Value::Null);
+
+    let e3_trace = run_codeint_json(
+        shared_with_program_repo.path(),
+        &[
+            "trace",
+            "--package",
+            "src/Shared",
+            "src/Shared/Program.cs",
+            "src/Shared/Sub/SubProd.cs",
+        ],
+        0,
+    );
+    assert_eq!(e3_trace["connected"], json!(true));
+    assert_eq!(e3_trace["shortest_distance"], json!(1));
+}

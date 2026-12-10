@@ -7,8 +7,8 @@ use codeint_model::{
 };
 
 use crate::manifests::{
-    CsprojProject, is_optional_package_ref, owning_project_index, parent_dir, parse_workspace,
-    path_in_dir,
+    CsprojProject, is_optional_package_ref, owning_project_index, owning_project_indices,
+    parent_dir, parse_workspace, path_in_dir, project_owns_file,
 };
 use crate::source_set;
 
@@ -28,60 +28,20 @@ const BUILTIN_ROOTS: [&str; 4] = [
     "Microsoft.Win32",
 ];
 
-const CORE_BCL_DIRECT_PARENT_EXACT: [&str; 53] = [
-    "System.Buffers",
-    "System.CodeDom",
-    "System.Collections",
-    "System.Collections.Concurrent",
-    "System.Collections.Generic",
-    "System.Collections.ObjectModel",
-    "System.Collections.Specialized",
-    "System.ComponentModel",
-    "System.ComponentModel.DataAnnotations",
-    "System.Configuration",
-    "System.Data",
-    "System.Diagnostics",
-    "System.Diagnostics.CodeAnalysis",
-    "System.Diagnostics.Contracts",
-    "System.Diagnostics.Tracing",
-    "System.Drawing",
-    "System.Formats",
-    "System.Globalization",
-    "System.IO",
-    "System.IO.Compression",
-    "System.Linq",
-    "System.Memory",
-    "System.Net",
-    "System.Net.Http",
-    "System.Net.NetworkInformation",
-    "System.Net.Security",
-    "System.Net.Sockets",
-    "System.Numerics",
-    "System.Reflection",
-    "System.Reflection.Emit",
-    "System.Resources",
-    "System.Runtime",
-    "System.Runtime.CompilerServices",
-    "System.Runtime.InteropServices",
-    "System.Runtime.Serialization",
-    "System.Runtime.Versioning",
-    "System.Security",
-    "System.Security.Claims",
-    "System.Security.Cryptography",
-    "System.Security.Permissions",
-    "System.Security.Principal",
-    "System.Text",
-    "System.Text.Encoding",
-    "System.Text.RegularExpressions",
-    "System.Threading",
-    "System.Threading.Tasks",
-    "System.Timers",
-    "System.Transactions",
-    "System.Web",
-    "System.Xml",
-    "System.Xml.Linq",
-    "System.Xml.Schema",
-    "System.Xml.Serialization",
+const NON_BCL_SYSTEM_DIRECT_PARENTS: [&str; 13] = [
+    "System.IO.Abstractions",
+    "System.Reactive",
+    "System.CommandLine",
+    "System.Linq.Dynamic",
+    "System.Linq.Async",
+    "System.IdentityModel.Tokens",
+    "System.ServiceModel",
+    "System.Speech",
+    "System.Drawing.Common",
+    "System.Management",
+    "System.DirectoryServices",
+    "System.Configuration.ConfigurationManager",
+    "System.Interactive",
 ];
 
 const ASPNET_FRAMEWORK_REF: &str = "Microsoft.AspNetCore.App";
@@ -249,41 +209,45 @@ impl WorkspaceIndex {
         }
 
         let importer_prefers_test = self.test_files.is_test_file(&request.importer);
-        let owner_idx =
-            owning_project_index(&request.importer, &self.projects, importer_prefers_test);
-        let owner = owner_idx.map(|idx| &self.projects[idx]);
-        let importer_is_test =
-            importer_prefers_test || owner.is_some_and(|proj| proj.is_test_project);
+        let owner_indices =
+            owning_project_indices(&request.importer, &self.projects, importer_prefers_test);
+        let importer_is_test = importer_prefers_test
+            || owner_indices
+                .first()
+                .is_some_and(|&idx| self.projects[idx].is_test_project);
 
-        if let Some(idx) = owner_idx
-            && let Some(local_resolution) =
-                self.resolve_local(idx, importer_is_test, &request.importer, specifier)
+        if !owner_indices.is_empty()
+            && let Some(local_resolution) = self.resolve_local(
+                &owner_indices,
+                importer_is_test,
+                &request.importer,
+                specifier,
+            )
         {
             return local_resolution;
         }
-        self.resolve_non_local(specifier, owner)
+        self.resolve_non_local(specifier, &owner_indices)
     }
 
-    fn resolve_non_local(&self, specifier: &str, owner: Option<&CsprojProject>) -> Resolution {
-        if let Some(proj) = owner {
-            if let Some(pkg) = match_declared_package_prefix(specifier, proj) {
-                return Resolution::External(pkg.to_owned());
-            }
-            if let Some(pkg) = match_declared_companion_package(specifier, proj) {
-                return Resolution::External(pkg.to_owned());
-            }
-            if is_non_core_system_specifier(specifier)
-                && let Some(pkg) = match_declared_direct_sub_package(specifier, proj)
-            {
-                return Resolution::External(pkg.to_owned());
-            }
+    fn resolve_non_local(&self, specifier: &str, owner_indices: &[usize]) -> Resolution {
+        if let Some(pkg) = self.match_owners_package_prefix(specifier, owner_indices) {
+            return Resolution::External(pkg.to_owned());
         }
-        if is_builtin_namespace(specifier, owner) {
+        if let Some(pkg) = owner_indices
+            .iter()
+            .find_map(|&idx| match_declared_companion_package(specifier, &self.projects[idx]))
+        {
+            return Resolution::External(pkg.to_owned());
+        }
+        if is_non_core_system_specifier(specifier)
+            && let Some(pkg) = self.match_owners_direct_sub_package(specifier, owner_indices)
+        {
+            return Resolution::External(pkg.to_owned());
+        }
+        if self.is_builtin_for_owners(specifier, owner_indices) {
             return Resolution::Builtin;
         }
-        if let Some(proj) = owner
-            && let Some(pkg) = match_declared_direct_sub_package(specifier, proj)
-        {
+        if let Some(pkg) = self.match_owners_direct_sub_package(specifier, owner_indices) {
             return Resolution::External(pkg.to_owned());
         }
         let external = self.resolve_unlisted_external(specifier);
@@ -294,18 +258,72 @@ impl WorkspaceIndex {
         }
     }
 
+    fn match_owners_package_prefix(
+        &self,
+        specifier: &str,
+        owner_indices: &[usize],
+    ) -> Option<&str> {
+        longest_matching_package(
+            specifier,
+            owner_indices.iter().flat_map(|&idx| {
+                self.projects[idx]
+                    .package_references
+                    .iter()
+                    .map(|pkg| pkg.name.as_str())
+            }),
+        )
+    }
+
+    fn match_owners_direct_sub_package(
+        &self,
+        specifier: &str,
+        owner_indices: &[usize],
+    ) -> Option<&str> {
+        if is_bare_two_segment_vendor(specifier) {
+            return None;
+        }
+        owner_indices
+            .iter()
+            .flat_map(|&idx| self.projects[idx].package_references.iter())
+            .filter(|pkg| is_direct_child_package(&pkg.name, specifier))
+            .min_by(|left, right| {
+                is_optional_package_ref(left)
+                    .cmp(&is_optional_package_ref(right))
+                    .then_with(|| left.name.len().cmp(&right.name.len()))
+                    .then_with(|| left.name.cmp(&right.name))
+            })
+            .map(|pkg| pkg.name.as_str())
+    }
+
+    fn is_builtin_for_owners(&self, specifier: &str, owner_indices: &[usize]) -> bool {
+        if matches_any_prefix(specifier, &BUILTIN_ROOTS) {
+            return true;
+        }
+        owner_indices.iter().any(|&idx| {
+            let project = &self.projects[idx];
+            (project_has_web_framework(project)
+                && matches_any_prefix(specifier, &WEB_SDK_BUILTIN_ROOTS))
+                || (project_is_worker_sdk(project)
+                    && matches_any_prefix(specifier, &WORKER_SDK_BUILTIN_ROOTS))
+        })
+    }
+
     fn resolve_local(
         &self,
-        owner_idx: usize,
+        owner_indices: &[usize],
         importer_is_test: bool,
         importer: &str,
         specifier: &str,
     ) -> Option<Resolution> {
         let matched_projects =
-            self.matching_reachable_projects(owner_idx, importer_is_test, specifier);
+            self.matching_reachable_projects(owner_indices, importer_is_test, specifier);
         let longest_root_len = matched_projects.first()?.1.root_namespace.len();
-        let (targets, saw_self) =
-            self.collect_best_local_targets(&matched_projects, importer_is_test, importer);
+        let (targets, saw_self) = self.collect_best_local_targets(
+            &matched_projects,
+            owner_indices,
+            importer_is_test,
+            importer,
+        );
 
         if !targets.is_empty() {
             return Some(Resolution::Resolved(targets.into_iter().collect()));
@@ -313,7 +331,7 @@ impl WorkspaceIndex {
         if saw_self {
             return Some(Resolution::Builtin);
         }
-        if let Some(pkg) = match_declared_package_prefix(specifier, &self.projects[owner_idx])
+        if let Some(pkg) = self.match_owners_package_prefix(specifier, owner_indices)
             && pkg.len() > longest_root_len
         {
             return Some(Resolution::External(pkg.to_owned()));
@@ -326,13 +344,17 @@ impl WorkspaceIndex {
 
     fn matching_reachable_projects<'a>(
         &'a self,
-        owner_idx: usize,
+        owner_indices: &[usize],
         importer_is_test: bool,
         specifier: &'a str,
     ) -> Vec<(usize, &'a CsprojProject, &'a str)> {
-        let mut matched: Vec<(usize, &CsprojProject, &str)> = self.reachable_projects[owner_idx]
+        let reachable: BTreeSet<usize> = owner_indices
             .iter()
-            .filter_map(|&idx| {
+            .flat_map(|&owner_idx| self.reachable_projects[owner_idx].iter().copied())
+            .collect();
+        let mut matched: Vec<(usize, &CsprojProject, &str)> = reachable
+            .into_iter()
+            .filter_map(|idx| {
                 let proj = &self.projects[idx];
                 if !importer_is_test && proj.is_test_project {
                     return None;
@@ -351,6 +373,7 @@ impl WorkspaceIndex {
     fn collect_best_local_targets(
         &self,
         matched_projects: &[(usize, &CsprojProject, &str)],
+        owner_indices: &[usize],
         importer_is_test: bool,
         importer: &str,
     ) -> (BTreeSet<String>, bool) {
@@ -362,7 +385,7 @@ impl WorkspaceIndex {
             if matched_len.is_some_and(|best| proj.root_namespace.len() < best) {
                 break;
             }
-            let lookup = self.lookup_for_project(importer_is_test, proj);
+            let lookup = self.lookup_for_project(importer_is_test, proj_idx, owner_indices);
             let (proj_targets, proj_self) =
                 self.collect_project_targets(proj_idx, proj, remainder, importer, lookup);
             if !proj_targets.is_empty() || proj_self {
@@ -445,11 +468,18 @@ impl WorkspaceIndex {
 
     fn file_belongs_to_project(&self, path: &str, project_idx: usize) -> bool {
         let prefer_test = self.test_files.is_test_file(path);
-        owning_project_index(path, &self.projects, prefer_test) == Some(project_idx)
+        project_owns_file(path, &self.projects, project_idx, prefer_test)
     }
 
-    fn lookup_for_project(&self, importer_is_test: bool, proj: &CsprojProject) -> &FileLookup {
-        if importer_is_test && proj.is_test_project {
+    fn lookup_for_project(
+        &self,
+        importer_is_test: bool,
+        proj_idx: usize,
+        owner_indices: &[usize],
+    ) -> &FileLookup {
+        if importer_is_test
+            && (self.projects[proj_idx].is_test_project || owner_indices.contains(&proj_idx))
+        {
             &self.all_non_gen_files
         } else {
             &self.prod_files
@@ -779,19 +809,6 @@ fn bfs_reachable(start: usize, adjacency: &[Vec<usize>]) -> Vec<usize> {
     order
 }
 
-fn match_declared_package_prefix<'a>(
-    specifier: &str,
-    project: &'a CsprojProject,
-) -> Option<&'a str> {
-    longest_matching_package(
-        specifier,
-        project
-            .package_references
-            .iter()
-            .map(|pkg| pkg.name.as_str()),
-    )
-}
-
 fn match_declared_companion_package<'a>(
     specifier: &str,
     project: &'a CsprojProject,
@@ -810,31 +827,7 @@ fn match_declared_companion_package<'a>(
 }
 
 fn is_non_core_system_specifier(specifier: &str) -> bool {
-    strip_dot_prefix_ignore_ascii_case(specifier, "System")
-        .is_some_and(|remainder| !remainder.is_empty())
-        && !CORE_BCL_DIRECT_PARENT_EXACT
-            .iter()
-            .any(|bcl| specifier.eq_ignore_ascii_case(bcl))
-}
-
-fn match_declared_direct_sub_package<'a>(
-    specifier: &str,
-    project: &'a CsprojProject,
-) -> Option<&'a str> {
-    if is_bare_two_segment_vendor(specifier) {
-        return None;
-    }
-    project
-        .package_references
-        .iter()
-        .filter(|pkg| is_direct_child_package(&pkg.name, specifier))
-        .min_by(|left, right| {
-            is_optional_package_ref(left)
-                .cmp(&is_optional_package_ref(right))
-                .then_with(|| left.name.len().cmp(&right.name.len()))
-                .then_with(|| left.name.cmp(&right.name))
-        })
-        .map(|pkg| pkg.name.as_str())
+    matches_any_prefix(specifier, &NON_BCL_SYSTEM_DIRECT_PARENTS)
 }
 
 fn is_bare_two_segment_vendor(specifier: &str) -> bool {
@@ -876,19 +869,6 @@ fn project_is_worker_sdk(project: &CsprojProject) -> bool {
         .sdks
         .iter()
         .any(|sdk| sdk.eq_ignore_ascii_case("Microsoft.NET.Sdk.Worker"))
-}
-
-fn is_builtin_namespace(specifier: &str, owner: Option<&CsprojProject>) -> bool {
-    if matches_any_prefix(specifier, &BUILTIN_ROOTS) {
-        return true;
-    }
-    let Some(project) = owner else {
-        return false;
-    };
-    if project_has_web_framework(project) && matches_any_prefix(specifier, &WEB_SDK_BUILTIN_ROOTS) {
-        return true;
-    }
-    project_is_worker_sdk(project) && matches_any_prefix(specifier, &WORKER_SDK_BUILTIN_ROOTS)
 }
 
 fn matches_any_prefix(specifier: &str, prefixes: &[&str]) -> bool {

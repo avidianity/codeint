@@ -434,6 +434,28 @@ fn code_model_merge_combines_file_dependency_owners() {
 }
 
 #[test]
+fn code_model_package_of_file_prefers_file_dependency_owners_and_falls_back_to_workspace() {
+    let shared = RepoPath::new("src/Shared").expect("valid path");
+    let sub = RepoPath::new("src/Shared/Sub").expect("valid path");
+    let sub_prod = RepoPath::new("src/Shared/Sub/SubProd.cs").expect("valid path");
+    let sub_owned = RepoPath::new("src/Shared/Sub/SubOwned.cs").expect("valid path");
+    let root_owned = RepoPath::new("src/Shared/Sub/RootOwned.cs").expect("valid path");
+
+    let model = CodeModel {
+        workspace: Workspace::new([shared.clone(), sub.clone()]),
+        file_dependency_owners: std::collections::BTreeMap::from([
+            (sub_prod.clone(), "src/Shared".to_owned()),
+            (root_owned.clone(), String::new()),
+        ]),
+        ..CodeModel::default()
+    };
+
+    assert_eq!(model.package_of_file(&sub_prod), Package::Member(&shared));
+    assert_eq!(model.package_of_file(&sub_owned), Package::Member(&sub));
+    assert_eq!(model.package_of_file(&root_owned), Package::Root);
+}
+
+#[test]
 fn function_coverage_distinguishes_absent_from_zero_executed_lines() {
     let absent = super::language::Function {
         line: 1,

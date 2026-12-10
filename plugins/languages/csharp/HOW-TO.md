@@ -66,9 +66,10 @@ let rules: Vec<&str> = flagged_line_rules().collect();
   `CSharpProjectOwnership::owning_package_root` returns the compiling `.csproj` package root for a `.cs` file given its settled `Test` preference so Dependency hygiene credits excluded nested files to their enclosing compiling project.
   Malformed manifests are recorded in `invalid_manifests`.
 - `src/resolution.rs` resolves `using` directives in strict priority order:
-  1. Local `<RootNamespace>` plus folder path across the owning project and transitive `<ProjectReference>` links, filtering targets to files owned by the matched project.
+  1. Local `<RootNamespace>` plus folder path across the owning project (or all tied sibling owning projects) and transitive `<ProjectReference>` links, filtering targets to files owned by the matched project.
+     Test files inside a non-test `.csproj` also search non-generated test files in their own owning project.
      A matching folder returns all eligible `.cs` files; an unmatched local-root prefix returns `Unresolved`.
-  2. Declared NuGet `<PackageReference>` packages by longest prefix, plus companion `Microsoft.AspNetCore.TestHost` to declared `Microsoft.AspNetCore.Mvc.Testing`, and direct one-segment child `<PackageReference>` packages for non-core `System.*` namespaces.
+  2. Declared NuGet `<PackageReference>` packages by longest prefix, plus companion `Microsoft.AspNetCore.TestHost` to declared `Microsoft.AspNetCore.Mvc.Testing`, and direct one-segment child `<PackageReference>` packages for allow-listed non-BCL `System.*` namespace families.
   3. Built-in .NET, Web SDK (`Microsoft.AspNetCore.App`, including `Microsoft.Net.Http.Headers`), and Worker SDK namespaces.
   4. Direct one-segment child `<PackageReference>` packages, preferring non-optional packages over optional ones.
      Bare vendor roots such as `Microsoft` and deeper transitive sub-packages never match this fallback.

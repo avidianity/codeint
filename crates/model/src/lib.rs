@@ -307,6 +307,13 @@ fn merge_language_facts(
 }
 
 impl CodeModel {
+    pub fn package_of_file(&self, path: &RepoPath) -> Package<'_> {
+        if let Some(owner) = self.file_dependency_owners.get(path) {
+            return self.workspace.package_for_root(owner);
+        }
+        self.workspace.package_of(path)
+    }
+
     pub fn merge(models: impl IntoIterator<Item = CodeModel>) -> CodeModel {
         let mut merged = CodeModel::default();
         let mut languages: BTreeMap<String, LanguageFacts> = BTreeMap::new();

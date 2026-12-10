@@ -5,7 +5,7 @@ use codeint_model::{
     CodeModel, FileScopeArtifact, Package, RepoPath, Workspace, validate_scope_analysis,
 };
 use codeint_plugin_host::NamedLanguagePlugin;
-use codeint_report::{FileDiagnosticEntry, ScopeSummaryEntry};
+use codeint_report::{FileDiagnosticEntry, MeasuredLanguage, ScopeSummaryEntry};
 
 use super::errors::CheckError;
 use super::package_filter::SelectedPackage;
@@ -205,13 +205,21 @@ fn merge_extra_hazards(
 pub(crate) fn filter_extras_to_package(
     diagnostics: &mut Vec<FileDiagnosticEntry>,
     summaries: &mut Vec<ScopeSummaryEntry>,
+    languages: &[MeasuredLanguage],
     workspace: &Workspace,
     selected: &SelectedPackage,
 ) {
     diagnostics.retain(|entry| {
-        RepoPath::new(&entry.path)
-            .ok()
-            .is_some_and(|path| selected.matches(workspace.package_of(&path)))
+        RepoPath::new(&entry.path).ok().is_some_and(|path| {
+            let package = languages
+                .iter()
+                .find_map(|language| language.model.file_dependency_owners.get(&path))
+                .map_or_else(
+                    || workspace.package_of(&path),
+                    |owner| workspace.package_for_root(owner),
+                );
+            selected.matches(package)
+        })
     });
     summaries.retain(|summary| match (selected, summary.package.as_deref()) {
         (SelectedPackage::Root, None) => true,

@@ -286,6 +286,8 @@ let package = model.workspace.package_of(&RepoPath::new("packages/app/src/main.t
 - `Workspace::packages` yields `Package::Root` first, then each member package by root folder.
   `Package::Root` holds every file outside all member packages, and displays as `.`.
 - `Workspace::package_of` gives the deepest member package whose root folder holds the file, or `Package::Root`.
+- `Workspace::package_for_root` maps an explicit package root string (`""` for `Package::Root`, otherwise a member root or its deepest ancestor member) to a `Package`.
+- `CodeModel::package_of_file` resolves a file's package through `CodeModel::file_dependency_owners` when present, falling back to `Workspace::package_of`.
 - A `Workspace` without members is one package; `has_members` tells the report whether to list packages.
 
 ## Settle the Source set of a lowered file

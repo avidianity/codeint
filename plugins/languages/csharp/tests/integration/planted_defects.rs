@@ -1395,3 +1395,150 @@ fn test_attributes_on_declarations_with_pattern_keyword_type_names_classify_as_t
         ],
     );
 }
+
+#[test]
+fn nested_list_and_positional_type_patterns_stay_production_while_pattern_kw_arrays_and_indexers_classify_as_test()
+ {
+    assert_production_and_test(
+        &[
+            (
+                "src/App/ListNestedParen.cs",
+                "namespace App;\npublic class M { const int Test = 1; bool Check(int[][] xs) => xs is [([Test] and Array)]; }\n",
+            ),
+            (
+                "src/App/ListSecondElementParen.cs",
+                "namespace App;\npublic class M { const int Test = 1; bool Check(int[][] xs) => xs is [_, ([Test] and Array)]; }\n",
+            ),
+            (
+                "src/App/ListSliceParen.cs",
+                "namespace App;\npublic class M { const int Test = 1; bool Check(int[][] xs) => xs is [.. ([Test] and Array)]; }\n",
+            ),
+            (
+                "src/App/SwitchListNestedParen.cs",
+                "namespace App;\npublic class M { const int Test = 1; int Pick(int[][] xs) => xs switch { [([Test] and Array)] => 1, _ => 0 }; }\n",
+            ),
+            (
+                "src/App/GenericBoxPattern.cs",
+                "namespace App;\npublic record Box<T>(T Value);\npublic class M { const int Test = 1; bool Check(object o) => o is Box<int[]>([Test] and Array); }\n",
+            ),
+            (
+                "src/App/GenericPairPattern.cs",
+                "namespace App;\npublic record Pair<T1, T2>(T1 First, T2 Second);\npublic class M { const int Test = 1; bool Check(object o) => o is Pair<int[], int>([Test] and Array, 0); }\n",
+            ),
+            (
+                "src/App/QualifiedBoxPattern.cs",
+                "namespace App;\npublic class M { const int Test = 1; bool Check(object o) => o is Ns.Box([Test] and Array); }\n",
+            ),
+            (
+                "src/App/GlobalQualifiedGenericBoxPattern.cs",
+                "namespace App;\npublic class M { const int Test = 1; bool Check(object o) => o is global::Ns.Box<int[]>([Test] and Array); }\n",
+            ),
+            (
+                "src/App/NegatedBoxPattern.cs",
+                "namespace App;\npublic record Box(int[] Items);\npublic class M { const int Test = 1; bool Check(object o) => o is not Box([Test] and Array); }\n",
+            ),
+            (
+                "src/App/PropertySubpatternBox.cs",
+                "namespace App;\npublic record Box(int[] Items);\npublic class M { const int Test = 1; bool Check(object o) => o is { Inner: Box([Test] and Array) }; }\n",
+            ),
+            (
+                "src/App/TupleNestedBoxPattern.cs",
+                "namespace App;\npublic record Box(int[] Items);\npublic class M { const int Test = 1; bool Check((int, Box) pair) => pair is (1, Box([Test] and Array)); }\n",
+            ),
+            (
+                "src/App/SwitchGenericBoxPattern.cs",
+                "namespace App;\npublic record Box<T>(T Value);\npublic class M { const int Test = 1; int Pick(object o) => o switch { Box<int[]>([Test] and Array) => 1, _ => 0 }; }\n",
+            ),
+            (
+                "src/App/CaseGenericBoxPattern.cs",
+                "namespace App;\npublic record Box<T>(T Value);\npublic class M { const int Test = 1; int Pick(object o) { switch (o) { case Box<int[]>([Test] and Array): return 1; default: return 0; } } }\n",
+            ),
+            (
+                "src/App/SwitchSecondArmGenericBoxPattern.cs",
+                "namespace App;\npublic record Box<T>(T Value);\npublic class M { const int Test = 1; int Pick(object o) => o switch { null => 0, Box<int[]>([Test] and Array) => 1, _ => 2 }; }\n",
+            ),
+            (
+                "src/App/AndBoxPattern.cs",
+                "namespace App;\npublic record Box(int[] Items);\npublic class M { const int Test = 1; bool Check(object o) => o is IMarker and Box([Test] and Array); }\n",
+            ),
+            (
+                "src/App/OrBoxPattern.cs",
+                "namespace App;\npublic record Box(int[] Items);\npublic class M { const int Test = 1; bool Check(object o) => o is null or Box([Test] and Array); }\n",
+            ),
+            (
+                "src/App/NestedPositionalBoxPattern.cs",
+                "namespace App;\npublic record Outer(int Tag, Box<int[]> Inner);\npublic record Box<T>(T Value);\npublic class M { const int Test = 1; bool Check(object o) => o is Outer(1, Box<int[]>([Test] and Array)); }\n",
+            ),
+            (
+                "src/App/ListElementBoxPattern.cs",
+                "namespace App;\npublic record Box(int[] Items);\npublic class M { const int Test = 1; bool Check(Box[] xs) => xs is [Box([Test] and Array)]; }\n",
+            ),
+        ],
+        &[
+            (
+                "src/App/ParamWhenArray.cs",
+                "namespace App;\nclass Suite { public void Run([Test] when[] items) {} }\n",
+            ),
+            (
+                "src/App/ParamWhenMatrix.cs",
+                "namespace App;\nclass Suite { public void Run([Test] when[,] matrix) {} }\n",
+            ),
+            (
+                "src/App/ParamWhenNullableArray.cs",
+                "namespace App;\nclass Suite { public void Run([Test] when[]? items) {} }\n",
+            ),
+            (
+                "src/App/ParamWhenJaggedArray.cs",
+                "namespace App;\nclass Suite { public void Run([Test] when[][] items) {} }\n",
+            ),
+            (
+                "src/App/LambdaWhenArray.cs",
+                "namespace App;\nclass Suite { Action<when[]> fn = ([Test] when[] items) => {}; }\n",
+            ),
+            (
+                "src/App/PrimaryCtorWhenArray.cs",
+                "namespace App;\nclass Suite([Test] when[] items) {}\n",
+            ),
+            (
+                "src/App/IndexerWhenReturn.cs",
+                "namespace App;\nclass Suite { [Test] when this[int i] => new(); }\n",
+            ),
+            (
+                "src/App/IndexerWhenArrayReturn.cs",
+                "namespace App;\nclass Suite { [Test] when[] this[int i] => []; }\n",
+            ),
+            (
+                "src/App/IndexerAndReturn.cs",
+                "namespace App;\nclass Suite { [Test] and this[int i] => new(); }\n",
+            ),
+            (
+                "src/App/ParamAndArray.cs",
+                "namespace App;\nclass Suite { public void Run([Test] and[] items) {} }\n",
+            ),
+            (
+                "src/App/ParamOrArray.cs",
+                "namespace App;\nclass Suite { public void Run([Test] or[] items) {} }\n",
+            ),
+            (
+                "src/App/ParamNotArray.cs",
+                "namespace App;\nclass Suite { public void Run([Test] not[] items) {} }\n",
+            ),
+            (
+                "src/App/ParamVarArray.cs",
+                "namespace App;\nclass Suite { public void Run([Test] var[] items) {} }\n",
+            ),
+            (
+                "src/App/ParamDiscardArray.cs",
+                "namespace App;\nclass Suite { public void Run([Test] _[] items) {} }\n",
+            ),
+            (
+                "src/App/MethodReturningNotWithTestParam.cs",
+                "namespace App;\nclass Suite { not Run([Test] int x) => new(); }\n",
+            ),
+            (
+                "src/App/CollectionLambdaWithTestParam.cs",
+                "namespace App;\nclass Suite { Func<int, int>[] fns = [([Test] int x) => x]; }\n",
+            ),
+        ],
+    );
+}

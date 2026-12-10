@@ -1773,3 +1773,163 @@ fn non_bcl_system_sub_packages_and_nested_excluded_fallback_resolve_cleanly() {
         ]
     );
 }
+
+#[test]
+fn bcl_system_namespaces_stay_builtin_even_with_unused_child_packages_while_non_bcl_allow_list_matches()
+ {
+    let paths = repo_paths(&["src/App/App.csproj", "src/App/Program.cs"]);
+    let manifests = vec![manifest(
+        "src/App/App.csproj",
+        concat!(
+            "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+            "  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>\n",
+            "  <ItemGroup>\n",
+            "    <PackageReference Include=\"System.Text.Json.JsonDiffPatch\" Version=\"2.0.0\" />\n",
+            "    <PackageReference Include=\"System.IO.Pipes.AccessControl\" Version=\"5.0.0\" />\n",
+            "    <PackageReference Include=\"System.Net.WebSockets.Client\" Version=\"4.3.2\" />\n",
+            "    <PackageReference Include=\"System.Xml.XPath.XDocument\" Version=\"4.3.0\" />\n",
+            "    <PackageReference Include=\"System.Threading.Channels.Extensions\" Version=\"1.0.0\" />\n",
+            "    <PackageReference Include=\"System.Collections.Immutable.Extensions\" Version=\"1.0.0\" />\n",
+            "    <PackageReference Include=\"System.Security.Cryptography.X509Certificates.Extensions\" Version=\"1.0.0\" />\n",
+            "    <PackageReference Include=\"System.IO.Abstractions.TestingHelpers\" Version=\"21.0.0\" />\n",
+            "    <PackageReference Include=\"System.Reactive.Linq\" Version=\"6.0.0\" />\n",
+            "    <PackageReference Include=\"System.ServiceModel.Http\" Version=\"8.0.0\" />\n",
+            "    <PackageReference Include=\"System.IdentityModel.Tokens.Jwt\" Version=\"8.0.0\" />\n",
+            "  </ItemGroup>\n",
+            "</Project>\n",
+        ),
+    )];
+
+    let bcl_namespaces = [
+        "System.Text.Json",
+        "System.IO.Pipes",
+        "System.Net.WebSockets",
+        "System.Xml.XPath",
+        "System.Threading.Channels",
+        "System.Collections.Immutable",
+        "System.Security.Cryptography.X509Certificates",
+    ];
+    let allow_listed = [
+        (
+            "System.IO.Abstractions",
+            "System.IO.Abstractions.TestingHelpers",
+        ),
+        ("System.Reactive", "System.Reactive.Linq"),
+        ("System.ServiceModel", "System.ServiceModel.Http"),
+        (
+            "System.IdentityModel.Tokens",
+            "System.IdentityModel.Tokens.Jwt",
+        ),
+    ];
+    let pairs: Vec<(&str, &str)> = bcl_namespaces
+        .iter()
+        .copied()
+        .chain(allow_listed.iter().map(|&(ns, _)| ns))
+        .map(|ns| ("src/App/Program.cs", ns))
+        .collect();
+    let expected: Vec<Resolution> = bcl_namespaces
+        .iter()
+        .map(|_| Resolution::Builtin)
+        .chain(
+            allow_listed
+                .iter()
+                .map(|&(_, pkg)| Resolution::External(pkg.to_owned())),
+        )
+        .collect();
+
+    assert_eq!(resolve_pairs(&paths, manifests, &pairs), expected);
+}
+
+#[test]
+fn sibling_prod_csproj_shared_files_and_test_files_in_non_test_csproj_resolve_local_namespaces() {
+    let sibling_paths = repo_paths(&[
+        "src/Lib/LibA.csproj",
+        "src/Lib/LibB.csproj",
+        "src/Lib/OnlyA.cs",
+        "src/Lib/OnlyB.cs",
+        "src/Lib/Common/Util.cs",
+        "src/Consumer/Consumer.csproj",
+        "src/Consumer/Program.cs",
+    ]);
+    let sibling_manifests = vec![
+        manifest(
+            "src/Lib/LibA.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup><OutputType>Library</OutputType><RootNamespace>Lib</RootNamespace></PropertyGroup>\n",
+                "  <ItemGroup><Compile Remove=\"OnlyB.cs\" /></ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        manifest(
+            "src/Lib/LibB.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup><OutputType>Library</OutputType><RootNamespace>Lib</RootNamespace></PropertyGroup>\n",
+                "  <ItemGroup><Compile Remove=\"OnlyA.cs\" /></ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        manifest(
+            "src/Consumer/Consumer.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>\n",
+                "  <ItemGroup><ProjectReference Include=\"../Lib/LibA.csproj\" /></ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+    ];
+
+    let sibling_resolved = resolve_pairs(
+        &sibling_paths,
+        sibling_manifests,
+        &[
+            ("src/Consumer/Program.cs", "Lib.Common"),
+            ("src/Consumer/Program.cs", "Lib"),
+            ("src/Lib/OnlyA.cs", "Lib.Common"),
+            ("src/Lib/OnlyB.cs", "Lib.Common"),
+        ],
+    );
+    assert_eq!(
+        sibling_resolved,
+        vec![
+            Resolution::Resolved(vec!["src/Lib/Common/Util.cs".to_owned()]),
+            Resolution::Resolved(vec!["src/Lib/OnlyA.cs".to_owned()]),
+            Resolution::Resolved(vec!["src/Lib/Common/Util.cs".to_owned()]),
+            Resolution::Resolved(vec!["src/Lib/Common/Util.cs".to_owned()]),
+        ]
+    );
+
+    let non_test_paths = repo_paths(&[
+        "src/App/App.csproj",
+        "src/App/Program.cs",
+        "src/App/TestSupport/HelperB.cs",
+        "src/App/TestCases/Runner.cs",
+    ]);
+    let non_test_manifests = vec![manifest(
+        "src/App/App.csproj",
+        "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><RootNamespace>App</RootNamespace></PropertyGroup></Project>",
+    )];
+    let non_test_resolved = resolve_pairs_with_test_files(
+        &non_test_paths,
+        &non_test_manifests,
+        &[
+            ("src/App/TestCases/Runner.cs", "App.TestSupport"),
+            ("src/App/Program.cs", "App.TestSupport"),
+        ],
+        &[
+            "src/App/TestSupport/HelperB.cs",
+            "src/App/TestCases/Runner.cs",
+        ],
+    );
+    assert_eq!(
+        non_test_resolved[0],
+        Resolution::Resolved(vec!["src/App/TestSupport/HelperB.cs".to_owned()])
+    );
+    assert!(
+        matches!(non_test_resolved[1], Resolution::Unresolved(_)),
+        "production importer must not resolve TestSupport: {:?}",
+        non_test_resolved[1]
+    );
+}

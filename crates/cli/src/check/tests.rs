@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::process::Command;
 use std::sync::Barrier;
@@ -11,8 +12,8 @@ use codeint_model::language::{
     SourceSet, WorkspaceError,
 };
 use codeint_model::{
-    LanguageFacts, LanguagePlugin, Package, ReferenceRanges, RepoPath, empty_manifest_analysis,
-    empty_scope_analysis,
+    CodeModel, LanguageFacts, LanguagePlugin, Package, ReferenceRanges, RepoPath, SourceFile,
+    Workspace, empty_manifest_analysis, empty_scope_analysis,
 };
 use serde_json::Value;
 use tempfile::TempDir;
@@ -1455,13 +1456,17 @@ fn no_imports_language_plugin_never_has_import_manifest_or_entry_point_functions
     assert!(no_imports_lang.model.manifest_used_dependencies.is_empty());
     assert_eq!(
         no_imports_lang.model.languages,
-        vec![LanguageFacts {
-            language: "no-imports".to_owned(),
-            has_coverage: false,
-            has_hazard_rules: false,
-            has_imports: false,
-        }]
+        vec![plain_language_facts("no-imports", false)]
     );
+}
+
+fn plain_language_facts(language: &str, has_imports: bool) -> LanguageFacts {
+    LanguageFacts {
+        language: language.to_owned(),
+        has_coverage: false,
+        has_hazard_rules: false,
+        has_imports,
+    }
 }
 
 #[test]
@@ -1615,6 +1620,46 @@ fn lowering_clears_language_plugin_coverage_and_unmeasured_plugins_emit_no_langu
     );
     assert!(filtered.files.is_empty());
     assert!(filtered.languages.is_empty());
+
+    let shared_root = RepoPath::new("src/Shared").expect("path");
+    let sub_root = RepoPath::new("src/Shared/Sub").expect("path");
+    let sub_prod = RepoPath::new("src/Shared/Sub/SubProd.cs").expect("path");
+    let sub_owned = RepoPath::new("src/Shared/Sub/SubOwned.cs").expect("path");
+    let mut owned_model = CodeModel {
+        files: vec![
+            SourceFile {
+                path: sub_owned.clone(),
+                model: lines_of("x\n").expect("file model"),
+            },
+            SourceFile {
+                path: sub_prod.clone(),
+                model: lines_of("y\n").expect("file model"),
+            },
+        ],
+        workspace: Workspace::new([shared_root.clone(), sub_root.clone()]),
+        file_dependency_owners: BTreeMap::from([
+            (sub_prod.clone(), "src/Shared".to_owned()),
+            (sub_owned.clone(), "src/Shared/Sub".to_owned()),
+        ]),
+        languages: vec![plain_language_facts("csharp", true)],
+        ..CodeModel::default()
+    };
+    super::filter_model_to_package(
+        &mut owned_model,
+        &super::SelectedPackage::Member(shared_root),
+    );
+    assert_eq!(owned_model.files.len(), 1);
+    assert_eq!(owned_model.files[0].path, sub_prod);
+    assert_eq!(owned_model.languages.len(), 1);
+    assert_eq!(owned_model.languages[0].language, "csharp");
+    assert_eq!(owned_model.file_dependency_owners.len(), 1);
+    assert_eq!(
+        owned_model
+            .file_dependency_owners
+            .get(&sub_prod)
+            .map(String::as_str),
+        Some("src/Shared")
+    );
 }
 
 struct PickyManifests;

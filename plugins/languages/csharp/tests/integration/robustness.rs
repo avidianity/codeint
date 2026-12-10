@@ -335,6 +335,24 @@ fn repeated_nullable_array_suffixes_and_attribute_runs_lower_in_linear_time() {
             ),
             SourceSet::Production,
         ),
+        (
+            "src/RepeatNestedListPatternAttrs.cs",
+            format!(
+                "class C {{ bool F(object o) => o is ({}{}{}); }}\n",
+                "([".repeat(100),
+                "([Test] and Array), ".repeat(1_000),
+                "])".repeat(100)
+            ),
+            SourceSet::Production,
+        ),
+        (
+            "src/RepeatGenericPatternChain.cs",
+            format!(
+                "class C {{ bool F(object o) => {}false; }}\n",
+                "o is Box<int[]>([Test] and Array) || ".repeat(2_000)
+            ),
+            SourceSet::Production,
+        ),
     ];
 
     for (path, source, expected_set) in cases {
