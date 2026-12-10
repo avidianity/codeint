@@ -295,3 +295,36 @@ WHERE EXISTS (
     WHERE a.Id = 1
 );
 ";
+
+pub(crate) const MSSQL_MERGE_BARE_HINTS_SELF_SQL: &str = "\
+MERGE dbo.Orders (HOLDLOCK) AS t
+USING dbo.Orders (NOLOCK) AS s
+ON t.CustomerId = s.Id
+WHEN MATCHED THEN
+    UPDATE SET
+        GhostTarget = s.GhostSrc;
+";
+
+pub(crate) const MSSQL_CROSS_APPLY_VALUES_SQL: &str = "\
+SELECT o.Id, v.Val
+FROM dbo.Orders AS o
+CROSS APPLY (VALUES
+    (o.GhostCol),
+    (CASE WHEN o.Notes = 42 THEN N'a' ELSE N'b' END)
+) AS v(Val)
+WHERE o.Id = 1;
+";
+
+pub(crate) const MSSQL_MERGE_USING_VALUES_SUBQUERY_SQL: &str = "\
+MERGE dbo.Orders AS t
+USING (VALUES (1, (
+    SELECT *
+    FROM dbo.Orders
+    WHERE Status = 42
+       OR MissingCol = 1
+       OR Id = 1 OR Id = 2 OR Id = 3
+))) AS s(Id, Status)
+ON t.Id = s.Id
+WHEN MATCHED THEN
+    UPDATE SET t.Status = s.Status;
+";

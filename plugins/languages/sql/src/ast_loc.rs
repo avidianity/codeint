@@ -6,7 +6,8 @@ use sqlparser::ast::{
     SelectItemQualifiedWildcardKind, SetExpr, Statement, TableFactor, TableFunctionArgs,
     TableWithJoins,
 };
-use sqlparser::tokenizer::Location;
+use sqlparser::keywords::Keyword;
+use sqlparser::tokenizer::{Location, Token, TokenWithSpan};
 
 use crate::SqlDialect;
 
@@ -124,6 +125,7 @@ pub(crate) fn is_mssql_variable(ident: &Ident, dialect: SqlDialect) -> bool {
 
 const MSSQL_TABLE_HINTS: &[&str] = &[
     "fastfirstrow",
+    "force_ann_only",
     "forcescan",
     "forceseek",
     "holdlock",
@@ -150,6 +152,16 @@ const MSSQL_TABLE_HINTS: &[&str] = &[
     "updlock",
     "xlock",
 ];
+
+pub(crate) fn is_mssql_tvf_args(args: Option<&TableFunctionArgs>, dialect: SqlDialect) -> bool {
+    match args {
+        None => false,
+        Some(table_args) if dialect == SqlDialect::Mssql => {
+            !is_mssql_bare_table_hint_args(table_args)
+        }
+        Some(_) => true,
+    }
+}
 
 pub(crate) fn mssql_tvf_arg_exprs(args: &TableFunctionArgs) -> Vec<&Expr> {
     if is_mssql_bare_table_hint_args(args) {
@@ -401,13 +413,15 @@ pub(crate) fn table_with_joins_start_loc(twj: &TableWithJoins) -> Location {
 
 pub(crate) fn table_with_joins_start_loc_for_dialect(
     twj: &TableWithJoins,
+    tokens: &[TokenWithSpan],
     dialect: SqlDialect,
 ) -> Location {
-    table_factor_start_loc_for_dialect(&twj.relation, dialect)
+    table_factor_start_loc_for_dialect(&twj.relation, tokens, dialect)
 }
 
 pub(crate) fn table_factor_start_loc_for_dialect(
     mut factor: &TableFactor,
+    tokens: &[TokenWithSpan],
     dialect: SqlDialect,
 ) -> Location {
     if dialect != SqlDialect::Mssql {
@@ -423,6 +437,9 @@ pub(crate) fn table_factor_start_loc_for_dialect(
                 json_expr, alias, ..
             } => {
                 let loc = expr_start_loc(json_expr);
+                if let Some(openjson_loc) = enclosing_openjson_loc(tokens, loc) {
+                    return openjson_loc;
+                }
                 return if loc.line > 0 {
                     loc
                 } else {
@@ -434,6 +451,37 @@ pub(crate) fn table_factor_start_loc_for_dialect(
             _ => return table_factor_start_loc(factor),
         }
     }
+}
+
+fn enclosing_openjson_loc(tokens: &[TokenWithSpan], inner_loc: Location) -> Option<Location> {
+    if inner_loc.line == 0 {
+        return None;
+    }
+    let code: Vec<&TokenWithSpan> = tokens
+        .iter()
+        .filter(|t| {
+            !matches!(t.token, Token::Whitespace(_) | Token::EOF) && t.span.start < inner_loc
+        })
+        .collect();
+    let mut depth = 0usize;
+    for idx in (0..code.len()).rev() {
+        match &code[idx].token {
+            Token::RParen => depth += 1,
+            Token::LParen if depth > 0 => depth -= 1,
+            Token::LParen if idx > 0 && is_openjson_keyword(&code[idx - 1].token) => {
+                return Some(code[idx - 1].span.start);
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn is_openjson_keyword(token: &Token) -> bool {
+    matches!(
+        token,
+        Token::Word(w) if w.quote_style.is_none() && w.keyword == Keyword::OPENJSON
+    )
 }
 
 pub(crate) fn table_factor_start_loc(mut factor: &TableFactor) -> Location {

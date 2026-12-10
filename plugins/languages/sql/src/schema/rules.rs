@@ -3,17 +3,17 @@ use std::collections::BTreeSet;
 use codeint_model::HazardLine;
 use sqlparser::ast::{
     Assignment, AssignmentTarget, BinaryOperator, Delete, Expr, ExprWithAlias, FromTable,
-    GroupByExpr, Insert, Join, JoinConstraint, JoinOperator, Merge, MergeAction, MergeInsertExpr,
-    MergeInsertKind, MergeUpdateKind, ObjectName, OrderBy, OrderByExpr, OrderByKind, Query, Select,
-    SelectItem, SetExpr, Statement, TableFactor, TableFunctionArgs, TableObject, TableWithJoins,
-    Update, UpdateTableFromKind,
+    GroupByExpr, Insert, Join, JoinConstraint, JoinOperator, Merge, MergeAction, MergeClauseKind,
+    MergeInsertExpr, MergeInsertKind, MergeUpdateKind, ObjectName, OrderBy, OrderByExpr,
+    OrderByKind, Query, Select, SelectItem, SetExpr, Statement, TableFactor, TableFunctionArgs,
+    TableObject, TableWithJoins, Update, UpdateTableFromKind, Values,
 };
 use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::TokenWithSpan;
 
 use crate::ast_loc::{
-    MssqlCompoundPart, collect_mssql_compound_parts, is_mssql_variable, mssql_alter_view_query,
-    mssql_tvf_arg_exprs, peel_nested,
+    MssqlCompoundPart, collect_mssql_compound_parts, is_mssql_tvf_args, is_mssql_variable,
+    mssql_alter_view_query, mssql_tvf_arg_exprs, peel_nested,
 };
 use crate::flagged::{projection_contains_aggregate, select_has_group_by};
 use crate::mssql_target::{
@@ -368,25 +368,30 @@ impl SchemaCheckExtractor<'_> {
 
     fn visit_merge_with_ctes(&mut self, merge: &Merge, cte_names: &BTreeSet<String>) {
         let empty = BTreeSet::new();
-        let mut bindings = Vec::new();
-        collect_table_factor_bindings(&merge.table, cte_names, self.dialect, &mut bindings);
-        collect_table_factor_bindings(&merge.source, cte_names, self.dialect, &mut bindings);
-        let scope_id = self.alloc_scope(None, bindings);
+        let mut target_bindings = Vec::new();
+        collect_table_factor_bindings(&merge.table, cte_names, self.dialect, &mut target_bindings);
+        let mut source_bindings = Vec::new();
+        collect_table_factor_bindings(&merge.source, cte_names, self.dialect, &mut source_bindings);
+        let mut combined_bindings = target_bindings.clone();
+        combined_bindings.extend(source_bindings.iter().cloned());
+        let scope_id = self.alloc_scope(None, combined_bindings);
         if self.dialect == SqlDialect::Mssql {
-            self.visit_mssql_table_factor(&merge.table, None, None, cte_names);
-            self.visit_mssql_table_factor(&merge.source, None, None, cte_names);
-        } else {
-            self.visit_table_factor_subqueries(&merge.table, scope_id, cte_names);
-            self.visit_table_factor_subqueries(&merge.source, scope_id, cte_names);
+            self.visit_mssql_merge_with_ctes(
+                merge,
+                cte_names,
+                scope_id,
+                target_bindings,
+                source_bindings,
+            );
+            return;
         }
+        self.visit_table_factor_subqueries(&merge.table, scope_id, cte_names);
+        self.visit_table_factor_subqueries(&merge.source, scope_id, cte_names);
         extract_filter_expr(
             self,
             &merge.on,
             ExprContext::new(scope_id, cte_names, &empty, ClauseKind::JoinOn, &[]),
         );
-        let target_table = (self.dialect == SqlDialect::Mssql)
-            .then(|| extract_single_factor_table(&merge.table, cte_names, self.dialect))
-            .flatten();
         for clause in &merge.clauses {
             if let Some(predicate) = &clause.predicate {
                 extract_filter_expr(
@@ -395,14 +400,55 @@ impl SchemaCheckExtractor<'_> {
                     ExprContext::new(scope_id, cte_names, &empty, ClauseKind::Filter, &[]),
                 );
             }
-            if self.dialect == SqlDialect::Mssql {
-                self.visit_mssql_merge_action(
-                    &clause.action,
-                    target_table.as_ref(),
-                    scope_id,
-                    cte_names,
+        }
+    }
+
+    fn visit_mssql_merge_with_ctes(
+        &mut self,
+        merge: &Merge,
+        cte_names: &BTreeSet<String>,
+        combined_scope_id: u32,
+        target_bindings: Vec<TableBindingDef>,
+        source_bindings: Vec<TableBindingDef>,
+    ) {
+        let empty = BTreeSet::new();
+        let target_scope_id = self.alloc_scope(None, target_bindings);
+        let source_scope_id = self.alloc_scope(None, source_bindings);
+        self.visit_mssql_table_factor(&merge.table, None, None, cte_names);
+        self.visit_mssql_table_factor(&merge.source, None, None, cte_names);
+        extract_filter_expr(
+            self,
+            &merge.on,
+            ExprContext::new(
+                combined_scope_id,
+                cte_names,
+                &empty,
+                ClauseKind::JoinOn,
+                &[],
+            ),
+        );
+        let target_table = extract_single_factor_table(&merge.table, cte_names, self.dialect);
+        for clause in &merge.clauses {
+            let clause_scope_id = match clause.clause_kind {
+                MergeClauseKind::Matched => combined_scope_id,
+                MergeClauseKind::NotMatchedBySource => target_scope_id,
+                MergeClauseKind::NotMatched | MergeClauseKind::NotMatchedByTarget => {
+                    source_scope_id
+                }
+            };
+            if let Some(predicate) = &clause.predicate {
+                extract_filter_expr(
+                    self,
+                    predicate,
+                    ExprContext::new(clause_scope_id, cte_names, &empty, ClauseKind::Filter, &[]),
                 );
             }
+            self.visit_mssql_merge_action(
+                &clause.action,
+                target_table.as_ref(),
+                clause_scope_id,
+                cte_names,
+            );
         }
     }
 
@@ -510,28 +556,52 @@ impl SchemaCheckExtractor<'_> {
                 SetExpr::Select(select) => {
                     self.visit_select(select, current_order_by, &cte_names, parent_scope);
                 }
-                SetExpr::Query(inner) => match parent_scope {
-                    Some(parent) => self.visit_query_in_parent(inner, parent, &cte_names),
-                    None => self.visit_query(inner, cte_names.clone()),
-                },
+                SetExpr::Query(inner) => self.visit_nested_query(inner, &cte_names, parent_scope),
                 SetExpr::SetOperation { left, right, .. } => {
                     stack.push((right, None));
                     stack.push((left, None));
                 }
-                SetExpr::Insert(stmt)
-                | SetExpr::Update(stmt)
-                | SetExpr::Delete(stmt)
-                | SetExpr::Merge(stmt)
-                    if self.dialect == SqlDialect::Mssql =>
-                {
-                    self.visit_mssql_dml_with_ctes(stmt, &cte_names);
+                SetExpr::Values(values) if self.dialect == SqlDialect::Mssql => {
+                    self.visit_mssql_values(values, parent_scope, &cte_names);
                 }
                 SetExpr::Insert(stmt)
                 | SetExpr::Update(stmt)
                 | SetExpr::Delete(stmt)
-                | SetExpr::Merge(stmt) => self.visit_statement(stmt),
+                | SetExpr::Merge(stmt) => self.visit_set_expr_dml(stmt, &cte_names),
                 _ => {}
             }
+        }
+    }
+
+    fn visit_nested_query(
+        &mut self,
+        inner: &Query,
+        cte_names: &BTreeSet<String>,
+        parent_scope: Option<u32>,
+    ) {
+        match parent_scope {
+            Some(parent) => self.visit_query_in_parent(inner, parent, cte_names),
+            None => self.visit_query(inner, cte_names.clone()),
+        }
+    }
+
+    fn visit_mssql_values(
+        &mut self,
+        values: &Values,
+        parent_scope: Option<u32>,
+        cte_names: &BTreeSet<String>,
+    ) {
+        let scope_id = parent_scope.unwrap_or_else(|| self.alloc_scope(None, Vec::new()));
+        for expr in values.rows.iter().flat_map(|row| row.iter()) {
+            self.extract_general_expr(expr, scope_id, cte_names);
+        }
+    }
+
+    fn visit_set_expr_dml(&mut self, stmt: &Statement, cte_names: &BTreeSet<String>) {
+        if self.dialect == SqlDialect::Mssql {
+            self.visit_mssql_dml_with_ctes(stmt, cte_names);
+        } else {
+            self.visit_statement(stmt);
         }
     }
 
@@ -757,23 +827,14 @@ impl SchemaCheckExtractor<'_> {
             table_with_joins, ..
         } = factor
         {
-            if let Some(lat) = lateral_scope {
-                let mut nested_left = Vec::new();
-                self.visit_mssql_twj_subqueries(
-                    table_with_joins,
-                    Some(lat),
-                    &mut nested_left,
-                    cte_names,
-                );
-                left_bindings.extend(nested_left);
-            } else {
-                self.visit_mssql_twj_subqueries(
-                    table_with_joins,
-                    parent_scope,
-                    left_bindings,
-                    cte_names,
-                );
-            }
+            let mut nested_left = Vec::new();
+            self.visit_mssql_twj_subqueries(
+                table_with_joins,
+                lateral_scope.or(parent_scope),
+                &mut nested_left,
+                cte_names,
+            );
+            left_bindings.extend(nested_left);
             return;
         }
         self.visit_mssql_table_factor(factor, parent_scope, lateral_scope, cte_names);
@@ -1217,7 +1278,7 @@ fn collect_table_factor_bindings(
             name, alias, args, ..
         } => {
             let alias_name = alias.as_ref().map(|a| normalize_ident(&a.name, dialect));
-            if args.is_some() {
+            if is_mssql_tvf_args(args.as_ref(), dialect) {
                 out.push(TableBindingDef {
                     schema: None,
                     table_name: None,
@@ -1309,12 +1370,12 @@ fn extract_single_factor_table(
     cte_names: &BTreeSet<String>,
     dialect: SqlDialect,
 ) -> Option<(Option<String>, String)> {
-    let TableFactor::Table {
-        name, args: None, ..
-    } = factor
-    else {
+    let TableFactor::Table { name, args, .. } = factor else {
         return None;
     };
+    if is_mssql_tvf_args(args.as_ref(), dialect) {
+        return None;
+    }
     let (table_schema, table_name) = split_object_name(name, dialect)?;
     if is_cte_table_ref(name, &table_schema, &table_name, cte_names, dialect) {
         return None;

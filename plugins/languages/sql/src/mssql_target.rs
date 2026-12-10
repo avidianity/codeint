@@ -1,5 +1,8 @@
 use sqlparser::ast::{ObjectName, TableFactor, TableWithJoins};
 
+use crate::SqlDialect;
+use crate::ast_loc::is_mssql_tvf_args;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum MssqlDmlTargetInFrom {
     AliasTable(Option<String>, String),
@@ -47,12 +50,15 @@ pub(crate) fn resolve_mssql_update_target_in_from(
     let TableFactor::Table {
         name,
         alias: None,
-        args: None,
+        args,
         ..
     } = &target.relation
     else {
         return MssqlDmlTargetInFrom::NotBound;
     };
+    if is_mssql_tvf_args(args.as_ref(), SqlDialect::Mssql) {
+        return MssqlDmlTargetInFrom::NotBound;
+    }
     resolve_mssql_dml_target_in_from(name, from_tables, is_cte)
 }
 
@@ -116,7 +122,7 @@ fn find_alias_in_factor(
             args,
             ..
         } if alias.name.value.eq_ignore_ascii_case(target_alias) => {
-            if args.is_some() {
+            if is_mssql_tvf_args(args.as_ref(), SqlDialect::Mssql) {
                 return Some(MssqlDmlTargetInFrom::AliasUnresolvable);
             }
             let Some(raw_from) = mssql_object_name_parts(name) else {
@@ -174,9 +180,9 @@ fn factor_has_same_table(
         TableFactor::NestedJoin {
             table_with_joins, ..
         } => twj_has_same_table(target_key, target_is_cte, table_with_joins, is_cte),
-        TableFactor::Table {
-            name, args: None, ..
-        } => {
+        TableFactor::Table { name, args, .. }
+            if !is_mssql_tvf_args(args.as_ref(), SqlDialect::Mssql) =>
+        {
             let Some(raw_from) = mssql_object_name_parts(name) else {
                 return false;
             };
@@ -189,38 +195,4 @@ fn factor_has_same_table(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::canonicalize_mssql_table_parts;
-
-    fn owned(parts: &[&str]) -> Vec<String> {
-        parts.iter().map(|s| (*s).to_owned()).collect()
-    }
-
-    #[test]
-    fn canonicalizes_one_through_four_part_mssql_table_names() {
-        assert_eq!(
-            canonicalize_mssql_table_parts(owned(&["orders"])),
-            owned(&["dbo", "orders"])
-        );
-        assert_eq!(
-            canonicalize_mssql_table_parts(owned(&["dbo", "orders"])),
-            owned(&["dbo", "orders"])
-        );
-        assert_eq!(
-            canonicalize_mssql_table_parts(owned(&["stagingdb", "dbo", "orders"])),
-            owned(&["stagingdb", "dbo", "orders"])
-        );
-        assert_eq!(
-            canonicalize_mssql_table_parts(owned(&["stagingdb", "", "orders"])),
-            owned(&["stagingdb", "dbo", "orders"])
-        );
-        assert_eq!(
-            canonicalize_mssql_table_parts(owned(&["srv", "stagingdb", "dbo", "orders"])),
-            owned(&["srv", "stagingdb", "dbo", "orders"])
-        );
-        assert_eq!(
-            canonicalize_mssql_table_parts(owned(&["srv", "stagingdb", "", "orders"])),
-            owned(&["srv", "stagingdb", "dbo", "orders"])
-        );
-    }
-}
+mod tests;

@@ -2948,6 +2948,38 @@ WHERE f.val = 1;
 ",
             &[],
         ),
+        (
+            SqlDialect::Mssql,
+            "mssql/cross_apply_values_or.sql",
+            "\
+SELECT o.Id, v.Val
+FROM dbo.Orders AS o
+CROSS APPLY (VALUES (
+    CASE WHEN o.Id = 1 OR o.Id = 2 OR o.Id = 3 THEN N'a' ELSE N'b' END
+)) AS v(Val)
+WHERE o.Id = 1;
+",
+            &[(4, "or-chain-collapses-to-in")],
+        ),
+        (
+            SqlDialect::Mssql,
+            "mssql/merge_using_values_or.sql",
+            super::MSSQL_MERGE_USING_VALUES_SUBQUERY_SQL,
+            &[(7, "or-chain-collapses-to-in")],
+        ),
+        (
+            SqlDialect::Postgresql,
+            "pg/lateral_values_or_invariance.sql",
+            "\
+SELECT o.id, v.val
+FROM orders AS o
+CROSS JOIN LATERAL (VALUES (
+    CASE WHEN o.id = 1 OR o.id = 2 OR o.id = 3 THEN 'a' ELSE 'b' END
+)) AS v(val)
+WHERE o.id = 1;
+",
+            &[],
+        ),
     ];
 
     for &(dialect, path, sql, expected) in cases {

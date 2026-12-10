@@ -2210,3 +2210,103 @@ WHERE c2.id = 1;
         .collect();
     assert_eq!(duck_hits, [(3, "tables-without-join-condition".to_owned())]);
 }
+
+#[test]
+fn mssql_bare_hints_values_correlation_and_openjson_convert_anchors() {
+    assert_mssql_exact_hazards(
+        super::MSSQL_MERGE_BARE_HINTS_SELF_SQL,
+        &[(2, "table-read-twice")],
+    );
+
+    let update_hint_self = "\
+UPDATE dbo.Orders (ROWLOCK)
+SET Status = N'x'
+FROM dbo.Orders (NOLOCK)
+WHERE dbo.Orders.Id = 1;
+";
+    assert_mssql_exact_hazards(update_hint_self, &[]);
+
+    assert_mssql_exact_hazards(
+        super::MSSQL_CROSS_APPLY_VALUES_SQL,
+        &[(4, "subquery-refers-to-outer-table")],
+    );
+
+    let exists_cross_apply_values = "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM dbo.Audit AS a
+    CROSS APPLY (VALUES (o.Id)) AS v(Val)
+    WHERE a.OrderId = v.Val
+);
+";
+    assert_mssql_exact_hazards(
+        exists_cross_apply_values,
+        &[(6, "subquery-refers-to-outer-table")],
+    );
+
+    assert_mssql_exact_hazards(
+        super::MSSQL_MERGE_USING_VALUES_SUBQUERY_SQL,
+        &[(3, "select-star"), (4, "table-read-twice")],
+    );
+
+    let comma_openjson_convert = "\
+WITH Cte AS (
+    SELECT a.Id
+    FROM dbo.Audit AS a
+    WHERE a.Id = 1
+)
+SELECT j.[value], o.Id
+FROM
+    OPENJSON(CONVERT(NVARCHAR(MAX), N'[1,2]')) AS j,
+    dbo.Orders AS o
+WHERE o.Id = 1;
+";
+    assert_mssql_exact_hazards(
+        comma_openjson_convert,
+        &[(7, "tables-without-join-condition")],
+    );
+
+    let comma_openjson_coalesce = "\
+WITH Cte AS (
+    SELECT a.Id
+    FROM dbo.Audit AS a
+    WHERE a.Id = 1
+)
+SELECT j.[value], o.Id
+FROM
+    OPENJSON(COALESCE(N'[1]', N'[2]')) AS j,
+    dbo.Orders AS o
+WHERE o.Id = 1;
+";
+    assert_mssql_exact_hazards(
+        comma_openjson_coalesce,
+        &[(7, "tables-without-join-condition")],
+    );
+
+    let comma_openjson_after_cte_openjson = "\
+WITH Cte AS (
+    SELECT j0.[value]
+    FROM OPENJSON(N'[0]') AS j0
+    WHERE j0.[value] = N'0'
+)
+SELECT j.[value], o.Id
+FROM
+    OPENJSON(TRY_CONVERT(NVARCHAR(MAX), COALESCE(N'[1]', N'[2]'))) AS j,
+    dbo.Orders AS o
+WHERE o.Id = 1;
+";
+    assert_mssql_exact_hazards(
+        comma_openjson_after_cte_openjson,
+        &[(7, "tables-without-join-condition")],
+    );
+
+    let pg_lateral_values = "\
+SELECT o.id, v.val
+FROM orders AS o
+CROSS JOIN LATERAL (VALUES (o.id)) AS v(val)
+WHERE o.id = 1;
+";
+    assert!(hazards_for(SqlDialect::Postgresql, pg_lateral_values).is_empty());
+}

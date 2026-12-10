@@ -232,6 +232,17 @@ fn set_expr_refers_to_outer(
                 stack.push(right);
                 stack.push(left);
             }
+            SetExpr::Values(values) if dialect == SqlDialect::Mssql => {
+                let empty = BTreeSet::new();
+                if values
+                    .rows
+                    .iter()
+                    .flat_map(|row| row.iter())
+                    .any(|expr| expr_refers_to_outer(expr, &empty, outer_scopes, dialect))
+                {
+                    return true;
+                }
+            }
             _ => {}
         }
     }

@@ -1731,3 +1731,250 @@ WHERE f.val = 1;
 ";
     assert_hits_dialect(SqlDialect::Postgresql, pg_ddl, pg_tvf, &[]);
 }
+
+#[test]
+fn mssql_bare_hints_nested_joins_merge_clause_and_values_scoping() {
+    let check = |sql: &str, expected: &[(u32, &str)]| {
+        assert_hits_dialect(
+            SqlDialect::Mssql,
+            super::mssql_orders_schema(),
+            sql,
+            expected,
+        );
+    };
+
+    check(
+        "\
+SELECT p.CustomerId, p.[Open]
+FROM dbo.Orders (NOLOCK)
+PIVOT (COUNT(GhostCol)
+    FOR GhostStatus IN ([Open], [Closed])) AS p
+WHERE p.CustomerId = 1;
+",
+        &[(3, "unknown-column"), (4, "unknown-column")],
+    );
+    check(
+        "\
+SELECT u.Id, u.Val
+FROM dbo.Orders (NOLOCK)
+UNPIVOT (Val FOR ColName IN (
+    GhostA,
+    GhostB
+)) AS u
+WHERE u.Id = 1;
+",
+        &[(4, "unknown-column"), (5, "unknown-column")],
+    );
+    check(
+        "\
+SELECT o.Id, o.GhostCol
+FROM dbo.Orders (NOLOCK) AS o
+WHERE o.Status = 42
+   OR o.Notes = N'urgent';
+",
+        &[
+            (1, "unknown-column"),
+            (3, "text-compared-to-number"),
+            (4, "filter-on-unindexed-column"),
+        ],
+    );
+    check(
+        "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM dbo.Audit (NOLOCK) AS a
+    WHERE a.GhostCol = 1
+);
+",
+        &[(6, "unknown-column")],
+    );
+    check(
+        "\
+MERGE dbo.Orders (HOLDLOCK)
+USING dbo.Audit AS s
+ON dbo.Orders.Id = s.OrderId
+WHEN MATCHED AND dbo.Orders.GhostPred = 1 THEN
+    UPDATE SET GhostTarget = N'x';
+",
+        &[
+            (3, "filter-on-unindexed-column"),
+            (3, "join-on-unindexed-column"),
+            (4, "unknown-column"),
+            (5, "unknown-column"),
+        ],
+    );
+    check(
+        super::MSSQL_MERGE_BARE_HINTS_SELF_SQL,
+        &[
+            (3, "filter-on-unindexed-column"),
+            (3, "join-on-unindexed-column"),
+            (6, "unknown-column"),
+        ],
+    );
+    check(
+        "UPDATE dbo.Orders (ROWLOCK)\nSET GhostTarget = N'x'\nWHERE Id = 1;\n",
+        &[(2, "unknown-column")],
+    );
+    check(
+        "UPDATE o\nSET GhostTarget = N'x'\nFROM dbo.Orders (ROWLOCK) AS o\nWHERE o.Id = 1;\n",
+        &[(2, "unknown-column")],
+    );
+    check(
+        "DELETE FROM dbo.Orders (ROWLOCK)\nWHERE GhostCol = 1;\n",
+        &[(2, "unknown-column")],
+    );
+    check(
+        "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM dbo.Audit (FORCE_ANN_ONLY) AS a
+    WHERE a.Id = 1
+);
+",
+        &[],
+    );
+    check(
+        "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM dbo.Audit (FORCE_ANN_ONLY) AS a
+    WHERE a.GhostCol = 1
+);
+",
+        &[(6, "unknown-column")],
+    );
+    check(
+        "\
+SELECT src.Id, j.[value]
+FROM (SELECT Id FROM dbo.Audit WHERE Id = 1) AS src
+LEFT JOIN (dbo.Orders AS o
+    CROSS APPLY OPENJSON(CASE WHEN Notes = 42 THEN N'[]' ELSE Notes END) AS j)
+ON o.Id = src.Id
+WHERE o.Id = 1;
+",
+        &[(4, "text-compared-to-number")],
+    );
+    check(
+        "\
+SELECT o.Id, j.[value]
+FROM dbo.Orders AS o
+LEFT JOIN (dbo.Audit AS a
+    CROSS APPLY OPENJSON(Notes) AS j)
+ON a.OrderId = o.Id
+WHERE o.Id = 1;
+",
+        &[
+            (4, "unknown-column"),
+            (5, "filter-on-unindexed-column"),
+            (5, "join-on-unindexed-column"),
+        ],
+    );
+    check(
+        "\
+SELECT o.Id, j.[value]
+FROM dbo.Orders AS o
+CROSS APPLY (dbo.Audit AS a
+    CROSS APPLY OPENJSON(Notes) AS j)
+WHERE o.Id = 1;
+",
+        &[],
+    );
+    check(
+        "\
+MERGE dbo.Orders AS t
+USING (SELECT Id FROM dbo.Audit WHERE Id = 1) AS s
+ON t.Id = s.Id
+WHEN NOT MATCHED BY SOURCE
+    AND Notes = N'stale'
+    AND Status = 42
+    AND GhostPred = 1
+THEN UPDATE SET Status = CASE
+    WHEN Notes = 42 THEN N'x'
+    ELSE GhostRhs
+END;
+",
+        &[
+            (6, "text-compared-to-number"),
+            (7, "unknown-column"),
+            (9, "text-compared-to-number"),
+            (10, "unknown-column"),
+        ],
+    );
+    check(
+        "\
+MERGE dbo.Orders AS t
+USING (SELECT Id FROM dbo.Audit WHERE Id = 1) AS s
+ON t.Id = s.Id
+WHEN NOT MATCHED BY SOURCE
+    AND Notes = N'stale'
+THEN DELETE;
+",
+        &[(5, "filter-on-unindexed-column")],
+    );
+    check(
+        "\
+WITH TargetCte AS (
+    SELECT Id, CustomerId, Status FROM dbo.Orders WHERE Id = 1
+)
+MERGE TargetCte AS t
+USING dbo.Customers AS s
+ON t.CustomerId = s.Id
+WHEN NOT MATCHED BY TARGET
+    AND Region = 42
+    AND GhostPred = 1
+THEN INSERT (Id, CustomerId, Status)
+VALUES (Id, Id, CASE
+    WHEN Region = 42 THEN N'a'
+    ELSE GhostVal
+END);
+",
+        &[
+            (8, "filter-on-unindexed-column"),
+            (8, "text-compared-to-number"),
+            (9, "unknown-column"),
+            (12, "text-compared-to-number"),
+            (13, "unknown-column"),
+        ],
+    );
+    check(
+        "\
+MERGE dbo.Orders AS t
+USING dbo.Customers AS s
+ON t.Id = s.Id
+WHEN NOT MATCHED BY TARGET
+    AND GhostPred = 1
+THEN INSERT (Id, CustomerId, Status, Notes)
+VALUES (s.Id, s.Id, N'new', GhostVal);
+",
+        &[(5, "unknown-column"), (7, "unknown-column")],
+    );
+    check(
+        super::MSSQL_CROSS_APPLY_VALUES_SQL,
+        &[(4, "unknown-column"), (5, "text-compared-to-number")],
+    );
+    check(
+        super::MSSQL_MERGE_USING_VALUES_SUBQUERY_SQL,
+        &[(5, "text-compared-to-number"), (6, "unknown-column")],
+    );
+
+    let pg_ddl =
+        "CREATE TABLE orders (id INT PRIMARY KEY, status TEXT NOT NULL, notes TEXT NOT NULL);";
+    assert_hits_dialect(
+        SqlDialect::Postgresql,
+        pg_ddl,
+        "SELECT o.ghost FROM orders(nolock) AS o WHERE o.status = 42;",
+        &[],
+    );
+    assert_hits_dialect(
+        SqlDialect::Postgresql,
+        pg_ddl,
+        "SELECT o.id, v.val FROM orders AS o CROSS JOIN LATERAL (VALUES (o.ghost_col), (CASE WHEN o.notes = 42 THEN 'a' ELSE 'b' END)) AS v(val) WHERE o.id = 1;",
+        &[],
+    );
+}

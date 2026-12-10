@@ -280,6 +280,11 @@ impl StatementChecker<'_> {
                     stack.push(right);
                     stack.push(left);
                 }
+                SetExpr::Values(values) if self.dialect == SqlDialect::Mssql => {
+                    for expr in values.rows.iter().flat_map(|row| row.iter()) {
+                        self.visit_expr(expr);
+                    }
+                }
                 SetExpr::Insert(stmt)
                 | SetExpr::Update(stmt)
                 | SetExpr::Delete(stmt)
