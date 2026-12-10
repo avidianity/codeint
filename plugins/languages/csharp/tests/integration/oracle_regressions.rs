@@ -847,6 +847,32 @@ public class EscapedDiscard
     assert_eq!(decisions_for(&model, "Match"), 1);
 }
 
+fn assert_named_spans(model: &FileModel, expected: &[(&str, u32, u32, u32)]) {
+    for &(name, start, end, decisions) in expected {
+        let func = model
+            .functions
+            .iter()
+            .find(|f| f.name.as_deref() == Some(name))
+            .unwrap_or_else(|| panic!("missing function {name}"));
+        assert_eq!((func.line, func.end_line), (start, end), "span for {name}");
+        assert_eq!(func.decision_points, decisions, "decisions for {name}");
+    }
+}
+
+fn assert_method_metrics(model: &FileModel, expected: &[(&str, u32, u32, u32, u32, u32)]) {
+    for &(name, start, end, decisions, cognitive, lines) in expected {
+        let func = model
+            .functions
+            .iter()
+            .find(|f| f.name.as_deref() == Some(name))
+            .unwrap_or_else(|| panic!("missing method {name}"));
+        assert_eq!((func.line, func.end_line), (start, end), "span for {name}");
+        assert_eq!(func.decision_points, decisions, "decisions for {name}");
+        assert_eq!(func.cognitive_complexity, cognitive, "cognitive for {name}");
+        assert_eq!(func.source_lines, lines, "source_lines for {name}");
+    }
+}
+
 #[test]
 fn function_pointer_callables_and_checked_tuple_operator_extract_cleanly() {
     let source = r#"namespace FnPtrs;
@@ -888,20 +914,16 @@ public unsafe class Callbacks
 "#;
     let model = scan("src/Callbacks.cs", source);
     let expected = [
-        ("GetCallback", 7u32..=11, 1u32),
-        ("GetNative", 13..=13, 1),
-        ("Current.get", 17..=20, 0),
-        ("Locals", 23..=33, 0),
-        ("Helper", 26..=30, 1),
-        ("NativeHelper", 31..=31, 1),
-        ("explicit operator checked ( int , int )", 35..=35, 0),
+        ("GetCallback", 7, 11, 1),
+        ("GetNative", 13, 13, 1),
+        ("Current.get", 17, 20, 0),
+        ("Locals", 23, 33, 0),
+        ("Helper", 26, 30, 1),
+        ("NativeHelper", 31, 31, 1),
+        ("explicit operator checked ( int , int )", 35, 35, 0),
     ];
     assert_eq!(model.functions.len(), expected.len());
-    for (func, (name, span, decisions)) in model.functions.iter().zip(expected) {
-        assert_eq!(func.name.as_deref(), Some(name));
-        assert_eq!(func.line..=func.end_line, span, "{name}");
-        assert_eq!(func.decision_points, decisions, "{name}");
-    }
+    assert_named_spans(&model, &expected);
 }
 
 #[test]
@@ -946,4 +968,299 @@ public class Sample
         "expected every token in unsafe alias directives to be ImportOrExport: {:?}",
         only_model.tokens
     );
+}
+
+#[test]
+fn ternary_before_parenthesized_lambda_is_not_swallowed_as_nullable_return_type() {
+    let source = r#"using System;
+namespace TernaryLambdas;
+public class Holder { public bool Flag { get; set; } }
+public class Samples
+{
+    public Func<int> Inline(bool flag)
+    {
+        return flag ? () => 1 : () => 2;
+    }
+
+    public Func<int, int> Multiline(bool flag)
+    {
+        return flag
+            ? (int x) => x + 1
+            : (int x) => x - 1;
+    }
+
+    public Func<int, int> MemberFlag(Holder h)
+    {
+        return h.Flag ? (x) => x + 1 : (x) => x - 1;
+    }
+
+    public Func<int> ParenCond(bool a, bool b)
+    {
+        return (a && b) ? () => 1 : () => 2;
+    }
+
+    public Func<int, int?> ExplicitNullable()
+    {
+        return int?
+            (int x) => x;
+    }
+
+    public Func<int, (int, int)?> ExplicitTupleNullable()
+    {
+        return (int, int)?
+            (int x) => (x, x);
+    }
+}
+"#;
+    let model = scan("src/TernaryLambdas.cs", source);
+    assert_method_metrics(
+        &model,
+        &[
+            ("Inline", 6, 9, 1, 1, 3),
+            ("Multiline", 11, 16, 1, 1, 4),
+            ("MemberFlag", 18, 21, 1, 1, 3),
+            ("ParenCond", 23, 26, 2, 2, 3),
+            ("ExplicitNullable", 28, 32, 0, 0, 3),
+            ("ExplicitTupleNullable", 34, 38, 0, 0, 3),
+        ],
+    );
+    assert_eq!(
+        lambda_summaries(&model),
+        vec![
+            (8, 8, 0, 0),
+            (8, 8, 0, 0),
+            (14, 14, 0, 0),
+            (15, 15, 0, 0),
+            (20, 20, 0, 0),
+            (20, 20, 0, 0),
+            (25, 25, 0, 0),
+            (25, 25, 0, 0),
+            (30, 31, 0, 0),
+            (36, 37, 0, 0),
+        ]
+    );
+}
+
+#[test]
+fn generic_type_arg_commas_do_not_break_switch_expression_arms_or_is_patterns() {
+    let source = r#"using System;
+using System.Collections.Generic;
+namespace GenericPatterns;
+public class Matcher
+{
+    private static Func<int, int> DefaultHandler<K, V>() => x => x;
+
+    public int SwitchOr(object obj) => obj switch
+    {
+        IDictionary<string, int> or IReadOnlyDictionary<string, int> => 1,
+        _ => 0,
+    };
+
+    public Func<int, int> SwitchGenericTernaryLambda(int kind, bool flag) => kind switch
+    {
+        1 => flag ? DefaultHandler<string, int>() : x => x + 1,
+        _ => x => x - 1,
+    };
+
+    public bool IsOr(object obj)
+    {
+        return obj is IDictionary<string, int> or IReadOnlyDictionary<string, int>;
+    }
+
+    public bool IsAnd(object obj)
+    {
+        return obj is KeyValuePair<string, int> and { Key: "a" };
+    }
+
+    public int IfIsAnd(object obj)
+    {
+        if (obj is Dictionary<string, int> and { Count: > 0 })
+        {
+            return 1;
+        }
+        return 0;
+    }
+}
+"#;
+    let model = scan("src/GenericPatterns.cs", source);
+    assert_named_spans(
+        &model,
+        &[
+            ("DefaultHandler", 6, 6, 0),
+            ("SwitchOr", 8, 12, 2),
+            ("SwitchGenericTernaryLambda", 14, 18, 2),
+            ("IsOr", 20, 23, 1),
+            ("IsAnd", 25, 28, 1),
+            ("IfIsAnd", 30, 37, 2),
+        ],
+    );
+    assert_eq!(
+        lambda_summaries(&model),
+        vec![(6, 6, 0, 0), (16, 16, 0, 0), (17, 17, 0, 0)]
+    );
+}
+
+#[test]
+fn ternary_branches_starting_with_unary_index_deref_or_address_of_count_as_ternaries() {
+    let source = r#"namespace UnaryTernary;
+public unsafe class Ops
+{
+    public int IndexFromEnd(int[] arr, bool fromEnd)
+    {
+        return arr[fromEnd ? ^1 : ^2];
+    }
+
+    public int PointerDeref(bool flag, int* a, int* b)
+    {
+        return flag ? *a : *b;
+    }
+
+    public int* AddressOf(bool flag, int a, int b)
+    {
+        return flag ? &a : &b;
+    }
+
+    public bool[] IndexPatternAndRel(bool flag, int a, int b, int c, int d)
+    {
+        return new bool[] { flag ? ^1 is { IsFromEnd: true } : a < b, c > d };
+    }
+
+    public bool[] DerefAndRel(bool flag, int* p, int a, int b, int c, int d)
+    {
+        return new bool[] { flag ? *p > 0 : a < b, c > d };
+    }
+
+    public void LambdaDerefAndRel(bool flag, int* p, int a, int b, int c, int d, bool ok)
+    {
+        Call(x => flag ? *p > 0 : a < b, c > d && ok);
+    }
+}
+"#;
+    let model = scan("src/UnaryTernary.cs", source);
+    for method in [
+        "IndexFromEnd",
+        "PointerDeref",
+        "AddressOf",
+        "IndexPatternAndRel",
+        "DerefAndRel",
+        "LambdaDerefAndRel",
+    ] {
+        assert_eq!(decisions_for(&model, method), 1, "decisions for {method}");
+        assert_eq!(cognitive_for(&model, method), 1, "cognitive for {method}");
+    }
+    assert_eq!(lambda_summaries(&model), vec![(31, 31, 1, 1)]);
+}
+
+#[test]
+fn top_level_tuple_returning_delegates_do_not_emit_top_level_function_or_program_start() {
+    let delegates_only = concat!(
+        "public delegate (int, int) PairFactory(int x);\n",
+        "public delegate (int A, string B)? MaybePair(int x);\n",
+        "public delegate (int, int)?[] ManyPairs(int n);\n",
+    );
+    let model = scan("src/Delegates.cs", delegates_only);
+    assert!(!model.program_start);
+    assert!(
+        model.functions.is_empty(),
+        "unexpected functions: {:?}",
+        model.functions
+    );
+
+    let anon_delegate_top_level = concat!(
+        "using System;\n",
+        "Action<int> handler = delegate (int x) { Console.WriteLine(x); };\n",
+        "handler(1);\n",
+    );
+    let top_model = scan("src/Program.cs", anon_delegate_top_level);
+    assert!(top_model.program_start);
+    assert!(
+        top_model
+            .functions
+            .iter()
+            .any(|f| f.name.as_deref() == Some("<top-level>"))
+    );
+    assert_eq!(lambda_summaries(&top_model), vec![(2, 2, 0, 0)]);
+}
+
+#[test]
+fn fn_ptr_in_out_tuples_nullable_tuple_operators_and_multiline_fn_ptr_lambdas_match_roslyn() {
+    let source = r#"namespace FnPtrs;
+public unsafe class FnPtrEdges
+{
+    public delegate*<in (int, int), void> Prop
+    {
+        get
+        {
+            return null;
+        }
+    }
+
+    public delegate*<out (int, int), void> GetPtr(bool flag)
+    {
+        if (flag) { return null; }
+        return null;
+    }
+
+    public static explicit operator (int, int)?(FnPtrEdges value) => (1, 2);
+
+    public static explicit operator checked (int, int)?(FnPtrEdges value) => (1, 2);
+
+    public void MultiLineFnPtrLambda()
+    {
+        var f =
+            delegate*<int, void>
+            (int x) => null;
+        var g =
+            delegate* unmanaged[Cdecl]<int, void>
+            (int x) => null;
+        _ = (f, g);
+    }
+}
+"#;
+    let model = scan("src/FnPtrEdges.cs", source);
+    let actual: Vec<(Option<&str>, u32, u32, u32)> = model
+        .functions
+        .iter()
+        .map(|f| (f.name.as_deref(), f.line, f.end_line, f.decision_points))
+        .collect();
+    assert_eq!(
+        actual,
+        vec![
+            (Some("Prop.get"), 6, 9, 0),
+            (Some("GetPtr"), 12, 16, 1),
+            (Some("explicit operator ( int , int ) ?"), 18, 18, 0),
+            (Some("explicit operator checked ( int , int ) ?"), 20, 20, 0),
+            (Some("MultiLineFnPtrLambda"), 22, 31, 0),
+            (None, 25, 26, 0),
+            (None, 28, 29, 0),
+        ]
+    );
+}
+
+#[test]
+fn nullable_array_creation_with_whitespace_inside_ternary_lambda_matches_roslyn() {
+    let source = r#"using System;
+namespace NullableArray;
+public struct Foo {}
+public class Sample
+{
+    public Func<int, object> Build(bool flag)
+    {
+        return flag
+            ? x => new Foo? [1]
+            : x => new object();
+    }
+
+    public int[] CollExpr(bool flag)
+    {
+        return flag ? [1, 2] : [3];
+    }
+}
+"#;
+    let model = scan("src/NullableArray.cs", source);
+    assert_eq!(decisions_for(&model, "Build"), 1);
+    assert_eq!(cognitive_for(&model, "Build"), 1);
+    assert_eq!(decisions_for(&model, "CollExpr"), 1);
+    assert_eq!(cognitive_for(&model, "CollExpr"), 1);
+    assert_eq!(lambda_summaries(&model), vec![(9, 9, 0, 0), (10, 10, 0, 0)]);
 }

@@ -268,28 +268,15 @@ fn check_csharp_ternary_bool(
     code_lines: &BTreeSet<u32>,
     out: &mut BTreeSet<(u32, &'static str)>,
 ) {
-    if tokens.get(q_idx + 4).is_some_and(|after| {
-        after.is_any_kw(&["as", "is", "switch"])
-            || matches!(
-                after.text.as_str(),
-                "." | "?."
-                    | "?["
-                    | "["
-                    | "("
-                    | "&&"
-                    | "||"
-                    | "??"
-                    | "=="
-                    | "!="
-                    | "&"
-                    | "|"
-                    | "^"
-                    | "?"
-            )
-    }) {
-        return;
+    let terminated = tokens.get(q_idx + 4).is_none_or(|after| {
+        matches!(
+            after.text.as_str(),
+            ";" | "," | ")" | "]" | "}" | ":" | "=>"
+        )
+    });
+    if terminated {
+        check_ternary_bool(tokens, q_idx, code_lines, out);
     }
-    check_ternary_bool(tokens, q_idx, code_lines, out);
 }
 
 fn check_catch(

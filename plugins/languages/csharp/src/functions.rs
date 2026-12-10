@@ -7,8 +7,8 @@ use codeint_model::language::{Function, LowerError};
 
 use crate::functions::cognitive::compute_cognitive;
 use crate::functions::context::{
-    DelimStep, TokenContext, angle_close_count, is_close_delim, is_open_delim,
-    is_primitive_type_kw, step_delim_forward,
+    DelimStep, TokenContext, angle_close_count, find_matching_open_angle, fn_ptr_delegate_start,
+    is_close_delim, is_open_delim, is_primitive_type_kw, step_delim_forward,
 };
 use crate::lexer::{CSharpKind, CSharpToken};
 
@@ -328,11 +328,38 @@ impl SpanCollector<'_> {
     }
 
     fn is_delegate_type_decl(&self, delegate_idx: usize, end: usize) -> bool {
-        !self
+        let Some(next) = self
             .tokens
             .get(delegate_idx + 1)
-            .is_some_and(|next| matches!(next.text.as_str(), "{" | "(" | "*"))
-            && delegate_idx + 1 < end
+            .filter(|_| delegate_idx + 1 < end)
+        else {
+            return false;
+        };
+        match next.text.as_str() {
+            "{" | "*" => false,
+            "(" => self.is_tuple_return_delegate_decl(delegate_idx + 1, end),
+            _ => true,
+        }
+    }
+
+    fn is_tuple_return_delegate_decl(&self, open_paren: usize, end: usize) -> bool {
+        let Some(close_paren) = self.ctx.matching_within(open_paren, end) else {
+            return false;
+        };
+        let Some(name_idx) =
+            skip_type_suffixes_forward(self.tokens, self.ctx, close_paren + 1, end)
+        else {
+            return false;
+        };
+        self.tokens
+            .get(name_idx)
+            .filter(|_| name_idx < end)
+            .is_some_and(|tok| tok.kind == CSharpKind::Ident)
+            && self
+                .tokens
+                .get(name_idx + 1)
+                .filter(|_| name_idx + 1 < end)
+                .is_some_and(|after| matches!(after.text.as_str(), "(" | "<"))
     }
 
     fn advance_namespace_decl(
@@ -576,7 +603,14 @@ impl SpanCollector<'_> {
         let Some(close_paren) = self.ctx.matching_within(open_paren, end) else {
             return Ok(MemberStep::Done(end));
         };
-        if is_tuple_type_paren(self.tokens, member_start, open_paren, close_paren) {
+        if is_tuple_type_paren(
+            self.tokens,
+            self.ctx,
+            member_start,
+            open_paren,
+            close_paren,
+            end,
+        ) {
             Ok(MemberStep::Continue(close_paren + 1))
         } else {
             Ok(MemberStep::Done(self.parse_callable_member(
@@ -1521,9 +1555,11 @@ fn has_static_modifier(tokens: &[CSharpToken], start: usize, end: usize) -> bool
 
 fn is_tuple_type_paren(
     tokens: &[CSharpToken],
+    ctx: &TokenContext,
     member_start: usize,
     open_paren: usize,
     close_paren: usize,
+    end: usize,
 ) -> bool {
     if open_paren == member_start {
         return true;
@@ -1534,34 +1570,31 @@ fn is_tuple_type_paren(
             && open_paren >= member_start + 2
             && tokens[open_paren - 2].is_kw("operator"));
     if after_operator {
-        return tokens
-            .get(close_paren + 1)
+        return skip_type_suffixes_forward(tokens, ctx, close_paren + 1, end)
+            .and_then(|after| tokens.get(after).filter(|_| after < end))
             .is_some_and(|next| next.text == "(");
     }
     is_decl_modifier(prev)
         || matches!(prev.text.as_str(), "<" | "," | "(")
-        || prev.is_any_kw(&["ref", "readonly", "override", "virtual", "extern", "new"])
+        || prev.is_any_kw(&[
+            "ref", "readonly", "in", "out", "override", "virtual", "extern", "new",
+        ])
 }
 
-fn find_matching_open_angle(
+fn skip_type_suffixes_forward(
     tokens: &[CSharpToken],
-    min_idx: usize,
-    close_angle: usize,
+    ctx: &TokenContext,
+    mut idx: usize,
+    end: usize,
 ) -> Option<usize> {
-    let mut depth = 0usize;
-    for idx in (min_idx..=close_angle).rev() {
-        let text = tokens[idx].text.as_str();
-        let closes = angle_close_count(text);
-        if closes > 0 {
-            depth += closes;
-        } else if text == "<" {
-            depth = depth.saturating_sub(1);
-            if depth == 0 {
-                return Some(idx);
-            }
+    while idx < end {
+        match tokens[idx].text.as_str() {
+            "?" | "*" => idx += 1,
+            "[" | "?[" => idx = ctx.matching_within(idx, end)? + 1,
+            _ => break,
         }
     }
-    None
+    Some(idx)
 }
 
 fn walk_back_lambda_header(
@@ -1625,6 +1658,7 @@ fn skip_return_type_suffixes_backward(
 ) -> Option<usize> {
     while pos > min_idx {
         match tokens[pos - 1].text.as_str() {
+            "?" if ctx.ternary_mask[pos - 1] => return None,
             "?" | "*" => pos -= 1,
             "]" => {
                 let open = ctx.matching_delim[pos - 1]?;
@@ -1650,12 +1684,52 @@ fn walk_back_return_type_core(
     }
     let last = &tokens[pos - 1];
     if last.text == ")" {
-        return ctx.matching_delim[pos - 1].filter(|&open| open >= min_idx);
+        return ctx.matching_delim[pos - 1].filter(|&open| {
+            open >= min_idx && has_top_level_tuple_comma(tokens, open, pos - 1, ctx)
+        });
     }
     if is_primitive_type_kw(last) {
         return Some(pos - 1);
     }
+    if angle_close_count(last.text.as_str()) > 0
+        && let Some(open_angle) = find_matching_open_angle(tokens, min_idx, pos - 1)
+        && let Some(delegate_idx) = fn_ptr_delegate_start(tokens, &ctx.matching_delim, open_angle)
+        && delegate_idx >= min_idx
+    {
+        return Some(delegate_idx);
+    }
     walk_back_qualified_type(tokens, pos, min_idx)
+}
+
+fn has_top_level_tuple_comma(
+    tokens: &[CSharpToken],
+    open: usize,
+    close: usize,
+    ctx: &TokenContext,
+) -> bool {
+    let mut idx = open + 1;
+    while idx < close {
+        let text = tokens[idx].text.as_str();
+        if text == "," {
+            return true;
+        }
+        idx = next_tuple_comma_scan_idx(text, idx, close, ctx);
+    }
+    false
+}
+
+fn next_tuple_comma_scan_idx(text: &str, idx: usize, close: usize, ctx: &TokenContext) -> usize {
+    if text == "<"
+        && let Some(after) = ctx.type_arg_ends[idx]
+    {
+        return after.min(close);
+    }
+    if is_open_delim(text)
+        && let Some(inner_close) = ctx.matching_within(idx, close)
+    {
+        return inner_close + 1;
+    }
+    idx + 1
 }
 
 fn walk_back_qualified_type(

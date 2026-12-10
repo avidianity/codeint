@@ -25,16 +25,24 @@ impl TokenContext {
         let mut switch_expr_arm_weight = vec![0u32; len];
         let mut in_pattern = vec![false; len];
 
-        collect_switch_and_case_patterns(
+        let mut maps = SwitchPatternMaps {
+            switch_expr_arrows: &mut switch_expr_arrows,
+            switch_expr_arm_weight: &mut switch_expr_arm_weight,
+            in_pattern: &mut in_pattern,
+        };
+        collect_switch_and_case_patterns(tokens, &matching_delim, None, &mut maps);
+
+        let type_arg_ends = compute_type_arg_ends(
             tokens,
             &matching_delim,
-            &mut switch_expr_arrows,
-            &mut switch_expr_arm_weight,
-            &mut in_pattern,
+            maps.switch_expr_arrows,
+            maps.in_pattern,
         );
+        maps.switch_expr_arrows.fill(false);
+        maps.switch_expr_arm_weight.fill(0);
+        maps.in_pattern.fill(false);
+        collect_switch_and_case_patterns(tokens, &matching_delim, Some(&type_arg_ends), &mut maps);
 
-        let type_arg_ends =
-            compute_type_arg_ends(tokens, &matching_delim, &switch_expr_arrows, &in_pattern);
         let in_type_args = mark_generic_type_arg_tokens(&type_arg_ends);
         let ternary_mask = build_ternary_operator_mask(
             tokens,
@@ -45,7 +53,7 @@ impl TokenContext {
             &matching_delim,
         );
         let case_is_non_fallthrough =
-            finalize_case_and_is_patterns(tokens, &ternary_mask, &mut in_pattern);
+            finalize_case_and_is_patterns(tokens, &type_arg_ends, &ternary_mask, &mut in_pattern);
 
         Self {
             matching_delim,
@@ -94,34 +102,33 @@ fn is_pattern_combinator_blocker_before(tok: &CSharpToken) -> bool {
         || tok.is_any_contextual_kw(&["var", "not"])
 }
 
+struct SwitchPatternMaps<'a> {
+    switch_expr_arrows: &'a mut [bool],
+    switch_expr_arm_weight: &'a mut [u32],
+    in_pattern: &'a mut [bool],
+}
+
 fn collect_switch_and_case_patterns(
     tokens: &[CSharpToken],
     matching_delim: &[Option<usize>],
-    switch_expr_arrows: &mut [bool],
-    switch_expr_arm_weight: &mut [u32],
-    in_pattern: &mut [bool],
+    type_arg_ends: Option<&[Option<usize>]>,
+    maps: &mut SwitchPatternMaps<'_>,
 ) {
     for (idx, tok) in tokens.iter().enumerate() {
         if tok.is_kw("switch")
             && tokens.get(idx + 1).is_some_and(|next| next.text == "{")
             && let Some(close) = matching_delim[idx + 1]
         {
-            scan_switch_expression(
-                tokens,
-                idx + 1,
-                close,
-                switch_expr_arrows,
-                switch_expr_arm_weight,
-                in_pattern,
-            );
+            scan_switch_expression(tokens, matching_delim, type_arg_ends, idx + 1, close, maps);
         } else if tok.is_kw("case") && !is_goto_case(tokens, idx) {
-            mark_case_pattern(tokens, idx + 1, in_pattern);
+            mark_case_pattern(tokens, idx + 1, maps.in_pattern);
         }
     }
 }
 
 fn finalize_case_and_is_patterns(
     tokens: &[CSharpToken],
+    type_arg_ends: &[Option<usize>],
     ternary_mask: &[bool],
     in_pattern: &mut [bool],
 ) -> Vec<bool> {
@@ -133,7 +140,7 @@ fn finalize_case_and_is_patterns(
         {
             case_is_non_fallthrough[idx] = is_non_fallthrough_case(tokens, colon_idx);
         } else if tok.is_kw("is") {
-            mark_is_pattern(tokens, idx + 1, ternary_mask, in_pattern);
+            mark_is_pattern(tokens, idx + 1, type_arg_ends, ternary_mask, in_pattern);
         }
     }
     case_is_non_fallthrough
@@ -358,21 +365,19 @@ impl SwitchArmState {
 
 fn scan_switch_expression(
     tokens: &[CSharpToken],
+    matching_delim: &[Option<usize>],
+    type_arg_ends: Option<&[Option<usize>]>,
     open_brace: usize,
     close_brace: usize,
-    switch_expr_arrows: &mut [bool],
-    switch_expr_arm_weight: &mut [u32],
-    in_pattern: &mut [bool],
+    maps: &mut SwitchPatternMaps<'_>,
 ) {
-    let mut depth = 0usize;
     let mut arm = SwitchArmState::new(open_brace + 1);
-    for (idx, tok) in tokens
-        .iter()
-        .enumerate()
-        .take(close_brace)
-        .skip(open_brace + 1)
-    {
-        if step_delim_forward(&mut depth, tok.text.as_str()) != DelimStep::TopLevel {
+    let mut idx = open_brace + 1;
+    while idx < close_brace {
+        let tok = &tokens[idx];
+        if let Some(next) = skip_switch_nested(tok, idx, close_brace, matching_delim, type_arg_ends)
+        {
+            idx = next;
             continue;
         }
         match tok.text.as_str() {
@@ -383,29 +388,65 @@ fn scan_switch_expression(
                 arm.record_arrow(
                     tokens,
                     idx,
-                    switch_expr_arrows,
-                    switch_expr_arm_weight,
-                    in_pattern,
+                    maps.switch_expr_arrows,
+                    maps.switch_expr_arm_weight,
+                    maps.in_pattern,
                 );
             }
             "," => arm.reset(idx + 1),
             _ => {}
         }
+        idx += 1;
     }
+}
+
+fn skip_switch_nested(
+    tok: &CSharpToken,
+    idx: usize,
+    close_brace: usize,
+    matching_delim: &[Option<usize>],
+    type_arg_ends: Option<&[Option<usize>]>,
+) -> Option<usize> {
+    if tok.text == "<"
+        && let Some(after) = type_arg_ends.and_then(|ends| ends[idx])
+    {
+        return Some(after.min(close_brace));
+    }
+    if is_open_delim(tok.text.as_str())
+        && let Some(close) = matching_delim[idx]
+        && close > idx
+        && close < close_brace
+    {
+        return Some(close + 1);
+    }
+    None
 }
 
 fn mark_is_pattern(
     tokens: &[CSharpToken],
     start: usize,
+    type_arg_ends: &[Option<usize>],
     ternary_mask: &[bool],
     in_pattern: &mut [bool],
 ) {
     let mut depth = 0usize;
-    for (idx, tok) in tokens.iter().enumerate().skip(start) {
+    let mut idx = start;
+    while idx < tokens.len() {
+        let tok = &tokens[idx];
+        if depth == 0
+            && tok.text == "<"
+            && let Some(after) = type_arg_ends[idx]
+        {
+            idx = after.min(tokens.len());
+            continue;
+        }
         match step_delim_forward(&mut depth, tok.text.as_str()) {
             DelimStep::Exited => break,
             DelimStep::TopLevel if ends_is_pattern(tok, ternary_mask[idx]) => break,
-            _ => in_pattern[idx] = true,
+            _ => {
+                in_pattern[idx] = true;
+                idx += 1;
+            }
         }
     }
 }
@@ -713,7 +754,7 @@ fn delim_frame_kind(text: &str) -> Option<u8> {
     }
 }
 
-fn fn_ptr_delegate_start(
+pub(crate) fn fn_ptr_delegate_start(
     tokens: &[CSharpToken],
     matching_delim: &[Option<usize>],
     lt_idx: usize,
@@ -837,21 +878,33 @@ fn is_valid_type_arg_ident_follower(
     if follower.is_contextual_kw("where") {
         return after.is_some_and(|tok| tok.kind == CSharpKind::Ident);
     }
+    if follower.is_any_contextual_kw(&["and", "or", "when"]) {
+        return after.is_some_and(is_pattern_after_combinator);
+    }
     if before.is_some_and(|(_, prev)| is_pattern_before_type(prev)) {
         return true;
     }
-    if before.is_some_and(|(_, prev)| prev.text == ":")
-        && after.is_some_and(|tok| tok.text == "}" || tok.is_any_contextual_kw(&["and", "or"]))
+    if before.is_some_and(|(_, prev)| prev.text == ":") && after.is_some_and(|tok| tok.text == "}")
     {
         return true;
     }
-    after.is_none_or(|tok| {
-        tok.is_kw("in")
-            || matches!(
-                tok.text.as_str(),
-                "=" | ";" | "," | ")" | "{" | "=>" | "(" | "<" | "."
-            )
-    })
+    after.is_none_or(is_valid_type_arg_after_ident)
+}
+
+fn is_pattern_after_combinator(tok: &CSharpToken) -> bool {
+    !matches!(
+        tok.text.as_str(),
+        ")" | "]" | "}" | "," | ";" | ":" | "?" | "&&" | "||" | "==" | "!="
+    )
+}
+
+fn is_valid_type_arg_after_ident(tok: &CSharpToken) -> bool {
+    tok.is_kw("in")
+        || tok.is_any_contextual_kw(&["when", "and", "or"])
+        || matches!(
+            tok.text.as_str(),
+            "=" | ";" | "," | ")" | "{" | "=>" | "(" | "<" | "."
+        )
 }
 
 fn is_valid_type_decl_before(tok: &CSharpToken, valid_decl_colon: bool) -> bool {
@@ -1124,6 +1177,7 @@ fn is_blocked_before_ternary(
             "{" | "[" | "?[" | "," | ":" | ";" | "=" | "=>"
         )
         || prev.is_any_kw(&["else", "return", "case"])
+        || is_nullable_array_creation_q(tokens, q_idx, matching_delim)
     {
         return true;
     }
@@ -1134,6 +1188,73 @@ fn is_blocked_before_ternary(
                     "if", "for", "foreach", "while", "switch", "catch", "lock", "using",
                 ])
         })
+}
+
+fn is_nullable_array_creation_q(
+    tokens: &[CSharpToken],
+    q_idx: usize,
+    matching_delim: &[Option<usize>],
+) -> bool {
+    if !tokens.get(q_idx + 1).is_some_and(|tok| tok.text == "[") {
+        return false;
+    }
+    walk_back_array_element_type(tokens, q_idx, matching_delim)
+        .is_some_and(|type_start| type_start > 0 && tokens[type_start - 1].is_kw("new"))
+}
+
+fn walk_back_array_element_type(
+    tokens: &[CSharpToken],
+    q_idx: usize,
+    matching_delim: &[Option<usize>],
+) -> Option<usize> {
+    if q_idx == 0 {
+        return None;
+    }
+    if tokens[q_idx - 1].text == ")" {
+        return matching_delim[q_idx - 1];
+    }
+    let mut pos = q_idx;
+    loop {
+        pos = walk_back_simple_type_segment(tokens, pos)?;
+        if pos >= 2 && matches!(tokens[pos - 1].text.as_str(), "." | "::") {
+            pos -= 1;
+        } else {
+            return Some(pos);
+        }
+    }
+}
+
+fn walk_back_simple_type_segment(tokens: &[CSharpToken], mut pos: usize) -> Option<usize> {
+    if pos == 0 {
+        return None;
+    }
+    if angle_close_count(tokens[pos - 1].text.as_str()) > 0 {
+        pos = find_matching_open_angle(tokens, 0, pos - 1)?;
+    }
+    (pos > 0 && tokens[pos - 1].kind == CSharpKind::Ident).then_some(pos - 1)
+}
+
+pub(crate) fn find_matching_open_angle(
+    tokens: &[CSharpToken],
+    min_idx: usize,
+    close_angle: usize,
+) -> Option<usize> {
+    let mut depth = 0usize;
+    for idx in (min_idx..=close_angle).rev() {
+        let text = tokens[idx].text.as_str();
+        let closes = angle_close_count(text);
+        if closes > 0 {
+            depth += closes;
+        } else if text == "<" {
+            depth = depth.saturating_sub(1);
+            if depth == 0 {
+                return Some(idx);
+            }
+        } else if matches!(text, ";" | "{" | "}" | "=>" | "=") {
+            return None;
+        }
+    }
+    None
 }
 
 fn is_preceded_by_is_pattern(tokens: &[CSharpToken], type_idx: usize) -> bool {
@@ -1170,12 +1291,9 @@ fn is_non_ternary_follower(next: Option<&CSharpToken>) -> bool {
             | "!="
             | "<="
             | ">="
-            | "*"
             | "/"
             | "%"
-            | "&"
             | "|"
-            | "^"
             | "?"
             | "?."
             | "?["

@@ -128,7 +128,7 @@ static List<string> CollectImports(CompilationUnitSyntax root)
         }
 
         var externAliases = CollectVisibleExternAliases(directive);
-        var specifier = ExtractUsingSpecifier(directive.NamespaceOrType, externAliases);
+        var specifier = ExtractUsingSpecifier(directive.NamespaceOrType, externAliases, directive.Alias is not null);
         if (!string.IsNullOrEmpty(specifier))
         {
             imports.Add(specifier);
@@ -158,7 +158,7 @@ static HashSet<string> CollectVisibleExternAliases(UsingDirectiveSyntax directiv
     return aliases;
 }
 
-static string? ExtractUsingSpecifier(TypeSyntax? type, IReadOnlySet<string> externAliases)
+static string? ExtractUsingSpecifier(TypeSyntax? type, IReadOnlySet<string> externAliases, bool isAlias)
 {
     while (true)
     {
@@ -173,6 +173,9 @@ static string? ExtractUsingSpecifier(TypeSyntax? type, IReadOnlySet<string> exte
             case PointerTypeSyntax pointer:
                 type = pointer.ElementType;
                 continue;
+            case IdentifierNameSyntax identifier
+                when isAlias && identifier.Identifier.Text is "dynamic" or "nint" or "nuint":
+                return null;
             case NameSyntax name:
                 return ExtractName(name, externAliases);
             default:

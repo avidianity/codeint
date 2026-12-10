@@ -172,6 +172,10 @@ fn planted_defects_all_six_flagged_line_rules_fire_with_zero_false_positives() {
                 "src/TernarySwitchFalse.cs",
                 "class C {\n    object Pick(bool cond) => cond ? true : false switch { true => 1, false => 2 };\n}\n",
             ),
+            (
+                "src/TernaryConcatFalse.cs",
+                "class C {\n    object Label(bool cond) => cond ? true : false + \"!\";\n}\n",
+            ),
         ],
     );
 
@@ -862,93 +866,157 @@ public class BranchDepth
     assert_eq!(run.cognitive_complexity, 15);
 }
 
-#[test]
-fn list_patterns_and_dictionary_initializers_stay_production_while_test_attributes_stay_test() {
-    let production_cases = [
-        (
-            "src/App/ListPatternWhen.cs",
-            "namespace App;\npublic class M { int Pick(int[] xs, int Test) => xs switch { [Test] when xs.Length > 0 => 1, _ => 0 }; }\n",
-        ),
-        (
-            "src/App/ListPatternOr.cs",
-            "namespace App;\npublic class M { int Pick(int[] xs, int Test) => xs switch { [Test] or [1, 2] => 1, _ => 0 }; }\n",
-        ),
-        (
-            "src/App/ListPatternAnd.cs",
-            "namespace App;\npublic class M { int Pick(int[] xs, int Test) => xs switch { [Test] and var m => 1, _ => 0 }; }\n",
-        ),
-        (
-            "src/App/DictInit.cs",
-            "namespace App;\npublic class M { Dictionary<int, int> Build(int Test) => new() { [Test] = 1 }; }\n",
-        ),
-    ];
-    for (path, source) in production_cases {
+fn assert_production_and_test(production: &[(&str, &str)], test: &[(&str, &str)]) {
+    for &(path, source) in production {
         assert_classification(path, source, SourceSet::Production, false);
     }
-
-    let test_cases = [
-        (
-            "src/App/QualifiedGenericFact.cs",
-            "namespace App;\npublic class C { [Xunit.Fact<Dictionary<string, List<int>>>] public void Works() {} }\n",
-        ),
-        (
-            "src/App/StackedAfter.cs",
-            "namespace App;\npublic class C { [Serializable] [Fact] public void Works() {} }\n",
-        ),
-        (
-            "src/App/StackedBefore.cs",
-            "namespace App;\npublic class C { [Fact] [Trait(\"A\", \"B\")] public void Works() {} }\n",
-        ),
-        (
-            "src/App/ParamAttr.cs",
-            "namespace App;\npublic class C { void Works([Test] int x) {} }\n",
-        ),
-        (
-            "src/App/DefaultVisibilityTask.cs",
-            "namespace App;\npublic class C { [Fact] Task Works() => Task.CompletedTask; }\n",
-        ),
-    ];
-    for (path, source) in test_cases {
+    for &(path, source) in test {
         assert_classification(path, source, SourceSet::Test, false);
     }
 }
 
 #[test]
+fn list_patterns_and_dictionary_initializers_stay_production_while_test_attributes_stay_test() {
+    assert_production_and_test(
+        &[
+            (
+                "src/App/ListPatternWhen.cs",
+                "namespace App;\npublic class M { int Pick(int[] xs, int Test) => xs switch { [Test] when xs.Length > 0 => 1, _ => 0 }; }\n",
+            ),
+            (
+                "src/App/ListPatternOr.cs",
+                "namespace App;\npublic class M { int Pick(int[] xs, int Test) => xs switch { [Test] or [1, 2] => 1, _ => 0 }; }\n",
+            ),
+            (
+                "src/App/ListPatternAnd.cs",
+                "namespace App;\npublic class M { int Pick(int[] xs, int Test) => xs switch { [Test] and var m => 1, _ => 0 }; }\n",
+            ),
+            (
+                "src/App/DictInit.cs",
+                "namespace App;\npublic class M { Dictionary<int, int> Build(int Test) => new() { [Test] = 1 }; }\n",
+            ),
+        ],
+        &[
+            (
+                "src/App/QualifiedGenericFact.cs",
+                "namespace App;\npublic class C { [Xunit.Fact<Dictionary<string, List<int>>>] public void Works() {} }\n",
+            ),
+            (
+                "src/App/StackedAfter.cs",
+                "namespace App;\npublic class C { [Serializable] [Fact] public void Works() {} }\n",
+            ),
+            (
+                "src/App/StackedBefore.cs",
+                "namespace App;\npublic class C { [Fact] [Trait(\"A\", \"B\")] public void Works() {} }\n",
+            ),
+            (
+                "src/App/ParamAttr.cs",
+                "namespace App;\npublic class C { void Works([Test] int x) {} }\n",
+            ),
+            (
+                "src/App/DefaultVisibilityTask.cs",
+                "namespace App;\npublic class C { [Fact] Task Works() => Task.CompletedTask; }\n",
+            ),
+        ],
+    );
+}
+
+#[test]
 fn chained_indexers_with_test_identifier_stay_production_while_stacked_tuple_test_attributes_stay_test()
  {
-    let production_cases = [
-        (
-            "src/App/ChainedIndexerCall.cs",
-            "namespace App;\npublic class Dispatcher { int Run(int bucket, int Test, int input) => _handlers[bucket][Test](input)[0]; }\n",
-        ),
-        (
-            "src/App/ChainedIndexerTernary.cs",
-            "namespace App;\npublic class Dispatcher { int Run(int bucket, int Test, int input) => _checks[bucket][Test](input) ? 1 : 0; }\n",
-        ),
-        (
-            "src/App/ChainedIndexerTwoArgsTernary.cs",
-            "namespace App;\npublic class Dispatcher { int Run(int bucket, int Test, int a, int b, int x, int y) => _checks[bucket][Test](a, b) ? x : y; }\n",
-        ),
-    ];
-    for (path, source) in production_cases {
-        assert_classification(path, source, SourceSet::Production, false);
+    assert_production_and_test(
+        &[
+            (
+                "src/App/ChainedIndexerCall.cs",
+                "namespace App;\npublic class Dispatcher { int Run(int bucket, int Test, int input) => _handlers[bucket][Test](input)[0]; }\n",
+            ),
+            (
+                "src/App/ChainedIndexerTernary.cs",
+                "namespace App;\npublic class Dispatcher { int Run(int bucket, int Test, int input) => _checks[bucket][Test](input) ? 1 : 0; }\n",
+            ),
+            (
+                "src/App/ChainedIndexerTwoArgsTernary.cs",
+                "namespace App;\npublic class Dispatcher { int Run(int bucket, int Test, int a, int b, int x, int y) => _checks[bucket][Test](a, b) ? x : y; }\n",
+            ),
+        ],
+        &[
+            (
+                "src/App/StackedPublicTupleFact.cs",
+                "namespace App;\npublic class Checks {\n    [Other]\n    [Fact]\n    public (int, int) Run() => (1, 2);\n}\n",
+            ),
+            (
+                "src/App/StackedPrivateTupleFact.cs",
+                "namespace App;\npublic class Checks {\n    [Other]\n    [Fact]\n    (int, int) Run() => (1, 2);\n}\n",
+            ),
+            (
+                "src/App/NullableArrayTupleFact.cs",
+                "namespace App;\npublic class Checks {\n    [Fact]\n    (int, int)?[] Run() => [];\n}\n",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn list_pattern_designations_in_switch_and_positional_patterns_stay_production() {
+    assert_production_and_test(
+        &[
+            (
+                "src/App/MatchSwitch.cs",
+                "namespace App;\npublic class M { int Pick(int[] values, int Test) => values switch { [] => 0, [Test] items when items.Length == 1 => 1, _ => 2 }; }\n",
+            ),
+            (
+                "src/App/MatchPositional.cs",
+                "namespace App;\npublic class M { bool Check((int[], int) pair, int Test) => pair is ([Test] items and not null, 0); }\n",
+            ),
+        ],
+        &[
+            (
+                "src/App/ParamTypedAttr.cs",
+                "namespace App;\npublic class C { void Run([Test] CustomArg value) {} }\n",
+            ),
+            (
+                "src/App/MethodAttr.cs",
+                "namespace App;\npublic class C { [Test] public void Run() {} }\n",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn braceless_if_with_unparenthesized_switch_expression_keeps_cognitive_nesting_depth() {
+    let source = r#"namespace Scoring;
+
+public class SwitchNesting
+{
+    public int BracelessIfSwitchUnparenThenTernary(bool a, int x, bool b)
+    {
+        if (a)
+            return x switch { 1 => 1, _ => 0 } + (b ? 1 : 2);
+        return 0;
     }
 
-    let test_cases = [
-        (
-            "src/App/StackedPublicTupleFact.cs",
-            "namespace App;\npublic class Checks {\n    [Other]\n    [Fact]\n    public (int, int) Run() => (1, 2);\n}\n",
-        ),
-        (
-            "src/App/StackedPrivateTupleFact.cs",
-            "namespace App;\npublic class Checks {\n    [Other]\n    [Fact]\n    (int, int) Run() => (1, 2);\n}\n",
-        ),
-        (
-            "src/App/NullableArrayTupleFact.cs",
-            "namespace App;\npublic class Checks {\n    [Fact]\n    (int, int)?[] Run() => [];\n}\n",
-        ),
-    ];
-    for (path, source) in test_cases {
-        assert_classification(path, source, SourceSet::Test, false);
+    public int BracedEquivalent(bool a, int x, bool b)
+    {
+        if (a)
+        {
+            return x switch { 1 => 1, _ => 0 } + (b ? 1 : 2);
+        }
+        return 0;
     }
+
+    public int BracedIfThenSiblingIf(bool a, bool b)
+    {
+        if (a) { return 1; }
+        if (b) { return 2; }
+        return 0;
+    }
+}
+"#;
+    let model = lower_cs("src/SwitchNesting.cs", source);
+    let braceless = function_named(&model, "BracelessIfSwitchUnparenThenTernary");
+    let braced = function_named(&model, "BracedEquivalent");
+    let sibling = function_named(&model, "BracedIfThenSiblingIf");
+    assert_eq!(braceless.cognitive_complexity, 5);
+    assert_eq!(braced.cognitive_complexity, 5);
+    assert_eq!(sibling.cognitive_complexity, 2);
 }

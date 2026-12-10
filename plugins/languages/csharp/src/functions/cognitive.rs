@@ -17,12 +17,15 @@ enum PendingTarget {
     DoBody,
     DoWhileCond,
     Body,
+    SwitchExprBody,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ScopeKind {
     NestingBrace,
+    SwitchExprBrace,
     PlainBrace,
+    ExprBrace,
     DoBrace,
     SingleStmt,
     DoSingleStmt,
@@ -245,7 +248,7 @@ impl CognitiveScorer<'_> {
                 let target = if self.tokens.get(idx + 1).is_some_and(|t| t.text == "(") {
                     PendingTarget::CondThenBody
                 } else {
-                    PendingTarget::Body
+                    PendingTarget::SwitchExprBody
                 };
                 self.enter_nested(target);
                 idx + 1
@@ -351,7 +354,7 @@ impl CognitiveScorer<'_> {
         range_end: usize,
     ) -> bool {
         match text {
-            "{" => self.open_brace(),
+            "{" => self.open_brace(idx, range_start),
             "}" => self.close_brace(idx, range_end),
             "(" => self.open_paren(idx, range_start),
             ")" => self.close_paren(idx, range_end),
@@ -368,11 +371,15 @@ impl CognitiveScorer<'_> {
         self.scopes.clear_logic();
     }
 
-    fn open_brace(&mut self) {
+    fn open_brace(&mut self, idx: usize, range_start: usize) {
         let frame = match self.pending {
             PendingTarget::Body => ScopeKind::NestingBrace,
+            PendingTarget::SwitchExprBody => ScopeKind::SwitchExprBrace,
             PendingTarget::DoBody => ScopeKind::DoBrace,
-            _ => ScopeKind::PlainBrace,
+            _ if is_statement_brace(self.tokens, self.ctx, idx, range_start) => {
+                ScopeKind::PlainBrace
+            }
+            _ => ScopeKind::ExprBrace,
         };
         self.pending = PendingTarget::None;
         self.scopes.push_frame(frame, true);
@@ -385,7 +392,12 @@ impl CognitiveScorer<'_> {
         if popped == Some(ScopeKind::DoBrace) {
             self.awaiting_do_while = true;
         }
-        self.finish_statement_boundary(idx + 1, range_end);
+        if !matches!(
+            popped,
+            Some(ScopeKind::SwitchExprBrace | ScopeKind::ExprBrace)
+        ) {
+            self.finish_statement_boundary(idx + 1, range_end);
+        }
     }
 
     fn open_paren(&mut self, idx: usize, range_start: usize) {
@@ -485,11 +497,36 @@ fn adds_nesting_depth(frame: ScopeKind) -> bool {
     matches!(
         frame,
         ScopeKind::NestingBrace
+            | ScopeKind::SwitchExprBrace
             | ScopeKind::DoBrace
             | ScopeKind::SingleStmt
             | ScopeKind::DoSingleStmt
             | ScopeKind::Ternary { .. }
     )
+}
+
+fn is_statement_brace(
+    tokens: &[CSharpToken],
+    ctx: &TokenContext,
+    idx: usize,
+    range_start: usize,
+) -> bool {
+    if ctx.in_pattern[idx] {
+        return false;
+    }
+    if idx <= range_start {
+        return true;
+    }
+    let prev = &tokens[idx - 1];
+    if matches!(prev.text.as_str(), "{" | "}" | ";" | ":")
+        || prev.is_any_kw(&["try", "finally", "checked", "unchecked", "unsafe"])
+    {
+        return true;
+    }
+    prev.text == ")"
+        && ctx.matching_delim[idx - 1].is_some_and(|open| {
+            open > range_start && tokens[open - 1].is_any_kw(&["lock", "using", "fixed"])
+        })
 }
 
 fn classify_paren_scope(

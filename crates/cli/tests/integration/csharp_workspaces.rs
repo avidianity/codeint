@@ -627,3 +627,33 @@ fn csharp_aspnet_core_framework_reference_activates_profile_with_zero_unlisted_d
     assert_dependency_findings(&report, "unused_dependencies", &[]);
     assert_dependency_findings(&report, "dev_in_production_dependencies", &[]);
 }
+
+#[test]
+fn csharp_dead_file_with_top_level_tuple_delegate_is_flagged_as_orphan() {
+    let repo = init_git_repo(&[
+        (
+            "src/App/App.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><RootNamespace>App</RootNamespace></PropertyGroup></Project>\n",
+        ),
+        (
+            "src/App/Program.cs",
+            "namespace App;\npublic class Program { public static int Main() => 0; }\n",
+        ),
+        (
+            "src/App/Dead/DeadDelegates.cs",
+            "public delegate (int, int) PairFactory(int x);\npublic delegate (int A, string B)? MaybePair(int x);\n",
+        ),
+    ]);
+
+    let report = run_check_json(repo.path());
+    let orphans: Vec<&str> = report["source_sets"]["production"]["orphan_files"]["findings"]
+        .as_array()
+        .expect("orphan findings")
+        .iter()
+        .filter_map(|row| row["path"].as_str())
+        .collect();
+    assert!(
+        orphans.contains(&"src/App/Dead/DeadDelegates.cs"),
+        "expected DeadDelegates.cs to be flagged as orphan: {orphans:?}"
+    );
+}

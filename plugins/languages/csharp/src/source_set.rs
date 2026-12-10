@@ -237,6 +237,12 @@ fn is_attr_target_ident(tokens: &[CSharpToken], idx: usize, tok: &CSharpToken) -
     if tok.is_any_contextual_kw(&["when", "and", "or", "not", "var", "_"]) {
         return false;
     }
+    let Some(next) = tokens.get(idx + 1) else {
+        return false;
+    };
+    if is_list_pattern_after_designation(next) {
+        return false;
+    }
     if tok.is_any_contextual_kw(&[
         "async",
         "partial",
@@ -248,13 +254,17 @@ fn is_attr_target_ident(tokens: &[CSharpToken], idx: usize, tok: &CSharpToken) -
     ]) {
         return true;
     }
-    tokens.get(idx + 1).is_some_and(|next| {
-        next.kind == CSharpKind::Ident
-            || matches!(
-                next.text.as_str(),
-                "." | "::" | "<" | "?" | "[" | "?[" | "*" | "("
-            )
-    })
+    next.kind == CSharpKind::Ident
+        || matches!(
+            next.text.as_str(),
+            "." | "::" | "<" | "?" | "[" | "?[" | "*" | "("
+        )
+}
+
+fn is_list_pattern_after_designation(tok: &CSharpToken) -> bool {
+    tok.is_any_contextual_kw(&["when", "and", "or", "not"])
+        || tok.is_kw("is")
+        || matches!(tok.text.as_str(), "=>" | "," | ")" | "]" | "}")
 }
 
 fn is_tuple_return_after_attr(tokens: &[CSharpToken], open_paren: usize) -> bool {
