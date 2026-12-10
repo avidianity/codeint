@@ -518,20 +518,68 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
             TableFactor::Derived {
                 lateral, subquery, ..
             } => {
-                if (*lateral || force_lateral) && !sibling_scope.is_empty() {
-                    self.outer_scopes.push(sibling_scope.clone());
-                    self.visit_subquery(subquery, false, true);
-                    self.outer_scopes.pop();
-                } else {
-                    self.visit_subquery(subquery, false, false);
-                }
+                self.visit_derived_table_factor(subquery, sibling_scope, *lateral || force_lateral);
             }
             TableFactor::NestedJoin {
                 table_with_joins, ..
             } => {
                 self.visit_twj_with_lateral_scope(table_with_joins, sibling_scope);
             }
+            TableFactor::Pivot { table, .. } | TableFactor::Unpivot { table, .. }
+                if self.ctx.dialect == SqlDialect::Mssql =>
+            {
+                self.visit_pivot_table_factor(table, sibling_scope, force_lateral);
+            }
+            TableFactor::OpenJsonTable { json_expr, .. }
+                if self.ctx.dialect == SqlDialect::Mssql =>
+            {
+                self.visit_lateral_expr(json_expr, sibling_scope, force_lateral);
+            }
             _ => {}
+        }
+    }
+
+    fn visit_derived_table_factor(
+        &mut self,
+        subquery: &Query,
+        sibling_scope: &BTreeSet<String>,
+        is_lateral: bool,
+    ) {
+        if is_lateral && !sibling_scope.is_empty() {
+            self.outer_scopes.push(sibling_scope.clone());
+            self.visit_subquery(subquery, false, true);
+            self.outer_scopes.pop();
+        } else {
+            self.visit_subquery(subquery, false, false);
+        }
+    }
+
+    fn visit_pivot_table_factor(
+        &mut self,
+        table: &TableFactor,
+        sibling_scope: &BTreeSet<String>,
+        force_lateral: bool,
+    ) {
+        let mut inner_scope = if force_lateral {
+            sibling_scope.clone()
+        } else {
+            BTreeSet::new()
+        };
+        self.visit_table_factor_with_siblings(table, &mut inner_scope, force_lateral);
+    }
+
+    fn visit_lateral_expr(
+        &mut self,
+        expr: &Expr,
+        sibling_scope: &BTreeSet<String>,
+        force_lateral: bool,
+    ) {
+        if force_lateral && !sibling_scope.is_empty() {
+            self.outer_scopes.push(sibling_scope.clone());
+            self.visit_expr(expr);
+            self.outer_scopes.pop();
+        } else {
+            self.visit_expr(expr);
         }
     }
 

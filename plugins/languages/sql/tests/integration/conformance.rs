@@ -2810,3 +2810,133 @@ END
     );
     assert_eq!(fn_summary(&pg_option), [(None, 1, 1, 2, 2)]);
 }
+
+type FlaggedCase<'a> = (SqlDialect, &'a str, &'a str, &'a [(u32, &'a str)]);
+
+#[test]
+fn mssql_pivot_unpivot_openjson_delete_from_and_merge_flagged_lines() {
+    let cases: &[FlaggedCase<'_>] = &[
+        (
+            SqlDialect::Mssql,
+            "mssql/pivot_flagged.sql",
+            super::mssql_pivot_full_sql(),
+            &[(8, "or-chain-collapses-to-in")],
+        ),
+        (
+            SqlDialect::Mssql,
+            "mssql/unpivot_flagged.sql",
+            super::mssql_unpivot_full_sql(),
+            &[(8, "or-chain-collapses-to-in")],
+        ),
+        (
+            SqlDialect::Mssql,
+            "mssql/openjson_flagged.sql",
+            super::mssql_openjson_subquery_sql(),
+            &[(8, "or-chain-collapses-to-in")],
+        ),
+        (
+            SqlDialect::Duckdb,
+            "duckdb/pivot_flagged_invariance.sql",
+            super::duckdb_pivot_invariance_sql(),
+            &[],
+        ),
+        (
+            SqlDialect::Mssql,
+            "mssql/delete_from_subquery_or.sql",
+            "\
+DELETE o
+FROM dbo.Orders AS o
+INNER JOIN (
+    SELECT Id FROM dbo.Audit WHERE Id = 1 OR Id = 2 OR Id = 3 OR Id = 4
+) AS s ON s.Id = o.Id
+WHERE o.Id = 1;
+",
+            &[(4, "or-chain-collapses-to-in")],
+        ),
+        (
+            SqlDialect::Mssql,
+            "mssql/delete_from_join_on_or.sql",
+            "\
+DELETE o
+FROM dbo.Orders AS o
+INNER JOIN dbo.Audit AS a
+    ON a.OrderId = o.Id AND (a.Id = 1 OR a.Id = 2 OR a.Id = 3 OR a.Id = 4)
+WHERE o.Id = 1;
+",
+            &[(4, "or-chain-collapses-to-in")],
+        ),
+        (
+            SqlDialect::Mssql,
+            "mssql/delete_from_subquery_having.sql",
+            "\
+DELETE o
+FROM dbo.Orders AS o
+INNER JOIN (
+    SELECT CustomerId
+    FROM dbo.Orders
+    GROUP BY CustomerId
+    HAVING CustomerId > 10
+) AS s ON s.CustomerId = o.CustomerId
+WHERE o.Id = 1;
+",
+            &[(7, "having-without-aggregate")],
+        ),
+        (
+            SqlDialect::Mssql,
+            "mssql/merge_flagged.sql",
+            "\
+MERGE dbo.Orders AS t
+USING (
+    SELECT Id, OrderId
+    FROM dbo.Audit
+    WHERE Id = 1 OR Id = 2 OR Id = 3 OR Id = 4
+    GROUP BY Id, OrderId
+    HAVING OrderId > 0
+) AS s
+ON t.Id = s.OrderId
+WHEN MATCHED AND (t.Status = N'a' OR t.Status = N'b' OR t.Status = N'c')
+    THEN UPDATE SET Status = CASE WHEN s.Id = 10 OR s.Id = 20 OR s.Id = 30 THEN N'x' ELSE N'y' END;
+",
+            &[
+                (5, "or-chain-collapses-to-in"),
+                (7, "having-without-aggregate"),
+                (10, "or-chain-collapses-to-in"),
+                (11, "or-chain-collapses-to-in"),
+            ],
+        ),
+        (
+            SqlDialect::Mysql,
+            "mysql/delete_from_invariance.sql",
+            "\
+DELETE o
+FROM orders AS o
+INNER JOIN (
+    SELECT id FROM audit WHERE id = 1 OR id = 2 OR id = 3 OR id = 4
+) AS s ON s.id = o.id
+WHERE o.id = 1;
+",
+            &[],
+        ),
+        (
+            SqlDialect::Postgresql,
+            "pg/merge_invariance.sql",
+            "\
+MERGE INTO orders AS t
+USING (
+    SELECT id FROM audit WHERE id = 1 OR id = 2 OR id = 3 OR id = 4
+) AS s
+ON t.id = s.id
+WHEN MATCHED THEN UPDATE SET status = CASE WHEN s.id = 10 OR s.id = 20 OR s.id = 30 THEN 'x' ELSE 'y' END;
+",
+            &[],
+        ),
+    ];
+
+    for &(dialect, path, sql, expected) in cases {
+        let out = lower_dialect(dialect, path, sql);
+        if dialect == SqlDialect::Mssql {
+            assert!(out.rejected_statements.is_empty(), "rejected: {path}");
+        }
+        assert_eq!(flagged_pairs(&out), expected, "{path}");
+    }
+}

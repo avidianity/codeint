@@ -49,6 +49,11 @@ pub(super) fn collect_factor_bindings(
         | TableFactor::OpenJsonTable { alias: Some(a), .. } => {
             out.insert(normalize_ident(&a.name, dialect));
         }
+        TableFactor::Pivot { alias: Some(a), .. } | TableFactor::Unpivot { alias: Some(a), .. }
+            if dialect == SqlDialect::Mssql =>
+        {
+            out.insert(normalize_ident(&a.name, dialect));
+        }
         TableFactor::NestedJoin {
             table_with_joins,
             alias,

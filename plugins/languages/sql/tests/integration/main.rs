@@ -115,3 +115,141 @@ WHERE dbo.Orders.Id = src.Id
 "
     )
 }
+
+pub(crate) fn mssql_openjson_shadow_with_sql() -> &'static str {
+    "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM OPENJSON(N'[1]') WITH (Val INT '$') AS o
+    WHERE o.Val = 1
+);
+"
+}
+
+pub(crate) fn mssql_openjson_shadow_default_sql() -> &'static str {
+    "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM OPENJSON(N'[\"a\"]') AS o
+    WHERE o.[value] = N'a'
+);
+"
+}
+
+pub(crate) fn mssql_openjson_subquery_sql() -> &'static str {
+    "\
+SELECT j.[value]
+FROM OPENJSON((
+    SELECT *
+    FROM dbo.Orders
+    WHERE Notes = N'urgent'
+       OR Status = 42
+       OR MissingCol = 1
+       OR Id = 1 OR Id = 2 OR Id = 3
+)) AS j
+WHERE EXISTS (SELECT 1 FROM dbo.Orders AS o2 WHERE o2.Id = 1);
+"
+}
+
+pub(crate) fn mssql_pivot_shadow_sql() -> &'static str {
+    "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM (SELECT OrderId, Id FROM dbo.Audit WHERE Id = 1) AS src
+    PIVOT (COUNT(Id) FOR OrderId IN ([1], [2])) AS o
+    WHERE o.[1] > 0
+);
+"
+}
+
+pub(crate) fn mssql_unpivot_shadow_sql() -> &'static str {
+    "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM (SELECT Id, OrderId FROM dbo.Audit WHERE Id = 1) AS src
+    UNPIVOT (Val FOR ColName IN (Id, OrderId)) AS o
+    WHERE o.Val > 0
+);
+"
+}
+
+pub(crate) fn mssql_pivot_full_sql() -> &'static str {
+    "\
+SELECT p.CustomerId, p.[Open]
+FROM (
+    SELECT *
+    FROM dbo.Orders
+    WHERE Notes = N'urgent'
+       OR Status = 42
+       OR MissingCol = 1
+       OR Id = 1 OR Id = 2 OR Id = 3
+) AS src
+PIVOT (COUNT(Id) FOR Status IN ([Open], [Closed])) AS p
+WHERE EXISTS (
+    SELECT 1
+    FROM dbo.Orders AS o2
+    WHERE o2.Id = p.CustomerId
+);
+"
+}
+
+pub(crate) fn mssql_unpivot_full_sql() -> &'static str {
+    "\
+SELECT u.Id, u.Val
+FROM (
+    SELECT *
+    FROM dbo.Orders
+    WHERE Notes = N'urgent'
+       OR Status = 42
+       OR MissingCol = 1
+       OR Id = 1 OR Id = 2 OR Id = 3
+) AS src
+UNPIVOT (Val FOR ColName IN (Status, Notes)) AS u
+WHERE EXISTS (
+    SELECT 1
+    FROM dbo.Orders AS o2
+    WHERE o2.Id = u.Id
+);
+"
+}
+
+pub(crate) fn duckdb_pivot_invariance_sql() -> &'static str {
+    "\
+SELECT p.customer_id
+FROM (
+    SELECT *
+    FROM orders
+    WHERE notes = 'urgent'
+       OR status = 42
+       OR missing_col = 1
+       OR id = 1 OR id = 2 OR id = 3
+) AS src
+PIVOT (COUNT(id) FOR status IN ('open', 'closed')) AS p
+WHERE EXISTS (
+    SELECT 1
+    FROM orders AS o2
+    WHERE o2.id = p.customer_id
+);
+"
+}
+
+pub(crate) fn duckdb_pivot_shadow_sql() -> &'static str {
+    "\
+SELECT o.id
+FROM orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM (SELECT order_id, id FROM audit WHERE id = 1) AS src
+    PIVOT (COUNT(id) FOR order_id IN (1, 2)) AS o
+    WHERE o.val > 0
+);
+"
+}

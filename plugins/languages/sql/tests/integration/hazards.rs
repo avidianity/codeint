@@ -1840,3 +1840,64 @@ WHERE EXISTS (SELECT 1 FROM orders AS o2 WHERE o2.id = orders.id);
 ";
     assert!(hazards_for(SqlDialect::Mysql, mysql_delete).is_empty());
 }
+
+#[test]
+fn mssql_openjson_pivot_and_unpivot_statement_hazards() {
+    assert_mssql_exact_hazards(super::mssql_openjson_shadow_with_sql(), &[]);
+    assert_mssql_exact_hazards(super::mssql_openjson_shadow_default_sql(), &[]);
+    assert_mssql_exact_hazards(
+        super::mssql_openjson_subquery_sql(),
+        &[(3, "select-star"), (10, "table-read-twice")],
+    );
+    assert_mssql_exact_hazards(
+        "\
+SELECT o.Id, j.[value]
+FROM dbo.Orders AS o
+CROSS APPLY OPENJSON((
+    SELECT a.OrderId FROM dbo.Audit AS a WHERE a.OrderId = o.Id
+)) AS j
+WHERE o.Id = 1;
+",
+        &[(4, "subquery-refers-to-outer-table")],
+    );
+
+    assert_mssql_exact_hazards(super::mssql_pivot_shadow_sql(), &[]);
+    assert_mssql_exact_hazards(super::mssql_unpivot_shadow_sql(), &[]);
+
+    let expected_full = &[
+        (3, "select-star"),
+        (12, "subquery-refers-to-outer-table"),
+        (13, "table-read-twice"),
+    ];
+    assert_mssql_exact_hazards(super::mssql_pivot_full_sql(), expected_full);
+    assert_mssql_exact_hazards(super::mssql_unpivot_full_sql(), expected_full);
+
+    let direct_table_pivot = "\
+SELECT p.CustomerId, p.[Open]
+FROM dbo.Orders
+PIVOT (COUNT(Id) FOR Status IN ([Open], [Closed])) AS p
+WHERE EXISTS (
+    SELECT 1
+    FROM dbo.Orders AS o2
+    WHERE o2.Id = p.CustomerId
+);
+";
+    assert_mssql_exact_hazards(
+        direct_table_pivot,
+        &[
+            (5, "subquery-refers-to-outer-table"),
+            (6, "table-read-twice"),
+        ],
+    );
+
+    assert!(hazards_for(SqlDialect::Duckdb, super::duckdb_pivot_invariance_sql()).is_empty());
+    let duck_shadow_hits: Vec<(u32, String)> =
+        hazards_for(SqlDialect::Duckdb, super::duckdb_pivot_shadow_sql())
+            .into_iter()
+            .map(|h| (h.line, h.rule))
+            .collect();
+    assert_eq!(
+        duck_shadow_hits,
+        [(4, "subquery-refers-to-outer-table".to_owned())]
+    );
+}

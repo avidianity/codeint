@@ -1281,3 +1281,128 @@ CREATE TABLE orders (id INT PRIMARY KEY, status VARCHAR(32) NOT NULL);
     let mysql_delete = "DELETE orders FROM audit AS a WHERE orders.status = 42;\n";
     assert_hits_dialect(SqlDialect::Mysql, mysql_ddl, mysql_delete, &[]);
 }
+
+#[test]
+fn mssql_update_variable_assignment_openjson_and_pivot_schema_rules() {
+    let ddl = super::mssql_orders_schema();
+
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        "UPDATE dbo.Orders\nSET @last_status = Status, Status = N'done'\nWHERE Id = 1;\n",
+        &[],
+    );
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        "UPDATE o\nSET @last_status = o.Status, o.Status = N'done'\nFROM dbo.Orders AS o\nWHERE o.Id = 1;\n",
+        &[],
+    );
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        "UPDATE dbo.Orders\nSET @last_status = Status = N'done'\nWHERE Id = 1;\n",
+        &[],
+    );
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        "UPDATE dbo.Orders\nSET [@not_a_var] = N'done'\nWHERE Id = 1;\n",
+        &[(2, "unknown-column")],
+    );
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        "UPDATE dbo.Orders\nSET @last_status = GhostCol\nWHERE Id = 1;\n",
+        &[(2, "unknown-column")],
+    );
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        "\
+MERGE dbo.Orders AS t
+USING dbo.Audit AS s
+ON t.Id = s.Id
+WHEN MATCHED THEN UPDATE SET @last_status = t.Status, t.Status = N'done';
+",
+        &[],
+    );
+
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        super::mssql_openjson_shadow_with_sql(),
+        &[],
+    );
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        super::mssql_openjson_shadow_default_sql(),
+        &[],
+    );
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        super::mssql_openjson_subquery_sql(),
+        &[
+            (5, "filter-on-unindexed-column"),
+            (6, "text-compared-to-number"),
+            (7, "unknown-column"),
+        ],
+    );
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        "SELECT o.Id, j.[value]\nFROM dbo.Orders AS o\nCROSS APPLY OPENJSON(o.Notes) AS j\nWHERE o.Id = 1;\n",
+        &[],
+    );
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        "SELECT o.Id, j.[value]\nFROM dbo.Orders AS o\nCROSS APPLY OPENJSON(o.GhostCol) AS j\nWHERE o.Id = 1;\n",
+        &[(3, "unknown-column")],
+    );
+
+    assert_hits_dialect(SqlDialect::Mssql, ddl, super::mssql_pivot_shadow_sql(), &[]);
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        super::mssql_unpivot_shadow_sql(),
+        &[],
+    );
+    let expected_inner_schema = &[
+        (5, "filter-on-unindexed-column"),
+        (6, "text-compared-to-number"),
+        (7, "unknown-column"),
+    ];
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        super::mssql_pivot_full_sql(),
+        expected_inner_schema,
+    );
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        super::mssql_unpivot_full_sql(),
+        expected_inner_schema,
+    );
+
+    let duck_ddl = "\
+CREATE TABLE audit (id INT PRIMARY KEY, order_id INT NOT NULL);
+CREATE TABLE orders (id INT PRIMARY KEY, customer_id INT NOT NULL, status VARCHAR NOT NULL, notes VARCHAR);
+CREATE INDEX idx_orders_status ON orders (status);
+";
+    assert_hits_dialect(
+        SqlDialect::Duckdb,
+        duck_ddl,
+        super::duckdb_pivot_invariance_sql(),
+        &[],
+    );
+    assert_hits_dialect(
+        SqlDialect::Duckdb,
+        duck_ddl,
+        super::duckdb_pivot_shadow_sql(),
+        &[(7, "unknown-column")],
+    );
+}

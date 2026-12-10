@@ -9,7 +9,9 @@ use sqlparser::ast::{
 use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::TokenWithSpan;
 
-use crate::ast_loc::{MssqlCompoundPart, collect_mssql_compound_parts, mssql_alter_view_query};
+use crate::ast_loc::{
+    MssqlCompoundPart, collect_mssql_compound_parts, is_mssql_variable, mssql_alter_view_query,
+};
 use crate::flagged::{projection_contains_aggregate, select_has_group_by};
 use crate::mssql_target::{
     MssqlDmlTargetInFrom, resolve_mssql_dml_target_in_from, resolve_mssql_update_target_in_from,
@@ -618,8 +620,39 @@ impl SchemaCheckExtractor<'_> {
             TableFactor::NestedJoin {
                 table_with_joins, ..
             } => self.visit_table_with_joins_subqueries(table_with_joins, scope_id, cte_names),
+            TableFactor::Pivot { table, .. } | TableFactor::Unpivot { table, .. }
+                if self.dialect == SqlDialect::Mssql =>
+            {
+                self.visit_table_factor_subqueries(table, scope_id, cte_names, force_lateral);
+            }
+            TableFactor::OpenJsonTable { json_expr, .. } if self.dialect == SqlDialect::Mssql => {
+                self.visit_mssql_openjson_expr(json_expr, scope_id, cte_names, force_lateral);
+            }
             _ => {}
         }
+    }
+
+    fn visit_mssql_openjson_expr(
+        &mut self,
+        json_expr: &Expr,
+        scope_id: u32,
+        cte_names: &BTreeSet<String>,
+        force_lateral: bool,
+    ) {
+        let expr_scope = if force_lateral {
+            scope_id
+        } else {
+            self.scopes
+                .get(scope_id as usize)
+                .and_then(|scope| scope.parent)
+                .unwrap_or_else(|| self.alloc_scope(None, Vec::new()))
+        };
+        let empty = BTreeSet::new();
+        extract_expr(
+            self,
+            json_expr,
+            ExprContext::new(expr_scope, cte_names, &empty, ClauseKind::General, &[]),
+        );
     }
 
     fn check_table_with_joins_conditions(
@@ -773,6 +806,13 @@ impl SchemaCheckExtractor<'_> {
         table_name: &str,
         col_obj: &ObjectName,
     ) {
+        if col_obj.0.len() == 1
+            && col_obj.0[0]
+                .as_ident()
+                .is_some_and(|ident| is_mssql_variable(ident, self.dialect))
+        {
+            return;
+        }
         let Some(column) = object_name_last_ident(col_obj, self.dialect) else {
             return;
         };
@@ -839,6 +879,20 @@ fn collect_table_factor_bindings(
             collect_object_name_binding(name, alias_name, cte_names, dialect, out);
         }
         TableFactor::Derived { alias, .. } => {
+            out.push(TableBindingDef {
+                schema: None,
+                table_name: None,
+                alias: alias.as_ref().map(|a| normalize_ident(&a.name, dialect)),
+                resolvable: false,
+            });
+        }
+        TableFactor::OpenJsonTable { alias, .. }
+        | TableFactor::Pivot { alias, .. }
+        | TableFactor::Unpivot { alias, .. }
+        | TableFactor::TableFunction { alias, .. }
+        | TableFactor::Function { alias, .. }
+            if dialect == SqlDialect::Mssql =>
+        {
             out.push(TableBindingDef {
                 schema: None,
                 table_name: None,

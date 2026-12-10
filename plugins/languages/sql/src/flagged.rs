@@ -3,9 +3,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use codeint_model::language::FlaggedLine;
 use codeint_model::scan::{finalize_flagged, flag_range};
 use sqlparser::ast::{
-    BinaryOperator, DuplicateTreatment, Expr, Function, FunctionArguments, GroupByExpr, Ident,
-    InTarget, JoinConstraint, JoinOperator, MacroDefinition, Query, Select, SelectItem, SetExpr,
-    Statement, TableFactor, TableWithJoins, UnaryOperator, UpdateTableFromKind, Value,
+    BinaryOperator, DuplicateTreatment, Expr, FromTable, Function, FunctionArguments, GroupByExpr,
+    Ident, InTarget, JoinConstraint, JoinOperator, MacroDefinition, MergeAction, MergeInsertKind,
+    MergeUpdateKind, Query, Select, SelectItem, SetExpr, Statement, TableFactor, TableWithJoins,
+    UnaryOperator, UpdateTableFromKind, Value,
 };
 use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::{Location, Token, TokenWithSpan};
@@ -164,7 +165,7 @@ impl StatementChecker<'_> {
         match stmt {
             Statement::Insert(insert) => self.visit_opt_query(insert.source.as_deref()),
             Statement::Update(update) => self.visit_update(update),
-            Statement::Delete(delete) => self.visit_opt_expr(delete.selection.as_ref()),
+            Statement::Delete(delete) => self.visit_delete(delete),
             Statement::Merge(merge) => self.visit_merge(merge),
             _ => {}
         }
@@ -225,10 +226,51 @@ impl StatementChecker<'_> {
         self.visit_opt_expr(update.selection.as_ref());
     }
 
+    fn visit_delete(&mut self, delete: &sqlparser::ast::Delete) {
+        if self.dialect == SqlDialect::Mssql {
+            let from_tables = match &delete.from {
+                FromTable::WithFromKeyword(tables) | FromTable::WithoutKeyword(tables) => tables,
+            };
+            for twj in from_tables {
+                self.visit_table_with_joins(twj);
+            }
+        }
+        self.visit_opt_expr(delete.selection.as_ref());
+    }
+
     fn visit_merge(&mut self, merge: &sqlparser::ast::Merge) {
+        if self.dialect == SqlDialect::Mssql {
+            self.visit_table_factor(&merge.table);
+            self.visit_table_factor(&merge.source);
+        }
         self.visit_expr(&merge.on);
         for clause in &merge.clauses {
             self.visit_opt_expr(clause.predicate.as_ref());
+            if self.dialect == SqlDialect::Mssql {
+                self.visit_merge_action(&clause.action);
+            }
+        }
+    }
+
+    fn visit_merge_action(&mut self, action: &MergeAction) {
+        match action {
+            MergeAction::Update(update) => {
+                if let MergeUpdateKind::Set(assignments) = &update.kind {
+                    for assign in assignments {
+                        self.visit_expr(&assign.value);
+                    }
+                }
+            }
+            MergeAction::Insert(insert) => {
+                if let MergeInsertKind::Values(values) = &insert.kind {
+                    for row in &values.rows {
+                        for expr in row.iter() {
+                            self.visit_expr(expr);
+                        }
+                    }
+                }
+            }
+            MergeAction::Delete { .. } | MergeAction::DoNothing { .. } => {}
         }
     }
 
@@ -312,6 +354,14 @@ impl StatementChecker<'_> {
             TableFactor::NestedJoin {
                 table_with_joins, ..
             } => self.visit_table_with_joins(table_with_joins),
+            TableFactor::Pivot { table, .. } | TableFactor::Unpivot { table, .. }
+                if self.dialect == SqlDialect::Mssql =>
+            {
+                self.visit_table_factor(table);
+            }
+            TableFactor::OpenJsonTable { json_expr, .. } if self.dialect == SqlDialect::Mssql => {
+                self.visit_expr(json_expr);
+            }
             _ => {}
         }
     }
