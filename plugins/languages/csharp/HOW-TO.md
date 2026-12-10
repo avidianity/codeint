@@ -59,7 +59,8 @@ let rules: Vec<&str> = flagged_line_rules().collect();
   It merges ancestor `Directory.Build.props` files root-to-leaf and skips conditional `<IsTestProject Condition="...">` elements.
   Conditional `<ItemGroup Condition="...">` and `<PackageReference Condition="...">` entries never infer `is_test_project`.
   Each `.csproj` folder below the repository root becomes one Workspace package.
-  NuGet `<PackageReference>` entries classify as optional (`PrivateAssets="all"`, non-compile assets, or conditional references), dev (test projects in test-named folders or inferred test projects), or runtime (production projects and explicit test projects outside test-named folders so helper files do not trigger false `dev_in_production_dependencies`).
+  NuGet `<PackageReference>` entries classify as optional (`PrivateAssets="all"`, non-compile assets, or conditional references), dev (every non-optional package in a test project, plus unconditional test framework packages in non-test projects), or runtime (all other references in non-test projects).
+  `test_project_package_roots` returns every Workspace package root whose `.csproj` manifests all classify as test projects so the CLI promotes their Production `.cs` files to `SourceSet::Test` before applying `source_sets` overrides.
   Malformed manifests are recorded in `invalid_manifests`.
 - `src/resolution.rs` resolves `using` directives in strict priority order:
   1. Local `<RootNamespace>` plus folder path across the owning project and transitive `<ProjectReference>` links.

@@ -107,7 +107,6 @@ pub(crate) struct CsprojProject {
     pub(crate) output_type: Option<String>,
     pub(crate) startup_object: Option<String>,
     pub(crate) is_test_project: bool,
-    pub(crate) explicit_test_project: bool,
     pub(crate) project_references: Vec<String>,
     pub(crate) package_references: Vec<PackageRef>,
     pub(crate) framework_references: Vec<String>,
@@ -200,8 +199,6 @@ impl MergedProjectState {
             .map(|raw| expand_msbuild_vars(raw, project_name, &assembly_name))
             .filter(|value| !value.is_empty())
             .unwrap_or_else(|| project_name.replace(' ', "_"));
-        let explicit_test_project = self.explicit_is_test == Some(true)
-            || (self.explicit_is_test.is_none() && has_mstest_sdk(&self.sdks));
         let is_test_project = self
             .explicit_is_test
             .unwrap_or_else(|| infer_is_test_project(&self.sdks, &self.package_references));
@@ -214,7 +211,6 @@ impl MergedProjectState {
             output_type: self.output_type,
             startup_object: self.startup_object,
             is_test_project,
-            explicit_test_project,
             project_references: self.project_references,
             package_references: self.package_references,
             framework_references: self.framework_references,
@@ -260,20 +256,23 @@ fn has_mstest_sdk(sdks: &[String]) -> bool {
         .any(|sdk| sdk.eq_ignore_ascii_case("MSTest.Sdk"))
 }
 
-fn infer_is_test_project(sdks: &[String], package_references: &[PackageRef]) -> bool {
-    has_mstest_sdk(sdks)
-        || package_references.iter().any(|pkg| {
-            !pkg.conditional
-                && TEST_FRAMEWORK_PACKAGES
-                    .iter()
-                    .any(|test_pkg| pkg.name.eq_ignore_ascii_case(test_pkg))
-        })
+fn is_test_framework_package(name: &str) -> bool {
+    TEST_FRAMEWORK_PACKAGES
+        .iter()
+        .any(|test_pkg| name.eq_ignore_ascii_case(test_pkg))
 }
 
-pub(crate) fn classify_package_ref(pkg: &PackageRef, use_dev_dep_kind: bool) -> DepKind {
+fn infer_is_test_project(sdks: &[String], package_references: &[PackageRef]) -> bool {
+    has_mstest_sdk(sdks)
+        || package_references
+            .iter()
+            .any(|pkg| !pkg.conditional && is_test_framework_package(&pkg.name))
+}
+
+pub(crate) fn classify_package_ref(pkg: &PackageRef, is_test_project: bool) -> DepKind {
     if is_optional_package_ref(pkg) {
         DepKind::Optional
-    } else if use_dev_dep_kind {
+    } else if is_test_project || is_test_framework_package(&pkg.name) {
         DepKind::Dev
     } else {
         DepKind::Runtime

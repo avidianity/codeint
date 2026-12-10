@@ -17,6 +17,10 @@ use crate::lexer::CSharpKind;
 
 pub use rules::flagged_line_rules;
 
+pub fn test_project_package_roots(manifests: &[codeint_model::Manifest]) -> Vec<String> {
+    manifests::test_project_package_roots(manifests)
+}
+
 pub struct CSharp;
 
 fn lower_csharp(path: &str, text: &str) -> Result<FileModel, codeint_model::LowerError> {

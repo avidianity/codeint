@@ -7,8 +7,10 @@ use codeint_model::language::{Function, LowerError};
 
 use crate::functions::cognitive::compute_cognitive;
 use crate::functions::context::{
-    DelimStep, TokenContext, angle_close_count, find_matching_open_angle, fn_ptr_delegate_start,
-    is_close_delim, is_open_delim, is_primitive_type_kw, step_delim_forward,
+    DelimStep, TokenContext, angle_close_count, find_matching_open_angle,
+    has_top_level_tuple_comma, is_close_delim, is_lambda_start_boundary, is_open_delim,
+    is_primitive_type_kw, step_delim_forward, walk_back_lambda_modifiers, walk_back_ref_readonly,
+    walk_back_return_type_core,
 };
 use crate::lexer::{CSharpKind, CSharpToken};
 
@@ -738,7 +740,7 @@ impl SpanCollector<'_> {
         type_name: Option<&str>,
         has_attributes: bool,
     ) -> Result<usize, LowerError> {
-        let name = extract_callable_name(self.tokens, member_start, open_paren);
+        let name = extract_callable_name(self.tokens, self.ctx, member_start, open_paren);
         let is_ctor =
             is_constructor_header(self.tokens, member_start, open_paren, &name, type_name);
         let body_idx = self.skip_callable_suffix(close_paren + 1, end);
@@ -1427,7 +1429,7 @@ fn decision_weight(tokens: &[CSharpToken], idx: usize, ctx: &TokenContext) -> u3
         },
         CSharpKind::Punct => match tok.text.as_str() {
             "&&" | "||" | "??" | "??=" => 1,
-            "?" => u32::from(ctx.ternary_mask[idx]),
+            "?" | "?[" => u32::from(ctx.ternary_mask[idx]),
             "=>" => ctx.switch_expr_arm_weight[idx],
             _ => 0,
         },
@@ -1437,6 +1439,7 @@ fn decision_weight(tokens: &[CSharpToken], idx: usize, ctx: &TokenContext) -> u3
 
 fn extract_callable_name(
     tokens: &[CSharpToken],
+    ctx: &TokenContext,
     member_start: usize,
     open_paren: usize,
 ) -> Option<String> {
@@ -1448,7 +1451,14 @@ fn extract_callable_name(
     }
     let mut idx = open_paren - 1;
     if angle_close_count(tokens[idx].text.as_str()) > 0 {
-        idx = find_matching_open_angle(tokens, member_start, idx)?.checked_sub(1)?;
+        let open = ctx
+            .close_to_open_angle
+            .get(idx)
+            .copied()
+            .flatten()
+            .filter(|&open| open >= member_start)
+            .or_else(|| find_matching_open_angle(tokens, member_start, idx))?;
+        idx = open.checked_sub(1)?;
     }
     if idx < member_start || tokens[idx].kind != CSharpKind::Ident {
         return None;
@@ -1574,11 +1584,40 @@ fn is_tuple_type_paren(
             .and_then(|after| tokens.get(after).filter(|_| after < end))
             .is_some_and(|next| next.text == "(");
     }
-    is_decl_modifier(prev)
+    if is_decl_contextual_modifier(prev) {
+        return is_contextual_modifier_tuple_return(tokens, ctx, open_paren, close_paren, end);
+    }
+    is_decl_kw_modifier(prev)
         || matches!(prev.text.as_str(), "<" | "," | "(")
-        || prev.is_any_kw(&[
-            "ref", "readonly", "in", "out", "override", "virtual", "extern", "new",
-        ])
+        || prev.is_any_kw(&["in", "out", "override", "virtual", "extern"])
+}
+
+fn is_contextual_modifier_tuple_return(
+    tokens: &[CSharpToken],
+    ctx: &TokenContext,
+    open_paren: usize,
+    close_paren: usize,
+    end: usize,
+) -> bool {
+    if !has_top_level_tuple_comma(tokens, open_paren, close_paren, ctx) {
+        return false;
+    }
+    let Some(after) = skip_type_suffixes_forward(tokens, ctx, close_paren + 1, end) else {
+        return false;
+    };
+    let Some(next) = tokens.get(after).filter(|_| after < end) else {
+        return false;
+    };
+    next.is_kw("this")
+        || next.is_kw("operator")
+        || (next.kind == CSharpKind::Ident && !is_where_constraint_start(tokens, after, end))
+}
+
+fn is_where_constraint_start(tokens: &[CSharpToken], idx: usize, end: usize) -> bool {
+    idx + 2 < end
+        && tokens[idx].is_contextual_kw("where")
+        && tokens[idx + 1].kind == CSharpKind::Ident
+        && tokens[idx + 2].text == ":"
 }
 
 fn skip_type_suffixes_forward(
@@ -1673,131 +1712,6 @@ fn skip_return_type_suffixes_backward(
     Some(pos)
 }
 
-fn walk_back_return_type_core(
-    tokens: &[CSharpToken],
-    ctx: &TokenContext,
-    pos: usize,
-    min_idx: usize,
-) -> Option<usize> {
-    if pos <= min_idx {
-        return None;
-    }
-    let last = &tokens[pos - 1];
-    if last.text == ")" {
-        return ctx.matching_delim[pos - 1].filter(|&open| {
-            open >= min_idx && has_top_level_tuple_comma(tokens, open, pos - 1, ctx)
-        });
-    }
-    if is_primitive_type_kw(last) {
-        return Some(pos - 1);
-    }
-    if angle_close_count(last.text.as_str()) > 0
-        && let Some(open_angle) = find_matching_open_angle(tokens, min_idx, pos - 1)
-        && let Some(delegate_idx) = fn_ptr_delegate_start(tokens, &ctx.matching_delim, open_angle)
-        && delegate_idx >= min_idx
-    {
-        return Some(delegate_idx);
-    }
-    walk_back_qualified_type(tokens, pos, min_idx)
-}
-
-fn has_top_level_tuple_comma(
-    tokens: &[CSharpToken],
-    open: usize,
-    close: usize,
-    ctx: &TokenContext,
-) -> bool {
-    let mut idx = open + 1;
-    while idx < close {
-        let text = tokens[idx].text.as_str();
-        if text == "," {
-            return true;
-        }
-        idx = next_tuple_comma_scan_idx(text, idx, close, ctx);
-    }
-    false
-}
-
-fn next_tuple_comma_scan_idx(text: &str, idx: usize, close: usize, ctx: &TokenContext) -> usize {
-    if text == "<"
-        && let Some(after) = ctx.type_arg_ends[idx]
-    {
-        return after.min(close);
-    }
-    if is_open_delim(text)
-        && let Some(inner_close) = ctx.matching_within(idx, close)
-    {
-        return inner_close + 1;
-    }
-    idx + 1
-}
-
-fn walk_back_qualified_type(
-    tokens: &[CSharpToken],
-    mut pos: usize,
-    min_idx: usize,
-) -> Option<usize> {
-    pos = walk_back_type_segment(tokens, pos, min_idx)?;
-    while pos >= min_idx + 2 && matches!(tokens[pos - 1].text.as_str(), "." | "::") {
-        pos = walk_back_type_segment(tokens, pos - 1, min_idx)?;
-    }
-    Some(pos)
-}
-
-fn walk_back_type_segment(tokens: &[CSharpToken], mut pos: usize, min_idx: usize) -> Option<usize> {
-    if pos <= min_idx {
-        return None;
-    }
-    if angle_close_count(tokens[pos - 1].text.as_str()) > 0 {
-        pos = find_matching_open_angle(tokens, min_idx, pos - 1)?;
-    }
-    if pos <= min_idx {
-        return None;
-    }
-    let name = &tokens[pos - 1];
-    let valid_ident = name.kind == CSharpKind::Ident
-        && !is_non_return_type_ident(name)
-        && !name.is_contextual_kw("async");
-    valid_ident.then_some(pos - 1)
-}
-
-fn walk_back_ref_readonly(tokens: &[CSharpToken], mut pos: usize, min_idx: usize) -> usize {
-    if pos > min_idx && tokens[pos - 1].is_kw("readonly") {
-        pos -= 1;
-    }
-    if pos > min_idx && tokens[pos - 1].is_kw("ref") {
-        pos -= 1;
-    }
-    pos
-}
-
-fn is_lambda_start_boundary(tokens: &[CSharpToken], pos: usize, min_idx: usize) -> bool {
-    if pos <= min_idx {
-        return true;
-    }
-    let prev = &tokens[pos - 1];
-    matches!(
-        prev.text.as_str(),
-        "=" | "+=" | "-=" | "??=" | "=>" | "(" | "[" | "?[" | "{" | "," | ":" | "?" | "??" | ";"
-    ) || prev.is_any_kw(&["return", "throw", "in", "out", "ref"])
-        || prev.is_any_contextual_kw(&["await", "yield"])
-}
-
-fn walk_back_lambda_modifiers(tokens: &[CSharpToken], mut pos: usize, min_idx: usize) -> usize {
-    while pos > min_idx {
-        let prev = &tokens[pos - 1];
-        let is_mod = prev.is_kw("static") || prev.is_contextual_kw("async");
-        let preceded_by_dot =
-            pos >= 2 && matches!(tokens[pos - 2].text.as_str(), "." | "?." | "::");
-        if is_mod && !preceded_by_dot {
-            pos -= 1;
-        } else {
-            break;
-        }
-    }
-    pos
-}
-
 enum MemberStep {
     Continue(usize),
     Done(usize),
@@ -1824,6 +1738,9 @@ fn find_lambda_expr_end(
     let mut nested_ternary = 0usize;
     let mut idx = start;
     while idx < end {
+        if depth == 0 && tokens[idx].text == "?[" && ctx.ternary_mask[idx] {
+            nested_ternary += 1;
+        }
         match step_delim_forward(&mut depth, tokens[idx].text.as_str()) {
             DelimStep::Exited => return idx.saturating_sub(1),
             DelimStep::Nested => idx += 1,
@@ -1895,6 +1812,10 @@ fn is_type_decl_at(tokens: &[CSharpToken], idx: usize) -> bool {
 }
 
 fn is_decl_modifier(tok: &CSharpToken) -> bool {
+    is_decl_kw_modifier(tok) || is_decl_contextual_modifier(tok)
+}
+
+fn is_decl_kw_modifier(tok: &CSharpToken) -> bool {
     tok.is_any_kw(&[
         "public",
         "private",
@@ -1907,7 +1828,11 @@ fn is_decl_modifier(tok: &CSharpToken) -> bool {
         "ref",
         "unsafe",
         "new",
-    ]) || tok.is_any_contextual_kw(&["partial", "file", "async", "required", "scoped"])
+    ])
+}
+
+fn is_decl_contextual_modifier(tok: &CSharpToken) -> bool {
+    tok.is_any_contextual_kw(&["partial", "file", "async", "required", "scoped"])
 }
 
 fn is_ctor_modifier(tok: &CSharpToken) -> bool {

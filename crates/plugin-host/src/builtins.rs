@@ -12,6 +12,7 @@ use codeint_lang_ts::TypeScriptAndJavaScript;
 use codeint_model::LanguagePlugin;
 
 pub const TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME: &str = "typescript-javascript";
+pub const CSHARP_PLUGIN_NAME: &str = "csharp";
 
 const BUILT_IN_SQL: Sql = Sql::new();
 
@@ -61,10 +62,14 @@ const BUILT_IN_LANGUAGE_PLUGINS: [NamedLanguagePlugin<'static>; 9] = [
         plugin: &Shell,
     },
     NamedLanguagePlugin {
-        name: "csharp",
+        name: CSHARP_PLUGIN_NAME,
         plugin: &CSharp,
     },
 ];
+
+pub fn csharp_test_project_package_roots(manifests: &[codeint_model::Manifest]) -> Vec<String> {
+    codeint_lang_csharp::test_project_package_roots(manifests)
+}
 
 pub fn built_in_language_plugins() -> &'static [NamedLanguagePlugin<'static>] {
     &BUILT_IN_LANGUAGE_PLUGINS

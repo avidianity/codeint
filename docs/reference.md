@@ -2157,6 +2157,7 @@ A **Framework profile** is a package-level rule set inside a Language plugin tha
 Active Framework profile names appear under `framework_profiles` per language and per Workspace package in TOON, JSON, Markdown, and text reports (omitted when none are active).
 
 - **Automatic detection (default)**: each Workspace package resolves Framework profiles strictly from its own local manifest and files; a monorepo root manifest never activates a profile on a child package without a local signal, and `peerDependencies`-only UI libraries do not activate app-only conventions (`svelte`, `sveltekit`, and `nuxt` allow `devDependencies`).
+  For C# projects, MSBuild `Directory.Build.props` files in ancestor folders inherit into child `.csproj` packages.
 - **Global override (`framework_profiles`)**: set `false` to disable all profiles, `true` to use automatic detection, a list of profile names (or `{"only": [...]}`) to activate only those profiles, or `{"exclude": [...]}` to exclude named profiles.
 - **Per-package override (`packages.<path>.framework_profiles`)**: override `framework_profiles` for one Workspace package keyed by its repository-relative root (or `"."` for the repository root).
 - **Fail-fast validation**: every configured profile name is validated against the union of `known_framework_profiles()` across all loaded Language plugins; an unknown name stops the run with exit code 2.

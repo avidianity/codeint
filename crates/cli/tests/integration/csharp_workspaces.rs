@@ -411,6 +411,7 @@ fn csharp_nuget_dependency_hygiene_tracks_unused_unlisted_dev_in_prod_cpm_option
             "src/Leaky/Leaky.csproj",
             concat!(
                 "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup><IsTestProject>false</IsTestProject></PropertyGroup>\n",
                 "  <ItemGroup>\n",
                 "    <PackageReference Include=\"Microsoft.NET.Test.Sdk\" Version=\"17.10.0\" />\n",
                 "    <PackageReference Include=\"xunit\" />\n",
@@ -530,6 +531,8 @@ fn csharp_builtin_sub_packages_stay_unused_and_test_project_helpers_are_not_orph
         !orphans.contains(&"qa/Suite/FakeClock.cs"),
         "expected IsTestProject helper not to be flagged as orphan: {orphans:?}"
     );
+    assert_eq!(report["source_sets"]["production"]["files"], 1);
+    assert_eq!(report["source_sets"]["test"]["files"], 1);
 }
 
 #[test]
@@ -585,6 +588,8 @@ fn csharp_conditional_items_test_project_helpers_and_extern_alias_avoid_dependen
     ] {
         assert_dependency_findings(&report, key, &[]);
     }
+    assert_eq!(report["source_sets"]["production"]["files"], 2);
+    assert_eq!(report["source_sets"]["test"]["files"], 1);
 }
 
 #[test]
@@ -655,5 +660,116 @@ fn csharp_dead_file_with_top_level_tuple_delegate_is_flagged_as_orphan() {
     assert!(
         orphans.contains(&"src/App/Dead/DeadDelegates.cs"),
         "expected DeadDelegates.cs to be flagged as orphan: {orphans:?}"
+    );
+}
+
+#[test]
+fn csharp_test_csproj_files_classify_in_test_source_set_even_without_tests_suffix() {
+    let repo = init_git_repo(&[
+        (
+            "qa/Suite/Suite.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup>\n",
+                "  <ItemGroup>\n",
+                "    <PackageReference Include=\"FluentAssertions\" Version=\"6.12.0\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        (
+            "qa/Suite/FakeClock.cs",
+            concat!(
+                "using FluentAssertions;\n\n",
+                "namespace Suite;\n\n",
+                "public class FakeClock { public int Now() => 1; }\n",
+            ),
+        ),
+        (
+            "qa/Suite/Auto.g.cs",
+            "namespace Suite;\npublic class Auto { public int Id() => 1; }\n",
+        ),
+        (
+            "qa/Checks/Checks.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <ItemGroup>\n",
+                "    <PackageReference Include=\"xunit\" Version=\"2.9.0\" />\n",
+                "    <PackageReference Include=\"FluentAssertions\" Version=\"6.12.0\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        (
+            "qa/Checks/SomeChecks.cs",
+            concat!(
+                "using Xunit;\n\n",
+                "namespace Checks;\n\n",
+                "public class SomeChecks { [Fact] public void Works() { } }\n",
+            ),
+        ),
+        (
+            "qa/Checks/TestHelper.cs",
+            concat!(
+                "using FluentAssertions;\n\n",
+                "namespace Checks;\n\n",
+                "public class TestHelper { public int Value() => 42; }\n",
+            ),
+        ),
+        (
+            "src/App/App.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup></Project>\n",
+        ),
+        (
+            "src/App/Program.cs",
+            "namespace App;\npublic class Program { public static int Main() => 0; }\n",
+        ),
+    ]);
+
+    let report = run_check_json(repo.path());
+    assert_eq!(report["source_sets"]["production"]["files"], 1);
+    assert_eq!(report["source_sets"]["test"]["files"], 3);
+    assert_eq!(report["source_sets"]["generated"]["files"], 1);
+
+    let package_file_counts = |source_set: &str| -> Vec<(&str, u64)> {
+        report["source_sets"][source_set]["packages"]
+            .as_array()
+            .expect("source set packages")
+            .iter()
+            .filter_map(|entry| {
+                let files = entry["files"].as_u64()?;
+                (files > 0).then(|| (entry["path"].as_str().expect("package path"), files))
+            })
+            .collect()
+    };
+    assert_eq!(package_file_counts("production"), vec![("src/App", 1)]);
+    assert_eq!(
+        package_file_counts("test"),
+        vec![("qa/Checks", 2), ("qa/Suite", 1)]
+    );
+
+    for key in [
+        "dev_in_production_dependencies",
+        "unused_dependencies",
+        "unlisted_dependencies",
+    ] {
+        assert_dependency_findings(&report, key, &[]);
+    }
+
+    let orphans = report["source_sets"]["production"]["orphan_files"]["findings"]
+        .as_array()
+        .expect("orphan findings");
+    assert!(orphans.is_empty(), "unexpected orphans: {orphans:?}");
+
+    let overridden = check_json_with_config(
+        repo.path(),
+        r#"{"source_sets": {"production": ["qa/Suite/FakeClock.cs"]}}"#,
+    );
+    assert_eq!(overridden["source_sets"]["production"]["files"], 2);
+    assert_eq!(overridden["source_sets"]["test"]["files"], 2);
+    assert_dependency_findings(
+        &overridden,
+        "dev_in_production_dependencies",
+        &[("qa/Suite/Suite.csproj", "FluentAssertions")],
     );
 }

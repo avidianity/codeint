@@ -673,9 +673,13 @@ fn measure(
         &workspace,
         configuration,
     )?;
-    for (model, profiles) in collected.models.iter_mut().zip(&profiles_by_plugin) {
-        frameworks::apply_source_set_priority(model, profiles, &configuration.source_set_overrides);
-    }
+    frameworks::apply_all_source_set_priorities(
+        &named_plugins,
+        &mut collected.models,
+        &profiles_by_plugin,
+        &manifests_by_plugin,
+        &configuration.source_set_overrides,
+    );
     let scope_summaries = scope::apply_scope_analysis(
         &named_plugins,
         &mut collected.models,

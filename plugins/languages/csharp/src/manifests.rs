@@ -60,15 +60,12 @@ pub(crate) fn analyze_manifests(manifests: &[Manifest]) -> ManifestAnalysis {
             package_root: project.package_root.clone(),
             path: project.manifest_path.clone(),
         });
-        let use_dev_dep_kind = project.is_test_project
-            && (!project.explicit_test_project
-                || crate::source_set::is_test_folder_path(&project.manifest_path));
         for pkg in &project.package_references {
             let trimmed = pkg.name.trim();
             if trimmed.is_empty() {
                 continue;
             }
-            let kind = csproj::classify_package_ref(pkg, use_dev_dep_kind);
+            let kind = csproj::classify_package_ref(pkg, project.is_test_project);
             let key = (project.package_root.clone(), trimmed.to_ascii_lowercase());
             deps_by_key
                 .entry(key)
@@ -119,6 +116,21 @@ pub(crate) fn parse_workspace(manifests: &[Manifest]) -> WorkspaceManifests {
         acc.ingest(manifest);
     }
     acc.finish()
+}
+
+pub(crate) fn test_project_package_roots(manifests: &[Manifest]) -> Vec<String> {
+    let parsed = parse_workspace(manifests);
+    let mut by_root: BTreeMap<String, bool> = BTreeMap::new();
+    for project in &parsed.projects {
+        by_root
+            .entry(project.package_root.clone())
+            .and_modify(|all_test| *all_test &= project.is_test_project)
+            .or_insert(project.is_test_project);
+    }
+    by_root
+        .into_iter()
+        .filter_map(|(root, is_test)| is_test.then_some(root))
+        .collect()
 }
 
 #[derive(Default)]

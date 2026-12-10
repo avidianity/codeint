@@ -1020,3 +1020,42 @@ public class SwitchNesting
     assert_eq!(braced.cognitive_complexity, 5);
     assert_eq!(sibling.cognitive_complexity, 2);
 }
+
+#[test]
+fn test_attributes_on_default_access_methods_and_records_named_after_pattern_keywords_classify_as_test()
+ {
+    assert_production_and_test(
+        &[
+            (
+                "src/App/MatchSwitchGuard.cs",
+                "namespace App;\npublic class M { int Pick(int[] values, int Test) => values switch { [] => 0, [Test] items when items.Length == 1 => 1, _ => 2 }; }\n",
+            ),
+            (
+                "src/App/MatchPositionalAnd.cs",
+                "namespace App;\npublic class M { bool Check((int[], int) pair, int Test) => pair is ([Test] items and not null, 0); }\n",
+            ),
+        ],
+        &[
+            (
+                "src/App/DefaultAccessWhen.cs",
+                "namespace App;\nclass Suite {\n    [Test]\n    Task when() => Task.CompletedTask;\n}\n",
+            ),
+            (
+                "src/App/RecordWhen.cs",
+                "namespace App;\n[TestClass]\nrecord when();\n",
+            ),
+            (
+                "src/App/DefaultAccessAnd.cs",
+                "namespace App;\nclass Suite {\n    [Test]\n    Task and() => Task.CompletedTask;\n}\n",
+            ),
+            (
+                "src/App/DefaultAccessGenericOr.cs",
+                "namespace App;\nclass Suite {\n    [Test]\n    Task or<T>() => Task.CompletedTask;\n}\n",
+            ),
+            (
+                "src/App/DefaultAccessPropNot.cs",
+                "namespace App;\nclass Suite {\n    [Test]\n    Foo not { get; }\n}\n",
+            ),
+        ],
+    );
+}

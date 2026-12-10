@@ -717,6 +717,7 @@ fn xml_entities_doctype_nested_sdk_props_override_and_worker_sdk_work_cleanly() 
                 "    <IsTestProject>false</IsTestProject>\n",
                 "  </PropertyGroup>\n",
                 "  <ItemGroup>\n",
+                "    <PackageReference Include=\"FluentAssertions\" Version=\"6.12.0\" />\n",
                 "    <PackageReference Include=\"xunit\" Version=\"2.9.0\" />\n",
                 "  </ItemGroup>\n",
                 "</Project>\n",
@@ -748,9 +749,19 @@ fn xml_entities_doctype_nested_sdk_props_override_and_worker_sdk_work_cleanly() 
             .declared_dependencies
             .iter()
             .any(|dep| dep.package_root == "src/TestHelperLib"
-                && dep.name == "xunit"
+                && dep.name == "FluentAssertions"
                 && dep.kind == DepKind::Runtime),
-        "explicit IsTestProject=false must keep dependencies Runtime: {:?}",
+        "explicit IsTestProject=false must keep non-test-framework dependencies Runtime: {:?}",
+        analyzed.declared_dependencies
+    );
+    assert!(
+        analyzed
+            .declared_dependencies
+            .iter()
+            .any(|dep| dep.package_root == "src/TestHelperLib"
+                && dep.name == "xunit"
+                && dep.kind == DepKind::Dev),
+        "test framework package in IsTestProject=false project must stay Dev: {:?}",
         analyzed.declared_dependencies
     );
 
@@ -1052,7 +1063,7 @@ fn conditional_item_group_test_packages_do_not_demote_production_dependencies() 
     assert_eq!(
         actual,
         vec![
-            ("qa/Suite", "FluentAssertions", DepKind::Runtime),
+            ("qa/Suite", "FluentAssertions", DepKind::Dev),
             ("src/CondItem", "Dapper", DepKind::Runtime),
             ("src/CondItem", "NUnit", DepKind::Optional),
             ("src/CondItem", "xunit", DepKind::Optional),

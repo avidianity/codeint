@@ -6,7 +6,9 @@ use codeint_model::{
     CodeModel, FrameworkProfileResult, FrameworkProfileSelection, LanguagePluginError, Manifest,
     Package, ReferenceRange, ReferenceRanges, RepoPath, SourceSet, Workspace,
 };
-use codeint_plugin_host::NamedLanguagePlugin;
+use codeint_plugin_host::{
+    CSHARP_PLUGIN_NAME, NamedLanguagePlugin, csharp_test_project_package_roots,
+};
 
 use super::errors::CheckError;
 
@@ -224,15 +226,46 @@ pub(crate) fn resolve_all_language_profiles(
     Ok(resolved)
 }
 
-pub(crate) fn apply_source_set_priority(
+pub(crate) fn apply_all_source_set_priorities(
+    plugins: &[NamedLanguagePlugin<'_>],
+    models: &mut [CodeModel],
+    profiles_by_plugin: &[ResolvedLanguageProfiles],
+    manifests_by_plugin: &[Vec<Manifest>],
+    overrides: &SourceSetOverrides,
+) {
+    for (((named, model), profiles), manifests) in plugins
+        .iter()
+        .zip(models)
+        .zip(profiles_by_plugin)
+        .zip(manifests_by_plugin)
+    {
+        let test_packages: HashSet<String> = if named.name == CSHARP_PLUGIN_NAME {
+            csharp_test_project_package_roots(manifests)
+                .into_iter()
+                .collect()
+        } else {
+            HashSet::new()
+        };
+        apply_source_set_priority(model, profiles, &test_packages, overrides);
+    }
+}
+
+fn apply_source_set_priority(
     model: &mut CodeModel,
     profiles: &ResolvedLanguageProfiles,
+    test_package_roots: &HashSet<String>,
     overrides: &SourceSetOverrides,
 ) {
     let generated_paths = profiles.generated_paths();
     for file in &mut model.files {
         if generated_paths.contains(&file.path) && file.model.source_set != SourceSet::Vendored {
             file.model.source_set = SourceSet::Generated;
+        } else if file.model.source_set == SourceSet::Production
+            && !test_package_roots.is_empty()
+            && test_package_roots
+                .contains(&package_root_key(model.workspace.package_of(&file.path)))
+        {
+            file.model.source_set = SourceSet::Test;
         }
         file.model.source_set = overrides.source_set(&file.path, file.model.source_set);
     }
@@ -284,9 +317,7 @@ fn manifests_for_package(
 
 fn is_msbuild_ancestor_props(package_root: &str, manifest_path: &str) -> bool {
     let file_name = codeint_model::path_file_name(manifest_path);
-    if !file_name.eq_ignore_ascii_case("Directory.Build.props")
-        && !file_name.eq_ignore_ascii_case("Directory.Packages.props")
-    {
+    if !file_name.eq_ignore_ascii_case("Directory.Build.props") {
         return false;
     }
     let manifest_dir = manifest_path.rsplit_once('/').map_or("", |(dir, _)| dir);

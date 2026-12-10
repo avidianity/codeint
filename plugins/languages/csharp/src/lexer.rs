@@ -108,7 +108,11 @@ const CSHARP_KEYWORDS: &str = "abstract as base bool break byte case catch char 
 const MULTI_CHAR_OPS: &str = ">>>= <<= >>= >>> ??= => ?? && || == != <= >= ++ -- << >> += -= *= /= %= &= |= ^= ?. ?[ :: .. ->";
 
 fn match_multi_op(rest: &str) -> Option<&'static str> {
-    MULTI_CHAR_OPS.split(' ').find(|&op| rest.starts_with(op))
+    let op = MULTI_CHAR_OPS.split(' ').find(|&op| rest.starts_with(op))?;
+    if op == "?." && rest.as_bytes().get(2).is_some_and(u8::is_ascii_digit) {
+        return None;
+    }
+    Some(op)
 }
 
 fn is_csharp_keyword(word: &str) -> bool {

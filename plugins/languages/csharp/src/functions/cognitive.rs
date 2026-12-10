@@ -358,7 +358,13 @@ impl CognitiveScorer<'_> {
             "}" => self.close_brace(idx, range_end),
             "(" => self.open_paren(idx, range_start),
             ")" => self.close_paren(idx, range_end),
-            "[" | "?[" => self.scopes.push_frame(ScopeKind::Bracket, true),
+            "[" => self.scopes.push_frame(ScopeKind::Bracket, true),
+            "?[" => {
+                if self.ctx.ternary_mask[idx] {
+                    self.open_ternary();
+                }
+                self.scopes.push_frame(ScopeKind::Bracket, true);
+            }
             "]" => self.scopes.close_bracket_frame(),
             _ => return false,
         }

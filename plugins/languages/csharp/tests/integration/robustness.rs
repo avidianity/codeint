@@ -247,3 +247,33 @@ fn deeply_chained_true_and_false_branch_ternaries_lower_in_linear_time() {
     );
     assert_linear_ternary("src/TernaryFalse.cs", &false_branch, count);
 }
+
+#[test]
+fn repeated_greater_than_question_bracket_lowers_in_linear_time() {
+    let plus_chain = format!(
+        "class C {{ void F() {{ var x = {}0; }} }}\n",
+        "a > ? [1] + ".repeat(8_000),
+    );
+    let start_plus = Instant::now();
+    let plus_model = try_lower("src/GtQBracketPlus.cs", &plus_chain).expect("plus chain lowers");
+    let elapsed_plus = start_plus.elapsed();
+    assert_eq!(plus_model.functions.len(), 1);
+    assert!(
+        elapsed_plus < Duration::from_millis(200),
+        "plus chain took {elapsed_plus:?}"
+    );
+
+    let comma_chain = format!(
+        "class C {{ void F() {{ var x = M({}0); }} }}\n",
+        "a > ? [x], ".repeat(8_000),
+    );
+    let start_comma = Instant::now();
+    let comma_model =
+        try_lower("src/GtQBracketComma.cs", &comma_chain).expect("comma chain lowers");
+    let elapsed_comma = start_comma.elapsed();
+    assert_eq!(comma_model.functions.len(), 1);
+    assert!(
+        elapsed_comma < Duration::from_millis(200),
+        "comma chain took {elapsed_comma:?}"
+    );
+}

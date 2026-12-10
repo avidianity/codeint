@@ -55,10 +55,6 @@ pub(crate) fn is_non_production_path(path: &str) -> bool {
     is_vendored_path(path) || is_generated_path(path) || is_test_path(path)
 }
 
-pub(crate) fn is_test_folder_path(path: &str) -> bool {
-    has_folder_matching(path, is_test_folder_segment)
-}
-
 fn is_vendored_path(path: &str) -> bool {
     has_folder_matching(path, |seg| {
         VENDORED_FOLDERS
@@ -240,7 +236,7 @@ fn is_attr_target_ident(tokens: &[CSharpToken], idx: usize, tok: &CSharpToken) -
     let Some(next) = tokens.get(idx + 1) else {
         return false;
     };
-    if is_list_pattern_after_designation(next) {
+    if matches!(next.text.as_str(), "=>" | "," | ")" | "]" | "}") {
         return false;
     }
     if tok.is_any_contextual_kw(&[
@@ -254,6 +250,9 @@ fn is_attr_target_ident(tokens: &[CSharpToken], idx: usize, tok: &CSharpToken) -
     ]) {
         return true;
     }
+    if is_list_pattern_after_designation(tokens, idx + 1) {
+        return false;
+    }
     next.kind == CSharpKind::Ident
         || matches!(
             next.text.as_str(),
@@ -261,10 +260,14 @@ fn is_attr_target_ident(tokens: &[CSharpToken], idx: usize, tok: &CSharpToken) -
         )
 }
 
-fn is_list_pattern_after_designation(tok: &CSharpToken) -> bool {
-    tok.is_any_contextual_kw(&["when", "and", "or", "not"])
-        || tok.is_kw("is")
-        || matches!(tok.text.as_str(), "=>" | "," | ")" | "]" | "}")
+fn is_list_pattern_after_designation(tokens: &[CSharpToken], next_idx: usize) -> bool {
+    let next = &tokens[next_idx];
+    if next.is_any_contextual_kw(&["when", "and", "or", "not"]) {
+        return !tokens
+            .get(next_idx + 1)
+            .is_some_and(|after| matches!(after.text.as_str(), "(" | "<" | "{" | ";"));
+    }
+    next.is_kw("is")
 }
 
 fn is_tuple_return_after_attr(tokens: &[CSharpToken], open_paren: usize) -> bool {

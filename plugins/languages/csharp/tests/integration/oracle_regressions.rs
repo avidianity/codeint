@@ -1264,3 +1264,224 @@ public class Sample
     assert_eq!(cognitive_for(&model, "CollExpr"), 1);
     assert_eq!(lambda_summaries(&model), vec![(9, 9, 0, 0), (10, 10, 0, 0)]);
 }
+
+fn assert_method_scores(model: &FileModel, expected: &[(&str, u32, u32)]) {
+    for &(method, dec, cog) in expected {
+        assert_eq!(decisions_for(model, method), dec, "decisions for {method}");
+        assert_eq!(cognitive_for(model, method), cog, "cognitive for {method}");
+    }
+}
+
+struct NullableLambdaCase<'a> {
+    path: &'a str,
+    source: &'a str,
+    lambdas: &'a [(u32, u32, u32, u32)],
+    scores: &'a [(&'a str, u32, u32)],
+}
+
+#[test]
+fn nullable_explicit_lambda_return_types_inside_ternary_branches_match_roslyn() {
+    let cases = [
+        NullableLambdaCase {
+            path: "src/MultiLineStatic.cs",
+            source: concat!(
+                "using System;\nstruct Foo {}\nclass C {\n",
+                "    Func<Foo?> MultiLineStatic(bool flag) {\n",
+                "        return flag ? static Foo?\n            () => null\n            : static Foo?\n            () => new Foo();\n",
+                "    }\n}\n",
+            ),
+            lambdas: &[(5, 6, 0, 0), (7, 8, 0, 0)],
+            scores: &[("MultiLineStatic", 1, 1)],
+        },
+        NullableLambdaCase {
+            path: "src/MultiLineTuple.cs",
+            source: concat!(
+                "using System;\nclass C {\n",
+                "    Func<(int, int)?> MultiLineTuple(bool flag) {\n",
+                "        return flag ? static (int, int)?\n            () => null\n            : static (int, int)?\n            () => (1, 2);\n",
+                "    }\n}\n",
+            ),
+            lambdas: &[(4, 5, 0, 0), (6, 7, 0, 0)],
+            scores: &[("MultiLineTuple", 1, 1)],
+        },
+        NullableLambdaCase {
+            path: "src/NestedDecisions.cs",
+            source: concat!(
+                "using System;\nstruct Foo {}\nclass C {\n",
+                "    Func<Func<Foo?>> NestedDecisions(bool a, bool b) =>\n",
+                "        a ? () => b ? static Foo? () => null : static Foo? () => new Foo() : () => null;\n}\n",
+            ),
+            lambdas: &[(5, 5, 1, 1), (5, 5, 0, 0), (5, 5, 0, 0), (5, 5, 0, 0)],
+            scores: &[("NestedDecisions", 1, 1)],
+        },
+        NullableLambdaCase {
+            path: "src/GenericAndRefReturn.cs",
+            source: concat!(
+                "using System;\nusing System.Collections.Generic;\nstruct Foo {}\nclass C {\n",
+                "    Func<List<int>?> GenericReturn(bool flag) => flag ? static List<int>? () => null : static List<int>? () => new List<int>();\n",
+                "    object RefReturn(bool flag, ref Foo? target) => flag ? ref Foo? () => ref target : ref Foo? () => ref target;\n",
+                "    Func<int> PlainCall(bool flag, int a, int b) => flag ? (Check(a, b) ? () => 1 : () => 2) : () => 3;\n}\n",
+            ),
+            lambdas: &[
+                (5, 5, 0, 0),
+                (5, 5, 0, 0),
+                (6, 6, 0, 0),
+                (6, 6, 0, 0),
+                (7, 7, 0, 0),
+                (7, 7, 0, 0),
+                (7, 7, 0, 0),
+            ],
+            scores: &[
+                ("GenericReturn", 1, 1),
+                ("RefReturn", 1, 1),
+                ("PlainCall", 2, 3),
+            ],
+        },
+    ];
+    for case in &cases {
+        let model = scan(case.path, case.source);
+        assert_method_scores(&model, case.scores);
+        assert_eq!(
+            lambda_summaries(&model),
+            case.lambdas,
+            "lambdas in {}",
+            case.path
+        );
+    }
+}
+
+#[test]
+fn jagged_multidim_nullable_array_creation_and_target_typed_new_ternary_match_roslyn() {
+    let source = concat!(
+        "using System;\nstruct Foo {}\nclass S {\n",
+        "    Func<int, object> JaggedPrim(bool f) => f ? x => new int[]? [1] : x => new object();\n",
+        "    Func<int, object> MultiDim(bool f) => f ? x => new int[,]? [1] : x => new object();\n",
+        "    Func<int, object> NullElem(bool f) => f ? x => new Foo?[]? [1] : x => new object();\n",
+        "    Func<int, object> TupleJag(bool f) => f ? x => new (int, int)[]? [1] : x => new object();\n",
+        "    Func<int, object> DeepJag(bool f) => f ? x => new string[][]? [1] : x => new object();\n",
+        "    int[] TargetNew() => new() ? [1, 2] : [3];\n}\n",
+    );
+    let model = scan("src/JaggedArrays.cs", source);
+    assert_method_scores(
+        &model,
+        &[
+            ("JaggedPrim", 1, 1),
+            ("MultiDim", 1, 1),
+            ("NullElem", 1, 1),
+            ("TupleJag", 1, 1),
+            ("DeepJag", 1, 1),
+            ("TargetNew", 1, 1),
+        ],
+    );
+    assert_eq!(lambda_summaries(&model).len(), 10);
+}
+
+#[test]
+fn methods_and_constructors_named_after_contextual_modifiers_are_extracted() {
+    let source = concat!(
+        "class Api {\n",
+        "    public void file() { if (true) {} }\n",
+        "    public void required(bool f) { if (f) {} }\n",
+        "    public void scoped(int x) { if (x > 0) {} }\n",
+        "    public void partial() { if (true) {} }\n",
+        "    public void async() { if (true) {} }\n",
+        "    public int file(bool f) => f ? 1 : 2;\n",
+        "    public void required(bool a, bool b) { if (a && b) {} }\n",
+        "    public (int, int) GetPair() => (1, 2);\n",
+        "    public partial (int, int) GetPartial() => (1, 2);\n",
+        "}\n",
+        "class async { public async() { if (true) {} } }\n",
+        "class partial {\n",
+        "    public partial() { if (true) {} }\n",
+        "    public partial(int a, int b) : this() { if (a > b) {} }\n",
+        "}\n",
+    );
+    let model = scan("src/ContextualNames.cs", source);
+    let summary: Vec<String> = model
+        .functions
+        .iter()
+        .map(|f| {
+            format!(
+                "{}:{}",
+                f.name.as_deref().unwrap_or("<anon>"),
+                f.decision_points
+            )
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            "file:1",
+            "required:1",
+            "scoped:1",
+            "partial:1",
+            "async:1",
+            "file:1",
+            "required:2",
+            "GetPair:0",
+            "GetPartial:0",
+            "async:1",
+            "partial:1",
+            "partial:1",
+        ]
+    );
+}
+
+#[test]
+fn whitespace_free_ternaries_with_decimal_or_collection_expressions_match_roslyn() {
+    let cases = [
+        ("double Dec(bool f) => f?.5:1.0;", 1, 1),
+        ("int[] Coll(bool f) => f?[1, 2]:[3];", 1, 1),
+        ("int[] EmptyColl(bool f) => f?[]:[1];", 1, 1),
+        (
+            "int[] NestedColl(bool o, bool f) => o ? f?[1, 2]:[3] : [4];",
+            2,
+            3,
+        ),
+        (
+            "int? Idx(bool f, int[]? a, int[]? b) => f ? a?[0] : b?[1];",
+            1,
+            1,
+        ),
+        (
+            "int? Mem(bool f, string? a, string? b) => f ? a?.Length : b?.Length;",
+            1,
+            1,
+        ),
+    ];
+    for (idx, &(decl, dec, cog)) in cases.iter().enumerate() {
+        let model = scan(
+            &format!("src/Compact_{idx}.cs"),
+            &format!("class C {{ {decl} }}\n"),
+        );
+        assert_eq!(model.functions.len(), 1, "decl: {decl}");
+        assert_eq!(
+            (
+                model.functions[0].decision_points,
+                model.functions[0].cognitive_complexity
+            ),
+            (dec, cog),
+            "scores for {decl}"
+        );
+    }
+    let lambda_model = scan(
+        "src/CompactLambda.cs",
+        "using System;\nclass C { Func<bool, int[]> Lam() => f => f?[1, 2]:[3]; }\n",
+    );
+    assert_eq!(decisions_for(&lambda_model, "Lam"), 0);
+    assert_eq!(lambda_summaries(&lambda_model), vec![(2, 2, 1, 1)]);
+}
+
+#[test]
+fn ternary_yields_boolean_fires_inside_linq_query_clauses() {
+    let source = concat!(
+        "using System.Collections.Generic;\nusing System.Linq;\nclass QueryRules {\n",
+        "    IEnumerable<bool> Redundant(IEnumerable<int> xs) =>\n",
+        "        from x in xs\n",
+        "        where x > 0 ? true : false\n",
+        "        let b = x > 1 ? true : false\n",
+        "        select b;\n}\n",
+    );
+    let model = scan("src/QueryRules.cs", source);
+    assert_eq!(rule_lines(&model, "ternary-yields-boolean"), vec![6, 7]);
+}

@@ -48,10 +48,9 @@ Without overrides, the `csharp` plugin classifies each `.cs` file by path, heade
   Files declaring xUnit, NUnit, or MSTest test attributes (`[Fact]`, `[Theory]`, `[Test]`, `[TestCase]`, `[TestMethod]`, `[TestClass]`, including generic forms) also trigger `Test`.
 - **Production**: every other `.cs` file.
 
-Source set classification inspects each `.cs` file on its own, not its `.csproj` manifest.
-When a test `.csproj` sits outside test-named folders (such as `qa/Suite/FakeClock.cs`), non-generated files stay in `Production` for per-file Metrics.
-`entry_points` marks those files as entry points so Orphan files does not flag them.
-Explicit `<IsTestProject>true</IsTestProject>` (or `MSTest.Sdk`) projects outside test-named folders keep non-optional packages as `Runtime` so helper files importing test libraries do not trigger false `dev_in_production_dependencies` Findings while still enforcing `unused_dependencies` and `unlisted_dependencies`.
+Files inside a test `.csproj` package (such as `qa/Suite/FakeClock.cs` or `qa/Checks/TestHelper.cs`) also classify in the Test Source set unless they are already `Vendored`, `Generated`, or overridden by `source_sets`.
+A `.csproj` package is a test project when it inherits or sets unconditional `<IsTestProject>true</IsTestProject>`, uses `MSTest.Sdk`, or references an unconditional test framework package (`Microsoft.NET.Test.Sdk`, `xunit`, `xunit.v3`, `xunit.core`, `NUnit`, `MSTest.TestFramework`, `MSTest`, or `TUnit`) without `<IsTestProject>false</IsTestProject>`.
+Explicit `source_sets` globs in the configuration file still take precedence over test-project promotion.
 
 `GlobalUsings.cs` and `AssemblyInfo.cs` (case-insensitive, at any depth) are **Tooling files** (`is_tooling_file`).
 They stay in the Production Source set for all Production Metrics except Orphan files and `dev_in_production_dependencies`.
@@ -130,11 +129,10 @@ codeint compares `<PackageReference>` entries from each `.csproj` and inherited 
 
 - **Optional dependencies**: references with `PrivateAssets="all"`, non-compile assets, or MSBuild `Condition="..."` attributes satisfy imports without triggering `unused_dependencies`.
   That includes Roslyn analyzers, build tools, test runners, and coverage collectors such as `coverlet.collector`.
-- **Dev dependencies**: packages declared in test projects detected from MSBuild metadata.
+- **Dev dependencies**: every non-optional package declared in a test project detected from MSBuild metadata.
   A project is a test project when it sets unconditional `<IsTestProject>true</IsTestProject>` or uses `MSTest.Sdk`.
-  Referencing unconditional `Microsoft.NET.Test.Sdk`, `xunit`, `xunit.v3`, `xunit.core`, `NUnit`, `MSTest.TestFramework`, `MSTest`, or `TUnit` also marks a test project.
-  Set `<IsTestProject>false</IsTestProject>` on test-helper libraries whose dependencies should stay `Runtime`.
-  Explicit `<IsTestProject>true</IsTestProject>` projects outside test-named folders keep non-optional packages as `Runtime` so helper files outside test paths do not trigger false `dev_in_production_dependencies`.
+  Referencing unconditional `Microsoft.NET.Test.Sdk`, `xunit`, `xunit.v3`, `xunit.core`, `NUnit`, `MSTest.TestFramework`, `MSTest`, or `TUnit` also marks a test project unless `<IsTestProject>false</IsTestProject>` is set.
+  In non-test projects (including projects with `<IsTestProject>false</IsTestProject>`), unconditional test framework packages still classify as `Dev` so test-framework leaks into Production code surface in `dev_in_production_dependencies`, while other packages stay `Runtime`.
 - **Runtime dependencies**: all other `<PackageReference>` entries in Production projects.
 
 Runtime NuGet packages registered without a direct `using` directive stay visible rather than hidden by a hardcoded allow-list ([ADR 0047](../adr/0047-csharp-lexer-namespaces-and-nuget.md)).

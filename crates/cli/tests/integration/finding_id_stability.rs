@@ -10,8 +10,16 @@ use crate::common::{init_git_repo, run_codeint_text};
 
 const FIXTURE_RELATIVE_PATH: &str = "tests/fixtures/finding-id-stability.json";
 const SNAPSHOT_RELATIVE_PATH: &str = "tests/snapshots/finding-id-stability.json";
-const CORE_LANGUAGE_SUITES: [&str; 7] =
-    ["dart", "go", "php", "python", "rust", "shell", "typescript"];
+const CORE_LANGUAGE_SUITES: [&str; 8] = [
+    "csharp",
+    "dart",
+    "go",
+    "php",
+    "python",
+    "rust",
+    "shell",
+    "typescript",
+];
 
 #[derive(Deserialize)]
 struct StabilityFixture {

@@ -262,6 +262,22 @@ fn match_return_bool_at(tokens: &[CSharpToken], start: usize) -> Option<(bool, u
     }
 }
 
+const LINQ_CLAUSE_KEYWORDS: [&str; 13] = [
+    "from",
+    "select",
+    "where",
+    "let",
+    "orderby",
+    "group",
+    "into",
+    "join",
+    "ascending",
+    "descending",
+    "by",
+    "on",
+    "equals",
+];
+
 fn check_csharp_ternary_bool(
     tokens: &[CSharpToken],
     q_idx: usize,
@@ -272,7 +288,7 @@ fn check_csharp_ternary_bool(
         matches!(
             after.text.as_str(),
             ";" | "," | ")" | "]" | "}" | ":" | "=>"
-        )
+        ) || after.is_any_contextual_kw(&LINQ_CLAUSE_KEYWORDS)
     });
     if terminated {
         check_ternary_bool(tokens, q_idx, code_lines, out);
