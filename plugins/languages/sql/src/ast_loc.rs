@@ -1,8 +1,9 @@
 use sqlparser::ast::{
-    CaseWhen, ConditionalStatementBlock, CreateFunctionBody, CreateProcedureBody, ExceptionWhen,
-    Expr, Function, FunctionArg, FunctionArgExpr, FunctionArguments, Ident, IfStatement, InTarget,
-    ObjectName, ObjectNamePart, Query, ReturnStatementValue, Select, SelectItem,
-    SelectItemQualifiedWildcardKind, SetExpr, Statement, TableFactor, TableWithJoins,
+    AlterViewOperation, CaseWhen, ConditionalStatementBlock, CreateFunctionBody,
+    CreateProcedureBody, ExceptionWhen, Expr, Function, FunctionArg, FunctionArgExpr,
+    FunctionArguments, Ident, IfStatement, InTarget, ObjectName, ObjectNamePart, Query,
+    ReturnStatementValue, Select, SelectItem, SelectItemQualifiedWildcardKind, SetExpr, Statement,
+    TableFactor, TableWithJoins,
 };
 use sqlparser::tokenizer::Location;
 
@@ -13,6 +14,16 @@ pub(crate) enum MssqlCompoundPart<'a> {
     Statement(&'a Statement),
     ReturnSelect(&'a Select),
     ReturnQuery(&'a Query),
+}
+
+pub(crate) fn mssql_alter_view_query(stmt: &Statement) -> Option<&Query> {
+    if let Statement::AlterView(view) = stmt
+        && let AlterViewOperation::As { query, .. } = &view.operation
+    {
+        Some(query)
+    } else {
+        None
+    }
 }
 
 pub(crate) fn collect_mssql_compound_parts(stmt: &Statement) -> Vec<MssqlCompoundPart<'_>> {

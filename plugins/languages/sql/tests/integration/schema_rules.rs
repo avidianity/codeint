@@ -764,3 +764,133 @@ SELECT Id FROM dbo.Orders WHERE Id = 1 AND Label = 42
         &[],
     );
 }
+
+#[test]
+fn mssql_update_from_same_target_matches_alias_form_hazards() {
+    let ddl = "\
+CREATE TABLE [dbo].[Customers] ([Id] INT PRIMARY KEY, [Region] NVARCHAR(32) NOT NULL)
+CREATE TABLE [dbo].[Orders] (
+    [Id] INT PRIMARY KEY,
+    [CustomerId] INT NOT NULL,
+    [Status] NVARCHAR(32) NOT NULL,
+    [Notes] NVARCHAR(64)
+)
+CREATE INDEX [IX_Orders_Status] ON [dbo].[Orders] ([Status])
+";
+    let expected_single = &[
+        (2, "unknown-column"),
+        (4, "filter-on-unindexed-column"),
+        (4, "text-compared-to-number"),
+        (4, "unknown-column"),
+    ];
+    for sql in [
+        "UPDATE o\nSET GhostField = N'x'\nFROM dbo.Orders AS o\nWHERE Status = 42 OR Notes = N'urgent' OR MissingCol = 1\n",
+        "UPDATE dbo.Orders\nSET GhostField = N'x'\nFROM dbo.Orders\nWHERE Status = 42 OR Notes = N'urgent' OR MissingCol = 1\n",
+        "UPDATE Orders\nSET GhostField = N'x'\nFROM dbo.Orders\nWHERE Status = 42 OR Notes = N'urgent' OR MissingCol = 1\n",
+        "UPDATE dbo.Orders\nSET GhostField = N'x'\nFROM dbo.Orders AS o\nWHERE Status = 42 OR Notes = N'urgent' OR MissingCol = 1\n",
+    ] {
+        assert_hits_dialect(SqlDialect::Mssql, ddl, sql, expected_single);
+    }
+
+    let expected_joined = &[
+        (2, "unknown-column"),
+        (4, "filter-on-unindexed-column"),
+        (4, "join-on-unindexed-column"),
+        (5, "filter-on-unindexed-column"),
+        (5, "text-compared-to-number"),
+    ];
+    for sql in [
+        "UPDATE o\nSET GhostField = N'x'\nFROM dbo.Orders AS o\nINNER JOIN dbo.Customers AS c ON o.CustomerId = c.Id\nWHERE Status = 42 OR Notes = N'urgent'\n",
+        "UPDATE dbo.Orders\nSET GhostField = N'x'\nFROM dbo.Orders\nINNER JOIN dbo.Customers AS c ON dbo.Orders.CustomerId = c.Id\nWHERE Status = 42 OR Notes = N'urgent'\n",
+        "UPDATE Orders\nSET GhostField = N'x'\nFROM dbo.Orders\nINNER JOIN dbo.Customers AS c ON Orders.CustomerId = c.Id\nWHERE Status = 42 OR Notes = N'urgent'\n",
+        "UPDATE dbo.Orders\nSET GhostField = N'x'\nFROM dbo.Orders AS o\nINNER JOIN dbo.Customers AS c ON o.CustomerId = c.Id\nWHERE Status = 42 OR Notes = N'urgent'\n",
+    ] {
+        assert_hits_dialect(SqlDialect::Mssql, ddl, sql, expected_joined);
+    }
+}
+
+#[test]
+fn mssql_recursive_cte_and_alter_view_schema_rules() {
+    let nodes_ddl = "CREATE TABLE dbo.Nodes (Id INT PRIMARY KEY, ParentId INT)\n";
+    let recursive_clean = "\
+WITH Nodes (Id, ParentId, Depth) AS (
+    SELECT Id, ParentId, 0
+    FROM dbo.Nodes
+    WHERE Id = 1
+    UNION ALL
+    SELECT n.Id, n.ParentId, p.Depth + 1
+    FROM dbo.Nodes AS n
+    JOIN Nodes AS p ON n.Id = p.ParentId
+)
+SELECT Id, Depth FROM Nodes WHERE Id = 1
+";
+    assert_hits_dialect(SqlDialect::Mssql, nodes_ddl, recursive_clean, &[]);
+
+    let recursive_real_err = "\
+WITH Nodes (Id, ParentId, Depth) AS (
+    SELECT Id, ParentId, 0
+    FROM dbo.Nodes
+    WHERE Id = 1
+    UNION ALL
+    SELECT n.MissingCol, n.ParentId, p.Depth + 1
+    FROM dbo.Nodes AS n
+    JOIN Nodes AS p ON n.Id = p.ParentId
+)
+SELECT Id, Depth FROM Nodes WHERE Id = 1
+";
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        nodes_ddl,
+        recursive_real_err,
+        &[(6, "unknown-column")],
+    );
+
+    let pg_nodes_ddl = "CREATE TABLE nodes (id INT PRIMARY KEY, parent_id INT);\n";
+    let pg_non_recursive = "\
+WITH nodes (id, parent_id, depth) AS (
+    SELECT id, parent_id, 0
+    FROM nodes
+    WHERE id = 1
+    UNION ALL
+    SELECT n.id, n.parent_id, p.depth + 1
+    FROM nodes AS n
+    JOIN nodes AS p ON n.id = p.parent_id
+)
+SELECT id, depth FROM nodes WHERE id = 1;
+";
+    assert_hits_dialect(
+        SqlDialect::Postgresql,
+        pg_nodes_ddl,
+        pg_non_recursive,
+        &[
+            (6, "unknown-column"),
+            (8, "filter-on-unindexed-column"),
+            (8, "join-on-unindexed-column"),
+        ],
+    );
+
+    let orders_ddl =
+        "CREATE TABLE dbo.Orders (Id INT PRIMARY KEY, Status NVARCHAR(32), Notes NVARCHAR(64))\n";
+    let alter_view = "\
+ALTER VIEW dbo.ActiveOrders AS
+SELECT Id, MissingCol
+FROM dbo.Orders
+WHERE Status = 42
+  AND Notes = N'open'
+";
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        orders_ddl,
+        alter_view,
+        &[
+            (2, "unknown-column"),
+            (4, "filter-on-unindexed-column"),
+            (4, "text-compared-to-number"),
+            (5, "filter-on-unindexed-column"),
+        ],
+    );
+
+    let mysql_ddl = "CREATE TABLE orders (id INT PRIMARY KEY, status VARCHAR(32), notes TEXT);\n";
+    let mysql_alter_view = "ALTER VIEW active_orders AS SELECT id, missing_col FROM orders WHERE status = 42 AND notes = 'open';\n";
+    assert_hits_dialect(SqlDialect::Mysql, mysql_ddl, mysql_alter_view, &[]);
+}

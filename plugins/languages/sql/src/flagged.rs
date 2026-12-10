@@ -11,8 +11,8 @@ use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::{Location, Token, TokenWithSpan};
 
 use crate::ast_loc::{
-    MssqlCompoundPart, collect_mssql_compound_parts, expr_start_line, expr_start_loc, peel_nested,
-    push_expr_children_rev,
+    MssqlCompoundPart, collect_mssql_compound_parts, expr_start_line, expr_start_loc,
+    mssql_alter_view_query, peel_nested, push_expr_children_rev,
 };
 use crate::{ParsedSqlStatement, SqlDialect};
 
@@ -176,6 +176,9 @@ impl StatementChecker<'_> {
             Statement::CreateTable(table) => self.visit_opt_query(table.query.as_deref()),
             Statement::CreateIndex(index) => self.visit_opt_expr(index.predicate.as_ref()),
             Statement::CreateMacro { definition, .. } => self.visit_macro_def(definition),
+            Statement::AlterView(_) if self.dialect == SqlDialect::Mssql => {
+                self.visit_opt_query(mssql_alter_view_query(stmt));
+            }
             _ if self.dialect == SqlDialect::Mssql => self.visit_mssql_compound(stmt),
             _ => {}
         }

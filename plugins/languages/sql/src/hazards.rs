@@ -18,7 +18,8 @@ use sqlparser::ast::{
 use sqlparser::tokenizer::TokenWithSpan;
 
 use crate::ast_loc::{
-    MssqlCompoundPart, collect_mssql_compound_parts, function_arg_expr, push_expr_children_rev,
+    MssqlCompoundPart, collect_mssql_compound_parts, function_arg_expr, mssql_alter_view_query,
+    push_expr_children_rev,
 };
 use crate::{ParsedSqlStatement, SqlDialect};
 
@@ -155,12 +156,7 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
 
     fn visit_ddl_statement(&mut self, stmt: &Statement) {
         match stmt {
-            Statement::CreateView(view) => {
-                let prev = self.in_create_view;
-                self.in_create_view = true;
-                self.visit_query(&view.query);
-                self.in_create_view = prev;
-            }
+            Statement::CreateView(view) => self.visit_view_query(&view.query),
             Statement::CreateTable(table) => {
                 if let Some(q) = table.query.as_deref() {
                     self.visit_query(q);
@@ -175,9 +171,24 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
                 MacroDefinition::Expr(e) => self.visit_expr(e),
                 MacroDefinition::Table(q) => self.visit_query(q),
             },
-            _ if self.ctx.dialect == SqlDialect::Mssql => self.visit_mssql_compound(stmt),
+            _ if self.ctx.dialect == SqlDialect::Mssql => self.visit_mssql_ddl(stmt),
             _ => {}
         }
+    }
+
+    fn visit_mssql_ddl(&mut self, stmt: &Statement) {
+        if let Some(query) = mssql_alter_view_query(stmt) {
+            self.visit_view_query(query);
+        } else {
+            self.visit_mssql_compound(stmt);
+        }
+    }
+
+    fn visit_view_query(&mut self, query: &Query) {
+        let prev = self.in_create_view;
+        self.in_create_view = true;
+        self.visit_query(query);
+        self.in_create_view = prev;
     }
 
     fn visit_mssql_compound(&mut self, stmt: &Statement) {
@@ -223,12 +234,12 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
         });
         let skip_target_read = dialect == SqlDialect::Mssql
             && from_tables.is_some_and(|from| {
-                joins::is_mssql_update_target_repeated_in_from(&update.table, from)
+                joins::is_mssql_update_target_bound_in_from(&update.table, from)
             });
         if !skip_target_read {
             self.visit_table_with_joins(&update.table);
+            subqueries::collect_twj_bindings(&update.table, dialect, &self.cte_scopes, &mut scope);
         }
-        subqueries::collect_twj_bindings(&update.table, dialect, &self.cte_scopes, &mut scope);
         if let Some(from_tables) = from_tables {
             for twj in from_tables {
                 self.visit_table_with_joins(twj);
@@ -327,15 +338,25 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
         self.has_row_limit = false;
         self.allow_where_true = false;
         for cte in &with.cte_tables {
-            self.visit_query(&cte.query);
-            if let Some(top) = self.cte_scopes.last_mut() {
-                top.insert(expr_util::normalize_ident(&cte.alias.name, dialect));
+            let name = expr_util::normalize_ident(&cte.alias.name, dialect);
+            if dialect == SqlDialect::Mssql {
+                self.insert_current_cte(name);
+                self.visit_query(&cte.query);
+            } else {
+                self.visit_query(&cte.query);
+                self.insert_current_cte(name);
             }
         }
         self.in_exists_direct = prev_exists;
         self.has_row_limit = prev_limit;
         self.allow_where_true = prev_allow;
         true
+    }
+
+    fn insert_current_cte(&mut self, name: String) {
+        if let Some(top) = self.cte_scopes.last_mut() {
+            top.insert(name);
+        }
     }
 
     fn visit_set_expr(&mut self, set_expr: &SetExpr) {

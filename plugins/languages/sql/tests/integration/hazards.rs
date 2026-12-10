@@ -1555,3 +1555,102 @@ fn mssql_update_from_same_target_and_inner_cte_correlation() {
         ],
     );
 }
+
+#[test]
+fn mssql_recursive_cte_alter_view_and_update_alias_hazards() {
+    let recursive_org_tree = "\
+WITH OrgTree (Id, Depth) AS (
+    SELECT 1, 0
+    UNION ALL
+    SELECT t.Id + 1, t.Depth + 1 FROM OrgTree AS t WHERE t.Depth < 5
+    UNION ALL
+    SELECT t2.Id + 2, t2.Depth + 1 FROM OrgTree AS t2 WHERE t2.Depth < 5
+)
+SELECT Id, Depth FROM OrgTree WHERE Depth > 0;
+";
+    let recursive_correlated = "\
+WITH Orders (Id) AS (
+    SELECT Id FROM dbo.Orders WHERE Id = 1
+    UNION ALL
+    SELECT Id FROM dbo.Orders
+    WHERE EXISTS (SELECT 1 FROM Orders WHERE dbo.Orders.Id = Orders.Id)
+)
+SELECT Id FROM Orders WHERE Id > 0;
+";
+    let recursive_uncorrelated = "\
+WITH Orders (Id) AS (
+    SELECT Id FROM dbo.Orders WHERE Id = 1
+    UNION ALL
+    SELECT Id FROM dbo.Orders
+    WHERE EXISTS (SELECT 1 FROM Orders WHERE Orders.Id = 1)
+)
+SELECT Id FROM Orders WHERE Id > 0;
+";
+    assert_mssql_parses_all(&[
+        recursive_org_tree,
+        recursive_correlated,
+        recursive_uncorrelated,
+    ]);
+    check_mssql_rule("table-read-twice", &[], &[recursive_org_tree]);
+    check_rule(
+        SqlDialect::Postgresql,
+        "table-read-twice",
+        &[(recursive_org_tree, &[6])],
+        &[],
+    );
+    check_mssql_rule(
+        "subquery-refers-to-outer-table",
+        &[(recursive_correlated, &[5])],
+        &[recursive_uncorrelated],
+    );
+
+    let alter_view_star = "ALTER VIEW dbo.ActiveOrders AS\nSELECT * FROM dbo.Orders;\n";
+    let alter_view_count =
+        "ALTER VIEW dbo.OrderCount AS\nSELECT COUNT(*) AS Cnt FROM dbo.Orders;\n";
+    assert_mssql_parses_all(&[alter_view_star, alter_view_count]);
+    let star_hits: Vec<(u32, String)> = hazards_for(SqlDialect::Mssql, alter_view_star)
+        .into_iter()
+        .map(|h| (h.line, h.rule))
+        .collect();
+    assert_eq!(star_hits, [(2, "select-star".to_owned())]);
+    assert!(hazards_for(SqlDialect::Mssql, alter_view_count).is_empty());
+    assert!(
+        hazards_for(
+            SqlDialect::Mysql,
+            "ALTER VIEW active_orders AS SELECT * FROM orders;\n",
+        )
+        .is_empty()
+    );
+
+    let alias_update = "\
+UPDATE Orders
+SET Status = N'x'
+FROM dbo.OrdersArchive AS Orders
+WHERE EXISTS (SELECT 1 FROM dbo.Orders AS live WHERE live.Id = Orders.Id);
+";
+    let nested_alias_update = "\
+UPDATE Orders
+SET Status = N'x'
+FROM (dbo.Customers AS c INNER JOIN dbo.OrdersArchive AS Orders ON c.Id = Orders.CustomerId)
+WHERE EXISTS (SELECT 1 FROM dbo.Orders AS live WHERE live.Id = Orders.Id);
+";
+    let derived_alias_update = "\
+UPDATE Orders
+SET Status = N'x'
+FROM (SELECT Id FROM dbo.OrdersArchive) AS Orders
+WHERE EXISTS (SELECT 1 FROM dbo.Orders AS live WHERE live.Id = Orders.Id);
+";
+    assert_mssql_parses_all(&[alias_update, nested_alias_update, derived_alias_update]);
+    for sql in [alias_update, nested_alias_update] {
+        let hits: Vec<(u32, String)> = hazards_for(SqlDialect::Mssql, sql)
+            .into_iter()
+            .map(|h| (h.line, h.rule))
+            .collect();
+        assert_eq!(
+            hits,
+            [(4, "subquery-refers-to-outer-table".to_owned())],
+            "unexpected hazards on:\n{sql}"
+        );
+    }
+    check_mssql_rule("table-read-twice", &[(derived_alias_update, &[4])], &[]);
+}

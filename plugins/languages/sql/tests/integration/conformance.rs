@@ -2647,3 +2647,166 @@ fn mssql_merge_join_end_conversation_and_with_xmlnamespaces() {
         [(1, "select-star"), (1, "select-without-filter-or-limit")]
     );
 }
+
+fn assert_mssql_try_catch_parity(path: &str, sql: &str, expected: &[MssqlSummaryRow<'_>]) {
+    let ctrl_sql = sql
+        .replace("END try", "END try_alias")
+        .replace("END catch", "END catch_alias");
+    let out = lower_dialect(SqlDialect::Mssql, path, sql);
+    let ctrl = lower_dialect(SqlDialect::Mssql, path, &ctrl_sql);
+    assert_eq!(fn_summary(&out), expected, "{path}");
+    assert_eq!(fn_summary(&out), fn_summary(&ctrl), "{path}");
+    assert_eq!(
+        out.parsed_statements.len(),
+        ctrl.parsed_statements.len(),
+        "{path}"
+    );
+    assert_eq!(
+        out.rejected_statements.len(),
+        ctrl.rejected_statements.len(),
+        "{path}"
+    );
+}
+
+#[test]
+fn mssql_case_end_try_catch_alias_alter_view_flagged_and_option_hints() {
+    let top_try_catch = "\
+BEGIN TRY
+    SELECT CASE WHEN @x = 1 THEN 1 END try
+    SELECT 2
+END TRY
+BEGIN CATCH
+    SELECT CASE WHEN @x = 1 THEN 1 END catch
+    SELECT 3
+END CATCH
+";
+    let if_try_catch = format!("IF @a = 1\n{top_try_catch}");
+    assert_mssql_try_catch_parity(
+        "mssql/case_end_try_catch.sql",
+        top_try_catch,
+        &[(None, 1, 8, 3, 4)],
+    );
+    assert_mssql_try_catch_parity(
+        "mssql/if_case_end_try_catch.sql",
+        &if_try_catch,
+        &[(None, 1, 9, 4, 8)],
+    );
+
+    let proc_with_kw_alias = "\
+CREATE PROCEDURE dbo.CaseTryCatch @x INT
+AS
+BEGIN
+    BEGIN TRY
+        SELECT CASE WHEN @x = 1 THEN 1 END try
+        IF @x = 2 SELECT 2
+    END TRY
+    BEGIN CATCH
+        SELECT CASE WHEN @x = 1 THEN 1 END catch
+        IF @x = 3 SELECT 3
+    END CATCH
+END
+";
+    assert_mssql_try_catch_parity(
+        "mssql/proc_case_try_catch.sql",
+        proc_with_kw_alias,
+        &[(Some("dbo.CaseTryCatch"), 1, 12, 5, 7)],
+    );
+
+    let standalone_case_alias = lower_dialect(
+        SqlDialect::Mssql,
+        "mssql/case_end_try_standalone.sql",
+        "SELECT CASE WHEN @x = 1 THEN 1 END try, CASE WHEN @x = 2 THEN 2 END catch\nSELECT 2\n",
+    );
+    assert_eq!(standalone_case_alias.parsed_statements.len(), 2);
+    assert!(standalone_case_alias.rejected_statements.is_empty());
+    assert_eq!(
+        fn_summary(&standalone_case_alias),
+        [(None, 1, 1, 2, 2), (None, 2, 2, 0, 0)]
+    );
+
+    let alter_view_flagged = "\
+ALTER VIEW dbo.FlaggedView AS
+SELECT Id
+FROM dbo.Orders
+WHERE Status = 'a' OR Status = 'b' OR Status = 'c'
+GROUP BY Id
+HAVING Id > 0
+";
+    let alter_out = lower_dialect(
+        SqlDialect::Mssql,
+        "mssql/alter_view_flagged.sql",
+        alter_view_flagged,
+    );
+    assert_eq!(
+        flagged_pairs(&alter_out),
+        [
+            (4, "or-chain-collapses-to-in"),
+            (6, "having-without-aggregate"),
+        ]
+    );
+    let mysql_alter = lower_dialect(
+        SqlDialect::Mysql,
+        "mysql/alter_view_flagged.sql",
+        "ALTER VIEW flagged_view AS SELECT id FROM orders WHERE status = 'a' OR status = 'b' OR status = 'c' GROUP BY id HAVING id > 0;\n",
+    );
+    assert!(mysql_alter.file_model.flagged_lines.is_empty());
+
+    let option_join_cases = [
+        "SELECT a.Id FROM dbo.A AS a INNER JOIN dbo.B AS b ON a.Id = b.Id WHERE a.Id > 0 OPTION (HASH JOIN)\n",
+        "SELECT a.Id FROM dbo.A AS a INNER JOIN dbo.B AS b ON a.Id = b.Id WHERE a.Id > 0 OPTION (MERGE JOIN)\n",
+        "SELECT a.Id FROM dbo.A AS a INNER JOIN dbo.B AS b ON a.Id = b.Id WHERE a.Id > 0 OPTION (LOOP JOIN)\n",
+        "SELECT a.Id FROM dbo.A AS a INNER JOIN dbo.B AS b ON a.Id = b.Id WHERE a.Id > 0 OPTION (FORCE ORDER, HASH JOIN)\n",
+        "SELECT a.Id FROM dbo.A AS a INNER JOIN dbo.B AS b ON a.Id = b.Id WHERE a.Id > 0 OPTION (OPTIMIZE FOR (@id = 1), HASH JOIN)\n",
+        "SELECT Id FROM dbo.Orders WHERE Id = 1 UNION ALL SELECT Id FROM dbo.Orders WHERE Id = 2 OPTION (MERGE UNION)\n",
+        "SELECT Id FROM dbo.Orders WHERE Id = 1 UNION ALL SELECT Id FROM dbo.Orders WHERE Id = 2 OPTION (HASH UNION)\n",
+        "SELECT Id FROM dbo.Orders WHERE Id = 1 UNION ALL SELECT Id FROM dbo.Orders WHERE Id = 2 OPTION (CONCAT UNION)\n",
+    ];
+    for (idx, sql) in option_join_cases.iter().enumerate() {
+        let out = lower_dialect(SqlDialect::Mssql, &format!("mssql/option_{idx}.sql"), sql);
+        assert_eq!(fn_summary(&out), [(None, 1, 1, 1, 1)], "{sql}");
+    }
+
+    let grant_then_join = lower_dialect(
+        SqlDialect::Mssql,
+        "mssql/grant_option_then_join.sql",
+        "GRANT SELECT ON dbo.Orders TO app_role WITH GRANT OPTION\nSELECT a.Id FROM dbo.A AS a INNER JOIN dbo.B AS b ON a.Id = b.Id WHERE a.Id > 0\n",
+    );
+    assert_eq!(
+        fn_summary(&grant_then_join),
+        [(None, 1, 1, 0, 0), (None, 2, 2, 1, 1)]
+    );
+
+    let proc_option_hints = "\
+CREATE PROCEDURE dbo.HintedProc @id INT
+AS
+BEGIN
+    IF @id > 0
+        SELECT a.Id
+        FROM dbo.A AS a
+        INNER JOIN dbo.B AS b ON a.Id = b.Id
+        WHERE a.Id = @id
+        OPTION (FORCE ORDER, HASH JOIN)
+    SELECT Id FROM dbo.Orders WHERE Id = 1
+    UNION ALL
+    SELECT Id FROM dbo.Orders WHERE Id = 2
+    OPTION (MERGE UNION)
+    SELECT a.Id FROM dbo.A AS a INNER JOIN dbo.B AS b ON a.Id = b.Id
+END
+";
+    let proc_option_out = lower_dialect(
+        SqlDialect::Mssql,
+        "mssql/proc_option_hints.sql",
+        proc_option_hints,
+    );
+    assert_eq!(
+        fn_summary(&proc_option_out),
+        [(Some("dbo.HintedProc"), 1, 15, 4, 5)]
+    );
+
+    let pg_option = lower_dialect(
+        SqlDialect::Postgresql,
+        "pg/option_invariance.sql",
+        "SELECT a.id FROM a INNER JOIN b ON a.id = b.id OPTION (HASH JOIN);\n",
+    );
+    assert_eq!(fn_summary(&pg_option), [(None, 1, 1, 2, 2)]);
+}

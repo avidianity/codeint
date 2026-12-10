@@ -580,6 +580,7 @@ struct ComplexityScorer {
     blocks: Vec<ActiveBlock>,
     mssql_try_catch: mssql::TryCatchCounts,
     between_paren_depths: Vec<usize>,
+    mssql_option_paren_depths: Vec<usize>,
     expect_loop_keyword: bool,
     mssql_ctrl: mssql::MssqlCtrlTracker,
 }
@@ -597,6 +598,7 @@ impl ComplexityScorer {
             blocks: Vec::new(),
             mssql_try_catch: mssql::TryCatchCounts::new(),
             between_paren_depths: Vec::new(),
+            mssql_option_paren_depths: Vec::new(),
             expect_loop_keyword: false,
             mssql_ctrl: mssql::MssqlCtrlTracker::new(),
         }
@@ -658,12 +660,23 @@ impl ComplexityScorer {
             self.subquery_depth += 1;
         }
         self.paren_subquery_stack.push(is_subquery);
+        if self.dialect == SqlDialect::Mssql
+            && !is_subquery
+            && idx > 0
+            && is_unquoted_kw(code[idx - 1], "OPTION")
+        {
+            self.mssql_option_paren_depths
+                .push(self.paren_subquery_stack.len());
+        }
     }
 
     fn handle_rparen(&mut self) {
         let closing_depth = self.paren_subquery_stack.len();
         while self.between_paren_depths.last() == Some(&closing_depth) {
             self.between_paren_depths.pop();
+        }
+        if self.mssql_option_paren_depths.last() == Some(&closing_depth) {
+            self.mssql_option_paren_depths.pop();
         }
         if self.paren_subquery_stack.pop() == Some(true) {
             self.subquery_depth = self.subquery_depth.saturating_sub(1);
@@ -695,7 +708,13 @@ impl ComplexityScorer {
             self.handle_and_keyword(code, idx);
             return true;
         }
-        if let Some(scores) = classify_query_decision_keyword(code, idx, upper, self.dialect) {
+        if let Some(scores) = classify_query_decision_keyword(
+            code,
+            idx,
+            upper,
+            self.dialect,
+            !self.mssql_option_paren_depths.is_empty(),
+        ) {
             if scores {
                 self.add_decision(self.depth());
             }
@@ -831,9 +850,11 @@ impl ComplexityScorer {
     }
 
     fn handle_mssql_end(&mut self, code: &[&TokenWithSpan], idx: usize) -> usize {
-        if self.blocks.last() != Some(&ActiveBlock::Case)
-            && mssql::is_mssql_non_block_end(code, idx)
-        {
+        if self.blocks.last() == Some(&ActiveBlock::Case) {
+            self.blocks.pop();
+            return idx + 1;
+        }
+        if mssql::is_mssql_non_block_end(code, idx) {
             return idx + 2;
         }
         if code.get(idx + 1).is_some_and(|t| is_unquoted_kw(t, "TRY")) {
@@ -1084,11 +1105,16 @@ fn classify_query_decision_keyword(
     idx: usize,
     upper: &str,
     dialect: SqlDialect,
+    in_mssql_option: bool,
 ) -> Option<bool> {
     match upper {
         "OR" => Some(!is_non_condition_or(code, idx, dialect)),
-        "JOIN" => Some(!(dialect == SqlDialect::Mssql && mssql::is_mssql_alter_ag_join(code, idx))),
-        "STRAIGHT_JOIN" | "UNION" | "INTERSECT" => Some(true),
+        "JOIN" => Some(
+            !in_mssql_option
+                && !(dialect == SqlDialect::Mssql && mssql::is_mssql_alter_ag_join(code, idx)),
+        ),
+        "UNION" => Some(!in_mssql_option),
+        "STRAIGHT_JOIN" | "INTERSECT" => Some(true),
         "EXCEPT" => Some(!is_wildcard_except(code, idx)),
         _ => None,
     }

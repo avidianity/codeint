@@ -9,7 +9,7 @@ use sqlparser::ast::{
 use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::TokenWithSpan;
 
-use crate::ast_loc::{MssqlCompoundPart, collect_mssql_compound_parts};
+use crate::ast_loc::{MssqlCompoundPart, collect_mssql_compound_parts, mssql_alter_view_query};
 use crate::flagged::{projection_contains_aggregate, select_has_group_by};
 use crate::schema::artifact::{
     ClauseKind, ConstrainedRef, SchemaCheck, ScopeDef, SqlFileArtifact, TableBindingDef,
@@ -102,11 +102,12 @@ impl ExprExtractor for SchemaCheckExtractor<'_> {
     }
 }
 
-fn statement_root_query(stmt: &Statement) -> Option<&Query> {
+fn statement_root_query(stmt: &Statement, dialect: SqlDialect) -> Option<&Query> {
     match stmt {
         Statement::Query(query) => Some(query),
         Statement::CreateView(view) => Some(&view.query),
         Statement::CreateTable(table) => table.query.as_deref(),
+        _ if dialect == SqlDialect::Mssql => mssql_alter_view_query(stmt),
         _ => None,
     }
 }
@@ -126,7 +127,7 @@ impl SchemaCheckExtractor<'_> {
     }
 
     fn visit_statement(&mut self, stmt: &Statement) {
-        if let Some(query) = statement_root_query(stmt) {
+        if let Some(query) = statement_root_query(stmt, self.dialect) {
             self.visit_query(query, BTreeSet::new());
             return;
         }
@@ -180,29 +181,8 @@ impl SchemaCheckExtractor<'_> {
 
     fn visit_update(&mut self, update: &Update) {
         let empty = BTreeSet::new();
-        let from_tables: &[TableWithJoins] = match &update.from {
-            Some(
-                UpdateTableFromKind::BeforeSet(tables) | UpdateTableFromKind::AfterSet(tables),
-            ) => tables,
-            None => &[],
-        };
-        let mut from_bindings = Vec::new();
-        for twj in from_tables {
-            collect_table_with_joins_bindings(twj, &empty, self.dialect, &mut from_bindings);
-        }
-        let target_from_alias = (self.dialect == SqlDialect::Mssql)
-            .then(|| resolve_mssql_update_alias_target(&update.table, &from_bindings, self.dialect))
-            .flatten();
-
-        let mut bindings = Vec::new();
-        if target_from_alias.is_none() {
-            collect_table_with_joins_bindings(&update.table, &empty, self.dialect, &mut bindings);
-        }
-        bindings.extend(from_bindings);
-
-        let scope_id = self.alloc_scope(None, bindings);
-        let target_table = target_from_alias
-            .or_else(|| extract_single_factor_table(&update.table.relation, &empty, self.dialect));
+        let from_tables = update_from_tables(update);
+        let (scope_id, target_table) = self.build_update_scope(update, from_tables);
         self.visit_table_with_joins_subqueries(&update.table, scope_id, &empty);
         self.check_table_with_joins_conditions(&update.table, scope_id, &empty);
         if self.dialect == SqlDialect::Mssql {
@@ -229,6 +209,36 @@ impl SchemaCheckExtractor<'_> {
             scope_id,
             &empty,
         );
+    }
+
+    fn build_update_scope(
+        &mut self,
+        update: &Update,
+        from_tables: &[TableWithJoins],
+    ) -> (u32, Option<(Option<String>, String)>) {
+        let empty = BTreeSet::new();
+        let mut from_bindings = Vec::new();
+        for twj in from_tables {
+            collect_table_with_joins_bindings(twj, &empty, self.dialect, &mut from_bindings);
+        }
+        let target_from_alias = (self.dialect == SqlDialect::Mssql)
+            .then(|| resolve_mssql_update_alias_target(&update.table, &from_bindings, self.dialect))
+            .flatten();
+        let skip_target_binding = target_from_alias.is_some()
+            || (self.dialect == SqlDialect::Mssql
+                && update.from.is_some()
+                && mssql_update_target_in_from(&update.table, &from_bindings));
+
+        let mut bindings = Vec::new();
+        if !skip_target_binding {
+            collect_table_with_joins_bindings(&update.table, &empty, self.dialect, &mut bindings);
+        }
+        bindings.extend(from_bindings);
+
+        let scope_id = self.alloc_scope(None, bindings);
+        let target_table = target_from_alias
+            .or_else(|| extract_single_factor_table(&update.table.relation, &empty, self.dialect));
+        (scope_id, target_table)
     }
 
     fn visit_delete(&mut self, delete: &Delete) {
@@ -336,7 +346,7 @@ impl SchemaCheckExtractor<'_> {
             for cte in &with.cte_tables {
                 let name = normalize_ident(&cte.alias.name, self.dialect);
                 let mut visible = cte_names.clone();
-                if with.recursive {
+                if with.recursive || self.dialect == SqlDialect::Mssql {
                     visible.insert(name.clone());
                 }
                 self.visit_query(&cte.query, visible);
@@ -849,6 +859,39 @@ fn resolve_mssql_update_alias_target(
         .find(|binding| binding.alias.as_deref() == Some(alias_ref.as_str()))?;
     let table_name = matched.table_name.clone()?;
     Some((matched.schema.clone(), table_name))
+}
+
+fn update_from_tables(update: &Update) -> &[TableWithJoins] {
+    match &update.from {
+        Some(UpdateTableFromKind::BeforeSet(tables) | UpdateTableFromKind::AfterSet(tables)) => {
+            tables
+        }
+        None => &[],
+    }
+}
+
+fn mssql_update_target_in_from(target: &TableWithJoins, from_bindings: &[TableBindingDef]) -> bool {
+    if !target.joins.is_empty() {
+        return false;
+    }
+    let TableFactor::Table {
+        name,
+        alias: None,
+        args: None,
+        ..
+    } = &target.relation
+    else {
+        return false;
+    };
+    let Some((target_schema, target_name)) = split_object_name(name, SqlDialect::Mssql) else {
+        return false;
+    };
+    let canonical_schema = target_schema.as_deref().unwrap_or("dbo");
+    from_bindings.iter().any(|binding| {
+        binding.resolvable
+            && binding.table_name.as_deref() == Some(target_name.as_str())
+            && binding.schema.as_deref().unwrap_or("dbo") == canonical_schema
+    })
 }
 
 fn select_has_grouping_or_aggregates(select: &Select, dialect: SqlDialect) -> bool {

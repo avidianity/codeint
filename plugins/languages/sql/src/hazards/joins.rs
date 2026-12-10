@@ -394,46 +394,72 @@ fn canonicalize_table_read_key(parts: Vec<String>, dialect: SqlDialect) -> Vec<S
     canonicalize_mssql_table_parts(parts)
 }
 
-pub(super) fn is_mssql_update_target_repeated_in_from(
+pub(super) fn is_mssql_update_target_bound_in_from(
     target: &TableWithJoins,
     from_tables: &[TableWithJoins],
 ) -> bool {
     if !target.joins.is_empty() {
         return false;
     }
-    let Some(target_key) = mssql_plain_table_key(&target.relation) else {
+    let TableFactor::Table {
+        name,
+        alias: None,
+        args: None,
+        ..
+    } = &target.relation
+    else {
         return false;
     };
+    let Some(raw_target) = object_name_key(name, SqlDialect::Mssql) else {
+        return false;
+    };
+    let target_alias = (raw_target.len() == 1).then(|| raw_target[0].clone());
+    let target_key = canonicalize_mssql_table_parts(raw_target);
     from_tables
         .iter()
-        .any(|twj| twj_contains_mssql_table_key(twj, &target_key))
+        .any(|twj| twj_binds_mssql_update_target(twj, &target_key, target_alias.as_deref()))
 }
 
-fn mssql_plain_table_key(factor: &TableFactor) -> Option<Vec<String>> {
-    let TableFactor::Table {
-        name, args: None, ..
-    } = factor
-    else {
-        return None;
-    };
-    let raw = object_name_key(name, SqlDialect::Mssql)?;
-    Some(canonicalize_mssql_table_parts(raw))
-}
-
-fn twj_contains_mssql_table_key(twj: &TableWithJoins, target_key: &[String]) -> bool {
-    factor_contains_mssql_table_key(&twj.relation, target_key)
+fn twj_binds_mssql_update_target(
+    twj: &TableWithJoins,
+    target_key: &[String],
+    target_alias: Option<&str>,
+) -> bool {
+    factor_binds_mssql_update_target(&twj.relation, target_key, target_alias)
         || twj
             .joins
             .iter()
-            .any(|join| factor_contains_mssql_table_key(&join.relation, target_key))
+            .any(|join| factor_binds_mssql_update_target(&join.relation, target_key, target_alias))
 }
 
-fn factor_contains_mssql_table_key(factor: &TableFactor, target_key: &[String]) -> bool {
+fn factor_binds_mssql_update_target(
+    factor: &TableFactor,
+    target_key: &[String],
+    target_alias: Option<&str>,
+) -> bool {
     match factor {
         TableFactor::NestedJoin {
             table_with_joins, ..
-        } => twj_contains_mssql_table_key(table_with_joins, target_key),
-        _ => mssql_plain_table_key(factor).as_deref() == Some(target_key),
+        } => twj_binds_mssql_update_target(table_with_joins, target_key, target_alias),
+        TableFactor::Table {
+            name,
+            alias,
+            args: None,
+            ..
+        } => {
+            if let Some(target_alias) = target_alias
+                && alias
+                    .as_ref()
+                    .is_some_and(|a| normalize_ident(&a.name, SqlDialect::Mssql) == target_alias)
+            {
+                return true;
+            }
+            object_name_key(name, SqlDialect::Mssql)
+                .map(canonicalize_mssql_table_parts)
+                .as_deref()
+                == Some(target_key)
+        }
+        _ => false,
     }
 }
 

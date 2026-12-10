@@ -574,7 +574,11 @@ fn handle_end_inside_block(
     ci: usize,
     state: &mut MssqlSplitState,
 ) -> usize {
-    if state.blocks.last() != Some(&MssqlBlock::Case) && is_mssql_non_block_end(code, ci) {
+    if state.blocks.last() == Some(&MssqlBlock::Case) {
+        state.pop_block();
+        return ci + 1;
+    }
+    if is_mssql_non_block_end(code, ci) {
         return ci + 2;
     }
     if is_next_kw(code, ci, "TRY") {
