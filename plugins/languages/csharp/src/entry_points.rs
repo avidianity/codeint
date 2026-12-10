@@ -26,7 +26,7 @@ pub(crate) fn discover(repository_paths: &[RepoPath], manifests: &[Manifest]) ->
         if !is_eligible_production_cs(path) {
             continue;
         }
-        if let Some(idx) = owning_project_index(path, projects) {
+        if let Some(idx) = owning_project_index(path, projects, false) {
             files_by_project[idx].push(path);
         } else {
             standalone_files.push(path);

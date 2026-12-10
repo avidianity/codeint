@@ -158,18 +158,19 @@ impl SpanCollector<'_> {
         if can_have_top_stmts && let Some(next) = self.try_skip_top_preamble(idx, end) {
             return Ok(next);
         }
-        if let Some(decl_end) = self.try_collect_top_decl(idx, end, in_file_scoped_namespace)? {
-            return Ok(decl_end);
-        }
+        let after_prefix = match self.try_collect_top_decl(idx, end, in_file_scoped_namespace)? {
+            MemberStep::Done(decl_end) => return Ok(decl_end),
+            MemberStep::Continue(cursor) => cursor,
+        };
         if can_have_top_stmts {
-            let stmt_end = self.find_top_level_stmt_end(idx, end);
+            let stmt_end = self.find_top_level_stmt_end(after_prefix, end);
             if stmt_end > idx {
                 self.top_level_ranges.push((idx, stmt_end));
                 self.scan_body_nested(idx, stmt_end, true)?;
                 return Ok(stmt_end);
             }
         }
-        Ok(idx + 1)
+        Ok(after_prefix.max(idx + 1))
     }
 
     fn try_skip_top_preamble(&self, idx: usize, end: usize) -> Option<usize> {
@@ -273,22 +274,33 @@ impl SpanCollector<'_> {
         start: usize,
         end: usize,
         in_file_scoped_namespace: &mut bool,
-    ) -> Result<Option<usize>, LowerError> {
+    ) -> Result<MemberStep, LowerError> {
         let (_, cursor) = self.skip_attrs_and_modifiers(start, end, is_decl_modifier);
         if cursor >= end {
-            return Ok(None);
+            return Ok(MemberStep::Continue(cursor));
         }
-        let tok = &self.tokens[cursor];
-        if tok.is_kw("namespace") {
-            return Ok(Some(self.advance_namespace_decl(
+        if self.tokens[cursor].is_kw("namespace") {
+            return Ok(MemberStep::Done(self.advance_namespace_decl(
                 cursor + 1,
                 end,
                 in_file_scoped_namespace,
             )?));
         }
+        if let Some(next) = self.try_advance_type_like_decl(cursor, end)? {
+            return Ok(MemberStep::Done(next));
+        }
+        Ok(MemberStep::Continue(cursor))
+    }
+
+    fn try_advance_type_like_decl(
+        &mut self,
+        cursor: usize,
+        end: usize,
+    ) -> Result<Option<usize>, LowerError> {
         if is_type_decl_at(self.tokens, cursor) {
             return Ok(Some(self.advance_type_decl(cursor + 1, end)?));
         }
+        let tok = &self.tokens[cursor];
         if tok.is_kw("enum") || (tok.is_kw("delegate") && self.is_delegate_type_decl(cursor, end)) {
             return Ok(Some(self.skip_braced_or_semi(cursor + 1, end)));
         }
@@ -298,16 +310,15 @@ impl SpanCollector<'_> {
     fn find_top_level_stmt_end(&self, start: usize, end: usize) -> usize {
         let mut idx = start;
         while idx < end {
-            if self.starts_top_decl(idx, end) {
+            let (after_prefix, is_decl) = self.scan_top_decl_prefix(idx, end);
+            if is_decl {
                 return idx;
             }
-            let text = self.tokens[idx].text.as_str();
-            if text == "[" {
-                let after = self.skip_attributes(idx, end);
-                idx = if after > idx { after } else { idx + 1 };
+            if after_prefix > idx {
+                idx = after_prefix;
                 continue;
             }
-            if is_open_delim(text)
+            if is_open_delim(self.tokens[idx].text.as_str())
                 && let Some(close) = self.ctx.matching_within(idx, end)
             {
                 idx = close + 1;
@@ -318,20 +329,17 @@ impl SpanCollector<'_> {
         end
     }
 
-    fn starts_top_decl(&self, start: usize, end: usize) -> bool {
-        let after_attrs = self.skip_attributes(start, end);
-        let mut cursor = after_attrs;
-        while cursor < end && is_decl_modifier(&self.tokens[cursor]) {
-            cursor += 1;
-        }
+    fn scan_top_decl_prefix(&self, start: usize, end: usize) -> (usize, bool) {
+        let (_, cursor) = self.skip_attrs_and_modifiers(start, end, is_decl_modifier);
         if cursor >= end {
-            return false;
+            return (cursor, false);
         }
         let tok = &self.tokens[cursor];
-        tok.is_kw("namespace")
+        let is_decl = tok.is_kw("namespace")
             || is_type_decl_at(self.tokens, cursor)
             || tok.is_kw("enum")
-            || (tok.is_kw("delegate") && self.is_delegate_type_decl(cursor, end))
+            || (tok.is_kw("delegate") && self.is_delegate_type_decl(cursor, end));
+        (cursor, is_decl)
     }
 
     fn is_delegate_type_decl(&self, delegate_idx: usize, end: usize) -> bool {
@@ -539,12 +547,8 @@ impl SpanCollector<'_> {
         type_name: Option<&str>,
         has_attributes: bool,
     ) -> Result<MemberStep, LowerError> {
-        let tok = &self.tokens[cursor];
-        if is_type_decl_at(self.tokens, cursor) {
-            return Ok(MemberStep::Done(self.advance_type_decl(cursor + 1, end)?));
-        }
-        if tok.is_kw("enum") || (tok.is_kw("delegate") && self.is_delegate_type_decl(cursor, end)) {
-            return Ok(MemberStep::Done(self.skip_braced_or_semi(cursor + 1, end)));
+        if let Some(next) = self.try_advance_type_like_decl(cursor, end)? {
+            return Ok(MemberStep::Done(next));
         }
         self.step_member_punct(member_start, cursor, end, type_name, has_attributes)
     }

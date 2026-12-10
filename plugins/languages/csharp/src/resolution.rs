@@ -133,9 +133,13 @@ impl WorkspaceIndex {
             return Resolution::Unresolved("empty using directive".to_owned());
         }
 
-        let owner_idx = owning_project_index(&request.importer, &self.projects);
+        let importer_path_is_test =
+            source_set::classify(&request.importer, "", &[]) == SourceSet::Test;
+        let owner_idx =
+            owning_project_index(&request.importer, &self.projects, importer_path_is_test);
         let owner = owner_idx.map(|idx| &self.projects[idx]);
-        let importer_is_test = is_test_importer(&request.importer, owner);
+        let importer_is_test =
+            importer_path_is_test || owner.is_some_and(|proj| proj.is_test_project);
 
         if let Some(idx) = owner_idx
             && let Some(local_resolution) =
@@ -267,11 +271,6 @@ impl WorkspaceIndex {
     }
 }
 
-fn is_test_importer(importer: &str, owner: Option<&CsprojProject>) -> bool {
-    source_set::classify(importer, "", &[]) == SourceSet::Test
-        || owner.is_some_and(|proj| proj.is_test_project)
-}
-
 fn index_files(
     repository_paths: &[RepoPath],
     projects: &[CsprojProject],
@@ -305,8 +304,8 @@ fn index_single_file(
         return;
     }
     all_non_gen_files.insert(path);
-    let in_test_project =
-        owning_project_index(path, projects).is_some_and(|idx| projects[idx].is_test_project);
+    let in_test_project = owning_project_index(path, projects, base_set == SourceSet::Test)
+        .is_some_and(|idx| projects[idx].is_test_project);
     if base_set == SourceSet::Production && !in_test_project {
         prod_files.insert(path);
     }
@@ -367,15 +366,27 @@ fn collect_project_targets(
     (targets, saw_self)
 }
 
-fn compute_reachable_projects(projects: &[CsprojProject]) -> Vec<Vec<usize>> {
+fn index_projects_by_path(
+    projects: &[CsprojProject],
+) -> (HashMap<String, usize>, HashMap<String, usize>) {
     let mut by_manifest: HashMap<String, usize> = HashMap::new();
     let mut by_dir: HashMap<String, usize> = HashMap::new();
     for (idx, proj) in projects.iter().enumerate() {
         by_manifest.insert(proj.manifest_path.to_ascii_lowercase(), idx);
         by_dir
             .entry(proj.package_root.to_ascii_lowercase())
+            .and_modify(|existing| {
+                if projects[*existing].is_test_project && !proj.is_test_project {
+                    *existing = idx;
+                }
+            })
             .or_insert(idx);
     }
+    (by_manifest, by_dir)
+}
+
+fn compute_reachable_projects(projects: &[CsprojProject]) -> Vec<Vec<usize>> {
+    let (by_manifest, by_dir) = index_projects_by_path(projects);
 
     let mut adjacency: Vec<Vec<usize>> = Vec::with_capacity(projects.len());
     for proj in projects {

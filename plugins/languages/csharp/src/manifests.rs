@@ -257,12 +257,21 @@ fn sort_build_props(props: &mut [csproj::MsbuildFragment]) {
     });
 }
 
-pub(crate) fn owning_project_index(path: &str, projects: &[CsprojProject]) -> Option<usize> {
+pub(crate) fn owning_project_index(
+    path: &str,
+    projects: &[CsprojProject],
+    prefer_test: bool,
+) -> Option<usize> {
     projects
         .iter()
         .enumerate()
         .filter(|(_, project)| path_in_dir(path, &project.package_root))
-        .max_by_key(|(_, project)| project.package_root.len())
+        .max_by_key(|(_, project)| {
+            (
+                project.package_root.len(),
+                project.is_test_project == prefer_test,
+            )
+        })
         .map(|(index, _)| index)
 }
 

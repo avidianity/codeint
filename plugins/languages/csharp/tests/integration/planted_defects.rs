@@ -1178,6 +1178,26 @@ fn list_patterns_with_guards_combinators_and_contextual_designations_stay_produc
                 "src/App/ScopedParamAttr.cs",
                 "namespace App;\nclass Suite { void Run([Test] scoped ReadOnlySpan<char> value) {} }\n",
             ),
+            (
+                "src/App/RecordWhenBaseSemi.cs",
+                "namespace App;\n[TestClass] record when : BaseSuite;\n",
+            ),
+            (
+                "src/App/RecordAndBaseSemi.cs",
+                "namespace App;\n[TestClass] record and : Base;\n",
+            ),
+            (
+                "src/App/RecordOrBaseSemi.cs",
+                "namespace App;\n[TestClass] record or : Base;\n",
+            ),
+            (
+                "src/App/RecordNotBaseSemi.cs",
+                "namespace App;\n[TestClass] record not : Base;\n",
+            ),
+            (
+                "src/App/RecordWhenBaseBody.cs",
+                "namespace App;\n[TestClass] record when : BaseSuite { }\n",
+            ),
         ],
     );
 }

@@ -348,3 +348,78 @@ fn repeated_nullable_array_suffixes_and_attribute_runs_lower_in_linear_time() {
         );
     }
 }
+
+#[test]
+fn repeated_top_level_decl_modifiers_lower_in_linear_time_and_split_declarations_cleanly() {
+    let count = 8_000usize;
+    let bound = Duration::from_millis(250);
+    let scaling_cases = [
+        (
+            "src/RepeatStaticMod.cs",
+            format!("{}int x = 0;\n", "static ".repeat(count)),
+        ),
+        (
+            "src/RepeatPublicMod.cs",
+            format!("{}int x = 0;\n", "public ".repeat(count)),
+        ),
+        (
+            "src/RepeatPartialMod.cs",
+            format!("{}int x = 0;\n", "partial ".repeat(count)),
+        ),
+        (
+            "src/RepeatAsyncMod.cs",
+            format!("{}int x = 0;\n", "async ".repeat(count)),
+        ),
+        (
+            "src/RepeatAttrStaticMod.cs",
+            format!("{}int x = 0;\n", "[A] static ".repeat(count)),
+        ),
+        (
+            "src/RepeatNamespaceStaticMod.cs",
+            format!("namespace N;\n{}int x = 0;\n", "static ".repeat(count)),
+        ),
+    ];
+
+    for (path, source) in scaling_cases {
+        let start = Instant::now();
+        let _ = try_lower(path, &source).expect("modifier run lowers");
+        let elapsed = start.elapsed();
+        assert!(
+            elapsed < bound,
+            "{path} took {elapsed:?}, expected < {bound:?}"
+        );
+    }
+
+    let partial_then_local = try_lower(
+        "src/PartialThenLocal.cs",
+        "partial();\nstatic void Helper() {}\n",
+    )
+    .expect("contextual modifier call then local fn lowers");
+    assert!(partial_then_local.program_start);
+    let partial_names: Vec<Option<&str>> = partial_then_local
+        .functions
+        .iter()
+        .map(|f| f.name.as_deref())
+        .collect();
+    assert_eq!(partial_names, vec![Some("<top-level>"), Some("Helper")]);
+
+    let top_then_class = try_lower(
+        "src/TopThenClass.cs",
+        concat!(
+            "async(1);\n",
+            "partial = 1;\n",
+            "file.Read();\n",
+            "var x = static () => 1;\n",
+            "Console.WriteLine(1);\n",
+            "public class Foo { void M() {} }\n",
+        ),
+    )
+    .expect("top-level contextual modifiers then class lowers");
+    assert!(top_then_class.program_start);
+    let class_names: Vec<Option<&str>> = top_then_class
+        .functions
+        .iter()
+        .map(|f| f.name.as_deref())
+        .collect();
+    assert_eq!(class_names, vec![Some("<top-level>"), None, Some("M")]);
+}

@@ -17,6 +17,18 @@ fn assert_dependency_findings(report: &Value, key: &str, expected: &[(&str, &str
     assert_eq!(actual, expected, "dependency findings mismatch for {key}");
 }
 
+fn assert_orphan_findings(report: &Value, expected: &[(&str, &str)], label: &str) {
+    let findings = report
+        .pointer("/source_sets/production/orphan_files/findings")
+        .and_then(Value::as_array)
+        .expect("orphan findings");
+    assert_eq!(findings.len(), expected.len(), "{label}: {findings:?}");
+    for (row, &(path, kind)) in findings.iter().zip(expected) {
+        assert_eq!(row["path"], json!(path), "{label}: {findings:?}");
+        assert_eq!(row["kind"], json!(kind), "{label}: {findings:?}");
+    }
+}
+
 fn production_package_paths(report: &Value) -> BTreeSet<&str> {
     report["source_sets"]["production"]["packages"]
         .as_array()
@@ -336,25 +348,14 @@ fn csharp_orphan_files_covers_exe_startup_object_and_library_internal_and_test_o
     ]);
 
     let report = run_check_json(repo.path());
-    let orphans: Vec<(&str, &str)> =
-        report["source_sets"]["production"]["orphan_files"]["findings"]
-            .as_array()
-            .expect("orphan findings")
-            .iter()
-            .map(|row| {
-                (
-                    row["path"].as_str().expect("path"),
-                    row["kind"].as_str().expect("kind"),
-                )
-            })
-            .collect();
-    assert_eq!(
-        orphans,
-        vec![
+    assert_orphan_findings(
+        &report,
+        &[
             ("src/App/Dead/StaleWorker.cs", "unreferenced"),
             ("src/Core/Internal/Diagnostics/ProbeStub.cs", "test-only"),
             ("src/Core/Internal/Unused/DeadInternal.cs", "unreferenced"),
-        ]
+        ],
+        "csharp orphan files",
     );
     assert_eq!(
         report["source_sets"]["production"]["orphan_files"]["findings"][1]["test_importers"],
@@ -888,4 +889,161 @@ fn csharp_polyglot_nested_package_and_nested_prod_csproj_respect_csproj_ownershi
     assert_eq!(root_prod_report["source_sets"]["production"]["files"], 1);
     assert_eq!(root_prod_report["source_sets"]["test"]["files"], 1);
     assert_dependency_findings(&root_prod_report, "dev_in_production_dependencies", &[]);
+}
+
+fn check_same_directory_prod_and_test_csproj(prod_name: &str, test_name: &str) -> Value {
+    let config = concat!(
+        "boundaries:\n",
+        "  zones:\n",
+        "    consumer:\n",
+        "      patterns: [\"src/Consumer/**\"]\n",
+        "    shared:\n",
+        "      patterns: [\"src/Shared/**\"]\n",
+        "  rules:\n",
+        "    - from: consumer\n",
+        "      deny: [shared]\n",
+        "      reason: Consumer must not import Shared\n",
+    );
+    let prod_csproj_path = format!("src/Shared/{prod_name}");
+    let test_csproj_path = format!("src/Shared/{test_name}");
+    let prod_csproj = concat!(
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n",
+        "  <PropertyGroup>\n",
+        "    <OutputType>Library</OutputType>\n",
+        "    <RootNamespace>Shared</RootNamespace>\n",
+        "  </PropertyGroup>\n",
+        "</Project>\n",
+    );
+    let test_csproj = format!(
+        concat!(
+            "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+            "  <PropertyGroup>\n",
+            "    <IsTestProject>true</IsTestProject>\n",
+            "    <RootNamespace>Shared.Tests</RootNamespace>\n",
+            "  </PropertyGroup>\n",
+            "  <ItemGroup>\n",
+            "    <ProjectReference Include=\"{prod_name}\" />\n",
+            "    <PackageReference Include=\"xunit\" Version=\"2.9.0\" />\n",
+            "    <PackageReference Include=\"Microsoft.AspNetCore.Mvc.Testing\" Version=\"8.0.0\" />\n",
+            "  </ItemGroup>\n",
+            "</Project>\n",
+        ),
+        prod_name = prod_name,
+    );
+    let consumer_csproj = format!(
+        concat!(
+            "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+            "  <PropertyGroup>\n",
+            "    <OutputType>Exe</OutputType>\n",
+            "    <RootNamespace>Consumer</RootNamespace>\n",
+            "  </PropertyGroup>\n",
+            "  <ItemGroup>\n",
+            "    <ProjectReference Include=\"..\\Shared\\{prod_name}\" />\n",
+            "  </ItemGroup>\n",
+            "</Project>\n",
+        ),
+        prod_name = prod_name,
+    );
+    let repo = init_git_repo(&[
+        ("codeint.yaml", config),
+        (&prod_csproj_path, prod_csproj),
+        (&test_csproj_path, &test_csproj),
+        (
+            "src/Shared/Greeter.cs",
+            concat!(
+                "using Microsoft.AspNetCore.Http;\n\n",
+                "namespace Shared;\n\n",
+                "public class Greeter { public int Greet() => 1; }\n",
+            ),
+        ),
+        (
+            "src/Shared/Internal/DeadHelper.cs",
+            concat!(
+                "namespace Shared.Internal;\n\n",
+                "public class DeadHelper { public int Unused() => 0; }\n",
+            ),
+        ),
+        (
+            "src/Shared/GreeterTests.cs",
+            concat!(
+                "using Xunit;\n",
+                "using Microsoft.AspNetCore.Mvc.Testing;\n",
+                "using Shared;\n\n",
+                "namespace Shared.Tests;\n\n",
+                "public class GreeterTests { [Fact] public void Works() {} }\n",
+            ),
+        ),
+        ("src/Consumer/Consumer.csproj", &consumer_csproj),
+        (
+            "src/Consumer/Program.cs",
+            concat!(
+                "using Shared;\n\n",
+                "namespace Consumer;\n\n",
+                "public class Program { public static int Main() => 0; }\n",
+            ),
+        ),
+    ]);
+    run_check_json(repo.path())
+}
+
+fn assert_same_directory_prod_and_test_report(report: &Value, label: &str) {
+    assert_eq!(
+        report["source_sets"]["production"]["files"], 3,
+        "{label}: production files: {report}"
+    );
+    assert_eq!(
+        report["source_sets"]["test"]["files"], 1,
+        "{label}: test files: {report}"
+    );
+    assert_eq!(
+        report["source_sets"]["production"]["import_cycles"]["unresolved_imports"]["count"], 0,
+        "{label}: unresolved imports: {report}"
+    );
+    let boundaries = report["source_sets"]["production"]["boundaries"]["findings"]
+        .as_array()
+        .expect("boundary findings");
+    assert_eq!(
+        boundaries.len(),
+        1,
+        "{label}: boundary findings: {boundaries:?}"
+    );
+    assert_eq!(boundaries[0]["importer"], json!("src/Consumer/Program.cs"));
+    assert_eq!(boundaries[0]["target"], json!("src/Shared/Greeter.cs"));
+
+    assert_orphan_findings(
+        report,
+        &[("src/Shared/Internal/DeadHelper.cs", "unreferenced")],
+        label,
+    );
+
+    for key in [
+        "unlisted_dependencies",
+        "unused_dependencies",
+        "dev_in_production_dependencies",
+    ] {
+        assert_dependency_findings(report, key, &[]);
+    }
+}
+
+#[test]
+fn csharp_same_directory_prod_and_test_csproj_match_across_alphabetical_orders() {
+    let prod_first = check_same_directory_prod_and_test_csproj("App.csproj", "Tests.csproj");
+    let test_first = check_same_directory_prod_and_test_csproj("ZApp.csproj", "ATests.csproj");
+
+    assert_same_directory_prod_and_test_report(&prod_first, "App.csproj + Tests.csproj");
+    assert_same_directory_prod_and_test_report(&test_first, "ZApp.csproj + ATests.csproj");
+
+    assert_eq!(
+        prod_first["source_sets"]["production"]["boundaries"]["findings"],
+        test_first["source_sets"]["production"]["boundaries"]["findings"]
+    );
+    assert_eq!(
+        prod_first["source_sets"]["production"]["orphan_files"]["findings"],
+        test_first["source_sets"]["production"]["orphan_files"]["findings"]
+    );
+    assert_eq!(
+        prod_first["source_sets"]["production"]["import_cycles"]["unresolved_imports"],
+        test_first["source_sets"]["production"]["import_cycles"]["unresolved_imports"]
+    );
+    assert_eq!(prod_first["dependencies"], test_first["dependencies"]);
 }

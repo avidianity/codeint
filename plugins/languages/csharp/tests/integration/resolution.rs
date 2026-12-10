@@ -1109,3 +1109,69 @@ fn framework_reference_aspnet_core_app_resolves_web_namespaces_as_builtin() {
         ]
     );
 }
+
+fn assert_same_dir_prod_and_test_resolution(prod_name: &str, test_name: &str) {
+    let prod_path = format!("src/Shared/{prod_name}");
+    let test_path = format!("src/Shared/{test_name}");
+    let paths = repo_paths(&[
+        &prod_path,
+        &test_path,
+        "src/Shared/Greeter.cs",
+        "src/Shared/Internal/DeadHelper.cs",
+        "src/Shared/GreeterTests.cs",
+        "src/Consumer/Consumer.csproj",
+        "src/Consumer/Program.cs",
+    ]);
+    let prod_xml = "<Project Sdk=\"Microsoft.NET.Sdk.Web\"><PropertyGroup><OutputType>Library</OutputType><RootNamespace>Shared</RootNamespace></PropertyGroup></Project>";
+    let test_xml = format!(
+        "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup><ItemGroup><ProjectReference Include=\"{prod_name}\" /><PackageReference Include=\"xunit\" Version=\"2.9.0\" /><PackageReference Include=\"Microsoft.AspNetCore.Mvc.Testing\" Version=\"8.0.0\" /></ItemGroup></Project>"
+    );
+    let consumer_xml = "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><RootNamespace>Consumer</RootNamespace></PropertyGroup><ItemGroup><ProjectReference Include=\"../Shared\" /></ItemGroup></Project>";
+    let manifests = vec![
+        manifest(&prod_path, prod_xml),
+        manifest(&test_path, &test_xml),
+        manifest("src/Consumer/Consumer.csproj", consumer_xml),
+    ];
+
+    let resolved = resolve_pairs(
+        &paths,
+        manifests.clone(),
+        &[
+            ("src/Consumer/Program.cs", "Shared"),
+            ("src/Shared/Greeter.cs", "Microsoft.AspNetCore.Http"),
+            (
+                "src/Shared/GreeterTests.cs",
+                "Microsoft.AspNetCore.Mvc.Testing",
+            ),
+            ("src/Shared/GreeterTests.cs", "Xunit"),
+            ("src/Shared/GreeterTests.cs", "Shared"),
+        ],
+    );
+    assert_eq!(
+        resolved,
+        vec![
+            Resolution::Resolved(vec!["src/Shared/Greeter.cs".to_owned()]),
+            Resolution::Builtin,
+            Resolution::External("Microsoft.AspNetCore.Mvc.Testing".to_owned()),
+            Resolution::External("xunit".to_owned()),
+            Resolution::Resolved(vec!["src/Shared/Greeter.cs".to_owned()]),
+        ],
+        "resolution mismatch for {prod_name} + {test_name}"
+    );
+
+    let entries = CSharp
+        .entry_points(&paths, manifests)
+        .expect("entry points");
+    let entry_strs: Vec<&str> = entries.iter().map(RepoPath::as_str).collect();
+    assert_eq!(
+        entry_strs,
+        vec!["src/Consumer/Program.cs", "src/Shared/Greeter.cs"],
+        "entry points mismatch for {prod_name} + {test_name}"
+    );
+}
+
+#[test]
+fn same_directory_prod_and_test_csproj_resolve_and_discover_entries_in_both_orders() {
+    assert_same_dir_prod_and_test_resolution("App.csproj", "Tests.csproj");
+    assert_same_dir_prod_and_test_resolution("ZApp.csproj", "ATests.csproj");
+}
