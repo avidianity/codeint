@@ -168,6 +168,10 @@ fn planted_defects_all_six_flagged_line_rules_fire_with_zero_false_positives() {
                 "src/TernaryCompoundFalse.cs",
                 "class C {\n    bool Pick(bool a, bool b) => a ? false : true && b;\n}\n",
             ),
+            (
+                "src/TernarySwitchFalse.cs",
+                "class C {\n    object Pick(bool cond) => cond ? true : false switch { true => 1, false => 2 };\n}\n",
+            ),
         ],
     );
 
@@ -902,6 +906,46 @@ fn list_patterns_and_dictionary_initializers_stay_production_while_test_attribut
         (
             "src/App/DefaultVisibilityTask.cs",
             "namespace App;\npublic class C { [Fact] Task Works() => Task.CompletedTask; }\n",
+        ),
+    ];
+    for (path, source) in test_cases {
+        assert_classification(path, source, SourceSet::Test, false);
+    }
+}
+
+#[test]
+fn chained_indexers_with_test_identifier_stay_production_while_stacked_tuple_test_attributes_stay_test()
+ {
+    let production_cases = [
+        (
+            "src/App/ChainedIndexerCall.cs",
+            "namespace App;\npublic class Dispatcher { int Run(int bucket, int Test, int input) => _handlers[bucket][Test](input)[0]; }\n",
+        ),
+        (
+            "src/App/ChainedIndexerTernary.cs",
+            "namespace App;\npublic class Dispatcher { int Run(int bucket, int Test, int input) => _checks[bucket][Test](input) ? 1 : 0; }\n",
+        ),
+        (
+            "src/App/ChainedIndexerTwoArgsTernary.cs",
+            "namespace App;\npublic class Dispatcher { int Run(int bucket, int Test, int a, int b, int x, int y) => _checks[bucket][Test](a, b) ? x : y; }\n",
+        ),
+    ];
+    for (path, source) in production_cases {
+        assert_classification(path, source, SourceSet::Production, false);
+    }
+
+    let test_cases = [
+        (
+            "src/App/StackedPublicTupleFact.cs",
+            "namespace App;\npublic class Checks {\n    [Other]\n    [Fact]\n    public (int, int) Run() => (1, 2);\n}\n",
+        ),
+        (
+            "src/App/StackedPrivateTupleFact.cs",
+            "namespace App;\npublic class Checks {\n    [Other]\n    [Fact]\n    (int, int) Run() => (1, 2);\n}\n",
+        ),
+        (
+            "src/App/NullableArrayTupleFact.cs",
+            "namespace App;\npublic class Checks {\n    [Fact]\n    (int, int)?[] Run() => [];\n}\n",
         ),
     ];
     for (path, source) in test_cases {

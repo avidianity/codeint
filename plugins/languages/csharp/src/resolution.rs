@@ -20,6 +20,8 @@ const BUILTIN_ROOTS: [&str; 4] = [
     "Microsoft.Win32",
 ];
 
+const ASPNET_FRAMEWORK_REF: &str = "Microsoft.AspNetCore.App";
+
 const WEB_SDK_NAMES: [&str; 3] = [
     "Microsoft.NET.Sdk.Web",
     "Microsoft.NET.Sdk.Razor",
@@ -483,12 +485,15 @@ fn is_builtin_namespace(specifier: &str, owner: Option<&CsprojProject>) -> bool 
     let Some(project) = owner else {
         return false;
     };
-    let is_web_sdk = project.sdks.iter().any(|sdk| {
+    let has_web_framework = project.sdks.iter().any(|sdk| {
         WEB_SDK_NAMES
             .iter()
             .any(|web| sdk.eq_ignore_ascii_case(web))
-    });
-    if is_web_sdk && matches_any_prefix(specifier, &WEB_SDK_BUILTIN_ROOTS) {
+    }) || project
+        .framework_references
+        .iter()
+        .any(|framework| framework.eq_ignore_ascii_case(ASPNET_FRAMEWORK_REF));
+    if has_web_framework && matches_any_prefix(specifier, &WEB_SDK_BUILTIN_ROOTS) {
         return true;
     }
     let is_worker_sdk = project

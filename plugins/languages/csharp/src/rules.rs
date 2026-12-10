@@ -269,7 +269,7 @@ fn check_csharp_ternary_bool(
     out: &mut BTreeSet<(u32, &'static str)>,
 ) {
     if tokens.get(q_idx + 4).is_some_and(|after| {
-        after.is_any_kw(&["as", "is"])
+        after.is_any_kw(&["as", "is", "switch"])
             || matches!(
                 after.text.as_str(),
                 "." | "?."

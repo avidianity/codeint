@@ -137,6 +137,9 @@ fn parse_using_directive(
     if next.text == "(" || next.is_contextual_kw("var") {
         return None;
     }
+    if next.is_kw("unsafe") {
+        return parse_unsafe_alias_directive(tokens, after_using + 1);
+    }
     if next.is_kw("static") {
         return parse_qualified_directive(tokens, after_using + 1, true, tracker);
     }
@@ -165,6 +168,18 @@ fn skip_using_intro(tokens: &[CSharpToken], start: usize) -> Option<usize> {
         .get(cursor)
         .filter(|tok| tok.is_kw("using"))
         .map(|_| cursor + 1)
+}
+
+fn parse_unsafe_alias_directive(
+    tokens: &[CSharpToken],
+    start: usize,
+) -> Option<(usize, Option<String>)> {
+    let alias = tokens.get(start)?;
+    if !is_name_token(alias) || !tokens.get(start + 1).is_some_and(|tok| tok.text == "=") {
+        return None;
+    }
+    let semi = find_directive_semi(tokens, start + 2)?;
+    Some((semi, None))
 }
 
 fn parse_alias_directive(

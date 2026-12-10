@@ -586,3 +586,44 @@ fn csharp_conditional_items_test_project_helpers_and_extern_alias_avoid_dependen
         assert_dependency_findings(&report, key, &[]);
     }
 }
+
+#[test]
+fn csharp_aspnet_core_framework_reference_activates_profile_with_zero_unlisted_dependencies() {
+    let csproj = r#"<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Library</OutputType></PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+</Project>
+"#;
+    let middleware = concat!(
+        "using Microsoft.AspNetCore.Http;\n",
+        "using Microsoft.Extensions.DependencyInjection;\n\n",
+        "namespace WebLib;\n\n",
+        "public class AuthMiddleware { public int Invoke() => 1; }\n",
+    );
+    let data_csproj = r#"<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Library</OutputType></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Dapper" Version="2.1.35" />
+  </ItemGroup>
+</Project>
+"#;
+    let data_repo = concat!(
+        "using Dapper;\n\n",
+        "namespace DataLib;\n\n",
+        "public class Store { public int Count() => 1; }\n",
+    );
+    let repo = init_git_repo(&[
+        ("src/WebLib/WebLib.csproj", csproj),
+        ("src/WebLib/AuthMiddleware.cs", middleware),
+        ("src/DataLib/DataLib.csproj", data_csproj),
+        ("src/DataLib/Store.cs", data_repo),
+    ]);
+
+    let report = run_check_json(repo.path());
+    assert_eq!(report["framework_profiles"], json!(["aspnet-core"]));
+    assert_dependency_findings(&report, "unlisted_dependencies", &[]);
+    assert_dependency_findings(&report, "unused_dependencies", &[]);
+    assert_dependency_findings(&report, "dev_in_production_dependencies", &[]);
+}

@@ -127,7 +127,8 @@ static List<string> CollectImports(CompilationUnitSyntax root)
             continue;
         }
 
-        var specifier = ExtractUsingSpecifier(directive.NamespaceOrType);
+        var externAliases = CollectVisibleExternAliases(directive);
+        var specifier = ExtractUsingSpecifier(directive.NamespaceOrType, externAliases);
         if (!string.IsNullOrEmpty(specifier))
         {
             imports.Add(specifier);
@@ -137,7 +138,27 @@ static List<string> CollectImports(CompilationUnitSyntax root)
     return imports.ToList();
 }
 
-static string? ExtractUsingSpecifier(TypeSyntax? type)
+static HashSet<string> CollectVisibleExternAliases(UsingDirectiveSyntax directive)
+{
+    var aliases = new HashSet<string>(StringComparer.Ordinal);
+    foreach (var ancestor in directive.Ancestors())
+    {
+        var externs = ancestor switch
+        {
+            BaseNamespaceDeclarationSyntax ns => ns.Externs,
+            CompilationUnitSyntax unit => unit.Externs,
+            _ => default,
+        };
+        foreach (var ext in externs)
+        {
+            aliases.Add(ext.Identifier.ValueText);
+        }
+    }
+
+    return aliases;
+}
+
+static string? ExtractUsingSpecifier(TypeSyntax? type, IReadOnlySet<string> externAliases)
 {
     while (true)
     {
@@ -153,21 +174,22 @@ static string? ExtractUsingSpecifier(TypeSyntax? type)
                 type = pointer.ElementType;
                 continue;
             case NameSyntax name:
-                return ExtractName(name);
+                return ExtractName(name, externAliases);
             default:
                 return null;
         }
     }
 }
 
-static string ExtractName(NameSyntax name) => name switch
+static string ExtractName(NameSyntax name, IReadOnlySet<string> externAliases) => name switch
 {
     IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
     GenericNameSyntax generic => generic.Identifier.ValueText,
-    QualifiedNameSyntax qualified => $"{ExtractName(qualified.Left)}.{ExtractName(qualified.Right)}",
+    QualifiedNameSyntax qualified => $"{ExtractName(qualified.Left, externAliases)}.{ExtractName(qualified.Right, externAliases)}",
     AliasQualifiedNameSyntax aliasQualified => aliasQualified.Alias.Identifier.ValueText == "global"
-        ? ExtractName(aliasQualified.Name)
-        : $"{aliasQualified.Alias.Identifier.ValueText}.{ExtractName(aliasQualified.Name)}",
+        || externAliases.Contains(aliasQualified.Alias.Identifier.ValueText)
+        ? ExtractName(aliasQualified.Name, externAliases)
+        : $"{aliasQualified.Alias.Identifier.ValueText}.{ExtractName(aliasQualified.Name, externAliases)}",
     _ => string.Empty,
 };
 

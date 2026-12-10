@@ -1059,3 +1059,42 @@ fn conditional_item_group_test_packages_do_not_demote_production_dependencies() 
         ]
     );
 }
+
+#[test]
+fn framework_reference_aspnet_core_app_resolves_web_namespaces_as_builtin() {
+    let paths = repo_paths(&["src/Lib/Lib.csproj", "src/Lib/Middleware.cs"]);
+    let manifests = vec![manifest(
+        "src/Lib/Lib.csproj",
+        concat!(
+            "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+            "  <ItemGroup>\n",
+            "    <FrameworkReference Include=\"Microsoft.AspNetCore.App\" />\n",
+            "  </ItemGroup>\n",
+            "</Project>\n",
+        ),
+    )];
+
+    let resolved = resolve_pairs(
+        &paths,
+        manifests,
+        &[
+            ("src/Lib/Middleware.cs", "Microsoft.AspNetCore.Http"),
+            (
+                "src/Lib/Middleware.cs",
+                "Microsoft.Extensions.DependencyInjection",
+            ),
+            ("src/Lib/Middleware.cs", "Microsoft.JSInterop"),
+            ("src/Lib/Middleware.cs", "Dapper"),
+        ],
+    );
+
+    assert_eq!(
+        resolved,
+        vec![
+            Resolution::Builtin,
+            Resolution::Builtin,
+            Resolution::Builtin,
+            Resolution::External("Dapper".to_owned()),
+        ]
+    );
+}

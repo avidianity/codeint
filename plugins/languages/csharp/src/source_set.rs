@@ -122,14 +122,49 @@ fn has_test_attribute(tokens: &[CSharpToken]) -> bool {
 }
 
 fn is_valid_before_attr(tokens: &[CSharpToken], idx: usize) -> bool {
-    if idx == 0 {
+    let Some(first_open) = walk_back_preceding_attr_lists(tokens, idx) else {
+        return false;
+    };
+    if first_open == 0 {
         return true;
     }
-    let prev = &tokens[idx - 1];
+    let prev = &tokens[first_open - 1];
     if prev.text == "{" {
-        return !(idx >= 2 && tokens[idx - 2].is_kw("switch"));
+        return !(first_open >= 2 && tokens[first_open - 2].is_kw("switch"));
     }
-    matches!(prev.text.as_str(), "}" | ";" | "]" | "(" | ",")
+    matches!(prev.text.as_str(), "}" | ";" | "(" | ",")
+}
+
+fn walk_back_preceding_attr_lists(tokens: &[CSharpToken], mut idx: usize) -> Option<usize> {
+    while idx > 0 && tokens[idx - 1].text == "]" {
+        let open = find_matching_open_bracket(tokens, idx - 1)?;
+        if tokens[open].text != "[" {
+            return None;
+        }
+        idx = open;
+    }
+    Some(idx)
+}
+
+fn find_matching_open_bracket(tokens: &[CSharpToken], close_idx: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for idx in (0..=close_idx).rev() {
+        let tok = &tokens[idx];
+        if tok.kind != CSharpKind::Punct {
+            continue;
+        }
+        match tok.text.as_str() {
+            "]" => depth += 1,
+            "[" | "?[" => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(idx);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 fn skip_following_attr_lists(tokens: &[CSharpToken], mut idx: usize) -> Option<usize> {
@@ -226,9 +261,74 @@ fn is_tuple_return_after_attr(tokens: &[CSharpToken], open_paren: usize) -> bool
     let Some(close) = find_matching_delim_cs(tokens, open_paren) else {
         return false;
     };
-    tokens.get(close + 1).is_some_and(|next| {
-        next.kind == CSharpKind::Ident || matches!(next.text.as_str(), "?" | "[" | "?[")
-    })
+    if !has_top_level_comma(&tokens[open_paren + 1..close]) {
+        return false;
+    }
+    let Some(after_type) = skip_tuple_type_suffixes(tokens, close + 1) else {
+        return false;
+    };
+    let Some(name) = tokens.get(after_type) else {
+        return false;
+    };
+    if name.is_kw("this") {
+        return true;
+    }
+    name.kind == CSharpKind::Ident
+        && tokens
+            .get(after_type + 1)
+            .is_none_or(|after_name| after_name.text != ":")
+}
+
+fn has_top_level_comma(slice: &[CSharpToken]) -> bool {
+    let mut delim_depth = 0usize;
+    let mut angle_depth = 0usize;
+    for tok in slice {
+        if tok.kind != CSharpKind::Punct {
+            continue;
+        }
+        let text = tok.text.as_str();
+        if text == "," && delim_depth == 0 && angle_depth == 0 {
+            return true;
+        }
+        let next_delim = adjust_attr_depth(delim_depth, text);
+        if next_delim != delim_depth {
+            delim_depth = next_delim;
+        } else if delim_depth == 0 {
+            angle_depth = step_tuple_angle_depth(angle_depth, text);
+        }
+    }
+    false
+}
+
+fn step_tuple_angle_depth(depth: usize, text: &str) -> usize {
+    match text {
+        "<" => depth + 1,
+        ">" => depth.saturating_sub(1),
+        ">>" => depth.saturating_sub(2),
+        ">>>" => depth.saturating_sub(3),
+        _ => depth,
+    }
+}
+
+fn skip_tuple_type_suffixes(tokens: &[CSharpToken], mut idx: usize) -> Option<usize> {
+    while let Some(tok) = tokens.get(idx) {
+        match tok.text.as_str() {
+            "?" | "*" => idx += 1,
+            "[" | "?[" => {
+                idx += 1;
+                while tokens.get(idx).is_some_and(|t| t.text == ",") {
+                    idx += 1;
+                }
+                if tokens.get(idx).is_some_and(|t| t.text == "]") {
+                    idx += 1;
+                } else {
+                    return None;
+                }
+            }
+            _ => break,
+        }
+    }
+    Some(idx)
 }
 
 struct AttrListScanner<'a> {

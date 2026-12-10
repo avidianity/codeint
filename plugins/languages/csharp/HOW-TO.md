@@ -65,7 +65,7 @@ let rules: Vec<&str> = flagged_line_rules().collect();
   1. Local `<RootNamespace>` plus folder path across the owning project and transitive `<ProjectReference>` links.
      A matching folder returns all eligible `.cs` files; an unmatched local-root prefix returns `Unresolved`.
   2. Declared NuGet `<PackageReference>` packages by longest prefix.
-  3. Built-in .NET, Web SDK, and Worker SDK namespaces.
+  3. Built-in .NET, Web SDK (`Microsoft.AspNetCore.App`), and Worker SDK namespaces.
   4. Direct one-segment child `<PackageReference>` packages, preferring non-optional packages over optional ones.
      Bare vendor roots such as `Microsoft` and deeper transitive sub-packages never match this fallback.
   5. Remaining unmatched namespaces as external packages.

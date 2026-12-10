@@ -197,7 +197,10 @@ impl SpanCollector<'_> {
         if cursor >= end || !self.tokens[cursor].is_kw("using") {
             return None;
         }
-        let after_using = cursor + 1;
+        let mut after_using = cursor + 1;
+        if after_using < end && self.tokens[after_using].is_kw("unsafe") {
+            after_using += 1;
+        }
         if after_using >= end {
             return None;
         }
@@ -284,7 +287,7 @@ impl SpanCollector<'_> {
         if is_type_decl_at(self.tokens, cursor) {
             return Ok(Some(self.advance_type_decl(cursor + 1, end)?));
         }
-        if tok.is_kw("enum") || tok.is_kw("delegate") {
+        if tok.is_kw("enum") || (tok.is_kw("delegate") && self.is_delegate_type_decl(cursor, end)) {
             return Ok(Some(self.skip_braced_or_semi(cursor + 1, end)));
         }
         Ok(None)
@@ -328,7 +331,7 @@ impl SpanCollector<'_> {
         !self
             .tokens
             .get(delegate_idx + 1)
-            .is_some_and(|next| next.text == "{" || next.text == "(")
+            .is_some_and(|next| matches!(next.text.as_str(), "{" | "(" | "*"))
             && delegate_idx + 1 < end
     }
 
@@ -506,7 +509,7 @@ impl SpanCollector<'_> {
         if is_type_decl_at(self.tokens, cursor) {
             return Ok(MemberStep::Done(self.advance_type_decl(cursor + 1, end)?));
         }
-        if tok.is_kw("enum") || tok.is_kw("delegate") {
+        if tok.is_kw("enum") || (tok.is_kw("delegate") && self.is_delegate_type_decl(cursor, end)) {
             return Ok(MemberStep::Done(self.skip_braced_or_semi(cursor + 1, end)));
         }
         self.step_member_punct(member_start, cursor, end, type_name, has_attributes)
@@ -946,9 +949,39 @@ impl SpanCollector<'_> {
         if first.text == "(" {
             return Some(self.ctx.matching_within(start, end)? + 1);
         }
+        if first.is_kw("delegate") {
+            return self.skip_fn_ptr_return_type(start, end);
+        }
         let valid_word = is_primitive_type_kw(first)
             || (first.kind == CSharpKind::Ident && !is_non_return_type_ident(first));
         valid_word.then_some(start + 1)
+    }
+
+    fn skip_fn_ptr_return_type(&self, start: usize, end: usize) -> Option<usize> {
+        let star = start + 1;
+        if star >= end || self.tokens[star].text != "*" {
+            return None;
+        }
+        let cursor = self.skip_fn_ptr_calling_conv(star + 1, end)?;
+        (cursor < end && self.tokens[cursor].text == "<")
+            .then(|| self.ctx.type_arg_ends[cursor])
+            .flatten()
+    }
+
+    fn skip_fn_ptr_calling_conv(&self, cursor: usize, end: usize) -> Option<usize> {
+        let tok = self.tokens.get(cursor).filter(|_| cursor < end)?;
+        if tok.is_contextual_kw("managed") {
+            return Some(cursor + 1);
+        }
+        if !tok.is_contextual_kw("unmanaged") {
+            return Some(cursor);
+        }
+        let after = cursor + 1;
+        if after < end && self.tokens[after].text == "[" {
+            Some(self.ctx.matching_within(after, end)? + 1)
+        } else {
+            Some(after)
+        }
     }
 
     fn step_return_type_suffix(&self, idx: usize, end: usize) -> ReturnTypeStep {
@@ -1496,7 +1529,11 @@ fn is_tuple_type_paren(
         return true;
     }
     let prev = &tokens[open_paren - 1];
-    if prev.is_kw("operator") {
+    let after_operator = prev.is_kw("operator")
+        || (prev.is_kw("checked")
+            && open_paren >= member_start + 2
+            && tokens[open_paren - 2].is_kw("operator"));
+    if after_operator {
         return tokens
             .get(close_paren + 1)
             .is_some_and(|next| next.text == "(");
@@ -1538,13 +1575,12 @@ fn walk_back_lambda_header(
         && let Some(type_start) = walk_back_explicit_return_type(tokens, ctx, param_start, min_idx)
     {
         let mod_start = walk_back_lambda_modifiers(tokens, type_start, min_idx);
-        let full_start = walk_back_lambda_attributes(tokens, ctx, mod_start, min_idx);
-        if is_lambda_start_boundary(tokens, full_start, min_idx) {
-            return full_start;
+        let attr_start = walk_back_lambda_attributes(tokens, ctx, mod_start, min_idx);
+        if is_lambda_start_boundary(tokens, attr_start, min_idx) {
+            return mod_start;
         }
     }
-    let mod_start = walk_back_lambda_modifiers(tokens, param_start, min_idx);
-    walk_back_lambda_attributes(tokens, ctx, mod_start, min_idx)
+    walk_back_lambda_modifiers(tokens, param_start, min_idx)
 }
 
 fn walk_back_lambda_attributes(

@@ -1,5 +1,5 @@
 use codeint_lang_csharp::CSharp;
-use codeint_model::{FileModel, LanguagePlugin, RepoPath};
+use codeint_model::{FileModel, LanguagePlugin, RepoPath, TokenKind};
 
 fn scan(path: &str, source: &str) -> FileModel {
     CSharp
@@ -723,8 +723,17 @@ fn else_after_return_handles_inner_braced_blocks_without_false_positives() {
     );
 }
 
+fn source_lines_for(model: &FileModel, name: &str) -> u32 {
+    model
+        .functions
+        .iter()
+        .find(|func| func.name.as_deref() == Some(name))
+        .expect("named function")
+        .source_lines
+}
+
 #[test]
-fn attributed_explicit_return_and_plain_lambdas_include_leading_attributes_in_span() {
+fn attributed_explicit_return_and_plain_lambdas_start_after_attributes_matching_roslyn() {
     let source = r#"using System;
 namespace Lambdas;
 public class AttributedReturn
@@ -752,6 +761,189 @@ public class AttributedReturn
     let model = scan("src/AttributedReturn.cs", source);
     assert_eq!(
         lambda_summaries(&model),
-        vec![(7, 14, 1, 1), (19, 21, 1, 1)]
+        vec![(8, 14, 1, 1), (21, 21, 1, 1)]
+    );
+    assert_eq!(source_lines_for(&model, "Build"), 4);
+    assert_eq!(source_lines_for(&model, "BuildPlain"), 5);
+}
+
+#[test]
+fn ternary_colon_comparisons_are_not_misclassified_as_generics_while_property_patterns_stay_generics()
+ {
+    let source = r#"using System;
+using System.Collections.Generic;
+
+namespace TernaryColon;
+
+public class Comparisons
+{
+    public void WithAnd(bool flag, int a, int b, int c, int d, bool other)
+    {
+        Call(
+            x => flag ? false : a < b,
+            c > d && other
+        );
+    }
+
+    public void WithTernary(bool flag, int a, int b, int c, int d)
+    {
+        Call(
+            x => flag ? false : a < b,
+            c > d ? true : false
+        );
+    }
+
+    public void WithTrailingParen(bool flag, int a, int b, int c, int d)
+    {
+        Call(
+            x => flag ? false : a < b,
+            c > d
+        );
+    }
+
+    public int PropertyPattern(object obj)
+    {
+        if (obj is { Items: Dictionary<string, int> map })
+        {
+            return map.Count;
+        }
+        return obj switch
+        {
+            { Items: Dictionary<string, int> items } => items.Count,
+            _ => 0,
+        };
+    }
+}
+"#;
+    let model = scan("src/TernaryColon.cs", source);
+    for (method, expected) in [
+        ("WithAnd", 1),
+        ("WithTernary", 1),
+        ("WithTrailingParen", 0),
+        ("PropertyPattern", 2),
+    ] {
+        assert_eq!(decisions_for(&model, method), expected, "{method}");
+    }
+    assert_eq!(
+        lambda_summaries(&model),
+        vec![(11, 11, 1, 1), (19, 19, 1, 1), (27, 27, 1, 1)]
+    );
+}
+
+#[test]
+fn unicode_escaped_discard_in_switch_expression_counts_as_constant_pattern() {
+    let source = r#"namespace SwitchPatterns;
+public class EscapedDiscard
+{
+    private const int _ = 42;
+    public int Match(int x) => x switch
+    {
+        \u005f => 1,
+        _ => 2,
+    };
+}
+"#;
+    let model = scan("src/EscapedDiscard.cs", source);
+    assert_eq!(decisions_for(&model, "Match"), 1);
+}
+
+#[test]
+fn function_pointer_callables_and_checked_tuple_operator_extract_cleanly() {
+    let source = r#"namespace FnPtrs;
+
+public unsafe class Callbacks
+{
+    public delegate void PlainDelegate(int x);
+
+    public delegate*<int, void> GetCallback(bool flag)
+    {
+        if (flag) { return null; }
+        return null;
+    }
+
+    public delegate* unmanaged[Cdecl]<int, void> GetNative(bool flag) => flag ? null : null;
+
+    public delegate*<int, void> Current
+    {
+        get
+        {
+            return null;
+        }
+    }
+
+    public void Locals(int a, int b)
+    {
+        var sum = a + b;
+        delegate*<int, void> Helper(bool f)
+        {
+            if (f) { return null; }
+            return null;
+        }
+        delegate* unmanaged[Cdecl]<int, void> NativeHelper(bool f) => f ? null : null;
+        _ = (sum, Helper(true) == null, NativeHelper(false) == null);
+    }
+
+    public static explicit operator checked (int, int)(Callbacks value) => (1, 2);
+}
+"#;
+    let model = scan("src/Callbacks.cs", source);
+    let expected = [
+        ("GetCallback", 7u32..=11, 1u32),
+        ("GetNative", 13..=13, 1),
+        ("Current.get", 17..=20, 0),
+        ("Locals", 23..=33, 0),
+        ("Helper", 26..=30, 1),
+        ("NativeHelper", 31..=31, 1),
+        ("explicit operator checked ( int , int )", 35..=35, 0),
+    ];
+    assert_eq!(model.functions.len(), expected.len());
+    for (func, (name, span, decisions)) in model.functions.iter().zip(expected) {
+        assert_eq!(func.name.as_deref(), Some(name));
+        assert_eq!(func.line..=func.end_line, span, "{name}");
+        assert_eq!(func.decision_points, decisions, "{name}");
+    }
+}
+
+#[test]
+fn using_unsafe_aliases_mark_imports_without_creating_top_level_functions() {
+    let with_class = r#"using unsafe IntPtrAlias = int*;
+global using unsafe GlobalPtr = int*;
+using System;
+
+namespace UnsafeAliases;
+
+public class Sample
+{
+    public int Run() => 1;
+}
+"#;
+    let model = scan("src/Sample.cs", with_class);
+    assert!(!model.program_start);
+    let names: Vec<Option<&str>> = model.functions.iter().map(|f| f.name.as_deref()).collect();
+    assert_eq!(names, vec![Some("Run")]);
+    let specifiers: Vec<&str> = model.runtime_import_specifiers().collect();
+    assert_eq!(specifiers, vec!["System"]);
+
+    let import_lines: Vec<u32> = model
+        .tokens
+        .iter()
+        .filter(|tok| tok.kind == TokenKind::ImportOrExport)
+        .map(|tok| tok.line)
+        .collect();
+    assert!(import_lines.contains(&1), "line 1 tokens: {import_lines:?}");
+    assert!(import_lines.contains(&2), "line 2 tokens: {import_lines:?}");
+    assert!(import_lines.contains(&3), "line 3 tokens: {import_lines:?}");
+
+    let alias_only = "using unsafe IntPtrAlias = int*;\nglobal using unsafe GlobalPtr = int*;\n";
+    let only_model = scan("src/UnsafeAliasesOnly.cs", alias_only);
+    assert!(!only_model.program_start);
+    assert!(only_model.functions.is_empty());
+    assert!(
+        only_model
+            .tokens
+            .iter()
+            .all(|tok| tok.kind == TokenKind::ImportOrExport),
+        "expected every token in unsafe alias directives to be ImportOrExport: {:?}",
+        only_model.tokens
     );
 }
