@@ -21,6 +21,7 @@ use crate::ast_loc::{
     MssqlCompoundPart, collect_mssql_compound_parts, function_arg_expr, mssql_alter_view_query,
     push_expr_children_rev,
 };
+use crate::mssql_target::{resolve_mssql_dml_target_in_from, resolve_mssql_update_target_in_from};
 use crate::{ParsedSqlStatement, SqlDialect};
 
 pub const SQL_HAZARD_RULES: &[&str] = &[
@@ -234,7 +235,10 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
         });
         let skip_target_read = dialect == SqlDialect::Mssql
             && from_tables.is_some_and(|from| {
-                joins::is_mssql_update_target_bound_in_from(&update.table, from, &self.cte_scopes)
+                resolve_mssql_update_target_in_from(&update.table, from, &|name| {
+                    expr_util::is_cte_in_scope(name, &self.cte_scopes)
+                })
+                .is_bound()
             });
         if !skip_target_read {
             self.visit_table_with_joins(&update.table);
@@ -263,6 +267,9 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
         let from_tables = match &delete.from {
             FromTable::WithFromKeyword(t) | FromTable::WithoutKeyword(t) => t,
         };
+        if dialect == SqlDialect::Mssql {
+            self.visit_mssql_delete_targets(&delete.tables, from_tables, &mut scope);
+        }
         for twj in from_tables {
             self.visit_table_with_joins(twj);
             subqueries::collect_twj_bindings(twj, dialect, &self.cte_scopes, &mut scope);
@@ -279,6 +286,33 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
         }
         query_shape::check_order_by_exprs(self.ctx, &delete.order_by);
         self.outer_scopes.pop();
+    }
+
+    fn visit_mssql_delete_targets(
+        &mut self,
+        targets: &[sqlparser::ast::ObjectName],
+        from_tables: &[TableWithJoins],
+        scope: &mut BTreeSet<String>,
+    ) {
+        for target in targets {
+            let in_from = resolve_mssql_dml_target_in_from(target, from_tables, &|name| {
+                expr_util::is_cte_in_scope(name, &self.cte_scopes)
+            });
+            if !in_from.is_bound() {
+                joins::record_table_name_read(
+                    target,
+                    SqlDialect::Mssql,
+                    &self.cte_scopes,
+                    &mut self.table_reads,
+                );
+                subqueries::collect_table_name_bindings(
+                    target,
+                    SqlDialect::Mssql,
+                    &self.cte_scopes,
+                    scope,
+                );
+            }
+        }
     }
 
     fn visit_merge(&mut self, merge: &Merge) {

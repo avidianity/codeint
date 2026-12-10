@@ -897,18 +897,7 @@ WHERE Status = 42
 
 #[test]
 fn mssql_update_from_shadowing_cte_preserves_target_schema_hazards() {
-    let ddl = "\
-CREATE TABLE [dbo].[Audit] ([Id] INT PRIMARY KEY, [OrderId] INT NOT NULL)
-CREATE TABLE [dbo].[Customers] ([Id] INT PRIMARY KEY, [Region] NVARCHAR(32) NOT NULL)
-CREATE TABLE [dbo].[Orders] (
-    [Id] INT PRIMARY KEY,
-    [CustomerId] INT NOT NULL,
-    [Status] NVARCHAR(32) NOT NULL,
-    [Notes] NVARCHAR(64)
-)
-CREATE TABLE [dbo].[OrdersArchive] ([Id] INT PRIMARY KEY, [Status] NVARCHAR(32) NOT NULL)
-CREATE INDEX [IX_Orders_Status] ON [dbo].[Orders] ([Status])
-";
+    let ddl = super::mssql_orders_schema();
     let expected_case1 = &[
         (5, "unknown-column"),
         (7, "filter-on-unindexed-column"),
@@ -993,4 +982,302 @@ WHERE orders.id = c.id;
         pg_update,
         &[(5, "unknown-column")],
     );
+}
+
+#[test]
+fn mssql_cte_scopes_apply_to_insert_delete_and_merge() {
+    let ddl = super::mssql_orders_schema();
+    let insert_sql = |cte: &str| {
+        format!(
+            "\
+WITH {cte} AS (
+    SELECT Id, 1 AS Status, 2 AS Notes, 3 AS CteOnly FROM dbo.Audit WHERE Id = 1
+)
+INSERT INTO dbo.Audit (Id, OrderId)
+SELECT Id, CteOnly
+FROM {cte}
+WHERE Status = 42 OR Notes = N'urgent' OR CteOnly = 1;
+"
+        )
+    };
+    let delete_sql = |cte: &str| {
+        format!(
+            "\
+WITH {cte} AS (
+    SELECT Id, 1 AS Status, 2 AS Notes, 3 AS CteOnly FROM dbo.Audit WHERE Id = 1
+)
+DELETE FROM {cte}
+WHERE Status = 42 OR Notes = N'urgent' OR CteOnly = 1;
+"
+        )
+    };
+    let merge_sql = |cte: &str| {
+        format!(
+            "\
+WITH {cte} AS (
+    SELECT Id, 1 AS Status, 2 AS Notes, 3 AS CteOnly FROM dbo.Audit WHERE Id = 1
+)
+MERGE dbo.Orders AS target
+USING {cte} AS src
+ON target.Id = src.CteOnly
+WHEN MATCHED AND (src.Status = 42 OR src.Notes = N'urgent') THEN DELETE;
+"
+        )
+    };
+
+    for name in ["AuditRows", "Orders"] {
+        assert_hits_dialect(SqlDialect::Mssql, ddl, &insert_sql(name), &[]);
+        assert_hits_dialect(SqlDialect::Mssql, ddl, &delete_sql(name), &[]);
+        assert_hits_dialect(SqlDialect::Mssql, ddl, &merge_sql(name), &[]);
+    }
+
+    let insert_into_cte = "\
+WITH Orders AS (
+    SELECT Id, 1 AS CteOnly FROM dbo.Audit WHERE Id = 1
+)
+INSERT INTO Orders (Id, CteOnly)
+SELECT Id, CteOnly FROM Orders WHERE Id = 1;
+";
+    assert_hits_dialect(SqlDialect::Mssql, ddl, insert_into_cte, &[]);
+
+    let insert_into_qualified = "\
+WITH Orders AS (
+    SELECT Id, 1 AS CteOnly FROM dbo.Audit WHERE Id = 1
+)
+INSERT INTO dbo.Orders (Id, GhostCol)
+SELECT Id, CteOnly FROM Orders WHERE Id = 1;
+";
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        insert_into_qualified,
+        &[(4, "unknown-column")],
+    );
+
+    let chained_cte_delete = "\
+WITH BaseRows AS (
+    SELECT Id, 1 AS Status, 2 AS Notes, 3 AS CteOnly FROM dbo.Audit WHERE Id = 1
+),
+Orders AS (
+    SELECT Id, Status, Notes, CteOnly FROM BaseRows
+)
+DELETE FROM Orders
+WHERE Status = 42 OR Notes = N'urgent' OR CteOnly = 1;
+";
+    assert_hits_dialect(SqlDialect::Mssql, ddl, chained_cte_delete, &[]);
+
+    let pg_ddl = "\
+CREATE TABLE audit (id INT PRIMARY KEY);
+CREATE TABLE orders (id INT PRIMARY KEY, status TEXT NOT NULL);
+CREATE INDEX idx_orders_status ON orders (status);
+";
+    let pg_delete = "\
+WITH orders AS (
+    SELECT id, 1 AS status FROM audit WHERE id = 1
+)
+DELETE FROM orders
+WHERE status = 42;
+";
+    assert_hits_dialect(
+        SqlDialect::Postgresql,
+        pg_ddl,
+        pg_delete,
+        &[(5, "text-compared-to-number")],
+    );
+}
+
+#[test]
+fn mssql_inline_tvf_alias_update_and_cross_db_update_schema_rules() {
+    let ddl = super::mssql_orders_schema();
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        super::mssql_tvf_update_sql(false),
+        &[],
+    );
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        super::mssql_tvf_update_sql(true),
+        &[],
+    );
+
+    let expected_cross_db = &[
+        (2, "unknown-column"),
+        (6, "text-compared-to-number"),
+        (7, "unknown-column"),
+        (8, "filter-on-unindexed-column"),
+    ];
+    for src in [
+        "StagingDb.dbo.OrdersStaging",
+        "StagingDb.dbo.Orders",
+        "StagingDb..Orders",
+        "Srv.StagingDb.dbo.Orders",
+    ] {
+        assert_hits_dialect(
+            SqlDialect::Mssql,
+            ddl,
+            &super::mssql_cross_db_update_sql(src),
+            expected_cross_db,
+        );
+    }
+
+    let cross_db_unindexed_notes = "\
+UPDATE dbo.Orders
+SET GhostField = N'done'
+FROM StagingDb.dbo.Orders AS src
+WHERE dbo.Orders.Notes = N'urgent'
+   OR dbo.Orders.Status = 42
+   OR dbo.Orders.MissingCol = 1;
+";
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        cross_db_unindexed_notes,
+        &[
+            (2, "unknown-column"),
+            (4, "filter-on-unindexed-column"),
+            (5, "text-compared-to-number"),
+            (6, "unknown-column"),
+        ],
+    );
+
+    let symmetric_three_part_target = "\
+UPDATE StagingDb.dbo.Orders
+SET GhostField = N'done'
+FROM dbo.Orders AS src
+WHERE src.Status = 42
+   OR src.Notes = N'urgent'
+   OR Orders.MissingCol = 1;
+";
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        symmetric_three_part_target,
+        &[
+            (2, "unknown-column"),
+            (4, "text-compared-to-number"),
+            (5, "filter-on-unindexed-column"),
+            (6, "unknown-column"),
+        ],
+    );
+
+    let same_three_part_target = "\
+UPDATE StagingDb.dbo.Orders
+SET GhostField = N'done'
+FROM StagingDb..Orders AS src
+WHERE Status = 42 OR Notes = N'urgent' OR MissingCol = 1;
+";
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        same_three_part_target,
+        &[
+            (2, "unknown-column"),
+            (4, "filter-on-unindexed-column"),
+            (4, "text-compared-to-number"),
+            (4, "unknown-column"),
+        ],
+    );
+}
+
+#[test]
+fn mssql_delete_target_tables_schema_rules() {
+    let ddl = super::mssql_orders_schema();
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        super::mssql_delete_target_from_audit_sql(),
+        &[
+            (3, "filter-on-unindexed-column"),
+            (5, "text-compared-to-number"),
+            (6, "unknown-column"),
+            (7, "filter-on-unindexed-column"),
+        ],
+    );
+
+    let delete_unindexed_notes = "\
+DELETE dbo.Orders
+FROM dbo.Audit AS a
+WHERE a.Id = 1
+  AND (dbo.Orders.Notes = N'urgent'
+    OR dbo.Orders.Status = 42
+    OR dbo.Orders.MissingCol = 1);
+";
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        delete_unindexed_notes,
+        &[
+            (4, "filter-on-unindexed-column"),
+            (5, "text-compared-to-number"),
+            (6, "unknown-column"),
+        ],
+    );
+
+    let delete_same_target = "\
+DELETE dbo.Orders
+FROM dbo.Orders AS o
+WHERE Status = 42 OR Notes = N'urgent' OR MissingCol = 1;
+";
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        delete_same_target,
+        &[
+            (3, "filter-on-unindexed-column"),
+            (3, "text-compared-to-number"),
+            (3, "unknown-column"),
+        ],
+    );
+
+    let expected_shadow_source = &[
+        (7, "text-compared-to-number"),
+        (8, "filter-on-unindexed-column"),
+    ];
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        &super::mssql_delete_shadowing_cte_source_sql("AuditRows"),
+        expected_shadow_source,
+    );
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        &super::mssql_delete_shadowing_cte_source_sql("Orders"),
+        expected_shadow_source,
+    );
+
+    let delete_cte_target = "\
+WITH Orders AS (
+    SELECT Id, 1 AS CteOnly FROM dbo.Audit WHERE Id = 1
+)
+DELETE Orders
+FROM dbo.Audit AS a
+WHERE a.Id = 1 AND Orders.CteOnly = 1;
+";
+    assert_hits_dialect(SqlDialect::Mssql, ddl, delete_cte_target, &[]);
+
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        super::mssql_delete_tvf_alias_sql(),
+        &[],
+    );
+
+    for src in ["StagingDb.dbo.Orders", "StagingDb..Orders"] {
+        assert_hits_dialect(
+            SqlDialect::Mssql,
+            ddl,
+            &super::mssql_delete_cross_db_sql(src),
+            &[(4, "text-compared-to-number")],
+        );
+    }
+
+    let mysql_ddl = "\
+CREATE TABLE audit (id INT PRIMARY KEY);
+CREATE TABLE orders (id INT PRIMARY KEY, status VARCHAR(32) NOT NULL);
+";
+    let mysql_delete = "DELETE orders FROM audit AS a WHERE orders.status = 42;\n";
+    assert_hits_dialect(SqlDialect::Mysql, mysql_ddl, mysql_delete, &[]);
 }

@@ -3,6 +3,7 @@
 mod ast_loc;
 mod flagged;
 mod hazards;
+mod mssql_target;
 mod parser;
 pub mod schema;
 mod source_set;

@@ -1711,21 +1711,8 @@ WHERE {cte}.Id = src.Id
     ];
 
     for (shadowing, control, expected) in &pairs {
-        assert_mssql_parses_all(&[shadowing.as_str(), control.as_str()]);
-        let shadow_hits: Vec<(u32, String)> = hazards_for(SqlDialect::Mssql, shadowing)
-            .into_iter()
-            .map(|h| (h.line, h.rule))
-            .collect();
-        let control_hits: Vec<(u32, String)> = hazards_for(SqlDialect::Mssql, control)
-            .into_iter()
-            .map(|h| (h.line, h.rule))
-            .collect();
-        let expected_owned: Vec<(u32, String)> = expected
-            .iter()
-            .map(|&(line, rule)| (line, rule.to_owned()))
-            .collect();
-        assert_eq!(control_hits, expected_owned, "control mismatch:\n{control}");
-        assert_eq!(shadow_hits, control_hits, "shadow mismatch:\n{shadowing}");
+        assert_mssql_exact_hazards(control, expected);
+        assert_mssql_exact_hazards(shadowing, expected);
     }
 
     let alias_overrides_cte = "\
@@ -1737,13 +1724,119 @@ SET Status = N'done'
 FROM dbo.OrdersArchive AS Orders
 WHERE EXISTS (SELECT 1 FROM dbo.Orders AS live WHERE live.Id = Orders.Id);
 ";
-    assert_mssql_parses_all(&[alias_overrides_cte]);
-    let alias_hits: Vec<(u32, String)> = hazards_for(SqlDialect::Mssql, alias_overrides_cte)
+    assert_mssql_exact_hazards(
+        alias_overrides_cte,
+        &[(7, "subquery-refers-to-outer-table")],
+    );
+}
+
+fn assert_mssql_exact_hazards(sql: &str, expected: &[(u32, &str)]) {
+    assert_mssql_parses_all(&[sql]);
+    let hits: Vec<(u32, String)> = hazards_for(SqlDialect::Mssql, sql)
         .into_iter()
         .map(|h| (h.line, h.rule))
         .collect();
-    assert_eq!(
-        alias_hits,
-        [(7, "subquery-refers-to-outer-table".to_owned())]
+    let want: Vec<(u32, String)> = expected
+        .iter()
+        .map(|&(line, rule)| (line, rule.to_owned()))
+        .collect();
+    assert_eq!(hits, want, "hazard mismatch on:\n{sql}");
+}
+
+#[test]
+fn mssql_tvf_alias_update_cross_db_update_and_delete_targets() {
+    let assert_exact = assert_mssql_exact_hazards;
+
+    assert_exact(
+        super::mssql_tvf_update_sql(false),
+        &[(5, "subquery-refers-to-outer-table")],
     );
+    assert_exact(
+        super::mssql_tvf_update_sql(true),
+        &[(5, "subquery-refers-to-outer-table")],
+    );
+
+    for src in [
+        "StagingDb.dbo.OrdersStaging",
+        "StagingDb.dbo.Orders",
+        "StagingDb..Orders",
+        "Srv.StagingDb.dbo.Orders",
+    ] {
+        assert_exact(
+            &super::mssql_cross_db_update_sql(src),
+            &[(8, "subquery-refers-to-outer-table")],
+        );
+    }
+
+    assert_exact(
+        "UPDATE StagingDb.dbo.Orders\nSET Status = 1\nFROM StagingDb..Orders AS src\nWHERE src.Id = 1;\n",
+        &[],
+    );
+
+    assert_exact(
+        super::mssql_delete_target_from_audit_sql(),
+        &[
+            (7, "subquery-refers-to-outer-table"),
+            (7, "table-read-twice"),
+        ],
+    );
+    assert_exact(
+        "DELETE o\nFROM dbo.Orders AS o\nINNER JOIN dbo.Audit AS a ON o.Id = a.OrderId\nWHERE o.Status = N'open';\n",
+        &[],
+    );
+    assert_exact(
+        "DELETE dbo.Orders\nFROM dbo.Orders AS o\nWHERE o.Status = N'open';\n",
+        &[],
+    );
+    assert_exact(
+        &super::mssql_delete_shadowing_cte_source_sql("AuditRows"),
+        &[(8, "subquery-refers-to-outer-table")],
+    );
+    assert_exact(
+        &super::mssql_delete_shadowing_cte_source_sql("Orders"),
+        &[(8, "subquery-refers-to-outer-table")],
+    );
+    assert_exact(
+        "\
+WITH Orders AS (
+    SELECT Id FROM dbo.Audit WHERE Id = 1
+)
+DELETE Orders
+FROM dbo.Customers AS c
+WHERE Orders.Id = c.Id
+  AND EXISTS (SELECT 1 FROM dbo.Orders AS live WHERE live.Id = Orders.Id);
+",
+        &[(7, "subquery-refers-to-outer-table")],
+    );
+    assert_exact(
+        super::mssql_delete_tvf_alias_sql(),
+        &[(4, "subquery-refers-to-outer-table")],
+    );
+    assert_exact(
+        &super::mssql_delete_cross_db_sql("StagingDb.dbo.Orders"),
+        &[],
+    );
+    assert_exact(
+        "\
+DELETE dbo.Orders
+FROM StagingDb.dbo.Orders AS src
+WHERE dbo.Orders.Id = src.Id
+  AND EXISTS (SELECT 1 FROM dbo.Orders AS o2 WHERE o2.Id = dbo.Orders.Id);
+",
+        &[
+            (4, "subquery-refers-to-outer-table"),
+            (4, "table-read-twice"),
+        ],
+    );
+    assert_exact(
+        "DELETE StagingDb.dbo.Orders\nFROM StagingDb..Orders AS src\nWHERE src.Id = 1;\n",
+        &[],
+    );
+
+    let mysql_delete = "\
+DELETE orders
+FROM audit AS a
+WHERE EXISTS (SELECT 1 FROM orders AS o2 WHERE o2.id = orders.id);
+";
+    assert!(hazards_for(SqlDialect::Mysql, mysql_delete).is_empty());
 }

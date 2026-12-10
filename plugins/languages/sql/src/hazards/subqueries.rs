@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use sqlparser::ast::{
-    Expr, GroupByExpr, JoinConstraint, OrderByKind, Query, Select, SelectItem, SetExpr,
+    Expr, GroupByExpr, JoinConstraint, ObjectName, OrderByKind, Query, Select, SelectItem, SetExpr,
     TableFactor, TableWithJoins,
 };
 
@@ -37,8 +37,8 @@ pub(super) fn collect_factor_bindings(
         TableFactor::Table { name, alias, .. } => {
             if let Some(a) = alias {
                 out.insert(normalize_ident(&a.name, dialect));
-            } else if let Some(parts) = object_name_key(name, dialect) {
-                insert_table_binding_keys(parts, dialect, cte_scopes, out);
+            } else {
+                collect_table_name_bindings(name, dialect, cte_scopes, out);
             }
         }
         TableFactor::Derived { alias: Some(a), .. }
@@ -59,6 +59,17 @@ pub(super) fn collect_factor_bindings(
             collect_twj_bindings(table_with_joins, dialect, cte_scopes, out);
         }
         _ => {}
+    }
+}
+
+pub(super) fn collect_table_name_bindings(
+    name: &ObjectName,
+    dialect: SqlDialect,
+    cte_scopes: &[BTreeSet<String>],
+    out: &mut BTreeSet<String>,
+) {
+    if let Some(parts) = object_name_key(name, dialect) {
+        insert_table_binding_keys(parts, dialect, cte_scopes, out);
     }
 }
 

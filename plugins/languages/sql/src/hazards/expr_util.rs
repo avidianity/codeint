@@ -8,6 +8,7 @@ use sqlparser::ast::{
 use crate::SqlDialect;
 pub(super) use crate::ast_loc::{function_arg_expr, peel_nested};
 use crate::ast_loc::{is_mssql_datepart_function, is_mssql_variable, push_expr_children_rev};
+pub(super) use crate::mssql_target::canonicalize_mssql_table_parts;
 
 pub(super) fn normalize_ident(ident: &Ident, dialect: SqlDialect) -> String {
     if dialect == SqlDialect::Mssql || ident.quote_style.is_none() {
@@ -28,19 +29,6 @@ pub(super) fn object_name_key(name: &ObjectName, dialect: SqlDialect) -> Option<
 
 pub(super) fn is_cte_in_scope(name: &str, cte_scopes: &[BTreeSet<String>]) -> bool {
     cte_scopes.iter().any(|scope| scope.contains(name))
-}
-
-pub(super) fn canonicalize_mssql_table_parts(mut parts: Vec<String>) -> Vec<String> {
-    match parts.as_mut_slice() {
-        [] => parts,
-        [table] => vec!["dbo".to_owned(), std::mem::take(table)],
-        [.., schema, _] => {
-            if schema.is_empty() {
-                *schema = "dbo".to_owned();
-            }
-            parts
-        }
-    }
 }
 
 pub(super) fn last_ident_lower(name: &ObjectName) -> Option<String> {
