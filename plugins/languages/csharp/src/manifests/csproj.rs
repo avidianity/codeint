@@ -84,6 +84,19 @@ pub(crate) enum FrameworkRefOp {
     Remove(String),
 }
 
+#[derive(Clone, Debug)]
+pub(crate) enum CompileOp {
+    Include(Vec<String>),
+    Remove(Vec<String>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum CompileMembership {
+    Excluded,
+    DefaultIncluded,
+    ExplicitIncluded,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct MsbuildFragment {
     pub(crate) dir: String,
@@ -93,9 +106,12 @@ pub(crate) struct MsbuildFragment {
     pub(crate) output_type: Option<String>,
     pub(crate) startup_object: Option<String>,
     pub(crate) is_test_project: Option<bool>,
+    pub(crate) enable_default_items: Option<bool>,
+    pub(crate) enable_default_compile_items: Option<bool>,
     pub(crate) project_references: Vec<String>,
     pub(crate) package_ops: Vec<PackageOp>,
     pub(crate) framework_reference_ops: Vec<FrameworkRefOp>,
+    pub(crate) compile_ops: Vec<CompileOp>,
 }
 
 #[derive(Clone, Debug)]
@@ -107,9 +123,40 @@ pub(crate) struct CsprojProject {
     pub(crate) output_type: Option<String>,
     pub(crate) startup_object: Option<String>,
     pub(crate) is_test_project: bool,
+    pub(crate) enable_default_compile_items: bool,
     pub(crate) project_references: Vec<String>,
     pub(crate) package_references: Vec<PackageRef>,
     pub(crate) framework_references: Vec<String>,
+    pub(crate) compile_ops: Vec<CompileOp>,
+}
+
+impl CsprojProject {
+    pub(crate) fn compile_membership(&self, path: &str) -> CompileMembership {
+        let Some(relative) = strip_dir_prefix(path, &self.package_root) else {
+            return CompileMembership::Excluded;
+        };
+        let target_segments: Vec<&str> = relative
+            .split('/')
+            .filter(|segment| !segment.is_empty())
+            .collect();
+        let mut membership = if self.enable_default_compile_items {
+            CompileMembership::DefaultIncluded
+        } else {
+            CompileMembership::Excluded
+        };
+        for op in &self.compile_ops {
+            match op {
+                CompileOp::Include(pattern) if msbuild_glob_matches(pattern, &target_segments) => {
+                    membership = CompileMembership::ExplicitIncluded;
+                }
+                CompileOp::Remove(pattern) if msbuild_glob_matches(pattern, &target_segments) => {
+                    membership = CompileMembership::Excluded;
+                }
+                _ => {}
+            }
+        }
+        membership
+    }
 }
 
 pub(crate) fn parse_project_xml(
@@ -162,9 +209,12 @@ struct MergedProjectState {
     output_type: Option<String>,
     startup_object: Option<String>,
     explicit_is_test: Option<bool>,
+    enable_default_items: Option<bool>,
+    enable_default_compile_items: Option<bool>,
     project_references: Vec<String>,
     package_references: Vec<PackageRef>,
     framework_references: Vec<String>,
+    compile_ops: Vec<CompileOp>,
 }
 
 impl MergedProjectState {
@@ -174,15 +224,19 @@ impl MergedProjectState {
         override_option(&mut self.raw_assembly_name, &layer.assembly_name);
         override_option(&mut self.output_type, &layer.output_type);
         override_option(&mut self.startup_object, &layer.startup_object);
-        if let Some(value) = layer.is_test_project {
-            self.explicit_is_test = Some(value);
-        }
+        override_bool(&mut self.explicit_is_test, layer.is_test_project);
+        override_bool(&mut self.enable_default_items, layer.enable_default_items);
+        override_bool(
+            &mut self.enable_default_compile_items,
+            layer.enable_default_compile_items,
+        );
         push_unique_ignore_case(&mut self.project_references, &layer.project_references);
         apply_package_ops(&layer.package_ops, &mut self.package_references);
         apply_framework_ref_ops(
             &layer.framework_reference_ops,
             &mut self.framework_references,
         );
+        self.compile_ops.extend(layer.compile_ops.iter().cloned());
     }
 
     fn into_project(self, manifest_path: &str, package_root: String) -> CsprojProject {
@@ -202,6 +256,10 @@ impl MergedProjectState {
         let is_test_project = self
             .explicit_is_test
             .unwrap_or_else(|| infer_is_test_project(&self.sdks, &self.package_references));
+        let enable_default_compile_items = self
+            .enable_default_compile_items
+            .or(self.enable_default_items)
+            .unwrap_or(true);
 
         CsprojProject {
             manifest_path: manifest_path.to_owned(),
@@ -211,9 +269,11 @@ impl MergedProjectState {
             output_type: self.output_type,
             startup_object: self.startup_object,
             is_test_project,
+            enable_default_compile_items,
             project_references: self.project_references,
             package_references: self.package_references,
             framework_references: self.framework_references,
+            compile_ops: self.compile_ops,
         }
     }
 }
@@ -248,6 +308,12 @@ fn push_unique_ignore_case(target: &mut Vec<String>, values: &[String]) {
 fn override_option(slot: &mut Option<String>, next: &Option<String>) {
     if let Some(value) = next {
         *slot = Some(value.clone());
+    }
+}
+
+fn override_bool(slot: &mut Option<bool>, next: Option<bool>) {
+    if let Some(value) = next {
+        *slot = Some(value);
     }
 }
 
@@ -383,21 +449,40 @@ fn apply_property(
     } else if local.eq_ignore_ascii_case("StartupObject") {
         out.startup_object = Some(value.to_owned());
     } else if local.eq_ignore_ascii_case("IsTestProject") {
-        apply_is_test_project(prop, value, group_is_conditional, out);
+        apply_unconditional_bool_property(
+            prop,
+            value,
+            group_is_conditional,
+            &mut out.is_test_project,
+        );
+    } else if local.eq_ignore_ascii_case("EnableDefaultItems") {
+        apply_unconditional_bool_property(
+            prop,
+            value,
+            group_is_conditional,
+            &mut out.enable_default_items,
+        );
+    } else if local.eq_ignore_ascii_case("EnableDefaultCompileItems") {
+        apply_unconditional_bool_property(
+            prop,
+            value,
+            group_is_conditional,
+            &mut out.enable_default_compile_items,
+        );
     }
 }
 
-fn apply_is_test_project(
+fn apply_unconditional_bool_property(
     prop: &XmlElement,
     value: &str,
     group_is_conditional: bool,
-    out: &mut MsbuildFragment,
+    target: &mut Option<bool>,
 ) {
     if !group_is_conditional
         && !has_non_empty_condition(prop)
         && let Some(flag) = parse_msbuild_bool(value)
     {
-        out.is_test_project = Some(flag);
+        *target = Some(flag);
     }
 }
 
@@ -431,6 +516,8 @@ fn collect_items(group: &XmlElement, dir: &str, out: &mut MsbuildFragment) {
                 group_is_conditional,
                 &mut out.framework_reference_ops,
             );
+        } else if local.eq_ignore_ascii_case("Compile") {
+            collect_compile_item(item, dir, group_is_conditional, &mut out.compile_ops);
         }
     }
 }
@@ -610,4 +697,115 @@ fn split_msbuild_list(raw: &str) -> impl Iterator<Item = &str> {
     raw.split(';')
         .map(str::trim)
         .filter(|part| !part.is_empty())
+}
+
+fn collect_compile_item(
+    item: &XmlElement,
+    dir: &str,
+    group_is_conditional: bool,
+    out: &mut Vec<CompileOp>,
+) {
+    let conditional = group_is_conditional || has_non_empty_condition(item);
+    if let Some(raw) = item.attr("Include") {
+        push_compile_patterns(raw, dir, CompileOp::Include, out);
+        if !conditional && let Some(raw_exclude) = item.attr("Exclude") {
+            push_compile_patterns(raw_exclude, dir, CompileOp::Remove, out);
+        }
+    }
+    if !conditional && let Some(raw) = item.attr("Remove") {
+        push_compile_patterns(raw, dir, CompileOp::Remove, out);
+    }
+}
+
+fn push_compile_patterns(
+    raw: &str,
+    dir: &str,
+    wrap: fn(Vec<String>) -> CompileOp,
+    out: &mut Vec<CompileOp>,
+) {
+    for entry in split_msbuild_list(raw) {
+        if let Some(segments) = normalize_compile_pattern(dir, entry) {
+            out.push(wrap(segments));
+        }
+    }
+}
+
+fn normalize_compile_pattern(dir: &str, raw: &str) -> Option<Vec<String>> {
+    let posix = raw.replace('\\', "/");
+    let raw_segments: Vec<&str> = posix
+        .split('/')
+        .filter(|segment| !segment.is_empty() && *segment != ".")
+        .collect();
+    if raw_segments.is_empty() {
+        return None;
+    }
+    if !raw_segments.contains(&"..") {
+        return Some(raw_segments.into_iter().map(str::to_owned).collect());
+    }
+    let resolved = normalize_relative_path(dir, &posix)?;
+    let relative = strip_dir_prefix(&resolved, dir)?;
+    let segments: Vec<String> = relative
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .map(str::to_owned)
+        .collect();
+    (!segments.is_empty()).then_some(segments)
+}
+
+fn strip_dir_prefix<'a>(path: &'a str, dir: &str) -> Option<&'a str> {
+    if dir.is_empty() {
+        return Some(path);
+    }
+    if path.len() > dir.len()
+        && path.as_bytes()[dir.len()] == b'/'
+        && path[..dir.len()].eq_ignore_ascii_case(dir)
+    {
+        Some(&path[dir.len() + 1..])
+    } else {
+        None
+    }
+}
+
+fn msbuild_glob_matches(pattern_segments: &[String], target_segments: &[&str]) -> bool {
+    let target_len = target_segments.len();
+    let mut dp = vec![false; target_len + 1];
+    dp[0] = true;
+    for pattern in pattern_segments {
+        if pattern == "**" {
+            for idx in 1..=target_len {
+                dp[idx] |= dp[idx - 1];
+            }
+        } else {
+            for idx in (1..=target_len).rev() {
+                dp[idx] =
+                    dp[idx - 1] && segment_wildcard_matches(pattern, target_segments[idx - 1]);
+            }
+            dp[0] = false;
+        }
+    }
+    dp[target_len]
+}
+
+fn segment_wildcard_matches(pattern: &str, text: &str) -> bool {
+    let p: Vec<char> = pattern.chars().collect();
+    let t: Vec<char> = text.chars().collect();
+    let mut pi = 0usize;
+    let mut ti = 0usize;
+    let mut star: Option<(usize, usize)> = None;
+    while ti < t.len() {
+        if pi < p.len() && (p[pi] == '?' || p[pi].eq_ignore_ascii_case(&t[ti])) {
+            pi += 1;
+            ti += 1;
+        } else if pi < p.len() && p[pi] == '*' {
+            star = Some((pi, ti));
+            pi += 1;
+        } else if let Some((star_p, star_t)) = star {
+            pi = star_p + 1;
+            ti = star_t + 1;
+            star = Some((star_p, ti));
+        } else {
+            return false;
+        }
+    }
+    p[pi..].iter().all(|&ch| ch == '*')
 }

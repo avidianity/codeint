@@ -1175,3 +1175,123 @@ fn same_directory_prod_and_test_csproj_resolve_and_discover_entries_in_both_orde
     assert_same_dir_prod_and_test_resolution("App.csproj", "Tests.csproj");
     assert_same_dir_prod_and_test_resolution("ZApp.csproj", "ATests.csproj");
 }
+
+#[test]
+fn same_directory_compile_items_and_test_exclusive_imports_assign_files_without_hijacking_prod_builtins()
+ {
+    let paths = repo_paths(&[
+        "src/Shared/App.csproj",
+        "src/Shared/Tests.csproj",
+        "src/Shared/Greeter.cs",
+        "src/Shared/MvcController.cs",
+        "src/Shared/JsonModel.cs",
+        "src/Shared/Helper.cs",
+        "src/Shared/PlainTestSupport.cs",
+        "src/Shared/Fixtures/FakeClock.cs",
+        "src/TestUtils/TestUtils.csproj",
+        "src/TestUtils/Clock.cs",
+        "src/Consumer/Consumer.csproj",
+        "src/Consumer/Program.cs",
+    ]);
+    let prod_with_explicit_compile = concat!(
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n",
+        "  <PropertyGroup>\n",
+        "    <OutputType>Library</OutputType>\n",
+        "    <RootNamespace>Shared</RootNamespace>\n",
+        "    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>\n",
+        "  </PropertyGroup>\n",
+        "  <ItemGroup>\n",
+        "    <Compile Include=\"Greeter.cs;MvcController.cs;JsonModel.cs\" />\n",
+        "  </ItemGroup>\n",
+        "</Project>\n",
+    );
+    let test_xml = concat!(
+        "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+        "  <PropertyGroup>\n",
+        "    <IsTestProject>true</IsTestProject>\n",
+        "    <RootNamespace>Shared.Tests</RootNamespace>\n",
+        "  </PropertyGroup>\n",
+        "  <ItemGroup>\n",
+        "    <ProjectReference Include=\"App.csproj\" />\n",
+        "    <ProjectReference Include=\"../TestUtils/TestUtils.csproj\" />\n",
+        "    <PackageReference Include=\"xunit\" Version=\"2.9.0\" />\n",
+        "    <PackageReference Include=\"Microsoft.AspNetCore.Mvc.Testing\" Version=\"8.0.0\" />\n",
+        "    <PackageReference Include=\"AutoFixture.Xunit2\" Version=\"4.18.1\" />\n",
+        "    <PackageReference Include=\"System.Text.Json\" Version=\"8.0.0\" />\n",
+        "  </ItemGroup>\n",
+        "</Project>\n",
+    );
+    let test_utils_xml = "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Library</OutputType><RootNamespace>TestUtils</RootNamespace></PropertyGroup></Project>";
+    let consumer_xml = "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><RootNamespace>Consumer</RootNamespace></PropertyGroup><ItemGroup><ProjectReference Include=\"../Shared/App.csproj\" /></ItemGroup></Project>";
+
+    let explicit_manifests = vec![
+        manifest("src/Shared/App.csproj", prod_with_explicit_compile),
+        manifest("src/Shared/Tests.csproj", test_xml),
+        manifest("src/TestUtils/TestUtils.csproj", test_utils_xml),
+        manifest("src/Consumer/Consumer.csproj", consumer_xml),
+    ];
+    let explicit_resolved = resolve_pairs(
+        &paths,
+        explicit_manifests.clone(),
+        &[
+            ("src/Consumer/Program.cs", "Shared"),
+            ("src/Shared/MvcController.cs", "Microsoft.AspNetCore.Mvc"),
+            ("src/Shared/JsonModel.cs", "System.Text.Json"),
+            ("src/Shared/PlainTestSupport.cs", "TestUtils"),
+            ("src/Shared/Helper.cs", "AutoFixture"),
+            ("src/Shared/Helper.cs", "Shared.Tests.Fixtures"),
+        ],
+    );
+    assert_eq!(
+        explicit_resolved,
+        vec![
+            Resolution::Resolved(vec![
+                "src/Shared/Greeter.cs".to_owned(),
+                "src/Shared/JsonModel.cs".to_owned(),
+                "src/Shared/MvcController.cs".to_owned(),
+            ]),
+            Resolution::Builtin,
+            Resolution::Builtin,
+            Resolution::Resolved(vec!["src/TestUtils/Clock.cs".to_owned()]),
+            Resolution::External("AutoFixture.Xunit2".to_owned()),
+            Resolution::Resolved(vec!["src/Shared/Fixtures/FakeClock.cs".to_owned()]),
+        ]
+    );
+
+    let prod_default = "<Project Sdk=\"Microsoft.NET.Sdk.Web\"><PropertyGroup><OutputType>Library</OutputType><RootNamespace>Shared</RootNamespace></PropertyGroup></Project>";
+    let inferred_manifests = vec![
+        manifest("src/Shared/App.csproj", prod_default),
+        manifest("src/Shared/Tests.csproj", test_xml),
+        manifest("src/TestUtils/TestUtils.csproj", test_utils_xml),
+        manifest("src/Consumer/Consumer.csproj", consumer_xml),
+    ];
+    let inferred_resolved = resolve_pairs(
+        &paths,
+        inferred_manifests,
+        &[
+            ("src/Consumer/Program.cs", "Shared"),
+            ("src/Shared/MvcController.cs", "Microsoft.AspNetCore.Mvc"),
+            ("src/Shared/JsonModel.cs", "System.Text.Json"),
+            ("src/Shared/PlainTestSupport.cs", "TestUtils"),
+            ("src/Shared/Helper.cs", "AutoFixture"),
+            ("src/Shared/Helper.cs", "Microsoft.AspNetCore.Mvc.Testing"),
+            ("src/Shared/Helper.cs", "Shared.Tests.Fixtures"),
+        ],
+    );
+    assert_eq!(
+        inferred_resolved,
+        vec![
+            Resolution::Resolved(vec![
+                "src/Shared/Greeter.cs".to_owned(),
+                "src/Shared/JsonModel.cs".to_owned(),
+                "src/Shared/MvcController.cs".to_owned(),
+            ]),
+            Resolution::Builtin,
+            Resolution::Builtin,
+            Resolution::Resolved(vec!["src/TestUtils/Clock.cs".to_owned()]),
+            Resolution::External("AutoFixture.Xunit2".to_owned()),
+            Resolution::External("Microsoft.AspNetCore.Mvc.Testing".to_owned()),
+            Resolution::Resolved(vec!["src/Shared/Fixtures/FakeClock.cs".to_owned()]),
+        ]
+    );
+}

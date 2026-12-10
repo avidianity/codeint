@@ -891,99 +891,77 @@ fn csharp_polyglot_nested_package_and_nested_prod_csproj_respect_csproj_ownershi
     assert_dependency_findings(&root_prod_report, "dev_in_production_dependencies", &[]);
 }
 
-fn check_same_directory_prod_and_test_csproj(prod_name: &str, test_name: &str) -> Value {
-    let config = concat!(
-        "boundaries:\n",
-        "  zones:\n",
-        "    consumer:\n",
-        "      patterns: [\"src/Consumer/**\"]\n",
-        "    shared:\n",
-        "      patterns: [\"src/Shared/**\"]\n",
-        "  rules:\n",
-        "    - from: consumer\n",
-        "      deny: [shared]\n",
-        "      reason: Consumer must not import Shared\n",
-    );
+fn check_shared_dir_repo(
+    prod_name: &str,
+    test_name: &str,
+    prod_compile_items: &str,
+    extra_test_items: &str,
+    extra_files: &[(&str, &str)],
+) -> Value {
+    let config = r#"boundaries:
+  zones:
+    consumer:
+      patterns: ["src/Consumer/**"]
+    shared:
+      patterns: ["src/Shared/**"]
+  rules:
+    - from: consumer
+      deny: [shared]
+      reason: Consumer must not import Shared
+"#;
     let prod_csproj_path = format!("src/Shared/{prod_name}");
     let test_csproj_path = format!("src/Shared/{test_name}");
-    let prod_csproj = concat!(
-        "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n",
-        "  <PropertyGroup>\n",
-        "    <OutputType>Library</OutputType>\n",
-        "    <RootNamespace>Shared</RootNamespace>\n",
-        "  </PropertyGroup>\n",
-        "</Project>\n",
+    let prod_csproj = format!(
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <PropertyGroup>\n    <OutputType>Library</OutputType>\n    <RootNamespace>Shared</RootNamespace>\n  </PropertyGroup>\n{prod_compile_items}</Project>\n"
     );
     let test_csproj = format!(
-        concat!(
-            "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
-            "  <PropertyGroup>\n",
-            "    <IsTestProject>true</IsTestProject>\n",
-            "    <RootNamespace>Shared.Tests</RootNamespace>\n",
-            "  </PropertyGroup>\n",
-            "  <ItemGroup>\n",
-            "    <ProjectReference Include=\"{prod_name}\" />\n",
-            "    <PackageReference Include=\"xunit\" Version=\"2.9.0\" />\n",
-            "    <PackageReference Include=\"Microsoft.AspNetCore.Mvc.Testing\" Version=\"8.0.0\" />\n",
-            "  </ItemGroup>\n",
-            "</Project>\n",
-        ),
-        prod_name = prod_name,
+        "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <IsTestProject>true</IsTestProject>\n    <RootNamespace>Shared.Tests</RootNamespace>\n  </PropertyGroup>\n  <ItemGroup>\n    <ProjectReference Include=\"{prod_name}\" />\n    <PackageReference Include=\"xunit\" Version=\"2.9.0\" />\n    <PackageReference Include=\"Microsoft.AspNetCore.Mvc.Testing\" Version=\"8.0.0\" />\n{extra_test_items}  </ItemGroup>\n</Project>\n"
     );
     let consumer_csproj = format!(
-        concat!(
-            "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
-            "  <PropertyGroup>\n",
-            "    <OutputType>Exe</OutputType>\n",
-            "    <RootNamespace>Consumer</RootNamespace>\n",
-            "  </PropertyGroup>\n",
-            "  <ItemGroup>\n",
-            "    <ProjectReference Include=\"..\\Shared\\{prod_name}\" />\n",
-            "  </ItemGroup>\n",
-            "</Project>\n",
-        ),
-        prod_name = prod_name,
+        "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <OutputType>Exe</OutputType>\n    <RootNamespace>Consumer</RootNamespace>\n  </PropertyGroup>\n  <ItemGroup>\n    <ProjectReference Include=\"..\\Shared\\{prod_name}\" />\n  </ItemGroup>\n</Project>\n"
     );
-    let repo = init_git_repo(&[
+    let greeter = "using Microsoft.AspNetCore.Http;\n\nnamespace Shared;\n\npublic class Greeter { public int Greet() => 1; }\n";
+    let program = "using Shared;\n\nnamespace Consumer;\n\npublic class Program { public static int Main() => 0; }\n";
+    let mut files: Vec<(&str, &str)> = vec![
         ("codeint.yaml", config),
-        (&prod_csproj_path, prod_csproj),
+        (&prod_csproj_path, &prod_csproj),
         (&test_csproj_path, &test_csproj),
-        (
-            "src/Shared/Greeter.cs",
-            concat!(
-                "using Microsoft.AspNetCore.Http;\n\n",
-                "namespace Shared;\n\n",
-                "public class Greeter { public int Greet() => 1; }\n",
-            ),
-        ),
-        (
-            "src/Shared/Internal/DeadHelper.cs",
-            concat!(
-                "namespace Shared.Internal;\n\n",
-                "public class DeadHelper { public int Unused() => 0; }\n",
-            ),
-        ),
-        (
-            "src/Shared/GreeterTests.cs",
-            concat!(
-                "using Xunit;\n",
-                "using Microsoft.AspNetCore.Mvc.Testing;\n",
-                "using Shared;\n\n",
-                "namespace Shared.Tests;\n\n",
-                "public class GreeterTests { [Fact] public void Works() {} }\n",
-            ),
-        ),
+        ("src/Shared/Greeter.cs", greeter),
         ("src/Consumer/Consumer.csproj", &consumer_csproj),
-        (
-            "src/Consumer/Program.cs",
-            concat!(
-                "using Shared;\n\n",
-                "namespace Consumer;\n\n",
-                "public class Program { public static int Main() => 0; }\n",
-            ),
-        ),
-    ]);
+        ("src/Consumer/Program.cs", program),
+    ];
+    files.extend_from_slice(extra_files);
+    let repo = init_git_repo(&files);
     run_check_json(repo.path())
+}
+
+fn assert_greeter_only_boundary(report: &Value, label: &str) {
+    let boundaries = report["source_sets"]["production"]["boundaries"]["findings"]
+        .as_array()
+        .expect("boundary findings");
+    assert_eq!(
+        boundaries.len(),
+        1,
+        "{label}: boundary findings: {boundaries:?}"
+    );
+    assert_eq!(boundaries[0]["importer"], json!("src/Consumer/Program.cs"));
+    assert_eq!(boundaries[0]["target"], json!("src/Shared/Greeter.cs"));
+}
+
+fn check_same_directory_prod_and_test_csproj(prod_name: &str, test_name: &str) -> Value {
+    let dead_helper =
+        "namespace Shared.Internal;\n\npublic class DeadHelper { public int Unused() => 0; }\n";
+    let greeter_tests = "using Xunit;\nusing Microsoft.AspNetCore.Mvc.Testing;\nusing Shared;\n\nnamespace Shared.Tests;\n\npublic class GreeterTests { [Fact] public void Works() {} }\n";
+    check_shared_dir_repo(
+        prod_name,
+        test_name,
+        "",
+        "",
+        &[
+            ("src/Shared/Internal/DeadHelper.cs", dead_helper),
+            ("src/Shared/GreeterTests.cs", greeter_tests),
+        ],
+    )
 }
 
 fn assert_same_directory_prod_and_test_report(report: &Value, label: &str) {
@@ -999,16 +977,7 @@ fn assert_same_directory_prod_and_test_report(report: &Value, label: &str) {
         report["source_sets"]["production"]["import_cycles"]["unresolved_imports"]["count"], 0,
         "{label}: unresolved imports: {report}"
     );
-    let boundaries = report["source_sets"]["production"]["boundaries"]["findings"]
-        .as_array()
-        .expect("boundary findings");
-    assert_eq!(
-        boundaries.len(),
-        1,
-        "{label}: boundary findings: {boundaries:?}"
-    );
-    assert_eq!(boundaries[0]["importer"], json!("src/Consumer/Program.cs"));
-    assert_eq!(boundaries[0]["target"], json!("src/Shared/Greeter.cs"));
+    assert_greeter_only_boundary(report, label);
 
     assert_orphan_findings(
         report,
@@ -1046,4 +1015,70 @@ fn csharp_same_directory_prod_and_test_csproj_match_across_alphabetical_orders()
         test_first["source_sets"]["production"]["import_cycles"]["unresolved_imports"]
     );
     assert_eq!(prod_first["dependencies"], test_first["dependencies"]);
+}
+
+fn check_same_directory_attr_test_helper(
+    prod_name: &str,
+    test_name: &str,
+    prod_compile_items: &str,
+) -> Value {
+    let extra_test_items = "    <ProjectReference Include=\"..\\TestUtils\\TestUtils.csproj\" />\n    <PackageReference Include=\"AutoFixture.Xunit2\" Version=\"4.18.1\" />\n";
+    let test_utils_csproj = "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <OutputType>Library</OutputType>\n    <RootNamespace>TestUtils</RootNamespace>\n  </PropertyGroup>\n</Project>\n";
+    let helper = "using Xunit;\nusing Microsoft.AspNetCore.Mvc.Testing;\nusing AutoFixture;\nusing TestUtils;\nusing Shared.Tests.Fixtures;\nusing Shared;\n\nnamespace Shared.Tests;\n\npublic class Helper { [Fact] public void Works() {} }\n";
+    let fake_clock =
+        "namespace Shared.Tests.Fixtures;\n\npublic class FakeClock { public int Now() => 1; }\n";
+    let clock = "namespace TestUtils;\npublic class Clock { public int Tick() => 1; }\n";
+    check_shared_dir_repo(
+        prod_name,
+        test_name,
+        prod_compile_items,
+        extra_test_items,
+        &[
+            ("src/Shared/Helper.cs", helper),
+            ("src/Shared/Fixtures/FakeClock.cs", fake_clock),
+            ("src/TestUtils/TestUtils.csproj", test_utils_csproj),
+            ("src/TestUtils/Clock.cs", clock),
+        ],
+    )
+}
+
+fn assert_same_directory_attr_test_helper_report(report: &Value, label: &str) {
+    assert_dependency_findings(report, "unused_dependencies", &[]);
+    assert_dependency_findings(report, "unlisted_dependencies", &[]);
+    assert_dependency_findings(report, "dev_in_production_dependencies", &[]);
+    assert_eq!(
+        report["source_sets"]["production"]["import_cycles"]["unresolved_imports"]["count"], 0,
+        "{label}: prod unresolved: {report}"
+    );
+    assert_eq!(
+        report["source_sets"]["test"]["import_cycles"]["unresolved_imports"]["count"], 0,
+        "{label}: test unresolved: {report}"
+    );
+    assert_greeter_only_boundary(report, label);
+}
+
+#[test]
+fn csharp_same_directory_attribute_test_helper_resolves_against_test_csproj_with_and_without_compile_remove()
+ {
+    let compile_remove = "  <ItemGroup>\n    <Compile Remove=\"Helper.cs\" />\n  </ItemGroup>\n";
+    let cases = [
+        ("App.csproj", "Tests.csproj", "", "prod-first inferred"),
+        ("ZApp.csproj", "ATests.csproj", "", "test-first inferred"),
+        (
+            "App.csproj",
+            "Tests.csproj",
+            compile_remove,
+            "prod-first Compile Remove",
+        ),
+        (
+            "ZApp.csproj",
+            "ATests.csproj",
+            compile_remove,
+            "test-first Compile Remove",
+        ),
+    ];
+    for (prod_name, test_name, compile_items, label) in cases {
+        let report = check_same_directory_attr_test_helper(prod_name, test_name, compile_items);
+        assert_same_directory_attr_test_helper_report(&report, label);
+    }
 }

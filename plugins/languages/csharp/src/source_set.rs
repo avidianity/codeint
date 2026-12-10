@@ -361,8 +361,12 @@ fn is_list_pattern_after_designation(
         if in_parens {
             return !after.is_some_and(|tok| matches!(tok.text.as_str(), ")" | "," | "="));
         }
-        return !after
-            .is_some_and(|tok| matches!(tok.text.as_str(), "(" | "<" | "{" | ";" | "=" | ":"));
+        return !after.is_some_and(|tok| {
+            matches!(
+                tok.text.as_str(),
+                "(" | "<" | "{" | ";" | "=" | ":" | "=>" | ","
+            )
+        });
     }
     false
 }

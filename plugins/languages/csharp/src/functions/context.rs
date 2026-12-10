@@ -1672,7 +1672,7 @@ fn is_blocked_before_ternary(
             prev.text.as_str(),
             "{" | "[" | "?[" | "," | ":" | ";" | "=" | "=>"
         )
-        || prev.is_any_kw(&["else", "return", "case"])
+        || prev.is_any_kw(&["else", "return", "case", "class"])
         || is_nullable_array_creation_q(tokens, q_idx, lookup)
         || is_nullable_lambda_return_type_q(tokens, q_idx, lookup)
     {

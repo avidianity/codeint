@@ -1201,3 +1201,62 @@ fn list_patterns_with_guards_combinators_and_contextual_designations_stay_produc
         ],
     );
 }
+
+#[test]
+fn test_attributes_on_default_access_expr_properties_and_multi_fields_named_after_pattern_keywords_classify_as_test()
+ {
+    assert_production_and_test(
+        &[
+            (
+                "src/App/ListPatternWhenControl.cs",
+                "namespace App;\npublic class M { const int Test = 1; int Pick(int[] xs) => xs switch { [] => 0, [Test] items when items.Length > 0 => 1, _ => 2 }; }\n",
+            ),
+            (
+                "src/App/ListPatternAndControl.cs",
+                "namespace App;\npublic class M { const int Test = 1; int Pick(int[] xs) => xs switch { [] => 0, [Test] items and { Length: 1 } => 1, _ => 2 }; }\n",
+            ),
+            (
+                "src/App/ListPatternOrControl.cs",
+                "namespace App;\npublic class M { const int Test = 1; int Pick(int[] xs) => xs switch { [] => 0, [Test] items or [1, 2] => 1, _ => 2 }; }\n",
+            ),
+            (
+                "src/App/ListPatternPositionalControl.cs",
+                "namespace App;\npublic class M { const int Test = 1; bool Check((int[], int) pair) => pair is ([Test] items and not null, 0); }\n",
+            ),
+        ],
+        &[
+            (
+                "src/App/ExprPropWhen.cs",
+                "namespace App;\nclass Suite { [Test] Payload when => new(); }\n",
+            ),
+            (
+                "src/App/ExprPropAnd.cs",
+                "namespace App;\nclass Suite { [Test] Payload and => new(); }\n",
+            ),
+            (
+                "src/App/ExprPropOr.cs",
+                "namespace App;\nclass Suite { [Test] Payload or => new(); }\n",
+            ),
+            (
+                "src/App/ExprPropNot.cs",
+                "namespace App;\nclass Suite { [Test] Payload not => new(); }\n",
+            ),
+            (
+                "src/App/MultiFieldWhen.cs",
+                "namespace App;\nclass Suite { [Test] Payload when, other; }\n",
+            ),
+            (
+                "src/App/MultiFieldAnd.cs",
+                "namespace App;\nclass Suite { [Test] Payload and, other; }\n",
+            ),
+            (
+                "src/App/MultiFieldOr.cs",
+                "namespace App;\nclass Suite { [Test] Payload or, other; }\n",
+            ),
+            (
+                "src/App/MultiFieldNot.cs",
+                "namespace App;\nclass Suite { [Test] Payload not, other; }\n",
+            ),
+        ],
+    );
+}

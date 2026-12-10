@@ -1657,3 +1657,144 @@ fn async_call_before_ternary_with_lambda_branches_matches_roslyn() {
         ]
     );
 }
+
+fn assert_top_level_case(
+    path: &str,
+    source: &str,
+    scores: &[(&str, u32, u32)],
+    top_span: Option<(u32, u32)>,
+) -> FileModel {
+    let model = scan(path, source);
+    assert!(model.program_start, "program_start for {path}");
+    assert_method_scores(&model, scores);
+    if let Some(expected_span) = top_span {
+        let top_level = model
+            .functions
+            .iter()
+            .find(|func| func.name.as_deref() == Some("<top-level>"))
+            .expect("top-level function");
+        assert_eq!(
+            (top_level.line, top_level.end_line),
+            expected_span,
+            "top-level span for {path}"
+        );
+    }
+    model
+}
+
+#[test]
+fn top_level_generic_local_functions_and_mid_statement_record_patterns_do_not_split_early() {
+    let generic_locals = r#"using System;
+
+static T Id<T>(T v, bool flag) where T : class
+{
+    try
+    {
+        if (flag)
+        {
+            return v;
+        }
+    }
+    catch
+    {
+        throw;
+    }
+    return v;
+}
+
+static T Box<T>(T v, bool flag) where T : struct
+{
+    if (flag)
+    {
+        return v;
+    }
+    return default;
+}
+
+static int Len<T>(T v) where T : allows ref struct
+{
+    try
+    {
+        return 1;
+    }
+    catch
+    {
+    }
+    return 0;
+}
+
+Console.WriteLine(Id("ok", true));
+"#;
+    let model = assert_top_level_case(
+        "src/TopGenericLocals.cs",
+        generic_locals,
+        &[
+            ("Id", 2, 2),
+            ("Box", 1, 1),
+            ("Len", 1, 1),
+            ("<top-level>", 0, 0),
+        ],
+        None,
+    );
+    assert_eq!(
+        rule_lines(&model, "catch-only-rethrows"),
+        vec![12, 13, 14, 15]
+    );
+
+    let nullable_class_constraint = r#"static T? Id<T>(T? v) where T : class?
+{
+    return v;
+}
+
+static T? Pick<T, U>(T? v, U u) where T : class? where U : struct => v;
+
+_ = Id("ok");
+"#;
+    assert_top_level_case(
+        "src/TopNullableClassConstraint.cs",
+        nullable_class_constraint,
+        &[("Id", 0, 0), ("Pick", 0, 0), ("<top-level>", 0, 0)],
+        None,
+    );
+
+    let record_patterns = r#"object o = new record();
+bool a = o is record r && r != null;
+var b = o is record r2 ? r2 : null;
+static int Check(object x) => x is record r ? 1 : 0;
+
+class record {}
+"#;
+    assert_top_level_case(
+        "src/TopRecordPatterns.cs",
+        record_patterns,
+        &[("Check", 1, 1), ("<top-level>", 2, 2)],
+        Some((1, 4)),
+    );
+
+    let brace_then_class = r#"bool ok = true;
+if (ok) { System.Console.WriteLine(1); }
+class Bar
+{
+    void M(bool f)
+    {
+        if (f) { return; }
+    }
+}
+"#;
+    assert_top_level_case(
+        "src/TopBraceThenClass.cs",
+        brace_then_class,
+        &[("<top-level>", 1, 1), ("M", 1, 1)],
+        Some((1, 2)),
+    );
+
+    let local_fn_then_class = r#"static T Id<T>(T v) where T : class { return v; }
+class Bar { void M(bool f) { if (f) { } } }
+"#;
+    assert_top_level_case(
+        "src/TopLocalFnThenClass.cs",
+        local_fn_then_class,
+        &[("Id", 0, 0), ("<top-level>", 0, 0), ("M", 1, 1)],
+        None,
+    );
+}

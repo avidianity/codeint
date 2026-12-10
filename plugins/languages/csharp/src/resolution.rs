@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 use codeint_model::language::{ImportRequest, Resolution};
 use codeint_model::{
@@ -7,9 +7,17 @@ use codeint_model::{
 };
 
 use crate::manifests::{
-    CsprojProject, is_optional_package_ref, owning_project_index, parent_dir, parse_workspace,
+    CompileMembership, CsprojProject, is_optional_package_ref, owning_project_index, parent_dir,
+    parse_workspace, path_in_dir,
 };
 use crate::source_set;
+
+const TEST_FRAMEWORK_NAMESPACES: [&str; 4] = [
+    "Xunit",
+    "NUnit",
+    "Microsoft.VisualStudio.TestTools.UnitTesting",
+    "TUnit",
+];
 
 const BUILD_OUTPUT_FOLDERS: [&str; 4] = ["dist", "build", "out", "coverage"];
 
@@ -62,7 +70,7 @@ pub(crate) fn resolve_imports(
     requests: &[ImportRequest],
     _package_profiles: &[PackageFrameworkProfiles],
 ) -> Vec<Resolution> {
-    let index = WorkspaceIndex::build(repository_paths, manifests);
+    let index = WorkspaceIndex::build(repository_paths, manifests, requests);
     requests
         .iter()
         .map(|request| index.resolve_one(request))
@@ -103,23 +111,32 @@ impl FileLookup {
 struct WorkspaceIndex {
     projects: Vec<CsprojProject>,
     reachable_projects: Vec<Vec<usize>>,
+    shared_dir_test_files: HashSet<String>,
     prod_files: FileLookup,
     all_non_gen_files: FileLookup,
     known_external_packages: Vec<String>,
 }
 
 impl WorkspaceIndex {
-    fn build(repository_paths: &[RepoPath], manifests: &[Manifest]) -> Self {
+    fn build(
+        repository_paths: &[RepoPath],
+        manifests: &[Manifest],
+        requests: &[ImportRequest],
+    ) -> Self {
         let parsed = parse_workspace(manifests);
         let projects = parsed.projects;
         let reachable_projects = compute_reachable_projects(&projects);
-        let (prod_files, all_non_gen_files) = index_files(repository_paths, &projects);
+        let shared_dir_test_files =
+            infer_shared_dir_test_files(repository_paths, requests, &projects, &reachable_projects);
+        let (prod_files, all_non_gen_files) =
+            index_files(repository_paths, &projects, &shared_dir_test_files);
         let known_external_packages =
             collect_known_external_packages(parsed.central_package_names, &projects);
 
         Self {
             projects,
             reachable_projects,
+            shared_dir_test_files,
             prod_files,
             all_non_gen_files,
             known_external_packages,
@@ -127,19 +144,21 @@ impl WorkspaceIndex {
     }
 
     fn resolve_one(&self, request: &ImportRequest) -> Resolution {
-        let raw = request.specifier.trim();
-        let specifier = raw.strip_prefix("global::").unwrap_or(raw).trim();
+        let specifier = clean_specifier(&request.specifier);
         if specifier.is_empty() {
             return Resolution::Unresolved("empty using directive".to_owned());
         }
 
-        let importer_path_is_test =
-            source_set::classify(&request.importer, "", &[]) == SourceSet::Test;
+        let importer_prefers_test = source_set::classify(&request.importer, "", &[])
+            == SourceSet::Test
+            || self
+                .shared_dir_test_files
+                .contains(&request.importer.to_ascii_lowercase());
         let owner_idx =
-            owning_project_index(&request.importer, &self.projects, importer_path_is_test);
+            owning_project_index(&request.importer, &self.projects, importer_prefers_test);
         let owner = owner_idx.map(|idx| &self.projects[idx]);
         let importer_is_test =
-            importer_path_is_test || owner.is_some_and(|proj| proj.is_test_project);
+            importer_prefers_test || owner.is_some_and(|proj| proj.is_test_project);
 
         if let Some(idx) = owner_idx
             && let Some(local_resolution) =
@@ -274,6 +293,7 @@ impl WorkspaceIndex {
 fn index_files(
     repository_paths: &[RepoPath],
     projects: &[CsprojProject],
+    shared_dir_test_files: &HashSet<String>,
 ) -> (FileLookup, FileLookup) {
     let mut prod_files = FileLookup::new();
     let mut all_non_gen_files = FileLookup::new();
@@ -281,6 +301,7 @@ fn index_files(
         index_single_file(
             repo_path.as_str(),
             projects,
+            shared_dir_test_files,
             &mut prod_files,
             &mut all_non_gen_files,
         );
@@ -293,6 +314,7 @@ fn index_files(
 fn index_single_file(
     path: &str,
     projects: &[CsprojProject],
+    shared_dir_test_files: &HashSet<String>,
     prod_files: &mut FileLookup,
     all_non_gen_files: &mut FileLookup,
 ) {
@@ -304,11 +326,248 @@ fn index_single_file(
         return;
     }
     all_non_gen_files.insert(path);
-    let in_test_project = owning_project_index(path, projects, base_set == SourceSet::Test)
+    let prefer_test =
+        base_set == SourceSet::Test || shared_dir_test_files.contains(&path.to_ascii_lowercase());
+    let in_test_project = owning_project_index(path, projects, prefer_test)
         .is_some_and(|idx| projects[idx].is_test_project);
     if base_set == SourceSet::Production && !in_test_project {
         prod_files.insert(path);
     }
+}
+
+struct ProjectDirGroup {
+    root: String,
+    prod_indices: Vec<usize>,
+    test_indices: Vec<usize>,
+}
+
+impl ProjectDirGroup {
+    fn is_shared(&self) -> bool {
+        !self.prod_indices.is_empty() && !self.test_indices.is_empty()
+    }
+}
+
+fn group_projects_by_dir(projects: &[CsprojProject]) -> Vec<ProjectDirGroup> {
+    let mut by_key: HashMap<String, usize> = HashMap::new();
+    let mut groups: Vec<ProjectDirGroup> = Vec::new();
+    for (idx, project) in projects.iter().enumerate() {
+        let key = project.package_root.to_ascii_lowercase();
+        let group_idx = *by_key.entry(key).or_insert_with(|| {
+            let next = groups.len();
+            groups.push(ProjectDirGroup {
+                root: project.package_root.clone(),
+                prod_indices: Vec::new(),
+                test_indices: Vec::new(),
+            });
+            next
+        });
+        if project.is_test_project {
+            groups[group_idx].test_indices.push(idx);
+        } else {
+            groups[group_idx].prod_indices.push(idx);
+        }
+    }
+    groups
+}
+
+fn infer_shared_dir_test_files(
+    repository_paths: &[RepoPath],
+    requests: &[ImportRequest],
+    projects: &[CsprojProject],
+    reachable_projects: &[Vec<usize>],
+) -> HashSet<String> {
+    let dir_groups = group_projects_by_dir(projects);
+    if !dir_groups.iter().any(ProjectDirGroup::is_shared) {
+        return HashSet::new();
+    }
+    let requests_by_importer = group_requests_by_importer(requests);
+    let mut test_files = HashSet::new();
+    let candidate_paths = repository_paths
+        .iter()
+        .map(RepoPath::as_str)
+        .filter(|path| path.ends_with(".cs"))
+        .chain(requests.iter().map(|req| req.importer.as_str()));
+    for path in candidate_paths {
+        let key = path.to_ascii_lowercase();
+        if test_files.contains(&key) {
+            continue;
+        }
+        let Some(group) = deepest_project_dir(path, &dir_groups) else {
+            continue;
+        };
+        if group.is_shared()
+            && is_shared_dir_test_file(
+                path,
+                &key,
+                group,
+                &requests_by_importer,
+                projects,
+                reachable_projects,
+            )
+        {
+            test_files.insert(key);
+        }
+    }
+    test_files
+}
+
+fn group_requests_by_importer<'a>(requests: &'a [ImportRequest]) -> HashMap<String, Vec<&'a str>> {
+    let mut grouped: HashMap<String, Vec<&'a str>> = HashMap::new();
+    for request in requests {
+        let specifier = clean_specifier(&request.specifier);
+        if !specifier.is_empty() {
+            grouped
+                .entry(request.importer.to_ascii_lowercase())
+                .or_default()
+                .push(specifier);
+        }
+    }
+    grouped
+}
+
+fn deepest_project_dir<'a>(
+    path: &str,
+    dir_groups: &'a [ProjectDirGroup],
+) -> Option<&'a ProjectDirGroup> {
+    dir_groups
+        .iter()
+        .filter(|group| path_in_dir(path, &group.root))
+        .max_by_key(|group| group.root.len())
+}
+
+fn is_shared_dir_test_file(
+    path: &str,
+    path_key: &str,
+    group: &ProjectDirGroup,
+    requests_by_importer: &HashMap<String, Vec<&str>>,
+    projects: &[CsprojProject],
+    reachable_projects: &[Vec<usize>],
+) -> bool {
+    let prod_compile = best_compile_membership(path, &group.prod_indices, projects);
+    let test_compile = best_compile_membership(path, &group.test_indices, projects);
+    if test_compile != prod_compile {
+        return test_compile > prod_compile;
+    }
+    if source_set::classify(path, "", &[]) == SourceSet::Test {
+        return true;
+    }
+    let Some(specifiers) = requests_by_importer.get(path_key) else {
+        return false;
+    };
+    specifiers.iter().any(|specifier| {
+        is_test_exclusive_import(
+            specifier,
+            &group.prod_indices,
+            &group.test_indices,
+            projects,
+            reachable_projects,
+        )
+    })
+}
+
+fn best_compile_membership(
+    path: &str,
+    indices: &[usize],
+    projects: &[CsprojProject],
+) -> CompileMembership {
+    indices
+        .iter()
+        .map(|&idx| projects[idx].compile_membership(path))
+        .max()
+        .unwrap_or(CompileMembership::Excluded)
+}
+
+fn is_test_exclusive_import(
+    specifier: &str,
+    prod_indices: &[usize],
+    test_indices: &[usize],
+    projects: &[CsprojProject],
+    reachable_projects: &[Vec<usize>],
+) -> bool {
+    if matches_any_prefix(specifier, &TEST_FRAMEWORK_NAMESPACES) {
+        return true;
+    }
+    let prod_root_len =
+        longest_reachable_root_len(specifier, prod_indices, false, projects, reachable_projects);
+    let test_root_len =
+        longest_reachable_root_len(specifier, test_indices, true, projects, reachable_projects);
+    if test_root_len > prod_root_len {
+        return true;
+    }
+    has_test_exclusive_package(
+        specifier,
+        prod_root_len,
+        prod_indices,
+        test_indices,
+        projects,
+    )
+}
+
+fn longest_reachable_root_len(
+    specifier: &str,
+    owner_indices: &[usize],
+    include_test_projects: bool,
+    projects: &[CsprojProject],
+    reachable_projects: &[Vec<usize>],
+) -> usize {
+    owner_indices
+        .iter()
+        .flat_map(|&owner| reachable_projects[owner].iter().copied())
+        .filter(|&idx| include_test_projects || !projects[idx].is_test_project)
+        .filter(|&idx| {
+            strip_dot_prefix_ignore_ascii_case(specifier, &projects[idx].root_namespace).is_some()
+        })
+        .map(|idx| projects[idx].root_namespace.len())
+        .max()
+        .unwrap_or(0)
+}
+
+fn has_test_exclusive_package(
+    specifier: &str,
+    prod_root_len: usize,
+    prod_indices: &[usize],
+    test_indices: &[usize],
+    projects: &[CsprojProject],
+) -> bool {
+    let prod_prefix_len = longest_declared_package_len(specifier, prod_indices, projects);
+    let test_prefix_len = longest_declared_package_len(specifier, test_indices, projects);
+    if test_prefix_len > prod_prefix_len
+        && test_prefix_len > prod_root_len
+        && !matches_any_prefix(specifier, &BUILTIN_ROOTS)
+    {
+        return true;
+    }
+    let matched_by_prod = prod_root_len > 0
+        || prod_prefix_len > 0
+        || prod_indices.iter().any(|&idx| {
+            let proj = &projects[idx];
+            is_builtin_namespace(specifier, Some(proj))
+                || match_declared_direct_sub_package(specifier, proj).is_some()
+        });
+    !matched_by_prod
+        && test_indices.iter().any(|&idx| {
+            let proj = &projects[idx];
+            !is_builtin_namespace(specifier, Some(proj))
+                && match_declared_direct_sub_package(specifier, proj).is_some()
+        })
+}
+
+fn longest_declared_package_len(
+    specifier: &str,
+    indices: &[usize],
+    projects: &[CsprojProject],
+) -> usize {
+    indices
+        .iter()
+        .filter_map(|&idx| match_declared_package_prefix(specifier, &projects[idx]))
+        .map(str::len)
+        .max()
+        .unwrap_or(0)
+}
+
+fn clean_specifier(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    trimmed.strip_prefix("global::").unwrap_or(trimmed).trim()
 }
 
 fn collect_known_external_packages(

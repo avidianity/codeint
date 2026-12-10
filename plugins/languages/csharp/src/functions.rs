@@ -309,21 +309,28 @@ impl SpanCollector<'_> {
 
     fn find_top_level_stmt_end(&self, start: usize, end: usize) -> usize {
         let mut idx = start;
+        let mut at_stmt_start = true;
         while idx < end {
-            let (after_prefix, is_decl) = self.scan_top_decl_prefix(idx, end);
-            if is_decl {
-                return idx;
+            if at_stmt_start {
+                let (after_prefix, is_decl) = self.scan_top_decl_prefix(idx, end);
+                if is_decl {
+                    return idx;
+                }
+                if after_prefix > idx {
+                    idx = after_prefix;
+                    at_stmt_start = false;
+                    continue;
+                }
             }
-            if after_prefix > idx {
-                idx = after_prefix;
-                continue;
-            }
-            if is_open_delim(self.tokens[idx].text.as_str())
+            let text = self.tokens[idx].text.as_str();
+            if is_open_delim(text)
                 && let Some(close) = self.ctx.matching_within(idx, end)
             {
+                at_stmt_start = text == "{";
                 idx = close + 1;
                 continue;
             }
+            at_stmt_start = text == ";";
             idx += 1;
         }
         end
