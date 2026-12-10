@@ -2090,3 +2090,77 @@ WHEN NOT MATCHED BY TARGET THEN
         &[],
     );
 }
+
+#[test]
+fn mssql_niladic_keywords_do_not_satisfy_composite_index_prefix() {
+    let ddl = "\
+CREATE TABLE [dbo].[Logs] (
+    [Id] INT PRIMARY KEY,
+    [User] NVARCHAR(64) NOT NULL,
+    [Status] NVARCHAR(32) NOT NULL
+)
+CREATE INDEX [IX_Logs_User_Status] ON [dbo].[Logs] ([User], [Status])
+CREATE TABLE [dbo].[Events] (
+    [Id] INT PRIMARY KEY,
+    [System_User] NVARCHAR(64) NOT NULL,
+    [Status] NVARCHAR(32) NOT NULL
+)
+CREATE INDEX [IX_Events_SystemUser_Status] ON [dbo].[Events] ([System_User], [Status])
+CREATE TABLE [dbo].[Orders] (
+    [Id] INT PRIMARY KEY,
+    [Status] NVARCHAR(32) NOT NULL
+)
+CREATE INDEX [IX_Orders_Status] ON [dbo].[Orders] ([Status])
+";
+    let check = |sql: &str, expected: &[(u32, &str)]| {
+        assert_hits_dialect(SqlDialect::Mssql, ddl, sql, expected);
+    };
+
+    check(
+        "SELECT Id FROM dbo.Logs WHERE USER = N'dbo' AND Status = N'open';\n",
+        &[(1, "filter-on-unindexed-column")],
+    );
+    check(
+        "SELECT Id FROM dbo.Logs WHERE USER = N'dbo' ORDER BY Status;\n",
+        &[(1, "order-by-unindexed-column")],
+    );
+    check(
+        "SELECT Id FROM dbo.Logs WHERE Id > 0 ORDER BY USER, Status;\n",
+        &[(1, "order-by-unindexed-column")],
+    );
+    check(
+        "SELECT l.Id FROM dbo.Orders AS o INNER JOIN dbo.Logs AS l ON USER = N'dbo' AND l.Status = o.Status WHERE o.Id = 1;\n",
+        &[
+            (1, "filter-on-unindexed-column"),
+            (1, "join-on-unindexed-column"),
+        ],
+    );
+    check(
+        "SELECT Id FROM dbo.Logs WHERE [User] = N'dbo' AND Status = N'open';\n",
+        &[],
+    );
+    check(
+        "SELECT Id FROM dbo.Events WHERE SYSTEM_USER = N'dbo' AND Status = N'open';\n",
+        &[(1, "filter-on-unindexed-column")],
+    );
+    check(
+        "SELECT Id FROM dbo.Events WHERE [System_User] = N'dbo' AND Status = N'open';\n",
+        &[],
+    );
+    check("SELECT Id FROM dbo.Logs WHERE Id = 1 AND USER = 42;\n", &[]);
+    check(
+        "SELECT Id FROM dbo.Logs WHERE Id = 1 AND [User] = 42;\n",
+        &[(1, "text-compared-to-number")],
+    );
+
+    let pg_ddl = "\
+CREATE TABLE logs (id INT PRIMARY KEY, system_user TEXT NOT NULL, status TEXT NOT NULL);
+CREATE INDEX ix_logs_su_status ON logs (system_user, status);
+";
+    assert_hits_dialect(
+        SqlDialect::Postgresql,
+        pg_ddl,
+        "SELECT id FROM logs WHERE system_user = 'dbo' AND status = 'open';\n",
+        &[],
+    );
+}

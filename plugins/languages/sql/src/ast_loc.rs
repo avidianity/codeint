@@ -123,6 +123,19 @@ pub(crate) fn is_mssql_variable(ident: &Ident, dialect: SqlDialect) -> bool {
     dialect == SqlDialect::Mssql && ident.quote_style.is_none() && ident.value.starts_with('@')
 }
 
+pub(crate) fn is_mssql_niladic_or_default(ident: &Ident, dialect: SqlDialect) -> bool {
+    dialect == SqlDialect::Mssql
+        && ident.quote_style.is_none()
+        && matches!(
+            ident.value.to_ascii_lowercase().as_str(),
+            "default" | "current_user" | "session_user" | "system_user" | "user"
+        )
+}
+
+pub(crate) fn is_mssql_non_column_ident(ident: &Ident, dialect: SqlDialect) -> bool {
+    is_mssql_variable(ident, dialect) || is_mssql_niladic_or_default(ident, dialect)
+}
+
 const MSSQL_TABLE_HINTS: &[&str] = &[
     "fastfirstrow",
     "force_ann_only",

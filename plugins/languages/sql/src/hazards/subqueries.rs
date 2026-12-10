@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use sqlparser::ast::{
-    Expr, GroupByExpr, JoinConstraint, JoinOperator, ObjectName, OrderByKind, Query, Select,
+    Expr, GroupByExpr, Join, JoinConstraint, JoinOperator, ObjectName, OrderByKind, Query, Select,
     SelectItem, SetExpr, TableFactor, TableWithJoins,
 };
 
@@ -262,10 +262,17 @@ fn select_refers_to_outer(
     if join_ons_refer_to_outer(&select.from, &local, outer_scopes, dialect) {
         return true;
     }
-    if dialect == SqlDialect::Mssql
-        && mssql_from_factors_refer_to_outer(&select.from, outer_scopes, cte_scopes)
-    {
-        return true;
+    if dialect == SqlDialect::Mssql {
+        let ctx = MssqlOuterScopeCtx {
+            select_local: &local,
+            outer_scopes,
+            cte_scopes,
+            in_apply: false,
+            in_nested: false,
+        };
+        if mssql_from_factors_refer_to_outer(&select.from, ctx) {
+            return true;
+        }
     }
     let opt_exprs = [
         select.prewhere.as_ref(),
@@ -329,112 +336,118 @@ fn join_ons_refer_to_outer(
     false
 }
 
-fn mssql_from_factors_refer_to_outer(
-    from: &[TableWithJoins],
-    outer_scopes: &[BTreeSet<String>],
-    cte_scopes: &[BTreeSet<String>],
-) -> bool {
+#[derive(Clone, Copy)]
+struct MssqlOuterScopeCtx<'a> {
+    select_local: &'a BTreeSet<String>,
+    outer_scopes: &'a [BTreeSet<String>],
+    cte_scopes: &'a [BTreeSet<String>],
+    in_apply: bool,
+    in_nested: bool,
+}
+
+fn mssql_from_factors_refer_to_outer(from: &[TableWithJoins], ctx: MssqlOuterScopeCtx<'_>) -> bool {
     let empty = BTreeSet::new();
     from.iter()
-        .any(|twj| mssql_twj_factors_refer_to_outer(twj, &empty, outer_scopes, cte_scopes, false))
+        .any(|twj| mssql_twj_factors_refer_to_outer(twj, &empty, ctx))
 }
 
 fn mssql_twj_factors_refer_to_outer(
     twj: &TableWithJoins,
     inherited_apply: &BTreeSet<String>,
-    outer_scopes: &[BTreeSet<String>],
-    cte_scopes: &[BTreeSet<String>],
-    in_apply: bool,
+    ctx: MssqlOuterScopeCtx<'_>,
 ) -> bool {
     let mut preceding = BTreeSet::new();
-    if mssql_factor_exprs_refer_to_outer(
-        &twj.relation,
-        inherited_apply,
-        outer_scopes,
-        cte_scopes,
-        in_apply,
-    ) {
+    if mssql_factor_exprs_refer_to_outer(&twj.relation, inherited_apply, ctx) {
         return true;
     }
-    collect_factor_bindings(&twj.relation, SqlDialect::Mssql, cte_scopes, &mut preceding);
+    collect_factor_bindings(
+        &twj.relation,
+        SqlDialect::Mssql,
+        ctx.cte_scopes,
+        &mut preceding,
+    );
     for join in &twj.joins {
-        let is_apply = matches!(
-            join.join_operator,
-            JoinOperator::CrossApply | JoinOperator::OuterApply
-        );
-        let refers = if is_apply {
-            let mut combined = inherited_apply.clone();
-            combined.extend(preceding.iter().cloned());
-            mssql_factor_exprs_refer_to_outer(
-                &join.relation,
-                &combined,
-                outer_scopes,
-                cte_scopes,
-                true,
-            )
-        } else {
-            mssql_factor_exprs_refer_to_outer(
-                &join.relation,
-                inherited_apply,
-                outer_scopes,
-                cte_scopes,
-                in_apply,
-            )
-        };
-        if refers {
+        if mssql_join_refers_to_outer(join, inherited_apply, &preceding, ctx) {
             return true;
         }
         collect_factor_bindings(
             &join.relation,
             SqlDialect::Mssql,
-            cte_scopes,
+            ctx.cte_scopes,
             &mut preceding,
         );
     }
     false
 }
 
+fn mssql_join_refers_to_outer(
+    join: &Join,
+    inherited_apply: &BTreeSet<String>,
+    preceding: &BTreeSet<String>,
+    ctx: MssqlOuterScopeCtx<'_>,
+) -> bool {
+    if ctx.in_nested
+        && let Some(JoinConstraint::On(on_expr)) = join_constraint(&join.join_operator)
+        && expr_refers_to_outer(
+            on_expr,
+            ctx.select_local,
+            ctx.outer_scopes,
+            SqlDialect::Mssql,
+        )
+    {
+        return true;
+    }
+    if matches!(
+        join.join_operator,
+        JoinOperator::CrossApply | JoinOperator::OuterApply
+    ) {
+        let mut combined = inherited_apply.clone();
+        combined.extend(preceding.iter().cloned());
+        let apply_ctx = MssqlOuterScopeCtx {
+            in_apply: true,
+            ..ctx
+        };
+        mssql_factor_exprs_refer_to_outer(&join.relation, &combined, apply_ctx)
+    } else {
+        mssql_factor_exprs_refer_to_outer(&join.relation, inherited_apply, ctx)
+    }
+}
+
 fn mssql_factor_exprs_refer_to_outer(
     factor: &TableFactor,
     local: &BTreeSet<String>,
-    outer_scopes: &[BTreeSet<String>],
-    cte_scopes: &[BTreeSet<String>],
-    in_apply: bool,
+    ctx: MssqlOuterScopeCtx<'_>,
 ) -> bool {
     match factor {
         TableFactor::OpenJsonTable { json_expr, .. } => {
-            expr_refers_to_outer(json_expr, local, outer_scopes, SqlDialect::Mssql)
+            expr_refers_to_outer(json_expr, local, ctx.outer_scopes, SqlDialect::Mssql)
         }
         TableFactor::Table {
             args: Some(table_args),
             ..
         } => mssql_tvf_arg_exprs(table_args)
             .into_iter()
-            .any(|expr| expr_refers_to_outer(expr, local, outer_scopes, SqlDialect::Mssql)),
+            .any(|expr| expr_refers_to_outer(expr, local, ctx.outer_scopes, SqlDialect::Mssql)),
         TableFactor::Derived { subquery, .. } => {
             mssql_values_query(subquery).is_some_and(|values| {
-                values
-                    .rows
-                    .iter()
-                    .flat_map(|row| row.iter())
-                    .any(|expr| expr_refers_to_outer(expr, local, outer_scopes, SqlDialect::Mssql))
+                values.rows.iter().flat_map(|row| row.iter()).any(|expr| {
+                    expr_refers_to_outer(expr, local, ctx.outer_scopes, SqlDialect::Mssql)
+                })
             })
         }
         TableFactor::Pivot { table, .. } | TableFactor::Unpivot { table, .. } => {
-            mssql_factor_exprs_refer_to_outer(table, local, outer_scopes, cte_scopes, in_apply)
+            mssql_factor_exprs_refer_to_outer(table, local, ctx)
         }
         TableFactor::NestedJoin {
             table_with_joins, ..
         } => {
             let empty = BTreeSet::new();
-            let nested_inherited = if in_apply { local } else { &empty };
-            mssql_twj_factors_refer_to_outer(
-                table_with_joins,
-                nested_inherited,
-                outer_scopes,
-                cte_scopes,
-                in_apply,
-            )
+            let nested_inherited = if ctx.in_apply { local } else { &empty };
+            let nested_ctx = MssqlOuterScopeCtx {
+                in_nested: true,
+                ..ctx
+            };
+            mssql_twj_factors_refer_to_outer(table_with_joins, nested_inherited, nested_ctx)
         }
         _ => false,
     }

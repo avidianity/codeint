@@ -8,8 +8,8 @@ use sqlparser::keywords::Keyword;
 
 use crate::SqlDialect;
 use crate::ast_loc::{
-    is_mssql_datepart_function, is_mssql_tvf_args, is_mssql_variable, object_name_start_loc,
-    push_expr_children_rev, table_factor_start_loc_for_dialect,
+    is_mssql_datepart_function, is_mssql_non_column_ident, is_mssql_tvf_args,
+    object_name_start_loc, push_expr_children_rev, table_factor_start_loc_for_dialect,
     table_with_joins_start_loc_for_dialect,
 };
 
@@ -249,7 +249,7 @@ fn collect_column_qualifiers(
     while let Some(expr) = stack.pop() {
         let unwrapped = peel_nested(expr);
         match unwrapped {
-            Expr::Identifier(ident) if !is_mssql_variable(ident, dialect) => found = true,
+            Expr::Identifier(ident) if !is_mssql_non_column_ident(ident, dialect) => found = true,
             Expr::Identifier(_) => {}
             Expr::CompoundIdentifier(idents) if idents.len() >= 2 => {
                 quals.insert(qualifier_key(idents, dialect));

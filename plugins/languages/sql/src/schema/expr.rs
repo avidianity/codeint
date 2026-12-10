@@ -9,7 +9,7 @@ use sqlparser::tokenizer::{Token, TokenWithSpan};
 
 use crate::SqlDialect;
 use crate::ast_loc::{
-    expr_start_line, function_arg_expr, is_mssql_datepart_function, is_mssql_variable,
+    expr_start_line, function_arg_expr, is_mssql_datepart_function, is_mssql_non_column_ident,
     push_expr_children_rev,
 };
 use crate::flagged::{is_aggregate_call, is_bare_number_literal};
@@ -185,9 +185,9 @@ fn is_index_constraint_op(op: &BinaryOperator, eq_only: bool) -> bool {
 
 pub(crate) fn expr_to_column_target(expr: &Expr, dialect: SqlDialect) -> Option<ColumnRefTarget> {
     match peel_nested(expr) {
-        Expr::Identifier(ident) => Some(ColumnRefTarget::Unqualified(normalize_ident(
-            ident, dialect,
-        ))),
+        Expr::Identifier(ident) if !is_mssql_non_column_ident(ident, dialect) => Some(
+            ColumnRefTarget::Unqualified(normalize_ident(ident, dialect)),
+        ),
         Expr::CompoundIdentifier(idents) => match idents.as_slice() {
             [qual, col] => Some(ColumnRefTarget::Qualified2(
                 normalize_ident(qual, dialect),
@@ -249,8 +249,7 @@ fn step_extract_expr<'e, V: ExprExtractor>(
         Expr::Identifier(ident) => {
             let dialect = visitor.dialect();
             if !is_sqlite_double_quoted_literal(dialect, ident)
-                && !is_mssql_variable(ident, dialect)
-                && !is_mssql_niladic_or_default(ident, dialect)
+                && !is_mssql_non_column_ident(ident, dialect)
             {
                 record_column_ref(visitor, expr, ctx);
             }
@@ -315,15 +314,6 @@ fn is_sqlite_double_quoted_literal(dialect: SqlDialect, ident: &Ident) -> bool {
     dialect == SqlDialect::Sqlite
         && ident.quote_style == Some('"')
         && (ident.value.is_empty() || ident.value.contains("://"))
-}
-
-fn is_mssql_niladic_or_default(ident: &Ident, dialect: SqlDialect) -> bool {
-    dialect == SqlDialect::Mssql
-        && ident.quote_style.is_none()
-        && matches!(
-            ident.value.to_ascii_lowercase().as_str(),
-            "default" | "current_user" | "session_user" | "system_user" | "user"
-        )
 }
 
 fn extract_compound_field_access<'e, V: ExprExtractor>(

@@ -7,7 +7,9 @@ use sqlparser::ast::{
 
 use crate::SqlDialect;
 pub(super) use crate::ast_loc::{function_arg_expr, peel_nested};
-use crate::ast_loc::{is_mssql_datepart_function, is_mssql_variable, push_expr_children_rev};
+use crate::ast_loc::{
+    is_mssql_datepart_function, is_mssql_non_column_ident, push_expr_children_rev,
+};
 pub(super) use crate::mssql_target::canonicalize_mssql_table_parts;
 
 pub(super) fn normalize_ident(ident: &Ident, dialect: SqlDialect) -> String {
@@ -157,7 +159,7 @@ pub(super) fn expr_contains_column(root: &Expr, dialect: SqlDialect) -> bool {
     let mut stack = vec![root];
     while let Some(expr) = stack.pop() {
         match expr {
-            Expr::Identifier(ident) if !is_mssql_variable(ident, dialect) => return true,
+            Expr::Identifier(ident) if !is_mssql_non_column_ident(ident, dialect) => return true,
             Expr::Identifier(_) | Expr::Subquery(_) | Expr::Exists { .. } => {}
             Expr::CompoundIdentifier(_) => return true,
             Expr::Function(func) if is_mssql_datepart_function(func, dialect) => {

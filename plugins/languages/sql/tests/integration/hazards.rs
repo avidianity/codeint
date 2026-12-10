@@ -2433,3 +2433,101 @@ WHERE EXISTS (
 ";
     assert!(hazards_for(SqlDialect::Postgresql, pg_exists_values).is_empty());
 }
+
+#[test]
+fn mssql_niladic_keywords_not_treated_as_columns_in_hazards() {
+    for niladic in ["SYSTEM_USER", "CURRENT_USER", "SESSION_USER", "USER"] {
+        let sql = format!("SELECT o.Id FROM dbo.Orders AS o WHERE o.Status = LOWER({niladic});\n");
+        assert_mssql_exact_hazards(&sql, &[]);
+    }
+
+    assert_mssql_exact_hazards(
+        "SELECT o.Id FROM dbo.Orders AS o WHERE o.Status = LOWER([SYSTEM_USER]);\n",
+        &[(1, "function-on-filter-column")],
+    );
+    assert_mssql_exact_hazards(
+        "SELECT o.Id, c.Id FROM dbo.Orders AS o, dbo.Customers AS c WHERE o.Status = SYSTEM_USER;\n",
+        &[(1, "tables-without-join-condition")],
+    );
+    assert_mssql_exact_hazards(
+        "SELECT o.Id, c.Id FROM dbo.Orders AS o, dbo.Customers AS c WHERE o.Status = [SYSTEM_USER];\n",
+        &[],
+    );
+
+    assert_eq!(
+        rule_lines(
+            SqlDialect::Postgresql,
+            "SELECT o.id FROM orders AS o WHERE o.status = LOWER(system_user);\n",
+            "function-on-filter-column",
+        ),
+        vec![1]
+    );
+    assert!(
+        hazards_for(
+            SqlDialect::Postgresql,
+            "SELECT o.id, c.id FROM orders AS o, customers AS c WHERE o.status = system_user;\n",
+        )
+        .is_empty()
+    );
+}
+
+#[test]
+fn mssql_nested_join_on_clause_detects_outer_correlation() {
+    let apply_nested_on = |cust_alias: &str, rhs_expr: &str| {
+        format!(
+            "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM dbo.Customers AS {cust_alias}
+    CROSS APPLY (
+        dbo.Audit AS a
+        INNER JOIN dbo.OrdersArchive AS oa
+            ON oa.Id = a.OrderId AND oa.Status = {rhs_expr}
+    )
+    WHERE {cust_alias}.Id = 1
+);
+"
+        )
+    };
+
+    assert_mssql_exact_hazards(
+        &apply_nested_on("c", "o.Status"),
+        &[(4, "subquery-refers-to-outer-table")],
+    );
+    assert_mssql_exact_hazards(&apply_nested_on("c", "c.Region"), &[]);
+    assert_mssql_exact_hazards(&apply_nested_on("o", "o.Region"), &[]);
+
+    let inner_nested_on = "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM dbo.Customers AS c
+    INNER JOIN (
+        dbo.Audit AS a
+        INNER JOIN dbo.OrdersArchive AS oa
+            ON oa.Id = a.OrderId AND oa.Status = o.Status
+    ) ON a.OrderId = c.Id
+    WHERE c.Id = 1
+);
+";
+    assert_mssql_exact_hazards(inner_nested_on, &[(4, "subquery-refers-to-outer-table")]);
+
+    let pg_nested_on = "\
+SELECT o.id
+FROM orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM customers AS c
+    INNER JOIN (
+        audit AS a
+        INNER JOIN orders_archive AS oa
+            ON oa.id = a.order_id AND oa.status = o.status
+    ) ON a.order_id = c.id
+    WHERE c.id = 1
+);
+";
+    assert!(hazards_for(SqlDialect::Postgresql, pg_nested_on).is_empty());
+}
