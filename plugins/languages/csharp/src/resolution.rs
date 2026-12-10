@@ -7,8 +7,8 @@ use codeint_model::{
 };
 
 use crate::manifests::{
-    CompileMembership, CsprojProject, is_optional_package_ref, owning_project_index, parent_dir,
-    parse_workspace, path_in_dir,
+    CsprojProject, is_optional_package_ref, owning_project_index, parent_dir, parse_workspace,
+    path_in_dir,
 };
 use crate::source_set;
 
@@ -28,9 +28,113 @@ const BUILTIN_ROOTS: [&str; 4] = [
     "Microsoft.Win32",
 ];
 
-const TEST_ONLY_FRAMEWORK_PREFIXES: [&str; 2] = [
-    "Microsoft.AspNetCore.Mvc.Testing",
-    "Microsoft.AspNetCore.TestHost",
+const TEST_ONLY_NAMESPACE_SEGMENTS: [&str; 5] = [
+    "Testing",
+    "TestingHelpers",
+    "TestHelpers",
+    "TestUtilities",
+    "TestHost",
+];
+
+const CORE_BCL_PREFIXES: [&str; 28] = [
+    "System.Buffers",
+    "System.CodeDom",
+    "System.Collections",
+    "System.ComponentModel",
+    "System.Configuration",
+    "System.Data",
+    "System.Diagnostics",
+    "System.Drawing",
+    "System.Formats",
+    "System.Globalization",
+    "System.IO",
+    "System.Linq",
+    "System.Memory",
+    "System.Net",
+    "System.Numerics",
+    "System.Reflection",
+    "System.Resources",
+    "System.Runtime",
+    "System.Security",
+    "System.Text",
+    "System.Threading",
+    "System.Timers",
+    "System.Transactions",
+    "System.Web",
+    "System.Xml",
+    "Microsoft.CSharp",
+    "Microsoft.VisualBasic",
+    "Microsoft.Win32",
+];
+
+const NON_BCL_SYSTEM_PREFIXES: [&str; 6] = [
+    "System.IO.Abstractions",
+    "System.Linq.Async",
+    "System.Linq.Dynamic",
+    "System.Reactive",
+    "System.CommandLine",
+    "System.Interactive",
+];
+
+const CORE_ASPNET_EXACT: [&str; 4] = [
+    "Microsoft.AspNetCore",
+    "Microsoft.AspNetCore.Authentication",
+    "Microsoft.AspNetCore.SignalR",
+    "Microsoft.Extensions",
+];
+
+const CORE_ASPNET_PREFIXES: [&str; 51] = [
+    "Microsoft.AspNetCore.Antiforgery",
+    "Microsoft.AspNetCore.Authentication.Cookies",
+    "Microsoft.AspNetCore.Authentication.OAuth",
+    "Microsoft.AspNetCore.Authorization",
+    "Microsoft.AspNetCore.Builder",
+    "Microsoft.AspNetCore.Components",
+    "Microsoft.AspNetCore.Connections",
+    "Microsoft.AspNetCore.CookiePolicy",
+    "Microsoft.AspNetCore.Cors",
+    "Microsoft.AspNetCore.Cryptography",
+    "Microsoft.AspNetCore.DataProtection",
+    "Microsoft.AspNetCore.Diagnostics",
+    "Microsoft.AspNetCore.HostFiltering",
+    "Microsoft.AspNetCore.Hosting",
+    "Microsoft.AspNetCore.Html",
+    "Microsoft.AspNetCore.Http",
+    "Microsoft.AspNetCore.HttpLogging",
+    "Microsoft.AspNetCore.HttpOverrides",
+    "Microsoft.AspNetCore.HttpsPolicy",
+    "Microsoft.AspNetCore.Identity",
+    "Microsoft.AspNetCore.Localization",
+    "Microsoft.AspNetCore.Mvc",
+    "Microsoft.AspNetCore.OutputCaching",
+    "Microsoft.AspNetCore.RateLimiting",
+    "Microsoft.AspNetCore.Razor",
+    "Microsoft.AspNetCore.RequestDecompression",
+    "Microsoft.AspNetCore.ResponseCaching",
+    "Microsoft.AspNetCore.ResponseCompression",
+    "Microsoft.AspNetCore.Rewrite",
+    "Microsoft.AspNetCore.Routing",
+    "Microsoft.AspNetCore.Server",
+    "Microsoft.AspNetCore.Session",
+    "Microsoft.AspNetCore.SignalR.Protocol",
+    "Microsoft.AspNetCore.StaticFiles",
+    "Microsoft.AspNetCore.WebSockets",
+    "Microsoft.AspNetCore.WebUtilities",
+    "Microsoft.Extensions.Caching",
+    "Microsoft.Extensions.Configuration",
+    "Microsoft.Extensions.DependencyInjection",
+    "Microsoft.Extensions.Diagnostics",
+    "Microsoft.Extensions.Features",
+    "Microsoft.Extensions.FileProviders",
+    "Microsoft.Extensions.FileSystemGlobbing",
+    "Microsoft.Extensions.Hosting",
+    "Microsoft.Extensions.Localization",
+    "Microsoft.Extensions.Logging",
+    "Microsoft.Extensions.ObjectPool",
+    "Microsoft.Extensions.Options",
+    "Microsoft.Extensions.Primitives",
+    "Microsoft.Extensions.WebEncoders",
+    "Microsoft.JSInterop",
 ];
 
 const ASPNET_FRAMEWORK_REF: &str = "Microsoft.AspNetCore.App";
@@ -448,10 +552,10 @@ fn is_shared_dir_test_file(
     projects: &[CsprojProject],
     reachable_projects: &[Vec<usize>],
 ) -> bool {
-    let prod_compile = best_compile_membership(path, &group.prod_indices, projects);
-    let test_compile = best_compile_membership(path, &group.test_indices, projects);
-    if test_compile != prod_compile {
-        return test_compile > prod_compile;
+    let prod_compiles = any_project_compiles(path, &group.prod_indices, projects);
+    let test_compiles = any_project_compiles(path, &group.test_indices, projects);
+    if test_compiles != prod_compiles {
+        return test_compiles;
     }
     if source_set::classify(path, "", &[]) == SourceSet::Test {
         return true;
@@ -470,16 +574,8 @@ fn is_shared_dir_test_file(
     })
 }
 
-fn best_compile_membership(
-    path: &str,
-    indices: &[usize],
-    projects: &[CsprojProject],
-) -> CompileMembership {
-    indices
-        .iter()
-        .map(|&idx| projects[idx].compile_membership(path))
-        .max()
-        .unwrap_or(CompileMembership::Excluded)
+fn any_project_compiles(path: &str, indices: &[usize], projects: &[CsprojProject]) -> bool {
+    indices.iter().any(|&idx| projects[idx].compiles_file(path))
 }
 
 fn is_test_exclusive_import(
@@ -499,6 +595,12 @@ fn is_test_exclusive_import(
     if test_root_len > prod_root_len {
         return true;
     }
+    if prod_root_len == 0
+        && is_test_only_framework_namespace(specifier)
+        && !prod_declares_test_only_package(specifier, prod_indices, projects)
+    {
+        return true;
+    }
     has_test_exclusive_package(
         specifier,
         prod_root_len,
@@ -506,6 +608,17 @@ fn is_test_exclusive_import(
         test_indices,
         projects,
     )
+}
+
+fn prod_declares_test_only_package(
+    specifier: &str,
+    prod_indices: &[usize],
+    projects: &[CsprojProject],
+) -> bool {
+    prod_indices.iter().any(|&idx| {
+        match_declared_package_prefix(specifier, &projects[idx])
+            .is_some_and(is_test_only_framework_namespace)
+    })
 }
 
 fn longest_reachable_root_len(
@@ -536,16 +649,13 @@ fn has_test_exclusive_package(
 ) -> bool {
     let prod_prefix_len = longest_declared_package_len(specifier, prod_indices, projects);
     let test_prefix_len = longest_declared_package_len(specifier, test_indices, projects);
-    let is_prod_builtin = is_prod_builtin_namespace(specifier, prod_indices, projects);
-    if test_prefix_len > prod_prefix_len
-        && test_prefix_len > prod_root_len
-        && (!is_prod_builtin || is_test_only_framework_namespace(specifier))
-    {
+    let is_core_framework = is_core_shared_framework_namespace(specifier, prod_indices, projects);
+    if test_prefix_len > prod_prefix_len && test_prefix_len > prod_root_len && !is_core_framework {
         return true;
     }
     let matched_by_prod = prod_root_len > 0
         || prod_prefix_len > 0
-        || is_prod_builtin
+        || is_core_framework
         || prod_indices
             .iter()
             .any(|&idx| match_declared_direct_sub_package(specifier, &projects[idx]).is_some());
@@ -557,22 +667,42 @@ fn has_test_exclusive_package(
         })
 }
 
-fn is_prod_builtin_namespace(
+fn is_core_shared_framework_namespace(
     specifier: &str,
     prod_indices: &[usize],
     projects: &[CsprojProject],
 ) -> bool {
-    is_builtin_namespace(specifier, None)
-        || prod_indices
-            .iter()
-            .any(|&idx| is_builtin_namespace(specifier, Some(&projects[idx])))
+    if is_core_bcl_namespace(specifier) {
+        return true;
+    }
+    prod_indices.iter().any(|&idx| {
+        let project = &projects[idx];
+        (project_has_web_framework(project) && is_core_aspnet_namespace(specifier))
+            || (project_is_worker_sdk(project)
+                && matches_any_prefix(specifier, &WORKER_SDK_BUILTIN_ROOTS))
+    })
+}
+
+fn is_core_bcl_namespace(specifier: &str) -> bool {
+    if matches_any_prefix(specifier, &NON_BCL_SYSTEM_PREFIXES) {
+        return false;
+    }
+    specifier.eq_ignore_ascii_case("System") || matches_any_prefix(specifier, &CORE_BCL_PREFIXES)
+}
+
+fn is_core_aspnet_namespace(specifier: &str) -> bool {
+    CORE_ASPNET_EXACT
+        .iter()
+        .any(|exact| specifier.eq_ignore_ascii_case(exact))
+        || matches_any_prefix(specifier, &CORE_ASPNET_PREFIXES)
 }
 
 fn is_test_only_framework_namespace(specifier: &str) -> bool {
-    matches_any_prefix(specifier, &TEST_ONLY_FRAMEWORK_PREFIXES)
-        || specifier
-            .split('.')
-            .any(|segment| segment.eq_ignore_ascii_case("Testing"))
+    specifier.split('.').any(|segment| {
+        TEST_ONLY_NAMESPACE_SEGMENTS
+            .iter()
+            .any(|test_seg| segment.eq_ignore_ascii_case(test_seg))
+    })
 }
 
 fn longest_declared_package_len(
@@ -771,6 +901,24 @@ fn longest_matching_package<'a>(
         .max_by_key(|candidate| candidate.len())
 }
 
+fn project_has_web_framework(project: &CsprojProject) -> bool {
+    project.sdks.iter().any(|sdk| {
+        WEB_SDK_NAMES
+            .iter()
+            .any(|web| sdk.eq_ignore_ascii_case(web))
+    }) || project
+        .framework_references
+        .iter()
+        .any(|framework| framework.eq_ignore_ascii_case(ASPNET_FRAMEWORK_REF))
+}
+
+fn project_is_worker_sdk(project: &CsprojProject) -> bool {
+    project
+        .sdks
+        .iter()
+        .any(|sdk| sdk.eq_ignore_ascii_case("Microsoft.NET.Sdk.Worker"))
+}
+
 fn is_builtin_namespace(specifier: &str, owner: Option<&CsprojProject>) -> bool {
     if matches_any_prefix(specifier, &BUILTIN_ROOTS) {
         return true;
@@ -778,22 +926,10 @@ fn is_builtin_namespace(specifier: &str, owner: Option<&CsprojProject>) -> bool 
     let Some(project) = owner else {
         return false;
     };
-    let has_web_framework = project.sdks.iter().any(|sdk| {
-        WEB_SDK_NAMES
-            .iter()
-            .any(|web| sdk.eq_ignore_ascii_case(web))
-    }) || project
-        .framework_references
-        .iter()
-        .any(|framework| framework.eq_ignore_ascii_case(ASPNET_FRAMEWORK_REF));
-    if has_web_framework && matches_any_prefix(specifier, &WEB_SDK_BUILTIN_ROOTS) {
+    if project_has_web_framework(project) && matches_any_prefix(specifier, &WEB_SDK_BUILTIN_ROOTS) {
         return true;
     }
-    let is_worker_sdk = project
-        .sdks
-        .iter()
-        .any(|sdk| sdk.eq_ignore_ascii_case("Microsoft.NET.Sdk.Worker"));
-    is_worker_sdk && matches_any_prefix(specifier, &WORKER_SDK_BUILTIN_ROOTS)
+    project_is_worker_sdk(project) && matches_any_prefix(specifier, &WORKER_SDK_BUILTIN_ROOTS)
 }
 
 fn matches_any_prefix(specifier: &str, prefixes: &[&str]) -> bool {

@@ -8,7 +8,7 @@ mod csproj;
 mod sln;
 mod xml;
 
-pub(crate) use csproj::{CompileMembership, CsprojProject, is_optional_package_ref};
+pub(crate) use csproj::{CsprojProject, is_optional_package_ref};
 
 const IGNORED_DIRS: [&str; 6] = [
     "bin",
@@ -264,8 +264,8 @@ pub(crate) fn owning_project_index(
         .filter(|(_, project)| path_in_dir(path, &project.package_root))
         .max_by_key(|(_, project)| {
             (
+                project.compiles_file(path),
                 project.package_root.len(),
-                project.compile_membership(path),
                 project.is_test_project == prefer_test,
             )
         })

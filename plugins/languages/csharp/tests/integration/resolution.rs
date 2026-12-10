@@ -1520,3 +1520,155 @@ fn enable_default_items_false_is_not_overridden_by_enable_default_compile_items_
         );
     }
 }
+
+#[test]
+fn explicit_test_compile_include_and_nested_excluded_projects_respect_compiles_file_ranking() {
+    let shared_paths = repo_paths(&[
+        "src/Shared/App.csproj",
+        "src/Shared/Tests.csproj",
+        "src/Shared/Greeter.cs",
+        "src/Shared/GreeterTests.cs",
+        "src/Consumer/Consumer.csproj",
+        "src/Consumer/Program.cs",
+    ]);
+    let shared_manifests = vec![
+        manifest(
+            "src/Shared/App.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Library</OutputType><RootNamespace>Shared</RootNamespace></PropertyGroup><ItemGroup><Compile Remove=\"GreeterTests.cs\" /></ItemGroup></Project>",
+        ),
+        manifest(
+            "src/Shared/Tests.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><IsTestProject>true</IsTestProject><EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup><ItemGroup><Compile Include=\"Greeter.cs;GreeterTests.cs\" /><PackageReference Include=\"xunit\" Version=\"2.9.0\" /></ItemGroup></Project>",
+        ),
+        manifest(
+            "src/Consumer/Consumer.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup><ItemGroup><ProjectReference Include=\"../Shared/App.csproj\" /></ItemGroup></Project>",
+        ),
+    ];
+    let shared_ownership = project_ownership(&shared_manifests);
+    assert!(!shared_ownership.is_test_project_file("src/Shared/Greeter.cs"));
+    assert!(shared_ownership.is_test_project_file("src/Shared/GreeterTests.cs"));
+    let shared_resolved = resolve_pairs(
+        &shared_paths,
+        shared_manifests,
+        &[("src/Consumer/Program.cs", "Shared")],
+    );
+    assert_eq!(
+        shared_resolved,
+        vec![Resolution::Resolved(vec![
+            "src/Shared/Greeter.cs".to_owned(),
+        ])]
+    );
+
+    let nested_manifests = vec![
+        manifest(
+            "src/App/App.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Library</OutputType><RootNamespace>App</RootNamespace></PropertyGroup></Project>",
+        ),
+        manifest(
+            "src/App/Sub/Sub.Tests.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup><ItemGroup><Compile Remove=\"ProdFeature.cs\" /></ItemGroup></Project>",
+        ),
+        manifest(
+            "src/Suite/Suite.Tests.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup></Project>",
+        ),
+        manifest(
+            "src/Suite/ProdSub/ProdSub.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Library</OutputType></PropertyGroup><ItemGroup><Compile Remove=\"TestHelper.cs\" /></ItemGroup></Project>",
+        ),
+    ];
+    let nested_ownership = project_ownership(&nested_manifests);
+    assert!(!nested_ownership.is_test_project_file("src/App/Sub/ProdFeature.cs"));
+    assert!(nested_ownership.is_test_project_file("src/App/Sub/SubHelper.cs"));
+    assert!(nested_ownership.is_test_project_file("src/Suite/ProdSub/TestHelper.cs"));
+    assert!(!nested_ownership.is_test_project_file("src/Suite/ProdSub/ProdFeature.cs"));
+}
+
+#[test]
+fn shared_dir_transitive_testhost_and_non_core_nuget_packages_classify_as_test_exclusive() {
+    let prod_xml = "<Project Sdk=\"Microsoft.NET.Sdk.Web\"><PropertyGroup><OutputType>Library</OutputType><RootNamespace>Shared</RootNamespace></PropertyGroup></Project>";
+    let orders = [
+        ("App.csproj", "Tests.csproj", "prod-first"),
+        ("ZApp.csproj", "ATests.csproj", "test-first"),
+    ];
+    for (prod_name, test_name, label) in orders {
+        let prod_path = format!("src/Shared/{prod_name}");
+        let test_path = format!("src/Shared/{test_name}");
+        let test_xml = format!(
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup><IsTestProject>true</IsTestProject><RootNamespace>Shared.Tests</RootNamespace></PropertyGroup>\n",
+                "  <ItemGroup>\n",
+                "    <ProjectReference Include=\"{prod_name}\" />\n",
+                "    <PackageReference Include=\"xunit\" Version=\"2.9.0\" />\n",
+                "    <PackageReference Include=\"Microsoft.AspNetCore.Mvc.Testing\" Version=\"8.0.0\" />\n",
+                "    <PackageReference Include=\"Microsoft.AspNetCore.SignalR.Client\" Version=\"8.0.0\" />\n",
+                "    <PackageReference Include=\"Microsoft.AspNetCore.Authentication.JwtBearer\" Version=\"8.0.0\" />\n",
+                "    <PackageReference Include=\"Microsoft.Extensions.Http.Resilience\" Version=\"8.0.0\" />\n",
+                "    <PackageReference Include=\"System.IO.Abstractions.TestingHelpers\" Version=\"21.0.0\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+            prod_name = prod_name
+        );
+        let consumer_xml = format!(
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><RootNamespace>Consumer</RootNamespace></PropertyGroup><ItemGroup><ProjectReference Include=\"../Shared/{prod_name}\" /></ItemGroup></Project>"
+        );
+        let paths = repo_paths(&[
+            &prod_path,
+            &test_path,
+            "src/Shared/Greeter.cs",
+            "src/Shared/HostHelper.cs",
+            "src/Shared/SignalrHelper.cs",
+            "src/Shared/JwtHelper.cs",
+            "src/Shared/ResilienceHelper.cs",
+            "src/Shared/FsHelper.cs",
+            "src/Consumer/Consumer.csproj",
+            "src/Consumer/Program.cs",
+        ]);
+        let manifests = vec![
+            manifest(&prod_path, prod_xml),
+            manifest(&test_path, &test_xml),
+            manifest("src/Consumer/Consumer.csproj", &consumer_xml),
+        ];
+        let resolved = resolve_pairs(
+            &paths,
+            manifests,
+            &[
+                ("src/Consumer/Program.cs", "Shared"),
+                ("src/Shared/Greeter.cs", "Microsoft.AspNetCore.Http"),
+                ("src/Shared/HostHelper.cs", "Microsoft.AspNetCore.TestHost"),
+                (
+                    "src/Shared/SignalrHelper.cs",
+                    "Microsoft.AspNetCore.SignalR.Client",
+                ),
+                (
+                    "src/Shared/JwtHelper.cs",
+                    "Microsoft.AspNetCore.Authentication.JwtBearer",
+                ),
+                (
+                    "src/Shared/ResilienceHelper.cs",
+                    "Microsoft.Extensions.Http.Resilience",
+                ),
+                (
+                    "src/Shared/FsHelper.cs",
+                    "System.IO.Abstractions.TestingHelpers",
+                ),
+            ],
+        );
+        assert_eq!(
+            resolved,
+            vec![
+                Resolution::Resolved(vec!["src/Shared/Greeter.cs".to_owned()]),
+                Resolution::Builtin,
+                Resolution::External("Microsoft.AspNetCore".to_owned()),
+                Resolution::External("Microsoft.AspNetCore.SignalR.Client".to_owned()),
+                Resolution::External("Microsoft.AspNetCore.Authentication.JwtBearer".to_owned()),
+                Resolution::External("Microsoft.Extensions.Http.Resilience".to_owned()),
+                Resolution::External("System.IO.Abstractions.TestingHelpers".to_owned()),
+            ],
+            "resolution mismatch for {label}"
+        );
+    }
+}

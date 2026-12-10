@@ -317,12 +317,12 @@ fn is_attr_target_ident(
     tok: &CSharpToken,
     in_parens: bool,
 ) -> bool {
-    if tok.is_any_contextual_kw(&["when", "and", "or", "not", "var", "_"]) {
-        return false;
-    }
     let Some(next) = tokens.get(idx + 1) else {
         return false;
     };
+    if tok.is_any_contextual_kw(&["when", "and", "or", "not", "var", "_"]) {
+        return next.text == "::";
+    }
     if matches!(next.text.as_str(), "=>" | "," | ")" | "]" | "}") {
         return false;
     }
@@ -364,7 +364,7 @@ fn is_list_pattern_after_designation(
         return !after.is_some_and(|tok| {
             matches!(
                 tok.text.as_str(),
-                "(" | "<" | "{" | ";" | "=" | ":" | "=>" | "," | "."
+                "(" | "<" | "{" | ";" | "=" | ":" | "=>" | "," | "." | "::"
             )
         });
     }

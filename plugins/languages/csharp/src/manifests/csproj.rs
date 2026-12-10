@@ -93,13 +93,6 @@ pub(crate) enum CompileOp {
     Remove(Vec<Vec<String>>),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum CompileMembership {
-    Excluded,
-    DefaultIncluded,
-    ExplicitIncluded,
-}
-
 #[derive(Clone, Debug, Default)]
 pub(crate) struct MsbuildFragment {
     pub(crate) dir: String,
@@ -134,34 +127,30 @@ pub(crate) struct CsprojProject {
 }
 
 impl CsprojProject {
-    pub(crate) fn compile_membership(&self, path: &str) -> CompileMembership {
+    pub(crate) fn compiles_file(&self, path: &str) -> bool {
         let Some(relative) = strip_dir_prefix(path, &self.package_root) else {
-            return CompileMembership::Excluded;
+            return false;
         };
         let target_segments: Vec<&str> = relative
             .split('/')
             .filter(|segment| !segment.is_empty())
             .collect();
-        let mut membership = if self.enable_default_compile_items {
-            CompileMembership::DefaultIncluded
-        } else {
-            CompileMembership::Excluded
-        };
+        let mut included = self.enable_default_compile_items;
         for op in &self.compile_ops {
             match op {
                 CompileOp::Include { include, exclude }
                     if matches_any_glob(include, &target_segments)
                         && !matches_any_glob(exclude, &target_segments) =>
                 {
-                    membership = CompileMembership::ExplicitIncluded;
+                    included = true;
                 }
                 CompileOp::Remove(patterns) if matches_any_glob(patterns, &target_segments) => {
-                    membership = CompileMembership::Excluded;
+                    included = false;
                 }
                 _ => {}
             }
         }
-        membership
+        included
     }
 }
 

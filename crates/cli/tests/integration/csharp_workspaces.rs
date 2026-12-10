@@ -1270,3 +1270,240 @@ fn csharp_shared_dir_plain_test_helper_excluded_from_prod_csproj_promotes_to_tes
         assert_greeter_only_boundary(&report, label);
     }
 }
+
+fn assert_zero_dependency_findings(report: &Value) {
+    for key in [
+        "dev_in_production_dependencies",
+        "unlisted_dependencies",
+        "unused_dependencies",
+    ] {
+        assert_dependency_findings(report, key, &[]);
+    }
+}
+
+fn assert_workspace_counts_and_boundary(
+    report: &Value,
+    prod_files: u64,
+    test_files: u64,
+    expected_target: &str,
+    label: &str,
+) {
+    assert_eq!(
+        report["source_sets"]["production"]["files"], prod_files,
+        "{label}: production files: {report}"
+    );
+    assert_eq!(
+        report["source_sets"]["test"]["files"], test_files,
+        "{label}: test files: {report}"
+    );
+    assert_eq!(
+        report["source_sets"]["production"]["import_cycles"]["unresolved_imports"]["count"], 0,
+        "{label}: prod unresolved: {report}"
+    );
+    assert_eq!(
+        report["source_sets"]["test"]["import_cycles"]["unresolved_imports"]["count"], 0,
+        "{label}: test unresolved: {report}"
+    );
+    assert_single_boundary_target(report, expected_target, label);
+}
+
+fn check_consumer_boundary_repo(
+    denied_zone: &str,
+    denied_pattern: &str,
+    consumer_proj_ref: &str,
+    consumer_using: &str,
+    extra_files: &[(&str, &str)],
+) -> Value {
+    let config = format!(
+        "boundaries:\n  zones:\n    consumer:\n      patterns: [\"src/Consumer/**\"]\n    {denied_zone}:\n      patterns: [\"{denied_pattern}\"]\n  rules:\n    - from: consumer\n      deny: [{denied_zone}]\n      reason: Consumer must not import {denied_zone}\n"
+    );
+    let consumer_csproj = format!(
+        "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <OutputType>Exe</OutputType>\n    <RootNamespace>Consumer</RootNamespace>\n  </PropertyGroup>\n  <ItemGroup>\n    <ProjectReference Include=\"{consumer_proj_ref}\" />\n  </ItemGroup>\n</Project>\n"
+    );
+    let program = format!(
+        "using {consumer_using};\n\nnamespace Consumer;\n\npublic class Program {{ public static int Main() => 0; }}\n"
+    );
+    let mut files: Vec<(&str, &str)> = vec![
+        ("codeint.yaml", &config),
+        ("src/Consumer/Consumer.csproj", &consumer_csproj),
+        ("src/Consumer/Program.cs", &program),
+    ];
+    files.extend_from_slice(extra_files);
+    let repo = init_git_repo(&files);
+    run_check_json(repo.path())
+}
+
+#[test]
+fn csharp_shared_dir_explicit_test_compile_include_keeps_default_prod_file_in_production() {
+    let prod_csproj = "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <PropertyGroup>\n    <OutputType>Library</OutputType>\n    <RootNamespace>Shared</RootNamespace>\n  </PropertyGroup>\n  <ItemGroup>\n    <Compile Remove=\"GreeterTests.cs\" />\n  </ItemGroup>\n</Project>\n";
+    let greeter = "using Microsoft.AspNetCore.Http;\n\nnamespace Shared;\n\npublic class Greeter { public int Greet() => 1; }\n";
+    let greeter_tests = "using Xunit;\nusing Shared;\n\nnamespace Shared.Tests;\n\npublic class GreeterTests { [Fact] public void Works() {} }\n";
+    for (prod_name, test_name, label) in [
+        ("App.csproj", "Tests.csproj", "prod-first"),
+        ("ZApp.csproj", "ATests.csproj", "test-first"),
+    ] {
+        let prod_path = format!("src/Shared/{prod_name}");
+        let test_path = format!("src/Shared/{test_name}");
+        let test_csproj = format!(
+            "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <IsTestProject>true</IsTestProject>\n    <RootNamespace>Shared.Tests</RootNamespace>\n    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>\n  </PropertyGroup>\n  <ItemGroup>\n    <ProjectReference Include=\"{prod_name}\" />\n    <Compile Include=\"Greeter.cs;GreeterTests.cs\" />\n    <PackageReference Include=\"xunit\" Version=\"2.9.0\" />\n  </ItemGroup>\n</Project>\n"
+        );
+        let proj_ref = format!("..\\Shared\\{prod_name}");
+        let report = check_consumer_boundary_repo(
+            "shared",
+            "src/Shared/**",
+            &proj_ref,
+            "Shared",
+            &[
+                (&prod_path, prod_csproj),
+                (&test_path, &test_csproj),
+                ("src/Shared/Greeter.cs", greeter),
+                ("src/Shared/GreeterTests.cs", greeter_tests),
+            ],
+        );
+        assert_workspace_counts_and_boundary(&report, 2, 1, "src/Shared/Greeter.cs", label);
+        assert_zero_dependency_findings(&report);
+    }
+}
+
+#[test]
+fn csharp_nested_csproj_compile_exclusions_yield_to_enclosing_compiling_project() {
+    let forward_variants = [
+        (
+            "forward Compile Remove",
+            "  <ItemGroup>\n    <Compile Remove=\"ProdFeature.cs\" />\n  </ItemGroup>\n",
+        ),
+        (
+            "forward EnableDefaultCompileItems=false",
+            "  <PropertyGroup>\n    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>\n  </PropertyGroup>\n  <ItemGroup>\n    <Compile Include=\"SubTests.cs\" />\n  </ItemGroup>\n",
+        ),
+    ];
+    for (label, nested_test_extra) in forward_variants {
+        let sub_tests_csproj = format!(
+            "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <IsTestProject>true</IsTestProject>\n    <RootNamespace>App.Sub.Tests</RootNamespace>\n  </PropertyGroup>\n  <ItemGroup>\n    <ProjectReference Include=\"..\\App.csproj\" />\n    <PackageReference Include=\"xunit\" Version=\"2.9.0\" />\n  </ItemGroup>\n{nested_test_extra}</Project>\n"
+        );
+        let report = check_consumer_boundary_repo(
+            "app",
+            "src/App/**",
+            "..\\App\\App.csproj",
+            "App.Sub",
+            &[
+                (
+                    "src/App/App.csproj",
+                    "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <OutputType>Library</OutputType>\n    <RootNamespace>App</RootNamespace>\n  </PropertyGroup>\n</Project>\n",
+                ),
+                ("src/App/Sub/Sub.Tests.csproj", &sub_tests_csproj),
+                (
+                    "src/App/Sub/ProdFeature.cs",
+                    "namespace App.Sub;\n\npublic class ProdFeature { public int Run() => 1; }\n",
+                ),
+                (
+                    "src/App/Sub/SubTests.cs",
+                    "using Xunit;\nusing App.Sub;\n\nnamespace App.Sub.Tests;\n\npublic class SubTests { [Fact] public void Works() {} }\n",
+                ),
+            ],
+        );
+        assert_workspace_counts_and_boundary(&report, 2, 1, "src/App/Sub/ProdFeature.cs", label);
+    }
+
+    let reverse_variants = [
+        (
+            "reverse Compile Remove",
+            "  <ItemGroup>\n    <Compile Remove=\"TestHelper.cs\" />\n  </ItemGroup>\n",
+        ),
+        (
+            "reverse EnableDefaultCompileItems=false",
+            "  <PropertyGroup>\n    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>\n  </PropertyGroup>\n  <ItemGroup>\n    <Compile Include=\"ProdFeature.cs\" />\n  </ItemGroup>\n",
+        ),
+    ];
+    for (label, nested_prod_extra) in reverse_variants {
+        let prod_sub_csproj = format!(
+            "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <OutputType>Library</OutputType>\n    <RootNamespace>ProdSub</RootNamespace>\n  </PropertyGroup>\n{nested_prod_extra}</Project>\n"
+        );
+        let report = check_consumer_boundary_repo(
+            "prod_sub",
+            "src/Suite/ProdSub/**",
+            "..\\Suite\\ProdSub\\ProdSub.csproj",
+            "ProdSub",
+            &[
+                (
+                    "src/Suite/Suite.Tests.csproj",
+                    "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <IsTestProject>true</IsTestProject>\n    <RootNamespace>Suite.Tests</RootNamespace>\n  </PropertyGroup>\n  <ItemGroup>\n    <PackageReference Include=\"xunit\" Version=\"2.9.0\" />\n  </ItemGroup>\n</Project>\n",
+                ),
+                (
+                    "src/Suite/SuiteTests.cs",
+                    "using Xunit;\n\nnamespace Suite.Tests;\n\npublic class SuiteTests { [Fact] public void Works() {} }\n",
+                ),
+                ("src/Suite/ProdSub/ProdSub.csproj", &prod_sub_csproj),
+                (
+                    "src/Suite/ProdSub/ProdFeature.cs",
+                    "namespace ProdSub;\n\npublic class ProdFeature { public int Run() => 1; }\n",
+                ),
+                (
+                    "src/Suite/ProdSub/TestHelper.cs",
+                    "namespace Suite.Tests.ProdSub;\n\npublic class TestHelper { public int Seed() => 1; }\n",
+                ),
+            ],
+        );
+        assert_workspace_counts_and_boundary(
+            &report,
+            2,
+            2,
+            "src/Suite/ProdSub/ProdFeature.cs",
+            label,
+        );
+    }
+}
+
+#[test]
+fn csharp_shared_dir_transitive_testhost_and_non_core_test_packages_avoid_boundary_leaks_and_unused_deps()
+ {
+    let orders = [
+        ("App.csproj", "Tests.csproj", "prod-first"),
+        ("ZApp.csproj", "ATests.csproj", "test-first"),
+    ];
+    let host_helper = "using Microsoft.AspNetCore.TestHost;\nusing Shared;\n\nnamespace Shared.Tests;\n\npublic class Helper { [Fact] public void Boots() {} }\n";
+    let greeter_tests = "using Xunit;\nusing Microsoft.AspNetCore.Mvc.Testing;\nusing Shared;\n\nnamespace Shared.Tests;\n\npublic class GreeterTests { [Fact] public void Works() {} }\n";
+    for (prod_name, test_name, label) in orders {
+        let report = check_shared_dir_repo(
+            prod_name,
+            test_name,
+            "",
+            "",
+            &[
+                ("src/Shared/Helper.cs", host_helper),
+                ("src/Shared/GreeterTests.cs", greeter_tests),
+            ],
+        );
+        assert_workspace_counts_and_boundary(&report, 2, 2, "src/Shared/Greeter.cs", label);
+        assert_dependency_findings(&report, "unused_dependencies", &[]);
+        assert_dependency_findings(&report, "dev_in_production_dependencies", &[]);
+    }
+
+    let extra_pkgs = concat!(
+        "    <PackageReference Include=\"Microsoft.AspNetCore.SignalR.Client\" Version=\"8.0.0\" />\n",
+        "    <PackageReference Include=\"Microsoft.AspNetCore.Authentication.JwtBearer\" Version=\"8.0.0\" />\n",
+        "    <PackageReference Include=\"Microsoft.Extensions.Http.Resilience\" Version=\"8.0.0\" />\n",
+        "    <PackageReference Include=\"System.IO.Abstractions.TestingHelpers\" Version=\"21.0.0\" />\n",
+    );
+    let signalr_helper = "using Microsoft.AspNetCore.SignalR.Client;\nusing Shared;\n\nnamespace Shared.Tests;\n\npublic class SignalrHelper { [Fact] public void Connects() {} }\n";
+    let jwt_helper = "using Microsoft.AspNetCore.Authentication.JwtBearer;\nusing Shared;\n\nnamespace Shared.Tests;\n\npublic class JwtHelper { [Fact] public void Signs() {} }\n";
+    let resilience_helper = "using Microsoft.Extensions.Http.Resilience;\nusing Shared;\n\nnamespace Shared.Tests;\n\npublic class ResilienceHelper { [Fact] public void Retries() {} }\n";
+    let fs_helper = "using System.IO.Abstractions.TestingHelpers;\nusing Shared;\n\nnamespace Shared.Tests;\n\npublic class FsHelper { [Fact] public void Mocks() {} }\n";
+    for (prod_name, test_name, label) in orders {
+        let report = check_shared_dir_repo(
+            prod_name,
+            test_name,
+            "",
+            extra_pkgs,
+            &[
+                ("src/Shared/GreeterTests.cs", greeter_tests),
+                ("src/Shared/SignalrHelper.cs", signalr_helper),
+                ("src/Shared/JwtHelper.cs", jwt_helper),
+                ("src/Shared/ResilienceHelper.cs", resilience_helper),
+                ("src/Shared/FsHelper.cs", fs_helper),
+            ],
+        );
+        assert_workspace_counts_and_boundary(&report, 2, 5, "src/Shared/Greeter.cs", label);
+        assert_zero_dependency_findings(&report);
+    }
+}

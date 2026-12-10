@@ -1264,16 +1264,38 @@ fn test_attributes_on_default_access_expr_properties_and_multi_fields_named_afte
 #[test]
 fn test_attributes_on_explicit_interface_impls_named_after_pattern_keywords_classify_as_test() {
     for kw in ["when", "and", "or", "not"] {
-        let path = format!("src/App/ExplicitInterface_{kw}.cs");
-        let src =
+        let dot_path = format!("src/App/ExplicitInterface_{kw}.cs");
+        let dot_src =
             format!("namespace App;\nclass Suite {{ [Test] Payload {kw}.Run() => new(); }}\n");
-        assert_classification(&path, &src, SourceSet::Test, false);
+        assert_classification(&dot_path, &dot_src, SourceSet::Test, false);
+
+        for (kind, member) in [
+            ("Method", "IRunner.Run() => new();"),
+            ("Property", "IRunner.Value => new();"),
+            ("Indexer", "IRunner.this[int i] => new();"),
+        ] {
+            let alias_path = format!("src/App/AliasExplicitInterface_{kw}_{kind}.cs");
+            let alias_src = format!(
+                "extern alias {kw};\nnamespace App;\nclass Suite {{ [Test] Payload {kw}::{member} }}\n"
+            );
+            assert_classification(&alias_path, &alias_src, SourceSet::Test, false);
+        }
+
+        let alias_ret_path = format!("src/App/AliasReturnType_{kw}.cs");
+        let alias_ret_src = format!(
+            "extern alias {kw};\nnamespace App;\nclass Suite {{ [Test] {kw}::Payload Run() => new(); }}\n"
+        );
+        assert_classification(&alias_ret_path, &alias_ret_src, SourceSet::Test, false);
     }
     assert_production_and_test(
         &[
             (
                 "src/App/ListPatternGuardControl.cs",
                 "namespace App;\npublic class M { const int Test = 1; int Pick(int[] xs) => xs switch { [Test] items when items.Length > 0 => 1, _ => 0 }; }\n",
+            ),
+            (
+                "src/App/ListPatternAliasGuardControl.cs",
+                "namespace App;\npublic class M { const int Test = 1; int Pick(int[] xs) => xs switch { [Test] items when global::App.Guard.Ok(items) => 1, _ => 0 }; }\n",
             ),
             (
                 "src/App/ListPatternCombinatorControl.cs",
