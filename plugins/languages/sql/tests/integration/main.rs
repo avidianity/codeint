@@ -253,3 +253,45 @@ WHERE EXISTS (
 );
 "
 }
+
+pub(crate) const MSSQL_MERGE_INSERT_SUBQUERY_SQL: &str = "\
+MERGE dbo.Orders AS t
+USING dbo.Audit AS s
+ON t.Id = s.Id
+WHEN NOT MATCHED THEN
+    INSERT (GhostTargetCol)
+    VALUES ((
+        SELECT *
+        FROM dbo.Orders AS o2
+        WHERE o2.Id = s.GhostVal
+    ));
+";
+
+pub(crate) const MSSQL_TVF_SUBQUERY_SQL: &str = "\
+SELECT f.Val
+FROM dbo.GetItems((
+    SELECT *
+    FROM dbo.Orders
+    WHERE Notes = N'urgent'
+       OR Status = 42
+       OR MissingCol = 1
+       OR Id = 1 OR Id = 2 OR Id = 3
+)) AS f
+WHERE EXISTS (SELECT 1 FROM dbo.Orders AS o2 WHERE o2.Id = 1);
+";
+
+pub(crate) const MSSQL_TABLE_HINT_DIRECT_SQL: &str = "\
+SELECT o.Id
+FROM dbo.Orders (NOLOCK) AS o
+WHERE o.Id = 1;
+";
+
+pub(crate) const MSSQL_TABLE_HINT_SUBQUERY_SQL: &str = "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM dbo.Audit (NOLOCK) AS a
+    WHERE a.Id = 1
+);
+";

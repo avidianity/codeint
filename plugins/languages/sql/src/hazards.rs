@@ -18,8 +18,8 @@ use sqlparser::ast::{
 use sqlparser::tokenizer::TokenWithSpan;
 
 use crate::ast_loc::{
-    MssqlCompoundPart, collect_mssql_compound_parts, function_arg_expr, mssql_alter_view_query,
-    push_expr_children_rev,
+    MssqlCompoundPart, collect_merge_action_exprs, collect_mssql_compound_parts, function_arg_expr,
+    mssql_alter_view_query, mssql_tvf_arg_exprs, push_expr_children_rev,
 };
 use crate::mssql_target::{resolve_mssql_dml_target_in_from, resolve_mssql_update_target_in_from};
 use crate::{ParsedSqlStatement, SqlDialect};
@@ -316,12 +316,48 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
     }
 
     fn visit_merge(&mut self, merge: &Merge) {
+        if self.ctx.dialect == SqlDialect::Mssql {
+            self.visit_mssql_merge(merge);
+            return;
+        }
         self.visit_filter(&merge.on, false);
         for clause in &merge.clauses {
             if let Some(pred) = &clause.predicate {
                 self.visit_filter(pred, false);
             }
         }
+    }
+
+    fn visit_mssql_merge(&mut self, merge: &Merge) {
+        let mut empty = BTreeSet::new();
+        self.visit_table_factor_with_siblings(&merge.table, &mut empty, false);
+        empty.clear();
+        self.visit_table_factor_with_siblings(&merge.source, &mut empty, false);
+
+        let mut scope = BTreeSet::new();
+        subqueries::collect_factor_bindings(
+            &merge.table,
+            SqlDialect::Mssql,
+            &self.cte_scopes,
+            &mut scope,
+        );
+        subqueries::collect_factor_bindings(
+            &merge.source,
+            SqlDialect::Mssql,
+            &self.cte_scopes,
+            &mut scope,
+        );
+        self.outer_scopes.push(scope);
+        self.visit_filter(&merge.on, false);
+        for clause in &merge.clauses {
+            if let Some(pred) = &clause.predicate {
+                self.visit_filter(pred, false);
+            }
+            for expr in collect_merge_action_exprs(&clause.action) {
+                self.visit_expr(expr);
+            }
+        }
+        self.outer_scopes.pop();
     }
 
     fn visit_query(&mut self, query: &Query) {
@@ -525,15 +561,33 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
             } => {
                 self.visit_twj_with_lateral_scope(table_with_joins, sibling_scope);
             }
-            TableFactor::Pivot { table, .. } | TableFactor::Unpivot { table, .. }
-                if self.ctx.dialect == SqlDialect::Mssql =>
-            {
+            _ if self.ctx.dialect == SqlDialect::Mssql => {
+                self.visit_mssql_table_factor(factor, sibling_scope, force_lateral);
+            }
+            _ => {}
+        }
+    }
+
+    fn visit_mssql_table_factor(
+        &mut self,
+        factor: &TableFactor,
+        sibling_scope: &BTreeSet<String>,
+        force_lateral: bool,
+    ) {
+        match factor {
+            TableFactor::Pivot { table, .. } | TableFactor::Unpivot { table, .. } => {
                 self.visit_pivot_table_factor(table, sibling_scope, force_lateral);
             }
-            TableFactor::OpenJsonTable { json_expr, .. }
-                if self.ctx.dialect == SqlDialect::Mssql =>
-            {
+            TableFactor::OpenJsonTable { json_expr, .. } => {
                 self.visit_lateral_expr(json_expr, sibling_scope, force_lateral);
+            }
+            TableFactor::Table {
+                args: Some(table_args),
+                ..
+            } => {
+                for expr in mssql_tvf_arg_exprs(table_args) {
+                    self.visit_lateral_expr(expr, sibling_scope, force_lateral);
+                }
             }
             _ => {}
         }

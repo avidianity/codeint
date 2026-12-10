@@ -1406,3 +1406,328 @@ CREATE INDEX idx_orders_status ON orders (status);
         &[(7, "unknown-column")],
     );
 }
+
+#[test]
+fn mssql_merge_actions_chained_vars_apply_scope_pivot_and_tvf_schema_rules() {
+    let ddl = super::mssql_orders_schema();
+
+    let merge_update_checks = "\
+MERGE dbo.Orders AS t
+USING dbo.Orders AS s
+ON t.Id = s.Id
+WHEN MATCHED THEN
+    UPDATE SET
+        t.GhostTarget = N'done',
+        t.Status = s.GhostSource,
+        t.Notes = CASE WHEN s.Notes = 42 THEN N'a' ELSE N'b' END;
+";
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        merge_update_checks,
+        &[
+            (6, "unknown-column"),
+            (7, "unknown-column"),
+            (8, "text-compared-to-number"),
+        ],
+    );
+
+    let merge_var_cases: &[(&str, &[(u32, &str)])] = &[
+        (
+            "\
+MERGE dbo.Orders AS t
+USING dbo.Audit AS s
+ON t.Id = s.Id
+WHEN MATCHED THEN
+    UPDATE SET @last_status = t.GhostCol;
+",
+            &[(5, "unknown-column")],
+        ),
+        (
+            "\
+MERGE dbo.Orders AS t
+USING dbo.Audit AS s
+ON t.Id = s.Id
+WHEN MATCHED THEN
+    UPDATE SET [@not_a_var] = N'done';
+",
+            &[(5, "unknown-column")],
+        ),
+        (
+            super::MSSQL_MERGE_INSERT_SUBQUERY_SQL,
+            &[(5, "unknown-column"), (9, "unknown-column")],
+        ),
+        (
+            "\
+WITH Orders AS (
+    SELECT Id, 1 AS CteOnly FROM dbo.Audit WHERE Id = 1
+)
+MERGE Orders AS t
+USING dbo.Audit AS s
+ON t.Id = s.Id
+WHEN MATCHED THEN
+    UPDATE SET t.CteOnly = s.OrderId
+WHEN NOT MATCHED THEN
+    INSERT (Id, CteOnly) VALUES (s.Id, s.OrderId);
+",
+            &[],
+        ),
+        (
+            "\
+MERGE dbo.Orders AS t
+USING dbo.Audit AS s
+ON t.Id = s.Id
+WHEN MATCHED THEN
+    UPDATE SET @last_status = t.Status = 42;
+",
+            &[],
+        ),
+        (
+            "\
+MERGE dbo.Orders AS t
+USING dbo.Audit AS s
+ON t.Id = s.Id
+WHEN MATCHED THEN
+    UPDATE SET @last_status = OrderId = 1;
+",
+            &[(5, "unknown-column")],
+        ),
+    ];
+    for &(sql, expected) in merge_var_cases {
+        assert_hits_dialect(SqlDialect::Mssql, ddl, sql, expected);
+    }
+
+    let apply_and_chained_cases: &[(&str, &[(u32, &str)])] = &[
+        (
+            "\
+SELECT o.Id, j.[value]
+FROM dbo.Orders AS o
+CROSS APPLY OPENJSON(GhostCol) AS j
+WHERE o.Id = 1;
+",
+            &[(3, "unknown-column")],
+        ),
+        (
+            "\
+SELECT o.Id, j.[value]
+FROM dbo.Orders AS o
+CROSS APPLY OPENJSON(CASE WHEN Notes = 42 THEN Notes END) AS j
+WHERE o.Id = 1;
+",
+            &[(3, "text-compared-to-number")],
+        ),
+        (
+            "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM dbo.Audit AS a
+    CROSS APPLY OPENJSON(o.GhostCol) AS o
+    WHERE o.[value] = N'x'
+);
+",
+            &[(6, "unknown-column")],
+        ),
+        (
+            "\
+SELECT o.Id, x.v
+FROM dbo.Orders AS o
+CROSS APPLY (SELECT GhostCol AS v) AS x
+WHERE o.Id = 1;
+",
+            &[(3, "unknown-column")],
+        ),
+        (
+            "\
+SELECT o.Id, j.[value]
+FROM dbo.Orders AS o
+CROSS APPLY OPENJSON(Notes) AS j
+WHERE o.Id = 1;
+",
+            &[],
+        ),
+        (
+            "\
+UPDATE dbo.Orders
+SET @last_status = Status = 42
+WHERE Id = 1;
+",
+            &[],
+        ),
+        (
+            "\
+UPDATE o
+SET @x = OrderId = 1
+FROM dbo.Orders AS o
+INNER JOIN dbo.Audit AS a ON a.OrderId = o.Id
+WHERE o.Id = 1;
+",
+            &[
+                (2, "unknown-column"),
+                (4, "filter-on-unindexed-column"),
+                (4, "join-on-unindexed-column"),
+            ],
+        ),
+        (
+            "\
+UPDATE dbo.Orders
+SET @last_status = Status = GhostCol
+WHERE Id = 1;
+",
+            &[(2, "unknown-column")],
+        ),
+        (
+            "\
+UPDATE dbo.Orders
+SET @a = @b = Status = 42
+WHERE Id = 1;
+",
+            &[],
+        ),
+    ];
+    for &(sql, expected) in apply_and_chained_cases {
+        assert_hits_dialect(SqlDialect::Mssql, ddl, sql, expected);
+    }
+
+    let pivot_and_tvf_cases: &[(&str, &[(u32, &str)])] = &[
+        (
+            "\
+SELECT p.CustomerId, p.[Open]
+FROM dbo.Orders
+PIVOT (COUNT(GhostCol)
+    FOR GhostStatus IN ([Open], [Closed])) AS p
+WHERE p.CustomerId = 1;
+",
+            &[(3, "unknown-column"), (4, "unknown-column")],
+        ),
+        (
+            "\
+SELECT u.Id, u.Val
+FROM dbo.Orders
+UNPIVOT (Val FOR ColName IN (
+    GhostA,
+    GhostB
+)) AS u
+WHERE u.Id = 1;
+",
+            &[(4, "unknown-column"), (5, "unknown-column")],
+        ),
+        (
+            "\
+SELECT p.CustomerId, p.[Open]
+FROM dbo.Orders
+PIVOT (COUNT(Id) FOR Status IN ([Open], [Closed])) AS p
+WHERE p.CustomerId = 1;
+",
+            &[],
+        ),
+        (
+            "\
+SELECT u.Id, u.Val
+FROM dbo.Orders
+UNPIVOT (Val FOR ColName IN (Status, Notes)) AS u
+WHERE u.Id = 1;
+",
+            &[],
+        ),
+        (
+            "\
+WITH Orders AS (
+    SELECT Id, 1 AS CteCol, 2 AS CteStatus FROM dbo.Audit WHERE Id = 1
+)
+SELECT p.Id
+FROM Orders
+PIVOT (COUNT(CteCol) FOR CteStatus IN ([1], [2])) AS p
+WHERE p.Id = 1;
+",
+            &[],
+        ),
+        (
+            "\
+SELECT o.Id, s.[value]
+FROM dbo.Orders AS o
+CROSS APPLY STRING_SPLIT(o.GhostCol, N',') AS s
+WHERE o.Id = 1;
+",
+            &[(3, "unknown-column")],
+        ),
+        (
+            "\
+SELECT o.Id, s.[value]
+FROM dbo.Orders AS o
+CROSS APPLY STRING_SPLIT(GhostCol, N',') AS s
+WHERE o.Id = 1;
+",
+            &[(3, "unknown-column")],
+        ),
+        (
+            super::MSSQL_TVF_SUBQUERY_SQL,
+            &[
+                (5, "filter-on-unindexed-column"),
+                (6, "text-compared-to-number"),
+                (7, "unknown-column"),
+            ],
+        ),
+        (super::MSSQL_TABLE_HINT_DIRECT_SQL, &[]),
+        (super::MSSQL_TABLE_HINT_SUBQUERY_SQL, &[]),
+        (
+            "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM dbo.Audit (NOLOCK, READPAST) AS a
+    WHERE a.Id = 1
+);
+",
+            &[],
+        ),
+        (
+            "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM dbo.Audit (INDEX(IX_Orders_Status)) AS a
+    WHERE a.Id = 1
+);
+",
+            &[],
+        ),
+        (
+            "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM dbo.Audit (INDEX = 0) AS a
+    WHERE a.Id = 1
+);
+",
+            &[],
+        ),
+    ];
+    for &(sql, expected) in pivot_and_tvf_cases {
+        assert_hits_dialect(SqlDialect::Mssql, ddl, sql, expected);
+    }
+
+    let pg_ddl = "\
+CREATE TABLE audit (id INT PRIMARY KEY, order_id INT NOT NULL);
+CREATE TABLE orders (id INT PRIMARY KEY, status TEXT NOT NULL);
+";
+    let pg_merge = "\
+MERGE INTO orders AS t
+USING audit AS s
+ON t.id = s.id
+WHEN MATCHED THEN UPDATE SET ghost_target = 'done', status = s.ghost_source;
+";
+    assert_hits_dialect(SqlDialect::Postgresql, pg_ddl, pg_merge, &[]);
+
+    let pg_tvf = "\
+SELECT f.val
+FROM get_items((SELECT id FROM orders WHERE status = 42 OR missing_col = 1)) AS f
+WHERE f.val = 1;
+";
+    assert_hits_dialect(SqlDialect::Postgresql, pg_ddl, pg_tvf, &[]);
+}

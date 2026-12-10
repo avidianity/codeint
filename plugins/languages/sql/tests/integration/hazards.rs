@@ -1901,3 +1901,312 @@ WHERE EXISTS (
         [(4, "subquery-refers-to-outer-table".to_owned())]
     );
 }
+
+#[test]
+fn mssql_merge_statement_hazards_and_non_mssql_invariance() {
+    let merge_full = "\
+MERGE dbo.Orders AS t
+USING (
+    SELECT *
+    FROM dbo.Orders
+    WHERE Notes LIKE N'%urgent%'
+) AS s
+ON t.Id = s.Id
+WHEN MATCHED THEN
+    UPDATE SET t.Status = (
+        SELECT *
+        FROM dbo.Audit AS a
+        WHERE a.OrderId = t.Id
+    );
+";
+    assert_mssql_exact_hazards(
+        merge_full,
+        &[
+            (3, "select-star"),
+            (4, "table-read-twice"),
+            (5, "leading-wildcard-like"),
+            (10, "select-star"),
+            (10, "subquery-refers-to-outer-table"),
+        ],
+    );
+
+    let merge_same_table = "\
+MERGE dbo.Orders AS t
+USING dbo.Orders AS s
+ON t.Id = s.CustomerId
+WHEN MATCHED THEN
+    UPDATE SET t.Status = N'done';
+";
+    assert_mssql_exact_hazards(merge_same_table, &[(2, "table-read-twice")]);
+
+    let merge_cte_source = "\
+WITH Orders AS (
+    SELECT Id FROM dbo.Audit WHERE Id = 1
+)
+MERGE dbo.Orders AS t
+USING Orders AS s
+ON t.Id = s.Id
+WHEN MATCHED THEN
+    UPDATE SET t.Status = N'done';
+";
+    assert_mssql_exact_hazards(merge_cte_source, &[]);
+
+    assert_mssql_exact_hazards(
+        super::MSSQL_MERGE_INSERT_SUBQUERY_SQL,
+        &[
+            (7, "select-star"),
+            (7, "subquery-refers-to-outer-table"),
+            (8, "table-read-twice"),
+        ],
+    );
+
+    let pg_merge = "\
+MERGE INTO orders AS t
+USING (
+    SELECT *
+    FROM orders
+    WHERE notes LIKE '%urgent%'
+) AS s
+ON t.id = s.id
+WHEN MATCHED THEN
+    UPDATE SET status = (
+        SELECT *
+        FROM audit AS a
+        WHERE a.order_id = t.id
+    );
+";
+    assert!(hazards_for(SqlDialect::Postgresql, pg_merge).is_empty());
+}
+
+#[test]
+fn mssql_openjson_and_tvf_subquery_correlation_and_table_hints() {
+    let correlated_cases = [
+        "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM OPENJSON(o.Notes) AS j
+    WHERE j.[value] = N'urgent'
+);
+",
+        "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM OPENJSON(o.Notes) AS o
+    WHERE o.[value] = N'urgent'
+);
+",
+        "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM dbo.Audit AS a
+    CROSS APPLY OPENJSON(o.Notes) AS j
+    WHERE j.[value] = N'urgent'
+);
+",
+        "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM dbo.Audit AS a
+    CROSS APPLY OPENJSON(o.Notes) AS o
+    WHERE o.[value] = N'urgent'
+);
+",
+        "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM STRING_SPLIT(o.Notes, N',') AS s
+    WHERE s.[value] = N'urgent'
+);
+",
+        "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM STRING_SPLIT(o.Notes, N',') AS o
+    WHERE o.[value] = N'urgent'
+);
+",
+    ];
+    for sql in correlated_cases {
+        assert_mssql_exact_hazards(sql, &[(4, "subquery-refers-to-outer-table")]);
+    }
+
+    assert_mssql_exact_hazards(
+        "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE o.Status IN (
+    SELECT j.[value]
+    FROM OPENJSON(o.Notes) AS j
+    WHERE j.[value] = N'urgent'
+);
+",
+        &[(4, "subquery-refers-to-outer-table")],
+    );
+    assert_mssql_exact_hazards(
+        "\
+SELECT o.Id, (
+    SELECT TOP 1 j.[value]
+    FROM OPENJSON(o.Notes) AS j
+)
+FROM dbo.Orders AS o
+WHERE o.Id = 1;
+",
+        &[
+            (2, "subquery-in-select-list"),
+            (2, "subquery-refers-to-outer-table"),
+        ],
+    );
+
+    let uncorrelated_cases = [
+        "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM dbo.Audit AS a
+    CROSS APPLY OPENJSON(a.Notes) AS j
+    WHERE j.[value] = N'urgent'
+);
+",
+        "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM dbo.Audit AS a
+    CROSS APPLY STRING_SPLIT(a.Notes, N',') AS s
+    WHERE s.[value] = N'urgent'
+);
+",
+        super::MSSQL_TABLE_HINT_DIRECT_SQL,
+        super::MSSQL_TABLE_HINT_SUBQUERY_SQL,
+    ];
+    for sql in uncorrelated_cases {
+        assert_mssql_exact_hazards(sql, &[]);
+    }
+
+    assert_mssql_exact_hazards(
+        super::MSSQL_TVF_SUBQUERY_SQL,
+        &[(3, "select-star"), (10, "table-read-twice")],
+    );
+
+    let pg_tvf = "\
+SELECT f.val
+FROM get_items((SELECT * FROM orders WHERE id = 1)) AS f
+WHERE EXISTS (SELECT 1 FROM orders AS o2 WHERE o2.id = 1);
+";
+    assert!(hazards_for(SqlDialect::Postgresql, pg_tvf).is_empty());
+}
+
+#[test]
+fn mssql_pivot_unpivot_and_unaliased_openjson_join_anchor_lines() {
+    let cross_join_pivot = "\
+WITH c AS (
+    SELECT a.Id
+    FROM dbo.Audit AS a
+    CROSS JOIN dbo.Customers AS c2 WHERE a.Id = 1
+)
+SELECT p.Id
+FROM dbo.Orders AS o
+CROSS JOIN (SELECT Id, Status FROM dbo.OrdersArchive WHERE Id = 1) AS src
+    PIVOT (COUNT(Id) FOR Status IN ([Open], [Closed])) AS p
+WHERE o.Id = 1;
+";
+    assert_mssql_exact_hazards(
+        cross_join_pivot,
+        &[
+            (4, "tables-without-join-condition"),
+            (8, "tables-without-join-condition"),
+        ],
+    );
+
+    let cross_join_openjson = "\
+WITH c AS (
+    SELECT a.Id
+    FROM dbo.Audit AS a
+    CROSS JOIN dbo.Customers AS c2 WHERE a.Id = 1
+)
+SELECT o.Id
+FROM dbo.Orders AS o
+CROSS JOIN OPENJSON(N'[\"a\"]')
+WHERE o.Id = 1;
+";
+    assert_mssql_exact_hazards(
+        cross_join_openjson,
+        &[
+            (4, "tables-without-join-condition"),
+            (8, "join-without-aliases"),
+            (8, "tables-without-join-condition"),
+        ],
+    );
+
+    let comma_join_pivot = "\
+WITH c AS (
+    SELECT a.Id
+    FROM dbo.Audit AS a
+    WHERE a.Id = 1
+)
+SELECT p.CustomerId
+FROM dbo.Orders PIVOT (COUNT(Id) FOR Status IN ([Open], [Closed])) AS p, dbo.Customers AS c2
+WHERE c2.Id = 1;
+";
+    assert_mssql_exact_hazards(comma_join_pivot, &[(7, "tables-without-join-condition")]);
+
+    let comma_join_unpivot = "\
+WITH c AS (
+    SELECT a.Id
+    FROM dbo.Audit AS a
+    WHERE a.Id = 1
+)
+SELECT u.Id
+FROM dbo.Orders UNPIVOT (Val FOR ColName IN (Status, Notes)) AS u, dbo.Customers AS c2
+WHERE c2.Id = 1;
+";
+    assert_mssql_exact_hazards(comma_join_unpivot, &[(7, "tables-without-join-condition")]);
+
+    let comma_join_openjson = "\
+WITH c AS (
+    SELECT a.Id
+    FROM dbo.Audit AS a
+    WHERE a.Id = 1
+)
+SELECT c2.Id
+FROM OPENJSON(N'[\"a\"]'), dbo.Customers AS c2
+WHERE c2.Id = 1;
+";
+    assert_mssql_exact_hazards(
+        comma_join_openjson,
+        &[
+            (7, "join-without-aliases"),
+            (7, "tables-without-join-condition"),
+        ],
+    );
+
+    let duck_comma_pivot = "\
+WITH c AS (
+    SELECT a.id
+    FROM audit AS a
+    WHERE a.id = 1
+)
+SELECT p.customer_id
+FROM orders PIVOT (COUNT(id) FOR status IN ('open', 'closed')) AS p, customers AS c2
+WHERE c2.id = 1;
+";
+    let duck_hits: Vec<(u32, String)> = hazards_for(SqlDialect::Duckdb, duck_comma_pivot)
+        .into_iter()
+        .map(|h| (h.line, h.rule))
+        .collect();
+    assert_eq!(duck_hits, [(3, "tables-without-join-condition".to_owned())]);
+}

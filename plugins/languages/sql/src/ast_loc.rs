@@ -1,9 +1,10 @@
 use sqlparser::ast::{
-    AlterViewOperation, CaseWhen, ConditionalStatementBlock, CreateFunctionBody,
+    AlterViewOperation, BinaryOperator, CaseWhen, ConditionalStatementBlock, CreateFunctionBody,
     CreateProcedureBody, ExceptionWhen, Expr, Function, FunctionArg, FunctionArgExpr,
-    FunctionArguments, Ident, IfStatement, InTarget, ObjectName, ObjectNamePart, Query,
-    ReturnStatementValue, Select, SelectItem, SelectItemQualifiedWildcardKind, SetExpr, Statement,
-    TableFactor, TableWithJoins,
+    FunctionArguments, Ident, IfStatement, InTarget, MergeAction, MergeInsertKind, MergeUpdateKind,
+    ObjectName, ObjectNamePart, Query, ReturnStatementValue, Select, SelectItem,
+    SelectItemQualifiedWildcardKind, SetExpr, Statement, TableFactor, TableFunctionArgs,
+    TableWithJoins,
 };
 use sqlparser::tokenizer::Location;
 
@@ -119,6 +120,96 @@ fn push_conditional_block<'a>(
 
 pub(crate) fn is_mssql_variable(ident: &Ident, dialect: SqlDialect) -> bool {
     dialect == SqlDialect::Mssql && ident.quote_style.is_none() && ident.value.starts_with('@')
+}
+
+const MSSQL_TABLE_HINTS: &[&str] = &[
+    "fastfirstrow",
+    "forcescan",
+    "forceseek",
+    "holdlock",
+    "ignore_constraints",
+    "ignore_triggers",
+    "index",
+    "keepdefaults",
+    "keepidentity",
+    "noexpand",
+    "nolock",
+    "nowait",
+    "paglock",
+    "readcommitted",
+    "readcommittedlock",
+    "readpast",
+    "readuncommitted",
+    "repeatableread",
+    "rowlock",
+    "serializable",
+    "snapshot",
+    "spatial_window_max_cells",
+    "tablock",
+    "tablockx",
+    "updlock",
+    "xlock",
+];
+
+pub(crate) fn mssql_tvf_arg_exprs(args: &TableFunctionArgs) -> Vec<&Expr> {
+    if is_mssql_bare_table_hint_args(args) {
+        return Vec::new();
+    }
+    args.args.iter().filter_map(function_arg_expr).collect()
+}
+
+fn is_mssql_bare_table_hint_args(args: &TableFunctionArgs) -> bool {
+    !args.args.is_empty() && args.args.iter().all(is_mssql_table_hint_arg)
+}
+
+pub(crate) fn collect_merge_action_exprs(action: &MergeAction) -> Vec<&Expr> {
+    let mut exprs = Vec::new();
+    match action {
+        MergeAction::Update(update) => {
+            if let MergeUpdateKind::Set(assignments) = &update.kind {
+                exprs.extend(assignments.iter().map(|assign| &assign.value));
+            }
+        }
+        MergeAction::Insert(insert) => {
+            if let MergeInsertKind::Values(values) = &insert.kind {
+                exprs.extend(values.rows.iter().flat_map(|row| row.iter()));
+            }
+        }
+        MergeAction::Delete { .. } | MergeAction::DoNothing { .. } => {}
+    }
+    exprs
+}
+
+fn is_mssql_table_hint_arg(arg: &FunctionArg) -> bool {
+    match arg {
+        FunctionArg::Named { name, .. } => is_unquoted_mssql_table_hint(name),
+        FunctionArg::Unnamed(FunctionArgExpr::Expr(expr)) => match peel_nested(expr) {
+            Expr::Identifier(ident) => is_unquoted_mssql_table_hint(ident),
+            Expr::Function(func) => {
+                func.name.0.len() == 1
+                    && func.name.0[0]
+                        .as_ident()
+                        .is_some_and(is_unquoted_mssql_table_hint)
+            }
+            Expr::BinaryOp {
+                left,
+                op: BinaryOperator::Eq,
+                ..
+            } => matches!(
+                peel_nested(left),
+                Expr::Identifier(ident) if is_unquoted_mssql_table_hint(ident)
+            ),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+fn is_unquoted_mssql_table_hint(ident: &Ident) -> bool {
+    ident.quote_style.is_none()
+        && MSSQL_TABLE_HINTS
+            .binary_search(&ident.value.to_ascii_lowercase().as_str())
+            .is_ok()
 }
 
 pub(crate) fn is_mssql_datepart_function(func: &Function, dialect: SqlDialect) -> bool {
@@ -306,6 +397,43 @@ pub(crate) fn set_expr_start_loc(mut body: &SetExpr) -> Location {
 
 pub(crate) fn table_with_joins_start_loc(twj: &TableWithJoins) -> Location {
     table_factor_start_loc(&twj.relation)
+}
+
+pub(crate) fn table_with_joins_start_loc_for_dialect(
+    twj: &TableWithJoins,
+    dialect: SqlDialect,
+) -> Location {
+    table_factor_start_loc_for_dialect(&twj.relation, dialect)
+}
+
+pub(crate) fn table_factor_start_loc_for_dialect(
+    mut factor: &TableFactor,
+    dialect: SqlDialect,
+) -> Location {
+    if dialect != SqlDialect::Mssql {
+        return table_factor_start_loc(factor);
+    }
+    loop {
+        match factor {
+            TableFactor::Pivot { table, .. } | TableFactor::Unpivot { table, .. } => factor = table,
+            TableFactor::NestedJoin {
+                table_with_joins, ..
+            } => factor = &table_with_joins.relation,
+            TableFactor::OpenJsonTable {
+                json_expr, alias, ..
+            } => {
+                let loc = expr_start_loc(json_expr);
+                return if loc.line > 0 {
+                    loc
+                } else {
+                    alias
+                        .as_ref()
+                        .map_or(Location::empty(), |a| a.name.span.start)
+                };
+            }
+            _ => return table_factor_start_loc(factor),
+        }
+    }
 }
 
 pub(crate) fn table_factor_start_loc(mut factor: &TableFactor) -> Location {

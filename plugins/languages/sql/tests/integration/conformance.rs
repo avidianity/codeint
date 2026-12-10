@@ -2930,6 +2930,24 @@ WHEN MATCHED THEN UPDATE SET status = CASE WHEN s.id = 10 OR s.id = 20 OR s.id =
 ",
             &[],
         ),
+        (
+            SqlDialect::Mssql,
+            "mssql/tvf_args_flagged.sql",
+            super::MSSQL_TVF_SUBQUERY_SQL,
+            &[(8, "or-chain-collapses-to-in")],
+        ),
+        (
+            SqlDialect::Postgresql,
+            "pg/tvf_args_invariance.sql",
+            "\
+SELECT f.val
+FROM get_items((
+    SELECT id FROM orders WHERE id = 1 OR id = 2 OR id = 3
+)) AS f
+WHERE f.val = 1;
+",
+            &[],
+        ),
     ];
 
     for &(dialect, path, sql, expected) in cases {

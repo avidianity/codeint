@@ -9,7 +9,7 @@ use sqlparser::keywords::Keyword;
 use crate::SqlDialect;
 use crate::ast_loc::{
     is_mssql_datepart_function, is_mssql_variable, object_name_start_loc, push_expr_children_rev,
-    table_factor_start_loc, table_with_joins_start_loc,
+    table_factor_start_loc_for_dialect, table_with_joins_start_loc_for_dialect,
 };
 
 use super::HazardCtx;
@@ -35,16 +35,18 @@ pub(super) fn check_tables_without_join_condition(ctx: &mut HazardCtx<'_>, selec
         .collect();
 
     if non_lateral_from.len() >= 2 && !where_links {
-        let first_loc = table_with_joins_start_loc(&select.from[0]);
+        let first_loc = table_with_joins_start_loc_for_dialect(&select.from[0], ctx.dialect);
         let from_line = keyword_line_before(ctx.tokens, Keyword::FROM, first_loc);
         let line = if from_line > 0 {
             from_line
         } else {
-            let second_line = table_with_joins_start_loc(non_lateral_from[1]).line as u32;
+            let second_line =
+                table_with_joins_start_loc_for_dialect(non_lateral_from[1], ctx.dialect).line
+                    as u32;
             if second_line > 0 {
                 second_line
             } else {
-                table_with_joins_start_loc(non_lateral_from[0]).line as u32
+                table_with_joins_start_loc_for_dialect(non_lateral_from[0], ctx.dialect).line as u32
             }
         };
         ctx.emit(line, "tables-without-join-condition");
@@ -88,7 +90,7 @@ fn check_single_join_condition(ctx: &mut HazardCtx<'_>, join: &Join, where_links
     if is_lateral_factor(&join.relation) {
         return;
     }
-    let rel_loc = table_factor_start_loc(&join.relation);
+    let rel_loc = table_factor_start_loc_for_dialect(&join.relation, ctx.dialect);
     if matches!(join.join_operator, JoinOperator::CrossJoin(_)) {
         let cross = keyword_pair_line_before(ctx.tokens, Keyword::CROSS, Keyword::JOIN, rel_loc);
         let line = if cross > 0 {
@@ -298,7 +300,7 @@ pub(super) fn check_join_without_aliases(ctx: &mut HazardCtx<'_>, select: &Selec
     let line = if kw > 0 {
         kw
     } else {
-        table_with_joins_start_loc(&select.from[0]).line as u32
+        table_with_joins_start_loc_for_dialect(&select.from[0], ctx.dialect).line as u32
     };
     ctx.emit(line, "join-without-aliases");
 }

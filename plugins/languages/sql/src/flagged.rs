@@ -4,16 +4,16 @@ use codeint_model::language::FlaggedLine;
 use codeint_model::scan::{finalize_flagged, flag_range};
 use sqlparser::ast::{
     BinaryOperator, DuplicateTreatment, Expr, FromTable, Function, FunctionArguments, GroupByExpr,
-    Ident, InTarget, JoinConstraint, JoinOperator, MacroDefinition, MergeAction, MergeInsertKind,
-    MergeUpdateKind, Query, Select, SelectItem, SetExpr, Statement, TableFactor, TableWithJoins,
-    UnaryOperator, UpdateTableFromKind, Value,
+    Ident, InTarget, JoinConstraint, JoinOperator, MacroDefinition, Query, Select, SelectItem,
+    SetExpr, Statement, TableFactor, TableWithJoins, UnaryOperator, UpdateTableFromKind, Value,
 };
 use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::{Location, Token, TokenWithSpan};
 
 use crate::ast_loc::{
-    MssqlCompoundPart, collect_mssql_compound_parts, expr_start_line, expr_start_loc,
-    mssql_alter_view_query, peel_nested, push_expr_children_rev,
+    MssqlCompoundPart, collect_merge_action_exprs, collect_mssql_compound_parts, expr_start_line,
+    expr_start_loc, mssql_alter_view_query, mssql_tvf_arg_exprs, peel_nested,
+    push_expr_children_rev,
 };
 use crate::{ParsedSqlStatement, SqlDialect};
 
@@ -247,30 +247,10 @@ impl StatementChecker<'_> {
         for clause in &merge.clauses {
             self.visit_opt_expr(clause.predicate.as_ref());
             if self.dialect == SqlDialect::Mssql {
-                self.visit_merge_action(&clause.action);
-            }
-        }
-    }
-
-    fn visit_merge_action(&mut self, action: &MergeAction) {
-        match action {
-            MergeAction::Update(update) => {
-                if let MergeUpdateKind::Set(assignments) = &update.kind {
-                    for assign in assignments {
-                        self.visit_expr(&assign.value);
-                    }
+                for expr in collect_merge_action_exprs(&clause.action) {
+                    self.visit_expr(expr);
                 }
             }
-            MergeAction::Insert(insert) => {
-                if let MergeInsertKind::Values(values) = &insert.kind {
-                    for row in &values.rows {
-                        for expr in row.iter() {
-                            self.visit_expr(expr);
-                        }
-                    }
-                }
-            }
-            MergeAction::Delete { .. } | MergeAction::DoNothing { .. } => {}
         }
     }
 
@@ -354,13 +334,24 @@ impl StatementChecker<'_> {
             TableFactor::NestedJoin {
                 table_with_joins, ..
             } => self.visit_table_with_joins(table_with_joins),
-            TableFactor::Pivot { table, .. } | TableFactor::Unpivot { table, .. }
-                if self.dialect == SqlDialect::Mssql =>
-            {
+            _ if self.dialect == SqlDialect::Mssql => self.visit_mssql_table_factor(factor),
+            _ => {}
+        }
+    }
+
+    fn visit_mssql_table_factor(&mut self, factor: &TableFactor) {
+        match factor {
+            TableFactor::Pivot { table, .. } | TableFactor::Unpivot { table, .. } => {
                 self.visit_table_factor(table);
             }
-            TableFactor::OpenJsonTable { json_expr, .. } if self.dialect == SqlDialect::Mssql => {
-                self.visit_expr(json_expr);
+            TableFactor::OpenJsonTable { json_expr, .. } => self.visit_expr(json_expr),
+            TableFactor::Table {
+                args: Some(table_args),
+                ..
+            } => {
+                for expr in mssql_tvf_arg_exprs(table_args) {
+                    self.visit_expr(expr);
+                }
             }
             _ => {}
         }
