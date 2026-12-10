@@ -1454,56 +1454,309 @@ fn csharp_nested_csproj_compile_exclusions_yield_to_enclosing_compiling_project(
     }
 }
 
+const SHARED_DIR_ORDERS: [(&str, &str, &str); 2] = [
+    ("App.csproj", "Tests.csproj", "prod-first"),
+    ("ZApp.csproj", "ATests.csproj", "test-first"),
+];
+
+const GREETER_TESTS_CS: &str = "using Xunit;\nusing Microsoft.AspNetCore.Mvc.Testing;\nusing Shared;\n\nnamespace Shared.Tests;\n\npublic class GreeterTests { [Fact] public void Works() {} }\n";
+
+fn assert_shared_dir_repo_both_orders(
+    extra_pkgs: &str,
+    extra_files: &[(&str, &str)],
+    expected_test_files: u64,
+) {
+    for (prod_name, test_name, label) in SHARED_DIR_ORDERS {
+        let report = check_shared_dir_repo(prod_name, test_name, "", extra_pkgs, extra_files);
+        assert_workspace_counts_and_boundary(
+            &report,
+            2,
+            expected_test_files,
+            "src/Shared/Greeter.cs",
+            label,
+        );
+        assert_zero_dependency_findings(&report);
+    }
+}
+
+fn assert_shared_dir_workspace_both_orders(
+    prod_sdk: &str,
+    prod_extra: &str,
+    test_items: &str,
+    files: &[(&str, &str)],
+    expected_target: &str,
+) {
+    for (prod_name, test_name, label) in SHARED_DIR_ORDERS {
+        let report = check_shared_dir_workspace(
+            prod_name, test_name, prod_sdk, prod_extra, test_items, files,
+        );
+        assert_workspace_counts_and_boundary(&report, 2, 1, expected_target, label);
+        assert_zero_dependency_findings(&report);
+    }
+}
+
+fn assert_shared_dir_helper_packages(
+    packages: &[(&str, &str)],
+    helpers: &[(&str, &str, &str, &str)],
+) {
+    let extra_pkgs: String = packages
+        .iter()
+        .map(|(name, version)| {
+            format!("    <PackageReference Include=\"{name}\" Version=\"{version}\" />\n")
+        })
+        .collect();
+    let owned_helpers: Vec<(String, String)> = helpers
+        .iter()
+        .map(|(file_name, using_ns, attr, method_name)| {
+            let class_name = file_name.trim_end_matches(".cs");
+            (
+                format!("src/Shared/{file_name}"),
+                format!(
+                    "using {using_ns};\nusing Shared;\n\nnamespace Shared.Tests;\n\npublic class {class_name} {{ [{attr}] public void {method_name}() {{}} }}\n"
+                ),
+            )
+        })
+        .collect();
+    let mut files: Vec<(&str, &str)> = vec![("src/Shared/GreeterTests.cs", GREETER_TESTS_CS)];
+    for (path, content) in &owned_helpers {
+        files.push((path.as_str(), content.as_str()));
+    }
+    assert_shared_dir_repo_both_orders(&extra_pkgs, &files, (helpers.len() + 1) as u64);
+}
+
 #[test]
 fn csharp_shared_dir_transitive_testhost_and_non_core_test_packages_avoid_boundary_leaks_and_unused_deps()
  {
-    let orders = [
-        ("App.csproj", "Tests.csproj", "prod-first"),
-        ("ZApp.csproj", "ATests.csproj", "test-first"),
-    ];
-    let host_helper = "using Microsoft.AspNetCore.TestHost;\nusing Shared;\n\nnamespace Shared.Tests;\n\npublic class Helper { [Fact] public void Boots() {} }\n";
-    let greeter_tests = "using Xunit;\nusing Microsoft.AspNetCore.Mvc.Testing;\nusing Shared;\n\nnamespace Shared.Tests;\n\npublic class GreeterTests { [Fact] public void Works() {} }\n";
-    for (prod_name, test_name, label) in orders {
-        let report = check_shared_dir_repo(
-            prod_name,
-            test_name,
-            "",
-            "",
-            &[
-                ("src/Shared/Helper.cs", host_helper),
-                ("src/Shared/GreeterTests.cs", greeter_tests),
-            ],
-        );
-        assert_workspace_counts_and_boundary(&report, 2, 2, "src/Shared/Greeter.cs", label);
-        assert_dependency_findings(&report, "unused_dependencies", &[]);
-        assert_dependency_findings(&report, "dev_in_production_dependencies", &[]);
-    }
-
-    let extra_pkgs = concat!(
-        "    <PackageReference Include=\"Microsoft.AspNetCore.SignalR.Client\" Version=\"8.0.0\" />\n",
-        "    <PackageReference Include=\"Microsoft.AspNetCore.Authentication.JwtBearer\" Version=\"8.0.0\" />\n",
-        "    <PackageReference Include=\"Microsoft.Extensions.Http.Resilience\" Version=\"8.0.0\" />\n",
-        "    <PackageReference Include=\"System.IO.Abstractions.TestingHelpers\" Version=\"21.0.0\" />\n",
+    assert_shared_dir_helper_packages(
+        &[],
+        &[(
+            "Helper.cs",
+            "Microsoft.AspNetCore.TestHost",
+            "Fact",
+            "Boots",
+        )],
     );
-    let signalr_helper = "using Microsoft.AspNetCore.SignalR.Client;\nusing Shared;\n\nnamespace Shared.Tests;\n\npublic class SignalrHelper { [Fact] public void Connects() {} }\n";
-    let jwt_helper = "using Microsoft.AspNetCore.Authentication.JwtBearer;\nusing Shared;\n\nnamespace Shared.Tests;\n\npublic class JwtHelper { [Fact] public void Signs() {} }\n";
-    let resilience_helper = "using Microsoft.Extensions.Http.Resilience;\nusing Shared;\n\nnamespace Shared.Tests;\n\npublic class ResilienceHelper { [Fact] public void Retries() {} }\n";
-    let fs_helper = "using System.IO.Abstractions.TestingHelpers;\nusing Shared;\n\nnamespace Shared.Tests;\n\npublic class FsHelper { [Fact] public void Mocks() {} }\n";
-    for (prod_name, test_name, label) in orders {
-        let report = check_shared_dir_repo(
-            prod_name,
-            test_name,
-            "",
-            extra_pkgs,
+    assert_shared_dir_helper_packages(
+        &[
+            ("Microsoft.AspNetCore.SignalR.Client", "8.0.0"),
+            ("Microsoft.AspNetCore.Authentication.JwtBearer", "8.0.0"),
+            ("Microsoft.Extensions.Http.Resilience", "8.0.0"),
+            ("System.IO.Abstractions.TestingHelpers", "21.0.0"),
+        ],
+        &[
+            (
+                "SignalrHelper.cs",
+                "Microsoft.AspNetCore.SignalR.Client",
+                "Fact",
+                "Connects",
+            ),
+            (
+                "JwtHelper.cs",
+                "Microsoft.AspNetCore.Authentication.JwtBearer",
+                "Fact",
+                "Signs",
+            ),
+            (
+                "ResilienceHelper.cs",
+                "Microsoft.Extensions.Http.Resilience",
+                "Fact",
+                "Retries",
+            ),
+            (
+                "FsHelper.cs",
+                "System.IO.Abstractions.TestingHelpers",
+                "Fact",
+                "Mocks",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn csharp_shared_dir_web_sdk_builtins_are_not_hijacked_by_test_resilience_or_http_packages() {
+    let greeter = concat!(
+        "using Microsoft.Extensions.Http;\n",
+        "using Microsoft.AspNetCore.Authentication.BearerToken;\n",
+        "using Microsoft.AspNetCore.StaticAssets;\n",
+        "using Microsoft.Net.Http.Headers;\n\n",
+        "namespace Shared;\n\n",
+        "public class Greeter { public int Greet() => 1; }\n",
+    );
+    let tests_cs = concat!(
+        "using Xunit;\n",
+        "using Microsoft.Extensions.Http;\n",
+        "using Microsoft.Extensions.Http.Resilience;\n",
+        "using Shared;\n\n",
+        "namespace Shared.Tests;\n\n",
+        "public class GreeterTests { [Fact] public void Works() {} }\n",
+    );
+    let test_items = concat!(
+        "    <PackageReference Include=\"Microsoft.Extensions.Http\" Version=\"8.0.0\" />\n",
+        "    <PackageReference Include=\"Microsoft.Extensions.Http.Resilience\" Version=\"8.0.0\" />\n",
+    );
+    assert_shared_dir_workspace_both_orders(
+        "Microsoft.NET.Sdk.Web",
+        "",
+        test_items,
+        &[
+            ("src/Shared/Greeter.cs", greeter),
+            ("src/Shared/GreeterTests.cs", tests_cs),
+        ],
+        "src/Shared/Greeter.cs",
+    );
+}
+
+#[test]
+fn csharp_shared_dir_test_helpers_with_qualified_fact_and_system_or_mvc_nuget_packages_have_zero_leaks()
+ {
+    assert_shared_dir_helper_packages(
+        &[
+            ("Microsoft.AspNetCore.Mvc.NewtonsoftJson", "8.0.0"),
+            ("System.Data.SqlClient", "4.8.6"),
+            ("System.Security.Cryptography.Pkcs", "8.0.0"),
+            ("System.IO.Packaging", "8.0.0"),
+        ],
+        &[
+            (
+                "JsonHelper.cs",
+                "Microsoft.AspNetCore.Mvc.NewtonsoftJson",
+                "Xunit.Fact",
+                "Checks",
+            ),
+            (
+                "SqlHelper.cs",
+                "System.Data.SqlClient",
+                "Xunit.Fact",
+                "Queries",
+            ),
+            (
+                "PkcsHelper.cs",
+                "System.Security.Cryptography.Pkcs",
+                "Xunit.Fact",
+                "Signs",
+            ),
+            ("PkgHelper.cs", "System.IO.Packaging", "Xunit.Fact", "Packs"),
+        ],
+    );
+}
+
+#[test]
+fn csharp_shared_dir_non_bcl_system_parent_usings_resolve_to_declared_direct_sub_packages() {
+    assert_shared_dir_helper_packages(
+        &[
+            ("System.IO.Abstractions.TestingHelpers", "21.0.0"),
+            ("System.Reactive.Linq", "6.0.0"),
+        ],
+        &[
+            (
+                "FsHelper.cs",
+                "System.IO.Abstractions",
+                "Xunit.Fact",
+                "Mocks",
+            ),
+            ("RxHelper.cs", "System.Reactive", "Xunit.Fact", "Streams"),
+        ],
+    );
+}
+
+#[test]
+fn csharp_shared_dir_prod_files_using_testing_or_testhost_namespaces_stay_in_production() {
+    let tests_cs = "using Xunit;\nusing Shared;\n\nnamespace Shared.Tests;\n\npublic class SuiteTests { [Fact] public void Works() {} }\n";
+    assert_shared_dir_workspace_both_orders(
+        "Microsoft.NET.Sdk",
+        "  <ItemGroup>\n    <PackageReference Include=\"Acme.Diagnostics\" Version=\"1.0.0\" />\n  </ItemGroup>\n",
+        "",
+        &[
+            (
+                "src/Shared/Experiment.cs",
+                "using Acme.Diagnostics.Testing;\n\nnamespace Shared;\n\npublic class Experiment { public int Probe() => 1; }\n",
+            ),
+            ("src/Shared/SuiteTests.cs", tests_cs),
+        ],
+        "src/Shared/Experiment.cs",
+    );
+
+    let harness_prod_extra = concat!(
+        "  <PropertyGroup>\n",
+        "    <IsTestProject>false</IsTestProject>\n",
+        "  </PropertyGroup>\n",
+        "  <ItemGroup>\n",
+        "    <PackageReference Include=\"Microsoft.AspNetCore.Mvc.Testing\" Version=\"8.0.0\" />\n",
+        "  </ItemGroup>\n",
+    );
+    assert_shared_dir_workspace_both_orders(
+        "Microsoft.NET.Sdk.Web",
+        harness_prod_extra,
+        "",
+        &[
+            (
+                "src/Shared/Harness.cs",
+                "using Microsoft.AspNetCore.TestHost;\n\nnamespace Shared;\n\npublic class Harness { public int Boot() => 1; }\n",
+            ),
+            ("src/Shared/SuiteTests.cs", tests_cs),
+        ],
+        "src/Shared/Harness.cs",
+    );
+}
+
+#[test]
+fn csharp_nested_excluded_files_under_enclosing_shared_dir_resolve_ownership_and_deps_cleanly() {
+    let prod_csproj = "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <PropertyGroup>\n    <OutputType>Library</OutputType>\n    <RootNamespace>Shared</RootNamespace>\n  </PropertyGroup>\n</Project>\n";
+    let sub_csproj = concat!(
+        "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+        "  <PropertyGroup>\n",
+        "    <OutputType>Library</OutputType>\n",
+        "    <RootNamespace>Sub</RootNamespace>\n",
+        "  </PropertyGroup>\n",
+        "  <ItemGroup>\n",
+        "    <Compile Remove=\"SubHelper.cs;SubProd.cs\" />\n",
+        "  </ItemGroup>\n",
+        "</Project>\n",
+    );
+    let sub_owned = "namespace Sub;\n\npublic class SubOwned { public int Owned() => 1; }\n";
+    let sub_prod = "namespace Shared.Sub;\n\npublic class SubProd { public int Run() => 1; }\n";
+    let sub_helper = concat!(
+        "using Xunit;\n",
+        "using Microsoft.AspNetCore.Authentication.JwtBearer;\n",
+        "using Shared.Sub;\n\n",
+        "namespace Shared.Tests;\n\n",
+        "public class SubHelper { [Fact] public void Checks() {} }\n",
+    );
+    for (prod_name, test_name, label) in SHARED_DIR_ORDERS {
+        let prod_path = format!("src/Shared/{prod_name}");
+        let test_path = format!("src/Shared/{test_name}");
+        let test_csproj = format!(
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup>\n",
+                "    <IsTestProject>true</IsTestProject>\n",
+                "    <RootNamespace>Shared.Tests</RootNamespace>\n",
+                "  </PropertyGroup>\n",
+                "  <ItemGroup>\n",
+                "    <ProjectReference Include=\"{prod_name}\" />\n",
+                "    <PackageReference Include=\"xunit\" Version=\"2.9.0\" />\n",
+                "    <PackageReference Include=\"Microsoft.AspNetCore.Authentication.JwtBearer\" Version=\"8.0.0\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+            prod_name = prod_name
+        );
+        let proj_ref = format!("..\\Shared\\{prod_name}");
+        let report = check_consumer_boundary_repo(
+            "shared",
+            "src/Shared/**",
+            &proj_ref,
+            "Shared.Sub",
             &[
-                ("src/Shared/GreeterTests.cs", greeter_tests),
-                ("src/Shared/SignalrHelper.cs", signalr_helper),
-                ("src/Shared/JwtHelper.cs", jwt_helper),
-                ("src/Shared/ResilienceHelper.cs", resilience_helper),
-                ("src/Shared/FsHelper.cs", fs_helper),
+                (&prod_path, prod_csproj),
+                (&test_path, &test_csproj),
+                ("src/Shared/Sub/Sub.csproj", sub_csproj),
+                ("src/Shared/Sub/SubOwned.cs", sub_owned),
+                ("src/Shared/Sub/SubProd.cs", sub_prod),
+                ("src/Shared/Sub/SubHelper.cs", sub_helper),
             ],
         );
-        assert_workspace_counts_and_boundary(&report, 2, 5, "src/Shared/Greeter.cs", label);
+        assert_workspace_counts_and_boundary(&report, 3, 1, "src/Shared/Sub/SubProd.cs", label);
         assert_zero_dependency_findings(&report);
     }
 }

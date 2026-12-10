@@ -209,6 +209,7 @@ pub struct CodeModel {
     pub runtime_imports: Vec<RuntimeImport>,
     pub declared_dependencies: Vec<DeclaredDep>,
     pub dependency_manifests: Vec<DependencyManifest>,
+    pub file_dependency_owners: BTreeMap<RepoPath, String>,
     pub manifest_used_dependencies: Vec<ManifestUsedDep>,
     pub root_dependency_inheritance: Vec<String>,
     pub languages: Vec<LanguageFacts>,
@@ -321,6 +322,9 @@ impl CodeModel {
             merged
                 .dependency_manifests
                 .extend(model.dependency_manifests);
+            merged
+                .file_dependency_owners
+                .extend(model.file_dependency_owners);
             merged
                 .manifest_used_dependencies
                 .extend(model.manifest_used_dependencies);

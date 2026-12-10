@@ -397,6 +397,43 @@ fn code_model_merge_sorts_and_deduplicates_manifest_used_dependencies() {
 }
 
 #[test]
+fn code_model_merge_combines_file_dependency_owners() {
+    let first_path = RepoPath::new("src/Shared/Sub/SubHelper.cs").expect("valid path");
+    let second_path = RepoPath::new("src/Shared/Sub/SubProd.cs").expect("valid path");
+    let first = CodeModel {
+        file_dependency_owners: std::collections::BTreeMap::from([(
+            first_path.clone(),
+            "src/Shared".to_owned(),
+        )]),
+        ..CodeModel::default()
+    };
+    let second = CodeModel {
+        file_dependency_owners: std::collections::BTreeMap::from([(
+            second_path.clone(),
+            "src/Shared".to_owned(),
+        )]),
+        ..CodeModel::default()
+    };
+
+    let merged = CodeModel::merge([first, second]);
+
+    assert_eq!(
+        merged
+            .file_dependency_owners
+            .get(&first_path)
+            .map(String::as_str),
+        Some("src/Shared")
+    );
+    assert_eq!(
+        merged
+            .file_dependency_owners
+            .get(&second_path)
+            .map(String::as_str),
+        Some("src/Shared")
+    );
+}
+
+#[test]
 fn function_coverage_distinguishes_absent_from_zero_executed_lines() {
     let absent = super::language::Function {
         line: 1,

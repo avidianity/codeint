@@ -10,16 +10,136 @@ mod resolution;
 mod rules;
 mod source_set;
 
+use std::collections::BTreeSet;
+
 use codeint_model::scan::CoreReferenceRanges;
-use codeint_model::{FileModel, Token, TokenKind, token_text_hash};
+use codeint_model::{
+    FileModel, FileScopeArtifact, FrameworkProfileResult, FrameworkProfileSelection,
+    LanguagePlugin, LanguagePluginError, LowerError, Manifest, ManifestAnalysis,
+    PackageFrameworkProfiles, ReferenceRanges, RepoPath, ScopeAnalysis, Token, TokenKind, language,
+    token_text_hash,
+};
 
 use crate::lexer::CSharpKind;
 
 pub use manifests::CSharpProjectOwnership;
+pub use resolution::resolve_imports_with_test_files;
 pub use rules::flagged_line_rules;
 
 pub fn project_ownership(manifests: &[codeint_model::Manifest]) -> CSharpProjectOwnership {
     CSharpProjectOwnership::from_manifests(manifests)
+}
+
+pub struct CSharpWithTestFiles {
+    test_files: BTreeSet<String>,
+}
+
+pub fn with_test_files(test_files: BTreeSet<String>) -> CSharpWithTestFiles {
+    CSharpWithTestFiles { test_files }
+}
+
+impl LanguagePlugin for CSharpWithTestFiles {
+    fn extensions(&self) -> Vec<String> {
+        CSharp.extensions()
+    }
+
+    fn known_dialects(&self) -> Vec<String> {
+        CSharp.known_dialects()
+    }
+
+    fn lower(
+        &self,
+        path: &RepoPath,
+        text: &str,
+        dialect: Option<&str>,
+    ) -> Result<FileModel, LowerError> {
+        CSharp.lower(path, text, dialect)
+    }
+
+    fn flagged_line_rules(&self) -> Vec<String> {
+        CSharp.flagged_line_rules()
+    }
+
+    fn manifest_paths(
+        &self,
+        repository_paths: &[RepoPath],
+    ) -> Result<Vec<String>, LanguagePluginError> {
+        CSharp.manifest_paths(repository_paths)
+    }
+
+    fn analyze_manifests(
+        &self,
+        manifests: Vec<Manifest>,
+    ) -> Result<ManifestAnalysis, LanguagePluginError> {
+        CSharp.analyze_manifests(manifests)
+    }
+
+    fn resolve_imports(
+        &self,
+        repository_paths: &[RepoPath],
+        manifests: Vec<Manifest>,
+        requests: Vec<language::ImportRequest>,
+        package_profiles: &[PackageFrameworkProfiles],
+    ) -> Result<Vec<language::Resolution>, LanguagePluginError> {
+        Ok(resolution::resolve_imports_with_test_files(
+            repository_paths,
+            &manifests,
+            &requests,
+            package_profiles,
+            Some(&self.test_files),
+        ))
+    }
+
+    fn entry_points(
+        &self,
+        repository_paths: &[RepoPath],
+        manifests: Vec<Manifest>,
+    ) -> Result<Vec<RepoPath>, LanguagePluginError> {
+        CSharp.entry_points(repository_paths, manifests)
+    }
+
+    fn reference_ranges(&self) -> Result<ReferenceRanges, LanguagePluginError> {
+        CSharp.reference_ranges()
+    }
+
+    fn known_framework_profiles(&self) -> Vec<String> {
+        CSharp.known_framework_profiles()
+    }
+
+    fn resolve_framework_profiles(
+        &self,
+        package_root: &str,
+        files: &[RepoPath],
+        manifests: Vec<Manifest>,
+        selection: FrameworkProfileSelection,
+    ) -> Result<FrameworkProfileResult, LanguagePluginError> {
+        CSharp.resolve_framework_profiles(package_root, files, manifests, selection)
+    }
+
+    fn has_hazard_rules(&self) -> bool {
+        CSharp.has_hazard_rules()
+    }
+
+    fn hazard_rules(&self) -> Vec<String> {
+        CSharp.hazard_rules()
+    }
+
+    fn has_imports(&self) -> bool {
+        CSharp.has_imports()
+    }
+
+    fn has_scope_analysis(&self) -> bool {
+        CSharp.has_scope_analysis()
+    }
+
+    fn analyze_scope(
+        &self,
+        package_root: &str,
+        dialect: Option<&str>,
+        artifacts: Vec<FileScopeArtifact>,
+    ) -> Result<ScopeAnalysis, LanguagePluginError> {
+        CSharp.analyze_scope(package_root, dialect, artifacts)
+    }
 }
 
 pub struct CSharp;

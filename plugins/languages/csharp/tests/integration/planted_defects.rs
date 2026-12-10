@@ -1305,3 +1305,93 @@ fn test_attributes_on_explicit_interface_impls_named_after_pattern_keywords_clas
         &[],
     );
 }
+
+#[test]
+fn test_attributes_on_declarations_with_pattern_keyword_type_names_classify_as_test() {
+    assert_production_and_test(
+        &[
+            (
+                "src/App/SwitchWhenCallControl.cs",
+                "namespace App;\npublic class M { const int Test = 1; bool Run() => true; int Pick(int[] arr) => arr switch { [Test] when Run() => 1, _ => 0 }; }\n",
+            ),
+            (
+                "src/App/CaseWhenCallControl.cs",
+                "namespace App;\npublic class M { const int Test = 1; bool Run() => true; int Pick(int[] arr) { switch (arr) { case [Test] when Run(): return 1; default: return 0; } } }\n",
+            ),
+            (
+                "src/App/IsAndNotNullControl.cs",
+                "namespace App;\npublic class M { const int Test = 1; bool Check(int[] arr) => arr is [Test] and not null; }\n",
+            ),
+            (
+                "src/App/SwitchDiscardControl.cs",
+                "namespace App;\npublic class M { const int Test = 1; int Pick(int[] arr) => arr switch { [Test] _ => 1, _ => 0 }; }\n",
+            ),
+            (
+                "src/App/IsDiscardControl.cs",
+                "namespace App;\npublic class M { const int Test = 1; bool Check(int[] arr) => arr is [Test] _; }\n",
+            ),
+            (
+                "src/App/TupleSwitchAndNotNullControl.cs",
+                "namespace App;\npublic class M { const int Test = 1; int Pick((int[], int) pair) => pair switch { ([Test] and not null, 0) => 1, _ => 0 }; }\n",
+            ),
+            (
+                "src/App/TupleSwitchAndListControl.cs",
+                "namespace App;\npublic class M { const int Test = 1; int Pick((int[], int) pair) => pair switch { ([Test] and [1, 2], 0) => 1, _ => 0 }; }\n",
+            ),
+            (
+                "src/App/PositionalRecordOrConstControl.cs",
+                "namespace App;\npublic record Box(int[] Items, int Tag);\npublic class M { const int Test = 1; bool Check(object o) => o is Box([Test] or null, 0); }\n",
+            ),
+        ],
+        &[
+            (
+                "src/App/DotWhenReturn.cs",
+                "namespace App;\nclass Suite { [Test] when.Payload Run() => new(); }\n",
+            ),
+            (
+                "src/App/DotAndReturn.cs",
+                "namespace App;\nclass Suite { [Test] and.Payload Run() => new(); }\n",
+            ),
+            (
+                "src/App/DotOrReturn.cs",
+                "namespace App;\nclass Suite { [Test] or.Payload Run() => new(); }\n",
+            ),
+            (
+                "src/App/DotNotReturn.cs",
+                "namespace App;\nclass Suite { [Test] not.Payload Run() => new(); }\n",
+            ),
+            (
+                "src/App/DotVarReturn.cs",
+                "namespace App;\nclass Suite { [Test] var.Payload Run() => new(); }\n",
+            ),
+            (
+                "src/App/DotDiscardReturn.cs",
+                "namespace App;\nclass Suite { [Test] _.Payload Run() => new(); }\n",
+            ),
+            (
+                "src/App/GenericWhenReturn.cs",
+                "namespace App;\nclass Suite { [Test] when<int> Run() => new(); }\n",
+            ),
+            (
+                "src/App/GenericNotReturn.cs",
+                "namespace App;\nclass Suite { [Test] not<int> Run() => new(); }\n",
+            ),
+            (
+                "src/App/NullableWhenReturn.cs",
+                "namespace App;\nclass Suite { [Test] when? Run() => null; }\n",
+            ),
+            (
+                "src/App/NullableAndReturn.cs",
+                "namespace App;\nclass Suite { [Test] and? Run() => null; }\n",
+            ),
+            (
+                "src/App/BareWhenReturn.cs",
+                "namespace App;\nclass Suite { [Test] when Run() => new(); }\n",
+            ),
+            (
+                "src/App/ParamDotWhen.cs",
+                "namespace App;\nclass Suite { public void Run([Test] when.Payload x) {} }\n",
+            ),
+        ],
+    );
+}

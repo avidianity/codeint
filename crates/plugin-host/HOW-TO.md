@@ -25,7 +25,8 @@ let ts_plugin = built_in_language_plugin("typescript-javascript");
 - `built_in_language_flagged_line_rules` returns each built-in Language plugin's name mapped to the Flagged line rule names its crate declares; every built-in Language plugin has an entry.
 - `built_in_language_hazard_rules` returns the map of built-in Language plugins that expose Hazard line rules to their declared rule names.
 - `built_in_language_framework_profiles` returns the map of built-in Language plugins that expose Framework profiles to their declared profile names.
-- `csharp_project_ownership` and `CSharpProjectOwnership::is_test_project_file` delegate to `codeint_lang_csharp` so `crates/cli` resolves longest matching `.csproj` test-project ownership (including `<Compile>` membership in shared folders) without depending on `codeint-lang-csharp` directly.
+- `csharp_project_ownership`, `CSharpProjectOwnership::is_test_project_file`, and `CSharpProjectOwnership::owning_package_root` delegate to `codeint_lang_csharp` so `crates/cli` resolves longest matching `.csproj` ownership (including `<Compile>` membership in shared and nested folders) without depending on `codeint-lang-csharp` directly.
+- `csharp_plugin_with_test_files` wraps `CSharp` in `CSharpWithTestFiles` so `crates/cli` passes the settled `SourceSet::Test` path set into C# import resolution through `resolve_runtime_imports` without altering the WIT contract or other Language plugins.
 
 ## Dialects and cross-file scope analysis
 

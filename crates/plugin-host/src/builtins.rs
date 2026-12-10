@@ -1,7 +1,7 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use codeint_lang_csharp::CSharp;
-pub use codeint_lang_csharp::CSharpProjectOwnership;
+pub use codeint_lang_csharp::{CSharpProjectOwnership, CSharpWithTestFiles};
 use codeint_lang_dart::Dart;
 use codeint_lang_go::Go;
 use codeint_lang_php::Php;
@@ -70,6 +70,10 @@ const BUILT_IN_LANGUAGE_PLUGINS: [NamedLanguagePlugin<'static>; 9] = [
 
 pub fn csharp_project_ownership(manifests: &[codeint_model::Manifest]) -> CSharpProjectOwnership {
     codeint_lang_csharp::project_ownership(manifests)
+}
+
+pub fn csharp_plugin_with_test_files(test_files: BTreeSet<String>) -> CSharpWithTestFiles {
+    codeint_lang_csharp::with_test_files(test_files)
 }
 
 pub fn built_in_language_plugins() -> &'static [NamedLanguagePlugin<'static>] {

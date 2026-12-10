@@ -1,4 +1,6 @@
-use codeint_lang_csharp::{CSharp, project_ownership};
+use std::collections::BTreeSet;
+
+use codeint_lang_csharp::{CSharp, project_ownership, resolve_imports_with_test_files};
 use codeint_model::language::{
     DeclaredDep, DepKind, DependencyManifestOwner, ImportRequest, Resolution,
 };
@@ -644,6 +646,20 @@ fn resolve_pairs(
     CSharp
         .resolve_imports(paths, manifests, requests, &[])
         .expect("resolve csharp imports")
+}
+
+fn resolve_pairs_with_test_files(
+    paths: &[RepoPath],
+    manifests: &[Manifest],
+    pairs: &[(&str, &str)],
+    test_files: &[&str],
+) -> Vec<Resolution> {
+    let requests: Vec<ImportRequest> = pairs
+        .iter()
+        .map(|&(importer, specifier)| ImportRequest::new(importer, specifier))
+        .collect();
+    let known: BTreeSet<String> = test_files.iter().map(|path| (*path).to_owned()).collect();
+    resolve_imports_with_test_files(paths, manifests, &requests, &[], Some(&known))
 }
 
 #[test]
@@ -1336,20 +1352,23 @@ fn shared_dir_prod_sdk_and_framework_ref_builtins_are_not_hijacked_by_test_packa
             manifest("src/Shared/Tests.csproj", test_xml),
             manifest("src/Consumer/Consumer.csproj", consumer_xml),
         ];
-        let resolved = resolve_pairs(
+        let resolved = resolve_pairs_with_test_files(
             &paths,
-            manifests,
+            &manifests,
             &[
                 ("src/Consumer/Program.cs", "Shared"),
                 ("src/Shared/ProdService.cs", "Microsoft.Extensions.Logging"),
                 ("src/Shared/ProdService.cs", "Microsoft.AspNetCore.Http"),
+                ("src/Shared/ProdService.cs", "Microsoft.Net.Http.Headers"),
                 ("src/Shared/Helper.cs", "Microsoft.AspNetCore.Mvc.Testing"),
             ],
+            &["src/Shared/Helper.cs"],
         );
         assert_eq!(
             resolved,
             vec![
                 Resolution::Resolved(vec!["src/Shared/ProdService.cs".to_owned()]),
+                Resolution::Builtin,
                 Resolution::Builtin,
                 Resolution::Builtin,
                 Resolution::External("Microsoft.AspNetCore.Mvc.Testing".to_owned()),
@@ -1366,14 +1385,15 @@ fn shared_dir_prod_sdk_and_framework_ref_builtins_are_not_hijacked_by_test_packa
         manifest("src/Shared/Tests.csproj", test_xml),
         manifest("src/Consumer/Consumer.csproj", consumer_xml),
     ];
-    let worker_resolved = resolve_pairs(
+    let worker_resolved = resolve_pairs_with_test_files(
         &paths,
-        worker_manifests,
+        &worker_manifests,
         &[
             ("src/Consumer/Program.cs", "Shared"),
             ("src/Shared/ProdService.cs", "Microsoft.Extensions.Logging"),
             ("src/Shared/Helper.cs", "Microsoft.AspNetCore.Mvc.Testing"),
         ],
+        &["src/Shared/Helper.cs"],
     );
     assert_eq!(
         worker_resolved,
@@ -1632,9 +1652,9 @@ fn shared_dir_transitive_testhost_and_non_core_nuget_packages_classify_as_test_e
             manifest(&test_path, &test_xml),
             manifest("src/Consumer/Consumer.csproj", &consumer_xml),
         ];
-        let resolved = resolve_pairs(
+        let resolved = resolve_pairs_with_test_files(
             &paths,
-            manifests,
+            &manifests,
             &[
                 ("src/Consumer/Program.cs", "Shared"),
                 ("src/Shared/Greeter.cs", "Microsoft.AspNetCore.Http"),
@@ -1655,6 +1675,14 @@ fn shared_dir_transitive_testhost_and_non_core_nuget_packages_classify_as_test_e
                     "src/Shared/FsHelper.cs",
                     "System.IO.Abstractions.TestingHelpers",
                 ),
+                ("src/Shared/FsHelper.cs", "System.IO.Abstractions"),
+            ],
+            &[
+                "src/Shared/HostHelper.cs",
+                "src/Shared/SignalrHelper.cs",
+                "src/Shared/JwtHelper.cs",
+                "src/Shared/ResilienceHelper.cs",
+                "src/Shared/FsHelper.cs",
             ],
         );
         assert_eq!(
@@ -1662,13 +1690,86 @@ fn shared_dir_transitive_testhost_and_non_core_nuget_packages_classify_as_test_e
             vec![
                 Resolution::Resolved(vec!["src/Shared/Greeter.cs".to_owned()]),
                 Resolution::Builtin,
-                Resolution::External("Microsoft.AspNetCore".to_owned()),
+                Resolution::External("Microsoft.AspNetCore.Mvc.Testing".to_owned()),
                 Resolution::External("Microsoft.AspNetCore.SignalR.Client".to_owned()),
                 Resolution::External("Microsoft.AspNetCore.Authentication.JwtBearer".to_owned()),
                 Resolution::External("Microsoft.Extensions.Http.Resilience".to_owned()),
+                Resolution::External("System.IO.Abstractions.TestingHelpers".to_owned()),
                 Resolution::External("System.IO.Abstractions.TestingHelpers".to_owned()),
             ],
             "resolution mismatch for {label}"
         );
     }
+}
+
+#[test]
+fn non_bcl_system_sub_packages_and_nested_excluded_fallback_resolve_cleanly() {
+    let paths = repo_paths(&[
+        "src/Shared/App.csproj",
+        "src/Shared/Tests.csproj",
+        "src/Shared/Sub/Sub.csproj",
+        "src/Shared/Sub/SubOwned.cs",
+        "src/Shared/Sub/SubProd.cs",
+        "src/Shared/Sub/SubHelper.cs",
+        "src/Consumer/Consumer.csproj",
+        "src/Consumer/Program.cs",
+    ]);
+    let manifests = vec![
+        manifest(
+            "src/Shared/App.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk.Web\"><PropertyGroup><OutputType>Library</OutputType><RootNamespace>Shared</RootNamespace></PropertyGroup></Project>",
+        ),
+        manifest(
+            "src/Shared/Tests.csproj",
+            concat!(
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+                "  <PropertyGroup><IsTestProject>true</IsTestProject><RootNamespace>Shared.Tests</RootNamespace></PropertyGroup>\n",
+                "  <ItemGroup>\n",
+                "    <ProjectReference Include=\"App.csproj\" />\n",
+                "    <PackageReference Include=\"xunit\" Version=\"2.9.0\" />\n",
+                "    <PackageReference Include=\"System.Reactive.Linq\" Version=\"6.0.0\" />\n",
+                "  </ItemGroup>\n",
+                "</Project>\n",
+            ),
+        ),
+        manifest(
+            "src/Shared/Sub/Sub.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Library</OutputType><RootNamespace>Sub</RootNamespace></PropertyGroup><ItemGroup><Compile Remove=\"SubHelper.cs;SubProd.cs\" /></ItemGroup></Project>",
+        ),
+        manifest(
+            "src/Consumer/Consumer.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup><ItemGroup><ProjectReference Include=\"../Shared/App.csproj\" /></ItemGroup></Project>",
+        ),
+    ];
+    let ownership = project_ownership(&manifests);
+    assert_eq!(
+        ownership.owning_package_root("src/Shared/Sub/SubHelper.cs", true),
+        Some("src/Shared")
+    );
+    assert_eq!(
+        ownership.owning_package_root("src/Shared/Sub/SubProd.cs", false),
+        Some("src/Shared")
+    );
+    assert_eq!(
+        ownership.owning_package_root("src/Shared/Sub/SubOwned.cs", false),
+        Some("src/Shared/Sub")
+    );
+
+    let fallback_resolved = resolve_pairs(
+        &paths,
+        manifests,
+        &[
+            ("src/Consumer/Program.cs", "Shared.Sub"),
+            ("src/Shared/Sub/SubHelper.cs", "Xunit"),
+            ("src/Shared/Sub/SubHelper.cs", "System.Reactive"),
+        ],
+    );
+    assert_eq!(
+        fallback_resolved,
+        vec![
+            Resolution::Resolved(vec!["src/Shared/Sub/SubProd.cs".to_owned()]),
+            Resolution::External("xunit".to_owned()),
+            Resolution::External("System.Reactive.Linq".to_owned()),
+        ]
+    );
 }

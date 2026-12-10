@@ -194,25 +194,92 @@ fn classify_before_attr_run(
                 BeforeAttr::Decl
             }
         }
-        "(" => classify_paren_attr(tokens, run_start - 1),
+        "(" => classify_paren_attr(tokens, run_start - 1, ctx),
         "," => match ctx.enclosing_delim[run_start] {
-            Some(open) if tokens[open].text == "(" => classify_paren_attr(tokens, open),
+            Some(open) if tokens[open].text == "(" => classify_paren_attr(tokens, open, ctx),
             _ => BeforeAttr::Invalid,
         },
         _ => BeforeAttr::Invalid,
     }
 }
 
-fn classify_paren_attr(tokens: &[CSharpToken], open_paren: usize) -> BeforeAttr {
-    if open_paren > 0 {
-        let before_paren = &tokens[open_paren - 1];
-        if before_paren.is_any_kw(&["is", "case"])
-            || before_paren.is_any_contextual_kw(&["and", "or", "not"])
-        {
+fn classify_paren_attr(
+    tokens: &[CSharpToken],
+    mut open_paren: usize,
+    ctx: &BracketContext,
+) -> BeforeAttr {
+    while open_paren > 0 {
+        let before = &tokens[open_paren - 1];
+        if is_pattern_open_paren(tokens, open_paren, before, ctx) {
             return BeforeAttr::Invalid;
         }
+        let Some(enclosing) = enclosing_non_lambda_paren(tokens, open_paren, before, ctx) else {
+            return BeforeAttr::Param;
+        };
+        open_paren = enclosing;
     }
     BeforeAttr::Param
+}
+
+fn is_pattern_open_paren(
+    tokens: &[CSharpToken],
+    open_paren: usize,
+    before: &CSharpToken,
+    ctx: &BracketContext,
+) -> bool {
+    before.is_any_kw(&["is", "case"])
+        || before.is_any_contextual_kw(&["and", "or", "not"])
+        || is_switch_arm_open_paren(tokens, open_paren, before, ctx)
+        || is_positional_type_pattern_paren(tokens, open_paren, before, ctx)
+        || (before.text == ":" && !is_lambda_paren(tokens, open_paren, ctx))
+}
+
+fn enclosing_non_lambda_paren(
+    tokens: &[CSharpToken],
+    open_paren: usize,
+    before: &CSharpToken,
+    ctx: &BracketContext,
+) -> Option<usize> {
+    if !matches!(before.text.as_str(), "(" | ",") || is_lambda_paren(tokens, open_paren, ctx) {
+        return None;
+    }
+    let enclosing = ctx.enclosing_delim[open_paren]?;
+    (tokens[enclosing].text == "(").then_some(enclosing)
+}
+
+fn is_switch_arm_open_paren(
+    tokens: &[CSharpToken],
+    open_paren: usize,
+    before: &CSharpToken,
+    ctx: &BracketContext,
+) -> bool {
+    match before.text.as_str() {
+        "{" => open_paren >= 2 && tokens[open_paren - 2].is_kw("switch"),
+        "," => ctx.enclosing_delim[open_paren].is_some_and(|open| {
+            tokens[open].text == "{" && open > 0 && tokens[open - 1].is_kw("switch")
+        }),
+        _ => false,
+    }
+}
+
+fn is_positional_type_pattern_paren(
+    tokens: &[CSharpToken],
+    open_paren: usize,
+    before: &CSharpToken,
+    ctx: &BracketContext,
+) -> bool {
+    if before.kind != CSharpKind::Ident || open_paren < 2 {
+        return false;
+    }
+    let before_ident = &tokens[open_paren - 2];
+    before_ident.is_any_kw(&["is", "case"])
+        || is_switch_arm_open_paren(tokens, open_paren - 1, before_ident, ctx)
+}
+
+fn is_lambda_paren(tokens: &[CSharpToken], open_paren: usize, ctx: &BracketContext) -> bool {
+    ctx.matching_delim[open_paren]
+        .and_then(|close| tokens.get(close + 1))
+        .is_some_and(|after| after.text == "=>")
 }
 
 fn skip_following_attr_lists(
@@ -321,7 +388,7 @@ fn is_attr_target_ident(
         return false;
     };
     if tok.is_any_contextual_kw(&["when", "and", "or", "not", "var", "_"]) {
-        return next.text == "::";
+        return is_pattern_kw_type_target(tokens, idx, in_parens);
     }
     if matches!(next.text.as_str(), "=>" | "," | ")" | "]" | "}") {
         return false;
@@ -345,6 +412,33 @@ fn is_attr_target_ident(
             next.text.as_str(),
             "." | "::" | "<" | "?" | "[" | "?[" | "*" | "("
         )
+}
+
+fn is_pattern_kw_type_target(tokens: &[CSharpToken], idx: usize, in_parens: bool) -> bool {
+    let next = &tokens[idx + 1];
+    if matches!(next.text.as_str(), "::" | "." | "<" | "?" | "*") {
+        return true;
+    }
+    if next.text == "[" {
+        return !in_parens
+            && tokens
+                .get(idx + 2)
+                .is_some_and(|tok| matches!(tok.text.as_str(), "]" | ","));
+    }
+    if next.kind != CSharpKind::Ident {
+        return false;
+    }
+    let after = tokens.get(idx + 2);
+    if in_parens {
+        after.is_some_and(|tok| matches!(tok.text.as_str(), ")" | "," | "="))
+    } else {
+        after.is_some_and(|tok| {
+            matches!(
+                tok.text.as_str(),
+                "(" | "<" | "{" | ";" | "=" | "=>" | "," | "." | "::"
+            )
+        })
+    }
 }
 
 fn is_list_pattern_after_designation(

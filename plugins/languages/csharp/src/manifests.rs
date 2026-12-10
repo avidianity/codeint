@@ -133,6 +133,11 @@ impl CSharpProjectOwnership {
         owning_project_index(path, &self.projects, false)
             .is_some_and(|idx| self.projects[idx].is_test_project)
     }
+
+    pub fn owning_package_root(&self, path: &str, prefer_test: bool) -> Option<&str> {
+        owning_project_index(path, &self.projects, prefer_test)
+            .map(|idx| self.projects[idx].package_root.as_str())
+    }
 }
 
 #[derive(Default)]

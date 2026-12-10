@@ -61,16 +61,19 @@ let rules: Vec<&str> = flagged_line_rules().collect();
   Each `.csproj` folder below the repository root becomes one Workspace package.
   Project ownership respects `<EnableDefaultItems>`, `<EnableDefaultCompileItems>`, and `<Compile Include/Remove/Exclude>` patterns when multiple `.csproj` files share a folder.
   NuGet `<PackageReference>` entries classify as optional (`PrivateAssets="all"`, non-compile assets, or conditional references), dev (every non-optional package in a test project, plus unconditional test framework packages in non-test projects), or runtime (all other references in non-test projects).
-  `project_ownership` parses `.csproj` manifests into an opaque `CSharpProjectOwnership`, and `CSharpProjectOwnership::is_test_project_file` resolves longest matching `.csproj` ownership (including `<Compile>` membership in shared folders) so the CLI promotes Production `.cs` files owned by test projects to `SourceSet::Test` before applying `source_sets` overrides.
+  `project_ownership` parses `.csproj` manifests into an opaque `CSharpProjectOwnership`.
+  `CSharpProjectOwnership::is_test_project_file` resolves longest matching `.csproj` ownership (including `<Compile>` membership in shared folders) so the CLI promotes Production `.cs` files owned by test projects to `SourceSet::Test` before applying `source_sets` overrides.
+  `CSharpProjectOwnership::owning_package_root` returns the compiling `.csproj` package root for a `.cs` file given its settled `Test` preference so Dependency hygiene credits excluded nested files to their enclosing compiling project.
   Malformed manifests are recorded in `invalid_manifests`.
 - `src/resolution.rs` resolves `using` directives in strict priority order:
-  1. Local `<RootNamespace>` plus folder path across the owning project and transitive `<ProjectReference>` links.
+  1. Local `<RootNamespace>` plus folder path across the owning project and transitive `<ProjectReference>` links, filtering targets to files owned by the matched project.
      A matching folder returns all eligible `.cs` files; an unmatched local-root prefix returns `Unresolved`.
-  2. Declared NuGet `<PackageReference>` packages by longest prefix.
-  3. Built-in .NET, Web SDK (`Microsoft.AspNetCore.App`), and Worker SDK namespaces.
+  2. Declared NuGet `<PackageReference>` packages by longest prefix, plus companion `Microsoft.AspNetCore.TestHost` to declared `Microsoft.AspNetCore.Mvc.Testing`, and direct one-segment child `<PackageReference>` packages for non-core `System.*` namespaces.
+  3. Built-in .NET, Web SDK (`Microsoft.AspNetCore.App`, including `Microsoft.Net.Http.Headers`), and Worker SDK namespaces.
   4. Direct one-segment child `<PackageReference>` packages, preferring non-optional packages over optional ones.
      Bare vendor roots such as `Microsoft` and deeper transitive sub-packages never match this fallback.
   5. Remaining unmatched namespaces as external packages.
+- `resolve_imports_with_test_files` and `with_test_files` (`CSharpWithTestFiles`) accept the CLI's settled `SourceSet::Test` path set so shared production and test `.csproj` folders resolve ownership directly from settled Source sets without namespace heuristics.
 - `src/entry_points.rs` discovers executable entry points (`OutputType` `Exe`/`WinExe`, executable SDKs, `<StartupObject>`, root `Program.cs`).
   It marks public library `.cs` files outside `Internal/` folders as entry points.
   It also marks non-generated `.cs` files inside `is_test_project` projects outside test-named paths as entry points.

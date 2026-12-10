@@ -28,113 +28,60 @@ const BUILTIN_ROOTS: [&str; 4] = [
     "Microsoft.Win32",
 ];
 
-const TEST_ONLY_NAMESPACE_SEGMENTS: [&str; 5] = [
-    "Testing",
-    "TestingHelpers",
-    "TestHelpers",
-    "TestUtilities",
-    "TestHost",
-];
-
-const CORE_BCL_PREFIXES: [&str; 28] = [
+const CORE_BCL_DIRECT_PARENT_EXACT: [&str; 53] = [
     "System.Buffers",
     "System.CodeDom",
     "System.Collections",
+    "System.Collections.Concurrent",
+    "System.Collections.Generic",
+    "System.Collections.ObjectModel",
+    "System.Collections.Specialized",
     "System.ComponentModel",
+    "System.ComponentModel.DataAnnotations",
     "System.Configuration",
     "System.Data",
     "System.Diagnostics",
+    "System.Diagnostics.CodeAnalysis",
+    "System.Diagnostics.Contracts",
+    "System.Diagnostics.Tracing",
     "System.Drawing",
     "System.Formats",
     "System.Globalization",
     "System.IO",
+    "System.IO.Compression",
     "System.Linq",
     "System.Memory",
     "System.Net",
+    "System.Net.Http",
+    "System.Net.NetworkInformation",
+    "System.Net.Security",
+    "System.Net.Sockets",
     "System.Numerics",
     "System.Reflection",
+    "System.Reflection.Emit",
     "System.Resources",
     "System.Runtime",
+    "System.Runtime.CompilerServices",
+    "System.Runtime.InteropServices",
+    "System.Runtime.Serialization",
+    "System.Runtime.Versioning",
     "System.Security",
+    "System.Security.Claims",
+    "System.Security.Cryptography",
+    "System.Security.Permissions",
+    "System.Security.Principal",
     "System.Text",
+    "System.Text.Encoding",
+    "System.Text.RegularExpressions",
     "System.Threading",
+    "System.Threading.Tasks",
     "System.Timers",
     "System.Transactions",
     "System.Web",
     "System.Xml",
-    "Microsoft.CSharp",
-    "Microsoft.VisualBasic",
-    "Microsoft.Win32",
-];
-
-const NON_BCL_SYSTEM_PREFIXES: [&str; 6] = [
-    "System.IO.Abstractions",
-    "System.Linq.Async",
-    "System.Linq.Dynamic",
-    "System.Reactive",
-    "System.CommandLine",
-    "System.Interactive",
-];
-
-const CORE_ASPNET_EXACT: [&str; 4] = [
-    "Microsoft.AspNetCore",
-    "Microsoft.AspNetCore.Authentication",
-    "Microsoft.AspNetCore.SignalR",
-    "Microsoft.Extensions",
-];
-
-const CORE_ASPNET_PREFIXES: [&str; 51] = [
-    "Microsoft.AspNetCore.Antiforgery",
-    "Microsoft.AspNetCore.Authentication.Cookies",
-    "Microsoft.AspNetCore.Authentication.OAuth",
-    "Microsoft.AspNetCore.Authorization",
-    "Microsoft.AspNetCore.Builder",
-    "Microsoft.AspNetCore.Components",
-    "Microsoft.AspNetCore.Connections",
-    "Microsoft.AspNetCore.CookiePolicy",
-    "Microsoft.AspNetCore.Cors",
-    "Microsoft.AspNetCore.Cryptography",
-    "Microsoft.AspNetCore.DataProtection",
-    "Microsoft.AspNetCore.Diagnostics",
-    "Microsoft.AspNetCore.HostFiltering",
-    "Microsoft.AspNetCore.Hosting",
-    "Microsoft.AspNetCore.Html",
-    "Microsoft.AspNetCore.Http",
-    "Microsoft.AspNetCore.HttpLogging",
-    "Microsoft.AspNetCore.HttpOverrides",
-    "Microsoft.AspNetCore.HttpsPolicy",
-    "Microsoft.AspNetCore.Identity",
-    "Microsoft.AspNetCore.Localization",
-    "Microsoft.AspNetCore.Mvc",
-    "Microsoft.AspNetCore.OutputCaching",
-    "Microsoft.AspNetCore.RateLimiting",
-    "Microsoft.AspNetCore.Razor",
-    "Microsoft.AspNetCore.RequestDecompression",
-    "Microsoft.AspNetCore.ResponseCaching",
-    "Microsoft.AspNetCore.ResponseCompression",
-    "Microsoft.AspNetCore.Rewrite",
-    "Microsoft.AspNetCore.Routing",
-    "Microsoft.AspNetCore.Server",
-    "Microsoft.AspNetCore.Session",
-    "Microsoft.AspNetCore.SignalR.Protocol",
-    "Microsoft.AspNetCore.StaticFiles",
-    "Microsoft.AspNetCore.WebSockets",
-    "Microsoft.AspNetCore.WebUtilities",
-    "Microsoft.Extensions.Caching",
-    "Microsoft.Extensions.Configuration",
-    "Microsoft.Extensions.DependencyInjection",
-    "Microsoft.Extensions.Diagnostics",
-    "Microsoft.Extensions.Features",
-    "Microsoft.Extensions.FileProviders",
-    "Microsoft.Extensions.FileSystemGlobbing",
-    "Microsoft.Extensions.Hosting",
-    "Microsoft.Extensions.Localization",
-    "Microsoft.Extensions.Logging",
-    "Microsoft.Extensions.ObjectPool",
-    "Microsoft.Extensions.Options",
-    "Microsoft.Extensions.Primitives",
-    "Microsoft.Extensions.WebEncoders",
-    "Microsoft.JSInterop",
+    "System.Xml.Linq",
+    "System.Xml.Schema",
+    "System.Xml.Serialization",
 ];
 
 const ASPNET_FRAMEWORK_REF: &str = "Microsoft.AspNetCore.App";
@@ -145,10 +92,11 @@ const WEB_SDK_NAMES: [&str; 3] = [
     "Microsoft.NET.Sdk.BlazorWebAssembly",
 ];
 
-const WEB_SDK_BUILTIN_ROOTS: [&str; 3] = [
+const WEB_SDK_BUILTIN_ROOTS: [&str; 4] = [
     "Microsoft.AspNetCore",
     "Microsoft.Extensions",
     "Microsoft.JSInterop",
+    "Microsoft.Net.Http.Headers",
 ];
 
 const WORKER_SDK_BUILTIN_ROOTS: [&str; 7] = [
@@ -177,9 +125,25 @@ pub(crate) fn resolve_imports(
     repository_paths: &[RepoPath],
     manifests: &[Manifest],
     requests: &[ImportRequest],
-    _package_profiles: &[PackageFrameworkProfiles],
+    package_profiles: &[PackageFrameworkProfiles],
 ) -> Vec<Resolution> {
-    let index = WorkspaceIndex::build(repository_paths, manifests, requests);
+    resolve_imports_with_test_files(
+        repository_paths,
+        manifests,
+        requests,
+        package_profiles,
+        None,
+    )
+}
+
+pub fn resolve_imports_with_test_files(
+    repository_paths: &[RepoPath],
+    manifests: &[Manifest],
+    requests: &[ImportRequest],
+    _package_profiles: &[PackageFrameworkProfiles],
+    known_test_files: Option<&BTreeSet<String>>,
+) -> Vec<Resolution> {
+    let index = WorkspaceIndex::build(repository_paths, manifests, requests, known_test_files);
     requests
         .iter()
         .map(|request| index.resolve_one(request))
@@ -217,10 +181,27 @@ impl FileLookup {
     }
 }
 
+enum TestFileSet {
+    Known(HashSet<String>),
+    Inferred(HashSet<String>),
+}
+
+impl TestFileSet {
+    fn is_test_file(&self, path: &str) -> bool {
+        match self {
+            Self::Known(set) => set.contains(&path.to_ascii_lowercase()),
+            Self::Inferred(set) => {
+                source_set::classify(path, "", &[]) == SourceSet::Test
+                    || set.contains(&path.to_ascii_lowercase())
+            }
+        }
+    }
+}
+
 struct WorkspaceIndex {
     projects: Vec<CsprojProject>,
     reachable_projects: Vec<Vec<usize>>,
-    shared_dir_test_files: HashSet<String>,
+    test_files: TestFileSet,
     prod_files: FileLookup,
     all_non_gen_files: FileLookup,
     known_external_packages: Vec<String>,
@@ -231,21 +212,30 @@ impl WorkspaceIndex {
         repository_paths: &[RepoPath],
         manifests: &[Manifest],
         requests: &[ImportRequest],
+        known_test_files: Option<&BTreeSet<String>>,
     ) -> Self {
         let parsed = parse_workspace(manifests);
         let projects = parsed.projects;
         let reachable_projects = compute_reachable_projects(&projects);
-        let shared_dir_test_files =
-            infer_shared_dir_test_files(repository_paths, requests, &projects, &reachable_projects);
-        let (prod_files, all_non_gen_files) =
-            index_files(repository_paths, &projects, &shared_dir_test_files);
+        let test_files = match known_test_files {
+            Some(known) => {
+                TestFileSet::Known(known.iter().map(|path| path.to_ascii_lowercase()).collect())
+            }
+            None => TestFileSet::Inferred(infer_shared_dir_test_files(
+                repository_paths,
+                requests,
+                &projects,
+                &reachable_projects,
+            )),
+        };
+        let (prod_files, all_non_gen_files) = index_files(repository_paths, &projects, &test_files);
         let known_external_packages =
             collect_known_external_packages(parsed.central_package_names, &projects);
 
         Self {
             projects,
             reachable_projects,
-            shared_dir_test_files,
+            test_files,
             prod_files,
             all_non_gen_files,
             known_external_packages,
@@ -258,11 +248,7 @@ impl WorkspaceIndex {
             return Resolution::Unresolved("empty using directive".to_owned());
         }
 
-        let importer_prefers_test = source_set::classify(&request.importer, "", &[])
-            == SourceSet::Test
-            || self
-                .shared_dir_test_files
-                .contains(&request.importer.to_ascii_lowercase());
+        let importer_prefers_test = self.test_files.is_test_file(&request.importer);
         let owner_idx =
             owning_project_index(&request.importer, &self.projects, importer_prefers_test);
         let owner = owner_idx.map(|idx| &self.projects[idx]);
@@ -279,10 +265,18 @@ impl WorkspaceIndex {
     }
 
     fn resolve_non_local(&self, specifier: &str, owner: Option<&CsprojProject>) -> Resolution {
-        if let Some(proj) = owner
-            && let Some(pkg) = match_declared_package_prefix(specifier, proj)
-        {
-            return Resolution::External(pkg.to_owned());
+        if let Some(proj) = owner {
+            if let Some(pkg) = match_declared_package_prefix(specifier, proj) {
+                return Resolution::External(pkg.to_owned());
+            }
+            if let Some(pkg) = match_declared_companion_package(specifier, proj) {
+                return Resolution::External(pkg.to_owned());
+            }
+            if is_non_core_system_specifier(specifier)
+                && let Some(pkg) = match_declared_direct_sub_package(specifier, proj)
+            {
+                return Resolution::External(pkg.to_owned());
+            }
         }
         if is_builtin_namespace(specifier, owner) {
             return Resolution::Builtin;
@@ -309,7 +303,7 @@ impl WorkspaceIndex {
     ) -> Option<Resolution> {
         let matched_projects =
             self.matching_reachable_projects(owner_idx, importer_is_test, specifier);
-        let longest_root_len = matched_projects.first()?.0.root_namespace.len();
+        let longest_root_len = matched_projects.first()?.1.root_namespace.len();
         let (targets, saw_self) =
             self.collect_best_local_targets(&matched_projects, importer_is_test, importer);
 
@@ -335,8 +329,8 @@ impl WorkspaceIndex {
         owner_idx: usize,
         importer_is_test: bool,
         specifier: &'a str,
-    ) -> Vec<(&'a CsprojProject, &'a str)> {
-        let mut matched: Vec<(&CsprojProject, &str)> = self.reachable_projects[owner_idx]
+    ) -> Vec<(usize, &'a CsprojProject, &'a str)> {
+        let mut matched: Vec<(usize, &CsprojProject, &str)> = self.reachable_projects[owner_idx]
             .iter()
             .filter_map(|&idx| {
                 let proj = &self.projects[idx];
@@ -345,10 +339,10 @@ impl WorkspaceIndex {
                 }
                 let remainder =
                     strip_dot_prefix_ignore_ascii_case(specifier, &proj.root_namespace)?;
-                Some((proj, remainder))
+                Some((idx, proj, remainder))
             })
             .collect();
-        matched.sort_by(|(left, _), (right, _)| {
+        matched.sort_by(|(_, left, _), (_, right, _)| {
             right.root_namespace.len().cmp(&left.root_namespace.len())
         });
         matched
@@ -356,7 +350,7 @@ impl WorkspaceIndex {
 
     fn collect_best_local_targets(
         &self,
-        matched_projects: &[(&CsprojProject, &str)],
+        matched_projects: &[(usize, &CsprojProject, &str)],
         importer_is_test: bool,
         importer: &str,
     ) -> (BTreeSet<String>, bool) {
@@ -364,13 +358,13 @@ impl WorkspaceIndex {
         let mut saw_self = false;
         let mut matched_len: Option<usize> = None;
 
-        for &(proj, remainder) in matched_projects {
+        for &(proj_idx, proj, remainder) in matched_projects {
             if matched_len.is_some_and(|best| proj.root_namespace.len() < best) {
                 break;
             }
             let lookup = self.lookup_for_project(importer_is_test, proj);
             let (proj_targets, proj_self) =
-                collect_project_targets(proj, remainder, importer, lookup);
+                self.collect_project_targets(proj_idx, proj, remainder, importer, lookup);
             if !proj_targets.is_empty() || proj_self {
                 matched_len = Some(proj.root_namespace.len());
                 targets.extend(proj_targets);
@@ -378,6 +372,80 @@ impl WorkspaceIndex {
             }
         }
         (targets, saw_self)
+    }
+
+    fn collect_project_targets(
+        &self,
+        project_idx: usize,
+        project: &CsprojProject,
+        remainder: &str,
+        importer: &str,
+        lookup: &FileLookup,
+    ) -> (Vec<String>, bool) {
+        let sub_dir = remainder.replace('.', "/");
+        let target_dir = join_dir(&project.package_root, &sub_dir);
+        let dir_result = self.collect_dir_targets(project_idx, &target_dir, importer, lookup);
+        if !dir_result.0.is_empty() || dir_result.1 || remainder.is_empty() {
+            return dir_result;
+        }
+        self.collect_file_target(project_idx, &target_dir, importer, lookup)
+    }
+
+    fn collect_dir_targets(
+        &self,
+        project_idx: usize,
+        target_dir: &str,
+        importer: &str,
+        lookup: &FileLookup,
+    ) -> (Vec<String>, bool) {
+        let Some(files) = lookup.by_dir.get(&target_dir.to_ascii_lowercase()) else {
+            return (Vec::new(), false);
+        };
+        let mut targets = Vec::new();
+        let mut saw_self = false;
+        for path in files {
+            self.record_owned_target(project_idx, path, importer, &mut targets, &mut saw_self);
+        }
+        (targets, saw_self)
+    }
+
+    fn collect_file_target(
+        &self,
+        project_idx: usize,
+        target_dir: &str,
+        importer: &str,
+        lookup: &FileLookup,
+    ) -> (Vec<String>, bool) {
+        let candidate_file = format!("{target_dir}.cs").to_ascii_lowercase();
+        let mut targets = Vec::new();
+        let mut saw_self = false;
+        if let Some(path) = lookup.by_path.get(&candidate_file) {
+            self.record_owned_target(project_idx, path, importer, &mut targets, &mut saw_self);
+        }
+        (targets, saw_self)
+    }
+
+    fn record_owned_target(
+        &self,
+        project_idx: usize,
+        path: &str,
+        importer: &str,
+        targets: &mut Vec<String>,
+        saw_self: &mut bool,
+    ) {
+        if !self.file_belongs_to_project(path, project_idx) {
+            return;
+        }
+        if path == importer {
+            *saw_self = true;
+        } else {
+            targets.push(path.to_owned());
+        }
+    }
+
+    fn file_belongs_to_project(&self, path: &str, project_idx: usize) -> bool {
+        let prefer_test = self.test_files.is_test_file(path);
+        owning_project_index(path, &self.projects, prefer_test) == Some(project_idx)
     }
 
     fn lookup_for_project(&self, importer_is_test: bool, proj: &CsprojProject) -> &FileLookup {
@@ -402,7 +470,7 @@ impl WorkspaceIndex {
 fn index_files(
     repository_paths: &[RepoPath],
     projects: &[CsprojProject],
-    shared_dir_test_files: &HashSet<String>,
+    test_files: &TestFileSet,
 ) -> (FileLookup, FileLookup) {
     let mut prod_files = FileLookup::new();
     let mut all_non_gen_files = FileLookup::new();
@@ -410,7 +478,7 @@ fn index_files(
         index_single_file(
             repo_path.as_str(),
             projects,
-            shared_dir_test_files,
+            test_files,
             &mut prod_files,
             &mut all_non_gen_files,
         );
@@ -423,7 +491,7 @@ fn index_files(
 fn index_single_file(
     path: &str,
     projects: &[CsprojProject],
-    shared_dir_test_files: &HashSet<String>,
+    test_files: &TestFileSet,
     prod_files: &mut FileLookup,
     all_non_gen_files: &mut FileLookup,
 ) {
@@ -435,11 +503,12 @@ fn index_single_file(
         return;
     }
     all_non_gen_files.insert(path);
-    let prefer_test =
-        base_set == SourceSet::Test || shared_dir_test_files.contains(&path.to_ascii_lowercase());
-    let in_test_project = owning_project_index(path, projects, prefer_test)
+    if test_files.is_test_file(path) {
+        return;
+    }
+    let in_test_project = owning_project_index(path, projects, false)
         .is_some_and(|idx| projects[idx].is_test_project);
-    if base_set == SourceSet::Production && !in_test_project {
+    if !in_test_project {
         prod_files.insert(path);
     }
 }
@@ -501,7 +570,7 @@ fn infer_shared_dir_test_files(
         if test_files.contains(&key) {
             continue;
         }
-        let Some(group) = deepest_project_dir(path, &dir_groups) else {
+        let Some(group) = deepest_compiling_project_dir(path, &dir_groups, projects) else {
             continue;
         };
         if group.is_shared()
@@ -534,14 +603,19 @@ fn group_requests_by_importer<'a>(requests: &'a [ImportRequest]) -> HashMap<Stri
     grouped
 }
 
-fn deepest_project_dir<'a>(
+fn deepest_compiling_project_dir<'a>(
     path: &str,
     dir_groups: &'a [ProjectDirGroup],
+    projects: &[CsprojProject],
 ) -> Option<&'a ProjectDirGroup> {
     dir_groups
         .iter()
         .filter(|group| path_in_dir(path, &group.root))
-        .max_by_key(|group| group.root.len())
+        .max_by_key(|group| {
+            let compiles = any_project_compiles(path, &group.prod_indices, projects)
+                || any_project_compiles(path, &group.test_indices, projects);
+            (compiles, group.root.len())
+        })
 }
 
 fn is_shared_dir_test_file(
@@ -592,33 +666,7 @@ fn is_test_exclusive_import(
         longest_reachable_root_len(specifier, prod_indices, false, projects, reachable_projects);
     let test_root_len =
         longest_reachable_root_len(specifier, test_indices, true, projects, reachable_projects);
-    if test_root_len > prod_root_len {
-        return true;
-    }
-    if prod_root_len == 0
-        && is_test_only_framework_namespace(specifier)
-        && !prod_declares_test_only_package(specifier, prod_indices, projects)
-    {
-        return true;
-    }
-    has_test_exclusive_package(
-        specifier,
-        prod_root_len,
-        prod_indices,
-        test_indices,
-        projects,
-    )
-}
-
-fn prod_declares_test_only_package(
-    specifier: &str,
-    prod_indices: &[usize],
-    projects: &[CsprojProject],
-) -> bool {
-    prod_indices.iter().any(|&idx| {
-        match_declared_package_prefix(specifier, &projects[idx])
-            .is_some_and(is_test_only_framework_namespace)
-    })
+    test_root_len > prod_root_len
 }
 
 fn longest_reachable_root_len(
@@ -636,84 +684,6 @@ fn longest_reachable_root_len(
             strip_dot_prefix_ignore_ascii_case(specifier, &projects[idx].root_namespace).is_some()
         })
         .map(|idx| projects[idx].root_namespace.len())
-        .max()
-        .unwrap_or(0)
-}
-
-fn has_test_exclusive_package(
-    specifier: &str,
-    prod_root_len: usize,
-    prod_indices: &[usize],
-    test_indices: &[usize],
-    projects: &[CsprojProject],
-) -> bool {
-    let prod_prefix_len = longest_declared_package_len(specifier, prod_indices, projects);
-    let test_prefix_len = longest_declared_package_len(specifier, test_indices, projects);
-    let is_core_framework = is_core_shared_framework_namespace(specifier, prod_indices, projects);
-    if test_prefix_len > prod_prefix_len && test_prefix_len > prod_root_len && !is_core_framework {
-        return true;
-    }
-    let matched_by_prod = prod_root_len > 0
-        || prod_prefix_len > 0
-        || is_core_framework
-        || prod_indices
-            .iter()
-            .any(|&idx| match_declared_direct_sub_package(specifier, &projects[idx]).is_some());
-    !matched_by_prod
-        && test_indices.iter().any(|&idx| {
-            let proj = &projects[idx];
-            !is_builtin_namespace(specifier, Some(proj))
-                && match_declared_direct_sub_package(specifier, proj).is_some()
-        })
-}
-
-fn is_core_shared_framework_namespace(
-    specifier: &str,
-    prod_indices: &[usize],
-    projects: &[CsprojProject],
-) -> bool {
-    if is_core_bcl_namespace(specifier) {
-        return true;
-    }
-    prod_indices.iter().any(|&idx| {
-        let project = &projects[idx];
-        (project_has_web_framework(project) && is_core_aspnet_namespace(specifier))
-            || (project_is_worker_sdk(project)
-                && matches_any_prefix(specifier, &WORKER_SDK_BUILTIN_ROOTS))
-    })
-}
-
-fn is_core_bcl_namespace(specifier: &str) -> bool {
-    if matches_any_prefix(specifier, &NON_BCL_SYSTEM_PREFIXES) {
-        return false;
-    }
-    specifier.eq_ignore_ascii_case("System") || matches_any_prefix(specifier, &CORE_BCL_PREFIXES)
-}
-
-fn is_core_aspnet_namespace(specifier: &str) -> bool {
-    CORE_ASPNET_EXACT
-        .iter()
-        .any(|exact| specifier.eq_ignore_ascii_case(exact))
-        || matches_any_prefix(specifier, &CORE_ASPNET_PREFIXES)
-}
-
-fn is_test_only_framework_namespace(specifier: &str) -> bool {
-    specifier.split('.').any(|segment| {
-        TEST_ONLY_NAMESPACE_SEGMENTS
-            .iter()
-            .any(|test_seg| segment.eq_ignore_ascii_case(test_seg))
-    })
-}
-
-fn longest_declared_package_len(
-    specifier: &str,
-    indices: &[usize],
-    projects: &[CsprojProject],
-) -> usize {
-    indices
-        .iter()
-        .filter_map(|&idx| match_declared_package_prefix(specifier, &projects[idx]))
-        .map(str::len)
         .max()
         .unwrap_or(0)
 }
@@ -740,42 +710,6 @@ fn collect_known_external_packages(
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect()
-}
-
-fn collect_project_targets(
-    project: &CsprojProject,
-    remainder: &str,
-    importer: &str,
-    lookup: &FileLookup,
-) -> (Vec<String>, bool) {
-    let sub_dir = remainder.replace('.', "/");
-    let target_dir = join_dir(&project.package_root, &sub_dir);
-    let mut targets = Vec::new();
-    let mut saw_self = false;
-
-    if let Some(files) = lookup.by_dir.get(&target_dir.to_ascii_lowercase()) {
-        for path in files {
-            if path == importer {
-                saw_self = true;
-            } else {
-                targets.push(path.clone());
-            }
-        }
-        return (targets, saw_self);
-    }
-
-    if !remainder.is_empty() {
-        let candidate_file = format!("{target_dir}.cs").to_ascii_lowercase();
-        if let Some(path) = lookup.by_path.get(&candidate_file) {
-            if path == importer {
-                saw_self = true;
-            } else {
-                targets.push(path.clone());
-            }
-        }
-    }
-
-    (targets, saw_self)
 }
 
 fn index_projects_by_path(
@@ -856,6 +790,31 @@ fn match_declared_package_prefix<'a>(
             .iter()
             .map(|pkg| pkg.name.as_str()),
     )
+}
+
+fn match_declared_companion_package<'a>(
+    specifier: &str,
+    project: &'a CsprojProject,
+) -> Option<&'a str> {
+    if strip_dot_prefix_ignore_ascii_case(specifier, "Microsoft.AspNetCore.TestHost").is_some() {
+        return project
+            .package_references
+            .iter()
+            .find(|pkg| {
+                pkg.name
+                    .eq_ignore_ascii_case("Microsoft.AspNetCore.Mvc.Testing")
+            })
+            .map(|pkg| pkg.name.as_str());
+    }
+    None
+}
+
+fn is_non_core_system_specifier(specifier: &str) -> bool {
+    strip_dot_prefix_ignore_ascii_case(specifier, "System")
+        .is_some_and(|remainder| !remainder.is_empty())
+        && !CORE_BCL_DIRECT_PARENT_EXACT
+            .iter()
+            .any(|bcl| specifier.eq_ignore_ascii_case(bcl))
 }
 
 fn match_declared_direct_sub_package<'a>(
