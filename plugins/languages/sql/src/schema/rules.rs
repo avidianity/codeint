@@ -414,8 +414,8 @@ impl SchemaCheckExtractor<'_> {
         let empty = BTreeSet::new();
         let target_scope_id = self.alloc_scope(None, target_bindings);
         let source_scope_id = self.alloc_scope(None, source_bindings);
-        self.visit_mssql_table_factor(&merge.table, None, None, cte_names);
-        self.visit_mssql_table_factor(&merge.source, None, None, cte_names);
+        self.visit_mssql_table_factor(&merge.table, MssqlJoinScope::default(), None, cte_names);
+        self.visit_mssql_table_factor(&merge.source, MssqlJoinScope::default(), None, cte_names);
         extract_filter_expr(
             self,
             &merge.on,
@@ -753,7 +753,12 @@ impl SchemaCheckExtractor<'_> {
                 .get(scope_id as usize)
                 .and_then(|scope| scope.parent);
             let mut left_bindings = Vec::new();
-            self.visit_mssql_twj_subqueries(twj, parent_scope, &mut left_bindings, cte_names);
+            self.visit_mssql_twj_subqueries(
+                twj,
+                MssqlJoinScope::from_parent(parent_scope),
+                &mut left_bindings,
+                cte_names,
+            );
             return;
         }
         self.visit_table_factor_subqueries(&twj.relation, scope_id, cte_names);
@@ -788,26 +793,20 @@ impl SchemaCheckExtractor<'_> {
     fn visit_mssql_twj_subqueries(
         &mut self,
         twj: &TableWithJoins,
-        parent_scope: Option<u32>,
+        scope: MssqlJoinScope,
         left_bindings: &mut Vec<TableBindingDef>,
         cte_names: &BTreeSet<String>,
     ) {
-        self.visit_mssql_factor_and_collect(
-            &twj.relation,
-            parent_scope,
-            None,
-            left_bindings,
-            cte_names,
-        );
+        self.visit_mssql_factor_and_collect(&twj.relation, scope, None, left_bindings, cte_names);
         for join in &twj.joins {
             let lateral_scope = matches!(
                 join.join_operator,
                 JoinOperator::CrossApply | JoinOperator::OuterApply
             )
-            .then(|| self.alloc_scope(parent_scope, left_bindings.clone()));
+            .then(|| self.alloc_scope(scope.parent, left_bindings.clone()));
             self.visit_mssql_factor_and_collect(
                 &join.relation,
-                parent_scope,
+                scope,
                 lateral_scope,
                 left_bindings,
                 cte_names,
@@ -818,7 +817,7 @@ impl SchemaCheckExtractor<'_> {
     fn visit_mssql_factor_and_collect(
         &mut self,
         factor: &TableFactor,
-        parent_scope: Option<u32>,
+        scope: MssqlJoinScope,
         lateral_scope: Option<u32>,
         left_bindings: &mut Vec<TableBindingDef>,
         cte_names: &BTreeSet<String>,
@@ -830,41 +829,37 @@ impl SchemaCheckExtractor<'_> {
             let mut nested_left = Vec::new();
             self.visit_mssql_twj_subqueries(
                 table_with_joins,
-                lateral_scope.or(parent_scope),
+                scope.nested(lateral_scope),
                 &mut nested_left,
                 cte_names,
             );
             left_bindings.extend(nested_left);
             return;
         }
-        self.visit_mssql_table_factor(factor, parent_scope, lateral_scope, cte_names);
+        self.visit_mssql_table_factor(factor, scope, lateral_scope, cte_names);
         collect_table_factor_bindings(factor, cte_names, self.dialect, left_bindings);
     }
 
     fn visit_mssql_table_factor(
         &mut self,
         factor: &TableFactor,
-        parent_scope: Option<u32>,
+        scope: MssqlJoinScope,
         lateral_scope: Option<u32>,
         cte_names: &BTreeSet<String>,
     ) {
         match factor {
             TableFactor::Derived {
                 lateral, subquery, ..
-            } => self.visit_mssql_derived_factor(
-                subquery,
-                *lateral,
-                parent_scope,
-                lateral_scope,
-                cte_names,
-            ),
+            } => {
+                self.visit_mssql_derived_factor(subquery, *lateral, scope, lateral_scope, cte_names)
+            }
             TableFactor::NestedJoin {
                 table_with_joins, ..
             } => {
                 let mut nested_left = Vec::new();
                 self.visit_mssql_twj_subqueries(
                     table_with_joins,
-                    lateral_scope.or(parent_scope),
+                    scope.nested(lateral_scope),
                     &mut nested_left,
                     cte_names,
                 );
@@ -875,21 +870,21 @@ impl SchemaCheckExtractor<'_> {
                 value_column,
                 ..
             } => {
-                self.visit_mssql_table_factor(table, parent_scope, lateral_scope, cte_names);
+                self.visit_mssql_table_factor(table, scope, lateral_scope, cte_names);
                 self.check_mssql_pivot_columns(table, aggregate_functions, value_column, cte_names);
             }
             TableFactor::Unpivot { table, columns, .. } => {
-                self.visit_mssql_table_factor(table, parent_scope, lateral_scope, cte_names);
+                self.visit_mssql_table_factor(table, scope, lateral_scope, cte_names);
                 self.check_mssql_unpivot_columns(table, columns, cte_names);
             }
             TableFactor::OpenJsonTable { json_expr, .. } => {
-                let expr_scope = self.mssql_factor_expr_scope(parent_scope, lateral_scope);
+                let expr_scope = self.mssql_factor_expr_scope(scope.parent, lateral_scope);
                 self.extract_general_expr(json_expr, expr_scope, cte_names);
             }
             TableFactor::Table {
                 args: Some(table_args),
                 ..
-            } => self.visit_mssql_tvf_args(table_args, parent_scope, lateral_scope, cte_names),
+            } => self.visit_mssql_tvf_args(table_args, scope.parent, lateral_scope, cte_names),
             _ => {}
         }
     }
@@ -898,11 +893,15 @@ impl SchemaCheckExtractor<'_> {
         &mut self,
         subquery: &Query,
         lateral: bool,
-        parent_scope: Option<u32>,
+        scope: MssqlJoinScope,
         lateral_scope: Option<u32>,
         cte_names: &BTreeSet<String>,
     ) {
-        let derived_parent = lateral_scope.or_else(|| lateral.then_some(parent_scope)?);
+        let derived_parent = if lateral || is_mssql_values_query(subquery) {
+            lateral_scope.or(scope.parent)
+        } else {
+            lateral_scope.or(scope.apply)
+        };
         if let Some(parent) = derived_parent {
             self.visit_query_in_parent(subquery, parent, cte_names);
         } else {
@@ -1192,6 +1191,36 @@ impl SchemaCheckExtractor<'_> {
             keyword_hint,
         )
     }
+}
+
+#[derive(Clone, Copy, Default)]
+struct MssqlJoinScope {
+    parent: Option<u32>,
+    apply: Option<u32>,
+}
+
+impl MssqlJoinScope {
+    fn from_parent(parent: Option<u32>) -> Self {
+        Self {
+            parent,
+            apply: None,
+        }
+    }
+
+    fn nested(self, lateral_scope: Option<u32>) -> Self {
+        Self {
+            parent: lateral_scope.or(self.parent),
+            apply: lateral_scope.or(self.apply),
+        }
+    }
+}
+
+fn is_mssql_values_query(query: &Query) -> bool {
+    let mut body = query.body.as_ref();
+    while let SetExpr::Query(inner) = body {
+        body = inner.body.as_ref();
+    }
+    matches!(body, SetExpr::Values(_))
 }
 
 fn is_mssql_var_assignment_target(target: &AssignmentTarget, dialect: SqlDialect) -> bool {

@@ -247,8 +247,10 @@ fn step_extract_expr<'e, V: ExprExtractor>(
             expr: inner,
         } if matches!(inner.as_ref(), Expr::Identifier(_)) => {}
         Expr::Identifier(ident) => {
-            if !is_sqlite_double_quoted_literal(visitor.dialect(), ident)
-                && !is_mssql_variable(ident, visitor.dialect())
+            let dialect = visitor.dialect();
+            if !is_sqlite_double_quoted_literal(dialect, ident)
+                && !is_mssql_variable(ident, dialect)
+                && !is_mssql_niladic_or_default(ident, dialect)
             {
                 record_column_ref(visitor, expr, ctx);
             }
@@ -313,6 +315,15 @@ fn is_sqlite_double_quoted_literal(dialect: SqlDialect, ident: &Ident) -> bool {
     dialect == SqlDialect::Sqlite
         && ident.quote_style == Some('"')
         && (ident.value.is_empty() || ident.value.contains("://"))
+}
+
+fn is_mssql_niladic_or_default(ident: &Ident, dialect: SqlDialect) -> bool {
+    dialect == SqlDialect::Mssql
+        && ident.quote_style.is_none()
+        && matches!(
+            ident.value.to_ascii_lowercase().as_str(),
+            "default" | "current_user" | "session_user" | "system_user" | "user"
+        )
 }
 
 fn extract_compound_field_access<'e, V: ExprExtractor>(

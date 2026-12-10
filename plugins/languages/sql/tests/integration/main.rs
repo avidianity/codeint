@@ -328,3 +328,77 @@ ON t.Id = s.Id
 WHEN MATCHED THEN
     UPDATE SET t.Status = s.Status;
 ";
+
+pub(crate) const MSSQL_APPLY_SELECT_VALUES_SQL: &str = "\
+SELECT o.Id, agg.MaxVal
+FROM dbo.Orders AS o
+CROSS APPLY (
+    SELECT MAX(v.Val) AS MaxVal
+    FROM (VALUES
+        (o.GhostCol),
+        (CASE WHEN o.Notes = 42 THEN 1 ELSE 0 END)
+    ) AS v(Val)
+) AS agg
+WHERE o.Id = 1;
+";
+
+pub(crate) const MSSQL_SCALAR_SUBQUERY_VALUES_SQL: &str = "\
+SELECT o.Id, (
+    SELECT MAX(v.Val)
+    FROM (VALUES
+        (o.GhostCol),
+        (CASE WHEN o.Notes = 42 THEN 1 ELSE 0 END)
+    ) AS v(Val)
+) AS MaxVal
+FROM dbo.Orders AS o
+WHERE o.Id = 1;
+";
+
+pub(crate) const MSSQL_EXISTS_VALUES_SQL: &str = "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM (VALUES
+        (o.GhostCol),
+        (CASE WHEN o.Notes = 42 THEN 1 ELSE 0 END)
+    ) AS v(Val)
+    WHERE v.Val = 1
+);
+";
+
+pub(crate) const MSSQL_UNCORRELATED_VALUES_SQL: &str = "\
+SELECT v.Val
+FROM (VALUES (1), (2)) AS v(Val)
+WHERE v.Val = 1;
+";
+
+pub(crate) const MSSQL_APPLY_NESTED_LEADING_SELECT_SQL: &str = "\
+SELECT o.Id, d.x
+FROM dbo.Orders AS o
+CROSS APPLY (
+    (SELECT o.GhostCol AS x) AS d
+    INNER JOIN dbo.Audit AS a ON a.OrderId = d.x
+)
+WHERE o.Id = 1;
+";
+
+pub(crate) const MSSQL_APPLY_NESTED_LEADING_VALUES_SQL: &str = "\
+SELECT o.Id, v.Val
+FROM dbo.Orders AS o
+CROSS APPLY (
+    (VALUES (o.GhostCol)) AS v(Val)
+    INNER JOIN dbo.Audit AS a ON a.OrderId = v.Val
+)
+WHERE o.Id = 1;
+";
+
+pub(crate) const MSSQL_APPLY_NESTED_JOINED_SELECT_SQL: &str = "\
+SELECT o.Id, d.x
+FROM dbo.Orders AS o
+CROSS APPLY (
+    dbo.Audit AS a
+    INNER JOIN (SELECT o.GhostCol AS x) AS d ON d.x = a.OrderId
+)
+WHERE o.Id = 1;
+";

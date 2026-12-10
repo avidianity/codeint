@@ -1978,3 +1978,115 @@ VALUES (s.Id, s.Id, N'new', GhostVal);
         &[],
     );
 }
+
+#[test]
+fn mssql_subquery_values_apply_nested_joins_and_niladic_keywords() {
+    let check = |sql: &str, expected: &[(u32, &str)]| {
+        assert_hits_dialect(
+            SqlDialect::Mssql,
+            super::mssql_orders_schema(),
+            sql,
+            expected,
+        );
+    };
+
+    check(
+        super::MSSQL_APPLY_SELECT_VALUES_SQL,
+        &[(6, "unknown-column"), (7, "text-compared-to-number")],
+    );
+    check(
+        super::MSSQL_SCALAR_SUBQUERY_VALUES_SQL,
+        &[(4, "unknown-column"), (5, "text-compared-to-number")],
+    );
+    check(
+        super::MSSQL_EXISTS_VALUES_SQL,
+        &[(6, "unknown-column"), (7, "text-compared-to-number")],
+    );
+    check(super::MSSQL_UNCORRELATED_VALUES_SQL, &[]);
+    check(
+        super::MSSQL_APPLY_NESTED_LEADING_SELECT_SQL,
+        &[
+            (4, "unknown-column"),
+            (5, "filter-on-unindexed-column"),
+            (5, "join-on-unindexed-column"),
+        ],
+    );
+    check(
+        super::MSSQL_APPLY_NESTED_LEADING_VALUES_SQL,
+        &[
+            (4, "unknown-column"),
+            (5, "filter-on-unindexed-column"),
+            (5, "join-on-unindexed-column"),
+        ],
+    );
+    check(
+        super::MSSQL_APPLY_NESTED_JOINED_SELECT_SQL,
+        &[
+            (5, "filter-on-unindexed-column"),
+            (5, "join-on-unindexed-column"),
+            (5, "unknown-column"),
+        ],
+    );
+    check(
+        "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM (SELECT o.GhostCol AS x) AS d
+    WHERE d.x = 1
+);
+",
+        &[],
+    );
+    check(
+        "UPDATE dbo.Orders SET Status = DEFAULT WHERE Id = 1;\n",
+        &[],
+    );
+    check(
+        "\
+MERGE dbo.Orders AS t
+USING (SELECT Id FROM dbo.Audit WHERE Id = 1) AS s
+ON t.Id = s.Id
+WHEN NOT MATCHED BY SOURCE THEN
+    UPDATE SET Status = DEFAULT;
+",
+        &[],
+    );
+    for niladic in ["SYSTEM_USER", "CURRENT_USER", "SESSION_USER", "USER"] {
+        let merge_sql = format!(
+            "\
+MERGE dbo.Orders AS t
+USING dbo.Customers AS s
+ON t.Id = s.Id
+WHEN NOT MATCHED BY TARGET THEN
+    INSERT (Id, CustomerId, Status)
+    VALUES (s.Id, s.Id, {niladic});
+"
+        );
+        check(&merge_sql, &[]);
+    }
+    check(
+        "UPDATE dbo.Orders SET Status = [DEFAULT] WHERE Id = 1;\n",
+        &[(1, "unknown-column")],
+    );
+    check(
+        "UPDATE dbo.Orders SET Status = [USER] WHERE Id = 1;\n",
+        &[(1, "unknown-column")],
+    );
+
+    let pg_ddl =
+        "CREATE TABLE orders (id INT PRIMARY KEY, status TEXT NOT NULL, notes TEXT NOT NULL);";
+    assert_hits_dialect(
+        SqlDialect::Postgresql,
+        pg_ddl,
+        "UPDATE orders SET status = DEFAULT WHERE id = 1;\n",
+        &[(1, "unknown-column")],
+    );
+    assert_hits_dialect(
+        SqlDialect::Postgresql,
+        pg_ddl,
+        "SELECT o.id FROM orders AS o WHERE EXISTS (SELECT 1 FROM (VALUES (o.ghost_col)) AS v(val) WHERE v.val = 1);\n",
+        &[],
+    );
+}

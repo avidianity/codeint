@@ -2243,7 +2243,10 @@ WHERE EXISTS (
 ";
     assert_mssql_exact_hazards(
         exists_cross_apply_values,
-        &[(6, "subquery-refers-to-outer-table")],
+        &[
+            (4, "subquery-refers-to-outer-table"),
+            (6, "subquery-refers-to-outer-table"),
+        ],
     );
 
     assert_mssql_exact_hazards(
@@ -2309,4 +2312,124 @@ CROSS JOIN LATERAL (VALUES (o.id)) AS v(val)
 WHERE o.id = 1;
 ";
     assert!(hazards_for(SqlDialect::Postgresql, pg_lateral_values).is_empty());
+}
+
+#[test]
+fn mssql_subquery_values_and_apply_nested_join_correlation() {
+    assert_mssql_exact_hazards(
+        super::MSSQL_APPLY_SELECT_VALUES_SQL,
+        &[
+            (4, "select-without-filter-or-limit"),
+            (4, "subquery-refers-to-outer-table"),
+        ],
+    );
+    assert_mssql_exact_hazards(
+        super::MSSQL_SCALAR_SUBQUERY_VALUES_SQL,
+        &[
+            (2, "select-without-filter-or-limit"),
+            (2, "subquery-in-select-list"),
+            (2, "subquery-refers-to-outer-table"),
+        ],
+    );
+    assert_mssql_exact_hazards(
+        super::MSSQL_EXISTS_VALUES_SQL,
+        &[(4, "subquery-refers-to-outer-table")],
+    );
+    assert_mssql_exact_hazards(super::MSSQL_UNCORRELATED_VALUES_SQL, &[]);
+
+    let exists_uncorrelated_values = "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM (VALUES (1), (2)) AS v(Val)
+    WHERE v.Val = 1
+);
+";
+    assert_mssql_exact_hazards(exists_uncorrelated_values, &[]);
+
+    let exists_local_apply_values = "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM dbo.Audit AS a
+    CROSS APPLY (VALUES (a.OrderId)) AS v(Val)
+    WHERE v.Val = 1
+);
+";
+    assert_mssql_exact_hazards(
+        exists_local_apply_values,
+        &[(6, "subquery-refers-to-outer-table")],
+    );
+
+    let exists_apply_nested_values = "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM dbo.Customers AS c
+    CROSS APPLY (
+        dbo.Audit AS a
+        INNER JOIN (VALUES (o.GhostCol)) AS v(Val) ON v.Val = a.OrderId
+    )
+    WHERE c.Id = 1
+);
+";
+    assert_mssql_exact_hazards(
+        exists_apply_nested_values,
+        &[
+            (4, "subquery-refers-to-outer-table"),
+            (8, "subquery-refers-to-outer-table"),
+        ],
+    );
+
+    assert_mssql_exact_hazards(
+        super::MSSQL_APPLY_NESTED_LEADING_SELECT_SQL,
+        &[(4, "subquery-refers-to-outer-table")],
+    );
+    assert_mssql_exact_hazards(
+        super::MSSQL_APPLY_NESTED_LEADING_VALUES_SQL,
+        &[(4, "subquery-refers-to-outer-table")],
+    );
+    assert_mssql_exact_hazards(
+        super::MSSQL_APPLY_NESTED_JOINED_SELECT_SQL,
+        &[(5, "subquery-refers-to-outer-table")],
+    );
+
+    let outer_apply_nested_joined_select = "\
+SELECT o.Id, d.x
+FROM dbo.Orders AS o
+OUTER APPLY (
+    dbo.Audit AS a
+    INNER JOIN (SELECT o.GhostCol AS x) AS d ON d.x = a.OrderId
+)
+WHERE o.Id = 1;
+";
+    assert_mssql_exact_hazards(
+        outer_apply_nested_joined_select,
+        &[(5, "subquery-refers-to-outer-table")],
+    );
+
+    let left_join_nested_select_isolated = "\
+SELECT o.Id, d.x
+FROM dbo.Orders AS o
+LEFT JOIN (
+    dbo.Audit AS a
+    INNER JOIN (SELECT o.GhostCol AS x) AS d ON d.x = a.OrderId
+) ON a.OrderId = o.Id
+WHERE o.Id = 1;
+";
+    assert_mssql_exact_hazards(left_join_nested_select_isolated, &[]);
+
+    let pg_exists_values = "\
+SELECT o.id
+FROM orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM (VALUES (o.id)) AS v(val)
+    WHERE v.val = 1
+);
+";
+    assert!(hazards_for(SqlDialect::Postgresql, pg_exists_values).is_empty());
 }

@@ -329,10 +329,9 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
     }
 
     fn visit_mssql_merge(&mut self, merge: &Merge) {
-        let mut empty = BTreeSet::new();
-        self.visit_table_factor_with_siblings(&merge.table, &mut empty, false);
-        empty.clear();
-        self.visit_table_factor_with_siblings(&merge.source, &mut empty, false);
+        let empty = BTreeSet::new();
+        self.visit_mssql_factor_with_scope(&merge.table, &empty, false);
+        self.visit_mssql_factor_with_scope(&merge.source, &empty, false);
 
         let mut scope = BTreeSet::new();
         subqueries::collect_factor_bindings(
@@ -513,8 +512,13 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
         twj: &TableWithJoins,
         sibling_scope: &mut BTreeSet<String>,
     ) {
+        if self.ctx.dialect == SqlDialect::Mssql {
+            let empty = BTreeSet::new();
+            self.visit_mssql_twj_with_lateral_scope(twj, &empty, sibling_scope, false);
+            return;
+        }
         let dialect = self.ctx.dialect;
-        self.visit_table_factor_with_siblings(&twj.relation, sibling_scope, false);
+        self.visit_table_factor_with_siblings(&twj.relation, sibling_scope);
         subqueries::collect_factor_bindings(
             &twj.relation,
             dialect,
@@ -522,12 +526,7 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
             sibling_scope,
         );
         for join in &twj.joins {
-            let apply_lateral = dialect == SqlDialect::Mssql
-                && matches!(
-                    join.join_operator,
-                    JoinOperator::CrossApply | JoinOperator::OuterApply
-                );
-            self.visit_table_factor_with_siblings(&join.relation, sibling_scope, apply_lateral);
+            self.visit_table_factor_with_siblings(&join.relation, sibling_scope);
             subqueries::collect_factor_bindings(
                 &join.relation,
                 dialect,
@@ -542,7 +541,6 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
         &mut self,
         factor: &TableFactor,
         sibling_scope: &mut BTreeSet<String>,
-        force_lateral: bool,
     ) {
         joins::record_table_factor_read(
             factor,
@@ -554,17 +552,85 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
             TableFactor::Derived {
                 lateral, subquery, ..
             } => {
-                self.visit_derived_table_factor(subquery, sibling_scope, *lateral || force_lateral);
+                self.visit_derived_table_factor(subquery, sibling_scope, *lateral);
             }
             TableFactor::NestedJoin {
                 table_with_joins, ..
             } => {
                 self.visit_twj_with_lateral_scope(table_with_joins, sibling_scope);
             }
-            _ if self.ctx.dialect == SqlDialect::Mssql => {
-                self.visit_mssql_table_factor(factor, sibling_scope, force_lateral);
-            }
             _ => {}
+        }
+    }
+
+    fn visit_mssql_twj_with_lateral_scope(
+        &mut self,
+        twj: &TableWithJoins,
+        inherited_apply: &BTreeSet<String>,
+        sibling_scope: &mut BTreeSet<String>,
+        in_apply: bool,
+    ) {
+        self.visit_mssql_factor_with_scope(&twj.relation, inherited_apply, in_apply);
+        subqueries::collect_factor_bindings(
+            &twj.relation,
+            SqlDialect::Mssql,
+            &self.cte_scopes,
+            sibling_scope,
+        );
+        for join in &twj.joins {
+            let is_apply = matches!(
+                join.join_operator,
+                JoinOperator::CrossApply | JoinOperator::OuterApply
+            );
+            if is_apply {
+                let mut combined = inherited_apply.clone();
+                combined.extend(sibling_scope.iter().cloned());
+                self.visit_mssql_factor_with_scope(&join.relation, &combined, true);
+            } else {
+                self.visit_mssql_factor_with_scope(&join.relation, inherited_apply, in_apply);
+            }
+            subqueries::collect_factor_bindings(
+                &join.relation,
+                SqlDialect::Mssql,
+                &self.cte_scopes,
+                sibling_scope,
+            );
+            self.visit_join_operator(&join.join_operator);
+        }
+    }
+
+    fn visit_mssql_factor_with_scope(
+        &mut self,
+        factor: &TableFactor,
+        apply_scope: &BTreeSet<String>,
+        force_lateral: bool,
+    ) {
+        joins::record_table_factor_read(
+            factor,
+            SqlDialect::Mssql,
+            &self.cte_scopes,
+            &mut self.table_reads,
+        );
+        match factor {
+            TableFactor::Derived {
+                lateral, subquery, ..
+            } => {
+                self.visit_derived_table_factor(subquery, apply_scope, *lateral || force_lateral);
+            }
+            TableFactor::NestedJoin {
+                table_with_joins, ..
+            } => {
+                let empty = BTreeSet::new();
+                let nested_inherited = if force_lateral { apply_scope } else { &empty };
+                let mut nested_siblings = BTreeSet::new();
+                self.visit_mssql_twj_with_lateral_scope(
+                    table_with_joins,
+                    nested_inherited,
+                    &mut nested_siblings,
+                    force_lateral,
+                );
+            }
+            _ => self.visit_mssql_table_factor(factor, apply_scope, force_lateral),
         }
     }
 
@@ -603,6 +669,8 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
             self.outer_scopes.push(sibling_scope.clone());
             self.visit_subquery(subquery, false, true);
             self.outer_scopes.pop();
+        } else if is_lateral && self.ctx.dialect == SqlDialect::Mssql {
+            self.visit_subquery(subquery, false, true);
         } else {
             self.visit_subquery(subquery, false, false);
         }
@@ -614,12 +682,12 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
         sibling_scope: &BTreeSet<String>,
         force_lateral: bool,
     ) {
-        let mut inner_scope = if force_lateral {
+        let inner_scope = if force_lateral {
             sibling_scope.clone()
         } else {
             BTreeSet::new()
         };
-        self.visit_table_factor_with_siblings(table, &mut inner_scope, force_lateral);
+        self.visit_mssql_factor_with_scope(table, &inner_scope, force_lateral);
     }
 
     fn visit_lateral_expr(
