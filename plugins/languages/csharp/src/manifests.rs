@@ -118,19 +118,25 @@ pub(crate) fn parse_workspace(manifests: &[Manifest]) -> WorkspaceManifests {
     acc.finish()
 }
 
-pub(crate) fn test_project_package_roots(manifests: &[Manifest]) -> Vec<String> {
+pub(crate) fn project_ownership_roots(manifests: &[Manifest]) -> Vec<(String, bool)> {
     let parsed = parse_workspace(manifests);
-    let mut by_root: BTreeMap<String, bool> = BTreeMap::new();
+    let mut by_root: BTreeMap<String, (String, bool)> = BTreeMap::new();
     for project in &parsed.projects {
+        let key = project.package_root.to_ascii_lowercase();
         by_root
-            .entry(project.package_root.clone())
-            .and_modify(|all_test| *all_test &= project.is_test_project)
-            .or_insert(project.is_test_project);
+            .entry(key)
+            .and_modify(|(_, all_test)| *all_test &= project.is_test_project)
+            .or_insert_with(|| (project.package_root.clone(), project.is_test_project));
     }
-    by_root
-        .into_iter()
-        .filter_map(|(root, is_test)| is_test.then_some(root))
-        .collect()
+    by_root.into_values().collect()
+}
+
+pub(crate) fn is_file_in_test_project(path: &str, project_roots: &[(String, bool)]) -> bool {
+    project_roots
+        .iter()
+        .filter(|(root, _)| path_in_dir(path, root))
+        .max_by_key(|(root, _)| root.len())
+        .is_some_and(|(_, is_test)| *is_test)
 }
 
 #[derive(Default)]

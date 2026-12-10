@@ -663,6 +663,18 @@ fn csharp_dead_file_with_top_level_tuple_delegate_is_flagged_as_orphan() {
     );
 }
 
+fn package_file_counts<'a>(report: &'a Value, source_set: &str) -> Vec<(&'a str, u64)> {
+    report["source_sets"][source_set]["packages"]
+        .as_array()
+        .expect("source set packages")
+        .iter()
+        .filter_map(|entry| {
+            let files = entry["files"].as_u64()?;
+            (files > 0).then(|| (entry["path"].as_str().expect("package path"), files))
+        })
+        .collect()
+}
+
 #[test]
 fn csharp_test_csproj_files_classify_in_test_source_set_even_without_tests_suffix() {
     let repo = init_git_repo(&[
@@ -731,20 +743,12 @@ fn csharp_test_csproj_files_classify_in_test_source_set_even_without_tests_suffi
     assert_eq!(report["source_sets"]["test"]["files"], 3);
     assert_eq!(report["source_sets"]["generated"]["files"], 1);
 
-    let package_file_counts = |source_set: &str| -> Vec<(&str, u64)> {
-        report["source_sets"][source_set]["packages"]
-            .as_array()
-            .expect("source set packages")
-            .iter()
-            .filter_map(|entry| {
-                let files = entry["files"].as_u64()?;
-                (files > 0).then(|| (entry["path"].as_str().expect("package path"), files))
-            })
-            .collect()
-    };
-    assert_eq!(package_file_counts("production"), vec![("src/App", 1)]);
     assert_eq!(
-        package_file_counts("test"),
+        package_file_counts(&report, "production"),
+        vec![("src/App", 1)]
+    );
+    assert_eq!(
+        package_file_counts(&report, "test"),
         vec![("qa/Checks", 2), ("qa/Suite", 1)]
     );
 
@@ -772,4 +776,116 @@ fn csharp_test_csproj_files_classify_in_test_source_set_even_without_tests_suffi
         "dev_in_production_dependencies",
         &[("qa/Suite/Suite.csproj", "FluentAssertions")],
     );
+}
+
+#[test]
+fn csharp_polyglot_nested_package_and_nested_prod_csproj_respect_csproj_ownership() {
+    let suite_csproj = concat!(
+        "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+        "  <PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup>\n",
+        "  <ItemGroup>\n",
+        "    <PackageReference Include=\"FluentAssertions\" Version=\"6.12.0\" />\n",
+        "  </ItemGroup>\n",
+        "</Project>\n",
+    );
+    let sub_prod_csproj = concat!(
+        "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+        "  <PropertyGroup><OutputType>Library</OutputType></PropertyGroup>\n",
+        "  <ItemGroup>\n",
+        "    <PackageReference Include=\"Dapper\" Version=\"2.1.35\" />\n",
+        "  </ItemGroup>\n",
+        "</Project>\n",
+    );
+    let repo = init_git_repo(&[
+        (
+            "package.json",
+            "{\"private\": true, \"workspaces\": [\"qa/Suite/sub\"]}\n",
+        ),
+        ("qa/Suite/Suite.csproj", suite_csproj),
+        (
+            "qa/Suite/FakeClock.cs",
+            "using FluentAssertions;\nnamespace Suite;\npublic class FakeClock { public int Now() => 1; }\n",
+        ),
+        (
+            "qa/Suite/sub/package.json",
+            "{\"name\": \"suite-sub\", \"version\": \"1.0.0\"}\n",
+        ),
+        (
+            "qa/Suite/sub/NestedHelper.cs",
+            "using FluentAssertions;\nnamespace Suite.Sub;\npublic class NestedHelper { public int Value() => 2; }\n",
+        ),
+        (
+            "qa/Suite/sub/helper.ts",
+            "export function helper(): number { return 1; }\n",
+        ),
+        ("qa/Suite/SubProd/SubProd.csproj", sub_prod_csproj),
+        (
+            "qa/Suite/SubProd/App.cs",
+            "using Dapper;\nnamespace SubProd;\npublic class App { public int Run() => 3; }\n",
+        ),
+        (
+            "qa/SuiteProd/App.cs",
+            "namespace SuiteProd;\npublic class App { public int Run() => 4; }\n",
+        ),
+    ]);
+
+    let report = run_check_json(repo.path());
+    assert_eq!(
+        report["source_sets"]["production"]["files"], 3,
+        "report: {report}"
+    );
+    assert_eq!(
+        report["source_sets"]["test"]["files"], 2,
+        "report: {report}"
+    );
+    for key in [
+        "dev_in_production_dependencies",
+        "unused_dependencies",
+        "unlisted_dependencies",
+    ] {
+        assert_dependency_findings(&report, key, &[]);
+    }
+
+    assert_eq!(
+        package_file_counts(&report, "production"),
+        vec![(".", 1), ("qa/Suite/SubProd", 1), ("qa/Suite/sub", 1)]
+    );
+    assert_eq!(
+        package_file_counts(&report, "test"),
+        vec![("qa/Suite", 1), ("qa/Suite/sub", 1)]
+    );
+
+    let root_test_repo = init_git_repo(&[
+        ("Root.csproj", suite_csproj),
+        (
+            "Helper.cs",
+            "using FluentAssertions;\nnamespace Root;\npublic class Helper { public int One() => 1; }\n",
+        ),
+        ("src/App/App.csproj", sub_prod_csproj),
+        (
+            "src/App/Program.cs",
+            "using Dapper;\nnamespace App;\npublic class Program { public static int Main() => 0; }\n",
+        ),
+    ]);
+    let root_test_report = run_check_json(root_test_repo.path());
+    assert_eq!(root_test_report["source_sets"]["production"]["files"], 1);
+    assert_eq!(root_test_report["source_sets"]["test"]["files"], 1);
+    assert_dependency_findings(&root_test_report, "dev_in_production_dependencies", &[]);
+
+    let root_prod_repo = init_git_repo(&[
+        ("Root.csproj", sub_prod_csproj),
+        (
+            "Program.cs",
+            "using Dapper;\nnamespace Root;\npublic class Program { public static int Main() => 0; }\n",
+        ),
+        ("qa/Suite/Suite.csproj", suite_csproj),
+        (
+            "qa/Suite/FakeClock.cs",
+            "using FluentAssertions;\nnamespace Suite;\npublic class FakeClock { public int Now() => 1; }\n",
+        ),
+    ]);
+    let root_prod_report = run_check_json(root_prod_repo.path());
+    assert_eq!(root_prod_report["source_sets"]["production"]["files"], 1);
+    assert_eq!(root_prod_report["source_sets"]["test"]["files"], 1);
+    assert_dependency_findings(&root_prod_report, "dev_in_production_dependencies", &[]);
 }

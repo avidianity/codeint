@@ -1,5 +1,5 @@
 use codeint_lang_csharp::CSharp;
-use codeint_model::{FileModel, LanguagePlugin, RepoPath, TokenKind};
+use codeint_model::{FileModel, LanguagePlugin, RepoPath, TokenKind, token_text_hash};
 
 fn scan(path: &str, source: &str) -> FileModel {
     CSharp
@@ -1484,4 +1484,176 @@ fn ternary_yields_boolean_fires_inside_linq_query_clauses() {
     );
     let model = scan("src/QueryRules.cs", source);
     assert_eq!(rule_lines(&model, "ternary-yields-boolean"), vec![6, 7]);
+}
+
+#[test]
+fn whitespace_free_ternary_before_range_operator_matches_roslyn() {
+    let source = concat!(
+        "using System;\n",
+        "class Ranges {\n",
+        "    Range R1(bool f) => f?..1:..2;\n",
+        "    Range R2(bool f) => f?..:0..1;\n",
+        "    Range R3(bool f, int n) => f?..n:1..n;\n",
+        "    Range R4(bool f) => f?..^1:..^2;\n",
+        "    Range SwitchRange(int k, bool f) => k switch {\n",
+        "        1 => f?..1:..2,\n",
+        "        2 => f?..:0..1,\n",
+        "        _ => 0..1,\n",
+        "    };\n",
+        "    int? NullCond(string? a) => a?.Length;\n",
+        "    int? TernaryNullCond(bool f, string? a, string? b) => f ? a?.Length : b?.Length;\n",
+        "}\n",
+    );
+    let model = scan("src/Ranges.cs", source);
+    assert_method_scores(
+        &model,
+        &[
+            ("R1", 1, 1),
+            ("R2", 1, 1),
+            ("R3", 1, 1),
+            ("R4", 1, 1),
+            ("SwitchRange", 4, 5),
+            ("NullCond", 0, 0),
+            ("TernaryNullCond", 1, 1),
+        ],
+    );
+
+    let line3_hashes: Vec<u64> = model
+        .tokens
+        .iter()
+        .filter(|tok| tok.line == 3)
+        .map(|tok| tok.text_hash)
+        .collect();
+    let q_hash = token_text_hash("?");
+    let range_hash = token_text_hash("..");
+    let null_dot_hash = token_text_hash("?.");
+    assert!(
+        line3_hashes
+            .windows(2)
+            .any(|pair| pair == [q_hash, range_hash]),
+        "expected ? followed by .. on line 3"
+    );
+    assert!(!line3_hashes.contains(&null_dot_hash));
+
+    let line12_hashes: Vec<u64> = model
+        .tokens
+        .iter()
+        .filter(|tok| tok.line == 12)
+        .map(|tok| tok.text_hash)
+        .collect();
+    assert!(
+        line12_hashes.contains(&null_dot_hash),
+        "expected ?. preserved on line 12"
+    );
+}
+
+#[test]
+fn whitespace_free_ternary_with_attributed_lambda_in_true_branch_matches_roslyn() {
+    let source = concat!(
+        "using System;\n",
+        "class AttrAttribute : Attribute {}\n",
+        "class Foo {}\n",
+        "class CompactAttrLambdas {\n",
+        "    Func<int> M1(bool f) => f?[Attr]() => 1 : () => 2;\n",
+        "    Func<int, int> M2(bool f) => f?[Attr] (int x) => x : (int x) => 0;\n",
+        "    Func<int, int> M3(bool f) => f?[Attr][Attr] static (int x) => x : (int x) => 0;\n",
+        "    Func<int, int?> M5(bool f) => f?[Attr] int? (int x) => x : null;\n",
+        "    Func<int, Foo?> M6(bool f) => f?[Attr] Foo? (int x) => null : null;\n",
+        "    Func<int> M7(bool o, bool f) => o ? f?[Attr]() => 1 : () => 2 : () => 3;\n",
+        "    int? Idx(int[]? a) => a?[0];\n",
+        "    int? IdxTernary(bool f, int[]? a, int[]? b) => f ? a?[0] : b?[1];\n",
+        "    int? IdxCall(Func<int>[]? a) => a?[0]();\n",
+        "    Func<int> IdxCallTernary(Func<int, int, bool>[]? a, int x, int y) => a?[0](x, y) ? () => 1 : () => 2;\n",
+        "}\n",
+    );
+    let model = scan("src/CompactAttrLambdas.cs", source);
+    assert_method_scores(
+        &model,
+        &[
+            ("M1", 1, 1),
+            ("M2", 1, 1),
+            ("M3", 1, 1),
+            ("M5", 1, 1),
+            ("M6", 1, 1),
+            ("M7", 2, 3),
+            ("Idx", 0, 0),
+            ("IdxTernary", 1, 1),
+            ("IdxCall", 0, 0),
+            ("IdxCallTernary", 1, 1),
+        ],
+    );
+    assert_eq!(
+        lambda_summaries(&model),
+        vec![
+            (5, 5, 0, 0),
+            (5, 5, 0, 0),
+            (6, 6, 0, 0),
+            (6, 6, 0, 0),
+            (7, 7, 0, 0),
+            (7, 7, 0, 0),
+            (8, 8, 0, 0),
+            (9, 9, 0, 0),
+            (10, 10, 0, 0),
+            (10, 10, 0, 0),
+            (10, 10, 0, 0),
+            (14, 14, 0, 0),
+            (14, 14, 0, 0),
+        ]
+    );
+
+    let multiline = concat!(
+        "using System;\n",
+        "class AttrAttribute : Attribute {}\n",
+        "class Foo {}\n",
+        "class Multi {\n",
+        "    Func<int, Foo?> Build(bool f) =>\n",
+        "        f?[Attr]\n",
+        "            Foo?\n",
+        "            (int x) => null\n",
+        "            : null;\n",
+        "}\n",
+    );
+    let multi_model = scan("src/MultiCompactAttrLambda.cs", multiline);
+    assert_method_scores(&multi_model, &[("Build", 1, 1)]);
+    assert_eq!(lambda_summaries(&multi_model), vec![(7, 8, 0, 0)]);
+}
+
+#[test]
+fn async_call_before_ternary_with_lambda_branches_matches_roslyn() {
+    let source = concat!(
+        "using System;\n",
+        "using System.Threading.Tasks;\n",
+        "class AsyncCalls {\n",
+        "    bool async(int a, int b) => a > b;\n",
+        "    Func<int> CallMethod(int a, int b) => async(a, b) ? () => 1 : () => 2;\n",
+        "    Func<int> CallMethodSpaced(int a, int b) => async (a, b) ? () => 1 : () => 2;\n",
+        "    Func<int> CallDelegate(Func<int, int, bool> async, int a, int b) => async(a, b) ? () => 1 : () => 2;\n",
+        "    Func<(int, string)?> StaticNullableTuple() => static (int, string)? () => null;\n",
+        "    Func<Task<int>?> AsyncNullableTask() => async Task<int>? () => null;\n",
+        "}\n",
+    );
+    let model = scan("src/AsyncCalls.cs", source);
+    assert_method_scores(
+        &model,
+        &[
+            ("CallMethod", 1, 1),
+            ("CallMethodSpaced", 1, 1),
+            ("CallDelegate", 1, 1),
+            ("StaticNullableTuple", 0, 0),
+            ("AsyncNullableTask", 0, 0),
+        ],
+    );
+    assert_eq!(
+        lambda_summaries(&model),
+        vec![
+            (5, 5, 0, 0),
+            (5, 5, 0, 0),
+            (6, 6, 0, 0),
+            (6, 6, 0, 0),
+            (7, 7, 0, 0),
+            (7, 7, 0, 0),
+            (8, 8, 0, 0),
+            (9, 9, 0, 0),
+        ]
+    );
 }

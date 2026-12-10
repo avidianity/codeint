@@ -7,7 +7,8 @@ use codeint_model::{
     Package, ReferenceRange, ReferenceRanges, RepoPath, SourceSet, Workspace,
 };
 use codeint_plugin_host::{
-    CSHARP_PLUGIN_NAME, NamedLanguagePlugin, csharp_test_project_package_roots,
+    CSHARP_PLUGIN_NAME, NamedLanguagePlugin, csharp_project_ownership_roots,
+    is_file_in_csharp_test_project,
 };
 
 use super::errors::CheckError;
@@ -239,21 +240,19 @@ pub(crate) fn apply_all_source_set_priorities(
         .zip(profiles_by_plugin)
         .zip(manifests_by_plugin)
     {
-        let test_packages: HashSet<String> = if named.name == CSHARP_PLUGIN_NAME {
-            csharp_test_project_package_roots(manifests)
-                .into_iter()
-                .collect()
+        let csharp_project_roots = if named.name == CSHARP_PLUGIN_NAME {
+            csharp_project_ownership_roots(manifests)
         } else {
-            HashSet::new()
+            Vec::new()
         };
-        apply_source_set_priority(model, profiles, &test_packages, overrides);
+        apply_source_set_priority(model, profiles, &csharp_project_roots, overrides);
     }
 }
 
 fn apply_source_set_priority(
     model: &mut CodeModel,
     profiles: &ResolvedLanguageProfiles,
-    test_package_roots: &HashSet<String>,
+    csharp_project_roots: &[(String, bool)],
     overrides: &SourceSetOverrides,
 ) {
     let generated_paths = profiles.generated_paths();
@@ -261,9 +260,8 @@ fn apply_source_set_priority(
         if generated_paths.contains(&file.path) && file.model.source_set != SourceSet::Vendored {
             file.model.source_set = SourceSet::Generated;
         } else if file.model.source_set == SourceSet::Production
-            && !test_package_roots.is_empty()
-            && test_package_roots
-                .contains(&package_root_key(model.workspace.package_of(&file.path)))
+            && !csharp_project_roots.is_empty()
+            && is_file_in_csharp_test_project(file.path.as_str(), csharp_project_roots)
         {
             file.model.source_set = SourceSet::Test;
         }

@@ -25,7 +25,7 @@ let ts_plugin = built_in_language_plugin("typescript-javascript");
 - `built_in_language_flagged_line_rules` returns each built-in Language plugin's name mapped to the Flagged line rule names its crate declares; every built-in Language plugin has an entry.
 - `built_in_language_hazard_rules` returns the map of built-in Language plugins that expose Hazard line rules to their declared rule names.
 - `built_in_language_framework_profiles` returns the map of built-in Language plugins that expose Framework profiles to their declared profile names.
-- `csharp_test_project_package_roots` delegates to `codeint_lang_csharp::test_project_package_roots` to list C# test `.csproj` Workspace package roots without exposing `codeint-lang-csharp` directly to `crates/cli`.
+- `csharp_project_ownership_roots` and `is_file_in_csharp_test_project` delegate to `codeint_lang_csharp` so `crates/cli` resolves longest matching `.csproj` test-project ownership without depending on `codeint-lang-csharp` directly.
 
 ## Dialects and cross-file scope analysis
 

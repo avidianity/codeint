@@ -109,7 +109,12 @@ const MULTI_CHAR_OPS: &str = ">>>= <<= >>= >>> ??= => ?? && || == != <= >= ++ --
 
 fn match_multi_op(rest: &str) -> Option<&'static str> {
     let op = MULTI_CHAR_OPS.split(' ').find(|&op| rest.starts_with(op))?;
-    if op == "?." && rest.as_bytes().get(2).is_some_and(u8::is_ascii_digit) {
+    if op == "?."
+        && rest
+            .as_bytes()
+            .get(2)
+            .is_some_and(|byte| byte.is_ascii_digit() || *byte == b'.')
+    {
         return None;
     }
     Some(op)

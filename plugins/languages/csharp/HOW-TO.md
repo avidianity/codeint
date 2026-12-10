@@ -60,7 +60,7 @@ let rules: Vec<&str> = flagged_line_rules().collect();
   Conditional `<ItemGroup Condition="...">` and `<PackageReference Condition="...">` entries never infer `is_test_project`.
   Each `.csproj` folder below the repository root becomes one Workspace package.
   NuGet `<PackageReference>` entries classify as optional (`PrivateAssets="all"`, non-compile assets, or conditional references), dev (every non-optional package in a test project, plus unconditional test framework packages in non-test projects), or runtime (all other references in non-test projects).
-  `test_project_package_roots` returns every Workspace package root whose `.csproj` manifests all classify as test projects so the CLI promotes their Production `.cs` files to `SourceSet::Test` before applying `source_sets` overrides.
+  `project_ownership_roots` returns each `.csproj` project root paired with whether all `.csproj` manifests in that folder classify as test projects, and `is_file_in_test_project` resolves longest matching `.csproj` ownership so the CLI promotes Production `.cs` files in test projects to `SourceSet::Test` before applying `source_sets` overrides.
   Malformed manifests are recorded in `invalid_manifests`.
 - `src/resolution.rs` resolves `using` directives in strict priority order:
   1. Local `<RootNamespace>` plus folder path across the owning project and transitive `<ProjectReference>` links.

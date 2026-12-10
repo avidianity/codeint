@@ -302,6 +302,11 @@ impl SpanCollector<'_> {
                 return idx;
             }
             let text = self.tokens[idx].text.as_str();
+            if text == "[" {
+                let after = self.skip_attributes(idx, end);
+                idx = if after > idx { after } else { idx + 1 };
+                continue;
+            }
             if is_open_delim(text)
                 && let Some(close) = self.ctx.matching_within(idx, end)
             {
@@ -1648,11 +1653,21 @@ fn walk_back_lambda_header(
     {
         let mod_start = walk_back_lambda_modifiers(tokens, type_start, min_idx);
         let attr_start = walk_back_lambda_attributes(tokens, ctx, mod_start, min_idx);
-        if is_lambda_start_boundary(tokens, attr_start, min_idx) {
+        if is_lambda_header_boundary(tokens, ctx, attr_start, min_idx) {
             return mod_start;
         }
     }
     walk_back_lambda_modifiers(tokens, param_start, min_idx)
+}
+
+fn is_lambda_header_boundary(
+    tokens: &[CSharpToken],
+    ctx: &TokenContext,
+    pos: usize,
+    min_idx: usize,
+) -> bool {
+    is_lambda_start_boundary(tokens, pos, min_idx)
+        || (tokens[pos].text == "?[" && ctx.ternary_mask[pos])
 }
 
 fn walk_back_lambda_attributes(
@@ -1671,7 +1686,7 @@ fn walk_back_lambda_attributes(
         }
         candidate = open;
     }
-    if candidate < pos && is_lambda_start_boundary(tokens, candidate, min_idx) {
+    if candidate < pos && is_lambda_header_boundary(tokens, ctx, candidate, min_idx) {
         candidate
     } else {
         pos

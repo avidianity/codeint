@@ -1,6 +1,6 @@
 use codeint_model::{SourceSet, has_generated_header_marker_with_extra, path_file_name};
 
-use crate::lexer::{CSharpKind, CSharpToken, find_matching_delim_cs};
+use crate::lexer::{CSharpKind, CSharpToken};
 
 const VENDORED_FOLDERS: [&str; 2] = ["vendor", "third_party"];
 const GENERATED_FOLDERS: [&str; 2] = ["bin", "obj"];
@@ -96,88 +96,170 @@ fn is_test_folder_segment(segment: &str) -> bool {
             .any(|suffix| ends_with_ascii_ignore_case(segment, suffix))
 }
 
-fn has_test_attribute(tokens: &[CSharpToken]) -> bool {
+struct BracketContext {
+    matching_delim: Vec<Option<usize>>,
+    enclosing_delim: Vec<Option<usize>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BeforeAttr {
+    Invalid,
+    Decl,
+    Param,
+}
+
+fn compute_bracket_context(tokens: &[CSharpToken]) -> BracketContext {
+    let mut matching_delim = vec![None; tokens.len()];
+    let mut enclosing_delim = vec![None; tokens.len()];
+    let mut stack: Vec<(u8, usize)> = Vec::new();
     for (idx, tok) in tokens.iter().enumerate() {
-        if tok.text != "[" || !is_valid_before_attr(tokens, idx) {
+        enclosing_delim[idx] = stack.last().map(|&(_, open)| open);
+        if tok.kind != CSharpKind::Punct {
             continue;
         }
-        let Some(close) = find_matching_delim_cs(tokens, idx) else {
-            continue;
-        };
-        let Some(after_idx) = skip_following_attr_lists(tokens, close + 1) else {
-            continue;
-        };
-        if !is_valid_attribute_target(tokens, after_idx) {
+        match tok.text.as_str() {
+            "(" => stack.push((b'(', idx)),
+            "{" => stack.push((b'{', idx)),
+            "[" | "?[" => stack.push((b'[', idx)),
+            ")" => pop_bracket_pair(&mut stack, &mut matching_delim, b'(', idx),
+            "}" => pop_bracket_pair(&mut stack, &mut matching_delim, b'{', idx),
+            "]" => pop_bracket_pair(&mut stack, &mut matching_delim, b'[', idx),
+            _ => {}
+        }
+    }
+    BracketContext {
+        matching_delim,
+        enclosing_delim,
+    }
+}
+
+fn pop_bracket_pair(
+    stack: &mut Vec<(u8, usize)>,
+    matching_delim: &mut [Option<usize>],
+    expected: u8,
+    close_idx: usize,
+) {
+    if let Some(&(kind, open_idx)) = stack.last()
+        && kind == expected
+    {
+        stack.pop();
+        matching_delim[open_idx] = Some(close_idx);
+        matching_delim[close_idx] = Some(open_idx);
+    }
+}
+
+fn has_test_attribute(tokens: &[CSharpToken]) -> bool {
+    let ctx = compute_bracket_context(tokens);
+    for (idx, tok) in tokens.iter().enumerate() {
+        if tok.text != "[" || (idx > 0 && tokens[idx - 1].text == "]") {
             continue;
         }
-        if attribute_list_has_test_attr(&tokens[idx + 1..close]) {
+        let before = classify_before_attr_run(tokens, idx, &ctx);
+        if before == BeforeAttr::Invalid {
+            continue;
+        }
+        let Some(after_run) = skip_following_attr_lists(tokens, idx, &ctx.matching_delim) else {
+            continue;
+        };
+        if !is_valid_attribute_target(
+            tokens,
+            after_run,
+            before == BeforeAttr::Param,
+            &ctx.matching_delim,
+        ) {
+            continue;
+        }
+        if attr_run_has_test_attr(tokens, idx, after_run, &ctx.matching_delim) {
             return true;
         }
     }
     false
 }
 
-fn is_valid_before_attr(tokens: &[CSharpToken], idx: usize) -> bool {
-    let Some(first_open) = walk_back_preceding_attr_lists(tokens, idx) else {
-        return false;
-    };
-    if first_open == 0 {
-        return true;
+fn classify_before_attr_run(
+    tokens: &[CSharpToken],
+    run_start: usize,
+    ctx: &BracketContext,
+) -> BeforeAttr {
+    if run_start == 0 {
+        return BeforeAttr::Decl;
     }
-    let prev = &tokens[first_open - 1];
-    if prev.text == "{" {
-        return !(first_open >= 2 && tokens[first_open - 2].is_kw("switch"));
-    }
-    matches!(prev.text.as_str(), "}" | ";" | "(" | ",")
-}
-
-fn walk_back_preceding_attr_lists(tokens: &[CSharpToken], mut idx: usize) -> Option<usize> {
-    while idx > 0 && tokens[idx - 1].text == "]" {
-        let open = find_matching_open_bracket(tokens, idx - 1)?;
-        if tokens[open].text != "[" {
-            return None;
-        }
-        idx = open;
-    }
-    Some(idx)
-}
-
-fn find_matching_open_bracket(tokens: &[CSharpToken], close_idx: usize) -> Option<usize> {
-    let mut depth = 0usize;
-    for idx in (0..=close_idx).rev() {
-        let tok = &tokens[idx];
-        if tok.kind != CSharpKind::Punct {
-            continue;
-        }
-        match tok.text.as_str() {
-            "]" => depth += 1,
-            "[" | "?[" => {
-                depth = depth.checked_sub(1)?;
-                if depth == 0 {
-                    return Some(idx);
-                }
+    let prev = &tokens[run_start - 1];
+    match prev.text.as_str() {
+        "}" | ";" => BeforeAttr::Decl,
+        "{" => {
+            if run_start >= 2 && tokens[run_start - 2].is_kw("switch") {
+                BeforeAttr::Invalid
+            } else {
+                BeforeAttr::Decl
             }
-            _ => {}
         }
+        "(" => classify_paren_attr(tokens, run_start - 1),
+        "," => match ctx.enclosing_delim[run_start] {
+            Some(open) if tokens[open].text == "(" => classify_paren_attr(tokens, open),
+            _ => BeforeAttr::Invalid,
+        },
+        _ => BeforeAttr::Invalid,
     }
-    None
 }
 
-fn skip_following_attr_lists(tokens: &[CSharpToken], mut idx: usize) -> Option<usize> {
+fn classify_paren_attr(tokens: &[CSharpToken], open_paren: usize) -> BeforeAttr {
+    if open_paren > 0 {
+        let before_paren = &tokens[open_paren - 1];
+        if before_paren.is_any_kw(&["is", "case"])
+            || before_paren.is_any_contextual_kw(&["and", "or", "not"])
+        {
+            return BeforeAttr::Invalid;
+        }
+    }
+    BeforeAttr::Param
+}
+
+fn skip_following_attr_lists(
+    tokens: &[CSharpToken],
+    mut idx: usize,
+    matching_delim: &[Option<usize>],
+) -> Option<usize> {
     while tokens.get(idx).is_some_and(|tok| tok.text == "[") {
-        idx = find_matching_delim_cs(tokens, idx)? + 1;
+        idx = matching_delim[idx]? + 1;
     }
     Some(idx)
 }
 
-fn is_valid_attribute_target(tokens: &[CSharpToken], idx: usize) -> bool {
+fn attr_run_has_test_attr(
+    tokens: &[CSharpToken],
+    run_start: usize,
+    after_run: usize,
+    matching_delim: &[Option<usize>],
+) -> bool {
+    let mut cursor = run_start;
+    while cursor < after_run && tokens[cursor].text == "[" {
+        let Some(close) = matching_delim[cursor] else {
+            return false;
+        };
+        if attribute_list_has_test_attr(&tokens[cursor + 1..close]) {
+            return true;
+        }
+        cursor = close + 1;
+    }
+    false
+}
+
+fn is_valid_attribute_target(
+    tokens: &[CSharpToken],
+    idx: usize,
+    in_parens: bool,
+    matching_delim: &[Option<usize>],
+) -> bool {
     let Some(tok) = tokens.get(idx) else {
         return false;
     };
     match tok.kind {
         CSharpKind::Keyword => is_attr_target_keyword(tok),
-        CSharpKind::Ident => is_attr_target_ident(tokens, idx, tok),
-        CSharpKind::Punct => tok.text == "(" && is_tuple_return_after_attr(tokens, idx),
+        CSharpKind::Ident => is_attr_target_ident(tokens, idx, tok, in_parens),
+        CSharpKind::Punct => {
+            tok.text == "(" && is_tuple_return_after_attr(tokens, idx, matching_delim)
+        }
         _ => false,
     }
 }
@@ -229,7 +311,12 @@ fn is_attr_target_keyword(tok: &CSharpToken) -> bool {
     ])
 }
 
-fn is_attr_target_ident(tokens: &[CSharpToken], idx: usize, tok: &CSharpToken) -> bool {
+fn is_attr_target_ident(
+    tokens: &[CSharpToken],
+    idx: usize,
+    tok: &CSharpToken,
+    in_parens: bool,
+) -> bool {
     if tok.is_any_contextual_kw(&["when", "and", "or", "not", "var", "_"]) {
         return false;
     }
@@ -237,6 +324,9 @@ fn is_attr_target_ident(tokens: &[CSharpToken], idx: usize, tok: &CSharpToken) -
         return false;
     };
     if matches!(next.text.as_str(), "=>" | "," | ")" | "]" | "}") {
+        return false;
+    }
+    if is_list_pattern_after_designation(tokens, idx + 1, in_parens) {
         return false;
     }
     if tok.is_any_contextual_kw(&[
@@ -250,9 +340,6 @@ fn is_attr_target_ident(tokens: &[CSharpToken], idx: usize, tok: &CSharpToken) -
     ]) {
         return true;
     }
-    if is_list_pattern_after_designation(tokens, idx + 1) {
-        return false;
-    }
     next.kind == CSharpKind::Ident
         || matches!(
             next.text.as_str(),
@@ -260,18 +347,31 @@ fn is_attr_target_ident(tokens: &[CSharpToken], idx: usize, tok: &CSharpToken) -
         )
 }
 
-fn is_list_pattern_after_designation(tokens: &[CSharpToken], next_idx: usize) -> bool {
+fn is_list_pattern_after_designation(
+    tokens: &[CSharpToken],
+    next_idx: usize,
+    in_parens: bool,
+) -> bool {
     let next = &tokens[next_idx];
-    if next.is_any_contextual_kw(&["when", "and", "or", "not"]) {
-        return !tokens
-            .get(next_idx + 1)
-            .is_some_and(|after| matches!(after.text.as_str(), "(" | "<" | "{" | ";"));
+    if next.is_kw("is") {
+        return true;
     }
-    next.is_kw("is")
+    if next.is_any_contextual_kw(&["when", "and", "or", "not"]) {
+        let after = tokens.get(next_idx + 1);
+        if in_parens {
+            return !after.is_some_and(|tok| matches!(tok.text.as_str(), ")" | "," | "="));
+        }
+        return !after.is_some_and(|tok| matches!(tok.text.as_str(), "(" | "<" | "{" | ";" | "="));
+    }
+    false
 }
 
-fn is_tuple_return_after_attr(tokens: &[CSharpToken], open_paren: usize) -> bool {
-    let Some(close) = find_matching_delim_cs(tokens, open_paren) else {
+fn is_tuple_return_after_attr(
+    tokens: &[CSharpToken],
+    open_paren: usize,
+    matching_delim: &[Option<usize>],
+) -> bool {
+    let Some(close) = matching_delim[open_paren] else {
         return false;
     };
     if !has_top_level_comma(&tokens[open_paren + 1..close]) {

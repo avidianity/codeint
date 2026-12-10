@@ -1059,3 +1059,125 @@ fn test_attributes_on_default_access_methods_and_records_named_after_pattern_key
         ],
     );
 }
+
+#[test]
+fn list_patterns_with_guards_combinators_and_contextual_designations_stay_production() {
+    assert_production_and_test(
+        &[
+            (
+                "src/App/SwitchParenWhen.cs",
+                "namespace App;\npublic class M { const int Test = 1; int Pick(int[] xs) => xs switch { [] => 0, [Test] items when (items.Length > 0) => 1, _ => 2 }; }\n",
+            ),
+            (
+                "src/App/IsParenAndProperty.cs",
+                "namespace App;\npublic class M { const int Test = 1; bool Check(int[] segments) => segments is ([Test] items and { Length: 1 }); }\n",
+            ),
+            (
+                "src/App/IsParenAndNotNull.cs",
+                "namespace App;\npublic class M { const int Test = 1; bool Check(int[] segments) => segments is ([Test] items and (not null)); }\n",
+            ),
+            (
+                "src/App/SwitchAndProperty.cs",
+                "namespace App;\npublic class M { const int Test = 1; int Pick(int[] xs) => xs switch { [] => 0, [Test] items and { Length: 1 } => 1, _ => 2 }; }\n",
+            ),
+            (
+                "src/App/SwitchAndParen.cs",
+                "namespace App;\npublic class M { const int Test = 1; int Pick(int[] xs) => xs switch { [] => 0, [Test] items and (not null) => 1, _ => 2 }; }\n",
+            ),
+            (
+                "src/App/SwitchFileDesignation.cs",
+                "namespace App;\npublic class M { const int Test = 1; int Pick(int[] xs) => xs switch { [] => 0, [Test] file when file.Length > 0 => 1, _ => 2 }; }\n",
+            ),
+            (
+                "src/App/SwitchRecordDesignation.cs",
+                "namespace App;\npublic class M { const int Test = 1; int Pick(int[] xs) => xs switch { [] => 0, [Test] record when (record.Length > 0) => 1, _ => 2 }; }\n",
+            ),
+            (
+                "src/App/SwitchAsyncDesignation.cs",
+                "namespace App;\npublic class M { const int Test = 1; int Pick(int[] xs) => xs switch { [] => 0, [Test] async and { Length: 1 } => 1, _ => 2 }; }\n",
+            ),
+            (
+                "src/App/SwitchPartialDesignation.cs",
+                "namespace App;\npublic class M { const int Test = 1; int Pick(int[] xs) => xs switch { [] => 0, [Test] partial and not null => 1, _ => 2 }; }\n",
+            ),
+            (
+                "src/App/SwitchScopedDesignation.cs",
+                "namespace App;\npublic class M { const int Test = 1; int Pick(int[] xs) => xs switch { [] => 0, [Test] scoped when scoped.Length > 0 => 1, _ => 2 }; }\n",
+            ),
+            (
+                "src/App/SwitchRequiredDesignation.cs",
+                "namespace App;\npublic class M { const int Test = 1; int Pick(int[] xs) => xs switch { [] => 0, [Test] required when required.Length > 0 => 1, _ => 2 }; }\n",
+            ),
+            (
+                "src/App/SwitchExtensionDesignation.cs",
+                "namespace App;\npublic class M { const int Test = 1; int Pick(int[] xs) => xs switch { [] => 0, [Test] extension when extension.Length > 0 => 1, _ => 2 }; }\n",
+            ),
+            (
+                "src/App/TupleSwitchAndProp.cs",
+                "namespace App;\npublic class M { const int Test = 1; int Pick((int[], int) pair) => pair switch { ([Test] items and { Length: 1 }, 0) => 1, _ => 2 }; }\n",
+            ),
+            (
+                "src/App/TupleSwitchFileAndParen.cs",
+                "namespace App;\npublic class M { const int Test = 1; int Pick((int[], int) pair) => pair switch { ([Test] file and (not null), 0) => 1, _ => 2 }; }\n",
+            ),
+            (
+                "src/App/CaseParenAndProp.cs",
+                "namespace App;\npublic class M { const int Test = 1; int Pick(int[] xs) { switch (xs) { case ([Test] items and { Length: 1 }): return 1; default: return 0; } } }\n",
+            ),
+        ],
+        &[
+            (
+                "src/App/VoidWhen.cs",
+                "namespace App;\nclass Suite { [Test] void when() {} }\n",
+            ),
+            (
+                "src/App/TaskWhenBlock.cs",
+                "namespace App;\nclass Suite { [Test] Task when() { return Task.CompletedTask; } }\n",
+            ),
+            (
+                "src/App/TaskWhenArrow.cs",
+                "namespace App;\nclass Suite { [Test] Task when() => Task.CompletedTask; }\n",
+            ),
+            (
+                "src/App/TupleWhen.cs",
+                "namespace App;\nclass Suite { [Test] (int, int) when() => (1, 2); }\n",
+            ),
+            (
+                "src/App/RecordWhenParam.cs",
+                "namespace App;\n[TestClass] record when(int X);\n",
+            ),
+            (
+                "src/App/RecordStructWhen.cs",
+                "namespace App;\n[TestClass] record struct when(int X);\n",
+            ),
+            (
+                "src/App/AsyncTaskAttr.cs",
+                "namespace App;\nclass Suite { [Test] async Task M() => Task.CompletedTask; }\n",
+            ),
+            (
+                "src/App/PartialVoidAttr.cs",
+                "namespace App;\npartial class Suite { [Test] partial void M(); }\n",
+            ),
+            (
+                "src/App/FileClassAttr.cs",
+                "namespace App;\n[TestClass] file class C {}\n",
+            ),
+            (
+                "src/App/ScopedSpanAttr.cs",
+                "namespace App;\nclass Suite { [Test] scoped Span<int> M() => default; }\n",
+            ),
+            (
+                "src/App/ParamNamedWhen.cs",
+                "namespace App;\nclass Suite { void Run([Test] CustomArg when) {} }\n",
+            ),
+            (
+                "src/App/SecondParamAttr.cs",
+                "namespace App;\nclass Suite { void Run(int a, [Test] CustomArg value) {} }\n",
+            ),
+            (
+                "src/App/ScopedParamAttr.cs",
+                "namespace App;\nclass Suite { void Run([Test] scoped ReadOnlySpan<char> value) {} }\n",
+            ),
+        ],
+    );
+}

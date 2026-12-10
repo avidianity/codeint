@@ -67,8 +67,14 @@ const BUILT_IN_LANGUAGE_PLUGINS: [NamedLanguagePlugin<'static>; 9] = [
     },
 ];
 
-pub fn csharp_test_project_package_roots(manifests: &[codeint_model::Manifest]) -> Vec<String> {
-    codeint_lang_csharp::test_project_package_roots(manifests)
+pub fn csharp_project_ownership_roots(
+    manifests: &[codeint_model::Manifest],
+) -> Vec<(String, bool)> {
+    codeint_lang_csharp::project_ownership_roots(manifests)
+}
+
+pub fn is_file_in_csharp_test_project(path: &str, project_roots: &[(String, bool)]) -> bool {
+    codeint_lang_csharp::is_file_in_test_project(path, project_roots)
 }
 
 pub fn built_in_language_plugins() -> &'static [NamedLanguagePlugin<'static>] {

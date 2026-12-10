@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use codeint_lang_csharp::CSharp;
-use codeint_model::{FileModel, LanguagePlugin, LowerError, RepoPath};
+use codeint_model::{FileModel, LanguagePlugin, LowerError, RepoPath, SourceSet};
 
 const LARGE_INPUT_BOUND: Duration = Duration::from_secs(30);
 
@@ -276,4 +276,75 @@ fn repeated_greater_than_question_bracket_lowers_in_linear_time() {
         elapsed_comma < Duration::from_millis(200),
         "comma chain took {elapsed_comma:?}"
     );
+}
+
+#[test]
+fn repeated_nullable_array_suffixes_and_attribute_runs_lower_in_linear_time() {
+    let count = 8_000usize;
+    let bound = Duration::from_millis(250);
+    let cases = [
+        (
+            "src/RepeatQEmptyArray.cs",
+            format!(
+                "class C {{ void F() {{ var x = {}0; }} }}\n",
+                "? [] ".repeat(count)
+            ),
+            SourceSet::Production,
+        ),
+        (
+            "src/RepeatQRankArray.cs",
+            format!(
+                "class C {{ void F() {{ var x = {}0; }} }}\n",
+                "? [,] ".repeat(count)
+            ),
+            SourceSet::Production,
+        ),
+        (
+            "src/RepeatAttrsProd.cs",
+            format!("class C {{ {} void M() {{}} }}\n", "[A]".repeat(count)),
+            SourceSet::Production,
+        ),
+        (
+            "src/RepeatAttrsTest.cs",
+            format!(
+                "class C {{ {}[Test] void M() {{}} }}\n",
+                "[A]".repeat(count)
+            ),
+            SourceSet::Test,
+        ),
+        (
+            "src/RepeatAttrsTopLevel.cs",
+            format!("{} void M() {{}}\n", "[A]".repeat(count)),
+            SourceSet::Production,
+        ),
+        (
+            "src/RepeatArrayType.cs",
+            format!("class C {{ int{}? x = null; }}\n", "[]".repeat(count)),
+            SourceSet::Production,
+        ),
+        (
+            "src/RepeatArrayTopLevel.cs",
+            format!("int{}? x = null;\n", "[]".repeat(count)),
+            SourceSet::Production,
+        ),
+        (
+            "src/RepeatQAttrAngle.cs",
+            format!(
+                "class C {{ void F() {{ var x = {}0; }} }}\n",
+                "?[A] X<".repeat(count)
+            ),
+            SourceSet::Production,
+        ),
+    ];
+
+    for (path, source, expected_set) in cases {
+        let start = Instant::now();
+        let model = try_lower(path, &source).expect("linear-time case lowers");
+        let elapsed = start.elapsed();
+        assert_eq!(model.source_set, expected_set, "source_set for {path}");
+        assert!(
+            elapsed < bound,
+            "{path} took {elapsed:?}, expected < {bound:?}"
+        );
+    }
 }
