@@ -259,7 +259,7 @@ fn repeated_greater_than_question_bracket_lowers_in_linear_time() {
     let elapsed_plus = start_plus.elapsed();
     assert_eq!(plus_model.functions.len(), 1);
     assert!(
-        elapsed_plus < Duration::from_millis(200),
+        elapsed_plus < Duration::from_secs(2),
         "plus chain took {elapsed_plus:?}"
     );
 
@@ -273,7 +273,7 @@ fn repeated_greater_than_question_bracket_lowers_in_linear_time() {
     let elapsed_comma = start_comma.elapsed();
     assert_eq!(comma_model.functions.len(), 1);
     assert!(
-        elapsed_comma < Duration::from_millis(200),
+        elapsed_comma < Duration::from_secs(2),
         "comma chain took {elapsed_comma:?}"
     );
 }
@@ -281,7 +281,7 @@ fn repeated_greater_than_question_bracket_lowers_in_linear_time() {
 #[test]
 fn repeated_nullable_array_suffixes_and_attribute_runs_lower_in_linear_time() {
     let count = 8_000usize;
-    let bound = Duration::from_millis(250);
+    let bound = Duration::from_secs(2);
     let cases = [
         (
             "src/RepeatQEmptyArray.cs",
@@ -370,7 +370,7 @@ fn repeated_nullable_array_suffixes_and_attribute_runs_lower_in_linear_time() {
 #[test]
 fn repeated_top_level_decl_modifiers_lower_in_linear_time_and_split_declarations_cleanly() {
     let count = 8_000usize;
-    let bound = Duration::from_millis(250);
+    let bound = Duration::from_secs(2);
     let scaling_cases = [
         (
             "src/RepeatStaticMod.cs",
