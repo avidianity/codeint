@@ -84,9 +84,9 @@ let rules: Vec<&str> = flagged_line_rules().collect();
 ## Reference ranges
 
 - `reference_ranges` returns calibrated 10th to 90th percentile Reference ranges from the 100-repository C# panel ([ADR 0048](../../../docs/adr/0048-csharp-reference-ranges.md)).
-- The source label is `codeint stratified panel of 100 C# repositories, ADR 0048, eval/panels.json, 2026-12-10, commit 667a53b6b3d9`.
-- Erosion: `0.118` to `0.704` (v2).
+- The source label is `codeint stratified panel of 100 C# repositories, ADR 0048, eval/panels.json, 2026-12-10, commit 81ed601f1889`.
+- Erosion: `0.122` to `0.704` (v2).
 - Cognitive complexity: `0.116` to `0.578` (v2).
-- Verbosity: `0.001` to `0.010` (v4).
+- Verbosity: `0.001` to `0.012` (v4).
 - Duplication: `0.033` to `0.276` (v3).
-- Import cycles: `0.000` to `0.302` (v3).
+- Import cycles: `0.000` to `0.285` (v3).

@@ -39,15 +39,15 @@ fn csharp_plugin_declares_contract_capabilities_and_calibrated_reference_ranges(
         vec![
             ("cognitive_complexity", 2, 0.116, 0.578),
             ("duplication", 3, 0.033, 0.276),
-            ("erosion", 2, 0.118, 0.704),
-            ("import_cycles", 3, 0.000, 0.302),
-            ("verbosity", 4, 0.001, 0.010),
+            ("erosion", 2, 0.122, 0.704),
+            ("import_cycles", 3, 0.000, 0.285),
+            ("verbosity", 4, 0.001, 0.012),
         ]
     );
     for range in ranges.iter() {
         assert_eq!(
             range.source,
-            "codeint stratified panel of 100 C# repositories, ADR 0048, eval/panels.json, 2026-12-10, commit 667a53b6b3d9"
+            "codeint stratified panel of 100 C# repositories, ADR 0048, eval/panels.json, 2026-12-10, commit 81ed601f1889"
         );
     }
 

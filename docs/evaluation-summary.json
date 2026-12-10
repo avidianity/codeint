@@ -39,19 +39,19 @@
       "recall": {
         "files_compared": 82633,
         "functions": {
-          "matched": 835328,
+          "matched": 835376,
           "total": 835415,
-          "actual": 835375
+          "actual": 835390
         },
         "decision_points": {
-          "matched": 881985,
+          "matched": 882069,
           "total": 882094,
-          "actual": 882061
+          "actual": 882071
         },
         "imports": {
-          "matched": 351686,
-          "total": 351732,
-          "actual": 351686
+          "matched": 351730,
+          "total": 351730,
+          "actual": 351730
         },
         "oracle_unparsable_files": [
           "PowerShell/PowerShell src/System.Management.Automation/FormatAndOutput/common/FormattingObjectsDeserializer.cs",
@@ -837,17 +837,17 @@
       "calibration": {
         "measured_on": "2026-12-10",
         "codeint_version": "codeint 0.10.7",
-        "binary_commit": "667a53b6b3d9"
+        "binary_commit": "81ed601f1889"
       },
       "metrics": {
         "cognitive_complexity": {
           "version": 2,
           "distribution": {
             "count": 100,
-            "mean": 0.31556199999999995,
+            "mean": 0.3155199999999999,
             "median": 0.29059999999999997,
-            "standard_deviation": 0.19264643405991191,
-            "p10": 0.11614,
+            "standard_deviation": 0.1913879876063281,
+            "p10": 0.11614000000000001,
             "p90": 0.57814,
             "lowest": 0.0,
             "highest": 0.8483
@@ -857,9 +857,9 @@
           "version": 3,
           "distribution": {
             "count": 100,
-            "mean": 0.128743,
-            "median": 0.1023,
-            "standard_deviation": 0.0908143934131589,
+            "mean": 0.128863,
+            "median": 0.10245,
+            "standard_deviation": 0.09090333619290328,
             "p10": 0.0325,
             "p90": 0.27621000000000007,
             "lowest": 0.0,
@@ -870,10 +870,10 @@
           "version": 2,
           "distribution": {
             "count": 100,
-            "mean": 0.3868680000000001,
-            "median": 0.3653,
-            "standard_deviation": 0.22272853785718613,
-            "p10": 0.11775,
+            "mean": 0.3883630000000002,
+            "median": 0.36555,
+            "standard_deviation": 0.22196922789206613,
+            "p10": 0.12188,
             "p90": 0.7035300000000004,
             "lowest": 0.0,
             "highest": 0.9332
@@ -883,11 +883,11 @@
           "version": 3,
           "distribution": {
             "count": 100,
-            "mean": 0.09097600000000002,
+            "mean": 0.088603,
             "median": 0.01675,
-            "standard_deviation": 0.14539054929396203,
+            "standard_deviation": 0.13994478800941462,
             "p10": 0.0,
-            "p90": 0.30166000000000065,
+            "p90": 0.2848000000000001,
             "lowest": 0.0,
             "highest": 0.5897
           }
@@ -896,13 +896,13 @@
           "version": 4,
           "distribution": {
             "count": 100,
-            "mean": 0.0043809999999999995,
-            "median": 0.00305,
-            "standard_deviation": 0.004325013179170671,
-            "p10": 0.00058,
-            "p90": 0.010370000000000006,
+            "mean": 0.005221000000000001,
+            "median": 0.00355,
+            "standard_deviation": 0.004983819719853439,
+            "p10": 0.0006,
+            "p90": 0.011930000000000003,
             "lowest": 0.0,
-            "highest": 0.0223
+            "highest": 0.0229
           }
         }
       }
@@ -47140,17 +47140,17 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.064107916
+        0.22710625
       ],
-      "median_wall_seconds": 0.064107916,
-      "peak_rss_bytes": 63848448,
-      "production_lines_per_second": 816623.0204706701,
+      "median_wall_seconds": 0.22710625,
+      "peak_rss_bytes": 65716224,
+      "production_lines_per_second": 230517.65418168806,
       "framework_profiles": [
         "aspnet-core"
       ],
       "metrics": {
         "cognitive_complexity": {
-          "ratio": 0.3732,
+          "ratio": 0.3733,
           "version": 2
         },
         "duplication": {
@@ -47210,11 +47210,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.019256666
+        0.022146083
       ],
-      "median_wall_seconds": 0.019256666,
-      "peak_rss_bytes": 19922944,
-      "production_lines_per_second": 610230.2444254889,
+      "median_wall_seconds": 0.022146083,
+      "peak_rss_bytes": 20512768,
+      "production_lines_per_second": 530613.0208217859,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -47234,7 +47234,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0031,
+          "ratio": 0.0034,
           "version": 4
         }
       },
@@ -47278,11 +47278,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.3229855
+        0.583982041
       ],
-      "median_wall_seconds": 0.3229855,
-      "peak_rss_bytes": 228114432,
-      "production_lines_per_second": 496143.0157081355,
+      "median_wall_seconds": 0.583982041,
+      "peak_rss_bytes": 227753984,
+      "production_lines_per_second": 274403.9863376552,
       "framework_profiles": [
         "aspnet-core",
         "ef-core"
@@ -47305,7 +47305,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0059,
+          "ratio": 0.0061,
           "version": 4
         }
       },
@@ -47349,11 +47349,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.026131583
+        0.057899791
       ],
-      "median_wall_seconds": 0.026131583,
-      "peak_rss_bytes": 29491200,
-      "production_lines_per_second": 774312.0652124289,
+      "median_wall_seconds": 0.057899791,
+      "peak_rss_bytes": 30556160,
+      "production_lines_per_second": 349465.8555848673,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -47373,7 +47373,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0086,
+          "ratio": 0.0095,
           "version": 4
         }
       },
@@ -47417,11 +47417,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.020584084
+        0.067885375
       ],
-      "median_wall_seconds": 0.020584084,
-      "peak_rss_bytes": 23117824,
-      "production_lines_per_second": 543332.4115855726,
+      "median_wall_seconds": 0.067885375,
+      "peak_rss_bytes": 22937600,
+      "production_lines_per_second": 164748.29814227292,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -47441,7 +47441,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0111,
+          "ratio": 0.0148,
           "version": 4
         }
       },
@@ -47485,15 +47485,15 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.088587666
+        0.170404334
       ],
-      "median_wall_seconds": 0.088587666,
-      "peak_rss_bytes": 63324160,
-      "production_lines_per_second": 598503.1821472754,
+      "median_wall_seconds": 0.170404334,
+      "peak_rss_bytes": 64028672,
+      "production_lines_per_second": 311142.3210632659,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
-          "ratio": 0.2608,
+          "ratio": 0.2573,
           "version": 2
         },
         "duplication": {
@@ -47553,11 +47553,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.410136416
+        0.542788833
       ],
-      "median_wall_seconds": 0.410136416,
-      "peak_rss_bytes": 292192256,
-      "production_lines_per_second": 1103759.584225752,
+      "median_wall_seconds": 0.542788833,
+      "peak_rss_bytes": 317620224,
+      "production_lines_per_second": 834011.2627188113,
       "framework_profiles": [
         "aspnet-core"
       ],
@@ -47579,7 +47579,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0092,
+          "ratio": 0.0103,
           "version": 4
         }
       },
@@ -47626,15 +47626,15 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.030362208
+        0.04326775
       ],
-      "median_wall_seconds": 0.030362208,
-      "peak_rss_bytes": 29442048,
-      "production_lines_per_second": 167445.00268228186,
+      "median_wall_seconds": 0.04326775,
+      "peak_rss_bytes": 28950528,
+      "production_lines_per_second": 117500.91003114328,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
-          "ratio": 0.2088,
+          "ratio": 0.2091,
           "version": 2
         },
         "duplication": {
@@ -47650,7 +47650,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0002,
+          "ratio": 0.0006,
           "version": 4
         }
       },
@@ -47694,15 +47694,15 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.080691792
+        0.110285292
       ],
-      "median_wall_seconds": 0.080691792,
-      "peak_rss_bytes": 74088448,
-      "production_lines_per_second": 1399460.80265512,
+      "median_wall_seconds": 0.110285292,
+      "peak_rss_bytes": 73269248,
+      "production_lines_per_second": 1023935.2678143157,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
-          "ratio": 0.2973,
+          "ratio": 0.296,
           "version": 2
         },
         "duplication": {
@@ -47710,7 +47710,7 @@
           "version": 3
         },
         "erosion": {
-          "ratio": 0.3636,
+          "ratio": 0.3641,
           "version": 2
         },
         "import_cycles": {
@@ -47718,7 +47718,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0058,
+          "ratio": 0.0093,
           "version": 4
         }
       },
@@ -47733,9 +47733,9 @@
             "actual": 13286
           },
           "decision_points": {
-            "matched": 15844,
+            "matched": 15845,
             "total": 15845,
-            "actual": 15844
+            "actual": 15845
           },
           "imports": {
             "matched": 3087,
@@ -47762,11 +47762,11 @@
       "skipped_files": 29,
       "exit_code": 0,
       "wall_seconds": [
-        6.5241102909999995
+        13.579418708
       ],
-      "median_wall_seconds": 6.5241102909999995,
-      "peak_rss_bytes": 371834880,
-      "production_lines_per_second": 6916.038814096131,
+      "median_wall_seconds": 13.579418708,
+      "peak_rss_bytes": 470663168,
+      "production_lines_per_second": 3322.7490049642556,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -47860,15 +47860,15 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.20259825
+        0.488430084
       ],
-      "median_wall_seconds": 0.20259825,
-      "peak_rss_bytes": 151764992,
-      "production_lines_per_second": 1053622.131484354,
+      "median_wall_seconds": 0.488430084,
+      "peak_rss_bytes": 151027712,
+      "production_lines_per_second": 437036.9618755916,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
-          "ratio": 0.2972,
+          "ratio": 0.2973,
           "version": 2
         },
         "duplication": {
@@ -47876,7 +47876,7 @@
           "version": 3
         },
         "erosion": {
-          "ratio": 0.3803,
+          "ratio": 0.3804,
           "version": 2
         },
         "import_cycles": {
@@ -47884,7 +47884,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0015,
+          "ratio": 0.0017,
           "version": 4
         }
       },
@@ -47899,9 +47899,9 @@
             "actual": 28484
           },
           "decision_points": {
-            "matched": 31934,
+            "matched": 31935,
             "total": 31935,
-            "actual": 31934
+            "actual": 31935
           },
           "imports": {
             "matched": 5916,
@@ -47928,11 +47928,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.028547042
+        0.0487615
       ],
-      "median_wall_seconds": 0.028547042,
-      "peak_rss_bytes": 30048256,
-      "production_lines_per_second": 235856.31043664695,
+      "median_wall_seconds": 0.0487615,
+      "peak_rss_bytes": 29638656,
+      "production_lines_per_second": 138080.2477364314,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -47996,11 +47996,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.011676583
+        0.019215375
       ],
-      "median_wall_seconds": 0.011676583,
-      "peak_rss_bytes": 14417920,
-      "production_lines_per_second": 307709.883961772,
+      "median_wall_seconds": 0.019215375,
+      "peak_rss_bytes": 15335424,
+      "production_lines_per_second": 186985.6820384718,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -48020,7 +48020,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0206,
+          "ratio": 0.0217,
           "version": 4
         }
       },
@@ -48064,11 +48064,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.024239083
+        0.054557333
       ],
-      "median_wall_seconds": 0.024239083,
-      "peak_rss_bytes": 26935296,
-      "production_lines_per_second": 315688.5101635239,
+      "median_wall_seconds": 0.054557333,
+      "peak_rss_bytes": 26902528,
+      "production_lines_per_second": 140256.12285703188,
       "framework_profiles": [
         "ef-core"
       ],
@@ -48134,11 +48134,11 @@
       "skipped_files": 1,
       "exit_code": 0,
       "wall_seconds": [
-        48.897367166
+        87.645367958
       ],
-      "median_wall_seconds": 48.897367166,
-      "peak_rss_bytes": 1546698752,
-      "production_lines_per_second": 8905.694217066019,
+      "median_wall_seconds": 87.645367958,
+      "peak_rss_bytes": 1634189312,
+      "production_lines_per_second": 4968.4884683087475,
       "framework_profiles": [
         "aspnet-core",
         "ef-core"
@@ -48161,7 +48161,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0083,
+          "ratio": 0.0089,
           "version": 4
         }
       },
@@ -48171,14 +48171,14 @@
         "recall": {
           "files_compared": 10770,
           "functions": {
-            "matched": 123683,
+            "matched": 123700,
             "total": 123701,
             "actual": 123702
           },
           "decision_points": {
-            "matched": 70189,
+            "matched": 70264,
             "total": 70264,
-            "actual": 70263
+            "actual": 70264
           },
           "imports": {
             "matched": 38129,
@@ -48215,11 +48215,11 @@
       "skipped_files": 5,
       "exit_code": 0,
       "wall_seconds": [
-        0.014173041
+        0.025865875
       ],
-      "median_wall_seconds": 0.014173041,
-      "peak_rss_bytes": 18939904,
-      "production_lines_per_second": 649754.6997853178,
+      "median_wall_seconds": 0.025865875,
+      "peak_rss_bytes": 19038208,
+      "production_lines_per_second": 356028.9377413291,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -48239,7 +48239,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.013,
+          "ratio": 0.0195,
           "version": 4
         }
       },
@@ -48283,11 +48283,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.009241167
+        0.062471459
       ],
-      "median_wall_seconds": 0.009241167,
-      "peak_rss_bytes": 13287424,
-      "production_lines_per_second": 231572.4842977083,
+      "median_wall_seconds": 0.062471459,
+      "peak_rss_bytes": 13680640,
+      "production_lines_per_second": 34255.64304493032,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -48351,11 +48351,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.060767084
+        0.177290375
       ],
-      "median_wall_seconds": 0.060767084,
-      "peak_rss_bytes": 58949632,
-      "production_lines_per_second": 344627.36438036093,
+      "median_wall_seconds": 0.177290375,
+      "peak_rss_bytes": 60375040,
+      "production_lines_per_second": 118122.59971811781,
       "framework_profiles": [
         "aspnet-core"
       ],
@@ -48421,11 +48421,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.512851375
+        1.26054275
       ],
-      "median_wall_seconds": 0.512851375,
-      "peak_rss_bytes": 171966464,
-      "production_lines_per_second": 81378.35254902067,
+      "median_wall_seconds": 1.26054275,
+      "peak_rss_bytes": 167133184,
+      "production_lines_per_second": 33108.754145783634,
       "framework_profiles": [
         "aspnet-core"
       ],
@@ -48491,15 +48491,15 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.273127167
+        0.7724455
       ],
-      "median_wall_seconds": 0.273127167,
-      "peak_rss_bytes": 212893696,
-      "production_lines_per_second": 709574.2328700682,
+      "median_wall_seconds": 0.7724455,
+      "peak_rss_bytes": 210239488,
+      "production_lines_per_second": 250896.66520162264,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
-          "ratio": 0.7875,
+          "ratio": 0.7878,
           "version": 2
         },
         "duplication": {
@@ -48515,7 +48515,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0015,
+          "ratio": 0.0019,
           "version": 4
         }
       },
@@ -48559,11 +48559,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.03267975
+        0.306880917
       ],
-      "median_wall_seconds": 0.03267975,
-      "peak_rss_bytes": 38813696,
-      "production_lines_per_second": 721578.3474475783,
+      "median_wall_seconds": 0.306880917,
+      "peak_rss_bytes": 39059456,
+      "production_lines_per_second": 76840.88092059501,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -48583,7 +48583,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0027,
+          "ratio": 0.0028,
           "version": 4
         }
       },
@@ -48627,11 +48627,11 @@
       "skipped_files": 7,
       "exit_code": 0,
       "wall_seconds": [
-        0.015192625
+        0.091503708
       ],
-      "median_wall_seconds": 0.015192625,
-      "peak_rss_bytes": 24182784,
-      "production_lines_per_second": 411186.34863955376,
+      "median_wall_seconds": 0.091503708,
+      "peak_rss_bytes": 23511040,
+      "production_lines_per_second": 68270.45741140895,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -48695,11 +48695,11 @@
       "skipped_files": 9,
       "exit_code": 0,
       "wall_seconds": [
-        0.109771917
+        0.42712425
       ],
-      "median_wall_seconds": 0.109771917,
-      "peak_rss_bytes": 66535424,
-      "production_lines_per_second": 468125.19453404465,
+      "median_wall_seconds": 0.42712425,
+      "peak_rss_bytes": 70893568,
+      "production_lines_per_second": 120309.254274371,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -48719,7 +48719,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0021,
+          "ratio": 0.0051,
           "version": 4
         }
       },
@@ -48772,11 +48772,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.053884584
+        0.206592291
       ],
-      "median_wall_seconds": 0.053884584,
-      "peak_rss_bytes": 43302912,
-      "production_lines_per_second": 517179.4589710482,
+      "median_wall_seconds": 0.206592291,
+      "peak_rss_bytes": 45826048,
+      "production_lines_per_second": 134893.70714224761,
       "framework_profiles": [
         "aspnet-core"
       ],
@@ -48798,7 +48798,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0059,
+          "ratio": 0.0062,
           "version": 4
         }
       },
@@ -48838,15 +48838,15 @@
       "commit": "3cd68cddec3338789c447891da653f87c2f0f6e0",
       "declared_bucket": "medium",
       "measured_bucket": "medium",
-      "production_lines": 44262,
+      "production_lines": 44154,
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.119408125
+        0.385816292
       ],
-      "median_wall_seconds": 0.119408125,
-      "peak_rss_bytes": 67452928,
-      "production_lines_per_second": 370678.2934578363,
+      "median_wall_seconds": 0.385816292,
+      "peak_rss_bytes": 68157440,
+      "production_lines_per_second": 114443.06763489396,
       "framework_profiles": [
         "aspnet-core"
       ],
@@ -48856,7 +48856,7 @@
           "version": 2
         },
         "duplication": {
-          "ratio": 0.0411,
+          "ratio": 0.0401,
           "version": 3
         },
         "erosion": {
@@ -48880,7 +48880,7 @@
           "functions": {
             "matched": 8791,
             "total": 8791,
-            "actual": 8801
+            "actual": 8791
           },
           "decision_points": {
             "matched": 5341,
@@ -48888,9 +48888,9 @@
             "actual": 5341
           },
           "imports": {
-            "matched": 2036,
-            "total": 2076,
-            "actual": 2036
+            "matched": 2074,
+            "total": 2074,
+            "actual": 2074
           },
           "oracle_unparsable_files": [],
           "unexpected_unparsable_files": [],
@@ -48912,11 +48912,11 @@
       "skipped_files": 56,
       "exit_code": 0,
       "wall_seconds": [
-        0.256629375
+        2.12400725
       ],
-      "median_wall_seconds": 0.256629375,
-      "peak_rss_bytes": 200654848,
-      "production_lines_per_second": 314831.4568431615,
+      "median_wall_seconds": 2.12400725,
+      "peak_rss_bytes": 176291840,
+      "production_lines_per_second": 38038.94737176627,
       "framework_profiles": [
         "aspnet-core"
       ],
@@ -48938,7 +48938,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0045,
+          "ratio": 0.0068,
           "version": 4
         }
       },
@@ -49040,11 +49040,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.537882667
+        1.688549084
       ],
-      "median_wall_seconds": 0.537882667,
-      "peak_rss_bytes": 418398208,
-      "production_lines_per_second": 613884.8121685245,
+      "median_wall_seconds": 1.688549084,
+      "peak_rss_bytes": 412811264,
+      "production_lines_per_second": 195551.318660986,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -49056,7 +49056,7 @@
           "version": 3
         },
         "erosion": {
-          "ratio": 0.4014,
+          "ratio": 0.4017,
           "version": 2
         },
         "import_cycles": {
@@ -49064,7 +49064,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0047,
+          "ratio": 0.0054,
           "version": 4
         }
       },
@@ -49079,9 +49079,9 @@
             "actual": 46986
           },
           "decision_points": {
-            "matched": 42105,
+            "matched": 42112,
             "total": 42117,
-            "actual": 42105
+            "actual": 42112
           },
           "imports": {
             "matched": 20078,
@@ -49108,11 +49108,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.01103825
+        0.122813583
       ],
-      "median_wall_seconds": 0.01103825,
-      "peak_rss_bytes": 15253504,
-      "production_lines_per_second": 318528.75229316246,
+      "median_wall_seconds": 0.122813583,
+      "peak_rss_bytes": 15532032,
+      "production_lines_per_second": 28628.755176045957,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -49176,11 +49176,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.012105792
+        0.088892875
       ],
-      "median_wall_seconds": 0.012105792,
-      "peak_rss_bytes": 14532608,
-      "production_lines_per_second": 316625.29803915345,
+      "median_wall_seconds": 0.088892875,
+      "peak_rss_bytes": 15319040,
+      "production_lines_per_second": 43119.316368156615,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -49240,27 +49240,27 @@
       "commit": "e6b8a4e94b5a3e8c29d82372366b72fbf4bfdb5c",
       "declared_bucket": "medium",
       "measured_bucket": "medium",
-      "production_lines": 20953,
+      "production_lines": 19563,
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.03497475
+        0.139948958
       ],
-      "median_wall_seconds": 0.03497475,
-      "peak_rss_bytes": 35815424,
-      "production_lines_per_second": 599089.3430260402,
+      "median_wall_seconds": 0.139948958,
+      "peak_rss_bytes": 38486016,
+      "production_lines_per_second": 139786.6785117471,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
-          "ratio": 0.2437,
+          "ratio": 0.2531,
           "version": 2
         },
         "duplication": {
-          "ratio": 0.0699,
+          "ratio": 0.0655,
           "version": 3
         },
         "erosion": {
-          "ratio": 0.3182,
+          "ratio": 0.3252,
           "version": 2
         },
         "import_cycles": {
@@ -49268,7 +49268,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0046,
+          "ratio": 0.0039,
           "version": 4
         }
       },
@@ -49312,11 +49312,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.051066875
+        0.228174667
       ],
-      "median_wall_seconds": 0.051066875,
-      "peak_rss_bytes": 49053696,
-      "production_lines_per_second": 514149.3384899703,
+      "median_wall_seconds": 0.228174667,
+      "peak_rss_bytes": 49758208,
+      "production_lines_per_second": 115069.7417255352,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -49376,33 +49376,33 @@
       "commit": "954afe44d3588ff3da2b82e649fcf7eb6f991dea",
       "declared_bucket": "large",
       "measured_bucket": "large",
-      "production_lines": 94497,
+      "production_lines": 87807,
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.428350542
+        1.3025123330000001
       ],
-      "median_wall_seconds": 0.428350542,
-      "peak_rss_bytes": 287031296,
-      "production_lines_per_second": 220606.70113497836,
+      "median_wall_seconds": 1.3025123330000001,
+      "peak_rss_bytes": 303448064,
+      "production_lines_per_second": 67413.56513512567,
       "framework_profiles": [
         "aspnet-core"
       ],
       "metrics": {
         "cognitive_complexity": {
-          "ratio": 0.2791,
+          "ratio": 0.2789,
           "version": 2
         },
         "duplication": {
-          "ratio": 0.2031,
+          "ratio": 0.2082,
           "version": 3
         },
         "erosion": {
-          "ratio": 0.3079,
+          "ratio": 0.3138,
           "version": 2
         },
         "import_cycles": {
-          "ratio": 0.021,
+          "ratio": 0.0231,
           "version": 3
         },
         "verbosity": {
@@ -49450,15 +49450,15 @@
       "skipped_files": 2,
       "exit_code": 0,
       "wall_seconds": [
-        0.141171708
+        0.27817925
       ],
-      "median_wall_seconds": 0.141171708,
-      "peak_rss_bytes": 142131200,
-      "production_lines_per_second": 514139.8445076544,
+      "median_wall_seconds": 0.27817925,
+      "peak_rss_bytes": 150241280,
+      "production_lines_per_second": 260918.09507718496,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
-          "ratio": 0.325,
+          "ratio": 0.3248,
           "version": 2
         },
         "duplication": {
@@ -49474,7 +49474,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0037,
+          "ratio": 0.0038,
           "version": 4
         }
       },
@@ -49521,11 +49521,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.056842958
+        0.294402792
       ],
-      "median_wall_seconds": 0.056842958,
-      "peak_rss_bytes": 46268416,
-      "production_lines_per_second": 321271.10626438545,
+      "median_wall_seconds": 0.294402792,
+      "peak_rss_bytes": 47923200,
+      "production_lines_per_second": 62030.66172008314,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -49585,15 +49585,15 @@
       "commit": "b082fbd3b7388c14f86366e03929e64e29280796",
       "declared_bucket": "large",
       "measured_bucket": "large",
-      "production_lines": 81939,
+      "production_lines": 81916,
       "skipped_files": 5,
       "exit_code": 0,
       "wall_seconds": [
-        0.098234292
+        0.388025916
       ],
-      "median_wall_seconds": 0.098234292,
-      "peak_rss_bytes": 84262912,
-      "production_lines_per_second": 834118.0898417835,
+      "median_wall_seconds": 0.388025916,
+      "peak_rss_bytes": 86654976,
+      "production_lines_per_second": 211109.6105240558,
       "framework_profiles": [
         "aspnet-core"
       ],
@@ -49607,7 +49607,7 @@
           "version": 3
         },
         "erosion": {
-          "ratio": 0.3917,
+          "ratio": 0.3918,
           "version": 2
         },
         "import_cycles": {
@@ -49615,7 +49615,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0054,
+          "ratio": 0.0058,
           "version": 4
         }
       },
@@ -49627,7 +49627,7 @@
           "functions": {
             "matched": 11697,
             "total": 11697,
-            "actual": 11702
+            "actual": 11697
           },
           "decision_points": {
             "matched": 12759,
@@ -49635,9 +49635,9 @@
             "actual": 12759
           },
           "imports": {
-            "matched": 1982,
+            "matched": 1987,
             "total": 1987,
-            "actual": 1982
+            "actual": 1987
           },
           "oracle_unparsable_files": [
             "src/BD.WTTS.Client.Tools.Publish/PowerShell/System.Management.Automation/engine/Utils.cs",
@@ -49665,11 +49665,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.945261375
+        1.568941916
       ],
-      "median_wall_seconds": 0.945261375,
-      "peak_rss_bytes": 184336384,
-      "production_lines_per_second": 30829.568171025712,
+      "median_wall_seconds": 1.568941916,
+      "peak_rss_bytes": 191266816,
+      "production_lines_per_second": 18574.30138286904,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -49689,7 +49689,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0086,
+          "ratio": 0.0122,
           "version": 4
         }
       },
@@ -49733,11 +49733,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.014319708
+        0.112748958
       ],
-      "median_wall_seconds": 0.014319708,
-      "peak_rss_bytes": 17809408,
-      "production_lines_per_second": 586743.8079044628,
+      "median_wall_seconds": 0.112748958,
+      "peak_rss_bytes": 18464768,
+      "production_lines_per_second": 74519.53569273785,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -49801,11 +49801,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.055263541
+        0.210901083
       ],
-      "median_wall_seconds": 0.055263541,
-      "peak_rss_bytes": 58900480,
-      "production_lines_per_second": 1111836.1018523949,
+      "median_wall_seconds": 0.210901083,
+      "peak_rss_bytes": 58720256,
+      "production_lines_per_second": 291340.3721117923,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -49869,11 +49869,11 @@
       "skipped_files": 4,
       "exit_code": 0,
       "wall_seconds": [
-        0.3536485
+        1.017347916
       ],
-      "median_wall_seconds": 0.3536485,
-      "peak_rss_bytes": 158236672,
-      "production_lines_per_second": 127782.2470617011,
+      "median_wall_seconds": 1.017347916,
+      "peak_rss_bytes": 161497088,
+      "production_lines_per_second": 44419.41570753657,
       "framework_profiles": [
         "aspnet-core"
       ],
@@ -49895,7 +49895,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0031,
+          "ratio": 0.0034,
           "version": 4
         }
       },
@@ -49944,11 +49944,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.047188417
+        0.28076225
       ],
-      "median_wall_seconds": 0.047188417,
-      "peak_rss_bytes": 41222144,
-      "production_lines_per_second": 440447.06988157704,
+      "median_wall_seconds": 0.28076225,
+      "peak_rss_bytes": 45547520,
+      "production_lines_per_second": 74027.04601491119,
       "framework_profiles": [
         "aspnet-core",
         "ef-core"
@@ -49971,7 +49971,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0025,
+          "ratio": 0.0037,
           "version": 4
         }
       },
@@ -50015,11 +50015,11 @@
       "skipped_files": 1,
       "exit_code": 0,
       "wall_seconds": [
-        0.034343625
+        0.100904958
       ],
-      "median_wall_seconds": 0.034343625,
-      "peak_rss_bytes": 21987328,
-      "production_lines_per_second": 591929.3609803857,
+      "median_wall_seconds": 0.100904958,
+      "peak_rss_bytes": 22511616,
+      "production_lines_per_second": 201466.8099856897,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -50039,7 +50039,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0034,
+          "ratio": 0.0041,
           "version": 4
         }
       },
@@ -50081,35 +50081,35 @@
       "commit": "296f786ddcf8a115ea40c26dc76eeac57436c59e",
       "declared_bucket": "large",
       "measured_bucket": "large",
-      "production_lines": 191267,
+      "production_lines": 190864,
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.37836175
+        0.827305541
       ],
-      "median_wall_seconds": 0.37836175,
-      "peak_rss_bytes": 205914112,
-      "production_lines_per_second": 505513.5726589699,
+      "median_wall_seconds": 0.827305541,
+      "peak_rss_bytes": 229851136,
+      "production_lines_per_second": 230705.57435079478,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
-          "ratio": 0.4524,
+          "ratio": 0.4526,
           "version": 2
         },
         "duplication": {
-          "ratio": 0.1019,
+          "ratio": 0.1022,
           "version": 3
         },
         "erosion": {
-          "ratio": 0.5673,
+          "ratio": 0.5675,
           "version": 2
         },
         "import_cycles": {
-          "ratio": 0.3724,
+          "ratio": 0.3771,
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0103,
+          "ratio": 0.0129,
           "version": 4
         }
       },
@@ -50119,9 +50119,9 @@
         "recall": {
           "files_compared": 1942,
           "functions": {
-            "matched": 28556,
+            "matched": 28586,
             "total": 28591,
-            "actual": 28556
+            "actual": 28586
           },
           "decision_points": {
             "matched": 37238,
@@ -50155,11 +50155,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.017868375
+        0.047241125
       ],
-      "median_wall_seconds": 0.017868375,
-      "peak_rss_bytes": 14696448,
-      "production_lines_per_second": 325155.4772048382,
+      "median_wall_seconds": 0.047241125,
+      "peak_rss_bytes": 15745024,
+      "production_lines_per_second": 122986.06351986749,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -50223,11 +50223,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        5.393217667
+        9.762058833
       ],
-      "median_wall_seconds": 5.393217667,
-      "peak_rss_bytes": 488488960,
-      "production_lines_per_second": 6569.918402664759,
+      "median_wall_seconds": 9.762058833,
+      "peak_rss_bytes": 524926976,
+      "production_lines_per_second": 3629.664664611636,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -50247,7 +50247,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0022,
+          "ratio": 0.0105,
           "version": 4
         }
       },
@@ -50291,15 +50291,15 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.043672167
+        0.11290025
       ],
-      "median_wall_seconds": 0.043672167,
-      "peak_rss_bytes": 31997952,
-      "production_lines_per_second": 480122.7289683152,
+      "median_wall_seconds": 0.11290025,
+      "peak_rss_bytes": 33292288,
+      "production_lines_per_second": 185721.46651579603,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
-          "ratio": 0.6323,
+          "ratio": 0.6325,
           "version": 2
         },
         "duplication": {
@@ -50359,11 +50359,11 @@
       "skipped_files": 7,
       "exit_code": 0,
       "wall_seconds": [
-        0.074557833
+        0.284934791
       ],
-      "median_wall_seconds": 0.074557833,
-      "peak_rss_bytes": 62816256,
-      "production_lines_per_second": 367902.3235559971,
+      "median_wall_seconds": 0.284934791,
+      "peak_rss_bytes": 66125824,
+      "production_lines_per_second": 96267.64040899448,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -50435,11 +50435,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.017179166
+        0.026808834
       ],
-      "median_wall_seconds": 0.017179166,
-      "peak_rss_bytes": 21282816,
-      "production_lines_per_second": 593509.6034347651,
+      "median_wall_seconds": 0.026808834,
+      "peak_rss_bytes": 21364736,
+      "production_lines_per_second": 380322.39671445615,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -50499,15 +50499,15 @@
       "commit": "3e85ca63da1825952c4a8a3087e2e240bc7db580",
       "declared_bucket": "large",
       "measured_bucket": "large",
-      "production_lines": 144275,
+      "production_lines": 143544,
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.147083542
+        0.485306459
       ],
-      "median_wall_seconds": 0.147083542,
-      "peak_rss_bytes": 122699776,
-      "production_lines_per_second": 980905.1239736936,
+      "median_wall_seconds": 0.485306459,
+      "peak_rss_bytes": 123109376,
+      "production_lines_per_second": 295780.11447813845,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -50515,19 +50515,19 @@
           "version": 2
         },
         "duplication": {
-          "ratio": 0.0814,
+          "ratio": 0.0817,
           "version": 3
         },
         "erosion": {
-          "ratio": 0.2831,
+          "ratio": 0.2839,
           "version": 2
         },
         "import_cycles": {
-          "ratio": 0.4072,
+          "ratio": 0.411,
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.001,
+          "ratio": 0.0011,
           "version": 4
         }
       },
@@ -50571,11 +50571,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.062861541
+        0.226831
       ],
-      "median_wall_seconds": 0.062861541,
-      "peak_rss_bytes": 37208064,
-      "production_lines_per_second": 222632.14960002332,
+      "median_wall_seconds": 0.226831,
+      "peak_rss_bytes": 38010880,
+      "production_lines_per_second": 61697.91606967302,
       "framework_profiles": [
         "aspnet-core"
       ],
@@ -50597,7 +50597,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0024,
+          "ratio": 0.0028,
           "version": 4
         }
       },
@@ -50637,15 +50637,15 @@
       "commit": "30da609384c98ba6e35c6530129541ea4ff3970a",
       "declared_bucket": "large",
       "measured_bucket": "large",
-      "production_lines": 53197,
+      "production_lines": 53183,
       "skipped_files": 2,
       "exit_code": 0,
       "wall_seconds": [
-        0.068690667
+        0.29427475
       ],
-      "median_wall_seconds": 0.068690667,
-      "peak_rss_bytes": 51003392,
-      "production_lines_per_second": 774442.9093984485,
+      "median_wall_seconds": 0.29427475,
+      "peak_rss_bytes": 51478528,
+      "production_lines_per_second": 180725.66538583417,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -50661,11 +50661,11 @@
           "version": 2
         },
         "import_cycles": {
-          "ratio": 0.0503,
+          "ratio": 0.0504,
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0016,
+          "ratio": 0.0027,
           "version": 4
         }
       },
@@ -50712,11 +50712,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.08568225
+        0.274118167
       ],
-      "median_wall_seconds": 0.08568225,
-      "peak_rss_bytes": 84459520,
-      "production_lines_per_second": 928593.7285727208,
+      "median_wall_seconds": 0.274118167,
+      "peak_rss_bytes": 85327872,
+      "production_lines_per_second": 290254.3850732812,
       "framework_profiles": [
         "aspnet-core"
       ],
@@ -50738,7 +50738,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0223,
+          "ratio": 0.0229,
           "version": 4
         }
       },
@@ -50782,14 +50782,12 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.308820417
+        0.426437041
       ],
-      "median_wall_seconds": 0.308820417,
-      "peak_rss_bytes": 178782208,
-      "production_lines_per_second": 241441.2904571656,
-      "framework_profiles": [
-        "aspnet-core"
-      ],
+      "median_wall_seconds": 0.426437041,
+      "peak_rss_bytes": 183320576,
+      "production_lines_per_second": 174848.78852257115,
+      "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
           "ratio": 0.3957,
@@ -50808,7 +50806,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0004,
+          "ratio": 0.0005,
           "version": 4
         }
       },
@@ -50852,11 +50850,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.678427583
+        0.783106916
       ],
-      "median_wall_seconds": 0.678427583,
-      "peak_rss_bytes": 522272768,
-      "production_lines_per_second": 444163.83937031054,
+      "median_wall_seconds": 0.783106916,
+      "peak_rss_bytes": 529793024,
+      "production_lines_per_second": 384791.6470194984,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -50876,7 +50874,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0128,
+          "ratio": 0.013,
           "version": 4
         }
       },
@@ -50920,15 +50918,15 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.182337834
+        0.166790875
       ],
-      "median_wall_seconds": 0.182337834,
-      "peak_rss_bytes": 106610688,
-      "production_lines_per_second": 472864.0135102186,
+      "median_wall_seconds": 0.166790875,
+      "peak_rss_bytes": 108691456,
+      "production_lines_per_second": 516940.74990613246,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
-          "ratio": 0.1973,
+          "ratio": 0.1958,
           "version": 2
         },
         "duplication": {
@@ -50944,7 +50942,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0007,
+          "ratio": 0.0008,
           "version": 4
         }
       },
@@ -50988,11 +50986,11 @@
       "skipped_files": 3,
       "exit_code": 0,
       "wall_seconds": [
-        0.068335125
+        0.059208917
       ],
-      "median_wall_seconds": 0.068335125,
-      "peak_rss_bytes": 48070656,
-      "production_lines_per_second": 559712.153888648,
+      "median_wall_seconds": 0.059208917,
+      "peak_rss_bytes": 51298304,
+      "production_lines_per_second": 645983.7797742526,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -51012,7 +51010,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0046,
+          "ratio": 0.007,
           "version": 4
         }
       },
@@ -51060,15 +51058,15 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.018696458
+        0.022305917
       ],
-      "median_wall_seconds": 0.018696458,
-      "peak_rss_bytes": 23379968,
-      "production_lines_per_second": 440618.21763245214,
+      "median_wall_seconds": 0.022305917,
+      "peak_rss_bytes": 24739840,
+      "production_lines_per_second": 369319.04660095344,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
-          "ratio": 0.3339,
+          "ratio": 0.3277,
           "version": 2
         },
         "duplication": {
@@ -51124,37 +51122,37 @@
       "commit": "622fd511e2df5954280992e6975b64bde1726be5",
       "declared_bucket": "large",
       "measured_bucket": "large",
-      "production_lines": 144957,
+      "production_lines": 144874,
       "skipped_files": 2,
       "exit_code": 0,
       "wall_seconds": [
-        0.797787083
+        1.444802583
       ],
-      "median_wall_seconds": 0.797787083,
-      "peak_rss_bytes": 293011456,
-      "production_lines_per_second": 181698.8556080695,
+      "median_wall_seconds": 1.444802583,
+      "peak_rss_bytes": 319619072,
+      "production_lines_per_second": 100272.5228378139,
       "framework_profiles": [
         "aspnet-core"
       ],
       "metrics": {
         "cognitive_complexity": {
-          "ratio": 0.2144,
+          "ratio": 0.2147,
           "version": 2
         },
         "duplication": {
-          "ratio": 0.3845,
+          "ratio": 0.3847,
           "version": 3
         },
         "erosion": {
-          "ratio": 0.2759,
+          "ratio": 0.2761,
           "version": 2
         },
         "import_cycles": {
-          "ratio": 0.0377,
+          "ratio": 0.0387,
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0045,
+          "ratio": 0.005,
           "version": 4
         }
       },
@@ -51200,11 +51198,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.034663417
+        0.034071292
       ],
-      "median_wall_seconds": 0.034663417,
-      "peak_rss_bytes": 36274176,
-      "production_lines_per_second": 430165.323862907,
+      "median_wall_seconds": 0.034071292,
+      "peak_rss_bytes": 37732352,
+      "production_lines_per_second": 437641.16723251936,
       "framework_profiles": [
         "aspnet-core"
       ],
@@ -51226,7 +51224,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0019,
+          "ratio": 0.0021,
           "version": 4
         }
       },
@@ -51270,11 +51268,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.049140792
+        0.053873458
       ],
-      "median_wall_seconds": 0.049140792,
-      "peak_rss_bytes": 51642368,
-      "production_lines_per_second": 808310.1306140934,
+      "median_wall_seconds": 0.053873458,
+      "peak_rss_bytes": 52707328,
+      "production_lines_per_second": 737301.8453725395,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -51294,7 +51292,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0021,
+          "ratio": 0.0022,
           "version": 4
         }
       },
@@ -51338,11 +51336,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.016508709
+        0.058215041
       ],
-      "median_wall_seconds": 0.016508709,
-      "peak_rss_bytes": 20627456,
-      "production_lines_per_second": 838042.514408607,
+      "median_wall_seconds": 0.058215041,
+      "peak_rss_bytes": 21708800,
+      "production_lines_per_second": 237653.35834771636,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -51362,7 +51360,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0113,
+          "ratio": 0.0119,
           "version": 4
         }
       },
@@ -51402,33 +51400,33 @@
       "commit": "d7ca7dbefbe3ef1e0701fb61113a7fc9373508ae",
       "declared_bucket": "medium",
       "measured_bucket": "medium",
-      "production_lines": 17851,
+      "production_lines": 16393,
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.065471459
+        0.075444167
       ],
-      "median_wall_seconds": 0.065471459,
-      "peak_rss_bytes": 64552960,
-      "production_lines_per_second": 272653.1571566169,
+      "median_wall_seconds": 0.075444167,
+      "peak_rss_bytes": 64897024,
+      "production_lines_per_second": 217286.5133496669,
       "framework_profiles": [
         "aspnet-core"
       ],
       "metrics": {
         "cognitive_complexity": {
-          "ratio": 0.0665,
+          "ratio": 0.0694,
           "version": 2
         },
         "duplication": {
-          "ratio": 0.0574,
+          "ratio": 0.0387,
           "version": 3
         },
         "erosion": {
-          "ratio": 0.1146,
+          "ratio": 0.1223,
           "version": 2
         },
         "import_cycles": {
-          "ratio": 0.5136,
+          "ratio": 0.5521,
           "version": 3
         },
         "verbosity": {
@@ -51476,11 +51474,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.034511542
+        0.0369445
       ],
-      "median_wall_seconds": 0.034511542,
-      "peak_rss_bytes": 31571968,
-      "production_lines_per_second": 470422.3300135358,
+      "median_wall_seconds": 0.0369445,
+      "peak_rss_bytes": 33193984,
+      "production_lines_per_second": 439442.94820609293,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -51544,11 +51542,11 @@
       "skipped_files": 3,
       "exit_code": 0,
       "wall_seconds": [
-        0.168204584
+        0.200175458
       ],
-      "median_wall_seconds": 0.168204584,
-      "peak_rss_bytes": 206274560,
-      "production_lines_per_second": 244927.92657779175,
+      "median_wall_seconds": 0.200175458,
+      "peak_rss_bytes": 206241792,
+      "production_lines_per_second": 205809.4454316173,
       "framework_profiles": [
         "aspnet-core",
         "ef-core"
@@ -51571,7 +51569,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.011,
+          "ratio": 0.0117,
           "version": 4
         }
       },
@@ -51615,15 +51613,15 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.184346625
+        0.2310195
       ],
-      "median_wall_seconds": 0.184346625,
-      "peak_rss_bytes": 151011328,
-      "production_lines_per_second": 635802.2556691776,
+      "median_wall_seconds": 0.2310195,
+      "peak_rss_bytes": 152535040,
+      "production_lines_per_second": 507351.11105339596,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
-          "ratio": 0.2778,
+          "ratio": 0.2747,
           "version": 2
         },
         "duplication": {
@@ -51683,11 +51681,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.097538209
+        0.03992225
       ],
-      "median_wall_seconds": 0.097538209,
-      "peak_rss_bytes": 37912576,
-      "production_lines_per_second": 135956.97661415947,
+      "median_wall_seconds": 0.03992225,
+      "peak_rss_bytes": 38273024,
+      "production_lines_per_second": 332170.6567139878,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -51751,11 +51749,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.013892125
+        0.078223709
       ],
-      "median_wall_seconds": 0.013892125,
-      "peak_rss_bytes": 20332544,
-      "production_lines_per_second": 1028352.3938922232,
+      "median_wall_seconds": 0.078223709,
+      "peak_rss_bytes": 20955136,
+      "production_lines_per_second": 182630.05145920656,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -51775,7 +51773,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.002,
+          "ratio": 0.008,
           "version": 4
         }
       },
@@ -51819,11 +51817,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.014816708
+        0.01905225
       ],
-      "median_wall_seconds": 0.014816708,
-      "peak_rss_bytes": 19087360,
-      "production_lines_per_second": 309380.4642704709,
+      "median_wall_seconds": 0.01905225,
+      "peak_rss_bytes": 19562496,
+      "production_lines_per_second": 240601.5037593985,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -51887,11 +51885,11 @@
       "skipped_files": 18,
       "exit_code": 0,
       "wall_seconds": [
-        0.93738425
+        1.34409275
       ],
-      "median_wall_seconds": 0.93738425,
-      "peak_rss_bytes": 280133632,
-      "production_lines_per_second": 42813.81941290351,
+      "median_wall_seconds": 1.34409275,
+      "peak_rss_bytes": 281182208,
+      "production_lines_per_second": 29858.802526834552,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -51911,7 +51909,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0076,
+          "ratio": 0.0082,
           "version": 4
         }
       },
@@ -51955,11 +51953,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.033060875
+        0.048581042
       ],
-      "median_wall_seconds": 0.033060875,
-      "peak_rss_bytes": 30474240,
-      "production_lines_per_second": 965945.3961820428,
+      "median_wall_seconds": 0.048581042,
+      "peak_rss_bytes": 30883840,
+      "production_lines_per_second": 657355.1880587494,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -51979,7 +51977,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0114,
+          "ratio": 0.0116,
           "version": 4
         }
       },
@@ -52023,11 +52021,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.133364583
+        0.172715792
       ],
-      "median_wall_seconds": 0.133364583,
-      "peak_rss_bytes": 105299968,
-      "production_lines_per_second": 273483.4030111278,
+      "median_wall_seconds": 0.172715792,
+      "peak_rss_bytes": 105676800,
+      "production_lines_per_second": 211173.50983168927,
       "framework_profiles": [
         "aspnet-core"
       ],
@@ -52061,7 +52059,7 @@
           "functions": {
             "matched": 12344,
             "total": 12345,
-            "actual": 12346
+            "actual": 12345
           },
           "decision_points": {
             "matched": 2309,
@@ -52069,9 +52067,9 @@
             "actual": 2310
           },
           "imports": {
-            "matched": 2473,
+            "matched": 2474,
             "total": 2474,
-            "actual": 2473
+            "actual": 2474
           },
           "oracle_unparsable_files": [
             "src/ReactiveUI.Wpf.Shared/Common/PlatformOperations.cs",
@@ -52099,11 +52097,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.008943083
+        0.014471708
       ],
-      "median_wall_seconds": 0.008943083,
-      "peak_rss_bytes": 13123584,
-      "production_lines_per_second": 272948.3780928792,
+      "median_wall_seconds": 0.014471708,
+      "peak_rss_bytes": 14041088,
+      "production_lines_per_second": 168673.9395239318,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -52167,17 +52165,17 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.029284584
+        0.030226208
       ],
-      "median_wall_seconds": 0.029284584,
-      "peak_rss_bytes": 28278784,
-      "production_lines_per_second": 569207.3344801484,
+      "median_wall_seconds": 0.030226208,
+      "peak_rss_bytes": 29278208,
+      "production_lines_per_second": 551475.0642885803,
       "framework_profiles": [
         "aspnet-core"
       ],
       "metrics": {
         "cognitive_complexity": {
-          "ratio": 0.3801,
+          "ratio": 0.375,
           "version": 2
         },
         "duplication": {
@@ -52237,11 +52235,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.010975583
+        0.013321291
       ],
-      "median_wall_seconds": 0.010975583,
-      "peak_rss_bytes": 14958592,
-      "production_lines_per_second": 582565.8646105633,
+      "median_wall_seconds": 0.013321291,
+      "peak_rss_bytes": 15646720,
+      "production_lines_per_second": 479983.5091058366,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -52305,11 +52303,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.016129667
+        0.016951292
       ],
-      "median_wall_seconds": 0.016129667,
-      "peak_rss_bytes": 17235968,
-      "production_lines_per_second": 189774.5316130829,
+      "median_wall_seconds": 0.016951292,
+      "peak_rss_bytes": 17809408,
+      "production_lines_per_second": 180576.20622664044,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -52369,35 +52367,35 @@
       "commit": "64c6aab946ed666f5e954e1138daa4fa6e07cdc7",
       "declared_bucket": "large",
       "measured_bucket": "large",
-      "production_lines": 305613,
+      "production_lines": 64996,
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.519359584
+        0.637209709
       ],
-      "median_wall_seconds": 0.519359584,
-      "peak_rss_bytes": 404930560,
-      "production_lines_per_second": 588442.0147717925,
+      "median_wall_seconds": 0.637209709,
+      "peak_rss_bytes": 412827648,
+      "production_lines_per_second": 102000.95679960835,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
-          "ratio": 0.1614,
+          "ratio": 0.2179,
           "version": 2
         },
         "duplication": {
-          "ratio": 0.0647,
+          "ratio": 0.0949,
           "version": 3
         },
         "erosion": {
-          "ratio": 0.2152,
+          "ratio": 0.3419,
           "version": 2
         },
         "import_cycles": {
-          "ratio": 0.5713,
+          "ratio": 0.2838,
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0034,
+          "ratio": 0.0068,
           "version": 4
         }
       },
@@ -52441,11 +52439,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.034026125
+        0.045672209
       ],
-      "median_wall_seconds": 0.034026125,
-      "peak_rss_bytes": 34701312,
-      "production_lines_per_second": 610148.8194732724,
+      "median_wall_seconds": 0.045672209,
+      "peak_rss_bytes": 33095680,
+      "production_lines_per_second": 454565.26965884224,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -52465,7 +52463,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0069,
+          "ratio": 0.0073,
           "version": 4
         }
       },
@@ -52509,17 +52507,17 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.200434292
+        0.258101125
       ],
-      "median_wall_seconds": 0.200434292,
-      "peak_rss_bytes": 193052672,
-      "production_lines_per_second": 1083577.0557664854,
+      "median_wall_seconds": 0.258101125,
+      "peak_rss_bytes": 195166208,
+      "production_lines_per_second": 841476.3786868423,
       "framework_profiles": [
         "aspnet-core"
       ],
       "metrics": {
         "cognitive_complexity": {
-          "ratio": 0.335,
+          "ratio": 0.334,
           "version": 2
         },
         "duplication": {
@@ -52535,7 +52533,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0041,
+          "ratio": 0.0049,
           "version": 4
         }
       },
@@ -52545,9 +52543,9 @@
         "recall": {
           "files_compared": 2065,
           "functions": {
-            "matched": 20527,
+            "matched": 20528,
             "total": 20528,
-            "actual": 20527
+            "actual": 20528
           },
           "decision_points": {
             "matched": 32389,
@@ -52579,11 +52577,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.011748834
+        0.01711775
       ],
-      "median_wall_seconds": 0.011748834,
-      "peak_rss_bytes": 15728640,
-      "production_lines_per_second": 678705.6485775525,
+      "median_wall_seconds": 0.01711775,
+      "peak_rss_bytes": 16285696,
+      "production_lines_per_second": 465832.2501496984,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -52647,11 +52645,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.061616833
+        0.094363083
       ],
-      "median_wall_seconds": 0.061616833,
-      "peak_rss_bytes": 46186496,
-      "production_lines_per_second": 423082.4391769697,
+      "median_wall_seconds": 0.094363083,
+      "peak_rss_bytes": 50561024,
+      "production_lines_per_second": 276262.69904725347,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -52715,11 +52713,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.007731958
+        0.008099583
       ],
-      "median_wall_seconds": 0.007731958,
-      "peak_rss_bytes": 13205504,
-      "production_lines_per_second": 369893.3698294792,
+      "median_wall_seconds": 0.008099583,
+      "peak_rss_bytes": 13795328,
+      "production_lines_per_second": 353104.59810091456,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -52783,11 +52781,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.041231125
+        0.044804625
       ],
-      "median_wall_seconds": 0.041231125,
-      "peak_rss_bytes": 41353216,
-      "production_lines_per_second": 394386.5223177878,
+      "median_wall_seconds": 0.044804625,
+      "peak_rss_bytes": 42696704,
+      "production_lines_per_second": 362931.28220579907,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -52851,11 +52849,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.047160709
+        0.068825833
       ],
-      "median_wall_seconds": 0.047160709,
-      "peak_rss_bytes": 47054848,
-      "production_lines_per_second": 349634.26864511304,
+      "median_wall_seconds": 0.068825833,
+      "peak_rss_bytes": 46907392,
+      "production_lines_per_second": 239575.74185843853,
       "framework_profiles": [
         "aspnet-core",
         "ef-core"
@@ -52922,11 +52920,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.137545792
+        0.149818875
       ],
-      "median_wall_seconds": 0.137545792,
-      "peak_rss_bytes": 128188416,
-      "production_lines_per_second": 1029257.2236597396,
+      "median_wall_seconds": 0.149818875,
+      "peak_rss_bytes": 129433600,
+      "production_lines_per_second": 944941.0162771547,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -52946,7 +52944,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0021,
+          "ratio": 0.0022,
           "version": 4
         }
       },
@@ -52990,11 +52988,11 @@
       "skipped_files": 1,
       "exit_code": 0,
       "wall_seconds": [
-        0.772319917
+        0.836777875
       ],
-      "median_wall_seconds": 0.772319917,
-      "peak_rss_bytes": 441139200,
-      "production_lines_per_second": 552506.7923374557,
+      "median_wall_seconds": 0.836777875,
+      "peak_rss_bytes": 413548544,
+      "production_lines_per_second": 509946.5613858397,
       "framework_profiles": [
         "aspnet-core"
       ],
@@ -53016,7 +53014,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.004,
+          "ratio": 0.0041,
           "version": 4
         }
       },
@@ -53062,11 +53060,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.027989291
+        0.029525708
       ],
-      "median_wall_seconds": 0.027989291,
-      "peak_rss_bytes": 26247168,
-      "production_lines_per_second": 379145.00942521193,
+      "median_wall_seconds": 0.029525708,
+      "peak_rss_bytes": 26230784,
+      "production_lines_per_second": 359415.59809505666,
       "framework_profiles": [
         "ef-core"
       ],
@@ -53088,7 +53086,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0125,
+          "ratio": 0.0139,
           "version": 4
         }
       },
@@ -53132,15 +53130,15 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.905536
+        0.767838209
       ],
-      "median_wall_seconds": 0.905536,
-      "peak_rss_bytes": 613072896,
-      "production_lines_per_second": 438781.0092586048,
+      "median_wall_seconds": 0.767838209,
+      "peak_rss_bytes": 619577344,
+      "production_lines_per_second": 517468.38766654814,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
-          "ratio": 0.6466,
+          "ratio": 0.5942,
           "version": 2
         },
         "duplication": {
@@ -53156,7 +53154,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0012,
+          "ratio": 0.0013,
           "version": 4
         }
       },
@@ -53200,11 +53198,11 @@
       "skipped_files": 1,
       "exit_code": 0,
       "wall_seconds": [
-        0.158387084
+        0.139400458
       ],
-      "median_wall_seconds": 0.158387084,
-      "peak_rss_bytes": 119455744,
-      "production_lines_per_second": 545208.597943504,
+      "median_wall_seconds": 0.139400458,
+      "peak_rss_bytes": 120094720,
+      "production_lines_per_second": 619467.1182500706,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -53224,7 +53222,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.003,
+          "ratio": 0.0034,
           "version": 4
         }
       },
@@ -53270,11 +53268,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.013886
+        0.015129834
       ],
-      "median_wall_seconds": 0.013886,
-      "peak_rss_bytes": 18579456,
-      "production_lines_per_second": 435762.6386288348,
+      "median_wall_seconds": 0.015129834,
+      "peak_rss_bytes": 18759680,
+      "production_lines_per_second": 399938.2941015744,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -53294,7 +53292,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0026,
+          "ratio": 0.003,
           "version": 4
         }
       },
@@ -53338,11 +53336,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.019807584
+        0.0178555
       ],
-      "median_wall_seconds": 0.019807584,
-      "peak_rss_bytes": 21135360,
-      "production_lines_per_second": 870070.7769306948,
+      "median_wall_seconds": 0.0178555,
+      "peak_rss_bytes": 22216704,
+      "production_lines_per_second": 965192.7977373919,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -53362,7 +53360,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0008,
+          "ratio": 0.0016,
           "version": 4
         }
       },
@@ -53406,11 +53404,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.112965458
+        0.140669375
       ],
-      "median_wall_seconds": 0.112965458,
-      "peak_rss_bytes": 46268416,
-      "production_lines_per_second": 52130.979719482035,
+      "median_wall_seconds": 0.140669375,
+      "peak_rss_bytes": 46858240,
+      "production_lines_per_second": 41864.1228767811,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -53430,7 +53428,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0027,
+          "ratio": 0.01,
           "version": 4
         }
       },
@@ -53474,11 +53472,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.018409417
+        0.065884667
       ],
-      "median_wall_seconds": 0.018409417,
-      "peak_rss_bytes": 19955712,
-      "production_lines_per_second": 446564.9292424632,
+      "median_wall_seconds": 0.065884667,
+      "peak_rss_bytes": 20840448,
+      "production_lines_per_second": 124778.65297550947,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -53498,7 +53496,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0051,
+          "ratio": 0.0163,
           "version": 4
         }
       },
@@ -53542,11 +53540,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.009421375
+        0.012403292
       ],
-      "median_wall_seconds": 0.009421375,
-      "peak_rss_bytes": 13320192,
-      "production_lines_per_second": 298576.37552904966,
+      "median_wall_seconds": 0.012403292,
+      "peak_rss_bytes": 13942784,
+      "production_lines_per_second": 226794.62839381673,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -53610,11 +53608,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.0132565
+        0.013454833
       ],
-      "median_wall_seconds": 0.0132565,
-      "peak_rss_bytes": 15204352,
-      "production_lines_per_second": 337721.1179421416,
+      "median_wall_seconds": 0.013454833,
+      "peak_rss_bytes": 16531456,
+      "production_lines_per_second": 332742.88874488446,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -53634,7 +53632,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0,
+          "ratio": 0.0002,
           "version": 4
         }
       },
@@ -53678,11 +53676,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.008593583
+        0.00838375
       ],
-      "median_wall_seconds": 0.008593583,
-      "peak_rss_bytes": 14188544,
-      "production_lines_per_second": 578105.7796264957,
+      "median_wall_seconds": 0.00838375,
+      "peak_rss_bytes": 14729216,
+      "production_lines_per_second": 592574.9217235723,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -53746,11 +53744,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.009780709
+        0.009507166
       ],
-      "median_wall_seconds": 0.009780709,
-      "peak_rss_bytes": 13058048,
-      "production_lines_per_second": 300693.9476473536,
+      "median_wall_seconds": 0.009507166,
+      "peak_rss_bytes": 13352960,
+      "production_lines_per_second": 309345.6030956018,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -53770,7 +53768,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0027,
+          "ratio": 0.0034,
           "version": 4
         }
       },
@@ -53814,11 +53812,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.015906334
+        0.014345792
       ],
-      "median_wall_seconds": 0.015906334,
-      "peak_rss_bytes": 16908288,
-      "production_lines_per_second": 322387.2955264236,
+      "median_wall_seconds": 0.014345792,
+      "peak_rss_bytes": 17629184,
+      "production_lines_per_second": 357456.73713936465,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -53882,11 +53880,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.009084667
+        0.009996916
       ],
-      "median_wall_seconds": 0.009084667,
-      "peak_rss_bytes": 14925824,
-      "production_lines_per_second": 310853.4412983987,
+      "median_wall_seconds": 0.009996916,
+      "peak_rss_bytes": 15515648,
+      "production_lines_per_second": 282487.1190275081,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -53950,11 +53948,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.086307708
+        0.087527208
       ],
-      "median_wall_seconds": 0.086307708,
-      "peak_rss_bytes": 26640384,
-      "production_lines_per_second": 47400.16963490677,
+      "median_wall_seconds": 0.087527208,
+      "peak_rss_bytes": 26296320,
+      "production_lines_per_second": 46739.752055155244,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -53974,7 +53972,7 @@
           "version": 3
         },
         "verbosity": {
-          "ratio": 0.0188,
+          "ratio": 0.0198,
           "version": 4
         }
       },
@@ -54018,11 +54016,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.016230041
+        0.017915292
       ],
-      "median_wall_seconds": 0.016230041,
-      "peak_rss_bytes": 17334272,
-      "production_lines_per_second": 554958.5487800061,
+      "median_wall_seconds": 0.017915292,
+      "peak_rss_bytes": 17727488,
+      "production_lines_per_second": 502754.8532281807,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {
@@ -54086,11 +54084,11 @@
       "skipped_files": 0,
       "exit_code": 0,
       "wall_seconds": [
-        0.016092375
+        0.016746333
       ],
-      "median_wall_seconds": 0.016092375,
-      "peak_rss_bytes": 16498688,
-      "production_lines_per_second": 477058.2341015543,
+      "median_wall_seconds": 0.016746333,
+      "peak_rss_bytes": 16777216,
+      "production_lines_per_second": 458428.71988751215,
       "framework_profiles": [],
       "metrics": {
         "cognitive_complexity": {

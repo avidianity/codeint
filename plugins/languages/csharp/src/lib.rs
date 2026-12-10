@@ -182,14 +182,14 @@ fn lower_csharp(path: &str, text: &str) -> Result<FileModel, codeint_model::Lowe
     Ok(model)
 }
 
-const CSHARP_CALIBRATION_SOURCE: &str = "codeint stratified panel of 100 C# repositories, ADR 0048, eval/panels.json, 2026-12-10, commit 667a53b6b3d9";
+const CSHARP_CALIBRATION_SOURCE: &str = "codeint stratified panel of 100 C# repositories, ADR 0048, eval/panels.json, 2026-12-10, commit 81ed601f1889";
 
 const CSHARP_RANGES: CoreReferenceRanges = CoreReferenceRanges::new(
-    (0.118, 0.704),
+    (0.122, 0.704),
     (0.116, 0.578),
-    (0.001, 0.010),
+    (0.001, 0.012),
     (0.033, 0.276),
-    Some((0.000, 0.302)),
+    Some((0.000, 0.285)),
 );
 
 codeint_model::impl_builtin_language_plugin!(

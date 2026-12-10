@@ -28,15 +28,15 @@ The original evaluation's oracle results appear below.
 ### csharp
 
 100 repositories: 30 Small, 40 Medium, 30 Large.
-csharp calibration: measured on 2026-12-10 with `codeint 0.10.7` (commit `667a53b6b3d9`) on `eval/panels.json`.
+csharp calibration: measured on 2026-12-10 with `codeint 0.10.7` (commit `81ed601f1889`) on `eval/panels.json`.
 
 | Metric | Version | Mean | Median | Standard deviation | 10th percentile | 90th percentile | Lowest | Highest |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Erosion | 2 | 0.387 | 0.365 | 0.223 | 0.118 | 0.704 | 0.000 | 0.933 |
-| Cognitive complexity | 2 | 0.316 | 0.291 | 0.193 | 0.116 | 0.578 | 0.000 | 0.848 |
-| Verbosity | 4 | 0.004 | 0.003 | 0.004 | 0.001 | 0.010 | 0.000 | 0.022 |
+| Erosion | 2 | 0.388 | 0.366 | 0.222 | 0.122 | 0.704 | 0.000 | 0.933 |
+| Cognitive complexity | 2 | 0.316 | 0.291 | 0.191 | 0.116 | 0.578 | 0.000 | 0.848 |
+| Verbosity | 4 | 0.005 | 0.004 | 0.005 | 0.001 | 0.012 | 0.000 | 0.023 |
 | Duplication | 3 | 0.129 | 0.102 | 0.091 | 0.033 | 0.276 | 0.000 | 0.434 |
-| Import cycles | 3 | 0.091 | 0.017 | 0.145 | 0.000 | 0.302 | 0.000 | 0.590 |
+| Import cycles | 3 | 0.089 | 0.017 | 0.140 | 0.000 | 0.285 | 0.000 | 0.590 |
 
 ### dart
 
@@ -175,7 +175,7 @@ A file that the oracle parses and codeint did not measure counts as a miss on ev
 
 | Language | Oracle | Functions recall | Functions precision | Decision points recall | Decision points precision | Static imports recall | Static imports precision | Oracle-unparsable files | Unexpected unparsable files | Unmeasured files | Result |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| csharp | measured | 99.98% (835328/835415) | 99.99% (835328/835375) | 99.98% (881985/882094) | 99.99% (881985/882061) | 99.98% (351686/351732) | 100.00% (351686/351686) | 138 | 0 | 0 | PASS |
+| csharp | measured | 99.99% (835376/835415) | 99.99% (835376/835390) | 99.99% (882069/882094) | 99.99% (882069/882071) | 100.00% (351730/351730) | 100.00% (351730/351730) | 138 | 0 | 0 | PASS |
 | dart | measured | 99.99% (969875/969939) | 99.99% (969875/969907) | 99.98% (732501/732643) | 99.98% (732501/732625) | 99.99% (276153/276160) | 100.00% (276153/276153) | 297 | 0 | 1 | PASS |
 | go | measured | 99.98% (418129/418197) | 100.00% (418129/418129) | 99.98% (1311725/1311877) | 100.00% (1311725/1311725) | 99.98% (362279/362341) | 100.00% (362279/362279) | 5 | 0 | 11 | PASS |
 | php | measured | 99.99% (681967/681986) | 100.00% (681967/681967) | 99.99% (646876/646911) | 99.99% (646876/646890) | 99.99% (463290/463298) | 100.00% (463290/463290) | 102 | 0 | 6 | PASS |
@@ -1008,106 +1008,106 @@ Files the python oracle parses and codeint did not measure count as recall misse
 | alexbelgium/hassio-addons | shell | medium | medium | 16048 | 0.034 s | 24.4 MiB | 478330 |
 | matryer/xbar-plugins | shell | medium | medium | 18045 | 0.031 s | 37.2 MiB | 573112 |
 | oneinstack/oneinstack | shell | medium | medium | 19691 | 0.022 s | 27.5 MiB | 904533 |
-| 2dust/v2rayN | csharp | large | large | 52352 | 0.064 s | 60.9 MiB | 816623 |
-| Unity-Technologies/HLODSystem | csharp | medium | medium | 11751 | 0.019 s | 19.0 MiB | 610230 |
-| jellyfin/jellyfin | csharp | large | large | 160247 | 0.323 s | 217.5 MiB | 496143 |
-| AutoDarkMode/Windows-Auto-Night-Mode | csharp | medium | medium | 20234 | 0.026 s | 28.1 MiB | 774312 |
-| shadowsocks/shadowsocks-windows | csharp | medium | medium | 11184 | 0.021 s | 22.0 MiB | 543332 |
-| MahApps/MahApps.Metro | csharp | large | large | 53020 | 0.089 s | 60.4 MiB | 598503 |
-| PowerShell/PowerShell | csharp | large | large | 452692 | 0.410 s | 278.7 MiB | 1103760 |
-| restsharp/RestSharp | csharp | small | small | 5084 | 0.030 s | 28.1 MiB | 167445 |
-| files-community/Files | csharp | large | large | 112925 | 0.081 s | 70.7 MiB | 1399461 |
-| lepoco/wpfui | csharp | medium | medium | 45121 | 6.524 s | 354.6 MiB | 6916 |
-| ShareX/ShareX | csharp | large | large | 213462 | 0.203 s | 144.7 MiB | 1053622 |
-| FluentValidation/FluentValidation | csharp | small | small | 6733 | 0.029 s | 28.7 MiB | 235856 |
-| huiyadanli/RevokeMsgPatcher | csharp | small | small | 3593 | 0.012 s | 13.8 MiB | 307710 |
-| bchavez/Bogus | csharp | small | small | 7652 | 0.024 s | 25.7 MiB | 315689 |
-| dotnet/aspnetcore | csharp | large | large | 435465 | 48.897 s | 1475.0 MiB | 8906 |
-| Perfare/Il2CppDumper | csharp | small | small | 9209 | 0.014 s | 18.1 MiB | 649755 |
-| EasyHttp/EasyHttp | csharp | small | small | 2140 | 0.009 s | 12.7 MiB | 231572 |
-| dotnet/yarp | csharp | medium | medium | 20942 | 0.061 s | 56.2 MiB | 344627 |
-| linvi/tweetinvi | csharp | medium | medium | 41735 | 0.513 s | 164.0 MiB | 81378 |
-| iOfficeAI/OfficeCLI | csharp | large | large | 193804 | 0.273 s | 203.0 MiB | 709574 |
-| felixse/FluentTerminal | csharp | medium | medium | 23581 | 0.033 s | 37.0 MiB | 721578 |
-| k1tbyte/Wand-Enhancer | csharp | small | small | 6247 | 0.015 s | 23.1 MiB | 411186 |
-| LibreHardwareMonitor/LibreHardwareMonitor | csharp | large | large | 51387 | 0.110 s | 63.5 MiB | 468125 |
-| DevToys-app/DevToys | csharp | medium | medium | 27868 | 0.054 s | 41.3 MiB | 517179 |
-| reactiveui/refit | csharp | medium | medium | 44262 | 0.119 s | 64.3 MiB | 370678 |
-| inthehand/32feet | csharp | large | large | 80795 | 0.257 s | 191.4 MiB | 314831 |
-| AvaloniaUI/Avalonia | csharp | large | large | 330198 | 0.538 s | 399.0 MiB | 613885 |
-| gibbed/SteamAchievementManager | csharp | small | small | 3516 | 0.011 s | 14.5 MiB | 318529 |
-| ClassicDIY/ModbusTool | csharp | small | small | 3833 | 0.012 s | 13.9 MiB | 316625 |
-| microsoft/calculator | csharp | medium | medium | 20953 | 0.035 s | 34.2 MiB | 599089 |
-| git-ecosystem/git-credential-manager | csharp | medium | medium | 26256 | 0.051 s | 46.8 MiB | 514149 |
-| microsoft/semantic-kernel | csharp | large | large | 94497 | 0.428 s | 273.7 MiB | 220607 |
-| litedb-org/LiteDB | csharp | large | large | 72582 | 0.141 s | 135.5 MiB | 514140 |
-| reactiveui/splat | csharp | medium | medium | 18262 | 0.057 s | 44.1 MiB | 321271 |
-| BeyondDimension/SteamTools | csharp | large | large | 81939 | 0.098 s | 80.4 MiB | 834118 |
-| SignalR/SignalR | csharp | medium | medium | 29142 | 0.945 s | 175.8 MiB | 30830 |
-| andydbc/HologramShader | csharp | small | small | 8402 | 0.014 s | 17.0 MiB | 586744 |
-| NickeManarin/ScreenToGif | csharp | large | large | 61444 | 0.055 s | 56.2 MiB | 1111836 |
-| HenJigg/wpf-abp | csharp | medium | medium | 45190 | 0.354 s | 150.9 MiB | 127782 |
-| RayWangQvQ/BiliBiliToolPro | csharp | medium | medium | 20784 | 0.047 s | 39.3 MiB | 440447 |
-| Unity-Technologies/UnityPlayground | csharp | medium | medium | 20329 | 0.034 s | 21.0 MiB | 591929 |
-| icsharpcode/ILSpy | csharp | large | large | 191267 | 0.378 s | 196.4 MiB | 505514 |
-| aritchie/userdialogs | csharp | small | small | 5810 | 0.018 s | 14.0 MiB | 325155 |
-| QL-Win/QuickLook | csharp | medium | medium | 35433 | 5.393 s | 465.9 MiB | 6570 |
-| nilaoda/N_m3u8DL-RE | csharp | medium | medium | 20968 | 0.044 s | 30.5 MiB | 480123 |
-| aspnet/AspNetKatana | csharp | medium | medium | 27430 | 0.075 s | 59.9 MiB | 367902 |
-| BepInEx/BepInEx | csharp | medium | medium | 10196 | 0.017 s | 20.3 MiB | 593510 |
-| LykosAI/StabilityMatrix | csharp | large | large | 144275 | 0.147 s | 117.0 MiB | 980905 |
-| codeproject/CodeProject.AI-Server | csharp | medium | medium | 13995 | 0.063 s | 35.5 MiB | 222632 |
-| BCUninstaller/Bulk-Crap-Uninstaller | csharp | large | large | 53197 | 0.069 s | 48.6 MiB | 774443 |
-| AssetRipper/AssetRipper | csharp | large | large | 79564 | 0.086 s | 80.5 MiB | 928594 |
-| sbroenne/mcp-server-excel | csharp | large | large | 74562 | 0.309 s | 170.5 MiB | 241441 |
-| QuantConnect/Lean | csharp | large | large | 301333 | 0.678 s | 498.1 MiB | 444164 |
-| BornToBeRoot/NETworkManager | csharp | large | large | 86221 | 0.182 s | 101.7 MiB | 472864 |
-| GtkSharp/GtkSharp | csharp | medium | medium | 38248 | 0.068 s | 45.8 MiB | 559712 |
-| ntdevlabs/tiny11builder | csharp | small | small | 8238 | 0.019 s | 22.3 MiB | 440618 |
-| JeffreySu/WeiXinMPSDK | csharp | large | large | 144957 | 0.798 s | 279.4 MiB | 181699 |
-| 2881099/FreeRedis | csharp | medium | medium | 14911 | 0.035 s | 34.6 MiB | 430165 |
-| STranslate/STranslate | csharp | medium | medium | 39721 | 0.049 s | 49.2 MiB | 808310 |
-| Group3r/Group3r | csharp | medium | medium | 13835 | 0.017 s | 19.7 MiB | 838043 |
-| ThreeMammals/Ocelot | csharp | medium | medium | 17851 | 0.065 s | 61.6 MiB | 272653 |
-| kevin-montrose/Sigil | csharp | medium | medium | 16235 | 0.035 s | 30.1 MiB | 470422 |
-| Mimetis/Dotmim.Sync | csharp | medium | medium | 41198 | 0.168 s | 196.7 MiB | 244928 |
-| gitextensions/gitextensions | csharp | large | large | 117208 | 0.184 s | 144.0 MiB | 635802 |
-| ical-org/ical.net | csharp | medium | medium | 13261 | 0.098 s | 36.2 MiB | 135957 |
-| BluePointLilac/ContextMenuManager | csharp | medium | medium | 14286 | 0.014 s | 19.4 MiB | 1028352 |
-| ZyperWave/ZyperWinOptimize | csharp | small | small | 4584 | 0.015 s | 18.2 MiB | 309380 |
-| BlogEngine/BlogEngine.NET | csharp | medium | medium | 40133 | 0.937 s | 267.2 MiB | 42814 |
-| lively-community/lively | csharp | medium | medium | 31935 | 0.033 s | 29.1 MiB | 965945 |
-| reactiveui/ReactiveUI | csharp | medium | medium | 36473 | 0.133 s | 100.4 MiB | 273483 |
-| wudixiaop/ShaderlabVS | csharp | small | small | 2441 | 0.009 s | 12.5 MiB | 272948 |
-| V1ck3s/octo-fiesta | csharp | medium | medium | 16669 | 0.029 s | 27.0 MiB | 569207 |
-| TGSAN/CMWTAT_Digital_Edition | csharp | small | small | 6394 | 0.011 s | 14.3 MiB | 582566 |
-| maximmax42/Discord-CustomRP | csharp | small | small | 3061 | 0.016 s | 16.4 MiB | 189775 |
-| ppy/osu | csharp | large | large | 305613 | 0.519 s | 386.2 MiB | 588442 |
-| beeradmoore/dlss-swapper | csharp | medium | medium | 20761 | 0.034 s | 33.1 MiB | 610149 |
-| babalae/better-genshin-impact | csharp | large | large | 217186 | 0.200 s | 184.1 MiB | 1083577 |
-| EllanJiang/StarForce | csharp | small | small | 7974 | 0.012 s | 15.0 MiB | 678706 |
-| hellzerg/optimizer | csharp | medium | medium | 26069 | 0.062 s | 44.0 MiB | 423082 |
-| romanvht/ByeDPIManager | csharp | small | small | 2860 | 0.008 s | 12.6 MiB | 369893 |
-| TheAlgorithms/C-Sharp | csharp | medium | medium | 16261 | 0.041 s | 39.4 MiB | 394387 |
-| TheAxelander/OpenBudgeteer | csharp | medium | medium | 16489 | 0.047 s | 44.9 MiB | 349634 |
-| PixiEditor/PixiEditor | csharp | large | large | 141570 | 0.138 s | 122.2 MiB | 1029257 |
-| uholeschak/ediabaslib | csharp | large | large | 426712 | 0.772 s | 420.7 MiB | 552507 |
-| DapperLib/Dapper | csharp | medium | medium | 10612 | 0.028 s | 25.0 MiB | 379145 |
-| SixLabors/ImageSharp | csharp | large | large | 397332 | 0.906 s | 584.7 MiB | 438781 |
-| CoplayDev/unity-mcp | csharp | large | large | 86354 | 0.158 s | 113.9 MiB | 545209 |
-| SebLague/Clouds | csharp | small | small | 6051 | 0.014 s | 17.7 MiB | 435763 |
-| Orbmu2k/nvidiaProfileInspector | csharp | medium | medium | 17234 | 0.020 s | 20.2 MiB | 870071 |
-| nilaoda/N_m3u8DL-CLI | csharp | small | small | 5889 | 0.113 s | 44.1 MiB | 52131 |
-| valheimPlus/ValheimPlus | csharp | small | small | 8221 | 0.018 s | 19.0 MiB | 446565 |
-| CCob/BeaconEye | csharp | small | small | 2813 | 0.009 s | 12.7 MiB | 298576 |
-| misprit7/WireHead | csharp | small | small | 4477 | 0.013 s | 14.5 MiB | 337721 |
-| mob-sakai/ParticleEffectForUGUI | csharp | small | small | 4968 | 0.009 s | 13.5 MiB | 578106 |
-| frgnca/AudioDeviceCmdlets | csharp | small | small | 2941 | 0.010 s | 12.5 MiB | 300694 |
-| slipster216/VertexPaint | csharp | small | small | 5128 | 0.016 s | 16.1 MiB | 322387 |
-| VedalAI/neuro-sdk | csharp | small | small | 2824 | 0.009 s | 14.2 MiB | 310853 |
-| dbrizov/NaughtyAttributes | csharp | small | small | 4091 | 0.086 s | 25.4 MiB | 47400 |
-| OndrejNepozitek/Edgar-Unity | csharp | small | small | 9007 | 0.016 s | 16.5 MiB | 554959 |
-| Unity-Technologies/ProjectTinySamples | csharp | small | small | 7677 | 0.016 s | 15.7 MiB | 477058 |
+| 2dust/v2rayN | csharp | large | large | 52352 | 0.227 s | 62.7 MiB | 230518 |
+| Unity-Technologies/HLODSystem | csharp | medium | medium | 11751 | 0.022 s | 19.6 MiB | 530613 |
+| jellyfin/jellyfin | csharp | large | large | 160247 | 0.584 s | 217.2 MiB | 274404 |
+| AutoDarkMode/Windows-Auto-Night-Mode | csharp | medium | medium | 20234 | 0.058 s | 29.1 MiB | 349466 |
+| shadowsocks/shadowsocks-windows | csharp | medium | medium | 11184 | 0.068 s | 21.9 MiB | 164748 |
+| MahApps/MahApps.Metro | csharp | large | large | 53020 | 0.170 s | 61.1 MiB | 311142 |
+| PowerShell/PowerShell | csharp | large | large | 452692 | 0.543 s | 302.9 MiB | 834011 |
+| restsharp/RestSharp | csharp | small | small | 5084 | 0.043 s | 27.6 MiB | 117501 |
+| files-community/Files | csharp | large | large | 112925 | 0.110 s | 69.9 MiB | 1023935 |
+| lepoco/wpfui | csharp | medium | medium | 45121 | 13.579 s | 448.9 MiB | 3323 |
+| ShareX/ShareX | csharp | large | large | 213462 | 0.488 s | 144.0 MiB | 437037 |
+| FluentValidation/FluentValidation | csharp | small | small | 6733 | 0.049 s | 28.3 MiB | 138080 |
+| huiyadanli/RevokeMsgPatcher | csharp | small | small | 3593 | 0.019 s | 14.6 MiB | 186986 |
+| bchavez/Bogus | csharp | small | small | 7652 | 0.055 s | 25.7 MiB | 140256 |
+| dotnet/aspnetcore | csharp | large | large | 435465 | 87.645 s | 1558.5 MiB | 4968 |
+| Perfare/Il2CppDumper | csharp | small | small | 9209 | 0.026 s | 18.2 MiB | 356029 |
+| EasyHttp/EasyHttp | csharp | small | small | 2140 | 0.062 s | 13.0 MiB | 34256 |
+| dotnet/yarp | csharp | medium | medium | 20942 | 0.177 s | 57.6 MiB | 118123 |
+| linvi/tweetinvi | csharp | medium | medium | 41735 | 1.261 s | 159.4 MiB | 33109 |
+| iOfficeAI/OfficeCLI | csharp | large | large | 193804 | 0.772 s | 200.5 MiB | 250897 |
+| felixse/FluentTerminal | csharp | medium | medium | 23581 | 0.307 s | 37.2 MiB | 76841 |
+| k1tbyte/Wand-Enhancer | csharp | small | small | 6247 | 0.092 s | 22.4 MiB | 68270 |
+| LibreHardwareMonitor/LibreHardwareMonitor | csharp | large | large | 51387 | 0.427 s | 67.6 MiB | 120309 |
+| DevToys-app/DevToys | csharp | medium | medium | 27868 | 0.207 s | 43.7 MiB | 134894 |
+| reactiveui/refit | csharp | medium | medium | 44154 | 0.386 s | 65.0 MiB | 114443 |
+| inthehand/32feet | csharp | large | large | 80795 | 2.124 s | 168.1 MiB | 38039 |
+| AvaloniaUI/Avalonia | csharp | large | large | 330198 | 1.689 s | 393.7 MiB | 195551 |
+| gibbed/SteamAchievementManager | csharp | small | small | 3516 | 0.123 s | 14.8 MiB | 28629 |
+| ClassicDIY/ModbusTool | csharp | small | small | 3833 | 0.089 s | 14.6 MiB | 43119 |
+| microsoft/calculator | csharp | medium | medium | 19563 | 0.140 s | 36.7 MiB | 139787 |
+| git-ecosystem/git-credential-manager | csharp | medium | medium | 26256 | 0.228 s | 47.5 MiB | 115070 |
+| microsoft/semantic-kernel | csharp | large | large | 87807 | 1.303 s | 289.4 MiB | 67414 |
+| litedb-org/LiteDB | csharp | large | large | 72582 | 0.278 s | 143.3 MiB | 260918 |
+| reactiveui/splat | csharp | medium | medium | 18262 | 0.294 s | 45.7 MiB | 62031 |
+| BeyondDimension/SteamTools | csharp | large | large | 81916 | 0.388 s | 82.6 MiB | 211110 |
+| SignalR/SignalR | csharp | medium | medium | 29142 | 1.569 s | 182.4 MiB | 18574 |
+| andydbc/HologramShader | csharp | small | small | 8402 | 0.113 s | 17.6 MiB | 74520 |
+| NickeManarin/ScreenToGif | csharp | large | large | 61444 | 0.211 s | 56.0 MiB | 291340 |
+| HenJigg/wpf-abp | csharp | medium | medium | 45190 | 1.017 s | 154.0 MiB | 44419 |
+| RayWangQvQ/BiliBiliToolPro | csharp | medium | medium | 20784 | 0.281 s | 43.4 MiB | 74027 |
+| Unity-Technologies/UnityPlayground | csharp | medium | medium | 20329 | 0.101 s | 21.5 MiB | 201467 |
+| icsharpcode/ILSpy | csharp | large | large | 190864 | 0.827 s | 219.2 MiB | 230706 |
+| aritchie/userdialogs | csharp | small | small | 5810 | 0.047 s | 15.0 MiB | 122986 |
+| QL-Win/QuickLook | csharp | medium | medium | 35433 | 9.762 s | 500.6 MiB | 3630 |
+| nilaoda/N_m3u8DL-RE | csharp | medium | medium | 20968 | 0.113 s | 31.8 MiB | 185721 |
+| aspnet/AspNetKatana | csharp | medium | medium | 27430 | 0.285 s | 63.1 MiB | 96268 |
+| BepInEx/BepInEx | csharp | medium | medium | 10196 | 0.027 s | 20.4 MiB | 380322 |
+| LykosAI/StabilityMatrix | csharp | large | large | 143544 | 0.485 s | 117.4 MiB | 295780 |
+| codeproject/CodeProject.AI-Server | csharp | medium | medium | 13995 | 0.227 s | 36.2 MiB | 61698 |
+| BCUninstaller/Bulk-Crap-Uninstaller | csharp | large | large | 53183 | 0.294 s | 49.1 MiB | 180726 |
+| AssetRipper/AssetRipper | csharp | large | large | 79564 | 0.274 s | 81.4 MiB | 290254 |
+| sbroenne/mcp-server-excel | csharp | large | large | 74562 | 0.426 s | 174.8 MiB | 174849 |
+| QuantConnect/Lean | csharp | large | large | 301333 | 0.783 s | 505.2 MiB | 384792 |
+| BornToBeRoot/NETworkManager | csharp | large | large | 86221 | 0.167 s | 103.7 MiB | 516941 |
+| GtkSharp/GtkSharp | csharp | medium | medium | 38248 | 0.059 s | 48.9 MiB | 645984 |
+| ntdevlabs/tiny11builder | csharp | small | small | 8238 | 0.022 s | 23.6 MiB | 369319 |
+| JeffreySu/WeiXinMPSDK | csharp | large | large | 144874 | 1.445 s | 304.8 MiB | 100273 |
+| 2881099/FreeRedis | csharp | medium | medium | 14911 | 0.034 s | 36.0 MiB | 437641 |
+| STranslate/STranslate | csharp | medium | medium | 39721 | 0.054 s | 50.3 MiB | 737302 |
+| Group3r/Group3r | csharp | medium | medium | 13835 | 0.058 s | 20.7 MiB | 237653 |
+| ThreeMammals/Ocelot | csharp | medium | medium | 16393 | 0.075 s | 61.9 MiB | 217287 |
+| kevin-montrose/Sigil | csharp | medium | medium | 16235 | 0.037 s | 31.7 MiB | 439443 |
+| Mimetis/Dotmim.Sync | csharp | medium | medium | 41198 | 0.200 s | 196.7 MiB | 205809 |
+| gitextensions/gitextensions | csharp | large | large | 117208 | 0.231 s | 145.5 MiB | 507351 |
+| ical-org/ical.net | csharp | medium | medium | 13261 | 0.040 s | 36.5 MiB | 332171 |
+| BluePointLilac/ContextMenuManager | csharp | medium | medium | 14286 | 0.078 s | 20.0 MiB | 182630 |
+| ZyperWave/ZyperWinOptimize | csharp | small | small | 4584 | 0.019 s | 18.7 MiB | 240602 |
+| BlogEngine/BlogEngine.NET | csharp | medium | medium | 40133 | 1.344 s | 268.2 MiB | 29859 |
+| lively-community/lively | csharp | medium | medium | 31935 | 0.049 s | 29.5 MiB | 657355 |
+| reactiveui/ReactiveUI | csharp | medium | medium | 36473 | 0.173 s | 100.8 MiB | 211174 |
+| wudixiaop/ShaderlabVS | csharp | small | small | 2441 | 0.014 s | 13.4 MiB | 168674 |
+| V1ck3s/octo-fiesta | csharp | medium | medium | 16669 | 0.030 s | 27.9 MiB | 551475 |
+| TGSAN/CMWTAT_Digital_Edition | csharp | small | small | 6394 | 0.013 s | 14.9 MiB | 479984 |
+| maximmax42/Discord-CustomRP | csharp | small | small | 3061 | 0.017 s | 17.0 MiB | 180576 |
+| ppy/osu | csharp | large | large | 64996 | 0.637 s | 393.7 MiB | 102001 |
+| beeradmoore/dlss-swapper | csharp | medium | medium | 20761 | 0.046 s | 31.6 MiB | 454565 |
+| babalae/better-genshin-impact | csharp | large | large | 217186 | 0.258 s | 186.1 MiB | 841476 |
+| EllanJiang/StarForce | csharp | small | small | 7974 | 0.017 s | 15.5 MiB | 465832 |
+| hellzerg/optimizer | csharp | medium | medium | 26069 | 0.094 s | 48.2 MiB | 276263 |
+| romanvht/ByeDPIManager | csharp | small | small | 2860 | 0.008 s | 13.2 MiB | 353105 |
+| TheAlgorithms/C-Sharp | csharp | medium | medium | 16261 | 0.045 s | 40.7 MiB | 362931 |
+| TheAxelander/OpenBudgeteer | csharp | medium | medium | 16489 | 0.069 s | 44.7 MiB | 239576 |
+| PixiEditor/PixiEditor | csharp | large | large | 141570 | 0.150 s | 123.4 MiB | 944941 |
+| uholeschak/ediabaslib | csharp | large | large | 426712 | 0.837 s | 394.4 MiB | 509947 |
+| DapperLib/Dapper | csharp | medium | medium | 10612 | 0.030 s | 25.0 MiB | 359416 |
+| SixLabors/ImageSharp | csharp | large | large | 397332 | 0.768 s | 590.9 MiB | 517468 |
+| CoplayDev/unity-mcp | csharp | large | large | 86354 | 0.139 s | 114.5 MiB | 619467 |
+| SebLague/Clouds | csharp | small | small | 6051 | 0.015 s | 17.9 MiB | 399938 |
+| Orbmu2k/nvidiaProfileInspector | csharp | medium | medium | 17234 | 0.018 s | 21.2 MiB | 965193 |
+| nilaoda/N_m3u8DL-CLI | csharp | small | small | 5889 | 0.141 s | 44.7 MiB | 41864 |
+| valheimPlus/ValheimPlus | csharp | small | small | 8221 | 0.066 s | 19.9 MiB | 124779 |
+| CCob/BeaconEye | csharp | small | small | 2813 | 0.012 s | 13.3 MiB | 226795 |
+| misprit7/WireHead | csharp | small | small | 4477 | 0.013 s | 15.8 MiB | 332743 |
+| mob-sakai/ParticleEffectForUGUI | csharp | small | small | 4968 | 0.008 s | 14.0 MiB | 592575 |
+| frgnca/AudioDeviceCmdlets | csharp | small | small | 2941 | 0.010 s | 12.7 MiB | 309346 |
+| slipster216/VertexPaint | csharp | small | small | 5128 | 0.014 s | 16.8 MiB | 357457 |
+| VedalAI/neuro-sdk | csharp | small | small | 2824 | 0.010 s | 14.8 MiB | 282487 |
+| dbrizov/NaughtyAttributes | csharp | small | small | 4091 | 0.088 s | 25.1 MiB | 46740 |
+| OndrejNepozitek/Edgar-Unity | csharp | small | small | 9007 | 0.018 s | 16.9 MiB | 502755 |
+| Unity-Technologies/ProjectTinySamples | csharp | small | small | 7677 | 0.017 s | 16.0 MiB | 458429 |
 | keystonejs/keystone | typescript-javascript | large | large | 64285 | 0.070 s | 83.6 MiB | 912178 |
 | open-slide/open-slide | typescript-javascript | large | large | 125745 | 0.054 s | 99.8 MiB | 2334075 |
 | usekaneo/kaneo | typescript-javascript | large | large | 252983 | 0.223 s | 238.9 MiB | 1133420 |
