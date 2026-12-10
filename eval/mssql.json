@@ -1,0 +1,45 @@
+{
+  "measured_on": "2026-12-09",
+  "repositories": [
+    {
+      "name": "microsoft/Azure_Synapse_Toolbox",
+      "language": "sql",
+      "dialect": "mssql",
+      "bucket": "small",
+      "url": "https://github.com/microsoft/Azure_Synapse_Toolbox",
+      "commit": "af39147d2449bc5a4481fa97259be0203dd06493"
+    },
+    {
+      "name": "amachanic/sp_whoisactive",
+      "language": "sql",
+      "dialect": "mssql",
+      "bucket": "medium",
+      "url": "https://github.com/amachanic/sp_whoisactive",
+      "commit": "40ac17b8e61a9ae8ead6410ec51c74a480636ea0"
+    },
+    {
+      "name": "olahallengren/sql-server-maintenance-solution",
+      "language": "sql",
+      "dialect": "mssql",
+      "bucket": "medium",
+      "url": "https://github.com/olahallengren/sql-server-maintenance-solution",
+      "commit": "41617578643e722b790ea4d57ef80f8de38ae747"
+    },
+    {
+      "name": "tSQLt-org/tSQLt",
+      "language": "sql",
+      "dialect": "mssql",
+      "bucket": "medium",
+      "url": "https://github.com/tSQLt-org/tSQLt",
+      "commit": "4a921d0dacfb1d66b3db124c58158c80e5e910e6"
+    },
+    {
+      "name": "BrentOzarULTD/SQL-Server-First-Responder-Kit",
+      "language": "sql",
+      "dialect": "mssql",
+      "bucket": "large",
+      "url": "https://github.com/BrentOzarULTD/SQL-Server-First-Responder-Kit",
+      "commit": "5d3a6811a44e4aef1115aee75254e930e2e60938"
+    }
+  ]
+}

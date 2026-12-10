@@ -379,6 +379,7 @@ fn sql_dialects_errors_and_init_behavior() {
             && unknown_stderr.contains("mysql")
             && unknown_stderr.contains("sqlite")
             && unknown_stderr.contains("duckdb")
+            && unknown_stderr.contains("mssql")
             && !unknown_stderr.contains("generic"),
         "stderr: {unknown_stderr}"
     );
@@ -440,6 +441,10 @@ fn sql_dialects_errors_and_init_behavior() {
         fs::read_to_string(with_sql.path().join("codeint.jsonc")).expect("read codeint.jsonc");
     assert!(
         sql_config.contains("dialects.sql") && sql_config.contains("\"plugin\": \"sql\""),
+        "config: {sql_config}"
+    );
+    assert!(
+        sql_config.contains("dialects.sql (postgresql, mysql, sqlite, duckdb, mssql)"),
         "config: {sql_config}"
     );
     assert!(
@@ -759,5 +764,300 @@ fn postgresql_quoted_column_names_do_not_collide_with_lowercase_columns() {
             (3, "text-compared-to-number"),
         ],
         "expected hazards only on lowercase text column price (line 3), got: {findings:?}"
+    );
+}
+
+fn eroded_mssql_rebuild_proc() -> &'static str {
+    concat!(
+        "CREATE OR ALTER PROCEDURE [dbo].[RebuildLedger] @AccountId INT, @Limit INT\n",
+        "AS\n",
+        "BEGIN\n",
+        "    IF @Limit > 100 AND @AccountId > 0\n",
+        "    BEGIN\n",
+        "        IF @Limit > 500 OR @Limit = 250\n",
+        "        BEGIN\n",
+        "            WHILE @AccountId > 0\n",
+        "            BEGIN\n",
+        "                SET @AccountId = @AccountId - 1\n",
+        "            END\n",
+        "        END\n",
+        "    END\n",
+        "    ELSE IF @Limit > 10\n",
+        "    BEGIN\n",
+        "        SELECT [o].[Id]\n",
+        "        FROM [dbo].[Orders] AS [o]\n",
+        "        JOIN [dbo].[Accounts] AS [a] ON [a].[Id] = [o].[AccountId]\n",
+        "        WHERE [o].[Status] = N'open' AND [a].[Active] = 1 OR [o].[Priority] = 1\n",
+        "    END\n",
+        "    BEGIN TRY\n",
+        "        UPDATE [dbo].[Orders] SET [Status] = N'rebuilt' WHERE [Id] = @AccountId\n",
+        "    END TRY\n",
+        "    BEGIN CATCH\n",
+        "        IF @@TRANCOUNT > 0\n",
+        "            ROLLBACK TRAN\n",
+        "    END CATCH\n",
+        "END\n",
+        "GO\n",
+        "THIS IS BROKEN TSQL WHERE [a] = 1 AND [b] = 2\n",
+    )
+}
+
+#[test]
+fn mssql_dialect_runs_check_end_to_end_with_batches_routines_and_scope_summary() {
+    let schema_sql = concat!(
+        ":setvar db AppDb\n",
+        ":r ./seed.sql\n",
+        "USE [AppDb]\n",
+        "GO\n",
+        "CREATE TABLE [dbo].[Orders] ([Id] INT PRIMARY KEY, [AccountId] INT, [Status] NVARCHAR(20))\n",
+        "INSERT INTO [dbo].[Orders] ([Id], [AccountId], [Status]) VALUES (1, 1, N'open')\n",
+        "UPDATE [dbo].[Orders] SET [Status] = N'done' WHERE [Id] = 1\n",
+        "GO\n",
+        "SELECT [Id] FROM [dbo].[Orders] WHERE [Id] = 1\n",
+    );
+    let config = dialects_config(&[("mssql", &["mssql/**"]), ("postgresql", &["pg/**"])], &[]);
+    let repo = init_git_repo(&[
+        ("codeint.json", config.as_str()),
+        ("mssql/schema.sql", schema_sql),
+        ("mssql/routines.sql", eroded_mssql_rebuild_proc()),
+        (
+            "pg/users.sql",
+            "CREATE TABLE users (id INT PRIMARY KEY);\nSELECT id FROM users WHERE id = 1;\n",
+        ),
+        ("shared/generic.sql", "SELECT 1;\n"),
+    ]);
+
+    let report = check_json(repo.path());
+    assert_eq!(report["files"], 4, "{report}");
+    assert!(
+        !has_rejected(&report, "mssql/schema.sql", None),
+        "mssql schema + sqlcmd + GO batches should parse cleanly: {report}"
+    );
+    assert!(
+        has_rejected(&report, "mssql/routines.sql", Some("mssql")),
+        "expected rejected-statement diagnostic for mssql/routines.sql: {report}"
+    );
+
+    let prod = &report["source_sets"]["production"];
+    let eroded = finding_names(&prod["erosion"]["findings"]);
+    assert!(
+        eroded.contains(&"dbo.RebuildLedger"),
+        "expected dbo.RebuildLedger in erosion findings: {report}"
+    );
+
+    let mut summary_pairs: Vec<(&str, &str)> = scope_summaries(&report)
+        .iter()
+        .map(|s| {
+            (
+                s["fields"]["dialect"].as_str().expect("dialect"),
+                s["fields"]["tables"].as_str().expect("tables"),
+            )
+        })
+        .collect();
+    summary_pairs.sort_unstable();
+    assert_eq!(
+        summary_pairs,
+        [("generic SQL", "0"), ("mssql", "1"), ("postgresql", "1")],
+        "scope summaries: {report}"
+    );
+    assert_doctor_counts_language_files(repo.path(), "sql: 4");
+
+    assert_check_fails_with_stderr(
+        &[
+            (
+                "codeint.json",
+                &dialects_config(&[("oracle", &["mssql/**"])], &[]),
+            ),
+            ("mssql/q.sql", "SELECT 1;\n"),
+        ],
+        "mssql",
+    );
+}
+
+fn assert_check_fails_with_stderr(files: &[(&str, &str)], expected_substring: &str) {
+    let repo = init_git_repo(files);
+    let (_, stderr) = run_codeint_text(repo.path(), &["check"], 2);
+    assert!(stderr.contains(expected_substring), "stderr: {stderr}");
+}
+
+fn assert_path_hazards<'a>(
+    report: &'a Value,
+    path: &str,
+    expected: &[(u64, &str)],
+) -> Vec<(u64, &'a str)> {
+    let mut hits = Vec::new();
+    for finding in prod_hazard_findings(report) {
+        if finding["path"].as_str() == Some(path) {
+            hits.push((
+                finding["line"].as_u64().expect("line"),
+                finding["rule"].as_str().expect("rule"),
+            ));
+        }
+    }
+    for entry in expected {
+        assert!(
+            hits.contains(entry),
+            "expected {entry:?} in query_hits: {hits:?}"
+        );
+    }
+    hits
+}
+
+#[test]
+fn mssql_hazards_dbo_cross_file_schema_and_generated_source_sets_end_to_end() {
+    let config = dialects_config(&[("mssql", &["mssql/**"])], &[]);
+    let repo = init_git_repo(&[
+        ("codeint.json", config.as_str()),
+        (
+            "mssql/migrations/001_init.sql",
+            concat!(
+                "CREATE TABLE [dbo].[Customers] (\n",
+                "    [Id] INT PRIMARY KEY,\n",
+                "    [Email] [nvarchar](255) NOT NULL\n",
+                ")\n",
+                "GO\n",
+                "CREATE TABLE [dbo].[Orders] (\n",
+                "    [Id] INT PRIMARY KEY,\n",
+                "    [CustomerId] INT NOT NULL,\n",
+                "    [Status] NVARCHAR(32) NOT NULL,\n",
+                "    [Notes] NVARCHAR(200)\n",
+                ")\n",
+            ),
+        ),
+        (
+            "mssql/migrations/002_index.sql",
+            concat!(
+                "CREATE INDEX [IX_Orders_Status] ON orders ([status])\n",
+                "ALTER TABLE DBO.orders ADD [Code] NVARCHAR(16)\n",
+            ),
+        ),
+        (
+            "mssql/exports/ssms_dump.sql",
+            concat!(
+                "USE [AppDb]\n",
+                "GO\n",
+                "/****** Object:  Table [dbo].[Audit]    Script Date: 2026-01-15 10:00:00 ******/\n",
+                "CREATE TABLE [dbo].[Audit] ([Id] INT PRIMARY KEY)\n",
+            ),
+        ),
+        (
+            "mssql/migrations/ef_idempotent.sql",
+            concat!(
+                "IF OBJECT_ID(N'[__EFMigrationsHistory]') IS NULL\n",
+                "BEGIN\n",
+                "    CREATE TABLE [__EFMigrationsHistory] ([MigrationId] nvarchar(150) NOT NULL);\n",
+                "END;\n",
+                "GO\n",
+            ),
+        ),
+        (
+            "mssql/queries.sql",
+            concat!(
+                "SELECT TOP 10 [Id] FROM orders\n",
+                "SELECT [Id] FROM [dbo].[Orders] ORDER BY [Id] OFFSET 2000 ROWS FETCH NEXT 10 ROWS ONLY\n",
+                "SELECT TOP 5 [Id] FROM orders ORDER BY NEWID()\n",
+                "EXEC sp_executesql @sql\n",
+                "SELECT [MissingCol] FROM orders WHERE [Id] = 1\n",
+                "SELECT [Id] FROM dbo.orders WHERE [Status] = 42\n",
+                "SELECT [Id] FROM orders WHERE [Notes] = N'urgent'\n",
+                "SELECT [Id] FROM [dbo].[Orders] WHERE [Id] = 1 ORDER BY [Notes]\n",
+                "SELECT [c].[Id], [o].[Id] FROM customers AS [c] JOIN [dbo].[Orders] AS [o] ON [o].[CustomerId] = [c].[Id]\n",
+                "SELECT [Id], [Code] FROM orders WHERE [Status] = N'open' AND [Id] = @OrderId\n",
+            ),
+        ),
+    ]);
+
+    let report = check_json(repo.path());
+    assert_eq!(report["source_sets"]["production"]["files"], 3, "{report}");
+    assert_eq!(report["source_sets"]["generated"]["files"], 2, "{report}");
+
+    let expected_hits = [
+        (2, "large-offset"),
+        (3, "order-by-random"),
+        (4, "sql-built-at-run-time"),
+        (5, "unknown-column"),
+        (6, "text-compared-to-number"),
+        (7, "filter-on-unindexed-column"),
+        (8, "order-by-unindexed-column"),
+        (9, "join-on-unindexed-column"),
+    ];
+    let query_hits = assert_path_hazards(&report, "mssql/queries.sql", &expected_hits);
+
+    assert!(
+        !query_hits
+            .iter()
+            .any(|&(line, rule)| line == 1 && rule == "select-without-filter-or-limit"),
+        "SELECT TOP 10 must not trigger select-without-filter-or-limit: {query_hits:?}"
+    );
+    assert!(
+        !query_hits
+            .iter()
+            .any(|&(line, rule)| line == 2 && rule == "select-without-filter-or-limit"),
+        "OFFSET ... FETCH NEXT must not trigger select-without-filter-or-limit: {query_hits:?}"
+    );
+    assert!(
+        !query_hits.iter().any(|&(line, _)| line == 10),
+        "valid indexed dbo query with @OrderId must stay clean: {query_hits:?}"
+    );
+}
+
+#[test]
+fn mssql_check_renders_json_toon_markdown_and_text_formats() {
+    let config = dialects_config(&[("mssql", &["mssql/**"])], &[]);
+    let repo = init_git_repo(&[
+        ("codeint.json", config.as_str()),
+        (
+            "mssql/schema.sql",
+            "CREATE TABLE [dbo].[Orders] ([Id] INT PRIMARY KEY, [Status] NVARCHAR(32))\n",
+        ),
+        (
+            "mssql/queries.sql",
+            concat!(
+                "CREATE OR ALTER PROCEDURE [dbo].[FindOrders] (@Id INT)\n",
+                "AS\n",
+                "BEGIN\n",
+                "    SELECT * FROM [dbo].[Orders] WHERE [Id] = @Id AND [Status] = 42;\n",
+                "END\n",
+            ),
+        ),
+    ]);
+
+    let json_report = check_json(repo.path());
+    assert_eq!(json_report["files"], 2, "{json_report}");
+    assert_eq!(
+        scope_summaries(&json_report)[0]["fields"]["dialect"],
+        "mssql"
+    );
+    assert_eq!(scope_summaries(&json_report)[0]["fields"]["tables"], "1");
+    assert_path_hazards(
+        &json_report,
+        "mssql/queries.sql",
+        &[(4, "select-star"), (4, "text-compared-to-number")],
+    );
+
+    assert_format_contains(
+        repo.path(),
+        "toon",
+        &[
+            "scope_summaries",
+            "mssql",
+            "select-star",
+            "text-compared-to-number",
+        ],
+    );
+    assert_format_contains(
+        repo.path(),
+        "markdown",
+        &[
+            "## Scope summaries",
+            "mssql",
+            "select-star",
+            "text-compared-to-number",
+        ],
+    );
+    assert_format_contains(
+        repo.path(),
+        "text",
+        &["PASS", "select-star", "text-compared-to-number"],
     );
 }

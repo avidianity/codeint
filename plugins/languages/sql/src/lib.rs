@@ -3,6 +3,7 @@
 mod ast_loc;
 mod flagged;
 mod hazards;
+mod mssql_target;
 mod parser;
 pub mod schema;
 mod source_set;
@@ -32,17 +33,23 @@ pub enum SqlDialect {
     Mysql,
     Sqlite,
     Duckdb,
+    Mssql,
 }
+
+const SELECTABLE_DIALECTS: &[(&str, SqlDialect)] = &[
+    ("postgresql", SqlDialect::Postgresql),
+    ("mysql", SqlDialect::Mysql),
+    ("sqlite", SqlDialect::Sqlite),
+    ("duckdb", SqlDialect::Duckdb),
+    ("mssql", SqlDialect::Mssql),
+];
 
 impl SqlDialect {
     pub(crate) fn from_selectable_name(name: &str) -> Option<SqlDialect> {
-        match name {
-            "postgresql" => Some(SqlDialect::Postgresql),
-            "mysql" => Some(SqlDialect::Mysql),
-            "sqlite" => Some(SqlDialect::Sqlite),
-            "duckdb" => Some(SqlDialect::Duckdb),
-            _ => None,
-        }
+        SELECTABLE_DIALECTS
+            .iter()
+            .find(|&&(label, _)| label == name)
+            .map(|&(_, dialect)| dialect)
     }
 
     const fn labels(self) -> (&'static str, &'static str) {
@@ -52,6 +59,7 @@ impl SqlDialect {
             SqlDialect::Mysql => ("mysql", "mysql"),
             SqlDialect::Sqlite => ("sqlite", "sqlite"),
             SqlDialect::Duckdb => ("duckdb", "duckdb"),
+            SqlDialect::Mssql => ("mssql", "mssql"),
         }
     }
 
@@ -118,7 +126,7 @@ impl Sql {
         }
 
         let tokenized = tokenize::tokenize_source(source, self.dialect)?;
-        let extracted = statements::extract_statements(&tokenized.chunks);
+        let extracted = statements::extract_statements(&tokenized.chunks, self.dialect);
         let (code_lines, duplication_tokens) =
             collect_lines_and_tokens(&extracted, &tokenized.command_lines);
         let source_lines = u32::try_from(code_lines.len()).map_err(|_| LowerError::TooLarge)?;
@@ -126,9 +134,9 @@ impl Sql {
         let functions = build_functions(&extracted, &code_lines);
         let (parsed_statements, rejected_statements) =
             parse_all_statements(path, self.dialect, extracted);
-        let flagged_lines = flagged::evaluate(&parsed_statements, &code_lines);
+        let flagged_lines = flagged::evaluate(&parsed_statements, &code_lines, self.dialect);
         let hazard_lines = hazards::collect_statement_hazards(&parsed_statements, self.dialect);
-        let source_set = source_set::classify(path, source);
+        let source_set = source_set::classify(path, source, self.dialect);
         let diagnostics = rejected_statements
             .iter()
             .map(|entry| FileDiagnostic {
@@ -177,12 +185,10 @@ impl LanguagePlugin for Sql {
     }
 
     fn known_dialects(&self) -> Vec<String> {
-        vec![
-            "postgresql".to_owned(),
-            "mysql".to_owned(),
-            "sqlite".to_owned(),
-            "duckdb".to_owned(),
-        ]
+        SELECTABLE_DIALECTS
+            .iter()
+            .map(|&(label, _)| label.to_owned())
+            .collect()
     }
 
     fn lower(

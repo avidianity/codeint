@@ -68,6 +68,7 @@ pub(crate) fn render_markdown(summary: &EvaluationSummary) -> String {
     write_header(&mut out, summary);
     write_panels(&mut out, summary);
     write_recall(&mut out, summary);
+    write_statement_parse(&mut out, &summary.repositories);
     write_performance(&mut out, summary);
     write_case_studies(&mut out, &summary.case_studies);
     write_repositories(&mut out, &summary.repositories);
@@ -380,6 +381,38 @@ fn write_unmeasured(out: &mut String, languages: &[LanguageSummary]) {
         }
         out.push('\n');
     }
+}
+
+fn write_statement_parse(out: &mut String, repositories: &[RepositoryResult]) {
+    let entries: Vec<_> = repositories
+        .iter()
+        .filter_map(|result| Some((result, result.statement_parse?)))
+        .collect();
+    if entries.is_empty() {
+        return;
+    }
+    let _ = writeln!(out, "## Statement parse coverage\n");
+    let _ = writeln!(
+        out,
+        "| Repository | Dialect | Measured files | Unparsable files | Statements | Parsed | Rejected | Parse rate |"
+    );
+    let _ = writeln!(out, "| --- | --- | --- | --- | --- | --- | --- | --- |");
+    for (result, parse) in entries {
+        let dialect = result.dialect.as_deref().unwrap_or("generic");
+        let _ = writeln!(
+            out,
+            "| {} | {} | {} | {} | {} | {} | {} | {} |",
+            result.name,
+            dialect,
+            parse.measured_files,
+            parse.unparsable_files,
+            parse.total_statements,
+            parse.parsed_statements,
+            parse.rejected_statements,
+            format_percent(parse.parsed_statements, parse.total_statements),
+        );
+    }
+    out.push('\n');
 }
 
 fn write_performance(out: &mut String, summary: &EvaluationSummary) {

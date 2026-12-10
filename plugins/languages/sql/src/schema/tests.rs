@@ -570,3 +570,190 @@ fn artifact_codec_round_trips_every_variant_and_rejects_malformed_payloads() {
         .expect_err("corrupted artifact must fail");
     assert!(matches!(err, LanguagePluginError::Call { .. }), "{err}");
 }
+
+#[test]
+fn mssql_resolves_dbo_as_default_schema_folds_brackets_and_classifies_tsql_types() {
+    let m1 = parse_sql(
+        SqlDialect::Mssql,
+        r#"
+        CREATE TABLE [dbo].[Orders] (
+            [Id] INT IDENTITY(1,1) PRIMARY KEY,
+            [Code] [nvarchar](50) NOT NULL,
+            [FixedTag] NCHAR(8),
+            [Body] NTEXT,
+            [SysLabel] SYSNAME,
+            [Amount] MONEY,
+            [Discount] SMALLMONEY,
+            [Tier] TINYINT,
+            [Qty] SMALLINT,
+            [BigRef] BIGINT,
+            [IsActive] [bit],
+            [CreatedAt] DATETIME,
+            [UpdatedAt] DATETIME2(7),
+            [OffsetAt] DATETIMEOFFSET(7),
+            [ShortDt] SMALLDATETIME,
+            [Payload] VARBINARY(MAX),
+            [LegacyImg] IMAGE,
+            [RowVer] ROWVERSION,
+            [ExternalId] UNIQUEIDENTIFIER,
+            [Doc] XML,
+            [Meta] SQL_VARIANT,
+            [Node] HIERARCHYID
+        )
+        CREATE TABLE UnqualifiedItems (
+            [ItemId] INT PRIMARY KEY,
+            [Label] NVARCHAR(100)
+        )
+        CREATE TABLE #LocalScratch ([Id] INT PRIMARY KEY)
+        CREATE TABLE ##GlobalScratch ([Id] INT PRIMARY KEY)
+        "#,
+    );
+    let m2 = parse_sql(
+        SqlDialect::Mssql,
+        r#"
+        ALTER TABLE orders ADD [Notes] NVARCHAR(200)
+        CREATE INDEX [IX_Orders_Code] ON DBO.orders ([code])
+        ALTER TABLE [dbo].[UnqualifiedItems] ADD [Sku] VARCHAR(40)
+        CREATE INDEX [IX_Items_Sku] ON [DBO].[UNQUALIFIEDITEMS] ([SKU])
+        IF OBJECT_ID(N'[dbo].[GuardedLogs]', N'U') IS NULL
+        BEGIN
+            CREATE TABLE [dbo].[GuardedLogs] ([LogId] INT PRIMARY KEY, [Message] NVARCHAR(MAX))
+        END
+        "#,
+    );
+    let m3 = parse_sql(
+        SqlDialect::Mssql,
+        r#"
+        CREATE TABLE [dbo].[UnqualifiedItems] (
+            [ItemId] INT PRIMARY KEY,
+            [Sku] NVARCHAR(64)
+        )
+        "#,
+    );
+
+    let schema = SqlSchema::build_for_dialect(
+        SqlDialect::Mssql,
+        [m1.as_slice(), m2.as_slice(), m3.as_slice()],
+    );
+    assert_eq!(schema.table_count(), 3);
+
+    for (sch, name) in [
+        (Some("dbo"), "Orders"),
+        (Some("DBO"), "orders"),
+        (None, "Orders"),
+        (None, "orders"),
+    ] {
+        let orders = schema
+            .get_table(sch, name)
+            .unwrap_or_else(|| panic!("expected orders for ({sch:?}, {name})"));
+        assert_eq!(orders.schema.as_deref(), Some("dbo"));
+        assert!(orders.has_column("notes"));
+        assert!(orders.is_indexed_column("id"));
+        assert!(orders.is_indexed_column("code"));
+        assert_eq!(orders.column_type("code"), Some(ColumnTypeClass::Text));
+        assert_eq!(orders.column_type("fixedtag"), Some(ColumnTypeClass::Text));
+        assert_eq!(orders.column_type("body"), Some(ColumnTypeClass::Text));
+        assert_eq!(orders.column_type("syslabel"), Some(ColumnTypeClass::Text));
+        assert_eq!(orders.column_type("amount"), Some(ColumnTypeClass::Numeric));
+        assert_eq!(
+            orders.column_type("discount"),
+            Some(ColumnTypeClass::Numeric)
+        );
+        assert_eq!(orders.column_type("tier"), Some(ColumnTypeClass::Numeric));
+        assert_eq!(orders.column_type("qty"), Some(ColumnTypeClass::Numeric));
+        assert_eq!(orders.column_type("bigref"), Some(ColumnTypeClass::Numeric));
+        assert_eq!(
+            orders.column_type("isactive"),
+            Some(ColumnTypeClass::Boolean)
+        );
+        assert_eq!(
+            orders.column_type("createdat"),
+            Some(ColumnTypeClass::Temporal)
+        );
+        assert_eq!(
+            orders.column_type("updatedat"),
+            Some(ColumnTypeClass::Temporal)
+        );
+        assert_eq!(
+            orders.column_type("offsetat"),
+            Some(ColumnTypeClass::Temporal)
+        );
+        assert_eq!(
+            orders.column_type("shortdt"),
+            Some(ColumnTypeClass::Temporal)
+        );
+        assert_eq!(orders.column_type("payload"), Some(ColumnTypeClass::Binary));
+        assert_eq!(
+            orders.column_type("legacyimg"),
+            Some(ColumnTypeClass::Binary)
+        );
+        assert_eq!(orders.column_type("rowver"), Some(ColumnTypeClass::Binary));
+        assert_eq!(
+            orders.column_type("externalid"),
+            Some(ColumnTypeClass::Other)
+        );
+        assert_eq!(orders.column_type("doc"), Some(ColumnTypeClass::Other));
+        assert_eq!(orders.column_type("meta"), Some(ColumnTypeClass::Other));
+        assert_eq!(orders.column_type("node"), Some(ColumnTypeClass::Other));
+    }
+
+    let items = schema
+        .get_table(None, "unqualifieditems")
+        .expect("recreated dbo.unqualifieditems replaces unqualified table");
+    assert_eq!(items.schema.as_deref(), Some("dbo"));
+    assert!(items.has_column("sku"));
+    assert!(!items.has_column("label"));
+
+    assert!(schema.get_table(Some("dbo"), "guardedlogs").is_some());
+    assert!(schema.get_table(None, "#localscratch").is_none());
+    assert!(schema.get_table(None, "##globalscratch").is_none());
+}
+
+#[test]
+fn mssql_separates_non_dbo_schemas_and_prefers_dbo_for_unqualified_lookups() {
+    let both = parse_sql(
+        SqlDialect::Mssql,
+        r#"
+        CREATE TABLE [dbo].[Orders] ([Id] INT PRIMARY KEY, [DboOnly] NVARCHAR(20))
+        CREATE TABLE [sales].[Orders] ([Id] INT PRIMARY KEY, [SalesOnly] NVARCHAR(20))
+        CREATE TABLE [analytics].[Events] ([Id] INT PRIMARY KEY, [Kind] NVARCHAR(20))
+        CREATE TABLE [billing].[Invoices] ([Id] INT PRIMARY KEY)
+        CREATE TABLE [archive].[Invoices] ([Id] INT PRIMARY KEY)
+        "#,
+    );
+    let schema = SqlSchema::build_for_dialect(SqlDialect::Mssql, [both.as_slice()]);
+    assert_eq!(schema.table_count(), 5);
+
+    let unqualified_orders = schema
+        .get_table(None, "orders")
+        .expect("unqualified orders resolves to dbo.orders");
+    assert_eq!(unqualified_orders.schema.as_deref(), Some("dbo"));
+    assert!(unqualified_orders.has_column("dboonly"));
+    assert!(!unqualified_orders.has_column("salesonly"));
+
+    let sales_orders = schema
+        .get_table(Some("sales"), "Orders")
+        .expect("sales.orders exists");
+    assert!(sales_orders.has_column("salesonly"));
+    assert!(!sales_orders.has_column("dboonly"));
+
+    let unique_non_dbo = schema
+        .get_table(None, "events")
+        .expect("unique non-dbo table resolves when unqualified");
+    assert_eq!(unique_non_dbo.schema.as_deref(), Some("analytics"));
+    assert!(schema.get_table(Some("dbo"), "events").is_none());
+
+    assert!(schema.get_table(None, "invoices").is_none());
+
+    let drop_dbo = parse_sql(SqlDialect::Mssql, "DROP TABLE orders\n");
+    let after_drop =
+        SqlSchema::build_for_dialect(SqlDialect::Mssql, [both.as_slice(), drop_dbo.as_slice()]);
+    assert_eq!(after_drop.table_count(), 4);
+    assert!(after_drop.get_table(Some("dbo"), "orders").is_none());
+    assert_eq!(
+        after_drop
+            .get_table(None, "orders")
+            .and_then(|t| t.schema.as_deref()),
+        Some("sales")
+    );
+}

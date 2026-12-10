@@ -1,26 +1,37 @@
+use std::collections::BTreeSet;
+
 use sqlparser::ast::{
     Expr, Function, FunctionArguments, Ident, JoinConstraint, JoinOperator, ObjectName, SelectItem,
     UnaryOperator, Value,
 };
 
-use crate::ast_loc::push_expr_children_rev;
+use crate::SqlDialect;
 pub(super) use crate::ast_loc::{function_arg_expr, peel_nested};
+use crate::ast_loc::{
+    is_mssql_datepart_function, is_mssql_non_column_ident, is_mssql_variable_compound,
+    push_expr_children_rev,
+};
+pub(super) use crate::mssql_target::canonicalize_mssql_table_parts;
 
-pub(super) fn normalize_ident(ident: &Ident) -> String {
-    if ident.quote_style.is_none() {
+pub(super) fn normalize_ident(ident: &Ident, dialect: SqlDialect) -> String {
+    if dialect == SqlDialect::Mssql || ident.quote_style.is_none() {
         ident.value.to_ascii_lowercase()
     } else {
         ident.value.clone()
     }
 }
 
-pub(super) fn object_name_key(name: &ObjectName) -> Option<Vec<String>> {
+pub(super) fn object_name_key(name: &ObjectName, dialect: SqlDialect) -> Option<Vec<String>> {
     let mut parts = Vec::with_capacity(name.0.len());
     for part in &name.0 {
         let ident = part.as_ident()?;
-        parts.push(normalize_ident(ident));
+        parts.push(normalize_ident(ident, dialect));
     }
     if parts.is_empty() { None } else { Some(parts) }
+}
+
+pub(super) fn is_cte_in_scope(name: &str, cte_scopes: &[BTreeSet<String>]) -> bool {
+    cte_scopes.iter().any(|scope| scope.contains(name))
 }
 
 pub(super) fn last_ident_lower(name: &ObjectName) -> Option<String> {
@@ -124,21 +135,60 @@ fn parse_uint_value(value: &Value) -> Option<u128> {
     raw.parse::<u128>().ok()
 }
 
-pub(super) fn expr_contains_column(root: &Expr) -> bool {
+fn is_unquoted_ident_expr(expr: &Expr) -> bool {
+    matches!(peel_nested(expr), Expr::Identifier(ident) if ident.quote_style.is_none())
+}
+
+fn is_datepart_unit_arg(idx: usize, expr: &Expr) -> bool {
+    idx == 0 && is_unquoted_ident_expr(expr)
+}
+
+pub(super) fn push_mssql_datepart_children_rev<'a>(func: &'a Function, stack: &mut Vec<&'a Expr>) {
+    if let Some(filter) = &func.filter {
+        stack.push(filter);
+    }
+    let FunctionArguments::List(list) = &func.args else {
+        return;
+    };
+    let args = list.args.iter().enumerate().rev().filter_map(|(idx, arg)| {
+        function_arg_expr(arg).filter(|expr| !is_datepart_unit_arg(idx, expr))
+    });
+    stack.extend(args);
+}
+
+pub(super) fn expr_contains_column(root: &Expr, dialect: SqlDialect) -> bool {
     let mut stack = vec![root];
     while let Some(expr) = stack.pop() {
         match expr {
-            Expr::Identifier(_) | Expr::CompoundIdentifier(_) => return true,
-            Expr::Subquery(_) | Expr::Exists { .. } => {}
+            Expr::Identifier(ident) if !is_mssql_non_column_ident(ident, dialect) => return true,
+            Expr::CompoundIdentifier(idents) if !is_mssql_variable_compound(idents, dialect) => {
+                return true;
+            }
+            Expr::Identifier(_)
+            | Expr::CompoundIdentifier(_)
+            | Expr::Subquery(_)
+            | Expr::Exists { .. } => {}
+            Expr::Function(func) if is_mssql_datepart_function(func, dialect) => {
+                push_mssql_datepart_children_rev(func, &mut stack);
+            }
             other => push_expr_children_rev(other, &mut stack),
         }
     }
     false
 }
 
-pub(super) fn function_args_any(func: &Function, pred: fn(&Expr) -> bool) -> bool {
+pub(super) fn function_args_contain_column(func: &Function, dialect: SqlDialect) -> bool {
     let FunctionArguments::List(list) = &func.args else {
         return false;
     };
-    list.args.iter().filter_map(function_arg_expr).any(pred)
+    let skip_datepart = is_mssql_datepart_function(func, dialect);
+    list.args.iter().enumerate().any(|(idx, arg)| {
+        let Some(arg_expr) = function_arg_expr(arg) else {
+            return false;
+        };
+        if skip_datepart && is_datepart_unit_arg(idx, arg_expr) {
+            return false;
+        }
+        expr_contains_column(arg_expr, dialect)
+    })
 }

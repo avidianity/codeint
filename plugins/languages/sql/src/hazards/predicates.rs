@@ -6,7 +6,8 @@ use crate::flagged::is_aggregate_call;
 
 use super::HazardCtx;
 use super::expr_util::{
-    expr_contains_column, extract_string_literal, function_args_any, peel_nested, value_as_str,
+    expr_contains_column, extract_string_literal, function_args_contain_column, peel_nested,
+    value_as_str,
 };
 use super::locate::keyword_line_before;
 
@@ -182,7 +183,7 @@ fn check_function_on_column(ctx: &mut HazardCtx<'_>, root: &Expr, in_having: boo
             | Expr::Floor { .. }
             | Expr::Position { .. }
             | Expr::Overlay { .. } => {
-                if expr_contains_column(expr) {
+                if expr_contains_column(expr, ctx.dialect) {
                     ctx.emit(expr_start_line(expr), "function-on-filter-column");
                 }
             }
@@ -192,10 +193,10 @@ fn check_function_on_column(ctx: &mut HazardCtx<'_>, root: &Expr, in_having: boo
 }
 
 fn check_function_call(ctx: &mut HazardCtx<'_>, expr: &Expr, func: &Function, in_having: bool) {
-    if in_having && is_aggregate_call(func) {
+    if in_having && is_aggregate_call(func, ctx.dialect) {
         return;
     }
-    if function_args_any(func, expr_contains_column) {
+    if function_args_contain_column(func, ctx.dialect) {
         let line = expr_start_line(expr);
         ctx.emit(line, "function-on-filter-column");
     }

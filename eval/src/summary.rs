@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::audit::AuditSample;
 use crate::corpus::{CorpusEntry, SizeBucket};
+pub use crate::lowering::StatementParseSummary;
 use crate::recall::{LanguageRecall, PRECISION_BAR};
 use crate::review::AuditReview;
 use crate::stats::Distribution;
@@ -134,12 +135,16 @@ pub struct RepositoryResult {
     pub name: String,
     pub language: String,
     pub panel: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dialect: Option<String>,
     pub url: String,
     pub commit: String,
     pub declared_bucket: SizeBucket,
     pub measured_bucket: Option<SizeBucket>,
     pub production_lines: Option<u64>,
     pub skipped_files: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub statement_parse: Option<StatementParseSummary>,
     pub exit_code: Option<i32>,
     pub wall_seconds: Vec<f64>,
     pub median_wall_seconds: Option<f64>,
@@ -158,12 +163,14 @@ impl RepositoryResult {
             name: entry.name.clone(),
             language: entry.language.clone(),
             panel: entry.panel.clone(),
+            dialect: entry.dialect.clone(),
             url: entry.url.clone(),
             commit: entry.commit.clone(),
             declared_bucket: entry.bucket,
             measured_bucket: None,
             production_lines: None,
             skipped_files: None,
+            statement_parse: None,
             exit_code: None,
             wall_seconds: Vec::new(),
             median_wall_seconds: None,

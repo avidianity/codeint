@@ -108,6 +108,14 @@ impl SqlSchema {
         self.tables.get(&key)
     }
 
+    pub(crate) fn canonicalize_table_schema(&self, schema: Option<String>) -> Option<String> {
+        if self.dialect == SqlDialect::Mssql {
+            schema.or_else(|| Some("dbo".to_owned()))
+        } else {
+            schema
+        }
+    }
+
     pub(crate) fn resolve_table_key(&self, schema: Option<&str>, name: &str) -> Option<TableKey> {
         let (norm_schema, norm_name) = if self.dialect == SqlDialect::Postgresql {
             (schema.map(str::to_owned), name.to_owned())
@@ -123,6 +131,12 @@ impl SqlSchema {
         }
         if norm_schema.is_some() {
             return None;
+        }
+        if self.dialect == SqlDialect::Mssql {
+            let dbo_key = (Some("dbo".to_owned()), norm_name.clone());
+            if self.tables.contains_key(&dbo_key) {
+                return Some(dbo_key);
+            }
         }
         let mut matches = self
             .tables
@@ -156,6 +170,9 @@ pub(crate) fn split_object_name(
     match parts.as_slice() {
         [] => None,
         [table] => Some((None, table.clone())),
+        [.., schema, table] if dialect == SqlDialect::Mssql && schema.is_empty() => {
+            Some((None, table.clone()))
+        }
         [.., schema, table] => Some((Some(schema.clone()), table.clone())),
     }
 }

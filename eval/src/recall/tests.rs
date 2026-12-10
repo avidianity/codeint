@@ -8,6 +8,7 @@ fn measured(path: &str, functions: Vec<[u32; 3]>, imports: &[&str]) -> LoweredFi
             source_set: SourceSet::Production,
             functions,
             imports: imports.iter().map(|import| (*import).to_owned()).collect(),
+            rejected_statements: 0,
         },
     }
 }

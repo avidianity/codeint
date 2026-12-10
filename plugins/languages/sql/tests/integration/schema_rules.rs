@@ -573,3 +573,1653 @@ fn postgresql_quoted_identifiers_preserve_case_while_other_dialects_fold() {
         &[],
     );
 }
+
+#[test]
+fn mssql_dbo_default_schema_and_bracket_case_folding_across_all_five_schema_rules() {
+    let m1 = parse(
+        SqlDialect::Mssql,
+        r#"
+        CREATE TABLE [dbo].[Customers] (
+            [Id] INT PRIMARY KEY,
+            [Email] [nvarchar](255) NOT NULL
+        )
+        CREATE TABLE [dbo].[Orders] (
+            [Id] INT PRIMARY KEY,
+            [CustomerId] INT NOT NULL,
+            [Status] NVARCHAR(32) NOT NULL,
+            [Notes] NCHAR(64),
+            [Amount] MONEY NOT NULL,
+            [IsActive] BIT NOT NULL,
+            [CreatedAt] DATETIME2(7) NOT NULL
+        )
+        CREATE TABLE UnqualifiedAudit (
+            [AuditId] INT PRIMARY KEY,
+            [Label] NTEXT NOT NULL
+        )
+        "#,
+    );
+    let m2 = parse(
+        SqlDialect::Mssql,
+        r#"
+        ALTER TABLE orders ADD [LegacyTag] NVARCHAR(50)
+        CREATE INDEX [IX_Orders_Status] ON orders ([status])
+        CREATE INDEX [IX_Audit_Label] ON [DBO].[UNQUALIFIEDAUDIT] ([label])
+        "#,
+    );
+    let schema = SqlSchema::build_for_dialect(SqlDialect::Mssql, [m1.as_slice(), m2.as_slice()]);
+
+    let query = parse(
+        SqlDialect::Mssql,
+        "\
+SELECT [Id], [MissingCol] FROM orders WHERE [ID] = @OrderId
+SELECT [id] FROM DBO.orders WHERE [STATUS] = 42
+SELECT [id] FROM [dbo].[Orders] WHERE [notes] = N'urgent'
+SELECT [id] FROM orders WHERE [Id] = 1 ORDER BY [Notes]
+SELECT [c].[Id], [o].[Id]
+FROM customers AS [c]
+JOIN [dbo].[Orders] AS [o]
+  ON [o].[customerid] = [c].[id]
+SELECT [AuditId] FROM [dbo].[UnqualifiedAudit] WHERE [label] = 7
+SELECT [dbo].[Orders].[MissingQualified] FROM orders WHERE [dbo].[Orders].[Id] = 1
+UPDATE [o] SET [o].[GhostField] = N'x' FROM [dbo].[Orders] AS [o] WHERE [o].[Id] = 1
+",
+    );
+
+    let actual = collect_schema_hazards(&query, &schema, SqlDialect::Mssql);
+    let expected: Vec<HazardLine> = [
+        (1, "unknown-column"),
+        (2, "text-compared-to-number"),
+        (3, "filter-on-unindexed-column"),
+        (4, "order-by-unindexed-column"),
+        (8, "filter-on-unindexed-column"),
+        (8, "join-on-unindexed-column"),
+        (9, "text-compared-to-number"),
+        (10, "unknown-column"),
+        (11, "unknown-column"),
+    ]
+    .into_iter()
+    .map(|(line, rule)| HazardLine {
+        line,
+        rule: rule.to_owned(),
+    })
+    .collect();
+    assert_eq!(actual, expected);
+
+    let clean = parse(
+        SqlDialect::Mssql,
+        "\
+SELECT [o].[Id], [o].[LegacyTag], @@ROWCOUNT AS [Cnt]
+FROM [dbo].[Orders] AS [o]
+WHERE [o].[Status] = N'open'
+  AND [o].[Amount] = 100
+  AND [o].[IsActive] = 1
+  AND [o].[CreatedAt] > DATEADD(day, -7, GETDATE())
+  AND [o].[Id] = @OrderId
+SELECT [c].[Id], [latest].[Id]
+FROM [dbo].[Customers] AS [c]
+CROSS APPLY (
+    SELECT TOP 1 [o].[Id]
+    FROM orders AS [o]
+    WHERE [o].[Id] = [c].[Id]
+) AS [latest]
+",
+    );
+    assert_eq!(
+        collect_schema_hazards(&clean, &schema, SqlDialect::Mssql),
+        []
+    );
+}
+
+#[test]
+fn mssql_non_dbo_schema_isolation_and_proc_body_schema_checks() {
+    let ddl = parse(
+        SqlDialect::Mssql,
+        r#"
+        CREATE TABLE [dbo].[Orders] ([Id] INT PRIMARY KEY, [DboCode] NVARCHAR(20))
+        CREATE TABLE [sales].[Orders] ([Id] INT PRIMARY KEY, [SalesCode] NVARCHAR(20))
+        CREATE TABLE [reporting].[Metrics] ([Id] INT PRIMARY KEY, [Label] NVARCHAR(20))
+        "#,
+    );
+    let schema = SqlSchema::build_for_dialect(SqlDialect::Mssql, [ddl.as_slice()]);
+
+    let query = parse(
+        SqlDialect::Mssql,
+        "\
+SELECT [DboCode] FROM orders WHERE [Id] = 1
+SELECT [SalesCode] FROM orders WHERE [Id] = 1
+SELECT [SalesCode] FROM [sales].[Orders] WHERE [Id] = 1
+SELECT [DboCode] FROM [sales].[Orders] WHERE [Id] = 1
+SELECT [Label] FROM metrics WHERE [Id] = 1
+SELECT [Ghost] FROM [dbo].[Metrics] WHERE [Id] = 1
+CREATE PROC [dbo].[CheckProc] (@Id INT)
+AS
+BEGIN
+    SELECT [NoSuchCol] FROM [dbo].[Orders] WHERE [Id] = @Id;
+END
+",
+    );
+    let actual = collect_schema_hazards(&query, &schema, SqlDialect::Mssql);
+    let expected: Vec<HazardLine> = [
+        (2, "unknown-column"),
+        (4, "unknown-column"),
+        (10, "unknown-column"),
+    ]
+    .into_iter()
+    .map(|(line, rule)| HazardLine {
+        line,
+        rule: rule.to_owned(),
+    })
+    .collect();
+    assert_eq!(actual, expected);
+}
+
+#[test]
+fn mssql_function_bodies_check_schema_rules_and_pg_sysname_is_not_text() {
+    let mssql_ddl =
+        "CREATE TABLE dbo.Orders (Id INT PRIMARY KEY, Status NVARCHAR(20), Label SYSNAME)\n";
+    let mssql_funcs = "\
+CREATE FUNCTION dbo.F1(@Id INT)
+RETURNS TABLE
+AS
+RETURN (
+    SELECT NoSuchCol FROM dbo.Orders WHERE Id = @Id
+)
+GO
+CREATE FUNCTION dbo.F2(@Id INT)
+RETURNS INT
+AS
+BEGIN
+    SELECT NoSuchCol FROM dbo.Orders WHERE Id = @Id;
+    RETURN 1;
+END
+GO
+CREATE FUNCTION dbo.F3(@Id INT)
+RETURNS @t TABLE (Id INT)
+AS
+BEGIN
+    INSERT INTO @t
+    SELECT NoSuchCol FROM dbo.Orders WHERE Id = @Id;
+    RETURN;
+END
+GO
+SELECT Id FROM dbo.Orders WHERE Id = 1 AND Label = 42
+";
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        mssql_ddl,
+        mssql_funcs,
+        &[
+            (5, "unknown-column"),
+            (12, "unknown-column"),
+            (21, "unknown-column"),
+            (25, "text-compared-to-number"),
+        ],
+    );
+
+    let pg_ddl = "CREATE TABLE pg_items (id INT PRIMARY KEY, label sysname);\n";
+    assert_hits_dialect(
+        SqlDialect::Postgresql,
+        pg_ddl,
+        "SELECT id FROM pg_items WHERE id = 1 AND label = 42;\n",
+        &[],
+    );
+}
+
+#[test]
+fn mssql_update_from_same_target_matches_alias_form_hazards() {
+    let ddl = "\
+CREATE TABLE [dbo].[Customers] ([Id] INT PRIMARY KEY, [Region] NVARCHAR(32) NOT NULL)
+CREATE TABLE [dbo].[Orders] (
+    [Id] INT PRIMARY KEY,
+    [CustomerId] INT NOT NULL,
+    [Status] NVARCHAR(32) NOT NULL,
+    [Notes] NVARCHAR(64)
+)
+CREATE INDEX [IX_Orders_Status] ON [dbo].[Orders] ([Status])
+";
+    let expected_single = &[
+        (2, "unknown-column"),
+        (4, "filter-on-unindexed-column"),
+        (4, "text-compared-to-number"),
+        (4, "unknown-column"),
+    ];
+    for sql in [
+        "UPDATE o\nSET GhostField = N'x'\nFROM dbo.Orders AS o\nWHERE Status = 42 OR Notes = N'urgent' OR MissingCol = 1\n",
+        "UPDATE dbo.Orders\nSET GhostField = N'x'\nFROM dbo.Orders\nWHERE Status = 42 OR Notes = N'urgent' OR MissingCol = 1\n",
+        "UPDATE Orders\nSET GhostField = N'x'\nFROM dbo.Orders\nWHERE Status = 42 OR Notes = N'urgent' OR MissingCol = 1\n",
+        "UPDATE dbo.Orders\nSET GhostField = N'x'\nFROM dbo.Orders AS o\nWHERE Status = 42 OR Notes = N'urgent' OR MissingCol = 1\n",
+    ] {
+        assert_hits_dialect(SqlDialect::Mssql, ddl, sql, expected_single);
+    }
+
+    let expected_joined = &[
+        (2, "unknown-column"),
+        (4, "filter-on-unindexed-column"),
+        (4, "join-on-unindexed-column"),
+        (5, "filter-on-unindexed-column"),
+        (5, "text-compared-to-number"),
+    ];
+    for sql in [
+        "UPDATE o\nSET GhostField = N'x'\nFROM dbo.Orders AS o\nINNER JOIN dbo.Customers AS c ON o.CustomerId = c.Id\nWHERE Status = 42 OR Notes = N'urgent'\n",
+        "UPDATE dbo.Orders\nSET GhostField = N'x'\nFROM dbo.Orders\nINNER JOIN dbo.Customers AS c ON dbo.Orders.CustomerId = c.Id\nWHERE Status = 42 OR Notes = N'urgent'\n",
+        "UPDATE Orders\nSET GhostField = N'x'\nFROM dbo.Orders\nINNER JOIN dbo.Customers AS c ON Orders.CustomerId = c.Id\nWHERE Status = 42 OR Notes = N'urgent'\n",
+        "UPDATE dbo.Orders\nSET GhostField = N'x'\nFROM dbo.Orders AS o\nINNER JOIN dbo.Customers AS c ON o.CustomerId = c.Id\nWHERE Status = 42 OR Notes = N'urgent'\n",
+    ] {
+        assert_hits_dialect(SqlDialect::Mssql, ddl, sql, expected_joined);
+    }
+}
+
+#[test]
+fn mssql_recursive_cte_and_alter_view_schema_rules() {
+    let nodes_ddl = "CREATE TABLE dbo.Nodes (Id INT PRIMARY KEY, ParentId INT)\n";
+    let recursive_clean = "\
+WITH Nodes (Id, ParentId, Depth) AS (
+    SELECT Id, ParentId, 0
+    FROM dbo.Nodes
+    WHERE Id = 1
+    UNION ALL
+    SELECT n.Id, n.ParentId, p.Depth + 1
+    FROM dbo.Nodes AS n
+    JOIN Nodes AS p ON n.Id = p.ParentId
+)
+SELECT Id, Depth FROM Nodes WHERE Id = 1
+";
+    assert_hits_dialect(SqlDialect::Mssql, nodes_ddl, recursive_clean, &[]);
+
+    let recursive_real_err = "\
+WITH Nodes (Id, ParentId, Depth) AS (
+    SELECT Id, ParentId, 0
+    FROM dbo.Nodes
+    WHERE Id = 1
+    UNION ALL
+    SELECT n.MissingCol, n.ParentId, p.Depth + 1
+    FROM dbo.Nodes AS n
+    JOIN Nodes AS p ON n.Id = p.ParentId
+)
+SELECT Id, Depth FROM Nodes WHERE Id = 1
+";
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        nodes_ddl,
+        recursive_real_err,
+        &[(6, "unknown-column")],
+    );
+
+    let pg_nodes_ddl = "CREATE TABLE nodes (id INT PRIMARY KEY, parent_id INT);\n";
+    let pg_non_recursive = "\
+WITH nodes (id, parent_id, depth) AS (
+    SELECT id, parent_id, 0
+    FROM nodes
+    WHERE id = 1
+    UNION ALL
+    SELECT n.id, n.parent_id, p.depth + 1
+    FROM nodes AS n
+    JOIN nodes AS p ON n.id = p.parent_id
+)
+SELECT id, depth FROM nodes WHERE id = 1;
+";
+    assert_hits_dialect(
+        SqlDialect::Postgresql,
+        pg_nodes_ddl,
+        pg_non_recursive,
+        &[
+            (6, "unknown-column"),
+            (8, "filter-on-unindexed-column"),
+            (8, "join-on-unindexed-column"),
+        ],
+    );
+
+    let orders_ddl =
+        "CREATE TABLE dbo.Orders (Id INT PRIMARY KEY, Status NVARCHAR(32), Notes NVARCHAR(64))\n";
+    let alter_view = "\
+ALTER VIEW dbo.ActiveOrders AS
+SELECT Id, MissingCol
+FROM dbo.Orders
+WHERE Status = 42
+  AND Notes = N'open'
+";
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        orders_ddl,
+        alter_view,
+        &[
+            (2, "unknown-column"),
+            (4, "filter-on-unindexed-column"),
+            (4, "text-compared-to-number"),
+            (5, "filter-on-unindexed-column"),
+        ],
+    );
+
+    let mysql_ddl = "CREATE TABLE orders (id INT PRIMARY KEY, status VARCHAR(32), notes TEXT);\n";
+    let mysql_alter_view = "ALTER VIEW active_orders AS SELECT id, missing_col FROM orders WHERE status = 42 AND notes = 'open';\n";
+    assert_hits_dialect(SqlDialect::Mysql, mysql_ddl, mysql_alter_view, &[]);
+}
+
+#[test]
+fn mssql_update_from_shadowing_cte_preserves_target_schema_hazards() {
+    let ddl = super::mssql_orders_schema();
+    let expected_case1 = &[
+        (5, "unknown-column"),
+        (7, "filter-on-unindexed-column"),
+        (8, "text-compared-to-number"),
+        (9, "unknown-column"),
+        (10, "filter-on-unindexed-column"),
+    ];
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        &super::mssql_shadowing_cte_update_case1("AuditRows"),
+        expected_case1,
+    );
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        &super::mssql_shadowing_cte_update_case1("Orders"),
+        expected_case1,
+    );
+
+    let case3 = |cte: &str| {
+        format!(
+            "\
+WITH {cte} AS (
+    SELECT Id, Status, 1 AS CteOnly FROM dbo.Orders WHERE Id = 1
+)
+UPDATE {cte}
+SET CteOnly = 2
+FROM dbo.Orders AS src
+WHERE CteOnly = 1
+   OR src.Notes = N'urgent';
+"
+        )
+    };
+    let expected_case3 = &[(8, "filter-on-unindexed-column")];
+    assert_hits_dialect(SqlDialect::Mssql, ddl, &case3("OrderCte"), expected_case3);
+    assert_hits_dialect(SqlDialect::Mssql, ddl, &case3("Orders"), expected_case3);
+
+    let alias_on_cte = "\
+WITH Orders AS (
+    SELECT 1 AS CteOnly
+)
+UPDATE Orders
+SET CteOnly = 2
+FROM Orders AS Orders
+WHERE Orders.CteOnly = 1;
+";
+    assert_hits_dialect(SqlDialect::Mssql, ddl, alias_on_cte, &[]);
+
+    let alias_on_archive = "\
+WITH Orders AS (
+    SELECT Id FROM dbo.Audit WHERE Id = 1
+)
+UPDATE Orders
+SET GhostField = N'done'
+FROM dbo.OrdersArchive AS Orders
+WHERE Orders.Id = 1;
+";
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        alias_on_archive,
+        &[(5, "unknown-column")],
+    );
+
+    let pg_ddl = "\
+CREATE TABLE audit (id INT PRIMARY KEY);
+CREATE TABLE orders (id INT PRIMARY KEY, status TEXT NOT NULL);
+";
+    let pg_update = "\
+WITH orders AS (
+    SELECT id FROM audit WHERE id = 1
+)
+UPDATE orders
+SET ghost_field = 'done'
+FROM orders AS c
+WHERE orders.id = c.id;
+";
+    assert_hits_dialect(
+        SqlDialect::Postgresql,
+        pg_ddl,
+        pg_update,
+        &[(5, "unknown-column")],
+    );
+}
+
+#[test]
+fn mssql_cte_scopes_apply_to_insert_delete_and_merge() {
+    let ddl = super::mssql_orders_schema();
+    let insert_sql = |cte: &str| {
+        format!(
+            "\
+WITH {cte} AS (
+    SELECT Id, 1 AS Status, 2 AS Notes, 3 AS CteOnly FROM dbo.Audit WHERE Id = 1
+)
+INSERT INTO dbo.Audit (Id, OrderId)
+SELECT Id, CteOnly
+FROM {cte}
+WHERE Status = 42 OR Notes = N'urgent' OR CteOnly = 1;
+"
+        )
+    };
+    let delete_sql = |cte: &str| {
+        format!(
+            "\
+WITH {cte} AS (
+    SELECT Id, 1 AS Status, 2 AS Notes, 3 AS CteOnly FROM dbo.Audit WHERE Id = 1
+)
+DELETE FROM {cte}
+WHERE Status = 42 OR Notes = N'urgent' OR CteOnly = 1;
+"
+        )
+    };
+    let merge_sql = |cte: &str| {
+        format!(
+            "\
+WITH {cte} AS (
+    SELECT Id, 1 AS Status, 2 AS Notes, 3 AS CteOnly FROM dbo.Audit WHERE Id = 1
+)
+MERGE dbo.Orders AS target
+USING {cte} AS src
+ON target.Id = src.CteOnly
+WHEN MATCHED AND (src.Status = 42 OR src.Notes = N'urgent') THEN DELETE;
+"
+        )
+    };
+
+    for name in ["AuditRows", "Orders"] {
+        assert_hits_dialect(SqlDialect::Mssql, ddl, &insert_sql(name), &[]);
+        assert_hits_dialect(SqlDialect::Mssql, ddl, &delete_sql(name), &[]);
+        assert_hits_dialect(SqlDialect::Mssql, ddl, &merge_sql(name), &[]);
+    }
+
+    let insert_into_cte = "\
+WITH Orders AS (
+    SELECT Id, 1 AS CteOnly FROM dbo.Audit WHERE Id = 1
+)
+INSERT INTO Orders (Id, CteOnly)
+SELECT Id, CteOnly FROM Orders WHERE Id = 1;
+";
+    assert_hits_dialect(SqlDialect::Mssql, ddl, insert_into_cte, &[]);
+
+    let insert_into_qualified = "\
+WITH Orders AS (
+    SELECT Id, 1 AS CteOnly FROM dbo.Audit WHERE Id = 1
+)
+INSERT INTO dbo.Orders (Id, GhostCol)
+SELECT Id, CteOnly FROM Orders WHERE Id = 1;
+";
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        insert_into_qualified,
+        &[(4, "unknown-column")],
+    );
+
+    let chained_cte_delete = "\
+WITH BaseRows AS (
+    SELECT Id, 1 AS Status, 2 AS Notes, 3 AS CteOnly FROM dbo.Audit WHERE Id = 1
+),
+Orders AS (
+    SELECT Id, Status, Notes, CteOnly FROM BaseRows
+)
+DELETE FROM Orders
+WHERE Status = 42 OR Notes = N'urgent' OR CteOnly = 1;
+";
+    assert_hits_dialect(SqlDialect::Mssql, ddl, chained_cte_delete, &[]);
+
+    let pg_ddl = "\
+CREATE TABLE audit (id INT PRIMARY KEY);
+CREATE TABLE orders (id INT PRIMARY KEY, status TEXT NOT NULL);
+CREATE INDEX idx_orders_status ON orders (status);
+";
+    let pg_delete = "\
+WITH orders AS (
+    SELECT id, 1 AS status FROM audit WHERE id = 1
+)
+DELETE FROM orders
+WHERE status = 42;
+";
+    assert_hits_dialect(
+        SqlDialect::Postgresql,
+        pg_ddl,
+        pg_delete,
+        &[(5, "text-compared-to-number")],
+    );
+}
+
+#[test]
+fn mssql_inline_tvf_alias_update_and_cross_db_update_schema_rules() {
+    let ddl = super::mssql_orders_schema();
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        super::mssql_tvf_update_sql(false),
+        &[],
+    );
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        super::mssql_tvf_update_sql(true),
+        &[],
+    );
+
+    let expected_cross_db = &[
+        (2, "unknown-column"),
+        (6, "text-compared-to-number"),
+        (7, "unknown-column"),
+        (8, "filter-on-unindexed-column"),
+    ];
+    for src in [
+        "StagingDb.dbo.OrdersStaging",
+        "StagingDb.dbo.Orders",
+        "StagingDb..Orders",
+        "Srv.StagingDb.dbo.Orders",
+    ] {
+        assert_hits_dialect(
+            SqlDialect::Mssql,
+            ddl,
+            &super::mssql_cross_db_update_sql(src),
+            expected_cross_db,
+        );
+    }
+
+    let cross_db_unindexed_notes = "\
+UPDATE dbo.Orders
+SET GhostField = N'done'
+FROM StagingDb.dbo.Orders AS src
+WHERE dbo.Orders.Notes = N'urgent'
+   OR dbo.Orders.Status = 42
+   OR dbo.Orders.MissingCol = 1;
+";
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        cross_db_unindexed_notes,
+        &[
+            (2, "unknown-column"),
+            (4, "filter-on-unindexed-column"),
+            (5, "text-compared-to-number"),
+            (6, "unknown-column"),
+        ],
+    );
+
+    let symmetric_three_part_target = "\
+UPDATE StagingDb.dbo.Orders
+SET GhostField = N'done'
+FROM dbo.Orders AS src
+WHERE src.Status = 42
+   OR src.Notes = N'urgent'
+   OR Orders.MissingCol = 1;
+";
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        symmetric_three_part_target,
+        &[
+            (2, "unknown-column"),
+            (4, "text-compared-to-number"),
+            (5, "filter-on-unindexed-column"),
+            (6, "unknown-column"),
+        ],
+    );
+
+    let same_three_part_target = "\
+UPDATE StagingDb.dbo.Orders
+SET GhostField = N'done'
+FROM StagingDb..Orders AS src
+WHERE Status = 42 OR Notes = N'urgent' OR MissingCol = 1;
+";
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        same_three_part_target,
+        &[
+            (2, "unknown-column"),
+            (4, "filter-on-unindexed-column"),
+            (4, "text-compared-to-number"),
+            (4, "unknown-column"),
+        ],
+    );
+}
+
+#[test]
+fn mssql_delete_target_tables_schema_rules() {
+    let ddl = super::mssql_orders_schema();
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        super::mssql_delete_target_from_audit_sql(),
+        &[
+            (3, "filter-on-unindexed-column"),
+            (5, "text-compared-to-number"),
+            (6, "unknown-column"),
+            (7, "filter-on-unindexed-column"),
+        ],
+    );
+
+    let delete_unindexed_notes = "\
+DELETE dbo.Orders
+FROM dbo.Audit AS a
+WHERE a.Id = 1
+  AND (dbo.Orders.Notes = N'urgent'
+    OR dbo.Orders.Status = 42
+    OR dbo.Orders.MissingCol = 1);
+";
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        delete_unindexed_notes,
+        &[
+            (4, "filter-on-unindexed-column"),
+            (5, "text-compared-to-number"),
+            (6, "unknown-column"),
+        ],
+    );
+
+    let delete_same_target = "\
+DELETE dbo.Orders
+FROM dbo.Orders AS o
+WHERE Status = 42 OR Notes = N'urgent' OR MissingCol = 1;
+";
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        delete_same_target,
+        &[
+            (3, "filter-on-unindexed-column"),
+            (3, "text-compared-to-number"),
+            (3, "unknown-column"),
+        ],
+    );
+
+    let expected_shadow_source = &[
+        (7, "text-compared-to-number"),
+        (8, "filter-on-unindexed-column"),
+    ];
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        &super::mssql_delete_shadowing_cte_source_sql("AuditRows"),
+        expected_shadow_source,
+    );
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        &super::mssql_delete_shadowing_cte_source_sql("Orders"),
+        expected_shadow_source,
+    );
+
+    let delete_cte_target = "\
+WITH Orders AS (
+    SELECT Id, 1 AS CteOnly FROM dbo.Audit WHERE Id = 1
+)
+DELETE Orders
+FROM dbo.Audit AS a
+WHERE a.Id = 1 AND Orders.CteOnly = 1;
+";
+    assert_hits_dialect(SqlDialect::Mssql, ddl, delete_cte_target, &[]);
+
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        super::mssql_delete_tvf_alias_sql(),
+        &[],
+    );
+
+    for src in ["StagingDb.dbo.Orders", "StagingDb..Orders"] {
+        assert_hits_dialect(
+            SqlDialect::Mssql,
+            ddl,
+            &super::mssql_delete_cross_db_sql(src),
+            &[(4, "text-compared-to-number")],
+        );
+    }
+
+    let mysql_ddl = "\
+CREATE TABLE audit (id INT PRIMARY KEY);
+CREATE TABLE orders (id INT PRIMARY KEY, status VARCHAR(32) NOT NULL);
+";
+    let mysql_delete = "DELETE orders FROM audit AS a WHERE orders.status = 42;\n";
+    assert_hits_dialect(SqlDialect::Mysql, mysql_ddl, mysql_delete, &[]);
+}
+
+#[test]
+fn mssql_update_variable_assignment_openjson_and_pivot_schema_rules() {
+    let ddl = super::mssql_orders_schema();
+
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        "UPDATE dbo.Orders\nSET @last_status = Status, Status = N'done'\nWHERE Id = 1;\n",
+        &[],
+    );
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        "UPDATE o\nSET @last_status = o.Status, o.Status = N'done'\nFROM dbo.Orders AS o\nWHERE o.Id = 1;\n",
+        &[],
+    );
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        "UPDATE dbo.Orders\nSET @last_status = Status = N'done'\nWHERE Id = 1;\n",
+        &[],
+    );
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        "UPDATE dbo.Orders\nSET [@not_a_var] = N'done'\nWHERE Id = 1;\n",
+        &[(2, "unknown-column")],
+    );
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        "UPDATE dbo.Orders\nSET @last_status = GhostCol\nWHERE Id = 1;\n",
+        &[(2, "unknown-column")],
+    );
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        "\
+MERGE dbo.Orders AS t
+USING dbo.Audit AS s
+ON t.Id = s.Id
+WHEN MATCHED THEN UPDATE SET @last_status = t.Status, t.Status = N'done';
+",
+        &[],
+    );
+
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        super::mssql_openjson_shadow_with_sql(),
+        &[],
+    );
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        super::mssql_openjson_shadow_default_sql(),
+        &[],
+    );
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        super::mssql_openjson_subquery_sql(),
+        &[
+            (5, "filter-on-unindexed-column"),
+            (6, "text-compared-to-number"),
+            (7, "unknown-column"),
+        ],
+    );
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        "SELECT o.Id, j.[value]\nFROM dbo.Orders AS o\nCROSS APPLY OPENJSON(o.Notes) AS j\nWHERE o.Id = 1;\n",
+        &[],
+    );
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        "SELECT o.Id, j.[value]\nFROM dbo.Orders AS o\nCROSS APPLY OPENJSON(o.GhostCol) AS j\nWHERE o.Id = 1;\n",
+        &[(3, "unknown-column")],
+    );
+
+    assert_hits_dialect(SqlDialect::Mssql, ddl, super::mssql_pivot_shadow_sql(), &[]);
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        super::mssql_unpivot_shadow_sql(),
+        &[],
+    );
+    let expected_inner_schema = &[
+        (5, "filter-on-unindexed-column"),
+        (6, "text-compared-to-number"),
+        (7, "unknown-column"),
+    ];
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        super::mssql_pivot_full_sql(),
+        expected_inner_schema,
+    );
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        super::mssql_unpivot_full_sql(),
+        expected_inner_schema,
+    );
+
+    let duck_ddl = "\
+CREATE TABLE audit (id INT PRIMARY KEY, order_id INT NOT NULL);
+CREATE TABLE orders (id INT PRIMARY KEY, customer_id INT NOT NULL, status VARCHAR NOT NULL, notes VARCHAR);
+CREATE INDEX idx_orders_status ON orders (status);
+";
+    assert_hits_dialect(
+        SqlDialect::Duckdb,
+        duck_ddl,
+        super::duckdb_pivot_invariance_sql(),
+        &[],
+    );
+    assert_hits_dialect(
+        SqlDialect::Duckdb,
+        duck_ddl,
+        super::duckdb_pivot_shadow_sql(),
+        &[(7, "unknown-column")],
+    );
+}
+
+#[test]
+fn mssql_merge_actions_chained_vars_apply_scope_pivot_and_tvf_schema_rules() {
+    let ddl = super::mssql_orders_schema();
+
+    let merge_update_checks = "\
+MERGE dbo.Orders AS t
+USING dbo.Orders AS s
+ON t.Id = s.Id
+WHEN MATCHED THEN
+    UPDATE SET
+        t.GhostTarget = N'done',
+        t.Status = s.GhostSource,
+        t.Notes = CASE WHEN s.Notes = 42 THEN N'a' ELSE N'b' END;
+";
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        merge_update_checks,
+        &[
+            (6, "unknown-column"),
+            (7, "unknown-column"),
+            (8, "text-compared-to-number"),
+        ],
+    );
+
+    let merge_var_cases: &[(&str, &[(u32, &str)])] = &[
+        (
+            "\
+MERGE dbo.Orders AS t
+USING dbo.Audit AS s
+ON t.Id = s.Id
+WHEN MATCHED THEN
+    UPDATE SET @last_status = t.GhostCol;
+",
+            &[(5, "unknown-column")],
+        ),
+        (
+            "\
+MERGE dbo.Orders AS t
+USING dbo.Audit AS s
+ON t.Id = s.Id
+WHEN MATCHED THEN
+    UPDATE SET [@not_a_var] = N'done';
+",
+            &[(5, "unknown-column")],
+        ),
+        (
+            super::MSSQL_MERGE_INSERT_SUBQUERY_SQL,
+            &[(5, "unknown-column"), (9, "unknown-column")],
+        ),
+        (
+            "\
+WITH Orders AS (
+    SELECT Id, 1 AS CteOnly FROM dbo.Audit WHERE Id = 1
+)
+MERGE Orders AS t
+USING dbo.Audit AS s
+ON t.Id = s.Id
+WHEN MATCHED THEN
+    UPDATE SET t.CteOnly = s.OrderId
+WHEN NOT MATCHED THEN
+    INSERT (Id, CteOnly) VALUES (s.Id, s.OrderId);
+",
+            &[],
+        ),
+        (
+            "\
+MERGE dbo.Orders AS t
+USING dbo.Audit AS s
+ON t.Id = s.Id
+WHEN MATCHED THEN
+    UPDATE SET @last_status = t.Status = 42;
+",
+            &[],
+        ),
+        (
+            "\
+MERGE dbo.Orders AS t
+USING dbo.Audit AS s
+ON t.Id = s.Id
+WHEN MATCHED THEN
+    UPDATE SET @last_status = OrderId = 1;
+",
+            &[(5, "unknown-column")],
+        ),
+    ];
+    for &(sql, expected) in merge_var_cases {
+        assert_hits_dialect(SqlDialect::Mssql, ddl, sql, expected);
+    }
+
+    let apply_and_chained_cases: &[(&str, &[(u32, &str)])] = &[
+        (
+            "\
+SELECT o.Id, j.[value]
+FROM dbo.Orders AS o
+CROSS APPLY OPENJSON(GhostCol) AS j
+WHERE o.Id = 1;
+",
+            &[(3, "unknown-column")],
+        ),
+        (
+            "\
+SELECT o.Id, j.[value]
+FROM dbo.Orders AS o
+CROSS APPLY OPENJSON(CASE WHEN Notes = 42 THEN Notes END) AS j
+WHERE o.Id = 1;
+",
+            &[(3, "text-compared-to-number")],
+        ),
+        (
+            "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM dbo.Audit AS a
+    CROSS APPLY OPENJSON(o.GhostCol) AS o
+    WHERE o.[value] = N'x'
+);
+",
+            &[(6, "unknown-column")],
+        ),
+        (
+            "\
+SELECT o.Id, x.v
+FROM dbo.Orders AS o
+CROSS APPLY (SELECT GhostCol AS v) AS x
+WHERE o.Id = 1;
+",
+            &[(3, "unknown-column")],
+        ),
+        (
+            "\
+SELECT o.Id, j.[value]
+FROM dbo.Orders AS o
+CROSS APPLY OPENJSON(Notes) AS j
+WHERE o.Id = 1;
+",
+            &[],
+        ),
+        (
+            "\
+UPDATE dbo.Orders
+SET @last_status = Status = 42
+WHERE Id = 1;
+",
+            &[],
+        ),
+        (
+            "\
+UPDATE o
+SET @x = OrderId = 1
+FROM dbo.Orders AS o
+INNER JOIN dbo.Audit AS a ON a.OrderId = o.Id
+WHERE o.Id = 1;
+",
+            &[
+                (2, "unknown-column"),
+                (4, "filter-on-unindexed-column"),
+                (4, "join-on-unindexed-column"),
+            ],
+        ),
+        (
+            "\
+UPDATE dbo.Orders
+SET @last_status = Status = GhostCol
+WHERE Id = 1;
+",
+            &[(2, "unknown-column")],
+        ),
+        (
+            "\
+UPDATE dbo.Orders
+SET @a = @b = Status = 42
+WHERE Id = 1;
+",
+            &[],
+        ),
+    ];
+    for &(sql, expected) in apply_and_chained_cases {
+        assert_hits_dialect(SqlDialect::Mssql, ddl, sql, expected);
+    }
+
+    let pivot_and_tvf_cases: &[(&str, &[(u32, &str)])] = &[
+        (
+            "\
+SELECT p.CustomerId, p.[Open]
+FROM dbo.Orders
+PIVOT (COUNT(GhostCol)
+    FOR GhostStatus IN ([Open], [Closed])) AS p
+WHERE p.CustomerId = 1;
+",
+            &[(3, "unknown-column"), (4, "unknown-column")],
+        ),
+        (
+            "\
+SELECT u.Id, u.Val
+FROM dbo.Orders
+UNPIVOT (Val FOR ColName IN (
+    GhostA,
+    GhostB
+)) AS u
+WHERE u.Id = 1;
+",
+            &[(4, "unknown-column"), (5, "unknown-column")],
+        ),
+        (
+            "\
+SELECT p.CustomerId, p.[Open]
+FROM dbo.Orders
+PIVOT (COUNT(Id) FOR Status IN ([Open], [Closed])) AS p
+WHERE p.CustomerId = 1;
+",
+            &[],
+        ),
+        (
+            "\
+SELECT u.Id, u.Val
+FROM dbo.Orders
+UNPIVOT (Val FOR ColName IN (Status, Notes)) AS u
+WHERE u.Id = 1;
+",
+            &[],
+        ),
+        (
+            "\
+WITH Orders AS (
+    SELECT Id, 1 AS CteCol, 2 AS CteStatus FROM dbo.Audit WHERE Id = 1
+)
+SELECT p.Id
+FROM Orders
+PIVOT (COUNT(CteCol) FOR CteStatus IN ([1], [2])) AS p
+WHERE p.Id = 1;
+",
+            &[],
+        ),
+        (
+            "\
+SELECT o.Id, s.[value]
+FROM dbo.Orders AS o
+CROSS APPLY STRING_SPLIT(o.GhostCol, N',') AS s
+WHERE o.Id = 1;
+",
+            &[(3, "unknown-column")],
+        ),
+        (
+            "\
+SELECT o.Id, s.[value]
+FROM dbo.Orders AS o
+CROSS APPLY STRING_SPLIT(GhostCol, N',') AS s
+WHERE o.Id = 1;
+",
+            &[(3, "unknown-column")],
+        ),
+        (
+            super::MSSQL_TVF_SUBQUERY_SQL,
+            &[
+                (5, "filter-on-unindexed-column"),
+                (6, "text-compared-to-number"),
+                (7, "unknown-column"),
+            ],
+        ),
+        (super::MSSQL_TABLE_HINT_DIRECT_SQL, &[]),
+        (super::MSSQL_TABLE_HINT_SUBQUERY_SQL, &[]),
+        (
+            "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM dbo.Audit (NOLOCK, READPAST) AS a
+    WHERE a.Id = 1
+);
+",
+            &[],
+        ),
+        (
+            "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM dbo.Audit (INDEX(IX_Orders_Status)) AS a
+    WHERE a.Id = 1
+);
+",
+            &[],
+        ),
+        (
+            "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM dbo.Audit (INDEX = 0) AS a
+    WHERE a.Id = 1
+);
+",
+            &[],
+        ),
+    ];
+    for &(sql, expected) in pivot_and_tvf_cases {
+        assert_hits_dialect(SqlDialect::Mssql, ddl, sql, expected);
+    }
+
+    let pg_ddl = "\
+CREATE TABLE audit (id INT PRIMARY KEY, order_id INT NOT NULL);
+CREATE TABLE orders (id INT PRIMARY KEY, status TEXT NOT NULL);
+";
+    let pg_merge = "\
+MERGE INTO orders AS t
+USING audit AS s
+ON t.id = s.id
+WHEN MATCHED THEN UPDATE SET ghost_target = 'done', status = s.ghost_source;
+";
+    assert_hits_dialect(SqlDialect::Postgresql, pg_ddl, pg_merge, &[]);
+
+    let pg_tvf = "\
+SELECT f.val
+FROM get_items((SELECT id FROM orders WHERE status = 42 OR missing_col = 1)) AS f
+WHERE f.val = 1;
+";
+    assert_hits_dialect(SqlDialect::Postgresql, pg_ddl, pg_tvf, &[]);
+}
+
+#[test]
+fn mssql_bare_hints_nested_joins_merge_clause_and_values_scoping() {
+    let check = |sql: &str, expected: &[(u32, &str)]| {
+        assert_hits_dialect(
+            SqlDialect::Mssql,
+            super::mssql_orders_schema(),
+            sql,
+            expected,
+        );
+    };
+
+    check(
+        "\
+SELECT p.CustomerId, p.[Open]
+FROM dbo.Orders (NOLOCK)
+PIVOT (COUNT(GhostCol)
+    FOR GhostStatus IN ([Open], [Closed])) AS p
+WHERE p.CustomerId = 1;
+",
+        &[(3, "unknown-column"), (4, "unknown-column")],
+    );
+    check(
+        "\
+SELECT u.Id, u.Val
+FROM dbo.Orders (NOLOCK)
+UNPIVOT (Val FOR ColName IN (
+    GhostA,
+    GhostB
+)) AS u
+WHERE u.Id = 1;
+",
+        &[(4, "unknown-column"), (5, "unknown-column")],
+    );
+    check(
+        "\
+SELECT o.Id, o.GhostCol
+FROM dbo.Orders (NOLOCK) AS o
+WHERE o.Status = 42
+   OR o.Notes = N'urgent';
+",
+        &[
+            (1, "unknown-column"),
+            (3, "text-compared-to-number"),
+            (4, "filter-on-unindexed-column"),
+        ],
+    );
+    check(
+        "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM dbo.Audit (NOLOCK) AS a
+    WHERE a.GhostCol = 1
+);
+",
+        &[(6, "unknown-column")],
+    );
+    check(
+        "\
+MERGE dbo.Orders (HOLDLOCK)
+USING dbo.Audit AS s
+ON dbo.Orders.Id = s.OrderId
+WHEN MATCHED AND dbo.Orders.GhostPred = 1 THEN
+    UPDATE SET GhostTarget = N'x';
+",
+        &[
+            (3, "filter-on-unindexed-column"),
+            (3, "join-on-unindexed-column"),
+            (4, "unknown-column"),
+            (5, "unknown-column"),
+        ],
+    );
+    check(
+        super::MSSQL_MERGE_BARE_HINTS_SELF_SQL,
+        &[
+            (3, "filter-on-unindexed-column"),
+            (3, "join-on-unindexed-column"),
+            (6, "unknown-column"),
+        ],
+    );
+    check(
+        "UPDATE dbo.Orders (ROWLOCK)\nSET GhostTarget = N'x'\nWHERE Id = 1;\n",
+        &[(2, "unknown-column")],
+    );
+    check(
+        "UPDATE o\nSET GhostTarget = N'x'\nFROM dbo.Orders (ROWLOCK) AS o\nWHERE o.Id = 1;\n",
+        &[(2, "unknown-column")],
+    );
+    check(
+        "DELETE FROM dbo.Orders (ROWLOCK)\nWHERE GhostCol = 1;\n",
+        &[(2, "unknown-column")],
+    );
+    check(
+        "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM dbo.Audit (FORCE_ANN_ONLY) AS a
+    WHERE a.Id = 1
+);
+",
+        &[],
+    );
+    check(
+        "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM dbo.Audit (FORCE_ANN_ONLY) AS a
+    WHERE a.GhostCol = 1
+);
+",
+        &[(6, "unknown-column")],
+    );
+    check(
+        "\
+SELECT src.Id, j.[value]
+FROM (SELECT Id FROM dbo.Audit WHERE Id = 1) AS src
+LEFT JOIN (dbo.Orders AS o
+    CROSS APPLY OPENJSON(CASE WHEN Notes = 42 THEN N'[]' ELSE Notes END) AS j)
+ON o.Id = src.Id
+WHERE o.Id = 1;
+",
+        &[(4, "text-compared-to-number")],
+    );
+    check(
+        "\
+SELECT o.Id, j.[value]
+FROM dbo.Orders AS o
+LEFT JOIN (dbo.Audit AS a
+    CROSS APPLY OPENJSON(Notes) AS j)
+ON a.OrderId = o.Id
+WHERE o.Id = 1;
+",
+        &[
+            (4, "unknown-column"),
+            (5, "filter-on-unindexed-column"),
+            (5, "join-on-unindexed-column"),
+        ],
+    );
+    check(
+        "\
+SELECT o.Id, j.[value]
+FROM dbo.Orders AS o
+CROSS APPLY (dbo.Audit AS a
+    CROSS APPLY OPENJSON(Notes) AS j)
+WHERE o.Id = 1;
+",
+        &[],
+    );
+    check(
+        "\
+MERGE dbo.Orders AS t
+USING (SELECT Id FROM dbo.Audit WHERE Id = 1) AS s
+ON t.Id = s.Id
+WHEN NOT MATCHED BY SOURCE
+    AND Notes = N'stale'
+    AND Status = 42
+    AND GhostPred = 1
+THEN UPDATE SET Status = CASE
+    WHEN Notes = 42 THEN N'x'
+    ELSE GhostRhs
+END;
+",
+        &[
+            (6, "text-compared-to-number"),
+            (7, "unknown-column"),
+            (9, "text-compared-to-number"),
+            (10, "unknown-column"),
+        ],
+    );
+    check(
+        "\
+MERGE dbo.Orders AS t
+USING (SELECT Id FROM dbo.Audit WHERE Id = 1) AS s
+ON t.Id = s.Id
+WHEN NOT MATCHED BY SOURCE
+    AND Notes = N'stale'
+THEN DELETE;
+",
+        &[(5, "filter-on-unindexed-column")],
+    );
+    check(
+        "\
+WITH TargetCte AS (
+    SELECT Id, CustomerId, Status FROM dbo.Orders WHERE Id = 1
+)
+MERGE TargetCte AS t
+USING dbo.Customers AS s
+ON t.CustomerId = s.Id
+WHEN NOT MATCHED BY TARGET
+    AND Region = 42
+    AND GhostPred = 1
+THEN INSERT (Id, CustomerId, Status)
+VALUES (Id, Id, CASE
+    WHEN Region = 42 THEN N'a'
+    ELSE GhostVal
+END);
+",
+        &[
+            (8, "filter-on-unindexed-column"),
+            (8, "text-compared-to-number"),
+            (9, "unknown-column"),
+            (12, "text-compared-to-number"),
+            (13, "unknown-column"),
+        ],
+    );
+    check(
+        "\
+MERGE dbo.Orders AS t
+USING dbo.Customers AS s
+ON t.Id = s.Id
+WHEN NOT MATCHED BY TARGET
+    AND GhostPred = 1
+THEN INSERT (Id, CustomerId, Status, Notes)
+VALUES (s.Id, s.Id, N'new', GhostVal);
+",
+        &[(5, "unknown-column"), (7, "unknown-column")],
+    );
+    check(
+        super::MSSQL_CROSS_APPLY_VALUES_SQL,
+        &[(4, "unknown-column"), (5, "text-compared-to-number")],
+    );
+    check(
+        super::MSSQL_MERGE_USING_VALUES_SUBQUERY_SQL,
+        &[(5, "text-compared-to-number"), (6, "unknown-column")],
+    );
+
+    let pg_ddl =
+        "CREATE TABLE orders (id INT PRIMARY KEY, status TEXT NOT NULL, notes TEXT NOT NULL);";
+    assert_hits_dialect(
+        SqlDialect::Postgresql,
+        pg_ddl,
+        "SELECT o.ghost FROM orders(nolock) AS o WHERE o.status = 42;",
+        &[],
+    );
+    assert_hits_dialect(
+        SqlDialect::Postgresql,
+        pg_ddl,
+        "SELECT o.id, v.val FROM orders AS o CROSS JOIN LATERAL (VALUES (o.ghost_col), (CASE WHEN o.notes = 42 THEN 'a' ELSE 'b' END)) AS v(val) WHERE o.id = 1;",
+        &[],
+    );
+}
+
+#[test]
+fn mssql_subquery_values_apply_nested_joins_and_niladic_keywords() {
+    let check = |sql: &str, expected: &[(u32, &str)]| {
+        assert_hits_dialect(
+            SqlDialect::Mssql,
+            super::mssql_orders_schema(),
+            sql,
+            expected,
+        );
+    };
+
+    check(
+        super::MSSQL_APPLY_SELECT_VALUES_SQL,
+        &[(6, "unknown-column"), (7, "text-compared-to-number")],
+    );
+    check(
+        super::MSSQL_SCALAR_SUBQUERY_VALUES_SQL,
+        &[(4, "unknown-column"), (5, "text-compared-to-number")],
+    );
+    check(
+        super::MSSQL_EXISTS_VALUES_SQL,
+        &[(6, "unknown-column"), (7, "text-compared-to-number")],
+    );
+    check(super::MSSQL_UNCORRELATED_VALUES_SQL, &[]);
+    check(
+        super::MSSQL_APPLY_NESTED_LEADING_SELECT_SQL,
+        &[
+            (4, "unknown-column"),
+            (5, "filter-on-unindexed-column"),
+            (5, "join-on-unindexed-column"),
+        ],
+    );
+    check(
+        super::MSSQL_APPLY_NESTED_LEADING_VALUES_SQL,
+        &[
+            (4, "unknown-column"),
+            (5, "filter-on-unindexed-column"),
+            (5, "join-on-unindexed-column"),
+        ],
+    );
+    check(
+        super::MSSQL_APPLY_NESTED_JOINED_SELECT_SQL,
+        &[
+            (5, "filter-on-unindexed-column"),
+            (5, "join-on-unindexed-column"),
+            (5, "unknown-column"),
+        ],
+    );
+    check(
+        "\
+SELECT o.Id
+FROM dbo.Orders AS o
+WHERE EXISTS (
+    SELECT 1
+    FROM (SELECT o.GhostCol AS x) AS d
+    WHERE d.x = 1
+);
+",
+        &[],
+    );
+    check(
+        "UPDATE dbo.Orders SET Status = DEFAULT WHERE Id = 1;\n",
+        &[],
+    );
+    check(
+        "\
+MERGE dbo.Orders AS t
+USING (SELECT Id FROM dbo.Audit WHERE Id = 1) AS s
+ON t.Id = s.Id
+WHEN NOT MATCHED BY SOURCE THEN
+    UPDATE SET Status = DEFAULT;
+",
+        &[],
+    );
+    for niladic in ["SYSTEM_USER", "CURRENT_USER", "SESSION_USER", "USER"] {
+        let merge_sql = format!(
+            "\
+MERGE dbo.Orders AS t
+USING dbo.Customers AS s
+ON t.Id = s.Id
+WHEN NOT MATCHED BY TARGET THEN
+    INSERT (Id, CustomerId, Status)
+    VALUES (s.Id, s.Id, {niladic});
+"
+        );
+        check(&merge_sql, &[]);
+    }
+    check(
+        "UPDATE dbo.Orders SET Status = [DEFAULT] WHERE Id = 1;\n",
+        &[(1, "unknown-column")],
+    );
+    check(
+        "UPDATE dbo.Orders SET Status = [USER] WHERE Id = 1;\n",
+        &[(1, "unknown-column")],
+    );
+
+    let pg_ddl =
+        "CREATE TABLE orders (id INT PRIMARY KEY, status TEXT NOT NULL, notes TEXT NOT NULL);";
+    assert_hits_dialect(
+        SqlDialect::Postgresql,
+        pg_ddl,
+        "UPDATE orders SET status = DEFAULT WHERE id = 1;\n",
+        &[(1, "unknown-column")],
+    );
+    assert_hits_dialect(
+        SqlDialect::Postgresql,
+        pg_ddl,
+        "SELECT o.id FROM orders AS o WHERE EXISTS (SELECT 1 FROM (VALUES (o.ghost_col)) AS v(val) WHERE v.val = 1);\n",
+        &[],
+    );
+}
+
+#[test]
+fn mssql_niladic_keywords_do_not_satisfy_composite_index_prefix() {
+    let ddl = "\
+CREATE TABLE [dbo].[Logs] (
+    [Id] INT PRIMARY KEY,
+    [User] NVARCHAR(64) NOT NULL,
+    [Status] NVARCHAR(32) NOT NULL
+)
+CREATE INDEX [IX_Logs_User_Status] ON [dbo].[Logs] ([User], [Status])
+CREATE TABLE [dbo].[Events] (
+    [Id] INT PRIMARY KEY,
+    [System_User] NVARCHAR(64) NOT NULL,
+    [Status] NVARCHAR(32) NOT NULL
+)
+CREATE INDEX [IX_Events_SystemUser_Status] ON [dbo].[Events] ([System_User], [Status])
+CREATE TABLE [dbo].[Orders] (
+    [Id] INT PRIMARY KEY,
+    [Status] NVARCHAR(32) NOT NULL
+)
+CREATE INDEX [IX_Orders_Status] ON [dbo].[Orders] ([Status])
+";
+    let check = |sql: &str, expected: &[(u32, &str)]| {
+        assert_hits_dialect(SqlDialect::Mssql, ddl, sql, expected);
+    };
+
+    check(
+        "SELECT Id FROM dbo.Logs WHERE USER = N'dbo' AND Status = N'open';\n",
+        &[(1, "filter-on-unindexed-column")],
+    );
+    check(
+        "SELECT Id FROM dbo.Logs WHERE USER = N'dbo' ORDER BY Status;\n",
+        &[(1, "order-by-unindexed-column")],
+    );
+    check(
+        "SELECT Id FROM dbo.Logs WHERE Id > 0 ORDER BY USER, Status;\n",
+        &[(1, "order-by-unindexed-column")],
+    );
+    check(
+        "SELECT l.Id FROM dbo.Orders AS o INNER JOIN dbo.Logs AS l ON USER = N'dbo' AND l.Status = o.Status WHERE o.Id = 1;\n",
+        &[
+            (1, "filter-on-unindexed-column"),
+            (1, "join-on-unindexed-column"),
+        ],
+    );
+    check(
+        "SELECT Id FROM dbo.Logs WHERE [User] = N'dbo' AND Status = N'open';\n",
+        &[],
+    );
+    check(
+        "SELECT Id FROM dbo.Events WHERE SYSTEM_USER = N'dbo' AND Status = N'open';\n",
+        &[(1, "filter-on-unindexed-column")],
+    );
+    check(
+        "SELECT Id FROM dbo.Events WHERE [System_User] = N'dbo' AND Status = N'open';\n",
+        &[],
+    );
+    check("SELECT Id FROM dbo.Logs WHERE Id = 1 AND USER = 42;\n", &[]);
+    check(
+        "SELECT Id FROM dbo.Logs WHERE Id = 1 AND [User] = 42;\n",
+        &[(1, "text-compared-to-number")],
+    );
+
+    let pg_ddl = "\
+CREATE TABLE logs (id INT PRIMARY KEY, system_user TEXT NOT NULL, status TEXT NOT NULL);
+CREATE INDEX ix_logs_su_status ON logs (system_user, status);
+";
+    assert_hits_dialect(
+        SqlDialect::Postgresql,
+        pg_ddl,
+        "SELECT id FROM logs WHERE system_user = 'dbo' AND status = 'open';\n",
+        &[],
+    );
+}
+
+#[test]
+fn mssql_variable_property_access_not_treated_as_table_column_in_schema_rules() {
+    let ddl = "\
+CREATE TABLE [dbo].[@g] (
+    [Id] INT PRIMARY KEY,
+    [STSrid] NVARCHAR(32) NOT NULL,
+    [Status] NVARCHAR(32) NOT NULL
+);
+CREATE INDEX [IX_AtG_Srid_Status] ON [dbo].[@g] ([STSrid], [Status]);
+";
+    let check = |sql: &str, expected: &[(u32, &str)]| {
+        let details = Sql::with_dialect(SqlDialect::Mssql)
+            .lower_with_details(&RepoPath::new("queries/test.sql").unwrap(), sql)
+            .unwrap();
+        assert!(
+            details.rejected_statements.is_empty(),
+            "unexpected rejected MSSQL statement in:\n{sql}"
+        );
+        assert_hits_dialect(SqlDialect::Mssql, ddl, sql, expected);
+    };
+
+    check(
+        "SELECT Id FROM dbo.[@g] WHERE @g.STSrid = N'4326' AND Status = N'open';\n",
+        &[(1, "filter-on-unindexed-column")],
+    );
+    check(
+        "SELECT Id FROM dbo.[@g] WHERE Id = 1 AND @g.STSrid = 4326;\n",
+        &[],
+    );
+    check(
+        "SELECT Id FROM dbo.[@g] WHERE Id = 1 AND @g.Lat = 4326;\n",
+        &[],
+    );
+    check(
+        "SELECT Id FROM dbo.[@g] WHERE [@g].STSrid = 4326 AND Status = N'open';\n",
+        &[(1, "text-compared-to-number")],
+    );
+    check(
+        "SELECT Id FROM dbo.[@g] WHERE Id = 1 AND (@g).Lat = N'x';\n",
+        &[],
+    );
+    check(
+        "SELECT Id FROM dbo.[@g] WHERE Id = 1 AND ([@g]).Lat = N'x';\n",
+        &[(1, "unknown-column")],
+    );
+    let generic_ddl = "CREATE TABLE \"@g\" (id INT PRIMARY KEY, srid TEXT NOT NULL, status TEXT NOT NULL);\nCREATE INDEX ix_g ON \"@g\" (srid, status);\n";
+    let generic_sql = "SELECT id FROM \"@g\" WHERE @g.srid = 4326 AND status = 'open';\n";
+    let generic_details = Sql::with_dialect(SqlDialect::Generic)
+        .lower_with_details(&RepoPath::new("queries/test.sql").unwrap(), generic_sql)
+        .unwrap();
+    assert!(generic_details.rejected_statements.is_empty());
+    assert_hits_dialect(
+        SqlDialect::Generic,
+        generic_ddl,
+        generic_sql,
+        &[(1, "text-compared-to-number")],
+    );
+}

@@ -59,5 +59,14 @@ Import cycles, Orphan files, and the three Dependency hygiene Metrics are then a
 - The conformance test of Language plugins no longer requires imports, a manifest, or a Workspace package from every language.
 - SQL files belong to the Workspace package of the folder that holds them.
 - Templated SQL, such as dbt models with template marks, is skipped and listed in the report.
-- ClickHouse, SQL Server, Oracle, BigQuery, and Snowflake are read as generic SQL until each one is added and proven on public repositories.
+- ClickHouse, Oracle, BigQuery, and Snowflake stay generic SQL until each one is added and proven on public repositories.
 - The decision points define Erosion and Cognitive complexity for SQL, so a change to them invalidates the SQL Reference range.
+
+## Amendment (2026-12-10)
+
+Microsoft SQL Server (`mssql`) is now a selectable Dialect alongside `postgresql`, `mysql`, `sqlite`, and `duckdb`.
+
+- `mssql` splits standalone `GO` batches, skips `sqlcmd` colon directives, and splits semicolon-optional top-level statements.
+- `CREATE OR ALTER` definitions, `PROC` shorthands, and `ALTER` routines (`PROC`, `PROCEDURE`, `FUNCTION`, `TRIGGER`) take the object's name.
+- T-SQL `IF`, `ELSE IF`, `WHILE`, and `CATCH` blocks count as decision points and deepen Cognitive complexity block nesting.
+- `ELSE` blocks deepen nesting without adding a decision point, and `CREATE OR ALTER` does not count `OR`.

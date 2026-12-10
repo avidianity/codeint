@@ -8,7 +8,10 @@ use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::{Token, TokenWithSpan};
 
 use crate::SqlDialect;
-use crate::ast_loc::{expr_start_line, function_arg_expr, push_expr_children_rev};
+use crate::ast_loc::{
+    expr_start_line, function_arg_expr, is_mssql_datepart_function, is_mssql_non_column_ident,
+    is_mssql_variable, is_mssql_variable_compound, push_expr_children_rev,
+};
 use crate::flagged::{is_aggregate_call, is_bare_number_literal};
 use crate::schema::artifact::{ClauseKind, ColumnRefTarget, ConstrainedRef, SchemaCheck};
 use crate::schema::scope::peel_nested;
@@ -182,21 +185,23 @@ fn is_index_constraint_op(op: &BinaryOperator, eq_only: bool) -> bool {
 
 pub(crate) fn expr_to_column_target(expr: &Expr, dialect: SqlDialect) -> Option<ColumnRefTarget> {
     match peel_nested(expr) {
-        Expr::Identifier(ident) => Some(ColumnRefTarget::Unqualified(normalize_ident(
-            ident, dialect,
-        ))),
-        Expr::CompoundIdentifier(idents) => match idents.as_slice() {
-            [qual, col] => Some(ColumnRefTarget::Qualified2(
-                normalize_ident(qual, dialect),
-                normalize_ident(col, dialect),
-            )),
-            [schema, table, col] => Some(ColumnRefTarget::Qualified3(
-                normalize_ident(schema, dialect),
-                normalize_ident(table, dialect),
-                normalize_ident(col, dialect),
-            )),
-            _ => None,
-        },
+        Expr::Identifier(ident) if !is_mssql_non_column_ident(ident, dialect) => Some(
+            ColumnRefTarget::Unqualified(normalize_ident(ident, dialect)),
+        ),
+        Expr::CompoundIdentifier(idents) if !is_mssql_variable_compound(idents, dialect) => {
+            match idents.as_slice() {
+                [qual, col] => Some(ColumnRefTarget::Qualified2(
+                    normalize_ident(qual, dialect),
+                    normalize_ident(col, dialect),
+                )),
+                [schema, table, col] => Some(ColumnRefTarget::Qualified3(
+                    normalize_ident(schema, dialect),
+                    normalize_ident(table, dialect),
+                    normalize_ident(col, dialect),
+                )),
+                _ => None,
+            }
+        }
         _ => None,
     }
 }
@@ -244,11 +249,18 @@ fn step_extract_expr<'e, V: ExprExtractor>(
             expr: inner,
         } if matches!(inner.as_ref(), Expr::Identifier(_)) => {}
         Expr::Identifier(ident) => {
-            if !is_sqlite_double_quoted_literal(visitor.dialect(), ident) {
+            let dialect = visitor.dialect();
+            if !is_sqlite_double_quoted_literal(dialect, ident)
+                && !is_mssql_non_column_ident(ident, dialect)
+            {
                 record_column_ref(visitor, expr, ctx);
             }
         }
-        Expr::CompoundIdentifier(_) => record_column_ref(visitor, expr, ctx),
+        Expr::CompoundIdentifier(idents) => {
+            if !is_mssql_variable_compound(idents, visitor.dialect()) {
+                record_column_ref(visitor, expr, ctx);
+            }
+        }
         Expr::CompoundFieldAccess { root, access_chain } => {
             extract_compound_field_access(visitor, expr, root, access_chain, ctx, stack);
         }
@@ -323,6 +335,9 @@ fn extract_compound_field_access<'e, V: ExprExtractor>(
         return;
     };
     let dialect = visitor.dialect();
+    if is_mssql_variable(first, dialect) {
+        return;
+    }
     let mut leading = vec![normalize_ident(first, dialect)];
     for step in access_chain {
         if let AccessExpr::Dot(Expr::Identifier(ident)) = step {
@@ -484,19 +499,27 @@ fn push_function_work<'e, V: ExprExtractor>(
     ctx: ExprContext<'_>,
     stack: &mut Vec<(&'e Expr, ClauseKind)>,
 ) {
-    let arg_clause = if ctx.clause == ClauseKind::OrderBy && is_aggregate_call(func) {
+    let dialect = visitor.dialect();
+    let arg_clause = if ctx.clause == ClauseKind::OrderBy && is_aggregate_call(func, dialect) {
         ClauseKind::General
     } else {
         ctx.clause
     };
+    let skip_datepart = is_mssql_datepart_function(func, dialect);
     push_function_modifiers_work(func, stack);
     match &func.args {
         FunctionArguments::Subquery(query) => {
             visitor.visit_subquery(query, ctx.scope_id, ctx.cte_names);
         }
         FunctionArguments::List(list) => {
-            for expr in list.args.iter().rev().filter_map(function_arg_expr) {
-                stack.push((expr, arg_clause));
+            for (idx, arg) in list.args.iter().enumerate().rev() {
+                if let Some(expr) = function_arg_expr(arg)
+                    && !(skip_datepart
+                        && idx == 0
+                        && matches!(peel_nested(expr), Expr::Identifier(id) if id.quote_style.is_none()))
+                {
+                    stack.push((expr, arg_clause));
+                }
             }
         }
         FunctionArguments::None => {}

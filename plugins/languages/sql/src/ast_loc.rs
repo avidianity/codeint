@@ -1,9 +1,269 @@
 use sqlparser::ast::{
-    CaseWhen, Expr, Function, FunctionArg, FunctionArgExpr, FunctionArguments, InTarget,
-    ObjectName, ObjectNamePart, Query, Select, SelectItem, SelectItemQualifiedWildcardKind,
-    SetExpr, TableFactor, TableWithJoins,
+    AlterViewOperation, BinaryOperator, CaseWhen, ConditionalStatementBlock, CreateFunctionBody,
+    CreateProcedureBody, ExceptionWhen, Expr, Function, FunctionArg, FunctionArgExpr,
+    FunctionArguments, Ident, IfStatement, InTarget, MergeAction, MergeInsertKind, MergeUpdateKind,
+    ObjectName, ObjectNamePart, Query, ReturnStatementValue, Select, SelectItem,
+    SelectItemQualifiedWildcardKind, SetExpr, Statement, TableFactor, TableFunctionArgs,
+    TableWithJoins,
 };
-use sqlparser::tokenizer::Location;
+use sqlparser::keywords::Keyword;
+use sqlparser::tokenizer::{Location, Token, TokenWithSpan};
+
+use crate::SqlDialect;
+
+pub(crate) enum MssqlCompoundPart<'a> {
+    Condition(&'a Expr),
+    Statement(&'a Statement),
+    ReturnSelect(&'a Select),
+    ReturnQuery(&'a Query),
+}
+
+pub(crate) fn mssql_alter_view_query(stmt: &Statement) -> Option<&Query> {
+    if let Statement::AlterView(view) = stmt
+        && let AlterViewOperation::As { query, .. } = &view.operation
+    {
+        Some(query)
+    } else {
+        None
+    }
+}
+
+pub(crate) fn collect_mssql_compound_parts(stmt: &Statement) -> Vec<MssqlCompoundPart<'_>> {
+    let mut parts = Vec::new();
+    match stmt {
+        Statement::If(if_stmt) => push_if_parts(if_stmt, &mut parts),
+        Statement::While(while_stmt) => push_conditional_block(&while_stmt.while_block, &mut parts),
+        Statement::StartTransaction {
+            statements,
+            exception,
+            ..
+        } => push_transaction_parts(statements, exception.as_deref(), &mut parts),
+        Statement::Return(ret) => {
+            if let Some(ReturnStatementValue::Expr(expr)) = &ret.value {
+                parts.push(MssqlCompoundPart::Condition(expr));
+            }
+        }
+        _ => push_routine_compound_parts(stmt, &mut parts),
+    }
+    parts
+}
+
+fn push_routine_compound_parts<'a>(stmt: &'a Statement, out: &mut Vec<MssqlCompoundPart<'a>>) {
+    match stmt {
+        Statement::CreateProcedure { body, .. } => push_procedure_parts(body, out),
+        Statement::CreateTrigger(trigger) => {
+            if let Some(cond) = &trigger.statements {
+                push_statements(cond.statements(), out);
+            }
+        }
+        Statement::CreateFunction(func) => match &func.function_body {
+            Some(CreateFunctionBody::AsReturnSelect(select)) => {
+                out.push(MssqlCompoundPart::ReturnSelect(select));
+            }
+            Some(CreateFunctionBody::AsReturnExpr(expr)) => match peel_nested(expr) {
+                Expr::Subquery(query) => out.push(MssqlCompoundPart::ReturnQuery(query)),
+                _ => out.push(MssqlCompoundPart::Condition(expr)),
+            },
+            Some(
+                CreateFunctionBody::AsBeginEnd(block) | CreateFunctionBody::BeginAtomic(block),
+            ) => {
+                push_statements(&block.statements, out);
+            }
+            _ => {}
+        },
+        _ => {}
+    }
+}
+
+fn push_if_parts<'a>(if_stmt: &'a IfStatement, out: &mut Vec<MssqlCompoundPart<'a>>) {
+    push_conditional_block(&if_stmt.if_block, out);
+    for block in &if_stmt.elseif_blocks {
+        push_conditional_block(block, out);
+    }
+    if let Some(block) = &if_stmt.else_block {
+        push_conditional_block(block, out);
+    }
+}
+
+fn push_transaction_parts<'a>(
+    statements: &'a [Statement],
+    exception: Option<&'a [ExceptionWhen]>,
+    out: &mut Vec<MssqlCompoundPart<'a>>,
+) {
+    push_statements(statements, out);
+    if let Some(arms) = exception {
+        for arm in arms {
+            push_statements(&arm.statements, out);
+        }
+    }
+}
+
+fn push_procedure_parts<'a>(body: &'a CreateProcedureBody, out: &mut Vec<MssqlCompoundPart<'a>>) {
+    match body {
+        CreateProcedureBody::As(cond) => push_statements(cond.statements(), out),
+        CreateProcedureBody::BeginAtomic(block) => push_statements(&block.statements, out),
+    }
+}
+
+fn push_statements<'a>(statements: &'a [Statement], out: &mut Vec<MssqlCompoundPart<'a>>) {
+    out.extend(statements.iter().map(MssqlCompoundPart::Statement));
+}
+
+fn push_conditional_block<'a>(
+    block: &'a ConditionalStatementBlock,
+    out: &mut Vec<MssqlCompoundPart<'a>>,
+) {
+    if let Some(cond) = &block.condition {
+        out.push(MssqlCompoundPart::Condition(cond));
+    }
+    push_statements(block.statements(), out);
+}
+
+pub(crate) fn is_mssql_variable(ident: &Ident, dialect: SqlDialect) -> bool {
+    dialect == SqlDialect::Mssql && ident.quote_style.is_none() && ident.value.starts_with('@')
+}
+
+pub(crate) fn is_mssql_variable_compound(idents: &[Ident], dialect: SqlDialect) -> bool {
+    idents
+        .first()
+        .is_some_and(|ident| is_mssql_variable(ident, dialect))
+}
+
+pub(crate) fn is_mssql_niladic_or_default(ident: &Ident, dialect: SqlDialect) -> bool {
+    dialect == SqlDialect::Mssql
+        && ident.quote_style.is_none()
+        && matches!(
+            ident.value.to_ascii_lowercase().as_str(),
+            "default" | "current_user" | "session_user" | "system_user" | "user"
+        )
+}
+
+pub(crate) fn is_mssql_non_column_ident(ident: &Ident, dialect: SqlDialect) -> bool {
+    is_mssql_variable(ident, dialect) || is_mssql_niladic_or_default(ident, dialect)
+}
+
+const MSSQL_TABLE_HINTS: &[&str] = &[
+    "fastfirstrow",
+    "force_ann_only",
+    "forcescan",
+    "forceseek",
+    "holdlock",
+    "ignore_constraints",
+    "ignore_triggers",
+    "index",
+    "keepdefaults",
+    "keepidentity",
+    "noexpand",
+    "nolock",
+    "nowait",
+    "paglock",
+    "readcommitted",
+    "readcommittedlock",
+    "readpast",
+    "readuncommitted",
+    "repeatableread",
+    "rowlock",
+    "serializable",
+    "snapshot",
+    "spatial_window_max_cells",
+    "tablock",
+    "tablockx",
+    "updlock",
+    "xlock",
+];
+
+pub(crate) fn is_mssql_tvf_args(args: Option<&TableFunctionArgs>, dialect: SqlDialect) -> bool {
+    match args {
+        None => false,
+        Some(table_args) if dialect == SqlDialect::Mssql => {
+            !is_mssql_bare_table_hint_args(table_args)
+        }
+        Some(_) => true,
+    }
+}
+
+pub(crate) fn mssql_tvf_arg_exprs(args: &TableFunctionArgs) -> Vec<&Expr> {
+    if is_mssql_bare_table_hint_args(args) {
+        return Vec::new();
+    }
+    args.args.iter().filter_map(function_arg_expr).collect()
+}
+
+fn is_mssql_bare_table_hint_args(args: &TableFunctionArgs) -> bool {
+    !args.args.is_empty() && args.args.iter().all(is_mssql_table_hint_arg)
+}
+
+pub(crate) fn collect_merge_action_exprs(action: &MergeAction) -> Vec<&Expr> {
+    let mut exprs = Vec::new();
+    match action {
+        MergeAction::Update(update) => {
+            if let MergeUpdateKind::Set(assignments) = &update.kind {
+                exprs.extend(assignments.iter().map(|assign| &assign.value));
+            }
+        }
+        MergeAction::Insert(insert) => {
+            if let MergeInsertKind::Values(values) = &insert.kind {
+                exprs.extend(values.rows.iter().flat_map(|row| row.iter()));
+            }
+        }
+        MergeAction::Delete { .. } | MergeAction::DoNothing { .. } => {}
+    }
+    exprs
+}
+
+fn is_mssql_table_hint_arg(arg: &FunctionArg) -> bool {
+    match arg {
+        FunctionArg::Named { name, .. } => is_unquoted_mssql_table_hint(name),
+        FunctionArg::Unnamed(FunctionArgExpr::Expr(expr)) => match peel_nested(expr) {
+            Expr::Identifier(ident) => is_unquoted_mssql_table_hint(ident),
+            Expr::Function(func) => {
+                func.name.0.len() == 1
+                    && func.name.0[0]
+                        .as_ident()
+                        .is_some_and(is_unquoted_mssql_table_hint)
+            }
+            Expr::BinaryOp {
+                left,
+                op: BinaryOperator::Eq,
+                ..
+            } => matches!(
+                peel_nested(left),
+                Expr::Identifier(ident) if is_unquoted_mssql_table_hint(ident)
+            ),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+fn is_unquoted_mssql_table_hint(ident: &Ident) -> bool {
+    ident.quote_style.is_none()
+        && MSSQL_TABLE_HINTS
+            .binary_search(&ident.value.to_ascii_lowercase().as_str())
+            .is_ok()
+}
+
+pub(crate) fn is_mssql_datepart_function(func: &Function, dialect: SqlDialect) -> bool {
+    if dialect != SqlDialect::Mssql {
+        return false;
+    }
+    func.name
+        .0
+        .last()
+        .and_then(|part| part.as_ident())
+        .is_some_and(|ident| {
+            matches!(
+                ident.value.to_ascii_lowercase().as_str(),
+                "dateadd"
+                    | "datediff"
+                    | "datediff_big"
+                    | "datepart"
+                    | "datename"
+                    | "datetrunc"
+                    | "date_bucket"
+            )
+        })
+}
 
 pub(crate) fn peel_nested(mut expr: &Expr) -> &Expr {
     while let Expr::Nested(inner) = expr {
@@ -168,6 +428,79 @@ pub(crate) fn set_expr_start_loc(mut body: &SetExpr) -> Location {
 
 pub(crate) fn table_with_joins_start_loc(twj: &TableWithJoins) -> Location {
     table_factor_start_loc(&twj.relation)
+}
+
+pub(crate) fn table_with_joins_start_loc_for_dialect(
+    twj: &TableWithJoins,
+    tokens: &[TokenWithSpan],
+    dialect: SqlDialect,
+) -> Location {
+    table_factor_start_loc_for_dialect(&twj.relation, tokens, dialect)
+}
+
+pub(crate) fn table_factor_start_loc_for_dialect(
+    mut factor: &TableFactor,
+    tokens: &[TokenWithSpan],
+    dialect: SqlDialect,
+) -> Location {
+    if dialect != SqlDialect::Mssql {
+        return table_factor_start_loc(factor);
+    }
+    loop {
+        match factor {
+            TableFactor::Pivot { table, .. } | TableFactor::Unpivot { table, .. } => factor = table,
+            TableFactor::NestedJoin {
+                table_with_joins, ..
+            } => factor = &table_with_joins.relation,
+            TableFactor::OpenJsonTable {
+                json_expr, alias, ..
+            } => {
+                let loc = expr_start_loc(json_expr);
+                if let Some(openjson_loc) = enclosing_openjson_loc(tokens, loc) {
+                    return openjson_loc;
+                }
+                return if loc.line > 0 {
+                    loc
+                } else {
+                    alias
+                        .as_ref()
+                        .map_or(Location::empty(), |a| a.name.span.start)
+                };
+            }
+            _ => return table_factor_start_loc(factor),
+        }
+    }
+}
+
+fn enclosing_openjson_loc(tokens: &[TokenWithSpan], inner_loc: Location) -> Option<Location> {
+    if inner_loc.line == 0 {
+        return None;
+    }
+    let code: Vec<&TokenWithSpan> = tokens
+        .iter()
+        .filter(|t| {
+            !matches!(t.token, Token::Whitespace(_) | Token::EOF) && t.span.start < inner_loc
+        })
+        .collect();
+    let mut depth = 0usize;
+    for idx in (0..code.len()).rev() {
+        match &code[idx].token {
+            Token::RParen => depth += 1,
+            Token::LParen if depth > 0 => depth -= 1,
+            Token::LParen if idx > 0 && is_openjson_keyword(&code[idx - 1].token) => {
+                return Some(code[idx - 1].span.start);
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn is_openjson_keyword(token: &Token) -> bool {
+    matches!(
+        token,
+        Token::Word(w) if w.quote_style.is_none() && w.keyword == Keyword::OPENJSON
+    )
 }
 
 pub(crate) fn table_factor_start_loc(mut factor: &TableFactor) -> Location {

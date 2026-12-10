@@ -1,5 +1,8 @@
+mod mssql;
+
 use sqlparser::tokenizer::{Token, TokenWithSpan};
 
+use crate::SqlDialect;
 use crate::tokenize::{ExpandedRoutineBody, TokenChunk, tokenize_pg_routine_body};
 
 pub(crate) struct ExtractedStatement {
@@ -12,22 +15,36 @@ pub(crate) struct ExtractedStatement {
     pub(crate) routine_body_tokens: Vec<ExpandedRoutineBody>,
 }
 
-pub(crate) fn extract_statements(chunks: &[TokenChunk]) -> Vec<ExtractedStatement> {
+pub(crate) fn extract_statements(
+    chunks: &[TokenChunk],
+    dialect: SqlDialect,
+) -> Vec<ExtractedStatement> {
     let mut statements = Vec::new();
     for chunk in chunks {
-        if chunk.is_custom_delimited {
-            if let Some(stmt) = finalize_statement(chunk.tokens.clone()) {
-                statements.push(stmt);
-            }
-        } else {
-            for raw_tokens in split_standard_chunk(&chunk.tokens) {
-                if let Some(stmt) = finalize_statement(raw_tokens) {
-                    statements.push(stmt);
-                }
-            }
-        }
+        extract_chunk_statements(chunk, dialect, &mut statements);
     }
     statements
+}
+
+fn extract_chunk_statements(
+    chunk: &TokenChunk,
+    dialect: SqlDialect,
+    out: &mut Vec<ExtractedStatement>,
+) {
+    if chunk.is_custom_delimited {
+        out.extend(finalize_statement(chunk.tokens.clone(), dialect));
+        return;
+    }
+    let split = if dialect == SqlDialect::Mssql {
+        mssql::split_mssql_batch(&chunk.tokens)
+    } else {
+        split_standard_chunk(&chunk.tokens)
+    };
+    out.extend(
+        split
+            .into_iter()
+            .filter_map(|raw_tokens| finalize_statement(raw_tokens, dialect)),
+    );
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -118,17 +135,18 @@ fn starts_routine_header(tokens: &[TokenWithSpan], start: usize) -> bool {
         .take_while(|t| !matches!(t.token, Token::SemiColon | Token::LParen))
         .take(32)
         .collect();
-    let pos = skip_create_modifiers(&header_code, 1);
+    let pos = skip_create_modifiers(&header_code, 1, SqlDialect::Generic);
     header_code
         .get(pos)
         .copied()
-        .is_some_and(is_routine_object_kind)
+        .is_some_and(|tok| is_routine_object_kind(tok, SqlDialect::Generic))
 }
 
-fn is_routine_object_kind(tok: &TokenWithSpan) -> bool {
+fn is_routine_object_kind(tok: &TokenWithSpan, dialect: SqlDialect) -> bool {
     is_unquoted_kw(tok, "FUNCTION")
         || is_unquoted_kw(tok, "PROCEDURE")
         || is_unquoted_kw(tok, "TRIGGER")
+        || (dialect == SqlDialect::Mssql && is_unquoted_kw(tok, "PROC"))
 }
 
 fn update_routine_split_blocks(
@@ -196,7 +214,10 @@ fn push_trimmed_slice(
     }
 }
 
-fn finalize_statement(tokens: Vec<TokenWithSpan>) -> Option<ExtractedStatement> {
+fn finalize_statement(
+    tokens: Vec<TokenWithSpan>,
+    dialect: SqlDialect,
+) -> Option<ExtractedStatement> {
     let code_tokens: Vec<&TokenWithSpan> = tokens
         .iter()
         .filter(|t| !matches!(t.token, Token::Whitespace(_) | Token::EOF))
@@ -205,8 +226,8 @@ fn finalize_statement(tokens: Vec<TokenWithSpan>) -> Option<ExtractedStatement> 
     let last = *code_tokens.last()?;
     let start_line = first.span.start.line as u32;
     let end_line = (last.span.end.line as u32).max(start_line);
-    let name = extract_object_name(&code_tokens);
-    let scored = score_statement(&code_tokens);
+    let name = extract_object_name(&code_tokens, dialect);
+    let scored = score_statement(&code_tokens, dialect);
     Some(ExtractedStatement {
         start_line,
         end_line,
@@ -218,17 +239,39 @@ fn finalize_statement(tokens: Vec<TokenWithSpan>) -> Option<ExtractedStatement> 
     })
 }
 
-fn extract_object_name(code: &[&TokenWithSpan]) -> Option<String> {
-    if !code.first().is_some_and(|t| is_unquoted_kw(t, "CREATE")) {
-        return None;
-    }
-    let mut pos = skip_create_modifiers(code, 1);
+fn extract_object_name(code: &[&TokenWithSpan], dialect: SqlDialect) -> Option<String> {
+    let mut pos = object_kind_start_pos(code, dialect)?;
     let kind_tok = *code.get(pos)?;
-    if !is_named_object_kind(kind_tok) {
+    if !is_named_object_kind(kind_tok, dialect) {
         return None;
     }
     let is_index = is_unquoted_kw(kind_tok, "INDEX");
-    pos += 1;
+    pos = advance_index_prefix(code, pos + 1, is_index);
+    let name_tok = *code.get(pos)?;
+    if is_index && is_unnamed_index_target(name_tok, dialect) {
+        return None;
+    }
+    read_qualified_name(code, pos)
+}
+
+fn object_kind_start_pos(code: &[&TokenWithSpan], dialect: SqlDialect) -> Option<usize> {
+    let first = *code.first()?;
+    if is_unquoted_kw(first, "CREATE") {
+        Some(skip_create_modifiers(code, 1, dialect))
+    } else if dialect == SqlDialect::Mssql
+        && is_unquoted_kw(first, "ALTER")
+        && code
+            .get(1)
+            .copied()
+            .is_some_and(|tok| is_routine_object_kind(tok, dialect))
+    {
+        Some(1)
+    } else {
+        None
+    }
+}
+
+fn advance_index_prefix(code: &[&TokenWithSpan], mut pos: usize, is_index: bool) -> usize {
     if is_index
         && code
             .get(pos)
@@ -236,48 +279,60 @@ fn extract_object_name(code: &[&TokenWithSpan]) -> Option<String> {
     {
         pos += 1;
     }
-    pos = skip_if_not_exists(code, pos);
-    let first = *code.get(pos)?;
-    if is_index && is_unquoted_kw(first, "ON") {
-        return None;
-    }
-    read_qualified_name(code, pos)
+    skip_if_not_exists(code, pos)
 }
 
-fn skip_create_modifiers(code: &[&TokenWithSpan], mut pos: usize) -> usize {
-    while pos < code.len() {
-        let tok = code[pos];
-        if is_unquoted_kw(tok, "OR")
-            && code
-                .get(pos + 1)
-                .is_some_and(|t| is_unquoted_kw(t, "REPLACE"))
-        {
-            pos += 2;
-        } else if is_single_create_modifier(tok) {
-            pos += 1;
-        } else if is_unquoted_kw(tok, "DEFINER") {
-            pos = skip_definer_clause(code, pos + 1);
-        } else if is_unquoted_kw(tok, "ALGORITHM") {
-            pos = skip_key_eq_val(code, pos + 1);
-        } else if is_unquoted_kw(tok, "SQL")
-            && code
-                .get(pos + 1)
-                .is_some_and(|t| is_unquoted_kw(t, "SECURITY"))
-        {
-            pos = (pos + 3).min(code.len());
-        } else {
-            break;
-        }
+fn is_unnamed_index_target(name_tok: &TokenWithSpan, dialect: SqlDialect) -> bool {
+    is_unquoted_kw(name_tok, "ON")
+        || (dialect == SqlDialect::Mssql && is_unquoted_kw(name_tok, "ALL"))
+}
+
+fn skip_create_modifiers(code: &[&TokenWithSpan], mut pos: usize, dialect: SqlDialect) -> usize {
+    while let Some(next_pos) = step_create_modifier(code, pos, dialect) {
+        pos = next_pos;
     }
     pos
 }
 
-fn is_single_create_modifier(tok: &TokenWithSpan) -> bool {
+fn step_create_modifier(code: &[&TokenWithSpan], pos: usize, dialect: SqlDialect) -> Option<usize> {
+    let tok = *code.get(pos)?;
+    if is_create_or_modifier(code, pos, dialect) {
+        return Some(pos + 2);
+    }
+    if is_single_create_modifier(tok, dialect) {
+        return Some(pos + 1);
+    }
+    if is_unquoted_kw(tok, "DEFINER") {
+        return Some(skip_definer_clause(code, pos + 1, dialect));
+    }
+    if is_unquoted_kw(tok, "ALGORITHM") {
+        return Some(skip_key_eq_val(code, pos + 1));
+    }
+    if is_unquoted_kw(tok, "SQL")
+        && code
+            .get(pos + 1)
+            .is_some_and(|t| is_unquoted_kw(t, "SECURITY"))
+    {
+        return Some((pos + 3).min(code.len()));
+    }
+    None
+}
+
+fn is_create_or_modifier(code: &[&TokenWithSpan], pos: usize, dialect: SqlDialect) -> bool {
+    is_unquoted_kw(code[pos], "OR")
+        && code.get(pos + 1).is_some_and(|t| {
+            is_unquoted_kw(t, "REPLACE")
+                || (dialect == SqlDialect::Mssql && is_unquoted_kw(t, "ALTER"))
+        })
+}
+
+fn is_single_create_modifier(tok: &TokenWithSpan, dialect: SqlDialect) -> bool {
     let Some(word) = unquoted_word(tok) else {
         return false;
     };
+    let upper = word.to_ascii_uppercase();
     matches!(
-        word.to_ascii_uppercase().as_str(),
+        upper.as_str(),
         "TEMP"
             | "TEMPORARY"
             | "UNLOGGED"
@@ -289,7 +344,7 @@ fn is_single_create_modifier(tok: &TokenWithSpan) -> bool {
             | "FULLTEXT"
             | "SPATIAL"
             | "CONSTRAINT"
-    )
+    ) || (dialect == SqlDialect::Mssql && matches!(upper.as_str(), "CLUSTERED" | "NONCLUSTERED"))
 }
 
 fn skip_key_eq_val(code: &[&TokenWithSpan], mut pos: usize) -> usize {
@@ -299,13 +354,13 @@ fn skip_key_eq_val(code: &[&TokenWithSpan], mut pos: usize) -> usize {
     (pos + 1).min(code.len())
 }
 
-fn skip_definer_clause(code: &[&TokenWithSpan], mut pos: usize) -> usize {
+fn skip_definer_clause(code: &[&TokenWithSpan], mut pos: usize, dialect: SqlDialect) -> usize {
     if code.get(pos).is_some_and(|t| t.token == Token::Eq) {
         pos += 1;
     }
     while pos < code.len() {
         let tok = code[pos];
-        if is_named_object_kind(tok)
+        if is_named_object_kind(tok, dialect)
             || is_unquoted_kw(tok, "SQL")
             || is_unquoted_kw(tok, "ALGORITHM")
         {
@@ -316,14 +371,15 @@ fn skip_definer_clause(code: &[&TokenWithSpan], mut pos: usize) -> usize {
     pos
 }
 
-fn is_named_object_kind(tok: &TokenWithSpan) -> bool {
+fn is_named_object_kind(tok: &TokenWithSpan, dialect: SqlDialect) -> bool {
     let Some(word) = unquoted_word(tok) else {
         return false;
     };
+    let upper = word.to_ascii_uppercase();
     matches!(
-        word.to_ascii_uppercase().as_str(),
+        upper.as_str(),
         "TABLE" | "VIEW" | "INDEX" | "FUNCTION" | "PROCEDURE" | "TRIGGER" | "TYPE" | "MACRO"
-    )
+    ) || (dialect == SqlDialect::Mssql && upper == "PROC")
 }
 
 fn skip_if_not_exists(code: &[&TokenWithSpan], pos: usize) -> usize {
@@ -361,14 +417,15 @@ struct StatementScore {
     routine_body_tokens: Vec<ExpandedRoutineBody>,
 }
 
-fn score_statement(code: &[&TokenWithSpan]) -> StatementScore {
-    let routine_kind = classify_routine_statement(code);
-    let mut scorer = ComplexityScorer::new(routine_kind.is_inline_routine());
+fn score_statement(code: &[&TokenWithSpan], dialect: SqlDialect) -> StatementScore {
+    let routine_kind = classify_routine_statement(code, dialect);
+    let mut scorer = ComplexityScorer::new(routine_kind.is_inline_routine(), dialect);
     let mut routine_body_tokens = Vec::new();
     let mut idx = 0usize;
 
     while idx < code.len() {
         if routine_kind.allows_dollar_body()
+            && dialect != SqlDialect::Mssql
             && is_routine_dollar_body(code, idx, routine_kind)
             && let Token::DollarQuotedString(dq) = &code[idx].token
         {
@@ -415,19 +472,47 @@ impl RoutineKind {
     }
 }
 
-fn classify_routine_statement(code: &[&TokenWithSpan]) -> RoutineKind {
+fn classify_routine_statement(code: &[&TokenWithSpan], dialect: SqlDialect) -> RoutineKind {
     let Some(first) = code.first() else {
         return RoutineKind::None;
     };
+    if dialect == SqlDialect::Mssql {
+        return classify_mssql_routine(code, first);
+    }
     if is_unquoted_kw(first, "DO") {
         return RoutineKind::PgDo;
     }
     if !is_unquoted_kw(first, "CREATE") {
         return RoutineKind::None;
     }
-    let pos = skip_create_modifiers(code, 1);
-    let is_routine = code.get(pos).copied().is_some_and(is_routine_object_kind);
+    let pos = skip_create_modifiers(code, 1, dialect);
+    let is_routine = code
+        .get(pos)
+        .copied()
+        .is_some_and(|tok| is_routine_object_kind(tok, dialect));
     if is_routine {
+        RoutineKind::CreateRoutine
+    } else {
+        RoutineKind::None
+    }
+}
+
+fn classify_mssql_routine(code: &[&TokenWithSpan], first: &TokenWithSpan) -> RoutineKind {
+    if mssql::is_mssql_top_level_procedural_start(code) {
+        return RoutineKind::CreateRoutine;
+    }
+    let pos = if is_unquoted_kw(first, "CREATE") {
+        skip_create_modifiers(code, 1, SqlDialect::Mssql)
+    } else if is_unquoted_kw(first, "ALTER") {
+        1
+    } else {
+        return RoutineKind::None;
+    };
+    if code
+        .get(pos)
+        .copied()
+        .is_some_and(|tok| is_routine_object_kind(tok, SqlDialect::Mssql))
+    {
         RoutineKind::CreateRoutine
     } else {
         RoutineKind::None
@@ -469,32 +554,53 @@ enum ActiveBlock {
     Begin { has_exception: bool },
     If,
     Loop,
+    Try,
+    Catch,
+    MssqlCtrlBegin { is_if: bool },
+}
+
+impl mssql::TryCatchBlock for ActiveBlock {
+    fn try_catch_kind(self) -> Option<mssql::TryCatchKind> {
+        match self {
+            Self::Try => Some(mssql::TryCatchKind::Try),
+            Self::Catch => Some(mssql::TryCatchKind::Catch),
+            _ => None,
+        }
+    }
 }
 
 struct ComplexityScorer {
     decision_points: u32,
     cognitive_complexity: u32,
     in_routine: bool,
+    dialect: SqlDialect,
     paren_subquery_stack: Vec<bool>,
     subquery_depth: u32,
     routine_block_depth: u32,
     blocks: Vec<ActiveBlock>,
+    mssql_try_catch: mssql::TryCatchCounts,
     between_paren_depths: Vec<usize>,
+    mssql_option_paren_depths: Vec<usize>,
     expect_loop_keyword: bool,
+    mssql_ctrl: mssql::MssqlCtrlTracker,
 }
 
 impl ComplexityScorer {
-    fn new(in_routine: bool) -> Self {
+    fn new(in_routine: bool, dialect: SqlDialect) -> Self {
         Self {
             decision_points: 0,
             cognitive_complexity: 0,
             in_routine,
+            dialect,
             paren_subquery_stack: Vec::new(),
             subquery_depth: 0,
             routine_block_depth: 0,
             blocks: Vec::new(),
+            mssql_try_catch: mssql::TryCatchCounts::new(),
             between_paren_depths: Vec::new(),
+            mssql_option_paren_depths: Vec::new(),
             expect_loop_keyword: false,
+            mssql_ctrl: mssql::MssqlCtrlTracker::new(),
         }
     }
 
@@ -520,6 +626,16 @@ impl ComplexityScorer {
     }
 
     fn step(&mut self, code: &[&TokenWithSpan], idx: usize) -> usize {
+        if self.dialect == SqlDialect::Mssql && self.in_routine {
+            let popped = self.mssql_ctrl.before_token(
+                code,
+                idx,
+                self.paren_subquery_stack.len(),
+                self.blocks.len(),
+                self.blocks.last() == Some(&ActiveBlock::Case),
+            );
+            self.routine_block_depth = self.routine_block_depth.saturating_sub(popped);
+        }
         let tok = code[idx];
         match &tok.token {
             Token::LParen => {
@@ -544,12 +660,23 @@ impl ComplexityScorer {
             self.subquery_depth += 1;
         }
         self.paren_subquery_stack.push(is_subquery);
+        if self.dialect == SqlDialect::Mssql
+            && !is_subquery
+            && idx > 0
+            && is_unquoted_kw(code[idx - 1], "OPTION")
+        {
+            self.mssql_option_paren_depths
+                .push(self.paren_subquery_stack.len());
+        }
     }
 
     fn handle_rparen(&mut self) {
         let closing_depth = self.paren_subquery_stack.len();
         while self.between_paren_depths.last() == Some(&closing_depth) {
             self.between_paren_depths.pop();
+        }
+        if self.mssql_option_paren_depths.last() == Some(&closing_depth) {
+            self.mssql_option_paren_depths.pop();
         }
         if self.paren_subquery_stack.pop() == Some(true) {
             self.subquery_depth = self.subquery_depth.saturating_sub(1);
@@ -577,16 +704,23 @@ impl ComplexityScorer {
         if self.handle_case_or_between(upper) {
             return true;
         }
-        match upper {
-            "AND" => self.handle_and_keyword(code, idx),
-            "OR" if !is_non_condition_or(code, idx) => self.add_decision(self.depth()),
-            "OR" => {}
-            "JOIN" | "STRAIGHT_JOIN" | "UNION" | "INTERSECT" => self.add_decision(self.depth()),
-            "EXCEPT" if !is_wildcard_except(code, idx) => self.add_decision(self.depth()),
-            "EXCEPT" => {}
-            _ => return false,
+        if upper == "AND" {
+            self.handle_and_keyword(code, idx);
+            return true;
         }
-        true
+        if let Some(scores) = classify_query_decision_keyword(
+            code,
+            idx,
+            upper,
+            self.dialect,
+            !self.mssql_option_paren_depths.is_empty(),
+        ) {
+            if scores {
+                self.add_decision(self.depth());
+            }
+            return true;
+        }
+        false
     }
 
     fn handle_case_or_between(&mut self, upper: &str) -> bool {
@@ -622,6 +756,9 @@ impl ComplexityScorer {
         idx: usize,
         upper: &str,
     ) -> usize {
+        if self.dialect == SqlDialect::Mssql {
+            return self.handle_mssql_routine_keyword(code, idx, upper);
+        }
         if upper == "END" {
             return self.handle_routine_end(code, idx);
         }
@@ -629,6 +766,153 @@ impl ComplexityScorer {
             self.handle_routine_loop_keyword(code, idx, upper);
         }
         idx + 1
+    }
+
+    fn handle_mssql_routine_keyword(
+        &mut self,
+        code: &[&TokenWithSpan],
+        idx: usize,
+        upper: &str,
+    ) -> usize {
+        match upper {
+            "BEGIN" => self.handle_mssql_begin(code, idx),
+            "END" => self.handle_mssql_end(code, idx),
+            "IF" if !is_ddl_if_guard(code, idx) => {
+                self.enter_mssql_ctrl(idx, true);
+                idx + 1
+            }
+            "WHILE" => {
+                self.enter_mssql_ctrl(idx, false);
+                idx + 1
+            }
+            "ELSE" if self.blocks.last() != Some(&ActiveBlock::Case) => {
+                self.handle_mssql_else(code, idx);
+                idx + 1
+            }
+            _ => idx + 1,
+        }
+    }
+
+    fn enter_mssql_ctrl(&mut self, idx: usize, is_if: bool) {
+        self.add_decision(self.depth());
+        self.routine_block_depth += 1;
+        self.mssql_ctrl.enter_condition(
+            idx,
+            self.paren_subquery_stack.len(),
+            self.blocks.len(),
+            is_if,
+        );
+    }
+
+    fn handle_mssql_else(&mut self, code: &[&TokenWithSpan], idx: usize) {
+        let is_else_if = code
+            .get(idx + 1)
+            .is_some_and(|t| is_unquoted_kw(t, "IF") && !is_ddl_if_guard(code, idx + 1));
+        if !is_else_if {
+            self.routine_block_depth += 1;
+            self.mssql_ctrl
+                .enter_else(self.paren_subquery_stack.len(), self.blocks.len());
+        }
+    }
+
+    fn handle_mssql_begin(&mut self, code: &[&TokenWithSpan], idx: usize) -> usize {
+        if code.get(idx + 1).is_some_and(|t| is_unquoted_kw(t, "TRY")) {
+            self.mssql_try_catch
+                .push(&mut self.blocks, ActiveBlock::Try);
+            return idx + 2;
+        }
+        if code
+            .get(idx + 1)
+            .is_some_and(|t| is_unquoted_kw(t, "CATCH"))
+        {
+            self.add_decision(self.depth());
+            self.mssql_try_catch
+                .push(&mut self.blocks, ActiveBlock::Catch);
+            self.routine_block_depth += 1;
+            return idx + 2;
+        }
+        if mssql::is_mssql_non_block_begin(code, idx) {
+            return idx + 1;
+        }
+        let block = if let Some(is_if) = self.mssql_ctrl.take_ctrl_block_begin(
+            idx,
+            self.paren_subquery_stack.len(),
+            self.blocks.len(),
+        ) {
+            ActiveBlock::MssqlCtrlBegin { is_if }
+        } else {
+            ActiveBlock::Begin {
+                has_exception: false,
+            }
+        };
+        self.mssql_try_catch.push(&mut self.blocks, block);
+        idx + 1
+    }
+
+    fn handle_mssql_end(&mut self, code: &[&TokenWithSpan], idx: usize) -> usize {
+        if self.blocks.last() == Some(&ActiveBlock::Case) {
+            self.blocks.pop();
+            return idx + 1;
+        }
+        if mssql::is_mssql_non_block_end(code, idx) {
+            return idx + 2;
+        }
+        if code.get(idx + 1).is_some_and(|t| is_unquoted_kw(t, "TRY")) {
+            self.pop_mssql_block_until(ActiveBlock::Try);
+            return idx + 2;
+        }
+        if code
+            .get(idx + 1)
+            .is_some_and(|t| is_unquoted_kw(t, "CATCH"))
+        {
+            self.pop_mssql_block_until(ActiveBlock::Catch);
+            self.unwind_mssql_child_frames(code, idx + 2, false);
+            return idx + 2;
+        }
+        if let Some(popped) = self.mssql_try_catch.pop(&mut self.blocks) {
+            self.finish_mssql_popped_block(popped, code, idx + 1);
+        }
+        idx + 1
+    }
+
+    fn finish_mssql_popped_block(
+        &mut self,
+        popped: ActiveBlock,
+        code: &[&TokenWithSpan],
+        next_idx: usize,
+    ) {
+        if let ActiveBlock::MssqlCtrlBegin { is_if } = popped {
+            self.routine_block_depth = self.routine_block_depth.saturating_sub(1);
+            self.unwind_mssql_child_frames(code, next_idx, is_if);
+        } else if popped == ActiveBlock::Catch {
+            self.routine_block_depth = self.routine_block_depth.saturating_sub(1);
+        }
+    }
+
+    fn unwind_mssql_child_frames(&mut self, code: &[&TokenWithSpan], next_idx: usize, is_if: bool) {
+        let popped = self.mssql_ctrl.after_ctrl_block_end(
+            code,
+            next_idx,
+            self.paren_subquery_stack.len(),
+            self.blocks.len(),
+            is_if,
+        );
+        self.routine_block_depth = self.routine_block_depth.saturating_sub(popped);
+    }
+
+    fn pop_mssql_block_until(&mut self, target: ActiveBlock) {
+        let depth = &mut self.routine_block_depth;
+        self.mssql_try_catch
+            .pop_until(&mut self.blocks, target, |popped| {
+                if matches!(
+                    popped,
+                    ActiveBlock::Catch | ActiveBlock::MssqlCtrlBegin { .. }
+                ) {
+                    *depth = depth.saturating_sub(1);
+                }
+            });
+        let stale = self.mssql_ctrl.pop_frames_above_blocks(self.blocks.len());
+        self.routine_block_depth = self.routine_block_depth.saturating_sub(stale);
     }
 
     fn handle_routine_branch_keyword(
@@ -751,7 +1035,7 @@ impl ComplexityScorer {
     }
 }
 
-fn is_ddl_if_guard(code: &[&TokenWithSpan], idx: usize) -> bool {
+pub(super) fn is_ddl_if_guard(code: &[&TokenWithSpan], idx: usize) -> bool {
     let next_exists = code
         .get(idx + 1)
         .is_some_and(|t| is_unquoted_kw(t, "EXISTS"))
@@ -816,7 +1100,27 @@ fn is_non_loop_for_target(tok: &TokenWithSpan) -> bool {
     )
 }
 
-fn is_non_condition_or(code: &[&TokenWithSpan], idx: usize) -> bool {
+fn classify_query_decision_keyword(
+    code: &[&TokenWithSpan],
+    idx: usize,
+    upper: &str,
+    dialect: SqlDialect,
+    in_mssql_option: bool,
+) -> Option<bool> {
+    match upper {
+        "OR" => Some(!is_non_condition_or(code, idx, dialect)),
+        "JOIN" => Some(
+            !in_mssql_option
+                && !(dialect == SqlDialect::Mssql && mssql::is_mssql_alter_ag_join(code, idx)),
+        ),
+        "UNION" => Some(!in_mssql_option),
+        "STRAIGHT_JOIN" | "INTERSECT" => Some(true),
+        "EXCEPT" => Some(!is_wildcard_except(code, idx)),
+        _ => None,
+    }
+}
+
+fn is_non_condition_or(code: &[&TokenWithSpan], idx: usize, dialect: SqlDialect) -> bool {
     if idx == 0 {
         return false;
     }
@@ -824,7 +1128,10 @@ fn is_non_condition_or(code: &[&TokenWithSpan], idx: usize) -> bool {
     let Some(next) = code.get(idx + 1) else {
         return false;
     };
-    if is_unquoted_kw(prev, "CREATE") && is_unquoted_kw(next, "REPLACE") {
+    if is_unquoted_kw(prev, "CREATE")
+        && (is_unquoted_kw(next, "REPLACE")
+            || (dialect == SqlDialect::Mssql && is_unquoted_kw(next, "ALTER")))
+    {
         return true;
     }
     let is_dml = is_unquoted_kw(prev, "INSERT") || is_unquoted_kw(prev, "UPDATE");
