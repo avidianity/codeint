@@ -10,9 +10,13 @@ With no Dialect configuration, codeint reads every `.sql` file as generic SQL an
 
 - **Statements as functions**: each top-level statement counts as one function spanning its first and last source line.
   Blank lines and comment-only lines stay out of source lines, as in every other language.
-- **Object names**: a `CREATE` statement for a `TABLE`, `VIEW`, `INDEX`, `FUNCTION`, `PROCEDURE`, `TRIGGER`, `TYPE`, or `MACRO` takes the object's name, keeping schema prefixes such as `analytics.monthly_totals`.
+- **Object names**: `CREATE` statements for tables, views, indexes, functions, procedures, triggers, types, or macros take the object's name.
+  Names keep schema prefixes such as `analytics.monthly_totals`.
+  Under `mssql`, `CREATE OR ALTER` definitions, `PROC`, and `ALTER` routines (`PROC`, `PROCEDURE`, `FUNCTION`, `TRIGGER`) take names too.
   Other statements, such as standalone `SELECT` or `UPDATE` statements, have no name.
-- **Decision points**: each `WHEN` arm of a `CASE`, each `AND` and `OR` in a condition (excluding `BETWEEN ... AND`, transaction `AND CHAIN`, and `CREATE OR REPLACE`), each `JOIN` (including `STRAIGHT_JOIN`), each subquery (`(SELECT ...)` or `(WITH ...)`), and each set operation (`UNION`, `INTERSECT`, or `EXCEPT`, excluding wildcard `EXCEPT`) adds `1`.
+- **Decision points**: each `CASE` `WHEN`, `JOIN`, `STRAIGHT_JOIN`, subquery, and set operation (`UNION`, `INTERSECT`, or `EXCEPT`) adds `1`.
+  Each conditional `AND` and `OR` also adds `1`.
+  `BETWEEN ... AND`, `AND CHAIN`, `CREATE OR REPLACE`, wildcard `EXCEPT`, and `mssql` `CREATE OR ALTER` add `0`.
   Window functions (`OVER (...)`) and `GROUP BY` add `0`.
 - **Cognitive complexity**: nesting depth is subquery depth plus block depth inside a stored routine.
   Each decision point adds `1 + nesting depth`.
@@ -27,8 +31,10 @@ After checking any `source_sets` globs in the configuration file (which always w
 
 - **Generated**:
   - A database dump header in the first 20 lines: `-- PostgreSQL database dump`, `-- Dumped by pg_dump`, `-- MySQL dump` (followed by a space), `-- MariaDB database dump`, or `-- MariaDB dump` (followed by a space).
+  - Under `mssql`, an SSMS script header comment containing `Script Date:` (case-insensitive) in the first 20 lines.
   - A `-- Code generated` header with `DO NOT EDIT.` (case-insensitive) in the first 20 lines.
   - A migration tool marker anywhere in the file: `--> statement-breakpoint`, `-- atlas:txmode`, or `-- atlas:nolint`.
+  - Under `mssql`, an EF Core `__EFMigrationsHistory` header or check (`OBJECT_ID`, `CREATE TABLE`, or `IF NOT EXISTS`).
   - Any file inside a `prisma/migrations/` or `drizzle/` folder.
 - **Test**: any file under a `test`, `tests`, `fixtures`, or `testdata` folder at any depth, or any file named `*.test.sql` or `test_*.sql`.
 - **Production**: every other `.sql` file, including hand-written migrations.
@@ -38,7 +44,8 @@ Generated SQL shows its Metrics and Hazards under the `generated` Source set so 
 
 ## Templated SQL and rejected statements
 
-- **Templated SQL**: codeint skips any `.sql` file containing `{{`, `{%`, `%}`, `<%`, or `%>` outside SQL strings and comments.
+- **Templated SQL**: codeint skips `.sql` files containing `{{`, `{%`, `%}`, `<%`, or `%>` outside strings and comments.
+  Under `mssql`, that scan also respects nested block comments and `[bracket]` identifiers.
   The file appears under `skipped` with reason `cannot parse: templated SQL`, so template files such as dbt models are not measured as raw SQL.
 - **Rejected statements**: because the parser reads one statement at a time, a single statement that the parser cannot parse never removes the rest of the file.
   A rejected statement still counts in every token-layer Metric (source lines, Erosion, Cognitive complexity, and Duplication), receives no Flagged line or Hazard line rules, and is listed under `file_diagnostics` with `path`, starting `line`, `kind` (`rejected-statement`), and `message`.
@@ -62,11 +69,12 @@ Map repository-relative folders or file globs to a **Dialect** under `dialects.s
 | `mysql` | MySQL and MariaDB |
 | `sqlite` | SQLite |
 | `duckdb` | DuckDB |
+| `mssql` | Microsoft SQL Server (T-SQL) |
 
 Files matching no `dialects.sql` entry stay generic SQL.
-ClickHouse, SQL Server, Oracle, BigQuery, and Snowflake stay generic SQL.
+ClickHouse, Oracle, BigQuery, and Snowflake stay generic SQL.
 An unknown Dialect name, or one file matched by two entries with different Dialects, stops the run with exit code `2` and names the configuration key or conflicting patterns.
-When `codeint init` detects `.sql` files, it adds a commented `dialects.sql` hint to the starter `codeint.jsonc`.
+When `codeint init` finds `.sql` files, it adds a commented `dialects.sql` hint listing all five SQL Dialects.
 
 In a monorepo that mixes databases, assign each folder its own Dialect:
 
@@ -77,6 +85,10 @@ In a monorepo that mixes databases, assign each folder its own Dialect:
       {
         "dialect": "postgresql",
         "include": ["services/billing/migrations", "services/billing/queries"],
+      },
+      {
+        "dialect": "mssql",
+        "include": ["services/ledger/sql"],
       },
       {
         "dialect": "duckdb",
@@ -90,7 +102,8 @@ In a monorepo that mixes databases, assign each folder its own Dialect:
 ### Routines and CLI commands
 
 - **Stored routines**: a stored function, procedure, or trigger counts as one function including its whole body.
-  Inside a routine, each `IF`, `ELSIF` or `ELSEIF`, loop (`WHILE`, `FOR`, `REPEAT`, `LOOP`), and error handler (`EXCEPTION`, `HANDLER`) adds `1` decision point and deepens Cognitive complexity block nesting.
+  Inside a routine, each `IF`, `ELSIF` or `ELSEIF`, loop (`WHILE`, `FOR`, `REPEAT`, `LOOP`), and error handler adds `1`.
+  Those handlers (`EXCEPTION`, `HANDLER`, `CATCH`) and control blocks also deepen Cognitive complexity block nesting.
 - **PostgreSQL**: dollar-quoted bodies (`$$ ... $$` or `$tag$ ... $tag$`) on SQL and PL/pgSQL routines and `DO` blocks are tokenized again as SQL for complexity and Duplication.
   `psql` backslash commands (lines starting with `\`, outside `COPY ... FROM STDIN;` payloads) count as source lines and are not parsed as statements.
 - **MySQL and MariaDB**: `DELIMITER` directives change the active statement delimiter until the next `DELIMITER` directive so routines with inner semicolons stay one function.
@@ -98,6 +111,14 @@ In a monorepo that mixes databases, assign each folder its own Dialect:
 - **SQLite**: `CREATE TRIGGER ... BEGIN ... END;` stays one function spanning its full body.
 - **DuckDB**: `CREATE MACRO` counts as one function named after the macro.
   DuckDB CLI dot-commands (lines starting with `.` followed by a letter, such as `.mode` or `.read`) count as source lines and are not parsed as statements.
+- **Microsoft SQL Server (`mssql`)**: standalone `GO` and `GO <count>` lines separate batches.
+  Top-level statements split cleanly even without trailing semicolons.
+  `sqlcmd` colon directives (lines starting with `:` plus a letter or `!!`, like `:setvar` or `:!!`) count as source lines.
+  They are not parsed as statements.
+  `CREATE`, `ALTER`, and `CREATE OR ALTER` routines (`PROC`, `PROCEDURE`, `FUNCTION`, `TRIGGER`) each count as one function.
+  Top-level `IF`, `WHILE`, `BEGIN ... END`, and `BEGIN TRY ... BEGIN CATCH` blocks also count as one function.
+  Inside routines and blocks, `IF`, `ELSE IF`, `WHILE`, and `CATCH` add `1` decision point and deepen nesting.
+  `ELSE` blocks deepen nesting without adding a decision point.
 
 ## SQL Schema
 
@@ -108,6 +129,12 @@ codeint builds an in-memory schema automatically from the repository's own SQL f
 - **Ordering**: files are applied in repository-relative path order, and statements in file order, so sequential migrations produce the final table, column, primary key, and index definitions.
 - **Scopes**: codeint builds one schema per Workspace package and Dialect, plus one root schema per Dialect for `.sql` files outside every Workspace package.
   Generic SQL is its own Dialect scope.
+- **Identifier and schema normalization**: quoted PostgreSQL identifiers preserve exact case.
+  Unquoted PostgreSQL identifiers fold to ASCII lowercase.
+  All identifiers (including `[...]` brackets) in `mysql`, `sqlite`, `duckdb`, `mssql`, and generic SQL also fold to ASCII lowercase.
+  Under `mssql`, `dbo` is the default schema so `[dbo].[Orders]`, `dbo.Orders`, and `Orders` resolve to one table.
+  Non-`dbo` schemas stay separate.
+  Unqualified lookups prefer `dbo` before falling back to a unique non-`dbo` match.
 
 Every `codeint check` report lists each scope's table count under `scope_summaries` (or under `## Scope summaries` in Markdown).
 A scope showing `tables=0` tells you that no `CREATE TABLE` definitions were found in that package and Dialect.

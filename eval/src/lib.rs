@@ -31,5 +31,5 @@ pub use stats::Distribution;
 pub use summary::{
     CaseSnapshot, CaseStudyResult, EvaluationSummary, LanguageSummary, MachineProfile,
     MetricCalibration, MetricReading, OracleReport, OracleStatus, PanelMetric, PanelSummary,
-    PerformanceSummary, RepositoryResult,
+    PerformanceSummary, RepositoryResult, StatementParseSummary,
 };

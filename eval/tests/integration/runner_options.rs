@@ -240,3 +240,89 @@ fn cognitive_complexity_is_collected_into_panel_distributions_and_markdown_table
         "{markdown}"
     );
 }
+
+#[test]
+fn dialect_entry_configures_check_and_reports_sql_statement_parse_coverage() {
+    let work = TempDir::new().expect("work");
+    let scratch = TempDir::new().expect("scratch");
+    let tsql = concat!(
+        ":setvar db AppDb\n",
+        "DROP TABLE IF EXISTS [dbo].[Orders]\n",
+        "GO\n",
+        "CREATE TABLE [dbo].[Orders] ([Id] INT PRIMARY KEY)\n",
+        "SELECT [Id] FROM [dbo].[Orders] WHERE [Id] = 1\n",
+        "GO\n",
+        "THIS IS INVALID TSQL\n",
+    );
+    let (folder, commit) = init_repo(work.path(), "mssql_repo", "db/init.sql", tsql);
+    let fake_codeint = work.path().join("fake-codeint-mssql.sh");
+    let report_json = r#"{"source_sets":{"production":{"source_lines":3000,"erosion":{"ratio":0.1,"metric_version":2},"cognitive_complexity":{"ratio":0.05,"metric_version":2},"verbosity":{"ratio":0.0,"metric_version":4,"findings":[]},"duplication":{"ratio":0.0,"metric_version":3},"orphan_files":{"findings":[]}}}}"#;
+    std::fs::write(
+        &fake_codeint,
+        format!(
+            "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then printf 'codeint 0.0.0\\n'; exit 0; fi\ngrep -q '\"dialect\":\"mssql\"' codeint.json || exit 2\nprintf '%s' '{report_json}'\n"
+        ),
+    )
+    .expect("write fake codeint");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut permissions = std::fs::metadata(&fake_codeint)
+            .expect("meta")
+            .permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&fake_codeint, permissions).expect("chmod");
+    }
+    let manifest_path = work.path().join("mssql-manifest.json");
+    let manifest_json = codeint_eval::Corpus {
+        measured_on: "2026-12-09".to_owned(),
+        repositories: vec![codeint_eval::CorpusEntry {
+            name: "local/tsql".to_owned(),
+            language: "sql".to_owned(),
+            bucket: codeint_eval::SizeBucket::Small,
+            url: format!("file://{}", folder.display()),
+            commit,
+            panel: None,
+            dialect: Some("mssql".to_owned()),
+        }],
+        case_studies: Vec::new(),
+    };
+    std::fs::write(
+        &manifest_path,
+        serde_json::to_string(&manifest_json).expect("serialize corpus"),
+    )
+    .expect("write manifest");
+    let output_dir = work.path().join("out");
+    let run = run_eval(
+        &manifest_path,
+        &fake_codeint,
+        &output_dir,
+        scratch.path(),
+        &[],
+    );
+    assert!(run.status.success(), "{run:?}");
+    let summary_text =
+        std::fs::read_to_string(output_dir.join("evaluation-summary.json")).expect("read summary");
+    let summary: codeint_eval::EvaluationSummary =
+        serde_json::from_str(&summary_text).expect("deserialize summary");
+    let repo = &summary.repositories[0];
+    assert_eq!(repo.dialect.as_deref(), Some("mssql"));
+    let parse = repo.statement_parse.expect("statement_parse summary");
+    assert_eq!(
+        (
+            parse.total_files,
+            parse.measured_files,
+            parse.unparsable_files,
+            parse.total_statements,
+            parse.parsed_statements,
+            parse.rejected_statements,
+        ),
+        (1, 1, 0, 4, 3, 1)
+    );
+    let markdown = std::fs::read_to_string(output_dir.join("evaluation.md")).expect("markdown");
+    assert!(
+        markdown.contains("## Statement parse coverage")
+            && markdown.contains("| local/tsql | mssql | 1 | 0 | 4 | 3 | 1 | 75.00% (3/4) |"),
+        "{markdown}"
+    );
+}

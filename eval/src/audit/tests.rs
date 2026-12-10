@@ -58,6 +58,7 @@ fn full_report(prefix: &str, count: usize) -> (serde_json::Value, Vec<LoweredFil
                 source_set: SourceSet::Production,
                 functions: Vec::new(),
                 imports: BTreeSet::new(),
+                rejected_statements: 0,
             },
         })
         .collect();

@@ -17,7 +17,11 @@ use sqlparser::ast::{
 };
 use sqlparser::tokenizer::TokenWithSpan;
 
-use crate::ast_loc::{function_arg_expr, push_expr_children_rev};
+use crate::ast_loc::{
+    MssqlCompoundPart, collect_merge_action_exprs, collect_mssql_compound_parts, function_arg_expr,
+    mssql_alter_view_query, mssql_tvf_arg_exprs, push_expr_children_rev,
+};
+use crate::mssql_target::{resolve_mssql_dml_target_in_from, resolve_mssql_update_target_in_from};
 use crate::{ParsedSqlStatement, SqlDialect};
 
 pub const SQL_HAZARD_RULES: &[&str] = &[
@@ -65,7 +69,7 @@ pub(crate) fn collect_statement_hazards(
             tokens: &stmt.tokens,
             stmt_start_line: stmt.start_line,
             stmt_end_line: stmt.end_line,
-            _dialect: dialect,
+            dialect,
             hits: &mut hits,
         };
         let mut walker = StatementWalker::new(&mut ctx);
@@ -88,7 +92,7 @@ struct HazardCtx<'a> {
     tokens: &'a [TokenWithSpan],
     stmt_start_line: u32,
     stmt_end_line: u32,
-    _dialect: SqlDialect,
+    dialect: SqlDialect,
     hits: &'a mut BTreeSet<(u32, &'static str)>,
 }
 
@@ -153,12 +157,7 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
 
     fn visit_ddl_statement(&mut self, stmt: &Statement) {
         match stmt {
-            Statement::CreateView(view) => {
-                let prev = self.in_create_view;
-                self.in_create_view = true;
-                self.visit_query(&view.query);
-                self.in_create_view = prev;
-            }
+            Statement::CreateView(view) => self.visit_view_query(&view.query),
             Statement::CreateTable(table) => {
                 if let Some(q) = table.query.as_deref() {
                     self.visit_query(q);
@@ -173,7 +172,36 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
                 MacroDefinition::Expr(e) => self.visit_expr(e),
                 MacroDefinition::Table(q) => self.visit_query(q),
             },
+            _ if self.ctx.dialect == SqlDialect::Mssql => self.visit_mssql_ddl(stmt),
             _ => {}
+        }
+    }
+
+    fn visit_mssql_ddl(&mut self, stmt: &Statement) {
+        if let Some(query) = mssql_alter_view_query(stmt) {
+            self.visit_view_query(query);
+        } else {
+            self.visit_mssql_compound(stmt);
+        }
+    }
+
+    fn visit_view_query(&mut self, query: &Query) {
+        let prev = self.in_create_view;
+        self.in_create_view = true;
+        self.visit_query(query);
+        self.in_create_view = prev;
+    }
+
+    fn visit_mssql_compound(&mut self, stmt: &Statement) {
+        for part in collect_mssql_compound_parts(stmt) {
+            let mut child = StatementWalker::new(self.ctx);
+            match part {
+                MssqlCompoundPart::Condition(expr) => child.visit_expr(expr),
+                MssqlCompoundPart::Statement(inner) => child.visit_statement(inner),
+                MssqlCompoundPart::ReturnSelect(select) => child.visit_select(select),
+                MssqlCompoundPart::ReturnQuery(query) => child.visit_query(query),
+            }
+            child.finish();
         }
     }
 
@@ -200,16 +228,26 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
     }
 
     fn visit_update(&mut self, update: &Update) {
+        let dialect = self.ctx.dialect;
         let mut scope = BTreeSet::new();
-        self.visit_table_with_joins(&update.table);
-        subqueries::collect_twj_bindings(&update.table, &mut scope);
-        if let Some(from_kind) = &update.from {
-            let from_tables = match from_kind {
-                UpdateTableFromKind::BeforeSet(t) | UpdateTableFromKind::AfterSet(t) => t,
-            };
+        let from_tables = update.from.as_ref().map(|from_kind| match from_kind {
+            UpdateTableFromKind::BeforeSet(t) | UpdateTableFromKind::AfterSet(t) => t.as_slice(),
+        });
+        let skip_target_read = dialect == SqlDialect::Mssql
+            && from_tables.is_some_and(|from| {
+                resolve_mssql_update_target_in_from(&update.table, from, &|name| {
+                    expr_util::is_cte_in_scope(name, &self.cte_scopes)
+                })
+                .is_bound()
+            });
+        if !skip_target_read {
+            self.visit_table_with_joins(&update.table);
+            subqueries::collect_twj_bindings(&update.table, dialect, &self.cte_scopes, &mut scope);
+        }
+        if let Some(from_tables) = from_tables {
             for twj in from_tables {
                 self.visit_table_with_joins(twj);
-                subqueries::collect_twj_bindings(twj, &mut scope);
+                subqueries::collect_twj_bindings(twj, dialect, &self.cte_scopes, &mut scope);
             }
         }
         self.outer_scopes.push(scope);
@@ -224,18 +262,22 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
     }
 
     fn visit_delete(&mut self, delete: &Delete) {
+        let dialect = self.ctx.dialect;
         let mut scope = BTreeSet::new();
         let from_tables = match &delete.from {
             FromTable::WithFromKeyword(t) | FromTable::WithoutKeyword(t) => t,
         };
+        if dialect == SqlDialect::Mssql {
+            self.visit_mssql_delete_targets(&delete.tables, from_tables, &mut scope);
+        }
         for twj in from_tables {
             self.visit_table_with_joins(twj);
-            subqueries::collect_twj_bindings(twj, &mut scope);
+            subqueries::collect_twj_bindings(twj, dialect, &self.cte_scopes, &mut scope);
         }
         if let Some(using) = &delete.using {
             for twj in using {
                 self.visit_table_with_joins(twj);
-                subqueries::collect_twj_bindings(twj, &mut scope);
+                subqueries::collect_twj_bindings(twj, dialect, &self.cte_scopes, &mut scope);
             }
         }
         self.outer_scopes.push(scope);
@@ -246,13 +288,75 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
         self.outer_scopes.pop();
     }
 
+    fn visit_mssql_delete_targets(
+        &mut self,
+        targets: &[sqlparser::ast::ObjectName],
+        from_tables: &[TableWithJoins],
+        scope: &mut BTreeSet<String>,
+    ) {
+        for target in targets {
+            let in_from = resolve_mssql_dml_target_in_from(target, from_tables, &|name| {
+                expr_util::is_cte_in_scope(name, &self.cte_scopes)
+            });
+            if !in_from.is_bound() {
+                joins::record_table_name_read(
+                    target,
+                    SqlDialect::Mssql,
+                    &self.cte_scopes,
+                    &mut self.table_reads,
+                );
+                subqueries::collect_table_name_bindings(
+                    target,
+                    SqlDialect::Mssql,
+                    &self.cte_scopes,
+                    scope,
+                );
+            }
+        }
+    }
+
     fn visit_merge(&mut self, merge: &Merge) {
+        if self.ctx.dialect == SqlDialect::Mssql {
+            self.visit_mssql_merge(merge);
+            return;
+        }
         self.visit_filter(&merge.on, false);
         for clause in &merge.clauses {
             if let Some(pred) = &clause.predicate {
                 self.visit_filter(pred, false);
             }
         }
+    }
+
+    fn visit_mssql_merge(&mut self, merge: &Merge) {
+        let empty = BTreeSet::new();
+        self.visit_mssql_factor_with_scope(&merge.table, &empty, false);
+        self.visit_mssql_factor_with_scope(&merge.source, &empty, false);
+
+        let mut scope = BTreeSet::new();
+        subqueries::collect_factor_bindings(
+            &merge.table,
+            SqlDialect::Mssql,
+            &self.cte_scopes,
+            &mut scope,
+        );
+        subqueries::collect_factor_bindings(
+            &merge.source,
+            SqlDialect::Mssql,
+            &self.cte_scopes,
+            &mut scope,
+        );
+        self.outer_scopes.push(scope);
+        self.visit_filter(&merge.on, false);
+        for clause in &merge.clauses {
+            if let Some(pred) = &clause.predicate {
+                self.visit_filter(pred, false);
+            }
+            for expr in collect_merge_action_exprs(&clause.action) {
+                self.visit_expr(expr);
+            }
+        }
+        self.outer_scopes.pop();
     }
 
     fn visit_query(&mut self, query: &Query) {
@@ -288,10 +392,11 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
         let Some(with) = &query.with else {
             return false;
         };
+        let dialect = self.ctx.dialect;
         let mut scope = BTreeSet::new();
         if with.recursive {
             for cte in &with.cte_tables {
-                scope.insert(expr_util::normalize_ident(&cte.alias.name));
+                scope.insert(expr_util::normalize_ident(&cte.alias.name, dialect));
             }
         }
         self.cte_scopes.push(scope);
@@ -302,15 +407,25 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
         self.has_row_limit = false;
         self.allow_where_true = false;
         for cte in &with.cte_tables {
-            self.visit_query(&cte.query);
-            if let Some(top) = self.cte_scopes.last_mut() {
-                top.insert(expr_util::normalize_ident(&cte.alias.name));
+            let name = expr_util::normalize_ident(&cte.alias.name, dialect);
+            if dialect == SqlDialect::Mssql {
+                self.insert_current_cte(name);
+                self.visit_query(&cte.query);
+            } else {
+                self.visit_query(&cte.query);
+                self.insert_current_cte(name);
             }
         }
         self.in_exists_direct = prev_exists;
         self.has_row_limit = prev_limit;
         self.allow_where_true = prev_allow;
         true
+    }
+
+    fn insert_current_cte(&mut self, name: String) {
+        if let Some(top) = self.cte_scopes.last_mut() {
+            top.insert(name);
+        }
     }
 
     fn visit_set_expr(&mut self, set_expr: &SetExpr) {
@@ -384,7 +499,8 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
             self.visit_twj_with_lateral_scope(twj, &mut from_scope);
         }
 
-        let local_bindings = subqueries::collect_select_bindings(select);
+        let local_bindings =
+            subqueries::collect_select_bindings(select, self.ctx.dialect, &self.cte_scopes);
         self.outer_scopes.push(local_bindings);
         self.visit_select_clauses(select, allow_where_true);
         self.outer_scopes.pop();
@@ -396,11 +512,27 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
         twj: &TableWithJoins,
         sibling_scope: &mut BTreeSet<String>,
     ) {
+        if self.ctx.dialect == SqlDialect::Mssql {
+            let empty = BTreeSet::new();
+            self.visit_mssql_twj_with_lateral_scope(twj, &empty, sibling_scope, false);
+            return;
+        }
+        let dialect = self.ctx.dialect;
         self.visit_table_factor_with_siblings(&twj.relation, sibling_scope);
-        subqueries::collect_factor_bindings(&twj.relation, sibling_scope);
+        subqueries::collect_factor_bindings(
+            &twj.relation,
+            dialect,
+            &self.cte_scopes,
+            sibling_scope,
+        );
         for join in &twj.joins {
             self.visit_table_factor_with_siblings(&join.relation, sibling_scope);
-            subqueries::collect_factor_bindings(&join.relation, sibling_scope);
+            subqueries::collect_factor_bindings(
+                &join.relation,
+                dialect,
+                &self.cte_scopes,
+                sibling_scope,
+            );
             self.visit_join_operator(&join.join_operator);
         }
     }
@@ -410,18 +542,17 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
         factor: &TableFactor,
         sibling_scope: &mut BTreeSet<String>,
     ) {
-        joins::record_table_factor_read(factor, &self.cte_scopes, &mut self.table_reads);
+        joins::record_table_factor_read(
+            factor,
+            self.ctx.dialect,
+            &self.cte_scopes,
+            &mut self.table_reads,
+        );
         match factor {
             TableFactor::Derived {
                 lateral, subquery, ..
             } => {
-                if *lateral && !sibling_scope.is_empty() {
-                    self.outer_scopes.push(sibling_scope.clone());
-                    self.visit_subquery(subquery, false, true);
-                    self.outer_scopes.pop();
-                } else {
-                    self.visit_subquery(subquery, false, false);
-                }
+                self.visit_derived_table_factor(subquery, sibling_scope, *lateral);
             }
             TableFactor::NestedJoin {
                 table_with_joins, ..
@@ -429,6 +560,148 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
                 self.visit_twj_with_lateral_scope(table_with_joins, sibling_scope);
             }
             _ => {}
+        }
+    }
+
+    fn visit_mssql_twj_with_lateral_scope(
+        &mut self,
+        twj: &TableWithJoins,
+        inherited_apply: &BTreeSet<String>,
+        sibling_scope: &mut BTreeSet<String>,
+        in_apply: bool,
+    ) {
+        self.visit_mssql_factor_with_scope(&twj.relation, inherited_apply, in_apply);
+        subqueries::collect_factor_bindings(
+            &twj.relation,
+            SqlDialect::Mssql,
+            &self.cte_scopes,
+            sibling_scope,
+        );
+        for join in &twj.joins {
+            let is_apply = matches!(
+                join.join_operator,
+                JoinOperator::CrossApply | JoinOperator::OuterApply
+            );
+            if is_apply {
+                let mut combined = inherited_apply.clone();
+                combined.extend(sibling_scope.iter().cloned());
+                self.visit_mssql_factor_with_scope(&join.relation, &combined, true);
+            } else {
+                self.visit_mssql_factor_with_scope(&join.relation, inherited_apply, in_apply);
+            }
+            subqueries::collect_factor_bindings(
+                &join.relation,
+                SqlDialect::Mssql,
+                &self.cte_scopes,
+                sibling_scope,
+            );
+            self.visit_join_operator(&join.join_operator);
+        }
+    }
+
+    fn visit_mssql_factor_with_scope(
+        &mut self,
+        factor: &TableFactor,
+        apply_scope: &BTreeSet<String>,
+        force_lateral: bool,
+    ) {
+        joins::record_table_factor_read(
+            factor,
+            SqlDialect::Mssql,
+            &self.cte_scopes,
+            &mut self.table_reads,
+        );
+        match factor {
+            TableFactor::Derived {
+                lateral, subquery, ..
+            } => {
+                self.visit_derived_table_factor(subquery, apply_scope, *lateral || force_lateral);
+            }
+            TableFactor::NestedJoin {
+                table_with_joins, ..
+            } => {
+                let empty = BTreeSet::new();
+                let nested_inherited = if force_lateral { apply_scope } else { &empty };
+                let mut nested_siblings = BTreeSet::new();
+                self.visit_mssql_twj_with_lateral_scope(
+                    table_with_joins,
+                    nested_inherited,
+                    &mut nested_siblings,
+                    force_lateral,
+                );
+            }
+            _ => self.visit_mssql_table_factor(factor, apply_scope, force_lateral),
+        }
+    }
+
+    fn visit_mssql_table_factor(
+        &mut self,
+        factor: &TableFactor,
+        sibling_scope: &BTreeSet<String>,
+        force_lateral: bool,
+    ) {
+        match factor {
+            TableFactor::Pivot { table, .. } | TableFactor::Unpivot { table, .. } => {
+                self.visit_pivot_table_factor(table, sibling_scope, force_lateral);
+            }
+            TableFactor::OpenJsonTable { json_expr, .. } => {
+                self.visit_lateral_expr(json_expr, sibling_scope, force_lateral);
+            }
+            TableFactor::Table {
+                args: Some(table_args),
+                ..
+            } => {
+                for expr in mssql_tvf_arg_exprs(table_args) {
+                    self.visit_lateral_expr(expr, sibling_scope, force_lateral);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn visit_derived_table_factor(
+        &mut self,
+        subquery: &Query,
+        sibling_scope: &BTreeSet<String>,
+        is_lateral: bool,
+    ) {
+        if is_lateral && !sibling_scope.is_empty() {
+            self.outer_scopes.push(sibling_scope.clone());
+            self.visit_subquery(subquery, false, true);
+            self.outer_scopes.pop();
+        } else if is_lateral && self.ctx.dialect == SqlDialect::Mssql {
+            self.visit_subquery(subquery, false, true);
+        } else {
+            self.visit_subquery(subquery, false, false);
+        }
+    }
+
+    fn visit_pivot_table_factor(
+        &mut self,
+        table: &TableFactor,
+        sibling_scope: &BTreeSet<String>,
+        force_lateral: bool,
+    ) {
+        let inner_scope = if force_lateral {
+            sibling_scope.clone()
+        } else {
+            BTreeSet::new()
+        };
+        self.visit_mssql_factor_with_scope(table, &inner_scope, force_lateral);
+    }
+
+    fn visit_lateral_expr(
+        &mut self,
+        expr: &Expr,
+        sibling_scope: &BTreeSet<String>,
+        force_lateral: bool,
+    ) {
+        if force_lateral && !sibling_scope.is_empty() {
+            self.outer_scopes.push(sibling_scope.clone());
+            self.visit_expr(expr);
+            self.outer_scopes.pop();
+        } else {
+            self.visit_expr(expr);
         }
     }
 
@@ -488,7 +761,12 @@ impl<'a, 'b> StatementWalker<'a, 'b> {
 
     fn visit_subquery(&mut self, subquery: &Query, is_exists: bool, check_correlation: bool) {
         if check_correlation {
-            subqueries::check_correlated_subquery(self.ctx, subquery, &self.outer_scopes);
+            subqueries::check_correlated_subquery(
+                self.ctx,
+                subquery,
+                &self.outer_scopes,
+                &mut self.cte_scopes,
+            );
         }
         self.subquery_depth += 1;
         if self.subquery_depth >= 3 {

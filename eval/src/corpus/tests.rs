@@ -33,6 +33,7 @@ fn entry(language: &str, commit: &str) -> CorpusEntry {
         url: "https://github.com/owner/name".to_owned(),
         commit: commit.to_owned(),
         panel: None,
+        dialect: None,
     }
 }
 
@@ -122,4 +123,25 @@ fn entries_and_case_studies_reject_option_like_urls() {
         change: "change".to_owned(),
     };
     assert!(validate_case_study(&study).is_err());
+}
+
+#[test]
+fn entries_validate_optional_dialects_against_the_language_plugin() {
+    let mut valid = entry("sql", SHA);
+    valid.dialect = Some("mssql".to_owned());
+    assert_eq!(validate_entry(&valid), Ok(()));
+
+    let mut unknown = entry("sql", SHA);
+    unknown.dialect = Some("oracle".to_owned());
+    assert!(
+        validate_entry(&unknown).is_err_and(|message| message.contains("oracle")),
+        "unknown sql dialect must be rejected"
+    );
+
+    let mut unsupported = entry("python", SHA);
+    unsupported.dialect = Some("py3".to_owned());
+    assert!(
+        validate_entry(&unsupported).is_err_and(|message| message.contains("python")),
+        "dialect on a dialect-less language must be rejected"
+    );
 }

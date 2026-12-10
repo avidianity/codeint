@@ -73,11 +73,16 @@ fn the_starter_configuration_mentions_optional_dialects_only_when_detected_langu
             "mysql".to_owned(),
             "sqlite".to_owned(),
             "duckdb".to_owned(),
+            "mssql".to_owned(),
         ],
     }];
 
     let text = starter_configuration_text(&detected);
     assert!(text.contains("dialects.sql"), "{text}");
+    assert!(
+        text.contains("dialects.sql (postgresql, mysql, sqlite, duckdb, mssql)"),
+        "{text}"
+    );
     assert!(text.contains("// \"dialects\": { \"sql\": [] }"), "{text}");
     let starter: Value = parse_jsonc(&text).expect("the starter configuration is valid JSONC");
     shape::check_shape(&starter, &schema).expect("the starter configuration fits the schema");

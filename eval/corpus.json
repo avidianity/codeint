@@ -221,6 +221,7 @@
     {
       "name": "olahallengren/sql-server-maintenance-solution",
       "language": "sql",
+      "dialect": "mssql",
       "bucket": "small",
       "url": "https://github.com/olahallengren/sql-server-maintenance-solution",
       "commit": "41617578643e722b790ea4d57ef80f8de38ae747"
@@ -242,6 +243,7 @@
     {
       "name": "BrentOzarULTD/SQL-Server-First-Responder-Kit",
       "language": "sql",
+      "dialect": "mssql",
       "bucket": "large",
       "url": "https://github.com/BrentOzarULTD/SQL-Server-First-Responder-Kit",
       "commit": "5d3a6811a44e4aef1115aee75254e930e2e60938"

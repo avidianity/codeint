@@ -86,3 +86,25 @@ fn record_audit_population_isolates_findings_to_the_target_language_section() {
         vec!["owner/polyglot schema/unused.sql unreferenced".to_owned()]
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn temporary_dialect_config_rejects_dangling_symlink_without_writing_outside_checkout() {
+    let checkout = tempfile::tempdir().expect("checkout tempdir");
+    let outside = tempfile::tempdir().expect("outside tempdir");
+    let victim = outside.path().join("victim.json");
+    let link = checkout.path().join("codeint.json");
+    std::os::unix::fs::symlink(&victim, &link).expect("create dangling symlink");
+
+    let err = TemporaryDialectConfig::write(checkout.path(), "sql", "mssql")
+        .err()
+        .expect("dangling symlink must fail");
+    assert!(
+        err.to_string().contains("codeint.json"),
+        "unexpected error: {err}"
+    );
+    assert!(
+        !victim.exists(),
+        "must never create symlink target outside checkout"
+    );
+}

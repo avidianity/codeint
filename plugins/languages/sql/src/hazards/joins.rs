@@ -1,25 +1,34 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sqlparser::ast::{
-    BinaryOperator, Distinct, Expr, Join, JoinConstraint, JoinOperator, Select, TableFactor,
-    TableWithJoins,
+    BinaryOperator, Distinct, Expr, FunctionArguments, Ident, Join, JoinConstraint, JoinOperator,
+    ObjectName, Select, TableFactor, TableWithJoins,
 };
 use sqlparser::keywords::Keyword;
 
+use crate::SqlDialect;
 use crate::ast_loc::{
-    object_name_start_loc, push_expr_children_rev, table_factor_start_loc,
-    table_with_joins_start_loc,
+    is_mssql_datepart_function, is_mssql_non_column_ident, is_mssql_tvf_args,
+    is_mssql_variable_compound, object_name_start_loc, push_expr_children_rev,
+    table_factor_start_loc_for_dialect, table_with_joins_start_loc_for_dialect,
 };
 
 use super::HazardCtx;
-use super::expr_util::{join_constraint, normalize_ident, object_name_key, peel_nested};
+use super::expr_util::{
+    canonicalize_mssql_table_parts, function_arg_expr, is_cte_in_scope, join_constraint,
+    last_ident_lower, normalize_ident, object_name_key, peel_nested,
+    push_mssql_datepart_children_rev,
+};
 use super::locate::{
     first_keyword_line, keyword_line_at_or_after, keyword_line_before, keyword_pair_line_before,
     select_line, select_start_loc,
 };
 
 pub(super) fn check_tables_without_join_condition(ctx: &mut HazardCtx<'_>, select: &Select) {
-    let where_links = select.selection.as_ref().is_some_and(expr_links_tables);
+    let where_links = select
+        .selection
+        .as_ref()
+        .is_some_and(|expr| expr_links_tables(expr, ctx.dialect));
     let non_lateral_from: Vec<&TableWithJoins> = select
         .from
         .iter()
@@ -27,16 +36,23 @@ pub(super) fn check_tables_without_join_condition(ctx: &mut HazardCtx<'_>, selec
         .collect();
 
     if non_lateral_from.len() >= 2 && !where_links {
-        let first_loc = table_with_joins_start_loc(&select.from[0]);
+        let first_loc =
+            table_with_joins_start_loc_for_dialect(&select.from[0], ctx.tokens, ctx.dialect);
         let from_line = keyword_line_before(ctx.tokens, Keyword::FROM, first_loc);
         let line = if from_line > 0 {
             from_line
         } else {
-            let second_line = table_with_joins_start_loc(non_lateral_from[1]).line as u32;
+            let second_line = table_with_joins_start_loc_for_dialect(
+                non_lateral_from[1],
+                ctx.tokens,
+                ctx.dialect,
+            )
+            .line as u32;
             if second_line > 0 {
                 second_line
             } else {
-                table_with_joins_start_loc(non_lateral_from[0]).line as u32
+                table_with_joins_start_loc_for_dialect(non_lateral_from[0], ctx.tokens, ctx.dialect)
+                    .line as u32
             }
         };
         ctx.emit(line, "tables-without-join-condition");
@@ -80,7 +96,7 @@ fn check_single_join_condition(ctx: &mut HazardCtx<'_>, join: &Join, where_links
     if is_lateral_factor(&join.relation) {
         return;
     }
-    let rel_loc = table_factor_start_loc(&join.relation);
+    let rel_loc = table_factor_start_loc_for_dialect(&join.relation, ctx.tokens, ctx.dialect);
     if matches!(join.join_operator, JoinOperator::CrossJoin(_)) {
         let cross = keyword_pair_line_before(ctx.tokens, Keyword::CROSS, Keyword::JOIN, rel_loc);
         let line = if cross > 0 {
@@ -112,7 +128,7 @@ fn join_has_no_constraint(op: &JoinOperator) -> bool {
         && matches!(join_constraint(op), Some(JoinConstraint::None))
 }
 
-fn expr_links_tables(root: &Expr) -> bool {
+fn expr_links_tables(root: &Expr, dialect: SqlDialect) -> bool {
     let mut stack = vec![root];
     while let Some(expr) = stack.pop() {
         match peel_nested(expr) {
@@ -136,12 +152,12 @@ fn expr_links_tables(root: &Expr) -> bool {
                     | BinaryOperator::Spaceship,
                 right,
             } => {
-                if sides_link_tables(left, right) {
+                if sides_link_tables(left, right, dialect) {
                     return true;
                 }
             }
             Expr::IsDistinctFrom(left, right) | Expr::IsNotDistinctFrom(left, right) => {
-                if sides_link_tables(left, right) {
+                if sides_link_tables(left, right, dialect) {
                     return true;
                 }
             }
@@ -152,32 +168,103 @@ fn expr_links_tables(root: &Expr) -> bool {
     false
 }
 
-fn sides_link_tables(left: &Expr, right: &Expr) -> bool {
+fn sides_link_tables(left: &Expr, right: &Expr, dialect: SqlDialect) -> bool {
+    if dialect == SqlDialect::Mssql && mssql_datediff_side_links_tables(left, right) {
+        return true;
+    }
+    columns_link_tables(left, right, dialect)
+}
+
+fn columns_link_tables(left: &Expr, right: &Expr, dialect: SqlDialect) -> bool {
     let mut left_quals = BTreeSet::new();
     let mut right_quals = BTreeSet::new();
-    let left_has_col = collect_column_qualifiers(left, &mut left_quals);
-    let right_has_col = collect_column_qualifiers(right, &mut right_quals);
+    let left_has_col = collect_column_qualifiers(left, dialect, &mut left_quals);
+    let right_has_col = collect_column_qualifiers(right, dialect, &mut right_quals);
     if !left_has_col || !right_has_col {
         return false;
     }
-    if left_quals.len() == 1 && left_quals == right_quals {
-        return false;
-    }
-    true
+    !(left_quals.len() == 1 && left_quals == right_quals)
 }
 
-fn collect_column_qualifiers(root: &Expr, quals: &mut BTreeSet<String>) -> bool {
-    let mut found = false;
+fn mssql_datediff_side_links_tables(left: &Expr, right: &Expr) -> bool {
+    mssql_datediff_links_tables(left) || mssql_datediff_links_tables(right)
+}
+
+fn mssql_datediff_links_tables(root: &Expr) -> bool {
     let mut stack = vec![root];
     while let Some(expr) = stack.pop() {
         let unwrapped = peel_nested(expr);
         match unwrapped {
-            Expr::Identifier(_) => found = true,
-            Expr::CompoundIdentifier(idents) if idents.len() >= 2 => {
-                quals.insert(normalize_ident(&idents[0]));
-                found = true;
+            Expr::Subquery(_) | Expr::Exists { .. } => {}
+            other => {
+                if let Some((start, end)) = mssql_datediff_date_args(other)
+                    && columns_link_tables(start, end, SqlDialect::Mssql)
+                {
+                    return true;
+                }
+                push_expr_children_rev(other, &mut stack);
+            }
+        }
+    }
+    false
+}
+
+fn mssql_datediff_date_args(expr: &Expr) -> Option<(&Expr, &Expr)> {
+    let Expr::Function(func) = expr else {
+        return None;
+    };
+    if !matches!(
+        last_ident_lower(&func.name).as_deref(),
+        Some("datediff" | "datediff_big")
+    ) {
+        return None;
+    }
+    let FunctionArguments::List(list) = &func.args else {
+        return None;
+    };
+    let [_, start, end] = list.args.as_slice() else {
+        return None;
+    };
+    Some((function_arg_expr(start)?, function_arg_expr(end)?))
+}
+
+fn qualifier_key(idents: &[Ident], dialect: SqlDialect) -> Vec<String> {
+    if dialect != SqlDialect::Mssql {
+        return vec![normalize_ident(&idents[0], dialect)];
+    }
+    let parts = idents[..idents.len() - 1]
+        .iter()
+        .map(|ident| normalize_ident(ident, dialect))
+        .collect();
+    canonicalize_mssql_table_parts(parts)
+}
+
+fn is_column_compound_ident(idents: &[Ident], dialect: SqlDialect) -> bool {
+    idents.len() >= 2 && !is_mssql_variable_compound(idents, dialect)
+}
+
+fn collect_column_qualifiers(
+    root: &Expr,
+    dialect: SqlDialect,
+    quals: &mut BTreeSet<Vec<String>>,
+) -> bool {
+    let mut found = false;
+    let mut stack = vec![root];
+    while let Some(expr) = stack.pop() {
+        match peel_nested(expr) {
+            Expr::Identifier(ident) => {
+                found |= !is_mssql_non_column_ident(ident, dialect);
+            }
+            Expr::CompoundIdentifier(idents) => {
+                if is_column_compound_ident(idents, dialect) {
+                    quals.insert(qualifier_key(idents, dialect));
+                    found = true;
+                }
             }
             Expr::Subquery(_) | Expr::Exists { .. } => {}
+            Expr::Function(func) if is_mssql_datepart_function(func, dialect) => {
+                push_mssql_datepart_children_rev(func, &mut stack);
+            }
             other => push_expr_children_rev(other, &mut stack),
         }
     }
@@ -225,7 +312,7 @@ pub(super) fn check_join_without_aliases(ctx: &mut HazardCtx<'_>, select: &Selec
     let line = if kw > 0 {
         kw
     } else {
-        table_with_joins_start_loc(&select.from[0]).line as u32
+        table_with_joins_start_loc_for_dialect(&select.from[0], ctx.tokens, ctx.dialect).line as u32
     };
     ctx.emit(line, "join-without-aliases");
 }
@@ -293,27 +380,41 @@ fn count_factor_tables(factor: &TableFactor) -> usize {
 
 pub(super) fn record_table_factor_read(
     factor: &TableFactor,
+    dialect: SqlDialect,
     cte_scopes: &[BTreeSet<String>],
     reads: &mut BTreeMap<Vec<String>, Vec<u32>>,
 ) {
-    let TableFactor::Table {
-        name, args: None, ..
-    } = factor
-    else {
+    let TableFactor::Table { name, args, .. } = factor else {
         return;
     };
-    let Some(key) = object_name_key(name) else {
-        return;
-    };
-    if key.len() == 1 && is_cte_in_scope(&key[0], cte_scopes) {
+    if is_mssql_tvf_args(args.as_ref(), dialect) {
         return;
     }
+    record_table_name_read(name, dialect, cte_scopes, reads);
+}
+
+pub(super) fn record_table_name_read(
+    name: &ObjectName,
+    dialect: SqlDialect,
+    cte_scopes: &[BTreeSet<String>],
+    reads: &mut BTreeMap<Vec<String>, Vec<u32>>,
+) {
+    let Some(raw_key) = object_name_key(name, dialect) else {
+        return;
+    };
+    if raw_key.len() == 1 && is_cte_in_scope(&raw_key[0], cte_scopes) {
+        return;
+    }
+    let key = canonicalize_table_read_key(raw_key, dialect);
     let line = object_name_start_loc(name).line as u32;
     reads.entry(key).or_default().push(line);
 }
 
-fn is_cte_in_scope(name: &str, cte_scopes: &[BTreeSet<String>]) -> bool {
-    cte_scopes.iter().any(|scope| scope.contains(name))
+fn canonicalize_table_read_key(parts: Vec<String>, dialect: SqlDialect) -> Vec<String> {
+    if dialect != SqlDialect::Mssql {
+        return parts;
+    }
+    canonicalize_mssql_table_parts(parts)
 }
 
 pub(super) fn emit_table_read_twice(

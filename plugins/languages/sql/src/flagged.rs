@@ -3,15 +3,19 @@ use std::collections::{BTreeMap, BTreeSet};
 use codeint_model::language::FlaggedLine;
 use codeint_model::scan::{finalize_flagged, flag_range};
 use sqlparser::ast::{
-    BinaryOperator, DuplicateTreatment, Expr, Function, FunctionArguments, GroupByExpr, Ident,
-    InTarget, JoinConstraint, JoinOperator, MacroDefinition, Query, Select, SelectItem, SetExpr,
-    Statement, TableFactor, TableWithJoins, UnaryOperator, Value,
+    BinaryOperator, DuplicateTreatment, Expr, FromTable, Function, FunctionArguments, GroupByExpr,
+    Ident, InTarget, JoinConstraint, JoinOperator, MacroDefinition, Query, Select, SelectItem,
+    SetExpr, Statement, TableFactor, TableWithJoins, UnaryOperator, UpdateTableFromKind, Value,
 };
 use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::{Location, Token, TokenWithSpan};
 
-use crate::ParsedSqlStatement;
-use crate::ast_loc::{expr_start_line, expr_start_loc, peel_nested, push_expr_children_rev};
+use crate::ast_loc::{
+    MssqlCompoundPart, collect_merge_action_exprs, collect_mssql_compound_parts, expr_start_line,
+    expr_start_loc, mssql_alter_view_query, mssql_tvf_arg_exprs, peel_nested,
+    push_expr_children_rev,
+};
+use crate::{ParsedSqlStatement, SqlDialect};
 
 const RULES: &[&str] = &["or-chain-collapses-to-in", "having-without-aggregate"];
 
@@ -96,6 +100,16 @@ const AGGREGATE_FUNCTIONS: &[&str] = &[
     "xmlagg",
 ];
 
+const MSSQL_AGGREGATE_FUNCTIONS: &[&str] = &[
+    "checksum_agg",
+    "count_big",
+    "grouping_id",
+    "stdev",
+    "stdevp",
+    "var",
+    "varp",
+];
+
 pub fn flagged_line_rules() -> impl Iterator<Item = &'static str> {
     RULES.iter().copied()
 }
@@ -103,12 +117,14 @@ pub fn flagged_line_rules() -> impl Iterator<Item = &'static str> {
 pub(crate) fn evaluate(
     parsed: &[ParsedSqlStatement],
     code_lines: &BTreeSet<u32>,
+    dialect: SqlDialect,
 ) -> Vec<FlaggedLine> {
     let mut hits = BTreeSet::new();
     for stmt in parsed {
         let mut checker = StatementChecker {
             tokens: &stmt.tokens,
             stmt_start_line: stmt.start_line,
+            dialect,
             code_lines,
             hits: &mut hits,
         };
@@ -120,6 +136,7 @@ pub(crate) fn evaluate(
 struct StatementChecker<'a> {
     tokens: &'a [TokenWithSpan],
     stmt_start_line: u32,
+    dialect: SqlDialect,
     code_lines: &'a BTreeSet<u32>,
     hits: &'a mut BTreeSet<(u32, &'static str)>,
 }
@@ -148,7 +165,7 @@ impl StatementChecker<'_> {
         match stmt {
             Statement::Insert(insert) => self.visit_opt_query(insert.source.as_deref()),
             Statement::Update(update) => self.visit_update(update),
-            Statement::Delete(delete) => self.visit_opt_expr(delete.selection.as_ref()),
+            Statement::Delete(delete) => self.visit_delete(delete),
             Statement::Merge(merge) => self.visit_merge(merge),
             _ => {}
         }
@@ -160,7 +177,22 @@ impl StatementChecker<'_> {
             Statement::CreateTable(table) => self.visit_opt_query(table.query.as_deref()),
             Statement::CreateIndex(index) => self.visit_opt_expr(index.predicate.as_ref()),
             Statement::CreateMacro { definition, .. } => self.visit_macro_def(definition),
+            Statement::AlterView(_) if self.dialect == SqlDialect::Mssql => {
+                self.visit_opt_query(mssql_alter_view_query(stmt));
+            }
+            _ if self.dialect == SqlDialect::Mssql => self.visit_mssql_compound(stmt),
             _ => {}
+        }
+    }
+
+    fn visit_mssql_compound(&mut self, stmt: &Statement) {
+        for part in collect_mssql_compound_parts(stmt) {
+            match part {
+                MssqlCompoundPart::Condition(expr) => self.visit_expr(expr),
+                MssqlCompoundPart::Statement(inner) => self.visit_statement(inner),
+                MssqlCompoundPart::ReturnSelect(select) => self.visit_select(select),
+                MssqlCompoundPart::ReturnQuery(query) => self.visit_query(query),
+            }
         }
     }
 
@@ -178,16 +210,47 @@ impl StatementChecker<'_> {
 
     fn visit_update(&mut self, update: &sqlparser::ast::Update) {
         self.visit_table_with_joins(&update.table);
+        if self.dialect == SqlDialect::Mssql
+            && let Some(from) = &update.from
+        {
+            let tables = match from {
+                UpdateTableFromKind::BeforeSet(t) | UpdateTableFromKind::AfterSet(t) => t,
+            };
+            for twj in tables {
+                self.visit_table_with_joins(twj);
+            }
+        }
         for assign in &update.assignments {
             self.visit_expr(&assign.value);
         }
         self.visit_opt_expr(update.selection.as_ref());
     }
 
+    fn visit_delete(&mut self, delete: &sqlparser::ast::Delete) {
+        if self.dialect == SqlDialect::Mssql {
+            let from_tables = match &delete.from {
+                FromTable::WithFromKeyword(tables) | FromTable::WithoutKeyword(tables) => tables,
+            };
+            for twj in from_tables {
+                self.visit_table_with_joins(twj);
+            }
+        }
+        self.visit_opt_expr(delete.selection.as_ref());
+    }
+
     fn visit_merge(&mut self, merge: &sqlparser::ast::Merge) {
+        if self.dialect == SqlDialect::Mssql {
+            self.visit_table_factor(&merge.table);
+            self.visit_table_factor(&merge.source);
+        }
         self.visit_expr(&merge.on);
         for clause in &merge.clauses {
             self.visit_opt_expr(clause.predicate.as_ref());
+            if self.dialect == SqlDialect::Mssql {
+                for expr in collect_merge_action_exprs(&clause.action) {
+                    self.visit_expr(expr);
+                }
+            }
         }
     }
 
@@ -216,6 +279,11 @@ impl StatementChecker<'_> {
                 SetExpr::SetOperation { left, right, .. } => {
                     stack.push(right);
                     stack.push(left);
+                }
+                SetExpr::Values(values) if self.dialect == SqlDialect::Mssql => {
+                    for expr in values.rows.iter().flat_map(|row| row.iter()) {
+                        self.visit_expr(expr);
+                    }
                 }
                 SetExpr::Insert(stmt)
                 | SetExpr::Update(stmt)
@@ -271,6 +339,25 @@ impl StatementChecker<'_> {
             TableFactor::NestedJoin {
                 table_with_joins, ..
             } => self.visit_table_with_joins(table_with_joins),
+            _ if self.dialect == SqlDialect::Mssql => self.visit_mssql_table_factor(factor),
+            _ => {}
+        }
+    }
+
+    fn visit_mssql_table_factor(&mut self, factor: &TableFactor) {
+        match factor {
+            TableFactor::Pivot { table, .. } | TableFactor::Unpivot { table, .. } => {
+                self.visit_table_factor(table);
+            }
+            TableFactor::OpenJsonTable { json_expr, .. } => self.visit_expr(json_expr),
+            TableFactor::Table {
+                args: Some(table_args),
+                ..
+            } => {
+                for expr in mssql_tvf_arg_exprs(table_args) {
+                    self.visit_expr(expr);
+                }
+            }
             _ => {}
         }
     }
@@ -309,10 +396,12 @@ impl StatementChecker<'_> {
     }
 
     fn check_having_without_aggregate(&mut self, select: &Select, having: &Expr) {
-        if expr_contains_aggregate(having) || is_implicit_aggregate_group(select) {
+        if expr_contains_aggregate(having, self.dialect)
+            || is_implicit_aggregate_group(select, self.dialect)
+        {
             return;
         }
-        let aggregate_aliases = collect_aggregate_aliases(&select.projection);
+        let aggregate_aliases = collect_aggregate_aliases(&select.projection, self.dialect);
         if expr_references_any_alias(having, &aggregate_aliases) {
             return;
         }
@@ -358,7 +447,7 @@ impl StatementChecker<'_> {
         let mut counts: BTreeMap<Vec<String>, (usize, u32)> = BTreeMap::new();
         let mut deferred = Vec::new();
         for &operand in &operands {
-            if let Some((col_key, line)) = extract_column_eq_literal(operand) {
+            if let Some((col_key, line)) = extract_column_eq_literal(operand, self.dialect) {
                 counts
                     .entry(col_key)
                     .and_modify(|(count, first_line)| {
@@ -389,30 +478,33 @@ pub(crate) fn select_has_group_by(select: &Select) -> bool {
     }
 }
 
-pub(crate) fn projection_contains_aggregate(projection: &[SelectItem]) -> bool {
+pub(crate) fn projection_contains_aggregate(
+    projection: &[SelectItem],
+    dialect: SqlDialect,
+) -> bool {
     projection.iter().any(|item| match item {
         SelectItem::UnnamedExpr(expr)
         | SelectItem::ExprWithAlias { expr, .. }
-        | SelectItem::ExprWithAliases { expr, .. } => expr_contains_aggregate(expr),
+        | SelectItem::ExprWithAliases { expr, .. } => expr_contains_aggregate(expr, dialect),
         SelectItem::Wildcard(_) | SelectItem::QualifiedWildcard(_, _) => false,
     })
 }
 
-fn is_implicit_aggregate_group(select: &Select) -> bool {
-    !select_has_group_by(select) && projection_contains_aggregate(&select.projection)
+fn is_implicit_aggregate_group(select: &Select, dialect: SqlDialect) -> bool {
+    !select_has_group_by(select) && projection_contains_aggregate(&select.projection, dialect)
 }
 
-fn collect_aggregate_aliases(projection: &[SelectItem]) -> BTreeSet<String> {
+fn collect_aggregate_aliases(projection: &[SelectItem], dialect: SqlDialect) -> BTreeSet<String> {
     let mut aliases = BTreeSet::new();
     for item in projection {
         match item {
-            SelectItem::ExprWithAlias { expr, alias } if expr_contains_aggregate(expr) => {
+            SelectItem::ExprWithAlias { expr, alias } if expr_contains_aggregate(expr, dialect) => {
                 aliases.insert(alias.value.to_ascii_lowercase());
             }
             SelectItem::ExprWithAliases {
                 expr,
                 aliases: item_aliases,
-            } if expr_contains_aggregate(expr) => {
+            } if expr_contains_aggregate(expr, dialect) => {
                 for alias in item_aliases {
                     aliases.insert(alias.value.to_ascii_lowercase());
                 }
@@ -458,7 +550,7 @@ fn flatten_or_operands<'a>(root: &'a Expr, out: &mut Vec<&'a Expr>) {
     }
 }
 
-fn extract_column_eq_literal(expr: &Expr) -> Option<(Vec<String>, u32)> {
+fn extract_column_eq_literal(expr: &Expr, dialect: SqlDialect) -> Option<(Vec<String>, u32)> {
     let Expr::BinaryOp {
         left,
         op: BinaryOperator::Eq,
@@ -468,12 +560,12 @@ fn extract_column_eq_literal(expr: &Expr) -> Option<(Vec<String>, u32)> {
         return None;
     };
     let line = expr_start_line(expr);
-    if let Some(col) = extract_column_key(left)
+    if let Some(col) = extract_column_key(left, dialect)
         && is_constant_literal(right)
     {
         return Some((col, line));
     }
-    if let Some(col) = extract_column_key(right)
+    if let Some(col) = extract_column_key(right, dialect)
         && is_constant_literal(left)
     {
         return Some((col, line));
@@ -481,18 +573,21 @@ fn extract_column_eq_literal(expr: &Expr) -> Option<(Vec<String>, u32)> {
     None
 }
 
-fn extract_column_key(expr: &Expr) -> Option<Vec<String>> {
+fn extract_column_key(expr: &Expr, dialect: SqlDialect) -> Option<Vec<String>> {
     match peel_nested(expr) {
-        Expr::Identifier(ident) => Some(vec![normalize_ident(ident)]),
-        Expr::CompoundIdentifier(idents) if !idents.is_empty() => {
-            Some(idents.iter().map(normalize_ident).collect())
-        }
+        Expr::Identifier(ident) => Some(vec![normalize_ident(ident, dialect)]),
+        Expr::CompoundIdentifier(idents) if !idents.is_empty() => Some(
+            idents
+                .iter()
+                .map(|ident| normalize_ident(ident, dialect))
+                .collect(),
+        ),
         _ => None,
     }
 }
 
-fn normalize_ident(ident: &Ident) -> String {
-    if ident.quote_style.is_none() {
+fn normalize_ident(ident: &Ident, dialect: SqlDialect) -> String {
+    if dialect == SqlDialect::Mssql || ident.quote_style.is_none() {
         ident.value.to_ascii_lowercase()
     } else {
         ident.value.clone()
@@ -524,13 +619,13 @@ fn is_constant_literal(expr: &Expr) -> bool {
     }
 }
 
-pub(crate) fn expr_contains_aggregate(root: &Expr) -> bool {
+pub(crate) fn expr_contains_aggregate(root: &Expr, dialect: SqlDialect) -> bool {
     let mut stack = vec![root];
     while let Some(expr) = stack.pop() {
         match expr {
             Expr::Subquery(_) | Expr::Exists { .. } => {}
             Expr::Function(func) => {
-                if is_aggregate_call(func) {
+                if is_aggregate_call(func, dialect) {
                     return true;
                 }
                 push_expr_children_rev(expr, &mut stack);
@@ -541,7 +636,7 @@ pub(crate) fn expr_contains_aggregate(root: &Expr) -> bool {
     false
 }
 
-pub(crate) fn is_aggregate_call(func: &Function) -> bool {
+pub(crate) fn is_aggregate_call(func: &Function, dialect: SqlDialect) -> bool {
     if func.over.is_some() {
         return false;
     }
@@ -558,6 +653,10 @@ pub(crate) fn is_aggregate_call(func: &Function) -> bool {
     };
     let lower = last_ident.value.to_ascii_lowercase();
     AGGREGATE_FUNCTIONS.binary_search(&lower.as_str()).is_ok()
+        || (dialect == SqlDialect::Mssql
+            && MSSQL_AGGREGATE_FUNCTIONS
+                .binary_search(&lower.as_str())
+                .is_ok())
 }
 
 fn find_having_line(tokens: &[TokenWithSpan], expr_start: Location) -> Option<u32> {

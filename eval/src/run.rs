@@ -1,15 +1,17 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use serde_json::Value;
+use codeint_plugin_host::built_in_language_plugin;
+use serde_json::{Value, json};
 
 use crate::audit::AuditPopulation;
 use crate::ceilings::{Ceilings, ceiling_violations};
 use crate::corpus::{CaseStudy, Corpus, CorpusEntry, SizeBucket, load_corpus};
 use crate::error::{EvaluationError, io_error};
-use crate::lowering::{LoweredFile, lower_language_files};
+use crate::lowering::{LoweredFile, lower_language_files, summarize_statement_parse};
 use crate::machine::{codeint_version, machine_profile};
 use crate::measure::{CheckMeasurement, measure_check, median};
 use crate::oracle::{PreparedOracle, prepare_oracles, run_oracle};
@@ -280,8 +282,10 @@ fn measure_repository(
         config.scratch_root.as_deref(),
     )?;
     let checkout = clone_at_commit(&scratch, &entry.url, &entry.commit)?;
+    let _dialect_config = maybe_write_dialect_config(&checkout, entry)?;
     let check = measure_check(&config.codeint, &checkout, scratch.path(), config.runs)?;
-    let lowered = lower_language_files(&checkout, &entry.language)?;
+    drop(_dialect_config);
+    let lowered = lower_language_files(&checkout, &entry.language, entry.dialect.as_deref())?;
     let section = (!lowered.is_empty())
         .then(|| language_section(&check.report, &entry.language))
         .flatten()
@@ -290,6 +294,7 @@ fn measure_repository(
             language: entry.language.clone(),
         })?;
     record_check(result, &check, section);
+    record_statement_parse(result, &entry.language, &lowered);
     result.oracle = oracle_report(
         oracles.get(&entry.language),
         &checkout,
@@ -568,6 +573,90 @@ fn measure_case_studies(studies: &[CaseStudy], config: &EvaluationConfig) -> Vec
             }
         })
         .collect()
+}
+
+fn maybe_write_dialect_config(
+    checkout: &Path,
+    entry: &CorpusEntry,
+) -> Result<Option<TemporaryDialectConfig>, EvaluationError> {
+    entry
+        .dialect
+        .as_deref()
+        .map(|dialect| TemporaryDialectConfig::write(checkout, &entry.language, dialect))
+        .transpose()
+}
+
+fn record_statement_parse(result: &mut RepositoryResult, language: &str, lowered: &[LoweredFile]) {
+    if language == "sql" {
+        result.statement_parse = Some(summarize_statement_parse(lowered));
+    }
+}
+
+const EXISTING_CONFIG_PATHS: [&str; 10] = [
+    "codeint.json",
+    "codeint.jsonc",
+    "codeint.toml",
+    "codeint.yaml",
+    "codeint.yml",
+    ".codeint/config.json",
+    ".codeint/config.jsonc",
+    ".codeint/config.toml",
+    ".codeint/config.yaml",
+    ".codeint/config.yml",
+];
+
+struct TemporaryDialectConfig {
+    path: PathBuf,
+}
+
+impl TemporaryDialectConfig {
+    fn write(
+        checkout: &Path,
+        language: &str,
+        dialect: &str,
+    ) -> Result<TemporaryDialectConfig, EvaluationError> {
+        for existing in EXISTING_CONFIG_PATHS {
+            let candidate = checkout.join(existing);
+            if std::fs::symlink_metadata(&candidate).is_ok() {
+                return Err(EvaluationError::Command {
+                    command: format!(
+                        "write temporary dialect configuration for {language}:{dialect}"
+                    ),
+                    detail: format!("checkout already contains {existing}"),
+                });
+            }
+        }
+        let extensions = built_in_language_plugin(language)
+            .map(|named| named.plugin.extensions())
+            .unwrap_or_default();
+        let include: Vec<String> = extensions
+            .into_iter()
+            .map(|extension| format!("**/*.{extension}"))
+            .collect();
+        let payload = json!({
+            "dialects": {
+                language: [{
+                    "dialect": dialect,
+                    "include": include
+                }]
+            }
+        });
+        let path = checkout.join("codeint.json");
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .map_err(io_error(&path))?;
+        file.write_all(payload.to_string().as_bytes())
+            .map_err(io_error(&path))?;
+        Ok(TemporaryDialectConfig { path })
+    }
+}
+
+impl Drop for TemporaryDialectConfig {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
 }
 
 fn write_outputs(output_dir: &Path, summary: &EvaluationSummary) -> Result<(), EvaluationError> {

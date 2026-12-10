@@ -6,6 +6,7 @@ use sqlparser::ast::{
     Statement, TableConstraint,
 };
 
+use crate::ast_loc::{MssqlCompoundPart, collect_mssql_compound_parts};
 use crate::schema::artifact::{AlterOp, ColumnAlterOp, DdlOp, TableAlterOp};
 use crate::schema::types::{
     ColumnTypeClass, IndexSchema, SqlSchema, TableKey, TableSchema, normalize_ident,
@@ -53,19 +54,13 @@ pub(crate) fn extract_ddl_ops(
 fn extract_statement_ddl(stmt: &Statement, dialect: SqlDialect, out: &mut Vec<DdlOp>) {
     match stmt {
         Statement::CreateTable(create_table) => {
-            if let Some(op) = extract_create_table(create_table, dialect) {
-                out.push(op);
-            }
+            out.extend(extract_create_table(create_table, dialect));
         }
         Statement::CreateIndex(create_index) => {
-            if let Some(op) = extract_create_index(create_index, dialect) {
-                out.push(op);
-            }
+            out.extend(extract_create_index(create_index, dialect));
         }
         Statement::AlterTable(alter_table) => {
-            if let Some(op) = extract_alter_table(alter_table, dialect) {
-                out.push(op);
-            }
+            out.extend(extract_alter_table(alter_table, dialect));
         }
         Statement::Drop {
             object_type,
@@ -73,15 +68,51 @@ fn extract_statement_ddl(stmt: &Statement, dialect: SqlDialect, out: &mut Vec<Dd
             table,
             ..
         } => extract_drop(*object_type, names, table.as_ref(), dialect, out),
+        Statement::If(_) | Statement::StartTransaction { .. } if dialect == SqlDialect::Mssql => {
+            extract_mssql_compound_ddl(stmt, dialect, out);
+        }
         _ => {}
     }
 }
 
+fn extract_mssql_compound_ddl(stmt: &Statement, dialect: SqlDialect, out: &mut Vec<DdlOp>) {
+    for part in collect_mssql_compound_parts(stmt) {
+        if let MssqlCompoundPart::Statement(inner) = part {
+            extract_statement_ddl(inner, dialect, out);
+        }
+    }
+}
+
+fn is_non_persistent_create_table(create: &CreateTable) -> bool {
+    create.temporary || (create.columns.is_empty() && create.query.is_some())
+}
+
+fn is_mssql_temp_table(table_name: &str, dialect: SqlDialect) -> bool {
+    dialect == SqlDialect::Mssql && table_name.starts_with('#')
+}
+
+fn populate_table_schema(table: &mut TableSchema, create: &CreateTable, dialect: SqlDialect) {
+    for column in &create.columns {
+        apply_column_def(table, column, dialect);
+    }
+    for constraint in &create.constraints {
+        apply_table_constraint(table, constraint, dialect);
+    }
+    if table.primary_key.is_empty()
+        && let Some(expr) = &create.primary_key
+    {
+        table.primary_key = extract_pk_expr_columns(expr, dialect);
+    }
+}
+
 fn extract_create_table(create: &CreateTable, dialect: SqlDialect) -> Option<DdlOp> {
-    if create.temporary || (create.columns.is_empty() && create.query.is_some()) {
+    if is_non_persistent_create_table(create) {
         return None;
     }
     let (table_schema, table_name) = split_object_name(&create.name, dialect)?;
+    if is_mssql_temp_table(&table_name, dialect) {
+        return None;
+    }
     let mut table = TableSchema {
         schema: table_schema,
         name: table_name,
@@ -89,17 +120,7 @@ fn extract_create_table(create: &CreateTable, dialect: SqlDialect) -> Option<Ddl
         primary_key: Vec::new(),
         indexes: Vec::new(),
     };
-    for column in &create.columns {
-        apply_column_def(&mut table, column, dialect);
-    }
-    for constraint in &create.constraints {
-        apply_table_constraint(&mut table, constraint, dialect);
-    }
-    if table.primary_key.is_empty()
-        && let Some(expr) = &create.primary_key
-    {
-        table.primary_key = extract_pk_expr_columns(expr, dialect);
-    }
+    populate_table_schema(&mut table, create, dialect);
     Some(DdlOp::CreateTable {
         if_not_exists: create.if_not_exists,
         table,
@@ -192,7 +213,7 @@ fn extract_alter_operation(
             let (is_pk, unique_index) = extract_column_flags(&opts, &cnames, dialect);
             out.push(AlterOp::Column(ColumnAlterOp::AddColumn {
                 name: normalize_ident(&column_def.name, dialect),
-                ty: classify_data_type(&column_def.data_type),
+                ty: classify_data_type(&column_def.data_type, dialect),
                 is_pk,
                 unique_index,
             }));
@@ -222,7 +243,7 @@ fn extract_alter_operation(
             out.push(AlterOp::Column(ColumnAlterOp::ChangeColumn {
                 old: normalize_ident(old_name, dialect),
                 new: normalize_ident(new_name, dialect),
-                ty: classify_data_type(data_type),
+                ty: classify_data_type(data_type, dialect),
                 is_pk,
                 unique_index,
             }));
@@ -236,7 +257,7 @@ fn extract_alter_operation(
             let (is_pk, unique_index) = extract_column_flags(options, &[], dialect);
             out.push(AlterOp::Column(ColumnAlterOp::ModifyColumn {
                 name: normalize_ident(col_name, dialect),
-                ty: classify_data_type(data_type),
+                ty: classify_data_type(data_type, dialect),
                 is_pk,
                 unique_index,
             }));
@@ -246,7 +267,7 @@ fn extract_alter_operation(
             op: AlterColumnOperation::SetDataType { data_type, .. },
         } => out.push(AlterOp::Column(ColumnAlterOp::SetColumnType {
             name: normalize_ident(column_name, dialect),
-            ty: classify_data_type(data_type),
+            ty: classify_data_type(data_type, dialect),
         })),
         _ => extract_constraint_alter(operation, dialect, out),
     }
@@ -422,9 +443,12 @@ fn apply_ddl_op(schema: &mut SqlSchema, op: &DdlOp) {
 }
 
 fn apply_create_table_op(schema: &mut SqlSchema, if_not_exists: bool, table: &TableSchema) {
-    let key = (table.schema.clone(), table.name.clone());
+    let canonical_schema = schema.canonicalize_table_schema(table.schema.clone());
+    let key = (canonical_schema.clone(), table.name.clone());
     if !(if_not_exists && schema.tables.contains_key(&key)) {
-        schema.tables.insert(key, table.clone());
+        let mut stored = table.clone();
+        stored.schema = canonical_schema;
+        schema.tables.insert(key, stored);
     }
 }
 
@@ -495,7 +519,8 @@ fn apply_extracted_alter(schema: &mut SqlSchema, key: TableKey, op: &AlterOp) ->
         let Some(mut table) = schema.tables.remove(&key) else {
             return key;
         };
-        let effective_schema = new_schema.clone().or(table.schema.clone());
+        let effective_schema =
+            schema.canonicalize_table_schema(new_schema.clone().or(table.schema.clone()));
         table.schema = effective_schema.clone();
         table.name = new_name.clone();
         let new_key = (effective_schema, new_name.clone());
@@ -581,9 +606,10 @@ fn apply_table_alter_op(table: &mut TableSchema, op: &TableAlterOp) {
 
 fn apply_column_def(table: &mut TableSchema, column: &ColumnDef, dialect: SqlDialect) {
     let col_name = normalize_ident(&column.name, dialect);
-    table
-        .columns
-        .insert(col_name.clone(), classify_data_type(&column.data_type));
+    table.columns.insert(
+        col_name.clone(),
+        classify_data_type(&column.data_type, dialect),
+    );
     for opt_def in &column.options {
         apply_column_option(
             table,
@@ -779,48 +805,88 @@ fn extract_expr_column_ident(mut expr: &Expr, dialect: SqlDialect) -> Option<Str
     }
 }
 
-pub(crate) fn classify_data_type(data_type: &DataType) -> ColumnTypeClass {
+pub(crate) fn classify_data_type(data_type: &DataType, dialect: SqlDialect) -> ColumnTypeClass {
     match data_type {
         DataType::Nullable(inner)
         | DataType::LowCardinality(inner)
         | DataType::Collate(inner, _)
-        | DataType::Zerofill(inner) => classify_data_type(inner),
-        DataType::Character(_)
-        | DataType::Char(_)
-        | DataType::CharacterVarying(_)
-        | DataType::CharVarying(_)
-        | DataType::Varchar(_)
-        | DataType::Nvarchar(_)
-        | DataType::CharacterLargeObject(_)
-        | DataType::CharLargeObject(_)
-        | DataType::Clob(_)
-        | DataType::Text
-        | DataType::TinyText
-        | DataType::MediumText
-        | DataType::LongText
-        | DataType::String(_)
-        | DataType::FixedString(_) => ColumnTypeClass::Text,
-        DataType::Bool | DataType::Boolean => ColumnTypeClass::Boolean,
-        DataType::Date
-        | DataType::Date32
-        | DataType::Time(_, _)
-        | DataType::Datetime(_)
-        | DataType::Datetime64(_, _)
-        | DataType::Timestamp(_, _)
-        | DataType::TimestampNtz(_)
-        | DataType::Interval { .. } => ColumnTypeClass::Temporal,
-        DataType::Binary(_)
-        | DataType::Varbinary(_)
-        | DataType::Blob(_)
-        | DataType::TinyBlob
-        | DataType::MediumBlob
-        | DataType::LongBlob
-        | DataType::Bytes(_)
-        | DataType::Bytea => ColumnTypeClass::Binary,
-        DataType::Custom(name, _) => classify_custom_type(name),
-        other if is_numeric_data_type(other) => ColumnTypeClass::Numeric,
-        _ => ColumnTypeClass::Other,
+        | DataType::Zerofill(inner) => classify_data_type(inner, dialect),
+        DataType::Custom(name, _) => classify_custom_type(name, dialect),
+        other => classify_primitive_data_type(other, dialect),
     }
+}
+
+fn classify_primitive_data_type(data_type: &DataType, dialect: SqlDialect) -> ColumnTypeClass {
+    if is_text_data_type(data_type) {
+        return ColumnTypeClass::Text;
+    }
+    if is_boolean_data_type(data_type, dialect) {
+        return ColumnTypeClass::Boolean;
+    }
+    if is_temporal_data_type(data_type) {
+        return ColumnTypeClass::Temporal;
+    }
+    if is_binary_data_type(data_type) {
+        return ColumnTypeClass::Binary;
+    }
+    if is_numeric_data_type(data_type) {
+        return ColumnTypeClass::Numeric;
+    }
+    ColumnTypeClass::Other
+}
+
+fn is_text_data_type(data_type: &DataType) -> bool {
+    matches!(
+        data_type,
+        DataType::Character(_)
+            | DataType::Char(_)
+            | DataType::CharacterVarying(_)
+            | DataType::CharVarying(_)
+            | DataType::Varchar(_)
+            | DataType::Nvarchar(_)
+            | DataType::CharacterLargeObject(_)
+            | DataType::CharLargeObject(_)
+            | DataType::Clob(_)
+            | DataType::Text
+            | DataType::TinyText
+            | DataType::MediumText
+            | DataType::LongText
+            | DataType::String(_)
+            | DataType::FixedString(_)
+    )
+}
+
+fn is_boolean_data_type(data_type: &DataType, dialect: SqlDialect) -> bool {
+    matches!(data_type, DataType::Bool | DataType::Boolean)
+        || (dialect == SqlDialect::Mssql && matches!(data_type, DataType::Bit(None)))
+}
+
+fn is_temporal_data_type(data_type: &DataType) -> bool {
+    matches!(
+        data_type,
+        DataType::Date
+            | DataType::Date32
+            | DataType::Time(_, _)
+            | DataType::Datetime(_)
+            | DataType::Datetime64(_, _)
+            | DataType::Timestamp(_, _)
+            | DataType::TimestampNtz(_)
+            | DataType::Interval { .. }
+    )
+}
+
+fn is_binary_data_type(data_type: &DataType) -> bool {
+    matches!(
+        data_type,
+        DataType::Binary(_)
+            | DataType::Varbinary(_)
+            | DataType::Blob(_)
+            | DataType::TinyBlob
+            | DataType::MediumBlob
+            | DataType::LongBlob
+            | DataType::Bytes(_)
+            | DataType::Bytea
+    )
 }
 
 fn is_numeric_data_type(data_type: &DataType) -> bool {
@@ -886,7 +952,7 @@ fn is_numeric_data_type(data_type: &DataType) -> bool {
     )
 }
 
-fn classify_custom_type(name: &ObjectName) -> ColumnTypeClass {
+fn classify_custom_type(name: &ObjectName, dialect: SqlDialect) -> ColumnTypeClass {
     let Some(last) = object_name_last_ident(name, SqlDialect::Generic) else {
         return ColumnTypeClass::Other;
     };
@@ -905,6 +971,17 @@ fn classify_custom_type(name: &ObjectName) -> ColumnTypeClass {
         "blob" | "bytea" | "binary" | "varbinary" | "tinyblob" | "mediumblob" | "longblob" => {
             ColumnTypeClass::Binary
         }
+        other if dialect == SqlDialect::Mssql => classify_mssql_custom_type(other),
+        _ => ColumnTypeClass::Other,
+    }
+}
+
+fn classify_mssql_custom_type(name: &str) -> ColumnTypeClass {
+    match name {
+        "nvarchar" | "sysname" => ColumnTypeClass::Text,
+        "bit" => ColumnTypeClass::Boolean,
+        "datetime2" | "datetimeoffset" => ColumnTypeClass::Temporal,
+        "image" | "rowversion" => ColumnTypeClass::Binary,
         _ => ColumnTypeClass::Other,
     }
 }

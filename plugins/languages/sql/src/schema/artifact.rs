@@ -308,8 +308,17 @@ impl ResolvedBinding<'_> {
         self.table_name == Some(qualifier)
     }
 
-    fn matches_schema_table(&self, schema: &str, table: &str) -> bool {
-        self.alias.is_none() && self.schema == Some(schema) && self.table_name == Some(table)
+    fn matches_schema_table(&self, schema: &str, table: &str, mssql_default_dbo: bool) -> bool {
+        if self.alias.is_some() || self.table_name != Some(table) {
+            return false;
+        }
+        if self.schema == Some(schema) {
+            return true;
+        }
+        mssql_default_dbo
+            && self.schema.is_none()
+            && schema == "dbo"
+            && self.table.and_then(|t| t.schema.as_deref()) == Some("dbo")
     }
 }
 
@@ -434,6 +443,7 @@ fn evaluate_single_check(
                 clause: *clause,
                 constrained,
                 line: *line,
+                mssql_default_dbo: schema.dialect == SqlDialect::Mssql,
             },
             hits,
         ),
@@ -442,7 +452,15 @@ fn evaluate_single_check(
             target,
             excluded,
             line,
-        } => evaluate_text_number(scopes, *scope as usize, target, excluded, *line, hits),
+        } => evaluate_text_number(
+            scopes,
+            *scope as usize,
+            target,
+            excluded,
+            *line,
+            schema.dialect == SqlDialect::Mssql,
+            hits,
+        ),
     }
 }
 
@@ -492,9 +510,10 @@ fn evaluate_text_number(
     target: &ColumnRefTarget,
     excluded: &[String],
     line: u32,
+    mssql_default_dbo: bool,
     hits: &mut BTreeSet<(u32, &'static str)>,
 ) {
-    if let Some(resolved) = resolve_target(scopes, scope_idx, target, excluded)
+    if let Some(resolved) = resolve_target(scopes, scope_idx, target, excluded, mssql_default_dbo)
         && resolved.table.columns.get(&resolved.column).copied() == Some(ColumnTypeClass::Text)
     {
         hits.insert((line, "text-compared-to-number"));
@@ -551,6 +570,7 @@ struct ColumnRefEval<'a> {
     clause: ClauseKind,
     constrained: &'a [ConstrainedRef],
     line: u32,
+    mssql_default_dbo: bool,
 }
 
 fn evaluate_column_ref(
@@ -558,7 +578,13 @@ fn evaluate_column_ref(
     eval: ColumnRefEval<'_>,
     hits: &mut BTreeSet<(u32, &'static str)>,
 ) {
-    let Some(resolved) = resolve_target(scopes, eval.scope_idx, eval.target, eval.excluded) else {
+    let Some(resolved) = resolve_target(
+        scopes,
+        eval.scope_idx,
+        eval.target,
+        eval.excluded,
+        eval.mssql_default_dbo,
+    ) else {
         return;
     };
     let effective_line = resolved.line_override.unwrap_or(eval.line);
@@ -566,7 +592,12 @@ fn evaluate_column_ref(
         hits.insert((effective_line, "unknown-column"));
         return;
     }
-    let constrained_cols = build_constrained_cols(scopes, eval.scope_idx, eval.constrained);
+    let constrained_cols = build_constrained_cols(
+        scopes,
+        eval.scope_idx,
+        eval.constrained,
+        eval.mssql_default_dbo,
+    );
     if is_indexed_in_clause(&resolved, eval.clause, &constrained_cols) {
         return;
     }
@@ -589,11 +620,17 @@ fn build_constrained_cols(
     scopes: &[ResolvedScope<'_>],
     scope_idx: usize,
     constrained: &[ConstrainedRef],
+    mssql_default_dbo: bool,
 ) -> ConstrainedCols {
     let mut out = ConstrainedCols::new();
     for item in constrained {
-        if let Some(resolved) = resolve_target(scopes, scope_idx, &item.target, &item.excluded)
-            && resolved.table.columns.contains_key(&resolved.column)
+        if let Some(resolved) = resolve_target(
+            scopes,
+            scope_idx,
+            &item.target,
+            &item.excluded,
+            mssql_default_dbo,
+        ) && resolved.table.columns.contains_key(&resolved.column)
         {
             out.entry(resolved.binding_id)
                 .or_default()
@@ -633,14 +670,17 @@ fn resolve_target<'a>(
     scope_idx: usize,
     target: &ColumnRefTarget,
     excluded: &[String],
+    mssql_default_dbo: bool,
 ) -> Option<ResolvedColumn<'a>> {
     match target {
         ColumnRefTarget::Unqualified(col) => resolve_unqualified(scopes, scope_idx, col, excluded),
         ColumnRefTarget::Qualified2(qual, col) => resolve_qualified2(scopes, scope_idx, qual, col),
         ColumnRefTarget::Qualified3(schema, table, col) => {
-            resolve_qualified3(scopes, scope_idx, schema, table, col)
+            resolve_qualified3(scopes, scope_idx, schema, table, col, mssql_default_dbo)
         }
-        ColumnRefTarget::Leading(parts) => resolve_leading(scopes, scope_idx, parts, excluded),
+        ColumnRefTarget::Leading(parts) => {
+            resolve_leading(scopes, scope_idx, parts, excluded, mssql_default_dbo)
+        }
     }
 }
 
@@ -649,10 +689,17 @@ fn resolve_leading<'a>(
     scope_idx: usize,
     parts: &[(String, u32)],
     excluded: &[String],
+    mssql_default_dbo: bool,
 ) -> Option<ResolvedColumn<'a>> {
     if parts.len() >= 3
-        && let Some(mut resolved) =
-            resolve_qualified3(scopes, scope_idx, &parts[0].0, &parts[1].0, &parts[2].0)
+        && let Some(mut resolved) = resolve_qualified3(
+            scopes,
+            scope_idx,
+            &parts[0].0,
+            &parts[1].0,
+            &parts[2].0,
+            mssql_default_dbo,
+        )
     {
         resolved.line_override = Some(parts[2].1);
         return Some(resolved);
@@ -725,12 +772,13 @@ fn resolve_qualified3<'a>(
     schema: &str,
     table: &str,
     col: &str,
+    mssql_default_dbo: bool,
 ) -> Option<ResolvedColumn<'a>> {
     if crate::schema::scope::is_system_column(col) {
         return None;
     }
     lookup_binding(scopes, scope_idx, |binding| {
-        binding.matches_schema_table(schema, table)
+        binding.matches_schema_table(schema, table, mssql_default_dbo)
     })
     .map(|(binding_id, table_schema)| ResolvedColumn {
         binding_id,
