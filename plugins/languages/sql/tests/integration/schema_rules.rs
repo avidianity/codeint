@@ -2223,3 +2223,15 @@ CREATE INDEX [IX_AtG_Srid_Status] ON [dbo].[@g] ([STSrid], [Status]);
         &[(1, "text-compared-to-number")],
     );
 }
+
+#[test]
+fn guarded_mssql_storage_options_register_table() {
+    let ddl = "IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name='Items')
+CREATE TABLE [dbo].[Items] ([Id] INT, CONSTRAINT [PK_Items] PRIMARY KEY CLUSTERED ([Id] ASC) WITH (PAD_INDEX = OFF) ON [PRIMARY]) ON [PRIMARY]";
+    assert_hits_dialect(
+        SqlDialect::Mssql,
+        ddl,
+        "SELECT Missing FROM dbo.Items;",
+        &[(1, "unknown-column")],
+    );
+}

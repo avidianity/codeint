@@ -181,21 +181,21 @@ fn report_without_findings(files: usize, source_lines: u64) -> String {
          source_lines: {source_lines}\n    \
          erosion:\n      \
          ratio: 0\n      \
-         metric_version: 2\n      \
+         metric_version: 3\n      \
          reference_range:\n        \
          low: 0.187\n        \
          high: 0.671\n        \
-         source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n      \
+         source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n      \
          eroded_function_mass: 0\n      \
          total_function_mass: 0\n      \
          findings: []\n    \
          cognitive_complexity:\n      \
          ratio: 0\n      \
-         metric_version: 2\n      \
+         metric_version: 3\n      \
          reference_range:\n        \
          low: 0.121\n        \
          high: 0.532\n        \
-         source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n      \
+         source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n      \
          complex_cognitive_complexity: 0\n      \
          total_cognitive_complexity: 0\n      \
          findings: []\n    \
@@ -205,26 +205,26 @@ fn report_without_findings(files: usize, source_lines: u64) -> String {
          reference_range:\n        \
          low: 0.018\n        \
          high: 0.252\n        \
-         source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n      \
+         source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n      \
          clone_lines: 0\n      \
          clone_groups: []\n    \
          verbosity:\n      \
          ratio: 0\n      \
-         metric_version: 4\n      \
+         metric_version: 5\n      \
          reference_range:\n        \
          low: 0\n        \
          high: 0.002\n        \
-         source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n      \
+         source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n      \
          verbose_lines: 0\n      \
          flagged_lines: 0\n      \
          findings: []\n    \
          import_cycles:\n      \
          ratio: 0\n      \
-         metric_version: 3\n      \
+         metric_version: 4\n      \
          reference_range:\n        \
          low: 0\n        \
          high: 0.182\n        \
-         source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196\"\n      \
+         source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n      \
          modules_in_import_cycles: 0\n      \
          modules: {files}\n      \
          findings: []\n      \
@@ -277,11 +277,11 @@ fn check_reports_verbosity_as_the_share_of_source_lines_that_are_flagged_and_nam
         production_section(&output, "verbosity"),
         "verbosity:\n  \
          ratio: 0.15\n  \
-         metric_version: 4\n  \
+         metric_version: 5\n  \
          reference_range:\n    \
          low: 0\n    \
          high: 0.002\n    \
-         source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n  \
+         source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n  \
          verbose_lines: 3\n  \
          flagged_lines: 3\n  \
          findings[3]{id,path,line,rule}:\n    \
@@ -327,11 +327,11 @@ fn verbosity_counts_only_flagged_lines_even_when_lines_are_also_duplicated() {
         concat!(
             "verbosity:\n",
             "  ratio: 0.1429\n",
-            "  metric_version: 4\n",
+            "  metric_version: 5\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.002\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
             "  verbose_lines: 3\n",
             "  flagged_lines: 3\n",
             "  findings[3]{id,path,line,rule}:\n",
@@ -363,7 +363,7 @@ fn duplicated_non_flagged_lines_keep_verbosity_at_zero_and_report_metric_version
     );
     assert_eq!(prod["duplication"]["metric_version"], 3);
     assert_eq!(prod["verbosity"]["ratio"], 0.0);
-    assert_eq!(prod["verbosity"]["metric_version"], 4);
+    assert_eq!(prod["verbosity"]["metric_version"], 5);
     assert_eq!(prod["verbosity"]["verbose_lines"], 0);
     assert_eq!(prod["verbosity"]["flagged_lines"], 0);
     assert!(prod["verbosity"].get("clone_lines").is_none());
@@ -628,11 +628,11 @@ fn erosion_reports_the_ratio_its_numerator_and_each_eroded_function() {
         concat!(
             "erosion:\n",
             "  ratio: 0.8889\n",
-            "  metric_version: 2\n",
+            "  metric_version: 3\n",
             "  reference_range:\n",
             "    low: 0.187\n",
             "    high: 0.671\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
             "  eroded_function_mass: 48\n",
             "  total_function_mass: 54\n",
             "  findings[1]{id,path,line,end_line,name,cyclomatic_complexity,cognitive_complexity,source_lines,function_mass}:\n",
@@ -658,11 +658,11 @@ fn a_function_with_10_if_statements_is_eroded_and_one_with_9_is_not() {
         concat!(
             "erosion:\n",
             "  ratio: 0.7094\n",
-            "  metric_version: 2\n",
+            "  metric_version: 3\n",
             "  reference_range:\n",
             "    low: 0.187\n",
             "    high: 0.671\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
             "  eroded_function_mass: 84.561\n",
             "  total_function_mass: 119.202\n",
             "  findings[2]{id,path,line,end_line,name,cyclomatic_complexity,cognitive_complexity,source_lines,function_mass}:\n",
@@ -687,11 +687,11 @@ fn a_repository_without_functions_reports_erosion_0() {
         concat!(
             "erosion:\n",
             "  ratio: 0\n",
-            "  metric_version: 2\n",
+            "  metric_version: 3\n",
             "  reference_range:\n",
             "    low: 0.187\n",
             "    high: 0.671\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
             "  eroded_function_mass: 0\n",
             "  total_function_mass: 0\n",
             "  findings: []\n",
@@ -711,8 +711,8 @@ fn the_typescript_and_javascript_report_shows_the_approved_reference_ranges_with
     let output = repository.codeint(&["check"]);
 
     assert_success(&output);
-    let source = "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618";
-    let import_cycles_source = "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196";
+    let source = "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca";
+    let import_cycles_source = "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca";
     for (metric, low, high, source) in [
         ("erosion", "0.187", "0.671", source),
         ("cognitive_complexity", "0.121", "0.532", source),
@@ -754,11 +754,11 @@ fn a_callback_with_11_if_statements_is_the_finding_and_not_its_parent() {
         concat!(
             "erosion:\n",
             "  ratio: 0.9683\n",
-            "  metric_version: 2\n",
+            "  metric_version: 3\n",
             "  reference_range:\n",
             "    low: 0.187\n",
             "    high: 0.671\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
             "  eroded_function_mass: 43.2666\n",
             "  total_function_mass: 44.6808\n",
             "  findings[1]{id,path,line,end_line,cyclomatic_complexity,cognitive_complexity,source_lines,function_mass}:\n",
@@ -900,11 +900,11 @@ fn every_kind_of_decision_point_counts_toward_erosion() {
         concat!(
             "erosion:\n",
             "  ratio: 1\n",
-            "  metric_version: 2\n",
+            "  metric_version: 3\n",
             "  reference_range:\n",
             "    low: 0.187\n",
             "    high: 0.671\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
             "  eroded_function_mass: 46.669\n",
             "  total_function_mass: 46.669\n",
             "  findings[1]{id,path,line,end_line,name,cyclomatic_complexity,cognitive_complexity,source_lines,function_mass}:\n",
@@ -941,11 +941,11 @@ fn functions_of_test_files_count_toward_the_test_source_set_only() {
         concat!(
             "erosion:\n",
             "  ratio: 0.5338\n",
-            "  metric_version: 2\n",
+            "  metric_version: 3\n",
             "  reference_range:\n",
             "    low: 0.187\n",
             "    high: 0.671\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
             "  eroded_function_mass: 39.6611\n",
             "  total_function_mass: 74.3021\n",
             "  findings[1]{id,path,line,end_line,name,cyclomatic_complexity,cognitive_complexity,source_lines,function_mass}:\n",
@@ -957,11 +957,11 @@ fn functions_of_test_files_count_toward_the_test_source_set_only() {
         concat!(
             "erosion:\n",
             "  ratio: 1\n",
-            "  metric_version: 2\n",
+            "  metric_version: 3\n",
             "  reference_range:\n",
             "    low: 0.187\n",
             "    high: 0.671\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
             "  eroded_function_mass: 44.8999\n",
             "  total_function_mass: 44.8999\n",
             "  findings[1]{id,path,line,end_line,name,cyclomatic_complexity,cognitive_complexity,source_lines,function_mass}:\n",
@@ -1088,11 +1088,11 @@ fn a_source_set_without_files_is_left_out_of_the_report() {
         concat!(
             "erosion:\n",
             "  ratio: 0\n",
-            "  metric_version: 2\n",
+            "  metric_version: 3\n",
             "  reference_range:\n",
             "    low: 0.187\n",
             "    high: 0.671\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
             "  eroded_function_mass: 0\n",
             "  total_function_mass: 1.7321\n",
             "  findings: []\n",
@@ -1397,7 +1397,7 @@ fn assert_unwritable_output(output: &Output, path: &str) {
     );
 }
 
-const NO_DUPLICATION: &str = "duplication:\n  ratio: 0\n  metric_version: 3\n  reference_range:\n    low: 0.018\n    high: 0.252\n    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n  clone_lines: 0\n  clone_groups: []\n";
+const NO_DUPLICATION: &str = "duplication:\n  ratio: 0\n  metric_version: 3\n  reference_range:\n    low: 0.018\n    high: 0.252\n    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n  clone_lines: 0\n  clone_groups: []\n";
 
 const CART_TOTAL: &str = concat!(
     "export function total(items: { price: number; discount: number; quantity: number }[]): number {\n",
@@ -1433,7 +1433,7 @@ fn two_copies_of_one_function_across_files_form_one_clone_group_with_both_locati
 
 fn expected_single_cart_clone(ratio: &str, second_location: &str) -> String {
     format!(
-        "duplication:\n  ratio: {ratio}\n  metric_version: 3\n  reference_range:\n    low: 0.018\n    high: 0.252\n    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n  clone_lines: 18\n  clone_groups[1]:\n    - id: <id>\n      tokens: 83\n      locations[2]{{path,start_line,end_line}}:\n        src/cart.ts,1,9\n        {second_location}\n"
+        "duplication:\n  ratio: {ratio}\n  metric_version: 3\n  reference_range:\n    low: 0.018\n    high: 0.252\n    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n  clone_lines: 18\n  clone_groups[1]:\n    - id: <id>\n      tokens: 83\n      locations[2]{{path,start_line,end_line}}:\n        src/cart.ts,1,9\n        {second_location}\n"
     )
 }
 
@@ -1545,7 +1545,7 @@ fn a_copy_of_74_tokens_is_not_a_clone_group_and_a_copy_of_75_tokens_is() {
             "  reference_range:\n",
             "    low: 0.018\n",
             "    high: 0.252\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
             "  clone_lines: 20\n",
             "  clone_groups[1]:\n",
             "    - id: <id>\n",
@@ -1698,7 +1698,7 @@ fn a_copied_function_after_a_shared_import_list_forms_a_clone_group_of_the_funct
             "  reference_range:\n",
             "    low: 0.018\n",
             "    high: 0.252\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
             "  clone_lines: 18\n",
             "  clone_groups[1]:\n",
             "    - id: <id>\n",
@@ -1735,11 +1735,11 @@ fn no_import_cycles(modules: usize) -> String {
     format!(
         "import_cycles:\n\
          \x20 ratio: 0\n\
-         \x20 metric_version: 3\n\
+         \x20 metric_version: 4\n\
          \x20 reference_range:\n\
          \x20   low: 0\n\
          \x20   high: 0.182\n\
-         \x20   source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196\"\n\
+         \x20   source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n\
          \x20 modules_in_import_cycles: 0\n\
          \x20 modules: {modules}\n\
          \x20 findings: []\n\
@@ -1782,11 +1782,11 @@ fn three_files_that_import_each_other_in_a_ring_form_one_import_cycle() {
         concat!(
             "import_cycles:\n",
             "  ratio: 0.75\n",
-            "  metric_version: 3\n",
+            "  metric_version: 4\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
             "  modules_in_import_cycles: 3\n",
             "  modules: 4\n",
             "  findings[1]:\n",
@@ -1830,11 +1830,11 @@ fn a_cycle_through_a_tsconfig_path_alias_is_an_import_cycle() {
         concat!(
             "import_cycles:\n",
             "  ratio: 0.6667\n",
-            "  metric_version: 3\n",
+            "  metric_version: 4\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
             "  modules_in_import_cycles: 2\n",
             "  modules: 3\n",
             "  findings[1]:\n",
@@ -1894,11 +1894,11 @@ fn a_cycle_through_the_exports_of_a_workspace_package_is_an_import_cycle() {
         concat!(
             "import_cycles:\n",
             "  ratio: 0.6667\n",
-            "  metric_version: 3\n",
+            "  metric_version: 4\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
             "  modules_in_import_cycles: 2\n",
             "  modules: 3\n",
             "  findings[1]:\n",
@@ -1969,11 +1969,11 @@ fn dynamic_import_and_require_are_runtime_imports_that_close_a_cycle() {
             "import_cycles:\n",
             "  ratio: 0.75\n",
             "  metric_version: ",
-            "3\n",
+            "4\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
             "  modules_in_import_cycles: 3\n",
             "  modules: 4\n",
             "  findings[1]:\n",
@@ -2039,11 +2039,11 @@ fn a_mixed_import_or_reexport_with_one_value_specifier_closes_an_import_cycle() 
         concat!(
             "import_cycles:\n",
             "  ratio: 1\n",
-            "  metric_version: 3\n",
+            "  metric_version: 4\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
             "  modules_in_import_cycles: 3\n",
             "  modules: 3\n",
             "  findings[1]:\n",
@@ -2084,11 +2084,11 @@ fn each_import_cycle_is_a_finding_and_the_ratio_counts_every_module_in_one() {
         concat!(
             "import_cycles:\n",
             "  ratio: 0.7143\n",
-            "  metric_version: 3\n",
+            "  metric_version: 4\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
             "  modules_in_import_cycles: 5\n",
             "  modules: 7\n",
             "  findings[3]:\n",
@@ -2191,11 +2191,11 @@ fn each_source_set_finds_import_cycles_only_among_its_own_modules() {
         concat!(
             "import_cycles:\n",
             "  ratio: 1\n",
-            "  metric_version: 3\n",
+            "  metric_version: 4\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
             "  modules_in_import_cycles: 2\n",
             "  modules: 2\n",
             "  findings[1]:\n",
@@ -2231,11 +2231,11 @@ fn unresolved_imports_are_counted_and_listed_and_the_import_cycle_is_still_found
         concat!(
             "import_cycles:\n",
             "  ratio: 0.6667\n",
-            "  metric_version: 3\n",
+            "  metric_version: 4\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
             "  modules_in_import_cycles: 2\n",
             "  modules: 3\n",
             "  findings[1]:\n",
@@ -2357,11 +2357,11 @@ fn an_unresolved_import_of_a_test_file_is_reported_in_the_test_source_set_only()
         concat!(
             "import_cycles:\n",
             "  ratio: 0\n",
-            "  metric_version: 3\n",
+            "  metric_version: 4\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196\"\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
             "  modules_in_import_cycles: 0\n",
             "  modules: 1\n",
             "  findings: []\n",
@@ -3336,11 +3336,11 @@ fn format_json_prints_the_report_as_json_with_the_documented_shape() {
       "source_lines": 7,
       "erosion": {
         "ratio": 0.0,
-        "metric_version": 2,
+        "metric_version": 3,
         "reference_range": {
           "low": 0.187,
           "high": 0.671,
-          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618"
+          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca"
         },
         "eroded_function_mass": 0.0,
         "total_function_mass": 5.2915,
@@ -3348,11 +3348,11 @@ fn format_json_prints_the_report_as_json_with_the_documented_shape() {
       },
       "cognitive_complexity": {
         "ratio": 0.0,
-        "metric_version": 2,
+        "metric_version": 3,
         "reference_range": {
           "low": 0.121,
           "high": 0.532,
-          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618"
+          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca"
         },
         "complex_cognitive_complexity": 0,
         "total_cognitive_complexity": 2,
@@ -3364,18 +3364,18 @@ fn format_json_prints_the_report_as_json_with_the_documented_shape() {
         "reference_range": {
           "low": 0.018,
           "high": 0.252,
-          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618"
+          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca"
         },
         "clone_lines": 0,
         "clone_groups": []
       },
       "verbosity": {
         "ratio": 0.1429,
-        "metric_version": 4,
+        "metric_version": 5,
         "reference_range": {
           "low": 0.0,
           "high": 0.002,
-          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618"
+          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca"
         },
         "verbose_lines": 1,
         "flagged_lines": 1,
@@ -3390,11 +3390,11 @@ fn format_json_prints_the_report_as_json_with_the_documented_shape() {
       },
       "import_cycles": {
         "ratio": 0.0,
-        "metric_version": 3,
+        "metric_version": 4,
         "reference_range": {
           "low": 0.0,
           "high": 0.182,
-          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196"
+          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca"
         },
         "modules_in_import_cycles": 0,
         "modules": 1,
@@ -3665,11 +3665,11 @@ fn write_two_package_workspace(repository: &Repository, root_manifest: &str) {
 const TWO_PACKAGE_EROSION: &str = concat!(
     "erosion:\n",
     "  ratio: 0.8209\n",
-    "  metric_version: 2\n",
+    "  metric_version: 3\n",
     "  reference_range:\n",
     "    low: 0.187\n",
     "    high: 0.671\n",
-    "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618\"\n",
+    "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
     "  eroded_function_mass: 44.8999\n",
     "  total_function_mass: 54.6978\n",
     "  findings[1]{id,path,line,end_line,name,cyclomatic_complexity,cognitive_complexity,source_lines,function_mass}:\n",
@@ -4189,7 +4189,7 @@ fn format_markdown_lists_each_metric_over_its_budget_after_the_metric_table_and_
     assert_eq!(output.status.code(), Some(1));
     assert!(
         stdout(&output).contains(
-            "| 0 to 0.182, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196 |\n\
+            "| 0 to 0.182, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |\n\
              \n\
              ## Over Budget\n\
              \n\
@@ -4213,7 +4213,7 @@ fn format_markdown_lists_the_ratios_of_each_workspace_package_after_the_metric_t
     assert_success(&output);
     assert!(
         stdout(&output).contains(
-            "| 0 to 0.182, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196 |\n\
+            "| 0 to 0.182, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |\n\
              \n\
              ## Workspace packages\n\
              \n\
@@ -5125,7 +5125,7 @@ fn cognitive_complexity_reports_independently_with_budgets_and_no_uncalibrated_r
         serde_json::json!({
             "low": 0.121,
             "high": 0.532,
-            "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618"
+            "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca"
         })
     );
     let cog_findings = cog["findings"].as_array().expect("cog findings");
@@ -5977,7 +5977,7 @@ fn go_check_displays_calibrated_reference_ranges_next_to_go_values() {
         serde_json::json!({
             "low": 0.0,
             "high": 0.0,
-            "source": "codeint stratified panel of 100 Go repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196"
+            "source": "codeint stratified panel of 100 Go repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca"
         })
     );
 }
@@ -5989,7 +5989,7 @@ fn sql_check_displays_calibrated_reference_ranges_next_to_sql_values() {
             "queries/orders.sql",
             "CREATE VIEW active_orders AS\nSELECT id, total\nFROM orders\nWHERE status = 'open' AND total > 0;\n",
         )],
-        &codeint_model::scan::calibrated_source("77 SQL repositories"),
+        "codeint stratified panel of 77 SQL repositories, ADR 0035, eval/panels.json, 2026-12-12, commit c40e7759ba6c",
         &[
             ("erosion", 0.000, 0.918),
             ("cognitive_complexity", 0.000, 0.902),

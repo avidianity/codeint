@@ -61,20 +61,20 @@ fn plugin_metadata_capabilities_and_no_imports_contract() {
         })
         .collect();
     let source =
-        "codeint stratified panel of 100 Shell repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618".to_owned();
+        "codeint stratified panel of 100 Shell repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca".to_owned();
     assert_eq!(
         ranges,
         [
             (
                 "cognitive_complexity".to_owned(),
-                2,
+                3,
                 0.218,
                 0.828,
                 source.clone()
             ),
             ("duplication".to_owned(), 3, 0.003, 0.713, source.clone()),
-            ("erosion".to_owned(), 2, 0.364, 0.930, source.clone()),
-            ("verbosity".to_owned(), 4, 0.000, 0.031, source),
+            ("erosion".to_owned(), 3, 0.364, 0.930, source.clone()),
+            ("verbosity".to_owned(), 5, 0.000, 0.031, source),
         ]
     );
     assert!(Shell.known_framework_profiles().is_empty());

@@ -34,6 +34,7 @@ let scope = plugin.analyze_scope("", Some("postgresql"), artifacts)?;
   Under `mssql`, it also handles standalone `GO` / `GO <count>` batches and `:` (including `:!!`) `sqlcmd` directives.
 - `src/statements.rs` and `src/statements/mssql.rs` split top-level statements and map each to one `Function` with complexity scores.
   Under `mssql`, splitting handles semicolon-optional statements, stored routines, and `IF`/`WHILE`/`TRY`/`CATCH` blocks.
+- For `mssql`, parser recovery retains token locations when parsing routine bodies, principal guard queries, and table definitions without storage options.
 - `src/parser.rs` parses each statement individually with `sqlparser` and skips statements over 12,000 non-whitespace tokens; unparsed statements record a `rejected-statement` `FileDiagnostic` instead of failing the file.
 
 ## Source sets
@@ -69,4 +70,4 @@ let scope = plugin.analyze_scope("", Some("postgresql"), artifacts)?;
 ## Reference ranges
 
 - `reference_ranges` returns the 10th to 90th percentile bands from the stratified 77-repository SQL panel under [ADR 0035](../../../docs/adr/0035-stratified-100-repository-reference-panels.md).
-- Its source label is `codeint stratified panel of 77 SQL repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618`.
+- Its source label is `codeint stratified panel of 77 SQL repositories, ADR 0035, eval/panels.json, 2026-12-12, commit c40e7759ba6c`.

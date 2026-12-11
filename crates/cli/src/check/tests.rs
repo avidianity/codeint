@@ -147,7 +147,7 @@ macro_rules! every_import_is_external {
 fn erosion_range(low: f64, high: f64, source: &str) -> Vec<ReferenceRange> {
     vec![ReferenceRange {
         metric: "erosion".to_owned(),
-        metric_version: 2,
+        metric_version: 3,
         low,
         high,
         source: source.to_owned(),
@@ -342,7 +342,7 @@ fn a_reference_range_that_the_only_measured_language_supplies_is_shown_with_its_
             "    source_lines: 2\n",
             "    erosion:\n",
             "      ratio: 0\n",
-            "      metric_version: 2\n",
+            "      metric_version: 3\n",
             "      reference_range:\n",
             "        low: 0.12\n",
             "        high: 0.56\n",
@@ -1245,10 +1245,10 @@ fn measure_snapshot_populates_per_language_coverage_and_hazard_rule_statements()
     );
 }
 
-const TS_JS_RANGE: &str = "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618";
-const VUE2_RANGE: &str = "codeint stratified panel of 50 Vue 2 repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618";
-const VUE3_RANGE: &str = "codeint stratified panel of 50 Vue 3 repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618";
-const REACT_RANGE: &str = "codeint stratified panel of 50 React repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618";
+const TS_JS_RANGE: &str = "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca";
+const VUE2_RANGE: &str = "codeint stratified panel of 50 Vue 2 repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca";
+const VUE3_RANGE: &str = "codeint stratified panel of 50 Vue 3 repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca";
+const REACT_RANGE: &str = "codeint stratified panel of 50 React repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca";
 
 fn package_reference_range_source(repo: &std::path::Path, pkg: &str) -> String {
     let report = super::check(

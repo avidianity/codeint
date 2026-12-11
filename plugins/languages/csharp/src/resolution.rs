@@ -7,8 +7,8 @@ use codeint_model::{
 };
 
 use crate::manifests::{
-    CsprojProject, is_optional_package_ref, owning_project_index, owning_project_indices,
-    parent_dir, parse_workspace, path_in_dir, project_owns_file,
+    CsprojProject, exports_compile_assets, is_optional_package_ref, owning_project_index,
+    owning_project_indices, parent_dir, parse_workspace, path_in_dir, project_owns_file,
 };
 use crate::source_set;
 
@@ -103,7 +103,29 @@ pub fn resolve_imports_with_test_files(
     _package_profiles: &[PackageFrameworkProfiles],
     known_test_files: Option<&BTreeSet<String>>,
 ) -> Vec<Resolution> {
-    let index = WorkspaceIndex::build(repository_paths, manifests, requests, known_test_files);
+    resolve_indexed(
+        repository_paths,
+        manifests,
+        requests,
+        known_test_files,
+        &HashMap::new(),
+    )
+}
+
+pub(crate) fn resolve_indexed(
+    repository_paths: &[RepoPath],
+    manifests: &[Manifest],
+    requests: &[ImportRequest],
+    known_test_files: Option<&BTreeSet<String>>,
+    namespaces: &HashMap<String, String>,
+) -> Vec<Resolution> {
+    let index = WorkspaceIndex::build(
+        repository_paths,
+        manifests,
+        requests,
+        known_test_files,
+        namespaces,
+    );
     requests
         .iter()
         .map(|request| index.resolve_one(request))
@@ -111,6 +133,8 @@ pub fn resolve_imports_with_test_files(
 }
 
 struct FileLookup {
+    declared: HashMap<String, Vec<String>>,
+    type_files: HashMap<String, Vec<String>>,
     by_dir: HashMap<String, Vec<String>>,
     by_path: HashMap<String, String>,
 }
@@ -118,12 +142,29 @@ struct FileLookup {
 impl FileLookup {
     fn new() -> Self {
         Self {
+            declared: HashMap::new(),
+            type_files: HashMap::new(),
             by_dir: HashMap::new(),
             by_path: HashMap::new(),
         }
     }
 
-    fn insert(&mut self, path: &str) {
+    fn insert(&mut self, path: &str, names: Option<&String>) {
+        if let Some(names) = names {
+            let file = path.rsplit('/').next().unwrap_or(path);
+            let stem = file.trim_end_matches(".cs");
+            for name in names.lines() {
+                self.type_files
+                    .entry(format!("{name}.{stem}"))
+                    .or_default()
+                    .push(path.to_owned());
+                self.declared
+                    .entry(name.to_owned())
+                    .or_default()
+                    .push(path.to_owned());
+            }
+            return;
+        }
         let dir_key = parent_dir(path).to_ascii_lowercase();
         self.by_dir
             .entry(dir_key)
@@ -173,6 +214,7 @@ impl WorkspaceIndex {
         manifests: &[Manifest],
         requests: &[ImportRequest],
         known_test_files: Option<&BTreeSet<String>>,
+        namespaces: &HashMap<String, String>,
     ) -> Self {
         let parsed = parse_workspace(manifests);
         let projects = parsed.projects;
@@ -188,7 +230,8 @@ impl WorkspaceIndex {
                 &reachable_projects,
             )),
         };
-        let (prod_files, all_non_gen_files) = index_files(repository_paths, &projects, &test_files);
+        let (prod_files, all_non_gen_files) =
+            index_files(repository_paths, &projects, &test_files, namespaces);
         let known_external_packages =
             collect_known_external_packages(parsed.central_package_names, &projects);
 
@@ -266,10 +309,15 @@ impl WorkspaceIndex {
         longest_matching_package(
             specifier,
             owner_indices.iter().flat_map(|&idx| {
-                self.projects[idx]
-                    .package_references
+                self.reachable_projects[idx]
                     .iter()
-                    .map(|pkg| pkg.name.as_str())
+                    .flat_map(move |&target| {
+                        self.projects[target]
+                            .package_references
+                            .iter()
+                            .filter(move |pkg| target == idx || exports_compile_assets(pkg))
+                            .map(|pkg| pkg.name.as_str())
+                    })
             }),
         )
     }
@@ -308,6 +356,49 @@ impl WorkspaceIndex {
         })
     }
 
+    fn is_reachable_file(&self, owners: &[usize], path: &str) -> bool {
+        owners.iter().any(|&owner| {
+            self.reachable_projects[owner]
+                .iter()
+                .any(|&idx| self.file_belongs_to_project(path, idx))
+        })
+    }
+
+    fn resolve_declared(
+        &self,
+        owner_indices: &[usize],
+        importer_is_test: bool,
+        importer: &str,
+        specifier: &str,
+    ) -> Option<Resolution> {
+        let lookup = if importer_is_test {
+            &self.all_non_gen_files
+        } else {
+            &self.prod_files
+        };
+        for files in [
+            lookup.declared.get(specifier),
+            lookup.type_files.get(specifier),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let mut targets: BTreeSet<_> = files
+                .iter()
+                .filter(|path| self.is_reachable_file(owner_indices, path))
+                .cloned()
+                .collect();
+            let saw_self = targets.remove(importer);
+            if !targets.is_empty() {
+                return Some(Resolution::Resolved(targets.into_iter().collect()));
+            }
+            if saw_self {
+                return Some(Resolution::Builtin);
+            }
+        }
+        None
+    }
+
     fn resolve_local(
         &self,
         owner_indices: &[usize],
@@ -315,6 +406,11 @@ impl WorkspaceIndex {
         importer: &str,
         specifier: &str,
     ) -> Option<Resolution> {
+        if let Some(found) =
+            self.resolve_declared(owner_indices, importer_is_test, importer, specifier)
+        {
+            return Some(found);
+        }
         let matched_projects =
             self.matching_reachable_projects(owner_indices, importer_is_test, specifier);
         let longest_root_len = matched_projects.first()?.1.root_namespace.len();
@@ -516,12 +612,14 @@ fn index_files(
     repository_paths: &[RepoPath],
     projects: &[CsprojProject],
     test_files: &TestFileSet,
+    namespaces: &HashMap<String, String>,
 ) -> (FileLookup, FileLookup) {
     let mut prod_files = FileLookup::new();
     let mut all_non_gen_files = FileLookup::new();
     for repo_path in repository_paths {
         index_single_file(
             repo_path.as_str(),
+            namespaces.get(repo_path.as_str()),
             projects,
             test_files,
             &mut prod_files,
@@ -535,6 +633,7 @@ fn index_files(
 
 fn index_single_file(
     path: &str,
+    names: Option<&String>,
     projects: &[CsprojProject],
     test_files: &TestFileSet,
     prod_files: &mut FileLookup,
@@ -547,14 +646,14 @@ fn index_single_file(
     if matches!(base_set, SourceSet::Generated | SourceSet::Vendored) {
         return;
     }
-    all_non_gen_files.insert(path);
+    all_non_gen_files.insert(path, names);
     if test_files.is_test_file(path) {
         return;
     }
     let in_test_project = owning_project_index(path, projects, false)
         .is_some_and(|idx| projects[idx].is_test_project);
     if !in_test_project {
-        prod_files.insert(path);
+        prod_files.insert(path, names);
     }
 }
 
@@ -776,7 +875,7 @@ fn index_projects_by_path(
     (by_manifest, by_dir)
 }
 
-fn compute_reachable_projects(projects: &[CsprojProject]) -> Vec<Vec<usize>> {
+pub(crate) fn compute_reachable_projects(projects: &[CsprojProject]) -> Vec<Vec<usize>> {
     let (by_manifest, by_dir) = index_projects_by_path(projects);
 
     let mut adjacency: Vec<Vec<usize>> = Vec::with_capacity(projects.len());

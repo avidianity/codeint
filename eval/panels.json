@@ -6648,7 +6648,7 @@
       "name": "elunez/eladmin-web",
       "language": "typescript-javascript",
       "bucket": "medium",
-      "url": "https://github.com/elunez/eladmin-web",
+      "url": "https://github.com/elunez/eladmin",
       "commit": "6e20207bbaf9fac872623d2089803cfe143be73b",
       "panel": "vue2"
     },

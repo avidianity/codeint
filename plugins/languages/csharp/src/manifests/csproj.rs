@@ -52,7 +52,8 @@ const KNOWN_OPTIONAL_SUFFIXES: [&str; 5] = [
     ".CodeAnalyzers",
 ];
 
-const NON_COMPILE_ASSET_TOKENS: [&str; 7] = [
+const NON_COMPILE_ASSET_TOKENS: &[&str] = &[
+    "none",
     "analyzers",
     "build",
     "buildTransitive",
@@ -345,6 +346,10 @@ pub(crate) fn is_optional_package_ref(pkg: &PackageRef) -> bool {
         || has_asset_token(pkg.exclude_assets.as_deref(), "all")
         || include_assets_excludes_compile(pkg.include_assets.as_deref())
         || is_known_optional_package(&pkg.name)
+}
+
+pub(crate) fn exports_compile_assets(pkg: &PackageRef) -> bool {
+    !is_optional_package_ref(pkg) && !has_asset_token(pkg.private_assets.as_deref(), "compile")
 }
 
 fn has_asset_token(raw: Option<&str>, target: &str) -> bool {

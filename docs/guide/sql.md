@@ -13,9 +13,13 @@ With no Dialect configuration, codeint reads every `.sql` file as generic SQL an
 - **Object names**: `CREATE` statements for tables, views, indexes, functions, procedures, triggers, types, or macros take the object's name.
   Names keep schema prefixes such as `analytics.monthly_totals`.
   Under `mssql`, `CREATE OR ALTER` definitions, `PROC`, and `ALTER` routines (`PROC`, `PROCEDURE`, `FUNCTION`, `TRIGGER`) take names too.
+  If a T-SQL procedure or function header fails to parse, codeint checks the body separately.
+  Schema analysis accepts guarded tables with SSMS index options and `ON [PRIMARY]`.
   Other statements, such as standalone `SELECT` or `UPDATE` statements, have no name.
 - **Decision points**: each `CASE` `WHEN`, `JOIN`, `STRAIGHT_JOIN`, subquery, and set operation (`UNION`, `INTERSECT`, or `EXCEPT`) adds `1`.
   Each conditional `AND` and `OR` also adds `1`.
+  An `INSERT` that joins literal rows with `UNION ALL` scores like `VALUES`.
+  A chain that reads a table or filters rows keeps its set operation decisions.
   `BETWEEN ... AND`, `AND CHAIN`, `CREATE OR REPLACE`, wildcard `EXCEPT`, and `mssql` `CREATE OR ALTER` add `0`.
   Window functions (`OVER (...)`) and `GROUP BY` add `0`.
 - **Cognitive complexity**: nesting depth is subquery depth plus block depth inside a stored routine.
@@ -156,7 +160,7 @@ See [Hazards](./hazards.md) for how Hazards works and [docs/reference.md#sql](..
 
 ## Reference ranges
 
-Calibrated SQL Reference ranges come from a stratified panel of 77 current public SQL repositories ([ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md), source `codeint stratified panel of 77 SQL repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618`):
+Calibrated SQL Reference ranges come from a stratified panel of 77 current public SQL repositories ([ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md), source `codeint stratified panel of 77 SQL repositories, ADR 0035, eval/panels.json, 2026-12-12, commit c40e7759ba6c`):
 
 | Metric | Reference range |
 | ------ | --------------- |

@@ -8,25 +8,25 @@
           "finding_ids": [
             "c706a100ca20224f"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "dependencies.unlisted_dependencies": {
           "finding_ids": [
             "016e75059cecbe2d"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "dependencies.unused_dependencies": {
           "finding_ids": [
             "a5f85d8f8da3def0"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.cognitive_complexity": {
           "finding_ids": [
             "0d254d5dee1cb9e1"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.duplication": {
           "finding_ids": [
@@ -38,19 +38,19 @@
           "finding_ids": [
             "daa2eeefac905753"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.import_cycles": {
           "finding_ids": [
             "4f123ae3082e01a9"
           ],
-          "metric_version": 3
+          "metric_version": 4
         },
         "production.orphan_files": {
           "finding_ids": [
             "132f2d87cabf081c"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.verbosity": {
           "finding_ids": [
@@ -63,11 +63,11 @@
             "d9117f07d065867c",
             "f80c4610db54d09d"
           ],
-          "metric_version": 4
+          "metric_version": 5
         },
         "test.cognitive_complexity": {
           "finding_ids": [],
-          "metric_version": 2
+          "metric_version": 3
         },
         "test.duplication": {
           "finding_ids": [],
@@ -75,17 +75,17 @@
         },
         "test.erosion": {
           "finding_ids": [],
-          "metric_version": 2
+          "metric_version": 3
         },
         "test.import_cycles": {
           "finding_ids": [],
-          "metric_version": 3
+          "metric_version": 4
         },
         "test.verbosity": {
           "finding_ids": [
             "d8ba4c3a58051a52"
           ],
-          "metric_version": 4
+          "metric_version": 5
         }
       }
     },
@@ -96,31 +96,31 @@
           "finding_ids": [
             "c6348edb4a5b5795"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "dependencies.unlisted_dependencies": {
           "finding_ids": [
             "cc1985bd525d41e8"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "dependencies.unused_dependencies": {
           "finding_ids": [
             "9584ab326d44a946"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.boundaries": {
           "finding_ids": [
             "c08df5d71811ba3b"
           ],
-          "metric_version": 4
+          "metric_version": 5
         },
         "production.cognitive_complexity": {
           "finding_ids": [
             "c3673d59636a84ac"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.duplication": {
           "finding_ids": [
@@ -132,7 +132,7 @@
           "finding_ids": [
             "61b3a9cc3ca1c416"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.file_size": {
           "finding_ids": [
@@ -144,13 +144,13 @@
           "finding_ids": [
             "7af2ebd513ccca07"
           ],
-          "metric_version": 3
+          "metric_version": 4
         },
         "production.orphan_files": {
           "finding_ids": [
             "dfc11a02a53014b9"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.test_gap": {
           "finding_ids": [
@@ -178,11 +178,11 @@
             "b39b8da18bb71b49",
             "c076eaa790cd534c"
           ],
-          "metric_version": 4
+          "metric_version": 5
         },
         "test.cognitive_complexity": {
           "finding_ids": [],
-          "metric_version": 2
+          "metric_version": 3
         },
         "test.duplication": {
           "finding_ids": [],
@@ -190,11 +190,11 @@
         },
         "test.erosion": {
           "finding_ids": [],
-          "metric_version": 2
+          "metric_version": 3
         },
         "test.import_cycles": {
           "finding_ids": [],
-          "metric_version": 3
+          "metric_version": 4
         },
         "test.verbosity": {
           "finding_ids": [
@@ -202,7 +202,7 @@
             "c2559156f4cb818b",
             "dfb0cdab1d42ab68"
           ],
-          "metric_version": 4
+          "metric_version": 5
         }
       }
     },
@@ -213,7 +213,7 @@
           "finding_ids": [
             "565c6c8cc2203c8a"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.duplication": {
           "finding_ids": [
@@ -225,15 +225,15 @@
           "finding_ids": [
             "057a3654d38b29e1"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.import_cycles": {
           "finding_ids": [],
-          "metric_version": 3
+          "metric_version": 4
         },
         "production.orphan_files": {
           "finding_ids": [],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.verbosity": {
           "finding_ids": [
@@ -241,7 +241,7 @@
             "cb375dcc3235f3d2",
             "f4b978f9f3b7567e"
           ],
-          "metric_version": 4
+          "metric_version": 5
         }
       }
     },
@@ -252,7 +252,7 @@
           "finding_ids": [
             "5e9d7b21a4c2ba7a"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.duplication": {
           "finding_ids": [
@@ -264,11 +264,11 @@
           "finding_ids": [
             "a3a56739ec4ebd21"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.import_cycles": {
           "finding_ids": [],
-          "metric_version": 3
+          "metric_version": 4
         },
         "production.verbosity": {
           "finding_ids": [
@@ -278,7 +278,7 @@
             "8fa5482684b4dfc9",
             "d8595b08d6eb409a"
           ],
-          "metric_version": 4
+          "metric_version": 5
         }
       }
     },
@@ -289,23 +289,23 @@
           "finding_ids": [
             "2e4796ad3fe5f2c5"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "dependencies.unlisted_dependencies": {
           "finding_ids": [],
-          "metric_version": 2
+          "metric_version": 3
         },
         "dependencies.unused_dependencies": {
           "finding_ids": [],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.boundaries": {
           "finding_ids": [],
-          "metric_version": 4
+          "metric_version": 5
         },
         "production.cognitive_complexity": {
           "finding_ids": [],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.duplication": {
           "finding_ids": [],
@@ -313,11 +313,11 @@
         },
         "production.erosion": {
           "finding_ids": [],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.import_cycles": {
           "finding_ids": [],
-          "metric_version": 3
+          "metric_version": 4
         },
         "production.orphan_files": {
           "finding_ids": [
@@ -326,11 +326,11 @@
             "631d50236d9a39e1",
             "f5128112a45409eb"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.verbosity": {
           "finding_ids": [],
-          "metric_version": 4
+          "metric_version": 5
         }
       }
     },
@@ -341,7 +341,7 @@
           "finding_ids": [
             "37433f1116e8a118"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.duplication": {
           "finding_ids": [
@@ -353,18 +353,18 @@
           "finding_ids": [
             "2b1bd5b2556bb74d"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.import_cycles": {
           "finding_ids": [],
-          "metric_version": 3
+          "metric_version": 4
         },
         "production.verbosity": {
           "finding_ids": [
             "1a5dfa372eefad74",
             "dd1a49b31bfe6b40"
           ],
-          "metric_version": 4
+          "metric_version": 5
         }
       }
     },
@@ -375,7 +375,7 @@
           "finding_ids": [
             "5889b0e9cd446d8f"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.duplication": {
           "finding_ids": [
@@ -387,11 +387,11 @@
           "finding_ids": [
             "0ead0cb5f57de5cc"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.import_cycles": {
           "finding_ids": [],
-          "metric_version": 3
+          "metric_version": 4
         },
         "production.verbosity": {
           "finding_ids": [
@@ -399,7 +399,7 @@
             "af57bd7f6f6e7e10",
             "ed99bef32459ac93"
           ],
-          "metric_version": 4
+          "metric_version": 5
         }
       }
     },
@@ -410,11 +410,11 @@
           "finding_ids": [
             "1e2878d2521fe3ca"
           ],
-          "metric_version": 4
+          "metric_version": 5
         },
         "production.cognitive_complexity": {
           "finding_ids": [],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.duplication": {
           "finding_ids": [],
@@ -422,21 +422,21 @@
         },
         "production.erosion": {
           "finding_ids": [],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.import_cycles": {
           "finding_ids": [
             "662ecb6b6909ca08"
           ],
-          "metric_version": 3
+          "metric_version": 4
         },
         "production.orphan_files": {
           "finding_ids": [],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.verbosity": {
           "finding_ids": [],
-          "metric_version": 4
+          "metric_version": 5
         }
       }
     },
@@ -447,7 +447,7 @@
           "finding_ids": [
             "daa602f42d10693a"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.duplication": {
           "finding_ids": [
@@ -459,14 +459,14 @@
           "finding_ids": [
             "edc9f2780527a5cb"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.hazards": {
           "finding_ids": [
             "be90f2187e9c5594",
             "f96526abe15482ef"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.verbosity": {
           "finding_ids": [
@@ -474,7 +474,7 @@
             "9289b190b4069655",
             "b6940237c4b45936"
           ],
-          "metric_version": 4
+          "metric_version": 5
         }
       }
     },
@@ -483,7 +483,7 @@
       "metrics": {
         "production.cognitive_complexity": {
           "finding_ids": [],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.duplication": {
           "finding_ids": [],
@@ -491,15 +491,15 @@
         },
         "production.erosion": {
           "finding_ids": [],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.hazards": {
           "finding_ids": [],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.verbosity": {
           "finding_ids": [],
-          "metric_version": 4
+          "metric_version": 5
         }
       }
     },
@@ -508,7 +508,7 @@
       "metrics": {
         "production.cognitive_complexity": {
           "finding_ids": [],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.duplication": {
           "finding_ids": [
@@ -521,19 +521,19 @@
             "193d7d7daaf2ff9c",
             "ff5e96c6bf9652a1"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.hazards": {
           "finding_ids": [
             "0e07d27bc7b185c5"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.verbosity": {
           "finding_ids": [
             "1334310d51bc4177"
           ],
-          "metric_version": 4
+          "metric_version": 5
         }
       }
     },
@@ -542,7 +542,7 @@
       "metrics": {
         "production.cognitive_complexity": {
           "finding_ids": [],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.duplication": {
           "finding_ids": [],
@@ -550,7 +550,7 @@
         },
         "production.erosion": {
           "finding_ids": [],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.hazards": {
           "finding_ids": [
@@ -558,11 +558,11 @@
             "64b25afc3af9b17c",
             "dc526d13ce780598"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.verbosity": {
           "finding_ids": [],
-          "metric_version": 4
+          "metric_version": 5
         }
       }
     },
@@ -571,7 +571,7 @@
       "metrics": {
         "production.cognitive_complexity": {
           "finding_ids": [],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.duplication": {
           "finding_ids": [],
@@ -579,18 +579,18 @@
         },
         "production.erosion": {
           "finding_ids": [],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.hazards": {
           "finding_ids": [
             "296a3db85a817d54",
             "3def8e15396a1cbe"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.verbosity": {
           "finding_ids": [],
-          "metric_version": 4
+          "metric_version": 5
         }
       }
     },
@@ -601,11 +601,11 @@
           "finding_ids": [
             "f551647d2f5cbcd1"
           ],
-          "metric_version": 4
+          "metric_version": 5
         },
         "production.cognitive_complexity": {
           "finding_ids": [],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.duplication": {
           "finding_ids": [],
@@ -613,21 +613,21 @@
         },
         "production.erosion": {
           "finding_ids": [],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.import_cycles": {
           "finding_ids": [
             "d432e4c462b7e0f1"
           ],
-          "metric_version": 3
+          "metric_version": 4
         },
         "production.orphan_files": {
           "finding_ids": [],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.verbosity": {
           "finding_ids": [],
-          "metric_version": 4
+          "metric_version": 5
         }
       }
     },
@@ -636,24 +636,24 @@
       "metrics": {
         "dependencies.dev_in_production_dependencies": {
           "finding_ids": [],
-          "metric_version": 2
+          "metric_version": 3
         },
         "dependencies.unlisted_dependencies": {
           "finding_ids": [],
-          "metric_version": 2
+          "metric_version": 3
         },
         "dependencies.unused_dependencies": {
           "finding_ids": [
             "244f048779ea6927",
             "686cbccc292261a0"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.cognitive_complexity": {
           "finding_ids": [
             "28e1a2544ae59416"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.duplication": {
           "finding_ids": [
@@ -665,11 +665,11 @@
           "finding_ids": [
             "d068238f5f2b9d88"
           ],
-          "metric_version": 2
+          "metric_version": 3
         },
         "production.import_cycles": {
           "finding_ids": [],
-          "metric_version": 3
+          "metric_version": 4
         },
         "production.test_gap": {
           "finding_ids": [
@@ -686,11 +686,11 @@
             "6a73b4dd9eb6ff13",
             "acf26a460693c4bd"
           ],
-          "metric_version": 4
+          "metric_version": 5
         },
         "test.cognitive_complexity": {
           "finding_ids": [],
-          "metric_version": 2
+          "metric_version": 3
         },
         "test.duplication": {
           "finding_ids": [],
@@ -698,11 +698,11 @@
         },
         "test.erosion": {
           "finding_ids": [],
-          "metric_version": 2
+          "metric_version": 3
         },
         "test.import_cycles": {
           "finding_ids": [],
-          "metric_version": 3
+          "metric_version": 4
         },
         "test.verbosity": {
           "finding_ids": [
@@ -713,7 +713,7 @@
             "cc641a01703e1b52",
             "e1f293e550d51e8b"
           ],
-          "metric_version": 4
+          "metric_version": 5
         }
       }
     }

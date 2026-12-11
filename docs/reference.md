@@ -256,22 +256,22 @@ source_sets:
     source_lines: 39
     erosion:
       ratio: 0.7986
-      metric_version: 2
+      metric_version: 3
       reference_range:
         low: 0.187
         high: 0.671
-        source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618"
+        source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca"
       eroded_function_mass: 67.8823
       total_function_mass: 85.0032
       findings[1]{id,path,line,end_line,name,cyclomatic_complexity,cognitive_complexity,source_lines,function_mass}:
         f0740d06c0975d68,src/route.ts,1,18,route,16,15,18,67.8823
     cognitive_complexity:
       ratio: 0
-      metric_version: 2
+      metric_version: 3
       reference_range:
         low: 0.121
         high: 0.532
-        source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618"
+        source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca"
       complex_cognitive_complexity: 0
       total_cognitive_complexity: 20
       findings: []
@@ -281,27 +281,27 @@ source_sets:
       reference_range:
         low: 0.018
         high: 0.252
-        source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618"
+        source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca"
       clone_lines: 0
       clone_groups: []
     verbosity:
       ratio: 0.0256
-      metric_version: 4
+      metric_version: 5
       reference_range:
         low: 0
         high: 0.002
-        source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618"
+        source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca"
       verbose_lines: 1
       flagged_lines: 1
       findings[1]{id,path,line,rule}:
         2a57800b29941394,src/sign.ts,4,else-after-return
     import_cycles:
       ratio: 0
-      metric_version: 3
+      metric_version: 4
       reference_range:
         low: 0
         high: 0.182
-        source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196"
+        source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca"
       modules_in_import_cycles: 0
       modules: 4
       findings: []
@@ -382,7 +382,7 @@ source_sets:
     erosion:
       base_ratio: 0.8946
       head_ratio: 0.7986
-      metric_version: 2
+      metric_version: 3
       new[1]{id,path,line,end_line,name,cyclomatic_complexity,cognitive_complexity,source_lines,function_mass}:
         f0740d06c0975d68,src/route.ts,1,18,route,16,15,18,67.8823
       resolved[1]{id,path,line,end_line,name,cyclomatic_complexity,cognitive_complexity,source_lines,function_mass}:
@@ -391,7 +391,7 @@ source_sets:
     cognitive_complexity:
       base_ratio: 0
       head_ratio: 0
-      metric_version: 2
+      metric_version: 3
       new: []
       resolved: []
       unchanged: 0
@@ -405,14 +405,14 @@ source_sets:
     verbosity:
       base_ratio: 0.0476
       head_ratio: 0.0256
-      metric_version: 4
+      metric_version: 5
       new: []
       resolved: []
       unchanged: 1
     import_cycles:
       base_ratio: 0
       head_ratio: 0
-      metric_version: 3
+      metric_version: 4
       new: []
       resolved: []
       unchanged: 0
@@ -488,7 +488,7 @@ source_sets:
     erosion:
       base_ratio: 0.8946
       head_ratio: 0
-      metric_version: 2
+      metric_version: 3
       new: []
       resolved[1]{id,path,line,end_line,name,cyclomatic_complexity,cognitive_complexity,source_lines,function_mass}:
         1b3d7d358ce8632e,src/parse.ts,1,14,parse,12,11,14,44.8999
@@ -496,7 +496,7 @@ source_sets:
     cognitive_complexity:
       base_ratio: 0
       head_ratio: 0
-      metric_version: 2
+      metric_version: 3
       new: []
       resolved: []
       unchanged: 0
@@ -510,14 +510,14 @@ source_sets:
     verbosity:
       base_ratio: 0.0476
       head_ratio: 0.0476
-      metric_version: 4
+      metric_version: 5
       new: []
       resolved: []
       unchanged: 1
     import_cycles:
       base_ratio: 0
       head_ratio: 0
-      metric_version: 3
+      metric_version: 4
       new: []
       resolved: []
       unchanged: 0
@@ -588,11 +588,11 @@ codeint trend
 ```text stdout
 commits: 3
 metric_versions:
-  cognitive_complexity: 2
+  cognitive_complexity: 3
   duplication: 3
-  erosion: 2
-  import_cycles: 3
-  verbosity: 4
+  erosion: 3
+  import_cycles: 4
+  verbosity: 5
 source_sets:
   production[3]{commit,committed_on,files,erosion,cognitive_complexity,duplication,verbosity,import_cycles}:
     2864291867e0e3a3ef91cd050c1893d5ae9eb809,2026-11-02,1,0,0,0,0.1429,0
@@ -618,11 +618,11 @@ codeint trend --since 2026-11-05
 ```text stdout
 commits: 2
 metric_versions:
-  cognitive_complexity: 2
+  cognitive_complexity: 3
   duplication: 3
-  erosion: 2
-  import_cycles: 3
-  verbosity: 4
+  erosion: 3
+  import_cycles: 4
+  verbosity: 5
 source_sets:
   production[2]{commit,committed_on,files,erosion,cognitive_complexity,duplication,verbosity,import_cycles}:
     2ef203655bd71559d3e54d1ab60a2390fb90674c,2026-11-09,2,0.8946,0,0,0.0476,0
@@ -1597,7 +1597,7 @@ For Shell (`shell`), codeint reads every `.sh`, `.bash`, and `.zsh` file with a 
 Calibrated Shell Reference ranges come from a stratified panel of 100 current public Shell repositories ([ADR 0035](./adr/0035-stratified-100-repository-reference-panels.md), source `codeint stratified panel of 100 Shell repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618`): Erosion `36.4% to 93.0%`, Cognitive complexity `21.8% to 82.8%`, Duplication `0.3% to 71.3%`, and Verbosity `0.0% to 3.1%` (Import cycles is absent because shell scripts have no imports).
 See [Shell](#shell) below and [docs/guide/shell.md](./guide/shell.md) for details.
 
-For C# (`csharp`), codeint reads every `.cs` file with a hand-written zero-`unsafe` lexer ([ADR 0047](./adr/0047-csharp-lexer-namespaces-and-nuget.md)), reads `.csproj`, `.sln`, `.slnx`, `Directory.Build.props`, and `Directory.Packages.props` manifests, treats each `.csproj` folder below the repository root as one Workspace package, resolves local `using` and `global using` namespaces via `<RootNamespace>` plus folder path across `<ProjectReference>` links to every eligible `.cs` file in that folder, tracks NuGet `<PackageReference>` Dependency hygiene, classifies `bin/`, `obj/`, `*.g.cs`, `*.g.i.cs`, `*.generated.cs`, `*.Designer.cs`, `*ModelSnapshot.cs`, and `<auto-generated` headers as Generated, marks `GlobalUsings.cs` and `AssemblyInfo.cs` as Tooling files, ships `aspnet-core` and `ef-core` Framework profiles, defines 6 Flagged line rules (`else-after-return`, `if-else-returns-boolean`, `ternary-yields-boolean`, `catch-only-rethrows`, `trailing-bare-return`, and `constructor-only-forwards`), and leaves Hazards absent in v1.
+For C# (`csharp`), codeint reads every `.cs` file with a hand-written zero-`unsafe` lexer ([ADR 0047](./adr/0047-csharp-lexer-namespaces-and-nuget.md)), reads `.csproj`, `.sln`, `.slnx`, `Directory.Build.props`, and `Directory.Packages.props` manifests, treats each `.csproj` folder below the repository root as one Workspace package, resolves local `using` and `global using` namespaces by declaration across `<ProjectReference>` links, credits eligible inherited NuGet packages to the declaring project for Dependency hygiene, classifies `bin/`, `obj/`, `*.g.cs`, `*.g.i.cs`, `*.generated.cs`, `*.Designer.cs`, `*ModelSnapshot.cs`, and `<auto-generated` headers as Generated, marks `GlobalUsings.cs` and `AssemblyInfo.cs` as Tooling files, ships `aspnet-core` and `ef-core` Framework profiles, defines 6 Flagged line rules (`else-after-return`, `if-else-returns-boolean`, `ternary-yields-boolean`, `catch-only-rethrows`, `trailing-bare-return`, and `constructor-only-forwards`), and leaves Hazards absent in v1.
 Calibrated C# Reference ranges come from a stratified panel of 100 current public C# repositories ([ADR 0048](./adr/0048-csharp-reference-ranges.md), source `codeint stratified panel of 100 C# repositories, ADR 0048, eval/panels.json, 2026-12-10, commit 81ed601f1889`): Erosion `12.2% to 70.4%`, Cognitive complexity `11.6% to 57.8%`, Duplication `3.3% to 27.6%`, Verbosity `0.1% to 1.2%`, and Import cycles `0.0% to 28.5%`.
 See [docs/guide/csharp.md](./guide/csharp.md) for the full C# guide, including Coverlet Cobertura XML Test gap setup (`dotnet test --collect:"XPlat Code Coverage"`).
 
@@ -2006,8 +2006,12 @@ See [docs/guide/sql.md](./guide/sql.md) for a walkthrough and monorepo examples.
 - **Statements and names**: each top-level statement is one function spanning its first and last line.
   A `CREATE` statement for a `TABLE`, `VIEW`, `INDEX`, `FUNCTION`, `PROCEDURE`, `TRIGGER`, `TYPE`, or `MACRO` takes the object's name, keeping schema prefixes; other statements have no name.
   Under `mssql`, `CREATE OR ALTER` definitions, `PROC`, and `ALTER` routines (`PROC`, `PROCEDURE`, `FUNCTION`, `TRIGGER`) take names too.
+  If a T-SQL procedure or function header fails to parse, codeint checks the body separately.
+  Schema analysis accepts guarded tables with SSMS index options and `ON [PRIMARY]`.
 - **Decision points and Cognitive complexity**: each `CASE` `WHEN`, `JOIN`, `STRAIGHT_JOIN`, subquery, and set operation (`UNION`, `INTERSECT`, `EXCEPT`) adds `1`.
   Each conditional `AND` and `OR` adds `1`.
+  An `INSERT` that joins literal rows with `UNION ALL` scores like `VALUES`.
+  A chain that reads a table or filters rows keeps its set operation decisions.
   `BETWEEN ... AND`, `AND CHAIN`, `CREATE OR REPLACE`, wildcard `EXCEPT`, `mssql` `CREATE OR ALTER`, and `GROUP BY` add `0`.
   Window functions also add `0`.
   Inside stored routines and `mssql` blocks, `IF`, `ELSIF`/`ELSEIF`, loops (`WHILE`, `FOR`, `REPEAT`, `LOOP`), and handlers add `1`.
@@ -2375,11 +2379,11 @@ codeint check --format json
       "source_lines": 39,
       "erosion": {
         "ratio": 0.7986,
-        "metric_version": 2,
+        "metric_version": 3,
         "reference_range": {
           "low": 0.187,
           "high": 0.671,
-          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618"
+          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca"
         },
         "eroded_function_mass": 67.8823,
         "total_function_mass": 85.0032,
@@ -2399,11 +2403,11 @@ codeint check --format json
       },
       "cognitive_complexity": {
         "ratio": 0.0,
-        "metric_version": 2,
+        "metric_version": 3,
         "reference_range": {
           "low": 0.121,
           "high": 0.532,
-          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618"
+          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca"
         },
         "complex_cognitive_complexity": 0,
         "total_cognitive_complexity": 20,
@@ -2415,18 +2419,18 @@ codeint check --format json
         "reference_range": {
           "low": 0.018,
           "high": 0.252,
-          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618"
+          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca"
         },
         "clone_lines": 0,
         "clone_groups": []
       },
       "verbosity": {
         "ratio": 0.0256,
-        "metric_version": 4,
+        "metric_version": 5,
         "reference_range": {
           "low": 0.0,
           "high": 0.002,
-          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618"
+          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca"
         },
         "verbose_lines": 1,
         "flagged_lines": 1,
@@ -2441,11 +2445,11 @@ codeint check --format json
       },
       "import_cycles": {
         "ratio": 0.0,
-        "metric_version": 3,
+        "metric_version": 4,
         "reference_range": {
           "low": 0.0,
           "high": 0.182,
-          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196"
+          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca"
         },
         "modules_in_import_cycles": 0,
         "modules": 4,
@@ -2765,11 +2769,11 @@ Test gap is not measured because no Coverage report was named.
 
 | Source set | Metric | Value | Behind the value | Reference range |
 | ---------- | ------ | ----- | ---------------- | --------------- |
-| Production | Erosion | 0.7986 | 67.8823 of 85.0032 Function mass in eroded functions | 0.187 to 0.671, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618 |
-| Production | Cognitive complexity | 0 | 0 of 20 cognitive complexity in functions over 15 | 0.121 to 0.532, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618 |
-| Production | Duplication | 0 | 0 clone lines of 39 source lines | 0.018 to 0.252, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618 |
-| Production | Verbosity | 0.0256 | 1 Flagged line of 39 source lines | 0 to 0.002, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618 |
-| Production | Import cycles | 0 | 0 of 4 modules in an Import cycle | 0 to 0.182, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196 |
+| Production | Erosion | 0.7986 | 67.8823 of 85.0032 Function mass in eroded functions | 0.187 to 0.671, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |
+| Production | Cognitive complexity | 0 | 0 of 20 cognitive complexity in functions over 15 | 0.121 to 0.532, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |
+| Production | Duplication | 0 | 0 clone lines of 39 source lines | 0.018 to 0.252, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |
+| Production | Verbosity | 0.0256 | 1 Flagged line of 39 source lines | 0 to 0.002, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |
+| Production | Import cycles | 0 | 0 of 4 modules in an Import cycle | 0 to 0.182, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |
 
 ## Production Findings
 

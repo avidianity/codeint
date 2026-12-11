@@ -696,7 +696,7 @@ fn verifies_0_6_0_contract_fields_and_methods_across_wasm_boundary() {
     assert_eq!(excluded.active_profiles, vec!["mini-web".to_owned()]);
     assert_eq!(excluded.reference_ranges.len(), 1);
     assert_eq!(excluded.reference_ranges[0].metric, "erosion");
-    assert_eq!(excluded.reference_ranges[0].metric_version, 2);
+    assert_eq!(excluded.reference_ranges[0].metric_version, 3);
 
     let disabled = plugin
         .resolve_framework_profiles(

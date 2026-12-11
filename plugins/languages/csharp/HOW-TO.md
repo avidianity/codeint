@@ -66,14 +66,16 @@ let rules: Vec<&str> = flagged_line_rules().collect();
   `CSharpProjectOwnership::owning_package_root` returns the compiling `.csproj` package root for a `.cs` file given its settled `Test` preference so Dependency hygiene credits excluded nested files to their enclosing compiling project.
   Malformed manifests are recorded in `invalid_manifests`.
 - `src/resolution.rs` resolves `using` directives in strict priority order:
-  1. Local `<RootNamespace>` plus folder path across the owning project (or all tied sibling owning projects) and transitive `<ProjectReference>` links, filtering targets to files owned by the matched project.
-     Test files inside a non-test `.csproj` also search non-generated test files in their own owning project.
-     A matching folder returns all eligible `.cs` files; an unmatched local-root prefix returns `Unresolved`.
+  1. Match block-scoped and file-scoped namespace declarations in the importing project and projects reachable through `<ProjectReference>`.
+     For example, `using App.Models;` reaches `Models/Billing/Invoice.cs` when it declares `namespace App.Models;`.
+     An unmatched prefix under `<RootNamespace>` reports an Unresolved import.
   2. Declared NuGet `<PackageReference>` packages by longest prefix, plus companion `Microsoft.AspNetCore.TestHost` to declared `Microsoft.AspNetCore.Mvc.Testing`, and direct one-segment child `<PackageReference>` packages for allow-listed non-BCL `System.*` namespace families.
   3. Built-in .NET, Web SDK (`Microsoft.AspNetCore.App`, including `Microsoft.Net.Http.Headers`), and Worker SDK namespaces.
   4. Direct one-segment child `<PackageReference>` packages, preferring non-optional packages over optional ones.
      Bare vendor roots such as `Microsoft` and deeper transitive sub-packages never match this fallback.
   5. Remaining unmatched namespaces as external packages.
+- Call `with_test_files(test_files).with_namespaces(&model.files)` to supply declarations from each lowered file’s `scope_artifact`.
+  Path-only callers retain folder resolution for files without artifacts.
 - `resolve_imports_with_test_files` and `with_test_files` (`CSharpWithTestFiles`) accept the CLI's settled `SourceSet::Test` path set so shared production and test `.csproj` folders resolve ownership directly from settled Source sets without namespace heuristics.
 - `src/entry_points.rs` discovers executable entry points (`OutputType` `Exe`/`WinExe`, executable SDKs, `<StartupObject>`, root `Program.cs`).
   It marks public library `.cs` files outside `Internal/` folders as entry points.
@@ -84,9 +86,9 @@ let rules: Vec<&str> = flagged_line_rules().collect();
 ## Reference ranges
 
 - `reference_ranges` returns calibrated 10th to 90th percentile Reference ranges from the 100-repository C# panel ([ADR 0048](../../../docs/adr/0048-csharp-reference-ranges.md)).
-- The source label is `codeint stratified panel of 100 C# repositories, ADR 0048, eval/panels.json, 2026-12-10, commit 81ed601f1889`.
-- Erosion: `0.122` to `0.704` (v2).
-- Cognitive complexity: `0.116` to `0.578` (v2).
-- Verbosity: `0.001` to `0.012` (v4).
+- The source label is `codeint stratified panel of 100 C# repositories, ADR 0048, eval/panels.json, 2026-12-12, commit c40e7759ba6c`.
+- Erosion: `0.122` to `0.704` (v3).
+- Cognitive complexity: `0.116` to `0.578` (v3).
+- Verbosity: `0.001` to `0.012` (v5).
 - Duplication: `0.033` to `0.276` (v3).
-- Import cycles: `0.000` to `0.285` (v3).
+- Import cycles: `0.000` to `0.384` (v4).

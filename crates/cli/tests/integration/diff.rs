@@ -1978,7 +1978,8 @@ fn a_metric_version_change_invalidates_the_commit_cache_and_recomputes() {
     }
 
     poisoned["production"]["verbosity"]["ratio"] = json!(0.9999);
-    settings["metric_versions"]["verbosity"] = json!(5);
+    settings["metric_versions"]["verbosity"] =
+        json!(codeint_model::Metric::Verbosity.version() + 1);
     let main_commit = codeint_git::Repository::discover(fixture.root())
         .expect("open repo")
         .resolve("main")

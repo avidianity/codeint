@@ -351,7 +351,7 @@ fn csharp_check_displays_calibrated_reference_ranges_in_json_toon_markdown_and_t
         ("cognitive_complexity", 0.116, 0.578),
         ("verbosity", 0.001, 0.012),
         ("duplication", 0.033, 0.276),
-        ("import_cycles", 0.000, 0.285),
+        ("import_cycles", 0.000, 0.384),
     ] {
         let range = &prod[metric]["reference_range"];
         assert_eq!(range["low"].as_f64(), Some(low), "{metric}: {range}");
@@ -367,9 +367,9 @@ fn csharp_check_displays_calibrated_reference_ranges_in_json_toon_markdown_and_t
         ("toon", &["low: 0.122", "high: 0.704", "ADR 0048"][..]),
         (
             "markdown",
-            &["0.122 to 0.704", "0 to 0.285", "ADR 0048"][..],
+            &["0.122 to 0.704", "0 to 0.384", "ADR 0048"][..],
         ),
-        ("text", &["0.122-0.704", "0.116-0.578", "0-0.285"][..]),
+        ("text", &["0.122-0.704", "0.116-0.578", "0-0.384"][..]),
     ] {
         let (stdout, _) =
             crate::common::run_codeint_text(repo.path(), &["check", "--format", format], 0);
@@ -379,5 +379,47 @@ fn csharp_check_displays_calibrated_reference_ranges_in_json_toon_markdown_and_t
                 "format `{format}` missing `{snippet}`:\n{stdout}"
             );
         }
+    }
+}
+
+#[test]
+fn csharp_referenced_packages_credit_the_declaring_project() {
+    for (assets, unlisted) in [
+        ("", 0),
+        (r#"PrivateAssets="compile""#, 1),
+        (r#"IncludeAssets="none""#, 1),
+        ("PrivateAssets=\"all\"", 1),
+        ("IncludeAssets=\"build;analyzers\"", 1),
+    ] {
+        let app = format!(
+            r#"<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="Newtonsoft.Json" Version="13.0.3" {assets}/></ItemGroup></Project>"#
+        );
+        let repo = init_git_repo(&[
+            ("App/App.csproj", &app),
+            ("App/App.cs", "namespace App; public class Entry {}"),
+            (
+                "Bridge/Bridge.csproj",
+                r#"<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><ProjectReference Include="../App/App.csproj"/></ItemGroup></Project>"#,
+            ),
+            (
+                "App.Tests/App.Tests.csproj",
+                r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup><ItemGroup><ProjectReference Include="../Bridge/Bridge.csproj"/></ItemGroup></Project>"#,
+            ),
+            (
+                "App.Tests/Test.cs",
+                "using Newtonsoft.Json; namespace App.Tests; public class SerializerTests {}",
+            ),
+        ]);
+        let report = run_codeint_json(repo.path(), &["check"], 0);
+        let deps = &report["dependencies"];
+        assert_eq!(
+            deps["unlisted_dependencies"]["unlisted"], unlisted,
+            "{deps}"
+        );
+        assert_eq!(
+            deps["unused_dependencies"]["unused"],
+            u32::from(assets.contains("compile")),
+            "{deps}"
+        );
     }
 }

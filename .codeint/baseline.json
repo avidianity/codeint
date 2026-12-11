@@ -3,11 +3,11 @@
   "source_sets": {
     "production": {
       "boundaries": {
-        "metric_version": 4,
+        "metric_version": 5,
         "findings": []
       },
       "cognitive_complexity": {
-        "metric_version": 2,
+        "metric_version": 3,
         "findings": [
           {
             "id": "091c5a39b3233962",
@@ -557,7 +557,7 @@
         ]
       },
       "erosion": {
-        "metric_version": 2,
+        "metric_version": 3,
         "findings": [
           {
             "id": "0d86ed5550901163",
@@ -832,19 +832,19 @@
         ]
       },
       "hazards": {
-        "metric_version": 2,
-        "findings": []
-      },
-      "import_cycles": {
         "metric_version": 3,
         "findings": []
       },
+      "import_cycles": {
+        "metric_version": 4,
+        "findings": []
+      },
       "orphan_files": {
-        "metric_version": 2,
+        "metric_version": 3,
         "findings": []
       },
       "verbosity": {
-        "metric_version": 4,
+        "metric_version": 5,
         "findings": [
           {
             "id": "0bc9c293e17049e6",
@@ -1115,7 +1115,7 @@
     },
     "test": {
       "cognitive_complexity": {
-        "metric_version": 2,
+        "metric_version": 3,
         "findings": [
           {
             "id": "69fc700e3b8271af",
@@ -2107,7 +2107,7 @@
         ]
       },
       "erosion": {
-        "metric_version": 2,
+        "metric_version": 3,
         "findings": [
           {
             "id": "19608a85c189ca00",
@@ -2122,15 +2122,15 @@
         ]
       },
       "hazards": {
-        "metric_version": 2,
-        "findings": []
-      },
-      "import_cycles": {
         "metric_version": 3,
         "findings": []
       },
-      "verbosity": {
+      "import_cycles": {
         "metric_version": 4,
+        "findings": []
+      },
+      "verbosity": {
+        "metric_version": 5,
         "findings": [
           {
             "id": "195bb825344ffc92",
@@ -2159,7 +2159,7 @@
     },
     "generated": {
       "cognitive_complexity": {
-        "metric_version": 2,
+        "metric_version": 3,
         "findings": []
       },
       "duplication": {
@@ -2167,34 +2167,34 @@
         "findings": []
       },
       "erosion": {
-        "metric_version": 2,
-        "findings": []
-      },
-      "hazards": {
-        "metric_version": 2,
-        "findings": []
-      },
-      "import_cycles": {
         "metric_version": 3,
         "findings": []
       },
-      "verbosity": {
+      "hazards": {
+        "metric_version": 3,
+        "findings": []
+      },
+      "import_cycles": {
         "metric_version": 4,
+        "findings": []
+      },
+      "verbosity": {
+        "metric_version": 5,
         "findings": []
       }
     }
   },
   "dependencies": {
     "dev_in_production_dependencies": {
-      "metric_version": 2,
+      "metric_version": 3,
       "findings": []
     },
     "unlisted_dependencies": {
-      "metric_version": 2,
+      "metric_version": 3,
       "findings": []
     },
     "unused_dependencies": {
-      "metric_version": 2,
+      "metric_version": 3,
       "findings": []
     }
   }

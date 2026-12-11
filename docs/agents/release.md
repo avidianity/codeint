@@ -30,7 +30,7 @@ Before automated tag publishing can publish the Dart `codeint` package to pub.de
 ## One-time crates.io bootstrap (Owner only)
 
 crates.io requires each crate to exist on the registry before Trusted Publishing can be configured.
-Before automated tag publishing can publish the 16 Rust workspace crates (`codeint-model`, `codeint-plugin-sdk`, `codeint-config`, `codeint-git`, all eight `codeint-lang-*` crates, `codeint-metrics`, `codeint-plugin-host`, `codeint-report`, and `codeint`), the Owner completes one manual bootstrap from the merged release commit with local `cargo login` credentials (no token is stored in GitHub):
+Before automated tag publishing can publish the 17 Rust workspace crates (`codeint-model`, `codeint-plugin-sdk`, `codeint-config`, `codeint-git`, all nine `codeint-lang-*` crates, `codeint-metrics`, `codeint-plugin-host`, `codeint-report`, and `codeint`), the Owner completes one manual bootstrap from the merged release commit with local `cargo login` credentials (no token is stored in GitHub):
 
 1. Run the resumable ordered publish script locally with rate-limit waiting enabled (crates.io caps brand-new crates at a burst of 5 then 1 every 10 minutes; the script skips versions already on crates.io so it can be re-run safely):
 
@@ -38,7 +38,7 @@ Before automated tag publishing can publish the 16 Rust workspace crates (`codei
    bash scripts/publish-crates.sh --wait-on-rate-limit
    ```
 
-2. On crates.io, open `Settings -> Trusted Publishing` for each of the 16 published crates, click `Add`, select `GitHub`, and enter:
+2. On crates.io, open `Settings -> Trusted Publishing` for each of the 17 published crates, click `Add`, select `GitHub`, and enter:
    - Repository owner: `avidianity`
    - Repository name: `codeint`
    - Workflow filename: `release.yml`
@@ -114,4 +114,4 @@ After the version pull request merges into `main`:
    - `publish-github-release` creates the GitHub Release for `v{version}` with the drafted notes, the six archives, `SHA256SUMS`, `install.sh`, and `install.ps1`.
    - `publish-npm` publishes the six `@avidian/codeint-{os}-{arch}` platform packages first, then the `codeint` wrapper, using GitHub Actions OIDC Trusted Publishing (`id-token: write`, no `NPM_TOKEN` secret) with `--provenance --access public`.
    - `publish-pub` runs on `v*` tags after `publish-github-release` (so the release archives and `SHA256SUMS` are live before Dart users install the new version), using GitHub Actions OIDC trusted publishing (`id-token: write`, no pub.dev token secret) to run `dart pub get`, `dart analyze --fatal-infos`, `dart pub publish --dry-run`, and `dart pub publish --force` in `sdks/dart`.
-   - `publish-crates` runs on `v*` tags in the `crates-io` environment using crates.io Trusted Publishing (`id-token: write`, `rust-lang/crates-io-auth-action`, no long-lived token secret) and `bash scripts/publish-crates.sh` to publish all 16 workspace crates in dependency order while skipping any crate version already on crates.io.
+   - `publish-crates` runs on `v*` tags in the `crates-io` environment using crates.io Trusted Publishing (`id-token: write`, `rust-lang/crates-io-auth-action`, no long-lived token secret) and `bash scripts/publish-crates.sh` to publish all 17 workspace crates in dependency order while skipping any crate version already on crates.io.

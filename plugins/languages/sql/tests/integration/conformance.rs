@@ -42,7 +42,7 @@ fn sql_plugin_shell_dialects_empty_comments_and_unparsable_files() {
         assert_eq!(range.high, high);
         assert_eq!(
             range.source,
-            "codeint stratified panel of 77 SQL repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618"
+            "codeint stratified panel of 77 SQL repositories, ADR 0035, eval/panels.json, 2026-12-12, commit c40e7759ba6c"
         );
     }
     assert!(ranges.for_metric("import_cycles").is_none());
@@ -2988,5 +2988,44 @@ WHERE o.id = 1;
             assert!(out.rejected_statements.is_empty(), "rejected: {path}");
         }
         assert_eq!(flagged_pairs(&out), expected, "{path}");
+    }
+}
+
+#[test]
+fn literal_seed_rows_score_like_values_but_table_queries_still_branch() {
+    let score = |source: &str| {
+        let sql = format!(
+            "IF NOT EXISTS (SELECT 1 FROM Items) BEGIN INSERT INTO Items (Id,Code) {source}; END"
+        );
+        let out = lower_dialect(SqlDialect::Mssql, "seed.sql", &sql);
+        let f = &out.file_model.functions[0];
+        (f.decision_points, f.cognitive_complexity)
+    };
+    let baseline = score("VALUES (1,N'a'),(2,NULL)");
+    for count in [2, 5000] {
+        let rows = vec!["SELECT 1,N'a'"; count].join(" UNION ALL ");
+        assert_eq!(score(&rows), baseline);
+    }
+    for query in [
+        "SELECT 1,NULL UNION ALL SELECT Id,Code FROM Items",
+        "SELECT Id,Code FROM A UNION SELECT Id,Code FROM B",
+        "SELECT 1,NULL UNION ALL SELECT 2,NULL WHERE 1=1",
+    ] {
+        let actual = score(query);
+        assert!(actual.0 > baseline.0 && actual.1 > baseline.1);
+    }
+}
+
+#[test]
+fn mssql_seed_literals_allow_parentheses_and_optional_terminators() {
+    for seed in [
+        "SELECT (1) UNION ALL SELECT (2);",
+        "SELECT 1 UNION ALL SELECT 2",
+    ] {
+        let sql = format!(
+            "IF NOT EXISTS (SELECT 1 FROM dbo.Items) BEGIN INSERT INTO dbo.Items (Id) {seed}\nINSERT INTO dbo.Items (Id) VALUES (3); END"
+        );
+        let out = lower_dialect(SqlDialect::Mssql, "seed.sql", &sql);
+        assert_eq!(out.file_model.functions[0].cognitive_complexity, 3);
     }
 }

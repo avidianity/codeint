@@ -4,11 +4,11 @@
     "production": {
       "boundaries": {
         "ceiling": 0.0,
-        "metric_version": 4
+        "metric_version": 5
       },
       "cognitive_complexity": {
         "ceiling": 0.0311,
-        "metric_version": 2
+        "metric_version": 3
       },
       "duplication": {
         "ceiling": 0.01,
@@ -16,29 +16,29 @@
       },
       "erosion": {
         "ceiling": 0.0341,
-        "metric_version": 2
+        "metric_version": 3
       },
       "hazards": {
         "ceiling": 0.0,
-        "metric_version": 2
+        "metric_version": 3
       },
       "import_cycles": {
         "ceiling": 0.0,
-        "metric_version": 3
+        "metric_version": 4
       },
       "orphan_files": {
         "ceiling": 0.0,
-        "metric_version": 2
+        "metric_version": 3
       },
       "verbosity": {
         "ceiling": 0.0002,
-        "metric_version": 4
+        "metric_version": 5
       }
     },
     "test": {
       "cognitive_complexity": {
         "ceiling": 0.0099,
-        "metric_version": 2
+        "metric_version": 3
       },
       "duplication": {
         "ceiling": 0.0272,
@@ -46,25 +46,25 @@
       },
       "erosion": {
         "ceiling": 0.0028,
-        "metric_version": 2
+        "metric_version": 3
       },
       "hazards": {
         "ceiling": 0.0,
-        "metric_version": 2
+        "metric_version": 3
       },
       "import_cycles": {
         "ceiling": 0.0,
-        "metric_version": 3
+        "metric_version": 4
       },
       "verbosity": {
         "ceiling": 0.0,
-        "metric_version": 4
+        "metric_version": 5
       }
     },
     "generated": {
       "cognitive_complexity": {
         "ceiling": 0.0,
-        "metric_version": 2
+        "metric_version": 3
       },
       "duplication": {
         "ceiling": 0.0,
@@ -72,34 +72,34 @@
       },
       "erosion": {
         "ceiling": 0.0,
-        "metric_version": 2
+        "metric_version": 3
       },
       "hazards": {
         "ceiling": 0.0,
-        "metric_version": 2
+        "metric_version": 3
       },
       "import_cycles": {
         "ceiling": 0.0,
-        "metric_version": 3
+        "metric_version": 4
       },
       "verbosity": {
         "ceiling": 0.0,
-        "metric_version": 4
+        "metric_version": 5
       }
     }
   },
   "dependencies": {
     "dev_in_production_dependencies": {
       "ceiling": 0.0,
-      "metric_version": 2
+      "metric_version": 3
     },
     "unlisted_dependencies": {
       "ceiling": 0.0,
-      "metric_version": 2
+      "metric_version": 3
     },
     "unused_dependencies": {
       "ceiling": 0.0,
-      "metric_version": 2
+      "metric_version": 3
     }
   }
 }

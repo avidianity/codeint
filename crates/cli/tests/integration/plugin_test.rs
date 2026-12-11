@@ -623,8 +623,8 @@ fn unreadable_plugin_file_is_an_operational_error() {
 fn stale_reference_ranges_fail_reference_ranges_with_a_recalibrate_hint_in_every_format() {
     let wasm = "stale_reference_range_language_plugin.wasm";
     let expected = [
-        "erosion has version 1, current version is 2",
-        "verbosity has version 0, current version is 4",
+        "erosion has version 1, current version is 3",
+        "verbosity has version 0, current version is 5",
     ];
     let (output, report) = json_report("language", wasm, &[]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
