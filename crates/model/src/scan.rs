@@ -375,21 +375,21 @@ impl CoreReferenceRanges {
         let mut ranges = build_reference_ranges(
             source,
             [
-                ("erosion", 2, self.erosion.0, self.erosion.1),
+                ("erosion", 3, self.erosion.0, self.erosion.1),
                 (
                     "cognitive_complexity",
-                    2,
+                    3,
                     self.cognitive_complexity.0,
                     self.cognitive_complexity.1,
                 ),
-                ("verbosity", 4, self.verbosity.0, self.verbosity.1),
+                ("verbosity", 5, self.verbosity.0, self.verbosity.1),
                 ("duplication", 3, self.duplication.0, self.duplication.1),
             ],
         );
         if let Some((low, high)) = self.import_cycles {
             ranges.extend(build_reference_ranges(
                 import_cycles_source,
-                [("import_cycles", 3, low, high)],
+                [("import_cycles", 4, low, high)],
             ));
         }
         ranges

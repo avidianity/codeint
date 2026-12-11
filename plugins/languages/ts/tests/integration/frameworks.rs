@@ -115,10 +115,10 @@ fn react_profile_detects_app_conventions_excludes_peer_only_libraries_and_sets_a
     assert_panel_ranges(&app, "50 React repositories", 0.202);
     assert!(app.reference_ranges.iter().all(|range| {
         let expected = match range.metric.as_str() {
-            "verbosity" => 4,
+            "verbosity" => 5,
             "duplication" => 3,
-            "erosion" | "cognitive_complexity" => 2,
-            "import_cycles" => 3,
+            "erosion" | "cognitive_complexity" => 3,
+            "import_cycles" => 4,
             _ => 1,
         };
         range.metric_version == expected
@@ -349,7 +349,7 @@ fn assert_panel_ranges(resolved: &FrameworkProfileResult, panel: &str, cycles_hi
         .expect("Import cycles Reference range");
     assert_eq!(
         (cycles.metric_version, cycles.low, cycles.high),
-        (3, 0.0, cycles_high)
+        (4, 0.0, cycles_high)
     );
     assert_eq!(cycles.source, source("2026-12-03, commit 2887c2d69196"));
     let original_source = source("2026-12-02, commit 9e3f53053618");

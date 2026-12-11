@@ -256,7 +256,7 @@ source_sets:
     source_lines: 39
     erosion:
       ratio: 0.7986
-      metric_version: 2
+      metric_version: 3
       reference_range:
         low: 0.187
         high: 0.671
@@ -267,7 +267,7 @@ source_sets:
         f0740d06c0975d68,src/route.ts,1,18,route,16,15,18,67.8823
     cognitive_complexity:
       ratio: 0
-      metric_version: 2
+      metric_version: 3
       reference_range:
         low: 0.121
         high: 0.532
@@ -286,7 +286,7 @@ source_sets:
       clone_groups: []
     verbosity:
       ratio: 0.0256
-      metric_version: 4
+      metric_version: 5
       reference_range:
         low: 0
         high: 0.002
@@ -297,7 +297,7 @@ source_sets:
         2a57800b29941394,src/sign.ts,4,else-after-return
     import_cycles:
       ratio: 0
-      metric_version: 3
+      metric_version: 4
       reference_range:
         low: 0
         high: 0.182
@@ -382,7 +382,7 @@ source_sets:
     erosion:
       base_ratio: 0.8946
       head_ratio: 0.7986
-      metric_version: 2
+      metric_version: 3
       new[1]{id,path,line,end_line,name,cyclomatic_complexity,cognitive_complexity,source_lines,function_mass}:
         f0740d06c0975d68,src/route.ts,1,18,route,16,15,18,67.8823
       resolved[1]{id,path,line,end_line,name,cyclomatic_complexity,cognitive_complexity,source_lines,function_mass}:
@@ -391,7 +391,7 @@ source_sets:
     cognitive_complexity:
       base_ratio: 0
       head_ratio: 0
-      metric_version: 2
+      metric_version: 3
       new: []
       resolved: []
       unchanged: 0
@@ -405,14 +405,14 @@ source_sets:
     verbosity:
       base_ratio: 0.0476
       head_ratio: 0.0256
-      metric_version: 4
+      metric_version: 5
       new: []
       resolved: []
       unchanged: 1
     import_cycles:
       base_ratio: 0
       head_ratio: 0
-      metric_version: 3
+      metric_version: 4
       new: []
       resolved: []
       unchanged: 0
@@ -488,7 +488,7 @@ source_sets:
     erosion:
       base_ratio: 0.8946
       head_ratio: 0
-      metric_version: 2
+      metric_version: 3
       new: []
       resolved[1]{id,path,line,end_line,name,cyclomatic_complexity,cognitive_complexity,source_lines,function_mass}:
         1b3d7d358ce8632e,src/parse.ts,1,14,parse,12,11,14,44.8999
@@ -496,7 +496,7 @@ source_sets:
     cognitive_complexity:
       base_ratio: 0
       head_ratio: 0
-      metric_version: 2
+      metric_version: 3
       new: []
       resolved: []
       unchanged: 0
@@ -510,14 +510,14 @@ source_sets:
     verbosity:
       base_ratio: 0.0476
       head_ratio: 0.0476
-      metric_version: 4
+      metric_version: 5
       new: []
       resolved: []
       unchanged: 1
     import_cycles:
       base_ratio: 0
       head_ratio: 0
-      metric_version: 3
+      metric_version: 4
       new: []
       resolved: []
       unchanged: 0
@@ -588,11 +588,11 @@ codeint trend
 ```text stdout
 commits: 3
 metric_versions:
-  cognitive_complexity: 2
+  cognitive_complexity: 3
   duplication: 3
-  erosion: 2
-  import_cycles: 3
-  verbosity: 4
+  erosion: 3
+  import_cycles: 4
+  verbosity: 5
 source_sets:
   production[3]{commit,committed_on,files,erosion,cognitive_complexity,duplication,verbosity,import_cycles}:
     2864291867e0e3a3ef91cd050c1893d5ae9eb809,2026-11-02,1,0,0,0,0.1429,0
@@ -618,11 +618,11 @@ codeint trend --since 2026-11-05
 ```text stdout
 commits: 2
 metric_versions:
-  cognitive_complexity: 2
+  cognitive_complexity: 3
   duplication: 3
-  erosion: 2
-  import_cycles: 3
-  verbosity: 4
+  erosion: 3
+  import_cycles: 4
+  verbosity: 5
 source_sets:
   production[2]{commit,committed_on,files,erosion,cognitive_complexity,duplication,verbosity,import_cycles}:
     2ef203655bd71559d3e54d1ab60a2390fb90674c,2026-11-09,2,0.8946,0,0,0.0476,0
@@ -2379,7 +2379,7 @@ codeint check --format json
       "source_lines": 39,
       "erosion": {
         "ratio": 0.7986,
-        "metric_version": 2,
+        "metric_version": 3,
         "reference_range": {
           "low": 0.187,
           "high": 0.671,
@@ -2403,7 +2403,7 @@ codeint check --format json
       },
       "cognitive_complexity": {
         "ratio": 0.0,
-        "metric_version": 2,
+        "metric_version": 3,
         "reference_range": {
           "low": 0.121,
           "high": 0.532,
@@ -2426,7 +2426,7 @@ codeint check --format json
       },
       "verbosity": {
         "ratio": 0.0256,
-        "metric_version": 4,
+        "metric_version": 5,
         "reference_range": {
           "low": 0.0,
           "high": 0.002,
@@ -2445,7 +2445,7 @@ codeint check --format json
       },
       "import_cycles": {
         "ratio": 0.0,
-        "metric_version": 3,
+        "metric_version": 4,
         "reference_range": {
           "low": 0.0,
           "high": 0.182,

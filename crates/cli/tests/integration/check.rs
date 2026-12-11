@@ -181,7 +181,7 @@ fn report_without_findings(files: usize, source_lines: u64) -> String {
          source_lines: {source_lines}\n    \
          erosion:\n      \
          ratio: 0\n      \
-         metric_version: 2\n      \
+         metric_version: 3\n      \
          reference_range:\n        \
          low: 0.187\n        \
          high: 0.671\n        \
@@ -191,7 +191,7 @@ fn report_without_findings(files: usize, source_lines: u64) -> String {
          findings: []\n    \
          cognitive_complexity:\n      \
          ratio: 0\n      \
-         metric_version: 2\n      \
+         metric_version: 3\n      \
          reference_range:\n        \
          low: 0.121\n        \
          high: 0.532\n        \
@@ -210,7 +210,7 @@ fn report_without_findings(files: usize, source_lines: u64) -> String {
          clone_groups: []\n    \
          verbosity:\n      \
          ratio: 0\n      \
-         metric_version: 4\n      \
+         metric_version: 5\n      \
          reference_range:\n        \
          low: 0\n        \
          high: 0.002\n        \
@@ -220,7 +220,7 @@ fn report_without_findings(files: usize, source_lines: u64) -> String {
          findings: []\n    \
          import_cycles:\n      \
          ratio: 0\n      \
-         metric_version: 3\n      \
+         metric_version: 4\n      \
          reference_range:\n        \
          low: 0\n        \
          high: 0.182\n        \
@@ -277,7 +277,7 @@ fn check_reports_verbosity_as_the_share_of_source_lines_that_are_flagged_and_nam
         production_section(&output, "verbosity"),
         "verbosity:\n  \
          ratio: 0.15\n  \
-         metric_version: 4\n  \
+         metric_version: 5\n  \
          reference_range:\n    \
          low: 0\n    \
          high: 0.002\n    \
@@ -327,7 +327,7 @@ fn verbosity_counts_only_flagged_lines_even_when_lines_are_also_duplicated() {
         concat!(
             "verbosity:\n",
             "  ratio: 0.1429\n",
-            "  metric_version: 4\n",
+            "  metric_version: 5\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.002\n",
@@ -363,7 +363,7 @@ fn duplicated_non_flagged_lines_keep_verbosity_at_zero_and_report_metric_version
     );
     assert_eq!(prod["duplication"]["metric_version"], 3);
     assert_eq!(prod["verbosity"]["ratio"], 0.0);
-    assert_eq!(prod["verbosity"]["metric_version"], 4);
+    assert_eq!(prod["verbosity"]["metric_version"], 5);
     assert_eq!(prod["verbosity"]["verbose_lines"], 0);
     assert_eq!(prod["verbosity"]["flagged_lines"], 0);
     assert!(prod["verbosity"].get("clone_lines").is_none());
@@ -628,7 +628,7 @@ fn erosion_reports_the_ratio_its_numerator_and_each_eroded_function() {
         concat!(
             "erosion:\n",
             "  ratio: 0.8889\n",
-            "  metric_version: 2\n",
+            "  metric_version: 3\n",
             "  reference_range:\n",
             "    low: 0.187\n",
             "    high: 0.671\n",
@@ -658,7 +658,7 @@ fn a_function_with_10_if_statements_is_eroded_and_one_with_9_is_not() {
         concat!(
             "erosion:\n",
             "  ratio: 0.7094\n",
-            "  metric_version: 2\n",
+            "  metric_version: 3\n",
             "  reference_range:\n",
             "    low: 0.187\n",
             "    high: 0.671\n",
@@ -687,7 +687,7 @@ fn a_repository_without_functions_reports_erosion_0() {
         concat!(
             "erosion:\n",
             "  ratio: 0\n",
-            "  metric_version: 2\n",
+            "  metric_version: 3\n",
             "  reference_range:\n",
             "    low: 0.187\n",
             "    high: 0.671\n",
@@ -754,7 +754,7 @@ fn a_callback_with_11_if_statements_is_the_finding_and_not_its_parent() {
         concat!(
             "erosion:\n",
             "  ratio: 0.9683\n",
-            "  metric_version: 2\n",
+            "  metric_version: 3\n",
             "  reference_range:\n",
             "    low: 0.187\n",
             "    high: 0.671\n",
@@ -900,7 +900,7 @@ fn every_kind_of_decision_point_counts_toward_erosion() {
         concat!(
             "erosion:\n",
             "  ratio: 1\n",
-            "  metric_version: 2\n",
+            "  metric_version: 3\n",
             "  reference_range:\n",
             "    low: 0.187\n",
             "    high: 0.671\n",
@@ -941,7 +941,7 @@ fn functions_of_test_files_count_toward_the_test_source_set_only() {
         concat!(
             "erosion:\n",
             "  ratio: 0.5338\n",
-            "  metric_version: 2\n",
+            "  metric_version: 3\n",
             "  reference_range:\n",
             "    low: 0.187\n",
             "    high: 0.671\n",
@@ -957,7 +957,7 @@ fn functions_of_test_files_count_toward_the_test_source_set_only() {
         concat!(
             "erosion:\n",
             "  ratio: 1\n",
-            "  metric_version: 2\n",
+            "  metric_version: 3\n",
             "  reference_range:\n",
             "    low: 0.187\n",
             "    high: 0.671\n",
@@ -1088,7 +1088,7 @@ fn a_source_set_without_files_is_left_out_of_the_report() {
         concat!(
             "erosion:\n",
             "  ratio: 0\n",
-            "  metric_version: 2\n",
+            "  metric_version: 3\n",
             "  reference_range:\n",
             "    low: 0.187\n",
             "    high: 0.671\n",
@@ -1735,7 +1735,7 @@ fn no_import_cycles(modules: usize) -> String {
     format!(
         "import_cycles:\n\
          \x20 ratio: 0\n\
-         \x20 metric_version: 3\n\
+         \x20 metric_version: 4\n\
          \x20 reference_range:\n\
          \x20   low: 0\n\
          \x20   high: 0.182\n\
@@ -1782,7 +1782,7 @@ fn three_files_that_import_each_other_in_a_ring_form_one_import_cycle() {
         concat!(
             "import_cycles:\n",
             "  ratio: 0.75\n",
-            "  metric_version: 3\n",
+            "  metric_version: 4\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
@@ -1830,7 +1830,7 @@ fn a_cycle_through_a_tsconfig_path_alias_is_an_import_cycle() {
         concat!(
             "import_cycles:\n",
             "  ratio: 0.6667\n",
-            "  metric_version: 3\n",
+            "  metric_version: 4\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
@@ -1894,7 +1894,7 @@ fn a_cycle_through_the_exports_of_a_workspace_package_is_an_import_cycle() {
         concat!(
             "import_cycles:\n",
             "  ratio: 0.6667\n",
-            "  metric_version: 3\n",
+            "  metric_version: 4\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
@@ -1969,7 +1969,7 @@ fn dynamic_import_and_require_are_runtime_imports_that_close_a_cycle() {
             "import_cycles:\n",
             "  ratio: 0.75\n",
             "  metric_version: ",
-            "3\n",
+            "4\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
@@ -2039,7 +2039,7 @@ fn a_mixed_import_or_reexport_with_one_value_specifier_closes_an_import_cycle() 
         concat!(
             "import_cycles:\n",
             "  ratio: 1\n",
-            "  metric_version: 3\n",
+            "  metric_version: 4\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
@@ -2084,7 +2084,7 @@ fn each_import_cycle_is_a_finding_and_the_ratio_counts_every_module_in_one() {
         concat!(
             "import_cycles:\n",
             "  ratio: 0.7143\n",
-            "  metric_version: 3\n",
+            "  metric_version: 4\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
@@ -2191,7 +2191,7 @@ fn each_source_set_finds_import_cycles_only_among_its_own_modules() {
         concat!(
             "import_cycles:\n",
             "  ratio: 1\n",
-            "  metric_version: 3\n",
+            "  metric_version: 4\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
@@ -2231,7 +2231,7 @@ fn unresolved_imports_are_counted_and_listed_and_the_import_cycle_is_still_found
         concat!(
             "import_cycles:\n",
             "  ratio: 0.6667\n",
-            "  metric_version: 3\n",
+            "  metric_version: 4\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
@@ -2357,7 +2357,7 @@ fn an_unresolved_import_of_a_test_file_is_reported_in_the_test_source_set_only()
         concat!(
             "import_cycles:\n",
             "  ratio: 0\n",
-            "  metric_version: 3\n",
+            "  metric_version: 4\n",
             "  reference_range:\n",
             "    low: 0\n",
             "    high: 0.182\n",
@@ -3336,7 +3336,7 @@ fn format_json_prints_the_report_as_json_with_the_documented_shape() {
       "source_lines": 7,
       "erosion": {
         "ratio": 0.0,
-        "metric_version": 2,
+        "metric_version": 3,
         "reference_range": {
           "low": 0.187,
           "high": 0.671,
@@ -3348,7 +3348,7 @@ fn format_json_prints_the_report_as_json_with_the_documented_shape() {
       },
       "cognitive_complexity": {
         "ratio": 0.0,
-        "metric_version": 2,
+        "metric_version": 3,
         "reference_range": {
           "low": 0.121,
           "high": 0.532,
@@ -3371,7 +3371,7 @@ fn format_json_prints_the_report_as_json_with_the_documented_shape() {
       },
       "verbosity": {
         "ratio": 0.1429,
-        "metric_version": 4,
+        "metric_version": 5,
         "reference_range": {
           "low": 0.0,
           "high": 0.002,
@@ -3390,7 +3390,7 @@ fn format_json_prints_the_report_as_json_with_the_documented_shape() {
       },
       "import_cycles": {
         "ratio": 0.0,
-        "metric_version": 3,
+        "metric_version": 4,
         "reference_range": {
           "low": 0.0,
           "high": 0.182,
@@ -3665,7 +3665,7 @@ fn write_two_package_workspace(repository: &Repository, root_manifest: &str) {
 const TWO_PACKAGE_EROSION: &str = concat!(
     "erosion:\n",
     "  ratio: 0.8209\n",
-    "  metric_version: 2\n",
+    "  metric_version: 3\n",
     "  reference_range:\n",
     "    low: 0.187\n",
     "    high: 0.671\n",
