@@ -171,6 +171,8 @@ impl Sql {
     }
 }
 
+const SQL_CALIBRATION_SOURCE: &str = "codeint stratified panel of 77 SQL repositories, ADR 0035, eval/panels.json, 2026-12-12, commit c40e7759ba6c";
+
 const SQL_RANGES: CoreReferenceRanges = CoreReferenceRanges::new(
     (0.000, 0.918),
     (0.000, 0.902),
@@ -215,10 +217,8 @@ impl LanguagePlugin for Sql {
     }
 
     fn reference_ranges(&self) -> Result<ReferenceRanges, LanguagePluginError> {
-        ReferenceRanges::new(SQL_RANGES.build(&codeint_model::scan::calibrated_source(
-            "77 SQL repositories",
-        )))
-        .map_err(LanguagePluginError::InvalidReferenceRange)
+        ReferenceRanges::new(SQL_RANGES.build(SQL_CALIBRATION_SOURCE))
+            .map_err(LanguagePluginError::InvalidReferenceRange)
     }
 
     fn has_hazard_rules(&self) -> bool {

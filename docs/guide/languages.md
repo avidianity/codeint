@@ -49,7 +49,7 @@ Measured across stratified panels of up to 100 current public repositories per b
 | Go | 30.4% to 74.6% | 30.6% to 67.1% | 3.4% to 24.3% | 0.0% to 0.4% | 0.0% to 0.0% | [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) |
 | SQL | 0.0% to 91.8% | 0.0% to 90.2% | 0.0% to 90.9% | 0.0% to 0.0% | N/A | [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) |
 | Shell | 36.4% to 93.0% | 21.8% to 82.8% | 0.3% to 71.3% | 0.0% to 3.1% | N/A | [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) |
-| C# | 12.2% to 70.4% | 11.6% to 57.8% | 3.3% to 27.6% | 0.1% to 1.2% | 0.0% to 28.5% | [ADR 0048](../adr/0048-csharp-reference-ranges.md) |
+| C# | 12.2% to 70.4% | 11.6% to 57.8% | 3.3% to 27.6% | 0.1% to 1.2% | 0.0% to 38.4% | [ADR 0048](../adr/0048-csharp-reference-ranges.md) |
 
 See the [calibration provenance](../evaluation.md#reference-range-panels) for the dataset and measured binary for each Metric.
 

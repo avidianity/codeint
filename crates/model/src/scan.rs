@@ -328,9 +328,7 @@ pub fn resolve_relative_file(
 }
 
 pub const CALIBRATION_PROVENANCE: &str =
-    "ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618";
-const IMPORT_CYCLES_CALIBRATION_PROVENANCE: &str =
-    "ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196";
+    "ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca";
 
 pub fn calibrated_source(panel: &str) -> String {
     format!("codeint stratified panel of {panel}, {CALIBRATION_PROVENANCE}")
@@ -361,17 +359,11 @@ impl CoreReferenceRanges {
         }
     }
 
-    pub fn build(self, source: &str) -> Vec<ReferenceRange> {
-        self.build_with_sources(source, source)
-    }
-
     pub fn build_calibrated(self, panel: &str) -> Vec<ReferenceRange> {
-        let import_cycles_source =
-            format!("codeint stratified panel of {panel}, {IMPORT_CYCLES_CALIBRATION_PROVENANCE}");
-        self.build_with_sources(&calibrated_source(panel), &import_cycles_source)
+        self.build(&calibrated_source(panel))
     }
 
-    fn build_with_sources(self, source: &str, import_cycles_source: &str) -> Vec<ReferenceRange> {
+    pub fn build(self, source: &str) -> Vec<ReferenceRange> {
         let mut ranges = build_reference_ranges(
             source,
             [
@@ -388,7 +380,7 @@ impl CoreReferenceRanges {
         );
         if let Some((low, high)) = self.import_cycles {
             ranges.extend(build_reference_ranges(
-                import_cycles_source,
+                source,
                 [("import_cycles", 4, low, high)],
             ));
         }

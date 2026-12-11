@@ -351,7 +351,7 @@ fn csharp_check_displays_calibrated_reference_ranges_in_json_toon_markdown_and_t
         ("cognitive_complexity", 0.116, 0.578),
         ("verbosity", 0.001, 0.012),
         ("duplication", 0.033, 0.276),
-        ("import_cycles", 0.000, 0.285),
+        ("import_cycles", 0.000, 0.384),
     ] {
         let range = &prod[metric]["reference_range"];
         assert_eq!(range["low"].as_f64(), Some(low), "{metric}: {range}");
@@ -367,9 +367,9 @@ fn csharp_check_displays_calibrated_reference_ranges_in_json_toon_markdown_and_t
         ("toon", &["low: 0.122", "high: 0.704", "ADR 0048"][..]),
         (
             "markdown",
-            &["0.122 to 0.704", "0 to 0.285", "ADR 0048"][..],
+            &["0.122 to 0.704", "0 to 0.384", "ADR 0048"][..],
         ),
-        ("text", &["0.122-0.704", "0.116-0.578", "0-0.285"][..]),
+        ("text", &["0.122-0.704", "0.116-0.578", "0-0.384"][..]),
     ] {
         let (stdout, _) =
             crate::common::run_codeint_text(repo.path(), &["check", "--format", format], 0);

@@ -58,7 +58,7 @@ The ranges show the 10th through 90th percentiles for each language or framework
 | Go | 30.4% to 74.6% | 30.6% to 67.1% | 3.4% to 24.3% | 0.0% to 0.4% | 0.0% to 0.0% |
 | SQL | 0.0% to 91.8% | 0.0% to 90.2% | 0.0% to 90.9% | 0.0% to 0.0% | N/A |
 | Shell | 36.4% to 93.0% | 21.8% to 82.8% | 0.3% to 71.3% | 0.0% to 3.1% | N/A |
-| C# | 12.2% to 70.4% | 11.6% to 57.8% | 3.3% to 27.6% | 0.1% to 1.2% | 0.0% to 28.5% |
+| C# | 12.2% to 70.4% | 11.6% to 57.8% | 3.3% to 27.6% | 0.1% to 1.2% | 0.0% to 38.4% |
 
 The [calibration report](./docs/evaluation.md#reference-range-panels) covers 1027 panel entries across 1018 unique repositories in `eval/panels.json`.
 The `corpus-eval` workflow checks a separate set of 45 repositories in `eval/corpus.json`.

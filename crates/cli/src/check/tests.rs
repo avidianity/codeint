@@ -1245,10 +1245,10 @@ fn measure_snapshot_populates_per_language_coverage_and_hazard_rule_statements()
     );
 }
 
-const TS_JS_RANGE: &str = "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618";
-const VUE2_RANGE: &str = "codeint stratified panel of 50 Vue 2 repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618";
-const VUE3_RANGE: &str = "codeint stratified panel of 50 Vue 3 repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618";
-const REACT_RANGE: &str = "codeint stratified panel of 50 React repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618";
+const TS_JS_RANGE: &str = "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca";
+const VUE2_RANGE: &str = "codeint stratified panel of 50 Vue 2 repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca";
+const VUE3_RANGE: &str = "codeint stratified panel of 50 Vue 3 repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca";
+const REACT_RANGE: &str = "codeint stratified panel of 50 React repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca";
 
 fn package_reference_range_source(repo: &std::path::Path, pkg: &str) -> String {
     let report = super::check(

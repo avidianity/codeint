@@ -47,7 +47,7 @@ fn go_plugin_shell_lexer_literals_comments_and_unparsable_files() {
     assert!(!Go.has_hazard_rules());
     assert!(Go.hazard_rules().is_empty());
     let ranges = Go.reference_ranges().unwrap();
-    let src_label = "codeint stratified panel of 100 Go repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618";
+    let src_label = "codeint stratified panel of 100 Go repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca";
     let actual: Vec<(&str, f64, f64, &str)> = [
         "erosion",
         "cognitive_complexity",
@@ -72,7 +72,7 @@ fn go_plugin_shell_lexer_literals_comments_and_unparsable_files() {
                 "import_cycles",
                 0.000,
                 0.000,
-                "codeint stratified panel of 100 Go repositories, ADR 0035, eval/panels.json, 2026-12-03, commit 2887c2d69196"
+                "codeint stratified panel of 100 Go repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca"
             ),
         ]
     );

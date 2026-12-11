@@ -339,9 +339,9 @@ fn assert_profile_layout(
 
 fn assert_panel_ranges(resolved: &FrameworkProfileResult, panel: &str, cycles_high: f64) {
     assert_eq!(resolved.reference_ranges.len(), 5);
-    let source = |provenance| {
-        format!("codeint stratified panel of {panel}, ADR 0035, eval/panels.json, {provenance}")
-    };
+    let source = format!(
+        "codeint stratified panel of {panel}, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca"
+    );
     let cycles = resolved
         .reference_ranges
         .iter()
@@ -351,12 +351,8 @@ fn assert_panel_ranges(resolved: &FrameworkProfileResult, panel: &str, cycles_hi
         (cycles.metric_version, cycles.low, cycles.high),
         (4, 0.0, cycles_high)
     );
-    assert_eq!(cycles.source, source("2026-12-03, commit 2887c2d69196"));
-    let original_source = source("2026-12-02, commit 9e3f53053618");
     for range in &resolved.reference_ranges {
-        if range.metric != "import_cycles" {
-            assert_eq!(range.source, original_source, "{}", range.metric);
-        }
+        assert_eq!(range.source, source, "{}", range.metric);
     }
 }
 
