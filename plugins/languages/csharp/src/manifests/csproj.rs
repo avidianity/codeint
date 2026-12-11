@@ -347,6 +347,10 @@ pub(crate) fn is_optional_package_ref(pkg: &PackageRef) -> bool {
         || is_known_optional_package(&pkg.name)
 }
 
+pub(crate) fn exports_compile_assets(pkg: &PackageRef) -> bool {
+    !is_optional_package_ref(pkg) && !has_asset_token(pkg.private_assets.as_deref(), "compile")
+}
+
 fn has_asset_token(raw: Option<&str>, target: &str) -> bool {
     raw.is_some_and(|value| {
         split_msbuild_list(value).any(|token| token.eq_ignore_ascii_case(target))

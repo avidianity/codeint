@@ -2476,3 +2476,75 @@ fn csharp_test_project_resolves_referenced_non_test_helper_library_under_tests_f
         assert_eq!(trace["shortest_distance"], json!(1), "{label}: {trace}");
     }
 }
+
+#[test]
+fn csharp_declared_namespaces_reach_only_matching_files() {
+    let repo = init_git_repo(&[
+        (
+            "App/App.csproj",
+            r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup></Project>"#,
+        ),
+        (
+            "App/Program.cs",
+            "using App.Models; namespace App; public class Program { public static void Main() {} }",
+        ),
+        (
+            "App/Models/Billing/Invoice.cs",
+            "namespace App.Models { public class Invoice {} }",
+        ),
+        (
+            "App/Elsewhere/Item.cs",
+            "namespace App.Models; public class Item {}",
+        ),
+        ("App/Models/Global.cs", "public class Global {}"),
+        (
+            "App/Models/Unused.cs",
+            "namespace App.Unused; public class Unused {}",
+        ),
+    ]);
+    let report = run_codeint_json(repo.path(), &["check", "--all"], 0);
+    let prod = &report["source_sets"]["production"];
+    assert_eq!(prod["import_cycles"]["unresolved_imports"]["count"], 0);
+    let paths: Vec<_> = prod["orphan_files"]["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(paths, ["App/Models/Global.cs", "App/Models/Unused.cs"]);
+}
+
+#[test]
+fn csharp_production_imports_keep_inherited_dev_classification_across_cycles() {
+    let repo = init_git_repo(&[
+        (
+            "App/App.csproj",
+            r#"<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><ProjectReference Include="../Left/Left.csproj"/><ProjectReference Include="../Right/Right.csproj"/></ItemGroup></Project>"#,
+        ),
+        (
+            "App/Program.cs",
+            "using Xunit; namespace App; public class Program {}",
+        ),
+        (
+            "Left/Left.csproj",
+            r#"<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><ProjectReference Include="../Shared/Shared.csproj"/></ItemGroup></Project>"#,
+        ),
+        (
+            "Right/Right.csproj",
+            r#"<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><ProjectReference Include="../Shared/Shared.csproj"/></ItemGroup></Project>"#,
+        ),
+        (
+            "Shared/Shared.csproj",
+            r#"<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><ProjectReference Include="../App/App.csproj"/><PackageReference Include="xunit" Version="2.9.3"/></ItemGroup></Project>"#,
+        ),
+        ("Shared/Types.cs", "namespace Shared; public class Types {}"),
+    ]);
+    let report = run_codeint_json(repo.path(), &["check"], 0);
+    assert_dependency_findings(
+        &report,
+        "dev_in_production_dependencies",
+        &[("App/App.csproj", "xunit")],
+    );
+    assert_dependency_findings(&report, "unused_dependencies", &[]);
+    assert_dependency_findings(&report, "unlisted_dependencies", &[]);
+}

@@ -34,6 +34,7 @@ let scope = plugin.analyze_scope("", Some("postgresql"), artifacts)?;
   Under `mssql`, it also handles standalone `GO` / `GO <count>` batches and `:` (including `:!!`) `sqlcmd` directives.
 - `src/statements.rs` and `src/statements/mssql.rs` split top-level statements and map each to one `Function` with complexity scores.
   Under `mssql`, splitting handles semicolon-optional statements, stored routines, and `IF`/`WHILE`/`TRY`/`CATCH` blocks.
+- For `mssql`, parser recovery retains token locations when parsing routine bodies, principal guard queries, and table definitions without storage options.
 - `src/parser.rs` parses each statement individually with `sqlparser` and skips statements over 12,000 non-whitespace tokens; unparsed statements record a `rejected-statement` `FileDiagnostic` instead of failing the file.
 
 ## Source sets

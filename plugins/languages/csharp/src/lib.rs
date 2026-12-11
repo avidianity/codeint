@@ -10,7 +10,7 @@ mod resolution;
 mod rules;
 mod source_set;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use codeint_model::scan::CoreReferenceRanges;
 use codeint_model::{
@@ -32,10 +32,28 @@ pub fn project_ownership(manifests: &[codeint_model::Manifest]) -> CSharpProject
 
 pub struct CSharpWithTestFiles {
     test_files: BTreeSet<String>,
+    namespaces: HashMap<String, String>,
 }
 
 pub fn with_test_files(test_files: BTreeSet<String>) -> CSharpWithTestFiles {
-    CSharpWithTestFiles { test_files }
+    CSharpWithTestFiles {
+        test_files,
+        namespaces: HashMap::new(),
+    }
+}
+
+impl CSharpWithTestFiles {
+    pub fn with_namespaces(mut self, files: &[codeint_model::SourceFile]) -> Self {
+        for file in files {
+            if let Some(bytes) = &file.model.scope_artifact
+                && let Ok(names) = std::str::from_utf8(bytes)
+            {
+                self.namespaces
+                    .insert(file.path.as_str().to_owned(), names.to_owned());
+            }
+        }
+        self
+    }
 }
 
 impl LanguagePlugin for CSharpWithTestFiles {
@@ -79,14 +97,14 @@ impl LanguagePlugin for CSharpWithTestFiles {
         repository_paths: &[RepoPath],
         manifests: Vec<Manifest>,
         requests: Vec<language::ImportRequest>,
-        package_profiles: &[PackageFrameworkProfiles],
+        _package_profiles: &[PackageFrameworkProfiles],
     ) -> Result<Vec<language::Resolution>, LanguagePluginError> {
-        Ok(resolution::resolve_imports_with_test_files(
+        Ok(resolution::resolve_indexed(
             repository_paths,
             &manifests,
             &requests,
-            package_profiles,
             Some(&self.test_files),
+            &self.namespaces,
         ))
     }
 
@@ -153,6 +171,7 @@ fn lower_csharp(path: &str, text: &str) -> Result<FileModel, codeint_model::Lowe
     let extracted = functions::extract(&lexed.tokens, &lexed.code_lines)?;
     let mut model = codeint_model::empty_file_model(source_set);
     model.source_lines = source_lines;
+    model.scope_artifact = Some(imports::namespace_artifact(&lexed.tokens));
     model.program_start = extracted.program_start;
     model.flagged_lines =
         rules::evaluate(&lexed.tokens, &lexed.code_lines, &extracted.block_bodies);

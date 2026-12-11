@@ -688,6 +688,11 @@ impl ComplexityScorer {
             return idx + 1;
         };
         let upper = word.to_ascii_uppercase();
+        if upper == "INSERT"
+            && let Some(end) = literal_seed_end(code, idx + 1)
+        {
+            return end;
+        }
         if self.handle_query_keyword(code, idx, &upper) {
             return idx + 1;
         }
@@ -1060,7 +1065,7 @@ fn is_scalar_if_call(code: &[&TokenWithSpan], idx: usize) -> bool {
         .is_some_and(|t| is_unquoted_kw(t, "THEN"))
 }
 
-fn find_matching_rparen(code: &[&TokenWithSpan], open: usize) -> Option<usize> {
+pub(crate) fn find_matching_rparen(code: &[&TokenWithSpan], open: usize) -> Option<usize> {
     let mut depth = 0usize;
     for (idx, tok) in code.iter().enumerate().skip(open) {
         match tok.token {
@@ -1187,6 +1192,55 @@ fn unquoted_word(tok: &TokenWithSpan) -> Option<&str> {
     }
 }
 
-fn is_unquoted_kw(tok: &TokenWithSpan, expected: &str) -> bool {
+pub(crate) fn is_unquoted_kw(tok: &TokenWithSpan, expected: &str) -> bool {
     unquoted_word(tok).is_some_and(|w| w.eq_ignore_ascii_case(expected))
+}
+
+fn literal_seed_end(code: &[&TokenWithSpan], mut i: usize) -> Option<usize> {
+    let kw = |i: usize, word| code.get(i).is_some_and(|t| is_unquoted_kw(t, word));
+    if kw(i, "INTO") {
+        i += 1;
+    }
+    while matches!(code.get(i)?.token, Token::Word(_) | Token::Period) && !kw(i, "SELECT") {
+        if kw(i, "INSERT") || kw(i, "UNION") {
+            return None;
+        }
+        i += 1;
+    }
+    if matches!(code.get(i)?.token, Token::LParen) {
+        i = find_matching_rparen(code, i)? + 1;
+    }
+    let mut rows = 0;
+    loop {
+        if !kw(i, "SELECT") {
+            return None;
+        }
+        rows += 1;
+        loop {
+            i += 1;
+            if matches!(code.get(i)?.token, Token::Minus | Token::Plus) {
+                i += 1;
+            }
+            if !matches!(
+                code.get(i)?.token,
+                Token::Number(..)
+                    | Token::SingleQuotedString(_)
+                    | Token::NationalStringLiteral(_)
+                    | Token::HexStringLiteral(_)
+            ) && !kw(i, "NULL")
+            {
+                return None;
+            }
+            i += 1;
+            if !matches!(code.get(i).map(|t| &t.token), Some(Token::Comma)) {
+                break;
+            }
+        }
+        if !kw(i, "UNION") || !kw(i + 1, "ALL") {
+            break;
+        }
+        i += 2;
+    }
+    (rows > 1 && (i == code.len() || kw(i, "END") || matches!(code[i].token, Token::SemiColon)))
+        .then_some(i)
 }

@@ -8,7 +8,7 @@ mod csproj;
 mod sln;
 mod xml;
 
-pub(crate) use csproj::{CsprojProject, is_optional_package_ref};
+pub(crate) use csproj::{CsprojProject, exports_compile_assets, is_optional_package_ref};
 
 const IGNORED_DIRS: [&str; 6] = [
     "bin",
@@ -127,6 +127,26 @@ impl CSharpProjectOwnership {
         Self {
             projects: parse_workspace(manifests).projects,
         }
+    }
+
+    pub fn inherited_dependency_sources(&self) -> BTreeMap<String, BTreeMap<String, String>> {
+        let reachable = crate::resolution::compute_reachable_projects(&self.projects);
+        let mut sources = BTreeMap::new();
+        for (project, targets) in self.projects.iter().zip(reachable) {
+            for target in targets.into_iter().skip(1) {
+                let provider = &self.projects[target];
+                for package in &provider.package_references {
+                    if exports_compile_assets(package) {
+                        sources
+                            .entry(project.package_root.clone())
+                            .or_insert_with(BTreeMap::new)
+                            .entry(package.name.clone())
+                            .or_insert_with(|| provider.package_root.clone());
+                    }
+                }
+            }
+        }
+        sources
     }
 
     pub fn is_test_project_file(&self, path: &str) -> bool {

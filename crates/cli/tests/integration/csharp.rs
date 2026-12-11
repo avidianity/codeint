@@ -381,3 +381,44 @@ fn csharp_check_displays_calibrated_reference_ranges_in_json_toon_markdown_and_t
         }
     }
 }
+
+#[test]
+fn csharp_referenced_packages_credit_the_declaring_project() {
+    for (assets, unlisted) in [
+        ("", 0),
+        (r#"PrivateAssets="compile""#, 1),
+        ("PrivateAssets=\"all\"", 1),
+        ("IncludeAssets=\"build;analyzers\"", 1),
+    ] {
+        let app = format!(
+            r#"<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="Newtonsoft.Json" Version="13.0.3" {assets}/></ItemGroup></Project>"#
+        );
+        let repo = init_git_repo(&[
+            ("App/App.csproj", &app),
+            ("App/App.cs", "namespace App; public class Entry {}"),
+            (
+                "Bridge/Bridge.csproj",
+                r#"<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><ProjectReference Include="../App/App.csproj"/></ItemGroup></Project>"#,
+            ),
+            (
+                "App.Tests/App.Tests.csproj",
+                r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup><ItemGroup><ProjectReference Include="../Bridge/Bridge.csproj"/></ItemGroup></Project>"#,
+            ),
+            (
+                "App.Tests/Test.cs",
+                "using Newtonsoft.Json; namespace App.Tests; public class SerializerTests {}",
+            ),
+        ]);
+        let report = run_codeint_json(repo.path(), &["check"], 0);
+        let deps = &report["dependencies"];
+        assert_eq!(
+            deps["unlisted_dependencies"]["unlisted"], unlisted,
+            "{deps}"
+        );
+        assert_eq!(
+            deps["unused_dependencies"]["unused"],
+            u32::from(assets.contains("compile")),
+            "{deps}"
+        );
+    }
+}

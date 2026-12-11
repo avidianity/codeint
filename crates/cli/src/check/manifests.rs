@@ -242,8 +242,7 @@ pub(super) fn finalize_language_model(
         inheritance.dedup();
         model.root_dependency_inheritance = inheritance;
         if named.name == CSHARP_PLUGIN_NAME {
-            model.file_dependency_owners =
-                csharp_dependency_owners(&model, &manifest_facts.valid_manifests);
+            set_csharp_dependency_owners(&mut model, &manifest_facts.valid_manifests);
         }
         model.runtime_imports = resolve_imports_with_profiles(
             named,
@@ -306,7 +305,7 @@ fn resolve_imports_with_profiles(
             .filter(|file| file.model.source_set == SourceSet::Test)
             .map(|file| file.path.as_str().to_owned())
             .collect();
-        csharp_plugin_with_test_files(test_files)
+        csharp_plugin_with_test_files(test_files).with_namespaces(&model.files)
     });
     let plugin: &dyn LanguagePlugin = csharp_adapter
         .as_ref()
@@ -327,10 +326,7 @@ fn resolve_imports_with_profiles(
     })
 }
 
-fn csharp_dependency_owners(
-    model: &CodeModel,
-    manifests: &[Manifest],
-) -> BTreeMap<RepoPath, String> {
+fn set_csharp_dependency_owners(model: &mut CodeModel, manifests: &[Manifest]) {
     let ownership = csharp_project_ownership(manifests);
     let mut owners = BTreeMap::new();
     for file in &model.files {
@@ -349,7 +345,8 @@ fn csharp_dependency_owners(
             owners.insert(path.clone(), root.to_owned());
         }
     }
-    owners
+    model.file_dependency_owners = owners;
+    model.inherited_dependency_sources = ownership.inherited_dependency_sources();
 }
 
 fn filter_active_dependency_manifests(

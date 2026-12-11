@@ -2589,3 +2589,53 @@ fn mssql_variable_property_access_not_treated_as_column_in_hazards() {
     assert!(generic_join_out.rejected_statements.is_empty());
     assert!(generic_join_out.file_model.hazard_lines.is_empty());
 }
+
+#[test]
+fn mssql_routine_headers_preserve_body_hazards_and_locations() {
+    let sql = "ALTER PROCEDURE dbo.P AS BEGIN
+SELECT * FROM Users;
+UPDATE Users SET Active = 0;
+END
+GO
+ALTER FUNCTION dbo.F() RETURNS INT AS BEGIN RETURN (SELECT COUNT(*) FROM Users); END
+GO
+CREATE PROCEDURE dbo.Q @id INT NULL AS BEGIN SELECT * FROM Users WHERE Id=@id; END
+GO
+CREATE PROCEDURE dbo.R WITH ENCRYPTION AS BEGIN SELECT * FROM Users; END
+GO
+ALTER PROCEDURE dbo.S WITH EXECUTE AS OWNER AS BEGIN DELETE FROM Users; END";
+    let dialect = SqlDialect::Mssql;
+    let output = Sql::with_dialect(dialect)
+        .lower_with_details(&repo_path("query.sql"), sql)
+        .unwrap();
+    assert!(
+        output.rejected_statements.is_empty(),
+        "{:?}",
+        output.rejected_statements
+    );
+    assert_eq!(rule_lines(dialect, sql, "select-star"), [2, 8, 10]);
+    assert_eq!(rule_lines(dialect, sql, "count-without-filter"), [6]);
+    assert_eq!(rule_lines(dialect, sql, "update-without-filter"), [3]);
+    assert_eq!(rule_lines(dialect, sql, "delete-without-filter"), [12]);
+}
+
+#[test]
+fn mssql_principal_guards_keep_queries_and_reject_incomplete_definitions() {
+    let sql = "IF NOT EXISTS (SELECT * FROM sys.database_principals) CREATE USER [reader] FOR LOGIN [reader];
+GO
+IF NOT EXISTS (SELECT * FROM sys.server_principals) BEGIN CREATE LOGIN [reader] FROM WINDOWS; END
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.database_principals) CREATE USER [reader] FOR LOGIN;";
+    let output = Sql::with_dialect(SqlDialect::Mssql)
+        .lower_with_details(&repo_path("query.sql"), sql)
+        .unwrap();
+    assert_eq!(
+        output
+            .rejected_statements
+            .iter()
+            .map(|s| s.line)
+            .collect::<Vec<_>>(),
+        [5]
+    );
+    assert_eq!(rule_lines(SqlDialect::Mssql, sql, "select-star"), [1, 3]);
+}

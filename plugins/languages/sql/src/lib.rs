@@ -289,7 +289,7 @@ fn parse_all_statements(
     let mut parsed = Vec::new();
     let mut rejected = Vec::new();
     for stmt in extracted {
-        match parser::parse_single_statement(dialect, stmt.tokens.clone()) {
+        match parser::parse_single_statement(dialect, &stmt.tokens) {
             Some(statement) => parsed.push(ParsedSqlStatement {
                 start_line: stmt.start_line,
                 end_line: stmt.end_line,

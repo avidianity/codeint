@@ -136,6 +136,7 @@ impl DependencyHygiene {
         let inherited_members = collect_inherited_members(model, &manifests);
         let imports = collect_imports(model, &manifests, &declared, &inherited_members, ignored);
         let tables = DependencyTables {
+            inherited_sources: &model.inherited_dependency_sources,
             manifests: &manifests,
             declared: &declared,
             inherited_members: &inherited_members,
@@ -377,6 +378,20 @@ fn collect_imports(
             package_name,
             &import.importer,
         );
+        if let Some(provider) = model
+            .inherited_dependency_sources
+            .get(owner)
+            .and_then(|packages| packages.get(package_name))
+            && !declared
+                .get(owner)
+                .is_some_and(|deps| deps.contains_key(package_name))
+        {
+            by_package
+                .entry(provider.clone())
+                .or_default()
+                .used
+                .insert(package_name.clone());
+        }
         if is_hoisted_from_root(owner, package_name, declared, inherited_members) {
             by_package
                 .entry(String::new())
@@ -477,6 +492,7 @@ fn dependency_finding_identity(
 }
 
 struct DependencyTables<'a> {
+    inherited_sources: &'a BTreeMap<String, BTreeMap<String, String>>,
     manifests: &'a BTreeMap<String, RepoPath>,
     declared: &'a BTreeMap<String, BTreeMap<String, DeclaredKinds>>,
     inherited_members: &'a BTreeSet<String>,
@@ -488,6 +504,15 @@ impl DependencyTables<'_> {
         if let Some(kinds) = self
             .declared
             .get(package_root)
+            .and_then(|deps| deps.get(name))
+        {
+            return Some(*kinds);
+        }
+        if let Some(kinds) = self
+            .inherited_sources
+            .get(package_root)
+            .and_then(|packages| packages.get(name))
+            .and_then(|provider| self.declared.get(provider))
             .and_then(|deps| deps.get(name))
         {
             return Some(*kinds);

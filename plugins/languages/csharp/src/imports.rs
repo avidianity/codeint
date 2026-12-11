@@ -346,3 +346,35 @@ fn find_directive_semi(tokens: &[CSharpToken], start: usize) -> Option<usize> {
     }
     None
 }
+
+pub(crate) fn namespace_artifact(tokens: &[CSharpToken]) -> Vec<u8> {
+    let mut names = BTreeSet::new();
+    let mut prefix = String::new();
+    let mut scopes = Vec::new();
+    let mut start = None;
+    for (i, token) in tokens.iter().enumerate() {
+        if token.is_kw("namespace") {
+            start = Some(i + 1);
+        } else if matches!(token.text.as_str(), "{" | ";") {
+            if token.text == "{" {
+                scopes.push(prefix.len());
+            }
+            if let Some(first) = start.take()
+                && let Some(name) = parse_dotted_name(&tokens[first..i], false)
+            {
+                if !prefix.is_empty() {
+                    prefix.push('.');
+                }
+                prefix.push_str(&name);
+                names.insert(prefix.clone());
+            }
+        } else if token.text == "}" {
+            prefix.truncate(scopes.pop().unwrap_or_default());
+        }
+    }
+    names
+        .into_iter()
+        .collect::<Vec<_>>()
+        .join("\n")
+        .into_bytes()
+}

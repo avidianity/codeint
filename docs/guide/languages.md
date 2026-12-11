@@ -30,7 +30,7 @@ See [`codeint trace`](../reference.md#codeint-trace) for how codeint resolves PH
 See [Go](./go.md) for Go terminology mapping, multi-file Go package imports, entry points, Flagged line rules, and `go.mod` Dependency hygiene.
 See [SQL](./sql.md) for generic SQL measurement, Dialects, templated SQL and rejected statements, automatic SQL schemas, and [Hazards](./hazards.md) for the Hazards Metric.
 See [Shell](./shell.md) for shell flavor detection, top-level `<script>` functions, Flagged line rules, and Hazard line rules.
-See [C#](./csharp.md) for MSBuild manifests, `<RootNamespace>` folder imports, NuGet Dependency hygiene, `aspnet-core` and `ef-core` Framework profiles, Flagged line rules, and Coverlet Cobertura Test gap.
+See [C#](./csharp.md) for MSBuild manifests, declared namespace imports, NuGet Dependency hygiene, `aspnet-core` and `ef-core` Framework profiles, Flagged line rules, and Coverlet Cobertura Test gap.
 
 ## Calibrated Reference ranges
 

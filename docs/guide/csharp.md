@@ -12,7 +12,7 @@ The `csharp` plugin defines no Hazard line rules in v1, so Hazards stays absent 
 | .NET term | codeint term | Meaning |
 | --------- | ------------ | ------- |
 | Project folder with a `.csproj` file | **Workspace package** | Each folder below the repository root that holds a `.csproj` file is one Workspace package, selectable with `--package <path>` |
-| C# namespace (`using Foo.Bar;`) | **Namespace import** | A local namespace import resolves via `<RootNamespace>` plus folder path to every eligible `.cs` file in that folder |
+| C# namespace (`using Foo.Bar;`) | **Namespace import** | A local namespace import resolves to eligible files declaring that namespace in reachable projects |
 | One `.cs` source file | **module** | In codeint reports and [GLOSSARY.md](../../GLOSSARY.md), a module is one measured source file |
 
 ## Functions, complexity, and duplication
@@ -72,10 +72,10 @@ codeint extracts `using`, `global using`, `using static`, alias-qualified `Alias
 Declared `extern alias` qualifiers (such as `MyAlias::SomeNs.Sub`) are stripped like `global::` so namespace imports resolve cleanly against declared packages.
 It resolves each namespace specifier in strict priority order:
 
-1. **Local namespaces**: match the importing project and transitive `<ProjectReference>` projects using `<RootNamespace>` (defaulting to the `.csproj` stem) plus folder path.
-   A matching folder resolves to every eligible `.cs` file in that folder, extending [ADR 0019](../adr/0019-go-imports-lead-to-packages.md).
-   An unmatched local-root prefix reports an **Unresolved import**.
-2. **Declared NuGet prefix matches**: match explicit `<PackageReference>` names in the owning project by longest prefix.
+1. Match block-scoped and file-scoped namespace declarations in the importing project and projects reachable through `<ProjectReference>`.
+   For example, `using App.Models;` reaches `Models/Billing/Invoice.cs` when it declares `namespace App.Models;`.
+   An unmatched prefix under `<RootNamespace>` reports an Unresolved import.
+2. **Declared NuGet prefix matches**: match explicit `<PackageReference>` names by longest prefix, including eligible packages from referenced projects.
    Explicit `Microsoft.*` packages stay tracked before built-in checks.
 3. **Built-in .NET and SDK namespaces**: classify `System`, `Microsoft.CSharp`, `Microsoft.VisualBasic`, and `Microsoft.Win32` as built-in.
    Web SDKs (`Microsoft.NET.Sdk.Web`, `Microsoft.NET.Sdk.Razor`, `Microsoft.NET.Sdk.BlazorWebAssembly`) add `Microsoft.AspNetCore`, `Microsoft.Extensions`, and `Microsoft.JSInterop`.
@@ -124,6 +124,10 @@ Control Framework profiles globally or per project in `codeint.jsonc`:
 ```
 
 ## NuGet Dependency hygiene
+
+An import can use a compile-time package from a transitively referenced project.
+The declaring project receives usage credit, and Production imports retain checks for development dependencies.
+Packages with private or excluded compile assets stay local.
 
 codeint compares `<PackageReference>` entries from each `.csproj` and inherited `Directory.Build.props` against imported external namespaces per Workspace package:
 
