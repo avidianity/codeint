@@ -1196,7 +1196,7 @@ pub(crate) fn is_unquoted_kw(tok: &TokenWithSpan, expected: &str) -> bool {
     unquoted_word(tok).is_some_and(|w| w.eq_ignore_ascii_case(expected))
 }
 
-fn literal_seed_end(code: &[&TokenWithSpan], mut i: usize, dialect: SqlDialect) -> Option<usize> {
+fn insert_source(code: &[&TokenWithSpan], mut i: usize) -> Option<usize> {
     let kw = |i: usize, word| code.get(i).is_some_and(|t| is_unquoted_kw(t, word));
     if kw(i, "INTO") {
         i += 1;
@@ -1210,54 +1210,71 @@ fn literal_seed_end(code: &[&TokenWithSpan], mut i: usize, dialect: SqlDialect) 
     if matches!(code.get(i)?.token, Token::LParen) {
         i = find_matching_rparen(code, i)? + 1;
     }
-    let mut rows = 0;
-    loop {
-        if !kw(i, "SELECT") {
+    Some(i)
+}
+
+fn literal_end(code: &[&TokenWithSpan], mut i: usize) -> Option<usize> {
+    let start = i;
+    while matches!(code.get(i)?.token, Token::LParen) {
+        i += 1;
+    }
+    let parens = i - start;
+    if matches!(code.get(i)?.token, Token::Minus | Token::Plus) {
+        i += 1;
+    }
+    if !matches!(
+        code.get(i)?.token,
+        Token::Number(..)
+            | Token::SingleQuotedString(_)
+            | Token::NationalStringLiteral(_)
+            | Token::HexStringLiteral(_)
+    ) && !is_unquoted_kw(code[i], "NULL")
+    {
+        return None;
+    }
+    i += 1;
+    for _ in 0..parens {
+        if !matches!(code.get(i)?.token, Token::RParen) {
             return None;
         }
-        rows += 1;
-        loop {
-            i += 1;
-            let start = i;
-            while matches!(code.get(i)?.token, Token::LParen) {
-                i += 1;
-            }
-            let parens = i - start;
-            if matches!(code.get(i)?.token, Token::Minus | Token::Plus) {
-                i += 1;
-            }
-            if !matches!(
-                code.get(i)?.token,
-                Token::Number(..)
-                    | Token::SingleQuotedString(_)
-                    | Token::NationalStringLiteral(_)
-                    | Token::HexStringLiteral(_)
-            ) && !kw(i, "NULL")
-            {
-                return None;
-            }
-            i += 1;
-            for _ in 0..parens {
-                if !matches!(code.get(i)?.token, Token::RParen) {
-                    return None;
-                }
-                i += 1;
-            }
-            if !matches!(code.get(i).map(|t| &t.token), Some(Token::Comma)) {
-                break;
-            }
-        }
-        if !kw(i, "UNION") || !kw(i + 1, "ALL") {
-            break;
-        }
-        i += 2;
+        i += 1;
     }
-    let boundary = i == code.len()
-        || kw(i, "END")
-        || matches!(code[i].token, Token::SemiColon)
+    Some(i)
+}
+
+fn literal_row_end(code: &[&TokenWithSpan], mut i: usize) -> Option<usize> {
+    if !is_unquoted_kw(code.get(i)?, "SELECT") {
+        return None;
+    }
+    loop {
+        i = literal_end(code, i + 1)?;
+        if !matches!(code.get(i).map(|t| &t.token), Some(Token::Comma)) {
+            return Some(i);
+        }
+    }
+}
+
+fn literal_seed_end(code: &[&TokenWithSpan], start: usize, dialect: SqlDialect) -> Option<usize> {
+    let kw = |i: usize, word| code.get(i).is_some_and(|t| is_unquoted_kw(t, word));
+    let mut i = literal_row_end(code, insert_source(code, start)?)?;
+    let first_end = i;
+    while kw(i, "UNION") && kw(i + 1, "ALL") {
+        i = literal_row_end(code, i + 2)?;
+    }
+    if i == first_end {
+        return None;
+    }
+    seed_boundary(code, i, dialect).then_some(i)
+}
+
+fn seed_boundary(code: &[&TokenWithSpan], i: usize, dialect: SqlDialect) -> bool {
+    let Some(next) = code.get(i) else {
+        return true;
+    };
+    is_unquoted_kw(next, "END")
+        || matches!(next.token, Token::SemiColon)
         || (dialect == SqlDialect::Mssql
-            && unquoted_word(code[i]).is_some_and(|word| {
+            && unquoted_word(next).is_some_and(|word| {
                 mssql::is_mssql_stmt_starter(code, i, &word.to_ascii_uppercase())
-            }));
-    (rows > 1 && boundary).then_some(i)
+            }))
 }

@@ -58,15 +58,8 @@ fn parse(dialect: SqlDialect, tokens: Vec<TokenWithSpan>) -> Option<Statement> {
 
 fn parse_mssql_fallback(code: &[&TokenWithSpan]) -> Option<Statement> {
     let kw = |i: usize, word| code.get(i).is_some_and(|t| is_unquoted_kw(t, word));
-    if kw(0, "IF") && kw(1, "NOT") && kw(2, "EXISTS") && matches!(code.get(3)?.token, Token::LParen)
-    {
-        let end = find_matching_rparen(code, 3)?;
-        if principal_definition(&code[end + 1..]) {
-            return parse(
-                SqlDialect::Mssql,
-                code[4..end].iter().copied().cloned().collect(),
-            );
-        }
+    if let Some(guard) = principal_guard(code) {
+        return Some(guard);
     }
     if (kw(0, "IF") || kw(1, "TABLE"))
         && code
@@ -75,16 +68,12 @@ fn parse_mssql_fallback(code: &[&TokenWithSpan]) -> Option<Statement> {
     {
         return parse_storage_ddl(code);
     }
-    if !(kw(0, "ALTER") || kw(0, "CREATE")) {
-        return None;
-    }
-    let kind = if kw(1, "OR") && kw(2, "ALTER") { 3 } else { 1 };
-    if !(kw(kind, "PROC") || kw(kind, "PROCEDURE") || kw(kind, "FUNCTION")) {
-        return None;
-    }
-    let body = (kind + 2..code.len())
-        .find(|&i| kw(i, "AS") && !kw(i - 1, "EXECUTE") && !kw(i - 1, "EXEC"))?
-        + 1;
+    parse_routine_body(code)
+}
+
+fn parse_routine_body(code: &[&TokenWithSpan]) -> Option<Statement> {
+    let kw = |i: usize, word| code.get(i).is_some_and(|t| is_unquoted_kw(t, word));
+    let (kind, body) = routine_header(code)?;
     let first = code.get(body)?;
     let mut tokens: Vec<_> = code[body..].iter().copied().cloned().collect();
     if !kw(body, "BEGIN") && !kw(kind, "FUNCTION") {
@@ -100,25 +89,53 @@ fn parse_mssql_fallback(code: &[&TokenWithSpan]) -> Option<Statement> {
     parse(SqlDialect::Mssql, tokens)
 }
 
+fn principal_guard(code: &[&TokenWithSpan]) -> Option<Statement> {
+    let kw = |i: usize, word| code.get(i).is_some_and(|t| is_unquoted_kw(t, word));
+    if kw(0, "IF") && kw(1, "NOT") && kw(2, "EXISTS") && matches!(code.get(3)?.token, Token::LParen)
+    {
+        let end = find_matching_rparen(code, 3)?;
+        if principal_definition(&code[end + 1..]) {
+            return parse(
+                SqlDialect::Mssql,
+                code[4..end].iter().copied().cloned().collect(),
+            );
+        }
+    }
+    None
+}
+
+fn routine_header(code: &[&TokenWithSpan]) -> Option<(usize, usize)> {
+    let kw = |i: usize, word| code.get(i).is_some_and(|t| is_unquoted_kw(t, word));
+    if !(kw(0, "ALTER") || kw(0, "CREATE")) {
+        return None;
+    }
+    let kind = if kw(1, "OR") && kw(2, "ALTER") { 3 } else { 1 };
+    if !["PROC", "PROCEDURE", "FUNCTION"]
+        .iter()
+        .any(|word| kw(kind, word))
+    {
+        return None;
+    }
+    let body = (kind + 2..code.len())
+        .find(|&i| kw(i, "AS") && !kw(i - 1, "EXECUTE") && !kw(i - 1, "EXEC"))?
+        + 1;
+    Some((kind, body))
+}
+
 fn parse_storage_ddl(code: &[&TokenWithSpan]) -> Option<Statement> {
     let mut normalized = Vec::new();
     let mut i = 0;
     while i < code.len() {
         let token = code[i];
-        if is_unquoted_kw(token, "WITH")
-            && i > 0
-            && matches!(code[i - 1].token, Token::RParen)
+        let after_group = i > 0 && matches!(code[i - 1].token, Token::RParen);
+        if after_group
+            && is_unquoted_kw(token, "WITH")
             && matches!(code.get(i + 1)?.token, Token::LParen)
         {
             i = find_matching_rparen(code, i + 1)? + 1;
-        } else if is_unquoted_kw(token, "ON")
-            && i > 0
-            && matches!(code[i - 1].token, Token::RParen)
-            && matches!(&code.get(i + 1)?.token, Token::Word(w) if w.quote_style == Some('['))
-        {
+        } else if after_group && filegroup_clause(&code[i..]) {
             i += 2;
-        } else if is_unquoted_kw(token, "CLUSTERED") && i > 0 && is_unquoted_kw(code[i - 1], "KEY")
-        {
+        } else if clustered_key(code, i) {
             i += 1;
         } else {
             normalized.push(token.clone());
@@ -126,6 +143,14 @@ fn parse_storage_ddl(code: &[&TokenWithSpan]) -> Option<Statement> {
         }
     }
     parse(SqlDialect::Mssql, normalized)
+}
+
+fn filegroup_clause(code: &[&TokenWithSpan]) -> bool {
+    matches!(code,[on,group,..] if is_unquoted_kw(on,"ON") && matches!(&group.token,Token::Word(w) if w.quote_style==Some('[')))
+}
+
+fn clustered_key(code: &[&TokenWithSpan], i: usize) -> bool {
+    i > 0 && is_unquoted_kw(code[i], "CLUSTERED") && is_unquoted_kw(code[i - 1], "KEY")
 }
 
 fn principal_definition(mut code: &[&TokenWithSpan]) -> bool {
@@ -148,6 +173,10 @@ fn principal_definition(mut code: &[&TokenWithSpan]) -> bool {
     if !is_unquoted_kw(create, "CREATE") || !matches!(name.token, Token::Word(_)) {
         return false;
     }
+    principal_clause(kind, rest)
+}
+
+fn principal_clause(kind: &TokenWithSpan, rest: &[&TokenWithSpan]) -> bool {
     match rest {
         [for_kw, login, user] if is_unquoted_kw(kind, "USER") => {
             is_unquoted_kw(for_kw, "FOR")
@@ -158,14 +187,23 @@ fn principal_definition(mut code: &[&TokenWithSpan]) -> bool {
             is_unquoted_kw(from, "FROM") && is_unquoted_kw(windows, "WINDOWS")
         }
         [with, password, eq, value] if is_unquoted_kw(kind, "LOGIN") => {
-            is_unquoted_kw(with, "WITH")
-                && is_unquoted_kw(password, "PASSWORD")
-                && eq.token == Token::Eq
-                && matches!(
-                    value.token,
-                    Token::SingleQuotedString(_) | Token::NationalStringLiteral(_)
-                )
+            password_clause(with, password, eq, value)
         }
         _ => false,
     }
+}
+
+fn password_clause(
+    with: &TokenWithSpan,
+    password: &TokenWithSpan,
+    eq: &TokenWithSpan,
+    value: &TokenWithSpan,
+) -> bool {
+    is_unquoted_kw(with, "WITH")
+        && is_unquoted_kw(password, "PASSWORD")
+        && eq.token == Token::Eq
+        && matches!(
+            value.token,
+            Token::SingleQuotedString(_) | Token::NationalStringLiteral(_)
+        )
 }

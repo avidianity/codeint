@@ -359,8 +359,9 @@ pub(crate) fn namespace_artifact(tokens: &[CSharpToken]) -> Vec<u8> {
             if token.text == "{" {
                 scopes.push(prefix.len());
             }
-            if let Some(first) = start.take()
-                && let Some(name) = parse_dotted_name(&tokens[first..i], false)
+            if let Some(name) = start
+                .take()
+                .and_then(|first| parse_dotted_name(&tokens[first..i], false))
             {
                 if !prefix.is_empty() {
                     prefix.push('.');

@@ -356,7 +356,15 @@ impl WorkspaceIndex {
         })
     }
 
-    fn resolve_local(
+    fn is_reachable_file(&self, owners: &[usize], path: &str) -> bool {
+        owners.iter().any(|&owner| {
+            self.reachable_projects[owner]
+                .iter()
+                .any(|&idx| self.file_belongs_to_project(path, idx))
+        })
+    }
+
+    fn resolve_declared(
         &self,
         owner_indices: &[usize],
         importer_is_test: bool,
@@ -375,27 +383,33 @@ impl WorkspaceIndex {
         .into_iter()
         .flatten()
         {
-            let mut targets = BTreeSet::new();
-            let mut saw_self = false;
-            for path in files {
-                if owner_indices.iter().any(|&owner| {
-                    self.reachable_projects[owner]
-                        .iter()
-                        .any(|&idx| self.file_belongs_to_project(path, idx))
-                }) {
-                    if path == importer {
-                        saw_self = true;
-                    } else {
-                        targets.insert(path.clone());
-                    }
-                }
-            }
+            let mut targets: BTreeSet<_> = files
+                .iter()
+                .filter(|path| self.is_reachable_file(owner_indices, path))
+                .cloned()
+                .collect();
+            let saw_self = targets.remove(importer);
             if !targets.is_empty() {
                 return Some(Resolution::Resolved(targets.into_iter().collect()));
             }
             if saw_self {
                 return Some(Resolution::Builtin);
             }
+        }
+        None
+    }
+
+    fn resolve_local(
+        &self,
+        owner_indices: &[usize],
+        importer_is_test: bool,
+        importer: &str,
+        specifier: &str,
+    ) -> Option<Resolution> {
+        if let Some(found) =
+            self.resolve_declared(owner_indices, importer_is_test, importer, specifier)
+        {
+            return Some(found);
         }
         let matched_projects =
             self.matching_reachable_projects(owner_indices, importer_is_test, specifier);

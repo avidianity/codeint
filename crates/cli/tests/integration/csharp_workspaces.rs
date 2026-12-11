@@ -2551,11 +2551,9 @@ fn csharp_production_imports_keep_inherited_dev_classification_across_cycles() {
 
 #[test]
 fn csharp_static_imports_find_the_type_in_its_declared_namespace() {
+    let project = r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup></Project>"#;
     let repo = init_git_repo(&[
-        (
-            "App/App.csproj",
-            r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup></Project>"#,
-        ),
+        ("App/App.csproj", project),
         (
             "App/Program.cs",
             "using static App.Models.Invoice; namespace App; public class Program { public static void Main() { Print(); } }",
