@@ -689,7 +689,7 @@ impl ComplexityScorer {
         };
         let upper = word.to_ascii_uppercase();
         if upper == "INSERT"
-            && let Some(end) = literal_seed_end(code, idx + 1)
+            && let Some(end) = literal_seed_end(code, idx + 1, self.dialect)
         {
             return end;
         }
@@ -1196,7 +1196,7 @@ pub(crate) fn is_unquoted_kw(tok: &TokenWithSpan, expected: &str) -> bool {
     unquoted_word(tok).is_some_and(|w| w.eq_ignore_ascii_case(expected))
 }
 
-fn literal_seed_end(code: &[&TokenWithSpan], mut i: usize) -> Option<usize> {
+fn literal_seed_end(code: &[&TokenWithSpan], mut i: usize, dialect: SqlDialect) -> Option<usize> {
     let kw = |i: usize, word| code.get(i).is_some_and(|t| is_unquoted_kw(t, word));
     if kw(i, "INTO") {
         i += 1;
@@ -1218,6 +1218,11 @@ fn literal_seed_end(code: &[&TokenWithSpan], mut i: usize) -> Option<usize> {
         rows += 1;
         loop {
             i += 1;
+            let start = i;
+            while matches!(code.get(i)?.token, Token::LParen) {
+                i += 1;
+            }
+            let parens = i - start;
             if matches!(code.get(i)?.token, Token::Minus | Token::Plus) {
                 i += 1;
             }
@@ -1232,6 +1237,12 @@ fn literal_seed_end(code: &[&TokenWithSpan], mut i: usize) -> Option<usize> {
                 return None;
             }
             i += 1;
+            for _ in 0..parens {
+                if !matches!(code.get(i)?.token, Token::RParen) {
+                    return None;
+                }
+                i += 1;
+            }
             if !matches!(code.get(i).map(|t| &t.token), Some(Token::Comma)) {
                 break;
             }
@@ -1241,6 +1252,12 @@ fn literal_seed_end(code: &[&TokenWithSpan], mut i: usize) -> Option<usize> {
         }
         i += 2;
     }
-    (rows > 1 && (i == code.len() || kw(i, "END") || matches!(code[i].token, Token::SemiColon)))
-        .then_some(i)
+    let boundary = i == code.len()
+        || kw(i, "END")
+        || matches!(code[i].token, Token::SemiColon)
+        || (dialect == SqlDialect::Mssql
+            && unquoted_word(code[i]).is_some_and(|word| {
+                mssql::is_mssql_stmt_starter(code, i, &word.to_ascii_uppercase())
+            }));
+    (rows > 1 && boundary).then_some(i)
 }

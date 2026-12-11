@@ -2639,3 +2639,14 @@ IF NOT EXISTS (SELECT 1 FROM sys.database_principals) CREATE USER [reader] FOR L
     );
     assert_eq!(rule_lines(SqlDialect::Mssql, sql, "select-star"), [1, 3]);
 }
+
+#[test]
+fn unwrapped_mssql_procedure_keeps_each_statement() {
+    let sql =
+        "ALTER PROCEDURE dbo.P @x INT AS\nSELECT * FROM dbo.T;\nUPDATE dbo.T SET active = 1;\nGO";
+    assert_eq!(rule_lines(SqlDialect::Mssql, sql, "select-star"), [2]);
+    assert_eq!(
+        rule_lines(SqlDialect::Mssql, sql, "update-without-filter"),
+        [3]
+    );
+}

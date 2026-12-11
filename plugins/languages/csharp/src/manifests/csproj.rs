@@ -52,7 +52,8 @@ const KNOWN_OPTIONAL_SUFFIXES: [&str; 5] = [
     ".CodeAnalyzers",
 ];
 
-const NON_COMPILE_ASSET_TOKENS: [&str; 7] = [
+const NON_COMPILE_ASSET_TOKENS: &[&str] = &[
+    "none",
     "analyzers",
     "build",
     "buildTransitive",

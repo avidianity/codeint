@@ -3015,3 +3015,17 @@ fn literal_seed_rows_score_like_values_but_table_queries_still_branch() {
         assert!(actual.0 > baseline.0 && actual.1 > baseline.1);
     }
 }
+
+#[test]
+fn mssql_seed_literals_allow_parentheses_and_optional_terminators() {
+    for seed in [
+        "SELECT (1) UNION ALL SELECT (2);",
+        "SELECT 1 UNION ALL SELECT 2",
+    ] {
+        let sql = format!(
+            "IF NOT EXISTS (SELECT 1 FROM dbo.Items) BEGIN INSERT INTO dbo.Items (Id) {seed}\nINSERT INTO dbo.Items (Id) VALUES (3); END"
+        );
+        let out = lower_dialect(SqlDialect::Mssql, "seed.sql", &sql);
+        assert_eq!(out.file_model.functions[0].cognitive_complexity, 3);
+    }
+}

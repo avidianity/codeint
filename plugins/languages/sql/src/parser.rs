@@ -85,10 +85,19 @@ fn parse_mssql_fallback(code: &[&TokenWithSpan]) -> Option<Statement> {
     let body = (kind + 2..code.len())
         .find(|&i| kw(i, "AS") && !kw(i - 1, "EXECUTE") && !kw(i - 1, "EXEC"))?
         + 1;
-    parse(
-        SqlDialect::Mssql,
-        code[body..].iter().copied().cloned().collect(),
-    )
+    let first = code.get(body)?;
+    let mut tokens: Vec<_> = code[body..].iter().copied().cloned().collect();
+    if !kw(body, "BEGIN") && !kw(kind, "FUNCTION") {
+        tokens.insert(
+            0,
+            TokenWithSpan::new(Token::make_keyword("BEGIN"), first.span),
+        );
+        tokens.push(TokenWithSpan::new(
+            Token::make_keyword("END"),
+            code.last()?.span,
+        ));
+    }
+    parse(SqlDialect::Mssql, tokens)
 }
 
 fn parse_storage_ddl(code: &[&TokenWithSpan]) -> Option<Statement> {

@@ -1049,7 +1049,7 @@ fn next_is_variable(code: &[&TokenWithSpan], ci: usize) -> bool {
         .is_some_and(|word| word.starts_with('@'))
 }
 
-fn is_mssql_stmt_starter(code: &[&TokenWithSpan], ci: usize, upper: &str) -> bool {
+pub(super) fn is_mssql_stmt_starter(code: &[&TokenWithSpan], ci: usize, upper: &str) -> bool {
     MSSQL_UNCONDITIONAL_STMT_STARTERS.contains(&upper)
         || is_guarded_mssql_stmt_starter(code, ci, upper)
         || is_prefixed_mssql_stmt_starter(code, ci, upper)

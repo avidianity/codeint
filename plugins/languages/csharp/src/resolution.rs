@@ -134,6 +134,7 @@ pub(crate) fn resolve_indexed(
 
 struct FileLookup {
     declared: HashMap<String, Vec<String>>,
+    type_files: HashMap<String, Vec<String>>,
     by_dir: HashMap<String, Vec<String>>,
     by_path: HashMap<String, String>,
 }
@@ -142,6 +143,7 @@ impl FileLookup {
     fn new() -> Self {
         Self {
             declared: HashMap::new(),
+            type_files: HashMap::new(),
             by_dir: HashMap::new(),
             by_path: HashMap::new(),
         }
@@ -149,7 +151,13 @@ impl FileLookup {
 
     fn insert(&mut self, path: &str, names: Option<&String>) {
         if let Some(names) = names {
+            let file = path.rsplit('/').next().unwrap_or(path);
+            let stem = file.trim_end_matches(".cs");
             for name in names.lines() {
+                self.type_files
+                    .entry(format!("{name}.{stem}"))
+                    .or_default()
+                    .push(path.to_owned());
                 self.declared
                     .entry(name.to_owned())
                     .or_default()
@@ -360,7 +368,13 @@ impl WorkspaceIndex {
         } else {
             &self.prod_files
         };
-        if let Some(files) = lookup.declared.get(specifier) {
+        for files in [
+            lookup.declared.get(specifier),
+            lookup.type_files.get(specifier),
+        ]
+        .into_iter()
+        .flatten()
+        {
             let mut targets = BTreeSet::new();
             let mut saw_self = false;
             for path in files {

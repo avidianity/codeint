@@ -2548,3 +2548,27 @@ fn csharp_production_imports_keep_inherited_dev_classification_across_cycles() {
     assert_dependency_findings(&report, "unused_dependencies", &[]);
     assert_dependency_findings(&report, "unlisted_dependencies", &[]);
 }
+
+#[test]
+fn csharp_static_imports_find_the_type_in_its_declared_namespace() {
+    let repo = init_git_repo(&[
+        (
+            "App/App.csproj",
+            r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup></Project>"#,
+        ),
+        (
+            "App/Program.cs",
+            "using static App.Models.Invoice; namespace App; public class Program { public static void Main() { Print(); } }",
+        ),
+        (
+            "App/Models/Invoice.cs",
+            "namespace App.Models; public static class Invoice { public static void Print() {} }",
+        ),
+    ]);
+    let report = run_codeint_json(repo.path(), &["check"], 0);
+    assert_eq!(
+        report["source_sets"]["production"]["import_cycles"]["unresolved_imports"]["count"],
+        0
+    );
+    assert_orphan_findings(&report, &[], "static import");
+}

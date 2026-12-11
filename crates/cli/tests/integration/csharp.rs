@@ -387,6 +387,7 @@ fn csharp_referenced_packages_credit_the_declaring_project() {
     for (assets, unlisted) in [
         ("", 0),
         (r#"PrivateAssets="compile""#, 1),
+        (r#"IncludeAssets="none""#, 1),
         ("PrivateAssets=\"all\"", 1),
         ("IncludeAssets=\"build;analyzers\"", 1),
     ] {
