@@ -158,7 +158,7 @@ impl FileLookup {
                     .or_default()
                     .push(path.to_owned());
             }
-            for name in &facts.declared {
+            for name in &facts.declared_namespaces {
                 self.declared
                     .entry(name.to_owned())
                     .or_default()

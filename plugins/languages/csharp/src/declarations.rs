@@ -4,6 +4,7 @@ use crate::imports::parse_dotted_name;
 use crate::lexer::{CSharpKind, CSharpToken};
 
 const TYPE_KEYWORDS: [&str; 4] = ["class", "struct", "interface", "enum"];
+const DECLARATION_BOUNDARIES: [&str; 4] = [";", "{", "}", "]"];
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct DeclaredNames {
@@ -18,6 +19,7 @@ struct DeclarationScanner {
     outer_prefix_lens: Vec<usize>,
     namespace_start: Option<usize>,
     pending_type: Option<String>,
+    bracket_depth: usize,
 }
 
 impl DeclarationScanner {
@@ -43,13 +45,17 @@ impl DeclarationScanner {
             self.namespace_start = Some(pos + 1);
             return;
         }
-        if let Some(name) = declared_type_name(tokens, pos) {
-            let qualified = self.qualify(name);
+        if let Some(declared) = declared_type(tokens, pos) {
+            let qualified = self.qualify(declared.name);
             self.names.types.insert(qualified.clone());
-            self.pending_type = Some(qualified);
+            if declared.has_body {
+                self.pending_type = Some(qualified);
+            }
             return;
         }
         match token.text.as_str() {
+            "(" | "[" => self.bracket_depth += 1,
+            ")" | "]" => self.bracket_depth = self.bracket_depth.saturating_sub(1),
             "{" => self.open_brace(tokens, pos),
             ";" => self.end_statement(tokens, pos),
             "}" => self.close_brace(),
@@ -59,6 +65,9 @@ impl DeclarationScanner {
 
     fn open_brace(&mut self, tokens: &[CSharpToken], pos: usize) {
         self.outer_prefix_lens.push(self.prefix.len());
+        if self.bracket_depth > 0 {
+            return;
+        }
         let opened = self
             .take_namespace(tokens, pos)
             .or_else(|| self.pending_type.take());
@@ -88,8 +97,22 @@ pub(crate) fn declared_names(tokens: &[CSharpToken]) -> DeclaredNames {
     scanner.names
 }
 
-fn declared_type_name(tokens: &[CSharpToken], pos: usize) -> Option<&str> {
+struct DeclaredType<'a> {
+    name: &'a str,
+    has_body: bool,
+}
+
+fn declared_type(tokens: &[CSharpToken], pos: usize) -> Option<DeclaredType<'_>> {
+    if !starts_declaration(tokens, pos) {
+        return None;
+    }
     let token = &tokens[pos];
+    if token.is_kw("delegate") {
+        return delegate_name(tokens, pos).map(|name| DeclaredType {
+            name,
+            has_body: false,
+        });
+    }
     let name_pos = if token.is_any_kw(&TYPE_KEYWORDS) {
         pos + 1
     } else if token.is_contextual_kw("record") {
@@ -100,8 +123,52 @@ fn declared_type_name(tokens: &[CSharpToken], pos: usize) -> Option<&str> {
     } else {
         return None;
     };
-    tokens
+    type_name_at(tokens, name_pos).map(|name| DeclaredType {
+        name,
+        has_body: true,
+    })
+}
+
+fn starts_declaration(tokens: &[CSharpToken], pos: usize) -> bool {
+    let Some(previous) = pos.checked_sub(1).map(|index| &tokens[index]) else {
+        return true;
+    };
+    match previous.kind {
+        CSharpKind::Keyword => {
+            !previous.is_any_kw(&["return", "new", "is", "as", "in", "out", "ref"])
+        }
+        CSharpKind::Ident => true,
+        CSharpKind::Punct => DECLARATION_BOUNDARIES.contains(&previous.text.as_str()),
+        _ => false,
+    }
+}
+
+fn type_name_at(tokens: &[CSharpToken], name_pos: usize) -> Option<&str> {
+    let name = tokens
         .get(name_pos)
-        .filter(|name| name.kind == CSharpKind::Ident)
-        .map(|name| name.text.trim_start_matches('@'))
+        .filter(|name| name.kind == CSharpKind::Ident)?;
+    let follows_name = tokens
+        .get(name_pos + 1)
+        .map_or("", |next| next.text.as_str());
+    let declares = matches!(follows_name, "{" | "(" | ":" | "<" | ";")
+        || tokens
+            .get(name_pos + 1)
+            .is_some_and(|next| next.is_contextual_kw("where"));
+    declares.then(|| name.text.trim_start_matches('@'))
+}
+
+fn delegate_name(tokens: &[CSharpToken], pos: usize) -> Option<&str> {
+    let mut angle_depth = 0usize;
+    let mut name = None;
+    for token in tokens.iter().skip(pos + 1) {
+        match token.text.as_str() {
+            "<" => angle_depth += 1,
+            ">" => angle_depth = angle_depth.saturating_sub(1),
+            "(" if angle_depth == 0 => break,
+            "{" | ";" | "=" => return None,
+            _ if angle_depth == 0 && token.kind == CSharpKind::Ident => name = Some(token),
+            _ => {}
+        }
+    }
+    name.map(|name| name.text.trim_start_matches('@'))
 }

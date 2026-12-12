@@ -17,14 +17,14 @@ impl RelativeUsings {
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct NamespaceFacts {
-    pub(crate) declared: BTreeSet<String>,
+    pub(crate) declared_namespaces: BTreeSet<String>,
     pub(crate) declared_types: BTreeSet<String>,
     pub(crate) relative_usings: RelativeUsings,
 }
 
 impl NamespaceFacts {
     pub(crate) fn encode(&self) -> Vec<u8> {
-        let declared = self.declared.iter().cloned();
+        let declared = self.declared_namespaces.iter().cloned();
         let types = self
             .declared_types
             .iter()
@@ -59,7 +59,7 @@ impl NamespaceFacts {
             {
                 Some((namespace, specifier)) => facts.relative_usings.insert(specifier, namespace),
                 None => {
-                    facts.declared.insert(line.to_owned());
+                    facts.declared_namespaces.insert(line.to_owned());
                 }
             }
         }

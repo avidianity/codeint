@@ -614,37 +614,44 @@ const STATIC_PROGRAM_BODY: &str =
 fn csharp_using_static_resolves_declared_types_whatever_the_file_name() {
     let namespaced_type =
         "namespace App.Utilities;\npublic static class Constants { public const int Max = 3; }\n";
-    let program =
-        format!("using static App.Utilities.Constants;\nnamespace App;\n{STATIC_PROGRAM_BODY}\n");
-    for type_path in [
-        "src/App/Utilities/Constants.cs",
-        "src/App/Internal/UtilityTypes.cs",
-    ] {
-        let outcome = static_type_outcome(&program, type_path, namespaced_type);
-        assert_eq!(
-            outcome,
-            SpellingOutcome {
-                orphans: Vec::new(),
-                unlisted: Vec::new(),
-                trace_paths: serde_json::json!([["src/App/Program.cs", type_path]]),
-            },
-            "{type_path}"
-        );
-    }
-
     let global_type = "public static class Constants { public const int Max = 3; }\n";
-    let global_program =
-        format!("using static Constants;\nnamespace App;\n{STATIC_PROGRAM_BODY}\n");
-    for type_path in ["src/App/Constants.cs", "src/App/Internal/UtilityTypes.cs"] {
-        let outcome = static_type_outcome(&global_program, type_path, global_type);
+    let cases = [
+        (
+            "using static App.Utilities.Constants;",
+            namespaced_type,
+            "src/App/Utilities/Constants.cs",
+        ),
+        (
+            "using static Constants;",
+            global_type,
+            "src/App/Constants.cs",
+        ),
+    ];
+    for (directive, type_source, named_after_type) in cases {
+        let program = format!("{directive}\nnamespace App;\n{STATIC_PROGRAM_BODY}\n");
+        let original = static_type_outcome(&program, named_after_type, type_source);
         assert_eq!(
-            outcome,
+            original,
             SpellingOutcome {
                 orphans: Vec::new(),
                 unlisted: Vec::new(),
-                trace_paths: serde_json::json!([["src/App/Program.cs", type_path]]),
+                trace_paths: serde_json::json!([["src/App/Program.cs", named_after_type]]),
             },
-            "{type_path}"
+            "{directive}"
+        );
+        let renamed_path = "src/App/Internal/UtilityTypes.cs";
+        let renamed = static_type_outcome(&program, renamed_path, type_source);
+        let renamed_trace = serde_json::to_string(&renamed.trace_paths)
+            .expect("trace paths serialize")
+            .replace(renamed_path, named_after_type);
+        assert_eq!(
+            (renamed.orphans, renamed.unlisted, renamed_trace),
+            (
+                original.orphans,
+                original.unlisted,
+                serde_json::to_string(&original.trace_paths).expect("trace paths serialize"),
+            ),
+            "{directive} after renaming {named_after_type} to {renamed_path}"
         );
     }
 }

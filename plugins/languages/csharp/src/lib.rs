@@ -178,7 +178,7 @@ fn lower_csharp(path: &str, text: &str) -> Result<FileModel, codeint_model::Lowe
     let declared = declarations::declared_names(&lexed.tokens);
     model.scope_artifact = Some(
         NamespaceFacts {
-            declared: declared.namespaces,
+            declared_namespaces: declared.namespaces,
             declared_types: declared.types,
             relative_usings: using_scan.relative_usings,
         }

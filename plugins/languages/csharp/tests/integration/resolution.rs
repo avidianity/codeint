@@ -2092,33 +2092,43 @@ fn using_static_resolves_each_declared_type_by_its_full_name() {
             "src/App/Loose.cs",
             "public enum Color { Red }\nnamespace App.Late { public struct Clock { } }\n",
         ),
+        (
+            "src/App/Tricky.cs",
+            "namespace App.Tricky\n{\n    public class Pair<T, U> where T : struct where U : class\n    {\n        public static class Inside { }\n        public void Swap<V>() where V : class { }\n    }\n    public class Derived(int x) : Base(new[] { x })\n    {\n        public static class Nested { }\n    }\n    public delegate void Handler<T>(T value) where T : class;\n    public delegate System.Collections.Generic.List<int> Factory();\n    public class User\n    {\n        public object Copy(Point record) { var next = record with { X = 1 }; Func<int> f = delegate { return 1; }; return next; }\n    }\n}\n",
+        ),
     ];
-    let specifiers = [
-        "App.Geometry.Outer",
-        "App.Geometry.Outer.Inner",
-        "App.Geometry.Point",
-        "App.Geometry.Line",
-        "App.Geometry.IShape",
-        "Color",
-        "App.Late.Clock",
+    let resolved = [
+        ("App.Geometry.Outer", "src/App/Shapes.cs"),
+        ("App.Geometry.Outer.Inner", "src/App/Shapes.cs"),
+        ("App.Geometry.Point", "src/App/Shapes.cs"),
+        ("App.Geometry.Line", "src/App/Shapes.cs"),
+        ("App.Geometry.IShape", "src/App/Shapes.cs"),
+        ("Color", "src/App/Loose.cs"),
+        ("App.Late.Clock", "src/App/Loose.cs"),
+        ("App.Tricky.Pair.Inside", "src/App/Tricky.cs"),
+        ("App.Tricky.Derived.Nested", "src/App/Tricky.cs"),
+        ("App.Tricky.Handler", "src/App/Tricky.cs"),
+        ("App.Tricky.Factory", "src/App/Tricky.cs"),
+    ];
+    let unresolved = [
         "App.Geometry.Inner",
         "App.Geometry.Color",
+        "App.Tricky.Pair.where",
+        "App.Tricky.where",
+        "App.Tricky.User.with",
+        "App.Tricky.Nested",
     ];
+    let specifiers: Vec<&str> = resolved.iter().map(|(specifier, _)| *specifier).collect();
     let resolutions = resolve_with_declarations(&sources, "src/App/Program.cs", &specifiers);
-    let resolved_to = |path: &str| Resolution::Resolved(vec![path.to_owned()]);
-    assert_eq!(
-        resolutions[..7],
-        [
-            resolved_to("src/App/Shapes.cs"),
-            resolved_to("src/App/Shapes.cs"),
-            resolved_to("src/App/Shapes.cs"),
-            resolved_to("src/App/Shapes.cs"),
-            resolved_to("src/App/Shapes.cs"),
-            resolved_to("src/App/Loose.cs"),
-            resolved_to("src/App/Loose.cs"),
-        ]
-    );
-    for (specifier, resolution) in specifiers[7..].iter().zip(&resolutions[7..]) {
+    for ((specifier, path), resolution) in resolved.iter().zip(&resolutions) {
+        assert_eq!(
+            resolution,
+            &Resolution::Resolved(vec![(*path).to_owned()]),
+            "{specifier}"
+        );
+    }
+    let resolutions = resolve_with_declarations(&sources, "src/App/Program.cs", &unresolved);
+    for (specifier, resolution) in unresolved.iter().zip(&resolutions) {
         assert!(
             !matches!(resolution, Resolution::Resolved(_)),
             "{specifier} must not resolve: {resolution:?}"
