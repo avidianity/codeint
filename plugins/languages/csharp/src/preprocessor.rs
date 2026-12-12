@@ -127,36 +127,39 @@ enum ConditionToken<'a> {
 
 fn tokenize_condition(condition: &str) -> Option<Vec<ConditionToken<'_>>> {
     let mut tokens = Vec::new();
-    let mut rest = condition;
-    while let Some(ch) = rest.chars().next() {
-        if ch.is_whitespace() {
-            rest = &rest[ch.len_utf8()..];
-            continue;
-        }
-        let (token, len) = match rest.as_bytes() {
-            [b'&', b'&', ..] => (ConditionToken::And, 2),
-            [b'|', b'|', ..] => (ConditionToken::Or, 2),
-            [b'=', b'=', ..] => (ConditionToken::Equal, 2),
-            [b'!', b'=', ..] => (ConditionToken::NotEqual, 2),
-            [b'!', ..] => (ConditionToken::Not, 1),
-            [b'(', ..] => (ConditionToken::Open, 1),
-            [b')', ..] => (ConditionToken::Close, 1),
-            _ if is_symbol_start(ch) => {
-                let len = rest
-                    .char_indices()
-                    .find(|&(_, c)| !is_symbol_part(c))
-                    .map_or(rest.len(), |(index, _)| index);
-                (ConditionToken::Word(&rest[..len]), len)
-            }
-            _ => return None,
-        };
+    let mut rest = condition.trim_start();
+    while !rest.is_empty() {
         if tokens.len() == MAX_CONDITION_TOKENS {
             return None;
         }
+        let (token, len) = next_condition_token(rest)?;
         tokens.push(token);
-        rest = &rest[len..];
+        rest = rest[len..].trim_start();
     }
     Some(tokens)
+}
+
+fn next_condition_token(rest: &str) -> Option<(ConditionToken<'_>, usize)> {
+    const OPERATORS: [(&str, ConditionToken<'static>); 7] = [
+        ("&&", ConditionToken::And),
+        ("||", ConditionToken::Or),
+        ("==", ConditionToken::Equal),
+        ("!=", ConditionToken::NotEqual),
+        ("!", ConditionToken::Not),
+        ("(", ConditionToken::Open),
+        (")", ConditionToken::Close),
+    ];
+    if let Some((text, token)) = OPERATORS.iter().find(|(text, _)| rest.starts_with(text)) {
+        return Some((*token, text.len()));
+    }
+    if !is_symbol_start(rest.chars().next()?) {
+        return None;
+    }
+    let len = rest
+        .char_indices()
+        .find(|&(_, c)| !is_symbol_part(c))
+        .map_or(rest.len(), |(index, _)| index);
+    Some((ConditionToken::Word(&rest[..len]), len))
 }
 
 fn is_symbol_start(ch: char) -> bool {
