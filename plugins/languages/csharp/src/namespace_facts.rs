@@ -3,9 +3,21 @@ use std::collections::{BTreeMap, BTreeSet};
 const RELATIVE_USING_PREFIX: &str = "using ";
 
 #[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct RelativeUsings(BTreeMap<String, BTreeSet<String>>);
+
+impl RelativeUsings {
+    pub(crate) fn insert(&mut self, specifier: &str, enclosing_namespace: &str) {
+        self.0
+            .entry(specifier.to_owned())
+            .or_default()
+            .insert(enclosing_namespace.to_owned());
+    }
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct NamespaceFacts {
     pub(crate) declared: BTreeSet<String>,
-    pub(crate) relative_usings: BTreeMap<String, BTreeSet<String>>,
+    pub(crate) relative_usings: RelativeUsings,
 }
 
 impl NamespaceFacts {
@@ -13,6 +25,7 @@ impl NamespaceFacts {
         let declared = self.declared.iter().cloned();
         let relative = self
             .relative_usings
+            .0
             .iter()
             .flat_map(|(specifier, enclosing)| {
                 enclosing
@@ -33,13 +46,7 @@ impl NamespaceFacts {
                 .strip_prefix(RELATIVE_USING_PREFIX)
                 .and_then(|rest| rest.split_once(' '))
             {
-                Some((namespace, specifier)) => {
-                    facts
-                        .relative_usings
-                        .entry(specifier.to_owned())
-                        .or_default()
-                        .insert(namespace.to_owned());
-                }
+                Some((namespace, specifier)) => facts.relative_usings.insert(specifier, namespace),
                 None => {
                     facts.declared.insert(line.to_owned());
                 }
@@ -50,6 +57,7 @@ impl NamespaceFacts {
 
     pub(crate) fn relative_candidate_chains(&self, specifier: &str) -> Vec<Vec<String>> {
         self.relative_usings
+            .0
             .get(specifier)
             .into_iter()
             .flatten()

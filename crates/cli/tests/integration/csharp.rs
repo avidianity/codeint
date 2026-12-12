@@ -503,31 +503,51 @@ fn csharp_global_using_stays_inside_its_own_project() {
     );
 }
 
-fn namespace_spelling_outcome(program: &str) -> (Vec<String>, Vec<String>, serde_json::Value) {
+#[derive(Debug, PartialEq)]
+struct SpellingOutcome {
+    orphans: Vec<String>,
+    unlisted: Vec<String>,
+    trace_paths: serde_json::Value,
+}
+
+fn namespace_spelling_outcome(program: &str) -> SpellingOutcome {
+    let csproj = EXE_CSPROJ.replace(
+        "</Project>",
+        "<ItemGroup><PackageReference Include=\"Newtonsoft.Json\" Version=\"13.0.3\" /></ItemGroup></Project>",
+    );
     let repo = init_git_repo(&[
-        ("src/App/App.csproj", EXE_CSPROJ),
+        ("src/App/App.csproj", &csproj),
         ("src/App/Program.cs", program),
         (
             "src/App/Models/Widget.cs",
             "namespace App.Models;\npublic class Widget { }\n",
         ),
+        (
+            "src/App/Parts/Gear.cs",
+            "namespace App.Tools.Models.Spare;\npublic class Gear { }\n",
+        ),
+        (
+            "src/App/Other/Thing.cs",
+            "namespace App.Other;\npublic class Thing { }\n",
+        ),
     ]);
     let report = run_codeint_json(repo.path(), &["check", "--all"], 0);
     let unlisted = report["dependencies"]["unlisted_dependencies"]["findings"]
         .as_array()
-        .map(|findings| {
-            findings
-                .iter()
-                .filter_map(|finding| finding["dependency"].as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default();
+        .expect("unlisted dependency findings")
+        .iter()
+        .filter_map(|finding| finding["dependency"].as_str().map(str::to_owned))
+        .collect();
     let trace = run_codeint_json(
         repo.path(),
         &["trace", "src/App/Program.cs", "src/App/Models/Widget.cs"],
         0,
     );
-    (orphan_paths(&report), unlisted, trace["connected"].clone())
+    SpellingOutcome {
+        orphans: orphan_paths(&report),
+        unlisted,
+        trace_paths: trace["paths"].clone(),
+    }
 }
 
 const PROGRAM_BODY: &str =
@@ -540,7 +560,14 @@ fn csharp_equivalent_namespace_spellings_yield_the_same_import_graph_and_depende
     ));
     assert_eq!(
         absolute,
-        (Vec::new(), Vec::new(), serde_json::Value::Bool(true))
+        SpellingOutcome {
+            orphans: vec![
+                "src/App/Other/Thing.cs".to_owned(),
+                "src/App/Parts/Gear.cs".to_owned(),
+            ],
+            unlisted: Vec::new(),
+            trace_paths: serde_json::json!([["src/App/Program.cs", "src/App/Models/Widget.cs"]]),
+        }
     );
     for program in [
         format!("namespace App\n{{\n    using Models;\n    {PROGRAM_BODY}\n}}\n"),
@@ -557,9 +584,14 @@ fn csharp_equivalent_namespace_spellings_yield_the_same_import_graph_and_depende
 
 #[test]
 fn csharp_global_qualified_using_keeps_absolute_lookup() {
-    let (orphans, _, connected) = namespace_spelling_outcome(&format!(
+    let outcome = namespace_spelling_outcome(&format!(
         "namespace App\n{{\n    using global::Models;\n    {PROGRAM_BODY}\n}}\n"
     ));
-    assert_eq!(orphans, ["src/App/Models/Widget.cs"]);
-    assert_eq!(connected, serde_json::Value::Bool(false));
+    assert!(
+        outcome
+            .orphans
+            .contains(&"src/App/Models/Widget.cs".to_owned()),
+        "{outcome:?}"
+    );
+    assert_eq!(outcome.trace_paths, serde_json::json!([]), "{outcome:?}");
 }

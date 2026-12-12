@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use codeint_model::language::{ImportEdge, ImportKind, ImportScope};
 
 use crate::lexer::{CSharpKind, CSharpToken};
+use crate::namespace_facts::RelativeUsings;
 
 const PRIMITIVE_TYPE_KEYWORDS: [&str; 16] = [
     "bool", "byte", "sbyte", "char", "decimal", "double", "float", "int", "uint", "long", "ulong",
@@ -14,11 +15,16 @@ const CONTEXTUAL_PRIMITIVE_TYPES: [&str; 3] = ["dynamic", "nint", "nuint"];
 pub(crate) struct UsingScan {
     pub(crate) import_token_indices: BTreeSet<usize>,
     pub(crate) imports: Vec<ImportEdge>,
-    pub(crate) relative_usings: BTreeMap<String, BTreeSet<String>>,
+    pub(crate) relative_usings: RelativeUsings,
+}
+
+struct BraceScope {
+    is_namespace: bool,
+    outer_enclosing_len: usize,
 }
 
 struct ScopeTracker<'a> {
-    namespace_braces: Vec<(bool, usize)>,
+    namespace_braces: Vec<BraceScope>,
     extern_aliases: Vec<Vec<&'a str>>,
     pending_namespace: Option<usize>,
     enclosing: String,
@@ -50,7 +56,7 @@ impl<'a> ScopeTracker<'a> {
     }
 
     fn in_namespace(&self) -> bool {
-        self.namespace_braces.iter().all(|&(flag, _)| flag)
+        self.namespace_braces.iter().all(|scope| scope.is_namespace)
     }
 
     fn record_extern_alias(&mut self, alias: &'a str) {
@@ -77,18 +83,21 @@ impl<'a> ScopeTracker<'a> {
                 true
             }
             "{" => {
-                let outer_len = self.enclosing.len();
+                let outer_enclosing_len = self.enclosing.len();
                 let is_ns = self.enter_pending_namespace(tokens, pos);
-                self.namespace_braces.push((is_ns, outer_len));
+                self.namespace_braces.push(BraceScope {
+                    is_namespace: is_ns,
+                    outer_enclosing_len,
+                });
                 if is_ns {
                     self.extern_aliases.push(Vec::new());
                 }
                 true
             }
             "}" => {
-                if let Some((is_ns, outer_len)) = self.namespace_braces.pop() {
-                    self.enclosing.truncate(outer_len);
-                    if is_ns && self.extern_aliases.len() > 1 {
+                if let Some(scope) = self.namespace_braces.pop() {
+                    self.enclosing.truncate(scope.outer_enclosing_len);
+                    if scope.is_namespace && self.extern_aliases.len() > 1 {
                         self.extern_aliases.pop();
                     }
                 }
@@ -103,7 +112,7 @@ impl<'a> ScopeTracker<'a> {
 struct UsingRecorder {
     found: BTreeMap<String, ImportScope>,
     marked: BTreeSet<usize>,
-    relative_usings: BTreeMap<String, BTreeSet<String>>,
+    relative_usings: RelativeUsings,
 }
 
 impl UsingRecorder {
@@ -119,10 +128,7 @@ impl UsingRecorder {
             return;
         };
         if is_relative_directive(directive, enclosing) {
-            self.relative_usings
-                .entry(specifier.clone())
-                .or_default()
-                .insert(enclosing.to_owned());
+            self.relative_usings.insert(&specifier, enclosing);
         }
         record_import(&mut self.found, specifier, directive_scope(&directive[0]));
     }

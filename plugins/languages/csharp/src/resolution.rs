@@ -301,25 +301,22 @@ impl WorkspaceIndex {
             .get(importer)?
             .relative_candidate_chains(specifier);
         let mut targets = BTreeSet::new();
-        let mut saw_self = false;
+        let mut matched_importer_only = false;
         for chain in chains {
-            let found = chain.iter().find_map(|candidate| {
-                match self.resolve_local(owner_indices, importer_is_test, importer, candidate) {
-                    Some(Resolution::Resolved(files)) => Some(files),
-                    Some(Resolution::Builtin) => Some(Vec::new()),
-                    _ => None,
-                }
+            let local_match = chain.iter().find_map(|candidate| {
+                self.resolve_local(owner_indices, importer_is_test, importer, candidate)
+                    .filter(|found| matches!(found, Resolution::Resolved(_) | Resolution::Builtin))
             });
-            match found {
-                Some(files) if files.is_empty() => saw_self = true,
-                Some(files) => targets.extend(files),
+            match local_match {
+                Some(Resolution::Resolved(files)) => targets.extend(files),
+                Some(_) => matched_importer_only = true,
                 None => {}
             }
         }
         if !targets.is_empty() {
             Some(Resolution::Resolved(targets.into_iter().collect()))
         } else {
-            saw_self.then_some(Resolution::Builtin)
+            matched_importer_only.then_some(Resolution::Builtin)
         }
     }
 
@@ -663,14 +660,14 @@ fn index_files(
     repository_paths: &[RepoPath],
     projects: &[CsprojProject],
     test_files: &TestFileSet,
-    namespaces: &HashMap<String, NamespaceFacts>,
+    namespace_facts: &HashMap<String, NamespaceFacts>,
 ) -> (FileLookup, FileLookup) {
     let mut prod_files = FileLookup::new();
     let mut all_non_gen_files = FileLookup::new();
     for repo_path in repository_paths {
         index_single_file(
             repo_path.as_str(),
-            namespaces.get(repo_path.as_str()),
+            namespace_facts.get(repo_path.as_str()),
             projects,
             test_files,
             &mut prod_files,
@@ -684,7 +681,7 @@ fn index_files(
 
 fn index_single_file(
     path: &str,
-    names: Option<&NamespaceFacts>,
+    facts: Option<&NamespaceFacts>,
     projects: &[CsprojProject],
     test_files: &TestFileSet,
     prod_files: &mut FileLookup,
@@ -697,14 +694,14 @@ fn index_single_file(
     if matches!(base_set, SourceSet::Generated | SourceSet::Vendored) {
         return;
     }
-    all_non_gen_files.insert(path, names);
+    all_non_gen_files.insert(path, facts);
     if test_files.is_test_file(path) {
         return;
     }
     let in_test_project = owning_project_index(path, projects, false)
         .is_some_and(|idx| projects[idx].is_test_project);
     if !in_test_project {
-        prod_files.insert(path, names);
+        prod_files.insert(path, facts);
     }
 }
 
