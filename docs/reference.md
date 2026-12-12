@@ -2030,6 +2030,7 @@ See [docs/guide/sql.md](./guide/sql.md) for a walkthrough and monorepo examples.
 - **SQL Schema (`scope_summaries`)**: built automatically in repository-relative path order from `CREATE TABLE` (excluding `CREATE TEMP` / `CREATE TEMPORARY TABLE`), `CREATE INDEX`, `ALTER TABLE`, `DROP TABLE`, and `DROP INDEX` across Production, Test, and Generated SQL (never Vendored, and skipping rollback down-migration files named `down.sql` or ending in `.down.sql`), scoped per Workspace package and Dialect (plus root per Dialect; generic SQL is its own Dialect).
   Quoted PostgreSQL identifiers preserve case.
   Unquoted PostgreSQL identifiers and all identifiers (including `[...]` brackets) in other Dialects fold to ASCII lowercase.
+  DDL inside a stored routine body (`CREATE`, `ALTER`, or `CREATE OR ALTER` `PROCEDURE` or `FUNCTION`) never changes the Schema; the body still gets its Hazard line rules.
   Under `mssql`, `dbo` is the default schema so `[dbo].[Orders]`, `dbo.Orders`, and `Orders` resolve to `dbo.orders`.
   Non-`dbo` schemas stay separate, and unqualified lookups prefer `dbo` before a unique non-`dbo` match.
   Reports list each scope's table count under `scope_summaries`.

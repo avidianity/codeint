@@ -23,7 +23,7 @@ use codeint_model::{
 
 pub use flagged::flagged_line_rules;
 pub use hazards::{SQL_HAZARD_RULES, hazard_line_rules};
-pub use parser::{ParsedSqlStatement, RejectedSqlStatement};
+pub use parser::{ParsedSqlStatement, RejectedSqlStatement, SqlStatementOrigin};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SqlDialect {
@@ -290,10 +290,11 @@ fn parse_all_statements(
     let mut rejected = Vec::new();
     for stmt in extracted {
         match parser::parse_single_statement(dialect, &stmt.tokens) {
-            Some(statement) => parsed.push(ParsedSqlStatement {
+            Some((statement, origin)) => parsed.push(ParsedSqlStatement {
                 start_line: stmt.start_line,
                 end_line: stmt.end_line,
                 statement,
+                origin,
                 tokens: stmt.tokens,
             }),
             None => rejected.push(RejectedSqlStatement {

@@ -12,7 +12,7 @@ use crate::schema::types::{
     ColumnTypeClass, IndexSchema, SqlSchema, TableKey, TableSchema, normalize_ident,
     object_name_last_ident, split_object_name,
 };
-use crate::{ParsedSqlStatement, SqlDialect};
+use crate::{ParsedSqlStatement, SqlDialect, SqlStatementOrigin};
 
 impl SqlSchema {
     pub fn build<'a>(
@@ -45,7 +45,10 @@ pub(crate) fn extract_ddl_ops(
     dialect: SqlDialect,
 ) -> Vec<DdlOp> {
     let mut ops = Vec::new();
-    for parsed in statements {
+    for parsed in statements
+        .iter()
+        .filter(|parsed| parsed.origin == SqlStatementOrigin::TopLevel)
+    {
         extract_statement_ddl(&parsed.statement, dialect, &mut ops);
     }
     ops

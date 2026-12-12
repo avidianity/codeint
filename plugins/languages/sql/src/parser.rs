@@ -16,18 +16,25 @@ pub struct RejectedSqlStatement {
     pub dialect: SqlDialect,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SqlStatementOrigin {
+    TopLevel,
+    RecoveredRoutineBody,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParsedSqlStatement {
     pub start_line: u32,
     pub end_line: u32,
     pub statement: Statement,
+    pub origin: SqlStatementOrigin,
     pub tokens: Vec<TokenWithSpan>,
 }
 
 pub(crate) fn parse_single_statement(
     dialect: SqlDialect,
     tokens: &[TokenWithSpan],
-) -> Option<Statement> {
+) -> Option<(Statement, SqlStatementOrigin)> {
     let code_tokens = tokens
         .iter()
         .filter(|token| !matches!(token.token, Token::Whitespace(_)))
@@ -35,15 +42,17 @@ pub(crate) fn parse_single_statement(
     if code_tokens > MAX_PARSED_STATEMENT_TOKENS {
         return None;
     }
-    let parsed = parse(dialect, tokens.to_vec());
-    if parsed.is_none() && dialect == SqlDialect::Mssql {
-        let code: Vec<_> = tokens
-            .iter()
-            .filter(|t| !matches!(t.token, Token::Whitespace(_)))
-            .collect();
-        return parse_mssql_fallback(&code);
+    if let Some(statement) = parse(dialect, tokens.to_vec()) {
+        return Some((statement, SqlStatementOrigin::TopLevel));
     }
-    parsed
+    if dialect != SqlDialect::Mssql {
+        return None;
+    }
+    let code: Vec<_> = tokens
+        .iter()
+        .filter(|t| !matches!(t.token, Token::Whitespace(_)))
+        .collect();
+    parse_mssql_fallback(&code)
 }
 
 fn parse(dialect: SqlDialect, tokens: Vec<TokenWithSpan>) -> Option<Statement> {
@@ -56,19 +65,19 @@ fn parse(dialect: SqlDialect, tokens: Vec<TokenWithSpan>) -> Option<Statement> {
     }
 }
 
-fn parse_mssql_fallback(code: &[&TokenWithSpan]) -> Option<Statement> {
+fn parse_mssql_fallback(code: &[&TokenWithSpan]) -> Option<(Statement, SqlStatementOrigin)> {
     let kw = |i: usize, word| code.get(i).is_some_and(|t| is_unquoted_kw(t, word));
     if let Some(guard) = principal_guard(code) {
-        return Some(guard);
+        return Some((guard, SqlStatementOrigin::TopLevel));
     }
     if (kw(0, "IF") || kw(1, "TABLE"))
         && code
             .windows(2)
             .any(|w| is_unquoted_kw(w[0], "CREATE") && is_unquoted_kw(w[1], "TABLE"))
     {
-        return parse_storage_ddl(code);
+        return parse_storage_ddl(code).map(|ddl| (ddl, SqlStatementOrigin::TopLevel));
     }
-    parse_routine_body(code)
+    parse_routine_body(code).map(|body| (body, SqlStatementOrigin::RecoveredRoutineBody))
 }
 
 fn parse_routine_body(code: &[&TokenWithSpan]) -> Option<Statement> {

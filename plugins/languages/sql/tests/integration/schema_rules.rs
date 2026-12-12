@@ -1,6 +1,6 @@
 use codeint_lang_sql::schema::{SqlSchema, collect_schema_hazards, schema_hazard_rules};
 use codeint_lang_sql::{ParsedSqlStatement, Sql, SqlDialect};
-use codeint_model::{HazardLine, RepoPath};
+use codeint_model::{FileScopeArtifact, HazardLine, LanguagePlugin, RepoPath};
 
 fn parse(dialect: SqlDialect, source: &str) -> Vec<ParsedSqlStatement> {
     let path = RepoPath::new("queries/test.sql").expect("valid path");
@@ -2234,4 +2234,86 @@ CREATE TABLE [dbo].[Items] ([Id] INT, CONSTRAINT [PK_Items] PRIMARY KEY CLUSTERE
         "SELECT Missing FROM dbo.Items;",
         &[(1, "unknown-column")],
     );
+}
+
+fn mssql_scope_hazards(files: &[(&str, &str)]) -> Vec<(String, u32, String)> {
+    let sql = Sql::new();
+    let artifacts = files
+        .iter()
+        .map(|&(path, source)| {
+            let lowered = sql
+                .lower(
+                    &RepoPath::new(path).expect("valid path"),
+                    source,
+                    Some("mssql"),
+                )
+                .expect("mssql file lowers");
+            FileScopeArtifact {
+                path: path.to_owned(),
+                source_set: lowered.source_set,
+                artifact: lowered.scope_artifact.expect("scope artifact"),
+            }
+        })
+        .collect();
+    let scope = sql
+        .analyze_scope("", Some("mssql"), artifacts)
+        .expect("mssql scope analysis succeeds");
+    scope
+        .extra_hazards
+        .into_iter()
+        .flat_map(|file| {
+            file.hazard_lines
+                .into_iter()
+                .map(move |hit| (file.path.clone(), hit.line, hit.rule))
+        })
+        .collect()
+}
+
+const ROUTINE_HEADERS: [&str; 3] = [
+    "CREATE PROCEDURE",
+    "ALTER PROCEDURE",
+    "CREATE OR ALTER PROCEDURE",
+];
+
+#[test]
+fn mssql_routine_body_ddl_never_changes_the_schema_seen_by_other_files() {
+    let schema = "CREATE TABLE dbo.orders (id INT PRIMARY KEY, name VARCHAR(100));\n";
+    let query = "SELECT missing FROM dbo.orders WHERE name = 42;\n";
+    for header in ROUTINE_HEADERS {
+        let routine =
+            format!("{header} dbo.DropOrders AS\nBEGIN\n  DROP TABLE dbo.orders;\nEND\nGO\n");
+        let actual = mssql_scope_hazards(&[
+            ("db/a_schema.sql", schema),
+            ("db/q.sql", query),
+            ("db/z_proc.sql", &routine),
+        ]);
+        let expected: Vec<(String, u32, String)> = [
+            "filter-on-unindexed-column",
+            "text-compared-to-number",
+            "unknown-column",
+        ]
+        .into_iter()
+        .map(|rule| ("db/q.sql".to_owned(), 1, rule.to_owned()))
+        .collect();
+        let mut sorted = actual.clone();
+        sorted.sort();
+        assert_eq!(sorted, expected, "{header}");
+    }
+}
+
+#[test]
+fn mssql_routine_body_that_recreates_a_table_adds_no_false_unknown_column() {
+    let schema = "CREATE TABLE dbo.orders (id INT PRIMARY KEY, name VARCHAR(100));\n";
+    let query = "SELECT name FROM dbo.orders WHERE id = 1;\n";
+    for header in ROUTINE_HEADERS {
+        let routine = format!(
+            "{header} dbo.ResetOrders AS\nBEGIN\n  DROP TABLE dbo.orders;\n  CREATE TABLE dbo.orders (id INT PRIMARY KEY);\nEND\nGO\n"
+        );
+        let actual = mssql_scope_hazards(&[
+            ("db/a_schema.sql", schema),
+            ("db/q.sql", query),
+            ("db/z_proc.sql", &routine),
+        ]);
+        assert_eq!(actual, Vec::new(), "{header}");
+    }
 }
