@@ -2650,3 +2650,37 @@ fn unwrapped_mssql_procedure_keeps_each_statement() {
         [3]
     );
 }
+
+#[test]
+fn mssql_guarded_login_reports_its_plain_text_password() {
+    let guarded = "IF NOT EXISTS (
+  SELECT 1 FROM sys.server_principals WHERE name = 'probe_login'
+)
+CREATE LOGIN [probe_login]
+WITH PASSWORD = 'example-only-not-a-real-secret';";
+    let wrapped = "IF NOT EXISTS (SELECT 1 FROM sys.server_principals)
+BEGIN
+  CREATE LOGIN [probe_login] WITH PASSWORD = N'example-only-not-a-real-secret';
+END";
+    let empty = "IF NOT EXISTS (SELECT 1 FROM sys.server_principals)
+CREATE LOGIN [probe_login] WITH PASSWORD = '';";
+    let windows = "IF NOT EXISTS (SELECT 1 FROM sys.server_principals)
+CREATE LOGIN [probe_login] FROM WINDOWS;";
+    let dialect = SqlDialect::Mssql;
+    assert_eq!(rule_lines(dialect, guarded, "plain-text-secret"), [5]);
+    assert_eq!(rule_lines(dialect, wrapped, "plain-text-secret"), [3]);
+    assert_eq!(
+        rule_lines(dialect, empty, "plain-text-secret"),
+        Vec::<u32>::new()
+    );
+    assert_eq!(
+        rule_lines(dialect, windows, "plain-text-secret"),
+        Vec::<u32>::new()
+    );
+    for sql in [guarded, wrapped, empty, windows] {
+        let output = Sql::with_dialect(dialect)
+            .lower_with_details(&repo_path("query.sql"), sql)
+            .unwrap();
+        assert!(output.rejected_statements.is_empty(), "{sql}");
+    }
+}

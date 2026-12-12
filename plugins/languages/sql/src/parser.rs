@@ -20,6 +20,9 @@ pub struct RejectedSqlStatement {
 pub enum SqlStatementOrigin {
     TopLevel,
     RecoveredRoutineBody,
+    RecoveredPrincipalGuard {
+        plain_text_password_line: Option<u32>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -64,7 +67,7 @@ fn parse(dialect: SqlDialect, tokens: Vec<TokenWithSpan>) -> Option<Statement> {
 fn parse_mssql_fallback(code: &[&TokenWithSpan]) -> Option<(Statement, SqlStatementOrigin)> {
     let kw = |i: usize, word| code.get(i).is_some_and(|t| is_unquoted_kw(t, word));
     if let Some(guard) = principal_guard(code) {
-        return Some((guard, SqlStatementOrigin::TopLevel));
+        return Some(guard);
     }
     if (kw(0, "IF") || kw(1, "TABLE"))
         && code
@@ -94,19 +97,45 @@ fn parse_routine_body(code: &[&TokenWithSpan]) -> Option<Statement> {
     parse(SqlDialect::Mssql, tokens)
 }
 
-fn principal_guard(code: &[&TokenWithSpan]) -> Option<Statement> {
+fn principal_guard(code: &[&TokenWithSpan]) -> Option<(Statement, SqlStatementOrigin)> {
     let kw = |i: usize, word| code.get(i).is_some_and(|t| is_unquoted_kw(t, word));
-    if kw(0, "IF") && kw(1, "NOT") && kw(2, "EXISTS") && matches!(code.get(3)?.token, Token::LParen)
+    if !(kw(0, "IF")
+        && kw(1, "NOT")
+        && kw(2, "EXISTS")
+        && matches!(code.get(3)?.token, Token::LParen))
     {
-        let end = find_matching_rparen(code, 3)?;
-        if principal_definition(&code[end + 1..]) {
-            return parse(
-                SqlDialect::Mssql,
-                code[4..end].iter().copied().cloned().collect(),
-            );
-        }
+        return None;
     }
-    None
+    let end = find_matching_rparen(code, 3)?;
+    let principal = principal_definition(&code[end + 1..])?;
+    let guard = parse(
+        SqlDialect::Mssql,
+        code[4..end].iter().copied().cloned().collect(),
+    )?;
+    let plain_text_password_line = match principal {
+        RecognizedPrincipal::WithPassword(value) if !is_empty_string_literal(value) => {
+            Some(value.span.start.line as u32)
+        }
+        _ => None,
+    };
+    Some((
+        guard,
+        SqlStatementOrigin::RecoveredPrincipalGuard {
+            plain_text_password_line,
+        },
+    ))
+}
+
+enum RecognizedPrincipal<'a> {
+    WithoutPassword,
+    WithPassword(&'a TokenWithSpan),
+}
+
+fn is_empty_string_literal(token: &TokenWithSpan) -> bool {
+    matches!(
+        &token.token,
+        Token::SingleQuotedString(text) | Token::NationalStringLiteral(text) if text.is_empty()
+    )
 }
 
 fn routine_header(code: &[&TokenWithSpan]) -> Option<(usize, usize)> {
@@ -158,7 +187,7 @@ fn clustered_key(code: &[&TokenWithSpan], i: usize) -> bool {
     i > 0 && is_unquoted_kw(code[i], "CLUSTERED") && is_unquoted_kw(code[i - 1], "KEY")
 }
 
-fn principal_definition(mut code: &[&TokenWithSpan]) -> bool {
+fn principal_definition<'a>(mut code: &[&'a TokenWithSpan]) -> Option<RecognizedPrincipal<'a>> {
     let trim = |t: &&TokenWithSpan| matches!(t.token, Token::SemiColon);
     if code.last().is_some_and(trim) {
         code = &code[..code.len() - 1];
@@ -173,16 +202,19 @@ fn principal_definition(mut code: &[&TokenWithSpan]) -> bool {
         }
     }
     let [create, kind, name, rest @ ..] = code else {
-        return false;
+        return None;
     };
     if !is_unquoted_kw(create, "CREATE") || !matches!(name.token, Token::Word(_)) {
-        return false;
+        return None;
     }
     principal_clause(kind, rest)
 }
 
-fn principal_clause(kind: &TokenWithSpan, rest: &[&TokenWithSpan]) -> bool {
-    match rest {
+fn principal_clause<'a>(
+    kind: &TokenWithSpan,
+    rest: &[&'a TokenWithSpan],
+) -> Option<RecognizedPrincipal<'a>> {
+    let recognized = match rest {
         [for_kw, login, user] if is_unquoted_kw(kind, "USER") => {
             is_unquoted_kw(for_kw, "FOR")
                 && is_unquoted_kw(login, "LOGIN")
@@ -192,10 +224,12 @@ fn principal_clause(kind: &TokenWithSpan, rest: &[&TokenWithSpan]) -> bool {
             is_unquoted_kw(from, "FROM") && is_unquoted_kw(windows, "WINDOWS")
         }
         [with, password, eq, value] if is_unquoted_kw(kind, "LOGIN") => {
-            password_clause(with, password, eq, value)
+            return password_clause(with, password, eq, value)
+                .then_some(RecognizedPrincipal::WithPassword(value));
         }
         _ => false,
-    }
+    };
+    recognized.then_some(RecognizedPrincipal::WithoutPassword)
 }
 
 fn password_clause(

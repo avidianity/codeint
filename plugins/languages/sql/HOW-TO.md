@@ -35,7 +35,9 @@ let scope = plugin.analyze_scope("", Some("postgresql"), artifacts)?;
 - `src/statements.rs` and `src/statements/mssql.rs` split top-level statements and map each to one `Function` with complexity scores.
   Under `mssql`, splitting handles semicolon-optional statements, stored routines, and `IF`/`WHILE`/`TRY`/`CATCH` blocks.
 - For `mssql`, parser recovery retains token locations when parsing routine bodies, principal guard queries, and table definitions without storage options.
-  A recovered routine body has `ParsedSqlStatement::origin` set to `SqlStatementOrigin::RecoveredRoutineBody`; every other statement is `SqlStatementOrigin::TopLevel`.
+  A recovered routine body has `ParsedSqlStatement::origin` set to `SqlStatementOrigin::RecoveredRoutineBody`.
+  A recovered principal guard (`IF NOT EXISTS (...) CREATE LOGIN` or `CREATE USER`) has `SqlStatementOrigin::RecoveredPrincipalGuard`, whose `plain_text_password_line` holds the line of a non-empty `WITH PASSWORD` literal; Hazard collection reports `plain-text-secret` there.
+  Every other statement is `SqlStatementOrigin::TopLevel`.
   DDL extraction for the Schema reads only `TopLevel` statements, so routine-body DDL never changes the Schema.
 - `src/parser.rs` parses each statement individually with `sqlparser` and skips statements over 12,000 non-whitespace tokens; unparsed statements record a `rejected-statement` `FileDiagnostic` instead of failing the file.
 
