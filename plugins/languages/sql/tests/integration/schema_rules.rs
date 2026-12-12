@@ -1,6 +1,6 @@
 use codeint_lang_sql::schema::{SqlSchema, collect_schema_hazards, schema_hazard_rules};
 use codeint_lang_sql::{ParsedSqlStatement, Sql, SqlDialect};
-use codeint_model::{HazardLine, RepoPath};
+use codeint_model::{FileScopeArtifact, HazardLine, LanguagePlugin, RepoPath};
 
 fn parse(dialect: SqlDialect, source: &str) -> Vec<ParsedSqlStatement> {
     let path = RepoPath::new("queries/test.sql").expect("valid path");
@@ -2234,4 +2234,106 @@ CREATE TABLE [dbo].[Items] ([Id] INT, CONSTRAINT [PK_Items] PRIMARY KEY CLUSTERE
         "SELECT Missing FROM dbo.Items;",
         &[(1, "unknown-column")],
     );
+}
+
+fn mssql_scope_hazards(files: &[(&str, &str)]) -> Vec<(String, u32, String)> {
+    let sql = Sql::new();
+    let artifacts = files
+        .iter()
+        .map(|&(path, source)| {
+            let lowered = sql
+                .lower(
+                    &RepoPath::new(path).expect("valid path"),
+                    source,
+                    Some("mssql"),
+                )
+                .expect("mssql file lowers");
+            FileScopeArtifact {
+                path: path.to_owned(),
+                source_set: lowered.source_set,
+                artifact: lowered.scope_artifact.expect("scope artifact"),
+            }
+        })
+        .collect();
+    let scope = sql
+        .analyze_scope("", Some("mssql"), artifacts)
+        .expect("mssql scope analysis succeeds");
+    scope
+        .extra_hazards
+        .into_iter()
+        .flat_map(|file| {
+            file.hazard_lines
+                .into_iter()
+                .map(move |hit| (file.path.clone(), hit.line, hit.rule))
+        })
+        .collect()
+}
+
+const ROUTINE_HEADERS: [&str; 6] = [
+    "CREATE PROCEDURE dbo.Reset AS",
+    "ALTER PROCEDURE dbo.Reset AS",
+    "CREATE OR ALTER PROCEDURE dbo.Reset AS",
+    "CREATE FUNCTION dbo.Reset() RETURNS INT AS",
+    "ALTER FUNCTION dbo.Reset() RETURNS INT AS",
+    "CREATE OR ALTER FUNCTION dbo.Reset() RETURNS INT AS",
+];
+
+const ORDERS_SCHEMA: &str = "CREATE TABLE dbo.orders (id INT PRIMARY KEY, name VARCHAR(100));\n";
+
+fn hazards_with_ddl_file(query: &str, ddl_file: &str) -> Vec<(String, u32, String)> {
+    let mut hits = mssql_scope_hazards(&[
+        ("db/a_schema.sql", ORDERS_SCHEMA),
+        ("db/q.sql", query),
+        ("db/z_ddl.sql", ddl_file),
+    ]);
+    hits.sort();
+    hits
+}
+
+fn query_hits(line: u32, rules: &[&str]) -> Vec<(String, u32, String)> {
+    rules
+        .iter()
+        .map(|rule| ("db/q.sql".to_owned(), line, (*rule).to_owned()))
+        .collect()
+}
+
+#[test]
+fn mssql_routine_body_ddl_never_changes_the_schema_seen_by_other_files() {
+    let query = "SELECT missing FROM dbo.orders WHERE name = 42;\n";
+    let expected = query_hits(
+        1,
+        &[
+            "filter-on-unindexed-column",
+            "text-compared-to-number",
+            "unknown-column",
+        ],
+    );
+    assert_eq!(
+        hazards_with_ddl_file(query, "DROP TABLE dbo.orders;\n"),
+        Vec::new(),
+        "top-level DROP TABLE removes the table"
+    );
+    for header in ROUTINE_HEADERS {
+        let routine = format!("{header}\nBEGIN\n  DROP TABLE dbo.orders;\n  RETURN 1;\nEND\nGO\n");
+        assert_eq!(hazards_with_ddl_file(query, &routine), expected, "{header}");
+    }
+}
+
+#[test]
+fn mssql_routine_body_that_recreates_a_table_adds_no_false_unknown_column() {
+    let query = "SELECT name FROM dbo.orders WHERE id = 1;\n";
+    let recreate = "DROP TABLE dbo.orders;\nCREATE TABLE dbo.orders (id INT PRIMARY KEY);\n";
+    assert_eq!(
+        hazards_with_ddl_file(query, recreate),
+        query_hits(1, &["unknown-column"]),
+        "top-level recreation narrows the table"
+    );
+    for header in ROUTINE_HEADERS {
+        let routine = format!("{header}\nBEGIN\n{recreate}  RETURN 1;\nEND\nGO\n");
+        assert_eq!(
+            hazards_with_ddl_file(query, &routine),
+            Vec::new(),
+            "{header}"
+        );
+    }
 }

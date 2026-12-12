@@ -129,6 +129,7 @@ In a monorepo that mixes databases, assign each folder its own Dialect:
 codeint builds an in-memory schema automatically from the repository's own SQL files, with no live database connection and no schema-path configuration.
 
 - **Included statements**: `CREATE TABLE` (excluding `CREATE TEMP` / `CREATE TEMPORARY TABLE`), `CREATE INDEX`, `ALTER TABLE` (including added, modified, renamed, and dropped columns, constraints, and table renames), `DROP TABLE`, and `DROP INDEX`.
+  DDL inside a stored procedure or function body never changes the schema, whether the routine uses `CREATE`, `ALTER`, or `CREATE OR ALTER`.
 - **Included Source sets**: Production, Test, and Generated SQL (including tool-written migrations), never Vendored SQL; rollback down-migration files (`down.sql` or `*.down.sql`) are skipped from schema construction while still checked as SQL files.
 - **Ordering**: files are applied in repository-relative path order, and statements in file order, so sequential migrations produce the final table, column, primary key, and index definitions.
 - **Scopes**: codeint builds one schema per Workspace package and Dialect, plus one root schema per Dialect for `.sql` files outside every Workspace package.
