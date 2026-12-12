@@ -1061,3 +1061,31 @@ fn mssql_check_renders_json_toon_markdown_and_text_formats() {
         &["PASS", "select-star", "text-compared-to-number"],
     );
 }
+
+#[test]
+fn mssql_guarded_login_reports_plain_text_password_end_to_end() {
+    let guarded_login = "IF NOT EXISTS (
+  SELECT 1 FROM sys.server_principals WHERE name = 'probe_login'
+)
+CREATE LOGIN [probe_login]
+WITH PASSWORD = 'example-only-not-a-real-secret';
+";
+    let config = dialects_config(&[("mssql", &["db/**"])], &[]);
+    let repo = init_git_repo(&[
+        ("codeint.json", config.as_str()),
+        ("db/guard_login.sql", guarded_login),
+    ]);
+    let report = check_json(repo.path());
+    assert!(report.get("file_diagnostics").is_none(), "{report}");
+    let secrets: Vec<(&str, u64)> = prod_hazard_findings(&report)
+        .iter()
+        .filter(|finding| finding["rule"] == "plain-text-secret")
+        .map(|finding| {
+            (
+                finding["path"].as_str().expect("path"),
+                finding["line"].as_u64().expect("line"),
+            )
+        })
+        .collect();
+    assert_eq!(secrets, [("db/guard_login.sql", 5)], "{report}");
+}

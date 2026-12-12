@@ -2650,3 +2650,53 @@ fn unwrapped_mssql_procedure_keeps_each_statement() {
         [3]
     );
 }
+
+const GUARDED_LOGIN: &str = "IF NOT EXISTS (
+  SELECT 1 FROM sys.server_principals WHERE name = 'probe_login'
+)
+CREATE LOGIN [probe_login]
+WITH PASSWORD = 'example-only-not-a-real-secret';";
+
+fn mssql_rejected_lines(sql: &str) -> Vec<u32> {
+    Sql::with_dialect(SqlDialect::Mssql)
+        .lower_with_details(&repo_path("query.sql"), sql)
+        .unwrap()
+        .rejected_statements
+        .iter()
+        .map(|statement| statement.line)
+        .collect()
+}
+
+#[test]
+fn mssql_guarded_login_reports_its_plain_text_password_on_the_literal_line() {
+    let wrapped = "IF NOT EXISTS (SELECT 1 FROM sys.server_principals)
+BEGIN
+  CREATE LOGIN [probe_login] WITH PASSWORD = N'example-only-not-a-real-secret';
+END";
+    let dialect = SqlDialect::Mssql;
+    assert_eq!(rule_lines(dialect, GUARDED_LOGIN, "plain-text-secret"), [5]);
+    assert_eq!(rule_lines(dialect, wrapped, "plain-text-secret"), [3]);
+    assert_eq!(mssql_rejected_lines(GUARDED_LOGIN), Vec::<u32>::new());
+}
+
+#[test]
+fn mssql_guarded_login_with_empty_password_or_windows_login_reports_no_secret() {
+    for sql in [
+        "IF NOT EXISTS (SELECT 1 FROM sys.server_principals)\nCREATE LOGIN [probe_login] WITH PASSWORD = '';",
+        "IF NOT EXISTS (SELECT 1 FROM sys.server_principals)\nCREATE LOGIN [probe_login] FROM WINDOWS;",
+    ] {
+        assert_eq!(
+            rule_lines(SqlDialect::Mssql, sql, "plain-text-secret"),
+            Vec::<u32>::new(),
+            "{sql}"
+        );
+        assert_eq!(mssql_rejected_lines(sql), Vec::<u32>::new(), "{sql}");
+    }
+}
+
+#[test]
+fn mssql_guarded_login_with_unrecognized_options_stays_rejected() {
+    let sql = "IF NOT EXISTS (SELECT 1 FROM sys.server_principals)
+CREATE LOGIN [probe_login] WITH PASSWORD = 'example-only', CHECK_POLICY = OFF;";
+    assert_eq!(mssql_rejected_lines(sql), [1]);
+}

@@ -2070,7 +2070,7 @@ All 32 built-in SQL Hazard line rules (27 statement rules and 5 schema-backed ru
 | `grant-or-revoke` | statement | `GRANT` or `REVOKE` statement |
 | `always-true-condition` | statement | A tautological filter condition such as `OR 1 = 1`, `TRUE`, or `NOT FALSE` (excluding `LEFT [OUTER] JOIN ... ON TRUE` and `INSERT ... SELECT ... WHERE TRUE ON CONFLICT`) |
 | `sql-built-at-run-time` | statement | Dynamic SQL execution such as `EXECUTE IMMEDIATE`, `EXEC`/`EXECUTE` with a string or variable expression (`EXEC(@sql)`, `EXECUTE '...'`), or `sp_executesql` |
-| `plain-text-secret` | statement | A non-empty string literal in a password/secret clause, or written to a column whose name contains `password`, `passwd`, `pwd`, `secret`, `token`, `api_key`, `apikey`, `private_key`, or `access_key` |
+| `plain-text-secret` | statement | A non-empty string literal in a password/secret clause (including `CREATE LOGIN ... WITH PASSWORD` behind an `IF NOT EXISTS` guard under `mssql`), or written to a column whose name contains `password`, `passwd`, `pwd`, `secret`, `token`, `api_key`, `apikey`, `private_key`, or `access_key` |
 | `filter-on-unindexed-column` | schema | A filter condition on a known table's column not covered by its primary key, index prefix, or a leading indexed column in the same `AND` chain |
 | `order-by-unindexed-column` | schema | An `ORDER BY` on a known table's column not covered by its primary key or composite index prefix (excluding aggregates and `CASE` in grouped queries) |
 | `join-on-unindexed-column` | schema | A join condition (`ON` or `USING`) on a known table's column not covered by its primary key, index prefix, or a leading indexed column in the same `AND` chain |
