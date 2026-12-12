@@ -22,7 +22,7 @@ use crate::ast_loc::{
     mssql_alter_view_query, mssql_tvf_arg_exprs, push_expr_children_rev,
 };
 use crate::mssql_target::{resolve_mssql_dml_target_in_from, resolve_mssql_update_target_in_from};
-use crate::{ParsedSqlStatement, SqlDialect, SqlStatementOrigin};
+use crate::{ParsedSqlStatement, SqlDialect};
 
 pub const SQL_HAZARD_RULES: &[&str] = &[
     "select-star",
@@ -75,12 +75,7 @@ pub(crate) fn collect_statement_hazards(
         let mut walker = StatementWalker::new(&mut ctx);
         walker.visit_statement(&stmt.statement);
         walker.finish();
-        if let SqlStatementOrigin::RecoveredPrincipalGuard {
-            plain_text_password_line: Some(line),
-        } = stmt.origin
-        {
-            ctx.emit(line, "plain-text-secret");
-        }
+        secrets::check_recovered_origin(&mut ctx, stmt.origin);
     }
     hits.into_iter()
         .map(|(line, rule)| HazardLine {

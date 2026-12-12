@@ -21,8 +21,14 @@ pub enum SqlStatementOrigin {
     TopLevel,
     RecoveredRoutineBody,
     RecoveredPrincipalGuard {
-        plain_text_password_line: Option<u32>,
+        password: Option<RecoveredPasswordLiteral>,
     },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RecoveredPasswordLiteral {
+    pub line: u32,
+    pub is_empty: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,17 +118,16 @@ fn principal_guard(code: &[&TokenWithSpan]) -> Option<(Statement, SqlStatementOr
         SqlDialect::Mssql,
         code[4..end].iter().copied().cloned().collect(),
     )?;
-    let plain_text_password_line = match principal {
-        RecognizedPrincipal::WithPassword(value) if !is_empty_string_literal(value) => {
-            Some(value.span.start.line as u32)
-        }
-        _ => None,
+    let password = match principal {
+        RecognizedPrincipal::WithPassword(value) => Some(RecoveredPasswordLiteral {
+            line: value.span.start.line as u32,
+            is_empty: is_empty_string_literal(value),
+        }),
+        RecognizedPrincipal::WithoutPassword => None,
     };
     Some((
         guard,
-        SqlStatementOrigin::RecoveredPrincipalGuard {
-            plain_text_password_line,
-        },
+        SqlStatementOrigin::RecoveredPrincipalGuard { password },
     ))
 }
 
