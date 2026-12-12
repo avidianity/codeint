@@ -289,6 +289,9 @@ impl<'a> LexState<'a> {
             "endif" => {
                 self.preproc.pop();
             }
+            "define" | "undef" if !self.preproc.is_empty() => {
+                self.local_symbols.set_inside_condition(cond);
+            }
             "define" => self.local_symbols.define(cond),
             "undef" => self.local_symbols.undefine(cond),
             _ => {}

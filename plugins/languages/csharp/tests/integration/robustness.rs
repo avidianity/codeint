@@ -529,4 +529,35 @@ fn deeply_nested_preprocessor_condition_counts_as_active_without_overflow() {
         active_function_names(&two_branch_source("", &negations)),
         ["IfBranch"]
     );
+    for operator in ["||", "&&", "=="] {
+        let chain = format!("{}false", format!("false {operator} ").repeat(depth));
+        assert_eq!(
+            active_function_names(&two_branch_source("", &chain)),
+            ["IfBranch"],
+            "{operator}"
+        );
+    }
+}
+
+#[test]
+fn symbols_set_inside_a_conditional_branch_vary_with_the_build() {
+    for header in [
+        "#if DEBUG\n#define FEATURE\n#endif\n",
+        "#if true\n#undef FEATURE\n#endif\n#define FEATURE\n",
+        "#if false\n#define FEATURE\n#endif\n",
+    ] {
+        assert_eq!(
+            active_function_names(&two_branch_source(header, "!FEATURE")),
+            ["IfBranch"],
+            "{header}"
+        );
+    }
+}
+
+#[test]
+fn symbols_with_combining_marks_are_tracked_like_roslyn() {
+    assert_eq!(
+        active_function_names(&two_branch_source("#define e\u{301}x\n", "!e\u{301}x")),
+        ["ElseBranch"]
+    );
 }

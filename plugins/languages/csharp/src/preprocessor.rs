@@ -1,23 +1,35 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_ENUMERATED_BUILD_SYMBOLS: usize = 12;
-const MAX_CONDITION_NESTING: usize = 256;
+const MAX_CONDITION_TOKENS: usize = 1024;
 
 #[derive(Debug, Default)]
 pub(crate) struct LocalSymbols {
     defined: BTreeMap<String, bool>,
+    conditionally_set: BTreeSet<String>,
 }
 
 impl LocalSymbols {
     pub(crate) fn define(&mut self, directive_argument: &str) {
-        if let Some(symbol) = symbol_argument(directive_argument) {
-            self.defined.insert(symbol.to_owned(), true);
-        }
+        self.set(directive_argument, true);
     }
 
     pub(crate) fn undefine(&mut self, directive_argument: &str) {
+        self.set(directive_argument, false);
+    }
+
+    pub(crate) fn set_inside_condition(&mut self, directive_argument: &str) {
         if let Some(symbol) = symbol_argument(directive_argument) {
-            self.defined.insert(symbol.to_owned(), false);
+            self.defined.remove(symbol);
+            self.conditionally_set.insert(symbol.to_owned());
+        }
+    }
+
+    fn set(&mut self, directive_argument: &str, value: bool) {
+        if let Some(symbol) = symbol_argument(directive_argument)
+            && !self.conditionally_set.contains(symbol)
+        {
+            self.defined.insert(symbol.to_owned(), value);
         }
     }
 
@@ -138,6 +150,9 @@ fn tokenize_condition(condition: &str) -> Option<Vec<ConditionToken<'_>>> {
             }
             _ => return None,
         };
+        if tokens.len() == MAX_CONDITION_TOKENS {
+            return None;
+        }
         tokens.push(token);
         rest = &rest[len..];
     }
@@ -149,7 +164,7 @@ fn is_symbol_start(ch: char) -> bool {
 }
 
 fn is_symbol_part(ch: char) -> bool {
-    ch == '_' || ch.is_alphanumeric()
+    ch == '_' || ch.is_alphanumeric() || (!ch.is_ascii() && !ch.is_whitespace())
 }
 
 fn parse_condition(condition: &str) -> Option<Expression<'_>> {
@@ -157,7 +172,6 @@ fn parse_condition(condition: &str) -> Option<Expression<'_>> {
     let mut parser = ConditionParser {
         tokens: &tokens,
         pos: 0,
-        depth: 0,
     };
     let expression = parser.parse_or()?;
     (parser.pos == tokens.len()).then_some(expression)
@@ -166,7 +180,6 @@ fn parse_condition(condition: &str) -> Option<Expression<'_>> {
 struct ConditionParser<'t, 'a> {
     tokens: &'t [ConditionToken<'a>],
     pos: usize,
-    depth: usize,
 }
 
 impl<'a> ConditionParser<'_, 'a> {
@@ -208,17 +221,10 @@ impl<'a> ConditionParser<'_, 'a> {
     }
 
     fn parse_unary(&mut self) -> Option<Expression<'a>> {
-        self.depth += 1;
-        if self.depth > MAX_CONDITION_NESTING {
-            return None;
+        if self.eat(ConditionToken::Not) {
+            return Some(Expression::Not(Box::new(self.parse_unary()?)));
         }
-        let expression = if self.eat(ConditionToken::Not) {
-            Expression::Not(Box::new(self.parse_unary()?))
-        } else {
-            self.parse_primary()?
-        };
-        self.depth -= 1;
-        Some(expression)
+        self.parse_primary()
     }
 
     fn parse_primary(&mut self) -> Option<Expression<'a>> {

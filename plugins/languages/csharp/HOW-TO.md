@@ -40,9 +40,11 @@ let rules: Vec<&str> = flagged_line_rules().collect();
   It scans line, XML doc, and block comments, character literals, and all C# string literal forms.
   It supports verbatim identifiers, `\uXXXX` and `\UXXXXXXXX` identifier escapes, and Unicode `Cf` format characters.
   It scans modern numeric literals, multi-character operators, and active-branch preprocessor directives.
-- `src/preprocessor.rs` evaluates `#if` and `#elif` conditions against the file's `#define` and `#undef` symbols.
-  A condition is inactive only when it is false for every assignment of the other build symbols (up to 12; more symbols, or an invalid expression, count as active).
   Malformed literals, mismatched delimiters, and excessive nesting return `LowerError::Unparsable`.
+- `src/preprocessor.rs` evaluates `#if` and `#elif` conditions against the `#define` and `#undef` symbols the file sets outside any `#if`.
+  A symbol that the file sets inside an `#if` counts as a build symbol from then on.
+  A condition is inactive only when it is false for every assignment of the build symbols, or when it is exactly `0`.
+  More than 12 build symbols, more than 1,024 condition tokens, or an invalid expression count as active.
 - `src/imports.rs` extracts `using`, `global using`, `using static`, alias-qualified `Alias::Ns`, and aliased `using` directives, stripping `global::` and declared `extern alias` qualifiers.
   It marks their tokens as `TokenKind::ImportOrExport`.
 - `src/functions.rs` (with `src/functions/context.rs` and `src/functions/cognitive.rs`) extracts C# callables and scores complexity.
