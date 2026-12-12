@@ -75,6 +75,7 @@ pub(crate) fn collect_statement_hazards(
         let mut walker = StatementWalker::new(&mut ctx);
         walker.visit_statement(&stmt.statement);
         walker.finish();
+        secrets::check_recovered_origin(&mut ctx, stmt.origin);
     }
     hits.into_iter()
         .map(|(line, rule)| HazardLine {

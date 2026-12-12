@@ -8,6 +8,7 @@ use sqlparser::ast::{
 };
 use sqlparser::keywords::Keyword;
 
+use crate::SqlStatementOrigin;
 use crate::ast_loc::{expr_start_line, object_name_start_loc};
 
 use super::HazardCtx;
@@ -49,6 +50,16 @@ pub(super) fn check_statement(ctx: &mut HazardCtx<'_>, stmt: &Statement) {
         Statement::Insert(insert) => check_insert(ctx, insert),
         Statement::Update(update) => check_assignments(ctx, &update.assignments),
         _ => {}
+    }
+}
+
+pub(super) fn check_recovered_origin(ctx: &mut HazardCtx<'_>, origin: SqlStatementOrigin) {
+    if let SqlStatementOrigin::RecoveredPrincipalGuard {
+        password: Some(password),
+    } = origin
+        && !password.is_empty
+    {
+        ctx.emit(password.line, "plain-text-secret");
     }
 }
 

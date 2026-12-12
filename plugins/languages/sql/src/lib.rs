@@ -23,7 +23,9 @@ use codeint_model::{
 
 pub use flagged::flagged_line_rules;
 pub use hazards::{SQL_HAZARD_RULES, hazard_line_rules};
-pub use parser::{ParsedSqlStatement, RejectedSqlStatement, SqlStatementOrigin};
+pub use parser::{
+    ParsedSqlStatement, RecoveredPasswordLiteral, RejectedSqlStatement, SqlStatementOrigin,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SqlDialect {
