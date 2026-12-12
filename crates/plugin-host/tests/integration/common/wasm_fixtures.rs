@@ -38,11 +38,12 @@ const STD_CORE_MODULE_BUILDS: [(&str, &str, &str); 2] = [
 
 const STAMP_INPUT_FILES: [&str; 3] = ["rust-toolchain.toml", "Cargo.toml", ".cargo/config.toml"];
 
-const STAMP_INPUT_DIRS: [&str; 4] = [
+const STAMP_INPUT_DIRS: [&str; 5] = [
     "wit",
     "crates/plugin-sdk",
     "crates/plugin-host/tests/fixtures",
     "crates/plugin-host/wit-legacy",
+    "crates/plugin-host/wit-legacy-v0-6-0",
 ];
 
 static FIXTURES_DIR: OnceLock<PathBuf> = OnceLock::new();

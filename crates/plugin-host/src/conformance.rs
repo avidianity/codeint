@@ -380,7 +380,7 @@ fn record_load_failure(report: &mut ConformanceReport, error: &PluginHostError, 
                     "component",
                     error.to_string(),
                     format!(
-                        "build a WebAssembly component that exports codeint:plugin/{expected_kind}@0.6.0; check that --kind matches the kind of the Plugin"
+                        "build a WebAssembly component that exports codeint:plugin/{expected_kind}@0.7.0; check that --kind matches the kind of the Plugin"
                     ),
                 );
             }

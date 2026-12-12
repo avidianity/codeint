@@ -38,6 +38,7 @@ impl From<String> for language::ImportEdge {
         Self {
             specifier,
             kind: language::ImportKind::Unknown,
+            scope: language::ImportScope::File,
         }
     }
 }

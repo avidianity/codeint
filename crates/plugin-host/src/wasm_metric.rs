@@ -21,8 +21,11 @@ use crate::wasm::{
 
 const METRIC_CONTRACT: ContractSpec = ContractSpec {
     interface_prefix: "codeint:plugin/metric@",
-    expected_interface: "codeint:plugin/metric@0.6.0",
-    legacy_interface: "codeint:plugin/metric@0.5.0",
+    expected_interface: "codeint:plugin/metric@0.7.0",
+    legacy_interfaces: [
+        ("codeint:plugin/metric@0.6.0", PluginInterface::V0_6_0),
+        ("codeint:plugin/metric@0.5.0", PluginInterface::V0_5_0),
+    ],
 };
 
 pub(crate) fn verify_metric_component(
@@ -45,7 +48,14 @@ mod bindings {
     });
 }
 
-mod legacy_bindings {
+mod v0_6_0_bindings {
+    wasmtime::component::bindgen!({
+        world: "metric-plugin",
+        path: "wit-legacy-v0-6-0",
+    });
+}
+
+mod v0_5_0_bindings {
     wasmtime::component::bindgen!({
         world: "metric-plugin",
         path: "wit-legacy",
@@ -58,7 +68,8 @@ macro_rules! metric_metadata {
     ($bindings:expr, $store:expr, $call:ident) => {
         match $bindings {
             MetricBindings::Current(bindings) => bindings.codeint_plugin_metric().$call($store),
-            MetricBindings::Legacy(bindings) => bindings.codeint_plugin_metric().$call($store),
+            MetricBindings::V0_6_0(bindings) => bindings.codeint_plugin_metric().$call($store),
+            MetricBindings::V0_5_0(bindings) => bindings.codeint_plugin_metric().$call($store),
         }
     };
 }
@@ -150,12 +161,20 @@ impl WasmMetricPlugin {
                 MetricBindings::Current(bindings) => bindings
                     .codeint_plugin_metric()
                     .call_measure(store, &guest_model),
-                MetricBindings::Legacy(bindings) => {
-                    let legacy = LegacyCodeModel::from(guest_model);
+                MetricBindings::V0_6_0(bindings) => {
+                    let model = V060CodeModel::from(guest_model);
                     call_wire(
                         &bindings.codeint_plugin_metric().func_measure(),
                         store,
-                        (&legacy,),
+                        (&model,),
+                    )
+                }
+                MetricBindings::V0_5_0(bindings) => {
+                    let model = V050CodeModel::from(guest_model);
+                    call_wire(
+                        &bindings.codeint_plugin_metric().func_measure(),
+                        store,
+                        (&model,),
                     )
                 }
             },
@@ -334,65 +353,87 @@ fn to_guest_code_model(model: &CodeModel) -> guest_metric::CodeModel {
     }
 }
 
-legacy_file_model!(guest_language);
+legacy_file_model!(V050FileModel, guest_language, String);
+v0_6_0_import_edge!(guest_language);
+legacy_file_model!(V060FileModel, guest_language, V060ImportEdge);
 
-impl From<guest_language::FileModel> for LegacyFileModel {
-    fn from(model: guest_language::FileModel) -> Self {
-        Self {
-            source_set: model.source_set,
-            source_lines: model.source_lines,
-            functions: model.functions,
-            tokens: model.tokens,
-            flagged_lines: model.flagged_lines,
-            hazard_lines: model.hazard_lines,
-            runtime_imports: model
-                .runtime_imports
-                .into_iter()
-                .map(|edge| edge.specifier)
-                .collect(),
-            program_start: model.program_start,
-            is_tooling_file: model.is_tooling_file,
-            diagnostics: model.diagnostics,
-            scope_artifact: model.scope_artifact,
+macro_rules! legacy_code_model {
+    ($source_file:ident, $code_model:ident, $file_model:ident, $convert_edge:expr) => {
+        #[derive(ComponentType, Lower)]
+        #[component(record)]
+        struct $source_file {
+            path: String,
+            model: $file_model,
         }
-    }
-}
 
-#[derive(ComponentType, Lower)]
-#[component(record)]
-struct LegacySourceFile {
-    path: String,
-    model: LegacyFileModel,
-}
-
-#[derive(ComponentType, Lower)]
-#[component(record)]
-struct LegacyCodeModel {
-    files: Vec<LegacySourceFile>,
-    #[component(name = "runtime-imports")]
-    runtime_imports: Vec<guest_metric::RuntimeImport>,
-    #[component(name = "workspace-packages")]
-    workspace_packages: Vec<String>,
-    languages: Vec<guest_metric::LanguageFacts>,
-}
-
-impl From<guest_metric::CodeModel> for LegacyCodeModel {
-    fn from(model: guest_metric::CodeModel) -> Self {
-        Self {
-            files: model
-                .files
-                .into_iter()
-                .map(|file| LegacySourceFile {
-                    path: file.path,
-                    model: file.model.into(),
-                })
-                .collect(),
-            runtime_imports: model.runtime_imports,
-            workspace_packages: model.workspace_packages,
-            languages: model.languages,
+        #[derive(ComponentType, Lower)]
+        #[component(record)]
+        struct $code_model {
+            files: Vec<$source_file>,
+            #[component(name = "runtime-imports")]
+            runtime_imports: Vec<guest_metric::RuntimeImport>,
+            #[component(name = "workspace-packages")]
+            workspace_packages: Vec<String>,
+            languages: Vec<guest_metric::LanguageFacts>,
         }
-    }
+
+        impl From<guest_language::FileModel> for $file_model {
+            fn from(model: guest_language::FileModel) -> Self {
+                Self {
+                    source_set: model.source_set,
+                    source_lines: model.source_lines,
+                    functions: model.functions,
+                    tokens: model.tokens,
+                    flagged_lines: model.flagged_lines,
+                    hazard_lines: model.hazard_lines,
+                    runtime_imports: model
+                        .runtime_imports
+                        .into_iter()
+                        .map($convert_edge)
+                        .collect(),
+                    program_start: model.program_start,
+                    is_tooling_file: model.is_tooling_file,
+                    diagnostics: model.diagnostics,
+                    scope_artifact: model.scope_artifact,
+                }
+            }
+        }
+
+        impl From<guest_metric::CodeModel> for $code_model {
+            fn from(model: guest_metric::CodeModel) -> Self {
+                Self {
+                    files: model
+                        .files
+                        .into_iter()
+                        .map(|file| $source_file {
+                            path: file.path,
+                            model: file.model.into(),
+                        })
+                        .collect(),
+                    runtime_imports: model.runtime_imports,
+                    workspace_packages: model.workspace_packages,
+                    languages: model.languages,
+                }
+            }
+        }
+    };
 }
+
+legacy_code_model!(
+    V060SourceFile,
+    V060CodeModel,
+    V060FileModel,
+    |edge: guest_language::ImportEdge| V060ImportEdge {
+        specifier: edge.specifier,
+        kind: edge.kind,
+    }
+);
+legacy_code_model!(
+    V050SourceFile,
+    V050CodeModel,
+    V050FileModel,
+    |edge: guest_language::ImportEdge| edge.specifier
+);
 
 fn to_guest_file_model(model: &FileModel) -> guest_language::FileModel {
     guest_language::FileModel {
@@ -465,6 +506,12 @@ fn to_guest_file_model(model: &FileModel) -> guest_language::FileModel {
                     }
                     codeint_model::language::ImportKind::Require => {
                         guest_language::ImportKind::Require
+                    }
+                },
+                scope: match edge.scope {
+                    codeint_model::language::ImportScope::File => guest_language::ImportScope::File,
+                    codeint_model::language::ImportScope::Package => {
+                        guest_language::ImportScope::Package
                     }
                 },
             })

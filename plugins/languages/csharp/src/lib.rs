@@ -178,7 +178,7 @@ fn lower_csharp(path: &str, text: &str) -> Result<FileModel, codeint_model::Lowe
         rules::evaluate(&lexed.tokens, &lexed.code_lines, &extracted.block_bodies);
     model.functions = extracted.functions;
     model.is_tooling_file = source_set::is_tooling_file(path);
-    model.runtime_imports = using_scan.specifiers.into_iter().map(Into::into).collect();
+    model.runtime_imports = using_scan.imports;
     model.tokens = lexed
         .tokens
         .iter()

@@ -1988,3 +1988,25 @@ fn test_project_resolves_referenced_non_test_helper_library_while_production_sta
         );
     }
 }
+
+#[test]
+fn global_using_edges_are_package_scoped_and_other_directives_file_scoped() {
+    use codeint_model::language::ImportScope;
+    let model = lower_cs(
+        "src/App/GlobalUsings.cs",
+        "using App.Models;\nglobal using App.Models;\nglobal using static App.Tools.Math;\nusing App.Parts;\n",
+    );
+    let scopes: Vec<(&str, ImportScope)> = model
+        .runtime_imports
+        .iter()
+        .map(|edge| (edge.specifier.as_str(), edge.scope))
+        .collect();
+    assert_eq!(
+        scopes,
+        [
+            ("App.Models", ImportScope::Package),
+            ("App.Parts", ImportScope::File),
+            ("App.Tools.Math", ImportScope::Package),
+        ]
+    );
+}

@@ -1,5 +1,6 @@
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
+use codeint_model::language::ImportScope;
 use codeint_model::{
     CodeModel, ImportResolution, Metric, Package, RepoPath, SourceSet, UniversalToolingPaths,
 };
@@ -115,6 +116,7 @@ impl OrphanFiles {
         let explicit_roots: HashSet<usize> = explicit_entry_points
             .iter()
             .filter_map(|entry| index_of.get(entry).copied())
+            .chain(package_import_declarers(model))
             .filter(|&index| source_sets[index] == SourceSet::Production)
             .collect();
         let roots = collect_roots(
@@ -245,6 +247,16 @@ impl OrphanFiles {
             .filter(|finding| finding.kind == OrphanFileKind::TestOnly)
             .count()
     }
+}
+
+fn package_import_declarers(model: &CodeModel) -> impl Iterator<Item = usize> + '_ {
+    model.files.iter().enumerate().filter_map(|(index, file)| {
+        file.model
+            .runtime_imports
+            .iter()
+            .any(|edge| edge.scope == ImportScope::Package)
+            .then_some(index)
+    })
 }
 
 fn collect_roots(

@@ -14,8 +14,8 @@ wit_bindgen::generate!({
 });
 
 use exports::codeint::plugin::language::{
-    DeclaredDep, FileModel, FrameworkProfileResult, FrameworkProfileSelection, Guest,
-    ImportEdge, ImportKind, ImportRequest, LowerError, Manifest, ReferenceRange, Resolution,
+    DeclaredDep, FileModel, FrameworkProfileResult, FrameworkProfileSelection, Guest, ImportEdge,
+    ImportKind, ImportRequest, ImportScope, LowerError, Manifest, ReferenceRange, Resolution,
     SourceSet, WorkspaceError,
 };
 
@@ -40,6 +40,7 @@ impl Guest for ProgramStartLanguagePlugin {
             .map(|specifier| ImportEdge {
                 specifier: specifier.to_string(),
                 kind: ImportKind::Unknown,
+                scope: ImportScope::File,
             })
             .collect();
         Ok(probe_runtime::blank_file_model!(

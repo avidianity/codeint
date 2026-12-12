@@ -1,4 +1,4 @@
-use codeint_model::language::{ImportEdge, ImportKind};
+use codeint_model::language::{ImportEdge, ImportKind, ImportScope};
 use oxc_ast::ast::{
     CallExpression, ExportAllDeclaration, ExportFromDeclaration, Expression, ImportDeclaration,
     ImportDeclarationSpecifier, ImportExpression, Program, TSImportEqualsDeclaration,
@@ -80,6 +80,7 @@ impl RuntimeImportCollector {
             self.imports.push(ImportEdge {
                 specifier: specifier.to_owned(),
                 kind,
+                scope: ImportScope::File,
             });
         }
     }

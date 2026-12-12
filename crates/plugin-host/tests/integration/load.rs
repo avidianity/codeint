@@ -547,12 +547,12 @@ fn built_in_and_sample_plugins_fit_comfortably_within_default_limits() {
 }
 
 #[test]
-fn verifies_0_6_0_contract_fields_and_methods_across_wasm_boundary() {
-    assert_eq!(PLUGIN_INTERFACE_VERSION, "0.6.0");
+fn verifies_0_7_0_contract_fields_and_methods_across_wasm_boundary() {
+    assert_eq!(PLUGIN_INTERFACE_VERSION, "0.7.0");
     let wasm_path = sample_plugin_wasm();
     let declaration = declaration_for("sample-mini", wasm_path);
     let plugin = load_language_plugin(Path::new("."), &declaration, &shared_host_config())
-        .expect("0.6.0 sample plugin loads");
+        .expect("0.7.0 sample plugin loads");
 
     assert_eq!(
         plugin.flagged_line_rules(),
@@ -749,7 +749,7 @@ fn verifies_0_6_0_contract_fields_and_methods_across_wasm_boundary() {
         &declaration_with_kind("sample-metric", PluginKind::Metric, metric_wasm),
         &shared_host_config(),
     )
-    .expect("0.6.0 sample metric plugin loads");
+    .expect("0.7.0 sample metric plugin loads");
     assert_eq!(metric_plugin.version(), 1);
 }
 
@@ -790,12 +790,12 @@ fn rejects_v0_1_0_language_plugin_with_actionable_version_mismatch_error() {
 
     let error = load_language_plugin(Path::new("."), &declaration, &shared_host_config())
         .err()
-        .expect("0.1.0 Language plugin must be rejected by 0.6.0 host");
+        .expect("0.1.0 Language plugin must be rejected by 0.7.0 host");
 
     assert_incompatible_contract_error(
         error,
         "legacy-lang",
-        "codeint:plugin/language@0.6.0",
+        "codeint:plugin/language@0.7.0",
         "codeint:plugin/language@0.1.0",
     );
 }
@@ -807,12 +807,12 @@ fn rejects_v0_1_0_metric_plugin_with_actionable_version_mismatch_error() {
 
     let error = load_metric_plugin(Path::new("."), &declaration, &shared_host_config())
         .err()
-        .expect("0.1.0 Metric plugin must be rejected by 0.6.0 host");
+        .expect("0.1.0 Metric plugin must be rejected by 0.7.0 host");
 
     assert_incompatible_contract_error(
         error,
         "legacy-metric",
-        "codeint:plugin/metric@0.6.0",
+        "codeint:plugin/metric@0.7.0",
         "codeint:plugin/metric@0.1.0",
     );
 }
@@ -835,11 +835,11 @@ fn rejects_v0_2_0_and_v0_3_0_language_and_metric_plugins_with_actionable_version
         let lang_decl = declaration_for(label, &lang_path);
         let lang_err = load_language_plugin(Path::new("."), &lang_decl, &shared_host_config())
             .err()
-            .expect("legacy Language plugin must be rejected by 0.6.0 host");
+            .expect("legacy Language plugin must be rejected by 0.7.0 host");
         assert_incompatible_contract_error(
             lang_err,
             label,
-            "codeint:plugin/language@0.6.0",
+            "codeint:plugin/language@0.7.0",
             expected_found,
         );
         let legacy_lang_bytes = std::fs::read(&lang_path).expect("read legacy language wasm");
@@ -849,7 +849,7 @@ fn rejects_v0_2_0_and_v0_3_0_language_and_metric_plugins_with_actionable_version
         assert_incompatible_contract_error(
             verify_lang_err,
             label,
-            "codeint:plugin/language@0.6.0",
+            "codeint:plugin/language@0.7.0",
             expected_found,
         );
     }
@@ -870,11 +870,11 @@ fn rejects_v0_2_0_and_v0_3_0_language_and_metric_plugins_with_actionable_version
         let metric_decl = declaration_with_kind(label, PluginKind::Metric, &metric_path);
         let metric_err = load_metric_plugin(Path::new("."), &metric_decl, &shared_host_config())
             .err()
-            .expect("legacy Metric plugin must be rejected by 0.6.0 host");
+            .expect("legacy Metric plugin must be rejected by 0.7.0 host");
         assert_incompatible_contract_error(
             metric_err,
             label,
-            "codeint:plugin/metric@0.6.0",
+            "codeint:plugin/metric@0.7.0",
             expected_found,
         );
         let legacy_metric_bytes = std::fs::read(&metric_path).expect("read legacy metric wasm");
@@ -888,7 +888,7 @@ fn rejects_v0_2_0_and_v0_3_0_language_and_metric_plugins_with_actionable_version
         assert_incompatible_contract_error(
             verify_metric_err,
             label,
-            "codeint:plugin/metric@0.6.0",
+            "codeint:plugin/metric@0.7.0",
             expected_found,
         );
     }
@@ -922,7 +922,7 @@ fn rejects_v0_4_0_language_and_metric_plugins_with_actionable_version_mismatch_e
     let lang_decl = declaration_for("legacy-v04-lang", &lang_path);
     let lang_err = load_language_plugin(Path::new("."), &lang_decl, &shared_host_config())
         .err()
-        .expect("0.4.0 Language plugin must be rejected by 0.6.0 host");
+        .expect("0.4.0 Language plugin must be rejected by 0.7.0 host");
     let lang_rendered = lang_err.to_string();
     assert!(
         !lang_rendered.contains("codeint.json"),
@@ -931,7 +931,7 @@ fn rejects_v0_4_0_language_and_metric_plugins_with_actionable_version_mismatch_e
     assert_incompatible_contract_error(
         lang_err,
         "legacy-v04-lang",
-        "codeint:plugin/language@0.6.0",
+        "codeint:plugin/language@0.7.0",
         "codeint:plugin/language@0.4.0",
     );
 
@@ -939,7 +939,7 @@ fn rejects_v0_4_0_language_and_metric_plugins_with_actionable_version_mismatch_e
     let metric_decl = declaration_with_kind("legacy-v04-metric", PluginKind::Metric, &metric_path);
     let metric_err = load_metric_plugin(Path::new("."), &metric_decl, &shared_host_config())
         .err()
-        .expect("0.4.0 Metric plugin must be rejected by 0.6.0 host");
+        .expect("0.4.0 Metric plugin must be rejected by 0.7.0 host");
     let metric_rendered = metric_err.to_string();
     assert!(
         !metric_rendered.contains("codeint.json"),
@@ -948,7 +948,7 @@ fn rejects_v0_4_0_language_and_metric_plugins_with_actionable_version_mismatch_e
     assert_incompatible_contract_error(
         metric_err,
         "legacy-v04-metric",
-        "codeint:plugin/metric@0.6.0",
+        "codeint:plugin/metric@0.7.0",
         "codeint:plugin/metric@0.4.0",
     );
 }
@@ -2475,6 +2475,7 @@ fn v05_wasm_plugin_round_trips_new_fields_and_enforces_host_and_conformance_guar
         [codeint_model::language::ImportEdge {
             specifier: "./util".to_owned(),
             kind: codeint_model::language::ImportKind::Unknown,
+            scope: codeint_model::language::ImportScope::File,
         }]
     );
     assert_eq!(model.diagnostics.len(), 1);
@@ -2591,4 +2592,93 @@ fn v05_wasm_plugin_round_trips_new_fields_and_enforces_host_and_conformance_guar
             report.checks
         );
     }
+}
+
+fn folder_repo() -> (Vec<RepoPath>, [RepoPath; 4]) {
+    let paths = [
+        RepoPath::new("src/main.fld").expect("valid repo path"),
+        RepoPath::new("src/other.fld").expect("valid repo path"),
+        RepoPath::new("pkg/util/alpha.fld").expect("valid repo path"),
+        RepoPath::new("pkg/util/beta.fld").expect("valid repo path"),
+    ];
+    (paths.to_vec(), paths)
+}
+
+fn lowered(
+    language: &codeint_plugin_host::WasmLanguagePlugin,
+    path: &RepoPath,
+    text: &str,
+) -> SourceFile {
+    SourceFile {
+        path: path.clone(),
+        model: language.lower(path, text, None).expect("lower probe file"),
+    }
+}
+
+#[test]
+fn package_scoped_import_from_0_7_0_plugin_keeps_its_scope_and_resolves_from_the_declaring_file() {
+    let language = load_probe_language("folder-import", "folder_import_language_plugin.wasm");
+    let (repo_paths, [main, other, alpha, beta]) = folder_repo();
+    let main_file = lowered(&language, &main, "global use pkg/util\nuse pkg/other\n");
+    let other_file = lowered(&language, &other, "fn other()\n");
+    let scopes: Vec<_> = main_file
+        .model
+        .runtime_imports
+        .iter()
+        .map(|edge| (edge.specifier.as_str(), edge.scope))
+        .collect();
+    assert_eq!(
+        scopes,
+        [
+            ("pkg/util", codeint_model::language::ImportScope::Package),
+            ("pkg/other", codeint_model::language::ImportScope::File),
+        ]
+    );
+    let resolved = resolve_runtime_imports(
+        &language,
+        &repo_paths,
+        Vec::new(),
+        &[&main_file, &other_file],
+        &[],
+    )
+    .expect("resolve package-scoped import");
+    assert_eq!(resolved.len(), 2);
+    assert_eq!(resolved[0].importer, main);
+    assert_eq!(
+        resolved[0].resolution,
+        ImportResolution::Resolved(vec![alpha.clone(), beta.clone()])
+    );
+}
+
+#[test]
+fn v0_6_0_language_and_metric_plugins_still_load_with_file_scoped_imports() {
+    let language = load_probe_language("v060-import", "v0_6_0_import_language_plugin.wasm");
+    let metric = load_probe_metric("v060-reader", "v0_6_0_imports_reader_metric_plugin.wasm");
+    let (repo_paths, [main, _, alpha, beta]) = folder_repo();
+    let main_file = lowered(&language, &main, "use pkg/util\nfn main()\n");
+    assert_eq!(
+        main_file.model.runtime_imports,
+        [codeint_model::language::ImportEdge {
+            specifier: "pkg/util".to_owned(),
+            kind: codeint_model::language::ImportKind::Unknown,
+            scope: codeint_model::language::ImportScope::File,
+        }]
+    );
+    let resolved = resolve_runtime_imports(&language, &repo_paths, Vec::new(), &[&main_file], &[])
+        .expect("resolve 0.6.0 import");
+    assert_eq!(
+        resolved[0].resolution,
+        ImportResolution::Resolved(vec![alpha.clone(), beta.clone()])
+    );
+    let measured = metric
+        .measure(&CodeModel {
+            files: vec![main_file],
+            runtime_imports: resolved,
+            ..CodeModel::default()
+        })
+        .expect("0.6.0 Metric plugin reads imports");
+    assert_eq!(
+        measured.findings[0].message,
+        "pkg/util -> [pkg/util/alpha.fld, pkg/util/beta.fld]"
+    );
 }

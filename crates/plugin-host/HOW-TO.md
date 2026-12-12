@@ -54,7 +54,8 @@ let external = load_language_plugins(repository.root(), &configuration.plugins, 
 - `PluginSource::HttpsUrl` downloads through `curl` with `--proto =https --tlsv1.2 --proto-redir =https --max-filesize <max_download_bytes>` and a bounded streaming reader (50 MiB default via `PluginHostConfig::max_download_bytes`, overridden by `CODEINT_PLUGIN_MAX_DOWNLOAD_MB`), verifies the SHA-256 digest of the downloaded bytes before atomically renaming into `<cache_dir>/<sha256>.wasm`, and reuses a valid cached entry without network I/O.
 - Every `WasmLanguagePlugin` is instantiated with an empty `wasmtime::component::Linker` with zero host capabilities (no WASI, no filesystem, no network, no environment variables, no clocks).
   A component that imports any host interface fails to instantiate with `PluginHostError::Instantiate`.
-- Before instantiation, the host checks that each plugin exports the matching WIT interface at `0.6.0` or `0.5.0`.
+- Before instantiation, the host checks that each plugin exports the matching WIT interface at `0.7.0`, `0.6.0`, or `0.5.0`.
+  `0.6.0` and `0.5.0` components bind through the frozen copies in `wit-legacy-v0-6-0/` and `wit-legacy/`; their imports get `file` scope.
   An incompatible version fails with `PluginHostError::IncompatibleContractVersion`.
 - Every `WasmMetricPlugin` also validates its `version()` export at load time through `validate_metric_version`, rejecting `0` with `PluginHostError::InvalidMetricVersion`.
 - `verify_plugin_component` compiles component bytes and checks the exported WIT contract version and zero-capability sandbox requirements without instantiating or running untrusted guest code.
