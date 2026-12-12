@@ -435,42 +435,44 @@ fn orphan_paths(report: &serde_json::Value) -> Vec<String> {
         .collect()
 }
 
-fn global_using_repo(program_usings: &str) -> tempfile::TempDir {
+fn global_using_repo(global_usings: &str, program_usings: &str) -> tempfile::TempDir {
     init_git_repo(&[
         ("src/App/App.csproj", EXE_CSPROJ),
-        ("src/App/GlobalUsings.cs", "global using App.Models;\n"),
+        ("src/App/GlobalUsings.cs", global_usings),
         (
             "src/App/Program.cs",
             &format!(
-                "{program_usings}namespace App;\npublic static class Program\n{{\n    public static void Main() {{ var widget = new Widget(); }}\n}}\n"
+                "{program_usings}namespace App;\npublic static class Program\n{{\n    public static void Main() {{ var widget = new Widget(); var gadget = new Gadget(); }}\n}}\n"
             ),
         ),
         (
             "src/App/Models/Widget.cs",
             "namespace App.Models;\npublic class Widget { }\n",
         ),
+        (
+            "src/App/Parts/Gadget.cs",
+            "namespace App.Parts;\npublic class Gadget { }\n",
+        ),
     ])
 }
 
+fn import_cycle_count(report: &serde_json::Value) -> usize {
+    report["source_sets"]["production"]["import_cycles"]["findings"]
+        .as_array()
+        .map_or(0, Vec::len)
+}
+
 #[test]
-fn csharp_global_using_connects_every_file_of_the_project_to_the_imported_namespace() {
-    let repo = global_using_repo("");
+fn csharp_global_using_keeps_the_imported_namespace_reachable_without_import_cycles() {
+    let repo = global_using_repo("global using App.Models;\nglobal using App.Parts;\n", "");
     let report = run_codeint_json(repo.path(), &["check", "--all"], 0);
     assert_eq!(orphan_paths(&report), Vec::<String>::new(), "{report}");
-    let trace = run_codeint_json(
-        repo.path(),
-        &["trace", "src/App/Program.cs", "src/App/Models/Widget.cs"],
-        0,
-    );
-    assert_eq!(
-        trace["paths"][0],
-        serde_json::json!(["src/App/Program.cs", "src/App/Models/Widget.cs"]),
-        "{trace}"
-    );
+    assert_eq!(import_cycle_count(&report), 0, "{report}");
 
-    let control = global_using_repo("using App.Models;\n");
+    let control = global_using_repo("", "using App.Models;\nusing App.Parts;\n");
     let control_report = run_codeint_json(control.path(), &["check", "--all"], 0);
     assert_eq!(orphan_paths(&control_report), Vec::<String>::new());
+    assert_eq!(import_cycle_count(&control_report), 0);
 }
 
 #[test]

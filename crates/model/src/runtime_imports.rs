@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 
 use crate::{
     LanguagePlugin, LanguagePluginError, Manifest, PackageFrameworkProfiles, RepoPath, SourceFile,
@@ -81,28 +81,18 @@ pub fn resolve_runtime_imports(
     importers: &[&SourceFile],
     package_profiles: &[PackageFrameworkProfiles],
 ) -> Result<Vec<RuntimeImport>, ResolveError> {
-    resolve_runtime_imports_by_package(
-        plugin,
-        repository_paths,
-        manifests,
-        importers,
-        package_profiles,
-        &|_| String::new(),
-    )
-}
-
-pub fn resolve_runtime_imports_by_package(
-    plugin: &dyn LanguagePlugin,
-    repository_paths: &[RepoPath],
-    manifests: Vec<Manifest>,
-    importers: &[&SourceFile],
-    package_profiles: &[PackageFrameworkProfiles],
-    package_of: &dyn Fn(&RepoPath) -> String,
-) -> Result<Vec<RuntimeImport>, ResolveError> {
     if !plugin.has_imports() {
         return Ok(Vec::new());
     }
-    let pending = pending_imports(importers, package_of);
+    let pending: Vec<(&RepoPath, &language::ImportEdge)> = importers
+        .iter()
+        .flat_map(|file| {
+            file.model
+                .runtime_imports
+                .iter()
+                .map(|edge| (&file.path, edge))
+        })
+        .collect();
     if pending.is_empty() {
         return Ok(Vec::new());
     }
@@ -136,43 +126,6 @@ pub fn resolve_runtime_imports_by_package(
             })
         })
         .collect()
-}
-
-fn pending_imports<'a>(
-    importers: &[&'a SourceFile],
-    package_of: &dyn Fn(&RepoPath) -> String,
-) -> Vec<(&'a RepoPath, &'a language::ImportEdge)> {
-    let mut package_wide: BTreeMap<String, Vec<&'a language::ImportEdge>> = BTreeMap::new();
-    for file in importers {
-        for edge in &file.model.runtime_imports {
-            if edge.scope == language::ImportScope::Package {
-                package_wide
-                    .entry(package_of(&file.path))
-                    .or_default()
-                    .push(edge);
-            }
-        }
-    }
-    let mut pending = Vec::new();
-    for file in importers {
-        let mut seen: HashSet<(&str, u8)> = HashSet::new();
-        let file_edges = file
-            .model
-            .runtime_imports
-            .iter()
-            .filter(|edge| edge.scope == language::ImportScope::File);
-        let shared = package_wide
-            .get(&package_of(&file.path))
-            .into_iter()
-            .flatten()
-            .copied();
-        for edge in file_edges.chain(shared) {
-            if seen.insert((edge.specifier.as_str(), edge.kind as u8)) {
-                pending.push((&file.path, edge));
-            }
-        }
-    }
-    pending
 }
 
 pub fn is_valid_external_package_name(package: &str) -> bool {

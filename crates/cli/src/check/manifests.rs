@@ -6,7 +6,7 @@ use codeint_model::{
     CodeModel, DeclaredDep, DependencyManifest, LanguageFacts, LanguagePlugin, LanguagePluginError,
     Manifest, ManifestUsedDep, PackageFrameworkProfiles, RepoPath, ResolveError, RuntimeImport,
     SkippedManifest, SourceFile, SourceSet, Workspace, WorkspaceError, choose_manifests,
-    resolve_runtime_imports_by_package,
+    resolve_runtime_imports,
 };
 use codeint_plugin_host::{
     CSHARP_PLUGIN_NAME, NamedLanguagePlugin, csharp_plugin_with_test_files,
@@ -310,13 +310,12 @@ fn resolve_imports_with_profiles(
     let plugin: &dyn LanguagePlugin = csharp_adapter
         .as_ref()
         .map_or(named.plugin, |adapter| adapter);
-    resolve_runtime_imports_by_package(
+    resolve_runtime_imports(
         plugin,
         repository_paths,
         manifests,
         &importers,
         &package_profiles,
-        &|path| package_root_key(model.package_of_file(path)),
     )
     .map_err(|source| match source {
         ResolveError::Plugin(error) => CheckError::language_plugin(config_file, error),

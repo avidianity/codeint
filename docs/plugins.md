@@ -638,7 +638,8 @@ A `0.6.0` Metric plugin receives each file's `runtime-imports` without the `scop
 
 1. Update `codeint-plugin-sdk` or your copies of [wit/language.wit](../wit/language.wit) and [wit/metric.wit](../wit/metric.wit).
 2. For Language plugins, set `scope` on each `import-edge`: `file` for an import that applies only to its own file, or `package` for an import that applies to every file of the same language in the same Workspace package, such as a C# `global using` directive.
-   codeint sends one `import-request` for each file that a `package` import reaches, with that file as the `importer`.
+   codeint resolves a `package` import once, from the file that contains it.
+   Orphan files then treats that file as an entry point, so the files the import reaches count as used.
    Rust plugins that use `ImportEdge::from(specifier)` get `file`.
 3. Metric plugins need no change beyond the new field.
 4. Rebuild the WebAssembly component and update its SHA-256 digest in `plugins[].sha256`.

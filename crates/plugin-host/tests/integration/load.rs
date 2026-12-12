@@ -13,7 +13,7 @@ use codeint_model::{
     CodeModel, FileModel, HazardLine, ImportResolution, LanguageFacts, LanguagePlugin,
     LanguagePluginError, LowerError, Manifest, MetricPlugin, MetricPluginError, RepoPath,
     ResolveError, SourceFile, SourceSet, Token, TokenKind, choose_manifests,
-    resolve_runtime_imports, resolve_runtime_imports_by_package, token_text_hash,
+    resolve_runtime_imports, token_text_hash,
 };
 use codeint_plugin_host::{
     PLUGIN_INTERFACE_VERSION, PluginHostError, WasmLanguagePlugin, load_language_plugin,
@@ -2616,44 +2616,38 @@ fn lowered(
 }
 
 #[test]
-fn package_scoped_import_from_0_7_0_plugin_reaches_every_file_of_its_package_once() {
+fn package_scoped_import_from_0_7_0_plugin_keeps_its_scope_and_resolves_from_the_declaring_file() {
     let language = load_probe_language("folder-import", "folder_import_language_plugin.wasm");
     let (repo_paths, [main, other, alpha, beta]) = folder_repo();
-    let main_file = lowered(&language, &main, "global use pkg/util\nuse pkg/util\n");
+    let main_file = lowered(&language, &main, "global use pkg/util\nuse pkg/other\n");
     let other_file = lowered(&language, &other, "fn other()\n");
-    let alpha_file = lowered(&language, &alpha, "fn alpha()\n");
+    let scopes: Vec<_> = main_file
+        .model
+        .runtime_imports
+        .iter()
+        .map(|edge| (edge.specifier.as_str(), edge.scope))
+        .collect();
     assert_eq!(
-        main_file.model.runtime_imports[0].scope,
-        codeint_model::language::ImportScope::Package
+        scopes,
+        [
+            ("pkg/util", codeint_model::language::ImportScope::Package),
+            ("pkg/other", codeint_model::language::ImportScope::File),
+        ]
     );
-
-    let package_of = |path: &RepoPath| {
-        if path.as_str().starts_with("src/") {
-            "src".to_owned()
-        } else {
-            "pkg".to_owned()
-        }
-    };
-    let resolved = resolve_runtime_imports_by_package(
+    let resolved = resolve_runtime_imports(
         &language,
         &repo_paths,
         Vec::new(),
-        &[&main_file, &other_file, &alpha_file],
+        &[&main_file, &other_file],
         &[],
-        &package_of,
     )
     .expect("resolve package-scoped import");
-    let importers: Vec<&str> = resolved
-        .iter()
-        .map(|import| import.importer.as_str())
-        .collect();
-    assert_eq!(importers, ["src/main.fld", "src/other.fld"]);
-    for import in &resolved {
-        assert_eq!(
-            import.resolution,
-            ImportResolution::Resolved(vec![alpha.clone(), beta.clone()])
-        );
-    }
+    assert_eq!(resolved.len(), 2);
+    assert_eq!(resolved[0].importer, main);
+    assert_eq!(
+        resolved[0].resolution,
+        ImportResolution::Resolved(vec![alpha.clone(), beta.clone()])
+    );
 }
 
 #[test]

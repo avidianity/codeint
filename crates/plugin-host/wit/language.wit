@@ -118,7 +118,8 @@ interface language {
     record import-edge {
         specifier: string,
         kind: import-kind,
-        /// The files the import applies to; codeint asks `resolve-imports` once for each of them.
+        /// The files the import applies to.
+        /// codeint resolves a `package` import once, from the file that contains it, and treats that file as a Production entry point for Orphan files.
         scope: import-scope,
     }
 
