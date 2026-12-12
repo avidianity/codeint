@@ -85,6 +85,9 @@ It resolves each namespace specifier in strict priority order:
 
 1. Match block-scoped and file-scoped namespace declarations in the importing project and projects reachable through `<ProjectReference>`.
    For example, `using App.Models;` reaches `Models/Billing/Invoice.cs` when it declares `namespace App.Models;`.
+   A specifier can also name a type, as in `using static` or an alias, so codeint matches it against the types each file declares, whatever the file is named.
+   For example, `using static App.Utilities.Constants;` reaches `Internal/UtilityTypes.cs` when it declares `class Constants` in `namespace App.Utilities`.
+   Nested types use their outer type as a prefix, and a type outside every namespace matches its bare name.
    An unmatched prefix under `<RootNamespace>` reports an Unresolved import.
 2. **Declared NuGet prefix matches**: match explicit `<PackageReference>` names by longest prefix, including eligible packages from referenced projects.
    Explicit `Microsoft.*` packages stay tracked before built-in checks.

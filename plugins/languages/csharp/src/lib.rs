@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod declarations;
 mod entry_points;
 mod frameworks;
 mod functions;
@@ -174,9 +175,11 @@ fn lower_csharp(path: &str, text: &str) -> Result<FileModel, codeint_model::Lowe
     let extracted = functions::extract(&lexed.tokens, &lexed.code_lines)?;
     let mut model = codeint_model::empty_file_model(source_set);
     model.source_lines = source_lines;
+    let declared = declarations::declared_names(&lexed.tokens);
     model.scope_artifact = Some(
         NamespaceFacts {
-            declared: imports::namespace_names(&lexed.tokens),
+            declared_namespaces: declared.namespaces,
+            declared_types: declared.types,
             relative_usings: using_scan.relative_usings,
         }
         .encode(),
