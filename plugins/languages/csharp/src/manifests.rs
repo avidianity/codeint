@@ -8,7 +8,9 @@ mod csproj;
 mod sln;
 mod xml;
 
-pub(crate) use csproj::{CsprojProject, exports_compile_assets, is_optional_package_ref};
+pub(crate) use csproj::{
+    CsprojProject, PackageRef, exports_compile_assets, is_optional_package_ref,
+};
 
 const IGNORED_DIRS: [&str; 6] = [
     "bin",

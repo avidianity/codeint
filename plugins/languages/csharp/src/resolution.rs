@@ -7,8 +7,9 @@ use codeint_model::{
 };
 
 use crate::manifests::{
-    CsprojProject, exports_compile_assets, is_optional_package_ref, owning_project_index,
-    owning_project_indices, parent_dir, parse_workspace, path_in_dir, project_owns_file,
+    CsprojProject, PackageRef, exports_compile_assets, is_optional_package_ref,
+    owning_project_index, owning_project_indices, parent_dir, parse_workspace, path_in_dir,
+    project_owns_file,
 };
 use crate::namespace_facts::NamespaceFacts;
 use crate::source_set;
@@ -356,18 +357,25 @@ impl WorkspaceIndex {
     ) -> Option<&str> {
         longest_matching_package(
             specifier,
-            owner_indices.iter().flat_map(|&idx| {
-                self.reachable_projects[idx]
-                    .iter()
-                    .flat_map(move |&target| {
-                        self.projects[target]
-                            .package_references
-                            .iter()
-                            .filter(move |pkg| target == idx || exports_compile_assets(pkg))
-                            .map(|pkg| pkg.name.as_str())
-                    })
-            }),
+            self.visible_package_references(owner_indices)
+                .map(|pkg| pkg.name.as_str()),
         )
+    }
+
+    fn visible_package_references<'index>(
+        &'index self,
+        owner_indices: &[usize],
+    ) -> impl Iterator<Item = &'index PackageRef> {
+        owner_indices.iter().flat_map(move |&idx| {
+            self.reachable_projects[idx]
+                .iter()
+                .flat_map(move |&target| {
+                    self.projects[target]
+                        .package_references
+                        .iter()
+                        .filter(move |pkg| target == idx || exports_compile_assets(pkg))
+                })
+        })
     }
 
     fn match_owners_direct_sub_package(
@@ -378,9 +386,7 @@ impl WorkspaceIndex {
         if is_bare_two_segment_vendor(specifier) {
             return None;
         }
-        owner_indices
-            .iter()
-            .flat_map(|&idx| self.projects[idx].package_references.iter())
+        self.visible_package_references(owner_indices)
             .filter(|pkg| is_direct_child_package(&pkg.name, specifier))
             .min_by(|left, right| {
                 is_optional_package_ref(left)
