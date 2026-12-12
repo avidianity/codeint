@@ -1994,7 +1994,7 @@ fn global_using_edges_are_package_scoped_and_other_directives_file_scoped() {
     use codeint_model::language::ImportScope;
     let model = lower_cs(
         "src/App/GlobalUsings.cs",
-        "global using App.Models;\nglobal using static App.Tools.Math;\nusing App.Parts;\nusing App.Models;\n",
+        "using App.Models;\nglobal using App.Models;\nglobal using static App.Tools.Math;\nusing App.Parts;\n",
     );
     let scopes: Vec<(&str, ImportScope)> = model
         .runtime_imports
