@@ -94,6 +94,8 @@ The Dart minimum is 3.11 because `analyzer` 14.5.0 requires it.
 The newest `analyzer` that admits Dart 3.0 is 6.4.1; it fails with "Expected an identifier." on dot shorthands and null-aware list elements, so it would mark current Dart files as oracle-unparsable.
 
 - The oracle sources live in [oracles/](./oracles/).
+- The C# oracle lets Roslyn evaluate every `#if` and `#elif` condition that uses only `true`, `false`, and symbols the file defines or undefines.
+  It rewrites a condition that uses other build symbols to `true` when some value of those symbols makes Roslyn take the branch, and to `false` otherwise.
   The runner writes them into a scratch folder outside the checkout, and builds the Go, Dart, and C# oracles there.
   `dart pub get` uses a `PUB_CACHE` inside that scratch folder, and `dotnet build` uses `NUGET_PACKAGES` and `DOTNET_CLI_HOME` inside that scratch folder, so nothing outlives the run.
 - When a runtime is missing or too old, or an oracle does not build, the language's recall status is `skipped` with the reason.

@@ -441,3 +441,92 @@ fn repeated_top_level_decl_modifiers_lower_in_linear_time_and_split_declarations
         .collect();
     assert_eq!(class_names, vec![Some("<top-level>"), None, Some("M")]);
 }
+
+fn active_function_names(source: &str) -> Vec<String> {
+    try_lower("src/Service.cs", source)
+        .expect("preprocessor source lowers")
+        .functions
+        .into_iter()
+        .filter_map(|function| function.name)
+        .collect()
+}
+
+fn two_branch_source(header: &str, condition: &str) -> String {
+    format!(
+        "{header}namespace App;\npublic class Service\n{{\n#if {condition}\n    public void IfBranch() {{ }}\n#else\n    public void ElseBranch() {{ }}\n#endif\n}}\n"
+    )
+}
+
+#[test]
+fn preprocessor_conditions_that_are_false_for_every_build_skip_their_branch() {
+    for (header, condition) in [
+        ("", "false || false"),
+        ("", "false && UNKNOWN"),
+        ("", "!(true || UNKNOWN)"),
+        ("", "true == false"),
+        ("", "(true != true)"),
+        ("#define FEATURE\n", "!FEATURE"),
+        ("#define FEATURE\n#undef FEATURE\n", "FEATURE"),
+        ("#undef DEBUG\n", "DEBUG && UNKNOWN"),
+    ] {
+        assert_eq!(
+            active_function_names(&two_branch_source(header, condition)),
+            ["ElseBranch"],
+            "{header}#if {condition}"
+        );
+    }
+}
+
+#[test]
+fn preprocessor_conditions_that_some_build_makes_true_keep_their_branch() {
+    for (header, condition) in [
+        ("", "true"),
+        ("", "DEBUG"),
+        ("", "!DEBUG"),
+        ("", "DEBUG || false"),
+        ("", "DEBUG == RELEASE"),
+        ("#define FEATURE\n", "FEATURE"),
+        ("#undef FEATURE\n", "!FEATURE"),
+        ("", "not a valid ( expression"),
+    ] {
+        assert_eq!(
+            active_function_names(&two_branch_source(header, condition)),
+            ["IfBranch"],
+            "{header}#if {condition}"
+        );
+    }
+}
+
+#[test]
+fn false_preprocessor_expression_measures_the_active_else_branch() {
+    let source = "#if false || false
+public class Service { public int Evaluate() => 0; }
+#else
+public class Service {
+  public int Evaluate(int value) {
+    if (value < 0) return -value;
+    return value;
+  }
+}
+#endif
+";
+    let model = try_lower("src/Service.cs", source).expect("lowers");
+    assert_eq!(model.functions.len(), 1);
+    assert_eq!(model.functions[0].line, 5);
+    assert_eq!(model.functions[0].cognitive_complexity, 1);
+}
+
+#[test]
+fn deeply_nested_preprocessor_condition_counts_as_active_without_overflow() {
+    let depth = 100_000;
+    let condition = format!("{}false{}", "(".repeat(depth), ")".repeat(depth));
+    assert_eq!(
+        active_function_names(&two_branch_source("", &condition)),
+        ["IfBranch"]
+    );
+    let negations = format!("{}true", "!".repeat(depth));
+    assert_eq!(
+        active_function_names(&two_branch_source("", &negations)),
+        ["IfBranch"]
+    );
+}
