@@ -47,8 +47,11 @@ let rules: Vec<&str> = flagged_line_rules().collect();
   More than 12 build symbols, more than 1,024 condition tokens, or an invalid expression count as active.
 - `src/imports.rs` extracts `using`, `global using`, `using static`, alias-qualified `Alias::Ns`, and aliased `using` directives, stripping `global::` and declared `extern alias` qualifiers.
   It marks each `global using` edge with `ImportScope::Package`, so Orphan files treats the declaring file as an entry point.
+  It also records each relative directive inside a namespace with its enclosing namespace, unless the directive uses `global::` or an `extern alias` qualifier.
   Other directives use `ImportScope::File`.
   It marks their tokens as `TokenKind::ImportOrExport`.
+- `src/namespace_facts.rs` encodes a file's declared namespaces and relative `using` directives into the opaque file artifact.
+  `resolution.rs` decodes it and tries each relative candidate, innermost namespace first, before the absolute specifier.
 - `src/functions.rs` (with `src/functions/context.rs` and `src/functions/cognitive.rs`) extracts C# callables and scores complexity.
   It covers methods, constructors, finalizers, custom property and event accessors, operators, local functions, lambdas, anonymous methods, C# 14 `extension` block members, and `<top-level>` statements.
   Empty auto-properties are excluded, and `extern alias` directives do not trigger `<top-level>`.
@@ -72,14 +75,16 @@ let rules: Vec<&str> = flagged_line_rules().collect();
   `CSharpProjectOwnership::owning_package_root` returns the compiling `.csproj` package root for a `.cs` file given its settled `Test` preference so Dependency hygiene credits excluded nested files to their enclosing compiling project.
   Malformed manifests are recorded in `invalid_manifests`.
 - `src/resolution.rs` resolves `using` directives in strict priority order:
-  1. Match block-scoped and file-scoped namespace declarations in the importing project and projects reachable through `<ProjectReference>`.
+  1. For a relative directive inside a namespace, try each enclosing namespace as a prefix, innermost first, against steps 2 and its local fallbacks.
+     The first candidate that matches local files wins; `global::` and `extern alias` qualified directives skip this step.
+  2. Match block-scoped and file-scoped namespace declarations in the importing project and projects reachable through `<ProjectReference>`.
      For example, `using App.Models;` reaches `Models/Billing/Invoice.cs` when it declares `namespace App.Models;`.
      An unmatched prefix under `<RootNamespace>` reports an Unresolved import.
-  2. Declared NuGet `<PackageReference>` packages by longest prefix, plus companion `Microsoft.AspNetCore.TestHost` to declared `Microsoft.AspNetCore.Mvc.Testing`, and direct one-segment child `<PackageReference>` packages for allow-listed non-BCL `System.*` namespace families.
-  3. Built-in .NET, Web SDK (`Microsoft.AspNetCore.App`, including `Microsoft.Net.Http.Headers`), and Worker SDK namespaces.
-  4. Direct one-segment child `<PackageReference>` packages, preferring non-optional packages over optional ones.
+  3. Declared NuGet `<PackageReference>` packages by longest prefix, plus companion `Microsoft.AspNetCore.TestHost` to declared `Microsoft.AspNetCore.Mvc.Testing`, and direct one-segment child `<PackageReference>` packages for allow-listed non-BCL `System.*` namespace families.
+  4. Built-in .NET, Web SDK (`Microsoft.AspNetCore.App`, including `Microsoft.Net.Http.Headers`), and Worker SDK namespaces.
+  5. Direct one-segment child `<PackageReference>` packages, preferring non-optional packages over optional ones.
      Bare vendor roots such as `Microsoft` and deeper transitive sub-packages never match this fallback.
-  5. Remaining unmatched namespaces as external packages.
+  6. Remaining unmatched namespaces as external packages.
 - Call `with_test_files(test_files).with_namespaces(&model.files)` to supply declarations from each lowered file’s `scope_artifact`.
   Path-only callers retain folder resolution for files without artifacts.
 - `resolve_imports_with_test_files` and `with_test_files` (`CSharpWithTestFiles`) accept the CLI's settled `SourceSet::Test` path set so shared production and test `.csproj` folders resolve ownership directly from settled Source sets without namespace heuristics.

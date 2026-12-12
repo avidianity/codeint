@@ -2010,3 +2010,69 @@ fn global_using_edges_are_package_scoped_and_other_directives_file_scoped() {
         ]
     );
 }
+
+const APP_CSPROJ: &str = "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><RootNamespace>App</RootNamespace></PropertyGroup></Project>";
+
+fn resolve_with_declarations(
+    sources: &[(&str, &str)],
+    importer: &str,
+    specifiers: &[&str],
+) -> Vec<Resolution> {
+    let files: Vec<codeint_model::SourceFile> = sources
+        .iter()
+        .map(|(path, source)| codeint_model::SourceFile {
+            path: RepoPath::new(*path).expect("valid repo path"),
+            model: lower_cs(path, source),
+        })
+        .collect();
+    let mut paths: Vec<&str> = sources.iter().map(|(path, _)| *path).collect();
+    paths.push("src/App/App.csproj");
+    codeint_lang_csharp::with_test_files(BTreeSet::new())
+        .with_namespaces(&files)
+        .resolve_imports(
+            &repo_paths(&paths),
+            vec![manifest("src/App/App.csproj", APP_CSPROJ)],
+            specifiers
+                .iter()
+                .map(|specifier| ImportRequest {
+                    importer: importer.to_owned(),
+                    specifier: (*specifier).to_owned(),
+                    kind: codeint_model::language::ImportKind::Unknown,
+                })
+                .collect(),
+            &[],
+        )
+        .expect("resolve imports")
+}
+
+#[test]
+fn relative_using_resolves_from_the_innermost_enclosing_namespace_first() {
+    let sources = [
+        (
+            "src/App/Program.cs",
+            "namespace App.Tools\n{\n    using Models;\n    public class Program { }\n}\n",
+        ),
+        (
+            "src/App/Tools/Models/Gear.cs",
+            "namespace App.Tools.Models;\npublic class Gear { }\n",
+        ),
+        (
+            "src/App/Models/Widget.cs",
+            "namespace App.Models;\npublic class Widget { }\n",
+        ),
+    ];
+    let resolve =
+        |specifier: &str| resolve_with_declarations(&sources, "src/App/Program.cs", &[specifier]);
+    assert_eq!(
+        resolve("Models"),
+        [Resolution::Resolved(vec![
+            "src/App/Tools/Models/Gear.cs".to_owned()
+        ])]
+    );
+    assert_eq!(
+        resolve("App.Models"),
+        [Resolution::Resolved(vec![
+            "src/App/Models/Widget.cs".to_owned()
+        ])]
+    );
+}
