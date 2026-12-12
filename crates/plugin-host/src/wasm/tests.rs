@@ -2,8 +2,9 @@ use codeint_config::PluginLimits;
 use wasmtime::Engine;
 use wasmtime::component::Component;
 
-use super::{ComponentCache, guest, shared_engine};
+use super::{ComponentCache, LANGUAGE_CONTRACT, guest, select_interface, shared_engine};
 use crate::PluginHostError;
+use crate::compatibility::PluginInterface;
 use crate::limits::{LiftedSize, enforce_lifted_budget};
 
 const EMPTY_COMPONENT_WASM: &[u8] = b"\0asm\x0d\x00\x01\x00";
@@ -125,4 +126,35 @@ fn lifted_budget_rejects_oversized_file_diagnostics_and_scope_artifact() {
         enforce_lifted_budget("probe", limits, with_artifact.lifted_budget()),
         Err(PluginHostError::MemoryLimitExceeded { ref name, memory_mb: 1 }) if name == "probe"
     ));
+}
+
+#[test]
+fn select_interface_prefers_the_newest_supported_version_in_any_export_order() {
+    let select = |exports: &[&str]| select_interface(exports, &LANGUAGE_CONTRACT);
+    assert_eq!(
+        select(&[
+            "codeint:plugin/language@0.5.0",
+            "codeint:plugin/language@0.6.0"
+        ]),
+        Ok(PluginInterface::V0_6_0)
+    );
+    assert_eq!(
+        select(&[
+            "codeint:plugin/language@0.5.0",
+            "codeint:plugin/language@0.7.0",
+            "codeint:plugin/language@0.6.0",
+        ]),
+        Ok(PluginInterface::Current)
+    );
+    assert_eq!(
+        select(&[
+            "codeint:plugin/language@0.4.0",
+            "codeint:plugin/language@0.5.0"
+        ]),
+        Ok(PluginInterface::V0_5_0)
+    );
+    assert_eq!(
+        select(&["codeint:plugin/language@0.4.0"]),
+        Err("codeint:plugin/language@0.4.0".to_owned())
+    );
 }

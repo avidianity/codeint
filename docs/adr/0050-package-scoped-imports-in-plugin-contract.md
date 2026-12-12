@@ -8,7 +8,8 @@ status: accepted
 
 A C# `global using` directive in one file brings a namespace into every file of the same project.
 The 0.6.0 interface ties each runtime import to the single file that declares it.
-A project whose `GlobalUsings.cs` imports `App.Models` therefore leaves `Models/Widget.cs` unreached when `Program.cs` uses `Widget` without its own `using`, and codeint reports a false Orphan file.
+Suppose `GlobalUsings.cs` imports `App.Models`, and `Program.cs` uses `Widget` without its own `using`.
+No edge then reaches `Models/Widget.cs`, and codeint reports a false Orphan file.
 The C# plugin lowers one file at a time, so it cannot copy the import into other files itself.
 
 ## Decision

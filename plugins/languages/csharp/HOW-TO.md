@@ -46,7 +46,8 @@ let rules: Vec<&str> = flagged_line_rules().collect();
   A condition is inactive only when it is false for every assignment of the build symbols, or when it is exactly `0`.
   More than 12 build symbols, more than 1,024 condition tokens, or an invalid expression count as active.
 - `src/imports.rs` extracts `using`, `global using`, `using static`, alias-qualified `Alias::Ns`, and aliased `using` directives, stripping `global::` and declared `extern alias` qualifiers.
-  It marks each `global using` edge with `ImportScope::Package`, so the host resolves it for every C# file of the same Workspace package; other directives use `ImportScope::File`.
+  It marks each `global using` edge with `ImportScope::Package`, so the host resolves it for every C# file of the same Workspace package.
+  Other directives use `ImportScope::File`.
   It marks their tokens as `TokenKind::ImportOrExport`.
 - `src/functions.rs` (with `src/functions/context.rs` and `src/functions/cognitive.rs`) extracts C# callables and scores complexity.
   It covers methods, constructors, finalizers, custom property and event accessors, operators, local functions, lambdas, anonymous methods, C# 14 `extension` block members, and `<top-level>` statements.

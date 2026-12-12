@@ -472,3 +472,31 @@ fn csharp_global_using_connects_every_file_of_the_project_to_the_imported_namesp
     let control_report = run_codeint_json(control.path(), &["check", "--all"], 0);
     assert_eq!(orphan_paths(&control_report), Vec::<String>::new());
 }
+
+#[test]
+fn csharp_global_using_stays_inside_its_own_project() {
+    let other_csproj = EXE_CSPROJ.replace("<RootNamespace>App", "<RootNamespace>Tool");
+    let repo = init_git_repo(&[
+        ("src/App/App.csproj", EXE_CSPROJ),
+        ("src/App/GlobalUsings.cs", "global using Shared.Models;\n"),
+        (
+            "src/App/Program.cs",
+            "namespace App;\npublic static class Program\n{\n    public static void Main() { }\n}\n",
+        ),
+        ("src/Tool/Tool.csproj", &other_csproj),
+        (
+            "src/Tool/Program.cs",
+            "namespace Tool;\npublic static class Program\n{\n    public static void Main() { var widget = new Widget(); }\n}\n",
+        ),
+        (
+            "src/Tool/Models/Widget.cs",
+            "namespace Shared.Models;\npublic class Widget { }\n",
+        ),
+    ]);
+    let report = run_codeint_json(repo.path(), &["check", "--all"], 0);
+    assert_eq!(
+        orphan_paths(&report),
+        ["src/Tool/Models/Widget.cs"],
+        "{report}"
+    );
+}

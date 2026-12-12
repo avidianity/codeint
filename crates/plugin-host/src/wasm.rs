@@ -208,35 +208,41 @@ pub(crate) fn check_contract_version(
     spec: ContractSpec,
 ) -> Result<PluginInterface, PluginHostError> {
     let component_type = component.component_type();
-    let mut incompatible: Option<String> = None;
-    let mut legacy: Option<PluginInterface> = None;
-    for (export_name, _) in component_type.exports(engine) {
-        if export_name == spec.expected_interface {
-            return Ok(PluginInterface::Current);
-        }
-        if let Some((_, interface)) = spec
-            .legacy_interfaces
-            .iter()
-            .find(|(legacy_name, _)| *legacy_name == export_name)
-        {
-            legacy = legacy.or(Some(*interface));
-        }
-        if export_name.starts_with(spec.interface_prefix) && incompatible.is_none() {
-            incompatible = Some(export_name.to_owned());
-        }
-    }
-    if let Some(interface) = legacy {
-        return Ok(interface);
-    }
-    if let Some(found) = incompatible {
-        return Err(PluginHostError::IncompatibleContractVersion {
+    let exports: Vec<&str> = component_type
+        .exports(engine)
+        .map(|(export_name, _)| export_name)
+        .collect();
+    select_interface(&exports, &spec).map_err(|found| {
+        PluginHostError::IncompatibleContractVersion {
             name: name.to_owned(),
             path: path.to_path_buf(),
             expected: spec.expected_interface,
             found,
-        });
+        }
+    })
+}
+
+pub(crate) fn select_interface(
+    exports: &[&str],
+    spec: &ContractSpec,
+) -> Result<PluginInterface, String> {
+    if exports.contains(&spec.expected_interface) {
+        return Ok(PluginInterface::Current);
     }
-    Ok(PluginInterface::Current)
+    if let Some((_, interface)) = spec
+        .legacy_interfaces
+        .iter()
+        .find(|(legacy_name, _)| exports.contains(legacy_name))
+    {
+        return Ok(*interface);
+    }
+    match exports
+        .iter()
+        .find(|export_name| export_name.starts_with(spec.interface_prefix))
+    {
+        Some(found) => Err((*found).to_owned()),
+        None => Ok(PluginInterface::Current),
+    }
 }
 
 pub(crate) struct SandboxedComponent<Pre> {
