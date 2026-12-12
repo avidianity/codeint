@@ -97,7 +97,8 @@ It resolves each namespace specifier in strict priority order:
 4. **Direct NuGet sub-package fallback**: when no built-in matches, match a direct one-segment child `<PackageReference>` such as `Microsoft.Extensions.Logging.Abstractions` or `Microsoft.CodeAnalysis.CSharp`.
    This fallback prefers non-optional packages over optional packages.
    Bare vendor roots such as `Microsoft` and deeper transitive sub-packages never match this fallback.
-   The fallback also searches projects reachable through `<ProjectReference>` whose package exposes compile assets, as step 2 does, and credits the use to the declaring project.
+   The fallback also searches packages that expose compile assets in projects reachable through `<ProjectReference>`, as step 2 does.
+   The importer's own packages win over those, and the project that declares the matched package gets the usage credit.
 5. **External packages**: classify remaining unmatched namespaces using Central Package Management names or root prefixes so unlisted dependencies surface.
 
 Local namespace resolution powers **Import cycles**, **Import boundaries**, `codeint trace`, and `codeint impact` across multi-project `.NET` solutions with no build step.

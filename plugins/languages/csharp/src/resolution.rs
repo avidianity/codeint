@@ -201,6 +201,11 @@ impl TestFileSet {
     }
 }
 
+struct VisiblePackage<'index> {
+    package: &'index PackageRef,
+    declared_by_importer: bool,
+}
+
 struct WorkspaceIndex {
     projects: Vec<CsprojProject>,
     reachable_projects: Vec<Vec<usize>>,
@@ -358,14 +363,14 @@ impl WorkspaceIndex {
         longest_matching_package(
             specifier,
             self.visible_package_references(owner_indices)
-                .map(|pkg| pkg.name.as_str()),
+                .map(|visible| visible.package.name.as_str()),
         )
     }
 
     fn visible_package_references<'index>(
         &'index self,
         owner_indices: &[usize],
-    ) -> impl Iterator<Item = &'index PackageRef> {
+    ) -> impl Iterator<Item = VisiblePackage<'index>> {
         owner_indices.iter().flat_map(move |&idx| {
             self.reachable_projects[idx]
                 .iter()
@@ -374,6 +379,10 @@ impl WorkspaceIndex {
                         .package_references
                         .iter()
                         .filter(move |pkg| target == idx || exports_compile_assets(pkg))
+                        .map(move |package| VisiblePackage {
+                            package,
+                            declared_by_importer: target == idx,
+                        })
                 })
         })
     }
@@ -387,14 +396,19 @@ impl WorkspaceIndex {
             return None;
         }
         self.visible_package_references(owner_indices)
-            .filter(|pkg| is_direct_child_package(&pkg.name, specifier))
+            .filter(|visible| is_direct_child_package(&visible.package.name, specifier))
             .min_by(|left, right| {
-                is_optional_package_ref(left)
-                    .cmp(&is_optional_package_ref(right))
-                    .then_with(|| left.name.len().cmp(&right.name.len()))
-                    .then_with(|| left.name.cmp(&right.name))
+                right
+                    .declared_by_importer
+                    .cmp(&left.declared_by_importer)
+                    .then_with(|| {
+                        is_optional_package_ref(left.package)
+                            .cmp(&is_optional_package_ref(right.package))
+                    })
+                    .then_with(|| left.package.name.len().cmp(&right.package.name.len()))
+                    .then_with(|| left.package.name.cmp(&right.package.name))
             })
-            .map(|pkg| pkg.name.as_str())
+            .map(|visible| visible.package.name.as_str())
     }
 
     fn is_builtin_for_owners(&self, specifier: &str, owner_indices: &[usize]) -> bool {

@@ -657,29 +657,29 @@ fn csharp_using_static_resolves_declared_types_whatever_the_file_name() {
 }
 
 fn owned_dependencies(report: &serde_json::Value, metric: &str) -> Vec<String> {
-    report["dependencies"][metric]["findings"]
+    let findings = report["dependencies"][metric]["findings"]
         .as_array()
-        .into_iter()
-        .flatten()
-        .map(|finding| format!("{} owns {}", finding["manifest"], finding["dependency"]))
+        .unwrap_or_else(|| panic!("{metric} findings in {report}"));
+    findings
+        .iter()
+        .map(|finding| {
+            let manifest = finding["manifest"].as_str().unwrap_or_default();
+            let dependency = finding["dependency"].as_str().unwrap_or_default();
+            format!("{manifest} owns {dependency}")
+        })
         .collect()
 }
 
-fn abstractions_outcome(declared_by_app: bool, lib_assets: &str) -> (Vec<String>, Vec<String>) {
-    let reference = format!(
-        r#"<PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="9.0.0" {lib_assets}/>"#
-    );
+const LOGGING_ABSTRACTIONS: &str =
+    r#"<PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="9.0.0" />"#;
+
+fn abstractions_outcome(app_packages: &str, lib_packages: &str) -> (Vec<String>, Vec<String>) {
     let marker = r#"<PackageReference Include="Newtonsoft.Json" Version="13.0.3" />"#;
-    let (app_packages, lib_packages) = if declared_by_app {
-        (format!("{marker}{reference}"), marker.to_owned())
-    } else {
-        (marker.to_owned(), format!("{marker}{reference}"))
-    };
     let app = format!(
-        r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup><ItemGroup><ProjectReference Include="../Lib/Lib.csproj" />{app_packages}</ItemGroup></Project>"#
+        r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup><ItemGroup><ProjectReference Include="../Lib/Lib.csproj" />{marker}{app_packages}</ItemGroup></Project>"#
     );
     let lib = format!(
-        r#"<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>{lib_packages}</ItemGroup></Project>"#
+        r#"<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>{marker}{lib_packages}</ItemGroup></Project>"#
     );
     let repo = init_git_repo(&[
         ("src/App/App.csproj", &app),
@@ -702,21 +702,32 @@ fn abstractions_outcome(declared_by_app: bool, lib_assets: &str) -> (Vec<String>
 
 #[test]
 fn csharp_abstractions_package_from_a_referenced_project_credits_the_declaring_project() {
-    let direct = abstractions_outcome(true, "");
+    let direct = abstractions_outcome(LOGGING_ABSTRACTIONS, "");
     assert_eq!(direct, (Vec::new(), Vec::new()));
-    assert_eq!(abstractions_outcome(false, ""), direct);
+    assert_eq!(abstractions_outcome("", LOGGING_ABSTRACTIONS), direct);
 }
 
 #[test]
 fn csharp_abstractions_package_with_private_compile_assets_stays_with_its_project() {
+    let private = LOGGING_ABSTRACTIONS.replace(" />", r#" PrivateAssets="compile" />"#);
     assert_eq!(
-        abstractions_outcome(false, r#"PrivateAssets="compile" "#),
+        abstractions_outcome("", &private),
         (
-            vec![
-                r#""src/Lib/Lib.csproj" owns "Microsoft.Extensions.Logging.Abstractions""#
-                    .to_owned()
-            ],
-            vec![r#""src/App/App.csproj" owns "Microsoft.Extensions""#.to_owned()],
+            vec!["src/Lib/Lib.csproj owns Microsoft.Extensions.Logging.Abstractions".to_owned()],
+            vec!["src/App/App.csproj owns Microsoft.Extensions".to_owned()],
+        )
+    );
+}
+
+#[test]
+fn csharp_direct_child_package_of_the_importer_wins_over_a_referenced_project() {
+    let console =
+        r#"<PackageReference Include="Microsoft.Extensions.Logging.Console" Version="9.0.0" />"#;
+    assert_eq!(
+        abstractions_outcome(LOGGING_ABSTRACTIONS, console),
+        (
+            vec!["src/Lib/Lib.csproj owns Microsoft.Extensions.Logging.Console".to_owned()],
+            Vec::new(),
         )
     );
 }
