@@ -72,6 +72,7 @@ It skips `bin/`, `obj/`, `vendor/`, `third_party/`, and `node_modules/`:
 ## Imports, `<RootNamespace>`, and Import boundaries
 
 codeint extracts `using`, `global using`, `using static`, alias-qualified `Alias::Ns`, and aliased `using` directives.
+A `global using` applies to every C# file of the same project, as the compiler applies it, so a namespace imported only in `GlobalUsings.cs` still connects each file that uses it.
 Declared `extern alias` qualifiers (such as `MyAlias::SomeNs.Sub`) are stripped like `global::` so namespace imports resolve cleanly against declared packages.
 It resolves each namespace specifier in strict priority order:
 

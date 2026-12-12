@@ -155,7 +155,7 @@ impl LanguagePlugin for Plain {
 }
 ```
 
-- The interface is defined once, in [wit/language.wit](../../wit/language.wit), as the versioned package `codeint:plugin@0.6.0`.
+- The interface is defined once, in [wit/language.wit](../../wit/language.wit), as the versioned package `codeint:plugin@0.7.0`.
 - `codeint_model::language` holds the Rust types that wit-bindgen generates from that file.
   Never write a second Rust copy of a WIT type.
 - A built-in Language plugin implements `LanguagePlugin` directly and borrows `&RepoPath`, `&str`, and `&[RepoPath]` to avoid per-file clones.
@@ -246,6 +246,8 @@ assert_eq!(model.source_lines, 2);
   Pass those manifests to `analyze_manifests`, and after lowering to `resolve_runtime_imports(plugin, repository_paths, manifests, &importers, package_profiles)` with the files the plugin lowered and per-package active Framework profiles.
   `choose_manifests` fails with `ResolveError::UnknownManifest` when the plugin names a path outside the snapshot.
   `resolve_runtime_imports` returns one `RuntimeImport` per runtime import for `CodeModel::runtime_imports`, and a `ResolveError` when the plugin answers the wrong number of requests, returns an empty `Resolved` target list, returns an empty, blank/whitespace-only, invisible, or control-character `External` package name, or names a file outside the snapshot.
+`resolve_runtime_imports_by_package` takes the same arguments plus a function that names each file's Workspace package.
+It sends an `ImportScope::Package` edge once for every importer in the same package, and drops a repeated specifier and kind for the same importer; `resolve_runtime_imports` treats all importers as one package.
 - `codeint_model::LowerError` is the core's error; it converts from the WIT `lower-error` and names the failure in its message.
 - A `LowerError` never stops the run.
   Push a `LowerError::DeclarationOnly` file onto `CodeModel::declaration_only`, and every other failure onto `CodeModel::skipped` as a `SkippedFile` whose `reason` is the error's message.

@@ -131,14 +131,21 @@ mod bindings {
 
 use bindings::exports::codeint::plugin::language as guest;
 
-mod legacy_bindings {
+mod v0_6_0_bindings {
+    wasmtime::component::bindgen!({
+        world: "language-plugin",
+        path: "wit-legacy-v0-6-0",
+    });
+}
+
+mod v0_5_0_bindings {
     wasmtime::component::bindgen!({
         world: "language-plugin",
         path: "wit-legacy",
     });
 }
 
-use legacy_bindings::exports::codeint::plugin::language as legacy_guest;
+use v0_5_0_bindings::exports::codeint::plugin::language as v0_5_0_guest;
 
 versioned_component!(
     LanguagePre,
@@ -147,16 +154,16 @@ versioned_component!(
     LanguagePlugin
 );
 
-pub(crate) fn call_wire<P, R, LegacyP, LegacyR>(
-    func: &TypedFunc<LegacyP, LegacyR>,
+pub(crate) fn call_wire<P, R, WireP, WireR>(
+    func: &TypedFunc<WireP, WireR>,
     store: &mut Store<PluginStoreState>,
     params: P,
 ) -> wasmtime::Result<R>
 where
     P: ComponentNamedList + Lower,
     R: Lift,
-    LegacyP: ComponentNamedList + Lower,
-    LegacyR: ComponentNamedList + Lift,
+    WireP: ComponentNamedList + Lower,
+    WireR: ComponentNamedList + Lift,
 {
     let result: (R,) = func.func().typed(&*store)?.call(store, params)?;
     Ok(result.0)
@@ -168,7 +175,10 @@ macro_rules! language_call {
             LanguageBindings::Current(bindings) => {
                 bindings.codeint_plugin_language().$func().call($store, ($($arg,)*)).map(|(value,)| value)
             }
-            LanguageBindings::Legacy(bindings) => {
+            LanguageBindings::V0_6_0(bindings) => {
+                call_wire(&bindings.codeint_plugin_language().$func(), $store, ($($arg,)*))
+            }
+            LanguageBindings::V0_5_0(bindings) => {
                 call_wire(&bindings.codeint_plugin_language().$func(), $store, ($($arg,)*))
             }
         }
@@ -178,13 +188,16 @@ macro_rules! language_call {
 pub(crate) struct ContractSpec {
     pub(crate) interface_prefix: &'static str,
     pub(crate) expected_interface: &'static str,
-    pub(crate) legacy_interface: &'static str,
+    pub(crate) legacy_interfaces: [(&'static str, PluginInterface); 2],
 }
 
 const LANGUAGE_CONTRACT: ContractSpec = ContractSpec {
     interface_prefix: "codeint:plugin/language@",
-    expected_interface: "codeint:plugin/language@0.6.0",
-    legacy_interface: "codeint:plugin/language@0.5.0",
+    expected_interface: "codeint:plugin/language@0.7.0",
+    legacy_interfaces: [
+        ("codeint:plugin/language@0.6.0", PluginInterface::V0_6_0),
+        ("codeint:plugin/language@0.5.0", PluginInterface::V0_5_0),
+    ],
 };
 
 pub(crate) fn check_contract_version(
@@ -196,18 +209,24 @@ pub(crate) fn check_contract_version(
 ) -> Result<PluginInterface, PluginHostError> {
     let component_type = component.component_type();
     let mut incompatible: Option<String> = None;
-    let mut accepts_legacy = false;
+    let mut legacy: Option<PluginInterface> = None;
     for (export_name, _) in component_type.exports(engine) {
         if export_name == spec.expected_interface {
             return Ok(PluginInterface::Current);
         }
-        accepts_legacy |= export_name == spec.legacy_interface;
+        if let Some((_, interface)) = spec
+            .legacy_interfaces
+            .iter()
+            .find(|(legacy_name, _)| *legacy_name == export_name)
+        {
+            legacy = legacy.or(Some(*interface));
+        }
         if export_name.starts_with(spec.interface_prefix) && incompatible.is_none() {
             incompatible = Some(export_name.to_owned());
         }
     }
-    if accepts_legacy {
-        return Ok(PluginInterface::Legacy);
+    if let Some(interface) = legacy {
+        return Ok(interface);
     }
     if let Some(found) = incompatible {
         return Err(PluginHostError::IncompatibleContractVersion {
@@ -592,8 +611,16 @@ impl WasmLanguagePlugin {
                 LanguageBindings::Current(bindings) => bindings
                     .codeint_plugin_language()
                     .call_lower(store, path.as_str(), text, dialect),
-                LanguageBindings::Legacy(bindings) => {
-                    let lowered: Result<LegacyFileModel, guest::LowerError> = call_wire(
+                LanguageBindings::V0_6_0(bindings) => {
+                    let lowered: Result<V060FileModel, guest::LowerError> = call_wire(
+                        &bindings.codeint_plugin_language().func_lower(),
+                        store,
+                        (path.as_str(), text, dialect),
+                    )?;
+                    Ok(lowered.map(Into::into))
+                }
+                LanguageBindings::V0_5_0(bindings) => {
+                    let lowered: Result<V050FileModel, guest::LowerError> = call_wire(
                         &bindings.codeint_plugin_language().func_lower(),
                         store,
                         (path.as_str(), text, dialect),
@@ -601,23 +628,7 @@ impl WasmLanguagePlugin {
                     Ok(lowered.map(Into::into))
                 }
             })
-            .map_err(|error| match error {
-                PluginHostError::MemoryLimitExceeded { name, memory_mb } => {
-                    LowerError::MemoryLimitExceeded {
-                        plugin: name,
-                        memory_mb,
-                    }
-                }
-                PluginHostError::TimeLimitExceeded { name, timeout_ms } => {
-                    LowerError::TimeLimitExceeded {
-                        plugin: name,
-                        timeout_ms,
-                    }
-                }
-                other => LowerError::Unparsable {
-                    message: other.to_string(),
-                },
-            })?;
+            .map_err(lower_error_from_host)?;
         let model = lowered
             .map(convert_file_model)
             .map_err(convert_lower_error)?;
@@ -714,10 +725,20 @@ impl WasmLanguagePlugin {
                         &host_profiles,
                     )
                 }
-                LanguageBindings::Legacy(bindings) => {
-                    let requests: Vec<legacy_guest::ImportRequest> = host_requests
+                LanguageBindings::V0_6_0(bindings) => call_wire(
+                    &bindings.codeint_plugin_language().func_resolve_imports(),
+                    store,
+                    (
+                        paths.as_slice(),
+                        host_manifests.as_slice(),
+                        host_requests.as_slice(),
+                        host_profiles.as_slice(),
+                    ),
+                ),
+                LanguageBindings::V0_5_0(bindings) => {
+                    let requests: Vec<v0_5_0_guest::ImportRequest> = host_requests
                         .iter()
-                        .map(|request| legacy_guest::ImportRequest {
+                        .map(|request| v0_5_0_guest::ImportRequest {
                             importer: request.importer.clone(),
                             specifier: request.specifier.clone(),
                         })
@@ -1053,32 +1074,60 @@ fn to_guest_import_kind(kind: language::ImportKind) -> guest::ImportKind {
     }
 }
 
-legacy_file_model!(guest);
-
-impl From<LegacyFileModel> for guest::FileModel {
-    fn from(model: LegacyFileModel) -> Self {
-        Self {
-            source_set: model.source_set,
-            source_lines: model.source_lines,
-            functions: model.functions,
-            tokens: model.tokens,
-            flagged_lines: model.flagged_lines,
-            hazard_lines: model.hazard_lines,
-            runtime_imports: model
-                .runtime_imports
-                .into_iter()
-                .map(|specifier| guest::ImportEdge {
-                    specifier,
-                    kind: guest::ImportKind::Unknown,
-                })
-                .collect(),
-            program_start: model.program_start,
-            is_tooling_file: model.is_tooling_file,
-            diagnostics: model.diagnostics,
-            scope_artifact: model.scope_artifact,
+fn lower_error_from_host(error: PluginHostError) -> LowerError {
+    match error {
+        PluginHostError::MemoryLimitExceeded { name, memory_mb } => {
+            LowerError::MemoryLimitExceeded {
+                plugin: name,
+                memory_mb,
+            }
         }
+        PluginHostError::TimeLimitExceeded { name, timeout_ms } => LowerError::TimeLimitExceeded {
+            plugin: name,
+            timeout_ms,
+        },
+        other => LowerError::Unparsable {
+            message: other.to_string(),
+        },
     }
 }
+
+legacy_file_model!(V050FileModel, guest, String);
+v0_6_0_import_edge!(guest);
+legacy_file_model!(V060FileModel, guest, V060ImportEdge);
+
+macro_rules! upgrade_file_model {
+    ($legacy:ident, $edge:expr) => {
+        impl From<$legacy> for guest::FileModel {
+            fn from(model: $legacy) -> Self {
+                Self {
+                    source_set: model.source_set,
+                    source_lines: model.source_lines,
+                    functions: model.functions,
+                    tokens: model.tokens,
+                    flagged_lines: model.flagged_lines,
+                    hazard_lines: model.hazard_lines,
+                    runtime_imports: model.runtime_imports.into_iter().map($edge).collect(),
+                    program_start: model.program_start,
+                    is_tooling_file: model.is_tooling_file,
+                    diagnostics: model.diagnostics,
+                    scope_artifact: model.scope_artifact,
+                }
+            }
+        }
+    };
+}
+
+upgrade_file_model!(V060FileModel, |edge: V060ImportEdge| guest::ImportEdge {
+    specifier: edge.specifier,
+    kind: edge.kind,
+    scope: guest::ImportScope::File,
+});
+upgrade_file_model!(V050FileModel, |specifier| guest::ImportEdge {
+    specifier,
+    kind: guest::ImportKind::Unknown,
+    scope: guest::ImportScope::File,
+});
 
 fn convert_file_model(model: guest::FileModel) -> FileModel {
     FileModel {
@@ -1133,6 +1182,10 @@ fn convert_file_model(model: guest::FileModel) -> FileModel {
                     guest::ImportKind::Unknown => language::ImportKind::Unknown,
                     guest::ImportKind::Import => language::ImportKind::Import,
                     guest::ImportKind::Require => language::ImportKind::Require,
+                },
+                scope: match edge.scope {
+                    guest::ImportScope::File => language::ImportScope::File,
+                    guest::ImportScope::Package => language::ImportScope::Package,
                 },
             })
             .collect(),

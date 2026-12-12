@@ -1,4 +1,6 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+use codeint_model::language::{ImportEdge, ImportKind, ImportScope};
 
 use crate::lexer::{CSharpKind, CSharpToken};
 
@@ -11,7 +13,7 @@ const CONTEXTUAL_PRIMITIVE_TYPES: [&str; 3] = ["dynamic", "nint", "nuint"];
 
 pub(crate) struct UsingScan {
     pub(crate) import_token_indices: BTreeSet<usize>,
-    pub(crate) specifiers: Vec<String>,
+    pub(crate) imports: Vec<ImportEdge>,
 }
 
 struct ScopeTracker<'a> {
@@ -77,7 +79,7 @@ impl<'a> ScopeTracker<'a> {
 
 pub(crate) fn scan(tokens: &[CSharpToken]) -> UsingScan {
     let mut tracker = ScopeTracker::new();
-    let mut found = BTreeSet::new();
+    let mut found: BTreeMap<String, ImportScope> = BTreeMap::new();
     let mut marked = BTreeSet::new();
     let mut pos = 0usize;
 
@@ -97,10 +99,8 @@ pub(crate) fn scan(tokens: &[CSharpToken]) -> UsingScan {
             && let Some((end_idx, target)) = parse_using_directive(tokens, pos, &tracker)
         {
             marked.extend(pos..=end_idx);
-            if let Some(specifier) = target
-                && !specifier.is_empty()
-            {
-                found.insert(specifier);
+            if let Some(specifier) = target {
+                record_import(&mut found, specifier, directive_scope(&tokens[pos]));
             }
             pos = end_idx + 1;
             continue;
@@ -110,7 +110,32 @@ pub(crate) fn scan(tokens: &[CSharpToken]) -> UsingScan {
 
     UsingScan {
         import_token_indices: marked,
-        specifiers: found.into_iter().collect(),
+        imports: found
+            .into_iter()
+            .map(|(specifier, scope)| ImportEdge {
+                specifier,
+                kind: ImportKind::Unknown,
+                scope,
+            })
+            .collect(),
+    }
+}
+
+fn directive_scope(first: &CSharpToken) -> ImportScope {
+    if first.is_contextual_kw("global") {
+        ImportScope::Package
+    } else {
+        ImportScope::File
+    }
+}
+
+fn record_import(found: &mut BTreeMap<String, ImportScope>, specifier: String, scope: ImportScope) {
+    if specifier.is_empty() {
+        return;
+    }
+    let recorded = found.entry(specifier).or_insert(scope);
+    if scope == ImportScope::Package {
+        *recorded = ImportScope::Package;
     }
 }
 

@@ -6,9 +6,10 @@ use alloc::vec::Vec;
 pub use crate::runtime::__bindings::language::exports::codeint::plugin::language::{
     DeclaredDep, DepKind, DependencyManifestOwner, FileDiagnostic, FileHazards, FileModel,
     FileScopeArtifact, FlaggedLine, FrameworkProfileResult, FrameworkProfileSelection, Function,
-    FunctionCoverage, HazardLine, ImportEdge, ImportKind, ImportRequest, LowerError, Manifest,
-    ManifestAnalysis, PackageDependency, PackageFrameworkProfiles, ReferenceRange, Resolution,
-    ScopeAnalysis, ScopeSummary, SourceSet, SummaryField, Token, TokenKind, WorkspaceError,
+    FunctionCoverage, HazardLine, ImportEdge, ImportKind, ImportRequest, ImportScope, LowerError,
+    Manifest, ManifestAnalysis, PackageDependency, PackageFrameworkProfiles, ReferenceRange,
+    Resolution, ScopeAnalysis, ScopeSummary, SourceSet, SummaryField, Token, TokenKind,
+    WorkspaceError,
 };
 
 impl From<String> for ImportEdge {
@@ -16,6 +17,7 @@ impl From<String> for ImportEdge {
         Self {
             specifier,
             kind: ImportKind::Unknown,
+            scope: ImportScope::File,
         }
     }
 }

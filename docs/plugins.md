@@ -7,11 +7,11 @@ This guide explains how to build, hash, declare, and test a Language plugin and 
 
 ## Versioned WIT contract
 
-codeint defines its Plugin contract in `package codeint:plugin@0.6.0`.
+codeint defines its Plugin contract in `package codeint:plugin@0.7.0`.
 Two WIT files hold the contract:
 
-- [wit/language.wit](../wit/language.wit) defines `codeint:plugin/language@0.6.0` and the `language-plugin` world.
-- [wit/metric.wit](../wit/metric.wit) defines `codeint:plugin/metric@0.6.0` and the `metric-plugin` world.
+- [wit/language.wit](../wit/language.wit) defines `codeint:plugin/language@0.7.0` and the `language-plugin` world.
+- [wit/metric.wit](../wit/metric.wit) defines `codeint:plugin/metric@0.7.0` and the `metric-plugin` world.
 
 The `metric` interface reuses `file-model` and `resolution` from `language`.
 A Language plugin exports `language` and lowers source files into the Code model.
@@ -60,7 +60,7 @@ rustup target add wasm32-wasip2
 - A freeing global allocator (`dlmalloc::GlobalDlmalloc`) so each fresh per-call `Store` instantiated from pre-compiled `InstancePre` stays within codeint's 64 MiB default cap.
 - A `#[panic_handler]` that traps cleanly via `wasm32::unreachable`.
 - The `cabi_realloc` export and C memory intrinsics (`memcmp`, `memcpy`, `memmove`, `memset`) that `wasm32-wasip2` `no_std` targets omit.
-- Bundled `codeint:plugin@0.6.0` WIT bindings behind safe `LanguagePlugin` and `MetricPlugin` traits, plus `export_language_plugin!` and `export_metric_plugin!` macros.
+- Bundled `codeint:plugin@0.7.0` WIT bindings behind safe `LanguagePlugin` and `MetricPlugin` traits, plus `export_language_plugin!` and `export_metric_plugin!` macros.
 
 Your Plugin crate needs zero `unsafe` code, zero `wit-bindgen` setup, and only one `#![cfg_attr(..., no_std)]` line at the top of `src/lib.rs`, so it can keep `#![forbid(unsafe_code)]`.
 Because that attribute activates only on `wasm32-wasip2`, native `cargo test` runs on your host machine with full `std`.
@@ -181,7 +181,7 @@ codeint_plugin_sdk::export_language_plugin!(SampleMiniPlugin);
 
 ### Trait methods and SDK defaults
 
-`LanguagePlugin` maps one-to-one onto all sixteen functions of `codeint:plugin/language@0.6.0`.
+`LanguagePlugin` maps one-to-one onto all sixteen functions of `codeint:plugin/language@0.7.0`.
 Only `extensions` and `lower` are required; the other fourteen methods have safe defaults so a minimal Language plugin fits in a few dozen lines.
 
 | Function | SDK default | Responsibility |
@@ -301,7 +301,7 @@ codeint_plugin_sdk::export_metric_plugin!(SampleLongFunctionsPlugin);
 
 ### Trait methods and host validation
 
-`MetricPlugin` maps one-to-one onto all five functions of `codeint:plugin/metric@0.6.0`.
+`MetricPlugin` maps one-to-one onto all five functions of `codeint:plugin/metric@0.7.0`.
 `version()` defaults to `1`; override it whenever your Metric's calculation rules change.
 
 | Function | SDK default | Responsibility |
@@ -610,10 +610,10 @@ cargo test --locked -p codeint --test integration plugins::
 The WIT package declaration carries a Semantic Versioning number:
 
 ```wit
-package codeint:plugin@0.6.0;
+package codeint:plugin@0.7.0;
 ```
 
-This version identifies the exported interfaces `codeint:plugin/language@0.6.0` and `codeint:plugin/metric@0.6.0` in the compiled WebAssembly component.
+This version identifies the exported interfaces `codeint:plugin/language@0.7.0` and `codeint:plugin/metric@0.7.0` in the compiled WebAssembly component.
 
 ### Compatibility rules
 
@@ -625,13 +625,26 @@ This version identifies the exported interfaces `codeint:plugin/language@0.6.0` 
 
 ### Host compatibility
 
-codeint loads Language and Metric plugins built against `codeint:plugin@0.6.0` or `codeint:plugin@0.5.0`.
-When a component exports both versions, codeint uses `0.6.0`.
+codeint loads Language and Metric plugins built against `codeint:plugin@0.7.0`, `codeint:plugin@0.6.0`, or `codeint:plugin@0.5.0`.
+When a component exports more than one of them, codeint uses the newest.
 A Plugin that exports only an unsupported version fails at load time with exit code 2.
 The error names the plugin, its exported interface, and the current interface version.
 
-With `0.5.0` Language plugins, codeint records each import kind as `unknown` and sends the original specifier-only requests.
-A `0.5.0` Metric plugin receives specifier strings in each file's `runtime-imports` field.
+With `0.6.0` and `0.5.0` Language plugins, codeint records each import scope as `file`.
+With `0.5.0` Language plugins, codeint also records each import kind as `unknown` and sends the original specifier-only requests.
+A `0.6.0` Metric plugin receives each file's `runtime-imports` without the `scope` field, and a `0.5.0` Metric plugin receives specifier strings there.
+
+### Moving a Plugin from 0.6.0 to 0.7.0
+
+1. Update `codeint-plugin-sdk` or your copies of [wit/language.wit](../wit/language.wit) and [wit/metric.wit](../wit/metric.wit).
+2. For Language plugins, set `scope` on each `import-edge`: `file` for an import that applies only to its own file, or `package` for an import that applies to every file of the same language in the same Workspace package, such as a C# `global using` directive.
+   codeint sends one `import-request` for each file that a `package` import reaches, with that file as the `importer`.
+   Rust plugins that use `ImportEdge::from(specifier)` get `file`.
+3. Metric plugins need no change beyond the new field.
+4. Rebuild the WebAssembly component and update its SHA-256 digest in `plugins[].sha256`.
+5. Run `codeint plugin test` and `codeint check` with the rebuilt Plugin.
+
+See [ADR 0050](adr/0050-package-scoped-imports-in-plugin-contract.md) for the reason.
 
 ### Moving a Plugin from 0.5.0 to 0.6.0
 
@@ -642,6 +655,7 @@ A `0.5.0` Metric plugin receives specifier strings in each file's `runtime-impor
 3. For Metric plugins, read `edge.specifier` where you previously read a specifier string from a file model.
 4. Rebuild the WebAssembly component and update its SHA-256 digest in `plugins[].sha256`.
 5. Run `codeint plugin test` and `codeint check` with the rebuilt Plugin.
+6. Then follow the 0.7.0 migration above.
 
 ### Updating a 0.4.0 Language plugin
 

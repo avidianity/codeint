@@ -1,6 +1,6 @@
 /// The Plugin interface of codeint.
 /// A change that breaks a Plugin built against this version needs a new version.
-package codeint:plugin@0.6.0;
+package codeint:plugin@0.7.0;
 
 /// The interface a Language plugin exports: the file extensions it reads, and the Code model of each such file.
 interface language {
@@ -106,10 +106,20 @@ interface language {
         require,
     }
 
+    /// The files an import applies to.
+    enum import-scope {
+        /// Only the file that contains the import.
+        file,
+        /// Every file of the same language in the same Workspace package, such as a C# `global using` directive.
+        %package,
+    }
+
     /// One import that runs when the source file runs.
     record import-edge {
         specifier: string,
         kind: import-kind,
+        /// The files the import applies to; codeint asks `resolve-imports` once for each of them.
+        scope: import-scope,
     }
 
     /// The Code model of one source file.

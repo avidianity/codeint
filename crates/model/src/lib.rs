@@ -38,6 +38,7 @@ impl From<String> for language::ImportEdge {
         Self {
             specifier,
             kind: language::ImportKind::Unknown,
+            scope: language::ImportScope::File,
         }
     }
 }
@@ -65,7 +66,7 @@ pub use metric::{
 };
 pub use runtime_imports::{
     ImportResolution, ResolveError, RuntimeImport, choose_manifests,
-    is_valid_external_package_name, resolve_runtime_imports,
+    is_valid_external_package_name, resolve_runtime_imports, resolve_runtime_imports_by_package,
 };
 pub use source_set::{
     STANDARD_GENERATED_MARKERS, contains_ascii_ignore_case, has_any_ascii_marker, has_folder_named,

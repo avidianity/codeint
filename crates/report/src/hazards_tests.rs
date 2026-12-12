@@ -649,7 +649,7 @@ fn schema_report_lists_hazards_metric_and_language_hazard_rules() {
     let schema = SchemaReport::build(
         CliSchema {
             name: "codeint".to_owned(),
-            version: "0.6.0".to_owned(),
+            version: "0.7.0".to_owned(),
             description: "Measure entropy and hazards".to_owned(),
             commands: Vec::new(),
             output_formats: Vec::new(),

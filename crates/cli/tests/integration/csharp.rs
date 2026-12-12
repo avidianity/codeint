@@ -423,3 +423,52 @@ fn csharp_referenced_packages_credit_the_declaring_project() {
         );
     }
 }
+
+const EXE_CSPROJ: &str = "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><RootNamespace>App</RootNamespace></PropertyGroup></Project>\n";
+
+fn orphan_paths(report: &serde_json::Value) -> Vec<String> {
+    report["source_sets"]["production"]["orphan_files"]["findings"]
+        .as_array()
+        .expect("orphan findings")
+        .iter()
+        .filter_map(|finding| finding["path"].as_str().map(str::to_owned))
+        .collect()
+}
+
+fn global_using_repo(program_usings: &str) -> tempfile::TempDir {
+    init_git_repo(&[
+        ("src/App/App.csproj", EXE_CSPROJ),
+        ("src/App/GlobalUsings.cs", "global using App.Models;\n"),
+        (
+            "src/App/Program.cs",
+            &format!(
+                "{program_usings}namespace App;\npublic static class Program\n{{\n    public static void Main() {{ var widget = new Widget(); }}\n}}\n"
+            ),
+        ),
+        (
+            "src/App/Models/Widget.cs",
+            "namespace App.Models;\npublic class Widget { }\n",
+        ),
+    ])
+}
+
+#[test]
+fn csharp_global_using_connects_every_file_of_the_project_to_the_imported_namespace() {
+    let repo = global_using_repo("");
+    let report = run_codeint_json(repo.path(), &["check", "--all"], 0);
+    assert_eq!(orphan_paths(&report), Vec::<String>::new(), "{report}");
+    let trace = run_codeint_json(
+        repo.path(),
+        &["trace", "src/App/Program.cs", "src/App/Models/Widget.cs"],
+        0,
+    );
+    assert_eq!(
+        trace["paths"][0],
+        serde_json::json!(["src/App/Program.cs", "src/App/Models/Widget.cs"]),
+        "{trace}"
+    );
+
+    let control = global_using_repo("using App.Models;\n");
+    let control_report = run_codeint_json(control.path(), &["check", "--all"], 0);
+    assert_eq!(orphan_paths(&control_report), Vec::<String>::new());
+}

@@ -25,6 +25,8 @@ members = [
     "hazard-facts-metric",
     "folder-import-language",
     "imports-reader-metric",
+    "v0-6-0-import-language",
+    "v0-6-0-imports-reader-metric",
     "unlisted-hazard-rule-language",
     "no-imports-language",
     "import-capability-metric",
