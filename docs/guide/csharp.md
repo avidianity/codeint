@@ -19,6 +19,9 @@ The `csharp` plugin defines no Hazard line rules in v1, so Hazards stays absent 
 
 codeint scans modern C# syntax, including file-scoped namespaces, records, primary constructors, pattern matching, switch expressions, and C# 14 `extension` blocks.
 It also scans raw and multi-dollar interpolated strings, Unicode identifier escapes, and active `#if` preprocessor branches.
+codeint evaluates each `#if` and `#elif` condition with `!`, `&&`, `||`, `==`, `!=`, parentheses, `true`, `false`, and the file's own `#define` and `#undef` symbols.
+A symbol that the file defines or undefines inside an `#if` block counts as a build symbol, because its value then depends on the build.
+A branch is skipped only when its condition is false for every value of the build symbols the file does not define, so `#if false || false` and `#if !FEATURE` after `#define FEATURE` are skipped, while `#if DEBUG` and `#if !DEBUG` are both read.
 Files with unclosed literals, mismatched delimiters, or excessive nesting appear under `skipped` and do not stop the run.
 
 - **Callables**: methods, constructors, finalizers, custom property or event accessors, operators, local functions, lambdas, and anonymous methods each count once.

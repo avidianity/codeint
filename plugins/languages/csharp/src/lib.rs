@@ -6,6 +6,7 @@ mod functions;
 mod imports;
 mod lexer;
 mod manifests;
+mod preprocessor;
 mod resolution;
 mod rules;
 mod source_set;

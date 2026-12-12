@@ -68,11 +68,19 @@ static SyntaxTree ParseActiveBranches(string content, CSharpParseOptions parseOp
 }
 
 static List<DirectiveEdit> CollectDirectiveEdits(SyntaxTree tree)
+
 {
+    var directives = tree.GetRoot()
+        .DescendantTrivia(descendIntoTrivia: true)
+        .Where(trivia => trivia.HasStructure)
+        .Select(trivia => trivia.GetStructure())
+        .OfType<DirectiveTriviaSyntax>()
+        .ToList();
+    var symbolDirectives = CollectSymbolDirectives(directives);
     var edits = new List<DirectiveEdit>();
-    foreach (var trivia in tree.GetRoot().DescendantTrivia(descendIntoTrivia: true))
+    foreach (var directive in directives)
     {
-        if (TryBuildDirectiveEdit(trivia) is { } edit)
+        if (TryBuildDirectiveEdit(directive, symbolDirectives) is { } edit)
         {
             edits.Add(edit);
         }
@@ -81,14 +89,39 @@ static List<DirectiveEdit> CollectDirectiveEdits(SyntaxTree tree)
     return edits;
 }
 
-static DirectiveEdit? TryBuildDirectiveEdit(SyntaxTrivia trivia)
+
+static List<SymbolDirective> CollectSymbolDirectives(List<DirectiveTriviaSyntax> directives)
+
 {
-    if (!trivia.HasStructure)
+    var symbolDirectives = new List<SymbolDirective>();
+    var depth = 0;
+    foreach (var directive in directives)
     {
-        return null;
+        switch (directive)
+        {
+            case IfDirectiveTriviaSyntax:
+                depth++;
+                break;
+            case EndIfDirectiveTriviaSyntax:
+                depth = Math.Max(0, depth - 1);
+                break;
+            case DefineDirectiveTriviaSyntax define:
+                symbolDirectives.Add(new SymbolDirective(define.SpanStart, define.Name.ValueText, "#define", depth > 0));
+                break;
+            case UndefDirectiveTriviaSyntax undef:
+                symbolDirectives.Add(new SymbolDirective(undef.SpanStart, undef.Name.ValueText, "#undef", depth > 0));
+                break;
+        }
     }
 
-    ExpressionSyntax? condition = trivia.GetStructure() switch
+    return symbolDirectives;
+}
+
+
+static DirectiveEdit? TryBuildDirectiveEdit(DirectiveTriviaSyntax directive, List<SymbolDirective> symbolDirectives)
+
+{
+    ExpressionSyntax? condition = directive switch
     {
         IfDirectiveTriviaSyntax ifDirective => ifDirective.Condition,
         ElifDirectiveTriviaSyntax elifDirective => elifDirective.Condition,
@@ -100,9 +133,79 @@ static DirectiveEdit? TryBuildDirectiveEdit(SyntaxTrivia trivia)
     }
 
     var normalized = new string(condition.ToString().Where(character => !char.IsWhiteSpace(character)).ToArray());
-    var active = normalized is not ("false" or "!true" or "0" or "(false)");
-    return new DirectiveEdit(condition.Span.Start, condition.Span.Length, active ? "true" : "false");
+    if (normalized == "0")
+    {
+        return new DirectiveEdit(condition.Span.Start, condition.Span.Length, "false");
+    }
+
+    if (condition.ContainsDiagnostics)
+    {
+        return new DirectiveEdit(condition.Span.Start, condition.Span.Length, "true");
+    }
+
+    var preceding = symbolDirectives.Where(symbol => symbol.Start < directive.SpanStart).ToList();
+    var conditionallySet = preceding
+        .Where(symbol => symbol.InsideCondition)
+        .Select(symbol => symbol.Name)
+        .ToHashSet(StringComparer.Ordinal);
+    var localDirectives = preceding
+        .Where(symbol => !conditionallySet.Contains(symbol.Name))
+        .ToList();
+    var localSymbols = localDirectives.Select(symbol => symbol.Name).ToHashSet(StringComparer.Ordinal);
+    var buildSymbols = condition
+        .DescendantNodesAndSelf()
+        .OfType<IdentifierNameSyntax>()
+        .Select(identifier => identifier.Identifier.ValueText)
+        .Where(symbol => !localSymbols.Contains(symbol))
+        .Distinct(StringComparer.Ordinal)
+        .ToList();
+    if (buildSymbols.Count == 0)
+    {
+        return null;
+    }
+
+    const int MaxEnumeratedBuildSymbols = 12;
+    var canBeTrue = buildSymbols.Count > MaxEnumeratedBuildSymbols
+        || ConditionCanBeTrue(condition, localDirectives, buildSymbols);
+    return new DirectiveEdit(condition.Span.Start, condition.Span.Length, canBeTrue ? "true" : "false");
 }
+
+
+static bool ConditionCanBeTrue(ExpressionSyntax condition, List<SymbolDirective> localDirectives, List<string> buildSymbols)
+
+{
+    for (var assignment = 0; assignment < 1 << buildSymbols.Count; assignment++)
+    {
+        var probe = new StringBuilder();
+        for (var bit = 0; bit < buildSymbols.Count; bit++)
+        {
+            if ((assignment & (1 << bit)) != 0)
+            {
+                probe.Append("#define ").Append(buildSymbols[bit]).Append('\n');
+            }
+        }
+
+        foreach (var local in localDirectives)
+        {
+            probe.Append(local.Keyword).Append(' ').Append(local.Name).Append('\n');
+        }
+
+        probe.Append("#if ").Append(condition.ToString()).Append("\nclass Probe {}\n#endif\n");
+        var taken = CSharpSyntaxTree.ParseText(probe.ToString())
+            .GetRoot()
+            .DescendantTrivia(descendIntoTrivia: true)
+            .Select(trivia => trivia.GetStructure())
+            .OfType<IfDirectiveTriviaSyntax>()
+            .Any(probeDirective => probeDirective.BranchTaken);
+        if (taken)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 
 static string ApplyDirectiveEdits(string content, List<DirectiveEdit> edits)
 {
@@ -197,6 +300,8 @@ static string ExtractName(NameSyntax name, IReadOnlySet<string> externAliases) =
 };
 
 readonly record struct DirectiveEdit(int Start, int Length, string Replacement);
+
+readonly record struct SymbolDirective(int Start, string Name, string Keyword, bool InsideCondition);
 
 sealed record OracleReport(
     [property: JsonPropertyName("path")] string Path,

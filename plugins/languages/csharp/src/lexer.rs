@@ -4,6 +4,8 @@ use codeint_model::contains_ascii_ignore_case;
 use codeint_model::language::LowerError;
 use codeint_model::scan::{ScanToken, track_delim};
 
+use crate::preprocessor::LocalSymbols;
+
 const MAX_NESTING_DEPTH: usize = 256;
 const HEADER_COMMENT_MAX_LINE: u32 = 20;
 
@@ -180,6 +182,7 @@ struct LexState<'a> {
     delims: Vec<(u8, u32)>,
     interp_depth: usize,
     preproc: Vec<PreprocFrame>,
+    local_symbols: LocalSymbols,
     next_preproc_id: u32,
     out: ScannedCSharp,
 }
@@ -194,6 +197,7 @@ impl<'a> LexState<'a> {
             delims: Vec::new(),
             interp_depth: 0,
             preproc: Vec::new(),
+            local_symbols: LocalSymbols::default(),
             next_preproc_id: 1,
             out: ScannedCSharp {
                 tokens: Vec::new(),
@@ -285,12 +289,17 @@ impl<'a> LexState<'a> {
             "endif" => {
                 self.preproc.pop();
             }
+            "define" | "undef" if !self.preproc.is_empty() => {
+                self.local_symbols.set_inside_condition(cond);
+            }
+            "define" => self.local_symbols.define(cond),
+            "undef" => self.local_symbols.undefine(cond),
             _ => {}
         }
     }
 
     fn enter_preproc_if(&mut self, cond: &str) {
-        let active = is_directive_condition_active(cond);
+        let active = self.local_symbols.condition_can_be_true(cond);
         let id = self.alloc_preproc_id();
         self.preproc.push(PreprocFrame {
             id,
@@ -308,7 +317,7 @@ impl<'a> LexState<'a> {
             return;
         };
         frame.id = id;
-        let activate = !frame.branch_taken && is_directive_condition_active(cond);
+        let activate = !frame.branch_taken && self.local_symbols.condition_can_be_true(cond);
         if activate {
             frame.branch_taken = true;
         } else {
@@ -379,7 +388,7 @@ impl<'a> LexState<'a> {
         let Some(frame) = self.preproc.last_mut() else {
             return false;
         };
-        if frame.branch_taken || frame.in_else || !is_directive_condition_active(cond) {
+        if frame.branch_taken || frame.in_else || !self.local_symbols.condition_can_be_true(cond) {
             return false;
         }
         frame.id = id;
@@ -1020,11 +1029,6 @@ fn parse_directive_line(line: &str) -> (&str, &str) {
     let rest = after_hash[name_len..].trim();
     let cond = rest.split("//").next().unwrap_or("").trim();
     (name, cond)
-}
-
-fn is_directive_condition_active(cond: &str) -> bool {
-    let normalized: String = cond.chars().filter(|ch| !ch.is_whitespace()).collect();
-    !matches!(normalized.as_str(), "false" | "!true" | "0" | "(false)")
 }
 
 fn count_leading_byte(bytes: &[u8], target: u8) -> usize {

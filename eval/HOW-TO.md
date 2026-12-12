@@ -96,6 +96,9 @@ The newest `analyzer` that admits Dart 3.0 is 6.4.1; it fails with "Expected an 
 - The oracle sources live in [oracles/](./oracles/).
   The runner writes them into a scratch folder outside the checkout, and builds the Go, Dart, and C# oracles there.
   `dart pub get` uses a `PUB_CACHE` inside that scratch folder, and `dotnet build` uses `NUGET_PACKAGES` and `DOTNET_CLI_HOME` inside that scratch folder, so nothing outlives the run.
+- The C# oracle lets Roslyn evaluate every `#if` and `#elif` condition that uses only `true`, `false`, and symbols the file defines or undefines outside any `#if`.
+  It rewrites a condition that uses other build symbols, including symbols set inside an `#if`, to `true` when some value of those symbols makes Roslyn take the branch, and to `false` otherwise.
+  It rewrites `#if 0` to `false` and an invalid condition to `true`, as the C# Language plugin reads them.
 - When a runtime is missing or too old, or an oracle does not build, the language's recall status is `skipped` with the reason.
 - Oracle comparison compares each file that the oracle parses with the codeint Language plugin's model of the same file:
   functions match by first and last line, decision points count up to the oracle's count per matched function, and static imports match by specifier.
