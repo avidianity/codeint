@@ -2269,51 +2269,71 @@ fn mssql_scope_hazards(files: &[(&str, &str)]) -> Vec<(String, u32, String)> {
         .collect()
 }
 
-const ROUTINE_HEADERS: [&str; 3] = [
-    "CREATE PROCEDURE",
-    "ALTER PROCEDURE",
-    "CREATE OR ALTER PROCEDURE",
+const ROUTINE_HEADERS: [&str; 6] = [
+    "CREATE PROCEDURE dbo.Reset AS",
+    "ALTER PROCEDURE dbo.Reset AS",
+    "CREATE OR ALTER PROCEDURE dbo.Reset AS",
+    "CREATE FUNCTION dbo.Reset() RETURNS INT AS",
+    "ALTER FUNCTION dbo.Reset() RETURNS INT AS",
+    "CREATE OR ALTER FUNCTION dbo.Reset() RETURNS INT AS",
 ];
+
+const ORDERS_SCHEMA: &str = "CREATE TABLE dbo.orders (id INT PRIMARY KEY, name VARCHAR(100));\n";
+
+fn hazards_with_ddl_file(query: &str, ddl_file: &str) -> Vec<(String, u32, String)> {
+    let mut hits = mssql_scope_hazards(&[
+        ("db/a_schema.sql", ORDERS_SCHEMA),
+        ("db/q.sql", query),
+        ("db/z_ddl.sql", ddl_file),
+    ]);
+    hits.sort();
+    hits
+}
+
+fn query_hits(line: u32, rules: &[&str]) -> Vec<(String, u32, String)> {
+    rules
+        .iter()
+        .map(|rule| ("db/q.sql".to_owned(), line, (*rule).to_owned()))
+        .collect()
+}
 
 #[test]
 fn mssql_routine_body_ddl_never_changes_the_schema_seen_by_other_files() {
-    let schema = "CREATE TABLE dbo.orders (id INT PRIMARY KEY, name VARCHAR(100));\n";
     let query = "SELECT missing FROM dbo.orders WHERE name = 42;\n";
-    for header in ROUTINE_HEADERS {
-        let routine =
-            format!("{header} dbo.DropOrders AS\nBEGIN\n  DROP TABLE dbo.orders;\nEND\nGO\n");
-        let actual = mssql_scope_hazards(&[
-            ("db/a_schema.sql", schema),
-            ("db/q.sql", query),
-            ("db/z_proc.sql", &routine),
-        ]);
-        let expected: Vec<(String, u32, String)> = [
+    let expected = query_hits(
+        1,
+        &[
             "filter-on-unindexed-column",
             "text-compared-to-number",
             "unknown-column",
-        ]
-        .into_iter()
-        .map(|rule| ("db/q.sql".to_owned(), 1, rule.to_owned()))
-        .collect();
-        let mut sorted = actual.clone();
-        sorted.sort();
-        assert_eq!(sorted, expected, "{header}");
+        ],
+    );
+    assert_eq!(
+        hazards_with_ddl_file(query, "DROP TABLE dbo.orders;\n"),
+        Vec::new(),
+        "top-level DROP TABLE removes the table"
+    );
+    for header in ROUTINE_HEADERS {
+        let routine = format!("{header}\nBEGIN\n  DROP TABLE dbo.orders;\n  RETURN 1;\nEND\nGO\n");
+        assert_eq!(hazards_with_ddl_file(query, &routine), expected, "{header}");
     }
 }
 
 #[test]
 fn mssql_routine_body_that_recreates_a_table_adds_no_false_unknown_column() {
-    let schema = "CREATE TABLE dbo.orders (id INT PRIMARY KEY, name VARCHAR(100));\n";
     let query = "SELECT name FROM dbo.orders WHERE id = 1;\n";
+    let recreate = "DROP TABLE dbo.orders;\nCREATE TABLE dbo.orders (id INT PRIMARY KEY);\n";
+    assert_eq!(
+        hazards_with_ddl_file(query, recreate),
+        query_hits(1, &["unknown-column"]),
+        "top-level recreation narrows the table"
+    );
     for header in ROUTINE_HEADERS {
-        let routine = format!(
-            "{header} dbo.ResetOrders AS\nBEGIN\n  DROP TABLE dbo.orders;\n  CREATE TABLE dbo.orders (id INT PRIMARY KEY);\nEND\nGO\n"
+        let routine = format!("{header}\nBEGIN\n{recreate}  RETURN 1;\nEND\nGO\n");
+        assert_eq!(
+            hazards_with_ddl_file(query, &routine),
+            Vec::new(),
+            "{header}"
         );
-        let actual = mssql_scope_hazards(&[
-            ("db/a_schema.sql", schema),
-            ("db/q.sql", query),
-            ("db/z_proc.sql", &routine),
-        ]);
-        assert_eq!(actual, Vec::new(), "{header}");
     }
 }

@@ -35,11 +35,11 @@ pub(crate) fn parse_single_statement(
     dialect: SqlDialect,
     tokens: &[TokenWithSpan],
 ) -> Option<(Statement, SqlStatementOrigin)> {
-    let code_tokens = tokens
+    let code: Vec<_> = tokens
         .iter()
         .filter(|token| !matches!(token.token, Token::Whitespace(_)))
-        .count();
-    if code_tokens > MAX_PARSED_STATEMENT_TOKENS {
+        .collect();
+    if code.len() > MAX_PARSED_STATEMENT_TOKENS {
         return None;
     }
     if let Some(statement) = parse(dialect, tokens.to_vec()) {
@@ -48,10 +48,6 @@ pub(crate) fn parse_single_statement(
     if dialect != SqlDialect::Mssql {
         return None;
     }
-    let code: Vec<_> = tokens
-        .iter()
-        .filter(|t| !matches!(t.token, Token::Whitespace(_)))
-        .collect();
     parse_mssql_fallback(&code)
 }
 
