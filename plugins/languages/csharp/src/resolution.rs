@@ -152,13 +152,13 @@ impl FileLookup {
 
     fn insert(&mut self, path: &str, facts: Option<&NamespaceFacts>) {
         if let Some(facts) = facts {
-            let file = path.rsplit('/').next().unwrap_or(path);
-            let stem = file.trim_end_matches(".cs");
-            for name in &facts.declared {
+            for name in &facts.declared_types {
                 self.type_files
-                    .entry(format!("{name}.{stem}"))
+                    .entry(name.to_owned())
                     .or_default()
                     .push(path.to_owned());
+            }
+            for name in &facts.declared {
                 self.declared
                     .entry(name.to_owned())
                     .or_default()

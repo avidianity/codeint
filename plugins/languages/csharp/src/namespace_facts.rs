@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 const RELATIVE_USING_PREFIX: &str = "using ";
+const DECLARED_TYPE_PREFIX: &str = "type ";
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct RelativeUsings(BTreeMap<String, BTreeSet<String>>);
@@ -17,12 +18,17 @@ impl RelativeUsings {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct NamespaceFacts {
     pub(crate) declared: BTreeSet<String>,
+    pub(crate) declared_types: BTreeSet<String>,
     pub(crate) relative_usings: RelativeUsings,
 }
 
 impl NamespaceFacts {
     pub(crate) fn encode(&self) -> Vec<u8> {
         let declared = self.declared.iter().cloned();
+        let types = self
+            .declared_types
+            .iter()
+            .map(|name| format!("{DECLARED_TYPE_PREFIX}{name}"));
         let relative = self
             .relative_usings
             .0
@@ -33,6 +39,7 @@ impl NamespaceFacts {
                     .map(move |namespace| format!("{RELATIVE_USING_PREFIX}{namespace} {specifier}"))
             });
         declared
+            .chain(types)
             .chain(relative)
             .collect::<Vec<_>>()
             .join("\n")
@@ -42,6 +49,10 @@ impl NamespaceFacts {
     pub(crate) fn decode(text: &str) -> Self {
         let mut facts = Self::default();
         for line in text.lines() {
+            if let Some(name) = line.strip_prefix(DECLARED_TYPE_PREFIX) {
+                facts.declared_types.insert(name.to_owned());
+                continue;
+            }
             match line
                 .strip_prefix(RELATIVE_USING_PREFIX)
                 .and_then(|rest| rest.split_once(' '))

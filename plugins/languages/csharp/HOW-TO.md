@@ -50,6 +50,8 @@ let rules: Vec<&str> = flagged_line_rules().collect();
   It also records each relative directive inside a namespace with its enclosing namespace, unless the directive uses `global::` or an `extern alias` qualifier.
   Other directives use `ImportScope::File`.
   It marks their tokens as `TokenKind::ImportOrExport`.
+- `src/declarations.rs` collects the full names of declared namespaces and of `class`, `struct`, `interface`, `enum`, and `record` types, including nested and global-namespace types.
+  `resolution.rs` matches a specifier against these declared type names, never against file names.
 - `src/namespace_facts.rs` encodes a file's declared namespaces and relative `using` directives into the opaque file artifact.
   `resolution.rs` decodes it and tries each relative candidate, innermost namespace first, before the absolute specifier.
 - `src/functions.rs` (with `src/functions/context.rs` and `src/functions/cognitive.rs`) extracts C# callables and scores complexity.

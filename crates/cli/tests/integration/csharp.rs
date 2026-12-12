@@ -510,27 +510,14 @@ struct SpellingOutcome {
     trace_paths: serde_json::Value,
 }
 
-fn namespace_spelling_outcome(program: &str) -> SpellingOutcome {
+fn spelling_outcome(files: &[(&str, &str)], traced: &str) -> SpellingOutcome {
     let csproj = EXE_CSPROJ.replace(
         "</Project>",
         "<ItemGroup><PackageReference Include=\"Newtonsoft.Json\" Version=\"13.0.3\" /></ItemGroup></Project>",
     );
-    let repo = init_git_repo(&[
-        ("src/App/App.csproj", &csproj),
-        ("src/App/Program.cs", program),
-        (
-            "src/App/Models/Widget.cs",
-            "namespace App.Models;\npublic class Widget { }\n",
-        ),
-        (
-            "src/App/Parts/Gear.cs",
-            "namespace App.Tools.Models.Spare;\npublic class Gear { }\n",
-        ),
-        (
-            "src/App/Other/Thing.cs",
-            "namespace App.Other;\npublic class Thing { }\n",
-        ),
-    ]);
+    let mut all_files = vec![("src/App/App.csproj", csproj.as_str())];
+    all_files.extend_from_slice(files);
+    let repo = init_git_repo(&all_files);
     let report = run_codeint_json(repo.path(), &["check", "--all"], 0);
     let unlisted = report["dependencies"]["unlisted_dependencies"]["findings"]
         .as_array()
@@ -538,16 +525,33 @@ fn namespace_spelling_outcome(program: &str) -> SpellingOutcome {
         .iter()
         .filter_map(|finding| finding["dependency"].as_str().map(str::to_owned))
         .collect();
-    let trace = run_codeint_json(
-        repo.path(),
-        &["trace", "src/App/Program.cs", "src/App/Models/Widget.cs"],
-        0,
-    );
+    let trace = run_codeint_json(repo.path(), &["trace", "src/App/Program.cs", traced], 0);
     SpellingOutcome {
         orphans: orphan_paths(&report),
         unlisted,
         trace_paths: trace["paths"].clone(),
     }
+}
+
+fn namespace_spelling_outcome(program: &str) -> SpellingOutcome {
+    spelling_outcome(
+        &[
+            ("src/App/Program.cs", program),
+            (
+                "src/App/Models/Widget.cs",
+                "namespace App.Models;\npublic class Widget { }\n",
+            ),
+            (
+                "src/App/Parts/Gear.cs",
+                "namespace App.Tools.Models.Spare;\npublic class Gear { }\n",
+            ),
+            (
+                "src/App/Other/Thing.cs",
+                "namespace App.Other;\npublic class Thing { }\n",
+            ),
+        ],
+        "src/App/Models/Widget.cs",
+    )
 }
 
 const PROGRAM_BODY: &str =
@@ -594,4 +598,53 @@ fn csharp_global_qualified_using_keeps_absolute_lookup() {
         "{outcome:?}"
     );
     assert_eq!(outcome.trace_paths, serde_json::json!([]), "{outcome:?}");
+}
+
+fn static_type_outcome(program: &str, type_path: &str, type_source: &str) -> SpellingOutcome {
+    spelling_outcome(
+        &[("src/App/Program.cs", program), (type_path, type_source)],
+        type_path,
+    )
+}
+
+const STATIC_PROGRAM_BODY: &str =
+    "public static class Program { public static void Main() { var limit = Max; } }";
+
+#[test]
+fn csharp_using_static_resolves_declared_types_whatever_the_file_name() {
+    let namespaced_type =
+        "namespace App.Utilities;\npublic static class Constants { public const int Max = 3; }\n";
+    let program =
+        format!("using static App.Utilities.Constants;\nnamespace App;\n{STATIC_PROGRAM_BODY}\n");
+    for type_path in [
+        "src/App/Utilities/Constants.cs",
+        "src/App/Internal/UtilityTypes.cs",
+    ] {
+        let outcome = static_type_outcome(&program, type_path, namespaced_type);
+        assert_eq!(
+            outcome,
+            SpellingOutcome {
+                orphans: Vec::new(),
+                unlisted: Vec::new(),
+                trace_paths: serde_json::json!([["src/App/Program.cs", type_path]]),
+            },
+            "{type_path}"
+        );
+    }
+
+    let global_type = "public static class Constants { public const int Max = 3; }\n";
+    let global_program =
+        format!("using static Constants;\nnamespace App;\n{STATIC_PROGRAM_BODY}\n");
+    for type_path in ["src/App/Constants.cs", "src/App/Internal/UtilityTypes.cs"] {
+        let outcome = static_type_outcome(&global_program, type_path, global_type);
+        assert_eq!(
+            outcome,
+            SpellingOutcome {
+                orphans: Vec::new(),
+                unlisted: Vec::new(),
+                trace_paths: serde_json::json!([["src/App/Program.cs", type_path]]),
+            },
+            "{type_path}"
+        );
+    }
 }

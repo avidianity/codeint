@@ -2076,3 +2076,52 @@ fn relative_using_resolves_from_the_innermost_enclosing_namespace_first() {
         ])]
     );
 }
+
+#[test]
+fn using_static_resolves_each_declared_type_by_its_full_name() {
+    let sources = [
+        (
+            "src/App/Program.cs",
+            "namespace App;\npublic static class Program { }\n",
+        ),
+        (
+            "src/App/Shapes.cs",
+            "namespace App.Geometry\n{\n    public static class Outer\n    {\n        public static class Inner { }\n    }\n    public record struct Point(int X, int Y);\n    public sealed record class Line;\n    public interface IShape<T> where T : class, new() { }\n}\n",
+        ),
+        (
+            "src/App/Loose.cs",
+            "public enum Color { Red }\nnamespace App.Late { public struct Clock { } }\n",
+        ),
+    ];
+    let specifiers = [
+        "App.Geometry.Outer",
+        "App.Geometry.Outer.Inner",
+        "App.Geometry.Point",
+        "App.Geometry.Line",
+        "App.Geometry.IShape",
+        "Color",
+        "App.Late.Clock",
+        "App.Geometry.Inner",
+        "App.Geometry.Color",
+    ];
+    let resolutions = resolve_with_declarations(&sources, "src/App/Program.cs", &specifiers);
+    let resolved_to = |path: &str| Resolution::Resolved(vec![path.to_owned()]);
+    assert_eq!(
+        resolutions[..7],
+        [
+            resolved_to("src/App/Shapes.cs"),
+            resolved_to("src/App/Shapes.cs"),
+            resolved_to("src/App/Shapes.cs"),
+            resolved_to("src/App/Shapes.cs"),
+            resolved_to("src/App/Shapes.cs"),
+            resolved_to("src/App/Loose.cs"),
+            resolved_to("src/App/Loose.cs"),
+        ]
+    );
+    for (specifier, resolution) in specifiers[7..].iter().zip(&resolutions[7..]) {
+        assert!(
+            !matches!(resolution, Resolution::Resolved(_)),
+            "{specifier} must not resolve: {resolution:?}"
+        );
+    }
+}
