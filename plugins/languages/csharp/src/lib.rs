@@ -6,6 +6,7 @@ mod functions;
 mod imports;
 mod lexer;
 mod manifests;
+mod namespace_facts;
 mod preprocessor;
 mod resolution;
 mod rules;
@@ -22,6 +23,7 @@ use codeint_model::{
 };
 
 use crate::lexer::CSharpKind;
+use crate::namespace_facts::NamespaceFacts;
 
 pub use manifests::CSharpProjectOwnership;
 pub use resolution::resolve_imports_with_test_files;
@@ -172,7 +174,13 @@ fn lower_csharp(path: &str, text: &str) -> Result<FileModel, codeint_model::Lowe
     let extracted = functions::extract(&lexed.tokens, &lexed.code_lines)?;
     let mut model = codeint_model::empty_file_model(source_set);
     model.source_lines = source_lines;
-    model.scope_artifact = Some(imports::namespace_artifact(&lexed.tokens));
+    model.scope_artifact = Some(
+        NamespaceFacts {
+            declared: imports::namespace_names(&lexed.tokens),
+            relative_usings: using_scan.relative_usings,
+        }
+        .encode(),
+    );
     model.program_start = extracted.program_start;
     model.flagged_lines =
         rules::evaluate(&lexed.tokens, &lexed.code_lines, &extracted.block_bodies);

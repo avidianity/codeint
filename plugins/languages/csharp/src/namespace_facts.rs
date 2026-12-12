@@ -1,0 +1,67 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+const RELATIVE_USING_PREFIX: &str = "using ";
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct NamespaceFacts {
+    pub(crate) declared: BTreeSet<String>,
+    pub(crate) relative_usings: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl NamespaceFacts {
+    pub(crate) fn encode(&self) -> Vec<u8> {
+        let declared = self.declared.iter().cloned();
+        let relative = self
+            .relative_usings
+            .iter()
+            .flat_map(|(specifier, enclosing)| {
+                enclosing
+                    .iter()
+                    .map(move |namespace| format!("{RELATIVE_USING_PREFIX}{namespace} {specifier}"))
+            });
+        declared
+            .chain(relative)
+            .collect::<Vec<_>>()
+            .join("\n")
+            .into_bytes()
+    }
+
+    pub(crate) fn decode(text: &str) -> Self {
+        let mut facts = Self::default();
+        for line in text.lines() {
+            match line
+                .strip_prefix(RELATIVE_USING_PREFIX)
+                .and_then(|rest| rest.split_once(' '))
+            {
+                Some((namespace, specifier)) => {
+                    facts
+                        .relative_usings
+                        .entry(specifier.to_owned())
+                        .or_default()
+                        .insert(namespace.to_owned());
+                }
+                None => {
+                    facts.declared.insert(line.to_owned());
+                }
+            }
+        }
+        facts
+    }
+
+    pub(crate) fn relative_candidate_chains(&self, specifier: &str) -> Vec<Vec<String>> {
+        self.relative_usings
+            .get(specifier)
+            .into_iter()
+            .flatten()
+            .map(|namespace| {
+                let mut chain = Vec::new();
+                let mut prefix = Some(namespace.as_str());
+                while let Some(current) = prefix {
+                    chain.push(format!("{current}.{specifier}"));
+                    prefix = current.rsplit_once('.').map(|(outer, _)| outer);
+                }
+                chain
+            })
+            .collect()
+    }
+}

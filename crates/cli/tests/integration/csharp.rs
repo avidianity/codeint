@@ -502,3 +502,64 @@ fn csharp_global_using_stays_inside_its_own_project() {
         "{report}"
     );
 }
+
+fn namespace_spelling_outcome(program: &str) -> (Vec<String>, Vec<String>, serde_json::Value) {
+    let repo = init_git_repo(&[
+        ("src/App/App.csproj", EXE_CSPROJ),
+        ("src/App/Program.cs", program),
+        (
+            "src/App/Models/Widget.cs",
+            "namespace App.Models;\npublic class Widget { }\n",
+        ),
+    ]);
+    let report = run_codeint_json(repo.path(), &["check", "--all"], 0);
+    let unlisted = report["dependencies"]["unlisted_dependencies"]["findings"]
+        .as_array()
+        .map(|findings| {
+            findings
+                .iter()
+                .filter_map(|finding| finding["dependency"].as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    let trace = run_codeint_json(
+        repo.path(),
+        &["trace", "src/App/Program.cs", "src/App/Models/Widget.cs"],
+        0,
+    );
+    (orphan_paths(&report), unlisted, trace["connected"].clone())
+}
+
+const PROGRAM_BODY: &str =
+    "public static class Program { public static void Main() { var widget = new Widget(); } }";
+
+#[test]
+fn csharp_equivalent_namespace_spellings_yield_the_same_import_graph_and_dependencies() {
+    let absolute = namespace_spelling_outcome(&format!(
+        "namespace App\n{{\n    using App.Models;\n    {PROGRAM_BODY}\n}}\n"
+    ));
+    assert_eq!(
+        absolute,
+        (Vec::new(), Vec::new(), serde_json::Value::Bool(true))
+    );
+    for program in [
+        format!("namespace App\n{{\n    using Models;\n    {PROGRAM_BODY}\n}}\n"),
+        format!("namespace App\n{{\n    using global::App.Models;\n    {PROGRAM_BODY}\n}}\n"),
+        format!("namespace App;\nusing Models;\n{PROGRAM_BODY}\n"),
+        format!(
+            "namespace App\n{{\n    namespace Tools\n    {{\n        using Models;\n        {PROGRAM_BODY}\n    }}\n}}\n"
+        ),
+        format!("namespace App.Tools\n{{\n    using Models;\n    {PROGRAM_BODY}\n}}\n"),
+    ] {
+        assert_eq!(namespace_spelling_outcome(&program), absolute, "{program}");
+    }
+}
+
+#[test]
+fn csharp_global_qualified_using_keeps_absolute_lookup() {
+    let (orphans, _, connected) = namespace_spelling_outcome(&format!(
+        "namespace App\n{{\n    using global::Models;\n    {PROGRAM_BODY}\n}}\n"
+    ));
+    assert_eq!(orphans, ["src/App/Models/Widget.cs"]);
+    assert_eq!(connected, serde_json::Value::Bool(false));
+}

@@ -14,12 +14,14 @@ const CONTEXTUAL_PRIMITIVE_TYPES: [&str; 3] = ["dynamic", "nint", "nuint"];
 pub(crate) struct UsingScan {
     pub(crate) import_token_indices: BTreeSet<usize>,
     pub(crate) imports: Vec<ImportEdge>,
+    pub(crate) relative_usings: BTreeMap<String, BTreeSet<String>>,
 }
 
 struct ScopeTracker<'a> {
-    namespace_braces: Vec<bool>,
+    namespace_braces: Vec<(bool, usize)>,
     extern_aliases: Vec<Vec<&'a str>>,
-    pending_namespace: bool,
+    pending_namespace: Option<usize>,
+    enclosing: String,
 }
 
 impl<'a> ScopeTracker<'a> {
@@ -27,12 +29,28 @@ impl<'a> ScopeTracker<'a> {
         Self {
             namespace_braces: Vec::new(),
             extern_aliases: vec![Vec::new()],
-            pending_namespace: false,
+            pending_namespace: None,
+            enclosing: String::new(),
         }
     }
 
+    fn enter_pending_namespace(&mut self, tokens: &[CSharpToken], end: usize) -> bool {
+        let Some(name) = self
+            .pending_namespace
+            .take()
+            .and_then(|start| parse_dotted_name(&tokens[start..end], false))
+        else {
+            return false;
+        };
+        if !self.enclosing.is_empty() {
+            self.enclosing.push('.');
+        }
+        self.enclosing.push_str(&name);
+        true
+    }
+
     fn in_namespace(&self) -> bool {
-        self.namespace_braces.iter().all(|&flag| flag)
+        self.namespace_braces.iter().all(|&(flag, _)| flag)
     }
 
     fn record_extern_alias(&mut self, alias: &'a str) {
@@ -47,28 +65,32 @@ impl<'a> ScopeTracker<'a> {
             .any(|scope| scope.contains(&alias))
     }
 
-    fn observe(&mut self, tok: &CSharpToken) -> bool {
+    fn observe(&mut self, tokens: &[CSharpToken], pos: usize) -> bool {
+        let tok = &tokens[pos];
         if tok.is_kw("namespace") && self.in_namespace() {
-            self.pending_namespace = true;
+            self.pending_namespace = Some(pos + 1);
             return true;
         }
         match tok.text.as_str() {
             ";" => {
-                self.pending_namespace = false;
+                self.enter_pending_namespace(tokens, pos);
                 true
             }
             "{" => {
-                let is_ns = self.pending_namespace;
-                self.namespace_braces.push(is_ns);
+                let outer_len = self.enclosing.len();
+                let is_ns = self.enter_pending_namespace(tokens, pos);
+                self.namespace_braces.push((is_ns, outer_len));
                 if is_ns {
                     self.extern_aliases.push(Vec::new());
                 }
-                self.pending_namespace = false;
                 true
             }
             "}" => {
-                if self.namespace_braces.pop() == Some(true) && self.extern_aliases.len() > 1 {
-                    self.extern_aliases.pop();
+                if let Some((is_ns, outer_len)) = self.namespace_braces.pop() {
+                    self.enclosing.truncate(outer_len);
+                    if is_ns && self.extern_aliases.len() > 1 {
+                        self.extern_aliases.pop();
+                    }
                 }
                 true
             }
@@ -77,14 +99,58 @@ impl<'a> ScopeTracker<'a> {
     }
 }
 
+#[derive(Default)]
+struct UsingRecorder {
+    found: BTreeMap<String, ImportScope>,
+    marked: BTreeSet<usize>,
+    relative_usings: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl UsingRecorder {
+    fn record(
+        &mut self,
+        directive: &[CSharpToken],
+        start: usize,
+        target: Option<String>,
+        enclosing: &str,
+    ) {
+        self.marked.extend(start..start + directive.len());
+        let Some(specifier) = target else {
+            return;
+        };
+        if is_relative_directive(directive, enclosing) {
+            self.relative_usings
+                .entry(specifier.clone())
+                .or_default()
+                .insert(enclosing.to_owned());
+        }
+        record_import(&mut self.found, specifier, directive_scope(&directive[0]));
+    }
+
+    fn finish(self) -> UsingScan {
+        UsingScan {
+            import_token_indices: self.marked,
+            imports: self
+                .found
+                .into_iter()
+                .map(|(specifier, scope)| ImportEdge {
+                    specifier,
+                    kind: ImportKind::Unknown,
+                    scope,
+                })
+                .collect(),
+            relative_usings: self.relative_usings,
+        }
+    }
+}
+
 pub(crate) fn scan(tokens: &[CSharpToken]) -> UsingScan {
     let mut tracker = ScopeTracker::new();
-    let mut found: BTreeMap<String, ImportScope> = BTreeMap::new();
-    let mut marked = BTreeSet::new();
+    let mut recorder = UsingRecorder::default();
     let mut pos = 0usize;
 
     while pos < tokens.len() {
-        if tracker.observe(&tokens[pos]) {
+        if tracker.observe(tokens, pos) {
             pos += 1;
             continue;
         }
@@ -98,27 +164,17 @@ pub(crate) fn scan(tokens: &[CSharpToken]) -> UsingScan {
         if tracker.in_namespace()
             && let Some((end_idx, target)) = parse_using_directive(tokens, pos, &tracker)
         {
-            marked.extend(pos..=end_idx);
-            if let Some(specifier) = target {
-                record_import(&mut found, specifier, directive_scope(&tokens[pos]));
-            }
+            recorder.record(&tokens[pos..=end_idx], pos, target, &tracker.enclosing);
             pos = end_idx + 1;
             continue;
         }
         pos += 1;
     }
+    recorder.finish()
+}
 
-    UsingScan {
-        import_token_indices: marked,
-        imports: found
-            .into_iter()
-            .map(|(specifier, scope)| ImportEdge {
-                specifier,
-                kind: ImportKind::Unknown,
-                scope,
-            })
-            .collect(),
-    }
+fn is_relative_directive(directive: &[CSharpToken], enclosing: &str) -> bool {
+    !enclosing.is_empty() && !directive.iter().any(|tok| tok.text == "::")
 }
 
 fn directive_scope(first: &CSharpToken) -> ImportScope {
@@ -372,7 +428,7 @@ fn find_directive_semi(tokens: &[CSharpToken], start: usize) -> Option<usize> {
     None
 }
 
-pub(crate) fn namespace_artifact(tokens: &[CSharpToken]) -> Vec<u8> {
+pub(crate) fn namespace_names(tokens: &[CSharpToken]) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     let mut prefix = String::new();
     let mut scopes = Vec::new();
@@ -399,8 +455,4 @@ pub(crate) fn namespace_artifact(tokens: &[CSharpToken]) -> Vec<u8> {
         }
     }
     names
-        .into_iter()
-        .collect::<Vec<_>>()
-        .join("\n")
-        .into_bytes()
 }

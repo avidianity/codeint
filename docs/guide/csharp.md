@@ -77,6 +77,10 @@ codeint resolves it once, from the file that declares it, and treats that file a
 So a namespace imported only in `GlobalUsings.cs` still counts as used, and the import adds no Import cycle.
 `codeint trace` shows no path through a `global using` from another file, because only the declaring file imports the namespace.
 Declared `extern alias` qualifiers (such as `MyAlias::SomeNs.Sub`) are stripped like `global::` so namespace imports resolve cleanly against declared packages.
+A `using` inside a namespace may name a namespace relative to the enclosing one, as the compiler allows.
+For `using Models;` inside `namespace App.Tools`, codeint tries `App.Tools.Models`, then `App.Models`, before the steps below.
+The first candidate that matches local files wins; otherwise `Models` goes through the steps below unchanged.
+A `global::` or `extern alias` qualified directive keeps its absolute meaning and skips the relative candidates.
 It resolves each namespace specifier in strict priority order:
 
 1. Match block-scoped and file-scoped namespace declarations in the importing project and projects reachable through `<ProjectReference>`.

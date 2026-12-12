@@ -10,6 +10,7 @@ use crate::manifests::{
     CsprojProject, exports_compile_assets, is_optional_package_ref, owning_project_index,
     owning_project_indices, parent_dir, parse_workspace, path_in_dir, project_owns_file,
 };
+use crate::namespace_facts::NamespaceFacts;
 use crate::source_set;
 
 const TEST_FRAMEWORK_NAMESPACES: [&str; 4] = [
@@ -149,11 +150,11 @@ impl FileLookup {
         }
     }
 
-    fn insert(&mut self, path: &str, names: Option<&String>) {
-        if let Some(names) = names {
+    fn insert(&mut self, path: &str, facts: Option<&NamespaceFacts>) {
+        if let Some(facts) = facts {
             let file = path.rsplit('/').next().unwrap_or(path);
             let stem = file.trim_end_matches(".cs");
-            for name in names.lines() {
+            for name in &facts.declared {
                 self.type_files
                     .entry(format!("{name}.{stem}"))
                     .or_default()
@@ -206,6 +207,7 @@ struct WorkspaceIndex {
     prod_files: FileLookup,
     all_non_gen_files: FileLookup,
     known_external_packages: Vec<String>,
+    namespace_facts: HashMap<String, NamespaceFacts>,
 }
 
 impl WorkspaceIndex {
@@ -230,8 +232,12 @@ impl WorkspaceIndex {
                 &reachable_projects,
             )),
         };
+        let namespace_facts: HashMap<String, NamespaceFacts> = namespaces
+            .iter()
+            .map(|(path, text)| (path.clone(), NamespaceFacts::decode(text)))
+            .collect();
         let (prod_files, all_non_gen_files) =
-            index_files(repository_paths, &projects, &test_files, namespaces);
+            index_files(repository_paths, &projects, &test_files, &namespace_facts);
         let known_external_packages =
             collect_known_external_packages(parsed.central_package_names, &projects);
 
@@ -242,6 +248,7 @@ impl WorkspaceIndex {
             prod_files,
             all_non_gen_files,
             known_external_packages,
+            namespace_facts,
         }
     }
 
@@ -260,6 +267,16 @@ impl WorkspaceIndex {
                 .is_some_and(|&idx| self.projects[idx].is_test_project);
 
         if !owner_indices.is_empty()
+            && let Some(relative) = self.resolve_relative(
+                &owner_indices,
+                importer_is_test,
+                &request.importer,
+                specifier,
+            )
+        {
+            return relative;
+        }
+        if !owner_indices.is_empty()
             && let Some(local_resolution) = self.resolve_local(
                 &owner_indices,
                 importer_is_test,
@@ -270,6 +287,40 @@ impl WorkspaceIndex {
             return local_resolution;
         }
         self.resolve_non_local(specifier, &owner_indices)
+    }
+
+    fn resolve_relative(
+        &self,
+        owner_indices: &[usize],
+        importer_is_test: bool,
+        importer: &str,
+        specifier: &str,
+    ) -> Option<Resolution> {
+        let chains = self
+            .namespace_facts
+            .get(importer)?
+            .relative_candidate_chains(specifier);
+        let mut targets = BTreeSet::new();
+        let mut saw_self = false;
+        for chain in chains {
+            let found = chain.iter().find_map(|candidate| {
+                match self.resolve_local(owner_indices, importer_is_test, importer, candidate) {
+                    Some(Resolution::Resolved(files)) => Some(files),
+                    Some(Resolution::Builtin) => Some(Vec::new()),
+                    _ => None,
+                }
+            });
+            match found {
+                Some(files) if files.is_empty() => saw_self = true,
+                Some(files) => targets.extend(files),
+                None => {}
+            }
+        }
+        if !targets.is_empty() {
+            Some(Resolution::Resolved(targets.into_iter().collect()))
+        } else {
+            saw_self.then_some(Resolution::Builtin)
+        }
     }
 
     fn resolve_non_local(&self, specifier: &str, owner_indices: &[usize]) -> Resolution {
@@ -612,7 +663,7 @@ fn index_files(
     repository_paths: &[RepoPath],
     projects: &[CsprojProject],
     test_files: &TestFileSet,
-    namespaces: &HashMap<String, String>,
+    namespaces: &HashMap<String, NamespaceFacts>,
 ) -> (FileLookup, FileLookup) {
     let mut prod_files = FileLookup::new();
     let mut all_non_gen_files = FileLookup::new();
@@ -633,7 +684,7 @@ fn index_files(
 
 fn index_single_file(
     path: &str,
-    names: Option<&String>,
+    names: Option<&NamespaceFacts>,
     projects: &[CsprojProject],
     test_files: &TestFileSet,
     prod_files: &mut FileLookup,

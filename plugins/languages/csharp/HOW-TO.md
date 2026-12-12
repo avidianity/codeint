@@ -47,8 +47,11 @@ let rules: Vec<&str> = flagged_line_rules().collect();
   More than 12 build symbols, more than 1,024 condition tokens, or an invalid expression count as active.
 - `src/imports.rs` extracts `using`, `global using`, `using static`, alias-qualified `Alias::Ns`, and aliased `using` directives, stripping `global::` and declared `extern alias` qualifiers.
   It marks each `global using` edge with `ImportScope::Package`, so Orphan files treats the declaring file as an entry point.
+  It also records each relative directive inside a namespace with its enclosing namespace, unless the directive uses `global::` or an `extern alias` qualifier.
   Other directives use `ImportScope::File`.
   It marks their tokens as `TokenKind::ImportOrExport`.
+- `src/namespace_facts.rs` encodes a file's declared namespaces and relative `using` directives into the opaque file artifact.
+  `resolution.rs` decodes it and tries each relative candidate, innermost namespace first, before the absolute specifier.
 - `src/functions.rs` (with `src/functions/context.rs` and `src/functions/cognitive.rs`) extracts C# callables and scores complexity.
   It covers methods, constructors, finalizers, custom property and event accessors, operators, local functions, lambdas, anonymous methods, C# 14 `extension` block members, and `<top-level>` statements.
   Empty auto-properties are excluded, and `extern alias` directives do not trigger `<top-level>`.
