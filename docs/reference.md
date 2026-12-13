@@ -1482,6 +1482,13 @@ codeint: the production erosion ratio 0.7986 is over its Budget 0.2
 When a change adds no new files, `new_file_budgets` stays silent and adds no failures.
 Repository-wide Dependency hygiene keys are not allowed under `new_file_budgets`, and `orphan_files` and `test_gap` are accepted under `new_file_budgets.production` only; setting them under another Source set stops the run with exit code 2.
 
+Relational Metrics evaluate new files in the context of the full head repository and attribute only the new files' share to the new-file ratio:
+
+- `duplication` compares newly added files against the full head repository within each Language plugin and Source set (including near-clones when enabled), counting only cloned lines residing in newly added files divided by the newly added files' source lines.
+- `import_cycles` detects cycles across the full head import graph and divides the count of newly added files participating in a cycle by the count of newly added files in languages with imports.
+- `orphan_files` computes reachability from the full head entry points and divides the count of orphaned newly added Production files by the count of evaluated newly added Production files.
+- `boundaries` checks every import emitted by a newly added file against the full target path and zone rules (plus unzoned newly added files when `strict_zones` is enabled).
+
 `new_file_budgets.production.test_gap` uses the named `coverage_reports` to measure Test gap across newly added Production files.
 For a working-tree diff, codeint reads the reports from disk, including files Git ignores.
 For `codeint diff <base> --head <ref>`, codeint reads the reports at the configured paths from the selected head ref.

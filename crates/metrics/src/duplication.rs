@@ -209,6 +209,44 @@ impl Duplication {
     ) -> BTreeMap<Package<'model>, LineShare> {
         line_shares_by_package(model, self.clone_lines.count_by_file())
     }
+
+    pub fn for_subset(
+        &self,
+        source_lines: u64,
+        include: impl Fn(&RepoPath) -> bool,
+    ) -> Duplication {
+        let clone_lines = self.clone_lines.filter(&include);
+        let exact_clone_lines = self.exact_clone_lines.filter(&include);
+        let clone_groups = self
+            .clone_groups
+            .iter()
+            .filter(|group| {
+                group
+                    .fragments
+                    .iter()
+                    .any(|fragment| include(&fragment.path))
+            })
+            .cloned()
+            .collect();
+        let clone_families = self
+            .clone_families
+            .iter()
+            .filter(|family| {
+                family
+                    .fragments
+                    .iter()
+                    .any(|fragment| include(&fragment.path))
+            })
+            .cloned()
+            .collect();
+        Duplication {
+            clone_lines,
+            exact_clone_lines,
+            source_lines,
+            clone_groups,
+            clone_families,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -222,6 +260,16 @@ impl CloneLines {
                 .enumerate()
                 .filter(|(_, lines)| !lines.is_empty())
                 .map(|(file, lines)| (model.files[file].path.clone(), lines))
+                .collect(),
+        )
+    }
+
+    fn filter(&self, include: impl Fn(&RepoPath) -> bool) -> CloneLines {
+        CloneLines(
+            self.0
+                .iter()
+                .filter(|(path, _)| include(path))
+                .map(|(path, lines)| (path.clone(), lines.clone()))
                 .collect(),
         )
     }
