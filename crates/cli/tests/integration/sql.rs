@@ -1089,3 +1089,60 @@ WITH PASSWORD = 'example-only-not-a-real-secret';
         .collect();
     assert_eq!(secrets, [("db/guard_login.sql", 5)], "{report}");
 }
+
+fn seed_rows(first_row: &str, row: impl Fn(usize) -> String) -> String {
+    let mut sql = format!("INSERT INTO dbo.labels (id, label)\n{first_row}\n");
+    for index in 1..50 {
+        sql.push_str(&format!("UNION ALL {}\n", row(index)));
+    }
+    sql.push_str(";\n");
+    sql
+}
+
+#[test]
+fn mssql_aliased_literal_seed_rows_measure_like_values() {
+    let values = format!(
+        "INSERT INTO dbo.labels (id, label) VALUES\n{};\n",
+        (0..50)
+            .map(|index| format!("({index}, 'label{index}')"))
+            .collect::<Vec<_>>()
+            .join(",\n")
+    );
+    let plain_row = |index| format!("SELECT {index}, 'label{index}'");
+    let seeds = [
+        ("mssql/values.sql", values),
+        (
+            "mssql/plain.sql",
+            seed_rows("SELECT 0, 'label0'", plain_row),
+        ),
+        (
+            "mssql/as_alias.sql",
+            seed_rows("SELECT 0 AS id, 'label0' AS label", plain_row),
+        ),
+        (
+            "mssql/bare_alias.sql",
+            seed_rows("SELECT 0 id, N'label0' [label]", plain_row),
+        ),
+        (
+            "mssql/every_row_aliased.sql",
+            seed_rows("SELECT 0 AS id, 'label0' AS \"label\"", |index| {
+                format!("SELECT {index} AS id, 'label{index}' label")
+            }),
+        ),
+    ];
+    let config = dialects_config(&[("mssql", &["mssql/**"])], &[]);
+    let mut files = vec![("codeint.json", config.as_str())];
+    files.extend(seeds.iter().map(|(path, sql)| (*path, sql.as_str())));
+    let repo = init_git_repo(&files);
+    let report = check_json(repo.path());
+    let production = &report["source_sets"]["production"];
+    for metric in ["erosion", "cognitive_complexity"] {
+        assert_eq!(
+            production[metric]["findings"],
+            json!([]),
+            "{metric}: {}",
+            production[metric]
+        );
+    }
+    assert_eq!(report["file_diagnostics"], Value::Null, "{report}");
+}

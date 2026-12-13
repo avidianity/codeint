@@ -1242,24 +1242,62 @@ fn literal_end(code: &[&TokenWithSpan], mut i: usize) -> Option<usize> {
     Some(i)
 }
 
-fn literal_row_end(code: &[&TokenWithSpan], mut i: usize) -> Option<usize> {
+fn literal_row_end(code: &[&TokenWithSpan], mut i: usize, dialect: SqlDialect) -> Option<usize> {
     if !is_unquoted_kw(code.get(i)?, "SELECT") {
         return None;
     }
     loop {
         i = literal_end(code, i + 1)?;
+        i = projection_alias_end(code, i, dialect)?;
         if !matches!(code.get(i).map(|t| &t.token), Some(Token::Comma)) {
             return Some(i);
         }
     }
 }
 
+const CLAUSES_AFTER_PROJECTION: [&str; 12] = [
+    "FROM",
+    "WHERE",
+    "UNION",
+    "EXCEPT",
+    "INTERSECT",
+    "GROUP",
+    "ORDER",
+    "HAVING",
+    "LIMIT",
+    "OFFSET",
+    "INTO",
+    "END",
+];
+
+fn projection_alias_end(code: &[&TokenWithSpan], i: usize, dialect: SqlDialect) -> Option<usize> {
+    let Some(token) = code.get(i) else {
+        return Some(i);
+    };
+    if is_unquoted_kw(token, "AS") {
+        return matches!(
+            code.get(i + 1)?.token,
+            Token::Word(_) | Token::SingleQuotedString(_) | Token::DoubleQuotedString(_)
+        )
+        .then_some(i + 2);
+    }
+    let Token::Word(word) = &token.token else {
+        return Some(i);
+    };
+    let is_bare_alias = word.quote_style.is_some()
+        || !(CLAUSES_AFTER_PROJECTION
+            .iter()
+            .any(|clause| word.value.eq_ignore_ascii_case(clause))
+            || seed_boundary(code, i, dialect));
+    Some(if is_bare_alias { i + 1 } else { i })
+}
+
 fn literal_seed_end(code: &[&TokenWithSpan], start: usize, dialect: SqlDialect) -> Option<usize> {
     let kw = |i: usize, word| code.get(i).is_some_and(|t| is_unquoted_kw(t, word));
-    let mut i = literal_row_end(code, insert_source(code, start)?)?;
+    let mut i = literal_row_end(code, insert_source(code, start)?, dialect)?;
     let first_end = i;
     while kw(i, "UNION") && kw(i + 1, "ALL") {
-        i = literal_row_end(code, i + 2)?;
+        i = literal_row_end(code, i + 2, dialect)?;
     }
     if i == first_end {
         return None;

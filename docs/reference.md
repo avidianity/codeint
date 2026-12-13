@@ -2012,6 +2012,7 @@ See [docs/guide/sql.md](./guide/sql.md) for a walkthrough and monorepo examples.
 - **Decision points and Cognitive complexity**: each `CASE` `WHEN`, `JOIN`, `STRAIGHT_JOIN`, subquery, and set operation (`UNION`, `INTERSECT`, `EXCEPT`) adds `1`.
   Each conditional `AND` and `OR` adds `1`.
   An `INSERT` that joins literal rows with `UNION ALL` scores like `VALUES`.
+  Those literal rows may give each value a column alias, with or without `AS`.
   A chain that reads a table or filters rows keeps its set operation decisions.
   `BETWEEN ... AND`, `AND CHAIN`, `CREATE OR REPLACE`, wildcard `EXCEPT`, `mssql` `CREATE OR ALTER`, and `GROUP BY` add `0`.
   Window functions also add `0`.

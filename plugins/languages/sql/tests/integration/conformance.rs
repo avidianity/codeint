@@ -3017,6 +3017,43 @@ fn literal_seed_rows_score_like_values_but_table_queries_still_branch() {
 }
 
 #[test]
+fn aliased_literal_seed_rows_score_like_values_but_aliased_queries_still_branch() {
+    let score = |dialect: SqlDialect, source: &str| {
+        let sql = format!("INSERT INTO Items (Id, Code) {source};");
+        let out = lower_dialect(dialect, "seed.sql", &sql);
+        let f = &out.file_model.functions[0];
+        (f.decision_points, f.cognitive_complexity)
+    };
+    for dialect in [
+        SqlDialect::Mssql,
+        SqlDialect::Postgresql,
+        SqlDialect::Mysql,
+        SqlDialect::Generic,
+    ] {
+        let baseline = score(dialect, "VALUES (1, 'a'), (2, NULL)");
+        for seed in [
+            "SELECT 1 AS Id, 'a' AS Code UNION ALL SELECT 2, NULL",
+            "SELECT 1 Id, 'a' Code UNION ALL SELECT 2 Id, NULL Code",
+            "SELECT -1 AS \"Id\", ('a') Code UNION ALL SELECT 2, NULL",
+        ] {
+            assert_eq!(score(dialect, seed), baseline, "{dialect:?}: {seed}");
+        }
+        for query in [
+            "SELECT 1 AS Id, 'a' AS Code UNION ALL SELECT Id, Code FROM Items",
+            "SELECT 1 AS Id, 'a' AS Code UNION ALL SELECT 2 AS Id, NULL AS Code WHERE 1 = 1",
+            "SELECT 1 + 1 AS Id, 'a' AS Code UNION ALL SELECT 2, NULL",
+            "SELECT 1 AS Id, 'a' AS Code FROM Items UNION ALL SELECT 2, NULL",
+        ] {
+            let actual = score(dialect, query);
+            assert!(
+                actual.0 > baseline.0 && actual.1 > baseline.1,
+                "{dialect:?}: {query} scored {actual:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn mssql_seed_literals_allow_parentheses_and_optional_terminators() {
     for seed in [
         "SELECT (1) UNION ALL SELECT (2);",

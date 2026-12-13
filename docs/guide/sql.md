@@ -19,6 +19,7 @@ With no Dialect configuration, codeint reads every `.sql` file as generic SQL an
 - **Decision points**: each `CASE` `WHEN`, `JOIN`, `STRAIGHT_JOIN`, subquery, and set operation (`UNION`, `INTERSECT`, or `EXCEPT`) adds `1`.
   Each conditional `AND` and `OR` also adds `1`.
   An `INSERT` that joins literal rows with `UNION ALL` scores like `VALUES`.
+  Those literal rows may give each value a column alias, with or without `AS`.
   A chain that reads a table or filters rows keeps its set operation decisions.
   `BETWEEN ... AND`, `AND CHAIN`, `CREATE OR REPLACE`, wildcard `EXCEPT`, and `mssql` `CREATE OR ALTER` add `0`.
   Window functions (`OVER (...)`) and `GROUP BY` add `0`.
