@@ -133,7 +133,14 @@ pub fn compare_state(
 ) -> StateCheckComparison {
     let mut violations = Vec::new();
     compare_ratchet(ratchet_path, base_ratchet, head_ratchet, &mut violations);
-    compare_baseline(base_baseline, head_baseline, renames, &mut violations);
+    compare_baseline(
+        base_ratchet,
+        head_ratchet,
+        base_baseline,
+        head_baseline,
+        renames,
+        &mut violations,
+    );
     StateCheckComparison { violations }
 }
 
@@ -208,6 +215,8 @@ fn compare_ratchet_entry(
 }
 
 fn compare_baseline(
+    base_ratchet: Option<&Ratchet>,
+    head_ratchet: Option<&Ratchet>,
     base_baseline: Option<&Baseline>,
     head_baseline: Option<&Baseline>,
     renames: &BTreeMap<String, String>,
@@ -218,26 +227,46 @@ fn compare_baseline(
     };
     for (source_set, entries) in head.source_sets.iter() {
         for (metric, head_entry) in entries {
+            let adopted_in_ratchet = is_first_time_ratchet_adoption(
+                base_ratchet,
+                head_ratchet,
+                Some(source_set),
+                metric,
+            );
             compare_baseline_entry(
                 Some(source_set),
                 metric,
                 base.entry(Some(source_set), metric),
                 head_entry,
+                adopted_in_ratchet,
                 renames,
                 violations,
             );
         }
     }
     for (metric, head_entry) in &head.dependencies {
+        let adopted_in_ratchet =
+            is_first_time_ratchet_adoption(base_ratchet, head_ratchet, None, metric);
         compare_baseline_entry(
             None,
             metric,
             base.entry(None, metric),
             head_entry,
+            adopted_in_ratchet,
             renames,
             violations,
         );
     }
+}
+
+fn is_first_time_ratchet_adoption(
+    base_ratchet: Option<&Ratchet>,
+    head_ratchet: Option<&Ratchet>,
+    source_set: Option<SourceSet>,
+    metric: &str,
+) -> bool {
+    base_ratchet.is_none_or(|ratchet| ratchet.entry(source_set, metric).is_none())
+        && head_ratchet.is_some_and(|ratchet| ratchet.entry(source_set, metric).is_some())
 }
 
 fn compare_baseline_entry(
@@ -245,12 +274,13 @@ fn compare_baseline_entry(
     metric: &str,
     base_entry: Option<&BaselineEntry>,
     head_entry: &BaselineEntry,
+    adopted_in_ratchet: bool,
     renames: &BTreeMap<String, String>,
     violations: &mut Vec<StateCheckViolation>,
 ) {
     let source_set_key = source_set.map(|set| set.key().to_owned());
     let Some(base_entry) = base_entry else {
-        if !head_entry.findings.is_empty() {
+        if !adopted_in_ratchet && !head_entry.findings.is_empty() {
             let mut added_ids: Vec<String> = head_entry
                 .findings
                 .iter()

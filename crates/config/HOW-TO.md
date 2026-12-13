@@ -180,7 +180,8 @@ if !comparison.passed() {
 ```
 
 - `compare_state` verifies that neither `.codeint/ratchet.json` (or configured `ratchet.path`) nor `.codeint/baseline.json` was weakened between base and head without parsing any source files.
-- First-time adoption (`base` absent) passes for both files, and deleting `.codeint/baseline.json` passes because it drops exemptions.
+- First-time adoption (`base` absent) passes for both files, first-time adoption of a newly enabled Metric (absent from both `base_baseline` and `base_ratchet`, and added to both `head_baseline` and `head_ratchet`) passes, and deleting `.codeint/baseline.json` passes because it drops exemptions.
+- Adding a Metric with Findings to `head_baseline` without a matching `head_ratchet` entry, or for a Metric already present in `base_ratchet`, still produces `BaselineFindingsAdded`.
 - Deleting the Ratchet file (`RatchetFileDeleted`), removing a recorded Ratchet entry (`RatchetEntryRemoved`), raising a Ratchet ceiling at the same Metric version (`RatchetCeilingRaised`), or adding unmatched Baseline Findings at the same Metric version (`BaselineFindingsAdded`, matching moved files via `match_anchors_with_renames` and accepting re-keyed or occurrence-shifted Duplication entries whose lines are all covered when neither Finding count nor unique clone lines grow) produces structured `StateCheckViolation` entries.
 - Entries whose Metric version changed between base and head are allowed as Metric version upgrades.
 
