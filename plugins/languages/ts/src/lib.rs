@@ -34,8 +34,8 @@ use crate::tokens::tokens_with_starts;
 
 pub use rules::flagged_line_rules;
 
-pub(crate) const EXTENSIONS: [&str; 10] = [
-    "ts", "tsx", "js", "jsx", "mts", "cts", "mjs", "cjs", "vue", "svelte",
+pub(crate) const EXTENSIONS: [&str; 11] = [
+    "ts", "tsx", "js", "jsx", "mts", "cts", "mjs", "cjs", "vue", "svelte", "astro",
 ];
 const REFERENCE_RANGE_PANEL: &str = "100 TypeScript and JavaScript repositories";
 
