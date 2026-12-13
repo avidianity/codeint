@@ -840,3 +840,74 @@ fn go_dependency_hygiene_checks_multiple_modules_independently() {
         &[],
     );
 }
+
+#[test]
+fn go_dotless_local_module_resolves_internal_imports_without_orphan_finding() {
+    let main_src = r#"package main
+
+import (
+	"fmt"
+	"net/http"
+	"myapp/internal/util"
+	"mylib/helper"
+)
+
+func main() {
+	fmt.Println(http.StatusOK, util.Run(), helper.Help())
+}
+"#;
+    let repo = init_git_repo(&[
+        (
+            "go.mod",
+            "module myapp\n\ngo 1.24\n\nreplace mylib => ./local/mylib\n",
+        ),
+        ("main.go", main_src),
+        (
+            "internal/util/util.go",
+            "package util\n\nfunc Run() int { return 1 }\n",
+        ),
+        (
+            "local/mylib/helper/helper.go",
+            "package helper\n\nfunc Help() int { return 2 }\n",
+        ),
+        (
+            "internal/dead/unused.go",
+            "package dead\n\nfunc Dead() int { return 0 }\n",
+        ),
+    ]);
+
+    let report = check_json(repo.path());
+    assert_eq!(
+        report.pointer("/source_sets/production/import_cycles/unresolved_imports/count"),
+        Some(&json!(0))
+    );
+    assert_eq!(
+        orphan_pairs(&report),
+        vec![("internal/dead/unused.go", "unreferenced")]
+    );
+    assert!(
+        report["dependencies"].is_null(),
+        "expected no dependency findings for stdlib and local imports, got: {}",
+        report["dependencies"]
+    );
+
+    let traced_internal = run_json(
+        repo.path(),
+        &["trace", "main.go", "internal/util/util.go"],
+        0,
+    );
+    assert_eq!(traced_internal["connected"], true);
+    assert_eq!(traced_internal["shortest_distance"], 1);
+    assert_eq!(
+        traced_internal["paths"],
+        json!([["main.go", "internal/util/util.go"]])
+    );
+
+    let traced_replace = run_json(
+        repo.path(),
+        &["trace", "main.go", "local/mylib/helper/helper.go"],
+        0,
+    );
+    assert_eq!(traced_replace["connected"], true);
+    assert_eq!(traced_replace["shortest_distance"], 1);
+}
