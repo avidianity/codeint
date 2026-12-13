@@ -501,7 +501,7 @@ fn unnamed_function_span(expression: &Expression<'_>) -> Option<Span> {
     }
 }
 
-fn unwrap_expression<'a>(mut expression: &'a Expression<'a>) -> &'a Expression<'a> {
+pub(crate) fn unwrap_expression<'a>(mut expression: &'a Expression<'a>) -> &'a Expression<'a> {
     loop {
         match expression {
             Expression::ParenthesizedExpression(inner) => expression = &inner.expression,

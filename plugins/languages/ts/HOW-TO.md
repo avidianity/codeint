@@ -41,6 +41,18 @@ fn find_empty_statements(program: &Program<'_>, _code: &str) -> Vec<Span> {
 - The test `every_flagged_line_rule_ships_flagged_and_passing_fixtures` fails until every rule in `RULES` has both kinds of fixture.
 - Keep fixtures as string literals in the test, never as files under `tests/fixtures/`, while the no-comments check scans fixture files.
 
+## Hazard line rules
+
+- `src/hazards.rs` (with `src/hazards/expr.rs`, `taint.rs`, `sinks.rs`, `sensitive.rs`, and `sfc_html.rs`) evaluates 6 AST-only security Hazard line rules and exports `TS_HAZARD_RULES` and `hazard_line_rules()`:
+  - `ssrf-request-url`: a request-derived value reaching `fetch`, `axios`, or `http`/`https` request URLs without a fixed-origin prefix.
+  - `raw-sql-interpolation`: a template literal with expressions or string concatenation passed to `sql.raw`, `knex.raw`, `Prisma.raw`, `$queryRawUnsafe`, `$executeRawUnsafe`, or a SQL `.query`/`.execute`/`.exec` call.
+  - `path-traversal-sink`: a request-derived value reaching `fs` path calls, `res.sendFile`/`download`, or `path.join`/`path.resolve` without a containment check (`startsWith`, `path.relative`, `includes("..")`) or `path.basename`.
+  - `open-redirect`: a request-derived value passed to `redirect`, `Location` headers, or `location.href`/`assign`/`replace` without a same-origin or relative-prefix guard.
+  - `dangerous-html`: `innerHTML`, `outerHTML`, `dangerouslySetInnerHTML`, Vue `v-html`, or Svelte `{@html}` with a non-literal, unsanitized value.
+  - `sensitive-data-in-log`: a logger call whose argument names a secret or personal-data field (`password`, `token`, `authorization`, `email`, and related names) without redaction.
+- Every rule emits only `{ line, rule }` and never leaks matched source text.
+- Prove each rule with true positives and false-positive guards in `tests/integration/hazards.rs`.
+
 ## Change the Test and Generated rules
 
 - `src/source_set.rs` puts a file in the Generated Source set when a comment before its first token of code holds a generated marker.
