@@ -23,7 +23,10 @@ pub use rules::flagged_line_rules;
 
 pub struct Python;
 
-fn lower_python(path: &str, text: &str) -> Result<FileModel, codeint_model::LowerError> {
+fn lower_python_with_spans(
+    path: &str,
+    text: &str,
+) -> Result<codeint_model::LoweredFileModel, codeint_model::LowerError> {
     let lexed = lexer::scan(text).map_err(codeint_model::LowerError::from)?;
     let (runtime_imports, import_indices) =
         imports::scan_imports(&lexed.tokens, &lexed.logical_lines);
@@ -44,14 +47,19 @@ fn lower_python(path: &str, text: &str) -> Result<FileModel, codeint_model::Lowe
     let source_lines =
         u32::try_from(lexed.code_lines.len()).map_err(|_| codeint_model::LowerError::TooLarge)?;
     let is_tooling_file = source_set::is_tooling_file(path, &runtime_imports);
-    Ok(FileModel {
-        functions: functions::extract(&lexed.tokens, &lexed.logical_lines, &lexed.code_lines),
-        flagged_lines: rules::evaluate(&lexed.tokens, &lexed.logical_lines, &lexed.code_lines),
-        runtime_imports: runtime_imports.into_iter().map(Into::into).collect(),
-        tokens,
-        source_lines,
-        is_tooling_file,
-        ..codeint_model::empty_file_model(source_set::classify(path, &lexed.header_comments))
+    let (functions, function_token_spans) =
+        functions::extract_with_spans(&lexed.tokens, &lexed.logical_lines, &lexed.code_lines);
+    Ok(codeint_model::LoweredFileModel {
+        model: FileModel {
+            functions,
+            flagged_lines: rules::evaluate(&lexed.tokens, &lexed.logical_lines, &lexed.code_lines),
+            runtime_imports: runtime_imports.into_iter().map(Into::into).collect(),
+            tokens,
+            source_lines,
+            is_tooling_file,
+            ..codeint_model::empty_file_model(source_set::classify(path, &lexed.header_comments))
+        },
+        function_token_spans,
     })
 }
 
@@ -66,7 +74,7 @@ const PYTHON_RANGES: CoreReferenceRanges = CoreReferenceRanges::new(
 codeint_model::impl_builtin_language_plugin!(
     Python,
     ["py"],
-    lower_ext(lower_python, ".py", "Python"),
+    lower_ext_spans(lower_python_with_spans, ".py", "Python"),
     PYTHON_RANGES.build_calibrated("100 Python repositories"),
     flagged_lines(flagged_line_rules()),
     imports(

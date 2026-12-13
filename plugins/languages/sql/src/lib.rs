@@ -83,6 +83,7 @@ impl fmt::Display for SqlDialect {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SqlLowerOutput {
     pub file_model: FileModel,
+    pub function_token_spans: Vec<Option<codeint_model::TokenRange>>,
     pub rejected_statements: Vec<RejectedSqlStatement>,
     pub parsed_statements: Vec<ParsedSqlStatement>,
 }
@@ -129,7 +130,7 @@ impl Sql {
 
         let tokenized = tokenize::tokenize_source(source, self.dialect)?;
         let extracted = statements::extract_statements(&tokenized.chunks, self.dialect);
-        let (code_lines, duplication_tokens) =
+        let (code_lines, duplication_tokens, function_token_spans) =
             collect_lines_and_tokens(&extracted, &tokenized.command_lines);
         let source_lines = u32::try_from(code_lines.len()).map_err(|_| LowerError::TooLarge)?;
 
@@ -167,6 +168,7 @@ impl Sql {
                 scope_artifact,
                 ..codeint_model::empty_file_model(source_set)
             },
+            function_token_spans,
             rejected_statements,
             parsed_statements,
         })
@@ -209,9 +211,9 @@ impl LanguagePlugin for Sql {
             })?,
             None => self.dialect,
         };
-        Sql::with_dialect(selected)
-            .lower_with_details(path, text)
-            .map(|output| output.file_model)
+        let output = Sql::with_dialect(selected).lower_with_details(path, text)?;
+        codeint_model::record_function_token_spans(output.function_token_spans);
+        Ok(output.file_model)
     }
 
     fn flagged_line_rules(&self) -> Vec<String> {
@@ -251,18 +253,26 @@ impl LanguagePlugin for Sql {
 fn collect_lines_and_tokens(
     extracted: &[statements::ExtractedStatement],
     command_lines: &BTreeSet<u32>,
-) -> (BTreeSet<u32>, Vec<Token>) {
+) -> (
+    BTreeSet<u32>,
+    Vec<Token>,
+    Vec<Option<codeint_model::TokenRange>>,
+) {
     let mut code_lines = command_lines.clone();
     let mut tokens = Vec::new();
+    let mut spans = Vec::with_capacity(extracted.len());
     for stmt in extracted {
+        let start = tokens.len();
         tokenize::collect_statement_lines_and_tokens(
             &stmt.tokens,
             &stmt.routine_body_tokens,
             &mut code_lines,
             &mut tokens,
         );
+        let end = tokens.len();
+        spans.push(Some(codeint_model::TokenRange { start, end }));
     }
-    (code_lines, tokens)
+    (code_lines, tokens, spans)
 }
 
 fn build_functions(

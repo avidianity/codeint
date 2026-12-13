@@ -19,17 +19,18 @@ use std::collections::BTreeSet;
 
 use codeint_model::language::{FileModel, LowerError};
 use codeint_model::scan::CoreReferenceRanges;
+use codeint_model::{LoweredFileModel, TokenRange};
 use oxc_allocator::Allocator;
 use oxc_parser::Parser;
 use oxc_parser::config::TokensParserConfig;
 use oxc_span::SourceType;
 
 use crate::entry_points::entry_points as discover_entry_points;
-use crate::functions::{CodeLines, functions};
+use crate::functions::{CodeLines, functions_with_spans};
 use crate::resolution::{ProjectResolver, manifest_paths};
 use crate::runtime_imports::runtime_imports;
 use crate::source_set::source_set;
-use crate::tokens::tokens;
+use crate::tokens::tokens_with_starts;
 
 pub use rules::flagged_line_rules;
 
@@ -48,12 +49,12 @@ const TS_RANGES: CoreReferenceRanges = CoreReferenceRanges::new(
 
 pub struct TypeScriptAndJavaScript;
 
-fn lower_ts(
+fn lower_ts_with_spans(
     _plugin: &TypeScriptAndJavaScript,
     path: &codeint_model::RepoPath,
     text: &str,
     _dialect: Option<&str>,
-) -> Result<FileModel, codeint_model::LowerError> {
+) -> Result<LoweredFileModel, codeint_model::LowerError> {
     let path = path.as_str();
     if sfc::is_sfc(path) {
         return lower_sfc(path, text).map_err(codeint_model::LowerError::from);
@@ -92,7 +93,7 @@ fn resolve_ts_imports(
 codeint_model::impl_builtin_language_plugin!(
     TypeScriptAndJavaScript,
     EXTENSIONS,
-    lower_ts,
+    lower_spans(lower_ts_with_spans),
     TS_RANGES.build_calibrated(REFERENCE_RANGE_PANEL),
     flagged_lines(flagged_line_rules()),
     imports(
@@ -119,7 +120,11 @@ fn source_type(path: &str) -> Result<SourceType, LowerError> {
     }
 }
 
-fn lower_script(path: &str, text: &str, source_type: SourceType) -> Result<FileModel, LowerError> {
+fn lower_script(
+    path: &str,
+    text: &str,
+    source_type: SourceType,
+) -> Result<LoweredFileModel, LowerError> {
     nesting::check_nesting_depth(text)?;
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, text, source_type)
@@ -143,25 +148,44 @@ fn lower_script(path: &str, text: &str, source_type: SourceType) -> Result<FileM
     let code = blank_out(text, comment_spans);
     let header_comments = header_comments(text, &parsed.program.comments, &parsed.tokens);
     let code_lines = CodeLines::new(&code);
-    Ok(FileModel {
-        source_lines: u32::try_from(code_lines.count()).map_err(|_| LowerError::TooLarge)?,
-        functions: functions(&parsed.program, &code_lines),
-        tokens: tokens(text, &parsed.tokens, &parsed.program)?,
-        flagged_lines: rules::flag(&parsed.program, &code, &code_lines)?,
-        runtime_imports: runtime_imports(&parsed.program),
-        is_tooling_file: source_set::is_tooling_file(path),
-        ..codeint_model::empty_file_model(source_set(path, header_comments))
+    let (functions, raw_function_spans) = functions_with_spans(&parsed.program, &code_lines);
+    let (tokens, token_starts) = tokens_with_starts(text, &parsed.tokens, &parsed.program)?;
+    let function_token_spans = raw_function_spans
+        .into_iter()
+        .map(|span| {
+            let start = token_starts.partition_point(|&token_start| token_start < span.start);
+            let end = token_starts.partition_point(|&token_start| token_start < span.end);
+            Some(TokenRange {
+                start,
+                end: end.max(start),
+            })
+        })
+        .collect();
+    Ok(LoweredFileModel {
+        model: FileModel {
+            source_lines: u32::try_from(code_lines.count()).map_err(|_| LowerError::TooLarge)?,
+            functions,
+            tokens,
+            flagged_lines: rules::flag(&parsed.program, &code, &code_lines)?,
+            runtime_imports: runtime_imports(&parsed.program),
+            is_tooling_file: source_set::is_tooling_file(path),
+            ..codeint_model::empty_file_model(source_set(path, header_comments))
+        },
+        function_token_spans,
     })
 }
 
-fn lower_sfc(path: &str, text: &str) -> Result<FileModel, LowerError> {
+fn lower_sfc(path: &str, text: &str) -> Result<LoweredFileModel, LowerError> {
     let extracted = sfc::extract(path, text)?;
     let mut base_source_set = source_set(path, extracted.header_comments.into_iter());
     let is_tooling_file = source_set::is_tooling_file(path);
     if extracted.scripts.is_empty() {
-        return Ok(FileModel {
-            is_tooling_file,
-            ..codeint_model::empty_file_model(base_source_set)
+        return Ok(LoweredFileModel {
+            model: FileModel {
+                is_tooling_file,
+                ..codeint_model::empty_file_model(base_source_set)
+            },
+            function_token_spans: Vec::new(),
         });
     }
     let mut total_lines = 0u32;
@@ -173,31 +197,47 @@ fn lower_sfc(path: &str, text: &str) -> Result<FileModel, LowerError> {
     for block in extracted.scripts {
         let padded = pad_lines(block.start_line, block.body);
         let lowered = lower_script(path, &padded, block.source_type)?;
-        if lowered.source_set == codeint_model::language::SourceSet::Generated {
+        let token_offset = all_tokens.len();
+        if lowered.model.source_set == codeint_model::language::SourceSet::Generated {
             base_source_set = codeint_model::language::SourceSet::Generated;
         }
         total_lines = total_lines
-            .checked_add(lowered.source_lines)
+            .checked_add(lowered.model.source_lines)
             .ok_or(LowerError::TooLarge)?;
-        all_functions.extend(lowered.functions);
-        all_tokens.extend(lowered.tokens);
-        all_flagged.extend(lowered.flagged_lines);
-        for spec in lowered.runtime_imports {
+        for (function, span) in lowered
+            .model
+            .functions
+            .into_iter()
+            .zip(lowered.function_token_spans)
+        {
+            let shifted = span.map(|range| TokenRange {
+                start: range.start + token_offset,
+                end: range.end + token_offset,
+            });
+            all_functions.push((function, shifted));
+        }
+        all_tokens.extend(lowered.model.tokens);
+        all_flagged.extend(lowered.model.flagged_lines);
+        for spec in lowered.model.runtime_imports {
             if seen_imports.insert((spec.kind as u8, spec.specifier.clone())) {
                 all_imports.push(spec);
             }
         }
     }
-    all_functions.sort_by_key(|f| (f.line, f.end_line));
+    all_functions.sort_by_key(|(f, _)| (f.line, f.end_line));
+    let (functions, function_token_spans): (Vec<_>, Vec<_>) = all_functions.into_iter().unzip();
     all_flagged.sort_by(|a, b| a.line.cmp(&b.line).then_with(|| a.rule.cmp(&b.rule)));
-    Ok(FileModel {
-        source_lines: total_lines,
-        functions: all_functions,
-        tokens: all_tokens,
-        flagged_lines: all_flagged,
-        runtime_imports: all_imports,
-        is_tooling_file,
-        ..codeint_model::empty_file_model(base_source_set)
+    Ok(LoweredFileModel {
+        model: FileModel {
+            source_lines: total_lines,
+            functions,
+            tokens: all_tokens,
+            flagged_lines: all_flagged,
+            runtime_imports: all_imports,
+            is_tooling_file,
+            ..codeint_model::empty_file_model(base_source_set)
+        },
+        function_token_spans,
     })
 }
 

@@ -17,119 +17,121 @@ const RUST_KEYWORDS: [&str; 39] = [
     "unsafe", "use", "where", "while", "yield",
 ];
 
-pub(crate) fn tokens(
+pub(crate) fn tokens_with_positions(
     text: &str,
     file: &File,
     excluded_lines: &BTreeSet<u32>,
     exclude_cfg_test: bool,
-) -> Result<Vec<Token>, LowerError> {
+) -> Result<(Vec<Token>, Vec<(usize, usize)>), LowerError> {
     let import_lines = import_declaration_lines(file, exclude_cfg_test);
     let stream =
         TokenStream::from_str(text).map_err(|error| LowerError::Unparsable(error.to_string()))?;
-    let mut output = Vec::new();
-    collect_stream(stream, excluded_lines, &import_lines, &mut output);
-    Ok(output)
+    let mut collector = TokenCollector {
+        excluded_lines,
+        import_lines: &import_lines,
+        output: Vec::new(),
+        positions: Vec::new(),
+    };
+    collector.collect_stream(stream);
+    Ok((collector.output, collector.positions))
 }
 
-fn collect_stream(
-    stream: TokenStream,
-    excluded_lines: &BTreeSet<u32>,
-    import_lines: &BTreeSet<u32>,
-    output: &mut Vec<Token>,
-) {
-    for tree in stream {
-        match tree {
-            TokenTree::Group(group) => {
-                let (open, close) = match group.delimiter() {
-                    Delimiter::Parenthesis => ("(", ")"),
-                    Delimiter::Brace => ("{", "}"),
-                    Delimiter::Bracket => ("[", "]"),
-                    Delimiter::None => ("", ""),
-                };
-                if !open.is_empty() {
-                    let open_line = group.span_open().start().line as u32;
-                    push_token(
-                        open_line,
-                        open,
-                        TokenKind::Other,
-                        excluded_lines,
-                        import_lines,
-                        output,
+struct TokenCollector<'a> {
+    excluded_lines: &'a BTreeSet<u32>,
+    import_lines: &'a BTreeSet<u32>,
+    output: Vec<Token>,
+    positions: Vec<(usize, usize)>,
+}
+
+impl TokenCollector<'_> {
+    fn collect_stream(&mut self, stream: TokenStream) {
+        for tree in stream {
+            match tree {
+                TokenTree::Group(group) => {
+                    let (open, close) = match group.delimiter() {
+                        Delimiter::Parenthesis => ("(", ")"),
+                        Delimiter::Brace => ("{", "}"),
+                        Delimiter::Bracket => ("[", "]"),
+                        Delimiter::None => ("", ""),
+                    };
+                    if !open.is_empty() {
+                        let open_start = group.span_open().start();
+                        self.push_token(
+                            open_start.line as u32,
+                            (open_start.line, open_start.column),
+                            open,
+                            TokenKind::Other,
+                        );
+                    }
+                    self.collect_stream(group.stream());
+                    if !close.is_empty() {
+                        let close_start = group.span_close().start();
+                        let close_line = group.span_close().end().line as u32;
+                        self.push_token(
+                            close_line,
+                            (close_start.line, close_start.column),
+                            close,
+                            TokenKind::Other,
+                        );
+                    }
+                }
+                TokenTree::Ident(ident) => {
+                    let start = ident.span().start();
+                    let text = ident.to_string();
+                    let kind = if RUST_KEYWORDS.contains(&text.as_str()) {
+                        TokenKind::Other
+                    } else {
+                        TokenKind::Identifier
+                    };
+                    self.push_token(start.line as u32, (start.line, start.column), &text, kind);
+                }
+                TokenTree::Literal(literal) => {
+                    let start = literal.span().start();
+                    let text = literal.to_string();
+                    self.push_token(
+                        start.line as u32,
+                        (start.line, start.column),
+                        &text,
+                        TokenKind::Literal,
                     );
                 }
-                collect_stream(group.stream(), excluded_lines, import_lines, output);
-                if !close.is_empty() {
-                    let close_line = group.span_close().end().line as u32;
-                    push_token(
-                        close_line,
-                        close,
+                TokenTree::Punct(punct) => {
+                    let start = punct.span().start();
+                    let mut buffer = [0u8; 4];
+                    let text = punct.as_char().encode_utf8(&mut buffer);
+                    self.push_token(
+                        start.line as u32,
+                        (start.line, start.column),
+                        text,
                         TokenKind::Other,
-                        excluded_lines,
-                        import_lines,
-                        output,
                     );
                 }
-            }
-            TokenTree::Ident(ident) => {
-                let line = ident.span().start().line as u32;
-                let text = ident.to_string();
-                let kind = if RUST_KEYWORDS.contains(&text.as_str()) {
-                    TokenKind::Other
-                } else {
-                    TokenKind::Identifier
-                };
-                push_token(line, &text, kind, excluded_lines, import_lines, output);
-            }
-            TokenTree::Literal(literal) => {
-                let line = literal.span().start().line as u32;
-                let text = literal.to_string();
-                push_token(
-                    line,
-                    &text,
-                    TokenKind::Literal,
-                    excluded_lines,
-                    import_lines,
-                    output,
-                );
-            }
-            TokenTree::Punct(punct) => {
-                let line = punct.span().start().line as u32;
-                let mut buffer = [0u8; 4];
-                let text = punct.as_char().encode_utf8(&mut buffer);
-                push_token(
-                    line,
-                    text,
-                    TokenKind::Other,
-                    excluded_lines,
-                    import_lines,
-                    output,
-                );
             }
         }
     }
-}
 
-fn push_token(
-    line: u32,
-    text: &str,
-    default_kind: TokenKind,
-    excluded_lines: &BTreeSet<u32>,
-    import_lines: &BTreeSet<u32>,
-    output: &mut Vec<Token>,
-) {
-    if excluded_lines.contains(&line) {
-        return;
+    fn push_token(
+        &mut self,
+        line: u32,
+        position: (usize, usize),
+        text: &str,
+        default_kind: TokenKind,
+    ) {
+        if self.excluded_lines.contains(&line) {
+            return;
+        }
+        let kind = if self.import_lines.contains(&line) {
+            TokenKind::ImportOrExport
+        } else {
+            default_kind
+        };
+        self.output.push(Token {
+            kind,
+            text_hash: token_text_hash(text),
+            line,
+        });
+        self.positions.push(position);
     }
-    let kind = if import_lines.contains(&line) {
-        TokenKind::ImportOrExport
-    } else {
-        default_kind
-    };
-    output.push(Token {
-        kind,
-        text_hash: token_text_hash(text),
-        line,
-    });
 }
 
 fn import_declaration_lines(file: &File, exclude_cfg_test: bool) -> BTreeSet<u32> {

@@ -189,11 +189,13 @@ fn try_copy_char_literal(text: &str, start: usize, out: &mut String) -> Option<u
     None
 }
 
-pub(crate) fn functions(
+pub(crate) type SourcePosition = (usize, usize);
+
+pub(crate) fn functions_with_spans(
     file: &File,
     code_lines: &CodeLines,
     exclude_cfg_test: bool,
-) -> Vec<Function> {
+) -> (Vec<Function>, Vec<(SourcePosition, SourcePosition)>) {
     let mut collector = FunctionCollector {
         code_lines,
         exclude_cfg_test,
@@ -202,14 +204,29 @@ pub(crate) fn functions(
     collector.visit_file(file);
     collector
         .functions
-        .sort_by_key(|function| (function.line, function.end_line));
-    collector.functions
+        .sort_by_key(|(function, _)| (function.line, function.end_line));
+    collector.functions.into_iter().unzip()
 }
 
 struct FunctionCollector<'a> {
     code_lines: &'a CodeLines,
     exclude_cfg_test: bool,
-    functions: Vec<Function>,
+    functions: Vec<(Function, (SourcePosition, SourcePosition))>,
+}
+
+fn line_col(location: proc_macro2::LineColumn) -> SourcePosition {
+    (location.line, location.column)
+}
+
+fn item_start_position(vis: &syn::Visibility, sig_span: proc_macro2::Span) -> SourcePosition {
+    let sig_start = sig_span.start();
+    if !matches!(vis, syn::Visibility::Inherited) {
+        let vis_start = vis.span().start();
+        if vis_start.line == sig_start.line {
+            return line_col(vis_start);
+        }
+    }
+    line_col(sig_start)
 }
 
 impl FunctionCollector<'_> {
@@ -217,6 +234,7 @@ impl FunctionCollector<'_> {
         &mut self,
         start_line: u32,
         end_line: u32,
+        span_positions: (SourcePosition, SourcePosition),
         name: Option<String>,
         block: &Block,
     ) {
@@ -233,15 +251,44 @@ impl FunctionCollector<'_> {
         let decision_points = counter.decisions;
         let cognitive_complexity = counter.cognitive;
         let source_lines = self.code_lines.count_in_range(start_line, end_line);
-        self.functions.push(Function {
-            line: start_line,
-            end_line,
-            decision_points,
-            source_lines,
-            name,
-            cognitive_complexity,
-            coverage: None,
-        });
+        self.functions.push((
+            Function {
+                line: start_line,
+                end_line,
+                decision_points,
+                source_lines,
+                name,
+                cognitive_complexity,
+                coverage: None,
+            },
+            span_positions,
+        ));
+    }
+    fn record_vis_fn(
+        &mut self,
+        attrs: &[syn::Attribute],
+        vis: &syn::Visibility,
+        sig: &syn::Signature,
+        block: &Block,
+    ) {
+        if self.exclude_cfg_test && has_cfg_test(attrs) {
+            return;
+        }
+        let sig_span = sig.span();
+        let block_span = block.span();
+        let start = sig_span.start().line as u32;
+        let end = block_span.end().line as u32;
+        let span_positions = (
+            item_start_position(vis, sig_span),
+            line_col(block_span.end()),
+        );
+        self.record_function(
+            start,
+            end,
+            span_positions,
+            Some(sig.ident.to_string()),
+            block,
+        );
     }
 }
 
@@ -254,21 +301,11 @@ impl<'ast> Visit<'ast> for FunctionCollector<'_> {
     }
 
     fn visit_item_fn(&mut self, node: &'ast ItemFn) {
-        if self.exclude_cfg_test && has_cfg_test(&node.attrs) {
-            return;
-        }
-        let start = node.sig.span().start().line as u32;
-        let end = node.block.span().end().line as u32;
-        self.record_function(start, end, Some(node.sig.ident.to_string()), &node.block);
+        self.record_vis_fn(&node.attrs, &node.vis, &node.sig, &node.block);
     }
 
     fn visit_impl_item_fn(&mut self, node: &'ast ImplItemFn) {
-        if self.exclude_cfg_test && has_cfg_test(&node.attrs) {
-            return;
-        }
-        let start = node.sig.span().start().line as u32;
-        let end = node.block.span().end().line as u32;
-        self.record_function(start, end, Some(node.sig.ident.to_string()), &node.block);
+        self.record_vis_fn(&node.attrs, &node.vis, &node.sig, &node.block);
     }
 
     fn visit_trait_item_fn(&mut self, node: &'ast TraitItemFn) {
@@ -276,9 +313,18 @@ impl<'ast> Visit<'ast> for FunctionCollector<'_> {
             return;
         }
         if let Some(block) = &node.default {
-            let start = node.sig.span().start().line as u32;
-            let end = block.span().end().line as u32;
-            self.record_function(start, end, Some(node.sig.ident.to_string()), block);
+            let sig_span = node.sig.span();
+            let block_span = block.span();
+            let start = sig_span.start().line as u32;
+            let end = block_span.end().line as u32;
+            let span_positions = (line_col(sig_span.start()), line_col(block_span.end()));
+            self.record_function(
+                start,
+                end,
+                span_positions,
+                Some(node.sig.ident.to_string()),
+                block,
+            );
         }
     }
 }

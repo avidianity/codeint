@@ -5,8 +5,8 @@ use std::sync::RwLock;
 use codeint_config::{ConfigFileKind, LanguageCoverage};
 use codeint_git::{BlobId, Snapshot};
 use codeint_model::{
-    CodeModel, LowerError, RepoPath, SkippedFile, SourceFile, Workspace, settle_source_set,
-    validate_file_diagnostics, validate_hazard_lines,
+    CodeModel, LowerError, RepoPath, SkippedFile, SourceFile, TokenRange, Workspace,
+    settle_source_set, validate_file_diagnostics, validate_hazard_lines,
 };
 use codeint_plugin_host::NamedLanguagePlugin;
 use codeint_report::FileDiagnosticEntry;
@@ -72,7 +72,7 @@ pub(super) struct LoweredOutcome {
 
 #[derive(Clone)]
 enum LoweredFile {
-    Measured(SourceFile),
+    Measured(SourceFile, Vec<Option<TokenRange>>),
     DeclarationOnly(RepoPath),
     Skipped(SkippedFile),
 }
@@ -234,7 +234,7 @@ pub(super) fn collect_plugin_models(
         }
         let model = &mut models[index];
         match outcome.file {
-            LoweredFile::Measured(file) => {
+            LoweredFile::Measured(file, function_token_spans) => {
                 for diagnostic in &file.model.diagnostics {
                     file_diagnostics.push(FileDiagnosticEntry {
                         path: file.path.to_string(),
@@ -244,6 +244,11 @@ pub(super) fn collect_plugin_models(
                     });
                 }
                 file_dialects.insert(file.path.clone(), outcome.dialect);
+                if !function_token_spans.is_empty() {
+                    model
+                        .function_token_spans
+                        .insert(file.path.clone(), function_token_spans);
+                }
                 model.files.push(file);
             }
             LoweredFile::DeclarationOnly(path) => model.declaration_only.push(path),
@@ -293,8 +298,10 @@ fn lower_bytes(
     };
     let line_count = text.lines().count();
     let recorded_lines = Some((path.clone(), line_count));
-    match named.plugin.lower(path, &text, dialect) {
-        Ok(mut file) => {
+    match codeint_model::lower_with_spans(named.plugin, path, &text, dialect) {
+        Ok(lowered) => {
+            let mut file = lowered.model;
+            let function_token_spans = lowered.function_token_spans;
             validate_hazard_lines(
                 named.name,
                 path,
@@ -313,10 +320,13 @@ fn lower_bytes(
             }
             file.source_set = settle_source_set(path, &text, file.source_set);
             Ok(LoweredOutcome {
-                file: LoweredFile::Measured(SourceFile {
-                    path: path.clone(),
-                    model: file,
-                }),
+                file: LoweredFile::Measured(
+                    SourceFile {
+                        path: path.clone(),
+                        model: file,
+                    },
+                    function_token_spans,
+                ),
                 line_count: recorded_lines,
                 dialect: dialect.map(str::to_owned),
             })

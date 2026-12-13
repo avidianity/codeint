@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use codeint_model::TokenRange;
 use codeint_model::language::Function;
 use codeint_model::scan::{find_matching_delim, paren_then_brace, score_function_spans};
 
@@ -34,7 +35,10 @@ const NON_FN_PAREN_KEYWORDS: [&str; 12] = [
     "when",
 ];
 
-pub(crate) fn extract(tokens: &[DartToken], code_lines: &BTreeSet<u32>) -> Vec<Function> {
+pub(crate) fn extract_with_spans(
+    tokens: &[DartToken],
+    code_lines: &BTreeSet<u32>,
+) -> (Vec<Function>, Vec<Option<TokenRange>>) {
     let ctx = analyze_token_context(tokens);
     let ternary_mask = compute_ternary_mask(tokens, &ctx);
     let mut spans = Vec::new();
@@ -70,7 +74,39 @@ pub(crate) fn extract(tokens: &[DartToken], code_lines: &BTreeSet<u32>) -> Vec<F
         func.cognitive_complexity =
             compute_dart_cognitive(tokens, &spans, owner, &ternary_mask, &ctx);
     }
-    functions
+    let token_spans = spans
+        .iter()
+        .map(|span| {
+            let start = if span.name.is_some() {
+                dart_declaration_start(tokens, span.header_start, span.start_line)
+            } else {
+                span.header_start
+            };
+            let mut end = span.body_end + 1;
+            if span.name.is_some()
+                && !span.is_block
+                && tokens
+                    .get(end)
+                    .is_some_and(|tok| tok.line == span.end_line && tok.text == ";")
+            {
+                end += 1;
+            }
+            Some(TokenRange { start, end })
+        })
+        .collect();
+    (functions, token_spans)
+}
+
+fn dart_declaration_start(tokens: &[DartToken], header_start: usize, start_line: u32) -> usize {
+    let mut start = header_start;
+    while start > 0 {
+        let prev = &tokens[start - 1];
+        if prev.line != start_line || matches!(prev.text.as_str(), ";" | "{" | "}") {
+            break;
+        }
+        start -= 1;
+    }
+    start
 }
 
 fn analyze_token_context(tokens: &[DartToken]) -> TokenContext {
