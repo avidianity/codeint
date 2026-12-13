@@ -10,6 +10,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::baseline::{BaselineScope, BaselineWeight, Baselined, BudgetedRatio, Identified};
 use crate::ownership::{OwnedFinding, OwnershipOptions};
+use crate::suppressions::{Suppressible, SuppressionTracker};
 
 const DECIMAL_SCALE: f64 = 10_000.0;
 const NOT_PUBLISHED_FOR_THIS_LANGUAGE: &str = "no published Reference range for this language";
@@ -177,6 +178,7 @@ pub(crate) trait FindingKind: Serialize {
     const LIST_KEY: &'static str;
     const LEFT_OUT_KEY: &'static str = "findings_left_out";
     const BASELINED_KEY: &'static str = "baselined_findings";
+    const SUPPRESSED_KEY: &'static str = "suppressed_findings";
     const SKIP_WHEN_EMPTY: bool = false;
 }
 
@@ -185,6 +187,7 @@ pub(crate) struct Findings<T> {
     pub(crate) listed: Vec<T>,
     pub(crate) left_out: usize,
     pub(crate) baselined: Baselined,
+    pub(crate) suppressed: usize,
 }
 
 impl<T> Findings<T> {
@@ -201,6 +204,7 @@ impl<T> Findings<T> {
             left_out: total - listed.len(),
             listed,
             baselined: Baselined::default(),
+            suppressed: 0,
         }
     }
 
@@ -209,6 +213,7 @@ impl<T> Findings<T> {
             listed,
             left_out,
             baselined: Baselined::default(),
+            suppressed: 0,
         }
     }
 
@@ -241,11 +246,14 @@ impl<T: FindingKind> Serialize for Findings<T> {
         if !(T::SKIP_WHEN_EMPTY && self.listed.is_empty() && self.left_out == 0) {
             map.serialize_entry(T::LIST_KEY, &self.listed)?;
         }
-        if self.left_out > 0 {
-            map.serialize_entry(T::LEFT_OUT_KEY, &self.left_out)?;
-        }
-        if self.baselined.hidden > 0 {
-            map.serialize_entry(T::BASELINED_KEY, &self.baselined.hidden)?;
+        for (key, count) in [
+            (T::LEFT_OUT_KEY, self.left_out),
+            (T::BASELINED_KEY, self.baselined.hidden),
+            (T::SUPPRESSED_KEY, self.suppressed),
+        ] {
+            if count > 0 {
+                map.serialize_entry(key, &count)?;
+            }
         }
         map.end()
     }
@@ -265,6 +273,8 @@ impl<'de, T: FindingKind + Deserialize<'de>> Findings<T> {
             self.left_out = map.next_value()?;
         } else if key == T::BASELINED_KEY {
             self.baselined.hidden = map.next_value()?;
+        } else if key == T::SUPPRESSED_KEY {
+            self.suppressed = map.next_value()?;
         } else {
             map.next_value::<serde::de::IgnoredAny>()?;
         }
@@ -309,43 +319,48 @@ pub(crate) struct FindingsView<'a> {
     pub(crate) shown: FindingsShown,
     pub(crate) ownership: OwnershipOptions<'a>,
     pub(crate) baseline: Option<BaselineScope<'a>>,
+    pub(crate) suppressions: Option<&'a SuppressionTracker>,
 }
 
 impl FindingsView<'_> {
-    pub(crate) fn map_baselined<'a, T: 'a, R>(self, metric: &str, items: &'a [T]) -> Findings<R>
-    where
-        R: From<&'a T> + OwnedFinding + Identified + BaselineWeight,
-    {
-        self.map_baselined_with_hidden(metric, items).0
-    }
-
-    pub(crate) fn map_baselined_with_hidden<'a, T: 'a, R>(
+    pub(crate) fn map_findings<'a, T: 'a, R>(
         self,
         metric: &str,
         items: &'a [T],
-    ) -> (Findings<R>, HashSet<String>)
+    ) -> (Findings<R>, Option<f64>)
     where
-        R: From<&'a T> + OwnedFinding + Identified + BaselineWeight,
+        R: From<&'a T> + OwnedFinding + Identified + BaselineWeight + Suppressible,
     {
-        self.baselined_rows(metric, items.iter().map(R::from).collect())
-    }
-
-    pub(crate) fn baselined_rows<R>(
-        self,
-        metric: &str,
-        rows: Vec<R>,
-    ) -> (Findings<R>, HashSet<String>)
-    where
-        R: OwnedFinding + Identified + BaselineWeight,
-    {
-        let (visible, baselined, hidden_ids) = self.split_baselined(metric, rows);
+        let rows: Vec<R> = items.iter().map(R::from).collect();
+        let (unsuppressed, suppressed, retained_share, _) = self.split_suppressed(metric, rows);
+        let (visible, baselined, _) = self.split_baselined(metric, unsuppressed);
         (
             Findings {
                 baselined,
+                suppressed,
                 ..self.select(visible.into_iter())
             },
-            hidden_ids,
+            retained_share,
         )
+    }
+
+    pub(crate) fn split_suppressed<R: Suppressible + Identified + BaselineWeight>(
+        self,
+        metric: &str,
+        rows: Vec<R>,
+    ) -> (Vec<R>, usize, Option<f64>, HashSet<String>) {
+        match self.suppressions {
+            Some(tracker) if !tracker.is_empty() => {
+                let outcome = tracker.apply(metric, rows);
+                (
+                    outcome.visible,
+                    outcome.suppressed_count,
+                    outcome.retained_share,
+                    outcome.suppressed_ids,
+                )
+            }
+            _ => (rows, 0, None, HashSet::new()),
+        }
     }
 
     pub(crate) fn split_baselined<R: Identified + BaselineWeight>(

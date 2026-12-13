@@ -23,7 +23,7 @@ use crate::check::{
 use crate::describe;
 
 const CODEINT_VERSION: &str = env!("CARGO_PKG_VERSION");
-const MEASUREMENT_CACHE_VERSION: u32 = 11;
+const MEASUREMENT_CACHE_VERSION: u32 = 12;
 
 #[derive(Serialize)]
 struct MeasurementSettings<'configuration> {
@@ -427,11 +427,18 @@ fn filter_model_to_new_files(
         .filter(|import| matches(&import.importer))
         .cloned()
         .collect();
+    let suppressions = model
+        .suppressions
+        .iter()
+        .filter(|(path, _)| matches(path))
+        .map(|(path, entries)| (path.clone(), entries.clone()))
+        .collect();
     CodeModel {
         files,
         workspace: model.workspace.clone(),
         runtime_imports,
         languages: model.languages.clone(),
+        suppressions,
         ..CodeModel::default()
     }
 }
@@ -520,5 +527,6 @@ fn commit_measurement_options<'a>(
         disabled_hazard_rules: Some(disabled_hazard_rules),
         precomputed_duplication: None,
         precomputed_import_cycles: None,
+        suppressions: configuration.suppressions,
     }
 }

@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use codeint_config::{
     Baseline, Boundaries as BoundariesConfig, Budgets, DependenciesConfig, DuplicationConfig,
     FileSizeConfig, FindingsShown, FunctionSizeConfig, MeasuredBaselineMetric,
-    MeasuredRatchetMetric, Ratchet, RatchetVersionMismatch, ReportFormat, ThresholdOverrides,
+    MeasuredRatchetMetric, Ratchet, RatchetVersionMismatch, ReportFormat, SuppressionsConfig,
+    ThresholdOverrides,
 };
 use codeint_metrics::{DependencyHygiene, Duplication, OrphanFiles};
 use codeint_model::{
@@ -118,6 +119,7 @@ mod schema;
 mod sections;
 mod state_check;
 mod summary;
+mod suppressions;
 #[cfg(test)]
 mod tests;
 mod text;
@@ -159,6 +161,9 @@ pub use schema::{ExitCodeSchema, LanguageSchema, McpToolSchema, MetricSchema, Sc
 pub use state_check::{
     STATE_CHECK_SCHEMA_VERSION, StateCheckBase, StateCheckHead, StateCheckReport,
 };
+pub use suppressions::{
+    ReportSuppressions, StaleSuppressionRow, StaleSuppressionStatus, SuppressionEntryRow,
+};
 pub use trace::{TraceMultiFileImport, TraceReport};
 pub use trend::{TrendPoint, TrendReport};
 
@@ -194,6 +199,8 @@ pub struct Report {
     manifest_warnings: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     baseline: Option<ReportBaseline>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    suppressions: Option<ReportSuppressions>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     languages: BTreeMap<String, MeasuredSection>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -441,9 +448,15 @@ pub struct ReportExtras {
     pub file_diagnostics: Vec<FileDiagnosticEntry>,
     pub scope_summaries: Vec<ScopeSummaryEntry>,
     pub manifest_warnings: Vec<String>,
+    pub suppressions: SuppressionsConfig,
 }
 
 impl ReportExtras {
+    pub fn with_suppressions(mut self, suppressions: SuppressionsConfig) -> ReportExtras {
+        self.suppressions = suppressions;
+        self
+    }
+
     pub fn with_manifest_warnings(mut self, warnings: Vec<String>) -> ReportExtras {
         self.manifest_warnings = warnings;
         self
@@ -471,6 +484,10 @@ impl ReportExtras {
 impl Report {
     pub fn manifest_warnings(&self) -> &[String] {
         &self.manifest_warnings
+    }
+
+    pub fn suppressions(&self) -> Option<&ReportSuppressions> {
+        self.suppressions.as_ref()
     }
 
     pub fn summarize(
@@ -531,6 +548,7 @@ impl Report {
             framework_profiles_by_package: &top_framework_profiles_by_package,
             reference_range_note: top_reference_range_note.as_deref(),
             baseline: options.baseline,
+            suppressions: extras.suppressions,
         };
         let (total_ranges, sections_per_language, precomputed_duplication) =
             build_per_language_sections(
@@ -555,7 +573,7 @@ impl Report {
             .iter()
             .map(RepoPath::to_string)
             .collect();
-        let (measured, _) = MeasuredSection::new(
+        let (measured, _, suppressions) = MeasuredSection::new(
             MeasuredSectionModels {
                 model,
                 import_model: import_bearing_model,
@@ -576,6 +594,7 @@ impl Report {
             .map(|_| ReportBaseline::new(measured.hidden_by_baseline()));
         Ok(Report {
             baseline,
+            suppressions,
             over_budget: failures,
             over_ratchet: Vec::new(),
             skipped,
@@ -841,7 +860,7 @@ fn build_single_language_section(
         .then(|| orphan_files_by_language.and_then(|map| map.get(&language.plugin)))
         .flatten();
     let language_has_hazard_rules = model_has_hazard_rules(&language.model);
-    MeasuredSection::new(
+    let (section, duplication, _) = MeasuredSection::new(
         MeasuredSectionModels {
             model: language.model.clone(),
             import_model: None,
@@ -861,5 +880,6 @@ fn build_single_language_section(
             ..section_options
         },
         None,
-    )
+    )?;
+    Ok((section, duplication))
 }

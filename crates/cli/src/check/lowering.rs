@@ -5,8 +5,8 @@ use std::sync::RwLock;
 use codeint_config::{ConfigFileKind, LanguageCoverage};
 use codeint_git::{BlobId, Snapshot};
 use codeint_model::{
-    CodeModel, LowerError, RepoPath, SkippedFile, SourceFile, Workspace, settle_source_set,
-    validate_file_diagnostics, validate_hazard_lines,
+    CodeModel, InlineSuppression, LowerError, RepoPath, SkippedFile, SourceFile, Workspace,
+    scan_suppressions, settle_source_set, validate_file_diagnostics, validate_hazard_lines,
 };
 use codeint_plugin_host::NamedLanguagePlugin;
 use codeint_report::FileDiagnosticEntry;
@@ -68,6 +68,7 @@ pub(super) struct LoweredOutcome {
     file: LoweredFile,
     line_count: Option<(RepoPath, usize)>,
     dialect: Option<String>,
+    suppressions: Vec<InlineSuppression>,
 }
 
 #[derive(Clone)]
@@ -244,6 +245,11 @@ pub(super) fn collect_plugin_models(
                     });
                 }
                 file_dialects.insert(file.path.clone(), outcome.dialect);
+                if !outcome.suppressions.is_empty() {
+                    model
+                        .suppressions
+                        .insert(file.path.clone(), outcome.suppressions);
+                }
                 model.files.push(file);
             }
             LoweredFile::DeclarationOnly(path) => model.declaration_only.push(path),
@@ -288,6 +294,7 @@ fn lower_bytes(
                 file: LoweredFile::Skipped(not_utf8(path.clone(), &error)),
                 line_count: None,
                 dialect: dialect.map(str::to_owned),
+                suppressions: Vec::new(),
             });
         }
     };
@@ -312,6 +319,7 @@ fn lower_bytes(
                 file.program_start = false;
             }
             file.source_set = settle_source_set(path, &text, file.source_set);
+            let suppressions = scan_suppressions(&text);
             Ok(LoweredOutcome {
                 file: LoweredFile::Measured(SourceFile {
                     path: path.clone(),
@@ -319,12 +327,14 @@ fn lower_bytes(
                 }),
                 line_count: recorded_lines,
                 dialect: dialect.map(str::to_owned),
+                suppressions,
             })
         }
         Err(LowerError::DeclarationOnly) => Ok(LoweredOutcome {
             file: LoweredFile::DeclarationOnly(path.clone()),
             line_count: recorded_lines,
             dialect: dialect.map(str::to_owned),
+            suppressions: Vec::new(),
         }),
         Err(LowerError::Contract(error)) => Err(CheckError::language_plugin(config_file, error)),
         Err(reason) => Ok(LoweredOutcome {
@@ -334,6 +344,7 @@ fn lower_bytes(
             }),
             line_count: recorded_lines,
             dialect: dialect.map(str::to_owned),
+            suppressions: Vec::new(),
         }),
     }
 }
