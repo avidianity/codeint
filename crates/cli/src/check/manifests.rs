@@ -3,10 +3,10 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use codeint_config::{ConfigFileKind, display_package_key};
 use codeint_git::Snapshot;
 use codeint_model::{
-    CodeModel, DeclaredDep, DependencyManifest, LanguageFacts, LanguagePlugin, LanguagePluginError,
-    Manifest, ManifestUsedDep, PackageFrameworkProfiles, RepoPath, ResolveError, RuntimeImport,
-    SkippedManifest, SourceFile, SourceSet, Workspace, WorkspaceError, choose_manifests,
-    resolve_runtime_imports,
+    CodeModel, DeclaredDep, DependencyManifest, ImportResolution, LanguageFacts, LanguagePlugin,
+    LanguagePluginError, Manifest, ManifestUsedDep, PackageFrameworkProfiles, RepoPath,
+    ResolveError, RuntimeImport, SkippedManifest, SourceFile, SourceSet, Workspace, WorkspaceError,
+    choose_manifests, resolve_runtime_imports,
 };
 use codeint_plugin_host::{
     CSHARP_PLUGIN_NAME, NamedLanguagePlugin, csharp_plugin_with_test_files,
@@ -208,6 +208,7 @@ pub(super) struct FinalizeLanguageInputs<'a> {
     pub(super) manifest_facts: PluginManifestFacts,
     pub(super) profiles: &'a ResolvedLanguageProfiles,
     pub(super) repository_paths: &'a [RepoPath],
+    pub(super) symlinks: &'a BTreeMap<RepoPath, RepoPath>,
     pub(super) config_file: ConfigFileKind,
 }
 
@@ -220,6 +221,7 @@ pub(super) fn finalize_language_model(
         manifest_facts,
         profiles,
         repository_paths,
+        symlinks,
         config_file,
     } = inputs;
     let (reference_ranges, reference_range_note) =
@@ -252,6 +254,7 @@ pub(super) fn finalize_language_model(
             profiles,
             config_file,
         )?;
+        remap_symlink_targets(&mut model.runtime_imports, symlinks);
     }
     if !model.files.is_empty() {
         model.languages = vec![LanguageFacts {
@@ -324,6 +327,26 @@ fn resolve_imports_with_profiles(
             source: other,
         },
     })
+}
+
+fn remap_symlink_targets(imports: &mut [RuntimeImport], symlinks: &BTreeMap<RepoPath, RepoPath>) {
+    if symlinks.is_empty() {
+        return;
+    }
+    for import in imports {
+        let ImportResolution::Resolved(targets) = &mut import.resolution else {
+            continue;
+        };
+        let mut remapped = Vec::with_capacity(targets.len());
+        let mut seen = HashSet::with_capacity(targets.len());
+        for target in targets.drain(..) {
+            let canonical = symlinks.get(&target).cloned().unwrap_or(target);
+            if seen.insert(canonical.clone()) {
+                remapped.push(canonical);
+            }
+        }
+        *targets = remapped;
+    }
 }
 
 fn set_csharp_dependency_owners(model: &mut CodeModel, manifests: &[Manifest]) {

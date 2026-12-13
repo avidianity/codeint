@@ -315,7 +315,9 @@ declaration_only[1]: src/types.d.ts
 ```
 
 codeint measures the files that Git does not ignore.
-It does not follow symbolic links, does not measure Git submodules, and skips files that are not valid UTF-8.
+It measures each regular file once and follows repository-contained symbolic links when resolving imports, across both the working tree and Git commits.
+Symbolic links that escape the repository, point to a missing target, or form a cycle are never followed and are named under `file_diagnostics`.
+It does not measure Git submodules, and skips files that are not valid UTF-8.
 It lists each file it cannot parse under `skipped`, and each file that holds only type declarations under `declaration_only`.
 When `--coverage-report` or `coverage_reports` names one or more Coverage reports, `codeint check` reports Test gap (`test_gap`) for the Production Source set, per language, and per Workspace package, with Findings ordered heaviest untested Function mass first, and prints one note naming any unmatched report paths.
 When no Coverage report is named, or when no report covers a language, Test gap is absent (never `0` or `1`) and the report states why in one line; see [Test gap](#test-gap).

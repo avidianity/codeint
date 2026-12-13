@@ -250,7 +250,17 @@ pub(super) fn collect_plugin_models(
             LoweredFile::Skipped(skipped) => model.skipped.push(skipped),
         }
     }
-    file_diagnostics.sort_by(|left, right| {
+    sort_and_dedup_file_diagnostics(&mut file_diagnostics);
+    CollectedPluginModels {
+        models,
+        file_line_counts,
+        file_dialects,
+        file_diagnostics,
+    }
+}
+
+pub(super) fn sort_and_dedup_file_diagnostics(diagnostics: &mut Vec<FileDiagnosticEntry>) {
+    diagnostics.sort_by(|left, right| {
         (
             left.path.as_str(),
             left.line,
@@ -264,13 +274,7 @@ pub(super) fn collect_plugin_models(
                 right.message.as_str(),
             ))
     });
-    file_diagnostics.dedup();
-    CollectedPluginModels {
-        models,
-        file_line_counts,
-        file_dialects,
-        file_diagnostics,
-    }
+    diagnostics.dedup();
 }
 
 fn lower_bytes(
