@@ -117,11 +117,14 @@ impl ImportCycles {
             .filter(|cycle| cycle.modules.iter().any(&include))
             .cloned()
             .collect();
-        let modules_in_import_cycles = cycles
-            .iter()
-            .flat_map(|cycle| cycle.modules.iter())
-            .filter(|path| include(*path))
-            .count();
+        let mut modules_in_import_cycles = 0;
+        for cycle in &cycles {
+            for path in &cycle.modules {
+                if include(path) {
+                    modules_in_import_cycles += 1;
+                }
+            }
+        }
         let unresolved_imports = self
             .unresolved_imports
             .iter()
