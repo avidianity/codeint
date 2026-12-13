@@ -1310,9 +1310,10 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `boundaries.source_sets` | list of strings | Source sets evaluated by boundary rules; defaults to `["production"]` when omitted or empty |
 | `dependencies` | object | Dependency hygiene settings; see [Dependencies](#dependencies) |
 | `dependencies.ignore` | list of strings | Canonical external package names excluded from unused, unlisted, and dev-in-production dependency Findings; empty by default |
-| `duplication` | object | Settings for Duplication detection, including opt-in shingle-based near-clone detection; see [Duplication](#duplication) |
+| `duplication` | object | Settings for Duplication detection, including opt-in shingle-based near-clone detection and opt-in diverged clone sibling detection in `codeint diff`; see [Duplication](#duplication) |
 | `duplication.near_clones` | boolean | When `true`, detect near-duplicate code blocks using shingle similarity in addition to exact Clone groups; `false` by default |
 | `duplication.min_similarity` | number in (0, 1] | Minimum Jaccard shingle similarity required for two blocks to match as a near-clone; `0.85` by default |
+| `duplication.diverged_clone_siblings` | boolean | When `true`, `codeint diff` reports a Finding for each base Clone group where a change edits at least one copy and leaves at least one other copy unchanged; `false` by default |
 | `file_size` | object | Settings for the File size Metric; File size is measured only when `max_source_lines` is set; see [File size](#file-size) |
 | `file_size.max_source_lines` | integer from 1 to 1000000 | The File size limit: the most source lines one Production file may hold before its further lines count toward File size; unset by default |
 | `function_size` | object | Settings for the Function size Metric; measured when this section is present (defaulting `max_source_lines` to 60) or when a Production `function_size` gate is configured; see [Function size](#function-size) |
@@ -1825,12 +1826,14 @@ By default, Duplication reports exact normalized Clone groups within each Langua
 TypeScript, JavaScript, Vue, and Svelte share one Language plugin, so clones across those files still match.
 Set `duplication.near_clones` to `true` to also detect near-duplicate blocks that differ by small insertions, deletions, or edits using shingle Jaccard similarity at or above `duplication.min_similarity` (`0.85` by default, in `(0, 1]`), with anchor-checked clustering and similarity-ordered LSH bucket capping.
 Near-clone mode honors the same `import-or-export`, minimum token, and minimum distinct token rules as exact Clone groups, clusters overlapping exact and near-clone fragments across three or more locations into Clone families, and leaves Verbosity unaffected because Verbosity counts Flagged lines only ([ADR 0024](./adr/0024-verbosity-decoupling.md)).
+Set `duplication.diverged_clone_siblings` to `true` (`false` by default) to have `codeint diff` report an opt-in Finding (`diverged_clone_siblings` under each Source set's `duplication` section, plus text, Markdown, and SARIF output) whenever a change edits at least one copy of a base Clone group so it no longer matches while leaving at least one other copy unchanged, including across renamed files and near clones.
 
 ```json codeint.json
 {
   "duplication": {
     "near_clones": true,
-    "min_similarity": 0.85
+    "min_similarity": 0.85,
+    "diverged_clone_siblings": true
   }
 }
 ```

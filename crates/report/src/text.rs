@@ -4,11 +4,12 @@ use codeint_model::{Metric, SourceSet};
 
 use crate::{
     BoundaryFindingRow, BudgetFailure, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
-    CognitiveComplexityFinding, DependenciesSection, ErodedFunctionFinding, ExternalMetricFinding,
-    FileDiagnosticEntry, Findings, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
-    ImportedDependencyRow, MeasuredSection, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
-    PackageSection, RatchetFailure, ReferenceRangeEntry, Report, ScopeSummaryEntry, SkippedEntry,
-    SourceSetSection, TestGapFindingRow, ThresholdOverrideRow, UnusedDependencyRow,
+    CognitiveComplexityFinding, DependenciesSection, DivergedCloneSiblingFinding,
+    ErodedFunctionFinding, ExternalMetricFinding, FileDiagnosticEntry, Findings, FlaggedLineRow,
+    HazardLineRow, ImportCycleFinding, ImportedDependencyRow, MeasuredSection, OrphanFileRow,
+    OversizedFileRow, OversizedFunctionRow, PackageSection, RatchetFailure, ReferenceRangeEntry,
+    Report, ScopeSummaryEntry, SkippedEntry, SourceSetSection, TestGapFindingRow,
+    ThresholdOverrideRow, UnusedDependencyRow,
 };
 
 #[cfg(test)]
@@ -139,6 +140,15 @@ pub(crate) fn format_clone_family(finding: &CloneFamilyFinding) -> String {
         "{} locations ({} duplicated lines): {locations}",
         finding.locations.len(),
         finding.duplicated_lines
+    )
+}
+
+pub(crate) fn format_diverged_clone_sibling(finding: &DivergedCloneSiblingFinding) -> String {
+    let edited = format_clone_locations(&finding.edited);
+    let unchanged = format_clone_locations(&finding.unchanged);
+    format!(
+        "base clone group {} (edited: {edited}; unchanged: {unchanged})",
+        finding.base_clone_group_id
     )
 }
 

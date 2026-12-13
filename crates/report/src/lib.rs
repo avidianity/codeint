@@ -137,7 +137,10 @@ pub use churn::{ChurnHistoryInput, ChurnReport};
 pub use codeint_metrics::TraceError;
 pub use config::ConfigReport;
 pub use coupling::{CouplingHistoryInput, CouplingReport};
-pub use diff::{BaseCommit, DiffReport, DiffReportOptions, Head, HeadCommit, NewFileBudgetFailure};
+pub use diff::{
+    BaseCommit, BaseDiffEdits, BaseFileEdits, DiffReport, DiffReportOptions, EditedLineRange, Head,
+    HeadCommit, NewFileBudgetFailure,
+};
 pub use doctor::{DoctorCheck, DoctorReport, DoctorStatus, DoctorSummary};
 pub use findings::{FileDiagnosticEntry, HazardLineRow, ScopeSummaryEntry};
 pub use guard::{GuardAllowedTarget, GuardDeniedTarget, GuardExternalImports, GuardReport};
@@ -163,10 +166,10 @@ pub(crate) use baseline::{BudgetedRatio, ReportBaseline};
 pub(crate) use dependencies::{ImportedDependencyRow, UnusedDependencyRow};
 pub(crate) use findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
-    CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
-    ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, SkippedEntry,
-    TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow, clustered_clone_group_ids,
-    unlisted_clone_family_group_ids,
+    CognitiveComplexityFinding, DivergedCloneSiblingFinding, ErodedFunctionFinding,
+    ExternalMetricFinding, FlaggedLineRow, ImportCycleFinding, OrphanFileRow, OversizedFileRow,
+    OversizedFunctionRow, SkippedEntry, TestGapFindingRow, ThresholdOverrideRow,
+    UnresolvedImportRow, clustered_clone_group_ids, unlisted_clone_family_group_ids,
 };
 pub(crate) use render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,

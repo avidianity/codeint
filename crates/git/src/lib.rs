@@ -20,7 +20,7 @@ mod snapshot_lookup;
 #[cfg(test)]
 mod tests;
 
-pub use changed_lines::LineRange;
+pub use changed_lines::{BaseDiffEdits, BaseFileEdits, LineRange};
 pub use churn::{ChurnRange, CoChangeSummary, FileChurnSummary};
 pub use history::{CommitRange, HistoryCommit};
 pub use rename::{DEFAULT_RENAME_THRESHOLD, MAX_RENAME_THRESHOLD, RenameMap};
