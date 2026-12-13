@@ -325,12 +325,12 @@ impl CommitMeasurement {
             .then(|| DependenciesMeasurement::from_hygiene(hygiene))
             .flatten();
         let multi_language = measured.len() >= 2;
-        let (source_sets, mut precomputed_duplication) = match options.precomputed_duplication {
-            Some(_) => (CodeModel::merge(languages).into_source_sets(), None),
-            None => {
-                prepare_source_sets_and_duplication(languages, multi_language, options.duplication)
-            }
-        };
+        let (source_sets, mut precomputed_duplication) = resolve_source_sets_and_duplication(
+            languages,
+            multi_language,
+            options.duplication,
+            options.precomputed_duplication.is_some(),
+        );
         let mut measure = |source_set: SourceSet, set_orphans: Option<&OrphanFiles>| {
             let import_model = select_subset_model(
                 source_set,
@@ -768,6 +768,18 @@ fn select_subset_model<'a>(
             (!candidate.files.is_empty()).then_some(candidate)
         }
     }
+}
+
+fn resolve_source_sets_and_duplication(
+    languages: Vec<CodeModel>,
+    multi_language: bool,
+    duplication_config: DuplicationConfig,
+    has_precomputed_duplication: bool,
+) -> (SourceSets, Option<BTreeMap<SourceSet, Duplication>>) {
+    if has_precomputed_duplication {
+        return (CodeModel::merge(languages).into_source_sets(), None);
+    }
+    prepare_source_sets_and_duplication(languages, multi_language, duplication_config)
 }
 
 fn prepare_source_sets_and_duplication(
