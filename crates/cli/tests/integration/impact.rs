@@ -245,6 +245,24 @@ fn impact_supports_changed_base_using_git_merge_base() {
     );
 }
 
+fn target_paths(report: &Value) -> Vec<&str> {
+    report["targets"]
+        .as_array()
+        .expect("targets")
+        .iter()
+        .map(|target| target["path"].as_str().expect("path"))
+        .collect()
+}
+
+fn impact_toon(root: &Path, args: &[&str]) -> Value {
+    let mut full_args = args.to_vec();
+    full_args.extend(["--format", "toon"]);
+    let out = run_impact(root, &full_args);
+    assert_eq!(out.status.code(), Some(0));
+    let raw = String::from_utf8(out.stdout).expect("utf8");
+    toon_format::decode_default(&raw).expect("valid TOON")
+}
+
 #[test]
 fn impact_changed_includes_deleted_files_and_their_base_graph_dependents() {
     let repo = init_git_repo(&[
@@ -266,13 +284,7 @@ fn impact_changed_includes_deleted_files_and_their_base_graph_dependents() {
     fs::remove_file(root.join("b.ts")).expect("delete b.ts");
 
     let report = impact_json(root, &["--changed", "HEAD"]);
-    let target_paths: Vec<&str> = report["targets"]
-        .as_array()
-        .expect("targets")
-        .iter()
-        .map(|t| t["path"].as_str().expect("path"))
-        .collect();
-    assert_eq!(target_paths, vec!["b.ts"]);
+    assert_eq!(target_paths(&report), vec!["b.ts"]);
     assert_eq!(report["targets"][0]["source_set"], "production");
     assert_eq!(report["targets"][0]["fan_in"], 2);
     assert_eq!(report["targets"][0]["fan_out"], 0);
@@ -296,27 +308,22 @@ fn impact_changed_includes_deleted_files_and_their_base_graph_dependents() {
     let text_out = run_impact(root, &["--changed", "HEAD", "--format", "text"]);
     assert_eq!(text_out.status.code(), Some(0));
     let text = String::from_utf8(text_out.stdout).expect("utf8");
-    assert!(text.contains("Targets (1):"), "missing targets: {text}");
-    assert!(text.contains("b.ts"), "missing deleted target: {text}");
     assert!(
-        text.contains("Production dependents (2):"),
+        text.contains("Targets (1):") && text.contains("b.ts"),
+        "missing deleted target: {text}"
+    );
+    assert!(
+        text.contains("Production dependents (2):")
+            && text.contains("a.ts")
+            && text.contains("c.ts"),
         "missing production dependents: {text}"
     );
-    assert!(text.contains("a.ts"), "missing direct dependent: {text}");
     assert!(
-        text.contains("c.ts"),
-        "missing transitive dependent: {text}"
-    );
-    assert!(
-        text.contains("Test dependents (1):"),
+        text.contains("Test dependents (1):") && text.contains("b.test.ts"),
         "missing test dependents: {text}"
     );
-    assert!(text.contains("b.test.ts"), "missing test dependent: {text}");
 
-    let toon_out = run_impact(root, &["--changed", "HEAD", "--format", "toon"]);
-    assert_eq!(toon_out.status.code(), Some(0));
-    let toon_str = String::from_utf8(toon_out.stdout).expect("utf8");
-    let decoded: Value = toon_format::decode_default(&toon_str).expect("valid TOON");
+    let decoded = impact_toon(root, &["--changed", "HEAD"]);
     assert_eq!(decoded["summary"]["total_dependents"], 3);
 }
 
@@ -348,13 +355,7 @@ fn impact_changed_combines_deleted_and_modified_targets_across_branch() {
     );
 
     let report = impact_json(root, &["--changed", "main"]);
-    let target_paths: Vec<&str> = report["targets"]
-        .as_array()
-        .expect("targets")
-        .iter()
-        .map(|t| t["path"].as_str().expect("path"))
-        .collect();
-    assert_eq!(target_paths, vec!["b.ts", "x.ts"]);
+    assert_eq!(target_paths(&report), vec!["b.ts", "x.ts"]);
     assert_eq!(report["summary"]["total_dependents"], 2);
     assert_eq!(
         dependent_paths_and_distances(&report["production"]["direct"]),
