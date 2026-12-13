@@ -2,7 +2,6 @@ use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 
 use codeint_config::PluginHostConfig;
-use codeint_git::Repository;
 use codeint_metrics::{ImpactAnalysis, ImpactError};
 use codeint_model::{CodeModel, RepoPath};
 use codeint_report::{ChangedBase, ImpactReport};
@@ -55,50 +54,72 @@ pub(crate) fn impact_with_workspace(
         .package
         .map(|requested| select_workspace_package(&model.workspace, requested))
         .transpose()?;
-    let (target_paths, changed_base) = collect_targets(
-        folder,
-        workspace.repository,
-        &model,
-        request.paths,
-        request.changed,
-    )?;
-    let mut analysis = ImpactAnalysis::compute(&model, &target_paths, request.depth)?;
+    let collected = collect_targets(folder, workspace, &model, request.paths, request.changed)?;
+    let mut analysis = match collected.base_model.as_ref() {
+        Some(base_model) => ImpactAnalysis::compute_with_base(
+            &model,
+            base_model,
+            &collected.target_paths,
+            &collected.deleted_target_paths,
+            request.depth,
+        )?,
+        None => ImpactAnalysis::compute(&model, &collected.target_paths, request.depth)?,
+    };
     if let Some(selected) = selected_package {
         analysis = analysis.scoped_to_package(selected.as_str());
     }
-    Ok(ImpactReport::from_analysis(analysis, changed_base))
+    Ok(ImpactReport::from_analysis(
+        analysis,
+        collected.changed_base,
+    ))
+}
+
+struct CollectedTargets {
+    target_paths: Vec<RepoPath>,
+    deleted_target_paths: Vec<RepoPath>,
+    base_model: Option<CodeModel>,
+    changed_base: Option<ChangedBase>,
 }
 
 fn collect_targets(
     folder: &Path,
-    repository: &Repository,
+    workspace: WorkspaceRef<'_>,
     model: &CodeModel,
     raw_paths: &[String],
     changed_ref: Option<&str>,
-) -> Result<(Vec<RepoPath>, Option<ChangedBase>), ImpactCommandError> {
+) -> Result<CollectedTargets, ImpactCommandError> {
     let mut target_paths = Vec::with_capacity(raw_paths.len());
     for raw in raw_paths {
-        target_paths.push(resolve_target_path(folder, repository.root(), raw)?);
+        target_paths.push(resolve_target_path(
+            folder,
+            workspace.repository.root(),
+            raw,
+        )?);
     }
-    let changed_base = match changed_ref {
-        Some(base_ref) => Some(collect_changed_targets(
-            repository,
-            model,
-            base_ref,
-            &mut target_paths,
-        )?),
-        None => None,
+    let (changed_base, base_model, deleted_target_paths) = match changed_ref {
+        Some(base_ref) => {
+            let (changed_base, base_model, deleted_targets) =
+                collect_changed_targets(workspace, model, base_ref, &mut target_paths)?;
+            (Some(changed_base), base_model, deleted_targets)
+        }
+        None => (None, None, Vec::new()),
     };
-    Ok((target_paths, changed_base))
+    Ok(CollectedTargets {
+        target_paths,
+        deleted_target_paths,
+        base_model,
+        changed_base,
+    })
 }
 
 fn collect_changed_targets(
-    repository: &Repository,
+    workspace: WorkspaceRef<'_>,
     model: &CodeModel,
     base_ref: &str,
     target_paths: &mut Vec<RepoPath>,
-) -> Result<ChangedBase, ImpactCommandError> {
-    let changed = repository
+) -> Result<(ChangedBase, Option<CodeModel>, Vec<RepoPath>), ImpactCommandError> {
+    let changed = workspace
+        .repository
         .changed_files_since(base_ref)
         .map_err(CheckError::Git)?;
     let measured_paths: HashSet<&RepoPath> = model.files.iter().map(|file| &file.path).collect();
@@ -107,10 +128,31 @@ fn collect_changed_targets(
             target_paths.push(path);
         }
     }
-    Ok(ChangedBase {
-        git_ref: base_ref.to_owned(),
-        merge_base: changed.merge_base.to_string(),
-    })
+    let (base_model, deleted_targets) = if changed.deleted.is_empty() {
+        (None, Vec::new())
+    } else {
+        let base_model = workspace.measure_commit_model(changed.merge_base)?;
+        let base_measured_paths: HashSet<&RepoPath> =
+            base_model.files.iter().map(|file| &file.path).collect();
+        let deleted_targets: Vec<RepoPath> = changed
+            .deleted
+            .into_iter()
+            .filter(|path| base_measured_paths.contains(path))
+            .collect();
+        if deleted_targets.is_empty() {
+            (None, Vec::new())
+        } else {
+            (Some(base_model), deleted_targets)
+        }
+    };
+    Ok((
+        ChangedBase {
+            git_ref: base_ref.to_owned(),
+            merge_base: changed.merge_base.to_string(),
+        },
+        base_model,
+        deleted_targets,
+    ))
 }
 
 fn resolve_target_path(

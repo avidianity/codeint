@@ -677,7 +677,8 @@ Each commit goes through the [result cache](#result-cache), so a repeated trend 
 | `--format <FORMAT>` | The format of the report: `toon`, the default, `json`, or `text` |
 | `-h, --help` | Print the help of `codeint impact` |
 
-`codeint impact` computes the transitive reverse-dependency blast radius of one or more repository files, distinguishing direct dependents (distance 1) from transitive dependents (distance 2 or more), separating Production dependents from Test dependents, and listing affected Workspace packages:
+`codeint impact` computes the transitive reverse-dependency blast radius of one or more repository files, distinguishing direct dependents (distance 1) from transitive dependents (distance 2 or more), separating Production dependents from Test dependents, and listing affected Workspace packages.
+When `--changed <BASE_REF>` includes files deleted since the merge-base, `codeint impact` includes those deleted measured files as targets and resolves their reverse dependents from the merge-base import graph:
 
 ```sh exit=0
 codeint impact src/sign.ts

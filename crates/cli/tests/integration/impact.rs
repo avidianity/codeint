@@ -246,6 +246,123 @@ fn impact_supports_changed_base_using_git_merge_base() {
 }
 
 #[test]
+fn impact_changed_includes_deleted_files_and_their_base_graph_dependents() {
+    let repo = init_git_repo(&[
+        ("b.ts", "export const b = 1;\n"),
+        (
+            "a.ts",
+            "import { b } from './b';\nexport const a = b + 1;\n",
+        ),
+        (
+            "c.ts",
+            "import { a } from './a';\nexport const c = a + 1;\n",
+        ),
+        (
+            "b.test.ts",
+            "import { b } from './b';\nexport const tb = b;\n",
+        ),
+    ]);
+    let root = repo.path();
+    fs::remove_file(root.join("b.ts")).expect("delete b.ts");
+
+    let report = impact_json(root, &["--changed", "HEAD"]);
+    let target_paths: Vec<&str> = report["targets"]
+        .as_array()
+        .expect("targets")
+        .iter()
+        .map(|t| t["path"].as_str().expect("path"))
+        .collect();
+    assert_eq!(target_paths, vec!["b.ts"]);
+    assert_eq!(report["targets"][0]["source_set"], "production");
+    assert_eq!(report["targets"][0]["fan_in"], 2);
+    assert_eq!(report["targets"][0]["fan_out"], 0);
+    assert_eq!(report["targets"][0]["transitive_import_weight"], 3);
+    assert_eq!(report["summary"]["direct_dependents"], 2);
+    assert_eq!(report["summary"]["transitive_dependents"], 1);
+    assert_eq!(report["summary"]["total_dependents"], 3);
+    assert_eq!(
+        dependent_paths_and_distances(&report["production"]["direct"]),
+        vec![("a.ts".to_owned(), 1)]
+    );
+    assert_eq!(
+        dependent_paths_and_distances(&report["production"]["transitive"]),
+        vec![("c.ts".to_owned(), 2)]
+    );
+    assert_eq!(
+        dependent_paths_and_distances(&report["test"]["direct"]),
+        vec![("b.test.ts".to_owned(), 1)]
+    );
+
+    let text_out = run_impact(root, &["--changed", "HEAD", "--format", "text"]);
+    assert_eq!(text_out.status.code(), Some(0));
+    let text = String::from_utf8(text_out.stdout).expect("utf8");
+    assert!(text.contains("Targets (1):"), "missing targets: {text}");
+    assert!(text.contains("b.ts"), "missing deleted target: {text}");
+    assert!(
+        text.contains("Production dependents (2):"),
+        "missing production dependents: {text}"
+    );
+    assert!(text.contains("a.ts"), "missing direct dependent: {text}");
+    assert!(
+        text.contains("c.ts"),
+        "missing transitive dependent: {text}"
+    );
+    assert!(
+        text.contains("Test dependents (1):"),
+        "missing test dependents: {text}"
+    );
+    assert!(text.contains("b.test.ts"), "missing test dependent: {text}");
+
+    let toon_out = run_impact(root, &["--changed", "HEAD", "--format", "toon"]);
+    assert_eq!(toon_out.status.code(), Some(0));
+    let toon_str = String::from_utf8(toon_out.stdout).expect("utf8");
+    let decoded: Value = toon_format::decode_default(&toon_str).expect("valid TOON");
+    assert_eq!(decoded["summary"]["total_dependents"], 3);
+}
+
+#[test]
+fn impact_changed_combines_deleted_and_modified_targets_across_branch() {
+    let repo = init_git_repo(&[
+        ("b.ts", "export const b = 1;\n"),
+        (
+            "a.ts",
+            "import { b } from './b';\nexport const a = b + 1;\n",
+        ),
+        ("x.ts", "export const x = 1;\n"),
+        (
+            "y.ts",
+            "import { x } from './x';\nexport const y = x + 1;\n",
+        ),
+        ("README.md", "# docs\n"),
+    ]);
+    let root = repo.path();
+
+    git_stdout(root, &["switch", "--quiet", "--create", "feature"]);
+    fs::remove_file(root.join("b.ts")).expect("delete b.ts");
+    fs::remove_file(root.join("README.md")).expect("delete README.md");
+    fs::write(root.join("x.ts"), "export const x = 2;\n").expect("modify x.ts");
+    git_stdout(root, &["add", "--all"]);
+    git_stdout(
+        root,
+        &["commit", "--quiet", "--message", "delete b and edit x"],
+    );
+
+    let report = impact_json(root, &["--changed", "main"]);
+    let target_paths: Vec<&str> = report["targets"]
+        .as_array()
+        .expect("targets")
+        .iter()
+        .map(|t| t["path"].as_str().expect("path"))
+        .collect();
+    assert_eq!(target_paths, vec!["b.ts", "x.ts"]);
+    assert_eq!(report["summary"]["total_dependents"], 2);
+    assert_eq!(
+        dependent_paths_and_distances(&report["production"]["direct"]),
+        vec![("a.ts".to_owned(), 1), ("y.ts".to_owned(), 1)]
+    );
+}
+
+#[test]
 fn impact_lists_affected_workspace_packages_in_monorepo() {
     let mut owned: Vec<(String, String)> = vec![(
         "package.json".to_owned(),
