@@ -45,60 +45,30 @@ pub struct ImpactAnalysis {
     pub affected_packages: Vec<String>,
 }
 
+struct GraphNode<'a> {
+    path: &'a RepoPath,
+    source_set: SourceSet,
+    package: Option<String>,
+}
+
 impl ImpactAnalysis {
     pub fn compute(
         model: &CodeModel,
         targets: &[RepoPath],
         max_depth: Option<usize>,
     ) -> Result<ImpactAnalysis, ImpactError> {
-        let index_of: HashMap<&RepoPath, usize> = model
-            .files
-            .iter()
-            .enumerate()
-            .map(|(index, file)| (&file.path, index))
-            .collect();
-        let unique_target_indices = resolve_target_indices(targets, &index_of)?;
-        let (forward, reverse) = build_import_graphs(model, &index_of);
-        let has_workspace_members = model.workspace.has_members();
-        let target_rows = build_target_rows(
-            model,
-            &unique_target_indices,
-            &forward,
-            &reverse,
-            max_depth,
-            has_workspace_members,
-        );
-        let distances = multi_source_reverse_bfs(&reverse, &unique_target_indices, max_depth);
-        let dependents = collect_dependents(model, distances, has_workspace_members);
-        let direct_dependents = dependents.iter().filter(|dep| dep.distance == 1).count();
-        let total_dependents = dependents.len();
-        let transitive_dependents = total_dependents - direct_dependents;
-        let fan_out = unique_target_indices
-            .iter()
-            .flat_map(|&index| forward[index].iter().copied())
-            .filter(|target_import| !unique_target_indices.contains(target_import))
-            .collect::<BTreeSet<usize>>()
-            .len();
-        let affected_packages = if has_workspace_members {
-            collect_affected_packages(&dependents)
-        } else {
-            Vec::new()
-        };
+        compute_impact(model, None, targets, &[], max_depth)
+    }
 
-        Ok(ImpactAnalysis {
-            targets: target_rows,
-            depth_limit: max_depth,
-            summary: ImpactSummary {
-                direct_dependents,
-                transitive_dependents,
-                total_dependents,
-                fan_in: direct_dependents,
-                fan_out,
-                transitive_import_weight: total_dependents,
-            },
-            dependents,
-            affected_packages,
-        })
+    pub fn compute_with_base(
+        model: &CodeModel,
+        base_model: &CodeModel,
+        targets: &[RepoPath],
+        deleted_targets: &[RepoPath],
+        max_depth: Option<usize>,
+    ) -> Result<ImpactAnalysis, ImpactError> {
+        let base = (!deleted_targets.is_empty()).then_some(base_model);
+        compute_impact(model, base, targets, deleted_targets, max_depth)
     }
 
     pub fn scoped_to_package(mut self, package: &str) -> ImpactAnalysis {
@@ -121,6 +91,147 @@ impl ImpactAnalysis {
     }
 }
 
+fn compute_impact(
+    model: &CodeModel,
+    base_model: Option<&CodeModel>,
+    targets: &[RepoPath],
+    deleted_targets: &[RepoPath],
+    max_depth: Option<usize>,
+) -> Result<ImpactAnalysis, ImpactError> {
+    let has_workspace_members = model.workspace.has_members()
+        || base_model.is_some_and(|base| base.workspace.has_members());
+    let mut nodes = collect_model_nodes(model, has_workspace_members);
+    let mut index_of = index_nodes(&nodes);
+    let deleted_indices = match base_model {
+        Some(base) => append_deleted_nodes(
+            base,
+            deleted_targets,
+            has_workspace_members,
+            &mut nodes,
+            &mut index_of,
+        )?,
+        None => BTreeSet::new(),
+    };
+    let mut unique_target_indices = resolve_target_indices(targets, &index_of)?;
+    unique_target_indices.extend(deleted_indices.iter().copied());
+    let mut forward = vec![BTreeSet::new(); nodes.len()];
+    let mut reverse = vec![BTreeSet::new(); nodes.len()];
+    insert_resolved_edges(model, &index_of, &mut forward, &mut reverse, |_, _| true);
+    if let Some(base) = base_model {
+        insert_resolved_edges(base, &index_of, &mut forward, &mut reverse, |from, to| {
+            deleted_indices.contains(&from) || deleted_indices.contains(&to)
+        });
+    }
+    Ok(finalize_analysis(
+        &nodes,
+        &unique_target_indices,
+        &forward,
+        &reverse,
+        max_depth,
+        has_workspace_members,
+    ))
+}
+
+fn append_deleted_nodes<'a>(
+    base_model: &'a CodeModel,
+    deleted_targets: &[RepoPath],
+    has_workspace_members: bool,
+    nodes: &mut Vec<GraphNode<'a>>,
+    index_of: &mut HashMap<&'a RepoPath, usize>,
+) -> Result<BTreeSet<usize>, ImpactError> {
+    let base_files: HashMap<&RepoPath, usize> = base_model
+        .files
+        .iter()
+        .enumerate()
+        .map(|(index, file)| (&file.path, index))
+        .collect();
+    let mut deleted_indices = BTreeSet::new();
+    for deleted in deleted_targets {
+        let Some(&base_index) = base_files.get(deleted) else {
+            return Err(ImpactError::TargetNotInCodeModel {
+                path: deleted.clone(),
+            });
+        };
+        let base_file = &base_model.files[base_index];
+        let node_index = if let Some(&existing) = index_of.get(&base_file.path) {
+            existing
+        } else {
+            let next_index = nodes.len();
+            nodes.push(GraphNode {
+                path: &base_file.path,
+                source_set: base_file.model.source_set,
+                package: package_name_for(base_model, &base_file.path, has_workspace_members),
+            });
+            index_of.insert(&base_file.path, next_index);
+            next_index
+        };
+        deleted_indices.insert(node_index);
+    }
+    Ok(deleted_indices)
+}
+
+fn collect_model_nodes(model: &CodeModel, has_workspace_members: bool) -> Vec<GraphNode<'_>> {
+    model
+        .files
+        .iter()
+        .map(|file| GraphNode {
+            path: &file.path,
+            source_set: file.model.source_set,
+            package: package_name_for(model, &file.path, has_workspace_members),
+        })
+        .collect()
+}
+
+fn index_nodes<'a>(nodes: &[GraphNode<'a>]) -> HashMap<&'a RepoPath, usize> {
+    nodes
+        .iter()
+        .enumerate()
+        .map(|(index, node)| (node.path, index))
+        .collect()
+}
+
+fn finalize_analysis(
+    nodes: &[GraphNode<'_>],
+    unique_target_indices: &BTreeSet<usize>,
+    forward: &[BTreeSet<usize>],
+    reverse: &[BTreeSet<usize>],
+    max_depth: Option<usize>,
+    has_workspace_members: bool,
+) -> ImpactAnalysis {
+    let target_rows = build_target_rows(nodes, unique_target_indices, forward, reverse, max_depth);
+    let distances = multi_source_reverse_bfs(reverse, unique_target_indices, max_depth);
+    let dependents = collect_dependents(nodes, distances);
+    let direct_dependents = dependents.iter().filter(|dep| dep.distance == 1).count();
+    let total_dependents = dependents.len();
+    let transitive_dependents = total_dependents - direct_dependents;
+    let fan_out = unique_target_indices
+        .iter()
+        .flat_map(|&index| forward[index].iter().copied())
+        .filter(|target_import| !unique_target_indices.contains(target_import))
+        .collect::<BTreeSet<usize>>()
+        .len();
+    let affected_packages = if has_workspace_members {
+        collect_affected_packages(&dependents)
+    } else {
+        Vec::new()
+    };
+
+    ImpactAnalysis {
+        targets: target_rows,
+        depth_limit: max_depth,
+        summary: ImpactSummary {
+            direct_dependents,
+            transitive_dependents,
+            total_dependents,
+            fan_in: direct_dependents,
+            fan_out,
+            transitive_import_weight: total_dependents,
+        },
+        dependents,
+        affected_packages,
+    }
+}
+
 fn resolve_target_indices(
     targets: &[RepoPath],
     index_of: &HashMap<&RepoPath, usize>,
@@ -137,12 +248,13 @@ fn resolve_target_indices(
     Ok(unique_target_indices)
 }
 
-fn build_import_graphs(
+fn insert_resolved_edges(
     model: &CodeModel,
     index_of: &HashMap<&RepoPath, usize>,
-) -> (Vec<BTreeSet<usize>>, Vec<BTreeSet<usize>>) {
-    let mut forward = vec![BTreeSet::new(); model.files.len()];
-    let mut reverse = vec![BTreeSet::new(); model.files.len()];
+    forward: &mut [BTreeSet<usize>],
+    reverse: &mut [BTreeSet<usize>],
+    mut include_edge: impl FnMut(usize, usize) -> bool,
+) {
     for runtime_import in &model.runtime_imports {
         let ImportResolution::Resolved(targets) = &runtime_import.resolution else {
             continue;
@@ -153,13 +265,13 @@ fn build_import_graphs(
         for target in targets {
             if let Some(&to) = index_of.get(target)
                 && from != to
+                && include_edge(from, to)
             {
                 forward[from].insert(to);
                 reverse[to].insert(from);
             }
         }
     }
-    (forward, reverse)
 }
 
 fn package_name_for(
@@ -171,21 +283,20 @@ fn package_name_for(
 }
 
 fn build_target_rows(
-    model: &CodeModel,
+    nodes: &[GraphNode<'_>],
     unique_target_indices: &BTreeSet<usize>,
     forward: &[BTreeSet<usize>],
     reverse: &[BTreeSet<usize>],
     max_depth: Option<usize>,
-    has_workspace_members: bool,
 ) -> Vec<ImpactTarget> {
     let mut target_rows: Vec<ImpactTarget> = unique_target_indices
         .iter()
         .map(|&index| {
-            let file = &model.files[index];
+            let node = &nodes[index];
             ImpactTarget {
-                path: file.path.clone(),
-                source_set: file.model.source_set,
-                package: package_name_for(model, &file.path, has_workspace_members),
+                path: node.path.clone(),
+                source_set: node.source_set,
+                package: node.package.clone(),
                 fan_in: reverse[index].len(),
                 fan_out: forward[index].len(),
                 transitive_import_weight: reverse_reachable_count(reverse, index, max_depth),
@@ -197,9 +308,8 @@ fn build_target_rows(
 }
 
 fn collect_dependents(
-    model: &CodeModel,
+    nodes: &[GraphNode<'_>],
     distances: Vec<Option<usize>>,
-    has_workspace_members: bool,
 ) -> Vec<ImpactDependent> {
     let mut dependents: Vec<ImpactDependent> = distances
         .into_iter()
@@ -209,12 +319,12 @@ fn collect_dependents(
             if distance == 0 {
                 return None;
             }
-            let file = &model.files[index];
+            let node = &nodes[index];
             Some(ImpactDependent {
-                path: file.path.clone(),
+                path: node.path.clone(),
                 distance,
-                source_set: file.model.source_set,
-                package: package_name_for(model, &file.path, has_workspace_members),
+                source_set: node.source_set,
+                package: node.package.clone(),
             })
         })
         .collect();

@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Resolve C# imports from declared namespaces

@@ -162,6 +162,26 @@ impl CSharpProjectOwnership {
     }
 }
 
+impl codeint_model::ProjectOwnership for CSharpProjectOwnership {
+    fn owning_package_root(&self, path: &str, prefer_test: bool) -> Option<&str> {
+        CSharpProjectOwnership::owning_package_root(self, path, prefer_test)
+    }
+
+    fn is_test_project_file(&self, path: &str) -> bool {
+        CSharpProjectOwnership::is_test_project_file(self, path)
+    }
+
+    fn inherited_dependency_sources(&self) -> BTreeMap<String, BTreeMap<String, String>> {
+        CSharpProjectOwnership::inherited_dependency_sources(self)
+    }
+}
+
+pub(crate) fn is_ancestor_build_props(package_root: &str, manifest_path: &str) -> bool {
+    !package_root.is_empty()
+        && path_file_name(manifest_path).eq_ignore_ascii_case("Directory.Build.props")
+        && path_in_dir(package_root, parent_dir(manifest_path))
+}
+
 #[derive(Default)]
 struct WorkspaceAccumulator<'a> {
     build_props: Vec<csproj::MsbuildFragment>,
