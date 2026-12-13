@@ -6,7 +6,7 @@ use codeint_model::{
     CodeModel, DeclaredDep, DependencyManifest, LanguageFacts, LanguagePlugin, LanguagePluginError,
     Manifest, ManifestUsedDep, PackageFrameworkProfiles, ProjectOwnership, RepoPath, ResolveError,
     RuntimeImport, SkippedManifest, SourceFile, SourceSet, Workspace, WorkspaceError,
-    choose_manifests, resolve_runtime_imports,
+    choose_manifests, language, resolve_import_edges, resolve_runtime_imports,
 };
 use codeint_plugin_host::NamedLanguagePlugin;
 use codeint_report::MeasuredLanguage;
@@ -202,6 +202,7 @@ fn find_valid_plugin_workspace(
 pub(super) struct FinalizeLanguageInputs<'a> {
     pub(super) named: &'a NamedLanguagePlugin<'a>,
     pub(super) model: CodeModel,
+    pub(super) type_only_imports: Vec<(RepoPath, language::ImportEdge)>,
     pub(super) manifest_facts: PluginManifestFacts,
     pub(super) profiles: &'a ResolvedLanguageProfiles,
     pub(super) repository_paths: &'a [RepoPath],
@@ -214,6 +215,7 @@ pub(super) fn finalize_language_model(
     let FinalizeLanguageInputs {
         named,
         mut model,
+        type_only_imports,
         manifest_facts,
         profiles,
         repository_paths,
@@ -244,14 +246,17 @@ pub(super) fn finalize_language_model(
         {
             set_dependency_owners(&mut model, ownership.as_ref());
         }
-        model.runtime_imports = resolve_imports_with_profiles(
+        let (runtime_imports, resolved_type_only_imports) = resolve_imports_with_profiles(
             named,
             &model,
+            &type_only_imports,
             repository_paths,
             manifest_facts.valid_manifests,
             profiles,
             config_file,
         )?;
+        model.runtime_imports = runtime_imports;
+        model.type_only_imports = resolved_type_only_imports;
     }
     if !model.files.is_empty() {
         model.languages = vec![LanguageFacts {
@@ -275,13 +280,14 @@ pub(super) fn finalize_language_model(
 fn resolve_imports_with_profiles(
     named: &NamedLanguagePlugin<'_>,
     model: &CodeModel,
+    type_only_imports: &[(RepoPath, language::ImportEdge)],
     repository_paths: &[RepoPath],
     manifests: Vec<Manifest>,
     profiles: &ResolvedLanguageProfiles,
     config_file: ConfigFileKind,
-) -> Result<Vec<RuntimeImport>, CheckError> {
+) -> Result<(Vec<RuntimeImport>, Vec<RuntimeImport>), CheckError> {
     if model.files.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     }
     let mut package_roots: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for file in &model.files {
@@ -302,20 +308,39 @@ fn resolve_imports_with_profiles(
         .project_policy
         .and_then(|policy| policy.import_resolver_for_files(&model.files));
     let plugin: &dyn LanguagePlugin = contextual_plugin.as_deref().unwrap_or(named.plugin);
-    resolve_runtime_imports(
+    let type_only_manifests = (!type_only_imports.is_empty()).then(|| manifests.clone());
+    let map_resolve_error = |source| match source {
+        ResolveError::Plugin(error) => CheckError::language_plugin(config_file, error),
+        other => CheckError::Resolve {
+            plugin: named.name.to_owned(),
+            source: other,
+        },
+    };
+    let runtime_imports = resolve_runtime_imports(
         plugin,
         repository_paths,
         manifests,
         &importers,
         &package_profiles,
     )
-    .map_err(|source| match source {
-        ResolveError::Plugin(error) => CheckError::language_plugin(config_file, error),
-        other => CheckError::Resolve {
-            plugin: named.name.to_owned(),
-            source: other,
-        },
-    })
+    .map_err(map_resolve_error)?;
+    let resolved_type_only = if let Some(type_only_manifests) = type_only_manifests {
+        let pending: Vec<(&RepoPath, &language::ImportEdge)> = type_only_imports
+            .iter()
+            .map(|(importer, edge)| (importer, edge))
+            .collect();
+        resolve_import_edges(
+            plugin,
+            repository_paths,
+            type_only_manifests,
+            &pending,
+            &package_profiles,
+        )
+        .map_err(map_resolve_error)?
+    } else {
+        Vec::new()
+    };
+    Ok((runtime_imports, resolved_type_only))
 }
 
 fn set_dependency_owners(model: &mut CodeModel, ownership: &dyn ProjectOwnership) {

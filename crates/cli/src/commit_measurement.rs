@@ -427,10 +427,17 @@ fn filter_model_to_new_files(
         .filter(|import| matches(&import.importer))
         .cloned()
         .collect();
+    let type_only_imports = model
+        .type_only_imports
+        .iter()
+        .filter(|import| matches(&import.importer))
+        .cloned()
+        .collect();
     CodeModel {
         files,
         workspace: model.workspace.clone(),
         runtime_imports,
+        type_only_imports,
         languages: model.languages.clone(),
         ..CodeModel::default()
     }
