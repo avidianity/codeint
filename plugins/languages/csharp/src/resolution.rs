@@ -369,10 +369,7 @@ impl WorkspaceIndex {
         specifier: &str,
         owner_indices: &[usize],
     ) -> Option<&str> {
-        if strip_dot_prefix_ignore_ascii_case(specifier, "Microsoft.AspNetCore.TestHost").is_none()
-        {
-            return None;
-        }
+        strip_dot_prefix_ignore_ascii_case(specifier, "Microsoft.AspNetCore.TestHost")?;
         self.visible_package_references(owner_indices)
             .filter(|visible| {
                 visible

@@ -670,34 +670,65 @@ fn owned_dependencies(report: &serde_json::Value, metric: &str) -> Vec<String> {
         .collect()
 }
 
+struct TwoProjectFixture<'a> {
+    consumer_csproj_path: &'a str,
+    consumer_props: &'a str,
+    consumer_ref: &'a str,
+    consumer_base_packages: &'a str,
+    consumer_cs_path: &'a str,
+    consumer_cs: &'a str,
+    provider_csproj_path: &'a str,
+    provider_base_packages: &'a str,
+    provider_cs_path: &'a str,
+    provider_cs: &'a str,
+}
+
+impl TwoProjectFixture<'_> {
+    fn outcome(
+        &self,
+        consumer_packages: &str,
+        provider_packages: &str,
+    ) -> (Vec<String>, Vec<String>) {
+        let consumer_csproj = format!(
+            r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>{}</PropertyGroup><ItemGroup><ProjectReference Include="{}" />{}{consumer_packages}</ItemGroup></Project>"#,
+            self.consumer_props, self.consumer_ref, self.consumer_base_packages
+        );
+        let provider_csproj = format!(
+            r#"<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>{}{provider_packages}</ItemGroup></Project>"#,
+            self.provider_base_packages
+        );
+        let repo = init_git_repo(&[
+            (self.consumer_csproj_path, &consumer_csproj),
+            (self.consumer_cs_path, self.consumer_cs),
+            (self.provider_csproj_path, &provider_csproj),
+            (self.provider_cs_path, self.provider_cs),
+        ]);
+        let report = run_codeint_json(repo.path(), &["check", "--all"], 0);
+        (
+            owned_dependencies(&report, "unused_dependencies"),
+            owned_dependencies(&report, "unlisted_dependencies"),
+        )
+    }
+}
+
 const LOGGING_ABSTRACTIONS: &str =
     r#"<PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="9.0.0" />"#;
 
 fn abstractions_outcome(app_packages: &str, lib_packages: &str) -> (Vec<String>, Vec<String>) {
     let marker = r#"<PackageReference Include="Newtonsoft.Json" Version="13.0.3" />"#;
-    let app = format!(
-        r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup><ItemGroup><ProjectReference Include="../Lib/Lib.csproj" />{marker}{app_packages}</ItemGroup></Project>"#
-    );
-    let lib = format!(
-        r#"<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>{marker}{lib_packages}</ItemGroup></Project>"#
-    );
-    let repo = init_git_repo(&[
-        ("src/App/App.csproj", &app),
-        (
-            "src/App/Program.cs",
-            "using Microsoft.Extensions.Logging;\nusing Newtonsoft.Json;\nusing Lib;\nnamespace App;\npublic static class Program { public static void Main() { ILogger? logger = null; Helper.Run(); } }\n",
-        ),
-        ("src/Lib/Lib.csproj", &lib),
-        (
-            "src/Lib/Helper.cs",
-            "using Newtonsoft.Json;\nnamespace Lib;\npublic static class Helper { public static void Run() { } }\n",
-        ),
-    ]);
-    let report = run_codeint_json(repo.path(), &["check", "--all"], 0);
-    (
-        owned_dependencies(&report, "unused_dependencies"),
-        owned_dependencies(&report, "unlisted_dependencies"),
-    )
+    TwoProjectFixture {
+        consumer_csproj_path: "src/App/App.csproj",
+        consumer_props: "<OutputType>Exe</OutputType>",
+        consumer_ref: "../Lib/Lib.csproj",
+        consumer_base_packages: marker,
+        consumer_cs_path: "src/App/Program.cs",
+        consumer_cs: "using Microsoft.Extensions.Logging;\nusing Newtonsoft.Json;\nusing Lib;\nnamespace App;\npublic static class Program { public static void Main() { ILogger? logger = null; Helper.Run(); } }\n",
+        provider_csproj_path: "src/Lib/Lib.csproj",
+        provider_base_packages: marker,
+        provider_cs_path: "src/Lib/Helper.cs",
+        provider_cs: "using Newtonsoft.Json;\nnamespace Lib;\npublic static class Helper { public static void Run() { } }\n",
+    }
+    .outcome(app_packages, lib_packages)
 }
 
 #[test]
@@ -739,29 +770,19 @@ fn testhost_companion_outcome(
     test_packages: &str,
     support_packages: &str,
 ) -> (Vec<String>, Vec<String>) {
-    let tests_csproj = format!(
-        r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup><ItemGroup><ProjectReference Include="../TestSupport/TestSupport.csproj" /><PackageReference Include="xunit" Version="2.9.0" />{test_packages}</ItemGroup></Project>"#
-    );
-    let support_csproj = format!(
-        r#"<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="Newtonsoft.Json" Version="13.0.3" />{support_packages}</ItemGroup></Project>"#
-    );
-    let repo = init_git_repo(&[
-        ("tests/App.Tests/App.Tests.csproj", &tests_csproj),
-        (
-            "tests/App.Tests/ApiTests.cs",
-            "using Microsoft.AspNetCore.TestHost;\nusing TestSupport;\nusing Xunit;\nnamespace App.Tests;\npublic class ApiTests { [Fact] public void Runs() { Harness.Boot(); } }\n",
-        ),
-        ("tests/TestSupport/TestSupport.csproj", &support_csproj),
-        (
-            "tests/TestSupport/Harness.cs",
-            "using Newtonsoft.Json;\nnamespace TestSupport;\npublic static class Harness { public static void Boot() { } }\n",
-        ),
-    ]);
-    let report = run_codeint_json(repo.path(), &["check", "--all"], 0);
-    (
-        owned_dependencies(&report, "unused_dependencies"),
-        owned_dependencies(&report, "unlisted_dependencies"),
-    )
+    TwoProjectFixture {
+        consumer_csproj_path: "tests/App.Tests/App.Tests.csproj",
+        consumer_props: "<IsTestProject>true</IsTestProject>",
+        consumer_ref: "../TestSupport/TestSupport.csproj",
+        consumer_base_packages: r#"<PackageReference Include="xunit" Version="2.9.0" />"#,
+        consumer_cs_path: "tests/App.Tests/ApiTests.cs",
+        consumer_cs: "using Microsoft.AspNetCore.TestHost;\nusing TestSupport;\nusing Xunit;\nnamespace App.Tests;\npublic class ApiTests { [Fact] public void Runs() { Harness.Boot(); } }\n",
+        provider_csproj_path: "tests/TestSupport/TestSupport.csproj",
+        provider_base_packages: r#"<PackageReference Include="Newtonsoft.Json" Version="13.0.3" />"#,
+        provider_cs_path: "tests/TestSupport/Harness.cs",
+        provider_cs: "using Newtonsoft.Json;\nnamespace TestSupport;\npublic static class Harness { public static void Boot() { } }\n",
+    }
+    .outcome(test_packages, support_packages)
 }
 
 #[test]
