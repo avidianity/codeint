@@ -1082,6 +1082,70 @@ SELECT [Name] FROM [dbo].[Items] WHERE [Id] = 2
 }
 
 #[test]
+fn mssql_go_lines_with_block_comments_separate_batches_and_keep_line_numbers() {
+    let out = check_mssql_case(
+        "mssql/go_comments.sql",
+        "\
+SELECT [Id] FROM [dbo].[A] WHERE [Id] = 1
+GO /* trailing */
+SELECT [Id] FROM [dbo].[B] WHERE [Id] = 2
+/* leading */ GO
+SELECT [Id] FROM [dbo].[C] WHERE [Id] = 3
+/* opens before
+   closes */ go 2
+SELECT [Id] FROM [dbo].[D] WHERE [Id] = 4
+GO /* opens after
+   closes */ SELECT [Id] FROM [dbo].[E] WHERE [Id] = 5
+GO
+SELECT 'GO /* not a comment */' AS [Text]
+GO /* a */ /* b */
+SELECT [Id] FROM [dbo].[F] WHERE [Id] = 6
+",
+        &[
+            (None, 1, 1, 0, 0),
+            (None, 3, 3, 0, 0),
+            (None, 5, 5, 0, 0),
+            (None, 8, 8, 0, 0),
+            (None, 10, 10, 0, 0),
+            (None, 12, 12, 0, 0),
+            (None, 14, 14, 0, 0),
+        ],
+        7,
+    );
+    assert!(
+        out.rejected_statements.is_empty(),
+        "{:?}",
+        out.rejected_statements
+    );
+}
+
+#[test]
+fn mssql_go_inside_a_multi_line_bracket_or_string_does_not_separate_batches() {
+    for source in [
+        "SELECT [Id] AS [col\nGO /* c */\nname] FROM [dbo].[A] WHERE [Id] = 1\n",
+        "SELECT 'text\n/* c */ GO\nmore' AS [Text] FROM [dbo].[A] WHERE [Id] = 1\n",
+    ] {
+        let out = lower_dialect(SqlDialect::Mssql, "mssql/quoted_go.sql", source);
+        assert_eq!(fn_summary(&out), [(None, 1, 3, 0, 0)], "{source}");
+        assert!(out.rejected_statements.is_empty(), "{source}");
+    }
+}
+
+#[test]
+fn mssql_statement_on_a_go_line_does_not_separate_batches() {
+    let out = lower_dialect(
+        SqlDialect::Mssql,
+        "mssql/go_statement.sql",
+        "SELECT [Id] FROM [dbo].[A] WHERE [Id] = 1\nGO /* c */ SELECT 2\n",
+    );
+    let first_batch_spans_the_go_line = (None, 1, 2, 0, 0);
+    assert_eq!(
+        fn_summary(&out).first(),
+        Some(&first_batch_spans_the_go_line)
+    );
+}
+
+#[test]
 fn mssql_semicolon_optional_statements_split_within_batch() {
     let batch_dml = "\
 USE [SalesDb]

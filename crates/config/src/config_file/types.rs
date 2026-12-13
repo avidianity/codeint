@@ -18,6 +18,7 @@ use crate::dialects::DialectRules;
 use crate::framework_profiles::FrameworkProfilesConfig;
 use crate::hazards::HazardsConfig;
 use crate::ratchet::RatchetConfig;
+use crate::thresholds::{FunctionSizeConfig, ThresholdOverrides};
 
 pub const DEPENDENCY_METRIC_KEYS: [&str; 3] = [
     Metric::UnusedDependencies.key(),
@@ -111,6 +112,8 @@ pub struct Configuration {
     pub dependencies: DependenciesConfig,
     pub duplication: DuplicationConfig,
     pub file_size: FileSizeConfig,
+    pub function_size: FunctionSizeConfig,
+    pub threshold_overrides: ThresholdOverrides,
     pub entry_points: EntryPoints,
     pub coverage_reports: Vec<String>,
     pub dialects: BTreeMap<String, DialectRules>,

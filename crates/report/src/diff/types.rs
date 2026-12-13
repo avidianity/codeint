@@ -12,7 +12,7 @@ use crate::{
     BoundaryFindingRow, BudgetFailure, CloneFamilyFinding, CloneGroupFinding,
     CognitiveComplexityFinding, Decimal, ErodedFunctionFinding, ExternalMetricFinding, Findings,
     FlaggedLineRow, HazardLineRow, ImportCycleFinding, ImportedDependencyRow, OrphanFileRow,
-    OversizedFileRow, PerSourceSet, RatchetFailure, UnusedDependencyRow,
+    OversizedFileRow, OversizedFunctionRow, PerSourceSet, RatchetFailure, UnusedDependencyRow,
 };
 
 pub struct BaseCommit {
@@ -160,6 +160,8 @@ pub(super) struct SourceSetChanges {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) file_size: Option<MetricChanges<OversizedFileRow>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) function_size: Option<MetricChanges<OversizedFunctionRow>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) hazards: Option<MetricChanges<HazardLineRow>>,
     #[serde(default, flatten)]
     pub(super) external_metrics: BTreeMap<String, ExternalMetricChanges>,
@@ -255,20 +257,20 @@ impl SourceSetChanges {
                 .summary(Metric::Duplication.key(), "Duplication"),
             self.verbosity.summary(Metric::Verbosity.key(), "Verbosity"),
         ];
-        if let Some(item) = &self.import_cycles {
-            summaries.push(item.summary(Metric::ImportCycles.key(), "Import cycles"));
+        macro_rules! push_opt_summary {
+            ($($field:ident : $metric:expr, $label:literal),+ $(,)?) => {
+                $(if let Some(item) = &self.$field {
+                    summaries.push(item.summary($metric.key(), $label));
+                })+
+            };
         }
-        if let Some(item) = &self.boundaries {
-            summaries.push(item.summary(Metric::Boundaries.key(), "Boundaries"));
-        }
-        if let Some(item) = &self.orphan_files {
-            summaries.push(item.summary(Metric::OrphanFiles.key(), "Orphan files"));
-        }
-        if let Some(item) = &self.file_size {
-            summaries.push(item.summary(Metric::FileSize.key(), "File size"));
-        }
-        if let Some(item) = &self.hazards {
-            summaries.push(item.summary(Metric::Hazards.key(), "Hazards"));
+        push_opt_summary! {
+            import_cycles: Metric::ImportCycles, "Import cycles",
+            boundaries: Metric::Boundaries, "Boundaries",
+            orphan_files: Metric::OrphanFiles, "Orphan files",
+            file_size: Metric::FileSize, "File size",
+            function_size: Metric::FunctionSize, "Function size",
+            hazards: Metric::Hazards, "Hazards",
         }
         for (key, external) in &self.external_metrics {
             summaries.push(

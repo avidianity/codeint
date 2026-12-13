@@ -8,12 +8,14 @@ mod duplication;
 mod erosion;
 mod file_size;
 mod finding_id;
+mod function_size;
 mod hazards;
 mod impact;
 mod import_cycles;
 mod line_share;
 mod orphan_files;
 mod test_gap;
+mod thresholds;
 mod trace;
 mod verbosity;
 
@@ -41,11 +43,16 @@ pub use duplication::{
 pub use erosion::{ErodedFunction, Erosion, FunctionMasses};
 pub use file_size::{FileSize, OversizedFile};
 pub use finding_id::{FindingContext, FindingId};
+pub use function_size::{FunctionSize, OversizedFunction};
 pub use hazards::{HAZARDS_METRIC_KEY, HazardLineFinding, HazardLines, Hazards};
 pub use impact::{ImpactAnalysis, ImpactDependent, ImpactError, ImpactSummary, ImpactTarget};
 pub use import_cycles::{ImportCycle, ImportCycles, ModuleShare, UnresolvedImport};
 pub use line_share::LineShare;
 pub use test_gap::{TEST_GAP_METRIC_KEY, TestGap, TestGapFinding, TestGapMasses};
+pub use thresholds::{
+    DEFAULT_MAX_COGNITIVE_COMPLEXITY, DEFAULT_MAX_CYCLOMATIC_COMPLEXITY,
+    DEFAULT_MAX_FUNCTION_SOURCE_LINES, NoThresholdOverrides, ThresholdPolicy,
+};
 pub use trace::{DEFAULT_MAX_TRACE_PATHS, MultiFileImport, TraceError, TraceResult, trace_imports};
 pub use verbosity::{FlaggedLineFinding, Verbosity};
 

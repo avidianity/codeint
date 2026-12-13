@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, HashSet};
 use codeint_config::{Codeowners, FindingAnchor};
 use codeint_metrics::{
     BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, ErodedFunction, FlaggedLineFinding,
-    Fragment, HazardLineFinding, ImportCycle, OrphanFileFinding, OversizedFile, TestGapFinding,
-    UnresolvedImport,
+    Fragment, HazardLineFinding, ImportCycle, OrphanFileFinding, OversizedFile, OversizedFunction,
+    TestGapFinding, UnresolvedImport,
 };
 use codeint_model::{ExternalFinding, RepoPath, SkippedFile};
 use serde::{Deserialize, Serialize};
@@ -156,6 +156,53 @@ crate_structs! {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct OversizedFunctionRow {
+    #[serde(skip)]
+    pub(crate) anchor: Option<FindingAnchor>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) owners: Vec<String>,
+    pub(crate) id: String,
+    pub(crate) path: String,
+    pub(crate) line: u32,
+    pub(crate) end_line: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) name: Option<String>,
+    pub(crate) source_lines: u32,
+    pub(crate) excess_lines: u32,
+    pub(crate) max_source_lines: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ThresholdOverrideRow {
+    pub(crate) path: String,
+    pub(crate) matched_functions: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) function: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) max_source_lines: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) max_cyclomatic_complexity: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) max_cognitive_complexity: Option<u32>,
+}
+
+impl ThresholdOverrideRow {
+    pub(crate) fn format_limits(&self) -> String {
+        [
+            ("max_source_lines", self.max_source_lines),
+            ("max_cyclomatic_complexity", self.max_cyclomatic_complexity),
+            ("max_cognitive_complexity", self.max_cognitive_complexity),
+        ]
+        .into_iter()
+        .filter_map(|(key, value)| value.map(|limit| format!("{key}={limit}")))
+        .collect::<Vec<_>>()
+        .join(", ")
+    }
+}
+
 crate_structs! {
     #[derive(Debug, Clone, Serialize, Deserialize)]
     struct CloneLocation {
@@ -201,6 +248,7 @@ impl_finding_kind!(
     ImportedDependencyRow,
     OrphanFileRow,
     OversizedFileRow,
+    OversizedFunctionRow,
     TestGapFindingRow,
     HazardLineRow,
 );
@@ -256,6 +304,7 @@ impl_single_path_owner!(ExternalMetricFinding, path);
 impl_single_path_owner!(BoundaryFindingRow, importer);
 impl_single_path_owner!(OrphanFileRow, path);
 impl_single_path_owner!(OversizedFileRow, path);
+impl_single_path_owner!(OversizedFunctionRow, path);
 impl_single_path_owner!(TestGapFindingRow, path);
 impl_single_path_owner!(HazardLineRow, path);
 
@@ -507,6 +556,25 @@ impl From<&OversizedFile> for OversizedFileRow {
             path,
             source_lines: finding.source_lines,
             excess_lines: finding.excess_lines,
+            owners: Vec::new(),
+            anchor,
+        }
+    }
+}
+
+impl From<&OversizedFunction> for OversizedFunctionRow {
+    fn from(finding: &OversizedFunction) -> OversizedFunctionRow {
+        let (id, path, anchor) =
+            single_path_id_and_anchor(finding.id, finding.context, &finding.path);
+        OversizedFunctionRow {
+            id,
+            path,
+            line: finding.line,
+            end_line: finding.end_line,
+            name: finding.name.clone(),
+            source_lines: finding.source_lines,
+            excess_lines: finding.excess_lines,
+            max_source_lines: finding.max_source_lines,
             owners: Vec::new(),
             anchor,
         }

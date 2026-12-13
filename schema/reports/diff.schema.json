@@ -165,6 +165,9 @@
         "file_size": {
           "$ref": "#/$defs/FileSizeChanges"
         },
+        "function_size": {
+          "$ref": "#/$defs/FunctionSizeChanges"
+        },
         "hazards": {
           "$ref": "#/$defs/HazardsChanges"
         }
@@ -1002,6 +1005,108 @@
           "minimum": 1
         },
         "excess_lines": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "FunctionSizeChanges": {
+      "type": "object",
+      "required": [
+        "base_ratio",
+        "head_ratio",
+        "metric_version",
+        "new",
+        "resolved",
+        "unchanged"
+      ],
+      "properties": {
+        "base_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "head_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "metric_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "new": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OversizedFunctionFinding"
+          }
+        },
+        "new_left_out": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "resolved": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OversizedFunctionFinding"
+          }
+        },
+        "resolved_left_out": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "unchanged": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "OversizedFunctionFinding": {
+      "type": "object",
+      "required": [
+        "id",
+        "path",
+        "line",
+        "end_line",
+        "source_lines",
+        "excess_lines",
+        "max_source_lines"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "end_line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "name": {
+          "type": "string"
+        },
+        "source_lines": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "excess_lines": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_source_lines": {
           "type": "integer",
           "minimum": 1
         },

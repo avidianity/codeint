@@ -339,6 +339,39 @@ export interface FileSizeSection {
   baselined_findings?: number;
 }
 
+export interface OversizedFunctionFinding {
+  id: string;
+  path: string;
+  line: number;
+  end_line: number;
+  name?: string;
+  source_lines: number;
+  excess_lines: number;
+  max_source_lines: number;
+  owners?: string[];
+}
+
+export interface FunctionSizeSection {
+  ratio: number;
+  metric_version: number;
+  max_source_lines: number;
+  excess_lines: number;
+  source_lines: number;
+  findings: OversizedFunctionFinding[];
+  findings_left_out?: number;
+  baselined_findings?: number;
+}
+
+export interface ThresholdOverrideRow {
+  path: string;
+  function?: string;
+  max_source_lines?: number;
+  max_cyclomatic_complexity?: number;
+  max_cognitive_complexity?: number;
+  reason?: string;
+  matched_functions: number;
+}
+
 export interface TestGapFinding {
   id: string;
   path: string;
@@ -438,6 +471,12 @@ export interface PackageFileSize {
   source_lines: number;
 }
 
+export interface PackageFunctionSize {
+  ratio: number;
+  excess_lines: number;
+  source_lines: number;
+}
+
 export interface PackageHazards {
   ratio: number;
   hazard_lines: number;
@@ -456,6 +495,7 @@ export interface PackageSection {
   import_cycles?: PackageImportCycles;
   test_gap?: PackageTestGap;
   file_size?: PackageFileSize;
+  function_size?: PackageFunctionSize;
   hazards?: PackageHazards;
 }
 
@@ -471,6 +511,7 @@ export interface SourceSetReport {
   orphan_files?: OrphanFilesSection;
   test_gap?: TestGapSection;
   file_size?: FileSizeSection;
+  function_size?: FunctionSizeSection;
   hazards?: HazardsSection;
   packages?: PackageSection[];
   [customMetric: string]:
@@ -484,6 +525,7 @@ export interface SourceSetReport {
     | OrphanFilesSection
     | TestGapSection
     | FileSizeSection
+    | FunctionSizeSection
     | HazardsSection
     | PackageSection[]
     | ExternalMetricSection
@@ -553,6 +595,7 @@ export interface MeasuredSection {
   source_sets: Partial<Record<SourceSetName, SourceSetReport>>;
   test_gap_note?: string;
   dependencies?: DependenciesSection;
+  threshold_overrides?: ThresholdOverrideRow[];
 }
 
 export interface BaselineSummary {
@@ -645,6 +688,7 @@ export interface SourceSetChanges {
   boundaries?: MetricChanges<BoundaryFinding>;
   orphan_files?: MetricChanges<OrphanFileFinding>;
   file_size?: MetricChanges<OversizedFileFinding>;
+  function_size?: MetricChanges<OversizedFunctionFinding>;
   hazards?: MetricChanges<HazardLineFinding>;
   [customMetric: string]:
     | MetricChanges<ErodedFunctionFinding>
@@ -655,6 +699,7 @@ export interface SourceSetChanges {
     | MetricChanges<BoundaryFinding>
     | MetricChanges<OrphanFileFinding>
     | MetricChanges<OversizedFileFinding>
+    | MetricChanges<OversizedFunctionFinding>
     | MetricChanges<HazardLineFinding>
     | ExternalMetricChanges
     | undefined;
@@ -733,6 +778,7 @@ export interface TrendRow {
   verbosity: number;
   import_cycles?: number;
   file_size?: number;
+  function_size?: number;
   hazards?: number;
   [customMetric: string]: string | number | undefined;
 }

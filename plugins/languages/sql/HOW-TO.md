@@ -32,6 +32,7 @@ let scope = plugin.analyze_scope("", Some("postgresql"), artifacts)?;
   Under `mssql`, the template scan also respects nested block comments and `[bracket]` identifiers.
 - `src/tokenize.rs` handles MySQL `DELIMITER`, PostgreSQL `\`, and DuckDB `.` commands.
   Under `mssql`, it also handles standalone `GO` / `GO <count>` batches and `:` (including `:!!`) `sqlcmd` directives.
+  It reads a `GO` line with the comment-aware scan state, so comments around `GO` stay with the batch on their side.
 - `src/statements.rs` and `src/statements/mssql.rs` split top-level statements and map each to one `Function` with complexity scores.
   Under `mssql`, splitting handles semicolon-optional statements, stored routines, and `IF`/`WHILE`/`TRY`/`CATCH` blocks.
 - For `mssql`, parser recovery retains token locations when parsing routine bodies, principal guard queries, and table definitions without storage options.

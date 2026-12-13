@@ -64,7 +64,7 @@ codeint --version
 ```
 
 ```text stdout
-codeint 0.11.0
+codeint 0.12.1
 ```
 
 ```sh exit=0
@@ -98,7 +98,7 @@ It sets every key to its default, and lists under `languages` each top-level fol
 
 ```json file=codeint.jsonc
 {
-  "$schema": "https://raw.githubusercontent.com/avidianity/codeint/v0.11.0/schema/codeint.schema.json",
+  "$schema": "https://raw.githubusercontent.com/avidianity/codeint/v0.12.1/schema/codeint.schema.json",
   "source_sets": {
     "production": [],
     "test": [],
@@ -198,7 +198,7 @@ jobs:
           fetch-depth: 0
       - uses: avidianity/codeint@main
         with:
-          version: v0.11.0
+          version: v0.12.1
 
 4. After you fix legacy code, run codeint ratchet update and codeint baseline update, and commit the result.
 5. To hold every new file to a strict bar, uncomment new_file_budgets in codeint.jsonc.
@@ -764,7 +764,7 @@ codeint update --check --version v0.11.0
 ```
 
 ```text stdout
-codeint 0.11.0 is already up to date (v0.11.0)
+Update available: v0.12.1 -> v0.11.0
 ```
 
 ### `codeint mcp`
@@ -1128,8 +1128,8 @@ Base-versus-head Finding classification, Regressions, per-file checks, new-file 
 It reads state files without parsing source files, except when verifying a legacy Duplication Baseline upgrade.
 For the upgrade, it measures the base commit with built-in Language plugins to check that new anchors cover existing clone lines.
 Repository-contained file and directory symlinks resolve consistently across Git commits and the working tree, while escaping or broken symlinks fail with exit code 2.
-It passes with exit code 0 when state files are adopted for the first time, unchanged, tightened, upgraded across a Metric version change, re-keyed or occurrence-shifted for Duplication without adding uncovered clone lines or growing Findings or unique clone lines, or when `.codeint/baseline.json` is deleted.
-It fails with exit code 1 when `.codeint/ratchet.json` is deleted, a recorded Ratchet entry is removed, a Ratchet ceiling is raised at the same Metric version, or `.codeint/baseline.json` adds unmatched Findings at the same Metric version.
+It passes with exit code 0 when state files are adopted for the first time, when a newly enabled Metric absent from both the base Baseline and the base Ratchet is added to both the head Baseline and the head Ratchet, unchanged, tightened, upgraded across a Metric version change, re-keyed or occurrence-shifted for Duplication without adding uncovered clone lines or growing Findings or unique clone lines, or when `.codeint/baseline.json` is deleted.
+It fails with exit code 1 when `.codeint/ratchet.json` is deleted, a recorded Ratchet entry is removed, a Ratchet ceiling is raised at the same Metric version, or `.codeint/baseline.json` adds unmatched Findings at the same Metric version (including adding Findings for a Metric already tracked by the base Ratchet or without a matching head Ratchet entry).
 When both base and head Baselines exist and `--rename-threshold` is greater than `0` (`50` by default; `0` disables rename detection), `codeint state check` detects renamed files in process so moved Baseline Findings stay matched.
 `codeint state check` accepts `--head <REF>`, `--rename-threshold <PERCENT>` (`0` to `100`, default `50`), `--output <FILE>`, and `--format <toon|text|json>` (`toon` by default).
 
@@ -1230,6 +1230,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `budgets.{source_set}.hazards` | number from 0 to 1 | The highest Hazards ratio in this Source set; passes when Hazards is absent; see [Hazards](#hazards) |
 | `budgets.production.test_gap` | number from 0 to 1 | The highest Test gap ratio in the Production Source set; setting `test_gap` under any other Source set stops the run with exit code 2 |
 | `budgets.production.file_size` | number from 0 to 1 | The highest File size ratio in the Production Source set; setting `file_size` under any other Source set stops the run with exit code 2; see [File size](#file-size) |
+| `budgets.production.function_size` | number from 0 to 1 | The highest Function size ratio in the Production Source set; setting `function_size` under any other Source set stops the run with exit code 2; see [Function size](#function-size) |
 | `budgets.{dependency_metric}` | number from 0 to 1 | The highest ratio of this Dependency hygiene Metric across workspace packages |
 | `new_file_budgets` | object | The Budgets enforced across newly added files in `codeint diff`, per Source set; see [New-file Budgets](#new-file-budgets) |
 | `new_file_budgets.{source_set}` | object | The new-file Budgets of this Source set; empty by default |
@@ -1239,6 +1240,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `new_file_budgets.{source_set}.hazards` | number from 0 to 1 | The highest Hazards ratio across newly added files in this Source set; passes when Hazards is absent; see [Hazards](#hazards) |
 | `new_file_budgets.production.test_gap` | number from 0 to 1 | The highest Test gap ratio across newly added Production files; setting `test_gap` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.production.file_size` | number from 0 to 1 | The highest File size ratio across newly added Production files; setting `file_size` under any other Source set stops the run with exit code 2 |
+| `new_file_budgets.production.function_size` | number from 0 to 1 | The highest Function size ratio across newly added Production files; setting `function_size` under any other Source set stops the run with exit code 2 |
 | `regression_limits` | object | How much each Metric may get worse in `codeint diff`; see [Regression limits](#regression-limits) |
 | `regression_limits.per_file` | boolean | When `true`, `codeint diff` compares file-level Metric numerators and Findings for every modified file and fails if any modified file worsens; `false` by default |
 | `regression_limits.{metric}` | object | The Regression limit of this Metric in every Source set |
@@ -1272,6 +1274,12 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `regression_limits.production.file_size` | object | The Regression limit of File size in the Production Source set; setting `file_size` under any other Source set stops the run with exit code 2 |
 | `regression_limits.production.file_size.ratio_rise` | number from 0 to 1 | The highest File size ratio rise that passes |
 | `regression_limits.production.file_size.new_findings` | string | When new Oversized files or a numerator rise are a Regression: `any_new_finding`, `numerator_rise` (default), or `never` |
+| `regression_limits.function_size` | object | The Regression limit of Function size in the Production Source set; see [Function size](#function-size) |
+| `regression_limits.function_size.ratio_rise` | number from 0 to 1 | The highest Function size ratio rise that passes; `0.01` by default |
+| `regression_limits.function_size.new_findings` | string | When new Oversized functions or a numerator rise are a Regression: `any_new_finding`, `numerator_rise` (default), or `never` |
+| `regression_limits.production.function_size` | object | The Regression limit of Function size in the Production Source set; setting `function_size` under any other Source set stops the run with exit code 2 |
+| `regression_limits.production.function_size.ratio_rise` | number from 0 to 1 | The highest Function size ratio rise that passes |
+| `regression_limits.production.function_size.new_findings` | string | When new Oversized functions or a numerator rise are a Regression: `any_new_finding`, `numerator_rise` (default), or `never` |
 | `regression_limits.{source_set}.hazards` | object | The Regression limit of Hazards in this Source set; see [Hazards](#hazards) |
 | `regression_limits.{source_set}.hazards.ratio_rise` | number from 0 to 1 | The highest Hazards ratio rise that passes in this Source set |
 | `regression_limits.{source_set}.hazards.new_findings` | string | When new Hazards Findings or a numerator rise are a Regression in this Source set: `any_new_finding` (default), `numerator_rise`, or `never` |
@@ -1307,6 +1315,15 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `duplication.min_similarity` | number in (0, 1] | Minimum Jaccard shingle similarity required for two blocks to match as a near-clone; `0.85` by default |
 | `file_size` | object | Settings for the File size Metric; File size is measured only when `max_source_lines` is set; see [File size](#file-size) |
 | `file_size.max_source_lines` | integer from 1 to 1000000 | The File size limit: the most source lines one Production file may hold before its further lines count toward File size; unset by default |
+| `function_size` | object | Settings for the Function size Metric; measured when this section is present (defaulting `max_source_lines` to 60) or when a Production `function_size` gate is configured; see [Function size](#function-size) |
+| `function_size.max_source_lines` | integer from 1 to 1000000 | The Function size limit: the most source lines one Production function may hold before its further lines count toward Function size; `60` by default when Function size is enabled |
+| `threshold_overrides` | list of objects | Per-path and optional per-function ceiling overrides for Function size, Erosion, and Cognitive complexity; empty by default; see [Threshold overrides](#threshold-overrides) |
+| `threshold_overrides[].path` | string | Glob of repository-relative file paths this override applies to |
+| `threshold_overrides[].function` | string | Optional exact function name; when omitted, applies to every function in matching files |
+| `threshold_overrides[].max_source_lines` | integer from 1 to 1000000 | Custom Function size limit for matching functions |
+| `threshold_overrides[].max_cyclomatic_complexity` | integer from 1 to 1000000 | Custom Erosion cyclomatic complexity ceiling for matching functions |
+| `threshold_overrides[].max_cognitive_complexity` | integer from 1 to 1000000 | Custom Cognitive complexity ceiling for matching functions |
+| `threshold_overrides[].reason` | string | Optional explanation for this override, shown in reports |
 | `entry_points` | list of strings | Globs of repository-relative paths treated as additional Production entry points for Orphan files detection, including overriding the Orphan files exclusion (not `dev_in_production_dependencies`) for matching Tooling files; empty by default |
 | `coverage_reports` | list of strings | Paths relative to the repository root of LCOV or Cobertura XML Coverage reports used to measure Test gap; empty by default; see [Test gap](#test-gap) |
 | `dialects` | object | Per-language Dialect mappings keyed by Language plugin name (such as `dialects.sql`), where each entry lists a `dialect` accepted by that plugin's `known-dialects` export (for `sql`: `postgresql`, `mysql`, `sqlite`, `duckdb`, or `mssql`; unconfigured SQL files use generic SQL) and `include` globs of repository-relative folders or files; empty by default; see [SQL](#sql) |
@@ -1331,7 +1348,7 @@ codeint check
 ```
 
 ```text stderr
-codeint: codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, duplication, file_size, entry_points, coverage_reports, dialects, hazards, framework_profiles, packages, ratchet
+codeint: codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, duplication, file_size, function_size, threshold_overrides, entry_points, coverage_reports, dialects, hazards, framework_profiles, packages, ratchet
 Remove the key, or correct its spelling to one of the allowed keys.
 ```
 
@@ -1898,6 +1915,76 @@ To hold new files to the File size limit and tune the Regression limits, set the
 codeint check
 ```
 
+### Function size
+
+**Function size** (`function_size`) is the share of Production function source lines that lie beyond their Function size limit ([ADR 0051](./adr/0051-function-size-metric-and-threshold-overrides.md)).
+Set the Function size limit with `function_size.max_source_lines`, an integer from 1 to 1000000; it defaults to `60` when `function_size` is present or when any Production `function_size` Budget, new-file Budget, or Regression limit is configured.
+Each Production function adds `source_lines` minus its effective limit (or 0 at or below the limit); `ratio` is `excess_lines` divided by total Production function `source_lines`.
+Function size covers the Production Source set only, and participates in `budgets.production.function_size`, `new_file_budgets.production.function_size`, `regression_limits.function_size`, `regression_limits.production.function_size`, the Baseline, the Ratchet, `codeint diff`, `codeint trend`, and SARIF.
+
+```json codeint.json
+{
+  "function_size": {
+    "max_source_lines": 60
+  },
+  "budgets": {
+    "production": {
+      "function_size": 0
+    }
+  },
+  "new_file_budgets": {
+    "production": {
+      "function_size": 0
+    }
+  },
+  "regression_limits": {
+    "function_size": {
+      "ratio_rise": 0.01,
+      "new_findings": "numerator_rise"
+    },
+    "production": {
+      "function_size": {
+        "ratio_rise": 0,
+        "new_findings": "numerator_rise"
+      }
+    }
+  }
+}
+```
+
+```sh exit=0
+codeint check
+```
+
+### Threshold overrides
+
+**Threshold overrides** (`threshold_overrides`) raise or tune ceilings per path glob, and optionally per exact function name, for Function size (`max_source_lines`), Erosion (`max_cyclomatic_complexity`), and Cognitive complexity (`max_cognitive_complexity`).
+Each entry sets `path`, optional `function`, optional `reason`, and at least one limit from 1 to 1000000.
+A matching entry that names `function` takes precedence over a path-only entry for that metric, and among entries of the same specificity the last matching entry wins.
+A function that passes its overridden ceiling is still reported as a Finding, and every report lists the configured `threshold_overrides` with their `matched_functions` counts.
+
+```json codeint.json
+{
+  "function_size": {
+    "max_source_lines": 60
+  },
+  "threshold_overrides": [
+    {
+      "path": "src/**",
+      "function": "price",
+      "max_source_lines": 120,
+      "max_cyclomatic_complexity": 20,
+      "max_cognitive_complexity": 30,
+      "reason": "Known pricing table"
+    }
+  ]
+}
+```
+
+```sh exit=0
+codeint check
+```
+
 ### Orphan files
 
 Orphan files detection traverses resolved runtime imports from the union of manifest-declared entry points (such as `package.json`, `Cargo.toml`, `pyproject.toml`, `composer.json`, `pubspec.yaml`, Go public packages outside `internal/` relative to `go.mod`, and `.csproj` executable projects or library files outside `Internal/`), Production files marked as program starts by a Language plugin (such as Go files declaring `package main` and C# top-level programs or `static Main` methods), and configured `entry_points` globs in the configuration file.
@@ -2024,7 +2111,8 @@ See [docs/guide/sql.md](./guide/sql.md) for a walkthrough and monorepo examples.
   An unknown Dialect name, an empty `include` list, or one file matched by entries with different Dialects stops the run with exit code 2.
   PostgreSQL `psql` backslash commands and DuckDB CLI dot-commands count as source lines and are not parsed as statements.
   Under `mssql`, `sqlcmd` colon directives (lines starting with `:` plus a letter or `!!`) follow the same rule.
-  Under `mssql`, standalone `GO` and `GO <count>` lines separate batches, and top-level statements split even without trailing semicolons.
+  Under `mssql`, standalone `GO` and `GO <count>` lines separate batches, with or without `--` and `/* */` comments on the line.
+  Top-level `mssql` statements split even without trailing semicolons.
 - **Templated SQL**: codeint skips `.sql` files with `{{`, `{%`, `%}`, `<%`, or `%>` outside strings and comments.
   Under `mssql`, that scan respects nested block comments and `[bracket]` identifiers.
   Skipped template files report `cannot parse: templated SQL`.
@@ -2589,7 +2677,7 @@ codeint check --format sarif
       "tool": {
         "driver": {
           "name": "codeint",
-          "version": "0.11.0",
+          "version": "0.12.1",
           "informationUri": "https://github.com/avidianity/codeint",
           "rules": [
             {

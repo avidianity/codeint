@@ -2,13 +2,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use codeint_config::{
     Boundaries as BoundariesConfig, DependenciesConfig, DuplicationConfig, FileSizeConfig,
-    FindingAnchor,
+    FindingAnchor, FunctionSizeConfig, ThresholdOverrides,
 };
 use codeint_metrics::{
     BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, DependencyHygiene,
     DevInProductionDependencyFinding, Duplication, ErodedFunction, FlaggedLineFinding,
     HazardLineFinding, ImportCycle, MinimumCloneTokens, MinimumDistinctTokens, OrphanFileFinding,
-    OrphanFiles, OversizedFile, UnlistedDependencyFinding, UnusedDependencyFinding,
+    OrphanFiles, OversizedFile, OversizedFunction, UnlistedDependencyFinding,
+    UnusedDependencyFinding,
 };
 use codeint_model::{
     CodeModel, MetricPlugin, MetricPluginError, RepoPath, SourceSet, SourceSetModel, SourceSets,
@@ -17,11 +18,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::baseline::Identified;
 use crate::clone_line_anchors::CloneLineAnchors;
+use crate::summary::MeasureSettings;
 use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
     ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
     ImportCycleFinding, ImportedDependencyRow, Measured, OrphanFileRow, OversizedFileRow,
-    SectionModels, UnusedDependencyRow, model_has_hazard_rules,
+    OversizedFunctionRow, SectionModels, UnusedDependencyRow, model_has_hazard_rules,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -73,6 +75,8 @@ pub(crate) struct SourceSetMeasurement {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) file_size: Option<MetricMeasurement<OversizedFileRow>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) function_size: Option<MetricMeasurement<OversizedFunctionRow>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) hazards: Option<MetricMeasurement<HazardLineRow>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) external_metrics: BTreeMap<String, ExternalMetricCommitMeasurement>,
@@ -85,6 +89,8 @@ pub struct CommitMeasurementOptions<'a> {
     pub dependencies: Option<&'a DependenciesConfig>,
     pub duplication: DuplicationConfig,
     pub file_size: FileSizeConfig,
+    pub function_size: FunctionSizeConfig,
+    pub threshold_overrides: Option<&'a ThresholdOverrides>,
     pub orphan_files: Option<&'a OrphanFiles>,
     pub dependency_hygiene: Option<&'a DependencyHygiene>,
     pub disabled_hazard_rules: Option<&'a BTreeSet<String>>,
@@ -142,6 +148,9 @@ impl SourceSetMeasurement {
                 .as_ref()
                 .map(MetricMeasurement::has_missing_body_hashes),
             self.file_size
+                .as_ref()
+                .map(MetricMeasurement::has_missing_body_hashes),
+            self.function_size
                 .as_ref()
                 .map(MetricMeasurement::has_missing_body_hashes),
             self.hazards
@@ -214,6 +223,7 @@ impl_metric_body_hash!(
     BoundaryFinding,
     OrphanFileFinding,
     OversizedFile,
+    OversizedFunction,
     HazardLineFinding,
     UnusedDependencyFinding,
     UnlistedDependencyFinding,
@@ -444,10 +454,14 @@ impl SourceSetMeasurement {
         let disabled_hazard_rules = options.disabled_hazard_rules.unwrap_or(&empty_disabled);
         let measured = Measured::new(
             models,
-            boundaries,
-            options.duplication,
-            options.file_size,
-            disabled_hazard_rules,
+            MeasureSettings {
+                boundaries,
+                duplication: options.duplication,
+                file_size: options.file_size,
+                function_size: options.function_size,
+                threshold_overrides: options.threshold_overrides,
+                disabled_hazard_rules,
+            },
             precomputed_duplication,
         );
         let boundaries = measured.boundaries.as_ref().map(|evaluated| {
@@ -480,6 +494,19 @@ impl SourceSetMeasurement {
                 evaluated.excess_lines() as f64,
                 evaluated.oversized_files(),
                 OversizedFileRow::from,
+            )
+            .with_file_numerators(map_file_numerators(
+                evaluated
+                    .excess_lines_by_file()
+                    .map(|(path, lines)| (path, lines as f64)),
+            ))
+        });
+        let function_size = measured.function_size.as_ref().map(|evaluated| {
+            MetricMeasurement::from_items(
+                evaluated.ratio(),
+                evaluated.excess_lines() as f64,
+                evaluated.oversized_functions(),
+                OversizedFunctionRow::from,
             )
             .with_file_numerators(map_file_numerators(
                 evaluated
@@ -609,6 +636,7 @@ impl SourceSetMeasurement {
             boundaries,
             orphan_files,
             file_size,
+            function_size,
             hazards,
             external_metrics,
         })

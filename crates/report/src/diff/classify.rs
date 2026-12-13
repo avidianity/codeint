@@ -19,7 +19,8 @@ use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding, Decimal,
     ErodedFunctionFinding, ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow,
     ImportCycleFinding, ImportedDependencyRow, OrphanFileRow, OversizedFileRow,
-    UnusedDependencyRow, clustered_clone_group_ids, unlisted_clone_family_group_ids,
+    OversizedFunctionRow, UnusedDependencyRow, clustered_clone_group_ids,
+    unlisted_clone_family_group_ids,
 };
 
 trait FileAttributed {
@@ -165,6 +166,13 @@ pub(super) fn source_set_changes(
         head.file_size,
         context,
     );
+    let function_size = classify_optional(
+        Metric::FunctionSize.key(),
+        Metric::FunctionSize.version(),
+        base.function_size,
+        head.function_size,
+        context,
+    );
     let hazards = classify_optional(
         Metric::Hazards.key(),
         Metric::Hazards.version(),
@@ -243,6 +251,7 @@ pub(super) fn source_set_changes(
         boundaries,
         orphan_files,
         file_size,
+        function_size,
         hazards,
         external_metrics,
     }
@@ -633,6 +642,7 @@ impl_single_file_attributed!(BoundaryFindingRow, importer);
 impl_single_file_attributed!(UnusedDependencyRow, manifest);
 impl_single_file_attributed!(OrphanFileRow, path);
 impl_single_file_attributed!(OversizedFileRow, path);
+impl_single_file_attributed!(OversizedFunctionRow, path);
 impl_single_file_attributed!(HazardLineRow, path);
 
 impl FileAttributed for CloneGroupFinding {
@@ -677,6 +687,7 @@ impl_single_rename_path!(UnusedDependencyRow, manifest);
 impl_single_rename_path!(ImportedDependencyRow, manifest);
 impl_single_rename_path!(OrphanFileRow, path);
 impl_single_rename_path!(OversizedFileRow, path);
+impl_single_rename_path!(OversizedFunctionRow, path);
 impl_single_rename_path!(HazardLineRow, path);
 
 impl RenamePaths for CloneGroupFinding {

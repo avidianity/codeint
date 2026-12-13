@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use codeint_config::{
     Baseline, Boundaries as BoundariesConfig, Budgets, DependenciesConfig, DuplicationConfig,
-    FileSizeConfig, FindingsShown, MeasuredBaselineMetric, MeasuredRatchetMetric, Ratchet,
-    RatchetVersionMismatch, ReportFormat,
+    FileSizeConfig, FindingsShown, FunctionSizeConfig, MeasuredBaselineMetric,
+    MeasuredRatchetMetric, Ratchet, RatchetVersionMismatch, ReportFormat, ThresholdOverrides,
 };
 use codeint_metrics::{DependencyHygiene, Duplication, OrphanFiles};
 use codeint_model::{
@@ -164,8 +164,9 @@ pub(crate) use dependencies::{ImportedDependencyRow, UnusedDependencyRow};
 pub(crate) use findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
-    ImportCycleFinding, OrphanFileRow, OversizedFileRow, SkippedEntry, TestGapFindingRow,
-    UnresolvedImportRow, clustered_clone_group_ids, unlisted_clone_family_group_ids,
+    ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, SkippedEntry,
+    TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow, clustered_clone_group_ids,
+    unlisted_clone_family_group_ids,
 };
 pub(crate) use render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,
@@ -395,6 +396,8 @@ pub struct ReportOptions<'a> {
     pub dependency_hygiene_by_language: Option<&'a BTreeMap<String, DependencyHygiene>>,
     pub duplication: DuplicationConfig,
     pub file_size: FileSizeConfig,
+    pub function_size: FunctionSizeConfig,
+    pub threshold_overrides: Option<&'a ThresholdOverrides>,
     pub orphan_files: Option<&'a OrphanFiles>,
     pub orphan_files_by_language: Option<&'a BTreeMap<String, OrphanFiles>>,
     pub ownership: OwnershipOptions<'a>,
@@ -416,6 +419,8 @@ impl<'a> ReportOptions<'a> {
             dependency_hygiene_by_language: None,
             duplication: DuplicationConfig::default(),
             file_size: FileSizeConfig::default(),
+            function_size: FunctionSizeConfig::default(),
+            threshold_overrides: None,
             orphan_files: None,
             orphan_files_by_language: None,
             ownership: OwnershipOptions::default(),
@@ -510,6 +515,8 @@ impl Report {
             boundaries: options.boundaries,
             duplication: options.duplication,
             file_size: options.file_size,
+            function_size: options.function_size,
+            threshold_overrides: options.threshold_overrides,
             orphan_files: options.orphan_files,
             ownership: options.ownership,
             has_imports: top_has_imports,

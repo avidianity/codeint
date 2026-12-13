@@ -151,6 +151,13 @@
         "tests/App.Tests/App.Tests.csproj": "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup>\n</Project>\n",
         "tests/App.Tests/CheckHelper.cs": "namespace App.Tests;\n\npublic class CheckHelper\n{\n    public bool SameFlag(bool ok) => ok ? true : false;\n}\n"
       }
+    },
+    "function_size": {
+      "coverage_report": null,
+      "files": {
+        "codeint.json": "{\n  \"function_size\": {\n    \"max_source_lines\": 5\n  }\n}\n",
+        "src/long.ts": "export function longStraight(x: number): number {\n  let total = x;\n  total += 1;\n  total += 2;\n  total += 3;\n  total += 4;\n  return total;\n}\n"
+      }
     }
   }
 }

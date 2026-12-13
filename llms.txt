@@ -1,6 +1,6 @@
 # codeint
 
-> codeint is a command-line tool, local MCP server, and programmatic SDK (JavaScript/TypeScript, Rust, and Dart) that measures Software entropy (Erosion, Cognitive complexity, Test gap, Duplication with Clone families and opt-in near-clones, Verbosity, Import cycles, Import boundaries, Orphan files, opt-in File size, and Dependency hygiene) and reports Hazards next to Software entropy across TypeScript/JavaScript (including React JSX/TSX, Vue, and Svelte), Rust, PHP, Dart, Python, Go, SQL (generic SQL plus PostgreSQL, MySQL/MariaDB, SQLite, DuckDB, and Microsoft SQL Server `mssql` Dialects), Shell (POSIX sh, Bash, and Zsh), C# (including ASP.NET Core and EF Core Framework profiles), and external WebAssembly Language and Metric plugins.
+> codeint is a command-line tool, local MCP server, and programmatic SDK (JavaScript/TypeScript, Rust, and Dart) that measures Software entropy (Erosion, Cognitive complexity, Test gap, Duplication with Clone families and opt-in near-clones, Verbosity, Import cycles, Import boundaries, Orphan files, opt-in File size, opt-in Function size, and Dependency hygiene) and reports Hazards next to Software entropy across TypeScript/JavaScript (including React JSX/TSX, Vue, and Svelte), Rust, PHP, Dart, Python, Go, SQL (generic SQL plus PostgreSQL, MySQL/MariaDB, SQLite, DuckDB, and Microsoft SQL Server `mssql` Dialects), Shell (POSIX sh, Bash, and Zsh), C# (including ASP.NET Core and EF Core Framework profiles), and external WebAssembly Language and Metric plugins.
 > CLI commands include `check`, `diff`, `ratchet`, `baseline`, `state`, `trend`, `impact`, `trace`, `guard`, `churn`, `coupling`, `report`, `config`, `schema`, `doctor`, `plugin`, `agent`, `mcp`, `init`, and `update`, configured via `codeint.{json,jsonc,toml,yaml,yml}` or `.codeint/config.{json,jsonc,toml,yaml,yml}`, with optional whole-repository ceilings in `.codeint/ratchet.json` and an optional Baseline of existing Findings in `.codeint/baseline.json` that `codeint check` hides (`--ignore-baseline` shows them).
 
 ## Guide
@@ -73,6 +73,7 @@
 - [ADR 0038: Client SDK architecture, parity, and Dart client SDK](docs/adr/0038-programmatic-sdks.md)
 - [ADR 0039: Metric version 2 for Test gap](docs/adr/0039-metric-v2-test-gap.md)
 - [ADR 0041: File size Metric](docs/adr/0041-file-size-metric.md)
+- [ADR 0051: Function size Metric and Threshold overrides](docs/adr/0051-function-size-metric-and-threshold-overrides.md)
 - [ADR 0043: Metric version bumps after v0.10.0 parser fixes and Finding ID stability check](docs/adr/0043-metric-versions-after-parser-fixes.md)
 - [ADR 0044: Metric version bumps after import resolution and rule accuracy fixes](docs/adr/0044-metric-versions-after-resolution-and-rule-fixes.md)
 - [ADR 0047: C# hand-written lexer, namespace-to-folder imports, and NuGet Dependency hygiene](docs/adr/0047-csharp-lexer-namespaces-and-nuget.md)

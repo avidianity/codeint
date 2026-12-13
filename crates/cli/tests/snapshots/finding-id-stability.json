@@ -716,6 +716,37 @@
           "metric_version": 5
         }
       }
+    },
+    "function_size": {
+      "input_hash": "9dd4270b40344ed6",
+      "metrics": {
+        "production.cognitive_complexity": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.duplication": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.erosion": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.function_size": {
+          "finding_ids": [
+            "d658c5f9eec85f63"
+          ],
+          "metric_version": 1
+        },
+        "production.import_cycles": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.verbosity": {
+          "finding_ids": [],
+          "metric_version": 5
+        }
+      }
     }
   }
 }

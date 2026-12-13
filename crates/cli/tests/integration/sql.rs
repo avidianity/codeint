@@ -1151,3 +1151,69 @@ fn mssql_aliased_literal_seed_rows_measure_like_values() {
         assert_eq!(measure(path, sql), values_outcome, "{path}");
     }
 }
+
+fn go_separator_outcome(separator: &str) -> (Value, Vec<(u64, String)>) {
+    let source = format!(
+        "CREATE OR ALTER PROCEDURE dbo.ReportOrders AS\nBEGIN\n  SELECT * FROM dbo.orders;\nEND\n{separator}\nSELECT * FROM dbo.accounts;\n"
+    );
+    let config = dialects_config(&[("mssql", &["mssql/**"])], &[]);
+    let repo = init_git_repo(&[
+        ("codeint.json", config.as_str()),
+        ("mssql/report.sql", source.as_str()),
+    ]);
+    let report = check_json(repo.path());
+    let mut hazards: Vec<(u64, String)> = prod_hazard_findings(&report)
+        .iter()
+        .map(|finding| {
+            (
+                finding["line"].as_u64().expect("line"),
+                finding["rule"].as_str().expect("rule").to_owned(),
+            )
+        })
+        .collect();
+    hazards.sort_unstable();
+    (report["file_diagnostics"].clone(), hazards)
+}
+
+#[test]
+fn mssql_go_line_with_comments_separates_batches_like_plain_go() {
+    let plain = go_separator_outcome("GO");
+    let (plain_diagnostics, plain_hazards) = &plain;
+    assert_eq!(
+        plain_diagnostics,
+        &Value::Null,
+        "plain GO must not reject a statement"
+    );
+    let two_selects_with_two_hazards_each = 4;
+    assert_eq!(
+        plain_hazards.len(),
+        two_selects_with_two_hazards_each,
+        "{plain:?}"
+    );
+    for separator in [
+        "GO -- next batch",
+        "GO /* next batch */",
+        "/* before */ GO",
+        "go/* tight */",
+        "GO 1 /* once */ -- and a line comment",
+    ] {
+        assert_eq!(go_separator_outcome(separator), plain, "{separator}");
+    }
+    let go_line = 5;
+    let shifted = (
+        Value::Null,
+        plain_hazards
+            .iter()
+            .map(|(line, rule)| {
+                let shifted_line = if *line > go_line { line + 1 } else { *line };
+                (shifted_line, rule.clone())
+            })
+            .collect::<Vec<_>>(),
+    );
+    for separator in [
+        "/* opens before\n   closes */ GO",
+        "GO /* opens after\n   still a comment */",
+    ] {
+        assert_eq!(go_separator_outcome(separator), shifted, "{separator}");
+    }
+}
