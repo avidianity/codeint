@@ -19,8 +19,8 @@ use codeint_model::scan::CoreReferenceRanges;
 use codeint_model::{
     FileModel, FileScopeArtifact, FrameworkProfileResult, FrameworkProfileSelection,
     LanguagePlugin, LanguagePluginError, LowerError, Manifest, ManifestAnalysis,
-    PackageFrameworkProfiles, ReferenceRanges, RepoPath, ScopeAnalysis, Token, TokenKind, language,
-    token_text_hash,
+    PackageFrameworkProfiles, ProjectOwnership, ProjectPolicy, ReferenceRanges, RepoPath,
+    ScopeAnalysis, SourceFile, SourceSet, Token, TokenKind, language, token_text_hash,
 };
 
 use crate::lexer::CSharpKind;
@@ -165,6 +165,25 @@ impl LanguagePlugin for CSharpWithTestFiles {
 }
 
 pub struct CSharp;
+
+impl ProjectPolicy for CSharp {
+    fn project_ownership(&self, manifests: &[Manifest]) -> Option<Box<dyn ProjectOwnership>> {
+        Some(Box::new(project_ownership(manifests)))
+    }
+
+    fn manifest_applies_to_package(&self, package_root: &str, manifest_path: &str) -> bool {
+        manifests::is_ancestor_build_props(package_root, manifest_path)
+    }
+
+    fn import_resolver_for_files(&self, files: &[SourceFile]) -> Option<Box<dyn LanguagePlugin>> {
+        let test_files: BTreeSet<String> = files
+            .iter()
+            .filter(|file| file.model.source_set == SourceSet::Test)
+            .map(|file| file.path.as_str().to_owned())
+            .collect();
+        Some(Box::new(with_test_files(test_files).with_namespaces(files)))
+    }
+}
 
 fn lower_csharp(path: &str, text: &str) -> Result<FileModel, codeint_model::LowerError> {
     let lexed = lexer::scan(text).map_err(codeint_model::LowerError::from)?;

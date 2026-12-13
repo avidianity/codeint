@@ -39,11 +39,11 @@ Then run `npx codeint diff main` in CI to catch regressions on pull requests.
 
 ## Languages and tools
 
-codeint supports TypeScript, JavaScript, Vue, Svelte, Rust, PHP, Dart, Python, Go, SQL, Shell, and C#.
+codeint supports TypeScript, JavaScript, Vue, Svelte, Astro, Rust, PHP, Dart, Python, Go, SQL, Shell, and C#.
 It can also read LCOV and Cobertura reports to identify untested production code.
 
 - [Install the CLI](./docs/guide/getting-started.md) or [use an SDK](./docs/programmatic.md)
-- [Configure checks](./docs/guide/configuration.md) and [add GitHub Actions](./docs/guide/ci-and-github-actions.md)
+- [Configure checks](./docs/guide/configuration.md) and [add GitHub Actions or GitLab CI](./docs/guide/ci-and-github-actions.md)
 - [Connect a coding agent, commit hooks, and instructions](./docs/guide/mcp.md)
 - [Browse the guide](./docs/guide/README.md) or [look up a command](./docs/reference.md)
 

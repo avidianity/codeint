@@ -794,3 +794,63 @@ fn linear_test_only_traversal_handles_deep_chain_without_stack_overflow() {
     assert_eq!(last.path.as_str(), format!("src/node_{:04}.ts", depth - 1));
     assert_eq!(last.test_importers, vec![repo_path("tests/root.test.ts")]);
 }
+
+#[test]
+fn type_only_imports_make_modules_reachable_for_orphan_files_but_not_import_cycles() {
+    let prod = [
+        "src/index.ts",
+        "src/types.ts",
+        "src/base.ts",
+        "src/test_types.ts",
+        "src/dead.ts",
+    ];
+    let mut files: Vec<(&str, SourceSet)> = prod
+        .into_iter()
+        .map(|p| (p, SourceSet::Production))
+        .collect();
+    files.push(("src/app.test.ts", SourceSet::Test));
+    let mut model = build_model(&files, &[], &[]);
+    model.type_only_imports = vec![
+        RuntimeImport {
+            importer: repo_path("src/index.ts"),
+            specifier: "./types".to_owned(),
+            resolution: ImportResolution::Resolved(vec![repo_path("src/types.ts")]),
+        },
+        RuntimeImport {
+            importer: repo_path("src/types.ts"),
+            specifier: "./base".to_owned(),
+            resolution: ImportResolution::Resolved(vec![repo_path("src/base.ts")]),
+        },
+        RuntimeImport {
+            importer: repo_path("src/base.ts"),
+            specifier: "./types".to_owned(),
+            resolution: ImportResolution::Resolved(vec![repo_path("src/types.ts")]),
+        },
+        RuntimeImport {
+            importer: repo_path("src/app.test.ts"),
+            specifier: "./test_types".to_owned(),
+            resolution: ImportResolution::Resolved(vec![repo_path("src/test_types.ts")]),
+        },
+    ];
+
+    let measured = OrphanFiles::measure(&model, &[repo_path("src/index.ts")])
+        .expect("entry point activates orphan-file detection");
+
+    assert_eq!(measured.evaluated_files(), 5);
+    assert_eq!(
+        orphan_paths(&measured),
+        vec!["src/dead.ts", "src/test_types.ts"]
+    );
+    assert_eq!(measured.unreferenced_count(), 1);
+    assert_eq!(measured.test_only_count(), 1);
+    assert_eq!(measured.findings()[1].kind, OrphanFileKind::TestOnly);
+    assert_eq!(
+        measured.findings()[1].test_importers,
+        vec![repo_path("src/app.test.ts")]
+    );
+
+    let production = model.into_source_sets();
+    let cycles = crate::ImportCycles::measure(production.get(SourceSet::Production));
+    assert_eq!(cycles.modules_in_import_cycles(), 0);
+    assert!(cycles.cycles().is_empty());
+}

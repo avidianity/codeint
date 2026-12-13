@@ -12,7 +12,7 @@
     },
     "format": {
       "$ref": "#/$defs/OutputFormat",
-      "description": "Default output format for check, diff, trend, report, impact, trace, churn, and coupling: toon, text, json, sarif, or markdown. Omitted defaults to toon. CLI --format always overrides this setting."
+      "description": "Default output format for check, diff, trend, report, impact, trace, churn, and coupling: toon, text, json, sarif, markdown, or codeclimate. Omitted defaults to toon. CLI --format always overrides this setting."
     },
     "source_sets": {
       "$ref": "#/$defs/SourceSetGlobs",
@@ -146,7 +146,8 @@
         "text",
         "json",
         "sarif",
-        "markdown"
+        "markdown",
+        "codeclimate"
       ]
     },
     "SourceSetGlobs": {
