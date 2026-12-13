@@ -929,7 +929,8 @@ codeint doctor --format toon
 | Command | Meaning |
 | ------- | ------- |
 | `status` | Report detected local coding agents and whether `codeint mcp` is registered for each |
-| `install` | Register `codeint mcp` in supported local coding agent configuration files |
+| `install` | Register `codeint mcp`, optional managed Git hooks, and agent instructions |
+| `uninstall` | Remove codeint-managed Git hooks and agent instructions sections |
 | `help` | Print the help of `codeint agent`, or of the subcommand that follows it |
 
 | Option | Meaning |
@@ -938,14 +939,27 @@ codeint doctor --format toon
 
 `codeint agent` manages local `codeint mcp` registration for Claude Code (`claude-code`, `.claude.json`), Cursor (`cursor`, `.cursor/mcp.json`), and Codex (`codex`, `.codex/config.toml`).
 Both `status` and `install` accept `--client <claude-code|cursor|codex>`, `--format <text|toon|json>`, and `--config-root <DIR>` (or the `CODEINT_AGENT_HOME` environment variable) to override the home folder.
-`codeint agent install` also accepts `--dry-run` to preview the exact resulting configuration without modifying any file on disk.
+`codeint agent install` also accepts `--dry-run` to preview the exact resulting configuration, hook, and instruction changes without modifying any file on disk.
 When writing a configuration file, `codeint agent install` preserves unrelated keys and existing MCP servers, writes atomically via a temporary file rename, and leaves already-registered configurations untouched on repeated runs.
+
+`codeint agent install` can also install managed Git hooks and repository agent instructions:
+
+- `--hook <pre-commit|pre-push>` (repeatable) writes an executable hook delimited by `# codeint:start` and `# codeint:end` that runs `codeint diff <base>`.
+  If a hook already exists without codeint's managed markers, `codeint agent install` refuses with exit code 2 without modifying it.
+- `--base <REF>` sets the Git base ref used in managed hooks and instructions (defaults to `origin/main`).
+- `--instructions [FILE]` writes or updates a marker-delimited section (`<!-- codeint:start -->` ... `<!-- codeint:end -->`) in the target file (defaults to `AGENTS.md`) while preserving all surrounding content.
+- `--path <DIR>` selects the repository folder for `--hook` and `--instructions` (defaults to the current folder).
+
+`codeint agent uninstall` accepts `--hook <pre-commit|pre-push>`, `--instructions [FILE]`, `--path <DIR>`, `--dry-run`, and `--format <text|toon|json>`.
+It removes only codeint-managed hooks and marker-delimited instruction sections, leaving user content and unmanaged hooks untouched.
 
 ```sh exit=0
 CODEINT_AGENT_HOME=.agent-home codeint agent status
 CODEINT_AGENT_HOME=.agent-home codeint agent status --format json
 CODEINT_AGENT_HOME=.agent-home codeint agent status --format toon
 CODEINT_AGENT_HOME=.agent-home codeint agent install --dry-run --client claude-code
+CODEINT_AGENT_HOME=.agent-home codeint agent install --dry-run --hook pre-commit --instructions AGENTS.md
+CODEINT_AGENT_HOME=.agent-home codeint agent uninstall --dry-run
 codeint agent help
 ```
 

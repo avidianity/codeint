@@ -593,3 +593,287 @@ fn agent_install_and_status_preserve_symlinks_and_reject_dangling_symlinks() {
     );
     assert!(!dangling_link.exists());
 }
+
+fn assert_change(entry: &Value, action: &str, written: bool) {
+    assert_eq!(entry["action"], action);
+    assert_eq!(entry["written"], written);
+}
+
+#[test]
+fn agent_install_managed_hooks_supports_dry_run_apply_idempotency_and_custom_base() {
+    let repo = crate::common::init_git_repo(&[("README.md", "# demo\n")]);
+    let home = TempDir::new().expect("create temp home");
+    let pre_commit = repo.path().join(".git/hooks/pre-commit");
+    let pre_push = repo.path().join(".git/hooks/pre-push");
+
+    let dry = run_ok_json(
+        repo.path(),
+        home.path(),
+        &[
+            "agent",
+            "install",
+            "--hook",
+            "pre-commit",
+            "--hook",
+            "pre-push",
+            "--base",
+            "main",
+            "--dry-run",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(dry["dry_run"], true);
+    let dry_hooks = dry["hooks"].as_array().expect("dry hooks array");
+    assert_eq!(dry_hooks.len(), 2);
+    assert_eq!(dry_hooks[0]["hook"], "pre-commit");
+    assert_eq!(dry_hooks[0]["action"], "create");
+    assert_eq!(dry_hooks[0]["written"], false);
+    let preview = dry_hooks[0]["preview"].as_str().expect("hook preview");
+    assert!(preview.contains("# codeint:start"));
+    assert!(preview.contains("# codeint:end"));
+    assert!(preview.contains("codeint diff 'main'"));
+    assert!(!pre_commit.exists());
+    assert!(!pre_push.exists());
+
+    let hook_args = [
+        "agent",
+        "install",
+        "--hook",
+        "pre-commit",
+        "--hook",
+        "pre-push",
+        "--base",
+        "main",
+        "--format",
+        "json",
+    ];
+    let applied = run_ok_json(repo.path(), home.path(), &hook_args);
+    let applied_hooks = applied["hooks"].as_array().expect("applied hooks");
+    assert_eq!(applied_hooks.len(), 2);
+    assert_change(&applied_hooks[0], "create", true);
+    assert_change(&applied_hooks[1], "create", true);
+
+    let first_hook_body = fs::read_to_string(&pre_commit).expect("read pre-commit");
+    assert!(first_hook_body.contains("# codeint:start"));
+    assert!(first_hook_body.contains("codeint diff 'main'"));
+    assert!(pre_push.is_file());
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&pre_commit)
+            .expect("stat pre-commit")
+            .permissions()
+            .mode();
+        assert_ne!(mode & 0o111, 0, "hook must be executable");
+    }
+
+    let rerun = run_ok_json(repo.path(), home.path(), &hook_args);
+    for entry in rerun["hooks"].as_array().expect("rerun hooks") {
+        assert_eq!(entry["action"], "unchanged");
+        assert_eq!(entry["written"], false);
+    }
+    assert_eq!(
+        fs::read_to_string(&pre_commit).expect("re-read pre-commit"),
+        first_hook_body
+    );
+
+    let updated = run_ok_json(
+        repo.path(),
+        home.path(),
+        &[
+            "agent",
+            "install",
+            "--hook",
+            "pre-commit",
+            "--base",
+            "origin/main",
+            "--format",
+            "json",
+        ],
+    );
+    let updated_hooks = updated["hooks"].as_array().expect("updated hooks");
+    assert_eq!(updated_hooks[0]["action"], "update");
+    assert_eq!(updated_hooks[0]["written"], true);
+    assert!(
+        fs::read_to_string(&pre_commit)
+            .expect("read updated pre-commit")
+            .contains("codeint diff 'origin/main'")
+    );
+}
+
+#[test]
+fn agent_install_refuses_to_overwrite_existing_unmanaged_git_hook() {
+    let repo = crate::common::init_git_repo(&[("README.md", "# demo\n")]);
+    let home = TempDir::new().expect("create temp home");
+    let custom_hook = "#!/bin/sh\necho custom hook\n";
+    let pre_commit = repo.path().join(".git/hooks/pre-commit");
+    write_file(repo.path(), ".git/hooks/pre-commit", custom_hook);
+
+    for subcommand in ["install", "uninstall"] {
+        let output = run_agent_cli(
+            repo.path(),
+            home.path(),
+            &["agent", subcommand, "--hook", "pre-commit"],
+        );
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "expected exit 2 for agent {subcommand} on unmanaged hook"
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("not managed by codeint"),
+            "unexpected stderr for {subcommand}: {stderr}"
+        );
+        assert_eq!(
+            fs::read_to_string(&pre_commit).expect("read custom hook"),
+            custom_hook
+        );
+    }
+}
+
+#[test]
+fn agent_install_and_uninstall_managed_instructions_and_hooks_preserve_user_content() {
+    let repo = crate::common::init_git_repo(&[("README.md", "# demo\n")]);
+    let home = TempDir::new().expect("create temp home");
+    let existing_guide = "# Project Guide\n\nKeep commits small.\n";
+    write_file(repo.path(), "CLAUDE.md", existing_guide);
+    let claude_md = repo.path().join("CLAUDE.md");
+    let pre_commit = repo.path().join(".git/hooks/pre-commit");
+
+    let dry = run_ok_json(
+        repo.path(),
+        home.path(),
+        &[
+            "agent",
+            "install",
+            "--hook",
+            "pre-commit",
+            "--instructions",
+            "CLAUDE.md",
+            "--dry-run",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(dry["instructions"]["action"], "update");
+    assert_eq!(dry["instructions"]["written"], false);
+    let preview = dry["instructions"]["preview"]
+        .as_str()
+        .expect("instructions preview");
+    assert!(preview.contains("Keep commits small."));
+    assert!(preview.contains("<!-- codeint:start -->"));
+    assert!(preview.contains("<!-- codeint:end -->"));
+    assert_eq!(
+        fs::read_to_string(&claude_md).expect("read unchanged CLAUDE.md"),
+        existing_guide
+    );
+
+    let applied = run_ok_json(
+        repo.path(),
+        home.path(),
+        &[
+            "agent",
+            "install",
+            "--hook",
+            "pre-commit",
+            "--instructions",
+            "CLAUDE.md",
+            "--format",
+            "json",
+        ],
+    );
+    assert_change(&applied["instructions"], "update", true);
+    let after_install = fs::read_to_string(&claude_md).expect("read installed CLAUDE.md");
+    assert!(after_install.contains("Keep commits small."));
+    assert!(after_install.contains("<!-- codeint:start -->"));
+    assert!(after_install.contains("<!-- codeint:end -->"));
+    assert!(pre_commit.is_file());
+
+    let idempotent = run_ok_json(
+        repo.path(),
+        home.path(),
+        &[
+            "agent",
+            "install",
+            "--hook",
+            "pre-commit",
+            "--instructions",
+            "CLAUDE.md",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(idempotent["instructions"]["action"], "unchanged");
+    assert_eq!(idempotent["instructions"]["written"], false);
+
+    let dry_uninstall = run_ok_json(
+        repo.path(),
+        home.path(),
+        &[
+            "agent",
+            "uninstall",
+            "--hook",
+            "pre-commit",
+            "--instructions",
+            "CLAUDE.md",
+            "--dry-run",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(dry_uninstall["dry_run"], true);
+    assert_eq!(dry_uninstall["hooks"][0]["action"], "remove");
+    assert_eq!(dry_uninstall["hooks"][0]["written"], false);
+    assert_eq!(dry_uninstall["instructions"]["action"], "update");
+    assert_eq!(dry_uninstall["instructions"]["written"], false);
+    assert!(pre_commit.is_file());
+    assert_eq!(
+        fs::read_to_string(&claude_md).expect("still has managed section"),
+        after_install
+    );
+
+    let uninstalled = run_ok_json(
+        repo.path(),
+        home.path(),
+        &[
+            "agent",
+            "uninstall",
+            "--hook",
+            "pre-commit",
+            "--instructions",
+            "CLAUDE.md",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(uninstalled["hooks"][0]["action"], "remove");
+    assert_eq!(uninstalled["hooks"][0]["written"], true);
+    assert_eq!(uninstalled["instructions"]["action"], "update");
+    assert_eq!(uninstalled["instructions"]["written"], true);
+    assert!(!pre_commit.exists());
+    assert_eq!(
+        fs::read_to_string(&claude_md).expect("read restored CLAUDE.md"),
+        existing_guide
+    );
+
+    let agents_md = repo.path().join("AGENTS.md");
+    let created = run_ok_json(
+        repo.path(),
+        home.path(),
+        &["agent", "install", "--instructions", "--format", "json"],
+    );
+    assert_eq!(created["instructions"]["action"], "create");
+    assert!(agents_md.is_file());
+
+    let removed = run_ok_json(
+        repo.path(),
+        home.path(),
+        &["agent", "uninstall", "--instructions", "--format", "json"],
+    );
+    assert_eq!(removed["instructions"]["action"], "remove");
+    assert_eq!(removed["instructions"]["written"], true);
+    assert!(!agents_md.exists());
+}

@@ -27,6 +27,8 @@ pub const CHECK_RUN_API_ERROR_MAX_CHARS: usize = 200;
 pub const DEFAULT_CHECK_RUN_CONNECT_TIMEOUT_SECONDS: u64 = 15;
 pub const DEFAULT_CHECK_RUN_MAX_TIME_SECONDS: u64 = 30;
 pub const DEFAULT_GITHUB_API_URL: &str = "https://api.github.com";
+pub const DEFAULT_AGENT_HOOK_BASE_REF: &str = "origin/main";
+pub const DEFAULT_AGENT_INSTRUCTIONS_FILE: &str = "AGENTS.md";
 const LATEST_COMMITS_OF_A_TREND: usize = 20;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -401,6 +403,23 @@ impl AgentClient {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum AgentHook {
+    PreCommit,
+    PrePush,
+}
+
+impl AgentHook {
+    pub const ALL: [AgentHook; 2] = [AgentHook::PreCommit, AgentHook::PrePush];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AgentHook::PreCommit => "pre-commit",
+            AgentHook::PrePush => "pre-push",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentCommand {
     Status {
@@ -410,7 +429,18 @@ pub enum AgentCommand {
     },
     Install {
         config_root: PathBuf,
+        folder: PathBuf,
         client: Option<AgentClient>,
+        hooks: Vec<AgentHook>,
+        base_ref: String,
+        instructions: Option<PathBuf>,
+        dry_run: bool,
+        format: AgentFormat,
+    },
+    Uninstall {
+        folder: PathBuf,
+        hooks: Vec<AgentHook>,
+        instructions: Option<PathBuf>,
         dry_run: bool,
         format: AgentFormat,
     },
