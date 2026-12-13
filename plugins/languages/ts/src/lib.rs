@@ -13,6 +13,7 @@ mod runtime_imports;
 mod sfc;
 mod source_set;
 mod tokens;
+mod tool_configs;
 mod workspaces;
 
 use std::collections::BTreeSet;
@@ -47,6 +48,48 @@ const TS_RANGES: CoreReferenceRanges = CoreReferenceRanges::new(
 );
 
 pub struct TypeScriptAndJavaScript;
+
+impl codeint_model::ProjectPolicy for TypeScriptAndJavaScript {
+    fn extra_used_dependencies(
+        &self,
+        model: &codeint_model::CodeModel,
+        package_profiles: &[codeint_model::PackageFrameworkProfiles],
+    ) -> Vec<codeint_model::ManifestUsedDep> {
+        let mut declared: std::collections::HashSet<(&str, &str)> =
+            std::collections::HashSet::new();
+        for dep in &model.declared_dependencies {
+            if matches!(
+                dep.kind,
+                codeint_model::language::DepKind::Runtime | codeint_model::language::DepKind::Dev
+            ) {
+                declared.insert((dep.package_root.as_str(), dep.name.as_str()));
+            }
+        }
+        let inherited: std::collections::HashSet<&str> = model
+            .root_dependency_inheritance
+            .iter()
+            .map(String::as_str)
+            .collect();
+        let mut used = BTreeSet::new();
+        for entry in package_profiles {
+            if !entry.active_profiles.iter().any(|name| name == "nextjs") {
+                continue;
+            }
+            for pkg in ["next", "react-dom"] {
+                if declared.contains(&(entry.package_root.as_str(), pkg)) {
+                    used.insert((entry.package_root.clone(), pkg.to_owned()));
+                } else if inherited.contains(entry.package_root.as_str())
+                    && declared.contains(&("", pkg))
+                {
+                    used.insert((String::new(), pkg.to_owned()));
+                }
+            }
+        }
+        used.into_iter()
+            .map(|(package_root, name)| codeint_model::ManifestUsedDep { package_root, name })
+            .collect()
+    }
+}
 
 pub fn lower_with_type_only_imports(
     path: &codeint_model::RepoPath,

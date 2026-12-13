@@ -45,10 +45,11 @@ pub struct BuiltInLanguageDescriptor {
 }
 
 const BUILT_IN_LANGUAGE_PLUGINS: [NamedLanguagePlugin<'static>; 9] = [
-    NamedLanguagePlugin::new(TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME, &TypeScriptAndJavaScript),
+    NamedLanguagePlugin::new(TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME, &TypeScriptAndJavaScript)
+        .with_project_policy(&TypeScriptAndJavaScript),
     NamedLanguagePlugin::new("rust", &Rust),
     NamedLanguagePlugin::new("php", &Php),
-    NamedLanguagePlugin::new("dart", &Dart),
+    NamedLanguagePlugin::new("dart", &Dart).with_project_policy(&Dart),
     NamedLanguagePlugin::new(PYTHON_PLUGIN_NAME, &Python),
     NamedLanguagePlugin::new("go", &Go),
     NamedLanguagePlugin::new("sql", &BUILT_IN_SQL),
