@@ -731,3 +731,79 @@ fn csharp_direct_child_package_of_the_importer_wins_over_a_referenced_project() 
         )
     );
 }
+
+const MVC_TESTING: &str =
+    r#"<PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="9.0.0" />"#;
+
+fn testhost_companion_outcome(
+    test_packages: &str,
+    support_packages: &str,
+) -> (Vec<String>, Vec<String>) {
+    let tests_csproj = format!(
+        r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup><ItemGroup><ProjectReference Include="../TestSupport/TestSupport.csproj" /><PackageReference Include="xunit" Version="2.9.0" />{test_packages}</ItemGroup></Project>"#
+    );
+    let support_csproj = format!(
+        r#"<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="Newtonsoft.Json" Version="13.0.3" />{support_packages}</ItemGroup></Project>"#
+    );
+    let repo = init_git_repo(&[
+        ("tests/App.Tests/App.Tests.csproj", &tests_csproj),
+        (
+            "tests/App.Tests/ApiTests.cs",
+            "using Microsoft.AspNetCore.TestHost;\nusing TestSupport;\nusing Xunit;\nnamespace App.Tests;\npublic class ApiTests { [Fact] public void Runs() { Harness.Boot(); } }\n",
+        ),
+        ("tests/TestSupport/TestSupport.csproj", &support_csproj),
+        (
+            "tests/TestSupport/Harness.cs",
+            "using Newtonsoft.Json;\nnamespace TestSupport;\npublic static class Harness { public static void Boot() { } }\n",
+        ),
+    ]);
+    let report = run_codeint_json(repo.path(), &["check", "--all"], 0);
+    (
+        owned_dependencies(&report, "unused_dependencies"),
+        owned_dependencies(&report, "unlisted_dependencies"),
+    )
+}
+
+#[test]
+fn csharp_testhost_companion_from_a_referenced_project_credits_the_declaring_project() {
+    let direct = testhost_companion_outcome(MVC_TESTING, "");
+    assert_eq!(direct, (Vec::new(), Vec::new()));
+    assert_eq!(testhost_companion_outcome("", MVC_TESTING), direct);
+}
+
+#[test]
+fn csharp_testhost_companion_without_exported_compile_assets_stays_with_its_project() {
+    let private_all = MVC_TESTING.replace(" />", r#" PrivateAssets="all" />"#);
+    assert_eq!(
+        testhost_companion_outcome("", &private_all),
+        (
+            Vec::new(),
+            vec!["tests/App.Tests/App.Tests.csproj owns Microsoft.AspNetCore".to_owned()],
+        )
+    );
+    let private_compile = MVC_TESTING.replace(" />", r#" PrivateAssets="compile" />"#);
+    assert_eq!(
+        testhost_companion_outcome("", &private_compile),
+        (
+            vec![
+                "tests/TestSupport/TestSupport.csproj owns Microsoft.AspNetCore.Mvc.Testing"
+                    .to_owned()
+            ],
+            vec!["tests/App.Tests/App.Tests.csproj owns Microsoft.AspNetCore".to_owned()],
+        )
+    );
+}
+
+#[test]
+fn csharp_testhost_companion_of_the_importer_wins_over_a_referenced_project() {
+    assert_eq!(
+        testhost_companion_outcome(MVC_TESTING, MVC_TESTING),
+        (
+            vec![
+                "tests/TestSupport/TestSupport.csproj owns Microsoft.AspNetCore.Mvc.Testing"
+                    .to_owned()
+            ],
+            Vec::new(),
+        )
+    );
+}
