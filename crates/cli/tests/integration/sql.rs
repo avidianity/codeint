@@ -1155,3 +1155,58 @@ fn mssql_go_line_with_comments_separates_batches_like_plain_go() {
         assert_eq!(go_separator_outcome(separator), shifted, "{separator}");
     }
 }
+
+#[test]
+fn mssql_trigger_bodies_report_hazards_and_never_change_sql_schema_end_to_end() {
+    let config = dialects_config(&[("mssql", &["mssql/**"])], &[]);
+    let repo = init_git_repo(&[
+        ("codeint.json", config.as_str()),
+        (
+            "mssql/01_schema.sql",
+            "CREATE TABLE dbo.orders (id INT PRIMARY KEY, name VARCHAR(100));\n",
+        ),
+        (
+            "mssql/02_create_trigger.sql",
+            concat!(
+                "CREATE TRIGGER dbo.t_create ON dbo.x AFTER INSERT AS\n",
+                "BEGIN\n",
+                "  DROP TABLE dbo.orders;\n",
+                "END\n",
+            ),
+        ),
+        (
+            "mssql/03_alter_trigger.sql",
+            concat!(
+                "ALTER TRIGGER dbo.t_alter ON dbo.x AFTER INSERT AS\n",
+                "BEGIN\n",
+                "  DROP TABLE dbo.orders;\n",
+                "END\n",
+            ),
+        ),
+        (
+            "mssql/04_create_or_alter_trigger.sql",
+            concat!(
+                "CREATE OR ALTER TRIGGER dbo.t_upsert ON dbo.x AFTER INSERT AS\n",
+                "BEGIN\n",
+                "  DROP TABLE dbo.orders;\n",
+                "END\n",
+            ),
+        ),
+        (
+            "mssql/05_query.sql",
+            "SELECT missing FROM dbo.orders WHERE id = 1;\n",
+        ),
+    ]);
+
+    let report = check_json(repo.path());
+    assert!(report.get("file_diagnostics").is_none(), "{report}");
+    assert_eq!(scope_summaries(&report)[0]["fields"]["tables"], "1");
+    assert_path_hazards(&report, "mssql/02_create_trigger.sql", &[(3, "drop")]);
+    assert_path_hazards(&report, "mssql/03_alter_trigger.sql", &[(3, "drop")]);
+    assert_path_hazards(
+        &report,
+        "mssql/04_create_or_alter_trigger.sql",
+        &[(3, "drop")],
+    );
+    assert_path_hazards(&report, "mssql/05_query.sql", &[(1, "unknown-column")]);
+}
