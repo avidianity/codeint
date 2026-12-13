@@ -1,32 +1,17 @@
-use oxc_ast::ast::{Expression, IfStatement, Program, Statement};
-use oxc_ast_visit::{Visit, walk};
-use oxc_span::{GetSpan, Span};
+use oxc_ast::ast::{Expression, IfStatement, Statement};
+use oxc_ast_visit::walk;
+use oxc_span::GetSpan;
 
-use super::Rule;
-
-pub(super) const RULE: Rule = Rule {
-    id: "if-else-returns-boolean",
-    find: find_if_else_returning_opposite_booleans,
-};
-
-fn find_if_else_returning_opposite_booleans(program: &Program<'_>, _code: &str) -> Vec<Span> {
-    let mut finder = BooleanIfElseFinder { spans: Vec::new() };
-    finder.visit_program(program);
-    finder.spans
-}
-
-struct BooleanIfElseFinder {
-    spans: Vec<Span>,
-}
-
-impl<'a> Visit<'a> for BooleanIfElseFinder {
-    fn visit_if_statement(&mut self, if_statement: &IfStatement<'a>) {
-        if returns_opposite_booleans(if_statement) {
-            self.spans.push(if_statement.span());
-        }
-        walk::walk_if_statement(self, if_statement);
+ast_visit_rule!(
+    "if-else-returns-boolean",
+    BooleanIfElseFinder,
+    visit_if_statement,
+    IfStatement,
+    walk::walk_if_statement,
+    |if_statement: &IfStatement<'_>| {
+        returns_opposite_booleans(if_statement).then(|| if_statement.span())
     }
-}
+);
 
 fn returns_opposite_booleans(if_statement: &IfStatement<'_>) -> bool {
     let Some(alternate) = &if_statement.alternate else {

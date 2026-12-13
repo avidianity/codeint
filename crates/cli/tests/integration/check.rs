@@ -617,26 +617,32 @@ fn erosion_reports_the_ratio_its_numerator_and_each_eroded_function() {
             "}\n",
         ),
     );
+    assert_single_erosion_finding(
+        &repository,
+        "files: 1\nsource_lines: 25\n",
+        "0.8889",
+        "48",
+        "54",
+        "<id>,src/mixed.ts,1,16,eroded,12,11,16,48",
+    );
+}
+
+fn assert_single_erosion_finding(
+    repository: &Repository,
+    expected_summary: &str,
+    ratio: &str,
+    eroded_mass: &str,
+    total_mass: &str,
+    finding_row: &str,
+) {
     repository.commit_all();
-
     let output = repository.codeint(&["check"]);
-
     assert_success(&output);
-    assert_eq!(summary(&output), "files: 1\nsource_lines: 25\n");
+    assert_eq!(summary(&output), expected_summary);
     assert_eq!(
         production_section(&output, "erosion"),
-        concat!(
-            "erosion:\n",
-            "  ratio: 0.8889\n",
-            "  metric_version: 3\n",
-            "  reference_range:\n",
-            "    low: 0.187\n",
-            "    high: 0.671\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
-            "  eroded_function_mass: 48\n",
-            "  total_function_mass: 54\n",
-            "  findings[1]{id,path,line,end_line,name,cyclomatic_complexity,cognitive_complexity,source_lines,function_mass}:\n",
-            "    <id>,src/mixed.ts,1,16,eroded,12,11,16,48\n",
+        format!(
+            "erosion:\n  ratio: {ratio}\n  metric_version: 3\n  reference_range:\n    low: 0.187\n    high: 0.671\n    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n  eroded_function_mass: {eroded_mass}\n  total_function_mass: {total_mass}\n  findings[1]{{id,path,line,end_line,name,cyclomatic_complexity,cognitive_complexity,source_lines,function_mass}}:\n    {finding_row}\n"
         )
     );
 }
@@ -889,27 +895,13 @@ fn every_kind_of_decision_point_counts_toward_erosion() {
             "}\n",
         ),
     );
-    repository.commit_all();
-
-    let output = repository.codeint(&["check"]);
-
-    assert_success(&output);
-    assert_eq!(summary(&output), "files: 1\nsource_lines: 18\n");
-    assert_eq!(
-        production_section(&output, "erosion"),
-        concat!(
-            "erosion:\n",
-            "  ratio: 1\n",
-            "  metric_version: 3\n",
-            "  reference_range:\n",
-            "    low: 0.187\n",
-            "    high: 0.671\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
-            "  eroded_function_mass: 46.669\n",
-            "  total_function_mass: 46.669\n",
-            "  findings[1]{id,path,line,end_line,name,cyclomatic_complexity,cognitive_complexity,source_lines,function_mass}:\n",
-            "    <id>,src/route.ts,1,18,route,11,7,18,46.669\n",
-        )
+    assert_single_erosion_finding(
+        &repository,
+        "files: 1\nsource_lines: 18\n",
+        "1",
+        "46.669",
+        "46.669",
+        "<id>,src/route.ts,1,18,route,11,7,18,46.669",
     );
 }
 
