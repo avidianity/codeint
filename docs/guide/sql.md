@@ -116,6 +116,7 @@ In a monorepo that mixes databases, assign each folder its own Dialect:
 - **DuckDB**: `CREATE MACRO` counts as one function named after the macro.
   DuckDB CLI dot-commands (lines starting with `.` followed by a letter, such as `.mode` or `.read`) count as source lines and are not parsed as statements.
 - **Microsoft SQL Server (`mssql`)**: standalone `GO` and `GO <count>` lines separate batches.
+  A `GO` line may carry `--` and `/* */` comments before or after the command, including block comments that span lines.
   Top-level statements split cleanly even without trailing semicolons.
   `sqlcmd` colon directives (lines starting with `:` plus a letter or `!!`, like `:setvar` or `:!!`) count as source lines.
   They are not parsed as statements.

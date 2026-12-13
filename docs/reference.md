@@ -2023,7 +2023,8 @@ See [docs/guide/sql.md](./guide/sql.md) for a walkthrough and monorepo examples.
   An unknown Dialect name, an empty `include` list, or one file matched by entries with different Dialects stops the run with exit code 2.
   PostgreSQL `psql` backslash commands and DuckDB CLI dot-commands count as source lines and are not parsed as statements.
   Under `mssql`, `sqlcmd` colon directives (lines starting with `:` plus a letter or `!!`) follow the same rule.
-  Under `mssql`, standalone `GO` and `GO <count>` lines separate batches, and top-level statements split even without trailing semicolons.
+  Under `mssql`, standalone `GO` and `GO <count>` lines separate batches, with or without `--` and `/* */` comments on the line.
+  Top-level `mssql` statements split even without trailing semicolons.
 - **Templated SQL**: codeint skips `.sql` files with `{{`, `{%`, `%}`, `<%`, or `%>` outside strings and comments.
   Under `mssql`, that scan respects nested block comments and `[bracket]` identifiers.
   Skipped template files report `cannot parse: templated SQL`.
