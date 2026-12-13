@@ -48,8 +48,9 @@ let rules: Vec<&str> = flagged_line_rules().collect();
 
 - `resolve_imports` (`src/resolution.rs`) resolves package-level Go imports ([ADR 0019](../../../docs/adr/0019-go-imports-lead-to-packages.md)):
   - Empty or relative specifiers (`.`, `..`, `./`, `../`) return `Resolution::Unresolved`.
-  - `"C"` and specifiers whose first segment contains no `.` return `Resolution::Builtin`.
-  - Local relative `replace` directives in the owning `go.mod` and in-repository `go.mod` module paths resolve to every non-test `.go` file in the target package folder (excluding the importer itself), or `Resolution::Unresolved` when no `.go` files exist there.
+  - `"C"` returns `Resolution::Builtin`.
+  - Local relative `replace` directives in the owning `go.mod` and in-repository `go.mod` module paths (including dotless module paths) resolve to every non-test `.go` file in the target package folder (excluding the importer itself), or `Resolution::Unresolved` when no `.go` files exist there.
+  - Remaining specifiers whose first segment contains no `.` return `Resolution::Builtin`.
   - Other specifiers return `Resolution::External` normalized against the owning `go.mod` `require` and `tool` prefixes or inferred from known host path layouts.
 - `entry_points` (`src/entry_points.rs`) returns every non-test, non-vendored `.go` file whose path relative to its owning `go.mod` root contains no `internal` folder segment.
 
