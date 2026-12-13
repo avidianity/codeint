@@ -313,6 +313,13 @@
           "description": "The highest Function size ratio, from 0 to 1. Applies to the Production Source set only.",
           "minimum": 0,
           "maximum": 1
+        },
+        "package_cycles": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest Package cycles ratio, from 0 to 1. Applies to the Production Source set only.",
+          "minimum": 0,
+          "maximum": 1
         }
       },
       "additionalProperties": {
@@ -451,6 +458,10 @@
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Function size in the Production Source set."
         },
+        "package_cycles": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Package cycles in the Production Source set."
+        },
         "hazards": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Hazards in every Source set."
@@ -556,6 +567,10 @@
         "function_size": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Function size. Applies to the Production Source set only."
+        },
+        "package_cycles": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Package cycles. Applies to the Production Source set only."
         }
       },
       "additionalProperties": {

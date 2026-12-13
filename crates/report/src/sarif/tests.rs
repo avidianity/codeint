@@ -19,6 +19,7 @@ fn empty_listed_findings<'a>() -> ListedFindings<'a> {
         orphan_files: &[],
         file_size: &[],
         function_size: &[],
+        package_cycles: &[],
         test_gap: &[],
         hazards: &[],
         external_metrics: Vec::new(),

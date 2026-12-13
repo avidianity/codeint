@@ -62,6 +62,8 @@ struct TrendRow {
     #[serde(skip_serializing_if = "Option::is_none")]
     function_size: Option<Decimal>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    package_cycles: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     hazards: Option<Decimal>,
     #[serde(flatten)]
     external_metrics: BTreeMap<String, Decimal>,
@@ -71,6 +73,7 @@ pub(crate) struct TrendColumns {
     pub(crate) import_cycles: bool,
     pub(crate) file_size: bool,
     pub(crate) function_size: bool,
+    pub(crate) package_cycles: bool,
     pub(crate) hazards: bool,
     pub(crate) external_keys: Vec<String>,
 }
@@ -81,6 +84,7 @@ impl TrendColumns {
             (self.import_cycles, ("Cycles", "Import cycles")),
             (self.file_size, ("File size", "File size")),
             (self.function_size, ("Function size", "Function size")),
+            (self.package_cycles, ("Package cycles", "Package cycles")),
             (self.hazards, ("Hazards", "Hazards")),
         ]
         .into_iter()
@@ -143,6 +147,7 @@ impl TrendReport {
             import_cycles: rows.iter().any(|row| row.import_cycles.is_some()),
             file_size: rows.iter().any(|row| row.file_size.is_some()),
             function_size: rows.iter().any(|row| row.function_size.is_some()),
+            package_cycles: rows.iter().any(|row| row.package_cycles.is_some()),
             hazards: rows.iter().any(|row| row.hazards.is_some()),
             external_keys,
         }
@@ -245,6 +250,16 @@ fn trend_metric_versions(
             Metric::FunctionSize.version(),
         );
     }
+    let has_package_cycles = all_rows
+        .iter()
+        .flat_map(|(_, rows)| rows.iter())
+        .any(|row| row.package_cycles.is_some());
+    if has_package_cycles {
+        versions.insert(
+            Metric::PackageCycles.key().to_owned(),
+            Metric::PackageCycles.version(),
+        );
+    }
     let has_hazards = all_rows
         .iter()
         .flat_map(|(_, rows)| rows.iter())
@@ -280,6 +295,11 @@ impl TrendRow {
                 .function_size
                 .as_ref()
                 .map(|function_size| Decimal::rounded(function_size.ratio)),
+            package_cycles: measured
+                .package_cycles
+                .package_cycles
+                .as_ref()
+                .map(|package_cycles| Decimal::rounded(package_cycles.ratio)),
             hazards: measured
                 .hazards
                 .as_ref()
@@ -306,6 +326,7 @@ impl TrendRow {
             (columns.import_cycles, self.import_cycles),
             (columns.file_size, self.file_size),
             (columns.function_size, self.function_size),
+            (columns.package_cycles, self.package_cycles),
             (columns.hazards, self.hazards),
         ] {
             if shown {

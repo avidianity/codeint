@@ -164,9 +164,9 @@ pub(crate) use dependencies::{ImportedDependencyRow, UnusedDependencyRow};
 pub(crate) use findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
-    ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, SkippedEntry,
-    TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow, clustered_clone_group_ids,
-    unlisted_clone_family_group_ids,
+    ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding,
+    SkippedEntry, TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow,
+    clustered_clone_group_ids, unlisted_clone_family_group_ids,
 };
 pub(crate) use render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,

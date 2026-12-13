@@ -103,14 +103,15 @@ pub enum Metric {
     TestGap = 7,
     FileSize = 8,
     FunctionSize = 9,
-    Hazards = 10,
-    UnusedDependencies = 11,
-    UnlistedDependencies = 12,
-    DevInProductionDependencies = 13,
+    PackageCycles = 10,
+    Hazards = 11,
+    UnusedDependencies = 12,
+    UnlistedDependencies = 13,
+    DevInProductionDependencies = 14,
 }
 
 impl Metric {
-    pub const DESCRIPTORS: [(Metric, MetricDescriptor); 14] = [
+    pub const DESCRIPTORS: [(Metric, MetricDescriptor); 15] = [
         (
             Metric::Erosion,
             MetricDescriptor {
@@ -252,6 +253,20 @@ impl Metric {
             },
         ),
         (
+            Metric::PackageCycles,
+            MetricDescriptor {
+                key: "package_cycles",
+                display_name: "Package cycles",
+                version: 1,
+                kind: MetricKind::SoftwareEntropy,
+                scope: MetricScope::ProductionOnly,
+                supports_diff_regression: true,
+                default_new_findings_rule: NewFindingsRule::AnyNewFinding,
+                required_capability: MetricCapability::Imports,
+                numerator_field: "packages_in_package_cycles",
+            },
+        ),
+        (
             Metric::Hazards,
             MetricDescriptor {
                 key: "hazards",
@@ -309,7 +324,7 @@ impl Metric {
         ),
     ];
 
-    pub const ALL: [Metric; 14] = [
+    pub const ALL: [Metric; 15] = [
         Metric::DESCRIPTORS[0].0,
         Metric::DESCRIPTORS[1].0,
         Metric::DESCRIPTORS[2].0,
@@ -324,9 +339,10 @@ impl Metric {
         Metric::DESCRIPTORS[11].0,
         Metric::DESCRIPTORS[12].0,
         Metric::DESCRIPTORS[13].0,
+        Metric::DESCRIPTORS[14].0,
     ];
 
-    pub const BUILT_IN_KEYS: [&'static str; 14] = [
+    pub const BUILT_IN_KEYS: [&'static str; 15] = [
         Metric::DESCRIPTORS[0].1.key,
         Metric::DESCRIPTORS[1].1.key,
         Metric::DESCRIPTORS[2].1.key,
@@ -341,6 +357,7 @@ impl Metric {
         Metric::DESCRIPTORS[11].1.key,
         Metric::DESCRIPTORS[12].1.key,
         Metric::DESCRIPTORS[13].1.key,
+        Metric::DESCRIPTORS[14].1.key,
     ];
 
     pub const fn descriptor(self) -> &'static MetricDescriptor {

@@ -8,8 +8,8 @@ use codeint_config::{
 use codeint_metrics::{
     Boundaries, BoundaryEdgeCheck, BoundaryPolicy, CognitiveComplexity, DependencyHygiene,
     Duplication, Erosion, FileSize, FunctionSize, Hazards, ImportCycles, MinimumCloneTokens,
-    MinimumDistinctTokens, NearCloneConfig, NoThresholdOverrides, OrphanFiles, TestGap,
-    ThresholdPolicy, Verbosity,
+    MinimumDistinctTokens, NearCloneConfig, NoThresholdOverrides, OrphanFiles, PackageCycles,
+    TestGap, ThresholdPolicy, Verbosity,
 };
 use codeint_model::{
     CodeModel, Metric, MetricPlugin, MetricPluginError, Package, RepoPath, SourceFile, SourceSet,
@@ -33,10 +33,10 @@ use crate::sections::{
     DevInProductionDependenciesSection, DuplicationSection, ErosionTotals, ExternalMetricSection,
     FileSizeSection, FunctionSizeSection, HazardsSection, ImportCyclesSection, MeasuredSection,
     MetricHeader, MetricRatioHeader, MetricSection, NearClonesSummary, OrphanFilesSection,
-    PackageCognitiveComplexity, PackageDuplication, PackageErosion, PackageFileSize,
-    PackageFunctionSize, PackageFunctionSizeMetric, PackageHazards, PackageImportCycles,
-    PackageSection, PackageTestGap, PackageVerbosity, SourceSetSection, SourceSetSections,
-    TestGapSection, UnlistedDependenciesSection, UnresolvedImportsSection,
+    PackageCognitiveComplexity, PackageCyclesSection, PackageDuplication, PackageErosion,
+    PackageFileSize, PackageFunctionSize, PackageFunctionSizeMetric, PackageHazards,
+    PackageImportCycles, PackageSection, PackageTestGap, PackageVerbosity, SourceSetSection,
+    SourceSetSections, TestGapSection, UnlistedDependenciesSection, UnresolvedImportsSection,
     UnusedDependenciesSection, VerbosityTotals,
 };
 
@@ -170,6 +170,7 @@ pub(crate) struct Measured {
     pub(crate) test_gap: Option<TestGap>,
     pub(crate) file_size: Option<FileSize>,
     pub(crate) function_size: Option<FunctionSize>,
+    pub(crate) package_cycles: Option<PackageCycles>,
     pub(crate) hazards: Option<Hazards>,
 }
 
@@ -219,6 +220,11 @@ impl Measured {
                     .applies_to_source_set(model.source_set)
             })
             .map(|limit| FunctionSize::measure_with_thresholds(model, limit, thresholds));
+        let package_cycles = Metric::PackageCycles
+            .scope()
+            .applies_to_source_set(model.source_set)
+            .then(|| models.import_model.and_then(PackageCycles::measure))
+            .flatten();
         let near_clones = near_clone_config(settings.duplication);
         let (
             duplication,
@@ -294,6 +300,7 @@ impl Measured {
             test_gap,
             file_size,
             function_size,
+            package_cycles,
             hazards,
         }
     }
@@ -732,6 +739,15 @@ impl SourceSetSection {
             test_gap,
             file_size,
             function_size,
+            package_cycles: measured
+                .package_cycles
+                .as_ref()
+                .map(|cycles| PackageCyclesSection {
+                    header: MetricRatioHeader::new(cycles.ratio(), Metric::PackageCycles),
+                    packages_in_package_cycles: cycles.packages_in_package_cycles(),
+                    packages: cycles.packages(),
+                    findings: view.map_baselined(Metric::PackageCycles.key(), cycles.cycles()),
+                }),
             hazards,
             external_metrics,
             packages: package_sections(
