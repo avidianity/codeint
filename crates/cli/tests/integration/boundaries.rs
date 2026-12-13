@@ -1416,7 +1416,12 @@ fn check_flags_type_only_imports_by_default_and_honors_allow_type_only() {
 
 #[test]
 fn check_supports_feature_sliced_and_bulletproof_presets() {
-    let cases: [(&str, &[(&str, &str)], &[(&str, &str, &str)]); 2] = [
+    type PresetCase<'a> = (
+        &'a str,
+        &'a [(&'a str, &'a str)],
+        &'a [(&'a str, &'a str, &'a str)],
+    );
+    let cases: [PresetCase<'_>; 2] = [
         (
             "feature-sliced",
             &[
