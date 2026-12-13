@@ -11,6 +11,10 @@ mod tests;
 pub use apply::{
     CoverageApplyError, CoverageApplyOutcome, NamedCoverageReport, apply_coverage_reports,
 };
+pub(crate) use apply::{
+    FunctionSpan, advance_active_spans, collect_inferred_line_counts, collect_known_paths,
+    collect_valid_spans, has_strictly_nested_child, resolve_line_count,
+};
 pub use cobertura::{parse_cobertura, parse_cobertura_with_limits};
 pub use lcov::{parse_lcov, parse_lcov_with_limits};
 pub use matcher::{PathMatcher, match_coverage_path};

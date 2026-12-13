@@ -11,6 +11,9 @@ pub(super) fn render(report: &TrendReport) -> String {
     if let Some(note) = &report.test_gap_note {
         notes.push(note.clone());
     }
+    if let Some(note) = &report.mutation_gap_note {
+        notes.push(note.clone());
+    }
     for entry in &report.manifest_warnings {
         for warning in &entry.warnings {
             notes.push(format!(

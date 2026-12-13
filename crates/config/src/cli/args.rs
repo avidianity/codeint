@@ -37,12 +37,8 @@ pub(super) enum CommandArguments {
             help = "A folder inside the Git repository to measure; the current folder by default"
         )]
         path: Option<PathBuf>,
-        #[arg(
-            long = "coverage-report",
-            value_name = "PATH",
-            help = "Path to an LCOV or Cobertura XML Coverage report; may repeat, and replaces coverage_reports in the configuration file"
-        )]
-        coverage_reports: Vec<PathBuf>,
+        #[command(flatten)]
+        external_reports: ExternalReportArguments,
         #[arg(
             long = "ignore-baseline",
             help = "Show every Finding and evaluate Budgets on every Finding, as if .codeint/baseline.json did not exist"
@@ -528,15 +524,27 @@ pub(super) struct RenameThresholdArgument {
 }
 
 #[derive(Debug, Args)]
-pub(super) struct StateUpdateTargetArguments {
-    #[arg(help = "A folder inside the Git repository to measure; the current folder by default")]
-    pub(super) path: Option<PathBuf>,
+pub(super) struct ExternalReportArguments {
     #[arg(
         long = "coverage-report",
         value_name = "PATH",
         help = "Path to an LCOV or Cobertura XML Coverage report; may repeat, and replaces coverage_reports in the configuration file"
     )]
     pub(super) coverage_reports: Vec<PathBuf>,
+    #[arg(
+        long = "mutation-report",
+        value_name = "PATH",
+        help = "Path to a mutation-testing-report-schema JSON report; may repeat, and replaces mutation_reports in the configuration file"
+    )]
+    pub(super) mutation_reports: Vec<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+pub(super) struct StateUpdateTargetArguments {
+    #[arg(help = "A folder inside the Git repository to measure; the current folder by default")]
+    pub(super) path: Option<PathBuf>,
+    #[command(flatten)]
+    pub(super) external_reports: ExternalReportArguments,
     #[arg(
         long,
         value_enum,

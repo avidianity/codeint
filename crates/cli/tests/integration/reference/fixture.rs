@@ -109,6 +109,11 @@ impl Template {
             "coverage/lcov.info",
             "SF:src/sign.ts\nDA:2,1\nDA:3,1\nDA:5,0\nend_of_record\n",
         );
+        write(
+            root,
+            "reports/mutation.json",
+            "{\"schemaVersion\":\"1\",\"files\":{\"src/sign.ts\":{\"mutants\":[{\"id\":\"1\",\"status\":\"Killed\",\"location\":{\"start\":{\"line\":2}}},{\"id\":\"2\",\"status\":\"Survived\",\"location\":{\"start\":{\"line\":5}}}]},\"src/route.ts\":{\"mutants\":[{\"id\":\"3\",\"status\":\"Survived\",\"location\":{\"start\":{\"line\":2}}}]}}}\n",
+        );
         let saved = crate::common::codeint_command()
             .args(["check", "--format", "json", "--output", "report.json"])
             .current_dir(root)

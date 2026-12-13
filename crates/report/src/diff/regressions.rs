@@ -41,34 +41,57 @@ pub(super) fn over_new_file_budget(
     if budgets.is_empty() {
         return Vec::new();
     }
-    let test_gap = measurement.new_file_test_gap.as_ref().map(|gap| gap.ratio);
+    let production_gaps = [
+        measurement
+            .new_file_test_gap
+            .as_ref()
+            .map(|gap| (Metric::TestGap.key(), gap.ratio)),
+        measurement
+            .new_file_mutation_gap
+            .as_ref()
+            .map(|gap| (Metric::MutationGap.key(), gap.ratio)),
+    ];
     let mut failures = Vec::new();
     for (source_set, set_measurement) in measurement.into_source_sets() {
         if set_measurement.files == 0 {
             continue;
         }
         let mut ratios = source_set_measurement_ratios(&set_measurement);
-        if source_set == SourceSet::Production
-            && let Some(ratio) = test_gap
-        {
-            ratios.push((Metric::TestGap.key(), ratio));
+        if source_set == SourceSet::Production {
+            ratios.extend(production_gaps.into_iter().flatten());
         }
-        for (metric, ratio) in ratios {
-            let rounded = Decimal::rounded(ratio);
-            if let Some(budget) = budgets.budget_for_key(source_set, metric)
-                && !budget.admits(rounded.0)
-            {
-                failures.push(NewFileBudgetFailure {
-                    source_set: source_set.key().to_owned(),
-                    metric: metric.to_owned(),
-                    ratio: rounded,
-                    budget: budget.ratio(),
-                    files: set_measurement.files,
-                });
-            }
-        }
+        collect_new_file_budget_failures(
+            source_set,
+            set_measurement.files,
+            ratios,
+            budgets,
+            &mut failures,
+        );
     }
     failures
+}
+
+fn collect_new_file_budget_failures(
+    source_set: SourceSet,
+    files: usize,
+    ratios: Vec<(&str, f64)>,
+    budgets: &Budgets,
+    failures: &mut Vec<NewFileBudgetFailure>,
+) {
+    for (metric, ratio) in ratios {
+        let rounded = Decimal::rounded(ratio);
+        if let Some(budget) = budgets.budget_for_key(source_set, metric)
+            && !budget.admits(rounded.0)
+        {
+            failures.push(NewFileBudgetFailure {
+                source_set: source_set.key().to_owned(),
+                metric: metric.to_owned(),
+                ratio: rounded,
+                budget: budget.ratio(),
+                files,
+            });
+        }
+    }
 }
 
 fn source_set_measurement_ratios(measurement: &SourceSetMeasurement) -> Vec<(&str, f64)> {

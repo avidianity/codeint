@@ -90,6 +90,18 @@ impl DiffReport {
             .as_ref()
             .and_then(|measurement| measurement.new_file_test_gap.as_ref())
             .and_then(|gap| crate::format_unmatched_coverage_note(&gap.unmatched_coverage_paths));
+        let mutation_unmatched_note = options
+            .new_files
+            .as_ref()
+            .and_then(|measurement| measurement.new_file_mutation_gap.as_ref())
+            .and_then(|gap| crate::format_unmatched_mutation_note(&gap.unmatched_mutation_paths));
+        let mutation_gap_note =
+            options
+                .include_mutation_gap_note
+                .then(|| match mutation_unmatched_note {
+                    Some(note) => format!("{}\n{note}", crate::MUTATION_GAP_DIFF_NOTE),
+                    None => crate::MUTATION_GAP_DIFF_NOTE.to_owned(),
+                });
         let test_gap_note = options
             .include_test_gap_note
             .then(|| match coverage_unmatched_note {
@@ -123,6 +135,7 @@ impl DiffReport {
             regressions: regression_failures,
             source_sets,
             test_gap_note,
+            mutation_gap_note,
             ratchet_note: None,
             manifest_warnings,
             dependencies,
@@ -261,6 +274,7 @@ impl DiffReport {
                             .as_ref()
                             .map_or(&[], |function_size| function_size.new.listed.as_slice()),
                         test_gap: &[],
+                        mutation_gap: &[],
                         hazards: changes
                             .hazards
                             .as_ref()

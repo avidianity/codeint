@@ -355,6 +355,22 @@ pub enum ConfigurationFileError {
         key: KeyPath,
         path: String,
     },
+    #[error("{file}: {key} must not be empty")]
+    EmptyMutationReportPath { file: ConfigFileKind, key: KeyPath },
+    #[error(
+        "{file}: {key} must be a path relative to the repository root, not an absolute path ({path:?})"
+    )]
+    AbsoluteMutationReportPath {
+        file: ConfigFileKind,
+        key: KeyPath,
+        path: String,
+    },
+    #[error("{file}: {key} must stay inside the repository and must not contain \"..\" ({path:?})")]
+    ParentTraversalMutationReportPath {
+        file: ConfigFileKind,
+        key: KeyPath,
+        path: String,
+    },
     #[error("{file}: {key} is not supported; Test gap covers only the Production Source set")]
     TestGapBudgetOutsideProduction { file: ConfigFileKind, key: KeyPath },
     #[error(
@@ -364,6 +380,15 @@ pub enum ConfigurationFileError {
     CliTestGapBudgetOutsideProduction { source_set: SourceSet },
     #[error("{file}: {key} is not supported; Test gap has no Regression check")]
     TestGapRegressionLimit { file: ConfigFileKind, key: KeyPath },
+    #[error(
+        "{file}: {key} is not supported; {} has no Regression check",
+        metric.display_name()
+    )]
+    MetricRegressionLimitNotSupported {
+        file: ConfigFileKind,
+        key: KeyPath,
+        metric: Metric,
+    },
     #[error(
         "{file}: {key} is not supported; {} applies to the Production Source set only",
         metric.display_name()
@@ -530,8 +555,12 @@ impl ConfigurationFileError {
             | EmptyCoverageReportPath { file, .. }
             | AbsoluteCoverageReportPath { file, .. }
             | ParentTraversalCoverageReportPath { file, .. }
+            | EmptyMutationReportPath { file, .. }
+            | AbsoluteMutationReportPath { file, .. }
+            | ParentTraversalMutationReportPath { file, .. }
             | TestGapBudgetOutsideProduction { file, .. }
             | TestGapRegressionLimit { file, .. }
+            | MetricRegressionLimitNotSupported { file, .. }
             | MetricBudgetOutsideProduction { file, .. }
             | MetricRegressionLimitOutsideProduction { file, .. }
             | FileSizeGateWithoutLimit { file, .. }

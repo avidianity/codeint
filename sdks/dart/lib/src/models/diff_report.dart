@@ -153,6 +153,7 @@ class DiffReport extends JsonModel {
       );
   DiffHead get head => DiffHead.fromJson(json['head']);
   String? get testGapNote => optStr('test_gap_note');
+  String? get mutationGapNote => optStr('mutation_gap_note');
   String? get ratchetNote => optStr('ratchet_note');
   DiffManifestWarnings? get manifestWarnings => optObj(
         'manifest_warnings',

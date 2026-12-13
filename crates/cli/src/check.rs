@@ -26,6 +26,7 @@ mod errors;
 mod frameworks;
 mod lowering;
 mod manifests;
+pub(crate) mod mutation;
 mod package_filter;
 mod scope;
 #[cfg(test)]
@@ -224,6 +225,7 @@ pub(crate) struct CheckScope<'a> {
     pub(crate) package: Option<&'a str>,
     pub(crate) owner: Option<&'a str>,
     pub(crate) coverage_reports: Option<&'a [PathBuf]>,
+    pub(crate) mutation_reports: Option<&'a [PathBuf]>,
     pub(crate) ignore_baseline: bool,
 }
 
@@ -259,6 +261,7 @@ pub(crate) fn check_with_workspace(
             findings: scope.findings,
             package: scope.package,
             cli_coverage_reports: scope.coverage_reports,
+            cli_mutation_reports: scope.mutation_reports,
             ownership: ownership.options(),
             baseline: baseline.as_ref(),
         },
@@ -287,6 +290,7 @@ fn check_with(
             findings,
             package: None,
             cli_coverage_reports: None,
+            cli_mutation_reports: None,
             ownership: OwnershipOptions::default(),
             baseline: None,
         },
@@ -298,6 +302,7 @@ struct CheckRequest<'a> {
     findings: FindingsShown,
     package: Option<&'a str>,
     cli_coverage_reports: Option<&'a [PathBuf]>,
+    cli_mutation_reports: Option<&'a [PathBuf]>,
     ownership: OwnershipOptions<'a>,
     baseline: Option<&'a Baseline>,
 }
@@ -393,6 +398,7 @@ pub(crate) fn measure_whole_repo(
     context: &WorkspaceContext,
     folder: &Path,
     coverage_reports: &[PathBuf],
+    mutation_reports: &[PathBuf],
 ) -> Result<Report, CheckError> {
     let plugins = context.plugins.as_named();
     let metric_plugins = context.plugins.metric_plugins();
@@ -406,6 +412,7 @@ pub(crate) fn measure_whole_repo(
             findings: FindingsShown::All,
             package: None,
             cli_coverage_reports: (!coverage_reports.is_empty()).then_some(coverage_reports),
+            cli_mutation_reports: (!mutation_reports.is_empty()).then_some(mutation_reports),
             ownership: OwnershipOptions::default(),
             baseline: None,
         },
@@ -415,10 +422,11 @@ pub(crate) fn measure_whole_repo(
 pub(crate) fn load_and_measure_whole_repo(
     folder: &Path,
     coverage_reports: &[PathBuf],
+    mutation_reports: &[PathBuf],
     plugin_host: &PluginHostConfig,
 ) -> Result<(WorkspaceContext, Report), CheckError> {
     let context = WorkspaceContext::load(folder, plugin_host)?;
-    let report = measure_whole_repo(&context, folder, coverage_reports)?;
+    let report = measure_whole_repo(&context, folder, coverage_reports, mutation_reports)?;
     Ok((context, report))
 }
 
@@ -434,6 +442,7 @@ fn check_loaded(
     let mut report =
         measure_check_report(repository, configuration, plugins, metric_plugins, request)?;
     ensure_test_gap_budget_present(configuration, &report)?;
+    ensure_mutation_gap_budget_present(configuration, &report)?;
     ensure_baseline_versions_match(baseline, &report)?;
     apply_ratchet_to_check_report(
         repository.root(),
@@ -493,10 +502,24 @@ fn measure_check_report(
     let coverage_reports_named = !selected_coverage_paths.is_empty();
     let loaded_coverage =
         coverage::load_coverage_reports(repository.root(), &selected_coverage_paths)?;
+    let selected_mutation_paths = coverage::select_coverage_report_paths(
+        request.folder,
+        repository.root(),
+        &configuration.mutation_reports,
+        request.cli_mutation_reports,
+    );
+    let mutation_reports_named = !selected_mutation_paths.is_empty();
+    let loaded_mutations =
+        mutation::load_mutation_reports(repository.root(), &selected_mutation_paths)?;
     let tree = repository.working_tree()?;
     let mut snapshot = measure_snapshot(&tree, plugins, configuration)?;
     let coverage_outcome = coverage::apply_loaded_coverage_reports(
         &loaded_coverage,
+        &mut snapshot.languages,
+        &snapshot.file_line_counts,
+    )?;
+    let mutation_outcome = mutation::apply_loaded_mutation_reports(
+        &loaded_mutations,
         &mut snapshot.languages,
         &snapshot.file_line_counts,
     )?;
@@ -531,6 +554,8 @@ fn measure_check_report(
             ownership: request.ownership,
             coverage_reports_named,
             unmatched_coverage_paths: &coverage_outcome.unmatched_paths,
+            mutation_reports_named,
+            unmatched_mutation_paths: &mutation_outcome.unmatched_paths,
             baseline: request.baseline,
             extras: ReportExtras::default()
                 .with_disabled_hazard_rules(configuration.hazards.disabled_rules_set())
@@ -576,6 +601,18 @@ fn ensure_test_gap_budget_present(
         && !report.has_production_test_gap()
     {
         return Err(CheckError::TestGapBudgetWithoutCoverage { budget });
+    }
+    Ok(())
+}
+
+fn ensure_mutation_gap_budget_present(
+    configuration: &Configuration,
+    report: &Report,
+) -> Result<(), CheckError> {
+    if let Some(budget) = configuration.budgets.production_mutation_gap()
+        && !report.has_production_mutation_gap()
+    {
+        return Err(CheckError::MutationGapBudgetWithoutReport { budget });
     }
     Ok(())
 }

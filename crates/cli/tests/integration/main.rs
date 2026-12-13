@@ -48,6 +48,7 @@ mod install_windows;
 mod invalid_manifest;
 mod mcp;
 mod mcp_cache;
+mod mutation_gap;
 mod npm_packages;
 mod orphan_files;
 mod package_filter;

@@ -17,7 +17,7 @@ use super::types::{
 };
 use super::validation::{
     allowed_regression_limit_metric_keys, coverage_reports, duplication_config,
-    is_repository_wide_diff_metric, plugins, reject_unsupported_metric_keys,
+    is_repository_wide_diff_metric, mutation_reports, plugins, reject_unsupported_metric_keys,
 };
 use crate::RegressionLimits;
 use crate::boundaries::{Boundaries, BoundariesFile};
@@ -64,6 +64,7 @@ struct ParsedFeatureSections {
     threshold_overrides: ThresholdOverrides,
     entry_points: EntryPoints,
     coverage_reports: Vec<String>,
+    mutation_reports: Vec<String>,
 }
 
 struct FeatureSectionFiles {
@@ -81,6 +82,7 @@ fn parse_feature_sections(
     files: FeatureSectionFiles,
     entry_points_globs: &[String],
     coverage_report_paths: &[String],
+    mutation_report_paths: &[String],
     settings: &mut Vec<ResolvedSetting>,
 ) -> Result<ParsedFeatureSections, ConfigurationFileError> {
     let boundaries = files.boundaries.map(Boundaries::from_file).transpose()?;
@@ -99,6 +101,8 @@ fn parse_feature_sections(
     append_string_list_setting(raw, "entry_points", entry_points_globs, settings);
     let coverage_reports = coverage_reports(coverage_report_paths)?;
     append_string_list_setting(raw, "coverage_reports", &coverage_reports, settings);
+    let mutation_reports = mutation_reports(mutation_report_paths)?;
+    append_string_list_setting(raw, "mutation_reports", &mutation_reports, settings);
     Ok(ParsedFeatureSections {
         boundaries,
         dependencies,
@@ -108,6 +112,7 @@ fn parse_feature_sections(
         threshold_overrides,
         entry_points,
         coverage_reports,
+        mutation_reports,
     })
 }
 
@@ -164,6 +169,7 @@ pub(super) fn parse_value_with_overrides(
         },
         effective.entry_points(),
         effective.coverage_reports(),
+        effective.mutation_reports(),
         &mut settings,
     )?;
     let (dialects, hazards, ratchet) = parse_dialects_hazards_and_ratchet(
@@ -198,6 +204,7 @@ pub(super) fn parse_value_with_overrides(
         threshold_overrides: features.threshold_overrides,
         entry_points: features.entry_points,
         coverage_reports: features.coverage_reports,
+        mutation_reports: features.mutation_reports,
         dialects,
         hazards,
         framework_profiles,

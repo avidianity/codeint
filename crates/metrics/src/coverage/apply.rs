@@ -73,7 +73,7 @@ pub fn apply_coverage_reports(
     })
 }
 
-fn collect_known_paths(
+pub(crate) fn collect_known_paths(
     models: &[CodeModel],
     file_line_counts: &BTreeMap<RepoPath, usize>,
 ) -> Vec<RepoPath> {
@@ -92,7 +92,7 @@ fn collect_known_paths(
     paths.into_iter().collect()
 }
 
-fn collect_inferred_line_counts(models: &[CodeModel]) -> HashMap<RepoPath, usize> {
+pub(crate) fn collect_inferred_line_counts(models: &[CodeModel]) -> HashMap<RepoPath, usize> {
     let mut counts = HashMap::new();
     for model in models {
         for file in &model.files {
@@ -119,7 +119,7 @@ fn inferred_line_count(file: &FileModel) -> usize {
     usize::try_from(max_line).unwrap_or(usize::MAX)
 }
 
-fn resolve_line_count(
+pub(crate) fn resolve_line_count(
     path: &RepoPath,
     file_line_counts: &BTreeMap<RepoPath, usize>,
     inferred_counts: &HashMap<RepoPath, usize>,
@@ -156,10 +156,10 @@ fn apply_merged_coverage(
 }
 
 #[derive(Clone, Copy)]
-struct FunctionSpan {
-    start: u32,
-    end: u32,
-    index: usize,
+pub(crate) struct FunctionSpan {
+    pub(crate) start: u32,
+    pub(crate) end: u32,
+    pub(crate) index: usize,
 }
 
 fn summarize_file_coverage(
@@ -189,7 +189,7 @@ fn summarize_file_coverage(
     results
 }
 
-fn collect_valid_spans(functions: &[Function]) -> Vec<FunctionSpan> {
+pub(crate) fn collect_valid_spans(functions: &[Function]) -> Vec<FunctionSpan> {
     let mut spans: Vec<FunctionSpan> = functions
         .iter()
         .enumerate()
@@ -209,7 +209,7 @@ fn collect_valid_spans(functions: &[Function]) -> Vec<FunctionSpan> {
     spans
 }
 
-fn advance_active_spans(
+pub(crate) fn advance_active_spans(
     spans: &[FunctionSpan],
     next_span: &mut usize,
     active: &mut Vec<FunctionSpan>,
@@ -237,7 +237,7 @@ fn attribute_line_to_innermost(
     }
 }
 
-fn has_strictly_nested_child(active: &[FunctionSpan], outer: FunctionSpan) -> bool {
+pub(crate) fn has_strictly_nested_child(active: &[FunctionSpan], outer: FunctionSpan) -> bool {
     active
         .iter()
         .any(|&other| is_strictly_nested_in((other.start, other.end), (outer.start, outer.end)))

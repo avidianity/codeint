@@ -429,6 +429,7 @@ pub struct StateUpdateCommand<F> {
     pub folder: PathBuf,
     pub reset: bool,
     pub coverage_reports: Vec<PathBuf>,
+    pub mutation_reports: Vec<PathBuf>,
     pub format: F,
     pub plugin_host: PluginHostConfig,
 }
@@ -477,6 +478,7 @@ pub enum Command {
         package: Option<String>,
         owner: Option<String>,
         coverage_reports: Vec<PathBuf>,
+        mutation_reports: Vec<PathBuf>,
         ignore_baseline: bool,
         plugin_host: PluginHostConfig,
     },

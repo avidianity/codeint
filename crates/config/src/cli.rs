@@ -52,14 +52,15 @@ fn build_command(
     match arguments {
         CommandArguments::Check {
             path,
-            coverage_reports,
+            external_reports,
             ignore_baseline,
             report,
         } => build_check_command(
             current_folder,
             path,
             CheckSelection {
-                coverage_reports,
+                coverage_reports: external_reports.coverage_reports,
+                mutation_reports: external_reports.mutation_reports,
                 ignore_baseline,
             },
             report,
@@ -340,7 +341,8 @@ fn build_state_update_command<F: From<args::StateUpdateFormat>>(
     Ok(crate::command::StateUpdateCommand {
         folder: existing_folder(current_folder, target.path)?,
         reset,
-        coverage_reports: target.coverage_reports,
+        coverage_reports: target.external_reports.coverage_reports,
+        mutation_reports: target.external_reports.mutation_reports,
         format: target.format.into(),
         plugin_host: plugin_host_config_of_this_process(current_folder)?,
     })
@@ -461,6 +463,7 @@ fn build_coupling_command(
 
 struct CheckSelection {
     coverage_reports: Vec<PathBuf>,
+    mutation_reports: Vec<PathBuf>,
     ignore_baseline: bool,
 }
 
@@ -478,6 +481,7 @@ fn build_check_command(
         package: report.package,
         owner: report.owner,
         coverage_reports: selection.coverage_reports,
+        mutation_reports: selection.mutation_reports,
         ignore_baseline: selection.ignore_baseline,
         plugin_host: plugin_host_config_of_this_process(current_folder)?,
     })

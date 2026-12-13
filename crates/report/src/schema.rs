@@ -18,7 +18,7 @@ pub(crate) struct BuiltInMetricDescriptor {
     pub(crate) help: &'static str,
 }
 
-const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 14] = [
+const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 15] = [
     BuiltInMetricDescriptor {
         name: Metric::Erosion.display_name(),
         short_description: "A function with cyclomatic complexity over 10",
@@ -68,6 +68,12 @@ const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 14] = [
         help: "Add tests that execute the uncovered lines of this function, starting with the heaviest untested functions first.",
     },
     BuiltInMetricDescriptor {
+        name: Metric::MutationGap.display_name(),
+        short_description: "A Production function with surviving mutants in a mutation testing report",
+        full_description: "Mutation gap is the share of valid mutants in Production functions that survive testing, computed from mutation-testing-report-schema JSON reports.",
+        help: "Strengthen assertions in tests covering this function so each surviving mutant causes a test failure.",
+    },
+    BuiltInMetricDescriptor {
         name: Metric::FileSize.display_name(),
         short_description: "An Oversized file: a Production file with more source lines than the File size limit",
         full_description: "File size is the share of Production source lines that lie beyond the File size limit in their file. Each Production file adds its source lines above file_size.max_source_lines; codeint measures File size only when that key is set.",
@@ -109,7 +115,7 @@ pub(crate) const fn built_in_metric_descriptor(metric: Metric) -> BuiltInMetricD
     BUILT_IN_METRIC_DESCRIPTORS[metric.index()]
 }
 
-const SCHEMA_METRIC_ORDER: [Metric; 13] = [
+const SCHEMA_METRIC_ORDER: [Metric; 14] = [
     Metric::Erosion,
     Metric::Duplication,
     Metric::Verbosity,
@@ -123,6 +129,7 @@ const SCHEMA_METRIC_ORDER: [Metric; 13] = [
     Metric::UnlistedDependencies,
     Metric::DevInProductionDependencies,
     Metric::TestGap,
+    Metric::MutationGap,
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

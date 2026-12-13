@@ -143,6 +143,7 @@ fn schema_matches_live_cli_commands_flags_metrics_formats_mcp_tools_version_and_
             "--coverage-report".to_owned(),
             "--format".to_owned(),
             "--ignore-baseline".to_owned(),
+            "--mutation-report".to_owned(),
             "--output".to_owned(),
             "--owner".to_owned(),
             "--package".to_owned(),
@@ -202,6 +203,7 @@ fn schema_matches_live_cli_commands_flags_metrics_formats_mcp_tools_version_and_
             "unlisted_dependencies",
             "dev_in_production_dependencies",
             "test_gap",
+            "mutation_gap",
         ]
     );
     let config_keys: BTreeSet<&str> = manifest["configuration_keys"]
@@ -212,6 +214,7 @@ fn schema_matches_live_cli_commands_flags_metrics_formats_mcp_tools_version_and_
         .collect();
     assert!(config_keys.contains("format"));
     assert!(config_keys.contains("coverage_reports"));
+    assert!(config_keys.contains("mutation_reports"));
     assert!(config_keys.contains("budgets"));
     assert!(config_keys.contains("dialects"));
     assert!(config_keys.contains("hazards"));

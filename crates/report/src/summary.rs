@@ -8,8 +8,8 @@ use codeint_config::{
 use codeint_metrics::{
     Boundaries, BoundaryEdgeCheck, BoundaryPolicy, CognitiveComplexity, DependencyHygiene,
     Duplication, Erosion, FileSize, FunctionSize, Hazards, ImportCycles, MinimumCloneTokens,
-    MinimumDistinctTokens, NearCloneConfig, NoThresholdOverrides, OrphanFiles, TestGap,
-    ThresholdPolicy, Verbosity,
+    MinimumDistinctTokens, MutationGap, NearCloneConfig, NoThresholdOverrides, OrphanFiles,
+    TestGap, ThresholdPolicy, Verbosity,
 };
 use codeint_model::{
     CodeModel, Metric, MetricPlugin, MetricPluginError, Package, RepoPath, SourceFile, SourceSet,
@@ -24,20 +24,21 @@ use crate::findings::{
 };
 use crate::ownership::OwnershipOptions;
 use crate::render::{
-    Decimal, Findings, FindingsView, NO_IMPORTS_METRIC_NOTE, NOT_SHOWN_FOR_NEAR_CLONES,
-    ReferenceRangeEntry, ReferenceRangeScope, TEST_GAP_NO_LANGUAGE_COVERAGE_NOTE,
-    TEST_GAP_NO_REPO_COVERAGE_NOTE, TEST_GAP_NO_REPORT_NOTE,
+    Decimal, Findings, FindingsView, MUTATION_GAP_NO_LANGUAGE_REPORT_NOTE,
+    MUTATION_GAP_NO_REPO_REPORT_NOTE, MUTATION_GAP_NO_REPORT_NOTE, NO_IMPORTS_METRIC_NOTE,
+    NOT_SHOWN_FOR_NEAR_CLONES, ReferenceRangeEntry, ReferenceRangeScope,
+    TEST_GAP_NO_LANGUAGE_COVERAGE_NOTE, TEST_GAP_NO_REPO_COVERAGE_NOTE, TEST_GAP_NO_REPORT_NOTE,
 };
 use crate::sections::{
     BoundariesSection, CognitiveComplexityTotals, DependenciesSection,
     DevInProductionDependenciesSection, DuplicationSection, ErosionTotals, ExternalMetricSection,
     FileSizeSection, FunctionSizeSection, HazardsSection, ImportCyclesSection, MeasuredSection,
-    MetricHeader, MetricRatioHeader, MetricSection, NearClonesSummary, OrphanFilesSection,
-    PackageCognitiveComplexity, PackageDuplication, PackageErosion, PackageFileSize,
-    PackageFunctionSize, PackageFunctionSizeMetric, PackageHazards, PackageImportCycles,
-    PackageSection, PackageTestGap, PackageVerbosity, SourceSetSection, SourceSetSections,
-    TestGapSection, UnlistedDependenciesSection, UnresolvedImportsSection,
-    UnusedDependenciesSection, VerbosityTotals,
+    MetricHeader, MetricRatioHeader, MetricSection, MutationGapSection, NearClonesSummary,
+    OrphanFilesSection, PackageCognitiveComplexity, PackageDuplication, PackageErosion,
+    PackageFileSize, PackageFunctionSize, PackageFunctionSizeMetric, PackageHazards,
+    PackageImportCycles, PackageMutationGap, PackageSection, PackageTestGap, PackageVerbosity,
+    SourceSetSection, SourceSetSections, TestGapSection, UnlistedDependenciesSection,
+    UnresolvedImportsSection, UnusedDependenciesSection, VerbosityTotals,
 };
 
 struct ConfigThresholdPolicy<'config>(&'config ThresholdOverrides);
@@ -125,6 +126,7 @@ pub(crate) struct SectionOptions<'a> {
     pub(crate) has_hazard_rules: bool,
     pub(crate) disabled_hazard_rules: &'a BTreeSet<String>,
     pub(crate) coverage_reports_named: bool,
+    pub(crate) mutation_reports_named: bool,
     pub(crate) per_language_section: bool,
     pub(crate) framework_profiles: &'a [String],
     pub(crate) framework_profiles_by_package: &'a BTreeMap<String, Vec<String>>,
@@ -150,6 +152,7 @@ pub(crate) struct SectionModels<'a> {
     pub(crate) model: &'a SourceSetModel,
     pub(crate) import_model: Option<&'a SourceSetModel>,
     pub(crate) coverage_model: Option<&'a SourceSetModel>,
+    pub(crate) mutation_model: Option<&'a SourceSetModel>,
     pub(crate) hazards_model: Option<&'a SourceSetModel>,
 }
 
@@ -157,6 +160,7 @@ pub(crate) struct MeasuredSectionModels {
     pub(crate) model: CodeModel,
     pub(crate) import_model: Option<CodeModel>,
     pub(crate) coverage_model: Option<CodeModel>,
+    pub(crate) mutation_model: Option<CodeModel>,
     pub(crate) hazards_model: Option<CodeModel>,
 }
 
@@ -168,6 +172,7 @@ pub(crate) struct Measured {
     pub(crate) import_cycles: Option<ImportCycles>,
     pub(crate) boundaries: Option<Boundaries>,
     pub(crate) test_gap: Option<TestGap>,
+    pub(crate) mutation_gap: Option<MutationGap>,
     pub(crate) file_size: Option<FileSize>,
     pub(crate) function_size: Option<FunctionSize>,
     pub(crate) hazards: Option<Hazards>,
@@ -220,6 +225,7 @@ impl Measured {
                     .applies_to_source_set(model.source_set)
             })
             .map(|limit| FunctionSize::measure_with_thresholds(model, limit, thresholds));
+        let mutation_gap = models.mutation_model.and_then(MutationGap::measure);
         let near_clones = near_clone_config(settings.duplication);
         let (
             duplication,
@@ -298,6 +304,7 @@ impl Measured {
             import_cycles,
             boundaries,
             test_gap,
+            mutation_gap,
             file_size,
             function_size,
             hazards,
@@ -499,23 +506,29 @@ impl UnresolvedImportsSection {
     }
 }
 
+struct SourceSetModels<'a> {
+    all: &'a SourceSets,
+    imports: Option<&'a SourceSets>,
+    coverage: Option<&'a SourceSets>,
+    mutation: Option<&'a SourceSets>,
+    hazards: Option<&'a SourceSets>,
+}
+
 impl SourceSetSections {
     fn new(
-        source_sets: &SourceSets,
-        import_source_sets: Option<&SourceSets>,
-        coverage_source_sets: Option<&SourceSets>,
-        hazards_source_sets: Option<&SourceSets>,
+        sets: SourceSetModels<'_>,
         ranges: &ReferenceRangeScope,
         options: SectionOptions<'_>,
         mut precomputed_duplication: Option<BTreeMap<SourceSet, Duplication>>,
     ) -> Result<(SourceSetSections, BTreeMap<SourceSet, Duplication>), MetricPluginError> {
         let mut sections = SourceSetSections::default();
         let mut measured_duplication = BTreeMap::new();
-        for (source_set, model) in source_sets.iter() {
+        for (source_set, model) in sets.all.iter() {
             if !model.files.is_empty() {
-                let import_model = select_non_empty(import_source_sets, source_set);
-                let coverage_model = select_coverage_model(source_set, model, coverage_source_sets);
-                let hazards_model = select_non_empty(hazards_source_sets, source_set);
+                let import_model = select_non_empty(sets.imports, source_set);
+                let coverage_model = select_coverage_model(source_set, model, sets.coverage);
+                let mutation_model = select_coverage_model(source_set, model, sets.mutation);
+                let hazards_model = select_non_empty(sets.hazards, source_set);
                 let source_set_options = SectionOptions {
                     boundaries: options.boundaries.filter(|config| {
                         import_model.is_some() && config.applies_to_source_set(source_set)
@@ -534,6 +547,7 @@ impl SourceSetSections {
                         model,
                         import_model,
                         coverage_model,
+                        mutation_model,
                         hazards_model,
                     },
                     ranges,
@@ -592,6 +606,7 @@ impl SourceSetSection {
                 model,
                 import_model: effective_import_model,
                 coverage_model: models.coverage_model,
+                mutation_model: models.mutation_model,
                 hazards_model: effective_hazards_model,
             },
             MeasureSettings {
@@ -618,6 +633,17 @@ impl SourceSetSection {
             .test_gap
             .as_ref()
             .map(|evaluated| TestGapSection::new(evaluated, view));
+        let mutation_gap = measured.mutation_gap.as_ref().map(|evaluated| {
+            let totals = evaluated.totals();
+            MutationGapSection {
+                surviving_mutants: totals.surviving_mutants,
+                killed_mutants: totals.killed_mutants,
+                total_mutants: totals.total_mutants,
+                measured_functions: totals.measured_functions,
+                header: MetricRatioHeader::new(totals.ratio(), Metric::MutationGap),
+                findings: view.map_baselined(Metric::MutationGap.key(), evaluated.findings()),
+            }
+        });
         let hazards = measured
             .hazards
             .as_ref()
@@ -737,6 +763,7 @@ impl SourceSetSection {
             boundaries,
             orphan_files,
             test_gap,
+            mutation_gap,
             file_size,
             function_size,
             hazards,
@@ -746,6 +773,7 @@ impl SourceSetSection {
                     model,
                     import_model: effective_import_model,
                     coverage_model: models.coverage_model,
+                    mutation_model: models.mutation_model,
                     hazards_model: effective_hazards_model,
                 },
                 &measured,
@@ -792,6 +820,10 @@ fn package_sections<'a>(
         .coverage_model
         .zip(measured.test_gap.as_ref())
         .map(|(coverage, gap)| gap.by_package(coverage));
+    let mut mutation_gap = models
+        .mutation_model
+        .zip(measured.mutation_gap.as_ref())
+        .map(|(mutation, gap)| gap.by_package(mutation));
     let mut hazards = models
         .hazards_model
         .zip(measured.hazards.as_ref())
@@ -826,6 +858,15 @@ fn package_sections<'a>(
                     ratio: Decimal::rounded(gap.ratio()),
                     untested_function_mass: Decimal::rounded(gap.untested),
                     total_function_mass: Decimal::rounded(gap.total),
+                })
+            });
+            let package_mutation_gap = mutation_gap.as_mut().and_then(|by_package| {
+                let gap = by_package.remove(&package).unwrap_or_default();
+                (gap.files > 0).then(|| PackageMutationGap {
+                    ratio: Decimal::rounded(gap.ratio()),
+                    surviving_mutants: gap.surviving_mutants,
+                    killed_mutants: gap.killed_mutants,
+                    total_mutants: gap.total_mutants,
                 })
             });
             let package_hazards = hazards.as_mut().and_then(|by_package| {
@@ -882,6 +923,7 @@ fn package_sections<'a>(
                 },
                 import_cycles: package_import_cycles,
                 test_gap: package_test_gap,
+                mutation_gap: package_mutation_gap,
                 file_size: package_file_size,
                 function_size_metric: PackageFunctionSizeMetric {
                     function_size: package_function_size,
@@ -927,6 +969,7 @@ impl MeasuredSection {
             None
         };
         let separate_coverage_source_sets = models.coverage_model.map(CodeModel::into_source_sets);
+        let separate_mutation_source_sets = models.mutation_model.map(CodeModel::into_source_sets);
         let separate_hazards_source_sets = models.hazards_model.map(CodeModel::into_source_sets);
         let hazards_source_sets = if options.has_hazard_rules {
             Some(
@@ -938,10 +981,13 @@ impl MeasuredSection {
             None
         };
         let (source_sets, measured_duplication) = SourceSetSections::new(
-            &source_sets,
-            import_source_sets,
-            separate_coverage_source_sets.as_ref(),
-            hazards_source_sets,
+            SourceSetModels {
+                all: &source_sets,
+                imports: import_source_sets,
+                coverage: separate_coverage_source_sets.as_ref(),
+                mutation: separate_mutation_source_sets.as_ref(),
+                hazards: hazards_source_sets,
+            },
             ranges,
             section_options,
             precomputed_duplication,
@@ -958,6 +1004,18 @@ impl MeasuredSection {
                     TEST_GAP_NO_REPO_COVERAGE_NOTE.to_owned()
                 }
             });
+        let mutation_gap_note = source_sets
+            .production()
+            .filter(|prod| prod.mutation_gap.is_none())
+            .map(|_| {
+                if !options.mutation_reports_named {
+                    MUTATION_GAP_NO_REPORT_NOTE.to_owned()
+                } else if options.per_language_section {
+                    MUTATION_GAP_NO_LANGUAGE_REPORT_NOTE.to_owned()
+                } else {
+                    MUTATION_GAP_NO_REPO_REPORT_NOTE.to_owned()
+                }
+            });
         Ok((
             MeasuredSection {
                 files,
@@ -967,6 +1025,7 @@ impl MeasuredSection {
                 import_metrics_note,
                 source_sets,
                 test_gap_note,
+                mutation_gap_note,
                 dependencies,
                 threshold_overrides,
             },

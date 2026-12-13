@@ -38,12 +38,20 @@ pub struct CommitMeasurement {
     manifest_warnings: Vec<String>,
     #[serde(skip)]
     pub(crate) new_file_test_gap: Option<NewFileTestGap>,
+    #[serde(skip)]
+    pub(crate) new_file_mutation_gap: Option<NewFileMutationGap>,
 }
 
 #[derive(Debug)]
 pub(crate) struct NewFileTestGap {
     pub(crate) ratio: f64,
     pub(crate) unmatched_coverage_paths: Vec<String>,
+}
+
+#[derive(Debug)]
+pub(crate) struct NewFileMutationGap {
+    pub(crate) ratio: f64,
+    pub(crate) unmatched_mutation_paths: Vec<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -282,6 +290,18 @@ impl CommitMeasurement {
         self
     }
 
+    pub fn with_new_file_mutation_gap(
+        mut self,
+        ratio: f64,
+        unmatched_mutation_paths: Vec<String>,
+    ) -> CommitMeasurement {
+        self.new_file_mutation_gap = Some(NewFileMutationGap {
+            ratio,
+            unmatched_mutation_paths,
+        });
+        self
+    }
+
     pub(crate) fn manifest_warnings(&self) -> &[String] {
         &self.manifest_warnings
     }
@@ -363,6 +383,7 @@ impl CommitMeasurement {
                     model: source_sets.get(source_set),
                     import_model,
                     coverage_model: None,
+                    mutation_model: None,
                     hazards_model,
                 },
                 options,
@@ -379,6 +400,7 @@ impl CommitMeasurement {
             dependencies,
             manifest_warnings: Vec::new(),
             new_file_test_gap: None,
+            new_file_mutation_gap: None,
         })
     }
 

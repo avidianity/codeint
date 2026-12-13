@@ -4,6 +4,8 @@ codeint measured 1 file with 7 source lines.
 
 Test gap is not measured because no Coverage report was named.
 
+Mutation gap is not measured because no Mutation report was named.
+
 | Source set | Metric | Value | Behind the value | Reference range |
 | ---------- | ------ | ----- | ---------------- | --------------- |
 | Production | Erosion | 0 | 0 of 5.2915 Function mass in eroded functions | 0.187 to 0.671, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |

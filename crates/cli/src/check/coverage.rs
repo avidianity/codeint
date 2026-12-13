@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use codeint_git::{CommitId, GitError, Repository, SnapshotFileLookup};
 use codeint_metrics::{
-    CoverageApplyOutcome, CoverageParseError, MAX_COVERAGE_REPORT_BYTES, NamedCoverageReport,
-    apply_coverage_reports, parse_coverage_report,
+    CoverageApplyOutcome, CoverageParseError, MAX_COVERAGE_REPORT_BYTES, MAX_MUTATION_REPORT_BYTES,
+    MutationParseError, NamedCoverageReport, apply_coverage_reports, parse_coverage_report,
 };
 use codeint_model::RepoPath;
 use codeint_report::MeasuredLanguage;
@@ -53,17 +53,32 @@ fn resolve_cli_coverage_path(folder: &Path, repository_root: &Path, raw: &Path) 
     repository_root.join(raw)
 }
 
+pub(super) fn load_reports<T>(
+    repository_root: &Path,
+    paths: &[ResolvedCoverageReportPath],
+    kind: ReportFileKind,
+    parse: impl Fn(&str, &[u8]) -> Result<T, CheckError>,
+) -> Result<Vec<T>, CheckError> {
+    paths
+        .iter()
+        .map(|target| {
+            let bytes =
+                read_bounded_report_bytes(repository_root, &target.display, &target.full, kind)?;
+            parse(&target.display, &bytes)
+        })
+        .collect()
+}
+
 pub(crate) fn load_coverage_reports(
     repository_root: &Path,
     paths: &[ResolvedCoverageReportPath],
 ) -> Result<Vec<NamedCoverageReport>, CheckError> {
-    paths
-        .iter()
-        .map(|target| {
-            let bytes = read_bounded_coverage_file(repository_root, &target.display, &target.full)?;
-            parse_named_coverage_report(&target.display, &bytes)
-        })
-        .collect()
+    load_reports(
+        repository_root,
+        paths,
+        ReportFileKind::Coverage,
+        parse_named_coverage_report,
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -87,46 +102,108 @@ impl NewFileCoverageSource<'_> {
     }
 }
 
-fn load_head_coverage_report(
+#[derive(Clone, Copy)]
+pub(super) enum ReportFileKind {
+    Coverage,
+    Mutation,
+}
+
+impl ReportFileKind {
+    fn max_bytes(self) -> usize {
+        match self {
+            ReportFileKind::Coverage => MAX_COVERAGE_REPORT_BYTES,
+            ReportFileKind::Mutation => MAX_MUTATION_REPORT_BYTES,
+        }
+    }
+
+    fn missing(self, path: String) -> CheckError {
+        match self {
+            ReportFileKind::Coverage => CheckError::MissingCoverageReport { path },
+            ReportFileKind::Mutation => CheckError::MissingMutationReport { path },
+        }
+    }
+
+    fn missing_head(self, path: String) -> CheckError {
+        match self {
+            ReportFileKind::Coverage => CheckError::MissingHeadCoverageReport { path },
+            ReportFileKind::Mutation => CheckError::MissingHeadMutationReport { path },
+        }
+    }
+
+    fn outside(self, path: String) -> CheckError {
+        match self {
+            ReportFileKind::Coverage => CheckError::CoverageReportOutsideRepository { path },
+            ReportFileKind::Mutation => CheckError::MutationReportOutsideRepository { path },
+        }
+    }
+
+    fn unreadable(self, path: String, source: std::io::Error) -> CheckError {
+        match self {
+            ReportFileKind::Coverage => CheckError::UnreadableCoverageReport { path, source },
+            ReportFileKind::Mutation => CheckError::UnreadableMutationReport { path, source },
+        }
+    }
+
+    fn too_large(self, path: String, size_bytes: usize) -> CheckError {
+        match self {
+            ReportFileKind::Coverage => CheckError::InvalidCoverageReport {
+                path,
+                source: CoverageParseError::ReportTooLarge {
+                    size_bytes,
+                    max_bytes: MAX_COVERAGE_REPORT_BYTES,
+                },
+            },
+            ReportFileKind::Mutation => CheckError::InvalidMutationReport {
+                path,
+                source: MutationParseError::ReportTooLarge {
+                    size_bytes,
+                    max_bytes: MAX_MUTATION_REPORT_BYTES,
+                },
+            },
+        }
+    }
+}
+
+pub(super) fn read_head_report_bytes(
     repository: &Repository,
     commit: CommitId,
     path: &str,
-) -> Result<NamedCoverageReport, CheckError> {
-    let missing = || CheckError::MissingHeadCoverageReport {
-        path: path.to_owned(),
-    };
+    kind: ReportFileKind,
+) -> Result<Vec<u8>, CheckError> {
     let normalized = Path::new(path)
         .components()
         .filter(|part| !matches!(part, std::path::Component::CurDir))
         .map(|part| part.as_os_str().to_string_lossy())
         .collect::<Vec<_>>()
         .join("/");
-    let repo_path = RepoPath::new(normalized).map_err(|_| missing())?;
+    let repo_path = RepoPath::new(normalized).map_err(|_| kind.missing_head(path.to_owned()))?;
     match repository.read_commit_file_following_symlinks_bounded(
         commit,
         &repo_path,
-        MAX_COVERAGE_REPORT_BYTES as u64,
+        kind.max_bytes() as u64,
     ) {
-        Err(GitError::FileTooLarge { size_bytes, .. }) => Err(CheckError::InvalidCoverageReport {
-            path: path.to_owned(),
-            source: CoverageParseError::ReportTooLarge {
-                size_bytes: usize::try_from(size_bytes).unwrap_or(usize::MAX),
-                max_bytes: MAX_COVERAGE_REPORT_BYTES,
-            },
-        }),
+        Err(GitError::FileTooLarge { size_bytes, .. }) => Err(kind.too_large(
+            path.to_owned(),
+            usize::try_from(size_bytes).unwrap_or(usize::MAX),
+        )),
         Err(error) => Err(error.into()),
-        Ok(SnapshotFileLookup::File(bytes)) => parse_named_coverage_report(path, &bytes),
-        Ok(SnapshotFileLookup::OutsideRepository) => {
-            Err(CheckError::CoverageReportOutsideRepository {
-                path: path.to_owned(),
-            })
-        }
+        Ok(SnapshotFileLookup::File(bytes)) => Ok(bytes),
+        Ok(SnapshotFileLookup::OutsideRepository) => Err(kind.outside(path.to_owned())),
         Ok(
             SnapshotFileLookup::Missing
             | SnapshotFileLookup::BrokenSymlink
             | SnapshotFileLookup::NotAFile,
-        ) => Err(missing()),
+        ) => Err(kind.missing_head(path.to_owned())),
     }
+}
+
+fn load_head_coverage_report(
+    repository: &Repository,
+    commit: CommitId,
+    path: &str,
+) -> Result<NamedCoverageReport, CheckError> {
+    let bytes = read_head_report_bytes(repository, commit, path, ReportFileKind::Coverage)?;
+    parse_named_coverage_report(path, &bytes)
 }
 
 fn parse_named_coverage_report(
@@ -144,93 +221,69 @@ fn parse_named_coverage_report(
     })
 }
 
-pub(crate) fn apply_loaded_coverage_reports(
-    reports: &[NamedCoverageReport],
+pub(super) fn apply_reports_to_languages<R, O: Default, E: Into<CheckError>>(
+    reports: &[R],
     languages: &mut [MeasuredLanguage],
-    file_line_counts: &BTreeMap<RepoPath, usize>,
-) -> Result<CoverageApplyOutcome, CheckError> {
+    apply: impl FnOnce(&[R], &mut [codeint_model::CodeModel]) -> Result<O, E>,
+) -> Result<O, CheckError> {
     if reports.is_empty() {
-        return Ok(CoverageApplyOutcome::default());
+        return Ok(O::default());
     }
     let mut models: Vec<_> = languages
         .iter_mut()
         .map(|language| std::mem::take(&mut language.model))
         .collect();
-    let outcome = apply_coverage_reports(reports, &mut models, file_line_counts);
+    let outcome = apply(reports, &mut models);
     for (language, model) in languages.iter_mut().zip(models) {
         language.model = model;
     }
-    Ok(outcome?)
+    outcome.map_err(Into::into)
 }
 
-fn read_bounded_coverage_file(
+pub(crate) fn apply_loaded_coverage_reports(
+    reports: &[NamedCoverageReport],
+    languages: &mut [MeasuredLanguage],
+    file_line_counts: &BTreeMap<RepoPath, usize>,
+) -> Result<CoverageApplyOutcome, CheckError> {
+    apply_reports_to_languages(reports, languages, |items, models| {
+        apply_coverage_reports(items, models, file_line_counts)
+    })
+}
+
+pub(super) fn read_bounded_report_bytes(
     repository_root: &Path,
     display_path: &str,
     full_path: &Path,
+    kind: ReportFileKind,
 ) -> Result<Vec<u8>, CheckError> {
-    let canonical_path = ensure_within_repository(repository_root, display_path, full_path)?;
-    let file = std::fs::File::open(&canonical_path)
-        .map_err(|source| map_coverage_io_error(display_path, source))?;
+    let max_bytes = kind.max_bytes();
+    let map_io = |source: std::io::Error| {
+        if source.kind() == std::io::ErrorKind::NotFound {
+            kind.missing(display_path.to_owned())
+        } else {
+            kind.unreadable(display_path.to_owned(), source)
+        }
+    };
+    let canonical_root = std::fs::canonicalize(repository_root).map_err(map_io)?;
+    let canonical_path = std::fs::canonicalize(full_path).map_err(map_io)?;
+    if !canonical_path.starts_with(&canonical_root) {
+        return Err(kind.outside(display_path.to_owned()));
+    }
+    let file = std::fs::File::open(&canonical_path).map_err(map_io)?;
     if let Ok(metadata) = file.metadata() {
         let len = metadata.len();
-        let max_bytes = MAX_COVERAGE_REPORT_BYTES as u64;
-        if len > max_bytes {
+        if len > max_bytes as u64 {
             let size_bytes = usize::try_from(len).unwrap_or(usize::MAX);
-            return Err(CheckError::InvalidCoverageReport {
-                path: display_path.to_owned(),
-                source: CoverageParseError::ReportTooLarge {
-                    size_bytes,
-                    max_bytes: MAX_COVERAGE_REPORT_BYTES,
-                },
-            });
+            return Err(kind.too_large(display_path.to_owned(), size_bytes));
         }
     }
-    let limit = (MAX_COVERAGE_REPORT_BYTES as u64).saturating_add(1);
+    let limit = (max_bytes as u64).saturating_add(1);
     let mut bytes = Vec::new();
-    file.take(limit).read_to_end(&mut bytes).map_err(|source| {
-        CheckError::UnreadableCoverageReport {
-            path: display_path.to_owned(),
-            source,
-        }
-    })?;
-    if bytes.len() > MAX_COVERAGE_REPORT_BYTES {
-        return Err(CheckError::InvalidCoverageReport {
-            path: display_path.to_owned(),
-            source: CoverageParseError::ReportTooLarge {
-                size_bytes: bytes.len(),
-                max_bytes: MAX_COVERAGE_REPORT_BYTES,
-            },
-        });
+    file.take(limit)
+        .read_to_end(&mut bytes)
+        .map_err(|source| kind.unreadable(display_path.to_owned(), source))?;
+    if bytes.len() > max_bytes {
+        return Err(kind.too_large(display_path.to_owned(), bytes.len()));
     }
     Ok(bytes)
-}
-
-fn ensure_within_repository(
-    repository_root: &Path,
-    display_path: &str,
-    full_path: &Path,
-) -> Result<PathBuf, CheckError> {
-    let canonical_root = std::fs::canonicalize(repository_root)
-        .map_err(|source| map_coverage_io_error(display_path, source))?;
-    let canonical_path = std::fs::canonicalize(full_path)
-        .map_err(|source| map_coverage_io_error(display_path, source))?;
-    if !canonical_path.starts_with(&canonical_root) {
-        return Err(CheckError::CoverageReportOutsideRepository {
-            path: display_path.to_owned(),
-        });
-    }
-    Ok(canonical_path)
-}
-
-fn map_coverage_io_error(display_path: &str, source: std::io::Error) -> CheckError {
-    if source.kind() == std::io::ErrorKind::NotFound {
-        CheckError::MissingCoverageReport {
-            path: display_path.to_owned(),
-        }
-    } else {
-        CheckError::UnreadableCoverageReport {
-            path: display_path.to_owned(),
-            source,
-        }
-    }
 }

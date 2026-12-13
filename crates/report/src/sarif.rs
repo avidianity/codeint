@@ -9,9 +9,10 @@ use crate::schema::built_in_metric_descriptor;
 use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
-    HazardLineRow, ImportCycleFinding, ImportedDependencyRow, NewFileBudgetFailure, OrphanFileRow,
-    OversizedFileRow, OversizedFunctionRow, RatchetFailure, Report, ReportBaseline,
-    SourceSetSection, TestGapFindingRow, ThresholdOverrideRow, UnusedDependencyRow,
+    HazardLineRow, ImportCycleFinding, ImportedDependencyRow, MutationGapFindingRow,
+    NewFileBudgetFailure, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, RatchetFailure,
+    Report, ReportBaseline, SourceSetSection, TestGapFindingRow, ThresholdOverrideRow,
+    UnusedDependencyRow,
 };
 
 #[cfg(test)]
@@ -242,6 +243,7 @@ pub(crate) struct ListedFindings<'findings> {
     pub(crate) file_size: &'findings [OversizedFileRow],
     pub(crate) function_size: &'findings [OversizedFunctionRow],
     pub(crate) test_gap: &'findings [TestGapFindingRow],
+    pub(crate) mutation_gap: &'findings [MutationGapFindingRow],
     pub(crate) hazards: &'findings [HazardLineRow],
     pub(crate) external_metrics: Vec<ListedExternalMetric<'findings>>,
 }
@@ -301,6 +303,10 @@ impl SarifLog {
             .iter()
             .any(|(_, listed)| !listed.test_gap.is_empty())
             .then(|| push_rule(&mut rules, descriptor(Metric::TestGap)));
+        let mutation_gap_rule_index = collected
+            .iter()
+            .any(|(_, listed)| !listed.mutation_gap.is_empty())
+            .then(|| push_rule(&mut rules, descriptor(Metric::MutationGap)));
         let file_size_rule_index = collected
             .iter()
             .any(|(_, listed)| !listed.file_size.is_empty())
@@ -316,6 +322,7 @@ impl SarifLog {
             boundaries: boundaries_rule_index,
             orphan_files: orphan_files_rule_index,
             test_gap: test_gap_rule_index,
+            mutation_gap: mutation_gap_rule_index,
             file_size: file_size_rule_index,
             function_size: function_size_rule_index,
             hazards: &hazard_rule_indices,
@@ -493,6 +500,7 @@ struct OptionalRuleIndices<'a> {
     boundaries: Option<usize>,
     orphan_files: Option<usize>,
     test_gap: Option<usize>,
+    mutation_gap: Option<usize>,
     file_size: Option<usize>,
     function_size: Option<usize>,
     hazards: &'a BTreeMap<String, usize>,
@@ -772,6 +780,10 @@ impl<'findings> ListedFindings<'findings> {
                 .test_gap
                 .as_ref()
                 .map_or(&[], |test_gap| test_gap.findings.listed.as_slice()),
+            mutation_gap: section
+                .mutation_gap
+                .as_ref()
+                .map_or(&[], |mutation_gap| mutation_gap.findings.listed.as_slice()),
             hazards: section
                 .hazards
                 .as_ref()
@@ -901,6 +913,17 @@ fn results(
             finding.line,
         )
     });
+    let mutation_gap = listed.mutation_gap.iter().map(|finding| {
+        function_metric_result(
+            Metric::MutationGap.key(),
+            indices.mutation_gap.unwrap_or_default(),
+            source_set,
+            &finding.id,
+            mutation_gap_finding_message(finding),
+            &finding.path,
+            finding.line,
+        )
+    });
     let file_size = listed.file_size.iter().map(|finding| {
         function_metric_result(
             Metric::FileSize.key(),
@@ -985,6 +1008,7 @@ fn results(
         .chain(boundaries)
         .chain(orphan_files)
         .chain(test_gap)
+        .chain(mutation_gap)
         .chain(file_size)
         .chain(function_size)
         .chain(hazards)
@@ -1027,6 +1051,19 @@ fn test_gap_finding_message(finding: &TestGapFindingRow) -> String {
         None => format!(
             "Untested function: Function mass {}; untested share {}.",
             finding.function_mass.0, finding.untested_share.0
+        ),
+    }
+}
+
+fn mutation_gap_finding_message(finding: &MutationGapFindingRow) -> String {
+    match finding.name.as_deref() {
+        Some(name) => format!(
+            "Function {name} has {} surviving of {} mutants ({} killed).",
+            finding.surviving_mutants, finding.total_mutants, finding.killed_mutants
+        ),
+        None => format!(
+            "Function has {} surviving of {} mutants ({} killed).",
+            finding.surviving_mutants, finding.total_mutants, finding.killed_mutants
         ),
     }
 }

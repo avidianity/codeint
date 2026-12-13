@@ -18,6 +18,9 @@
     "test_gap_note": {
       "type": "string"
     },
+    "mutation_gap_note": {
+      "type": "string"
+    },
     "ratchet_note": {
       "type": "string"
     },

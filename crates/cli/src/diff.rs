@@ -119,6 +119,7 @@ pub(crate) fn diff_with_workspace(
             ownership: ownership.options(),
             baseline: baseline.as_ref(),
             include_test_gap_note: !workspace.configuration.coverage_reports.is_empty(),
+            include_mutation_gap_note: !workspace.configuration.mutation_reports.is_empty(),
         },
     );
     check_baseline_version_mismatches(baseline.as_ref(), &report)?;

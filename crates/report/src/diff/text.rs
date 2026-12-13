@@ -351,6 +351,9 @@ fn collect_diff_notes(report: &DiffReport) -> Vec<String> {
     if let Some(note) = &report.test_gap_note {
         notes.push(note.clone());
     }
+    if let Some(note) = &report.mutation_gap_note {
+        notes.push(note.clone());
+    }
     if let Some(note) = &report.ratchet_note {
         notes.push(note.clone());
     }

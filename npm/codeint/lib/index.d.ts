@@ -28,6 +28,7 @@ export interface CheckOptions extends CommonOptions, OutputOptions {
   package?: string;
   owner?: string;
   coverageReports?: string[];
+  mutationReports?: string[];
   ignoreBaseline?: boolean;
 }
 
@@ -108,6 +109,7 @@ export interface StateUpdateOptions extends CommonOptions {
   path?: string;
   reset?: boolean;
   coverageReports?: string[];
+  mutationReports?: string[];
 }
 
 export interface StateCheckOptions extends CommonOptions, OutputOptions {
@@ -394,6 +396,31 @@ export interface TestGapSection {
   baselined_findings?: number;
 }
 
+export interface MutationGapFinding {
+  id: string;
+  path: string;
+  line: number;
+  end_line: number;
+  name?: string;
+  surviving_mutants: number;
+  killed_mutants: number;
+  total_mutants: number;
+  surviving_ratio: number;
+  owners?: string[];
+}
+
+export interface MutationGapSection {
+  ratio: number;
+  metric_version: number;
+  surviving_mutants: number;
+  killed_mutants: number;
+  total_mutants: number;
+  measured_functions: number;
+  findings: MutationGapFinding[];
+  findings_left_out?: number;
+  baselined_findings?: number;
+}
+
 export interface HazardLineFinding {
   id: string;
   path: string;
@@ -465,6 +492,13 @@ export interface PackageTestGap {
   total_function_mass: number;
 }
 
+export interface PackageMutationGap {
+  ratio: number;
+  surviving_mutants: number;
+  killed_mutants: number;
+  total_mutants: number;
+}
+
 export interface PackageFileSize {
   ratio: number;
   excess_lines: number;
@@ -494,6 +528,7 @@ export interface PackageSection {
   verbosity: PackageVerbosity;
   import_cycles?: PackageImportCycles;
   test_gap?: PackageTestGap;
+  mutation_gap?: PackageMutationGap;
   file_size?: PackageFileSize;
   function_size?: PackageFunctionSize;
   hazards?: PackageHazards;
@@ -510,6 +545,7 @@ export interface SourceSetReport {
   boundaries?: BoundariesSection;
   orphan_files?: OrphanFilesSection;
   test_gap?: TestGapSection;
+  mutation_gap?: MutationGapSection;
   file_size?: FileSizeSection;
   function_size?: FunctionSizeSection;
   hazards?: HazardsSection;
@@ -524,6 +560,7 @@ export interface SourceSetReport {
     | BoundariesSection
     | OrphanFilesSection
     | TestGapSection
+    | MutationGapSection
     | FileSizeSection
     | FunctionSizeSection
     | HazardsSection
@@ -594,6 +631,7 @@ export interface MeasuredSection {
   import_metrics_note?: string;
   source_sets: Partial<Record<SourceSetName, SourceSetReport>>;
   test_gap_note?: string;
+  mutation_gap_note?: string;
   dependencies?: DependenciesSection;
   threshold_overrides?: ThresholdOverrideRow[];
 }
@@ -753,6 +791,7 @@ export interface DiffReport {
   base: DiffBaseEntry;
   head: DiffHeadEntry;
   test_gap_note?: string;
+  mutation_gap_note?: string;
   ratchet_note?: string;
   manifest_warnings?: DiffManifestWarnings;
   source_sets: Partial<Record<SourceSetName, SourceSetChanges>>;
@@ -788,6 +827,7 @@ export interface TrendReport {
   metric_versions?: Record<string, number>;
   source_sets: Partial<Record<SourceSetName, TrendRow[]>>;
   test_gap_note?: string;
+  mutation_gap_note?: string;
   manifest_warnings?: CommitManifestWarnings[];
 }
 

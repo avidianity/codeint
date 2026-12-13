@@ -449,6 +449,8 @@ version = "0.12.1"
 dependencies = [
  "codeint-model",
  "rayon",
+ "serde",
+ "serde_json",
  "thiserror",
 ]
 

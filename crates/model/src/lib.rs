@@ -193,6 +193,18 @@ pub struct ManifestUsedDep {
     pub name: String,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FunctionMutation {
+    pub surviving_mutants: u32,
+    pub killed_mutants: u32,
+}
+
+impl FunctionMutation {
+    pub const fn total_mutants(self) -> u32 {
+        self.surviving_mutants.saturating_add(self.killed_mutants)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LanguageFacts {
     pub language: String,
@@ -215,6 +227,7 @@ pub struct CodeModel {
     pub manifest_used_dependencies: Vec<ManifestUsedDep>,
     pub root_dependency_inheritance: Vec<String>,
     pub languages: Vec<LanguageFacts>,
+    pub function_mutations: BTreeMap<RepoPath, Vec<FunctionMutation>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -225,6 +238,7 @@ pub struct SourceSetModel {
     pub runtime_imports: Vec<RuntimeImport>,
     pub file_dependency_owners: BTreeMap<RepoPath, String>,
     pub languages: Vec<LanguageFacts>,
+    pub function_mutations: BTreeMap<RepoPath, Vec<FunctionMutation>>,
 }
 
 impl Default for SourceSetModel {
@@ -242,6 +256,7 @@ impl SourceSetModel {
             runtime_imports: Vec::new(),
             file_dependency_owners: BTreeMap::new(),
             languages: Vec::new(),
+            function_mutations: BTreeMap::new(),
         }
     }
 
@@ -256,12 +271,13 @@ impl SourceSetModel {
         source_set: SourceSet,
         models: impl IntoIterator<Item = SourceSetModel>,
     ) -> SourceSetModel {
-        let mut merged = SourceSetModel::empty(source_set);
         let mut languages: BTreeMap<String, LanguageFacts> = BTreeMap::new();
+        let mut merged = SourceSetModel::empty(source_set);
         for model in models {
+            merged.workspace.join(model.workspace);
+            merged.function_mutations.extend(model.function_mutations);
             merged.files.extend(model.files);
             merged.runtime_imports.extend(model.runtime_imports);
-            merged.workspace.join(model.workspace);
             merged
                 .file_dependency_owners
                 .extend(model.file_dependency_owners);
@@ -281,6 +297,7 @@ impl SourceSetModel {
             runtime_imports: self.runtime_imports.clone(),
             file_dependency_owners: self.file_dependency_owners.clone(),
             languages: self.languages.clone(),
+            function_mutations: self.function_mutations.clone(),
             ..CodeModel::default()
         }
     }
@@ -334,6 +351,7 @@ impl CodeModel {
         let mut languages: BTreeMap<String, LanguageFacts> = BTreeMap::new();
         for model in models {
             merged.files.extend(model.files);
+            merged.function_mutations.extend(model.function_mutations);
             merged.skipped.extend(model.skipped);
             merged.declaration_only.extend(model.declaration_only);
             merged.runtime_imports.extend(model.runtime_imports);
@@ -405,6 +423,14 @@ impl CodeModel {
                     .get_mut(source_set)
                     .file_dependency_owners
                     .insert(path, owner);
+            }
+        }
+        for (path, mutations) in self.function_mutations {
+            if let Some(&source_set) = source_set_of_importer.get(&path) {
+                source_sets
+                    .get_mut(source_set)
+                    .function_mutations
+                    .insert(path, mutations);
             }
         }
         source_sets

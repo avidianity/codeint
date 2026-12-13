@@ -332,6 +332,11 @@ pub(crate) fn tool_definitions() -> Vec<McpToolSchema> {
                         "items": { "type": "string" },
                         "description": "Optional LCOV or Cobertura XML Coverage report paths; when provided, replaces coverage_reports in the configuration file."
                     },
+                    "mutation_reports": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Optional mutation-testing-report-schema JSON report paths; when provided, replaces mutation_reports in the configuration file."
+                    },
                     "all": { "type": "boolean", "description": "Return all Findings instead of the 20 worst per Metric." },
                     "ignore_baseline": { "type": "boolean", "description": "Ignore .codeint/baseline.json: show every Finding and evaluate Budgets on every Finding (default false)." },
                     "format": format_property()
@@ -507,6 +512,9 @@ fn call_check(
     let coverage_reports: Option<Vec<PathBuf>> =
         parse_optional_string_array(args, "coverage_reports")?
             .map(|entries| entries.into_iter().map(PathBuf::from).collect());
+    let mutation_reports: Option<Vec<PathBuf>> =
+        parse_optional_string_array(args, "mutation_reports")?
+            .map(|entries| entries.into_iter().map(PathBuf::from).collect());
     let ignore_baseline = parse_optional_arg(args, "ignore_baseline", false, |value| {
         parse_bool_arg(value, "ignore_baseline")
     })?;
@@ -517,6 +525,7 @@ fn call_check(
         package: package.as_deref(),
         owner: None,
         coverage_reports: coverage_reports.as_deref(),
+        mutation_reports: mutation_reports.as_deref(),
         ignore_baseline,
     };
     let result = ctx.with_check_workspace(&folder, |workspace| {

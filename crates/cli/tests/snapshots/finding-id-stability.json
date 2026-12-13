@@ -747,6 +747,37 @@
           "metric_version": 5
         }
       }
+    },
+    "mutation_gap": {
+      "input_hash": "ab91086182036908",
+      "metrics": {
+        "production.cognitive_complexity": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.duplication": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.erosion": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.import_cycles": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.mutation_gap": {
+          "finding_ids": [
+            "7f5b58710b34315d"
+          ],
+          "metric_version": 1
+        },
+        "production.verbosity": {
+          "finding_ids": [],
+          "metric_version": 5
+        }
+      }
     }
   }
 }

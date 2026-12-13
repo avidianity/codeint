@@ -40,7 +40,7 @@ Then run `npx codeint diff main` in CI to catch regressions on pull requests.
 ## Languages and tools
 
 codeint supports TypeScript, JavaScript, Vue, Svelte, Rust, PHP, Dart, Python, Go, SQL, Shell, and C#.
-It can also read LCOV and Cobertura reports to identify untested production code.
+It can also read LCOV and Cobertura reports to identify untested production code, and `mutation-testing-report-schema` JSON reports to identify weak tests with surviving mutants.
 
 - [Install the CLI](./docs/guide/getting-started.md) or [use an SDK](./docs/programmatic.md)
 - [Configure checks](./docs/guide/configuration.md) and [add GitHub Actions](./docs/guide/ci-and-github-actions.md)

@@ -38,9 +38,17 @@
       "type": "string",
       "description": "One-line explanation shown when Test gap is absent for the Production Source set."
     },
+    "mutation_gap_note": {
+      "type": "string",
+      "description": "One-line explanation shown when Mutation gap is absent for the Production Source set."
+    },
     "coverage_unmatched_note": {
       "type": "string",
       "description": "One-line note listing every Coverage report path that matched no repository file unambiguously."
+    },
+    "mutation_unmatched_note": {
+      "type": "string",
+      "description": "One-line note listing every Mutation report path that matched no repository file unambiguously."
     },
     "ratchet_note": {
       "type": "string",
@@ -178,6 +186,9 @@
           "$ref": "#/$defs/SourceSetSections"
         },
         "test_gap_note": {
+          "type": "string"
+        },
+        "mutation_gap_note": {
           "type": "string"
         },
         "dependencies": {
@@ -507,6 +518,9 @@
         "test_gap": {
           "$ref": "#/$defs/TestGapSection"
         },
+        "mutation_gap": {
+          "$ref": "#/$defs/MutationGapSection"
+        },
         "file_size": {
           "$ref": "#/$defs/FileSizeSection"
         },
@@ -565,6 +579,7 @@
           "$ref": "#/$defs/BoundariesSection"
         },
         "test_gap": false,
+        "mutation_gap": false,
         "file_size": false,
         "function_size": false,
         "hazards": {
@@ -1745,6 +1760,117 @@
       },
       "additionalProperties": false
     },
+    "MutationGapSection": {
+      "type": "object",
+      "description": "Mutation gap for the Production Source set; omitted when no Mutation report applies.",
+      "required": [
+        "ratio",
+        "metric_version",
+        "surviving_mutants",
+        "killed_mutants",
+        "total_mutants",
+        "measured_functions",
+        "findings"
+      ],
+      "properties": {
+        "ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "metric_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "surviving_mutants": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "killed_mutants": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total_mutants": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "measured_functions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MutationGapFinding"
+          }
+        },
+        "findings_left_out": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "MutationGapFinding": {
+      "type": "object",
+      "required": [
+        "id",
+        "path",
+        "line",
+        "end_line",
+        "surviving_mutants",
+        "killed_mutants",
+        "total_mutants",
+        "surviving_ratio"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "end_line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "name": {
+          "type": "string"
+        },
+        "surviving_mutants": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "killed_mutants": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total_mutants": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "surviving_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "PackageSection": {
       "type": "object",
       "required": [
@@ -1791,6 +1917,9 @@
         },
         "test_gap": {
           "$ref": "#/$defs/PackageTestGap"
+        },
+        "mutation_gap": {
+          "$ref": "#/$defs/PackageMutationGap"
         },
         "file_size": {
           "$ref": "#/$defs/PackageFileSize"
@@ -1928,6 +2057,35 @@
         },
         "total_function_mass": {
           "type": "number",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "PackageMutationGap": {
+      "type": "object",
+      "required": [
+        "ratio",
+        "surviving_mutants",
+        "killed_mutants",
+        "total_mutants"
+      ],
+      "properties": {
+        "ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "surviving_mutants": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "killed_mutants": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total_mutants": {
+          "type": "integer",
           "minimum": 0
         }
       },

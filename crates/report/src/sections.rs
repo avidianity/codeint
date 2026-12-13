@@ -8,8 +8,8 @@ use crate::dependencies::{ImportedDependencyRow, UnusedDependencyRow};
 use crate::findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
     ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
-    ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, TestGapFindingRow,
-    ThresholdOverrideRow, UnresolvedImportRow,
+    ImportCycleFinding, MutationGapFindingRow, OrphanFileRow, OversizedFileRow,
+    OversizedFunctionRow, TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow,
 };
 use crate::render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,
@@ -36,6 +36,8 @@ crate_structs! {
         source_sets: SourceSetSections,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         test_gap_note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mutation_gap_note: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         dependencies: Option<DependenciesSection>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -117,6 +119,8 @@ crate_structs! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         test_gap: Option<TestGapSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        mutation_gap: Option<MutationGapSection>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         file_size: Option<FileSizeSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         function_size: Option<FunctionSizeSection>,
@@ -147,6 +151,18 @@ crate_structs! {
         measured_functions: usize,
         #[serde(flatten)]
         findings: Findings<TestGapFindingRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct MutationGapSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        surviving_mutants: u64,
+        killed_mutants: u64,
+        total_mutants: u64,
+        measured_functions: usize,
+        #[serde(flatten)]
+        findings: Findings<MutationGapFindingRow>,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -256,10 +272,12 @@ crate_structs! {
         import_cycles: Option<PackageImportCycles>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         test_gap: Option<PackageTestGap>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        file_size: Option<PackageFileSize>,
         #[serde(flatten)]
         function_size_metric: PackageFunctionSizeMetric,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mutation_gap: Option<PackageMutationGap>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file_size: Option<PackageFileSize>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         hazards: Option<PackageHazards>,
     }
@@ -289,6 +307,14 @@ crate_structs! {
         ratio: Decimal,
         untested_function_mass: Decimal,
         total_function_mass: Decimal,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct PackageMutationGap {
+        ratio: Decimal,
+        surviving_mutants: u64,
+        killed_mutants: u64,
+        total_mutants: u64,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -473,6 +499,7 @@ impl SourceSetSection {
         push_opt!(self.boundaries, Metric::Boundaries, "Boundaries");
         push_opt!(self.orphan_files, Metric::OrphanFiles, "Orphan files");
         push_opt!(self.test_gap, Metric::TestGap, "Test gap");
+        push_opt!(self.mutation_gap, Metric::MutationGap, "Mutation gap");
         push_opt!(self.file_size, Metric::FileSize, "File size");
         push_opt!(self.function_size, Metric::FunctionSize, "Function size");
         push_opt!(self.hazards, Metric::Hazards, "Hazards");

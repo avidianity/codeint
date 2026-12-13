@@ -27,6 +27,7 @@ pub const DEPENDENCY_METRIC_KEYS: [&str; 3] = [
 ];
 
 pub const TEST_GAP_METRIC_KEY: &str = Metric::TestGap.key();
+pub const MUTATION_GAP_METRIC_KEY: &str = Metric::MutationGap.key();
 pub const HAZARDS_METRIC_KEY: &str = Metric::Hazards.key();
 
 pub(super) const DEFAULT_PLUGIN_MEMORY_MB: u64 = 64;
@@ -116,6 +117,7 @@ pub struct Configuration {
     pub threshold_overrides: ThresholdOverrides,
     pub entry_points: EntryPoints,
     pub coverage_reports: Vec<String>,
+    pub mutation_reports: Vec<String>,
     pub dialects: BTreeMap<String, DialectRules>,
     pub hazards: HazardsConfig,
     pub framework_profiles: FrameworkProfilesConfig,
@@ -234,6 +236,11 @@ impl Budgets {
 
     pub fn production_test_gap(&self) -> Option<f64> {
         self.budget_for_key(SourceSet::Production, TEST_GAP_METRIC_KEY)
+            .map(Budget::ratio)
+    }
+
+    pub fn production_mutation_gap(&self) -> Option<f64> {
+        self.budget_for_key(SourceSet::Production, MUTATION_GAP_METRIC_KEY)
             .map(Budget::ratio)
     }
 

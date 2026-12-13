@@ -13,6 +13,8 @@ mod hazards;
 mod impact;
 mod import_cycles;
 mod line_share;
+mod mutation;
+mod mutation_gap;
 mod orphan_files;
 mod test_gap;
 mod thresholds;
@@ -48,6 +50,15 @@ pub use hazards::{HAZARDS_METRIC_KEY, HazardLineFinding, HazardLines, Hazards};
 pub use impact::{ImpactAnalysis, ImpactDependent, ImpactError, ImpactSummary, ImpactTarget};
 pub use import_cycles::{ImportCycle, ImportCycles, ModuleShare, UnresolvedImport};
 pub use line_share::LineShare;
+pub use mutation::{
+    MAX_MUTATION_REPORT_BYTES, MutantOutcome, MutantRecord, MutationApplyError,
+    MutationApplyOutcome, MutationFileRecord, MutationLimits, MutationParseError,
+    NamedMutationReport, ParsedMutationReport, apply_mutation_reports, parse_mutation_report,
+    parse_mutation_report_with_limits,
+};
+pub use mutation_gap::{
+    MUTATION_GAP_METRIC_KEY, MutationGap, MutationGapFinding, MutationGapTotals,
+};
 pub use test_gap::{TEST_GAP_METRIC_KEY, TestGap, TestGapFinding, TestGapMasses};
 pub use thresholds::{
     DEFAULT_MAX_COGNITIVE_COMPLEXITY, DEFAULT_MAX_CYCLOMATIC_COMPLEXITY,
@@ -86,6 +97,22 @@ pub(crate) mod test_support {
 
     pub(crate) fn repo_path(text: &str) -> RepoPath {
         RepoPath::new(text).expect("valid repo path")
+    }
+
+    pub(crate) fn named_function(
+        name: &str,
+        line: u32,
+        end_line: u32,
+    ) -> codeint_model::language::Function {
+        codeint_model::language::Function {
+            name: Some(name.to_owned()),
+            line,
+            end_line,
+            source_lines: end_line - line + 1,
+            decision_points: 0,
+            cognitive_complexity: 0,
+            coverage: None,
+        }
     }
 
     pub(crate) fn empty_source_file(

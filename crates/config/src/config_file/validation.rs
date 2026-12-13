@@ -200,10 +200,11 @@ fn validate_regression_limit_key(
 ) -> Result<(), ConfigurationFileError> {
     if let Some(metric) = Metric::from_key(metric_key) {
         if !metric.supports_diff_regression() {
-            return Err(ConfigurationFileError::TestGapRegressionLimit {
-                file: config_file,
-                key: regression_limit_key_path(source_set, metric_key),
-            });
+            return Err(unsupported_regression_limit_error(
+                config_file,
+                regression_limit_key_path(source_set, metric_key),
+                metric,
+            ));
         }
         let Some(set) = source_set else {
             return Ok(());
@@ -245,6 +246,7 @@ fn ordered_built_in_metrics(predicate: impl Fn(Metric) -> bool) -> Vec<Metric> {
         Metric::ImportCycles,
     );
     move_metric_after(&mut built_in, Metric::TestGap, Metric::Hazards);
+    move_metric_after(&mut built_in, Metric::MutationGap, Metric::TestGap);
     built_in
 }
 
@@ -349,10 +351,11 @@ fn reject_unsupported_regression_limit_keys(
 ) -> Result<(), ConfigurationFileError> {
     for metric in Metric::ALL {
         if !metric.supports_diff_regression() && limits.contains_key(metric.key()) {
-            return Err(ConfigurationFileError::TestGapRegressionLimit {
-                file: ConfigFileKind::Json,
-                key: regression_limit_key_path(None, metric.key()),
-            });
+            return Err(unsupported_regression_limit_error(
+                ConfigFileKind::Json,
+                regression_limit_key_path(None, metric.key()),
+                metric,
+            ));
         }
     }
     for source_set in SourceSet::ALL {
@@ -373,10 +376,11 @@ fn reject_unsupported_source_set_regression_limit_keys(
             continue;
         }
         if !metric.supports_diff_regression() {
-            return Err(ConfigurationFileError::TestGapRegressionLimit {
-                file: ConfigFileKind::Json,
-                key: regression_limit_key_path(Some(source_set), metric.key()),
-            });
+            return Err(unsupported_regression_limit_error(
+                ConfigFileKind::Json,
+                regression_limit_key_path(Some(source_set), metric.key()),
+                metric,
+            ));
         }
         if is_production_only_outside_production(metric, source_set) {
             return Err(
@@ -391,30 +395,82 @@ fn reject_unsupported_source_set_regression_limit_keys(
     Ok(())
 }
 
+fn unsupported_regression_limit_error(
+    file: ConfigFileKind,
+    key: KeyPath,
+    metric: Metric,
+) -> ConfigurationFileError {
+    match metric {
+        Metric::TestGap => ConfigurationFileError::TestGapRegressionLimit { file, key },
+        other => ConfigurationFileError::MetricRegressionLimitNotSupported {
+            file,
+            key,
+            metric: other,
+        },
+    }
+}
+
 pub(super) fn coverage_reports(reports: &[String]) -> Result<Vec<String>, ConfigurationFileError> {
-    let reports_key = KeyPath::default().child(KeySegment::Key("coverage_reports".to_owned()));
+    validate_report_paths(
+        "coverage_reports",
+        reports,
+        |key| ConfigurationFileError::EmptyCoverageReportPath {
+            file: ConfigFileKind::Json,
+            key,
+        },
+        |key, path| ConfigurationFileError::AbsoluteCoverageReportPath {
+            file: ConfigFileKind::Json,
+            key,
+            path,
+        },
+        |key, path| ConfigurationFileError::ParentTraversalCoverageReportPath {
+            file: ConfigFileKind::Json,
+            key,
+            path,
+        },
+    )
+}
+
+pub(super) fn mutation_reports(reports: &[String]) -> Result<Vec<String>, ConfigurationFileError> {
+    validate_report_paths(
+        "mutation_reports",
+        reports,
+        |key| ConfigurationFileError::EmptyMutationReportPath {
+            file: ConfigFileKind::Json,
+            key,
+        },
+        |key, path| ConfigurationFileError::AbsoluteMutationReportPath {
+            file: ConfigFileKind::Json,
+            key,
+            path,
+        },
+        |key, path| ConfigurationFileError::ParentTraversalMutationReportPath {
+            file: ConfigFileKind::Json,
+            key,
+            path,
+        },
+    )
+}
+
+fn validate_report_paths(
+    field: &str,
+    reports: &[String],
+    on_empty: impl Fn(KeyPath) -> ConfigurationFileError,
+    on_absolute: impl Fn(KeyPath, String) -> ConfigurationFileError,
+    on_traversal: impl Fn(KeyPath, String) -> ConfigurationFileError,
+) -> Result<Vec<String>, ConfigurationFileError> {
+    let reports_key = KeyPath::default().child(KeySegment::Key(field.to_owned()));
     let mut validated = Vec::with_capacity(reports.len());
     for (index, entry) in reports.iter().enumerate() {
         let entry_key = reports_key.child(KeySegment::Index(index));
         if entry.trim().is_empty() {
-            return Err(ConfigurationFileError::EmptyCoverageReportPath {
-                file: ConfigFileKind::Json,
-                key: entry_key,
-            });
+            return Err(on_empty(entry_key));
         }
         if is_absolute_repo_path(entry) {
-            return Err(ConfigurationFileError::AbsoluteCoverageReportPath {
-                file: ConfigFileKind::Json,
-                key: entry_key,
-                path: entry.clone(),
-            });
+            return Err(on_absolute(entry_key, entry.clone()));
         }
         if contains_parent_traversal(entry) {
-            return Err(ConfigurationFileError::ParentTraversalCoverageReportPath {
-                file: ConfigFileKind::Json,
-                key: entry_key,
-                path: entry.clone(),
-            });
+            return Err(on_traversal(entry_key, entry.clone()));
         }
         validated.push(entry.clone());
     }

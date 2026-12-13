@@ -255,6 +255,7 @@ fn measure_probe(
             package: None,
             owner: None,
             coverage_reports: None,
+            mutation_reports: None,
             ignore_baseline: true,
         },
         plugin_host,

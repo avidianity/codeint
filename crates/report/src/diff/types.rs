@@ -56,6 +56,8 @@ pub struct DiffReport {
     pub(super) manifest_warnings: ManifestWarnings,
     pub(super) source_sets: SourceSetChangesSections,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) mutation_gap_note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) dependencies: Option<DependenciesChanges>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) over_budget: Vec<BudgetFailure>,
@@ -311,6 +313,7 @@ pub struct DiffReportOptions<'a> {
     pub ownership: OwnershipOptions<'a>,
     pub baseline: Option<&'a Baseline>,
     pub include_test_gap_note: bool,
+    pub include_mutation_gap_note: bool,
 }
 
 impl<'a> DiffReportOptions<'a> {
@@ -330,6 +333,7 @@ impl<'a> DiffReportOptions<'a> {
             ownership: OwnershipOptions::default(),
             baseline: None,
             include_test_gap_note: false,
+            include_mutation_gap_note: false,
         }
     }
 }

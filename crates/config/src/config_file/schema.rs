@@ -179,6 +179,11 @@ pub(super) struct ConfigurationFile {
         description = "Paths relative to the repository root of LCOV or Cobertura XML Coverage reports used to measure Test gap."
     )]
     coverage_reports: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(
+        description = "Paths relative to the repository root of mutation-testing-report-schema JSON reports used to measure Mutation gap."
+    )]
+    mutation_reports: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[schemars(
         description = "Per-language Dialect mappings keyed by Language plugin name (such as \"sql\"). Each language maps to a list of Dialect rules pairing a Dialect name with repository-relative include globs."
@@ -325,6 +330,10 @@ impl ConfigurationFile {
 
     pub(super) fn coverage_reports(&self) -> &[String] {
         &self.coverage_reports
+    }
+
+    pub(super) fn mutation_reports(&self) -> &[String] {
+        &self.mutation_reports
     }
 }
 
@@ -835,6 +844,13 @@ struct ProductionMetricBudgets {
     #[schemars(
         with = "f64",
         range(min = 0, max = 1),
+        description = "The highest Mutation gap ratio, from 0 to 1. Applies to the Production Source set only."
+    )]
+    mutation_gap: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
         description = "The highest File size ratio, from 0 to 1. Applies to the Production Source set only."
     )]
     file_size: Option<Budget>,
@@ -949,6 +965,11 @@ fn source_set_budget_entries(
         )
         .chain(
             production
+                .mutation_gap
+                .map(|ratio| (Metric::MutationGap.key().to_owned(), ratio)),
+        )
+        .chain(
+            production
                 .file_size
                 .map(|ratio| (Metric::FileSize.key().to_owned(), ratio)),
         )
@@ -1057,6 +1078,7 @@ impl ProductionMetricBudgets {
         self.common.is_unset()
             && self.orphan_files.is_none()
             && self.test_gap.is_none()
+            && self.mutation_gap.is_none()
             && self.file_size.is_none()
             && self.function_size.is_none()
             && self.external.is_empty()
@@ -1069,6 +1091,7 @@ impl ProductionMetricBudgets {
         match Metric::from_key(metric) {
             Some(Metric::OrphanFiles) => self.orphan_files = Some(budget),
             Some(Metric::TestGap) => self.test_gap = Some(budget),
+            Some(Metric::MutationGap) => self.mutation_gap = Some(budget),
             Some(Metric::FileSize) => self.file_size = Some(budget),
             Some(Metric::FunctionSize) => self.function_size = Some(budget),
             _ => {

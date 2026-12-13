@@ -92,6 +92,7 @@ class TrendReport extends JsonModel {
   }
 
   String? get testGapNote => optStr('test_gap_note');
+  String? get mutationGapNote => optStr('mutation_gap_note');
   List<CommitManifestWarnings> get manifestWarnings => optList(
     'manifest_warnings',
     (m) => (

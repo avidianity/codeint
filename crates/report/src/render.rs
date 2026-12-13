@@ -25,6 +25,14 @@ pub(crate) const TEST_GAP_NO_REPO_COVERAGE_NOTE: &str =
     "Test gap is not measured because no named Coverage report covers any measured language.";
 pub(crate) const TEST_GAP_DIFF_NOTE: &str = "Test gap is left out of the base and head comparison. The Production new-file Budget can use the head Coverage report.";
 pub(crate) const TEST_GAP_TREND_NOTE: &str = "Test gap is left out of codeint trend because a Coverage report exists only for the code under measurement.";
+pub(crate) const MUTATION_GAP_NO_REPORT_NOTE: &str =
+    "Mutation gap is not measured because no Mutation report was named.";
+pub(crate) const MUTATION_GAP_NO_LANGUAGE_REPORT_NOTE: &str =
+    "Mutation gap is not measured because no named Mutation report covers this language.";
+pub(crate) const MUTATION_GAP_NO_REPO_REPORT_NOTE: &str =
+    "Mutation gap is not measured because no named Mutation report covers any measured language.";
+pub(crate) const MUTATION_GAP_DIFF_NOTE: &str = "Mutation gap is left out of the base and head comparison. The Production new-file Budget can use the head Mutation report.";
+pub(crate) const MUTATION_GAP_TREND_NOTE: &str = "Mutation gap is left out of codeint trend because a Mutation report exists only for the code under measurement.";
 
 #[derive(Debug, thiserror::Error)]
 pub enum ReportError {
@@ -372,13 +380,21 @@ impl FindingsView<'_> {
 }
 
 pub(crate) fn format_unmatched_coverage_note(paths: &[String]) -> Option<String> {
+    format_unmatched_report_note("Coverage", paths)
+}
+
+pub(crate) fn format_unmatched_mutation_note(paths: &[String]) -> Option<String> {
+    format_unmatched_report_note("Mutation", paths)
+}
+
+fn format_unmatched_report_note(kind: &str, paths: &[String]) -> Option<String> {
     match paths {
         [] => None,
         [only] => Some(format!(
-            "Coverage report path matched no repository file unambiguously: {only}."
+            "{kind} report path matched no repository file unambiguously: {only}."
         )),
         many => Some(format!(
-            "Coverage report paths matched no repository file unambiguously: {}.",
+            "{kind} report paths matched no repository file unambiguously: {}.",
             many.join(", ")
         )),
     }
