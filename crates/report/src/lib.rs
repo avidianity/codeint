@@ -125,7 +125,8 @@ mod trace;
 mod trend;
 
 pub use agent::{
-    AgentInstallAction, AgentInstallEntry, AgentInstallReport, AgentStatusEntry, AgentStatusReport,
+    AgentHookEntry, AgentInstallAction, AgentInstallEntry, AgentInstallReport,
+    AgentInstructionsEntry, AgentStatusEntry, AgentStatusReport, AgentUninstallReport,
 };
 pub use baseline_listing::render_baseline_update;
 pub use check_run::{

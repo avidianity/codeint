@@ -44,7 +44,7 @@ It can also read LCOV and Cobertura reports to identify untested production code
 
 - [Install the CLI](./docs/guide/getting-started.md) or [use an SDK](./docs/programmatic.md)
 - [Configure checks](./docs/guide/configuration.md) and [add GitHub Actions](./docs/guide/ci-and-github-actions.md)
-- [Connect a coding agent](./docs/guide/mcp.md)
+- [Connect a coding agent, commit hooks, and instructions](./docs/guide/mcp.md)
 - [Browse the guide](./docs/guide/README.md) or [look up a command](./docs/reference.md)
 
 ## Calibrated Reference ranges
