@@ -1239,3 +1239,80 @@ func PlantedDefects[T ~int | ~string](x T, flag bool, ch chan int) int {
         ]
     );
 }
+
+#[test]
+fn go_dotless_local_modules_and_replaces_resolve_before_stdlib_heuristic() {
+    let repo = to_repo_paths(&[
+        "go.mod",
+        "main.go",
+        "internal/util/util.go",
+        "local/mylib/helper/helper.go",
+        "services/hello/go.mod",
+        "services/hello/pkg/greet/greet.go",
+        "services/go_named/go.mod",
+        "services/go_named/main.go",
+        "services/go_named/internal/core/core.go",
+    ]);
+
+    let manifests = vec![
+        Manifest {
+            path: "go.mod".into(),
+            text: concat!(
+                "module myapp\n\n",
+                "go 1.24\n\n",
+                "replace (\n",
+                "\tmylib => ./local/mylib\n",
+                "\tmissinglocal => ./local/missing\n",
+                ")\n",
+            )
+            .into(),
+        },
+        Manifest {
+            path: "services/hello/go.mod".into(),
+            text: "module example/hello\n\ngo 1.24\n".into(),
+        },
+        Manifest {
+            path: "services/go_named/go.mod".into(),
+            text: "module go\n\ngo 1.24\n".into(),
+        },
+    ];
+
+    let reqs = make_requests(&[
+        ("main.go", "myapp/internal/util"),
+        ("main.go", "myapp/internal/missing"),
+        ("main.go", "mylib/helper"),
+        ("main.go", "missinglocal/pkg"),
+        ("main.go", "example/hello/pkg/greet"),
+        ("main.go", "fmt"),
+        ("main.go", "net/http"),
+        ("main.go", "C"),
+        ("services/go_named/main.go", "go/internal/core"),
+        ("services/go_named/main.go", "fmt"),
+        ("services/go_named/main.go", "net/http"),
+    ]);
+
+    let resolutions = Go.resolve_imports(&repo, manifests, reqs, &[]).unwrap();
+    assert_eq!(
+        resolutions[0],
+        Resolution::Resolved(vec!["internal/util/util.go".into()])
+    );
+    assert!(matches!(resolutions[1], Resolution::Unresolved(_)));
+    assert_eq!(
+        resolutions[2],
+        Resolution::Resolved(vec!["local/mylib/helper/helper.go".into()])
+    );
+    assert!(matches!(resolutions[3], Resolution::Unresolved(_)));
+    assert_eq!(
+        resolutions[4],
+        Resolution::Resolved(vec!["services/hello/pkg/greet/greet.go".into()])
+    );
+    assert_eq!(resolutions[5], Resolution::Builtin);
+    assert_eq!(resolutions[6], Resolution::Builtin);
+    assert_eq!(resolutions[7], Resolution::Builtin);
+    assert_eq!(
+        resolutions[8],
+        Resolution::Resolved(vec!["services/go_named/internal/core/core.go".into()])
+    );
+    assert_eq!(resolutions[9], Resolution::Builtin);
+    assert_eq!(resolutions[10], Resolution::Builtin);
+}

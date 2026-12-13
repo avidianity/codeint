@@ -6,7 +6,7 @@ use codeint_config::{
     Baseline, Codeowners, ConfigFileKind, Configuration, DependenciesConfig, EntryPoints,
     FindingsShown, LanguageCoverage, OwnerFilter, PluginHostConfig, PluginKind, read_configuration,
 };
-use codeint_git::{Repository, Snapshot, SymlinkDiagnostic, SymlinkIssueKind};
+use codeint_git::{CommitId, Repository, Snapshot, SymlinkDiagnostic, SymlinkIssueKind};
 use codeint_metrics::{DependencyHygiene, OrphanFiles};
 use codeint_model::{
     CodeModel, LanguagePlugin, Manifest, MetricPlugin, RepoPath, SourceFile, SourceSet, Workspace,
@@ -101,14 +101,9 @@ impl LoadedPlugins {
         built_in_language_plugins()
             .iter()
             .copied()
-            .chain(
-                self.external_languages
-                    .iter()
-                    .map(|(name, plugin)| NamedLanguagePlugin {
-                        name: name.as_str(),
-                        plugin: plugin as &dyn LanguagePlugin,
-                    }),
-            )
+            .chain(self.external_languages.iter().map(|(name, plugin)| {
+                NamedLanguagePlugin::new(name.as_str(), plugin as &dyn LanguagePlugin)
+            }))
             .collect()
     }
 
@@ -130,6 +125,15 @@ pub(crate) struct WorkspaceRef<'a> {
 impl<'a> WorkspaceRef<'a> {
     pub(crate) fn measure_working_tree_model(self) -> Result<CodeModel, CheckError> {
         self.measure_working_tree_model_for_package(None)
+    }
+
+    pub(crate) fn measure_commit_model(self, commit: CommitId) -> Result<CodeModel, CheckError> {
+        let plugins = self.plugins.as_named();
+        let tree = self.repository.commit(commit)?;
+        let languages = measure_with(&tree, &plugins, self.configuration)?;
+        Ok(CodeModel::merge(
+            languages.into_iter().map(|language| language.model),
+        ))
     }
 
     pub(crate) fn measure_working_tree_model_for_package(
@@ -695,6 +699,7 @@ fn measure(
         tree,
         plugins: &named_plugins,
         models: collected.models,
+        type_only_imports_by_plugin: collected.type_only_imports,
         manifest_facts_by_plugin,
         profiles_by_plugin,
         configured_entry_points: &configuration.entry_points,
@@ -712,6 +717,7 @@ struct SnapshotInputs<'a> {
     tree: &'a Snapshot,
     plugins: &'a [NamedLanguagePlugin<'a>],
     models: Vec<CodeModel>,
+    type_only_imports_by_plugin: Vec<Vec<(RepoPath, codeint_model::language::ImportEdge)>>,
     manifest_facts_by_plugin: Vec<manifests::PluginManifestFacts>,
     profiles_by_plugin: Vec<frameworks::ResolvedLanguageProfiles>,
     configured_entry_points: &'a EntryPoints,
@@ -723,6 +729,7 @@ fn resolve_measured_snapshot(inputs: SnapshotInputs<'_>) -> Result<MeasuredSnaps
         tree,
         plugins,
         models,
+        type_only_imports_by_plugin,
         manifest_facts_by_plugin,
         profiles_by_plugin,
         configured_entry_points,
@@ -733,9 +740,10 @@ fn resolve_measured_snapshot(inputs: SnapshotInputs<'_>) -> Result<MeasuredSnaps
     let mut entry_points_by_language = BTreeMap::new();
     let mut explicit_entry_points_by_language = BTreeMap::new();
     let mut framework_profiles_by_language = BTreeMap::new();
-    for (((named, model), manifest_facts), profiles) in plugins
+    for ((((named, model), type_only_imports), manifest_facts), profiles) in plugins
         .iter()
         .zip(models)
+        .zip(type_only_imports_by_plugin)
         .zip(manifest_facts_by_plugin)
         .zip(profiles_by_plugin)
     {
@@ -765,6 +773,7 @@ fn resolve_measured_snapshot(inputs: SnapshotInputs<'_>) -> Result<MeasuredSnaps
         let measured = manifests::finalize_language_model(manifests::FinalizeLanguageInputs {
             named,
             model,
+            type_only_imports,
             manifest_facts,
             profiles: &profiles,
             repository_paths: &resolution_paths,

@@ -475,6 +475,10 @@ fn detects_dirty_staged_untracked_deleted_renamed_and_reverted_files() {
             "untracked.txt"
         ])
     );
+    assert_eq!(
+        changed.deleted,
+        repo_paths(&["deleted.txt", "renamed_old.txt"])
+    );
 }
 
 #[cfg(unix)]

@@ -5,10 +5,10 @@ use std::sync::RwLock;
 use codeint_config::{ConfigFileKind, LanguageCoverage};
 use codeint_git::{BlobId, Snapshot};
 use codeint_model::{
-    CodeModel, LowerError, RepoPath, SkippedFile, SourceFile, Workspace, settle_source_set,
-    validate_file_diagnostics, validate_hazard_lines,
+    CodeModel, LowerError, RepoPath, SkippedFile, SourceFile, Workspace, language,
+    settle_source_set, validate_file_diagnostics, validate_hazard_lines,
 };
-use codeint_plugin_host::NamedLanguagePlugin;
+use codeint_plugin_host::{NamedLanguagePlugin, lower_with_type_only_imports};
 use codeint_report::FileDiagnosticEntry;
 use rayon::prelude::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
 
@@ -58,6 +58,7 @@ impl LoweringCache {
 
 pub(super) struct CollectedPluginModels {
     pub(super) models: Vec<CodeModel>,
+    pub(super) type_only_imports: Vec<Vec<(RepoPath, language::ImportEdge)>>,
     pub(super) file_line_counts: BTreeMap<RepoPath, usize>,
     pub(super) file_dialects: BTreeMap<RepoPath, Option<String>>,
     pub(super) file_diagnostics: Vec<FileDiagnosticEntry>,
@@ -72,7 +73,10 @@ pub(super) struct LoweredOutcome {
 
 #[derive(Clone)]
 enum LoweredFile {
-    Measured(SourceFile),
+    Measured {
+        file: SourceFile,
+        type_only_imports: Vec<language::ImportEdge>,
+    },
     DeclarationOnly(RepoPath),
     Skipped(SkippedFile),
 }
@@ -225,6 +229,8 @@ pub(super) fn collect_plugin_models(
             ..CodeModel::default()
         })
         .collect();
+    let mut type_only_imports: Vec<Vec<(RepoPath, language::ImportEdge)>> =
+        vec![Vec::new(); plugin_count];
     let mut file_line_counts = BTreeMap::new();
     let mut file_dialects = BTreeMap::new();
     let mut file_diagnostics = Vec::new();
@@ -234,7 +240,10 @@ pub(super) fn collect_plugin_models(
         }
         let model = &mut models[index];
         match outcome.file {
-            LoweredFile::Measured(file) => {
+            LoweredFile::Measured {
+                file,
+                type_only_imports: file_type_only_imports,
+            } => {
                 for diagnostic in &file.model.diagnostics {
                     file_diagnostics.push(FileDiagnosticEntry {
                         path: file.path.to_string(),
@@ -244,6 +253,9 @@ pub(super) fn collect_plugin_models(
                     });
                 }
                 file_dialects.insert(file.path.clone(), outcome.dialect);
+                for edge in file_type_only_imports {
+                    type_only_imports[index].push((file.path.clone(), edge));
+                }
                 model.files.push(file);
             }
             LoweredFile::DeclarationOnly(path) => model.declaration_only.push(path),
@@ -253,6 +265,7 @@ pub(super) fn collect_plugin_models(
     sort_and_dedup_file_diagnostics(&mut file_diagnostics);
     CollectedPluginModels {
         models,
+        type_only_imports,
         file_line_counts,
         file_dialects,
         file_diagnostics,
@@ -297,8 +310,8 @@ fn lower_bytes(
     };
     let line_count = text.lines().count();
     let recorded_lines = Some((path.clone(), line_count));
-    match named.plugin.lower(path, &text, dialect) {
-        Ok(mut file) => {
+    match lower_with_type_only_imports(named, path, &text, dialect) {
+        Ok((mut file, type_only_imports)) => {
             validate_hazard_lines(
                 named.name,
                 path,
@@ -317,10 +330,13 @@ fn lower_bytes(
             }
             file.source_set = settle_source_set(path, &text, file.source_set);
             Ok(LoweredOutcome {
-                file: LoweredFile::Measured(SourceFile {
-                    path: path.clone(),
-                    model: file,
-                }),
+                file: LoweredFile::Measured {
+                    file: SourceFile {
+                        path: path.clone(),
+                        model: file,
+                    },
+                    type_only_imports,
+                },
                 line_count: recorded_lines,
                 dialect: dialect.map(str::to_owned),
             })

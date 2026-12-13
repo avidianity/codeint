@@ -1,17 +1,14 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use codeint_config::{ConfigFileKind, display_package_key};
 use codeint_git::Snapshot;
 use codeint_model::{
     CodeModel, DeclaredDep, DependencyManifest, ImportResolution, LanguageFacts, LanguagePlugin,
-    LanguagePluginError, Manifest, ManifestUsedDep, PackageFrameworkProfiles, RepoPath,
-    ResolveError, RuntimeImport, SkippedManifest, SourceFile, SourceSet, Workspace, WorkspaceError,
-    choose_manifests, resolve_runtime_imports,
+    LanguagePluginError, Manifest, ManifestUsedDep, PackageFrameworkProfiles, ProjectOwnership,
+    RepoPath, ResolveError, RuntimeImport, SkippedManifest, SourceFile, SourceSet, Workspace,
+    WorkspaceError, choose_manifests, language, resolve_import_edges, resolve_runtime_imports,
 };
-use codeint_plugin_host::{
-    CSHARP_PLUGIN_NAME, NamedLanguagePlugin, csharp_plugin_with_test_files,
-    csharp_project_ownership,
-};
+use codeint_plugin_host::NamedLanguagePlugin;
 use codeint_report::MeasuredLanguage;
 
 use super::control_characters::escape_control_characters;
@@ -205,6 +202,7 @@ fn find_valid_plugin_workspace(
 pub(super) struct FinalizeLanguageInputs<'a> {
     pub(super) named: &'a NamedLanguagePlugin<'a>,
     pub(super) model: CodeModel,
+    pub(super) type_only_imports: Vec<(RepoPath, language::ImportEdge)>,
     pub(super) manifest_facts: PluginManifestFacts,
     pub(super) profiles: &'a ResolvedLanguageProfiles,
     pub(super) repository_paths: &'a [RepoPath],
@@ -218,6 +216,7 @@ pub(super) fn finalize_language_model(
     let FinalizeLanguageInputs {
         named,
         mut model,
+        type_only_imports,
         manifest_facts,
         profiles,
         repository_paths,
@@ -243,18 +242,27 @@ pub(super) fn finalize_language_model(
         inheritance.sort();
         inheritance.dedup();
         model.root_dependency_inheritance = inheritance;
-        if named.name == CSHARP_PLUGIN_NAME {
-            set_csharp_dependency_owners(&mut model, &manifest_facts.valid_manifests);
+        if let Some(ownership) = named
+            .project_policy
+            .and_then(|policy| policy.project_ownership(&manifest_facts.valid_manifests))
+        {
+            set_dependency_owners(&mut model, ownership.as_ref());
         }
-        model.runtime_imports = resolve_imports_with_profiles(
+        let (runtime_imports, resolved_type_only_imports) = resolve_imports_with_profiles(
             named,
             &model,
+            &type_only_imports,
             repository_paths,
             manifest_facts.valid_manifests,
             profiles,
             config_file,
         )?;
-        remap_symlink_targets(&mut model.runtime_imports, symlinks);
+        let mut runtime_imports = runtime_imports;
+        let mut resolved_type_only_imports = resolved_type_only_imports;
+        remap_symlink_targets(&mut runtime_imports, symlinks);
+        remap_symlink_targets(&mut resolved_type_only_imports, symlinks);
+        model.runtime_imports = runtime_imports;
+        model.type_only_imports = resolved_type_only_imports;
     }
     if !model.files.is_empty() {
         model.languages = vec![LanguageFacts {
@@ -278,13 +286,14 @@ pub(super) fn finalize_language_model(
 fn resolve_imports_with_profiles(
     named: &NamedLanguagePlugin<'_>,
     model: &CodeModel,
+    type_only_imports: &[(RepoPath, language::ImportEdge)],
     repository_paths: &[RepoPath],
     manifests: Vec<Manifest>,
     profiles: &ResolvedLanguageProfiles,
     config_file: ConfigFileKind,
-) -> Result<Vec<RuntimeImport>, CheckError> {
+) -> Result<(Vec<RuntimeImport>, Vec<RuntimeImport>), CheckError> {
     if model.files.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     }
     let mut package_roots: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for file in &model.files {
@@ -301,32 +310,43 @@ fn resolve_imports_with_profiles(
         })
         .collect();
     let importers: Vec<&SourceFile> = model.files.iter().collect();
-    let csharp_adapter = (named.name == CSHARP_PLUGIN_NAME).then(|| {
-        let test_files: BTreeSet<String> = model
-            .files
-            .iter()
-            .filter(|file| file.model.source_set == SourceSet::Test)
-            .map(|file| file.path.as_str().to_owned())
-            .collect();
-        csharp_plugin_with_test_files(test_files).with_namespaces(&model.files)
-    });
-    let plugin: &dyn LanguagePlugin = csharp_adapter
-        .as_ref()
-        .map_or(named.plugin, |adapter| adapter);
-    resolve_runtime_imports(
+    let contextual_plugin = named
+        .project_policy
+        .and_then(|policy| policy.import_resolver_for_files(&model.files));
+    let plugin: &dyn LanguagePlugin = contextual_plugin.as_deref().unwrap_or(named.plugin);
+    let type_only_manifests = (!type_only_imports.is_empty()).then(|| manifests.clone());
+    let map_resolve_error = |source| match source {
+        ResolveError::Plugin(error) => CheckError::language_plugin(config_file, error),
+        other => CheckError::Resolve {
+            plugin: named.name.to_owned(),
+            source: other,
+        },
+    };
+    let runtime_imports = resolve_runtime_imports(
         plugin,
         repository_paths,
         manifests,
         &importers,
         &package_profiles,
     )
-    .map_err(|source| match source {
-        ResolveError::Plugin(error) => CheckError::language_plugin(config_file, error),
-        other => CheckError::Resolve {
-            plugin: named.name.to_owned(),
-            source: other,
-        },
-    })
+    .map_err(map_resolve_error)?;
+    let resolved_type_only = if let Some(type_only_manifests) = type_only_manifests {
+        let pending: Vec<(&RepoPath, &language::ImportEdge)> = type_only_imports
+            .iter()
+            .map(|(importer, edge)| (importer, edge))
+            .collect();
+        resolve_import_edges(
+            plugin,
+            repository_paths,
+            type_only_manifests,
+            &pending,
+            &package_profiles,
+        )
+        .map_err(map_resolve_error)?
+    } else {
+        Vec::new()
+    };
+    Ok((runtime_imports, resolved_type_only))
 }
 
 fn remap_symlink_targets(imports: &mut [RuntimeImport], symlinks: &BTreeMap<RepoPath, RepoPath>) {
@@ -349,8 +369,7 @@ fn remap_symlink_targets(imports: &mut [RuntimeImport], symlinks: &BTreeMap<Repo
     }
 }
 
-fn set_csharp_dependency_owners(model: &mut CodeModel, manifests: &[Manifest]) {
-    let ownership = csharp_project_ownership(manifests);
+fn set_dependency_owners(model: &mut CodeModel, ownership: &dyn ProjectOwnership) {
     let mut owners = BTreeMap::new();
     for file in &model.files {
         let prefer_test = file.model.source_set == SourceSet::Test;
