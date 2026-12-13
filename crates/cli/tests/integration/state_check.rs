@@ -980,3 +980,82 @@ fn state_check_reads_file_and_directory_symlinked_state_consistently_with_contai
     assert_invalid_head_symlink(&[("src/app.ts", ".codeint")], Some("broken symlink"));
     assert_invalid_head_symlink(&[("missing_dir", ".codeint")], Some("broken symlink"));
 }
+
+#[test]
+fn state_check_accepts_first_time_adoption_of_newly_enabled_metric() {
+    let repo = init_repo();
+    write_file(
+        repo.path(),
+        "src/long.ts",
+        "export function longFn(x: number): number {\n\
+         const a = x + 1;\n\
+         const b = a + 1;\n\
+         const c = b + 1;\n\
+         const d = c + 1;\n\
+         const e = d + 1;\n\
+         const f = e + 1;\n\
+         return f;\n\
+         }\n",
+    );
+    write_file(repo.path(), "codeint.json", "{}\n");
+    assert_eq!(
+        run_codeint(repo.path(), &["ratchet", "update"])
+            .status
+            .code(),
+        Some(0)
+    );
+    assert_eq!(
+        run_codeint(repo.path(), &["baseline", "update"])
+            .status
+            .code(),
+        Some(0)
+    );
+    commit_all(repo.path(), "base without function_size");
+
+    git(repo.path(), &["checkout", "-b", "adopt-function-size"]);
+    write_file(
+        repo.path(),
+        "codeint.json",
+        r#"{ "function_size": { "max_source_lines": 5 } }"#,
+    );
+    assert_eq!(
+        run_codeint(repo.path(), &["ratchet", "update"])
+            .status
+            .code(),
+        Some(0)
+    );
+    assert_eq!(
+        run_codeint(repo.path(), &["baseline", "update"])
+            .status
+            .code(),
+        Some(0)
+    );
+
+    let adopted = run_state_check_json(repo.path(), 0);
+    assert_eq!(adopted["passed"], true);
+    assert_eq!(
+        run_codeint(repo.path(), &["guard", "main"]).status.code(),
+        Some(0)
+    );
+
+    let ratchet_path = repo.path().join(".codeint/ratchet.json");
+    let mut ratchet: Value =
+        serde_json::from_str(&fs::read_to_string(&ratchet_path).expect("read ratchet"))
+            .expect("parse ratchet");
+    ratchet["source_sets"]["production"]
+        .as_object_mut()
+        .expect("production ratchet map")
+        .remove("function_size");
+    fs::write(
+        &ratchet_path,
+        serde_json::to_string_pretty(&ratchet).expect("serialize ratchet"),
+    )
+    .expect("write ratchet");
+
+    let unratcheted = run_state_check_json(repo.path(), 1);
+    assert_eq!(
+        unratcheted["violations"][0]["kind"],
+        "baseline_findings_added"
+    );
+    assert_eq!(unratcheted["violations"][0]["metric"], "function_size");
+}

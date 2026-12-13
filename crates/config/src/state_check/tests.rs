@@ -230,6 +230,107 @@ fn baseline_added_findings_swapped_finding_and_new_metric_key_fail() {
     );
 }
 
+#[test]
+fn first_time_metric_adoption_passes_when_absent_from_base_baseline_and_ratchet() {
+    let renames = BTreeMap::new();
+    let f1 = FindingAnchor::from_hashes("id-1".to_owned(), 0x11, None, None, Some(10));
+    let f2 = FindingAnchor::from_hashes("id-2".to_owned(), 0x22, None, None, Some(20));
+    let dep = FindingAnchor::from_hashes("dep-1".to_owned(), 0x33, None, None, None);
+
+    let base_ratchet = ratchet_with(&[("erosion", 0.15, 1)], &[]);
+    let head_ratchet = ratchet_with(
+        &[("erosion", 0.15, 1), ("function_size", 0.25, 1)],
+        &[("unused_dependencies", 0.10, 1)],
+    );
+    let base_baseline = baseline_with(&[("erosion", 1, vec![f1.clone()])], &[]);
+    let head_baseline = baseline_with(
+        &[("erosion", 1, vec![f1]), ("function_size", 1, vec![f2])],
+        &[("unused_dependencies", 1, vec![dep])],
+    );
+
+    let compared = compare_state(
+        DEFAULT_RATCHET_PATH,
+        Some(&base_ratchet),
+        Some(&head_ratchet),
+        Some(&base_baseline),
+        Some(&head_baseline),
+        &renames,
+    );
+    assert!(
+        compared.passed(),
+        "unexpected violations: {:?}",
+        compared.violations
+    );
+}
+
+#[test]
+fn adding_metric_to_baseline_still_fails_when_tracked_in_base_ratchet_or_absent_from_head_ratchet()
+{
+    let renames = BTreeMap::new();
+    let f1 = FindingAnchor::from_hashes("id-1".to_owned(), 0x11, None, None, Some(10));
+    let f2 = FindingAnchor::from_hashes("id-2".to_owned(), 0x22, None, None, Some(20));
+    let f3 = FindingAnchor::from_hashes("id-3".to_owned(), 0x33, None, None, Some(30));
+
+    let tracked_base_ratchet =
+        ratchet_with(&[("erosion", 0.15, 1), ("function_size", 0.0, 1)], &[]);
+    let tracked_head_ratchet =
+        ratchet_with(&[("erosion", 0.15, 1), ("function_size", 0.0, 1)], &[]);
+    let base_baseline = baseline_with(&[("erosion", 1, vec![f1.clone()])], &[]);
+    let head_baseline = baseline_with(
+        &[
+            ("erosion", 1, vec![f1.clone()]),
+            ("function_size", 1, vec![f2.clone()]),
+        ],
+        &[],
+    );
+    let tracked_check = compare_state(
+        DEFAULT_RATCHET_PATH,
+        Some(&tracked_base_ratchet),
+        Some(&tracked_head_ratchet),
+        Some(&base_baseline),
+        Some(&head_baseline),
+        &renames,
+    );
+    assert_eq!(
+        tracked_check.violations,
+        vec![baseline_added("function_size", 0, 1, &["id-2"], 1)]
+    );
+
+    let unratcheted_base_ratchet = ratchet_with(&[("erosion", 0.15, 1)], &[]);
+    let unratcheted_head_ratchet = ratchet_with(&[("erosion", 0.15, 1)], &[]);
+    let unratcheted_check = compare_state(
+        DEFAULT_RATCHET_PATH,
+        Some(&unratcheted_base_ratchet),
+        Some(&unratcheted_head_ratchet),
+        Some(&base_baseline),
+        Some(&head_baseline),
+        &renames,
+    );
+    assert_eq!(
+        unratcheted_check.violations,
+        vec![baseline_added("function_size", 0, 1, &["id-2"], 1)]
+    );
+
+    let grown_head_baseline = baseline_with(
+        &[("erosion", 1, vec![f1, f3]), ("function_size", 1, vec![f2])],
+        &[],
+    );
+    let adopted_head_ratchet =
+        ratchet_with(&[("erosion", 0.15, 1), ("function_size", 0.25, 1)], &[]);
+    let grown_check = compare_state(
+        DEFAULT_RATCHET_PATH,
+        Some(&unratcheted_base_ratchet),
+        Some(&adopted_head_ratchet),
+        Some(&base_baseline),
+        Some(&grown_head_baseline),
+        &renames,
+    );
+    assert_eq!(
+        grown_check.violations,
+        vec![baseline_added("erosion", 1, 2, &["id-3"], 1)]
+    );
+}
+
 fn compare_baselines(
     base: &Baseline,
     head: &Baseline,
