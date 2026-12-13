@@ -315,7 +315,9 @@ declaration_only[1]: src/types.d.ts
 ```
 
 codeint measures the files that Git does not ignore.
-It does not follow symbolic links, does not measure Git submodules, and skips files that are not valid UTF-8.
+It measures each regular file once and follows repository-contained symbolic links when resolving imports, across both the working tree and Git commits.
+Symbolic links that escape the repository, point to a missing target, or form a cycle are never followed and are named under `file_diagnostics`.
+It does not measure Git submodules, and skips files that are not valid UTF-8.
 It lists each file it cannot parse under `skipped`, and each file that holds only type declarations under `declaration_only`.
 When `--coverage-report` or `coverage_reports` names one or more Coverage reports, `codeint check` reports Test gap (`test_gap`) for the Production Source set, per language, and per Workspace package, with Findings ordered heaviest untested Function mass first, and prints one note naming any unmatched report paths.
 When no Coverage report is named, or when no report covers a language, Test gap is absent (never `0` or `1`) and the report states why in one line; see [Test gap](#test-gap).
@@ -1995,7 +1997,8 @@ codeint check
 
 ### Orphan files
 
-Orphan files detection traverses resolved runtime imports from the union of manifest-declared entry points (such as `package.json`, `Cargo.toml`, `pyproject.toml`, `composer.json`, `pubspec.yaml`, Go public packages outside `internal/` relative to `go.mod`, and `.csproj` executable projects or library files outside `Internal/`), Production files marked as program starts by a Language plugin (such as Go files declaring `package main` and C# top-level programs or `static Main` methods), and configured `entry_points` globs in the configuration file.
+Orphan files detection traverses resolved runtime imports and resolved type-only imports (such as TypeScript `import type`, `export type ... from`, and inline `type` specifiers, and Python `if TYPE_CHECKING:` imports) from the union of manifest-declared entry points (such as `package.json`, `Cargo.toml`, `pyproject.toml`, `composer.json`, `pubspec.yaml`, Go public packages outside `internal/` relative to `go.mod`, and `.csproj` executable projects or library files outside `Internal/`), Production files marked as program starts by a Language plugin (such as Go files declaring `package main` and C# top-level programs or `static Main` methods), and configured `entry_points` globs in the configuration file.
+Import cycles continue to traverse runtime imports only, so type-only imports never form an Import cycle.
 Production files that hold a project-wide import, such as a C# `global using` directive, are entry points too, even when they are Tooling files.
 Marked files in the Test, Generated, or Vendored Source sets stay out of entry points.
 Production files unreachable from any Production entry point are reported as `unreferenced`, or as `test-only` when still imported by Test files.

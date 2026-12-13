@@ -16,7 +16,7 @@ for path in tree.files() {
 - `root` is the root of the working tree; read the repository configuration file there.
 - A `Snapshot` lists the files to measure, sorted by path, and the Git submodules, which codeint never measures.
 - The working tree lists tracked files and untracked files that Git does not ignore.
-  It leaves out symbolic links from measured source files.
+  `Snapshot::files()` holds regular files only, while `Snapshot::symlinks()` maps repository-contained symbolic links (including files reached through directory symlinks) to their canonical target `RepoPath` in `files()`, and `Snapshot::symlink_diagnostics()` lists escaping, broken, or cyclic symbolic links.
 
 ## Create a scratch repository
 
@@ -49,7 +49,7 @@ let blob_id = local.blob_id(path);
 let bytes = local.read(path)?;
 ```
 
-- A commit `Snapshot` follows the same rules as the working tree: regular and executable files are files, symbolic links are left out, and submodules are listed.
+- A commit `Snapshot` follows the same rules as the working tree: regular and executable files are in `files()`, repository-contained symbolic links resolve into `symlinks()`, escaping, broken, or cyclic links are recorded in `symlink_diagnostics()`, and submodules are listed in `submodules()`.
 - Measure both `Snapshot` values with the same code; the caller never knows which kind it holds.
 - Use `Snapshot::read_following_symlinks` or `Repository::read_working_tree_file_following_symlinks` when reading a specific repository-contained state or configuration file (such as `.codeint/ratchet.json`) across commits or the working tree; both run the same component-by-component symlink walker within repository containment (`SnapshotFileLookup::{Missing, File, OutsideRepository, BrokenSymlink, NotAFile}`) while leaving `Snapshot::files()` limited to regular files.
 - Use `Repository::read_commit_file_following_symlinks_bounded` when the caller has a byte limit for a committed file.
