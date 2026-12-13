@@ -516,6 +516,7 @@ fn measure_check_report(
             duplication: configuration.duplication,
             file_size: configuration.file_size,
             function_size: configuration.function_size,
+            crap: configuration.crap,
             threshold_overrides: Some(&configuration.threshold_overrides),
             orphan_files: orphan_files.as_ref(),
             orphan_files_by_language: Some(&orphan_files_by_language),
@@ -567,6 +568,11 @@ fn ensure_test_gap_budget_present(
         && !report.has_production_test_gap()
     {
         return Err(CheckError::TestGapBudgetWithoutCoverage { budget });
+    }
+    if let Some(budget) = configuration.budgets.production_crap()
+        && !report.has_production_crap()
+    {
+        return Err(CheckError::CrapBudgetWithoutCoverage { budget });
     }
     Ok(())
 }

@@ -368,8 +368,34 @@ export interface ThresholdOverrideRow {
   max_source_lines?: number;
   max_cyclomatic_complexity?: number;
   max_cognitive_complexity?: number;
+  max_crap?: number;
   reason?: string;
   matched_functions: number;
+}
+
+export interface CrapFinding {
+  id: string;
+  path: string;
+  line: number;
+  end_line: number;
+  name?: string;
+  cyclomatic_complexity: number;
+  coverage: number;
+  crap: number;
+  function_mass: number;
+  owners?: string[];
+}
+
+export interface CrapSection {
+  ratio: number;
+  metric_version: number;
+  max_crap: number;
+  crap_function_mass: number;
+  total_function_mass: number;
+  measured_functions: number;
+  findings: CrapFinding[];
+  findings_left_out?: number;
+  baselined_findings?: number;
 }
 
 export interface TestGapFinding {
@@ -465,6 +491,12 @@ export interface PackageTestGap {
   total_function_mass: number;
 }
 
+export interface PackageCrap {
+  ratio: number;
+  crap_function_mass: number;
+  total_function_mass: number;
+}
+
 export interface PackageFileSize {
   ratio: number;
   excess_lines: number;
@@ -494,6 +526,7 @@ export interface PackageSection {
   verbosity: PackageVerbosity;
   import_cycles?: PackageImportCycles;
   test_gap?: PackageTestGap;
+  crap?: PackageCrap;
   file_size?: PackageFileSize;
   function_size?: PackageFunctionSize;
   hazards?: PackageHazards;
@@ -510,6 +543,7 @@ export interface SourceSetReport {
   boundaries?: BoundariesSection;
   orphan_files?: OrphanFilesSection;
   test_gap?: TestGapSection;
+  crap?: CrapSection;
   file_size?: FileSizeSection;
   function_size?: FunctionSizeSection;
   hazards?: HazardsSection;
@@ -524,6 +558,7 @@ export interface SourceSetReport {
     | BoundariesSection
     | OrphanFilesSection
     | TestGapSection
+    | CrapSection
     | FileSizeSection
     | FunctionSizeSection
     | HazardsSection
@@ -594,6 +629,7 @@ export interface MeasuredSection {
   import_metrics_note?: string;
   source_sets: Partial<Record<SourceSetName, SourceSetReport>>;
   test_gap_note?: string;
+  crap_note?: string;
   dependencies?: DependenciesSection;
   threshold_overrides?: ThresholdOverrideRow[];
 }

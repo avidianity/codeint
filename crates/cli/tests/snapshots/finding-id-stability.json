@@ -122,6 +122,13 @@
           ],
           "metric_version": 3
         },
+        "production.crap": {
+          "finding_ids": [
+            "a7d629fb508f1e86",
+            "c86311500a9d297b"
+          ],
+          "metric_version": 1
+        },
         "production.duplication": {
           "finding_ids": [
             "333acf2eaf6e53d9"
@@ -654,6 +661,13 @@
             "28e1a2544ae59416"
           ],
           "metric_version": 3
+        },
+        "production.crap": {
+          "finding_ids": [
+            "584adbc5854516fc",
+            "f686ea3badad662f"
+          ],
+          "metric_version": 1
         },
         "production.duplication": {
           "finding_ids": [

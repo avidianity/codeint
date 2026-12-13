@@ -700,7 +700,7 @@ fn the_markdown_report_shows_the_metrics_and_packages_of_each_language_after_the
 
     assert!(
         alpha.starts_with(
-            "codeint measured 2 files with 3 source lines.\n\nTest gap is not measured because no Coverage report was named.\n\n| Source set |"
+            "codeint measured 2 files with 3 source lines.\n\nTest gap is not measured because no Coverage report was named.\n\nCRAP is not measured because no Coverage report was named.\n\n| Source set |"
         ),
         "unexpected report: {report}"
     );
@@ -714,7 +714,7 @@ fn the_markdown_report_shows_the_metrics_and_packages_of_each_language_after_the
     );
     assert!(
         flagged.starts_with(
-            "codeint measured 1 file with 1 source line.\n\nTest gap is not measured because no Coverage report was named.\n\n| Source set |"
+            "codeint measured 1 file with 1 source line.\n\nTest gap is not measured because no Coverage report was named.\n\nCRAP is not measured because no Coverage report was named.\n\n| Source set |"
         ),
         "unexpected report: {report}"
     );

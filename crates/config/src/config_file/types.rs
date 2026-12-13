@@ -18,7 +18,7 @@ use crate::dialects::DialectRules;
 use crate::framework_profiles::FrameworkProfilesConfig;
 use crate::hazards::HazardsConfig;
 use crate::ratchet::RatchetConfig;
-use crate::thresholds::{FunctionSizeConfig, ThresholdOverrides};
+use crate::thresholds::{CrapConfig, FunctionSizeConfig, ThresholdOverrides};
 
 pub const DEPENDENCY_METRIC_KEYS: [&str; 3] = [
     Metric::UnusedDependencies.key(),
@@ -27,6 +27,7 @@ pub const DEPENDENCY_METRIC_KEYS: [&str; 3] = [
 ];
 
 pub const TEST_GAP_METRIC_KEY: &str = Metric::TestGap.key();
+pub const CRAP_METRIC_KEY: &str = Metric::Crap.key();
 pub const HAZARDS_METRIC_KEY: &str = Metric::Hazards.key();
 
 pub(super) const DEFAULT_PLUGIN_MEMORY_MB: u64 = 64;
@@ -113,6 +114,7 @@ pub struct Configuration {
     pub duplication: DuplicationConfig,
     pub file_size: FileSizeConfig,
     pub function_size: FunctionSizeConfig,
+    pub crap: CrapConfig,
     pub threshold_overrides: ThresholdOverrides,
     pub entry_points: EntryPoints,
     pub coverage_reports: Vec<String>,
@@ -234,6 +236,11 @@ impl Budgets {
 
     pub fn production_test_gap(&self) -> Option<f64> {
         self.budget_for_key(SourceSet::Production, TEST_GAP_METRIC_KEY)
+            .map(Budget::ratio)
+    }
+
+    pub fn production_crap(&self) -> Option<f64> {
+        self.budget_for_key(SourceSet::Production, CRAP_METRIC_KEY)
             .map(Budget::ratio)
     }
 

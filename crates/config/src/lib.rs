@@ -60,15 +60,16 @@ pub use config_error::{
     ConfigFileKind, ConfigSyntax, ConfigurationFileError, JsonType, JsoncError, KeyPath, KeySegment,
 };
 pub use config_file::{
-    Budget, Budgets, Configuration, ConfigurationInspection, DEPENDENCY_METRIC_KEYS,
-    DetectedLanguage, DiscoveredConfigFile, DuplicationConfig, EntryPoints, FileSizeConfig,
-    HAZARDS_METRIC_KEY, LanguageCoverage, Languages, MAX_PLUGIN_MEMORY_MB, MAX_PLUGIN_TIMEOUT_MS,
-    MIN_PLUGIN_MEMORY_MB, MIN_PLUGIN_TIMEOUT_MS, MinSimilarity, OutputFormat, PluginDeclaration,
-    PluginKind, PluginLimits, PluginSource, RewrittenSchema, RewrittenSchemaForm, SchemaValueSpan,
-    SchemaVersionStatus, Sha256Digest, SourceSetOverrides, StarterBoundaries, StarterBoundaryZone,
-    StarterConfigurationError, TEST_GAP_METRIC_KEY, configuration_schema, discover_config_file,
-    inspect_configuration, is_broken_symlink, parse_configuration_files, published_schema_address,
-    read_configuration, read_resolved_configuration, rewrite_schema_tag, schema_value_span,
+    Budget, Budgets, CRAP_METRIC_KEY, Configuration, ConfigurationInspection,
+    DEPENDENCY_METRIC_KEYS, DetectedLanguage, DiscoveredConfigFile, DuplicationConfig, EntryPoints,
+    FileSizeConfig, HAZARDS_METRIC_KEY, LanguageCoverage, Languages, MAX_PLUGIN_MEMORY_MB,
+    MAX_PLUGIN_TIMEOUT_MS, MIN_PLUGIN_MEMORY_MB, MIN_PLUGIN_TIMEOUT_MS, MinSimilarity,
+    OutputFormat, PluginDeclaration, PluginKind, PluginLimits, PluginSource, RewrittenSchema,
+    RewrittenSchemaForm, SchemaValueSpan, SchemaVersionStatus, Sha256Digest, SourceSetOverrides,
+    StarterBoundaries, StarterBoundaryZone, StarterConfigurationError, TEST_GAP_METRIC_KEY,
+    configuration_schema, discover_config_file, inspect_configuration, is_broken_symlink,
+    parse_configuration_files, published_schema_address, read_configuration,
+    read_resolved_configuration, rewrite_schema_tag, schema_value_span,
     write_adoption_starter_configuration, write_adoption_zero_budgets, write_starter_configuration,
     write_starter_configuration_in_format,
 };
@@ -99,6 +100,6 @@ pub use resolved::{
 };
 pub use state_check::{StateCheckComparison, StateCheckViolation, compare_state};
 pub use thresholds::{
-    DEFAULT_FUNCTION_SIZE_MAX_SOURCE_LINES, FunctionSizeConfig, ThresholdOverride,
-    ThresholdOverrides,
+    CrapConfig, DEFAULT_FUNCTION_SIZE_MAX_SOURCE_LINES, DEFAULT_MAX_CRAP, FunctionSizeConfig,
+    ThresholdOverride, ThresholdOverrides,
 };

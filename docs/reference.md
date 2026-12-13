@@ -309,6 +309,7 @@ source_sets:
         count: 0
         imports: []
 test_gap_note: Test gap is not measured because no Coverage report was named.
+crap_note: CRAP is not measured because no Coverage report was named.
 skipped[1]{path,reason}:
   src/broken.ts,"cannot parse: Unexpected token at line 1, column 23"
 declaration_only[1]: src/types.d.ts
@@ -1229,6 +1230,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `budgets.production.orphan_files` | number from 0 to 1 | The highest Orphan files ratio in the Production Source set; setting `orphan_files` under any other Source set stops the run with exit code 2 |
 | `budgets.{source_set}.hazards` | number from 0 to 1 | The highest Hazards ratio in this Source set; passes when Hazards is absent; see [Hazards](#hazards) |
 | `budgets.production.test_gap` | number from 0 to 1 | The highest Test gap ratio in the Production Source set; setting `test_gap` under any other Source set stops the run with exit code 2 |
+| `budgets.production.crap` | number from 0 to 1 | The highest CRAP ratio in the Production Source set; setting `crap` under any other Source set stops the run with exit code 2; see [CRAP](#crap) |
 | `budgets.production.file_size` | number from 0 to 1 | The highest File size ratio in the Production Source set; setting `file_size` under any other Source set stops the run with exit code 2; see [File size](#file-size) |
 | `budgets.production.function_size` | number from 0 to 1 | The highest Function size ratio in the Production Source set; setting `function_size` under any other Source set stops the run with exit code 2; see [Function size](#function-size) |
 | `budgets.{dependency_metric}` | number from 0 to 1 | The highest ratio of this Dependency hygiene Metric across workspace packages |
@@ -1239,6 +1241,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `new_file_budgets.production.orphan_files` | number from 0 to 1 | The highest Orphan files ratio across newly added Production files; setting `orphan_files` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.{source_set}.hazards` | number from 0 to 1 | The highest Hazards ratio across newly added files in this Source set; passes when Hazards is absent; see [Hazards](#hazards) |
 | `new_file_budgets.production.test_gap` | number from 0 to 1 | The highest Test gap ratio across newly added Production files; setting `test_gap` under any other Source set stops the run with exit code 2 |
+| `new_file_budgets.production.crap` | number from 0 to 1 | The highest CRAP ratio across newly added Production files; setting `crap` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.production.file_size` | number from 0 to 1 | The highest File size ratio across newly added Production files; setting `file_size` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.production.function_size` | number from 0 to 1 | The highest Function size ratio across newly added Production files; setting `function_size` under any other Source set stops the run with exit code 2 |
 | `regression_limits` | object | How much each Metric may get worse in `codeint diff`; see [Regression limits](#regression-limits) |
@@ -1317,12 +1320,15 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `file_size.max_source_lines` | integer from 1 to 1000000 | The File size limit: the most source lines one Production file may hold before its further lines count toward File size; unset by default |
 | `function_size` | object | Settings for the Function size Metric; measured when this section is present (defaulting `max_source_lines` to 60) or when a Production `function_size` gate is configured; see [Function size](#function-size) |
 | `function_size.max_source_lines` | integer from 1 to 1000000 | The Function size limit: the most source lines one Production function may hold before its further lines count toward Function size; `60` by default when Function size is enabled |
-| `threshold_overrides` | list of objects | Per-path and optional per-function ceiling overrides for Function size, Erosion, and Cognitive complexity; empty by default; see [Threshold overrides](#threshold-overrides) |
+| `crap` | object | Settings for the CRAP (Change Risk Anti-Patterns) Metric, measured whenever a Coverage report applies; see [CRAP](#crap) |
+| `crap.max_crap` | number in (0, 1000000] | The CRAP limit: the highest CRAP score (`cc^2 * (1 - cov)^3 + cc`) one Production function may reach before its Function mass counts toward CRAP; `30.0` by default |
+| `threshold_overrides` | list of objects | Per-path and optional per-function ceiling overrides for Function size, Erosion, Cognitive complexity, and CRAP; empty by default; see [Threshold overrides](#threshold-overrides) |
 | `threshold_overrides[].path` | string | Glob of repository-relative file paths this override applies to |
 | `threshold_overrides[].function` | string | Optional exact function name; when omitted, applies to every function in matching files |
 | `threshold_overrides[].max_source_lines` | integer from 1 to 1000000 | Custom Function size limit for matching functions |
 | `threshold_overrides[].max_cyclomatic_complexity` | integer from 1 to 1000000 | Custom Erosion cyclomatic complexity ceiling for matching functions |
 | `threshold_overrides[].max_cognitive_complexity` | integer from 1 to 1000000 | Custom Cognitive complexity ceiling for matching functions |
+| `threshold_overrides[].max_crap` | number in (0, 1000000] | Custom CRAP ceiling for matching functions |
 | `threshold_overrides[].reason` | string | Optional explanation for this override, shown in reports |
 | `entry_points` | list of strings | Globs of repository-relative paths treated as additional Production entry points for Orphan files detection, including overriding the Orphan files exclusion (not `dev_in_production_dependencies`) for matching Tooling files; empty by default |
 | `coverage_reports` | list of strings | Paths relative to the repository root of LCOV or Cobertura XML Coverage reports used to measure Test gap; empty by default; see [Test gap](#test-gap) |
@@ -1348,7 +1354,7 @@ codeint check
 ```
 
 ```text stderr
-codeint: codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, duplication, file_size, function_size, threshold_overrides, entry_points, coverage_reports, dialects, hazards, framework_profiles, packages, ratchet
+codeint: codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, duplication, file_size, function_size, crap, threshold_overrides, entry_points, coverage_reports, dialects, hazards, framework_profiles, packages, ratchet
 Remove the key, or correct its spelling to one of the allowed keys.
 ```
 
@@ -1386,6 +1392,7 @@ Production Verbosity findings (1):
 
 Notes
   Test gap is not measured because no Coverage report was named.
+  CRAP is not measured because no Coverage report was named.
   skipped (1): src/broken.ts (cannot parse: Unexpected token at line 1, column 23)
   declaration-only: 1 file
 ```
@@ -2086,6 +2093,41 @@ Pass reports on the command line to override `coverage_reports` for a single run
 codeint check --coverage-report coverage/lcov.info --coverage-report api/coverage.xml
 ```
 
+### CRAP
+
+**CRAP** (`crap`, a reserved built-in Metric key) measures Change Risk Anti-Patterns for the Production Source set whenever a Coverage report applies.
+Each measured Production function receives `CRAP(f) = cc(f)^2 * (1 - cov(f))^3 + cc(f)`, where `cc(f)` is cyclomatic complexity and `cov(f)` is the line coverage ratio in `[0, 1]`.
+The CRAP ratio is the share of total Production Function mass held by functions whose CRAP score exceeds the CRAP limit (`crap.max_crap`, `30.0` by default, or the matching `threshold_overrides[].max_crap`).
+Each Finding lists `id`, `path`, `line`, `end_line`, `name`, `cyclomatic_complexity`, `coverage`, `crap`, and `function_mass`, sorted highest CRAP score first.
+When no Coverage report applies, CRAP is absent and the report includes `crap_note` explaining why.
+Set `budgets.production.crap` for `codeint check` or `new_file_budgets.production.crap` for newly added Production files in `codeint diff`; `regression_limits.crap` is not supported because historical base commits have no Coverage report.
+
+```json codeint.json
+{
+  "coverage_reports": ["coverage/lcov.info"],
+  "crap": {
+    "max_crap": 30.0
+  },
+  "threshold_overrides": [
+    {
+      "path": "src/parsers/**",
+      "max_crap": 50.0,
+      "reason": "parser state machine"
+    }
+  ],
+  "budgets": {
+    "production": {
+      "crap": 0.2
+    }
+  },
+  "new_file_budgets": {
+    "production": {
+      "crap": 0.1
+    }
+  }
+}
+```
+
 ### SQL
 
 The built-in `sql` Language plugin measures `.sql` files in two layers with `sqlparser` ([ADR 0018](./adr/0018-sql-through-sqlparser-in-two-layers.md)): a tokenizer layer for source lines, functions, decision points, Cognitive complexity, and Duplication, and a per-statement parser layer for Flagged line rules, Hazard line rules, and SQL schemas.
@@ -2433,6 +2475,7 @@ Production Verbosity findings (1):
 
 Notes
   Test gap is not measured because no Coverage report was named.
+  CRAP is not measured because no Coverage report was named.
   skipped (1): src/broken.ts (cannot parse: Unexpected token at line 1, column 23)
   declaration-only: 1 file
 ```
@@ -2553,6 +2596,7 @@ codeint check --format json
     }
   },
   "test_gap_note": "Test gap is not measured because no Coverage report was named.",
+  "crap_note": "CRAP is not measured because no Coverage report was named.",
   "skipped": [
     {
       "path": "src/broken.ts",
@@ -2573,6 +2617,7 @@ The top-level object has these fields:
 | `source_lines` | integer | Source lines of the measured files; blank and comment-only lines do not count |
 | `import_metrics_note` | string, optional | One line explaining why import Metrics are absent when the measured language has no imports |
 | `test_gap_note` | string, optional | One line explaining why Test gap is absent when no Coverage report covers the measured code |
+| `crap_note` | string, optional | One line explaining why CRAP is absent when no Coverage report covers the measured code |
 | `coverage_unmatched_note` | string, optional | One note naming every Coverage report path that matched no repository file or matched several files equally well |
 | `manifest_warnings` | array of strings, optional | One warning for each invalid manifest that codeint skipped, naming the manifest path and the Language plugin's reason |
 | `source_sets` | object | One section per Source set, under the keys `production`, `test`, `generated`, and `vendored` |
@@ -2823,6 +2868,7 @@ The tool lists one rule per Metric, and each result names its Metric in `ruleId`
 | `erosion` | An eroded function | The line where the function starts |
 | `cognitive_complexity` | A function with cognitive complexity over 15 | The line where the function starts |
 | `test_gap` | An untested or partly tested Production function | The line where the function starts; the message names the Function mass and the untested share (omitted when Test gap is absent) |
+| `crap` | A Production function whose CRAP score exceeds the CRAP limit | The line where the function starts; the message names the CRAP score, cyclomatic complexity, coverage, and Function mass (omitted when CRAP is absent) |
 | `file_size` | An Oversized file | Line 1 of the file; the message names its source lines, its excess lines, and the File size limit (omitted when File size is absent) |
 | `duplication` | A Clone group or Clone family | The first fragment or canonical location, from its start line to its end line; the other fragments or locations are related locations |
 | `verbosity` | A Flagged line | The line; the message names the Flagged-line rule |
@@ -2857,6 +2903,8 @@ codeint check --format markdown
 codeint measured 4 files with 39 source lines.
 
 Test gap is not measured because no Coverage report was named.
+
+CRAP is not measured because no Coverage report was named.
 
 | Source set | Metric | Value | Behind the value | Reference range |
 | ---------- | ------ | ----- | ---------------- | --------------- |

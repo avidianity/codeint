@@ -1,6 +1,6 @@
 # codeint
 
-codeint measures the Software entropy of a codebase (Erosion, Cognitive complexity, Test gap, Duplication, Verbosity, Import cycles, Import boundaries, Orphan files, File size, Function size, and Dependency hygiene) and reports Hazards next to Software entropy, in any language that has a Language plugin.
+codeint measures the Software entropy of a codebase (Erosion, Cognitive complexity, Test gap, CRAP, Duplication, Verbosity, Import cycles, Import boundaries, Orphan files, File size, Function size, and Dependency hygiene) and reports Hazards next to Software entropy, in any language that has a Language plugin.
 It is for developers whose code is increasingly written by coding agents, so they see Software entropy grow before it compounds.
 Built-in Language plugins cover TypeScript/JavaScript/Vue/Svelte, Rust, PHP, Dart, Python, Go, SQL, Shell, and C#.
 
@@ -35,6 +35,10 @@ _Avoid_: readability score, nesting score
 **Test gap**:
 The share of total Function mass that tests do not execute.
 Each function adds its Function mass times the share of it that the Coverage report shows as not executed.
+
+**CRAP**:
+The share of total Production Function mass held by functions whose Change Risk Anti-Patterns score (`cc^2 * (1 - cov)^3 + cc`) exceeds the CRAP limit (`30.0` by default).
+CRAP combines cyclomatic complexity with line coverage from Coverage reports and is measured only when a Coverage report applies.
 _Avoid_: CRAP, change risk, coverage score
 
 **Coverage report**:
@@ -205,6 +209,7 @@ _Avoid_: analyzer, detector, rule
 - **Verbosity** counts **Flagged lines** only and is independent of **Duplication**.
 - **Test gap** reads test execution from a **Coverage report**; codeint never runs tests.
 - **Test gap** covers the Production **Source set** only.
+- **CRAP** reads test execution from a **Coverage report** and covers the Production **Source set** only.
 - **File size** covers the Production **Source set** only, and codeint measures it only when the user sets a **File size limit**.
 - **Function size** covers the Production **Source set** only, and codeint measures it only when `function_size` or a Production `function_size` gate is configured.
 - A **Language plugin** may report **Hazard lines**; **Hazards** counts them without knowing the language.

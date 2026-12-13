@@ -18,7 +18,7 @@ pub(crate) struct BuiltInMetricDescriptor {
     pub(crate) help: &'static str,
 }
 
-const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 14] = [
+const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 15] = [
     BuiltInMetricDescriptor {
         name: Metric::Erosion.display_name(),
         short_description: "A function with cyclomatic complexity over 10",
@@ -68,6 +68,12 @@ const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 14] = [
         help: "Add tests that execute the uncovered lines of this function, starting with the heaviest untested functions first.",
     },
     BuiltInMetricDescriptor {
+        name: Metric::Crap.display_name(),
+        short_description: "A Production function whose CRAP score exceeds the configured CRAP limit",
+        full_description: "CRAP (Change Risk Anti-Patterns) is the share of total Production Function mass held by functions whose CRAP score (cc^2 * (1 - cov)^3 + cc) exceeds the CRAP limit (30.0 by default), computed from cyclomatic complexity and LCOV or Cobertura XML Coverage reports.",
+        help: "Reduce the function's cyclomatic complexity or increase its test coverage so its CRAP score stays at or below the CRAP limit.",
+    },
+    BuiltInMetricDescriptor {
         name: Metric::FileSize.display_name(),
         short_description: "An Oversized file: a Production file with more source lines than the File size limit",
         full_description: "File size is the share of Production source lines that lie beyond the File size limit in their file. Each Production file adds its source lines above file_size.max_source_lines; codeint measures File size only when that key is set.",
@@ -109,7 +115,7 @@ pub(crate) const fn built_in_metric_descriptor(metric: Metric) -> BuiltInMetricD
     BUILT_IN_METRIC_DESCRIPTORS[metric.index()]
 }
 
-const SCHEMA_METRIC_ORDER: [Metric; 13] = [
+const SCHEMA_METRIC_ORDER: [Metric; 14] = [
     Metric::Erosion,
     Metric::Duplication,
     Metric::Verbosity,
@@ -123,6 +129,7 @@ const SCHEMA_METRIC_ORDER: [Metric; 13] = [
     Metric::UnlistedDependencies,
     Metric::DevInProductionDependencies,
     Metric::TestGap,
+    Metric::Crap,
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

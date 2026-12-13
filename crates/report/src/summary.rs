@@ -2,11 +2,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 
 use codeint_config::{
-    Baseline, Boundaries as BoundariesConfig, BoundaryDirective, BoundaryRuleDecision,
+    Baseline, Boundaries as BoundariesConfig, BoundaryDirective, BoundaryRuleDecision, CrapConfig,
     DuplicationConfig, FileSizeConfig, FindingsShown, FunctionSizeConfig, ThresholdOverrides,
 };
 use codeint_metrics::{
-    Boundaries, BoundaryEdgeCheck, BoundaryPolicy, CognitiveComplexity, DependencyHygiene,
+    Boundaries, BoundaryEdgeCheck, BoundaryPolicy, CognitiveComplexity, Crap, DependencyHygiene,
     Duplication, Erosion, FileSize, FunctionSize, Hazards, ImportCycles, MinimumCloneTokens,
     MinimumDistinctTokens, NearCloneConfig, NoThresholdOverrides, OrphanFiles, TestGap,
     ThresholdPolicy, Verbosity,
@@ -24,19 +24,20 @@ use crate::findings::{
 };
 use crate::ownership::OwnershipOptions;
 use crate::render::{
-    Decimal, Findings, FindingsView, NO_IMPORTS_METRIC_NOTE, NOT_SHOWN_FOR_NEAR_CLONES,
-    ReferenceRangeEntry, ReferenceRangeScope, TEST_GAP_NO_LANGUAGE_COVERAGE_NOTE,
-    TEST_GAP_NO_REPO_COVERAGE_NOTE, TEST_GAP_NO_REPORT_NOTE,
+    CRAP_NO_LANGUAGE_COVERAGE_NOTE, CRAP_NO_REPO_COVERAGE_NOTE, CRAP_NO_REPORT_NOTE, Decimal,
+    Findings, FindingsView, NO_IMPORTS_METRIC_NOTE, NOT_SHOWN_FOR_NEAR_CLONES, ReferenceRangeEntry,
+    ReferenceRangeScope, TEST_GAP_NO_LANGUAGE_COVERAGE_NOTE, TEST_GAP_NO_REPO_COVERAGE_NOTE,
+    TEST_GAP_NO_REPORT_NOTE,
 };
 use crate::sections::{
-    BoundariesSection, CognitiveComplexityTotals, DependenciesSection,
+    BoundariesSection, CognitiveComplexityTotals, CrapSection, DependenciesSection,
     DevInProductionDependenciesSection, DuplicationSection, ErosionTotals, ExternalMetricSection,
     FileSizeSection, FunctionSizeSection, HazardsSection, ImportCyclesSection, MeasuredSection,
     MetricHeader, MetricRatioHeader, MetricSection, NearClonesSummary, OrphanFilesSection,
-    PackageCognitiveComplexity, PackageDuplication, PackageErosion, PackageFileSize,
-    PackageFunctionSize, PackageFunctionSizeMetric, PackageHazards, PackageImportCycles,
-    PackageSection, PackageTestGap, PackageVerbosity, SourceSetSection, SourceSetSections,
-    TestGapSection, UnlistedDependenciesSection, UnresolvedImportsSection,
+    PackageCognitiveComplexity, PackageCrap, PackageCrapMetric, PackageDuplication, PackageErosion,
+    PackageFileSize, PackageFunctionSize, PackageFunctionSizeMetric, PackageHazards,
+    PackageImportCycles, PackageSection, PackageTestGap, PackageVerbosity, SourceSetSection,
+    SourceSetSections, TestGapSection, UnlistedDependenciesSection, UnresolvedImportsSection,
     UnusedDependenciesSection, VerbosityTotals,
 };
 
@@ -61,6 +62,10 @@ impl ThresholdPolicy for ConfigThresholdPolicy<'_> {
         function_name: Option<&str>,
     ) -> Option<NonZeroU32> {
         self.0.max_cognitive_complexity(path, function_name)
+    }
+
+    fn max_crap(&self, path: &RepoPath, function_name: Option<&str>) -> Option<f64> {
+        self.0.max_crap(path, function_name)
     }
 }
 
@@ -118,6 +123,7 @@ pub(crate) struct SectionOptions<'a> {
     pub(crate) duplication: DuplicationConfig,
     pub(crate) file_size: FileSizeConfig,
     pub(crate) function_size: FunctionSizeConfig,
+    pub(crate) crap: CrapConfig,
     pub(crate) threshold_overrides: Option<&'a ThresholdOverrides>,
     pub(crate) orphan_files: Option<&'a OrphanFiles>,
     pub(crate) ownership: OwnershipOptions<'a>,
@@ -168,6 +174,7 @@ pub(crate) struct Measured {
     pub(crate) import_cycles: Option<ImportCycles>,
     pub(crate) boundaries: Option<Boundaries>,
     pub(crate) test_gap: Option<TestGap>,
+    pub(crate) crap: Option<Crap>,
     pub(crate) file_size: Option<FileSize>,
     pub(crate) function_size: Option<FunctionSize>,
     pub(crate) hazards: Option<Hazards>,
@@ -178,6 +185,7 @@ pub(crate) struct MeasureSettings<'a> {
     pub(crate) duplication: DuplicationConfig,
     pub(crate) file_size: FileSizeConfig,
     pub(crate) function_size: FunctionSizeConfig,
+    pub(crate) crap: CrapConfig,
     pub(crate) threshold_overrides: Option<&'a ThresholdOverrides>,
     pub(crate) disabled_hazard_rules: &'a BTreeSet<String>,
 }
@@ -224,7 +232,7 @@ impl Measured {
             duplication,
             (
                 (erosion, cognitive_complexity),
-                ((verbosity, import_cycles), (boundaries, (test_gap, hazards))),
+                ((verbosity, import_cycles), (boundaries, ((test_gap, crap), hazards))),
             ),
         ) = rayon::join(
             || match precomputed_duplication {
@@ -266,7 +274,24 @@ impl Measured {
                                     },
                                     || {
                                         rayon::join(
-                                            || models.coverage_model.and_then(TestGap::measure),
+                                            || {
+                                                rayon::join(
+                                                    || {
+                                                        models
+                                                            .coverage_model
+                                                            .and_then(TestGap::measure)
+                                                    },
+                                                    || {
+                                                        models.coverage_model.and_then(|cov| {
+                                                            Crap::measure_with_thresholds(
+                                                                cov,
+                                                                settings.crap.max_crap,
+                                                                thresholds,
+                                                            )
+                                                        })
+                                                    },
+                                                )
+                                            },
                                             || {
                                                 models.hazards_model.and_then(|hazards_model| {
                                                     Hazards::measure(
@@ -292,6 +317,7 @@ impl Measured {
             import_cycles,
             boundaries,
             test_gap,
+            crap,
             file_size,
             function_size,
             hazards,
@@ -593,6 +619,7 @@ impl SourceSetSection {
                 duplication: options.duplication,
                 file_size: options.file_size,
                 function_size: options.function_size,
+                crap: options.crap,
                 threshold_overrides: options.threshold_overrides,
                 disabled_hazard_rules: options.disabled_hazard_rules,
             },
@@ -611,6 +638,17 @@ impl SourceSetSection {
             .test_gap
             .as_ref()
             .map(|evaluated| TestGapSection::new(evaluated, view));
+        let crap = measured.crap.as_ref().map(|evaluated| {
+            let totals = evaluated.totals();
+            CrapSection {
+                max_crap: Decimal::rounded(evaluated.max_crap()),
+                crap_function_mass: Decimal::rounded(totals.over_limit),
+                total_function_mass: Decimal::rounded(totals.total),
+                measured_functions: totals.measured_functions,
+                header: MetricRatioHeader::new(totals.ratio(), Metric::Crap),
+                findings: view.map_baselined(Metric::Crap.key(), evaluated.findings()),
+            }
+        });
         let hazards = measured
             .hazards
             .as_ref()
@@ -730,6 +768,7 @@ impl SourceSetSection {
             boundaries,
             orphan_files,
             test_gap,
+            crap,
             file_size,
             function_size,
             hazards,
@@ -785,6 +824,10 @@ fn package_sections<'a>(
         .coverage_model
         .zip(measured.test_gap.as_ref())
         .map(|(coverage, gap)| gap.by_package(coverage));
+    let mut crap = models
+        .coverage_model
+        .zip(measured.crap.as_ref())
+        .map(|(coverage, crap)| crap.by_package(coverage));
     let mut hazards = models
         .hazards_model
         .zip(measured.hazards.as_ref())
@@ -819,6 +862,14 @@ fn package_sections<'a>(
                     ratio: Decimal::rounded(gap.ratio()),
                     untested_function_mass: Decimal::rounded(gap.untested),
                     total_function_mass: Decimal::rounded(gap.total),
+                })
+            });
+            let package_crap = crap.as_mut().and_then(|by_package| {
+                let masses = by_package.remove(&package).unwrap_or_default();
+                (masses.files > 0).then(|| PackageCrap {
+                    ratio: Decimal::rounded(masses.ratio()),
+                    crap_function_mass: Decimal::rounded(masses.over_limit),
+                    total_function_mass: Decimal::rounded(masses.total),
                 })
             });
             let package_hazards = hazards.as_mut().and_then(|by_package| {
@@ -875,6 +926,7 @@ fn package_sections<'a>(
                 },
                 import_cycles: package_import_cycles,
                 test_gap: package_test_gap,
+                crap_metric: PackageCrapMetric { crap: package_crap },
                 file_size: package_file_size,
                 function_size_metric: PackageFunctionSizeMetric {
                     function_size: package_function_size,
@@ -951,6 +1003,18 @@ impl MeasuredSection {
                     TEST_GAP_NO_REPO_COVERAGE_NOTE.to_owned()
                 }
             });
+        let crap_note = source_sets
+            .production()
+            .filter(|prod| prod.crap.is_none())
+            .map(|_| {
+                if !options.coverage_reports_named {
+                    CRAP_NO_REPORT_NOTE.to_owned()
+                } else if options.per_language_section {
+                    CRAP_NO_LANGUAGE_COVERAGE_NOTE.to_owned()
+                } else {
+                    CRAP_NO_REPO_COVERAGE_NOTE.to_owned()
+                }
+            });
         Ok((
             MeasuredSection {
                 files,
@@ -960,6 +1024,7 @@ impl MeasuredSection {
                 import_metrics_note,
                 source_sets,
                 test_gap_note,
+                crap_note,
                 dependencies,
                 threshold_overrides,
             },
@@ -994,6 +1059,7 @@ fn threshold_override_rows(
                 max_source_lines: entry.max_source_lines().map(NonZeroU32::get),
                 max_cyclomatic_complexity: entry.max_cyclomatic_complexity().map(NonZeroU32::get),
                 max_cognitive_complexity: entry.max_cognitive_complexity().map(NonZeroU32::get),
+                max_crap: entry.max_crap(),
                 reason: entry.reason().map(str::to_owned),
                 matched_functions,
             }

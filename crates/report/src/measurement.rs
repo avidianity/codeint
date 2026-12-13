@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use codeint_config::{
-    Boundaries as BoundariesConfig, DependenciesConfig, DuplicationConfig, FileSizeConfig,
-    FindingAnchor, FunctionSizeConfig, ThresholdOverrides,
+    Boundaries as BoundariesConfig, CrapConfig, DependenciesConfig, DuplicationConfig,
+    FileSizeConfig, FindingAnchor, FunctionSizeConfig, ThresholdOverrides,
 };
 use codeint_metrics::{
     BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, DependencyHygiene,
@@ -38,6 +38,8 @@ pub struct CommitMeasurement {
     manifest_warnings: Vec<String>,
     #[serde(skip)]
     pub(crate) new_file_test_gap: Option<NewFileTestGap>,
+    #[serde(skip)]
+    pub(crate) new_file_crap: Option<NewFileTestGap>,
 }
 
 #[derive(Debug)]
@@ -90,6 +92,7 @@ pub struct CommitMeasurementOptions<'a> {
     pub duplication: DuplicationConfig,
     pub file_size: FileSizeConfig,
     pub function_size: FunctionSizeConfig,
+    pub crap: CrapConfig,
     pub threshold_overrides: Option<&'a ThresholdOverrides>,
     pub orphan_files: Option<&'a OrphanFiles>,
     pub dependency_hygiene: Option<&'a DependencyHygiene>,
@@ -280,6 +283,18 @@ impl CommitMeasurement {
         self
     }
 
+    pub fn with_new_file_crap(
+        mut self,
+        ratio: f64,
+        unmatched_coverage_paths: Vec<String>,
+    ) -> CommitMeasurement {
+        self.new_file_crap = Some(NewFileTestGap {
+            ratio,
+            unmatched_coverage_paths,
+        });
+        self
+    }
+
     pub(crate) fn manifest_warnings(&self) -> &[String] {
         &self.manifest_warnings
     }
@@ -364,6 +379,7 @@ impl CommitMeasurement {
             dependencies,
             manifest_warnings: Vec::new(),
             new_file_test_gap: None,
+            new_file_crap: None,
         })
     }
 
@@ -459,6 +475,7 @@ impl SourceSetMeasurement {
                 duplication: options.duplication,
                 file_size: options.file_size,
                 function_size: options.function_size,
+                crap: options.crap,
                 threshold_overrides: options.threshold_overrides,
                 disabled_hazard_rules,
             },

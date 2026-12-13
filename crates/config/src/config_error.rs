@@ -365,6 +365,23 @@ pub enum ConfigurationFileError {
     #[error("{file}: {key} is not supported; Test gap has no Regression check")]
     TestGapRegressionLimit { file: ConfigFileKind, key: KeyPath },
     #[error(
+        "{file}: {key} is not supported; {} has no Regression check",
+        metric.display_name()
+    )]
+    MetricRegressionLimitUnsupported {
+        file: ConfigFileKind,
+        key: KeyPath,
+        metric: Metric,
+    },
+    #[error(
+        "{file}: {key} must be a finite number greater than 0 and at most 1000000, got {value}"
+    )]
+    InvalidCrapLimit {
+        file: ConfigFileKind,
+        key: KeyPath,
+        value: f64,
+    },
+    #[error(
         "{file}: {key} is not supported; {} applies to the Production Source set only",
         metric.display_name()
     )]
@@ -394,7 +411,7 @@ pub enum ConfigurationFileError {
     #[error("{file}: {key} must not be empty")]
     EmptyThresholdOverrideField { file: ConfigFileKind, key: KeyPath },
     #[error(
-        "{file}: {key} must set at least one of max_source_lines, max_cyclomatic_complexity, or max_cognitive_complexity"
+        "{file}: {key} must set at least one of max_source_lines, max_cyclomatic_complexity, max_cognitive_complexity, or max_crap"
     )]
     EmptyThresholdOverrideLimits { file: ConfigFileKind, key: KeyPath },
     #[error(
@@ -532,6 +549,8 @@ impl ConfigurationFileError {
             | ParentTraversalCoverageReportPath { file, .. }
             | TestGapBudgetOutsideProduction { file, .. }
             | TestGapRegressionLimit { file, .. }
+            | MetricRegressionLimitUnsupported { file, .. }
+            | InvalidCrapLimit { file, .. }
             | MetricBudgetOutsideProduction { file, .. }
             | MetricRegressionLimitOutsideProduction { file, .. }
             | FileSizeGateWithoutLimit { file, .. }

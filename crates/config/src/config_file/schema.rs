@@ -13,7 +13,7 @@ use crate::framework_profiles::{FrameworkProfileRuleFile, PackageConfigFile};
 use crate::hazards::HazardsConfigFile;
 use crate::ratchet::RatchetConfigFile;
 use crate::regression_limits::RegressionLimitSetting;
-use crate::thresholds::ThresholdOverrideFile;
+use crate::thresholds::{DEFAULT_MAX_CRAP, ThresholdOverrideFile};
 
 pub(super) const DEFAULT_MIN_SIMILARITY: f64 = 0.85;
 
@@ -164,9 +164,14 @@ pub(super) struct ConfigurationFile {
         description = "Settings for the Function size Metric. Codeint measures Function size when this section is present (defaulting max_source_lines to 60) or when a Production function_size Budget or Regression limit is configured."
     )]
     function_size: Option<FunctionSizeConfigFile>,
+    #[serde(default, skip_serializing_if = "CrapConfigFile::is_unset")]
+    #[schemars(
+        description = "Settings for the CRAP Metric (Change Risk Anti-Patterns), including the per-function CRAP ceiling (30.0 by default)."
+    )]
+    crap: CrapConfigFile,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(
-        description = "Per-path and optional per-function threshold overrides for Function size (max_source_lines), Erosion (max_cyclomatic_complexity), and Cognitive complexity (max_cognitive_complexity)."
+        description = "Per-path and optional per-function threshold overrides for Function size (max_source_lines), Erosion (max_cyclomatic_complexity), Cognitive complexity (max_cognitive_complexity), and CRAP (max_crap)."
     )]
     threshold_overrides: Vec<ThresholdOverrideFile>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -217,6 +222,7 @@ pub(super) struct ConfigurationFileSections {
     pub(super) duplication: DuplicationConfigFile,
     pub(super) file_size: FileSizeConfigFile,
     pub(super) function_size: Option<FunctionSizeConfigFile>,
+    pub(super) crap: CrapConfigFile,
     pub(super) threshold_overrides: Vec<ThresholdOverrideFile>,
     pub(super) dialects: BTreeMap<String, Vec<DialectEntryFile>>,
     pub(super) hazards: HazardsConfigFile,
@@ -258,6 +264,7 @@ impl ConfigurationFile {
             format: None,
             regression_limits: self.regression_limits.clone().normalized(),
             duplication: self.duplication.clone().normalized(),
+            crap: self.crap.normalized(),
             dialects,
             ..self.clone()
         }
@@ -278,6 +285,7 @@ impl ConfigurationFile {
             duplication: self.duplication,
             file_size: self.file_size,
             function_size: self.function_size,
+            crap: self.crap,
             threshold_overrides: self.threshold_overrides,
             dialects: self.dialects,
             hazards: self.hazards,
@@ -360,6 +368,31 @@ pub(super) struct FunctionSizeConfigFile {
         description = "The Function size limit: the most source lines one Production function may hold before its further lines count toward Function size, from 1 to 1000000; 60 by default when Function size is enabled."
     )]
     pub(super) max_source_lines: Option<NonZeroU32>,
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct CrapConfigFile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(max = 1000000),
+        extend("exclusiveMinimum" = 0),
+        description = "The CRAP limit: the highest CRAP score a Production function may reach before its Function mass counts toward CRAP, greater than 0 and at most 1000000; 30.0 by default."
+    )]
+    pub(super) max_crap: Option<f64>,
+}
+
+impl CrapConfigFile {
+    fn is_unset(&self) -> bool {
+        self.max_crap.is_none()
+    }
+
+    fn normalized(self) -> CrapConfigFile {
+        CrapConfigFile {
+            max_crap: self.max_crap.filter(|&limit| limit != DEFAULT_MAX_CRAP),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
@@ -835,6 +868,13 @@ struct ProductionMetricBudgets {
     #[schemars(
         with = "f64",
         range(min = 0, max = 1),
+        description = "The highest CRAP ratio, from 0 to 1. Applies to the Production Source set only."
+    )]
+    crap: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
         description = "The highest File size ratio, from 0 to 1. Applies to the Production Source set only."
     )]
     file_size: Option<Budget>,
@@ -949,6 +989,11 @@ fn source_set_budget_entries(
         )
         .chain(
             production
+                .crap
+                .map(|ratio| (Metric::Crap.key().to_owned(), ratio)),
+        )
+        .chain(
+            production
                 .file_size
                 .map(|ratio| (Metric::FileSize.key().to_owned(), ratio)),
         )
@@ -1057,6 +1102,7 @@ impl ProductionMetricBudgets {
         self.common.is_unset()
             && self.orphan_files.is_none()
             && self.test_gap.is_none()
+            && self.crap.is_none()
             && self.file_size.is_none()
             && self.function_size.is_none()
             && self.external.is_empty()
@@ -1069,6 +1115,7 @@ impl ProductionMetricBudgets {
         match Metric::from_key(metric) {
             Some(Metric::OrphanFiles) => self.orphan_files = Some(budget),
             Some(Metric::TestGap) => self.test_gap = Some(budget),
+            Some(Metric::Crap) => self.crap = Some(budget),
             Some(Metric::FileSize) => self.file_size = Some(budget),
             Some(Metric::FunctionSize) => self.function_size = Some(budget),
             _ => {

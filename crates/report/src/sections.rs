@@ -7,7 +7,7 @@ use crate::baseline::{Baselined, BudgetedRatio};
 use crate::dependencies::{ImportedDependencyRow, UnusedDependencyRow};
 use crate::findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
-    ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
+    CrapFindingRow, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
     ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, TestGapFindingRow,
     ThresholdOverrideRow, UnresolvedImportRow,
 };
@@ -36,6 +36,8 @@ crate_structs! {
         source_sets: SourceSetSections,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         test_gap_note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        crap_note: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         dependencies: Option<DependenciesSection>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -117,6 +119,8 @@ crate_structs! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         test_gap: Option<TestGapSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        crap: Option<CrapSection>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         file_size: Option<FileSizeSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         function_size: Option<FunctionSizeSection>,
@@ -147,6 +151,18 @@ crate_structs! {
         measured_functions: usize,
         #[serde(flatten)]
         findings: Findings<TestGapFindingRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct CrapSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        max_crap: Decimal,
+        crap_function_mass: Decimal,
+        total_function_mass: Decimal,
+        measured_functions: usize,
+        #[serde(flatten)]
+        findings: Findings<CrapFindingRow>,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -256,12 +272,20 @@ crate_structs! {
         import_cycles: Option<PackageImportCycles>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         test_gap: Option<PackageTestGap>,
+        #[serde(flatten)]
+        crap_metric: PackageCrapMetric,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         file_size: Option<PackageFileSize>,
         #[serde(flatten)]
         function_size_metric: PackageFunctionSizeMetric,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         hazards: Option<PackageHazards>,
+    }
+
+    #[derive(Debug, Default, Serialize, Deserialize)]
+    struct PackageCrapMetric {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        crap: Option<PackageCrap>,
     }
 
     #[derive(Debug, Default, Serialize, Deserialize)]
@@ -289,6 +313,13 @@ crate_structs! {
         ratio: Decimal,
         untested_function_mass: Decimal,
         total_function_mass: Decimal,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct PackageCrap {
+        total_function_mass: Decimal,
+        crap_function_mass: Decimal,
+        ratio: Decimal,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -473,6 +504,7 @@ impl SourceSetSection {
         push_opt!(self.boundaries, Metric::Boundaries, "Boundaries");
         push_opt!(self.orphan_files, Metric::OrphanFiles, "Orphan files");
         push_opt!(self.test_gap, Metric::TestGap, "Test gap");
+        push_opt!(self.crap, Metric::Crap, "CRAP");
         push_opt!(self.file_size, Metric::FileSize, "File size");
         push_opt!(self.function_size, Metric::FunctionSize, "Function size");
         push_opt!(self.hazards, Metric::Hazards, "Hazards");

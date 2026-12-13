@@ -4,11 +4,12 @@ use codeint_model::{Metric, SourceSet};
 
 use crate::{
     BoundaryFindingRow, BudgetFailure, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
-    CognitiveComplexityFinding, DependenciesSection, ErodedFunctionFinding, ExternalMetricFinding,
-    FileDiagnosticEntry, Findings, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
-    ImportedDependencyRow, MeasuredSection, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
-    PackageSection, RatchetFailure, ReferenceRangeEntry, Report, ScopeSummaryEntry, SkippedEntry,
-    SourceSetSection, TestGapFindingRow, ThresholdOverrideRow, UnusedDependencyRow,
+    CognitiveComplexityFinding, CrapFindingRow, DependenciesSection, ErodedFunctionFinding,
+    ExternalMetricFinding, FileDiagnosticEntry, Findings, FlaggedLineRow, HazardLineRow,
+    ImportCycleFinding, ImportedDependencyRow, MeasuredSection, OrphanFileRow, OversizedFileRow,
+    OversizedFunctionRow, PackageSection, RatchetFailure, ReferenceRangeEntry, Report,
+    ScopeSummaryEntry, SkippedEntry, SourceSetSection, TestGapFindingRow, ThresholdOverrideRow,
+    UnusedDependencyRow,
 };
 
 #[cfg(test)]
@@ -226,6 +227,19 @@ pub(crate) fn format_test_gap(finding: &TestGapFindingRow) -> String {
     format!(
         "{}:{}  {label}  untested={pct}%  mass={}",
         finding.path, finding.line, finding.function_mass.0
+    )
+}
+
+pub(crate) fn format_crap(finding: &CrapFindingRow) -> String {
+    let label = finding.name.as_deref().unwrap_or("<anonymous>");
+    let cov_pct = (finding.coverage.0 * 100.0).round() as u32;
+    format!(
+        "{}:{}  {label}  crap={}  cc={}  cov={cov_pct}%  mass={}",
+        finding.path,
+        finding.line,
+        finding.crap.0,
+        finding.cyclomatic_complexity,
+        finding.function_mass.0
     )
 }
 
@@ -680,6 +694,10 @@ fn failing_optional_package_metrics(
             pkg.test_gap.as_ref().map(|item| item.ratio.0),
         ),
         (
+            Metric::Crap.key(),
+            pkg.crap_metric.crap.as_ref().map(|item| item.ratio.0),
+        ),
+        (
             Metric::Hazards.key(),
             pkg.hazards.as_ref().map(|item| item.ratio.0),
         ),
@@ -790,6 +808,7 @@ fn push_optional_source_set_findings(
         boundaries: "Boundaries" => format_boundary_finding,
         orphan_files: "Orphan files" => format_orphan_file,
         test_gap: "Test gap" => format_test_gap,
+        crap: "CRAP" => format_crap,
         file_size: "File size" => format_oversized_file,
         function_size: "Function size" => format_oversized_function,
         hazards: "Hazards" => format_hazard_line,
@@ -810,6 +829,7 @@ fn collect_check_notes(report: &Report) -> Vec<String> {
         report.measured.reference_range_note.as_deref(),
         report.measured.import_metrics_note.as_deref(),
         report.measured.test_gap_note.as_deref(),
+        report.measured.crap_note.as_deref(),
         report.coverage_unmatched_note.as_deref(),
         report.ratchet_note.as_deref(),
     ]

@@ -2,9 +2,9 @@ use std::collections::{BTreeMap, HashSet};
 
 use codeint_config::{Codeowners, FindingAnchor};
 use codeint_metrics::{
-    BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, ErodedFunction, FlaggedLineFinding,
-    Fragment, HazardLineFinding, ImportCycle, OrphanFileFinding, OversizedFile, OversizedFunction,
-    TestGapFinding, UnresolvedImport,
+    BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, CrapFinding, ErodedFunction,
+    FlaggedLineFinding, Fragment, HazardLineFinding, ImportCycle, OrphanFileFinding, OversizedFile,
+    OversizedFunction, TestGapFinding, UnresolvedImport,
 };
 use codeint_model::{ExternalFinding, RepoPath, SkippedFile};
 use serde::{Deserialize, Serialize};
@@ -140,6 +140,19 @@ crate_structs! {
     }
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct CrapFindingRow {
+        path: String,
+        line: u32,
+        end_line: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        cyclomatic_complexity: u32,
+        coverage: Decimal,
+        crap: Decimal,
+        function_mass: Decimal,
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
     struct ExternalMetricFinding {
         path: String,
         line: u32,
@@ -173,7 +186,7 @@ pub(crate) struct OversizedFunctionRow {
     pub(crate) max_source_lines: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct ThresholdOverrideRow {
     pub(crate) path: String,
     pub(crate) matched_functions: usize,
@@ -187,19 +200,24 @@ pub(crate) struct ThresholdOverrideRow {
     pub(crate) max_cyclomatic_complexity: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) max_cognitive_complexity: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) max_crap: Option<f64>,
 }
 
 impl ThresholdOverrideRow {
     pub(crate) fn format_limits(&self) -> String {
-        [
+        let mut parts: Vec<String> = [
             ("max_source_lines", self.max_source_lines),
             ("max_cyclomatic_complexity", self.max_cyclomatic_complexity),
             ("max_cognitive_complexity", self.max_cognitive_complexity),
         ]
         .into_iter()
         .filter_map(|(key, value)| value.map(|limit| format!("{key}={limit}")))
-        .collect::<Vec<_>>()
-        .join(", ")
+        .collect();
+        if let Some(limit) = self.max_crap {
+            parts.push(format!("max_crap={limit}"));
+        }
+        parts.join(", ")
     }
 }
 
@@ -250,6 +268,7 @@ impl_finding_kind!(
     OversizedFileRow,
     OversizedFunctionRow,
     TestGapFindingRow,
+    CrapFindingRow,
     HazardLineRow,
 );
 
@@ -306,6 +325,7 @@ impl_single_path_owner!(OrphanFileRow, path);
 impl_single_path_owner!(OversizedFileRow, path);
 impl_single_path_owner!(OversizedFunctionRow, path);
 impl_single_path_owner!(TestGapFindingRow, path);
+impl_single_path_owner!(CrapFindingRow, path);
 impl_single_path_owner!(HazardLineRow, path);
 
 impl_multi_path_owner!(CloneGroupFinding, |self| {
@@ -469,6 +489,26 @@ impl From<&TestGapFinding> for TestGapFindingRow {
             name: finding.name.clone(),
             function_mass: Decimal::rounded(finding.function_mass),
             untested_share: Decimal::rounded(finding.untested_share),
+            owners: Vec::new(),
+            anchor,
+        }
+    }
+}
+
+impl From<&CrapFinding> for CrapFindingRow {
+    fn from(finding: &CrapFinding) -> CrapFindingRow {
+        let (id, path, anchor) =
+            single_path_id_and_anchor(finding.id, finding.context, &finding.path);
+        CrapFindingRow {
+            crap: Decimal::rounded(finding.crap),
+            cyclomatic_complexity: finding.cyclomatic_complexity,
+            coverage: Decimal::rounded(finding.coverage),
+            function_mass: Decimal::rounded(finding.function_mass),
+            line: finding.line,
+            end_line: finding.end_line,
+            name: finding.name.clone(),
+            path,
+            id,
             owners: Vec::new(),
             anchor,
         }

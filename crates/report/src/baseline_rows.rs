@@ -6,9 +6,9 @@ use crate::baseline::{BaselineWeight, Identified};
 use crate::dependencies::{ImportedDependencyRow, UnusedDependencyRow};
 use crate::findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
-    CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
-    HazardLineRow, ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
-    TestGapFindingRow,
+    CognitiveComplexityFinding, CrapFindingRow, ErodedFunctionFinding, ExternalMetricFinding,
+    FlaggedLineRow, HazardLineRow, ImportCycleFinding, OrphanFileRow, OversizedFileRow,
+    OversizedFunctionRow, TestGapFindingRow,
 };
 
 fn unique_lines<'a>(lines: impl Iterator<Item = (&'a str, u32)>) -> f64 {
@@ -42,6 +42,12 @@ impl BaselineWeight for TestGapFindingRow {
         rows.iter()
             .map(|row| row.function_mass.0 * row.untested_share.0)
             .sum()
+    }
+}
+
+impl BaselineWeight for CrapFindingRow {
+    fn weight(rows: &[&Self]) -> f64 {
+        rows.iter().map(|row| row.function_mass.0).sum()
     }
 }
 
@@ -122,4 +128,5 @@ impl_identified!(
     OversizedFunctionRow,
     HazardLineRow,
     TestGapFindingRow,
+    CrapFindingRow,
 );

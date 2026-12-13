@@ -163,10 +163,10 @@ pub(crate) use baseline::{BudgetedRatio, ReportBaseline};
 pub(crate) use dependencies::{ImportedDependencyRow, UnusedDependencyRow};
 pub(crate) use findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
-    CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
-    ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, SkippedEntry,
-    TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow, clustered_clone_group_ids,
-    unlisted_clone_family_group_ids,
+    CognitiveComplexityFinding, CrapFindingRow, ErodedFunctionFinding, ExternalMetricFinding,
+    FlaggedLineRow, ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
+    SkippedEntry, TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow,
+    clustered_clone_group_ids, unlisted_clone_family_group_ids,
 };
 pub(crate) use render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,
@@ -397,6 +397,7 @@ pub struct ReportOptions<'a> {
     pub duplication: DuplicationConfig,
     pub file_size: FileSizeConfig,
     pub function_size: FunctionSizeConfig,
+    pub crap: codeint_config::CrapConfig,
     pub threshold_overrides: Option<&'a ThresholdOverrides>,
     pub orphan_files: Option<&'a OrphanFiles>,
     pub orphan_files_by_language: Option<&'a BTreeMap<String, OrphanFiles>>,
@@ -420,6 +421,7 @@ impl<'a> ReportOptions<'a> {
             duplication: DuplicationConfig::default(),
             file_size: FileSizeConfig::default(),
             function_size: FunctionSizeConfig::default(),
+            crap: codeint_config::CrapConfig::default(),
             threshold_overrides: None,
             orphan_files: None,
             orphan_files_by_language: None,
@@ -516,6 +518,7 @@ impl Report {
             duplication: options.duplication,
             file_size: options.file_size,
             function_size: options.function_size,
+            crap: options.crap,
             threshold_overrides: options.threshold_overrides,
             orphan_files: options.orphan_files,
             ownership: options.ownership,
@@ -596,6 +599,13 @@ impl Report {
             .source_sets
             .production()
             .is_some_and(|section| section.test_gap.is_some())
+    }
+
+    pub fn has_production_crap(&self) -> bool {
+        self.measured
+            .source_sets
+            .production()
+            .is_some_and(|section| section.crap.is_some())
     }
 
     pub(crate) fn populate_external_metric_names(&mut self) {

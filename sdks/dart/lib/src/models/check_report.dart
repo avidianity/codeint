@@ -37,6 +37,11 @@ typedef PackageTestGap = ({
   double untestedFunctionMass,
   double totalFunctionMass,
 });
+typedef PackageCrap = ({
+  double ratio,
+  double crapFunctionMass,
+  double totalFunctionMass,
+});
 typedef PackageFileSize = ({double ratio, int excessLines, int sourceLines});
 typedef PackageFunctionSize = ({double ratio, int excessLines, int sourceLines});
 typedef PackageHazards = ({double ratio, int hazardLines, int sourceLines});
@@ -63,6 +68,7 @@ typedef ImportCyclesSection = MetricSection<ImportCycleFinding>;
 typedef BoundariesSection = MetricSection<BoundaryFinding>;
 typedef OrphanFilesSection = MetricSection<OrphanFileFinding>;
 typedef TestGapSection = MetricSection<TestGapFinding>;
+typedef CrapSection = MetricSection<CrapFinding>;
 typedef FileSizeSection = MetricSection<OversizedFileFinding>;
 typedef FunctionSizeSection = MetricSection<OversizedFunctionFinding>;
 typedef ExternalMetricSummary = MetricSection<ExternalMetricFinding>;
@@ -127,6 +133,13 @@ extension FunctionSizeSectionFields on FunctionSizeSection {
 
 extension TestGapSectionFields on TestGapSection {
   double get untestedFunctionMass => dbl('untested_function_mass');
+  double get totalFunctionMass => dbl('total_function_mass');
+  int get measuredFunctions => intOf('measured_functions');
+}
+
+extension CrapSectionFields on CrapSection {
+  double get maxCrap => dbl('max_crap');
+  double get crapFunctionMass => dbl('crap_function_mass');
   double get totalFunctionMass => dbl('total_function_mass');
   int get measuredFunctions => intOf('measured_functions');
 }
@@ -251,6 +264,14 @@ class PackageSection extends JsonModel {
           totalFunctionMass: readDouble(m, 'total_function_mass'),
         ),
       );
+  PackageCrap? get crap => optObj(
+        'crap',
+        (m) => (
+          ratio: readDouble(m, 'ratio'),
+          crapFunctionMass: readDouble(m, 'crap_function_mass'),
+          totalFunctionMass: readDouble(m, 'total_function_mass'),
+        ),
+      );
   PackageFileSize? get fileSize => optObj(
         'file_size',
         (m) => (
@@ -296,6 +317,7 @@ class SourceSetReport extends JsonModel {
   OrphanFilesSection? get orphanFiles =>
       _optional('orphan_files', parseOrphanFileFinding);
   TestGapSection? get testGap => _optional('test_gap', parseTestGapFinding);
+  CrapSection? get crap => _optional('crap', parseCrapFinding);
   FileSizeSection? get fileSize =>
       _optional('file_size', parseOversizedFileFinding);
   FunctionSizeSection? get functionSize =>
@@ -334,6 +356,7 @@ class MeasuredSection extends JsonModel {
   Map<String, SourceSetReport> get sourceSets =>
       readObjectMap(json, 'source_sets', SourceSetReport.fromJson);
   String? get testGapNote => optStr('test_gap_note');
+  String? get crapNote => optStr('crap_note');
   DependenciesSection? get dependencies =>
       optObj('dependencies', DependenciesSection.fromJson);
   List<ThresholdOverrideRow> get thresholdOverrides =>

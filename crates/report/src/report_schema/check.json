@@ -38,6 +38,10 @@
       "type": "string",
       "description": "One-line explanation shown when Test gap is absent for the Production Source set."
     },
+    "crap_note": {
+      "type": "string",
+      "description": "One-line explanation shown when CRAP is absent for the Production Source set."
+    },
     "coverage_unmatched_note": {
       "type": "string",
       "description": "One-line note listing every Coverage report path that matched no repository file unambiguously."
@@ -178,6 +182,9 @@
           "$ref": "#/$defs/SourceSetSections"
         },
         "test_gap_note": {
+          "type": "string"
+        },
+        "crap_note": {
           "type": "string"
         },
         "dependencies": {
@@ -507,6 +514,9 @@
         "test_gap": {
           "$ref": "#/$defs/TestGapSection"
         },
+        "crap": {
+          "$ref": "#/$defs/CrapSection"
+        },
         "file_size": {
           "$ref": "#/$defs/FileSizeSection"
         },
@@ -565,6 +575,7 @@
           "$ref": "#/$defs/BoundariesSection"
         },
         "test_gap": false,
+        "crap": false,
         "file_size": false,
         "function_size": false,
         "hazards": {
@@ -1462,6 +1473,10 @@
           "type": "integer",
           "minimum": 1
         },
+        "max_crap": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
         "reason": {
           "type": "string"
         },
@@ -1745,6 +1760,117 @@
       },
       "additionalProperties": false
     },
+    "CrapSection": {
+      "type": "object",
+      "description": "CRAP (Change Risk Anti-Patterns) for the Production Source set; omitted when no Coverage report applies.",
+      "required": [
+        "ratio",
+        "metric_version",
+        "max_crap",
+        "crap_function_mass",
+        "total_function_mass",
+        "measured_functions",
+        "findings"
+      ],
+      "properties": {
+        "ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "metric_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_crap": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "crap_function_mass": {
+          "type": "number",
+          "minimum": 0
+        },
+        "total_function_mass": {
+          "type": "number",
+          "minimum": 0
+        },
+        "measured_functions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CrapFinding"
+          }
+        },
+        "findings_left_out": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "CrapFinding": {
+      "type": "object",
+      "required": [
+        "id",
+        "path",
+        "line",
+        "end_line",
+        "cyclomatic_complexity",
+        "coverage",
+        "crap",
+        "function_mass"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "end_line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "name": {
+          "type": "string"
+        },
+        "cyclomatic_complexity": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "coverage": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "crap": {
+          "type": "number",
+          "minimum": 0
+        },
+        "function_mass": {
+          "type": "number",
+          "minimum": 0
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "PackageSection": {
       "type": "object",
       "required": [
@@ -1791,6 +1917,9 @@
         },
         "test_gap": {
           "$ref": "#/$defs/PackageTestGap"
+        },
+        "crap": {
+          "$ref": "#/$defs/PackageCrap"
         },
         "file_size": {
           "$ref": "#/$defs/PackageFileSize"
@@ -1923,6 +2052,30 @@
           "maximum": 1
         },
         "untested_function_mass": {
+          "type": "number",
+          "minimum": 0
+        },
+        "total_function_mass": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "PackageCrap": {
+      "type": "object",
+      "required": [
+        "ratio",
+        "crap_function_mass",
+        "total_function_mass"
+      ],
+      "properties": {
+        "ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "crap_function_mass": {
           "type": "number",
           "minimum": 0
         },

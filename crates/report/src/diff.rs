@@ -88,7 +88,12 @@ impl DiffReport {
         let coverage_unmatched_note = options
             .new_files
             .as_ref()
-            .and_then(|measurement| measurement.new_file_test_gap.as_ref())
+            .and_then(|measurement| {
+                measurement
+                    .new_file_test_gap
+                    .as_ref()
+                    .or(measurement.new_file_crap.as_ref())
+            })
             .and_then(|gap| crate::format_unmatched_coverage_note(&gap.unmatched_coverage_paths));
         let test_gap_note = options
             .include_test_gap_note
@@ -261,6 +266,7 @@ impl DiffReport {
                             .as_ref()
                             .map_or(&[], |function_size| function_size.new.listed.as_slice()),
                         test_gap: &[],
+                        crap: &[],
                         hazards: changes
                             .hazards
                             .as_ref()

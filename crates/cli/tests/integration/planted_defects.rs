@@ -1100,6 +1100,11 @@ const METRIC_COVERED: &str = r"export function covered(value: number): number {
 }
 
 export function untested(value: number): number {
+  if (value === 1) return 10;
+  if (value === 2) return 20;
+  if (value === 3) return 30;
+  if (value === 4) return 40;
+  if (value === 5) return 50;
   return value * 3;
 }
 ";
@@ -1197,7 +1202,7 @@ const METRIC_FILES: &[(&str, &str)] = &[
     ("src/long_fn.ts", METRIC_LONG_FN),
 ];
 
-const UNTESTED_LINES: (&str, u32, u32) = ("src/covered.ts", 5, 7);
+const UNTESTED_LINES: (&str, u32, u32) = ("src/covered.ts", 5, 12);
 
 const METRIC_PLANTS: &[(&str, &str)] = &[
     ("erosion", "src/grade.ts:1"),
@@ -1209,6 +1214,7 @@ const METRIC_PLANTS: &[(&str, &str)] = &[
     ("file_size", "src/oversized.ts"),
     ("function_size", "src/long_fn.ts:1"),
     ("test_gap", "src/covered.ts:5"),
+    ("crap", "src/covered.ts:5"),
     ("unused_dependencies", "left-pad"),
     ("unlisted_dependencies", "lodash"),
     ("dev_in_production_dependencies", "chalk"),

@@ -42,17 +42,14 @@ pub(super) fn over_new_file_budget(
         return Vec::new();
     }
     let test_gap = measurement.new_file_test_gap.as_ref().map(|gap| gap.ratio);
+    let crap = measurement.new_file_crap.as_ref().map(|gap| gap.ratio);
     let mut failures = Vec::new();
     for (source_set, set_measurement) in measurement.into_source_sets() {
         if set_measurement.files == 0 {
             continue;
         }
         let mut ratios = source_set_measurement_ratios(&set_measurement);
-        if source_set == SourceSet::Production
-            && let Some(ratio) = test_gap
-        {
-            ratios.push((Metric::TestGap.key(), ratio));
-        }
+        append_production_coverage_ratios(source_set, &mut ratios, test_gap, crap);
         for (metric, ratio) in ratios {
             let rounded = Decimal::rounded(ratio);
             if let Some(budget) = budgets.budget_for_key(source_set, metric)
@@ -69,6 +66,23 @@ pub(super) fn over_new_file_budget(
         }
     }
     failures
+}
+
+fn append_production_coverage_ratios(
+    source_set: SourceSet,
+    ratios: &mut Vec<(&str, f64)>,
+    test_gap: Option<f64>,
+    crap: Option<f64>,
+) {
+    if source_set != SourceSet::Production {
+        return;
+    }
+    if let Some(ratio) = test_gap {
+        ratios.push((Metric::TestGap.key(), ratio));
+    }
+    if let Some(ratio) = crap {
+        ratios.push((Metric::Crap.key(), ratio));
+    }
 }
 
 fn source_set_measurement_ratios(measurement: &SourceSetMeasurement) -> Vec<(&str, f64)> {
