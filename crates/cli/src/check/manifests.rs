@@ -331,7 +331,7 @@ fn resolve_imports_with_profiles(
         &importers,
         &package_profiles,
     )
-    .map_err(&map_resolve_error)?;
+    .map_err(map_resolve_error)?;
     let resolved_type_only = if let Some(type_only_manifests) = type_only_manifests {
         let pending: Vec<(&RepoPath, &language::ImportEdge)> = type_only_imports
             .iter()

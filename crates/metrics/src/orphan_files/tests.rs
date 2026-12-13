@@ -797,18 +797,19 @@ fn linear_test_only_traversal_handles_deep_chain_without_stack_overflow() {
 
 #[test]
 fn type_only_imports_make_modules_reachable_for_orphan_files_but_not_import_cycles() {
-    let mut model = build_model(
-        &[
-            ("src/index.ts", SourceSet::Production),
-            ("src/types.ts", SourceSet::Production),
-            ("src/base.ts", SourceSet::Production),
-            ("src/test_types.ts", SourceSet::Production),
-            ("src/dead.ts", SourceSet::Production),
-            ("src/app.test.ts", SourceSet::Test),
-        ],
-        &[],
-        &[],
-    );
+    let prod = [
+        "src/index.ts",
+        "src/types.ts",
+        "src/base.ts",
+        "src/test_types.ts",
+        "src/dead.ts",
+    ];
+    let mut files: Vec<(&str, SourceSet)> = prod
+        .into_iter()
+        .map(|p| (p, SourceSet::Production))
+        .collect();
+    files.push(("src/app.test.ts", SourceSet::Test));
+    let mut model = build_model(&files, &[], &[]);
     model.type_only_imports = vec![
         RuntimeImport {
             importer: repo_path("src/index.ts"),

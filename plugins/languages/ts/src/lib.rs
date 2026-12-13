@@ -202,16 +202,8 @@ fn lower_sfc(path: &str, text: &str) -> Result<(FileModel, Vec<ImportEdge>), Low
         all_functions.extend(lowered.functions);
         all_tokens.extend(lowered.tokens);
         all_flagged.extend(lowered.flagged_lines);
-        for spec in lowered.runtime_imports {
-            if seen_imports.insert((spec.kind as u8, spec.specifier.clone())) {
-                all_imports.push(spec);
-            }
-        }
-        for spec in type_only {
-            if seen_type_only.insert((spec.kind as u8, spec.specifier.clone())) {
-                all_type_only.push(spec);
-            }
-        }
+        extend_unique_edges(&mut seen_imports, &mut all_imports, lowered.runtime_imports);
+        extend_unique_edges(&mut seen_type_only, &mut all_type_only, type_only);
     }
     all_functions.sort_by_key(|f| (f.line, f.end_line));
     all_flagged.sort_by(|a, b| a.line.cmp(&b.line).then_with(|| a.rule.cmp(&b.rule)));
@@ -227,6 +219,18 @@ fn lower_sfc(path: &str, text: &str) -> Result<(FileModel, Vec<ImportEdge>), Low
         },
         all_type_only,
     ))
+}
+
+fn extend_unique_edges(
+    seen: &mut BTreeSet<(u8, String)>,
+    out: &mut Vec<ImportEdge>,
+    edges: Vec<ImportEdge>,
+) {
+    for spec in edges {
+        if seen.insert((spec.kind as u8, spec.specifier.clone())) {
+            out.push(spec);
+        }
+    }
 }
 
 fn pad_lines(start_line: u32, body: &str) -> String {
