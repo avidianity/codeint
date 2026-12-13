@@ -235,7 +235,7 @@ Edit the existing codeint.json, or delete it and run codeint init again.
 | `--package <PATH>` | Scope measurement and output to this Workspace package |
 | `--output <FILE>` | Write the report to this file instead of standard output |
 | `--all` | List every Finding instead of the 20 worst per Metric |
-| `--format <FORMAT>` | The format of the report: `toon`, the default, `text`, `json`, `sarif`, or `markdown`; overrides `format` in the configuration file; see [Report formats](#report-formats) |
+| `--format <FORMAT>` | The format of the report: `toon`, the default, `text`, `json`, `sarif`, `markdown`, or `codeclimate`; overrides `format` in the configuration file; see [Report formats](#report-formats) |
 | `--owner <OWNER>` | Include only Findings whose `CODEOWNERS` owner matches this pattern |
 | `--coverage-report <PATH>` | Path to an LCOV or Cobertura XML Coverage report; may repeat; when present, replaces `coverage_reports` from the configuration file; see [Test gap](#test-gap) |
 | `--ignore-baseline` | Show every Finding and evaluate Budgets on every Finding, as if `.codeint/baseline.json` did not exist; see [`codeint baseline`](#codeint-baseline) |
@@ -315,7 +315,9 @@ declaration_only[1]: src/types.d.ts
 ```
 
 codeint measures the files that Git does not ignore.
-It does not follow symbolic links, does not measure Git submodules, and skips files that are not valid UTF-8.
+It measures each regular file once and follows repository-contained symbolic links when resolving imports, across both the working tree and Git commits.
+Symbolic links that escape the repository, point to a missing target, or form a cycle are never followed and are named under `file_diagnostics`.
+It does not measure Git submodules, and skips files that are not valid UTF-8.
 It lists each file it cannot parse under `skipped`, and each file that holds only type declarations under `declaration_only`.
 When `--coverage-report` or `coverage_reports` names one or more Coverage reports, `codeint check` reports Test gap (`test_gap`) for the Production Source set, per language, and per Workspace package, with Findings ordered heaviest untested Function mass first, and prints one note naming any unmatched report paths.
 When no Coverage report is named, or when no report covers a language, Test gap is absent (never `0` or `1`) and the report states why in one line; see [Test gap](#test-gap).
@@ -361,7 +363,7 @@ codeint check --package packages/missing
 | `--package <PATH>` | Scope measurement and output to this Workspace package |
 | `--output <FILE>` | Write the report to this file instead of standard output |
 | `--all` | List every Finding instead of the 20 worst per Metric |
-| `--format <FORMAT>` | The format of the report: `toon`, the default, `text`, `json`, `sarif`, or `markdown`; overrides `format` in the configuration file |
+| `--format <FORMAT>` | The format of the report: `toon`, the default, `text`, `json`, `sarif`, `markdown`, or `codeclimate`; overrides `format` in the configuration file |
 | `--owner <OWNER>` | Include only Findings whose `CODEOWNERS` owner matches this pattern |
 | `-h, --help` | Print the help of `codeint diff` |
 
@@ -439,7 +441,7 @@ Pass `--rename-threshold 0` to disable rename detection, or a higher percentage 
 For each Metric of each Source set, it shows the ratio on both sides, the new and the resolved Findings, worst first, and the number of unchanged Findings.
 It lists at most 20 new and 20 resolved Findings per Metric, and counts the rest in `new_left_out` and `resolved_left_out`; `--all` lists every one.
 `--format text`, `--format json`, and `--format markdown` print the same comparison.
-`--format sarif` lists only the new Findings, so code scanning annotates what the change added.
+`--format sarif` and `--format codeclimate` list only the new Findings, so code scanning and GitLab Code Quality annotate what the change added.
 
 ```sh exit=1
 codeint diff origin/main --all
@@ -448,6 +450,7 @@ codeint diff main --format text
 codeint diff main --format json
 codeint diff main --format markdown
 codeint diff main --format sarif --output diff.sarif
+codeint diff main --format codeclimate --output gl-code-quality-report.json
 ```
 
 A base ref that names no commit stops the run with exit code 2 and names the ref:
@@ -677,7 +680,8 @@ Each commit goes through the [result cache](#result-cache), so a repeated trend 
 | `--format <FORMAT>` | The format of the report: `toon`, the default, `json`, or `text` |
 | `-h, --help` | Print the help of `codeint impact` |
 
-`codeint impact` computes the transitive reverse-dependency blast radius of one or more repository files, distinguishing direct dependents (distance 1) from transitive dependents (distance 2 or more), separating Production dependents from Test dependents, and listing affected Workspace packages:
+`codeint impact` computes the transitive reverse-dependency blast radius of one or more repository files, distinguishing direct dependents (distance 1) from transitive dependents (distance 2 or more), separating Production dependents from Test dependents, and listing affected Workspace packages.
+When `--changed <BASE_REF>` includes files deleted since the merge-base, `codeint impact` includes those deleted measured files as targets and resolves their reverse dependents from the merge-base import graph:
 
 ```sh exit=0
 codeint impact src/sign.ts
@@ -860,7 +864,7 @@ codeint config --resolved --format json --budget production.erosion=0.25 --sourc
 | ------ | ------- |
 | `--output <FILE>` | Write the report to this file instead of standard output |
 | `--all` | List every Finding in text output instead of capping at 5 per Metric (and include passing Workspace packages on `check` and resolved Findings on `diff`) |
-| `--format <FORMAT>` | The format of the report: `toon`, the default, `text`, `json`, `sarif`, or `markdown`; overrides `format` in the configuration file |
+| `--format <FORMAT>` | The format of the report: `toon`, the default, `text`, `json`, `sarif`, `markdown`, or `codeclimate`; overrides `format` in the configuration file |
 | `--check-run` | Render GitHub Checks API check run requests as JSON without calling the network |
 | `--publish-check-run` | Publish a GitHub Checks API check run using `GITHUB_TOKEN` or `GH_TOKEN` from the environment |
 | `--check-run-base <REF>` | Base Git ref used to find changed lines for check run annotations (defaults to the saved diff report's `base.merge_base` or `origin/$GITHUB_BASE_REF`) |
@@ -882,6 +886,7 @@ Offline mode stays the default: `--check-run` prints the batched Checks API `POS
 codeint report report.json --format toon
 codeint report report.json --format json
 codeint report report.json --format sarif --output report.sarif
+codeint report report.json --format codeclimate --output gl-code-quality-report.json
 codeint report report.json --format markdown
 codeint report report.json --format text
 codeint report report.json --format text --all
@@ -1219,7 +1224,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | Key | Type | Meaning |
 | --- | ---- | ------- |
 | `$schema` | string | The address of the JSON schema, for editors; when it points to a newer official codeint release tag than the running binary, codeint exits with code 2 |
-| `format` | string | Default output format for `check`, `diff`, `trend`, `report`, `impact`, `trace`, `churn`, and `coupling`: `toon` (default), `text`, `json`, `sarif`, or `markdown`; CLI `--format` always overrides it; see [Default output format](#default-output-format) |
+| `format` | string | Default output format for `check`, `diff`, `trend`, `report`, `impact`, `trace`, `churn`, and `coupling`: `toon` (default), `text`, `json`, `sarif`, `markdown`, or `codeclimate`; CLI `--format` always overrides it; see [Default output format](#default-output-format) |
 | `source_sets` | object | Globs that put files into a Source set; see [Source sets](#source-sets) |
 | `source_sets.{source_set}` | list of strings | Globs of repository-relative paths that belong to this Source set; empty by default |
 | `budgets` | object | The Budgets of each Source set and dependency hygiene Metric; see [Budgets](#budgets) |
@@ -1354,7 +1359,7 @@ Remove the key, or correct its spelling to one of the allowed keys.
 
 ### Default output format
 
-Set `format` to choose the default output format for `check`, `diff`, `trend`, `report`, `impact`, `trace`, `churn`, and `coupling`: `toon` (the built-in default), `text`, `json`, `sarif`, or `markdown`.
+Set `format` to choose the default output format for `check`, `diff`, `trend`, `report`, `impact`, `trace`, `churn`, and `coupling`: `toon` (the built-in default), `text`, `json`, `sarif`, `markdown`, or `codeclimate`.
 CLI `--format` always overrides `format` in the configuration file.
 Utility commands (`doctor`, `guard`, `config`, `ratchet`, `baseline`, `agent`, `plugin test`), `schema`, and MCP tools ignore `format` and keep their own defaults.
 When one of the eight analysis and report commands does not support the configured format, codeint stops with exit code 2 and names the command, the configured format, and the supported formats.
@@ -1480,6 +1485,13 @@ codeint: the production erosion ratio 0.7986 is over its Budget 0.2
 `new_file_budgets` sets stricter per-Source-set Budgets that `codeint diff` enforces solely across files present in the head snapshot and absent at the merge-base.
 When a change adds no new files, `new_file_budgets` stays silent and adds no failures.
 Repository-wide Dependency hygiene keys are not allowed under `new_file_budgets`, and `orphan_files` and `test_gap` are accepted under `new_file_budgets.production` only; setting them under another Source set stops the run with exit code 2.
+
+Relational Metrics evaluate new files in the context of the full head repository and attribute only the new files' share to the new-file ratio:
+
+- `duplication` compares newly added files against the full head repository within each Language plugin and Source set (including near-clones when enabled), counting only cloned lines residing in newly added files divided by the newly added files' source lines.
+- `import_cycles` detects cycles across the full head import graph and divides the count of newly added files participating in a cycle by the count of newly added files in languages with imports.
+- `orphan_files` computes reachability from the full head entry points and divides the count of orphaned newly added Production files by the count of evaluated newly added Production files.
+- `boundaries` checks every import emitted by a newly added file against the full target path and zone rules (plus unzoned newly added files when `strict_zones` is enabled).
 
 `new_file_budgets.production.test_gap` uses the named `coverage_reports` to measure Test gap across newly added Production files.
 For a working-tree diff, codeint reads the reports from disk, including files Git ignores.
@@ -1987,7 +1999,8 @@ codeint check
 
 ### Orphan files
 
-Orphan files detection traverses resolved runtime imports from the union of manifest-declared entry points (such as `package.json`, `Cargo.toml`, `pyproject.toml`, `composer.json`, `pubspec.yaml`, Go public packages outside `internal/` relative to `go.mod`, and `.csproj` executable projects or library files outside `Internal/`), Production files marked as program starts by a Language plugin (such as Go files declaring `package main` and C# top-level programs or `static Main` methods), and configured `entry_points` globs in the configuration file.
+Orphan files detection traverses resolved runtime imports and resolved type-only imports (such as TypeScript `import type`, `export type ... from`, and inline `type` specifiers, and Python `if TYPE_CHECKING:` imports) from the union of manifest-declared entry points (such as `package.json`, `Cargo.toml`, `pyproject.toml`, `composer.json`, `pubspec.yaml`, Go public packages outside `internal/` relative to `go.mod`, and `.csproj` executable projects or library files outside `Internal/`), Production files marked as program starts by a Language plugin (such as Go files declaring `package main` and C# top-level programs or `static Main` methods), and configured `entry_points` globs in the configuration file.
+Import cycles continue to traverse runtime imports only, so type-only imports never form an Import cycle.
 Production files that hold a project-wide import, such as a C# `global using` directive, are entry points too, even when they are Tooling files.
 Marked files in the Test, Generated, or Vendored Source sets stay out of entry points.
 Production files unreachable from any Production entry point are reported as `unreferenced`, or as `test-only` when still imported by Test files.
@@ -2834,6 +2847,25 @@ Each result has the level `note`, and its `properties.sourceSet` names its Sourc
 Each `uri` is the path that the other formats print, relative to the root of the Git repository, with `/` as the separator.
 A character that a URI cannot hold, such as a space, is percent-encoded: `src/my sign.ts` becomes `src/my%20sign.ts`.
 `uriBaseId` is `SRCROOT`, the root of the Git repository; the log does not print its absolute path, so the log is the same on every machine.
+
+### CodeClimate report
+
+`--format codeclimate` prints a GitLab Code Quality (CodeClimate) JSON array with one issue object per Finding, for `codeint check`, `codeint diff`, and `codeint report`.
+On `codeint diff`, it lists only the newly introduced Findings so GitLab merge request widgets annotate what the change added.
+Each issue object holds:
+
+- `description`: human-readable Finding summary.
+  Hazard line Findings print only `Hazard line: rule <rule>.` and never include matched source text.
+- `check_name`: `codeint/<metric>` for built-in and external Metrics, or `codeint/hazards/<rule>` for Hazard lines.
+- `fingerprint`: the Finding's stable `id` (falling back to a deterministic 16-character hex hash if absent).
+- `severity`: CodeClimate severity mapped from the Finding kind: `critical` for Hazards; `major` for `boundaries`, `import_cycles`, `unlisted_dependencies`, and `dev_in_production_dependencies`; `info` for `verbosity`, `orphan_files`, and `unused_dependencies`; and `minor` for `erosion`, `cognitive_complexity`, `duplication`, `file_size`, `function_size`, `test_gap`, and external Metrics.
+- `location`: `{ "path": "<repo-relative path>", "lines": { "begin": <line> } }` using the literal repository-relative path (not URI-encoded) and a 1-based start line.
+
+```sh exit=0
+codeint check --format codeclimate --output gl-code-quality-report.json
+```
+
+See [ci/gitlab-ci.yml](../ci/gitlab-ci.yml) and the [GitLab CI guide](./guide/ci-and-github-actions.md#gitlab-ci-code-quality) for a ready-to-use GitLab CI template.
 
 ### Markdown report
 

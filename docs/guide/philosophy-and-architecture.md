@@ -33,7 +33,7 @@ Additional independent Metrics and structural checks run alongside them:
 
 - **Test gap**: the share of total Production Function mass not executed by tests, computed from user-named LCOV or Cobertura XML Coverage reports ([ADR 0017](../adr/0017-test-gap-from-coverage-reports.md), [Test gap](./test-gap.md)).
   codeint never runs tests, leaves Test gap absent without a Coverage report, and publishes no Reference range for it.
-- **Orphan files**: Production files unreachable through runtime imports from manifest-declared, program-start, and configured `entry_points`, classified as `unreferenced` or `test-only`.
+- **Orphan files**: Production files unreachable through runtime or type-only imports from manifest-declared, program-start, and configured `entry_points`, classified as `unreferenced` or `test-only`.
 - **File size**: the share of Production source lines that lie beyond the File size limit in their file; opt-in through `file_size.max_source_lines`, so ratio Metrics cannot hide a file that nearly doubles.
 - **Function size**: the share of Production function source lines that lie beyond their Function size limit (default 60 lines); opt-in through `function_size` or a Production `function_size` gate, with per-path and per-function `threshold_overrides`.
 - **Dependency hygiene**: three independent Metrics (`unused_dependencies`, `unlisted_dependencies`, and `dev_in_production_dependencies`) comparing package manifests against imported external packages while excluding standard-library built-ins.

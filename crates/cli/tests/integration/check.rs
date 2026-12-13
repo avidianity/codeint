@@ -1214,7 +1214,7 @@ fn an_unknown_format_names_the_formats_codeint_prints_and_exits_2() {
     assert_operational_error(
         &output,
         "error: invalid value 'yaml' for '--format <FORMAT>'\n\
-         \x20 [possible values: toon, text, json, sarif, markdown]\n\
+         \x20 [possible values: toon, text, json, sarif, markdown, codeclimate]\n\
          \n\
          For more information, try '--help'.\n",
     );
@@ -3248,12 +3248,30 @@ fn symbolic_links_to_a_measured_file_to_a_folder_and_outside_the_repository_add_
     link(&outside.path().join("outside.ts"), "src/outside.ts");
     linked.commit_all();
 
-    let expected = plain.codeint(&["check"]);
-    let output = linked.codeint(&["check"]);
+    let expected = plain.codeint(&["check", "--format", "json"]);
+    let output = linked.codeint(&["check", "--format", "json"]);
 
     assert_success(&expected);
     assert_success(&output);
-    assert_eq!(stdout(&output), stdout(&expected));
+    let expected_json: serde_json::Value =
+        serde_json::from_slice(&expected.stdout).expect("expected check JSON");
+    let mut output_json: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("linked check JSON");
+    let diagnostics = output_json
+        .as_object_mut()
+        .expect("report object")
+        .remove("file_diagnostics")
+        .expect("escaping symlink diagnostic");
+    assert_eq!(
+        diagnostics,
+        serde_json::json!([{
+            "path": "src/outside.ts",
+            "line": 1,
+            "kind": "symlink-escaped",
+            "message": "symbolic link escapes the repository and was not followed",
+        }])
+    );
+    assert_eq!(output_json, expected_json);
 }
 
 fn repository_with_a_submodule() -> (Repository, Repository) {
@@ -6126,4 +6144,174 @@ fn declaration_exports_do_not_hide_workspace_runtime_imports_in_check_trace_or_i
         serde_json::json!({ "import": "./src/index.js" }),
     );
     assert_eq!(with_types, without_types);
+}
+
+#[cfg(unix)]
+#[test]
+fn contained_dart_symlink_resolves_imports_cycles_orphans_without_duplication_and_reports_invalid_symlinks()
+ {
+    let outside = tempfile::tempdir().expect("create outside dir");
+    fs::write(
+        outside.path().join("outside.dart"),
+        "int outsideVal() => 9;\n",
+    )
+    .expect("write outside dart file");
+
+    let repo = Repository::new();
+    repo.write(
+        "shared/wire_enum.dart",
+        concat!(
+            "enum WireKind { alpha, beta, gamma }\n",
+            "\n",
+            "String describeWire(WireKind kind) {\n",
+            "  switch (kind) {\n",
+            "    case WireKind.alpha:\n",
+            "      return 'alpha';\n",
+            "    case WireKind.beta:\n",
+            "      return 'beta';\n",
+            "    case WireKind.gamma:\n",
+            "      return 'gamma';\n",
+            "  }\n",
+            "}\n",
+        ),
+    );
+    repo.write(
+        "dart/packages/assistant_dashboards_sdk/pubspec.yaml",
+        "name: assistant_dashboards_sdk\nenvironment:\n  sdk: '>=3.0.0 <4.0.0'\n",
+    );
+    repo.write(
+        "dart/packages/assistant_dashboards_sdk/lib/assistant_dashboards_sdk.dart",
+        "export 'src/client.dart';\n",
+    );
+    repo.write(
+        "dart/packages/assistant_dashboards_sdk/lib/src/client.dart",
+        concat!(
+            "import 'wire_enum.dart';\n",
+            "\n",
+            "String labelWire(WireKind kind) {\n",
+            "  return describeWire(kind);\n",
+            "}\n",
+        ),
+    );
+    std::os::unix::fs::symlink(
+        "../../../../../shared/wire_enum.dart",
+        repo.path()
+            .join("dart/packages/assistant_dashboards_sdk/lib/src/wire_enum.dart"),
+    )
+    .expect("create contained dart symlink");
+    repo.commit_all();
+
+    let run_check_json = |repo: &Repository| -> serde_json::Value {
+        let out = repo.codeint(&["check", "--format", "json"]);
+        assert_success(&out);
+        serde_json::from_slice(&out.stdout).expect("check JSON")
+    };
+
+    let check_json = run_check_json(&repo);
+    assert_eq!(check_json["files"], 3, "{check_json}");
+    let prod = &check_json["source_sets"]["production"];
+    assert_eq!(prod["duplication"]["ratio"], 0.0, "{check_json}");
+    assert_eq!(
+        prod["import_cycles"]["unresolved_imports"]["count"], 0,
+        "{check_json}"
+    );
+    assert_eq!(prod["orphan_files"]["orphan_files"], 0, "{check_json}");
+    assert!(check_json.get("file_diagnostics").is_none(), "{check_json}");
+
+    repo.write(
+        "shared/wire_enum.dart",
+        concat!(
+            "import '../dart/packages/assistant_dashboards_sdk/lib/src/client.dart';\n",
+            "enum WireKind { alpha, beta, gamma }\n",
+            "String describeWire(WireKind kind) => kind.name;\n",
+            "String roundTrip() => labelWire(WireKind.alpha);\n",
+        ),
+    );
+    let sdk_src = repo
+        .path()
+        .join("dart/packages/assistant_dashboards_sdk/lib/src");
+    let outside_dart = outside.path().join("outside.dart");
+    for (target, name) in [
+        (outside_dart.as_path(), "escaped.dart"),
+        (Path::new("missing.dart"), "broken.dart"),
+        (Path::new("loop_b.dart"), "loop_a.dart"),
+        (Path::new("loop_a.dart"), "loop_b.dart"),
+    ] {
+        std::os::unix::fs::symlink(target, sdk_src.join(name)).expect("create invalid symlink");
+    }
+    repo.commit_all();
+
+    let cycle_json = run_check_json(&repo);
+    assert_eq!(cycle_json["files"], 3, "{cycle_json}");
+    let cycle_prod = &cycle_json["source_sets"]["production"];
+    assert_eq!(
+        cycle_prod["import_cycles"]["unresolved_imports"]["count"], 0,
+        "{cycle_json}"
+    );
+    assert_eq!(
+        cycle_prod["import_cycles"]["findings"][0]["modules"],
+        serde_json::json!([
+            "dart/packages/assistant_dashboards_sdk/lib/src/client.dart",
+            "shared/wire_enum.dart"
+        ]),
+        "{cycle_json}"
+    );
+    let diag_pairs: Vec<(&str, &str)> = cycle_json["file_diagnostics"]
+        .as_array()
+        .expect("file_diagnostics for invalid symlinks")
+        .iter()
+        .map(|row| (row["path"].as_str().unwrap(), row["kind"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        diag_pairs,
+        vec![
+            (
+                "dart/packages/assistant_dashboards_sdk/lib/src/broken.dart",
+                "symlink-broken"
+            ),
+            (
+                "dart/packages/assistant_dashboards_sdk/lib/src/escaped.dart",
+                "symlink-escaped"
+            ),
+            (
+                "dart/packages/assistant_dashboards_sdk/lib/src/loop_a.dart",
+                "symlink-loop"
+            ),
+            (
+                "dart/packages/assistant_dashboards_sdk/lib/src/loop_b.dart",
+                "symlink-loop"
+            ),
+        ],
+        "{cycle_json}"
+    );
+
+    let diff_out = repo.codeint(&["diff", "HEAD~1", "--format", "json"]);
+    assert_eq!(
+        diff_out.status.code(),
+        Some(1),
+        "expected regression exit code 1: {}",
+        String::from_utf8_lossy(&diff_out.stderr)
+    );
+    let diff_json: serde_json::Value = serde_json::from_slice(&diff_out.stdout).expect("diff JSON");
+    let diff_prod = &diff_json["source_sets"]["production"];
+    assert_eq!(
+        (
+            &diff_prod["orphan_files"]["base_ratio"],
+            &diff_prod["orphan_files"]["head_ratio"],
+            &diff_prod["import_cycles"]["base_ratio"],
+        ),
+        (
+            &serde_json::json!(0.0),
+            &serde_json::json!(0.0),
+            &serde_json::json!(0.0),
+        ),
+        "{diff_json}"
+    );
+    assert!(
+        diff_prod["import_cycles"]["head_ratio"]
+            .as_f64()
+            .expect("head import_cycles")
+            > 0.0,
+        "{diff_json}"
+    );
 }

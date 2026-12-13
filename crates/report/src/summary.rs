@@ -194,6 +194,7 @@ impl Measured {
         models: SectionModels<'_>,
         settings: MeasureSettings<'_>,
         precomputed_duplication: Option<Duplication>,
+        precomputed_import_cycles: Option<ImportCycles>,
     ) -> Measured {
         let model = models.model;
         let policy_adapter = settings.threshold_overrides.map(ConfigThresholdPolicy);
@@ -249,7 +250,12 @@ impl Measured {
                             || {
                                 rayon::join(
                                     || Verbosity::measure(model),
-                                    || models.import_model.map(ImportCycles::measure),
+                                    || {
+                                        models.import_model.map(|imports| {
+                                            precomputed_import_cycles
+                                                .unwrap_or_else(|| ImportCycles::measure(imports))
+                                        })
+                                    },
                                 )
                             },
                             || {
@@ -597,6 +603,7 @@ impl SourceSetSection {
                 disabled_hazard_rules: options.disabled_hazard_rules,
             },
             precomputed_duplication,
+            None,
         );
         let boundaries = measured
             .boundaries

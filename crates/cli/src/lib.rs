@@ -1279,7 +1279,7 @@ fn run_mcp(
     Ok(Outcome::Passed)
 }
 
-const REPORT_FORMATS: [&str; 5] = ["toon", "text", "json", "sarif", "markdown"];
+const REPORT_FORMATS: [&str; 6] = ["toon", "text", "json", "sarif", "markdown", "codeclimate"];
 
 fn run_check(
     folder: &Path,
