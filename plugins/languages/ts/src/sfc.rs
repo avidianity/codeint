@@ -13,12 +13,13 @@ pub(crate) struct SfcExtracted<'a> {
 }
 
 pub(crate) fn is_sfc(path: &str) -> bool {
-    path.ends_with(".vue") || path.ends_with(".svelte")
+    path.ends_with(".vue") || path.ends_with(".svelte") || path.ends_with(".astro")
 }
 
 pub(crate) fn extract<'a>(path: &str, text: &'a str) -> Result<SfcExtracted<'a>, LowerError> {
     let skip_templates = path.ends_with(".vue");
-    let mut parser = SfcScanner::new(text, skip_templates);
+    let is_astro = path.ends_with(".astro");
+    let mut parser = SfcScanner::new(text, skip_templates, is_astro);
     parser.run()?;
     Ok(SfcExtracted {
         scripts: parser.scripts,
@@ -32,30 +33,62 @@ struct SfcScanner<'a> {
     pos: usize,
     line: u32,
     skip_templates: bool,
+    is_astro: bool,
     scripts: Vec<ScriptBlock<'a>>,
     header_comments: Vec<&'a str>,
 }
 
 impl<'a> SfcScanner<'a> {
-    fn new(text: &'a str, skip_templates: bool) -> Self {
+    fn new(text: &'a str, skip_templates: bool, is_astro: bool) -> Self {
         Self {
             text,
             bytes: text.as_bytes(),
             pos: 0,
             line: 1,
             skip_templates,
+            is_astro,
             scripts: Vec::new(),
             header_comments: Vec::new(),
         }
     }
 
     fn run(&mut self) -> Result<(), LowerError> {
+        if self.is_astro {
+            self.consume_astro_frontmatter()?;
+        }
         while self.pos < self.bytes.len() {
             let Some(lt_rel) = self.text[self.pos..].find('<') else {
                 break;
             };
             self.advance(lt_rel);
             self.step_tag()?;
+        }
+        Ok(())
+    }
+
+    fn consume_astro_frontmatter(&mut self) -> Result<(), LowerError> {
+        let Some(fence_offset) = leading_frontmatter_offset(self.text) else {
+            return Ok(());
+        };
+        self.advance(fence_offset);
+        let open_line = self.line;
+        let open_len = line_byte_len(&self.text[self.pos..]);
+        self.advance(open_len);
+        let body_start = self.pos;
+        let body_start_line = self.line;
+        let Some((close_rel, close_len)) = find_closing_fence(&self.text[self.pos..]) else {
+            return Err(LowerError::Unparsable(format!(
+                "unclosed Astro frontmatter starting at line {open_line}"
+            )));
+        };
+        let body = &self.text[body_start..body_start + close_rel];
+        self.advance(close_rel + close_len);
+        if !body.trim().is_empty() {
+            self.scripts.push(ScriptBlock {
+                source_type: SourceType::ts(),
+                start_line: body_start_line,
+                body,
+            });
         }
         Ok(())
     }
@@ -177,10 +210,10 @@ impl<'a> SfcScanner<'a> {
             .find('>')
             .map_or(close_rel, |i| close_rel + i + 1);
         self.advance(close_end);
-        if has_attr(attrs, "src") || body.trim().is_empty() {
+        if has_attr(attrs, "src") || is_non_script_type(attrs) || body.trim().is_empty() {
             return Ok(());
         }
-        let source_type = script_source_type(extract_attr(attrs, "lang"));
+        let source_type = script_source_type(extract_attr(attrs, "lang"), self.is_astro);
         self.scripts.push(ScriptBlock {
             source_type,
             start_line: body_start_line,
@@ -326,11 +359,67 @@ fn read_attr_value<'a>(attrs: &'a str, pos: &mut usize) -> &'a str {
     }
 }
 
-fn script_source_type(lang: Option<&str>) -> SourceType {
+fn is_non_script_type(attrs: &str) -> bool {
+    let Some(kind) = extract_attr(attrs, "type") else {
+        return false;
+    };
+    let normalized = kind.trim().to_ascii_lowercase();
+    !normalized.is_empty()
+        && !matches!(
+            normalized.as_str(),
+            "module"
+                | "text/javascript"
+                | "application/javascript"
+                | "text/typescript"
+                | "application/typescript"
+        )
+}
+
+fn leading_frontmatter_offset(text: &str) -> Option<usize> {
+    let mut offset = if text.starts_with('\u{feff}') {
+        '\u{feff}'.len_utf8()
+    } else {
+        0
+    };
+    while offset < text.len() {
+        let len = line_byte_len(&text[offset..]);
+        let line = &text[offset..offset + len];
+        if line.trim().is_empty() {
+            offset += len;
+            continue;
+        }
+        return is_fence_line(line).then_some(offset);
+    }
+    None
+}
+
+fn find_closing_fence(rest: &str) -> Option<(usize, usize)> {
+    let mut offset = 0;
+    while offset < rest.len() {
+        let len = line_byte_len(&rest[offset..]);
+        if is_fence_line(&rest[offset..offset + len]) {
+            return Some((offset, len));
+        }
+        offset += len;
+    }
+    None
+}
+
+fn line_byte_len(rest: &str) -> usize {
+    rest.find('\n').map_or(rest.len(), |idx| idx + 1)
+}
+
+fn is_fence_line(line: &str) -> bool {
+    line.trim_end_matches([' ', '\t', '\r', '\n']) == "---"
+}
+
+fn script_source_type(lang: Option<&str>, default_ts: bool) -> SourceType {
     match lang.map(str::to_ascii_lowercase).as_deref() {
         Some("ts") => SourceType::ts(),
         Some("tsx") => SourceType::tsx(),
         Some("jsx") => SourceType::jsx(),
+        Some("js") => SourceType::mjs().with_jsx(true),
+        _ if default_ts => SourceType::ts(),
         _ => SourceType::mjs().with_jsx(true),
     }
 }

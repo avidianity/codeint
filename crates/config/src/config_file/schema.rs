@@ -26,6 +26,7 @@ pub enum OutputFormat {
     Json,
     Sarif,
     Markdown,
+    Codeclimate,
 }
 
 impl std::fmt::Display for OutputFormat {
@@ -36,6 +37,7 @@ impl std::fmt::Display for OutputFormat {
             OutputFormat::Json => "json",
             OutputFormat::Sarif => "sarif",
             OutputFormat::Markdown => "markdown",
+            OutputFormat::Codeclimate => "codeclimate",
         })
     }
 }
@@ -99,7 +101,7 @@ pub(super) struct ConfigurationFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(
         with = "OutputFormat",
-        description = "Default output format for check, diff, trend, report, impact, trace, churn, and coupling: toon, text, json, sarif, or markdown. Omitted defaults to toon. CLI --format always overrides this setting."
+        description = "Default output format for check, diff, trend, report, impact, trace, churn, and coupling: toon, text, json, sarif, markdown, or codeclimate. Omitted defaults to toon. CLI --format always overrides this setting."
     )]
     format: Option<OutputFormat>,
     #[serde(default)]

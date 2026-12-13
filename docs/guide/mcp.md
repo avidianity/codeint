@@ -5,16 +5,22 @@ Coding agents can check architectural boundaries before writing a file, inspect 
 
 ## Automatic setup with `codeint agent`
 
-Inspect detected local coding agents (Claude Code, Cursor, and Codex) and register `codeint mcp` automatically:
+Inspect detected local coding agents (Claude Code, Cursor, and Codex), register `codeint mcp`, and optionally add a commit/push gate and repository agent instructions:
 
 ```sh
 codeint agent status
 codeint agent install --dry-run
 codeint agent install
+codeint agent install --hook pre-commit --base origin/main --instructions AGENTS.md
+codeint agent uninstall --hook pre-commit --instructions AGENTS.md
 ```
 
 - Pass `--client <claude-code|cursor|codex>` to target one client.
 - Pass `--config-root <DIR>` (or set `CODEINT_AGENT_HOME`) to override the home folder containing agent config files.
+- Pass `--hook <pre-commit|pre-push>` (repeatable) and optional `--base <REF>` (default `origin/main`) to install a managed Git hook that runs `codeint diff <base>`.
+  Existing unmanaged Git hooks are never overwritten.
+- Pass `--instructions [FILE]` (defaults to `AGENTS.md`, or pass `CLAUDE.md`) to write or update a marker-delimited `<!-- codeint:start -->` ... `<!-- codeint:end -->` section without touching surrounding text.
+- Run `codeint agent uninstall` to remove only codeint-managed hooks and managed instruction sections cleanly.
 - `codeint agent install` preserves unrelated keys and existing MCP servers, writes atomically, and is safe to re-run.
 
 ## Manual client configuration

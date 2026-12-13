@@ -1206,7 +1206,7 @@ fn an_unknown_format_names_the_formats_codeint_prints_and_exits_2() {
     assert_operational_error(
         &output,
         "error: invalid value 'yaml' for '--format <FORMAT>'\n\
-         \x20 [possible values: toon, text, json, sarif, markdown]\n\
+         \x20 [possible values: toon, text, json, sarif, markdown, codeclimate]\n\
          \n\
          For more information, try '--help'.\n",
     );
