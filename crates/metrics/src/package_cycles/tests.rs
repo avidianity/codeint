@@ -7,7 +7,7 @@ use crate::{ImportCycles, PackageCycleEdge, PackageCycles};
 
 fn workspace_model(members: &[&str], files: &[&str], imports: &[(&str, &str)]) -> SourceSetModel {
     let model = CodeModel {
-        workspace: Workspace::new(members.iter().map(|path| repo_path(path))),
+        workspace: Workspace::new(members.iter().copied().map(repo_path)),
         files: files
             .iter()
             .map(|path| empty_source_file(path, SourceSet::Production, 10))

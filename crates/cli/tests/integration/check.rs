@@ -4214,6 +4214,7 @@ fn format_markdown_lists_the_ratios_of_each_workspace_package_after_the_metric_t
     assert!(
         stdout(&output).contains(
             "| 0 to 0.182, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |\n\
+             | Production | Package cycles | 0 | 0 of 3 Workspace packages in a Package cycle | not applicable |\n\
              \n\
              ## Workspace packages\n\
              \n\
