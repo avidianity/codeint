@@ -67,9 +67,9 @@ codeint never flags the idiomatic Go error check (`if err != nil { return ..., e
 
 codeint reads single and grouped `import` declarations, with or without package aliases, `.`, or `_`, and resolves them from repository paths and `go.mod` files alone:
 
-- **Built-in**: any import path whose first segment contains no dot (standard library) and cgo's `"C"`.
-- **Repository Go packages**: any import path under the module path of a repository `go.mod` file (longest matching module path wins, including cross-module imports) leads to every `.go` file in that folder except `*_test.go` files ([ADR 0019](../adr/0019-go-imports-lead-to-packages.md)).
+- **Repository Go packages and local `replace` targets**: any import path matching a local relative `replace` directive in the owning `go.mod` or the module path of a repository `go.mod` file (including dotless module names such as `myapp`; longest matching module path wins, including cross-module imports) leads to every `.go` file in that folder except `*_test.go` files ([ADR 0019](../adr/0019-go-imports-lead-to-packages.md)).
   A repository module path that matches no folder, or a folder with no non-test `.go` files, is reported as an Unresolved import.
+- **Built-in**: cgo's `"C"`, and any remaining import path whose first segment contains no dot (standard library).
 - **External**: every other import with a dot in its first segment is classified as external under its Go module path.
 
 Because one Go import leads to every non-test file of the imported Go package:

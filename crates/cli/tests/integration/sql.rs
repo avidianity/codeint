@@ -1090,6 +1090,68 @@ WITH PASSWORD = 'example-only-not-a-real-secret';
     assert_eq!(secrets, [("db/guard_login.sql", 5)], "{report}");
 }
 
+fn union_all_seed_sql(first_row: &str, row: impl Fn(usize) -> String) -> String {
+    let mut sql = format!("INSERT INTO dbo.labels (id, label)\n{first_row}\n");
+    for index in 1..50 {
+        sql.push_str(&format!("UNION ALL {}\n", row(index)));
+    }
+    sql.push_str(";\n");
+    sql
+}
+
+#[test]
+fn mssql_aliased_literal_seed_rows_measure_like_values() {
+    let values = format!(
+        "INSERT INTO dbo.labels (id, label) VALUES\n{};\n",
+        (0..50)
+            .map(|index| format!("({index}, 'label{index}')"))
+            .collect::<Vec<_>>()
+            .join(",\n")
+    );
+    let plain_row = |index| format!("SELECT {index}, 'label{index}'");
+    let seeds = [
+        ("mssql/values.sql", values),
+        (
+            "mssql/plain.sql",
+            union_all_seed_sql("SELECT 0, 'label0'", plain_row),
+        ),
+        (
+            "mssql/as_alias.sql",
+            union_all_seed_sql("SELECT 0 AS id, 'label0' AS label", plain_row),
+        ),
+        (
+            "mssql/bare_alias.sql",
+            union_all_seed_sql("SELECT 0 id, N'label0' [label]", plain_row),
+        ),
+        (
+            "mssql/every_row_aliased.sql",
+            union_all_seed_sql("SELECT 0 AS id, 'label0' AS \"label\"", |index| {
+                format!("SELECT {index} AS id, 'label{index}' label")
+            }),
+        ),
+    ];
+    let config = dialects_config(&[("mssql", &["mssql/**"])], &[]);
+    let measure = |path: &str, sql: &str| {
+        let repo = init_git_repo(&[("codeint.json", config.as_str()), (path, sql)]);
+        let report = check_json(repo.path());
+        let production = &report["source_sets"]["production"];
+        (
+            report["file_diagnostics"].clone(),
+            production["erosion"]["findings"].clone(),
+            production["cognitive_complexity"]["total_cognitive_complexity"].clone(),
+        )
+    };
+    let (values_path, values_sql) = &seeds[0];
+    let values_outcome = measure(values_path, values_sql);
+    assert_eq!(
+        (&values_outcome.0, &values_outcome.1),
+        (&Value::Null, &json!([]))
+    );
+    for (path, sql) in &seeds[1..] {
+        assert_eq!(measure(path, sql), values_outcome, "{path}");
+    }
+}
+
 fn go_separator_outcome(separator: &str) -> (Value, Vec<(u64, String)>) {
     let source = format!(
         "CREATE OR ALTER PROCEDURE dbo.ReportOrders AS\nBEGIN\n  SELECT * FROM dbo.orders;\nEND\n{separator}\nSELECT * FROM dbo.accounts;\n"
@@ -1154,4 +1216,59 @@ fn mssql_go_line_with_comments_separates_batches_like_plain_go() {
     ] {
         assert_eq!(go_separator_outcome(separator), shifted, "{separator}");
     }
+}
+
+#[test]
+fn mssql_trigger_bodies_report_hazards_and_never_change_sql_schema_end_to_end() {
+    let config = dialects_config(&[("mssql", &["mssql/**"])], &[]);
+    let repo = init_git_repo(&[
+        ("codeint.json", config.as_str()),
+        (
+            "mssql/01_schema.sql",
+            "CREATE TABLE dbo.orders (id INT PRIMARY KEY, name VARCHAR(100));\n",
+        ),
+        (
+            "mssql/02_create_trigger.sql",
+            concat!(
+                "CREATE TRIGGER dbo.t_create ON dbo.x AFTER INSERT AS\n",
+                "BEGIN\n",
+                "  DROP TABLE dbo.orders;\n",
+                "END\n",
+            ),
+        ),
+        (
+            "mssql/03_alter_trigger.sql",
+            concat!(
+                "ALTER TRIGGER dbo.t_alter ON dbo.x AFTER INSERT AS\n",
+                "BEGIN\n",
+                "  DROP TABLE dbo.orders;\n",
+                "END\n",
+            ),
+        ),
+        (
+            "mssql/04_create_or_alter_trigger.sql",
+            concat!(
+                "CREATE OR ALTER TRIGGER dbo.t_upsert ON dbo.x AFTER INSERT AS\n",
+                "BEGIN\n",
+                "  DROP TABLE dbo.orders;\n",
+                "END\n",
+            ),
+        ),
+        (
+            "mssql/05_query.sql",
+            "SELECT missing FROM dbo.orders WHERE id = 1;\n",
+        ),
+    ]);
+
+    let report = check_json(repo.path());
+    assert!(report.get("file_diagnostics").is_none(), "{report}");
+    assert_eq!(scope_summaries(&report)[0]["fields"]["tables"], "1");
+    assert_path_hazards(&report, "mssql/02_create_trigger.sql", &[(3, "drop")]);
+    assert_path_hazards(&report, "mssql/03_alter_trigger.sql", &[(3, "drop")]);
+    assert_path_hazards(
+        &report,
+        "mssql/04_create_or_alter_trigger.sql",
+        &[(3, "drop")],
+    );
+    assert_path_hazards(&report, "mssql/05_query.sql", &[(1, "unknown-column")]);
 }

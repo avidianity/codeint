@@ -89,7 +89,7 @@ let rules: Vec<&str> = flagged_line_rules().collect();
   5. Direct one-segment child `<PackageReference>` packages, preferring non-optional packages over optional ones.
      Bare vendor roots such as `Microsoft` and deeper transitive sub-packages never match this fallback.
      Steps 3 and 5 see the same packages: the importer's own, plus packages that expose compile assets in reachable projects.
-     Step 5 ranks the importer's own packages first.
+     The companion match in step 3 and step 5 rank the importer's own packages first.
   6. Remaining unmatched namespaces as external packages.
 - Call `with_test_files(test_files).with_namespaces(&model.files)` to supply declarations from each lowered file’s `scope_artifact`.
   Path-only callers retain folder resolution for files without artifacts.

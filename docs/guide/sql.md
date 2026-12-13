@@ -13,12 +13,13 @@ With no Dialect configuration, codeint reads every `.sql` file as generic SQL an
 - **Object names**: `CREATE` statements for tables, views, indexes, functions, procedures, triggers, types, or macros take the object's name.
   Names keep schema prefixes such as `analytics.monthly_totals`.
   Under `mssql`, `CREATE OR ALTER` definitions, `PROC`, and `ALTER` routines (`PROC`, `PROCEDURE`, `FUNCTION`, `TRIGGER`) take names too.
-  If a T-SQL procedure or function header fails to parse, codeint checks the body separately.
+  If a T-SQL procedure, function, or trigger header fails to parse, codeint checks the body separately.
   Schema analysis accepts guarded tables with SSMS index options and `ON [PRIMARY]`.
   Other statements, such as standalone `SELECT` or `UPDATE` statements, have no name.
 - **Decision points**: each `CASE` `WHEN`, `JOIN`, `STRAIGHT_JOIN`, subquery, and set operation (`UNION`, `INTERSECT`, or `EXCEPT`) adds `1`.
   Each conditional `AND` and `OR` also adds `1`.
   An `INSERT` that joins literal rows with `UNION ALL` scores like `VALUES`.
+  Those literal rows may give each value a column alias, with or without `AS`.
   A chain that reads a table or filters rows keeps its set operation decisions.
   `BETWEEN ... AND`, `AND CHAIN`, `CREATE OR REPLACE`, wildcard `EXCEPT`, and `mssql` `CREATE OR ALTER` add `0`.
   Window functions (`OVER (...)`) and `GROUP BY` add `0`.
@@ -130,7 +131,7 @@ In a monorepo that mixes databases, assign each folder its own Dialect:
 codeint builds an in-memory schema automatically from the repository's own SQL files, with no live database connection and no schema-path configuration.
 
 - **Included statements**: `CREATE TABLE` (excluding `CREATE TEMP` / `CREATE TEMPORARY TABLE`), `CREATE INDEX`, `ALTER TABLE` (including added, modified, renamed, and dropped columns, constraints, and table renames), `DROP TABLE`, and `DROP INDEX`.
-  DDL inside a stored procedure or function body never changes the schema, whether the routine uses `CREATE`, `ALTER`, or `CREATE OR ALTER`.
+  DDL inside a stored procedure, function, or trigger body never changes the schema, whether the routine uses `CREATE`, `ALTER`, or `CREATE OR ALTER`.
 - **Included Source sets**: Production, Test, and Generated SQL (including tool-written migrations), never Vendored SQL; rollback down-migration files (`down.sql` or `*.down.sql`) are skipped from schema construction while still checked as SQL files.
 - **Ordering**: files are applied in repository-relative path order, and statements in file order, so sequential migrations produce the final table, column, primary key, and index definitions.
 - **Scopes**: codeint builds one schema per Workspace package and Dialect, plus one root schema per Dialect for `.sql` files outside every Workspace package.
