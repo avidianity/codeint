@@ -330,10 +330,7 @@ impl WorkspaceIndex {
         if let Some(pkg) = self.match_owners_package_prefix(specifier, owner_indices) {
             return Resolution::External(pkg.to_owned());
         }
-        if let Some(pkg) = owner_indices
-            .iter()
-            .find_map(|&idx| match_declared_companion_package(specifier, &self.projects[idx]))
-        {
+        if let Some(pkg) = self.match_owners_companion_package(specifier, owner_indices) {
             return Resolution::External(pkg.to_owned());
         }
         if is_non_core_system_specifier(specifier)
@@ -365,6 +362,31 @@ impl WorkspaceIndex {
             self.visible_package_references(owner_indices)
                 .map(|visible| visible.package.name.as_str()),
         )
+    }
+
+    fn match_owners_companion_package(
+        &self,
+        specifier: &str,
+        owner_indices: &[usize],
+    ) -> Option<&str> {
+        strip_dot_prefix_ignore_ascii_case(specifier, "Microsoft.AspNetCore.TestHost")?;
+        self.visible_package_references(owner_indices)
+            .filter(|visible| {
+                visible
+                    .package
+                    .name
+                    .eq_ignore_ascii_case("Microsoft.AspNetCore.Mvc.Testing")
+            })
+            .min_by(|left, right| {
+                right
+                    .declared_by_importer
+                    .cmp(&left.declared_by_importer)
+                    .then_with(|| {
+                        is_optional_package_ref(left.package)
+                            .cmp(&is_optional_package_ref(right.package))
+                    })
+            })
+            .map(|visible| visible.package.name.as_str())
     }
 
     fn visible_package_references<'index>(
@@ -989,23 +1011,6 @@ fn bfs_reachable(start: usize, adjacency: &[Vec<usize>]) -> Vec<usize> {
         }
     }
     order
-}
-
-fn match_declared_companion_package<'a>(
-    specifier: &str,
-    project: &'a CsprojProject,
-) -> Option<&'a str> {
-    if strip_dot_prefix_ignore_ascii_case(specifier, "Microsoft.AspNetCore.TestHost").is_some() {
-        return project
-            .package_references
-            .iter()
-            .find(|pkg| {
-                pkg.name
-                    .eq_ignore_ascii_case("Microsoft.AspNetCore.Mvc.Testing")
-            })
-            .map(|pkg| pkg.name.as_str());
-    }
-    None
 }
 
 fn is_non_core_system_specifier(specifier: &str) -> bool {
