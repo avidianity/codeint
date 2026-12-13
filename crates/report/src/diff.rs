@@ -212,11 +212,14 @@ impl DiffReport {
 
     pub(crate) fn new_findings_as_sarif(&self) -> SarifLog {
         let dependencies = match &self.dependencies {
-            Some(deps) => ListedDependencies {
-                unused: &deps.unused_dependencies.new.listed,
-                unlisted: &deps.unlisted_dependencies.new.listed,
-                dev_in_production: &deps.dev_in_production_dependencies.new.listed,
-            },
+            Some(deps) => ListedDependencies::from_slices(
+                &deps.unused_dependencies.new.listed,
+                &deps.unlisted_dependencies.new.listed,
+                &deps.dev_in_production_dependencies.new.listed,
+                &deps.type_only_dependencies.new.listed,
+                &deps.test_only_dependencies.new.listed,
+                &deps.unused_optional_dependencies.new.listed,
+            ),
             None => ListedDependencies::EMPTY,
         };
         SarifLog::listing(

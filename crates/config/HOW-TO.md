@@ -58,7 +58,7 @@ if let Some(budget) = configuration.budgets.budget(SourceSet::Production, Metric
 - Setting `orphan_files` under `budgets.test`, `budgets.generated`, or `budgets.vendored` fails with `ConfigurationFileError::MetricBudgetOutsideProduction` (exit code 2), and setting `orphan_files` under `regression_limits.test`, `regression_limits.generated`, or `regression_limits.vendored` fails with `ConfigurationFileError::MetricRegressionLimitOutsideProduction` (exit code 2), because Orphan files applies to the Production Source set only.
 - Setting `test_gap` under `budgets.test`, `budgets.generated`, or `budgets.vendored` fails with `ConfigurationFileError::TestGapBudgetOutsideProduction` (exit code 2), because Test gap covers only the Production Source set.
 - Setting `test_gap` under `regression_limits` (top-level or under any Source set) fails with `ConfigurationFileError::TestGapRegressionLimit` (exit code 2), because Test gap has no Regression check.
-- `dependency_budget` reads top-level Dependency hygiene Budgets (`unused_dependencies`, `unlisted_dependencies`, and `dev_in_production_dependencies`).
+- `dependency_budget` reads top-level Dependency hygiene Budgets (`unused_dependencies`, `unlisted_dependencies`, `dev_in_production_dependencies`, `type_only_dependencies`, `test_only_dependencies`, and `unused_optional_dependencies`).
 - A Budget applies to the total of every Language plugin; the report never checks the section of one Language plugin against it.
 - A Budget is a ratio from 0 to 1; the shape check rejects any other number with exit code 2.
 - `admits` passes a ratio equal to the Budget.

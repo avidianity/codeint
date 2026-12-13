@@ -70,7 +70,7 @@
     },
     "dependencies": {
       "$ref": "#/$defs/DependenciesFile",
-      "description": "Dependency hygiene settings, including the allowlist of external package names excluded from unused, unlisted, and dev-in-production Findings."
+      "description": "Dependency hygiene settings, including the allowlist of external package names excluded from unused, unlisted, dev-in-production, type-only, test-only, and unused optional Findings."
     },
     "duplication": {
       "$ref": "#/$defs/DuplicationConfigFile",
@@ -229,6 +229,27 @@
           "type": "number",
           "format": "double",
           "description": "The highest share of production-imported external packages that may be dev-only, from 0 to 1.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "type_only_dependencies": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest share of declared runtime dependencies that may be imported only through type-only imports, from 0 to 1.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "test_only_dependencies": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest share of declared runtime dependencies that may be imported only by Test files, from 0 to 1.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "unused_optional_dependencies": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest share of declared optional dependencies that may be unused, from 0 to 1.",
           "minimum": 0,
           "maximum": 1
         }
@@ -466,6 +487,18 @@
         "dev_in_production_dependencies": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of dev dependencies imported in production."
+        },
+        "type_only_dependencies": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of runtime dependencies imported only through type-only imports."
+        },
+        "test_only_dependencies": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of runtime dependencies imported only by Test files."
+        },
+        "unused_optional_dependencies": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of unused optional dependencies."
         },
         "production": {
           "$ref": "#/$defs/ProductionMetricRegressionLimits",

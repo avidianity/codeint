@@ -12,7 +12,7 @@ use crate::{
     ImportCycleFinding, ImportCyclesSection, ImportedDependencyRow, MeasuredSection, OrphanFileRow,
     OversizedFileRow, OversizedFunctionRow, PackageSection, ReferenceRangeEntry, Report,
     ScopeSummaryEntry, SourceSetSection, TestGapFindingRow, ThresholdOverrideRow,
-    UnresolvedImportRow, UnusedDependencyRow,
+    UnresolvedImportRow, UnusedDependencyRow, UnusedOptionalDependencyRow,
 };
 
 #[cfg(test)]
@@ -1012,7 +1012,16 @@ fn dependency_behind_the_value(summary: &DependencyMetricSummary) -> String {
     let suffix = match Metric::from_key(summary.key) {
         Some(Metric::UnusedDependencies) => "declared dependencies unused",
         Some(Metric::UnlistedDependencies) => "imported external packages unlisted",
-        _ => "production-imported external packages dev-only",
+        Some(Metric::DevInProductionDependencies) => {
+            "production-imported external packages dev-only"
+        }
+        Some(Metric::TypeOnlyDependencies) => {
+            "declared runtime dependencies imported only as types"
+        }
+        Some(Metric::TestOnlyDependencies) => {
+            "declared runtime dependencies imported only by tests"
+        }
+        _ => "declared optional dependencies unused",
     };
     format!("{} of {} {suffix}", summary.numerator, summary.denominator)
 }
@@ -1035,6 +1044,14 @@ fn dependency_findings_blocks(dependencies: &DependenciesSection) -> Vec<String>
             "Dev dependencies in production",
             &dependencies.dev_in_production_dependencies.findings,
         ),
+        (
+            "Type-only dependencies",
+            &dependencies.type_only_dependencies.findings,
+        ),
+        (
+            "Test-only dependencies",
+            &dependencies.test_only_dependencies.findings,
+        ),
     ] {
         push_findings(&mut blocks, heading, findings, &FINDING, |listed| {
             findings_table(
@@ -1044,6 +1061,19 @@ fn dependency_findings_blocks(dependencies: &DependenciesSection) -> Vec<String>
             )
         });
     }
+    push_findings(
+        &mut blocks,
+        "Unused optional dependencies",
+        &dependencies.unused_optional_dependencies.findings,
+        &FINDING,
+        |listed| {
+            findings_table(
+                &UNUSED_DEPENDENCY_COLUMNS[..3],
+                listed,
+                unused_optional_dependency_row,
+            )
+        },
+    );
     blocks
 }
 
@@ -1053,6 +1083,14 @@ pub(crate) fn unused_dependency_row(row: &UnusedDependencyRow) -> Vec<String> {
         code(&row.manifest),
         code(&row.dependency),
         prose(&row.kind),
+    ]
+}
+
+pub(crate) fn unused_optional_dependency_row(row: &UnusedOptionalDependencyRow) -> Vec<String> {
+    vec![
+        code(&row.package),
+        code(&row.manifest),
+        code(&row.dependency),
     ]
 }
 

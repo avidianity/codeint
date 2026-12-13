@@ -36,8 +36,9 @@ use crate::sections::{
     PackageCognitiveComplexity, PackageDuplication, PackageErosion, PackageFileSize,
     PackageFunctionSize, PackageFunctionSizeMetric, PackageHazards, PackageImportCycles,
     PackageSection, PackageTestGap, PackageVerbosity, SourceSetSection, SourceSetSections,
-    TestGapSection, UnlistedDependenciesSection, UnresolvedImportsSection,
-    UnusedDependenciesSection, VerbosityTotals,
+    TestGapSection, TestOnlyDependenciesSection, TypeOnlyDependenciesSection,
+    UnlistedDependenciesSection, UnresolvedImportsSection, UnusedDependenciesSection,
+    UnusedOptionalDependenciesSection, VerbosityTotals,
 };
 
 struct ConfigThresholdPolicy<'config>(&'config ThresholdOverrides);
@@ -340,6 +341,38 @@ impl DependenciesSection {
                 findings: view.map_baselined(
                     Metric::DevInProductionDependencies.key(),
                     hygiene.dev_in_production(),
+                ),
+            },
+            type_only_dependencies: TypeOnlyDependenciesSection {
+                header: MetricRatioHeader::new(
+                    hygiene.type_only_ratio(),
+                    Metric::TypeOnlyDependencies,
+                ),
+                type_only: hygiene.type_only().len(),
+                runtime_declared: hygiene.runtime_declared_count(),
+                findings: view
+                    .map_baselined(Metric::TypeOnlyDependencies.key(), hygiene.type_only()),
+            },
+            test_only_dependencies: TestOnlyDependenciesSection {
+                header: MetricRatioHeader::new(
+                    hygiene.test_only_ratio(),
+                    Metric::TestOnlyDependencies,
+                ),
+                test_only: hygiene.test_only().len(),
+                runtime_declared: hygiene.runtime_declared_count(),
+                findings: view
+                    .map_baselined(Metric::TestOnlyDependencies.key(), hygiene.test_only()),
+            },
+            unused_optional_dependencies: UnusedOptionalDependenciesSection {
+                header: MetricRatioHeader::new(
+                    hygiene.unused_optional_ratio(),
+                    Metric::UnusedOptionalDependencies,
+                ),
+                unused_optional: hygiene.unused_optional().len(),
+                optional_declared: hygiene.optional_declared_count(),
+                findings: view.map_baselined(
+                    Metric::UnusedOptionalDependencies.key(),
+                    hygiene.unused_optional(),
                 ),
             },
         })

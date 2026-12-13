@@ -19,8 +19,8 @@ use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding, Decimal,
     ErodedFunctionFinding, ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow,
     ImportCycleFinding, ImportedDependencyRow, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, UnusedDependencyRow, clustered_clone_group_ids,
-    unlisted_clone_family_group_ids,
+    OversizedFunctionRow, UnusedDependencyRow, UnusedOptionalDependencyRow,
+    clustered_clone_group_ids, unlisted_clone_family_group_ids,
 };
 
 trait FileAttributed {
@@ -299,6 +299,27 @@ pub(super) fn dependencies_changes(
             Metric::DevInProductionDependencies.version(),
             base.dev_in_production_dependencies,
             head.dev_in_production_dependencies,
+            context,
+        ),
+        type_only_dependencies: classify(
+            Metric::TypeOnlyDependencies.key(),
+            Metric::TypeOnlyDependencies.version(),
+            base.type_only_dependencies,
+            head.type_only_dependencies,
+            context,
+        ),
+        test_only_dependencies: classify(
+            Metric::TestOnlyDependencies.key(),
+            Metric::TestOnlyDependencies.version(),
+            base.test_only_dependencies,
+            head.test_only_dependencies,
+            context,
+        ),
+        unused_optional_dependencies: classify(
+            Metric::UnusedOptionalDependencies.key(),
+            Metric::UnusedOptionalDependencies.version(),
+            base.unused_optional_dependencies,
+            head.unused_optional_dependencies,
             context,
         ),
     })
@@ -640,6 +661,7 @@ impl_single_file_attributed!(FlaggedLineRow, path);
 impl_single_file_attributed!(ExternalMetricFinding, path);
 impl_single_file_attributed!(BoundaryFindingRow, importer);
 impl_single_file_attributed!(UnusedDependencyRow, manifest);
+impl_single_file_attributed!(UnusedOptionalDependencyRow, manifest);
 impl_single_file_attributed!(OrphanFileRow, path);
 impl_single_file_attributed!(OversizedFileRow, path);
 impl_single_file_attributed!(OversizedFunctionRow, path);
@@ -684,6 +706,7 @@ impl_single_rename_path!(CognitiveComplexityFinding, path);
 impl_single_rename_path!(FlaggedLineRow, path);
 impl_single_rename_path!(ExternalMetricFinding, path);
 impl_single_rename_path!(UnusedDependencyRow, manifest);
+impl_single_rename_path!(UnusedOptionalDependencyRow, manifest);
 impl_single_rename_path!(ImportedDependencyRow, manifest);
 impl_single_rename_path!(OrphanFileRow, path);
 impl_single_rename_path!(OversizedFileRow, path);

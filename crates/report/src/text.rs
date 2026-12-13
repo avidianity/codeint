@@ -9,6 +9,7 @@ use crate::{
     ImportedDependencyRow, MeasuredSection, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
     PackageSection, RatchetFailure, ReferenceRangeEntry, Report, ScopeSummaryEntry, SkippedEntry,
     SourceSetSection, TestGapFindingRow, ThresholdOverrideRow, UnusedDependencyRow,
+    UnusedOptionalDependencyRow,
 };
 
 #[cfg(test)]
@@ -238,6 +239,10 @@ pub(crate) fn format_unused_dependency(finding: &UnusedDependencyRow) -> String 
         "{}  {}  ({})",
         finding.manifest, finding.dependency, finding.kind
     )
+}
+
+pub(crate) fn format_unused_optional_dependency(finding: &UnusedOptionalDependencyRow) -> String {
+    format!("{}  {}", finding.manifest, finding.dependency)
 }
 
 pub(crate) fn format_imported_dependency(finding: &ImportedDependencyRow) -> String {
@@ -754,6 +759,27 @@ fn push_check_findings_blocks(blocks: &mut Vec<String>, report: &Report) {
             &dependencies.dev_in_production_dependencies.findings,
             report.show_all,
             format_imported_dependency,
+        );
+        push_findings_lines(
+            blocks,
+            "Type-only dependencies findings",
+            &dependencies.type_only_dependencies.findings,
+            report.show_all,
+            format_imported_dependency,
+        );
+        push_findings_lines(
+            blocks,
+            "Test-only dependencies findings",
+            &dependencies.test_only_dependencies.findings,
+            report.show_all,
+            format_imported_dependency,
+        );
+        push_findings_lines(
+            blocks,
+            "Unused optional dependencies findings",
+            &dependencies.unused_optional_dependencies.findings,
+            report.show_all,
+            format_unused_optional_dependency,
         );
     }
 }

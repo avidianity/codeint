@@ -107,10 +107,13 @@ pub enum Metric {
     UnusedDependencies = 11,
     UnlistedDependencies = 12,
     DevInProductionDependencies = 13,
+    TypeOnlyDependencies = 14,
+    TestOnlyDependencies = 15,
+    UnusedOptionalDependencies = 16,
 }
 
 impl Metric {
-    pub const DESCRIPTORS: [(Metric, MetricDescriptor); 14] = [
+    pub const DESCRIPTORS: [(Metric, MetricDescriptor); 17] = [
         (
             Metric::Erosion,
             MetricDescriptor {
@@ -307,9 +310,51 @@ impl Metric {
                 numerator_field: "dev_in_production",
             },
         ),
+        (
+            Metric::TypeOnlyDependencies,
+            MetricDescriptor {
+                key: "type_only_dependencies",
+                display_name: "Type-only dependencies",
+                version: 1,
+                kind: MetricKind::SoftwareEntropy,
+                scope: MetricScope::RepositoryWide,
+                supports_diff_regression: true,
+                default_new_findings_rule: NewFindingsRule::AnyNewFinding,
+                required_capability: MetricCapability::Imports,
+                numerator_field: "type_only",
+            },
+        ),
+        (
+            Metric::TestOnlyDependencies,
+            MetricDescriptor {
+                key: "test_only_dependencies",
+                display_name: "Test-only dependencies",
+                version: 1,
+                kind: MetricKind::SoftwareEntropy,
+                scope: MetricScope::RepositoryWide,
+                supports_diff_regression: true,
+                default_new_findings_rule: NewFindingsRule::AnyNewFinding,
+                required_capability: MetricCapability::Imports,
+                numerator_field: "test_only",
+            },
+        ),
+        (
+            Metric::UnusedOptionalDependencies,
+            MetricDescriptor {
+                key: "unused_optional_dependencies",
+                display_name: "Unused optional dependencies",
+                version: 1,
+                kind: MetricKind::SoftwareEntropy,
+                scope: MetricScope::RepositoryWide,
+                supports_diff_regression: true,
+                default_new_findings_rule: NewFindingsRule::AnyNewFinding,
+                required_capability: MetricCapability::Imports,
+                numerator_field: "unused_optional",
+            },
+        ),
     ];
 
-    pub const ALL: [Metric; 14] = [
+    pub const ALL: [Metric; 17] = [
         Metric::DESCRIPTORS[0].0,
         Metric::DESCRIPTORS[1].0,
         Metric::DESCRIPTORS[2].0,
@@ -324,9 +369,12 @@ impl Metric {
         Metric::DESCRIPTORS[11].0,
         Metric::DESCRIPTORS[12].0,
         Metric::DESCRIPTORS[13].0,
+        Metric::DESCRIPTORS[14].0,
+        Metric::DESCRIPTORS[15].0,
+        Metric::DESCRIPTORS[16].0,
     ];
 
-    pub const BUILT_IN_KEYS: [&'static str; 14] = [
+    pub const BUILT_IN_KEYS: [&'static str; 17] = [
         Metric::DESCRIPTORS[0].1.key,
         Metric::DESCRIPTORS[1].1.key,
         Metric::DESCRIPTORS[2].1.key,
@@ -341,6 +389,9 @@ impl Metric {
         Metric::DESCRIPTORS[11].1.key,
         Metric::DESCRIPTORS[12].1.key,
         Metric::DESCRIPTORS[13].1.key,
+        Metric::DESCRIPTORS[14].1.key,
+        Metric::DESCRIPTORS[15].1.key,
+        Metric::DESCRIPTORS[16].1.key,
     ];
 
     pub const fn descriptor(self) -> &'static MetricDescriptor {

@@ -228,7 +228,10 @@
       "required": [
         "unused_dependencies",
         "unlisted_dependencies",
-        "dev_in_production_dependencies"
+        "dev_in_production_dependencies",
+        "type_only_dependencies",
+        "test_only_dependencies",
+        "unused_optional_dependencies"
       ],
       "properties": {
         "unused_dependencies": {
@@ -239,6 +242,15 @@
         },
         "dev_in_production_dependencies": {
           "$ref": "#/$defs/DevInProductionDependenciesSection"
+        },
+        "type_only_dependencies": {
+          "$ref": "#/$defs/TypeOnlyDependenciesSection"
+        },
+        "test_only_dependencies": {
+          "$ref": "#/$defs/TestOnlyDependenciesSection"
+        },
+        "unused_optional_dependencies": {
+          "$ref": "#/$defs/UnusedOptionalDependenciesSection"
         }
       },
       "additionalProperties": false
@@ -405,6 +417,168 @@
         "baselined_findings": {
           "type": "integer",
           "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "TypeOnlyDependenciesSection": {
+      "type": "object",
+      "required": [
+        "ratio",
+        "metric_version",
+        "type_only",
+        "runtime_declared",
+        "findings"
+      ],
+      "properties": {
+        "ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "metric_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "type_only": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "runtime_declared": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ImportedDependencyFinding"
+          }
+        },
+        "findings_left_out": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "TestOnlyDependenciesSection": {
+      "type": "object",
+      "required": [
+        "ratio",
+        "metric_version",
+        "test_only",
+        "runtime_declared",
+        "findings"
+      ],
+      "properties": {
+        "ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "metric_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "test_only": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "runtime_declared": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ImportedDependencyFinding"
+          }
+        },
+        "findings_left_out": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "UnusedOptionalDependenciesSection": {
+      "type": "object",
+      "required": [
+        "ratio",
+        "metric_version",
+        "unused_optional",
+        "optional_declared",
+        "findings"
+      ],
+      "properties": {
+        "ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "metric_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "unused_optional": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "optional_declared": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UnusedOptionalDependencyFinding"
+          }
+        },
+        "findings_left_out": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "UnusedOptionalDependencyFinding": {
+      "type": "object",
+      "required": [
+        "id",
+        "package",
+        "manifest",
+        "dependency"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "package": {
+          "type": "string"
+        },
+        "manifest": {
+          "type": "string"
+        },
+        "dependency": {
+          "type": "string"
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false

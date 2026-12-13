@@ -163,7 +163,9 @@ pub use trace::{TraceMultiFileImport, TraceReport};
 pub use trend::{TrendPoint, TrendReport};
 
 pub(crate) use baseline::{BudgetedRatio, ReportBaseline};
-pub(crate) use dependencies::{ImportedDependencyRow, UnusedDependencyRow};
+pub(crate) use dependencies::{
+    ImportedDependencyRow, UnusedDependencyRow, UnusedOptionalDependencyRow,
+};
 pub(crate) use findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
@@ -294,34 +296,43 @@ pub(crate) fn over_budget<'a, R: Into<BudgetedRatio>>(
 
 pub(crate) fn dependency_over_budget(
     budgets: &Budgets,
-    unused: impl Into<BudgetedRatio>,
-    unlisted: impl Into<BudgetedRatio>,
-    dev_in_production: impl Into<BudgetedRatio>,
+    ratios: [(Metric, BudgetedRatio); 6],
 ) -> Vec<BudgetFailure> {
-    [
-        (Metric::UnusedDependencies, unused.into()),
-        (Metric::UnlistedDependencies, unlisted.into()),
-        (
-            Metric::DevInProductionDependencies,
-            dev_in_production.into(),
-        ),
-    ]
-    .into_iter()
-    .filter_map(|(metric, ratio)| {
-        let budget = budgets.dependency_budget(metric.key())?;
-        BudgetFailure::exceeding(None, metric.key(), ratio, budget)
-    })
-    .collect()
+    ratios
+        .into_iter()
+        .filter_map(|(metric, ratio)| {
+            let budget = budgets.dependency_budget(metric.key())?;
+            BudgetFailure::exceeding(None, metric.key(), ratio, budget)
+        })
+        .collect()
 }
 
 impl DependenciesSection {
     fn over_budget(&self, budgets: &Budgets) -> Vec<BudgetFailure> {
-        let [unused, unlisted, dev_in_production] = self.metric_summaries();
+        let [
+            unused,
+            unlisted,
+            dev_in_production,
+            type_only,
+            test_only,
+            unused_optional,
+        ] = self.metric_summaries();
         dependency_over_budget(
             budgets,
-            unused.budgeted_ratio,
-            unlisted.budgeted_ratio,
-            dev_in_production.budgeted_ratio,
+            [
+                (Metric::UnusedDependencies, unused.budgeted_ratio),
+                (Metric::UnlistedDependencies, unlisted.budgeted_ratio),
+                (
+                    Metric::DevInProductionDependencies,
+                    dev_in_production.budgeted_ratio,
+                ),
+                (Metric::TypeOnlyDependencies, type_only.budgeted_ratio),
+                (Metric::TestOnlyDependencies, test_only.budgeted_ratio),
+                (
+                    Metric::UnusedOptionalDependencies,
+                    unused_optional.budgeted_ratio,
+                ),
+            ],
         )
     }
 }

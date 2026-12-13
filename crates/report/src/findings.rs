@@ -10,7 +10,9 @@ use codeint_model::{ExternalFinding, RepoPath, SkippedFile};
 use serde::{Deserialize, Serialize};
 
 use crate::baseline::{id_and_anchor, single_path_id_and_anchor};
-use crate::dependencies::{ImportedDependencyRow, UnusedDependencyRow};
+use crate::dependencies::{
+    ImportedDependencyRow, UnusedDependencyRow, UnusedOptionalDependencyRow,
+};
 use crate::ownership::OwnedFinding;
 use crate::render::{Decimal, FindingKind};
 
@@ -245,6 +247,7 @@ impl_finding_kind!(
     ExternalMetricFinding,
     BoundaryFindingRow,
     UnusedDependencyRow,
+    UnusedOptionalDependencyRow,
     ImportedDependencyRow,
     OrphanFileRow,
     OversizedFileRow,

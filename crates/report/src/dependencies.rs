@@ -1,7 +1,8 @@
 use codeint_config::{Codeowners, FindingAnchor};
 use codeint_metrics::{
-    DevInProductionDependencyFinding, FindingContext, FindingId, UnlistedDependencyFinding,
-    UnusedDependencyFinding,
+    DevInProductionDependencyFinding, FindingContext, FindingId, TestOnlyDependencyFinding,
+    TypeOnlyDependencyFinding, UnlistedDependencyFinding, UnusedDependencyFinding,
+    UnusedOptionalDependencyFinding,
 };
 use codeint_model::RepoPath;
 use serde::{Deserialize, Serialize};
@@ -23,6 +24,18 @@ pub(crate) struct UnusedDependencyRow {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct UnusedOptionalDependencyRow {
+    pub(crate) id: String,
+    pub(crate) package: String,
+    pub(crate) manifest: String,
+    pub(crate) dependency: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) owners: Vec<String>,
+    #[serde(skip)]
+    pub(crate) anchor: Option<FindingAnchor>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ImportedDependencyRow {
     pub(crate) id: String,
     pub(crate) package: String,
@@ -36,6 +49,16 @@ pub(crate) struct ImportedDependencyRow {
 }
 
 impl OwnedFinding for UnusedDependencyRow {
+    fn owners(&self) -> &[String] {
+        &self.owners
+    }
+
+    fn assign_owners(&mut self, codeowners: &Codeowners) {
+        self.owners = codeowners.owners_for(self.manifest.as_str());
+    }
+}
+
+impl OwnedFinding for UnusedOptionalDependencyRow {
     fn owners(&self) -> &[String] {
         &self.owners
     }
@@ -85,44 +108,79 @@ fn imported_row(
     }
 }
 
+macro_rules! impl_from_imported_finding {
+    ($($finding:ty),+ $(,)?) => {
+        $(
+            impl From<&$finding> for ImportedDependencyRow {
+                fn from(finding: &$finding) -> ImportedDependencyRow {
+                    imported_row(
+                        finding.id,
+                        finding.context,
+                        &finding.package_root,
+                        &finding.manifest,
+                        &finding.dependency,
+                        &finding.importers,
+                    )
+                }
+            }
+        )+
+    };
+}
+
+impl_from_imported_finding!(
+    UnlistedDependencyFinding,
+    DevInProductionDependencyFinding,
+    TypeOnlyDependencyFinding,
+    TestOnlyDependencyFinding,
+);
+
+fn unused_optional_row(
+    id: FindingId,
+    context: FindingContext,
+    package_root: &str,
+    manifest: &RepoPath,
+    dependency: &str,
+) -> UnusedOptionalDependencyRow {
+    let (id, manifest, anchor) = single_path_id_and_anchor(id, context, manifest);
+    UnusedOptionalDependencyRow {
+        id,
+        package: package_label(package_root),
+        manifest,
+        dependency: dependency.to_owned(),
+        owners: Vec::new(),
+        anchor,
+    }
+}
+
 impl From<&UnusedDependencyFinding> for UnusedDependencyRow {
     fn from(finding: &UnusedDependencyFinding) -> UnusedDependencyRow {
-        let (id, manifest, anchor) =
-            single_path_id_and_anchor(finding.id, finding.context, &finding.manifest);
+        let base = unused_optional_row(
+            finding.id,
+            finding.context,
+            &finding.package_root,
+            &finding.manifest,
+            &finding.dependency,
+        );
         UnusedDependencyRow {
-            id,
-            package: package_label(&finding.package_root),
-            manifest,
-            dependency: finding.dependency.clone(),
+            id: base.id,
+            package: base.package,
+            manifest: base.manifest,
+            dependency: base.dependency,
             kind: finding.kind.key().to_owned(),
-            owners: Vec::new(),
-            anchor,
+            owners: base.owners,
+            anchor: base.anchor,
         }
     }
 }
 
-impl From<&UnlistedDependencyFinding> for ImportedDependencyRow {
-    fn from(finding: &UnlistedDependencyFinding) -> ImportedDependencyRow {
-        imported_row(
+impl From<&UnusedOptionalDependencyFinding> for UnusedOptionalDependencyRow {
+    fn from(finding: &UnusedOptionalDependencyFinding) -> UnusedOptionalDependencyRow {
+        unused_optional_row(
             finding.id,
             finding.context,
             &finding.package_root,
             &finding.manifest,
             &finding.dependency,
-            &finding.importers,
-        )
-    }
-}
-
-impl From<&DevInProductionDependencyFinding> for ImportedDependencyRow {
-    fn from(finding: &DevInProductionDependencyFinding) -> ImportedDependencyRow {
-        imported_row(
-            finding.id,
-            finding.context,
-            &finding.package_root,
-            &finding.manifest,
-            &finding.dependency,
-            &finding.importers,
         )
     }
 }

@@ -206,9 +206,32 @@ impl DependenciesChanges {
     pub(super) fn over_budget(&self, budgets: &Budgets) -> Vec<BudgetFailure> {
         dependency_over_budget(
             budgets,
-            self.unused_dependencies.head_budgeted_ratio,
-            self.unlisted_dependencies.head_budgeted_ratio,
-            self.dev_in_production_dependencies.head_budgeted_ratio,
+            [
+                (
+                    Metric::UnusedDependencies,
+                    self.unused_dependencies.head_budgeted_ratio,
+                ),
+                (
+                    Metric::UnlistedDependencies,
+                    self.unlisted_dependencies.head_budgeted_ratio,
+                ),
+                (
+                    Metric::DevInProductionDependencies,
+                    self.dev_in_production_dependencies.head_budgeted_ratio,
+                ),
+                (
+                    Metric::TypeOnlyDependencies,
+                    self.type_only_dependencies.head_budgeted_ratio,
+                ),
+                (
+                    Metric::TestOnlyDependencies,
+                    self.test_only_dependencies.head_budgeted_ratio,
+                ),
+                (
+                    Metric::UnusedOptionalDependencies,
+                    self.unused_optional_dependencies.head_budgeted_ratio,
+                ),
+            ],
         )
     }
 
@@ -234,6 +257,24 @@ impl DependenciesChanges {
             None,
             Metric::DevInProductionDependencies.key(),
             limits.limit_for_dependency(Metric::DevInProductionDependencies.key()),
+            changed_files,
+        ));
+        found.extend(self.type_only_dependencies.regressions_with_limit(
+            None,
+            Metric::TypeOnlyDependencies.key(),
+            limits.limit_for_dependency(Metric::TypeOnlyDependencies.key()),
+            changed_files,
+        ));
+        found.extend(self.test_only_dependencies.regressions_with_limit(
+            None,
+            Metric::TestOnlyDependencies.key(),
+            limits.limit_for_dependency(Metric::TestOnlyDependencies.key()),
+            changed_files,
+        ));
+        found.extend(self.unused_optional_dependencies.regressions_with_limit(
+            None,
+            Metric::UnusedOptionalDependencies.key(),
+            limits.limit_for_dependency(Metric::UnusedOptionalDependencies.key()),
             changed_files,
         ));
         found

@@ -13,6 +13,7 @@ use crate::{
     CognitiveComplexityFinding, Decimal, ErodedFunctionFinding, ExternalMetricFinding, Findings,
     FlaggedLineRow, HazardLineRow, ImportCycleFinding, ImportedDependencyRow, OrphanFileRow,
     OversizedFileRow, OversizedFunctionRow, PerSourceSet, RatchetFailure, UnusedDependencyRow,
+    UnusedOptionalDependencyRow,
 };
 
 pub struct BaseCommit {
@@ -212,6 +213,9 @@ pub(super) struct DependenciesChanges {
     pub(super) unused_dependencies: MetricChanges<UnusedDependencyRow>,
     pub(super) unlisted_dependencies: MetricChanges<ImportedDependencyRow>,
     pub(super) dev_in_production_dependencies: MetricChanges<ImportedDependencyRow>,
+    pub(super) type_only_dependencies: MetricChanges<ImportedDependencyRow>,
+    pub(super) test_only_dependencies: MetricChanges<ImportedDependencyRow>,
+    pub(super) unused_optional_dependencies: MetricChanges<UnusedOptionalDependencyRow>,
 }
 
 pub(super) struct DiffMetricSummary<'a> {
@@ -284,7 +288,7 @@ impl SourceSetChanges {
 }
 
 impl DependenciesChanges {
-    pub(super) fn metric_summaries(&self) -> [DiffMetricSummary<'_>; 3] {
+    pub(super) fn metric_summaries(&self) -> [DiffMetricSummary<'_>; 6] {
         [
             self.unused_dependencies
                 .summary(Metric::UnusedDependencies.key(), "Unused dependencies"),
@@ -293,6 +297,14 @@ impl DependenciesChanges {
             self.dev_in_production_dependencies.summary(
                 Metric::DevInProductionDependencies.key(),
                 "Dev dependencies in production",
+            ),
+            self.type_only_dependencies
+                .summary(Metric::TypeOnlyDependencies.key(), "Type-only dependencies"),
+            self.test_only_dependencies
+                .summary(Metric::TestOnlyDependencies.key(), "Test-only dependencies"),
+            self.unused_optional_dependencies.summary(
+                Metric::UnusedOptionalDependencies.key(),
+                "Unused optional dependencies",
             ),
         ]
     }

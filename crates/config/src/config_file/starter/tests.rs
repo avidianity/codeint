@@ -365,7 +365,10 @@ fn zero_budget_keys_cover_every_recorded_metric_of_the_registry_except_test_gap(
         vec![
             "unused_dependencies",
             "unlisted_dependencies",
-            "dev_in_production_dependencies"
+            "dev_in_production_dependencies",
+            "type_only_dependencies",
+            "test_only_dependencies",
+            "unused_optional_dependencies"
         ]
     );
 }

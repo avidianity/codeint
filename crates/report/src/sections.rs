@@ -4,7 +4,9 @@ use codeint_model::Metric;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::baseline::{Baselined, BudgetedRatio};
-use crate::dependencies::{ImportedDependencyRow, UnusedDependencyRow};
+use crate::dependencies::{
+    ImportedDependencyRow, UnusedDependencyRow, UnusedOptionalDependencyRow,
+};
 use crate::findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
     ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
@@ -61,6 +63,9 @@ crate_structs! {
         unused_dependencies: UnusedDependenciesSection,
         unlisted_dependencies: UnlistedDependenciesSection,
         dev_in_production_dependencies: DevInProductionDependenciesSection,
+        type_only_dependencies: TypeOnlyDependenciesSection,
+        test_only_dependencies: TestOnlyDependenciesSection,
+        unused_optional_dependencies: UnusedOptionalDependenciesSection,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -98,6 +103,36 @@ crate_structs! {
         production_imported: usize,
         #[serde(flatten)]
         findings: Findings<ImportedDependencyRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct TypeOnlyDependenciesSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        type_only: usize,
+        runtime_declared: usize,
+        #[serde(flatten)]
+        findings: Findings<ImportedDependencyRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct TestOnlyDependenciesSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        test_only: usize,
+        runtime_declared: usize,
+        #[serde(flatten)]
+        findings: Findings<ImportedDependencyRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct UnusedOptionalDependenciesSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        unused_optional: usize,
+        optional_declared: usize,
+        #[serde(flatten)]
+        findings: Findings<UnusedOptionalDependencyRow>,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -540,7 +575,7 @@ fn summary_without_reference<'a, T>(
 }
 
 impl DependenciesSection {
-    pub(crate) fn metric_summaries(&self) -> [DependencyMetricSummary; 3] {
+    pub(crate) fn metric_summaries(&self) -> [DependencyMetricSummary; 6] {
         [
             DependencyMetricSummary {
                 key: Metric::UnusedDependencies.key(),
@@ -584,6 +619,45 @@ impl DependenciesSection {
                     .findings
                     .baselined
                     .hidden,
+            },
+            DependencyMetricSummary {
+                key: Metric::TypeOnlyDependencies.key(),
+                label: "Type-only dependencies",
+                ratio: self.type_only_dependencies.header.ratio,
+                metric_version: self.type_only_dependencies.header.metric_version,
+                numerator: self.type_only_dependencies.type_only,
+                denominator: self.type_only_dependencies.runtime_declared,
+                budgeted_ratio: self
+                    .type_only_dependencies
+                    .findings
+                    .budgeted(self.type_only_dependencies.header.ratio),
+                baselined_hidden: self.type_only_dependencies.findings.baselined.hidden,
+            },
+            DependencyMetricSummary {
+                key: Metric::TestOnlyDependencies.key(),
+                label: "Test-only dependencies",
+                ratio: self.test_only_dependencies.header.ratio,
+                metric_version: self.test_only_dependencies.header.metric_version,
+                numerator: self.test_only_dependencies.test_only,
+                denominator: self.test_only_dependencies.runtime_declared,
+                budgeted_ratio: self
+                    .test_only_dependencies
+                    .findings
+                    .budgeted(self.test_only_dependencies.header.ratio),
+                baselined_hidden: self.test_only_dependencies.findings.baselined.hidden,
+            },
+            DependencyMetricSummary {
+                key: Metric::UnusedOptionalDependencies.key(),
+                label: "Unused optional dependencies",
+                ratio: self.unused_optional_dependencies.header.ratio,
+                metric_version: self.unused_optional_dependencies.header.metric_version,
+                numerator: self.unused_optional_dependencies.unused_optional,
+                denominator: self.unused_optional_dependencies.optional_declared,
+                budgeted_ratio: self
+                    .unused_optional_dependencies
+                    .findings
+                    .budgeted(self.unused_optional_dependencies.header.ratio),
+                baselined_hidden: self.unused_optional_dependencies.findings.baselined.hidden,
             },
         ]
     }
