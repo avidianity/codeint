@@ -1,6 +1,7 @@
 mod mssql;
 
-use sqlparser::tokenizer::{Token, TokenWithSpan};
+use sqlparser::keywords::{Keyword, RESERVED_FOR_COLUMN_ALIAS};
+use sqlparser::tokenizer::{Token, TokenWithSpan, Word};
 
 use crate::SqlDialect;
 use crate::tokenize::{ExpandedRoutineBody, TokenChunk, tokenize_pg_routine_body};
@@ -1255,40 +1256,53 @@ fn literal_row_end(code: &[&TokenWithSpan], mut i: usize, dialect: SqlDialect) -
     }
 }
 
-const CLAUSES_AFTER_PROJECTION: [&str; 12] = [
-    "FROM",
-    "WHERE",
-    "UNION",
-    "EXCEPT",
-    "INTERSECT",
-    "GROUP",
-    "ORDER",
-    "HAVING",
-    "LIMIT",
-    "OFFSET",
-    "INTO",
-    "END",
+const STATEMENT_KEYWORDS_RESERVED_FOR_ALIAS: [Keyword; 23] = [
+    Keyword::IF,
+    Keyword::ELSE,
+    Keyword::DECLARE,
+    Keyword::EXEC,
+    Keyword::EXECUTE,
+    Keyword::INSERT,
+    Keyword::UPDATE,
+    Keyword::DELETE,
+    Keyword::DROP,
+    Keyword::CREATE,
+    Keyword::ALTER,
+    Keyword::TRUNCATE,
+    Keyword::PRINT,
+    Keyword::WHILE,
+    Keyword::RETURN,
+    Keyword::THROW,
+    Keyword::RAISERROR,
+    Keyword::MERGE,
+    Keyword::FOR,
+    Keyword::OPTION,
+    Keyword::WINDOW,
+    Keyword::QUALIFY,
+    Keyword::ON,
 ];
+
+fn can_alias_projection(word: &Word) -> bool {
+    word.quote_style.is_some()
+        || !(RESERVED_FOR_COLUMN_ALIAS.contains(&word.keyword)
+            || STATEMENT_KEYWORDS_RESERVED_FOR_ALIAS.contains(&word.keyword))
+}
 
 fn projection_alias_end(code: &[&TokenWithSpan], i: usize, dialect: SqlDialect) -> Option<usize> {
     let Some(token) = code.get(i) else {
         return Some(i);
     };
     if is_unquoted_kw(token, "AS") {
-        return matches!(
-            code.get(i + 1)?.token,
-            Token::Word(_) | Token::SingleQuotedString(_) | Token::DoubleQuotedString(_)
-        )
-        .then_some(i + 2);
+        return match &code.get(i + 1)?.token {
+            Token::Word(alias) if can_alias_projection(alias) => Some(i + 2),
+            Token::SingleQuotedString(_) | Token::DoubleQuotedString(_) => Some(i + 2),
+            _ => None,
+        };
     }
-    let Token::Word(word) = &token.token else {
-        return Some(i);
+    let is_bare_alias = match &token.token {
+        Token::Word(alias) => can_alias_projection(alias) && !seed_boundary(code, i, dialect),
+        _ => false,
     };
-    let is_bare_alias = word.quote_style.is_some()
-        || !(CLAUSES_AFTER_PROJECTION
-            .iter()
-            .any(|clause| word.value.eq_ignore_ascii_case(clause))
-            || seed_boundary(code, i, dialect));
     Some(if is_bare_alias { i + 1 } else { i })
 }
 
@@ -1311,6 +1325,7 @@ fn seed_boundary(code: &[&TokenWithSpan], i: usize, dialect: SqlDialect) -> bool
     };
     is_unquoted_kw(next, "END")
         || matches!(next.token, Token::SemiColon)
+        || (dialect == SqlDialect::Mssql && is_unquoted_kw(next, "ELSE"))
         || (dialect == SqlDialect::Mssql
             && unquoted_word(next).is_some_and(|word| {
                 mssql::is_mssql_stmt_starter(code, i, &word.to_ascii_uppercase())

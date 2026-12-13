@@ -3054,6 +3054,59 @@ fn aliased_literal_seed_rows_score_like_values_but_aliased_queries_still_branch(
 }
 
 #[test]
+fn mssql_unterminated_aliased_seed_before_else_or_a_new_statement_scores_like_values() {
+    let score = |seed: &str, next: &str| {
+        let sql = format!(
+            "IF 1 = 1\n INSERT INTO dbo.Items (Id) {seed}\nELSE IF 2 = 2\n PRINT 'a'\n{next}\n"
+        );
+        let out = lower_dialect(SqlDialect::Mssql, "seed.sql", &sql);
+        let f = &out.file_model.functions[0];
+        (f.decision_points, f.cognitive_complexity)
+    };
+    let next_statements = ["", "GO", "INSERT INTO dbo.Items (Id) VALUES (3)"];
+    for next in next_statements {
+        let baseline = score("VALUES (1), (2)", next);
+        for seed in [
+            "SELECT 1 UNION ALL SELECT 2",
+            "SELECT 1 AS Id UNION ALL SELECT 2 Id",
+            "SELECT 1 [Id] UNION ALL SELECT 2 \"Id\"",
+        ] {
+            assert_eq!(score(seed, next), baseline, "{seed} before {next:?}");
+        }
+    }
+}
+
+#[test]
+fn literal_rows_followed_by_reserved_words_or_clauses_still_branch() {
+    let score = |dialect: SqlDialect, source: &str| {
+        let sql = format!("INSERT INTO Items (Id) {source};");
+        let out = lower_dialect(dialect, "seed.sql", &sql);
+        out.file_model.functions[0].cognitive_complexity
+    };
+    for dialect in [
+        SqlDialect::Mssql,
+        SqlDialect::Postgresql,
+        SqlDialect::Mysql,
+        SqlDialect::Sqlite,
+        SqlDialect::Duckdb,
+        SqlDialect::Generic,
+    ] {
+        let baseline = score(dialect, "VALUES (1), (2)");
+        for query in [
+            "SELECT 1 AS FROM UNION ALL SELECT 2",
+            "SELECT 1 Id UNION ALL SELECT 2 Id ORDER BY Id",
+            "SELECT 1 Id UNION ALL SELECT 2 Id FOR UPDATE",
+            "SELECT 1 Id UNION ALL SELECT 2 Id WINDOW w AS ()",
+        ] {
+            assert!(
+                score(dialect, query) > baseline,
+                "{dialect:?}: {query} must not score like VALUES"
+            );
+        }
+    }
+}
+
+#[test]
 fn mssql_seed_literals_allow_parentheses_and_optional_terminators() {
     for seed in [
         "SELECT (1) UNION ALL SELECT (2);",

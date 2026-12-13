@@ -1090,7 +1090,7 @@ WITH PASSWORD = 'example-only-not-a-real-secret';
     assert_eq!(secrets, [("db/guard_login.sql", 5)], "{report}");
 }
 
-fn seed_rows(first_row: &str, row: impl Fn(usize) -> String) -> String {
+fn union_all_seed_sql(first_row: &str, row: impl Fn(usize) -> String) -> String {
     let mut sql = format!("INSERT INTO dbo.labels (id, label)\n{first_row}\n");
     for index in 1..50 {
         sql.push_str(&format!("UNION ALL {}\n", row(index)));
@@ -1113,36 +1113,41 @@ fn mssql_aliased_literal_seed_rows_measure_like_values() {
         ("mssql/values.sql", values),
         (
             "mssql/plain.sql",
-            seed_rows("SELECT 0, 'label0'", plain_row),
+            union_all_seed_sql("SELECT 0, 'label0'", plain_row),
         ),
         (
             "mssql/as_alias.sql",
-            seed_rows("SELECT 0 AS id, 'label0' AS label", plain_row),
+            union_all_seed_sql("SELECT 0 AS id, 'label0' AS label", plain_row),
         ),
         (
             "mssql/bare_alias.sql",
-            seed_rows("SELECT 0 id, N'label0' [label]", plain_row),
+            union_all_seed_sql("SELECT 0 id, N'label0' [label]", plain_row),
         ),
         (
             "mssql/every_row_aliased.sql",
-            seed_rows("SELECT 0 AS id, 'label0' AS \"label\"", |index| {
+            union_all_seed_sql("SELECT 0 AS id, 'label0' AS \"label\"", |index| {
                 format!("SELECT {index} AS id, 'label{index}' label")
             }),
         ),
     ];
     let config = dialects_config(&[("mssql", &["mssql/**"])], &[]);
-    let mut files = vec![("codeint.json", config.as_str())];
-    files.extend(seeds.iter().map(|(path, sql)| (*path, sql.as_str())));
-    let repo = init_git_repo(&files);
-    let report = check_json(repo.path());
-    let production = &report["source_sets"]["production"];
-    for metric in ["erosion", "cognitive_complexity"] {
-        assert_eq!(
-            production[metric]["findings"],
-            json!([]),
-            "{metric}: {}",
-            production[metric]
-        );
+    let measure = |path: &str, sql: &str| {
+        let repo = init_git_repo(&[("codeint.json", config.as_str()), (path, sql)]);
+        let report = check_json(repo.path());
+        let production = &report["source_sets"]["production"];
+        (
+            report["file_diagnostics"].clone(),
+            production["erosion"]["findings"].clone(),
+            production["cognitive_complexity"]["total_cognitive_complexity"].clone(),
+        )
+    };
+    let (values_path, values_sql) = &seeds[0];
+    let values_outcome = measure(values_path, values_sql);
+    assert_eq!(
+        (&values_outcome.0, &values_outcome.1),
+        (&Value::Null, &json!([]))
+    );
+    for (path, sql) in &seeds[1..] {
+        assert_eq!(measure(path, sql), values_outcome, "{path}");
     }
-    assert_eq!(report["file_diagnostics"], Value::Null, "{report}");
 }
