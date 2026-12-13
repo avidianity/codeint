@@ -17,7 +17,7 @@ mod workspaces;
 
 use std::collections::BTreeSet;
 
-use codeint_model::language::{FileModel, LowerError};
+use codeint_model::language::{FileModel, ImportEdge, LowerError};
 use codeint_model::scan::CoreReferenceRanges;
 use codeint_model::{LoweredFileModel, TokenRange};
 use oxc_allocator::Allocator;
@@ -28,7 +28,7 @@ use oxc_span::SourceType;
 use crate::entry_points::entry_points as discover_entry_points;
 use crate::functions::{CodeLines, functions_with_spans};
 use crate::resolution::{ProjectResolver, manifest_paths};
-use crate::runtime_imports::runtime_imports;
+use crate::runtime_imports::split_imports;
 use crate::source_set::source_set;
 use crate::tokens::tokens_with_starts;
 
@@ -49,12 +49,10 @@ const TS_RANGES: CoreReferenceRanges = CoreReferenceRanges::new(
 
 pub struct TypeScriptAndJavaScript;
 
-fn lower_ts_with_spans(
-    _plugin: &TypeScriptAndJavaScript,
+pub fn lower_with_spans_and_type_only_imports(
     path: &codeint_model::RepoPath,
     text: &str,
-    _dialect: Option<&str>,
-) -> Result<LoweredFileModel, codeint_model::LowerError> {
+) -> Result<(LoweredFileModel, Vec<ImportEdge>), codeint_model::LowerError> {
     let path = path.as_str();
     if sfc::is_sfc(path) {
         return lower_sfc(path, text).map_err(codeint_model::LowerError::from);
@@ -64,6 +62,23 @@ fn lower_ts_with_spans(
         return Err(codeint_model::LowerError::DeclarationOnly);
     }
     lower_script(path, text, source_type).map_err(codeint_model::LowerError::from)
+}
+
+pub fn lower_with_type_only_imports(
+    path: &codeint_model::RepoPath,
+    text: &str,
+) -> Result<(FileModel, Vec<ImportEdge>), codeint_model::LowerError> {
+    lower_with_spans_and_type_only_imports(path, text)
+        .map(|(lowered, type_only)| (lowered.model, type_only))
+}
+
+fn lower_ts_with_spans(
+    _plugin: &TypeScriptAndJavaScript,
+    path: &codeint_model::RepoPath,
+    text: &str,
+    _dialect: Option<&str>,
+) -> Result<LoweredFileModel, codeint_model::LowerError> {
+    lower_with_spans_and_type_only_imports(path, text).map(|(lowered, _)| lowered)
 }
 
 fn ts_entry_points(
@@ -124,7 +139,7 @@ fn lower_script(
     path: &str,
     text: &str,
     source_type: SourceType,
-) -> Result<LoweredFileModel, LowerError> {
+) -> Result<(LoweredFileModel, Vec<ImportEdge>), LowerError> {
     nesting::check_nesting_depth(text)?;
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, text, source_type)
@@ -161,32 +176,40 @@ fn lower_script(
             })
         })
         .collect();
-    Ok(LoweredFileModel {
-        model: FileModel {
-            source_lines: u32::try_from(code_lines.count()).map_err(|_| LowerError::TooLarge)?,
-            functions,
-            tokens,
-            flagged_lines: rules::flag(&parsed.program, &code, &code_lines)?,
-            runtime_imports: runtime_imports(&parsed.program),
-            is_tooling_file: source_set::is_tooling_file(path),
-            ..codeint_model::empty_file_model(source_set(path, header_comments))
+    let imports = split_imports(&parsed.program);
+    Ok((
+        LoweredFileModel {
+            model: FileModel {
+                source_lines: u32::try_from(code_lines.count())
+                    .map_err(|_| LowerError::TooLarge)?,
+                functions,
+                tokens,
+                flagged_lines: rules::flag(&parsed.program, &code, &code_lines)?,
+                runtime_imports: imports.runtime,
+                is_tooling_file: source_set::is_tooling_file(path),
+                ..codeint_model::empty_file_model(source_set(path, header_comments))
+            },
+            function_token_spans,
         },
-        function_token_spans,
-    })
+        imports.type_only,
+    ))
 }
 
-fn lower_sfc(path: &str, text: &str) -> Result<LoweredFileModel, LowerError> {
+fn lower_sfc(path: &str, text: &str) -> Result<(LoweredFileModel, Vec<ImportEdge>), LowerError> {
     let extracted = sfc::extract(path, text)?;
     let mut base_source_set = source_set(path, extracted.header_comments.into_iter());
     let is_tooling_file = source_set::is_tooling_file(path);
     if extracted.scripts.is_empty() {
-        return Ok(LoweredFileModel {
-            model: FileModel {
-                is_tooling_file,
-                ..codeint_model::empty_file_model(base_source_set)
+        return Ok((
+            LoweredFileModel {
+                model: FileModel {
+                    is_tooling_file,
+                    ..codeint_model::empty_file_model(base_source_set)
+                },
+                function_token_spans: Vec::new(),
             },
-            function_token_spans: Vec::new(),
-        });
+            Vec::new(),
+        ));
     }
     let mut total_lines = 0u32;
     let mut all_functions = Vec::new();
@@ -194,9 +217,11 @@ fn lower_sfc(path: &str, text: &str) -> Result<LoweredFileModel, LowerError> {
     let mut all_flagged = Vec::new();
     let mut seen_imports = BTreeSet::new();
     let mut all_imports = Vec::new();
+    let mut seen_type_only = BTreeSet::new();
+    let mut all_type_only = Vec::new();
     for block in extracted.scripts {
         let padded = pad_lines(block.start_line, block.body);
-        let lowered = lower_script(path, &padded, block.source_type)?;
+        let (lowered, type_only) = lower_script(path, &padded, block.source_type)?;
         let token_offset = all_tokens.len();
         if lowered.model.source_set == codeint_model::language::SourceSet::Generated {
             base_source_set = codeint_model::language::SourceSet::Generated;
@@ -218,27 +243,43 @@ fn lower_sfc(path: &str, text: &str) -> Result<LoweredFileModel, LowerError> {
         }
         all_tokens.extend(lowered.model.tokens);
         all_flagged.extend(lowered.model.flagged_lines);
-        for spec in lowered.model.runtime_imports {
-            if seen_imports.insert((spec.kind as u8, spec.specifier.clone())) {
-                all_imports.push(spec);
-            }
-        }
+        extend_unique_edges(
+            &mut seen_imports,
+            &mut all_imports,
+            lowered.model.runtime_imports,
+        );
+        extend_unique_edges(&mut seen_type_only, &mut all_type_only, type_only);
     }
     all_functions.sort_by_key(|(f, _)| (f.line, f.end_line));
     let (functions, function_token_spans): (Vec<_>, Vec<_>) = all_functions.into_iter().unzip();
     all_flagged.sort_by(|a, b| a.line.cmp(&b.line).then_with(|| a.rule.cmp(&b.rule)));
-    Ok(LoweredFileModel {
-        model: FileModel {
-            source_lines: total_lines,
-            functions,
-            tokens: all_tokens,
-            flagged_lines: all_flagged,
-            runtime_imports: all_imports,
-            is_tooling_file,
-            ..codeint_model::empty_file_model(base_source_set)
+    Ok((
+        LoweredFileModel {
+            model: FileModel {
+                source_lines: total_lines,
+                functions,
+                tokens: all_tokens,
+                flagged_lines: all_flagged,
+                runtime_imports: all_imports,
+                is_tooling_file,
+                ..codeint_model::empty_file_model(base_source_set)
+            },
+            function_token_spans,
         },
-        function_token_spans,
-    })
+        all_type_only,
+    ))
+}
+
+fn extend_unique_edges(
+    seen: &mut BTreeSet<(u8, String)>,
+    out: &mut Vec<ImportEdge>,
+    edges: Vec<ImportEdge>,
+) {
+    for spec in edges {
+        if seen.insert((spec.kind as u8, spec.specifier.clone())) {
+            out.push(spec);
+        }
+    }
 }
 
 fn pad_lines(start_line: u32, body: &str) -> String {

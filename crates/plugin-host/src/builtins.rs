@@ -1,7 +1,6 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use codeint_lang_csharp::CSharp;
-pub use codeint_lang_csharp::{CSharpProjectOwnership, CSharpWithTestFiles};
 use codeint_lang_dart::Dart;
 use codeint_lang_go::Go;
 use codeint_lang_php::Php;
@@ -10,10 +9,12 @@ use codeint_lang_rust::Rust;
 use codeint_lang_shell::Shell;
 use codeint_lang_sql::Sql;
 use codeint_lang_ts::TypeScriptAndJavaScript;
-use codeint_model::LanguagePlugin;
+use codeint_model::{
+    FileModel, LanguagePlugin, LowerError, LoweredFileModel, ProjectPolicy, RepoPath, language,
+};
 
 pub const TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME: &str = "typescript-javascript";
-pub const CSHARP_PLUGIN_NAME: &str = "csharp";
+pub const PYTHON_PLUGIN_NAME: &str = "python";
 
 const BUILT_IN_SQL: Sql = Sql::new();
 
@@ -21,6 +22,22 @@ const BUILT_IN_SQL: Sql = Sql::new();
 pub struct NamedLanguagePlugin<'plugin> {
     pub name: &'plugin str,
     pub plugin: &'plugin dyn LanguagePlugin,
+    pub project_policy: Option<&'plugin dyn ProjectPolicy>,
+}
+
+impl<'plugin> NamedLanguagePlugin<'plugin> {
+    pub const fn new(name: &'plugin str, plugin: &'plugin dyn LanguagePlugin) -> Self {
+        Self {
+            name,
+            plugin,
+            project_policy: None,
+        }
+    }
+
+    pub const fn with_project_policy(mut self, project_policy: &'plugin dyn ProjectPolicy) -> Self {
+        self.project_policy = Some(project_policy);
+        self
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,52 +47,44 @@ pub struct BuiltInLanguageDescriptor {
 }
 
 const BUILT_IN_LANGUAGE_PLUGINS: [NamedLanguagePlugin<'static>; 9] = [
-    NamedLanguagePlugin {
-        name: TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME,
-        plugin: &TypeScriptAndJavaScript,
-    },
-    NamedLanguagePlugin {
-        name: "rust",
-        plugin: &Rust,
-    },
-    NamedLanguagePlugin {
-        name: "php",
-        plugin: &Php,
-    },
-    NamedLanguagePlugin {
-        name: "dart",
-        plugin: &Dart,
-    },
-    NamedLanguagePlugin {
-        name: "python",
-        plugin: &Python,
-    },
-    NamedLanguagePlugin {
-        name: "go",
-        plugin: &Go,
-    },
-    NamedLanguagePlugin {
-        name: "sql",
-        plugin: &BUILT_IN_SQL,
-    },
-    NamedLanguagePlugin {
-        name: "shell",
-        plugin: &Shell,
-    },
-    NamedLanguagePlugin {
-        name: CSHARP_PLUGIN_NAME,
-        plugin: &CSharp,
-    },
+    NamedLanguagePlugin::new(TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME, &TypeScriptAndJavaScript),
+    NamedLanguagePlugin::new("rust", &Rust),
+    NamedLanguagePlugin::new("php", &Php),
+    NamedLanguagePlugin::new("dart", &Dart),
+    NamedLanguagePlugin::new(PYTHON_PLUGIN_NAME, &Python),
+    NamedLanguagePlugin::new("go", &Go),
+    NamedLanguagePlugin::new("sql", &BUILT_IN_SQL),
+    NamedLanguagePlugin::new("shell", &Shell),
+    NamedLanguagePlugin::new("csharp", &CSharp).with_project_policy(&CSharp),
 ];
 
-pub fn csharp_project_ownership(manifests: &[codeint_model::Manifest]) -> CSharpProjectOwnership {
-    codeint_lang_csharp::project_ownership(manifests)
+pub fn lower_with_spans_and_type_only_imports(
+    named: &NamedLanguagePlugin<'_>,
+    path: &RepoPath,
+    text: &str,
+    dialect: Option<&str>,
+) -> Result<(LoweredFileModel, Vec<language::ImportEdge>), LowerError> {
+    match named.name {
+        TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME => {
+            codeint_lang_ts::lower_with_spans_and_type_only_imports(path, text)
+        }
+        PYTHON_PLUGIN_NAME => {
+            codeint_lang_python::lower_with_spans_and_type_only_imports(path, text)
+        }
+        _ => codeint_model::lower_with_spans(named.plugin, path, text, dialect)
+            .map(|lowered| (lowered, Vec::new())),
+    }
 }
 
-pub fn csharp_plugin_with_test_files(test_files: BTreeSet<String>) -> CSharpWithTestFiles {
-    codeint_lang_csharp::with_test_files(test_files)
+pub fn lower_with_type_only_imports(
+    named: &NamedLanguagePlugin<'_>,
+    path: &RepoPath,
+    text: &str,
+    dialect: Option<&str>,
+) -> Result<(FileModel, Vec<language::ImportEdge>), LowerError> {
+    lower_with_spans_and_type_only_imports(named, path, text, dialect)
+        .map(|(lowered, type_only)| (lowered.model, type_only))
 }
-
 pub fn built_in_language_plugins() -> &'static [NamedLanguagePlugin<'static>] {
     &BUILT_IN_LANGUAGE_PLUGINS
 }

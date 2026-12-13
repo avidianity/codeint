@@ -97,15 +97,10 @@ fn resolve_one(
     request: &ImportRequest,
 ) -> Resolution {
     let spec = request.specifier.as_str();
-    if spec.is_empty()
-        || spec == "."
-        || spec == ".."
-        || spec.starts_with("./")
-        || spec.starts_with("../")
-    {
+    if is_relative_or_empty_import(spec) {
         return Resolution::Unresolved(format!("relative or empty Go import path {spec:?}"));
     }
-    if is_stdlib_or_cgo(spec) {
+    if spec == "C" {
         return Resolution::Builtin;
     }
     let owner = owning_module(&request.importer, modules);
@@ -118,13 +113,21 @@ fn resolve_one(
     if let Some(resolved) = resolve_via_repo_modules(pkg_files, modules, &request.importer, spec) {
         return resolved;
     }
+    if is_stdlib_heuristic(spec) {
+        return Resolution::Builtin;
+    }
     Resolution::External(resolve_external_module_name(owner, spec))
 }
 
-fn is_stdlib_or_cgo(spec: &str) -> bool {
-    if spec == "C" {
-        return true;
-    }
+fn is_relative_or_empty_import(spec: &str) -> bool {
+    spec.is_empty()
+        || spec == "."
+        || spec == ".."
+        || spec.starts_with("./")
+        || spec.starts_with("../")
+}
+
+fn is_stdlib_heuristic(spec: &str) -> bool {
     let first = spec.split('/').next().unwrap_or("");
     !first.is_empty() && !first.contains('.')
 }

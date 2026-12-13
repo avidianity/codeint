@@ -8,6 +8,7 @@ use std::fmt;
 
 pub mod frameworks;
 mod metric;
+mod project_policy;
 mod runtime_imports;
 pub mod scan;
 mod source_set;
@@ -65,9 +66,10 @@ pub use metric::{
     MetricKind, MetricPlugin, MetricPluginError, MetricScope, NewFindingsRule,
     STRUCTURAL_REPORT_KEYS, is_reserved_report_key,
 };
+pub use project_policy::{ProjectOwnership, ProjectPolicy};
 pub use runtime_imports::{
     ImportResolution, ResolveError, RuntimeImport, choose_manifests,
-    is_valid_external_package_name, resolve_runtime_imports,
+    is_valid_external_package_name, resolve_import_edges, resolve_runtime_imports,
 };
 pub use source_set::{
     STANDARD_GENERATED_MARKERS, contains_ascii_ignore_case, has_any_ascii_marker, has_folder_named,
@@ -257,6 +259,7 @@ pub struct CodeModel {
     pub declaration_only: Vec<RepoPath>,
     pub workspace: Workspace,
     pub runtime_imports: Vec<RuntimeImport>,
+    pub type_only_imports: Vec<RuntimeImport>,
     pub declared_dependencies: Vec<DeclaredDep>,
     pub dependency_manifests: Vec<DependencyManifest>,
     pub file_dependency_owners: BTreeMap<RepoPath, String>,
@@ -402,6 +405,7 @@ impl CodeModel {
             merged.skipped.extend(model.skipped);
             merged.declaration_only.extend(model.declaration_only);
             merged.runtime_imports.extend(model.runtime_imports);
+            merged.type_only_imports.extend(model.type_only_imports);
             merged.workspace.join(model.workspace);
             merged
                 .declared_dependencies

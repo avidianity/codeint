@@ -142,7 +142,10 @@ pub use doctor::{DoctorCheck, DoctorReport, DoctorStatus, DoctorSummary};
 pub use findings::{FileDiagnosticEntry, HazardLineRow, ScopeSummaryEntry};
 pub use guard::{GuardAllowedTarget, GuardDeniedTarget, GuardExternalImports, GuardReport};
 pub use impact::{ChangedBase, ImpactReport};
-pub use measurement::{CommitMeasurement, CommitMeasurementOptions};
+pub use measurement::{
+    CommitMeasurement, CommitMeasurementOptions, measure_duplication_by_source_set,
+    measure_import_cycles_by_source_set,
+};
 pub use ownership::OwnershipOptions;
 pub use plugin_test::{PluginTestCheck, PluginTestReport, PluginTestStatus, PluginTestSummary};
 pub use ratchet::{RATCHET_PACKAGE_SKIPPED_NOTE, RatchetFailure, RatchetUpdateReport};

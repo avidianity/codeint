@@ -149,7 +149,7 @@ fn routine_header(code: &[&TokenWithSpan]) -> Option<(usize, usize)> {
         return None;
     }
     let kind = if kw(1, "OR") && kw(2, "ALTER") { 3 } else { 1 };
-    if !["PROC", "PROCEDURE", "FUNCTION"]
+    if !["PROC", "PROCEDURE", "FUNCTION", "TRIGGER"]
         .iter()
         .any(|word| kw(kind, word))
     {

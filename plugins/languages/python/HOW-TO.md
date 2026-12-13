@@ -17,7 +17,7 @@
 
 ## Imports and module resolution
 
-- `src/imports.rs` and `src/resolution.rs` extract runtime imports while ignoring imports inside `if TYPE_CHECKING:` (or `if typing.TYPE_CHECKING:`) guard blocks and `from __future__ import` directives.
+- `src/imports.rs` and `src/resolution.rs` extract runtime imports while leaving imports inside `if TYPE_CHECKING:` (or `if typing.TYPE_CHECKING:`) guard blocks out of `runtime_imports` and ignoring `from __future__ import` directives; `lower_with_type_only_imports` also returns `TYPE_CHECKING` imports separately so Orphan files treats their targets as reachable without introducing Import cycles.
 - Relative imports (`.foo`, `..bar`, and `from . import Symbol`) and repository-root or `src/`-layout package imports resolve to repository `.py` files, standard-library top-level modules are classified as `Builtin`, and third-party modules are classified as `External` with PEP 503 normalized package names.
 - A named import such as `from demo import worker` keeps the package import and adds an edge to a matching child module.
 - Namespace child lookup checks path components on each import root. See [Orphan files](../../../docs/reference.md#orphan-files).
