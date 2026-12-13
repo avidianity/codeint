@@ -83,6 +83,11 @@ impl DependenciesSection {
             Metric::DevInProductionDependencies,
             self.dev_in_production_dependencies
         );
+        visit_findings!(
+            visit,
+            Metric::DependencyCatalogsAndOverrides,
+            self.dependency_catalogs_and_overrides
+        );
     }
 }
 

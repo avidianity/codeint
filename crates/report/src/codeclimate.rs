@@ -85,7 +85,10 @@ fn severity_for(category: ResultCategory) -> &'static str {
             | Metric::DevInProductionDependencies,
         ) => "major",
         ResultCategory::Metric(
-            Metric::Verbosity | Metric::OrphanFiles | Metric::UnusedDependencies,
+            Metric::Verbosity
+            | Metric::OrphanFiles
+            | Metric::UnusedDependencies
+            | Metric::DependencyCatalogsAndOverrides,
         ) => "info",
         ResultCategory::Metric(_) | ResultCategory::External => "minor",
     }

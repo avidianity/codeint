@@ -195,6 +195,71 @@ pub struct ManifestUsedDep {
     pub name: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct CatalogEntry {
+    pub package_root: String,
+    pub manifest: RepoPath,
+    pub catalog: String,
+    pub dependency: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct CatalogReference {
+    pub package_root: String,
+    pub manifest: RepoPath,
+    pub catalog: String,
+    pub dependency: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum OverrideCheckMode {
+    WorkspaceDeclaredOrImported,
+    ScopeDeclaredOrImported,
+    ManifestOnly,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct DependencyOverride {
+    pub package_root: String,
+    pub manifest: RepoPath,
+    pub key: String,
+    pub targets: Vec<String>,
+    pub scope_roots: Vec<String>,
+    pub check_mode: OverrideCheckMode,
+    pub used: bool,
+    pub invalid_reason: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CatalogOverrideFacts {
+    pub catalog_entries: Vec<CatalogEntry>,
+    pub catalog_references: Vec<CatalogReference>,
+    pub overrides: Vec<DependencyOverride>,
+}
+
+impl CatalogOverrideFacts {
+    pub fn is_empty(&self) -> bool {
+        self.catalog_entries.is_empty()
+            && self.catalog_references.is_empty()
+            && self.overrides.is_empty()
+    }
+
+    pub fn extend(&mut self, other: CatalogOverrideFacts) {
+        self.catalog_entries.extend(other.catalog_entries);
+        self.catalog_references.extend(other.catalog_references);
+        self.overrides.extend(other.overrides);
+    }
+
+    pub fn normalize(&mut self) {
+        self.catalog_entries.sort();
+        self.catalog_entries.dedup();
+        self.catalog_references.sort();
+        self.catalog_references.dedup();
+        self.overrides.sort();
+        self.overrides.dedup();
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LanguageFacts {
     pub language: String,
@@ -217,6 +282,7 @@ pub struct CodeModel {
     pub inherited_dependency_sources: BTreeMap<String, BTreeMap<String, String>>,
     pub manifest_used_dependencies: Vec<ManifestUsedDep>,
     pub root_dependency_inheritance: Vec<String>,
+    pub catalog_override_facts: CatalogOverrideFacts,
     pub languages: Vec<LanguageFacts>,
 }
 
@@ -360,6 +426,9 @@ impl CodeModel {
             merged
                 .root_dependency_inheritance
                 .extend(model.root_dependency_inheritance);
+            merged
+                .catalog_override_facts
+                .extend(model.catalog_override_facts);
             merge_language_facts(&mut languages, model.languages);
         }
         merged
@@ -375,6 +444,7 @@ impl CodeModel {
         merged.manifest_used_dependencies.dedup();
         merged.root_dependency_inheritance.sort();
         merged.root_dependency_inheritance.dedup();
+        merged.catalog_override_facts.normalize();
         merged.languages = languages.into_values().collect();
         merged
     }

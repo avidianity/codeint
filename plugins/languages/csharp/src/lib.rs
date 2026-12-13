@@ -183,6 +183,13 @@ impl ProjectPolicy for CSharp {
             .collect();
         Some(Box::new(with_test_files(test_files).with_namespaces(files)))
     }
+
+    fn catalog_override_facts(
+        &self,
+        manifests: &[Manifest],
+    ) -> codeint_model::CatalogOverrideFacts {
+        manifests::extract_catalog_override_facts(manifests)
+    }
 }
 
 fn lower_csharp(path: &str, text: &str) -> Result<FileModel, codeint_model::LowerError> {

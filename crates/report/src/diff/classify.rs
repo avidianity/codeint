@@ -16,10 +16,10 @@ use crate::measurement::{
 };
 use crate::ownership::{OwnedFinding, OwnershipOptions};
 use crate::{
-    BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding, Decimal,
-    ErodedFunctionFinding, ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow,
-    ImportCycleFinding, ImportedDependencyRow, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, UnusedDependencyRow, clustered_clone_group_ids,
+    BoundaryFindingRow, CatalogOverrideRow, CloneFamilyFinding, CloneGroupFinding,
+    CognitiveComplexityFinding, Decimal, ErodedFunctionFinding, ExternalMetricFinding, Findings,
+    FlaggedLineRow, HazardLineRow, ImportCycleFinding, ImportedDependencyRow, OrphanFileRow,
+    OversizedFileRow, OversizedFunctionRow, UnusedDependencyRow, clustered_clone_group_ids,
     unlisted_clone_family_group_ids,
 };
 
@@ -299,6 +299,13 @@ pub(super) fn dependencies_changes(
             Metric::DevInProductionDependencies.version(),
             base.dev_in_production_dependencies,
             head.dev_in_production_dependencies,
+            context,
+        ),
+        dependency_catalogs_and_overrides: classify(
+            Metric::DependencyCatalogsAndOverrides.key(),
+            Metric::DependencyCatalogsAndOverrides.version(),
+            base.dependency_catalogs_and_overrides,
+            head.dependency_catalogs_and_overrides,
             context,
         ),
     })
@@ -640,6 +647,7 @@ impl_single_file_attributed!(FlaggedLineRow, path);
 impl_single_file_attributed!(ExternalMetricFinding, path);
 impl_single_file_attributed!(BoundaryFindingRow, importer);
 impl_single_file_attributed!(UnusedDependencyRow, manifest);
+impl_single_file_attributed!(CatalogOverrideRow, manifest);
 impl_single_file_attributed!(OrphanFileRow, path);
 impl_single_file_attributed!(OversizedFileRow, path);
 impl_single_file_attributed!(OversizedFunctionRow, path);
@@ -684,6 +692,7 @@ impl_single_rename_path!(CognitiveComplexityFinding, path);
 impl_single_rename_path!(FlaggedLineRow, path);
 impl_single_rename_path!(ExternalMetricFinding, path);
 impl_single_rename_path!(UnusedDependencyRow, manifest);
+impl_single_rename_path!(CatalogOverrideRow, manifest);
 impl_single_rename_path!(ImportedDependencyRow, manifest);
 impl_single_rename_path!(OrphanFileRow, path);
 impl_single_rename_path!(OversizedFileRow, path);

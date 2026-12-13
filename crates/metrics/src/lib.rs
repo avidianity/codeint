@@ -32,6 +32,7 @@ pub use coverage::{
     parse_coverage_report_with_limits, parse_lcov, parse_lcov_with_limits,
 };
 pub use dependencies::{
+    CatalogOverrideFinding, CatalogOverrideIssueKind, DEPENDENCY_CATALOGS_AND_OVERRIDES_METRIC_KEY,
     DEV_IN_PRODUCTION_DEPENDENCIES_METRIC_KEY, DependencyHygiene, DevInProductionDependencyFinding,
     UNLISTED_DEPENDENCIES_METRIC_KEY, UNUSED_DEPENDENCIES_METRIC_KEY, UnlistedDependencyFinding,
     UnusedDependencyFinding, UnusedDependencyKind,

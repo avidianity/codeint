@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::{LanguagePlugin, Manifest, SourceFile};
+use crate::{CatalogOverrideFacts, LanguagePlugin, Manifest, SourceFile};
 
 #[cfg(test)]
 mod tests;
@@ -28,5 +28,9 @@ pub trait ProjectPolicy: Sync {
 
     fn import_resolver_for_files(&self, _files: &[SourceFile]) -> Option<Box<dyn LanguagePlugin>> {
         None
+    }
+
+    fn catalog_override_facts(&self, _manifests: &[Manifest]) -> CatalogOverrideFacts {
+        CatalogOverrideFacts::default()
     }
 }

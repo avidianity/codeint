@@ -4,11 +4,12 @@ use super::types::{
     DependenciesChanges, DiffReport, HeadEntry, MetricChanges, RegressionRule, SourceSetChanges,
 };
 use crate::text::{
-    align_table, format_boundary_finding, format_clone_family, format_clone_group,
-    format_complex_function, format_eroded_function, format_external_finding, format_flagged_line,
-    format_hazard_line, format_import_cycle, format_imported_dependency, format_orphan_file,
-    format_oversized_file, format_oversized_function, format_unused_dependency, plural,
-    push_bullet_block, push_findings_lines, push_notes_section, short_hash, source_set_heading,
+    align_table, format_boundary_finding, format_catalog_override, format_clone_family,
+    format_clone_group, format_complex_function, format_eroded_function, format_external_finding,
+    format_flagged_line, format_hazard_line, format_import_cycle, format_imported_dependency,
+    format_orphan_file, format_oversized_file, format_oversized_function, format_unused_dependency,
+    plural, push_bullet_block, push_findings_lines, push_notes_section, short_hash,
+    source_set_heading,
 };
 
 pub(super) fn render(report: &DiffReport) -> String {
@@ -309,6 +310,13 @@ fn push_diff_findings(blocks: &mut Vec<String>, report: &DiffReport) {
             &dependencies.dev_in_production_dependencies,
             report.show_all,
             format_imported_dependency,
+        );
+        push_change_findings(
+            blocks,
+            "Dependency catalogs and overrides",
+            &dependencies.dependency_catalogs_and_overrides,
+            report.show_all,
+            format_catalog_override,
         );
     }
 }

@@ -907,6 +907,9 @@ const METRIC_PACKAGE_JSON: &str = r#"{
   },
   "devDependencies": {
     "chalk": "5.3.0"
+  },
+  "overrides": {
+    "stale-override": "1.0.0"
   }
 }
 "#;
@@ -1212,6 +1215,7 @@ const METRIC_PLANTS: &[(&str, &str)] = &[
     ("unused_dependencies", "left-pad"),
     ("unlisted_dependencies", "lodash"),
     ("dev_in_production_dependencies", "chalk"),
+    ("dependency_catalogs_and_overrides", "stale-override"),
 ];
 
 const LINE_RULE_METRICS: [&str; 2] = ["verbosity", "hazards"];
@@ -1261,12 +1265,13 @@ fn metric_finding_identity(metric: &str, finding: &Value) -> String {
             finding["target"].as_str().unwrap_or_default()
         ),
         "orphan_files" | "file_size" => finding["path"].as_str().unwrap_or_default().to_owned(),
-        "unused_dependencies" | "unlisted_dependencies" | "dev_in_production_dependencies" => {
-            finding["dependency"]
-                .as_str()
-                .unwrap_or_default()
-                .to_owned()
-        }
+        "unused_dependencies"
+        | "unlisted_dependencies"
+        | "dev_in_production_dependencies"
+        | "dependency_catalogs_and_overrides" => finding["dependency"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
         _ => format!(
             "{}:{}",
             finding["path"].as_str().unwrap_or_default(),

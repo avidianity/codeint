@@ -30,14 +30,14 @@ use crate::render::{
 };
 use crate::sections::{
     BoundariesSection, CognitiveComplexityTotals, DependenciesSection,
-    DevInProductionDependenciesSection, DuplicationSection, ErosionTotals, ExternalMetricSection,
-    FileSizeSection, FunctionSizeSection, HazardsSection, ImportCyclesSection, MeasuredSection,
-    MetricHeader, MetricRatioHeader, MetricSection, NearClonesSummary, OrphanFilesSection,
-    PackageCognitiveComplexity, PackageDuplication, PackageErosion, PackageFileSize,
-    PackageFunctionSize, PackageFunctionSizeMetric, PackageHazards, PackageImportCycles,
-    PackageSection, PackageTestGap, PackageVerbosity, SourceSetSection, SourceSetSections,
-    TestGapSection, UnlistedDependenciesSection, UnresolvedImportsSection,
-    UnusedDependenciesSection, VerbosityTotals,
+    DependencyCatalogsAndOverridesSection, DevInProductionDependenciesSection, DuplicationSection,
+    ErosionTotals, ExternalMetricSection, FileSizeSection, FunctionSizeSection, HazardsSection,
+    ImportCyclesSection, MeasuredSection, MetricHeader, MetricRatioHeader, MetricSection,
+    NearClonesSummary, OrphanFilesSection, PackageCognitiveComplexity, PackageDuplication,
+    PackageErosion, PackageFileSize, PackageFunctionSize, PackageFunctionSizeMetric,
+    PackageHazards, PackageImportCycles, PackageSection, PackageTestGap, PackageVerbosity,
+    SourceSetSection, SourceSetSections, TestGapSection, UnlistedDependenciesSection,
+    UnresolvedImportsSection, UnusedDependenciesSection, VerbosityTotals,
 };
 
 struct ConfigThresholdPolicy<'config>(&'config ThresholdOverrides);
@@ -340,6 +340,18 @@ impl DependenciesSection {
                 findings: view.map_baselined(
                     Metric::DevInProductionDependencies.key(),
                     hygiene.dev_in_production(),
+                ),
+            },
+            dependency_catalogs_and_overrides: DependencyCatalogsAndOverridesSection {
+                header: MetricRatioHeader::new(
+                    hygiene.catalog_overrides_ratio(),
+                    Metric::DependencyCatalogsAndOverrides,
+                ),
+                issues: hygiene.catalog_overrides().len(),
+                entries: hygiene.catalog_override_entries(),
+                findings: view.map_baselined(
+                    Metric::DependencyCatalogsAndOverrides.key(),
+                    hygiene.catalog_overrides(),
                 ),
             },
         })

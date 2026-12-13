@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use codeint_config::FindingAnchor;
 
 use crate::baseline::{BaselineWeight, Identified};
-use crate::dependencies::{ImportedDependencyRow, UnusedDependencyRow};
+use crate::dependencies::{CatalogOverrideRow, ImportedDependencyRow, UnusedDependencyRow};
 use crate::findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
@@ -83,6 +83,7 @@ impl_u32_baseline_weight!(OversizedFunctionRow, excess_lines);
 impl BaselineWeight for ExternalMetricFinding {}
 impl BaselineWeight for UnusedDependencyRow {}
 impl BaselineWeight for ImportedDependencyRow {}
+impl BaselineWeight for CatalogOverrideRow {}
 
 macro_rules! impl_identified {
     ($($ty:ty),+ $(,)?) => {
@@ -117,6 +118,7 @@ impl_identified!(
     BoundaryFindingRow,
     UnusedDependencyRow,
     ImportedDependencyRow,
+    CatalogOverrideRow,
     OrphanFileRow,
     OversizedFileRow,
     OversizedFunctionRow,

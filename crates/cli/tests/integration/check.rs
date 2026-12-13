@@ -153,8 +153,17 @@ fn indent(line: &str) -> usize {
 
 fn source_set_sizes(output: &Output) -> Vec<String> {
     let mut sizes = Vec::new();
+    let mut in_source_sets = false;
     for line in stdout(output).lines() {
-        match indent(line) {
+        let depth = indent(line);
+        if depth == 0 {
+            in_source_sets = line.trim() == "source_sets:";
+            continue;
+        }
+        if !in_source_sets {
+            continue;
+        }
+        match depth {
             2 => sizes.push(line.trim().to_owned()),
             METRIC_INDENT
                 if line.trim_start().starts_with("files")

@@ -1219,7 +1219,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | ----------- | ------ |
 | `{source_set}` | `production`, `test`, `generated`, `vendored` |
 | `{metric}` | `erosion`, `cognitive_complexity`, `duplication`, `verbosity`, `import_cycles` |
-| `{dependency_metric}` | `unused_dependencies`, `unlisted_dependencies`, `dev_in_production_dependencies` |
+| `{dependency_metric}` | `unused_dependencies`, `unlisted_dependencies`, `dev_in_production_dependencies`, `dependency_catalogs_and_overrides` |
 
 | Key | Type | Meaning |
 | --- | ---- | ------- |
@@ -1791,7 +1791,7 @@ codeint check
 
 ### Dependencies
 
-codeint compares declared manifest dependencies against imported external packages for every Workspace package that has a dependency manifest (`package.json`, `Cargo.toml`, `pyproject.toml`, `composer.json`, `pubspec.yaml`, `go.mod`, or `.csproj` with optional `Directory.Build.props` and `Directory.Packages.props`), reporting three independent Metrics:
+codeint compares declared manifest dependencies against imported external packages for every Workspace package that has a dependency manifest (`package.json`, `Cargo.toml`, `pyproject.toml`, `composer.json`, `pubspec.yaml`, `go.mod`, or `.csproj` with optional `Directory.Build.props` and `Directory.Packages.props`), and checks package-manager catalogs and overrides, reporting four independent Metrics:
 
 - `unused_dependencies`: declared runtime and dev dependencies not imported by any Production, Test, or Generated file in the owning package.
   Optional declarations (such as `peerDependencies`, `optionalDependencies`, ambient `@types/*` packages, Cargo `optional = true`, Python `optional-dependencies`, Composer `suggest`, Go `require ... // indirect`, and NuGet `PrivateAssets="all"` or non-compile analyzer/build/test-runner references) satisfy imports without being flagged as unused.
@@ -1802,12 +1802,14 @@ codeint compares declared manifest dependencies against imported external packag
   In JavaScript and TypeScript workspaces, a workspace member may import dependencies hoisted in the root `package.json`, crediting the root as used while still enforcing `dev_in_production_dependencies` for root dev dependencies imported by runtime Production files.
 - `dev_in_production_dependencies`: dependencies declared only as dev dependencies (including Go modules named only by `tool` directives without a plain `require` line) that are imported by runtime Production files.
   Dev dependencies imported by Test files or Tooling files (files inside universal repository tooling folders `.github/`, `scripts/`, `docs/`, `examples/`, `tools/`, and `benches/` at the repository root or a package root, plus language-specific Tooling files marked `is-tooling-file` by their owning Language plugin) are treated as used and are not flagged.
+- `dependency_catalogs_and_overrides`: catalog and override issues across `pnpm-workspace.yaml` (`catalog`, `catalogs`, `overrides`), Bun and npm root `package.json` (`catalog`, `catalogs`, `workspaces.catalog`, `workspaces.catalogs`, `overrides`, `resolutions`, `pnpm.overrides`), Cargo `[workspace.dependencies]`, Go `go.mod` `replace` directives, and C# `Directory.Packages.props` `<PackageVersion>` entries.
+  Each Finding carries `kind`: `unused_catalog_entry`, `missing_catalog_entry` (a `catalog:` or `catalog:<name>` reference with no matching catalog declaration), `unused_override` (crediting lockfile transitive packages from `package-lock.json`, `pnpm-lock.yaml`, and `bun.lock` when present), or `misconfigured_override` (an unparsable or invalid override key or value).
 
 For JavaScript and TypeScript, codeint excludes declarations for the same local package names that import resolution links.
-A nested manifest outside the declared workspaces leaves a matching external dependency declaration eligible for all three Metrics.
+A nested manifest outside the declared workspaces leaves a matching external dependency declaration eligible for all Dependency hygiene Metrics.
 
-List canonical external package names under `dependencies.ignore` to exclude them from all three dependency Metrics.
-Set independent Budgets under `budgets.unused_dependencies`, `budgets.unlisted_dependencies`, and `budgets.dev_in_production_dependencies`, and adjust `codeint diff` Regression limits under `regression_limits` (all three default to `new_findings: "any_new_finding"`):
+List canonical external package names under `dependencies.ignore` to exclude them from all four dependency Metrics.
+Set independent Budgets under `budgets.unused_dependencies`, `budgets.unlisted_dependencies`, `budgets.dev_in_production_dependencies`, and `budgets.dependency_catalogs_and_overrides`, and adjust `codeint diff` Regression limits under `regression_limits` (all four default to `new_findings: "any_new_finding"`):
 
 ```json codeint.json
 {
@@ -2589,7 +2591,7 @@ The top-level object has these fields:
 | `coverage_unmatched_note` | string, optional | One note naming every Coverage report path that matched no repository file or matched several files equally well |
 | `manifest_warnings` | array of strings, optional | One warning for each invalid manifest that codeint skipped, naming the manifest path and the Language plugin's reason |
 | `source_sets` | object | One section per Source set, under the keys `production`, `test`, `generated`, and `vendored` |
-| `dependencies` | object, optional | Dependency hygiene Metrics (`unused_dependencies`, `unlisted_dependencies`, and `dev_in_production_dependencies`) when manifests are present for a language with imports |
+| `dependencies` | object, optional | Dependency hygiene Metrics (`unused_dependencies`, `unlisted_dependencies`, `dev_in_production_dependencies`, and `dependency_catalogs_and_overrides`) when manifests are present for a language with imports |
 | `languages` | object, optional | One section per Language plugin, under its name, when files of two or more Language plugins were measured; each section has `files`, `source_lines`, `source_sets`, and optional `import_metrics_note`, `test_gap_note`, and `dependencies` for that plugin's files |
 | `skipped` | array, optional | Files that codeint could not measure, each with its `path` and the `reason` (such as `cannot parse: templated SQL`) |
 | `file_diagnostics` | array, optional | Non-fatal per-file diagnostics emitted while lowering source files (such as unparsed SQL statements), each with `path`, `line`, `kind`, and `message` |
@@ -2623,8 +2625,8 @@ Each Metric object has these fields:
 It has `count`, the list `imports`, and the optional `imports_left_out`.
 Each import has `importer`, the path of the importing file, `specifier`, the text of the import, and `reason`.
 
-For a language with no imports, TOON and JSON reports omit `import_cycles`, `orphan_files`, `boundaries`, and `dependencies` (`unused_dependencies`, `unlisted_dependencies`, and `dev_in_production_dependencies`) from that language's section and its Workspace package entries.
-Those six Metrics are absent rather than `0`.
+For a language with no imports, TOON and JSON reports omit `import_cycles`, `orphan_files`, `boundaries`, and `dependencies` (`unused_dependencies`, `unlisted_dependencies`, `dev_in_production_dependencies`, and `dependency_catalogs_and_overrides`) from that language's section and its Workspace package entries.
+Those seven Metrics are absent rather than `0`.
 The section includes `import_metrics_note` as a single line stating that the language has no imports.
 In a multi-language repository, the repository totals for `import_cycles`, `orphan_files`, `boundaries`, and `dependencies` (including Workspace package entries and Budget checks) count only files and manifests of languages with imports on both sides of each ratio.
 When every measured language has no imports, those repository totals are absent, `import_metrics_note` is included at the top level, and Budgets on those Metrics do not fail.
@@ -2858,7 +2860,7 @@ Each issue object holds:
   Hazard line Findings print only `Hazard line: rule <rule>.` and never include matched source text.
 - `check_name`: `codeint/<metric>` for built-in and external Metrics, or `codeint/hazards/<rule>` for Hazard lines.
 - `fingerprint`: the Finding's stable `id` (falling back to a deterministic 16-character hex hash if absent).
-- `severity`: CodeClimate severity mapped from the Finding kind: `critical` for Hazards; `major` for `boundaries`, `import_cycles`, `unlisted_dependencies`, and `dev_in_production_dependencies`; `info` for `verbosity`, `orphan_files`, and `unused_dependencies`; and `minor` for `erosion`, `cognitive_complexity`, `duplication`, `file_size`, `function_size`, `test_gap`, and external Metrics.
+- `severity`: CodeClimate severity mapped from the Finding kind: `critical` for Hazards; `major` for `boundaries`, `import_cycles`, `unlisted_dependencies`, and `dev_in_production_dependencies`; `info` for `verbosity`, `orphan_files`, `unused_dependencies`, and `dependency_catalogs_and_overrides`; and `minor` for `erosion`, `cognitive_complexity`, `duplication`, `file_size`, `function_size`, `test_gap`, and external Metrics.
 - `location`: `{ "path": "<repo-relative path>", "lines": { "begin": <line> } }` using the literal repository-relative path (not URI-encoded) and a 1-based start line.
 
 ```sh exit=0

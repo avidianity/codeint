@@ -88,7 +88,7 @@ A Production source file unreachable through runtime imports from any entry poin
 _Avoid_: dead file, unused file
 
 **Dependency hygiene**:
-The set of three independent Metrics comparing package manifests against imported external packages: unused dependencies, unlisted dependencies, and dev dependencies imported in Production.
+The set of four independent Metrics checking package manifests against imported external packages, catalogs, and overrides: unused dependencies, unlisted dependencies, dev dependencies imported in Production, and dependency catalogs and overrides.
 _Avoid_: package audit, dependency audit
 
 **File size**:

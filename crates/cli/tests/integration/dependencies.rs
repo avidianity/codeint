@@ -1,3 +1,4 @@
+mod catalogs_and_overrides;
 mod workspace_links;
 
 use std::fs;

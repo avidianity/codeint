@@ -150,6 +150,13 @@ void main() {
           'production_imported': 2,
           'findings': const <Object?>[],
         },
+        'dependency_catalogs_and_overrides': <String, Object?>{
+          'ratio': 0.0,
+          'metric_version': 1,
+          'issues': 0,
+          'entries': 0,
+          'findings': const <Object?>[],
+        },
       },
     });
 

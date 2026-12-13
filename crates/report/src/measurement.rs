@@ -5,11 +5,11 @@ use codeint_config::{
     FindingAnchor, FunctionSizeConfig, ThresholdOverrides,
 };
 use codeint_metrics::{
-    BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, DependencyHygiene,
-    DevInProductionDependencyFinding, Duplication, ErodedFunction, FlaggedLineFinding,
-    HazardLineFinding, ImportCycle, ImportCycles, MinimumCloneTokens, MinimumDistinctTokens,
-    OrphanFileFinding, OrphanFiles, OversizedFile, OversizedFunction, UnlistedDependencyFinding,
-    UnusedDependencyFinding,
+    BoundaryFinding, CatalogOverrideFinding, CloneFamily, CloneGroup, ComplexFunction,
+    DependencyHygiene, DevInProductionDependencyFinding, Duplication, ErodedFunction,
+    FlaggedLineFinding, HazardLineFinding, ImportCycle, ImportCycles, MinimumCloneTokens,
+    MinimumDistinctTokens, OrphanFileFinding, OrphanFiles, OversizedFile, OversizedFunction,
+    UnlistedDependencyFinding, UnusedDependencyFinding,
 };
 use codeint_model::{
     CodeModel, MetricPlugin, MetricPluginError, RepoPath, SourceSet, SourceSetModel, SourceSets,
@@ -20,10 +20,11 @@ use crate::baseline::Identified;
 use crate::clone_line_anchors::CloneLineAnchors;
 use crate::summary::MeasureSettings;
 use crate::{
-    BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
-    ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
-    ImportCycleFinding, ImportedDependencyRow, Measured, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, SectionModels, UnusedDependencyRow, model_has_hazard_rules,
+    BoundaryFindingRow, CatalogOverrideRow, CloneFamilyFinding, CloneGroupFinding,
+    CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
+    HazardLineRow, ImportCycleFinding, ImportedDependencyRow, Measured, OrphanFileRow,
+    OversizedFileRow, OversizedFunctionRow, SectionModels, UnusedDependencyRow,
+    model_has_hazard_rules,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -51,6 +52,8 @@ pub(crate) struct DependenciesMeasurement {
     pub(crate) unused_dependencies: MetricMeasurement<UnusedDependencyRow>,
     pub(crate) unlisted_dependencies: MetricMeasurement<ImportedDependencyRow>,
     pub(crate) dev_in_production_dependencies: MetricMeasurement<ImportedDependencyRow>,
+    #[serde(default)]
+    pub(crate) dependency_catalogs_and_overrides: MetricMeasurement<CatalogOverrideRow>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -172,6 +175,9 @@ impl DependenciesMeasurement {
             || self
                 .dev_in_production_dependencies
                 .has_missing_body_hashes()
+            || self
+                .dependency_catalogs_and_overrides
+                .has_missing_body_hashes()
     }
 }
 
@@ -230,6 +236,7 @@ impl_metric_body_hash!(
     UnusedDependencyFinding,
     UnlistedDependencyFinding,
     DevInProductionDependencyFinding,
+    CatalogOverrideFinding,
 );
 
 impl MetricBodyHash for ImportCycle {
@@ -447,6 +454,18 @@ impl DependenciesMeasurement {
                     .dev_in_production()
                     .iter()
                     .flat_map(|finding| finding.importers.iter()),
+            )),
+            dependency_catalogs_and_overrides: MetricMeasurement::from_items(
+                hygiene.catalog_overrides_ratio(),
+                hygiene.catalog_overrides().len() as f64,
+                hygiene.catalog_overrides(),
+                CatalogOverrideRow::from,
+            )
+            .with_file_numerators(count_file_numerators(
+                hygiene
+                    .catalog_overrides()
+                    .iter()
+                    .map(|finding| &finding.manifest),
             )),
         })
     }

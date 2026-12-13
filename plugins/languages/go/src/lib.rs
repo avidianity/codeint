@@ -109,3 +109,12 @@ codeint_model::impl_builtin_language_plugin!(
     frameworks(none),
     hazards(none),
 );
+
+impl codeint_model::ProjectPolicy for Go {
+    fn catalog_override_facts(
+        &self,
+        manifests: &[codeint_model::Manifest],
+    ) -> codeint_model::CatalogOverrideFacts {
+        dependencies::extract_catalog_override_facts(manifests)
+    }
+}

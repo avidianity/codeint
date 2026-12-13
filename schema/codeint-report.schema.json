@@ -228,7 +228,8 @@
       "required": [
         "unused_dependencies",
         "unlisted_dependencies",
-        "dev_in_production_dependencies"
+        "dev_in_production_dependencies",
+        "dependency_catalogs_and_overrides"
       ],
       "properties": {
         "unused_dependencies": {
@@ -239,6 +240,9 @@
         },
         "dev_in_production_dependencies": {
           "$ref": "#/$defs/DevInProductionDependenciesSection"
+        },
+        "dependency_catalogs_and_overrides": {
+          "$ref": "#/$defs/DependencyCatalogsAndOverridesSection"
         }
       },
       "additionalProperties": false
@@ -405,6 +409,96 @@
         "baselined_findings": {
           "type": "integer",
           "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "DependencyCatalogsAndOverridesSection": {
+      "type": "object",
+      "required": [
+        "ratio",
+        "metric_version",
+        "issues",
+        "entries",
+        "findings"
+      ],
+      "properties": {
+        "ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "metric_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "issues": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "entries": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CatalogOverrideFinding"
+          }
+        },
+        "findings_left_out": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "CatalogOverrideFinding": {
+      "type": "object",
+      "required": [
+        "id",
+        "package",
+        "manifest",
+        "dependency",
+        "kind"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "package": {
+          "type": "string"
+        },
+        "manifest": {
+          "type": "string"
+        },
+        "dependency": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "unused_catalog_entry",
+            "missing_catalog_entry",
+            "unused_override",
+            "misconfigured_override"
+          ]
+        },
+        "catalog": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false

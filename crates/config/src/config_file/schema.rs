@@ -508,6 +508,9 @@ pub(super) struct RegressionLimitsFile {
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(description = "The Regression limit of dev dependencies imported in production.")]
     dev_in_production_dependencies: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(description = "The Regression limit of dependency catalog and override issues.")]
+    dependency_catalogs_and_overrides: RegressionLimitSetting,
     #[serde(
         default,
         skip_serializing_if = "ProductionMetricRegressionLimits::is_unset"
@@ -647,11 +650,16 @@ fn dependency_metric_pairs<T>(
     unused: T,
     unlisted: T,
     dev_in_production: T,
+    catalogs_and_overrides: T,
 ) -> impl Iterator<Item = (String, T)> {
     [
         (Metric::UnusedDependencies.key(), unused),
         (Metric::UnlistedDependencies.key(), unlisted),
         (Metric::DevInProductionDependencies.key(), dev_in_production),
+        (
+            Metric::DependencyCatalogsAndOverrides.key(),
+            catalogs_and_overrides,
+        ),
     ]
     .into_iter()
     .map(|(key, value)| (key.to_owned(), value))
@@ -679,6 +687,7 @@ impl RegressionLimitsFile {
             unused_dependencies,
             unlisted_dependencies,
             dev_in_production_dependencies,
+            dependency_catalogs_and_overrides,
             production,
             test,
             generated,
@@ -689,6 +698,7 @@ impl RegressionLimitsFile {
             unused_dependencies,
             unlisted_dependencies,
             dev_in_production_dependencies,
+            dependency_catalogs_and_overrides,
         )
         .filter(|(_, setting)| !setting.is_unset());
         let every_source_set = ProductionMetricRegressionLimits {
@@ -805,6 +815,13 @@ source_set_budgets_struct!(
         description = "The highest share of production-imported external packages that may be dev-only, from 0 to 1."
     )]
     dev_in_production_dependencies: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest share of catalog and override entries that may be unused, missing, or misconfigured, from 0 to 1."
+    )]
+    dependency_catalogs_and_overrides: Option<Budget>,
 );
 
 source_set_budgets_struct!(
@@ -996,11 +1013,13 @@ impl SourceSetBudgets {
             unused_dependencies,
             unlisted_dependencies,
             dev_in_production_dependencies,
+            dependency_catalogs_and_overrides,
         } = self;
         let dependency_set = dependency_metric_pairs(
             unused_dependencies,
             unlisted_dependencies,
             dev_in_production_dependencies,
+            dependency_catalogs_and_overrides,
         )
         .filter_map(|(metric, ratio)| Some((metric, ratio?)))
         .collect();

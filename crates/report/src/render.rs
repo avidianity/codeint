@@ -189,6 +189,16 @@ pub(crate) struct Findings<T> {
     pub(crate) baselined: Baselined,
 }
 
+impl<T> Default for Findings<T> {
+    fn default() -> Findings<T> {
+        Findings {
+            listed: Vec::new(),
+            left_out: 0,
+            baselined: Baselined::default(),
+        }
+    }
+}
+
 impl<T> Findings<T> {
     pub(crate) fn worst_first(
         worst_first: impl ExactSizeIterator<Item = T>,

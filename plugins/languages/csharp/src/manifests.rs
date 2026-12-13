@@ -2,7 +2,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use codeint_model::frameworks::strip_package_root;
 use codeint_model::language::{DeclaredDep, DepKind, DependencyManifestOwner, WorkspaceError};
-use codeint_model::{Manifest, ManifestAnalysis, RepoPath, path_file_name};
+use codeint_model::{
+    CatalogOverrideFacts, DependencyOverride, Manifest, ManifestAnalysis, OverrideCheckMode,
+    RepoPath, path_file_name,
+};
 
 mod csproj;
 mod sln;
@@ -180,6 +183,51 @@ pub(crate) fn is_ancestor_build_props(package_root: &str, manifest_path: &str) -
     !package_root.is_empty()
         && path_file_name(manifest_path).eq_ignore_ascii_case("Directory.Build.props")
         && path_in_dir(package_root, parent_dir(manifest_path))
+}
+
+pub(crate) fn extract_catalog_override_facts(manifests: &[Manifest]) -> CatalogOverrideFacts {
+    let mut facts = CatalogOverrideFacts::default();
+    let workspace = parse_workspace(manifests);
+    for manifest in manifests {
+        if has_ignored_folder(&manifest.path)
+            || classify_manifest(&manifest.path) != Some(ManifestKind::PackagesProps)
+        {
+            continue;
+        }
+        let Ok(package_names) = csproj::parse_packages_props(&manifest.path, &manifest.text) else {
+            continue;
+        };
+        let Ok(manifest_path) = RepoPath::new(&manifest.path) else {
+            continue;
+        };
+        let props_dir = parent_dir(&manifest.path);
+        let referenced: BTreeSet<String> = workspace
+            .projects
+            .iter()
+            .filter(|project| is_ancestor_dir(props_dir, &project.package_root))
+            .flat_map(|project| project.package_references.iter())
+            .map(|pkg| pkg.name.trim().to_ascii_lowercase())
+            .collect();
+        for name in package_names {
+            let trimmed = name.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let used = referenced.contains(&trimmed.to_ascii_lowercase());
+            facts.overrides.push(DependencyOverride {
+                package_root: props_dir.to_owned(),
+                manifest: manifest_path.clone(),
+                key: trimmed.to_owned(),
+                targets: vec![trimmed.to_owned()],
+                scope_roots: Vec::new(),
+                check_mode: OverrideCheckMode::ManifestOnly,
+                used,
+                invalid_reason: None,
+            });
+        }
+    }
+    facts.normalize();
+    facts
 }
 
 #[derive(Default)]

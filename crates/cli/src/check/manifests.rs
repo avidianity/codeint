@@ -242,11 +242,12 @@ pub(super) fn finalize_language_model(
         inheritance.sort();
         inheritance.dedup();
         model.root_dependency_inheritance = inheritance;
-        if let Some(ownership) = named
-            .project_policy
-            .and_then(|policy| policy.project_ownership(&manifest_facts.valid_manifests))
-        {
-            set_dependency_owners(&mut model, ownership.as_ref());
+        if let Some(policy) = named.project_policy {
+            model.catalog_override_facts =
+                policy.catalog_override_facts(&manifest_facts.valid_manifests);
+            if let Some(ownership) = policy.project_ownership(&manifest_facts.valid_manifests) {
+                set_dependency_owners(&mut model, ownership.as_ref());
+            }
         }
         let (runtime_imports, resolved_type_only_imports) = resolve_imports_with_profiles(
             named,

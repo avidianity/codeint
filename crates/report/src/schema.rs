@@ -18,7 +18,7 @@ pub(crate) struct BuiltInMetricDescriptor {
     pub(crate) help: &'static str,
 }
 
-const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 14] = [
+const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 15] = [
     BuiltInMetricDescriptor {
         name: Metric::Erosion.display_name(),
         short_description: "A function with cyclomatic complexity over 10",
@@ -103,13 +103,19 @@ const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 14] = [
         full_description: "Dev dependencies in production is the share of production-imported external packages that are declared only as dev dependencies in the package manifest.",
         help: "Move the dependency to runtime dependencies in the package manifest, or stop importing it from Production files.",
     },
+    BuiltInMetricDescriptor {
+        name: Metric::DependencyCatalogsAndOverrides.display_name(),
+        short_description: "An unused catalog entry, missing catalog reference, unused override, or misconfigured override key",
+        full_description: "Dependency catalogs and overrides is the share of catalog entries, catalog references, and dependency overrides that are unused, missing, or misconfigured.",
+        help: "Remove unused catalog entries and overrides, declare missing catalog entries, and fix misconfigured override keys.",
+    },
 ];
 
 pub(crate) const fn built_in_metric_descriptor(metric: Metric) -> BuiltInMetricDescriptor {
     BUILT_IN_METRIC_DESCRIPTORS[metric.index()]
 }
 
-const SCHEMA_METRIC_ORDER: [Metric; 13] = [
+const SCHEMA_METRIC_ORDER: [Metric; 14] = [
     Metric::Erosion,
     Metric::Duplication,
     Metric::Verbosity,
@@ -122,6 +128,7 @@ const SCHEMA_METRIC_ORDER: [Metric; 13] = [
     Metric::UnusedDependencies,
     Metric::UnlistedDependencies,
     Metric::DevInProductionDependencies,
+    Metric::DependencyCatalogsAndOverrides,
     Metric::TestGap,
 ];
 

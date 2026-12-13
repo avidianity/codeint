@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod catalogs_overrides;
 mod dependencies;
 mod entry_points;
 mod frameworks;
@@ -111,6 +112,15 @@ codeint_model::impl_builtin_language_plugin!(
     frameworks(frameworks),
     hazards(none),
 );
+
+impl codeint_model::ProjectPolicy for TypeScriptAndJavaScript {
+    fn catalog_override_facts(
+        &self,
+        manifests: &[codeint_model::Manifest],
+    ) -> codeint_model::CatalogOverrideFacts {
+        catalogs_overrides::extract_catalog_override_facts(manifests)
+    }
+}
 
 pub(crate) fn is_declaration_file(path: &str) -> bool {
     SourceType::from_path(path).is_ok_and(SourceType::is_typescript_definition)

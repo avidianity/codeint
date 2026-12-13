@@ -20,10 +20,11 @@ use crate::hazards::HazardsConfig;
 use crate::ratchet::RatchetConfig;
 use crate::thresholds::{FunctionSizeConfig, ThresholdOverrides};
 
-pub const DEPENDENCY_METRIC_KEYS: [&str; 3] = [
+pub const DEPENDENCY_METRIC_KEYS: [&str; 4] = [
     Metric::UnusedDependencies.key(),
     Metric::UnlistedDependencies.key(),
     Metric::DevInProductionDependencies.key(),
+    Metric::DependencyCatalogsAndOverrides.key(),
 ];
 
 pub const TEST_GAP_METRIC_KEY: &str = Metric::TestGap.key();

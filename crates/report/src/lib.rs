@@ -164,7 +164,7 @@ pub use trace::{TraceMultiFileImport, TraceReport};
 pub use trend::{TrendPoint, TrendReport};
 
 pub(crate) use baseline::{BudgetedRatio, ReportBaseline};
-pub(crate) use dependencies::{ImportedDependencyRow, UnusedDependencyRow};
+pub(crate) use dependencies::{CatalogOverrideRow, ImportedDependencyRow, UnusedDependencyRow};
 pub(crate) use findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
@@ -298,6 +298,7 @@ pub(crate) fn dependency_over_budget(
     unused: impl Into<BudgetedRatio>,
     unlisted: impl Into<BudgetedRatio>,
     dev_in_production: impl Into<BudgetedRatio>,
+    catalogs_and_overrides: impl Into<BudgetedRatio>,
 ) -> Vec<BudgetFailure> {
     [
         (Metric::UnusedDependencies, unused.into()),
@@ -305,6 +306,10 @@ pub(crate) fn dependency_over_budget(
         (
             Metric::DevInProductionDependencies,
             dev_in_production.into(),
+        ),
+        (
+            Metric::DependencyCatalogsAndOverrides,
+            catalogs_and_overrides.into(),
         ),
     ]
     .into_iter()
@@ -317,12 +322,13 @@ pub(crate) fn dependency_over_budget(
 
 impl DependenciesSection {
     fn over_budget(&self, budgets: &Budgets) -> Vec<BudgetFailure> {
-        let [unused, unlisted, dev_in_production] = self.metric_summaries();
+        let [unused, unlisted, dev_in_production, catalogs_and_overrides] = self.metric_summaries();
         dependency_over_budget(
             budgets,
             unused.budgeted_ratio,
             unlisted.budgeted_ratio,
             dev_in_production.budgeted_ratio,
+            catalogs_and_overrides.budgeted_ratio,
         )
     }
 }

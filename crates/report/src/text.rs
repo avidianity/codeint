@@ -3,12 +3,13 @@ use std::fmt::Write as _;
 use codeint_model::{Metric, SourceSet};
 
 use crate::{
-    BoundaryFindingRow, BudgetFailure, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
-    CognitiveComplexityFinding, DependenciesSection, ErodedFunctionFinding, ExternalMetricFinding,
-    FileDiagnosticEntry, Findings, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
-    ImportedDependencyRow, MeasuredSection, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
-    PackageSection, RatchetFailure, ReferenceRangeEntry, Report, ScopeSummaryEntry, SkippedEntry,
-    SourceSetSection, TestGapFindingRow, ThresholdOverrideRow, UnusedDependencyRow,
+    BoundaryFindingRow, BudgetFailure, CatalogOverrideRow, CloneFamilyFinding, CloneGroupFinding,
+    CloneLocation, CognitiveComplexityFinding, DependenciesSection, ErodedFunctionFinding,
+    ExternalMetricFinding, FileDiagnosticEntry, Findings, FlaggedLineRow, HazardLineRow,
+    ImportCycleFinding, ImportedDependencyRow, MeasuredSection, OrphanFileRow, OversizedFileRow,
+    OversizedFunctionRow, PackageSection, RatchetFailure, ReferenceRangeEntry, Report,
+    ScopeSummaryEntry, SkippedEntry, SourceSetSection, TestGapFindingRow, ThresholdOverrideRow,
+    UnusedDependencyRow,
 };
 
 #[cfg(test)]
@@ -238,6 +239,15 @@ pub(crate) fn format_unused_dependency(finding: &UnusedDependencyRow) -> String 
         "{}  {}  ({})",
         finding.manifest, finding.dependency, finding.kind
     )
+}
+
+pub(crate) fn format_catalog_override(finding: &CatalogOverrideRow) -> String {
+    let detail = match (&finding.catalog, &finding.reason) {
+        (Some(catalog), _) => format!("{}, catalog={catalog}", finding.kind),
+        (None, Some(reason)) => format!("{}: {reason}", finding.kind),
+        (None, None) => finding.kind.clone(),
+    };
+    format!("{}  {}  ({detail})", finding.manifest, finding.dependency)
 }
 
 pub(crate) fn format_imported_dependency(finding: &ImportedDependencyRow) -> String {
@@ -754,6 +764,13 @@ fn push_check_findings_blocks(blocks: &mut Vec<String>, report: &Report) {
             &dependencies.dev_in_production_dependencies.findings,
             report.show_all,
             format_imported_dependency,
+        );
+        push_findings_lines(
+            blocks,
+            "Dependency catalogs and overrides findings",
+            &dependencies.dependency_catalogs_and_overrides.findings,
+            report.show_all,
+            format_catalog_override,
         );
     }
 }

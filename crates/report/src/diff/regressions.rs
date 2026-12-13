@@ -209,6 +209,7 @@ impl DependenciesChanges {
             self.unused_dependencies.head_budgeted_ratio,
             self.unlisted_dependencies.head_budgeted_ratio,
             self.dev_in_production_dependencies.head_budgeted_ratio,
+            self.dependency_catalogs_and_overrides.head_budgeted_ratio,
         )
     }
 
@@ -236,6 +237,15 @@ impl DependenciesChanges {
             limits.limit_for_dependency(Metric::DevInProductionDependencies.key()),
             changed_files,
         ));
+        found.extend(
+            self.dependency_catalogs_and_overrides
+                .regressions_with_limit(
+                    None,
+                    Metric::DependencyCatalogsAndOverrides.key(),
+                    limits.limit_for_dependency(Metric::DependencyCatalogsAndOverrides.key()),
+                    changed_files,
+                ),
+        );
         found
     }
 }

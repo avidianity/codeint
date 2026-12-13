@@ -7,7 +7,7 @@ use codeint_model::{Metric, SourceSet};
 use crate::diff::Regression;
 use crate::schema::built_in_metric_descriptor;
 use crate::{
-    BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
+    BoundaryFindingRow, CatalogOverrideRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
     HazardLineRow, ImportCycleFinding, ImportedDependencyRow, NewFileBudgetFailure, OrphanFileRow,
     OversizedFileRow, OversizedFunctionRow, RatchetFailure, Report, ReportBaseline,
@@ -289,6 +289,7 @@ pub(crate) struct ListedDependencies<'findings> {
     pub(crate) unused: &'findings [UnusedDependencyRow],
     pub(crate) unlisted: &'findings [ImportedDependencyRow],
     pub(crate) dev_in_production: &'findings [ImportedDependencyRow],
+    pub(crate) catalogs_and_overrides: &'findings [CatalogOverrideRow],
 }
 
 impl ListedDependencies<'static> {
@@ -296,6 +297,7 @@ impl ListedDependencies<'static> {
         unused: &[],
         unlisted: &[],
         dev_in_production: &[],
+        catalogs_and_overrides: &[],
     };
 }
 
@@ -306,6 +308,7 @@ impl SarifLog {
                 unused: &deps.unused_dependencies.findings.listed,
                 unlisted: &deps.unlisted_dependencies.findings.listed,
                 dev_in_production: &deps.dev_in_production_dependencies.findings.listed,
+                catalogs_and_overrides: &deps.dependency_catalogs_and_overrides.findings.listed,
             },
             None => ListedDependencies::EMPTY,
         };
@@ -611,6 +614,7 @@ struct DependencyRuleIndices {
     unused: Option<usize>,
     unlisted: Option<usize>,
     dev_in_production: Option<usize>,
+    catalogs_and_overrides: Option<usize>,
 }
 
 fn register_dependency_rules(
@@ -624,6 +628,8 @@ fn register_dependency_rules(
             .then(|| push_rule(rules, descriptor(Metric::UnlistedDependencies))),
         dev_in_production: (!dependencies.dev_in_production.is_empty())
             .then(|| push_rule(rules, descriptor(Metric::DevInProductionDependencies))),
+        catalogs_and_overrides: (!dependencies.catalogs_and_overrides.is_empty())
+            .then(|| push_rule(rules, descriptor(Metric::DependencyCatalogsAndOverrides))),
     }
 }
 
@@ -680,7 +686,70 @@ fn dependency_results(
             ),
         )
     });
-    unused.chain(unlisted).chain(dev_in_production).collect()
+    let catalogs_and_overrides =
+        dependencies
+            .catalogs_and_overrides
+            .iter()
+            .map(|finding| SarifResult {
+                rule_id: Metric::DependencyCatalogsAndOverrides.key().to_owned(),
+                rule_index: indices.catalogs_and_overrides.unwrap_or_default(),
+                level: if matches!(
+                    finding.kind.as_str(),
+                    "missing_catalog_entry" | "misconfigured_override"
+                ) {
+                    "warning"
+                } else {
+                    "note"
+                },
+                message: Text {
+                    text: catalog_override_sarif_message(finding),
+                },
+                locations: [Location::in_repository(&finding.manifest, 1, None)],
+                related_locations: Vec::new(),
+                partial_fingerprints: PartialFingerprints {
+                    codeint_finding_id: finding.id.clone(),
+                },
+                properties: ResultProperties {
+                    source_set: None,
+                    package: Some(finding.package.clone()),
+                },
+                category: ResultCategory::Metric(Metric::DependencyCatalogsAndOverrides),
+            });
+    unused
+        .chain(unlisted)
+        .chain(dev_in_production)
+        .chain(catalogs_and_overrides)
+        .collect()
+}
+
+fn catalog_override_sarif_message(finding: &CatalogOverrideRow) -> String {
+    match finding.kind.as_str() {
+        "unused_catalog_entry" => format!(
+            "Unused catalog entry {} in catalog {} declared in {} (package {}).",
+            finding.dependency,
+            finding.catalog.as_deref().unwrap_or("default"),
+            finding.manifest,
+            finding.package
+        ),
+        "missing_catalog_entry" => format!(
+            "Catalog reference {} points to a missing entry in catalog {} from {} (package {}).",
+            finding.dependency,
+            finding.catalog.as_deref().unwrap_or("default"),
+            finding.manifest,
+            finding.package
+        ),
+        "misconfigured_override" => format!(
+            "Misconfigured override key {} in {} (package {}): {}.",
+            finding.dependency,
+            finding.manifest,
+            finding.package,
+            finding.reason.as_deref().unwrap_or("invalid override key")
+        ),
+        _ => format!(
+            "Unused dependency override {} declared in {} (package {}).",
+            finding.dependency, finding.manifest, finding.package
+        ),
+    }
 }
 
 fn imported_dependency_sarif_result(

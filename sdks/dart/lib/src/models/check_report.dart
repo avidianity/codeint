@@ -184,6 +184,16 @@ extension type const DevInProductionDependenciesSection._(
   int get productionImported => _section.intOf('production_imported');
 }
 
+extension type const DependencyCatalogsAndOverridesSection._(
+  MetricSection<CatalogOverrideFinding> _section
+) implements MetricSection<CatalogOverrideFinding> {
+  DependencyCatalogsAndOverridesSection.fromJson(Map<String, Object?> json)
+      : _section = MetricSection.fromJson(json, parseCatalogOverrideFinding);
+
+  int get issues => _section.intOf('issues');
+  int get entries => _section.intOf('entries');
+}
+
 class DependenciesSection extends JsonModel {
   const DependenciesSection.fromJson(super.json);
 
@@ -196,6 +206,11 @@ class DependenciesSection extends JsonModel {
   DevInProductionDependenciesSection get devInProductionDependencies => obj(
         'dev_in_production_dependencies',
         DevInProductionDependenciesSection.fromJson,
+      );
+  DependencyCatalogsAndOverridesSection get dependencyCatalogsAndOverrides =>
+      obj(
+        'dependency_catalogs_and_overrides',
+        DependencyCatalogsAndOverridesSection.fromJson,
       );
 }
 

@@ -1294,7 +1294,8 @@
       "required": [
         "unused_dependencies",
         "unlisted_dependencies",
-        "dev_in_production_dependencies"
+        "dev_in_production_dependencies",
+        "dependency_catalogs_and_overrides"
       ],
       "properties": {
         "unused_dependencies": {
@@ -1305,6 +1306,65 @@
         },
         "dev_in_production_dependencies": {
           "$ref": "#/$defs/ImportedDependenciesChanges"
+        },
+        "dependency_catalogs_and_overrides": {
+          "$ref": "#/$defs/CatalogOverrideChanges"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CatalogOverrideChanges": {
+      "type": "object",
+      "required": [
+        "base_ratio",
+        "head_ratio",
+        "metric_version",
+        "new",
+        "resolved",
+        "unchanged"
+      ],
+      "properties": {
+        "base_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "head_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "metric_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "new": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CatalogOverrideFinding"
+          }
+        },
+        "new_left_out": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "resolved": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CatalogOverrideFinding"
+          }
+        },
+        "resolved_left_out": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "unchanged": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
         }
       },
       "additionalProperties": false

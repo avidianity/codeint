@@ -6,7 +6,7 @@ use crate::sections::{
     OrphanFilesSection, SourceSetMetricSummary, TestGapSection,
 };
 use crate::{
-    BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
+    BoundaryFindingRow, CatalogOverrideRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, DependenciesSection, ErodedFunctionFinding, ExternalMetricFinding,
     FileDiagnosticEntry, Findings, FlaggedLineRow, HazardLineRow, HazardsSection,
     ImportCycleFinding, ImportCyclesSection, ImportedDependencyRow, MeasuredSection, OrphanFileRow,
@@ -1012,6 +1012,7 @@ fn dependency_behind_the_value(summary: &DependencyMetricSummary) -> String {
     let suffix = match Metric::from_key(summary.key) {
         Some(Metric::UnusedDependencies) => "declared dependencies unused",
         Some(Metric::UnlistedDependencies) => "imported external packages unlisted",
+        Some(Metric::DependencyCatalogsAndOverrides) => "catalog or override entries with issues",
         _ => "production-imported external packages dev-only",
     };
     format!("{} of {} {suffix}", summary.numerator, summary.denominator)
@@ -1044,7 +1045,32 @@ fn dependency_findings_blocks(dependencies: &DependenciesSection) -> Vec<String>
             )
         });
     }
+    push_findings(
+        &mut blocks,
+        "Dependency catalogs and overrides",
+        &dependencies.dependency_catalogs_and_overrides.findings,
+        &FINDING,
+        |listed| findings_table(&CATALOG_OVERRIDE_COLUMNS, listed, catalog_override_row),
+    );
     blocks
+}
+
+pub(crate) const CATALOG_OVERRIDE_COLUMNS: [&str; 5] =
+    ["Package", "Manifest", "Entry", "Kind", "Detail"];
+
+pub(crate) fn catalog_override_row(row: &CatalogOverrideRow) -> Vec<String> {
+    let detail = match (&row.catalog, &row.reason) {
+        (Some(catalog), _) => format!("catalog {}", code(catalog)),
+        (None, Some(reason)) => prose(reason),
+        (None, None) => String::new(),
+    };
+    vec![
+        code(&row.package),
+        code(&row.manifest),
+        code(&row.dependency),
+        prose(&row.kind),
+        detail,
+    ]
 }
 
 pub(crate) fn unused_dependency_row(row: &UnusedDependencyRow) -> Vec<String> {
