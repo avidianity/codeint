@@ -83,6 +83,10 @@ impl BoundaryPolicy for ConfigBoundaryPolicy<'_> {
         map_boundary_decision(self.0.check_import(source_zone, target_zone))
     }
 
+    fn check_type_only_import(&self, source_zone: &str, target_zone: &str) -> BoundaryEdgeCheck {
+        map_boundary_decision(self.0.check_type_only_import(source_zone, target_zone))
+    }
+
     fn has_external_rules(&self) -> bool {
         self.0.has_external_rules()
     }

@@ -11,7 +11,7 @@ Without any configuration file, codeint measures every supported language with d
 Run `codeint init` to generate a starter `codeint.jsonc` with a versioned `$schema` URL for editor autocomplete, or pass `--format json`, `--format toml`, or `--format yaml` to write `codeint.json` (strict comment-free JSON), `codeint.toml` (with a leading `#:schema` comment), or `codeint.yaml` (with a leading `# yaml-language-server: $schema=` comment).
 `codeint init` never replaces an existing configuration file at any of the ten supported paths.
 When built-in Language plugins discover two or more Workspace packages, `codeint init` appends commented-out starter `boundaries.zones` entries for each package (omitted for strict `--format json`).
-In a single-package repository whose Production source folders match at least two zones of the `layered` or `hexagonal` preset, `codeint init` appends a commented-out `boundaries.preset` suggestion (omitted for strict `--format json`).
+In a single-package repository whose Production source folders match at least two zones of the `layered`, `hexagonal`, `feature-sliced`, or `bulletproof` preset, `codeint init` appends a commented-out `boundaries.preset` suggestion (omitted for strict `--format json`).
 In flat or custom repositories without those signals, `codeint init` emits no guessed boundary zones.
 For TOML and YAML, codeint recognizes both the leading schema comment directive and a top-level `$schema` key; specifying both with different URLs stops the run with exit code `2`.
 When you upgrade via `codeint update`, codeint updates that schema tag automatically across JSON, JSONC, TOML, and YAML.
@@ -178,7 +178,7 @@ If your config file pins an official schema tag newer than the running binary, c
   `--package` runs skip Ratchet enforcement with a `ratchet_note`, and Metric version mismatches fail with exit code `2` naming `codeint ratchet update`.
 - **`coverage_reports`**: repository-relative paths to LCOV or Cobertura XML Coverage reports used to compute **Test gap**; overridden when `--coverage-report` is passed on `codeint check`.
   See [Test gap](./test-gap.md).
-- **`boundaries`**: architectural import zones, optional `preset` (`layered` or `hexagonal`), `public_files` encapsulation, directional internal `allow` or `deny` rules, external package `allow_external` or `deny_external` globs with optional `reason`, `strict_zones`, and `source_sets` (default `["production"]`).
+- **`boundaries`**: architectural import zones evaluated over runtime and type-only imports, optional `preset` (`layered`, `hexagonal`, `feature-sliced`, or `bulletproof`), `public_files` encapsulation, directional internal `allow`, `deny`, or `allow_type_only` rules, external package `allow_external` or `deny_external` globs with optional `reason`, `strict_zones`, and `source_sets` (default `["production"]`).
   See [Import boundaries](./import-boundaries.md).
 - **`duplication`**: set `near_clones: true` to enable shingle-based near-duplicate detection alongside exact Clone groups, and tune `min_similarity` in `(0, 1]` (default `0.85`).
 - **`file_size`**: set `max_source_lines` (an integer from 1 to 1000000) to measure **File size**, the share of Production source lines beyond that limit in their file; File size is not measured when the key is unset ([ADR 0041](../adr/0041-file-size-metric.md)).

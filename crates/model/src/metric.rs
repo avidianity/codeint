@@ -186,7 +186,7 @@ impl Metric {
             MetricDescriptor {
                 key: "boundaries",
                 display_name: "Import boundaries",
-                version: 5,
+                version: 6,
                 kind: MetricKind::SoftwareEntropy,
                 scope: MetricScope::AllSourceSets,
                 supports_diff_regression: true,

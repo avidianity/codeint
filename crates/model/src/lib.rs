@@ -226,6 +226,7 @@ pub struct SourceSetModel {
     pub files: Vec<SourceFile>,
     pub workspace: Workspace,
     pub runtime_imports: Vec<RuntimeImport>,
+    pub type_only_imports: Vec<RuntimeImport>,
     pub file_dependency_owners: BTreeMap<RepoPath, String>,
     pub languages: Vec<LanguageFacts>,
 }
@@ -243,6 +244,7 @@ impl SourceSetModel {
             files: Vec::new(),
             workspace: Workspace::default(),
             runtime_imports: Vec::new(),
+            type_only_imports: Vec::new(),
             file_dependency_owners: BTreeMap::new(),
             languages: Vec::new(),
         }
@@ -261,14 +263,8 @@ impl SourceSetModel {
     ) -> SourceSetModel {
         let mut merged = SourceSetModel::empty(source_set);
         let mut languages: BTreeMap<String, LanguageFacts> = BTreeMap::new();
-        for model in models {
-            merged.files.extend(model.files);
-            merged.runtime_imports.extend(model.runtime_imports);
-            merged.workspace.join(model.workspace);
-            merged
-                .file_dependency_owners
-                .extend(model.file_dependency_owners);
-            merge_language_facts(&mut languages, model.languages);
+        for part in models {
+            merged.absorb(part, &mut languages);
         }
         merged
             .files
@@ -277,11 +273,22 @@ impl SourceSetModel {
         merged
     }
 
+    fn absorb(&mut self, part: SourceSetModel, languages: &mut BTreeMap<String, LanguageFacts>) {
+        self.workspace.join(part.workspace);
+        self.file_dependency_owners
+            .extend(part.file_dependency_owners);
+        self.type_only_imports.extend(part.type_only_imports);
+        self.runtime_imports.extend(part.runtime_imports);
+        self.files.extend(part.files);
+        merge_language_facts(languages, part.languages);
+    }
+
     pub fn to_code_model(&self) -> CodeModel {
         CodeModel {
             files: self.files.clone(),
             workspace: self.workspace.clone(),
             runtime_imports: self.runtime_imports.clone(),
+            type_only_imports: self.type_only_imports.clone(),
             file_dependency_owners: self.file_dependency_owners.clone(),
             languages: self.languages.clone(),
             ..CodeModel::default()
@@ -401,6 +408,14 @@ impl CodeModel {
         for import in self.runtime_imports {
             if let Some(&source_set) = source_set_of_importer.get(&import.importer) {
                 source_sets.get_mut(source_set).runtime_imports.push(import);
+            }
+        }
+        for import in self.type_only_imports {
+            if let Some(&source_set) = source_set_of_importer.get(&import.importer) {
+                source_sets
+                    .get_mut(source_set)
+                    .type_only_imports
+                    .push(import);
             }
         }
         for (path, owner) in self.file_dependency_owners {

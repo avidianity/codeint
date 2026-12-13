@@ -641,7 +641,7 @@ fn boundary_config_remedy(error: &ConfigurationFileError) -> Option<Cow<'static,
             "Set either allow_external or deny_external on each rule in boundaries.rules, not both.",
         )),
         MissingBoundaryRuleDirective { .. } => Some(Cow::Borrowed(
-            "Set at least one of allow, deny, allow_external, or deny_external on each rule in boundaries.rules.",
+            "Set at least one of allow, deny, allow_type_only, allow_external, or deny_external on each rule in boundaries.rules.",
         )),
         ConflictingBoundaryDirectives { .. } => Some(Cow::Borrowed(
             "Use either allow rules or deny rules for a given source zone in boundaries.rules, not both.",

@@ -4,7 +4,7 @@
     "production": {
       "boundaries": {
         "ceiling": 0.0,
-        "metric_version": 5
+        "metric_version": 6
       },
       "cognitive_complexity": {
         "ceiling": 0.0262,

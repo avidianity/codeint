@@ -278,3 +278,41 @@ fn guard_surfaces_external_package_rules_in_text_toon_and_json() {
     assert!(app_toon.contains("deny_external"));
     assert!(app_toon.contains("@aws-sdk/*"));
 }
+
+#[test]
+fn guard_surfaces_allow_type_only_targets_in_text_and_json() {
+    let repo = create_guard_repo(
+        Some(json!({
+            "boundaries": {
+                "zones": {
+                    "domain": { "patterns": ["src/domain/**"] },
+                    "infra": { "patterns": ["src/infra/**"] }
+                },
+                "rules": [
+                    {
+                        "from": "domain",
+                        "deny": ["infra"],
+                        "allow_type_only": ["infra"],
+                        "reason": "Domain may import infra types only"
+                    }
+                ]
+            }
+        })),
+        &[
+            ("src/domain/order.ts", "export const order = 1;\n"),
+            ("src/infra/db.ts", "export const db = 1;\n"),
+        ],
+    );
+
+    let domain = guard_json(repo.path(), "src/domain/order.ts");
+    assert_eq!(
+        domain["allowed_type_only_targets"],
+        json!([{ "zone": "infra", "reason": "Domain may import infra types only" }])
+    );
+
+    let domain_text =
+        String::from_utf8(run_codeint(repo.path(), &["guard", "src/domain/order.ts"]).stdout)
+            .expect("utf8");
+    assert!(domain_text.contains("allowed_type_only_targets:"));
+    assert!(domain_text.contains("infra (reason: Domain may import infra types only)"));
+}
