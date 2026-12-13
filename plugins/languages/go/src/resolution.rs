@@ -97,12 +97,7 @@ fn resolve_one(
     request: &ImportRequest,
 ) -> Resolution {
     let spec = request.specifier.as_str();
-    if spec.is_empty()
-        || spec == "."
-        || spec == ".."
-        || spec.starts_with("./")
-        || spec.starts_with("../")
-    {
+    if is_relative_or_empty_import(spec) {
         return Resolution::Unresolved(format!("relative or empty Go import path {spec:?}"));
     }
     if spec == "C" {
@@ -122,6 +117,14 @@ fn resolve_one(
         return Resolution::Builtin;
     }
     Resolution::External(resolve_external_module_name(owner, spec))
+}
+
+fn is_relative_or_empty_import(spec: &str) -> bool {
+    spec.is_empty()
+        || spec == "."
+        || spec == ".."
+        || spec.starts_with("./")
+        || spec.starts_with("../")
 }
 
 fn is_stdlib_heuristic(spec: &str) -> bool {
