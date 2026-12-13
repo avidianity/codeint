@@ -1,23 +1,26 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU32;
 
 use codeint_config::{
     Baseline, Boundaries as BoundariesConfig, BoundaryDirective, BoundaryRuleDecision,
-    DuplicationConfig, FileSizeConfig, FindingsShown,
+    DuplicationConfig, FileSizeConfig, FindingsShown, FunctionSizeConfig, ThresholdOverrides,
 };
 use codeint_metrics::{
     Boundaries, BoundaryEdgeCheck, BoundaryPolicy, CognitiveComplexity, DependencyHygiene,
-    Duplication, Erosion, FileSize, Hazards, ImportCycles, MinimumCloneTokens,
-    MinimumDistinctTokens, NearCloneConfig, OrphanFiles, TestGap, Verbosity,
+    Duplication, Erosion, FileSize, FunctionSize, Hazards, ImportCycles, MinimumCloneTokens,
+    MinimumDistinctTokens, NearCloneConfig, NoThresholdOverrides, OrphanFiles, TestGap,
+    ThresholdPolicy, Verbosity,
 };
 use codeint_model::{
-    CodeModel, Metric, MetricPlugin, MetricPluginError, Package, RepoPath, SourceSet,
+    CodeModel, Metric, MetricPlugin, MetricPluginError, Package, RepoPath, SourceFile, SourceSet,
     SourceSetModel, SourceSets,
 };
 
 use crate::baseline::{BaselineScope, Identified};
 use crate::clone_line_anchors::CloneLineAnchors;
 use crate::findings::{
-    CloneFamilyFinding, clustered_clone_group_ids, unlisted_clone_family_group_ids,
+    CloneFamilyFinding, ThresholdOverrideRow, clustered_clone_group_ids,
+    unlisted_clone_family_group_ids,
 };
 use crate::ownership::OwnershipOptions;
 use crate::render::{
@@ -28,13 +31,38 @@ use crate::render::{
 use crate::sections::{
     BoundariesSection, CognitiveComplexityTotals, DependenciesSection,
     DevInProductionDependenciesSection, DuplicationSection, ErosionTotals, ExternalMetricSection,
-    FileSizeSection, HazardsSection, ImportCyclesSection, MeasuredSection, MetricHeader,
-    MetricRatioHeader, MetricSection, NearClonesSummary, OrphanFilesSection,
+    FileSizeSection, FunctionSizeSection, HazardsSection, ImportCyclesSection, MeasuredSection,
+    MetricHeader, MetricRatioHeader, MetricSection, NearClonesSummary, OrphanFilesSection,
     PackageCognitiveComplexity, PackageDuplication, PackageErosion, PackageFileSize,
-    PackageHazards, PackageImportCycles, PackageSection, PackageTestGap, PackageVerbosity,
-    SourceSetSection, SourceSetSections, TestGapSection, UnlistedDependenciesSection,
-    UnresolvedImportsSection, UnusedDependenciesSection, VerbosityTotals,
+    PackageFunctionSize, PackageFunctionSizeMetric, PackageHazards, PackageImportCycles,
+    PackageSection, PackageTestGap, PackageVerbosity, SourceSetSection, SourceSetSections,
+    TestGapSection, UnlistedDependenciesSection, UnresolvedImportsSection,
+    UnusedDependenciesSection, VerbosityTotals,
 };
+
+struct ConfigThresholdPolicy<'config>(&'config ThresholdOverrides);
+
+impl ThresholdPolicy for ConfigThresholdPolicy<'_> {
+    fn max_source_lines(&self, path: &RepoPath, function_name: Option<&str>) -> Option<NonZeroU32> {
+        self.0.max_source_lines(path, function_name)
+    }
+
+    fn max_cyclomatic_complexity(
+        &self,
+        path: &RepoPath,
+        function_name: Option<&str>,
+    ) -> Option<NonZeroU32> {
+        self.0.max_cyclomatic_complexity(path, function_name)
+    }
+
+    fn max_cognitive_complexity(
+        &self,
+        path: &RepoPath,
+        function_name: Option<&str>,
+    ) -> Option<NonZeroU32> {
+        self.0.max_cognitive_complexity(path, function_name)
+    }
+}
 
 struct ConfigBoundaryPolicy<'config>(&'config BoundariesConfig);
 
@@ -89,6 +117,8 @@ pub(crate) struct SectionOptions<'a> {
     pub(crate) boundaries: Option<&'a BoundariesConfig>,
     pub(crate) duplication: DuplicationConfig,
     pub(crate) file_size: FileSizeConfig,
+    pub(crate) function_size: FunctionSizeConfig,
+    pub(crate) threshold_overrides: Option<&'a ThresholdOverrides>,
     pub(crate) orphan_files: Option<&'a OrphanFiles>,
     pub(crate) ownership: OwnershipOptions<'a>,
     pub(crate) has_imports: bool,
@@ -139,7 +169,17 @@ pub(crate) struct Measured {
     pub(crate) boundaries: Option<Boundaries>,
     pub(crate) test_gap: Option<TestGap>,
     pub(crate) file_size: Option<FileSize>,
+    pub(crate) function_size: Option<FunctionSize>,
     pub(crate) hazards: Option<Hazards>,
+}
+
+pub(crate) struct MeasureSettings<'a> {
+    pub(crate) boundaries: Option<&'a BoundariesConfig>,
+    pub(crate) duplication: DuplicationConfig,
+    pub(crate) file_size: FileSizeConfig,
+    pub(crate) function_size: FunctionSizeConfig,
+    pub(crate) threshold_overrides: Option<&'a ThresholdOverrides>,
+    pub(crate) disabled_hazard_rules: &'a BTreeSet<String>,
 }
 
 pub(crate) fn near_clone_config(duplication_config: DuplicationConfig) -> Option<NearCloneConfig> {
@@ -152,14 +192,17 @@ pub(crate) fn near_clone_config(duplication_config: DuplicationConfig) -> Option
 impl Measured {
     pub(crate) fn new(
         models: SectionModels<'_>,
-        boundaries: Option<&BoundariesConfig>,
-        duplication_config: DuplicationConfig,
-        file_size_config: FileSizeConfig,
-        disabled_hazard_rules: &BTreeSet<String>,
+        settings: MeasureSettings<'_>,
         precomputed_duplication: Option<Duplication>,
     ) -> Measured {
         let model = models.model;
-        let file_size = file_size_config
+        let policy_adapter = settings.threshold_overrides.map(ConfigThresholdPolicy);
+        let thresholds: &dyn ThresholdPolicy = match policy_adapter.as_ref() {
+            Some(adapter) => adapter,
+            None => &NoThresholdOverrides,
+        };
+        let file_size = settings
+            .file_size
             .max_source_lines
             .filter(|_| {
                 Metric::FileSize
@@ -167,7 +210,16 @@ impl Measured {
                     .applies_to_source_set(model.source_set)
             })
             .map(|limit| FileSize::measure(model, limit));
-        let near_clones = near_clone_config(duplication_config);
+        let function_size = settings
+            .function_size
+            .max_source_lines
+            .filter(|_| {
+                Metric::FunctionSize
+                    .scope()
+                    .applies_to_source_set(model.source_set)
+            })
+            .map(|limit| FunctionSize::measure_with_thresholds(model, limit, thresholds));
+        let near_clones = near_clone_config(settings.duplication);
         let (
             duplication,
             (
@@ -188,8 +240,8 @@ impl Measured {
                 rayon::join(
                     || {
                         rayon::join(
-                            || Erosion::measure(model),
-                            || CognitiveComplexity::measure(model),
+                            || Erosion::measure_with_thresholds(model, thresholds),
+                            || CognitiveComplexity::measure_with_thresholds(model, thresholds),
                         )
                     },
                     || {
@@ -204,7 +256,7 @@ impl Measured {
                                 rayon::join(
                                     || {
                                         models.import_model.and_then(|imports| {
-                                            boundaries.map(|config| {
+                                            settings.boundaries.map(|config| {
                                                 Boundaries::measure(
                                                     imports,
                                                     &ConfigBoundaryPolicy(config),
@@ -219,7 +271,7 @@ impl Measured {
                                                 models.hazards_model.and_then(|hazards_model| {
                                                     Hazards::measure(
                                                         hazards_model,
-                                                        disabled_hazard_rules,
+                                                        settings.disabled_hazard_rules,
                                                     )
                                                 })
                                             },
@@ -241,6 +293,7 @@ impl Measured {
             boundaries,
             test_gap,
             file_size,
+            function_size,
             hazards,
         }
     }
@@ -535,10 +588,14 @@ impl SourceSetSection {
                 coverage_model: models.coverage_model,
                 hazards_model: effective_hazards_model,
             },
-            boundaries_config,
-            options.duplication,
-            options.file_size,
-            options.disabled_hazard_rules,
+            MeasureSettings {
+                boundaries: boundaries_config,
+                duplication: options.duplication,
+                file_size: options.file_size,
+                function_size: options.function_size,
+                threshold_overrides: options.threshold_overrides,
+                disabled_hazard_rules: options.disabled_hazard_rules,
+            },
             precomputed_duplication,
         );
         let boundaries = measured
@@ -562,6 +619,18 @@ impl SourceSetSection {
             .file_size
             .as_ref()
             .map(|evaluated| FileSizeSection::new(evaluated, view));
+        let function_size = measured.function_size.as_ref().map(|evaluated| {
+            let ratio_header = MetricRatioHeader::new(evaluated.ratio(), Metric::FunctionSize);
+            let rows =
+                view.map_baselined(Metric::FunctionSize.key(), evaluated.oversized_functions());
+            FunctionSizeSection {
+                header: ratio_header,
+                source_lines: evaluated.source_lines(),
+                excess_lines: evaluated.excess_lines(),
+                max_source_lines: evaluated.max_source_lines().get(),
+                findings: rows,
+            }
+        });
         let mut external_metrics = BTreeMap::new();
         let external_model = (!options.metric_plugins.is_empty()).then(|| model.to_code_model());
         for plugin in options.metric_plugins {
@@ -662,6 +731,7 @@ impl SourceSetSection {
             orphan_files,
             test_gap,
             file_size,
+            function_size,
             hazards,
             external_metrics,
             packages: package_sections(
@@ -723,6 +793,10 @@ fn package_sections<'a>(
         .file_size
         .as_ref()
         .map(|file_size| file_size.by_package(model));
+    let mut function_size = measured
+        .function_size
+        .as_ref()
+        .map(|function_size| function_size.by_package(model));
     measured
         .erosion
         .by_package(model)
@@ -762,6 +836,14 @@ fn package_sections<'a>(
                     source_lines: lines.source_lines,
                 }
             });
+            let package_function_size = function_size.as_mut().map(|by_package| {
+                let share = by_package.remove(&package).unwrap_or_default();
+                PackageFunctionSize {
+                    source_lines: share.source_lines,
+                    excess_lines: share.lines,
+                    ratio: Decimal::rounded(share.ratio()),
+                }
+            });
             let package_path = package.to_string();
             let package_framework_profiles = framework_profiles_by_package
                 .get(&package_path)
@@ -794,6 +876,9 @@ fn package_sections<'a>(
                 import_cycles: package_import_cycles,
                 test_gap: package_test_gap,
                 file_size: package_file_size,
+                function_size_metric: PackageFunctionSizeMetric {
+                    function_size: package_function_size,
+                },
                 hazards: package_hazards,
             }
         })
@@ -810,6 +895,8 @@ impl MeasuredSection {
     ) -> Result<(MeasuredSection, BTreeMap<SourceSet, Duplication>), MetricPluginError> {
         let files = models.model.files.len();
         let lines = source_lines(&models.model.files);
+        let threshold_overrides =
+            threshold_override_rows(options.threshold_overrides, &models.model.files);
         let view = options.findings_view(None);
         let dependencies = options
             .has_imports
@@ -874,8 +961,42 @@ impl MeasuredSection {
                 source_sets,
                 test_gap_note,
                 dependencies,
+                threshold_overrides,
             },
             measured_duplication,
         ))
     }
+}
+
+fn threshold_override_rows(
+    overrides: Option<&ThresholdOverrides>,
+    files: &[SourceFile],
+) -> Vec<ThresholdOverrideRow> {
+    let Some(overrides) = overrides else {
+        return Vec::new();
+    };
+    overrides
+        .entries()
+        .iter()
+        .map(|entry| {
+            let matched_functions = files
+                .iter()
+                .flat_map(|file| {
+                    file.model
+                        .functions
+                        .iter()
+                        .filter(|function| entry.matches(&file.path, function.name.as_deref()))
+                })
+                .count();
+            ThresholdOverrideRow {
+                path: entry.path().to_owned(),
+                function: entry.function().map(str::to_owned),
+                max_source_lines: entry.max_source_lines().map(NonZeroU32::get),
+                max_cyclomatic_complexity: entry.max_cyclomatic_complexity().map(NonZeroU32::get),
+                max_cognitive_complexity: entry.max_cognitive_complexity().map(NonZeroU32::get),
+                reason: entry.reason().map(str::to_owned),
+                matched_functions,
+            }
+        })
+        .collect()
 }

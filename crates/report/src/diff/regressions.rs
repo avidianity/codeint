@@ -93,6 +93,9 @@ fn source_set_measurement_ratios(measurement: &SourceSetMeasurement) -> Vec<(&st
     if let Some(file_size) = &measurement.file_size {
         ratios.push((Metric::FileSize.key(), file_size.ratio));
     }
+    if let Some(function_size) = &measurement.function_size {
+        ratios.push((Metric::FunctionSize.key(), function_size.ratio));
+    }
     if let Some(hazards) = &measurement.hazards {
         ratios.push((Metric::Hazards.key(), hazards.ratio));
     }
@@ -158,6 +161,12 @@ impl SourceSetChanges {
             &mut found,
             self.file_size.as_ref(),
             Metric::FileSize.key(),
+            ctx,
+        );
+        push_opt_metric(
+            &mut found,
+            self.function_size.as_ref(),
+            Metric::FunctionSize.key(),
             ctx,
         );
         push_opt_metric(

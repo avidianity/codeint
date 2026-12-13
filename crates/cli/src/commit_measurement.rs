@@ -256,16 +256,13 @@ fn measure_new_files_subset(
     let empty_hygiene = DependencyHygiene::default();
     let measurement = CommitMeasurement::of_languages(
         models,
-        CommitMeasurementOptions {
-            metric_plugins: &metric_plugins,
-            boundaries: configuration.boundaries.as_ref(),
-            dependencies: Some(&configuration.dependencies),
-            duplication: configuration.duplication,
-            file_size: configuration.file_size,
-            orphan_files: orphan_files.as_ref(),
-            dependency_hygiene: Some(&empty_hygiene),
-            disabled_hazard_rules: Some(&disabled_hazard_rules),
-        },
+        commit_measurement_options(
+            &metric_plugins,
+            configuration,
+            orphan_files.as_ref(),
+            &empty_hygiene,
+            &disabled_hazard_rules,
+        ),
     )
     .map_err(|error| CheckError::metric_plugin(configuration.config_file(), error))?;
     let measurement = match test_gap {
@@ -383,17 +380,35 @@ fn measure_snapshot_to_commit(
     let disabled_hazard_rules = configuration.hazards.disabled_rules_set();
     CommitMeasurement::of_languages(
         models,
-        CommitMeasurementOptions {
-            metric_plugins: &metric_plugins,
-            boundaries: configuration.boundaries.as_ref(),
-            dependencies: Some(&configuration.dependencies),
-            duplication: configuration.duplication,
-            file_size: configuration.file_size,
-            orphan_files: orphan_files.as_ref(),
-            dependency_hygiene: Some(&dependency_hygiene),
-            disabled_hazard_rules: Some(&disabled_hazard_rules),
-        },
+        commit_measurement_options(
+            &metric_plugins,
+            configuration,
+            orphan_files.as_ref(),
+            &dependency_hygiene,
+            &disabled_hazard_rules,
+        ),
     )
     .map(|measurement| measurement.with_manifest_warnings(manifest_warnings))
     .map_err(|error| CheckError::metric_plugin(configuration.config_file(), error))
+}
+
+fn commit_measurement_options<'a>(
+    metric_plugins: &'a [&'a dyn codeint_model::MetricPlugin],
+    configuration: &'a Configuration,
+    orphan_files: Option<&'a codeint_metrics::OrphanFiles>,
+    dependency_hygiene: &'a DependencyHygiene,
+    disabled_hazard_rules: &'a std::collections::BTreeSet<String>,
+) -> CommitMeasurementOptions<'a> {
+    CommitMeasurementOptions {
+        metric_plugins,
+        boundaries: configuration.boundaries.as_ref(),
+        dependencies: Some(&configuration.dependencies),
+        duplication: configuration.duplication,
+        file_size: configuration.file_size,
+        function_size: configuration.function_size,
+        threshold_overrides: Some(&configuration.threshold_overrides),
+        orphan_files,
+        dependency_hygiene: Some(dependency_hygiene),
+        disabled_hazard_rules: Some(disabled_hazard_rules),
+    }
 }

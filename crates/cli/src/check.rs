@@ -515,6 +515,8 @@ fn measure_check_report(
             dependency_hygiene_by_language: Some(&dependency_hygiene_by_language),
             duplication: configuration.duplication,
             file_size: configuration.file_size,
+            function_size: configuration.function_size,
+            threshold_overrides: Some(&configuration.threshold_overrides),
             orphan_files: orphan_files.as_ref(),
             orphan_files_by_language: Some(&orphan_files_by_language),
             ownership: request.ownership,

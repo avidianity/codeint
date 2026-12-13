@@ -7,7 +7,8 @@ use crate::dependencies::{ImportedDependencyRow, UnusedDependencyRow};
 use crate::findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
-    HazardLineRow, ImportCycleFinding, OrphanFileRow, OversizedFileRow, TestGapFindingRow,
+    HazardLineRow, ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
+    TestGapFindingRow,
 };
 
 fn unique_lines<'a>(lines: impl Iterator<Item = (&'a str, u32)>) -> f64 {
@@ -24,13 +25,17 @@ impl BaselineWeight for ErodedFunctionFinding {
     }
 }
 
-impl BaselineWeight for CognitiveComplexityFinding {
-    fn weight(rows: &[&Self]) -> f64 {
-        rows.iter()
-            .map(|row| f64::from(row.cognitive_complexity))
-            .sum()
-    }
+macro_rules! impl_u32_baseline_weight {
+    ($ty:ty, $field:ident) => {
+        impl BaselineWeight for $ty {
+            fn weight(rows: &[&Self]) -> f64 {
+                rows.iter().map(|row| f64::from(row.$field)).sum()
+            }
+        }
+    };
 }
+
+impl_u32_baseline_weight!(CognitiveComplexityFinding, cognitive_complexity);
 
 impl BaselineWeight for TestGapFindingRow {
     fn weight(rows: &[&Self]) -> f64 {
@@ -73,11 +78,8 @@ impl BaselineWeight for ImportCycleFinding {
 impl BaselineWeight for BoundaryFindingRow {}
 impl BaselineWeight for OrphanFileRow {}
 
-impl BaselineWeight for OversizedFileRow {
-    fn weight(rows: &[&Self]) -> f64 {
-        rows.iter().map(|row| f64::from(row.excess_lines)).sum()
-    }
-}
+impl_u32_baseline_weight!(OversizedFileRow, excess_lines);
+impl_u32_baseline_weight!(OversizedFunctionRow, excess_lines);
 impl BaselineWeight for ExternalMetricFinding {}
 impl BaselineWeight for UnusedDependencyRow {}
 impl BaselineWeight for ImportedDependencyRow {}
@@ -117,6 +119,7 @@ impl_identified!(
     ImportedDependencyRow,
     OrphanFileRow,
     OversizedFileRow,
+    OversizedFunctionRow,
     HazardLineRow,
     TestGapFindingRow,
 );

@@ -6,9 +6,9 @@ use crate::{
     BoundaryFindingRow, BudgetFailure, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, DependenciesSection, ErodedFunctionFinding, ExternalMetricFinding,
     FileDiagnosticEntry, Findings, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
-    ImportedDependencyRow, MeasuredSection, OrphanFileRow, OversizedFileRow, PackageSection,
-    RatchetFailure, ReferenceRangeEntry, Report, ScopeSummaryEntry, SkippedEntry, SourceSetSection,
-    TestGapFindingRow, UnusedDependencyRow,
+    ImportedDependencyRow, MeasuredSection, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
+    PackageSection, RatchetFailure, ReferenceRangeEntry, Report, ScopeSummaryEntry, SkippedEntry,
+    SourceSetSection, TestGapFindingRow, ThresholdOverrideRow, UnusedDependencyRow,
 };
 
 #[cfg(test)]
@@ -191,6 +191,35 @@ pub(crate) fn format_oversized_file(finding: &OversizedFileRow) -> String {
     )
 }
 
+pub(crate) fn format_oversized_function(finding: &OversizedFunctionRow) -> String {
+    let label = finding.name.as_deref().unwrap_or("<anonymous>");
+    format!(
+        "{}:{}  {label}  source_lines={}  limit={}  excess={}",
+        finding.path,
+        finding.line,
+        finding.source_lines,
+        finding.max_source_lines,
+        finding.excess_lines
+    )
+}
+
+fn format_threshold_override(row: &ThresholdOverrideRow) -> String {
+    let scope = match row.function.as_deref() {
+        Some(function) => format!("{} :: {function}", row.path),
+        None => row.path.clone(),
+    };
+    let limits = row.format_limits();
+    let matched = if row.matched_functions == 1 {
+        "1 function".to_owned()
+    } else {
+        format!("{} functions", row.matched_functions)
+    };
+    match row.reason.as_deref() {
+        Some(reason) => format!("{scope}  {limits}  ({matched}; {reason})"),
+        None => format!("{scope}  {limits}  ({matched})"),
+    }
+}
+
 pub(crate) fn format_test_gap(finding: &TestGapFindingRow) -> String {
     let label = finding.name.as_deref().unwrap_or("<anonymous>");
     let pct = (finding.untested_share.0 * 100.0).round() as u32;
@@ -295,6 +324,15 @@ pub(crate) fn render_check(report: &Report) -> String {
             &report.over_budget,
             &report.over_ratchet,
         ));
+    }
+    if !report.measured.threshold_overrides.is_empty() {
+        let formatted: Vec<String> = report
+            .measured
+            .threshold_overrides
+            .iter()
+            .map(format_threshold_override)
+            .collect();
+        push_bullet_block(&mut blocks, "Threshold overrides", &formatted);
     }
     if !report.languages.is_empty() {
         blocks.push(languages_summary_block(report));
@@ -753,6 +791,7 @@ fn push_optional_source_set_findings(
         orphan_files: "Orphan files" => format_orphan_file,
         test_gap: "Test gap" => format_test_gap,
         file_size: "File size" => format_oversized_file,
+        function_size: "Function size" => format_oversized_function,
         hazards: "Hazards" => format_hazard_line,
     }
     for external in section.external_metrics.values() {

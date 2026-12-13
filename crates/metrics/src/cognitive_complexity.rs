@@ -1,15 +1,15 @@
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 
 use codeint_model::{Metric, Package, RepoPath, SourceFile, SourceSetModel};
 
 use crate::finding_id::{
     FindingContext, FindingId, FindingIds, function_finding_identity, group_by_package,
 };
+use crate::thresholds::{DEFAULT_MAX_COGNITIVE_COMPLEXITY, NoThresholdOverrides, ThresholdPolicy};
 
 #[cfg(test)]
 mod tests;
-
-const HIGH_COGNITIVE_COMPLEXITY_ABOVE: u32 = 15;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ComplexFunction {
@@ -52,13 +52,16 @@ pub struct CognitiveComplexity {
 }
 
 impl CognitiveComplexity {
-    pub fn measure(model: &SourceSetModel) -> CognitiveComplexity {
-        let mut totals = CognitiveComplexityTotals::default();
-        let mut totals_by_file = BTreeMap::new();
-        let mut complex_functions = Vec::new();
+    pub fn measure_with_thresholds(
+        model: &SourceSetModel,
+        thresholds: &dyn ThresholdPolicy,
+    ) -> CognitiveComplexity {
         let mut ids = FindingIds::new(Metric::CognitiveComplexity);
+        let mut complex_functions = Vec::new();
+        let mut totals_by_file = BTreeMap::new();
+        let mut totals = CognitiveComplexityTotals::default();
         for file in &model.files {
-            let file_totals = measure_file(file, &mut ids, &mut complex_functions);
+            let file_totals = measure_file(file, thresholds, &mut ids, &mut complex_functions);
             merge_totals(&mut totals, file_totals);
             totals_by_file.insert(file.path.clone(), file_totals);
         }
@@ -75,6 +78,10 @@ impl CognitiveComplexity {
             totals_by_file,
             complex_functions,
         }
+    }
+
+    pub fn measure(model: &SourceSetModel) -> CognitiveComplexity {
+        CognitiveComplexity::measure_with_thresholds(model, &NoThresholdOverrides)
     }
 
     pub fn complex_functions(&self) -> &[ComplexFunction] {
@@ -111,6 +118,7 @@ impl CognitiveComplexity {
 
 fn measure_file(
     file: &SourceFile,
+    thresholds: &dyn ThresholdPolicy,
     ids: &mut FindingIds,
     findings: &mut Vec<ComplexFunction>,
 ) -> CognitiveComplexityTotals {
@@ -118,7 +126,10 @@ fn measure_file(
     for function in &file.model.functions {
         let cognitive = u64::from(function.cognitive_complexity);
         totals.total += cognitive;
-        if function.cognitive_complexity <= HIGH_COGNITIVE_COMPLEXITY_ABOVE {
+        let limit = thresholds
+            .max_cognitive_complexity(&file.path, function.name.as_deref())
+            .map_or(DEFAULT_MAX_COGNITIVE_COMPLEXITY, NonZeroU32::get);
+        if function.cognitive_complexity <= limit {
             continue;
         }
         totals.complex += cognitive;

@@ -11,6 +11,7 @@ const Set<String> _knownTrendRowKeys = <String>{
   'verbosity',
   'import_cycles',
   'file_size',
+  'function_size',
   'hazards',
 };
 
@@ -112,6 +113,7 @@ class TrendRow extends JsonModel {
   double get verbosity => dbl('verbosity');
   double? get importCycles => optDbl('import_cycles');
   double? get fileSize => optDbl('file_size');
+  double? get functionSize => optDbl('function_size');
   double? get hazards => optDbl('hazards');
 
   Map<String, double> get externalMetrics {

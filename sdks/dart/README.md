@@ -48,6 +48,7 @@ Future<void> main() async {
 
 Typed report models cover every built-in Metric.
 File size is typed as `fileSize` on `SourceSetReport`, `PackageSection`, `SourceSetChanges`, and `TrendRow`, and is `null` unless `file_size.max_source_lines` is set in the configuration.
+Function size is typed as `functionSize` on `SourceSetReport`, `PackageSection`, `SourceSetChanges`, and `TrendRow`, and is `null` unless `function_size` or a Production `function_size` gate is configured.
 Each Oversized file Finding carries `path`, `sourceLines`, and `excessLines`.
 
 ## Binary resolution

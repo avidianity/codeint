@@ -7,8 +7,8 @@ use crate::text::{
     align_table, format_boundary_finding, format_clone_family, format_clone_group,
     format_complex_function, format_eroded_function, format_external_finding, format_flagged_line,
     format_hazard_line, format_import_cycle, format_imported_dependency, format_orphan_file,
-    format_oversized_file, format_unused_dependency, plural, push_bullet_block,
-    push_findings_lines, push_notes_section, short_hash, source_set_heading,
+    format_oversized_file, format_oversized_function, format_unused_dependency, plural,
+    push_bullet_block, push_findings_lines, push_notes_section, short_hash, source_set_heading,
 };
 
 pub(super) fn render(report: &DiffReport) -> String {
@@ -319,45 +319,20 @@ fn push_optional_diff_findings(
     changes: &SourceSetChanges,
     show_all: bool,
 ) {
-    if let Some(cycles) = &changes.import_cycles {
-        push_change_findings(
-            blocks,
-            &format!("{name} Import cycles"),
-            cycles,
-            show_all,
-            format_import_cycle,
-        );
+    macro_rules! push_opt_changes {
+        ($($field:ident : $label:literal => $format:ident),+ $(,)?) => {
+            $(if let Some(item) = &changes.$field {
+                push_change_findings(blocks, &format!("{name} {}", $label), item, show_all, $format);
+            })+
+        };
     }
-    if let Some(boundaries) = &changes.boundaries {
-        push_change_findings(
-            blocks,
-            &format!("{name} Boundaries"),
-            boundaries,
-            show_all,
-            format_boundary_finding,
-        );
-    }
-    if let Some(orphans) = &changes.orphan_files {
-        push_change_findings(
-            blocks,
-            &format!("{name} Orphan files"),
-            orphans,
-            show_all,
-            format_orphan_file,
-        );
-    }
-    if let Some(file_size) = &changes.file_size {
-        push_change_findings(
-            blocks,
-            &format!("{name} File size"),
-            file_size,
-            show_all,
-            format_oversized_file,
-        );
-    }
-    if let Some(hazards) = &changes.hazards {
-        let heading = format!("{name} Hazards");
-        push_change_findings(blocks, &heading, hazards, show_all, format_hazard_line);
+    push_opt_changes! {
+        import_cycles: "Import cycles" => format_import_cycle,
+        boundaries: "Boundaries" => format_boundary_finding,
+        orphan_files: "Orphan files" => format_orphan_file,
+        file_size: "File size" => format_oversized_file,
+        function_size: "Function size" => format_oversized_function,
+        hazards: "Hazards" => format_hazard_line,
     }
     for external in changes.external_metrics.values() {
         let heading = format!("{name} {}", external.name);

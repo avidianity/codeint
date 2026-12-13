@@ -13,6 +13,7 @@ use crate::framework_profiles::{FrameworkProfileRuleFile, PackageConfigFile};
 use crate::hazards::HazardsConfigFile;
 use crate::ratchet::RatchetConfigFile;
 use crate::regression_limits::RegressionLimitSetting;
+use crate::thresholds::ThresholdOverrideFile;
 
 pub(super) const DEFAULT_MIN_SIMILARITY: f64 = 0.85;
 
@@ -157,6 +158,17 @@ pub(super) struct ConfigurationFile {
         description = "Settings for the File size Metric. Codeint measures File size only when max_source_lines is set."
     )]
     file_size: FileSizeConfigFile,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "FunctionSizeConfigFile",
+        description = "Settings for the Function size Metric. Codeint measures Function size when this section is present (defaulting max_source_lines to 60) or when a Production function_size Budget or Regression limit is configured."
+    )]
+    function_size: Option<FunctionSizeConfigFile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(
+        description = "Per-path and optional per-function threshold overrides for Function size (max_source_lines), Erosion (max_cyclomatic_complexity), and Cognitive complexity (max_cognitive_complexity)."
+    )]
+    threshold_overrides: Vec<ThresholdOverrideFile>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(
         description = "Globs of repository-relative paths treated as additional Production entry points for Orphan files detection, combined with manifest-discovered entry points."
@@ -204,6 +216,8 @@ pub(super) struct ConfigurationFileSections {
     pub(super) dependencies: DependenciesFile,
     pub(super) duplication: DuplicationConfigFile,
     pub(super) file_size: FileSizeConfigFile,
+    pub(super) function_size: Option<FunctionSizeConfigFile>,
+    pub(super) threshold_overrides: Vec<ThresholdOverrideFile>,
     pub(super) dialects: BTreeMap<String, Vec<DialectEntryFile>>,
     pub(super) hazards: HazardsConfigFile,
     pub(super) framework_profiles: Option<FrameworkProfileRuleFile>,
@@ -263,6 +277,8 @@ impl ConfigurationFile {
             dependencies: self.dependencies,
             duplication: self.duplication,
             file_size: self.file_size,
+            function_size: self.function_size,
+            threshold_overrides: self.threshold_overrides,
             dialects: self.dialects,
             hazards: self.hazards,
             framework_profiles: self.framework_profiles,
@@ -332,6 +348,18 @@ impl FileSizeConfigFile {
     pub(super) fn max_source_lines(self) -> Option<NonZeroU32> {
         self.max_source_lines
     }
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct FunctionSizeConfigFile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "u32",
+        range(min = 1, max = 1000000),
+        description = "The Function size limit: the most source lines one Production function may hold before its further lines count toward Function size, from 1 to 1000000; 60 by default when Function size is enabled."
+    )]
+    pub(super) max_source_lines: Option<NonZeroU32>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
@@ -462,6 +490,11 @@ pub(super) struct RegressionLimitsFile {
     #[schemars(description = "The Regression limit of File size in the Production Source set.")]
     file_size: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of Function size in the Production Source set."
+    )]
+    function_size: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(description = "The Regression limit of Hazards in every Source set.")]
     hazards: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
@@ -506,6 +539,11 @@ struct ProductionMetricRegressionLimits {
         description = "The Regression limit of File size. Applies to the Production Source set only."
     )]
     file_size: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of Function size. Applies to the Production Source set only."
+    )]
+    function_size: RegressionLimitSetting,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
@@ -537,7 +575,10 @@ struct MetricRegressionLimits {
 
 impl ProductionMetricRegressionLimits {
     fn is_unset(&self) -> bool {
-        self.shared.is_unset() && self.orphan_files.is_unset() && self.file_size.is_unset()
+        self.shared.is_unset()
+            && self.orphan_files.is_unset()
+            && self.file_size.is_unset()
+            && self.function_size.is_unset()
     }
 
     fn by_metric(self) -> impl Iterator<Item = (String, RegressionLimitSetting)> {
@@ -545,11 +586,13 @@ impl ProductionMetricRegressionLimits {
             shared,
             orphan_files,
             file_size,
+            function_size,
         } = self;
         shared.by_metric().chain(
             [
                 (Metric::OrphanFiles.key().to_owned(), orphan_files),
                 (Metric::FileSize.key().to_owned(), file_size),
+                (Metric::FunctionSize.key().to_owned(), function_size),
             ]
             .into_iter()
             .filter(|(_, setting)| !setting.is_unset()),
@@ -629,6 +672,7 @@ impl RegressionLimitsFile {
             boundaries,
             orphan_files,
             file_size,
+            function_size,
             hazards,
             unused_dependencies,
             unlisted_dependencies,
@@ -658,6 +702,7 @@ impl RegressionLimitsFile {
             },
             orphan_files,
             file_size,
+            function_size,
         }
         .by_metric()
         .chain(dependency_limits)
@@ -793,6 +838,13 @@ struct ProductionMetricBudgets {
         description = "The highest File size ratio, from 0 to 1. Applies to the Production Source set only."
     )]
     file_size: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest Function size ratio, from 0 to 1. Applies to the Production Source set only."
+    )]
+    function_size: Option<Budget>,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     external: BTreeMap<String, Budget>,
 }
@@ -900,6 +952,11 @@ fn source_set_budget_entries(
                 .file_size
                 .map(|ratio| (Metric::FileSize.key().to_owned(), ratio)),
         )
+        .chain(
+            production
+                .function_size
+                .map(|ratio| (Metric::FunctionSize.key().to_owned(), ratio)),
+        )
         .chain(production.external)
         .map(|(metric, ratio)| (SourceSet::Production, metric, ratio));
     let other_entries = [
@@ -1001,6 +1058,7 @@ impl ProductionMetricBudgets {
             && self.orphan_files.is_none()
             && self.test_gap.is_none()
             && self.file_size.is_none()
+            && self.function_size.is_none()
             && self.external.is_empty()
     }
 
@@ -1012,6 +1070,7 @@ impl ProductionMetricBudgets {
             Some(Metric::OrphanFiles) => self.orphan_files = Some(budget),
             Some(Metric::TestGap) => self.test_gap = Some(budget),
             Some(Metric::FileSize) => self.file_size = Some(budget),
+            Some(Metric::FunctionSize) => self.function_size = Some(budget),
             _ => {
                 self.external.insert(metric.to_owned(), budget);
             }

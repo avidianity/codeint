@@ -913,6 +913,7 @@ const METRIC_PACKAGE_JSON: &str = r#"{
 
 const METRIC_CODEINT_JSON: &str = r#"{
   "file_size": { "max_source_lines": 40 },
+  "function_size": { "max_source_lines": 25 },
   "boundaries": {
     "zones": {
       "ui": { "patterns": ["src/ui/**"] },
@@ -937,6 +938,7 @@ import { total } from "./total";
 import { sum } from "./sum";
 import { covered, untested } from "./covered";
 import { size0 } from "./oversized";
+import { longFunction } from "./long_fn";
 
 export const schema = z.string();
 export const banner = chalk.bold(merge({}, { title: "planted" }).title);
@@ -953,6 +955,7 @@ export const results = [
   covered(3),
   untested(4),
   size0,
+  longFunction(5),
 ];
 "#;
 
@@ -1145,6 +1148,36 @@ export const size40 = 40;
 export const size41 = 41;
 ";
 
+const METRIC_LONG_FN: &str = "export function longFunction(seed: number): number {
+  let acc = seed;
+  acc += 1;
+  acc += 2;
+  acc += 3;
+  acc += 4;
+  acc += 5;
+  acc += 6;
+  acc += 7;
+  acc += 8;
+  acc += 9;
+  acc += 10;
+  acc += 11;
+  acc += 12;
+  acc += 13;
+  acc += 14;
+  acc += 15;
+  acc += 16;
+  acc += 17;
+  acc += 18;
+  acc += 19;
+  acc += 20;
+  acc += 21;
+  acc += 22;
+  acc += 23;
+  acc += 24;
+  return acc;
+}
+";
+
 const METRIC_FILES: &[(&str, &str)] = &[
     ("package.json", METRIC_PACKAGE_JSON),
     ("codeint.json", METRIC_CODEINT_JSON),
@@ -1161,6 +1194,7 @@ const METRIC_FILES: &[(&str, &str)] = &[
     ("src/sum.ts", METRIC_SUM),
     ("src/covered.ts", METRIC_COVERED),
     ("src/oversized.ts", METRIC_OVERSIZED),
+    ("src/long_fn.ts", METRIC_LONG_FN),
 ];
 
 const UNTESTED_LINES: (&str, u32, u32) = ("src/covered.ts", 5, 7);
@@ -1173,6 +1207,7 @@ const METRIC_PLANTS: &[(&str, &str)] = &[
     ("boundaries", "src/ui/view.ts -> src/db/store.ts"),
     ("orphan_files", "src/orphan.ts"),
     ("file_size", "src/oversized.ts"),
+    ("function_size", "src/long_fn.ts:1"),
     ("test_gap", "src/covered.ts:5"),
     ("unused_dependencies", "left-pad"),
     ("unlisted_dependencies", "lodash"),

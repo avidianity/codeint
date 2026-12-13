@@ -10,8 +10,8 @@ use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
     HazardLineRow, ImportCycleFinding, ImportedDependencyRow, NewFileBudgetFailure, OrphanFileRow,
-    OversizedFileRow, RatchetFailure, Report, ReportBaseline, SourceSetSection, TestGapFindingRow,
-    UnusedDependencyRow,
+    OversizedFileRow, OversizedFunctionRow, RatchetFailure, Report, ReportBaseline,
+    SourceSetSection, TestGapFindingRow, ThresholdOverrideRow, UnusedDependencyRow,
 };
 
 #[cfg(test)]
@@ -51,6 +51,8 @@ struct RunProperties {
     ratchet_failures: Vec<SarifRatchetFailure>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     per_file_regressions: Vec<SarifPerFileRegression>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    threshold_overrides: Vec<ThresholdOverrideRow>,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -238,6 +240,7 @@ pub(crate) struct ListedFindings<'findings> {
     pub(crate) boundaries: &'findings [BoundaryFindingRow],
     pub(crate) orphan_files: &'findings [OrphanFileRow],
     pub(crate) file_size: &'findings [OversizedFileRow],
+    pub(crate) function_size: &'findings [OversizedFunctionRow],
     pub(crate) test_gap: &'findings [TestGapFindingRow],
     pub(crate) hazards: &'findings [HazardLineRow],
     pub(crate) external_metrics: Vec<ListedExternalMetric<'findings>>,
@@ -277,6 +280,7 @@ impl SarifLog {
         )
         .with_ratchet_failures(&report.over_ratchet)
         .with_baseline(report.baseline.as_ref())
+        .with_threshold_overrides(&report.measured.threshold_overrides)
     }
 
     pub(crate) fn listing<'findings>(
@@ -301,6 +305,10 @@ impl SarifLog {
             .iter()
             .any(|(_, listed)| !listed.file_size.is_empty())
             .then(|| push_rule(&mut rules, descriptor(Metric::FileSize)));
+        let function_size_rule_index = collected
+            .iter()
+            .any(|(_, listed)| !listed.function_size.is_empty())
+            .then(|| push_rule(&mut rules, descriptor(Metric::FunctionSize)));
         let dependency_rules = register_dependency_rules(&mut rules, &dependencies);
         let hazard_rule_indices = register_hazard_rules(&mut rules, &collected);
         let external_rule_indices = register_external_rules(&mut rules, &collected);
@@ -309,6 +317,7 @@ impl SarifLog {
             orphan_files: orphan_files_rule_index,
             test_gap: test_gap_rule_index,
             file_size: file_size_rule_index,
+            function_size: function_size_rule_index,
             hazards: &hazard_rule_indices,
             external: &external_rule_indices,
         };
@@ -346,6 +355,13 @@ impl SarifLog {
         self.runs[0]
             .properties
             .get_or_insert_with(RunProperties::default)
+    }
+
+    fn with_threshold_overrides(mut self, overrides: &[ThresholdOverrideRow]) -> SarifLog {
+        if !overrides.is_empty() {
+            self.run_properties_mut().threshold_overrides = overrides.to_vec();
+        }
+        self
     }
 
     pub(crate) fn with_new_file_budget_failures(
@@ -478,6 +494,7 @@ struct OptionalRuleIndices<'a> {
     orphan_files: Option<usize>,
     test_gap: Option<usize>,
     file_size: Option<usize>,
+    function_size: Option<usize>,
     hazards: &'a BTreeMap<String, usize>,
     external: &'a BTreeMap<String, usize>,
 }
@@ -748,6 +765,9 @@ impl<'findings> ListedFindings<'findings> {
                 .file_size
                 .as_ref()
                 .map_or(&[], |file_size| file_size.findings.listed.as_slice()),
+            function_size: section.function_size.as_ref().map_or(&[], |function_size| {
+                function_size.findings.listed.as_slice()
+            }),
             test_gap: section
                 .test_gap
                 .as_ref()
@@ -897,6 +917,21 @@ fn results(
             1,
         )
     });
+    let function_size = listed.function_size.iter().map(|finding| {
+        let label = finding.name.as_deref().unwrap_or("<anonymous>");
+        function_metric_result(
+            Metric::FunctionSize.key(),
+            indices.function_size.unwrap_or_default(),
+            source_set,
+            &finding.id,
+            format!(
+                "Oversized function {label}: {} source lines, {} over the Function size limit of {}.",
+                finding.source_lines, finding.excess_lines, finding.max_source_lines
+            ),
+            &finding.path,
+            finding.line,
+        )
+    });
     let hazards = listed.hazards.iter().map(|finding| {
         let rule_index = indices
             .hazards
@@ -951,6 +986,7 @@ fn results(
         .chain(orphan_files)
         .chain(test_gap)
         .chain(file_size)
+        .chain(function_size)
         .chain(hazards)
         .chain(external_findings)
         .collect()

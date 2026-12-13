@@ -1,6 +1,6 @@
 # codeint
 
-codeint measures the Software entropy of a codebase (Erosion, Cognitive complexity, Test gap, Duplication, Verbosity, Import cycles, Import boundaries, Orphan files, File size, and Dependency hygiene) and reports Hazards next to Software entropy, in any language that has a Language plugin.
+codeint measures the Software entropy of a codebase (Erosion, Cognitive complexity, Test gap, Duplication, Verbosity, Import cycles, Import boundaries, Orphan files, File size, Function size, and Dependency hygiene) and reports Hazards next to Software entropy, in any language that has a Language plugin.
 It is for developers whose code is increasingly written by coding agents, so they see Software entropy grow before it compounds.
 Built-in Language plugins cover TypeScript/JavaScript/Vue/Svelte, Rust, PHP, Dart, Python, Go, SQL, Shell, and C#.
 
@@ -26,7 +26,7 @@ _Avoid_: complexity score, hotspot ratio
 
 **Function mass**:
 The weight of one function, equal to its cyclomatic complexity times the square root of its source lines.
-_Avoid_: function weight, function size
+_Avoid_: function weight
 
 **Cognitive complexity**:
 The share of total nesting-weighted cognitive complexity held by functions whose cognitive complexity is greater than 15.
@@ -104,6 +104,23 @@ _Avoid_: max lines, line budget, file threshold
 A Production source file that holds more source lines than the File size limit.
 _Avoid_: large file, big file, god file
 
+**Function size**:
+The share of Production function source lines that lie beyond the Function size limit in their function.
+A function adds its source lines above its Function size limit; a function at or below its limit adds nothing.
+_Avoid_: function length, method size
+
+**Function size limit**:
+The most source lines one Production function may hold before its further lines count toward Function size, defaulting to 60 when Function size is enabled.
+_Avoid_: max unit size, function line budget
+
+**Oversized function**:
+A Production function that holds more source lines than its Function size limit.
+_Avoid_: long function, large function, big function
+
+**Threshold override**:
+A configuration rule that sets a custom Function size limit, Erosion cyclomatic complexity ceiling, or Cognitive complexity ceiling for functions matching a repository-relative path glob and optional function name.
+_Avoid_: exception rule, inline suppression, custom threshold
+
 **Unresolved import**:
 A runtime import that the Language plugin could not match to a repository file or classify as external.
 _Avoid_: broken import, missing import
@@ -113,7 +130,7 @@ A package declared by a repository workspace or by a module manifest such as `go
 _Avoid_: subpackage, member package, workspace member
 
 **Finding**:
-One located piece of evidence behind a Metric value, such as an eroded function, an untested function, an Oversized file, a Clone group, a Flagged line, a Hazard line, or an Import cycle.
+One located piece of evidence behind a Metric value, such as an eroded function, an untested function, an Oversized file, an Oversized function, a Clone group, a Flagged line, a Hazard line, or an Import cycle.
 _Avoid_: issue, violation, warning, hotspot
 
 **Reference range**:
@@ -189,6 +206,7 @@ _Avoid_: analyzer, detector, rule
 - **Test gap** reads test execution from a **Coverage report**; codeint never runs tests.
 - **Test gap** covers the Production **Source set** only.
 - **File size** covers the Production **Source set** only, and codeint measures it only when the user sets a **File size limit**.
+- **Function size** covers the Production **Source set** only, and codeint measures it only when `function_size` or a Production `function_size` gate is configured.
 - A **Language plugin** may report **Hazard lines**; **Hazards** counts them without knowing the language.
 - A **Metric** may have one or more **Reference ranges**, each for one language family.
 - Everything that differs between languages belongs to a **Language plugin**: decision points, imports, workspaces, **Source set** rules, **Flagged line** rules, and **Hazard line** rules.

@@ -1,12 +1,13 @@
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 use std::path::PathBuf;
 
 use codeint_model::{Metric, SourceSet};
 use serde_json::{Value, json};
 
 use super::schema::{
-    Budget, ConfigurationFile, DuplicationConfigFile, FileSizeConfigFile, LanguageGlobs,
-    OutputFormat, PluginEntry, SourceSetBudgets, SourceSetGlobs,
+    Budget, ConfigurationFile, DuplicationConfigFile, FileSizeConfigFile, FunctionSizeConfigFile,
+    LanguageGlobs, OutputFormat, PluginEntry, SourceSetBudgets, SourceSetGlobs,
 };
 use super::shape;
 use super::types::{
@@ -33,6 +34,10 @@ use crate::resolved::{
     BudgetOverride, ConfigOverrides, ConfigProvenance, ResolvedConfiguration, ResolvedSetting,
     SourceSetOverride, resolve_with_provenance,
 };
+use crate::thresholds::{
+    DEFAULT_FUNCTION_SIZE_MAX_SOURCE_LINES, FunctionSizeConfig, ThresholdOverrideFile,
+    ThresholdOverrides,
+};
 
 fn parse_configuration_file(
     config_file_kind: ConfigFileKind,
@@ -55,6 +60,8 @@ struct ParsedFeatureSections {
     dependencies: DependenciesConfig,
     duplication: DuplicationConfig,
     file_size: FileSizeConfig,
+    function_size: FunctionSizeConfig,
+    threshold_overrides: ThresholdOverrides,
     entry_points: EntryPoints,
     coverage_reports: Vec<String>,
 }
@@ -64,6 +71,9 @@ struct FeatureSectionFiles {
     dependencies: DependenciesFile,
     duplication: DuplicationConfigFile,
     file_size: FileSizeConfigFile,
+    function_size: Option<FunctionSizeConfigFile>,
+    function_size_gated: bool,
+    threshold_overrides: Vec<ThresholdOverrideFile>,
 }
 
 fn parse_feature_sections(
@@ -81,6 +91,10 @@ fn parse_feature_sections(
     append_duplication_settings(raw, duplication, settings);
     let file_size = file_size_config(files.file_size);
     append_file_size_settings(file_size, settings);
+    let function_size = function_size_config(files.function_size, files.function_size_gated);
+    append_function_size_settings(raw, function_size, settings);
+    let threshold_overrides = ThresholdOverrides::from_files(files.threshold_overrides)?;
+    append_threshold_overrides_settings(raw, &threshold_overrides, settings);
     let entry_points = entry_points(entry_points_globs)?;
     append_string_list_setting(raw, "entry_points", entry_points_globs, settings);
     let coverage_reports = coverage_reports(coverage_report_paths)?;
@@ -90,6 +104,8 @@ fn parse_feature_sections(
         dependencies,
         duplication,
         file_size,
+        function_size,
+        threshold_overrides,
         entry_points,
         coverage_reports,
     })
@@ -126,6 +142,15 @@ pub(super) fn parse_value_with_overrides(
     append_plugins_setting(raw.as_ref(), effective.plugins(), &mut settings);
     let plugins = plugins(sections.plugins)?;
     let plugin_limits = merge_plugin_limits(&mut effective, overrides, &mut settings);
+    let function_size_gated = budgets
+        .budget(SourceSet::Production, Metric::FunctionSize)
+        .is_some()
+        || new_file_budgets
+            .budget(SourceSet::Production, Metric::FunctionSize)
+            .is_some()
+        || regression_limits
+            .metric_keys()
+            .any(|(_, metric_key)| metric_key == Metric::FunctionSize.key());
     let features = parse_feature_sections(
         raw.as_ref(),
         FeatureSectionFiles {
@@ -133,6 +158,9 @@ pub(super) fn parse_value_with_overrides(
             dependencies: sections.dependencies,
             duplication: sections.duplication,
             file_size: sections.file_size,
+            function_size: sections.function_size,
+            function_size_gated,
+            threshold_overrides: sections.threshold_overrides,
         },
         effective.entry_points(),
         effective.coverage_reports(),
@@ -166,6 +194,8 @@ pub(super) fn parse_value_with_overrides(
         dependencies: features.dependencies,
         duplication: features.duplication,
         file_size: features.file_size,
+        function_size: features.function_size,
+        threshold_overrides: features.threshold_overrides,
         entry_points: features.entry_points,
         coverage_reports: features.coverage_reports,
         dialects,
@@ -338,6 +368,81 @@ fn append_file_size_settings(file_size: FileSizeConfig, settings: &mut Vec<Resol
             ConfigProvenance::File,
         );
     }
+}
+
+fn function_size_config(file: Option<FunctionSizeConfigFile>, gated: bool) -> FunctionSizeConfig {
+    let default_limit = NonZeroU32::new(DEFAULT_FUNCTION_SIZE_MAX_SOURCE_LINES);
+    let max_source_lines = match file {
+        Some(section) => section.max_source_lines.or(default_limit),
+        None if gated => default_limit,
+        None => None,
+    };
+    FunctionSizeConfig { max_source_lines }
+}
+
+fn append_function_size_settings(
+    raw: Option<&Value>,
+    function_size: FunctionSizeConfig,
+    settings: &mut Vec<ResolvedSetting>,
+) {
+    if let Some(limit) = function_size.max_source_lines {
+        let provenance = if has_json_path(raw, &["function_size", "max_source_lines"]) {
+            ConfigProvenance::File
+        } else {
+            ConfigProvenance::Default
+        };
+        push_setting(
+            settings,
+            "function_size.max_source_lines",
+            json!(limit.get()),
+            provenance,
+        );
+    }
+}
+
+fn append_threshold_overrides_settings(
+    raw: Option<&Value>,
+    overrides: &ThresholdOverrides,
+    settings: &mut Vec<ResolvedSetting>,
+) {
+    if overrides.is_empty() {
+        return;
+    }
+    let provenance = if has_json_path(raw, &["threshold_overrides"]) {
+        ConfigProvenance::File
+    } else {
+        ConfigProvenance::Default
+    };
+    let entries: Vec<Value> = overrides
+        .entries()
+        .iter()
+        .map(|entry| {
+            let mut map = serde_json::Map::new();
+            map.insert("path".to_owned(), json!(entry.path()));
+            if let Some(function) = entry.function() {
+                map.insert("function".to_owned(), json!(function));
+            }
+            if let Some(limit) = entry.max_source_lines() {
+                map.insert("max_source_lines".to_owned(), json!(limit.get()));
+            }
+            if let Some(limit) = entry.max_cyclomatic_complexity() {
+                map.insert("max_cyclomatic_complexity".to_owned(), json!(limit.get()));
+            }
+            if let Some(limit) = entry.max_cognitive_complexity() {
+                map.insert("max_cognitive_complexity".to_owned(), json!(limit.get()));
+            }
+            if let Some(reason) = entry.reason() {
+                map.insert("reason".to_owned(), json!(reason));
+            }
+            Value::Object(map)
+        })
+        .collect();
+    push_setting(
+        settings,
+        "threshold_overrides",
+        Value::Array(entries),
+        provenance,
+    );
 }
 
 fn has_json_path(raw: Option<&Value>, path: &[&str]) -> bool {

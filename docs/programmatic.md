@@ -61,8 +61,9 @@ Subprocess SDKs also accept common execution options:
 
 Typed report models in TypeScript and Dart, and serialized JSON reports rendered by Rust (`Report::render`, `DiffReport::render`, `TrendReport::render`), expose all 13 built-in Metrics:
 
-- Per Source set (`source_sets.<name>`): `erosion`, `cognitive_complexity`, `duplication`, `verbosity`, `import_cycles`, `boundaries`, `orphan_files`, `test_gap`, `file_size`, and `hazards`.
+- Per Source set (`source_sets.<name>`): `erosion`, `cognitive_complexity`, `duplication`, `verbosity`, `import_cycles`, `boundaries`, `orphan_files`, `test_gap`, `file_size`, `function_size`, and `hazards`.
   `file_size` is present only when `file_size.max_source_lines` is set, and only for the Production Source set.
+  `function_size` is present only when `function_size` or a Production `function_size` gate is configured, and only for the Production Source set.
 - Top-level Dependency hygiene (`dependencies`): `unused_dependencies`, `unlisted_dependencies`, and `dev_in_production_dependencies`.
 
 External WebAssembly Metric plugins appear alongside built-in Metrics in an extensible custom-Metric map:
