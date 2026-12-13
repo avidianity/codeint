@@ -655,3 +655,79 @@ fn csharp_using_static_resolves_declared_types_whatever_the_file_name() {
         );
     }
 }
+
+fn owned_dependencies(report: &serde_json::Value, metric: &str) -> Vec<String> {
+    let findings = report["dependencies"][metric]["findings"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{metric} findings in {report}"));
+    findings
+        .iter()
+        .map(|finding| {
+            let manifest = finding["manifest"].as_str().unwrap_or_default();
+            let dependency = finding["dependency"].as_str().unwrap_or_default();
+            format!("{manifest} owns {dependency}")
+        })
+        .collect()
+}
+
+const LOGGING_ABSTRACTIONS: &str =
+    r#"<PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="9.0.0" />"#;
+
+fn abstractions_outcome(app_packages: &str, lib_packages: &str) -> (Vec<String>, Vec<String>) {
+    let marker = r#"<PackageReference Include="Newtonsoft.Json" Version="13.0.3" />"#;
+    let app = format!(
+        r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup><ItemGroup><ProjectReference Include="../Lib/Lib.csproj" />{marker}{app_packages}</ItemGroup></Project>"#
+    );
+    let lib = format!(
+        r#"<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>{marker}{lib_packages}</ItemGroup></Project>"#
+    );
+    let repo = init_git_repo(&[
+        ("src/App/App.csproj", &app),
+        (
+            "src/App/Program.cs",
+            "using Microsoft.Extensions.Logging;\nusing Newtonsoft.Json;\nusing Lib;\nnamespace App;\npublic static class Program { public static void Main() { ILogger? logger = null; Helper.Run(); } }\n",
+        ),
+        ("src/Lib/Lib.csproj", &lib),
+        (
+            "src/Lib/Helper.cs",
+            "using Newtonsoft.Json;\nnamespace Lib;\npublic static class Helper { public static void Run() { } }\n",
+        ),
+    ]);
+    let report = run_codeint_json(repo.path(), &["check", "--all"], 0);
+    (
+        owned_dependencies(&report, "unused_dependencies"),
+        owned_dependencies(&report, "unlisted_dependencies"),
+    )
+}
+
+#[test]
+fn csharp_abstractions_package_from_a_referenced_project_credits_the_declaring_project() {
+    let direct = abstractions_outcome(LOGGING_ABSTRACTIONS, "");
+    assert_eq!(direct, (Vec::new(), Vec::new()));
+    assert_eq!(abstractions_outcome("", LOGGING_ABSTRACTIONS), direct);
+}
+
+#[test]
+fn csharp_abstractions_package_with_private_compile_assets_stays_with_its_project() {
+    let private = LOGGING_ABSTRACTIONS.replace(" />", r#" PrivateAssets="compile" />"#);
+    assert_eq!(
+        abstractions_outcome("", &private),
+        (
+            vec!["src/Lib/Lib.csproj owns Microsoft.Extensions.Logging.Abstractions".to_owned()],
+            vec!["src/App/App.csproj owns Microsoft.Extensions".to_owned()],
+        )
+    );
+}
+
+#[test]
+fn csharp_direct_child_package_of_the_importer_wins_over_a_referenced_project() {
+    let console =
+        r#"<PackageReference Include="Microsoft.Extensions.Logging.Console" Version="9.0.0" />"#;
+    assert_eq!(
+        abstractions_outcome(LOGGING_ABSTRACTIONS, console),
+        (
+            vec!["src/Lib/Lib.csproj owns Microsoft.Extensions.Logging.Console".to_owned()],
+            Vec::new(),
+        )
+    );
+}
