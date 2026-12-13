@@ -429,7 +429,7 @@ fn split_mssql_batches(source: &str) -> Result<(Vec<RawChunk>, BTreeSet<u32>), L
     for (idx, line) in source.split('\n').enumerate() {
         let line_no = u32::try_from(idx + 1).map_err(|_| LowerError::TooLarge)?;
         if let Some(go_line) = MssqlGoLine::parse(line, &builder.state) {
-            go_line.split_batches(&mut builder, line_no);
+            builder.end_batch_at_go_line(go_line, line_no);
             continue;
         }
         if builder.state == ScanState::Normal && is_sqlcmd_directive_line(line) {
@@ -444,14 +444,13 @@ fn split_mssql_batches(source: &str) -> Result<(Vec<RawChunk>, BTreeSet<u32>), L
     Ok((builder.out, command_lines))
 }
 
-struct MssqlGoLine {
-    before: String,
-    after: String,
-    ends_in_comment: bool,
+struct MssqlGoLine<'line> {
+    comment_closed_before_go: Option<&'line str>,
+    comment_opened_after_go: Option<String>,
 }
 
-impl MssqlGoLine {
-    fn parse(line: &str, state: &ScanState) -> Option<Self> {
+impl<'line> MssqlGoLine<'line> {
+    fn parse(line: &'line str, state: &ScanState) -> Option<Self> {
         let starts_in_comment = match state {
             ScanState::Normal => false,
             ScanState::BlockComment(_) => true,
@@ -459,35 +458,32 @@ impl MssqlGoLine {
         };
         let mut scan_state = state.clone();
         let code = code_outside_comments(line, &mut scan_state)?;
-        let go_start = code.find(|ch: char| !ch.is_ascii_whitespace())?;
-        let go_end = code.trim_end().len();
+        let go_start = code.iter().position(|byte| !byte.is_ascii_whitespace())?;
+        let go_end = code.iter().rposition(|byte| !byte.is_ascii_whitespace())? + 1;
         if !is_go_command(&code[go_start..go_end]) {
             return None;
         }
-        let before = if starts_in_comment {
-            line[..go_start].to_owned()
-        } else {
-            String::new()
-        };
         Some(Self {
-            before,
-            after: format!("{}{}", " ".repeat(go_end), &line[go_end..]),
-            ends_in_comment: scan_state != ScanState::Normal,
+            comment_closed_before_go: starts_in_comment.then(|| &line[..go_start]),
+            comment_opened_after_go: (scan_state != ScanState::Normal)
+                .then(|| format!("{}{}", " ".repeat(go_end), &line[go_end..])),
         })
     }
+}
 
-    fn split_batches(self, builder: &mut ChunkBuilder, line_no: u32) {
-        if !self.before.is_empty() {
-            builder.push_line(&self.before, line_no, ScanMode::MSSQL);
+impl ChunkBuilder {
+    fn end_batch_at_go_line(&mut self, go_line: MssqlGoLine<'_>, line_no: u32) {
+        if let Some(comment_tail) = go_line.comment_closed_before_go {
+            self.push_line(comment_tail, line_no, ScanMode::MSSQL);
         }
-        builder.flush(false, line_no + 1);
-        if self.ends_in_comment {
-            builder.push_line(&self.after, line_no, ScanMode::MSSQL);
+        self.flush(false, line_no + 1);
+        if let Some(comment_head) = go_line.comment_opened_after_go {
+            self.push_line(&comment_head, line_no, ScanMode::MSSQL);
         }
     }
 }
 
-fn code_outside_comments(line: &str, state: &mut ScanState) -> Option<String> {
+fn code_outside_comments(line: &str, state: &mut ScanState) -> Option<Vec<u8>> {
     let bytes = line.as_bytes();
     let mut code = vec![b' '; bytes.len()];
     let mut pos = 0usize;
@@ -501,23 +497,25 @@ fn code_outside_comments(line: &str, state: &mut ScanState) -> Option<String> {
         }
         pos = next;
     }
-    String::from_utf8(code).ok()
+    Some(code)
 }
 
-fn is_go_command(text: &str) -> bool {
-    let mut parts = text.split_ascii_whitespace();
+fn is_go_command(code: &[u8]) -> bool {
+    let mut parts = code
+        .split(u8::is_ascii_whitespace)
+        .filter(|part| !part.is_empty());
     let Some(keyword) = parts.next() else {
         return false;
     };
-    if !keyword.eq_ignore_ascii_case("GO") {
+    if !keyword.eq_ignore_ascii_case(b"GO") {
         return false;
     }
     match parts.next() {
         None => true,
         Some(count) => {
             parts.next().is_none()
-                && count.bytes().all(|b| b.is_ascii_digit())
-                && count.bytes().any(|b| b != b'0')
+                && count.iter().all(u8::is_ascii_digit)
+                && count.iter().any(|&b| b != b'0')
         }
     }
 }

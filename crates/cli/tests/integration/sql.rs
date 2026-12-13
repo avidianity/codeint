@@ -1116,8 +1116,18 @@ fn go_separator_outcome(separator: &str) -> (Value, Vec<(u64, String)>) {
 #[test]
 fn mssql_go_line_with_comments_separates_batches_like_plain_go() {
     let plain = go_separator_outcome("GO");
-    assert_eq!(plain.0, Value::Null, "plain GO must not reject a statement");
-    assert_eq!(plain.1.len(), 4, "{plain:?}");
+    let (plain_diagnostics, plain_hazards) = &plain;
+    assert_eq!(
+        plain_diagnostics,
+        &Value::Null,
+        "plain GO must not reject a statement"
+    );
+    let two_selects_with_two_hazards_each = 4;
+    assert_eq!(
+        plain_hazards.len(),
+        two_selects_with_two_hazards_each,
+        "{plain:?}"
+    );
     for separator in [
         "GO -- next batch",
         "GO /* next batch */",
@@ -1127,12 +1137,15 @@ fn mssql_go_line_with_comments_separates_batches_like_plain_go() {
     ] {
         assert_eq!(go_separator_outcome(separator), plain, "{separator}");
     }
+    let go_line = 5;
     let shifted = (
         Value::Null,
-        plain
-            .1
+        plain_hazards
             .iter()
-            .map(|(line, rule)| (if *line > 5 { line + 1 } else { *line }, rule.clone()))
+            .map(|(line, rule)| {
+                let shifted_line = if *line > go_line { line + 1 } else { *line };
+                (shifted_line, rule.clone())
+            })
             .collect::<Vec<_>>(),
     );
     for separator in [

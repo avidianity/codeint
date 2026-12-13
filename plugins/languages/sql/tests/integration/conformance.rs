@@ -1117,19 +1117,31 @@ SELECT [Id] FROM [dbo].[F] WHERE [Id] = 6
         "{:?}",
         out.rejected_statements
     );
+}
 
-    let statement_on_go_line = lower_dialect(
+#[test]
+fn mssql_go_inside_a_multi_line_bracket_or_string_does_not_separate_batches() {
+    for source in [
+        "SELECT [Id] AS [col\nGO /* c */\nname] FROM [dbo].[A] WHERE [Id] = 1\n",
+        "SELECT 'text\n/* c */ GO\nmore' AS [Text] FROM [dbo].[A] WHERE [Id] = 1\n",
+    ] {
+        let out = lower_dialect(SqlDialect::Mssql, "mssql/quoted_go.sql", source);
+        assert_eq!(fn_summary(&out), [(None, 1, 3, 0, 0)], "{source}");
+        assert!(out.rejected_statements.is_empty(), "{source}");
+    }
+}
+
+#[test]
+fn mssql_statement_on_a_go_line_does_not_separate_batches() {
+    let out = lower_dialect(
         SqlDialect::Mssql,
         "mssql/go_statement.sql",
         "SELECT [Id] FROM [dbo].[A] WHERE [Id] = 1\nGO /* c */ SELECT 2\n",
     );
+    let first_batch_spans_the_go_line = (None, 1, 2, 0, 0);
     assert_eq!(
-        statement_on_go_line
-            .rejected_statements
-            .iter()
-            .map(|rejected| rejected.line)
-            .collect::<Vec<_>>(),
-        [1]
+        fn_summary(&out).first(),
+        Some(&first_batch_spans_the_go_line)
     );
 }
 
