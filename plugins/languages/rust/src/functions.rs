@@ -293,13 +293,6 @@ impl FunctionCollector<'_> {
 }
 
 impl<'ast> Visit<'ast> for FunctionCollector<'_> {
-    fn visit_item(&mut self, item: &'ast Item) {
-        if self.exclude_cfg_test && has_cfg_test(item_attrs(item)) {
-            return;
-        }
-        visit::visit_item(self, item);
-    }
-
     fn visit_item_fn(&mut self, node: &'ast ItemFn) {
         self.record_vis_fn(&node.attrs, &node.vis, &node.sig, &node.block);
     }
@@ -326,6 +319,13 @@ impl<'ast> Visit<'ast> for FunctionCollector<'_> {
                 block,
             );
         }
+    }
+
+    fn visit_item(&mut self, item: &'ast Item) {
+        if self.exclude_cfg_test && has_cfg_test(item_attrs(item)) {
+            return;
+        }
+        visit::visit_item(self, item);
     }
 }
 

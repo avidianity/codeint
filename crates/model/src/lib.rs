@@ -251,6 +251,7 @@ pub struct LanguageFacts {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CodeModel {
+    pub function_token_spans: BTreeMap<RepoPath, Vec<Option<TokenRange>>>,
     pub files: Vec<SourceFile>,
     pub skipped: Vec<SkippedFile>,
     pub declaration_only: Vec<RepoPath>,
@@ -263,7 +264,6 @@ pub struct CodeModel {
     pub manifest_used_dependencies: Vec<ManifestUsedDep>,
     pub root_dependency_inheritance: Vec<String>,
     pub languages: Vec<LanguageFacts>,
-    pub function_token_spans: BTreeMap<RepoPath, Vec<Option<TokenRange>>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -320,16 +320,16 @@ impl SourceSetModel {
         let mut merged = SourceSetModel::empty(source_set);
         let mut languages: BTreeMap<String, LanguageFacts> = BTreeMap::new();
         for model in models {
-            merged.files.extend(model.files);
-            merged.runtime_imports.extend(model.runtime_imports);
+            merge_language_facts(&mut languages, model.languages);
+            merged
+                .function_token_spans
+                .extend(model.function_token_spans);
             merged.workspace.join(model.workspace);
             merged
                 .file_dependency_owners
                 .extend(model.file_dependency_owners);
-            merged
-                .function_token_spans
-                .extend(model.function_token_spans);
-            merge_language_facts(&mut languages, model.languages);
+            merged.runtime_imports.extend(model.runtime_imports);
+            merged.files.extend(model.files);
         }
         merged
             .files
@@ -1315,34 +1315,6 @@ macro_rules! impl_builtin_language_plugin {
         );
     };
     (
-        $plugin:ty,
-        $extensions:expr,
-        lower_ext($lower:path, $suffix:literal, $label:literal),
-        $($rest:tt)*
-    ) => {
-        $crate::impl_builtin_language_plugin!(
-            @build
-            $plugin,
-            $extensions,
-            { lower_ext($lower, $suffix, $label) },
-            $($rest)*
-        );
-    };
-    (
-        $plugin:ty,
-        $extensions:expr,
-        $lower:path,
-        $($rest:tt)*
-    ) => {
-        $crate::impl_builtin_language_plugin!(
-            @build
-            $plugin,
-            $extensions,
-            { direct($lower) },
-            $($rest)*
-        );
-    };
-    (
         @build
         $plugin:ty,
         $extensions:expr,
@@ -1392,13 +1364,6 @@ macro_rules! impl_builtin_language_plugin {
     }};
     (@lower_body $self:ident, $path:ident, $text:ident, $dialect:ident; direct_spans($lower:path)) => {
         $lower($self, $path, $text, $dialect).map($crate::unwrap_lowered_with_spans)
-    };
-    (@lower_body $_self:ident, $path:ident, $text:ident, $_dialect:ident; lower_ext($lower:path, $suffix:literal, $label:literal)) => {{
-        let raw = $crate::require_extension($path, $suffix, $label)?;
-        $lower(raw, $text)
-    }};
-    (@lower_body $self:ident, $path:ident, $text:ident, $dialect:ident; direct($lower:path)) => {
-        $lower($self, $path, $text, $dialect)
     };
     (@imports none) => {};
     (@imports $manifest_paths:path, $analyze_manifests:path, $resolve_imports:expr, $entry_points:path $(,)?) => {

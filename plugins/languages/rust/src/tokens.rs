@@ -17,12 +17,14 @@ const RUST_KEYWORDS: [&str; 39] = [
     "unsafe", "use", "where", "while", "yield",
 ];
 
+pub(crate) type TokensWithPositions = (Vec<Token>, Vec<(usize, usize)>);
+
 pub(crate) fn tokens_with_positions(
     text: &str,
     file: &File,
     excluded_lines: &BTreeSet<u32>,
     exclude_cfg_test: bool,
-) -> Result<(Vec<Token>, Vec<(usize, usize)>), LowerError> {
+) -> Result<TokensWithPositions, LowerError> {
     let import_lines = import_declaration_lines(file, exclude_cfg_test);
     let stream =
         TokenStream::from_str(text).map_err(|error| LowerError::Unparsable(error.to_string()))?;
@@ -47,34 +49,7 @@ impl TokenCollector<'_> {
     fn collect_stream(&mut self, stream: TokenStream) {
         for tree in stream {
             match tree {
-                TokenTree::Group(group) => {
-                    let (open, close) = match group.delimiter() {
-                        Delimiter::Parenthesis => ("(", ")"),
-                        Delimiter::Brace => ("{", "}"),
-                        Delimiter::Bracket => ("[", "]"),
-                        Delimiter::None => ("", ""),
-                    };
-                    if !open.is_empty() {
-                        let open_start = group.span_open().start();
-                        self.push_token(
-                            open_start.line as u32,
-                            (open_start.line, open_start.column),
-                            open,
-                            TokenKind::Other,
-                        );
-                    }
-                    self.collect_stream(group.stream());
-                    if !close.is_empty() {
-                        let close_start = group.span_close().start();
-                        let close_line = group.span_close().end().line as u32;
-                        self.push_token(
-                            close_line,
-                            (close_start.line, close_start.column),
-                            close,
-                            TokenKind::Other,
-                        );
-                    }
-                }
+                TokenTree::Group(group) => self.collect_group(group),
                 TokenTree::Ident(ident) => {
                     let start = ident.span().start();
                     let text = ident.to_string();
@@ -107,6 +82,35 @@ impl TokenCollector<'_> {
                     );
                 }
             }
+        }
+    }
+
+    fn collect_group(&mut self, group: proc_macro2::Group) {
+        let (open, close) = match group.delimiter() {
+            Delimiter::Parenthesis => ("(", ")"),
+            Delimiter::Brace => ("{", "}"),
+            Delimiter::Bracket => ("[", "]"),
+            Delimiter::None => ("", ""),
+        };
+        if !open.is_empty() {
+            let open_start = group.span_open().start();
+            self.push_token(
+                open_start.line as u32,
+                (open_start.line, open_start.column),
+                open,
+                TokenKind::Other,
+            );
+        }
+        self.collect_stream(group.stream());
+        if !close.is_empty() {
+            let close_start = group.span_close().start();
+            let close_line = group.span_close().end().line as u32;
+            self.push_token(
+                close_line,
+                (close_start.line, close_start.column),
+                close,
+                TokenKind::Other,
+            );
         }
     }
 

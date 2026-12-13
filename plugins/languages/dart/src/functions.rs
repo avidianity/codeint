@@ -74,7 +74,15 @@ pub(crate) fn extract_with_spans(
         func.cognitive_complexity =
             compute_dart_cognitive(tokens, &spans, owner, &ternary_mask, &ctx);
     }
-    let token_spans = spans
+    let token_spans = compute_dart_token_spans(tokens, &spans);
+    (functions, token_spans)
+}
+
+fn compute_dart_token_spans(
+    tokens: &[DartToken],
+    spans: &[DartFunctionSpan],
+) -> Vec<Option<TokenRange>> {
+    spans
         .iter()
         .map(|span| {
             let start = if span.name.is_some() {
@@ -93,8 +101,7 @@ pub(crate) fn extract_with_spans(
             }
             Some(TokenRange { start, end })
         })
-        .collect();
-    (functions, token_spans)
+        .collect()
 }
 
 fn dart_declaration_start(tokens: &[DartToken], header_start: usize, start_line: u32) -> usize {
