@@ -1090,6 +1090,68 @@ WITH PASSWORD = 'example-only-not-a-real-secret';
     assert_eq!(secrets, [("db/guard_login.sql", 5)], "{report}");
 }
 
+fn union_all_seed_sql(first_row: &str, row: impl Fn(usize) -> String) -> String {
+    let mut sql = format!("INSERT INTO dbo.labels (id, label)\n{first_row}\n");
+    for index in 1..50 {
+        sql.push_str(&format!("UNION ALL {}\n", row(index)));
+    }
+    sql.push_str(";\n");
+    sql
+}
+
+#[test]
+fn mssql_aliased_literal_seed_rows_measure_like_values() {
+    let values = format!(
+        "INSERT INTO dbo.labels (id, label) VALUES\n{};\n",
+        (0..50)
+            .map(|index| format!("({index}, 'label{index}')"))
+            .collect::<Vec<_>>()
+            .join(",\n")
+    );
+    let plain_row = |index| format!("SELECT {index}, 'label{index}'");
+    let seeds = [
+        ("mssql/values.sql", values),
+        (
+            "mssql/plain.sql",
+            union_all_seed_sql("SELECT 0, 'label0'", plain_row),
+        ),
+        (
+            "mssql/as_alias.sql",
+            union_all_seed_sql("SELECT 0 AS id, 'label0' AS label", plain_row),
+        ),
+        (
+            "mssql/bare_alias.sql",
+            union_all_seed_sql("SELECT 0 id, N'label0' [label]", plain_row),
+        ),
+        (
+            "mssql/every_row_aliased.sql",
+            union_all_seed_sql("SELECT 0 AS id, 'label0' AS \"label\"", |index| {
+                format!("SELECT {index} AS id, 'label{index}' label")
+            }),
+        ),
+    ];
+    let config = dialects_config(&[("mssql", &["mssql/**"])], &[]);
+    let measure = |path: &str, sql: &str| {
+        let repo = init_git_repo(&[("codeint.json", config.as_str()), (path, sql)]);
+        let report = check_json(repo.path());
+        let production = &report["source_sets"]["production"];
+        (
+            report["file_diagnostics"].clone(),
+            production["erosion"]["findings"].clone(),
+            production["cognitive_complexity"]["total_cognitive_complexity"].clone(),
+        )
+    };
+    let (values_path, values_sql) = &seeds[0];
+    let values_outcome = measure(values_path, values_sql);
+    assert_eq!(
+        (&values_outcome.0, &values_outcome.1),
+        (&Value::Null, &json!([]))
+    );
+    for (path, sql) in &seeds[1..] {
+        assert_eq!(measure(path, sql), values_outcome, "{path}");
+    }
+}
+
 fn go_separator_outcome(separator: &str) -> (Value, Vec<(u64, String)>) {
     let source = format!(
         "CREATE OR ALTER PROCEDURE dbo.ReportOrders AS\nBEGIN\n  SELECT * FROM dbo.orders;\nEND\n{separator}\nSELECT * FROM dbo.accounts;\n"

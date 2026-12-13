@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use codeint_model::language::WorkspaceError;
 
 const MAX_XML_DEPTH: usize = 128;
@@ -219,6 +221,7 @@ impl<'a> Cursor<'a> {
 
     fn take_attrs(&mut self) -> Result<(Vec<(String, String)>, bool), String> {
         let mut attrs: Vec<(String, String)> = Vec::new();
+        let mut seen: HashSet<&'a str> = HashSet::new();
         loop {
             let had_ws = self.eat_ws();
             if let Some(after) = self.0.strip_prefix("/>") {
@@ -236,7 +239,7 @@ impl<'a> Cursor<'a> {
                 return Err("expected whitespace before XML attribute".to_owned());
             }
             let key = self.take_name()?;
-            if attrs.iter().any(|(existing, _)| existing == key) {
+            if !seen.insert(key) {
                 return Err(format!("duplicate XML attribute {key:?}"));
             }
             self.eat_ws();
