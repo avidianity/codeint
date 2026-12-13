@@ -1082,6 +1082,58 @@ SELECT [Name] FROM [dbo].[Items] WHERE [Id] = 2
 }
 
 #[test]
+fn mssql_go_lines_with_block_comments_separate_batches_and_keep_line_numbers() {
+    let out = check_mssql_case(
+        "mssql/go_comments.sql",
+        "\
+SELECT [Id] FROM [dbo].[A] WHERE [Id] = 1
+GO /* trailing */
+SELECT [Id] FROM [dbo].[B] WHERE [Id] = 2
+/* leading */ GO
+SELECT [Id] FROM [dbo].[C] WHERE [Id] = 3
+/* opens before
+   closes */ go 2
+SELECT [Id] FROM [dbo].[D] WHERE [Id] = 4
+GO /* opens after
+   closes */ SELECT [Id] FROM [dbo].[E] WHERE [Id] = 5
+GO
+SELECT 'GO /* not a comment */' AS [Text]
+GO /* a */ /* b */
+SELECT [Id] FROM [dbo].[F] WHERE [Id] = 6
+",
+        &[
+            (None, 1, 1, 0, 0),
+            (None, 3, 3, 0, 0),
+            (None, 5, 5, 0, 0),
+            (None, 8, 8, 0, 0),
+            (None, 10, 10, 0, 0),
+            (None, 12, 12, 0, 0),
+            (None, 14, 14, 0, 0),
+        ],
+        7,
+    );
+    assert!(
+        out.rejected_statements.is_empty(),
+        "{:?}",
+        out.rejected_statements
+    );
+
+    let statement_on_go_line = lower_dialect(
+        SqlDialect::Mssql,
+        "mssql/go_statement.sql",
+        "SELECT [Id] FROM [dbo].[A] WHERE [Id] = 1\nGO /* c */ SELECT 2\n",
+    );
+    assert_eq!(
+        statement_on_go_line
+            .rejected_statements
+            .iter()
+            .map(|rejected| rejected.line)
+            .collect::<Vec<_>>(),
+        [1]
+    );
+}
+
+#[test]
 fn mssql_semicolon_optional_statements_split_within_batch() {
     let batch_dml = "\
 USE [SalesDb]

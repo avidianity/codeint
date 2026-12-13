@@ -428,8 +428,8 @@ fn split_mssql_batches(source: &str) -> Result<(Vec<RawChunk>, BTreeSet<u32>), L
 
     for (idx, line) in source.split('\n').enumerate() {
         let line_no = u32::try_from(idx + 1).map_err(|_| LowerError::TooLarge)?;
-        if builder.state == ScanState::Normal && is_mssql_go_line(line) {
-            builder.flush(false, line_no + 1);
+        if let Some(go_line) = MssqlGoLine::parse(line, &builder.state) {
+            go_line.split_batches(&mut builder, line_no);
             continue;
         }
         if builder.state == ScanState::Normal && is_sqlcmd_directive_line(line) {
@@ -444,9 +444,68 @@ fn split_mssql_batches(source: &str) -> Result<(Vec<RawChunk>, BTreeSet<u32>), L
     Ok((builder.out, command_lines))
 }
 
-fn is_mssql_go_line(line: &str) -> bool {
-    let head = line.split_once("--").map_or(line, |(before, _)| before);
-    let mut parts = head.trim().split_ascii_whitespace();
+struct MssqlGoLine {
+    before: String,
+    after: String,
+    ends_in_comment: bool,
+}
+
+impl MssqlGoLine {
+    fn parse(line: &str, state: &ScanState) -> Option<Self> {
+        let starts_in_comment = match state {
+            ScanState::Normal => false,
+            ScanState::BlockComment(_) => true,
+            _ => return None,
+        };
+        let mut scan_state = state.clone();
+        let code = code_outside_comments(line, &mut scan_state)?;
+        let go_start = code.find(|ch: char| !ch.is_ascii_whitespace())?;
+        let go_end = code.trim_end().len();
+        if !is_go_command(&code[go_start..go_end]) {
+            return None;
+        }
+        let before = if starts_in_comment {
+            line[..go_start].to_owned()
+        } else {
+            String::new()
+        };
+        Some(Self {
+            before,
+            after: format!("{}{}", " ".repeat(go_end), &line[go_end..]),
+            ends_in_comment: scan_state != ScanState::Normal,
+        })
+    }
+
+    fn split_batches(self, builder: &mut ChunkBuilder, line_no: u32) {
+        if !self.before.is_empty() {
+            builder.push_line(&self.before, line_no, ScanMode::MSSQL);
+        }
+        builder.flush(false, line_no + 1);
+        if self.ends_in_comment {
+            builder.push_line(&self.after, line_no, ScanMode::MSSQL);
+        }
+    }
+}
+
+fn code_outside_comments(line: &str, state: &mut ScanState) -> Option<String> {
+    let bytes = line.as_bytes();
+    let mut code = vec![b' '; bytes.len()];
+    let mut pos = 0usize;
+    while pos < bytes.len() {
+        let was_normal = *state == ScanState::Normal;
+        let next = step_scan_state(bytes, pos, state, ScanMode::MSSQL);
+        match state {
+            ScanState::Normal if was_normal && next == pos + 1 => code[pos] = bytes[pos],
+            ScanState::Normal | ScanState::BlockComment(_) => {}
+            _ => return None,
+        }
+        pos = next;
+    }
+    String::from_utf8(code).ok()
+}
+
+fn is_go_command(text: &str) -> bool {
+    let mut parts = text.split_ascii_whitespace();
     let Some(keyword) = parts.next() else {
         return false;
     };

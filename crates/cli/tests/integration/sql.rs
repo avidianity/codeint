@@ -1089,3 +1089,56 @@ WITH PASSWORD = 'example-only-not-a-real-secret';
         .collect();
     assert_eq!(secrets, [("db/guard_login.sql", 5)], "{report}");
 }
+
+fn go_separator_outcome(separator: &str) -> (Value, Vec<(u64, String)>) {
+    let source = format!(
+        "CREATE OR ALTER PROCEDURE dbo.ReportOrders AS\nBEGIN\n  SELECT * FROM dbo.orders;\nEND\n{separator}\nSELECT * FROM dbo.accounts;\n"
+    );
+    let config = dialects_config(&[("mssql", &["mssql/**"])], &[]);
+    let repo = init_git_repo(&[
+        ("codeint.json", config.as_str()),
+        ("mssql/report.sql", source.as_str()),
+    ]);
+    let report = check_json(repo.path());
+    let mut hazards: Vec<(u64, String)> = prod_hazard_findings(&report)
+        .iter()
+        .map(|finding| {
+            (
+                finding["line"].as_u64().expect("line"),
+                finding["rule"].as_str().expect("rule").to_owned(),
+            )
+        })
+        .collect();
+    hazards.sort_unstable();
+    (report["file_diagnostics"].clone(), hazards)
+}
+
+#[test]
+fn mssql_go_line_with_comments_separates_batches_like_plain_go() {
+    let plain = go_separator_outcome("GO");
+    assert_eq!(plain.0, Value::Null, "plain GO must not reject a statement");
+    assert_eq!(plain.1.len(), 4, "{plain:?}");
+    for separator in [
+        "GO -- next batch",
+        "GO /* next batch */",
+        "/* before */ GO",
+        "go/* tight */",
+        "GO 1 /* once */ -- and a line comment",
+    ] {
+        assert_eq!(go_separator_outcome(separator), plain, "{separator}");
+    }
+    let shifted = (
+        Value::Null,
+        plain
+            .1
+            .iter()
+            .map(|(line, rule)| (if *line > 5 { line + 1 } else { *line }, rule.clone()))
+            .collect::<Vec<_>>(),
+    );
+    for separator in [
+        "/* opens before\n   closes */ GO",
+        "GO /* opens after\n   still a comment */",
+    ] {
+        assert_eq!(go_separator_outcome(separator), shifted, "{separator}");
+    }
+}
