@@ -1,17 +1,14 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use codeint_config::{ConfigFileKind, display_package_key};
 use codeint_git::Snapshot;
 use codeint_model::{
     CodeModel, DeclaredDep, DependencyManifest, LanguageFacts, LanguagePlugin, LanguagePluginError,
-    Manifest, ManifestUsedDep, PackageFrameworkProfiles, RepoPath, ResolveError, RuntimeImport,
-    SkippedManifest, SourceFile, SourceSet, Workspace, WorkspaceError, choose_manifests,
-    resolve_runtime_imports,
+    Manifest, ManifestUsedDep, PackageFrameworkProfiles, ProjectOwnership, RepoPath, ResolveError,
+    RuntimeImport, SkippedManifest, SourceFile, SourceSet, Workspace, WorkspaceError,
+    choose_manifests, resolve_runtime_imports,
 };
-use codeint_plugin_host::{
-    CSHARP_PLUGIN_NAME, NamedLanguagePlugin, csharp_plugin_with_test_files,
-    csharp_project_ownership,
-};
+use codeint_plugin_host::NamedLanguagePlugin;
 use codeint_report::MeasuredLanguage;
 
 use super::control_characters::escape_control_characters;
@@ -241,8 +238,11 @@ pub(super) fn finalize_language_model(
         inheritance.sort();
         inheritance.dedup();
         model.root_dependency_inheritance = inheritance;
-        if named.name == CSHARP_PLUGIN_NAME {
-            set_csharp_dependency_owners(&mut model, &manifest_facts.valid_manifests);
+        if let Some(ownership) = named
+            .project_policy
+            .and_then(|policy| policy.project_ownership(&manifest_facts.valid_manifests))
+        {
+            set_dependency_owners(&mut model, ownership.as_ref());
         }
         model.runtime_imports = resolve_imports_with_profiles(
             named,
@@ -298,18 +298,10 @@ fn resolve_imports_with_profiles(
         })
         .collect();
     let importers: Vec<&SourceFile> = model.files.iter().collect();
-    let csharp_adapter = (named.name == CSHARP_PLUGIN_NAME).then(|| {
-        let test_files: BTreeSet<String> = model
-            .files
-            .iter()
-            .filter(|file| file.model.source_set == SourceSet::Test)
-            .map(|file| file.path.as_str().to_owned())
-            .collect();
-        csharp_plugin_with_test_files(test_files).with_namespaces(&model.files)
-    });
-    let plugin: &dyn LanguagePlugin = csharp_adapter
-        .as_ref()
-        .map_or(named.plugin, |adapter| adapter);
+    let contextual_plugin = named
+        .project_policy
+        .and_then(|policy| policy.import_resolver_for_files(&model.files));
+    let plugin: &dyn LanguagePlugin = contextual_plugin.as_deref().unwrap_or(named.plugin);
     resolve_runtime_imports(
         plugin,
         repository_paths,
@@ -326,8 +318,7 @@ fn resolve_imports_with_profiles(
     })
 }
 
-fn set_csharp_dependency_owners(model: &mut CodeModel, manifests: &[Manifest]) {
-    let ownership = csharp_project_ownership(manifests);
+fn set_dependency_owners(model: &mut CodeModel, ownership: &dyn ProjectOwnership) {
     let mut owners = BTreeMap::new();
     for file in &model.files {
         let prefer_test = file.model.source_set == SourceSet::Test;
