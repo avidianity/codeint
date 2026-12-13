@@ -786,45 +786,31 @@ fn testhost_companion_outcome(
 }
 
 #[test]
-fn csharp_testhost_companion_from_a_referenced_project_credits_the_declaring_project() {
+fn csharp_testhost_companion_follows_project_references_and_ranks_importer_first() {
     let direct = testhost_companion_outcome(MVC_TESTING, "");
     assert_eq!(direct, (Vec::new(), Vec::new()));
     assert_eq!(testhost_companion_outcome("", MVC_TESTING), direct);
-}
 
-#[test]
-fn csharp_testhost_companion_without_exported_compile_assets_stays_with_its_project() {
+    let unlisted_aspnet =
+        vec!["tests/App.Tests/App.Tests.csproj owns Microsoft.AspNetCore".to_owned()];
+    let unused_mvc = vec![
+        "tests/TestSupport/TestSupport.csproj owns Microsoft.AspNetCore.Mvc.Testing".to_owned(),
+    ];
+
     let private_all = MVC_TESTING.replace(" />", r#" PrivateAssets="all" />"#);
     assert_eq!(
         testhost_companion_outcome("", &private_all),
-        (
-            Vec::new(),
-            vec!["tests/App.Tests/App.Tests.csproj owns Microsoft.AspNetCore".to_owned()],
-        )
+        (Vec::new(), unlisted_aspnet.clone())
     );
+
     let private_compile = MVC_TESTING.replace(" />", r#" PrivateAssets="compile" />"#);
     assert_eq!(
         testhost_companion_outcome("", &private_compile),
-        (
-            vec![
-                "tests/TestSupport/TestSupport.csproj owns Microsoft.AspNetCore.Mvc.Testing"
-                    .to_owned()
-            ],
-            vec!["tests/App.Tests/App.Tests.csproj owns Microsoft.AspNetCore".to_owned()],
-        )
+        (unused_mvc.clone(), unlisted_aspnet)
     );
-}
 
-#[test]
-fn csharp_testhost_companion_of_the_importer_wins_over_a_referenced_project() {
     assert_eq!(
         testhost_companion_outcome(MVC_TESTING, MVC_TESTING),
-        (
-            vec![
-                "tests/TestSupport/TestSupport.csproj owns Microsoft.AspNetCore.Mvc.Testing"
-                    .to_owned()
-            ],
-            Vec::new(),
-        )
+        (unused_mvc, Vec::new())
     );
 }
