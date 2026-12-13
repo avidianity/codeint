@@ -151,7 +151,8 @@ Uncomment the block that `codeint init --adopt` wrote, and add a comma after the
 }
 ```
 
-`codeint diff <base>` measures only the files that exist in head and not at the merge-base.
+`codeint diff <base>` enforces `new_file_budgets` only on files that exist in head and not at the merge-base.
+Relational Metrics (`duplication`, `import_cycles`, `orphan_files`, and `boundaries`) still use the full head repository as context so copies of existing code, cycles with existing modules, and reachability from existing entry points are caught, while attributing only the new files' share to the ratio.
 It fails with exit code 1 when those files exceed a new-file Budget.
 A pull request that adds no file passes this check without noise.
 See [New-file Budgets](../reference.md#new-file-budgets).

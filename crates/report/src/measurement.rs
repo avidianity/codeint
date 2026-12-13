@@ -7,8 +7,8 @@ use codeint_config::{
 use codeint_metrics::{
     BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, DependencyHygiene,
     DevInProductionDependencyFinding, Duplication, ErodedFunction, FlaggedLineFinding,
-    HazardLineFinding, ImportCycle, MinimumCloneTokens, MinimumDistinctTokens, OrphanFileFinding,
-    OrphanFiles, OversizedFile, OversizedFunction, UnlistedDependencyFinding,
+    HazardLineFinding, ImportCycle, ImportCycles, MinimumCloneTokens, MinimumDistinctTokens,
+    OrphanFileFinding, OrphanFiles, OversizedFile, OversizedFunction, UnlistedDependencyFinding,
     UnusedDependencyFinding,
 };
 use codeint_model::{
@@ -94,6 +94,8 @@ pub struct CommitMeasurementOptions<'a> {
     pub orphan_files: Option<&'a OrphanFiles>,
     pub dependency_hygiene: Option<&'a DependencyHygiene>,
     pub disabled_hazard_rules: Option<&'a BTreeSet<String>>,
+    pub precomputed_duplication: Option<&'a BTreeMap<SourceSet, Duplication>>,
+    pub precomputed_import_cycles: Option<&'a BTreeMap<SourceSet, ImportCycles>>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -323,8 +325,12 @@ impl CommitMeasurement {
             .then(|| DependenciesMeasurement::from_hygiene(hygiene))
             .flatten();
         let multi_language = measured.len() >= 2;
-        let (source_sets, mut precomputed_duplication) =
-            prepare_source_sets_and_duplication(languages, multi_language, options.duplication);
+        let (source_sets, mut precomputed_duplication) = match options.precomputed_duplication {
+            Some(_) => (CodeModel::merge(languages).into_source_sets(), None),
+            None => {
+                prepare_source_sets_and_duplication(languages, multi_language, options.duplication)
+            }
+        };
         let mut measure = |source_set: SourceSet, set_orphans: Option<&OrphanFiles>| {
             let import_model = select_subset_model(
                 source_set,
@@ -340,9 +346,17 @@ impl CommitMeasurement {
                 separate_hazards_source_sets.as_ref(),
                 true,
             );
-            let duplication = precomputed_duplication
-                .as_mut()
-                .and_then(|map| map.remove(&source_set));
+            let duplication = options
+                .precomputed_duplication
+                .and_then(|map| map.get(&source_set).cloned())
+                .or_else(|| {
+                    precomputed_duplication
+                        .as_mut()
+                        .and_then(|map| map.remove(&source_set))
+                });
+            let import_cycles = options
+                .precomputed_import_cycles
+                .and_then(|map| map.get(&source_set).cloned());
             measure_source_set(
                 source_set,
                 SectionModels {
@@ -354,6 +368,7 @@ impl CommitMeasurement {
                 options,
                 set_orphans,
                 duplication,
+                import_cycles,
             )
         };
         Ok(CommitMeasurement {
@@ -448,6 +463,7 @@ impl SourceSetMeasurement {
         options: CommitMeasurementOptions<'_>,
         orphan_files: Option<&OrphanFiles>,
         precomputed_duplication: Option<Duplication>,
+        precomputed_import_cycles: Option<ImportCycles>,
     ) -> Result<SourceSetMeasurement, MetricPluginError> {
         let model = models.model;
         let empty_disabled = BTreeSet::new();
@@ -463,6 +479,7 @@ impl SourceSetMeasurement {
                 disabled_hazard_rules,
             },
             precomputed_duplication,
+            precomputed_import_cycles,
         );
         let boundaries = measured.boundaries.as_ref().map(|evaluated| {
             finding_measurement(evaluated.ratio(), evaluated.findings()).with_file_numerators(
@@ -796,12 +813,40 @@ fn measure_per_language_duplication(
     by_source_set
 }
 
+pub fn measure_duplication_by_source_set(
+    languages: &[CodeModel],
+    duplication_config: DuplicationConfig,
+) -> BTreeMap<SourceSet, Duplication> {
+    let lang_source_sets: Vec<SourceSets> = languages
+        .iter()
+        .filter(|model| !model.files.is_empty())
+        .cloned()
+        .map(CodeModel::into_source_sets)
+        .collect();
+    measure_per_language_duplication(&lang_source_sets, duplication_config)
+}
+
+pub fn measure_import_cycles_by_source_set(
+    languages: &[CodeModel],
+) -> BTreeMap<SourceSet, ImportCycles> {
+    let source_sets = build_filtered_source_sets(languages, model_has_imports);
+    let mut by_source_set = BTreeMap::new();
+    for source_set in SourceSet::ALL {
+        let model = source_sets.get(source_set);
+        if !model.files.is_empty() {
+            by_source_set.insert(source_set, ImportCycles::measure(model));
+        }
+    }
+    by_source_set
+}
+
 fn measure_source_set(
     source_set: SourceSet,
     models: SectionModels<'_>,
     options: CommitMeasurementOptions<'_>,
     orphan_files: Option<&OrphanFiles>,
     precomputed_duplication: Option<Duplication>,
+    precomputed_import_cycles: Option<ImportCycles>,
 ) -> Result<SourceSetMeasurement, MetricPluginError> {
     let applicable_boundaries = options
         .boundaries
@@ -813,5 +858,6 @@ fn measure_source_set(
         options,
         applicable_orphans,
         precomputed_duplication,
+        precomputed_import_cycles,
     )
 }
