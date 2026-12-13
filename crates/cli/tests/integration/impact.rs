@@ -254,15 +254,6 @@ fn target_paths(report: &Value) -> Vec<&str> {
         .collect()
 }
 
-fn impact_toon(root: &Path, args: &[&str]) -> Value {
-    let mut full_args = args.to_vec();
-    full_args.extend(["--format", "toon"]);
-    let out = run_impact(root, &full_args);
-    assert_eq!(out.status.code(), Some(0));
-    let raw = String::from_utf8(out.stdout).expect("utf8");
-    toon_format::decode_default(&raw).expect("valid TOON")
-}
-
 #[test]
 fn impact_changed_includes_deleted_files_and_their_base_graph_dependents() {
     let repo = init_git_repo(&[
@@ -323,7 +314,11 @@ fn impact_changed_includes_deleted_files_and_their_base_graph_dependents() {
         "missing test dependents: {text}"
     );
 
-    let decoded = impact_toon(root, &["--changed", "HEAD"]);
+    let toon = run_impact(root, &["--changed", "HEAD", "--format", "toon"]);
+    assert_eq!(toon.status.code(), Some(0));
+    let decoded: Value =
+        toon_format::decode_default(std::str::from_utf8(&toon.stdout).expect("utf8"))
+            .expect("valid TOON");
     assert_eq!(decoded["summary"]["total_dependents"], 3);
 }
 
