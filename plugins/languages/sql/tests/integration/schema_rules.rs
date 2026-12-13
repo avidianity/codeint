@@ -2269,13 +2269,16 @@ fn mssql_scope_hazards(files: &[(&str, &str)]) -> Vec<(String, u32, String)> {
         .collect()
 }
 
-const ROUTINE_HEADERS: [&str; 6] = [
+const ROUTINE_HEADERS: [&str; 9] = [
     "CREATE PROCEDURE dbo.Reset AS",
     "ALTER PROCEDURE dbo.Reset AS",
     "CREATE OR ALTER PROCEDURE dbo.Reset AS",
     "CREATE FUNCTION dbo.Reset() RETURNS INT AS",
     "ALTER FUNCTION dbo.Reset() RETURNS INT AS",
     "CREATE OR ALTER FUNCTION dbo.Reset() RETURNS INT AS",
+    "CREATE TRIGGER dbo.Reset ON dbo.x AFTER INSERT AS",
+    "ALTER TRIGGER dbo.Reset ON dbo.x AFTER INSERT AS",
+    "CREATE OR ALTER TRIGGER dbo.Reset ON dbo.x AFTER INSERT AS",
 ];
 
 const ORDERS_SCHEMA: &str = "CREATE TABLE dbo.orders (id INT PRIMARY KEY, name VARCHAR(100));\n";

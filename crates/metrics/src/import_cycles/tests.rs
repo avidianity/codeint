@@ -320,3 +320,47 @@ fn unresolved_imports_with_same_importer_sort_deterministically_regardless_of_in
 
     assert_eq!(cycles_a.unresolved_imports(), cycles_b.unresolved_imports());
 }
+
+#[test]
+fn for_subset_attributes_cycles_and_module_counts_to_selected_files() {
+    let model = SourceSetModel {
+        files: [
+            "src/existing.ts",
+            "src/new_in_cycle.ts",
+            "src/new_clean.ts",
+            "src/legacy_a.ts",
+            "src/legacy_b.ts",
+        ]
+        .into_iter()
+        .map(module)
+        .collect(),
+        runtime_imports: vec![
+            resolved("src/existing.ts", "src/new_in_cycle.ts"),
+            resolved("src/new_in_cycle.ts", "src/existing.ts"),
+            resolved("src/legacy_a.ts", "src/legacy_b.ts"),
+            resolved("src/legacy_b.ts", "src/legacy_a.ts"),
+        ],
+        ..SourceSetModel::default()
+    };
+
+    let full = ImportCycles::measure(&model);
+    assert_eq!(full.cycles().len(), 2);
+
+    let subset = full.for_subset(2, |path| {
+        path.as_str() == "src/new_in_cycle.ts" || path.as_str() == "src/new_clean.ts"
+    });
+    assert_eq!(subset.modules(), 2);
+    assert_eq!(subset.modules_in_import_cycles(), 1);
+    assert_eq!(subset.ratio(), 0.5);
+    assert_eq!(subset.cycles().len(), 1);
+    assert_eq!(
+        subset.cycles()[0].modules(),
+        &[path("src/existing.ts"), path("src/new_in_cycle.ts")]
+    );
+
+    let clean_only = full.for_subset(1, |path| path.as_str() == "src/new_clean.ts");
+    assert_eq!(clean_only.modules(), 1);
+    assert_eq!(clean_only.modules_in_import_cycles(), 0);
+    assert_eq!(clean_only.ratio(), 0.0);
+    assert!(clean_only.cycles().is_empty());
+}

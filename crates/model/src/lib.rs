@@ -7,6 +7,7 @@ use std::fmt;
 
 pub mod frameworks;
 mod metric;
+mod project_policy;
 mod runtime_imports;
 pub mod scan;
 mod source_set;
@@ -64,6 +65,7 @@ pub use metric::{
     MetricKind, MetricPlugin, MetricPluginError, MetricScope, NewFindingsRule,
     STRUCTURAL_REPORT_KEYS, is_reserved_report_key,
 };
+pub use project_policy::{ProjectOwnership, ProjectPolicy};
 pub use runtime_imports::{
     ImportResolution, ResolveError, RuntimeImport, choose_manifests,
     is_valid_external_package_name, resolve_import_edges, resolve_runtime_imports,

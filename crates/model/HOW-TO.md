@@ -227,6 +227,7 @@ impl LanguagePlugin for Plain {
 - `resolve_imports` receives every file path of the repository snapshot, each valid `Manifest`, the `ImportRequest` list, and per-package active Framework profiles (`package_profiles: &[PackageFrameworkProfiles]`), because a Plugin cannot read the file system.
   Return one `Resolution` per request, in request order: `Resolved` with a non-empty list of paths from `repository_paths`, `External` with the canonical third-party package name, `Builtin` for a standard-library or runtime built-in module, or `Unresolved` with the reason.
 - `entry_points` discovers standard entry-point source files from `repository_paths` and `manifests`, naming only paths from `repository_paths`.
+- Built-in Language plugins that need project-level ownership, ancestor manifest inheritance, or file-context import resolution implement `ProjectPolicy` (and `ProjectOwnership`), whose default methods are no-ops so plugins without custom project ownership add no boilerplate.
 
 ## Lower files in the core
 

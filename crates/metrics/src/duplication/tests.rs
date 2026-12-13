@@ -1165,3 +1165,56 @@ fn near_clone_chain_clustering_is_rename_invariant_and_keeps_every_pair_above_mi
         }
     }
 }
+
+#[test]
+fn for_subset_attributes_clone_lines_and_groups_only_to_selected_files() {
+    let copied = [
+        "fn $a ( $x ) {",
+        "let $r = $x + \"1\" ;",
+        "return $r ;",
+        "}",
+    ];
+    let other_legacy = [
+        "fn $b ( $y ) {",
+        "if ( $y > \"0\" ) {",
+        "return $y - \"1\" ;",
+        "}",
+        "}",
+    ];
+    let clean = ["const $only = \"9\" ;", "const $unique = \"10\" ;"];
+    let full = measure_files(
+        &[
+            ("old.ts", &copied),
+            ("copy.ts", &copied),
+            ("legacy1.ts", &other_legacy),
+            ("legacy2.ts", &other_legacy),
+            ("clean.ts", &clean),
+        ],
+        12,
+    );
+
+    let attributed = full.for_subset(6, |path| {
+        path.as_str() == "copy.ts" || path.as_str() == "clean.ts"
+    });
+
+    assert_eq!(attributed.clone_lines.count(), 4);
+    assert_eq!(attributed.source_lines, 6);
+    assert!((attributed.ratio() - (4.0 / 6.0)).abs() < 1e-12);
+    assert_eq!(attributed.clone_groups.len(), 1);
+    assert!(
+        attributed.clone_groups[0]
+            .fragments
+            .iter()
+            .any(|fragment| fragment.path.as_str() == "copy.ts")
+    );
+    assert!(
+        attributed.clone_groups[0]
+            .fragments
+            .iter()
+            .any(|fragment| fragment.path.as_str() == "old.ts")
+    );
+    let clean_only = full.for_subset(2, |path| path.as_str() == "clean.ts");
+    assert_eq!(clean_only.clone_lines.count(), 0);
+    assert_eq!(clean_only.ratio(), 0.0);
+    assert!(clean_only.clone_groups.is_empty());
+}

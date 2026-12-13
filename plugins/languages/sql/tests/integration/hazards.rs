@@ -2700,3 +2700,33 @@ fn mssql_guarded_login_with_unrecognized_options_stays_rejected() {
 CREATE LOGIN [probe_login] WITH PASSWORD = 'example-only', CHECK_POLICY = OFF;";
     assert_eq!(mssql_rejected_lines(sql), [1]);
 }
+
+#[test]
+fn mssql_alter_and_create_or_alter_triggers_preserve_body_hazards_and_locations() {
+    let dialect = SqlDialect::Mssql;
+    for header in [
+        "CREATE TRIGGER dbo.t ON dbo.x AFTER INSERT AS",
+        "ALTER TRIGGER dbo.t ON dbo.x AFTER INSERT AS",
+        "CREATE OR ALTER TRIGGER dbo.t ON dbo.x AFTER INSERT AS",
+        "ALTER TRIGGER dbo.t ON dbo.x WITH EXECUTE AS OWNER AFTER INSERT AS",
+        "CREATE OR ALTER TRIGGER dbo.t ON dbo.x WITH EXECUTE AS OWNER AFTER INSERT AS",
+    ] {
+        let sql =
+            format!("{header}\nBEGIN\n  DROP TABLE dbo.orders;\n  SELECT * FROM dbo.audit;\nEND\n");
+        let output = Sql::with_dialect(dialect)
+            .lower_with_details(&repo_path("trigger.sql"), &sql)
+            .unwrap();
+        assert!(
+            output.rejected_statements.is_empty(),
+            "{header}: {:?}",
+            output.rejected_statements
+        );
+        assert_eq!(rule_lines(dialect, &sql, "drop"), [3], "{header}");
+        assert_eq!(rule_lines(dialect, &sql, "select-star"), [4], "{header}");
+    }
+
+    let unwrapped = "ALTER TRIGGER dbo.t ON dbo.x AFTER INSERT AS\nDROP TABLE dbo.orders;\nSELECT * FROM dbo.audit;\n";
+    assert_eq!(mssql_rejected_lines(unwrapped), Vec::<u32>::new());
+    assert_eq!(rule_lines(dialect, unwrapped, "drop"), [2]);
+    assert_eq!(rule_lines(dialect, unwrapped, "select-star"), [3]);
+}

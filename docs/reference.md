@@ -677,7 +677,8 @@ Each commit goes through the [result cache](#result-cache), so a repeated trend 
 | `--format <FORMAT>` | The format of the report: `toon`, the default, `json`, or `text` |
 | `-h, --help` | Print the help of `codeint impact` |
 
-`codeint impact` computes the transitive reverse-dependency blast radius of one or more repository files, distinguishing direct dependents (distance 1) from transitive dependents (distance 2 or more), separating Production dependents from Test dependents, and listing affected Workspace packages:
+`codeint impact` computes the transitive reverse-dependency blast radius of one or more repository files, distinguishing direct dependents (distance 1) from transitive dependents (distance 2 or more), separating Production dependents from Test dependents, and listing affected Workspace packages.
+When `--changed <BASE_REF>` includes files deleted since the merge-base, `codeint impact` includes those deleted measured files as targets and resolves their reverse dependents from the merge-base import graph:
 
 ```sh exit=0
 codeint impact src/sign.ts
@@ -1481,6 +1482,13 @@ codeint: the production erosion ratio 0.7986 is over its Budget 0.2
 When a change adds no new files, `new_file_budgets` stays silent and adds no failures.
 Repository-wide Dependency hygiene keys are not allowed under `new_file_budgets`, and `orphan_files` and `test_gap` are accepted under `new_file_budgets.production` only; setting them under another Source set stops the run with exit code 2.
 
+Relational Metrics evaluate new files in the context of the full head repository and attribute only the new files' share to the new-file ratio:
+
+- `duplication` compares newly added files against the full head repository within each Language plugin and Source set (including near-clones when enabled), counting only cloned lines residing in newly added files divided by the newly added files' source lines.
+- `import_cycles` detects cycles across the full head import graph and divides the count of newly added files participating in a cycle by the count of newly added files in languages with imports.
+- `orphan_files` computes reachability from the full head entry points and divides the count of orphaned newly added Production files by the count of evaluated newly added Production files.
+- `boundaries` checks every import emitted by a newly added file against the full target path and zone rules (plus unzoned newly added files when `strict_zones` is enabled).
+
 `new_file_budgets.production.test_gap` uses the named `coverage_reports` to measure Test gap across newly added Production files.
 For a working-tree diff, codeint reads the reports from disk, including files Git ignores.
 For `codeint diff <base> --head <ref>`, codeint reads the reports at the configured paths from the selected head ref.
@@ -2095,7 +2103,7 @@ See [docs/guide/sql.md](./guide/sql.md) for a walkthrough and monorepo examples.
 - **Statements and names**: each top-level statement is one function spanning its first and last line.
   A `CREATE` statement for a `TABLE`, `VIEW`, `INDEX`, `FUNCTION`, `PROCEDURE`, `TRIGGER`, `TYPE`, or `MACRO` takes the object's name, keeping schema prefixes; other statements have no name.
   Under `mssql`, `CREATE OR ALTER` definitions, `PROC`, and `ALTER` routines (`PROC`, `PROCEDURE`, `FUNCTION`, `TRIGGER`) take names too.
-  If a T-SQL procedure or function header fails to parse, codeint checks the body separately.
+  If a T-SQL procedure, function, or trigger header fails to parse, codeint checks the body separately.
   Schema analysis accepts guarded tables with SSMS index options and `ON [PRIMARY]`.
 - **Decision points and Cognitive complexity**: each `CASE` `WHEN`, `JOIN`, `STRAIGHT_JOIN`, subquery, and set operation (`UNION`, `INTERSECT`, `EXCEPT`) adds `1`.
   Each conditional `AND` and `OR` adds `1`.
@@ -2121,7 +2129,7 @@ See [docs/guide/sql.md](./guide/sql.md) for a walkthrough and monorepo examples.
 - **SQL Schema (`scope_summaries`)**: built automatically in repository-relative path order from `CREATE TABLE` (excluding `CREATE TEMP` / `CREATE TEMPORARY TABLE`), `CREATE INDEX`, `ALTER TABLE`, `DROP TABLE`, and `DROP INDEX` across Production, Test, and Generated SQL (never Vendored, and skipping rollback down-migration files named `down.sql` or ending in `.down.sql`), scoped per Workspace package and Dialect (plus root per Dialect; generic SQL is its own Dialect).
   Quoted PostgreSQL identifiers preserve case.
   Unquoted PostgreSQL identifiers and all identifiers (including `[...]` brackets) in other Dialects fold to ASCII lowercase.
-  DDL inside a stored routine body (`CREATE`, `ALTER`, or `CREATE OR ALTER` `PROCEDURE` or `FUNCTION`) never changes the Schema; the body still gets its Hazard line rules.
+  DDL inside a stored routine body (`CREATE`, `ALTER`, or `CREATE OR ALTER` `PROCEDURE`, `FUNCTION`, or `TRIGGER`) never changes the Schema; the body still gets its Hazard line rules.
   Under `mssql`, `dbo` is the default schema so `[dbo].[Orders]`, `dbo.Orders`, and `Orders` resolve to `dbo.orders`.
   Non-`dbo` schemas stay separate, and unqualified lookups prefer `dbo` before a unique non-`dbo` match.
   Reports list each scope's table count under `scope_summaries`.
