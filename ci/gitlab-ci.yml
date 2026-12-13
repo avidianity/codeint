@@ -1,0 +1,36 @@
+variables:
+  CODEINT_VERSION: "v0.12.1"
+  CODEINT_REPORT_PATH: "gl-code-quality-report.json"
+
+.codeint_base:
+  stage: test
+  image: debian:bookworm-slim
+  variables:
+    GIT_DEPTH: "0"
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl git >/dev/null
+    - export CODEINT_INSTALL_DIR="${CI_PROJECT_DIR}/.codeint-bin"
+    - export PATH="${CODEINT_INSTALL_DIR}:${PATH}"
+    - curl -fsSL "https://github.com/avidianity/codeint/releases/download/${CODEINT_VERSION}/install.sh" | CODEINT_VERSION="${CODEINT_VERSION}" CODEINT_INSTALL_DIR="${CODEINT_INSTALL_DIR}" sh
+    - codeint --version
+  artifacts:
+    when: always
+    reports:
+      codequality: "${CODEINT_REPORT_PATH}"
+    paths:
+      - "${CODEINT_REPORT_PATH}"
+    expire_in: 1 week
+
+codeint:codequality:
+  extends: .codeint_base
+  script:
+    - |
+      if [ -n "${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-}" ]; then
+        git fetch origin "${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}"
+        codeint diff "origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}" --format codeclimate --output "${CODEINT_REPORT_PATH}"
+      else
+        codeint check --format codeclimate --output "${CODEINT_REPORT_PATH}"
+      fi
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'

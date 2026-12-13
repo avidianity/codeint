@@ -95,6 +95,7 @@ mod baseline_rows;
 mod check_run;
 mod churn;
 mod clone_line_anchors;
+mod codeclimate;
 mod config;
 mod coupling;
 mod dependencies;
@@ -656,6 +657,7 @@ impl Report {
             ReportFormat::Sarif => serde_json::to_string_pretty(&sarif::SarifLog::new(self))
                 .map_err(ReportError::Sarif),
             ReportFormat::Markdown => Ok(markdown::render(self)),
+            ReportFormat::Codeclimate => codeclimate::render_check(self),
         }
     }
 }
