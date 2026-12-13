@@ -7,11 +7,11 @@ use crate::markdown::{
     FINDING, FLAGGED_LINE, FLAGGED_LINE_COLUMNS, HAZARD_LINE, HAZARD_LINE_COLUMNS, IMPORT_CYCLE,
     IMPORTED_DEPENDENCY_COLUMNS, Noun, ORPHAN_FILE, ORPHAN_FILE_COLUMNS, OVERSIZED_FILE,
     OVERSIZED_FILE_COLUMNS, OVERSIZED_FUNCTION, OVERSIZED_FUNCTION_COLUMNS,
-    UNUSED_DEPENDENCY_COLUMNS, boundary_finding_row, clone_family_item, clone_group_item, code,
-    complex_function_row, eroded_function_row, external_finding_row, findings_table,
-    flagged_line_row, hazard_line_row, import_cycle_item, imported_dependency_row, list,
-    orphan_file_row, oversized_file_row, oversized_function_row, prose, push_findings,
-    sentence_item, table, unused_dependency_row,
+    UNUSED_DEPENDENCY_COLUMNS, UNUSED_EXPORT, UNUSED_EXPORT_COLUMNS, boundary_finding_row,
+    clone_family_item, clone_group_item, code, complex_function_row, eroded_function_row,
+    external_finding_row, findings_table, flagged_line_row, hazard_line_row, import_cycle_item,
+    imported_dependency_row, list, orphan_file_row, oversized_file_row, oversized_function_row,
+    prose, push_findings, sentence_item, table, unused_dependency_row, unused_export_row,
 };
 
 const TITLE: &str = "# codeint diff";
@@ -202,6 +202,15 @@ fn findings_blocks(changes: &SourceSetChanges) -> Vec<String> {
             orphan_files,
             &ORPHAN_FILE,
             |listed| findings_table(&ORPHAN_FILE_COLUMNS, listed, orphan_file_row),
+        );
+    }
+    if let Some(unused_exports) = &changes.unused_exports {
+        push_changes(
+            &mut blocks,
+            "Unused exports",
+            unused_exports,
+            &UNUSED_EXPORT,
+            |listed| findings_table(&UNUSED_EXPORT_COLUMNS, listed, unused_export_row),
         );
     }
     if let Some(file_size) = &changes.file_size {

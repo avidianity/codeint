@@ -2,6 +2,7 @@
 
 mod dependencies;
 mod entry_points;
+mod exports;
 mod frameworks;
 mod functions;
 mod nesting;
@@ -103,6 +104,7 @@ codeint_model::impl_builtin_language_plugin!(
     ),
     frameworks(frameworks),
     hazards(none),
+    exports(exports::extract_exports),
 );
 
 pub(crate) fn is_declaration_file(path: &str) -> bool {

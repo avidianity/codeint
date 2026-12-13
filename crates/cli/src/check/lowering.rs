@@ -5,8 +5,8 @@ use std::sync::RwLock;
 use codeint_config::{ConfigFileKind, LanguageCoverage};
 use codeint_git::{BlobId, Snapshot};
 use codeint_model::{
-    CodeModel, LowerError, RepoPath, SkippedFile, SourceFile, Workspace, settle_source_set,
-    validate_file_diagnostics, validate_hazard_lines,
+    CodeModel, FileExports, LowerError, RepoPath, SkippedFile, SourceFile, Workspace,
+    settle_source_set, validate_file_diagnostics, validate_hazard_lines,
 };
 use codeint_plugin_host::NamedLanguagePlugin;
 use codeint_report::FileDiagnosticEntry;
@@ -66,6 +66,7 @@ pub(super) struct CollectedPluginModels {
 #[derive(Clone)]
 pub(super) struct LoweredOutcome {
     file: LoweredFile,
+    exports: Option<FileExports>,
     line_count: Option<(RepoPath, usize)>,
     dialect: Option<String>,
 }
@@ -244,6 +245,9 @@ pub(super) fn collect_plugin_models(
                     });
                 }
                 file_dialects.insert(file.path.clone(), outcome.dialect);
+                if let Some(exports) = outcome.exports {
+                    model.file_exports.insert(file.path.clone(), exports);
+                }
                 model.files.push(file);
             }
             LoweredFile::DeclarationOnly(path) => model.declaration_only.push(path),
@@ -286,6 +290,7 @@ fn lower_bytes(
         Err(error) => {
             return Ok(LoweredOutcome {
                 file: LoweredFile::Skipped(not_utf8(path.clone(), &error)),
+                exports: None,
                 line_count: None,
                 dialect: dialect.map(str::to_owned),
             });
@@ -312,17 +317,24 @@ fn lower_bytes(
                 file.program_start = false;
             }
             file.source_set = settle_source_set(path, &text, file.source_set);
+            let exports = if named.plugin.has_exports() {
+                named.plugin.extract_exports(path, &text).ok().flatten()
+            } else {
+                None
+            };
             Ok(LoweredOutcome {
                 file: LoweredFile::Measured(SourceFile {
                     path: path.clone(),
                     model: file,
                 }),
+                exports,
                 line_count: recorded_lines,
                 dialect: dialect.map(str::to_owned),
             })
         }
         Err(LowerError::DeclarationOnly) => Ok(LoweredOutcome {
             file: LoweredFile::DeclarationOnly(path.clone()),
+            exports: None,
             line_count: recorded_lines,
             dialect: dialect.map(str::to_owned),
         }),
@@ -332,6 +344,7 @@ fn lower_bytes(
                 path: path.clone(),
                 reason: reason.to_string(),
             }),
+            exports: None,
             line_count: recorded_lines,
             dialect: dialect.map(str::to_owned),
         }),

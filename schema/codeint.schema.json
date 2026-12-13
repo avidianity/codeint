@@ -72,6 +72,10 @@
       "$ref": "#/$defs/DependenciesFile",
       "description": "Dependency hygiene settings, including the allowlist of external package names excluded from unused, unlisted, and dev-in-production Findings."
     },
+    "unused_exports": {
+      "$ref": "#/$defs/UnusedExportsFile",
+      "description": "Settings for the Unused exports Metric, including JSDoc keep tags, ignored exports, same-file usage handling, and public workspace packages."
+    },
     "duplication": {
       "$ref": "#/$defs/DuplicationConfigFile",
       "description": "Settings for Duplication detection, including opt-in shingle-based near-clone detection. Exact Clone groups remain the default when omitted."
@@ -293,6 +297,13 @@
           "minimum": 0,
           "maximum": 1
         },
+        "unused_exports": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest Unused exports ratio, from 0 to 1. Applies to the Production Source set only.",
+          "minimum": 0,
+          "maximum": 1
+        },
         "test_gap": {
           "type": "number",
           "format": "double",
@@ -443,6 +454,10 @@
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Orphan files in the Production Source set."
         },
+        "unused_exports": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Unused exports in the Production Source set."
+        },
         "file_size": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of File size in the Production Source set."
@@ -548,6 +563,10 @@
         "orphan_files": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Orphan files. Applies to the Production Source set only."
+        },
+        "unused_exports": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Unused exports. Applies to the Production Source set only."
         },
         "file_size": {
           "$ref": "#/$defs/RegressionLimitSetting",
@@ -821,6 +840,40 @@
             "type": "string"
           },
           "description": "Canonical external package names excluded from unused, unlisted, and dev-in-production dependency Findings."
+        }
+      }
+    },
+    "UnusedExportsFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "keep_export_tags": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "JSDoc tags that keep an export from being reported as unused. Defaults to [\"@public\", \"@internal\", \"@alpha\", \"@beta\"]."
+        },
+        "ignore": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Patterns for exports to ignore: path:exportName, path glob, or export name."
+        },
+        "ignore_exports_used_in_file": {
+          "type": "boolean",
+          "description": "When true, exports referenced inside their own declaring file are not reported as unused."
+        },
+        "public_packages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Workspace package roots or globs whose exports are treated as public API and kept."
         }
       }
     },

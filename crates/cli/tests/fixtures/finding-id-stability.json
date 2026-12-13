@@ -158,6 +158,14 @@
         "codeint.json": "{\n  \"function_size\": {\n    \"max_source_lines\": 5\n  }\n}\n",
         "src/long.ts": "export function longStraight(x: number): number {\n  let total = x;\n  total += 1;\n  total += 2;\n  total += 3;\n  total += 4;\n  return total;\n}\n"
       }
+    },
+    "unused_exports": {
+      "coverage_report": null,
+      "files": {
+        "package.json": "{\n  \"name\": \"stability-unused-exports\",\n  \"version\": \"1.0.0\",\n  \"main\": \"src/index.ts\"\n}\n",
+        "src/index.ts": "import { used } from \"./helpers\";\nexport const value = used();\n",
+        "src/helpers.ts": "export function used(): number {\n  return 1;\n}\n\nexport function unusedValue(): number {\n  return 2;\n}\n\nexport type UnusedType = string;\n"
+      }
     }
   }
 }

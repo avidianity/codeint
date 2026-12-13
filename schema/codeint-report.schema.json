@@ -504,6 +504,9 @@
         "orphan_files": {
           "$ref": "#/$defs/OrphanFilesSection"
         },
+        "unused_exports": {
+          "$ref": "#/$defs/UnusedExportsSection"
+        },
         "test_gap": {
           "$ref": "#/$defs/TestGapSection"
         },
@@ -1244,6 +1247,103 @@
           "items": {
             "type": "string"
           }
+        },
+        "message": {
+          "type": "string"
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "UnusedExportsSection": {
+      "type": "object",
+      "required": [
+        "ratio",
+        "metric_version",
+        "unused_exports",
+        "evaluated_exports",
+        "values",
+        "types",
+        "findings"
+      ],
+      "properties": {
+        "ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "metric_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "unused_exports": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "evaluated_exports": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "values": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "types": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UnusedExportFinding"
+          }
+        },
+        "findings_left_out": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "UnusedExportFinding": {
+      "type": "object",
+      "required": [
+        "id",
+        "path",
+        "line",
+        "name",
+        "kind",
+        "message"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "value",
+            "type"
+          ]
         },
         "message": {
           "type": "string"

@@ -70,4 +70,5 @@ mod state_check;
 mod test_gap;
 mod trace;
 mod trend;
+mod unused_exports;
 mod update;

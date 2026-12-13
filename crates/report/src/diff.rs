@@ -252,6 +252,10 @@ impl DiffReport {
                             .orphan_files
                             .as_ref()
                             .map_or(&[], |orphans| orphans.new.listed.as_slice()),
+                        unused_exports: changes
+                            .unused_exports
+                            .as_ref()
+                            .map_or(&[], |unused| unused.new.listed.as_slice()),
                         file_size: changes
                             .file_size
                             .as_ref()

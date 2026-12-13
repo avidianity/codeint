@@ -9,7 +9,7 @@ use codeint_metrics::{
     Boundaries, BoundaryEdgeCheck, BoundaryPolicy, CognitiveComplexity, DependencyHygiene,
     Duplication, Erosion, FileSize, FunctionSize, Hazards, ImportCycles, MinimumCloneTokens,
     MinimumDistinctTokens, NearCloneConfig, NoThresholdOverrides, OrphanFiles, TestGap,
-    ThresholdPolicy, Verbosity,
+    ThresholdPolicy, UnusedExports, Verbosity,
 };
 use codeint_model::{
     CodeModel, Metric, MetricPlugin, MetricPluginError, Package, RepoPath, SourceFile, SourceSet,
@@ -37,7 +37,7 @@ use crate::sections::{
     PackageFunctionSize, PackageFunctionSizeMetric, PackageHazards, PackageImportCycles,
     PackageSection, PackageTestGap, PackageVerbosity, SourceSetSection, SourceSetSections,
     TestGapSection, UnlistedDependenciesSection, UnresolvedImportsSection,
-    UnusedDependenciesSection, VerbosityTotals,
+    UnusedDependenciesSection, UnusedExportsSection, VerbosityTotals,
 };
 
 struct ConfigThresholdPolicy<'config>(&'config ThresholdOverrides);
@@ -120,6 +120,7 @@ pub(crate) struct SectionOptions<'a> {
     pub(crate) function_size: FunctionSizeConfig,
     pub(crate) threshold_overrides: Option<&'a ThresholdOverrides>,
     pub(crate) orphan_files: Option<&'a OrphanFiles>,
+    pub(crate) unused_exports: Option<&'a UnusedExports>,
     pub(crate) ownership: OwnershipOptions<'a>,
     pub(crate) has_imports: bool,
     pub(crate) has_hazard_rules: bool,
@@ -523,6 +524,9 @@ impl SourceSetSections {
                     orphan_files: options
                         .orphan_files
                         .filter(|_| import_model.is_some() && source_set == SourceSet::Production),
+                    unused_exports: options
+                        .unused_exports
+                        .filter(|_| import_model.is_some() && source_set == SourceSet::Production),
                     ..options
                 };
                 let precomputed = precomputed_duplication
@@ -614,6 +618,18 @@ impl SourceSetSection {
             .then_some(options.orphan_files)
             .flatten()
             .map(|measured| OrphanFilesSection::new(measured, view));
+        let unused_exports = effective_import_model
+            .is_some()
+            .then_some(options.unused_exports)
+            .flatten()
+            .map(|measured| UnusedExportsSection {
+                header: MetricRatioHeader::new(measured.ratio(), Metric::UnusedExports),
+                unused_exports: measured.findings().len(),
+                evaluated_exports: measured.evaluated_exports(),
+                values: measured.value_count(),
+                types: measured.type_count(),
+                findings: view.map_baselined(Metric::UnusedExports.key(), measured.findings()),
+            });
         let test_gap = measured
             .test_gap
             .as_ref()
@@ -736,6 +752,7 @@ impl SourceSetSection {
                 }),
             boundaries,
             orphan_files,
+            unused_exports,
             test_gap,
             file_size,
             function_size,

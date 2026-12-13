@@ -59,6 +59,48 @@ struct PendingOrphan {
     message: String,
 }
 
+pub(crate) struct ReachabilityInputs<'a> {
+    pub(crate) index_of: HashMap<&'a RepoPath, usize>,
+    pub(crate) source_sets: Vec<SourceSet>,
+    pub(crate) is_tooling: Vec<bool>,
+    pub(crate) explicit_roots: HashSet<usize>,
+}
+
+pub(crate) fn collect_reachability_inputs<'a>(
+    model: &'a CodeModel,
+    explicit_entry_points: &[RepoPath],
+) -> ReachabilityInputs<'a> {
+    let index_of: HashMap<&RepoPath, usize> = model
+        .files
+        .iter()
+        .enumerate()
+        .map(|(index, file)| (&file.path, index))
+        .collect();
+    let source_sets: Vec<SourceSet> = model
+        .files
+        .iter()
+        .map(|file| file.model.source_set)
+        .collect();
+    let tooling = UniversalToolingPaths::from_model(model);
+    let is_tooling: Vec<bool> = model
+        .files
+        .iter()
+        .map(|file| tooling.is_tooling_file(file))
+        .collect();
+    let explicit_roots: HashSet<usize> = explicit_entry_points
+        .iter()
+        .filter_map(|entry| index_of.get(entry).copied())
+        .chain(package_import_declarers(model))
+        .filter(|&index| source_sets[index] == SourceSet::Production)
+        .collect();
+    ReachabilityInputs {
+        index_of,
+        source_sets,
+        is_tooling,
+        explicit_roots,
+    }
+}
+
 impl OrphanFiles {
     pub fn measure(model: &CodeModel, entry_points: &[RepoPath]) -> Option<OrphanFiles> {
         OrphanFiles::measure_with_explicit_entry_points(model, entry_points, &[])
@@ -96,29 +138,12 @@ impl OrphanFiles {
         explicit_entry_points: &[RepoPath],
         include_in_report: impl Fn(&RepoPath) -> bool,
     ) -> Option<OrphanFiles> {
-        let index_of: HashMap<&RepoPath, usize> = model
-            .files
-            .iter()
-            .enumerate()
-            .map(|(index, file)| (&file.path, index))
-            .collect();
-        let source_sets: Vec<SourceSet> = model
-            .files
-            .iter()
-            .map(|file| file.model.source_set)
-            .collect();
-        let tooling = UniversalToolingPaths::from_model(model);
-        let is_tooling: Vec<bool> = model
-            .files
-            .iter()
-            .map(|file| tooling.is_tooling_file(file))
-            .collect();
-        let explicit_roots: HashSet<usize> = explicit_entry_points
-            .iter()
-            .filter_map(|entry| index_of.get(entry).copied())
-            .chain(package_import_declarers(model))
-            .filter(|&index| source_sets[index] == SourceSet::Production)
-            .collect();
+        let ReachabilityInputs {
+            index_of,
+            source_sets,
+            is_tooling,
+            explicit_roots,
+        } = collect_reachability_inputs(model, explicit_entry_points);
         let roots = collect_roots(
             &index_of,
             &source_sets,
@@ -249,7 +274,7 @@ impl OrphanFiles {
     }
 }
 
-fn package_import_declarers(model: &CodeModel) -> impl Iterator<Item = usize> + '_ {
+pub(crate) fn package_import_declarers(model: &CodeModel) -> impl Iterator<Item = usize> + '_ {
     model.files.iter().enumerate().filter_map(|(index, file)| {
         file.model
             .runtime_imports
@@ -259,7 +284,7 @@ fn package_import_declarers(model: &CodeModel) -> impl Iterator<Item = usize> + 
     })
 }
 
-fn collect_roots(
+pub(crate) fn collect_roots(
     index_of: &HashMap<&RepoPath, usize>,
     source_sets: &[SourceSet],
     entry_points: &[RepoPath],
@@ -312,7 +337,7 @@ fn build_import_graphs(
     }
 }
 
-fn traverse_live(
+pub(crate) fn traverse_live(
     roots: &BTreeSet<usize>,
     forward: &[Vec<usize>],
     source_sets: &[SourceSet],
@@ -334,7 +359,7 @@ fn traverse_live(
     visited
 }
 
-fn active_packages_of<'model>(
+pub(crate) fn active_packages_of<'model>(
     model: &'model CodeModel,
     live: &[bool],
 ) -> Option<HashSet<Package<'model>>> {
@@ -553,7 +578,7 @@ fn sorted_importer_paths(indices: &BTreeSet<usize>, model: &CodeModel) -> Vec<Re
     paths
 }
 
-fn is_evaluated_production_file<'model>(
+pub(crate) fn is_evaluated_production_file<'model>(
     model: &'model CodeModel,
     source_set: SourceSet,
     excluded_tooling: bool,

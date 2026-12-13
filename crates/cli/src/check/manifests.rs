@@ -6,7 +6,7 @@ use codeint_model::{
     CodeModel, DeclaredDep, DependencyManifest, LanguageFacts, LanguagePlugin, LanguagePluginError,
     Manifest, ManifestUsedDep, PackageFrameworkProfiles, ProjectOwnership, RepoPath, ResolveError,
     RuntimeImport, SkippedManifest, SourceFile, SourceSet, Workspace, WorkspaceError,
-    choose_manifests, resolve_runtime_imports,
+    choose_manifests, resolve_export_imports, resolve_runtime_imports,
 };
 use codeint_plugin_host::NamedLanguagePlugin;
 use codeint_report::MeasuredLanguage;
@@ -244,7 +244,7 @@ pub(super) fn finalize_language_model(
         {
             set_dependency_owners(&mut model, ownership.as_ref());
         }
-        model.runtime_imports = resolve_imports_with_profiles(
+        let (runtime_imports, type_imports) = resolve_imports_with_profiles(
             named,
             &model,
             repository_paths,
@@ -252,6 +252,8 @@ pub(super) fn finalize_language_model(
             profiles,
             config_file,
         )?;
+        model.runtime_imports = runtime_imports;
+        model.type_imports = type_imports;
     }
     if !model.files.is_empty() {
         model.languages = vec![LanguageFacts {
@@ -279,9 +281,9 @@ fn resolve_imports_with_profiles(
     manifests: Vec<Manifest>,
     profiles: &ResolvedLanguageProfiles,
     config_file: ConfigFileKind,
-) -> Result<Vec<RuntimeImport>, CheckError> {
+) -> Result<(Vec<RuntimeImport>, Vec<RuntimeImport>), CheckError> {
     if model.files.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     }
     let mut package_roots: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for file in &model.files {
@@ -302,20 +304,31 @@ fn resolve_imports_with_profiles(
         .project_policy
         .and_then(|policy| policy.import_resolver_for_files(&model.files));
     let plugin: &dyn LanguagePlugin = contextual_plugin.as_deref().unwrap_or(named.plugin);
-    resolve_runtime_imports(
-        plugin,
-        repository_paths,
-        manifests,
-        &importers,
-        &package_profiles,
-    )
-    .map_err(|source| match source {
+    let map_resolve_error = |source: ResolveError| match source {
         ResolveError::Plugin(error) => CheckError::language_plugin(config_file, error),
         other => CheckError::Resolve {
             plugin: named.name.to_owned(),
             source: other,
         },
-    })
+    };
+    let runtime_imports = resolve_runtime_imports(
+        plugin,
+        repository_paths,
+        manifests.clone(),
+        &importers,
+        &package_profiles,
+    )
+    .map_err(map_resolve_error)?;
+    let type_imports = resolve_export_imports(
+        plugin,
+        repository_paths,
+        manifests,
+        &model.file_exports,
+        &runtime_imports,
+        &package_profiles,
+    )
+    .map_err(map_resolve_error)?;
+    Ok((runtime_imports, type_imports))
 }
 
 fn set_dependency_owners(model: &mut CodeModel, ownership: &dyn ProjectOwnership) {

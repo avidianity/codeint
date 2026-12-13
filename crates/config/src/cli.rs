@@ -544,8 +544,9 @@ impl ReportTarget {
     fn into_trace(self, args: TraceArguments) -> Command {
         Command::Trace {
             folder: self.folder,
-            from: args.from,
-            to: args.to,
+            from: args.target.from,
+            to: args.target.to,
+            export: args.target.export,
             all: args.all,
             max_paths: args.max_paths,
             package: args.package,
