@@ -100,14 +100,9 @@ impl LoadedPlugins {
         built_in_language_plugins()
             .iter()
             .copied()
-            .chain(
-                self.external_languages
-                    .iter()
-                    .map(|(name, plugin)| NamedLanguagePlugin {
-                        name: name.as_str(),
-                        plugin: plugin as &dyn LanguagePlugin,
-                    }),
-            )
+            .chain(self.external_languages.iter().map(|(name, plugin)| {
+                NamedLanguagePlugin::new(name.as_str(), plugin as &dyn LanguagePlugin)
+            }))
             .collect()
     }
 
