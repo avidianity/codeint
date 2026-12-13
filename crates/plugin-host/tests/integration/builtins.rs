@@ -180,6 +180,7 @@ fn built_in_typescript_plugin_resolves_framework_profiles_and_sibling_fallback()
             "sveltekit".to_owned(),
             "angular".to_owned(),
             "nestjs".to_owned(),
+            "astro".to_owned(),
         ])
     );
 
