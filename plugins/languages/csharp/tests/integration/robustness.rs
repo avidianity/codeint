@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use codeint_lang_csharp::CSharp;
-use codeint_model::{FileModel, LanguagePlugin, LowerError, RepoPath, SourceSet};
+use codeint_model::{FileModel, LanguagePlugin, LowerError, Manifest, RepoPath, SourceSet};
 
 const LARGE_INPUT_BOUND: Duration = Duration::from_secs(30);
 
@@ -559,5 +559,80 @@ fn symbols_with_combining_marks_are_tracked_like_roslyn() {
     assert_eq!(
         active_function_names(&two_branch_source("#define e\u{301}x\n", "!e\u{301}x")),
         ["ElseBranch"]
+    );
+}
+
+#[test]
+fn xml_manifest_with_many_unique_attributes_parses_in_linear_time_and_rejects_duplicates() {
+    let mut wide_csproj = String::from("<Project Sdk=\"Microsoft.NET.Sdk\"");
+    for idx in 0..40_000 {
+        wide_csproj.push_str(&format!(" a{idx}=\"{idx}\""));
+    }
+    wide_csproj.push_str(
+        "><ItemGroup><PackageReference Include=\"Newtonsoft.Json\" Version=\"13.0.3\" /></ItemGroup></Project>",
+    );
+
+    let start = Instant::now();
+    let analyzed = CSharp
+        .analyze_manifests(vec![Manifest {
+            path: "src/Wide/Wide.csproj".to_owned(),
+            text: wide_csproj,
+        }])
+        .expect("analyze wide manifest");
+    let elapsed = start.elapsed();
+
+    assert!(
+        analyzed.invalid_manifests.is_empty(),
+        "unexpected invalid manifests: {:?}",
+        analyzed.invalid_manifests
+    );
+    assert_eq!(analyzed.workspace_packages, vec!["src/Wide"]);
+    assert!(
+        analyzed
+            .declared_dependencies
+            .iter()
+            .any(|dep| dep.name == "Newtonsoft.Json"),
+        "expected declared dependency in {:?}",
+        analyzed.declared_dependencies
+    );
+    assert!(
+        elapsed < Duration::from_secs(1),
+        "wide XML manifest took {elapsed:?}, expected < 1s"
+    );
+
+    let dup_root = CSharp
+        .analyze_manifests(vec![Manifest {
+            path: "src/Dup/Dup.csproj".to_owned(),
+            text: "<Project Sdk=\"Microsoft.NET.Sdk\" Sdk=\"Microsoft.NET.Sdk.Web\" />".to_owned(),
+        }])
+        .expect("analyze duplicate attribute manifest");
+    assert_eq!(dup_root.invalid_manifests.len(), 1);
+    assert_eq!(dup_root.invalid_manifests[0].path, "src/Dup/Dup.csproj");
+    assert!(
+        dup_root.invalid_manifests[0]
+            .message
+            .contains("duplicate XML attribute \"Sdk\""),
+        "unexpected error message: {}",
+        dup_root.invalid_manifests[0].message
+    );
+
+    let mut late_dup = String::from("<Project Sdk=\"Microsoft.NET.Sdk\"");
+    for idx in 0..100 {
+        late_dup.push_str(&format!(" a{idx}=\"{idx}\""));
+    }
+    late_dup.push_str(" a0=\"dup\" />");
+    let dup_late = CSharp
+        .analyze_manifests(vec![Manifest {
+            path: "src/LateDup/LateDup.csproj".to_owned(),
+            text: late_dup,
+        }])
+        .expect("analyze late duplicate attribute manifest");
+    assert_eq!(dup_late.invalid_manifests.len(), 1);
+    assert!(
+        dup_late.invalid_manifests[0]
+            .message
+            .contains("duplicate XML attribute \"a0\""),
+        "unexpected error message: {}",
+        dup_late.invalid_manifests[0].message
     );
 }
