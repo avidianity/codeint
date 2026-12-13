@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
@@ -25,7 +25,7 @@ pub use churn::{ChurnRange, CoChangeSummary, FileChurnSummary};
 pub use history::{CommitRange, HistoryCommit};
 pub use rename::{DEFAULT_RENAME_THRESHOLD, MAX_RENAME_THRESHOLD, RenameMap};
 pub use result_cache::{ResultCache, ResultCacheError};
-pub use snapshot_lookup::SnapshotFileLookup;
+pub use snapshot_lookup::{SnapshotFileLookup, SymlinkDiagnostic, SymlinkIssueKind};
 
 #[derive(Debug, thiserror::Error)]
 pub enum GitError {
@@ -127,6 +127,8 @@ pub struct ChangedFiles {
 pub struct Snapshot {
     files: Vec<RepoPath>,
     submodules: Vec<RepoPath>,
+    symlinks: BTreeMap<RepoPath, RepoPath>,
+    symlink_diagnostics: Vec<SymlinkDiagnostic>,
     contents: Contents,
 }
 
@@ -217,11 +219,26 @@ impl Repository {
     }
 
     pub fn working_tree(&self) -> Result<Snapshot, GitError> {
-        let (Listing { files, submodules }, index) = list_working_tree(&self.repository)?;
+        let (
+            Listing {
+                files,
+                submodules,
+                symlink_paths,
+            },
+            index,
+        ) = list_working_tree(&self.repository)?;
+        let resolved_symlinks = snapshot_lookup::resolve_working_tree_symlinks(
+            &self.root,
+            &index,
+            &files,
+            &symlink_paths,
+        )?;
         let stat_options = self.repository.stat_options().map_err(GitError::Walk)?;
         Ok(Snapshot {
             files,
             submodules,
+            symlinks: resolved_symlinks.aliases,
+            symlink_diagnostics: resolved_symlinks.diagnostics,
             contents: Contents::WorkingTree {
                 root: self.root.clone(),
                 index,
@@ -280,10 +297,20 @@ impl Repository {
     }
 
     pub fn commit(&self, commit: CommitId) -> Result<Snapshot, GitError> {
-        let (Listing { files, submodules }, blobs) = list_commit(&self.repository, commit)?;
+        let (
+            Listing {
+                files,
+                submodules,
+                symlink_paths: _,
+            },
+            resolved_symlinks,
+            blobs,
+        ) = list_commit(&self.repository, commit)?;
         Ok(Snapshot {
             files,
             submodules,
+            symlinks: resolved_symlinks.aliases,
+            symlink_diagnostics: resolved_symlinks.diagnostics,
             contents: Contents::Commit {
                 repository: Box::new(self.repository.clone().into_sync()),
                 commit,
@@ -313,6 +340,14 @@ impl Snapshot {
 
     pub fn submodules(&self) -> &[RepoPath] {
         &self.submodules
+    }
+
+    pub fn symlinks(&self) -> &BTreeMap<RepoPath, RepoPath> {
+        &self.symlinks
+    }
+
+    pub fn symlink_diagnostics(&self) -> &[SymlinkDiagnostic] {
+        &self.symlink_diagnostics
     }
 
     pub fn changed_files_from(&self, base: &Snapshot) -> Result<Vec<RepoPath>, GitError> {
@@ -466,6 +501,7 @@ impl ThreadLocalSnapshotReader<'_> {
 struct Listing {
     files: Vec<RepoPath>,
     submodules: Vec<RepoPath>,
+    symlink_paths: Vec<RepoPath>,
 }
 
 fn list_working_tree(
@@ -492,18 +528,34 @@ fn list_working_tree(
     let mut listing = Listing {
         files: Vec::new(),
         submodules: Vec::new(),
+        symlink_paths: Vec::new(),
     };
     for (entry, _) in collect.into_entries_by_path() {
-        let is_submodule = entry.index_kind == Some(Kind::Repository);
-        let is_measurable_file = matches!(entry.status, Status::Tracked | Status::Untracked)
-            && entry.disk_kind == Some(Kind::File);
-        if is_submodule {
-            listing.submodules.push(repo_path(entry.rela_path)?);
-        } else if is_measurable_file {
-            listing.files.push(repo_path(entry.rela_path)?);
-        }
+        collect_working_tree_entry(&mut listing, entry)?;
     }
+    listing.files.sort();
+    listing.submodules.sort();
+    listing.symlink_paths.sort();
     Ok((listing, index))
+}
+
+fn collect_working_tree_entry(
+    listing: &mut Listing,
+    entry: gix::dir::Entry,
+) -> Result<(), GitError> {
+    if entry.index_kind == Some(Kind::Repository) {
+        listing.submodules.push(repo_path(entry.rela_path)?);
+        return Ok(());
+    }
+    if !matches!(entry.status, Status::Tracked | Status::Untracked) {
+        return Ok(());
+    }
+    match entry.disk_kind {
+        Some(Kind::File) => listing.files.push(repo_path(entry.rela_path)?),
+        Some(Kind::Symlink) => listing.symlink_paths.push(repo_path(entry.rela_path)?),
+        _ => {}
+    }
+    Ok(())
 }
 
 fn working_tree_matches_base_blob(
@@ -573,29 +625,60 @@ fn mode_changed(mode: Mode, metadata: &IndexMetadata) -> bool {
 fn list_commit(
     repository: &gix::Repository,
     commit: CommitId,
-) -> Result<(Listing, HashMap<RepoPath, gix::ObjectId>), GitError> {
-    let entries = repository
+) -> Result<
+    (
+        Listing,
+        snapshot_lookup::ResolvedSymlinks,
+        HashMap<RepoPath, gix::ObjectId>,
+    ),
+    GitError,
+> {
+    let root_tree = repository
         .find_commit(commit.0)
         .and_then(|found| found.tree())
-        .and_then(|tree| tree.traverse().breadthfirst.files())
+        .map_err(|source| GitError::CommitTree { commit, source })?;
+    let entries = root_tree
+        .traverse()
+        .breadthfirst
+        .files()
         .map_err(|source| GitError::CommitTree { commit, source })?;
     let mut listing = Listing {
         files: Vec::new(),
         submodules: Vec::new(),
+        symlink_paths: Vec::new(),
     };
     let mut blobs = HashMap::new();
     for entry in entries {
-        if entry.mode.is_commit() {
-            listing.submodules.push(repo_path(entry.filepath)?);
-        } else if entry.mode.is_blob() {
-            let path = repo_path(entry.filepath)?;
-            blobs.insert(path.clone(), entry.oid);
-            listing.files.push(path);
-        }
+        collect_commit_entry(&mut listing, &mut blobs, entry)?;
     }
     listing.files.sort();
     listing.submodules.sort();
-    Ok((listing, blobs))
+    listing.symlink_paths.sort();
+    let resolved_symlinks = snapshot_lookup::resolve_commit_symlinks(
+        repository,
+        commit,
+        &root_tree,
+        &listing.files,
+        &listing.symlink_paths,
+    )?;
+    Ok((listing, resolved_symlinks, blobs))
+}
+
+fn collect_commit_entry(
+    listing: &mut Listing,
+    blobs: &mut HashMap<RepoPath, gix::ObjectId>,
+    entry: gix::traverse::tree::recorder::Entry,
+) -> Result<(), GitError> {
+    if entry.mode.is_commit() {
+        listing.submodules.push(repo_path(entry.filepath)?);
+    } else if entry.mode.is_link() {
+        listing.symlink_paths.push(repo_path(entry.filepath)?);
+    } else if entry.mode.is_blob() {
+        let path = repo_path(entry.filepath)?;
+        blobs.insert(path.clone(), entry.oid);
+        listing.files.push(path);
+    }
+    Ok(())
 }
 
 fn repo_path(rela_path: gix::bstr::BString) -> Result<RepoPath, GitError> {
