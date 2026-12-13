@@ -5,7 +5,7 @@ use codeint_config::{
     Baseline, Codeowners, ConfigFileKind, Configuration, DependenciesConfig, EntryPoints,
     FindingsShown, LanguageCoverage, OwnerFilter, PluginHostConfig, PluginKind, read_configuration,
 };
-use codeint_git::{Repository, Snapshot};
+use codeint_git::{CommitId, Repository, Snapshot};
 use codeint_metrics::{DependencyHygiene, OrphanFiles};
 use codeint_model::{
     CodeModel, LanguagePlugin, Manifest, MetricPlugin, RepoPath, SourceFile, SourceSet, Workspace,
@@ -124,6 +124,15 @@ pub(crate) struct WorkspaceRef<'a> {
 impl<'a> WorkspaceRef<'a> {
     pub(crate) fn measure_working_tree_model(self) -> Result<CodeModel, CheckError> {
         self.measure_working_tree_model_for_package(None)
+    }
+
+    pub(crate) fn measure_commit_model(self, commit: CommitId) -> Result<CodeModel, CheckError> {
+        let plugins = self.plugins.as_named();
+        let tree = self.repository.commit(commit)?;
+        let languages = measure_with(&tree, &plugins, self.configuration)?;
+        Ok(CodeModel::merge(
+            languages.into_iter().map(|language| language.model),
+        ))
     }
 
     pub(crate) fn measure_working_tree_model_for_package(

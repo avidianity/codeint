@@ -121,6 +121,7 @@ pub struct Repository {
 pub struct ChangedFiles {
     pub merge_base: CommitId,
     pub files: Vec<RepoPath>,
+    pub deleted: Vec<RepoPath>,
 }
 
 pub struct Snapshot {
@@ -296,7 +297,12 @@ impl Repository {
         let base = self.commit(merge_base)?;
         let working = self.working_tree()?;
         let files = working.changed_files_from(&base)?;
-        Ok(ChangedFiles { merge_base, files })
+        let deleted = working.deleted_files_from(&base);
+        Ok(ChangedFiles {
+            merge_base,
+            files,
+            deleted,
+        })
     }
 }
 
@@ -318,6 +324,17 @@ impl Snapshot {
         }
         changed.sort();
         Ok(changed)
+    }
+
+    pub fn deleted_files_from(&self, base: &Snapshot) -> Vec<RepoPath> {
+        let mut deleted = Vec::new();
+        for path in base.files() {
+            if !self.contains_file(path) {
+                deleted.push(path.clone());
+            }
+        }
+        deleted.sort();
+        deleted
     }
 
     fn file_differs_from(&self, base: &Snapshot, path: &RepoPath) -> Result<bool, GitError> {
