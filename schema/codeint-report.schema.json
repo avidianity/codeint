@@ -2142,6 +2142,9 @@
         "budget"
       ],
       "properties": {
+        "language": {
+          "type": "string"
+        },
         "source_set": {
           "type": "string"
         },

@@ -102,10 +102,11 @@ fn push_regression_reasons(
     metric_key: &str,
     report: &DiffReport,
 ) {
-    let matching = report
-        .regressions
-        .iter()
-        .filter(|item| item.source_set.as_deref() == source_set && item.metric == metric_key);
+    let matching = report.regressions.iter().filter(|item| {
+        item.language.is_none()
+            && item.source_set.as_deref() == source_set
+            && item.metric == metric_key
+    });
     let (mut repo, mut per_file) = (false, false);
     for item in matching {
         if is_per_file_rule(item.rule) {
@@ -128,18 +129,17 @@ fn push_limit_reasons(
     metric_key: &str,
     report: &DiffReport,
 ) {
-    if report
-        .over_budget
-        .iter()
-        .any(|item| item.source_set.as_deref() == source_set && item.metric == metric_key)
-    {
+    if report.over_budget.iter().any(|item| {
+        item.language.is_none()
+            && item.source_set.as_deref() == source_set
+            && item.metric == metric_key
+    }) {
         reasons.push("budget");
     }
     if source_set.is_some_and(|ss| {
-        report
-            .over_new_file_budget
-            .iter()
-            .any(|item| item.source_set == ss && item.metric == metric_key)
+        report.over_new_file_budget.iter().any(|item| {
+            item.language.is_none() && item.source_set == ss && item.metric == metric_key
+        })
     }) {
         reasons.push("new-file budget");
     }

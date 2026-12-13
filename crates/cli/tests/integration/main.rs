@@ -62,6 +62,7 @@ mod rename_diff;
 mod report;
 mod report_schemas;
 mod schema;
+mod scoped_budgets;
 mod sdk;
 mod sdk_diff_and_state_check;
 mod shell;

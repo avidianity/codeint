@@ -9,6 +9,7 @@ use super::{
 #[test]
 fn budget_failure_limits_only_the_displayed_finding_ids() {
     let failure = BudgetFailure {
+        language: None,
         source_set: Some("production".to_owned()),
         metric: "duplication".to_owned(),
         ratio: Decimal(0.0167),
