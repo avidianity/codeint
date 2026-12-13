@@ -52,6 +52,10 @@
           ],
           "metric_version": 3
         },
+        "production.unresolved_imports": {
+          "metric_version": 1,
+          "finding_ids": []
+        },
         "production.verbosity": {
           "finding_ids": [
             "0410eb5aa6308048",
@@ -80,6 +84,10 @@
         "test.import_cycles": {
           "finding_ids": [],
           "metric_version": 4
+        },
+        "test.unresolved_imports": {
+          "metric_version": 1,
+          "finding_ids": []
         },
         "test.verbosity": {
           "finding_ids": [
@@ -171,6 +179,10 @@
           ],
           "metric_version": 2
         },
+        "production.unresolved_imports": {
+          "metric_version": 1,
+          "finding_ids": []
+        },
         "production.verbosity": {
           "finding_ids": [
             "10991601db06e9de",
@@ -196,12 +208,51 @@
           "finding_ids": [],
           "metric_version": 4
         },
+        "test.unresolved_imports": {
+          "metric_version": 1,
+          "finding_ids": []
+        },
         "test.verbosity": {
           "finding_ids": [
             "3f741d7a20990ff1",
             "c2559156f4cb818b",
             "dfb0cdab1d42ab68"
           ],
+          "metric_version": 5
+        }
+      }
+    },
+    "function_size": {
+      "input_hash": "9dd4270b40344ed6",
+      "metrics": {
+        "production.cognitive_complexity": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.duplication": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.erosion": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.function_size": {
+          "finding_ids": [
+            "d658c5f9eec85f63"
+          ],
+          "metric_version": 1
+        },
+        "production.import_cycles": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.unresolved_imports": {
+          "metric_version": 1,
+          "finding_ids": []
+        },
+        "production.verbosity": {
+          "finding_ids": [],
           "metric_version": 5
         }
       }
@@ -234,6 +285,10 @@
         "production.orphan_files": {
           "finding_ids": [],
           "metric_version": 3
+        },
+        "production.unresolved_imports": {
+          "metric_version": 1,
+          "finding_ids": []
         },
         "production.verbosity": {
           "finding_ids": [
@@ -269,6 +324,10 @@
         "production.import_cycles": {
           "finding_ids": [],
           "metric_version": 4
+        },
+        "production.unresolved_imports": {
+          "metric_version": 1,
+          "finding_ids": []
         },
         "production.verbosity": {
           "finding_ids": [
@@ -328,6 +387,13 @@
           ],
           "metric_version": 3
         },
+        "production.unresolved_imports": {
+          "metric_version": 1,
+          "finding_ids": [
+            "252581c81dd3a69b",
+            "6ee56e34e45cf42e"
+          ]
+        },
         "production.verbosity": {
           "finding_ids": [],
           "metric_version": 5
@@ -358,6 +424,10 @@
         "production.import_cycles": {
           "finding_ids": [],
           "metric_version": 4
+        },
+        "production.unresolved_imports": {
+          "metric_version": 1,
+          "finding_ids": []
         },
         "production.verbosity": {
           "finding_ids": [
@@ -392,6 +462,10 @@
         "production.import_cycles": {
           "finding_ids": [],
           "metric_version": 4
+        },
+        "production.unresolved_imports": {
+          "metric_version": 1,
+          "finding_ids": []
         },
         "production.verbosity": {
           "finding_ids": [
@@ -433,6 +507,10 @@
         "production.orphan_files": {
           "finding_ids": [],
           "metric_version": 3
+        },
+        "production.unresolved_imports": {
+          "metric_version": 1,
+          "finding_ids": []
         },
         "production.verbosity": {
           "finding_ids": [],
@@ -625,6 +703,10 @@
           "finding_ids": [],
           "metric_version": 3
         },
+        "production.unresolved_imports": {
+          "metric_version": 1,
+          "finding_ids": []
+        },
         "production.verbosity": {
           "finding_ids": [],
           "metric_version": 5
@@ -681,6 +763,10 @@
           ],
           "metric_version": 2
         },
+        "production.unresolved_imports": {
+          "metric_version": 1,
+          "finding_ids": []
+        },
         "production.verbosity": {
           "finding_ids": [
             "6a73b4dd9eb6ff13",
@@ -704,6 +790,10 @@
           "finding_ids": [],
           "metric_version": 4
         },
+        "test.unresolved_imports": {
+          "metric_version": 1,
+          "finding_ids": []
+        },
         "test.verbosity": {
           "finding_ids": [
             "06aec72eaf1d01b5",
@@ -717,34 +807,34 @@
         }
       }
     },
-    "function_size": {
-      "input_hash": "9dd4270b40344ed6",
+    "unresolved_imports": {
+      "input_hash": "5ab838ecaa25a4e9",
       "metrics": {
         "production.cognitive_complexity": {
-          "finding_ids": [],
-          "metric_version": 3
+          "metric_version": 3,
+          "finding_ids": []
         },
         "production.duplication": {
-          "finding_ids": [],
-          "metric_version": 3
+          "metric_version": 3,
+          "finding_ids": []
         },
         "production.erosion": {
-          "finding_ids": [],
-          "metric_version": 3
-        },
-        "production.function_size": {
-          "finding_ids": [
-            "d658c5f9eec85f63"
-          ],
-          "metric_version": 1
+          "metric_version": 3,
+          "finding_ids": []
         },
         "production.import_cycles": {
-          "finding_ids": [],
-          "metric_version": 4
+          "metric_version": 4,
+          "finding_ids": []
+        },
+        "production.unresolved_imports": {
+          "metric_version": 1,
+          "finding_ids": [
+            "230bc1f34b211cf3"
+          ]
         },
         "production.verbosity": {
-          "finding_ids": [],
-          "metric_version": 5
+          "metric_version": 5,
+          "finding_ids": []
         }
       }
     }

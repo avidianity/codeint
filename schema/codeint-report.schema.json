@@ -504,6 +504,9 @@
         "orphan_files": {
           "$ref": "#/$defs/OrphanFilesSection"
         },
+        "unresolved_imports": {
+          "$ref": "#/$defs/UnresolvedImportsMetricSection"
+        },
         "test_gap": {
           "$ref": "#/$defs/TestGapSection"
         },
@@ -1213,6 +1216,80 @@
         "baselined_findings": {
           "type": "integer",
           "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "UnresolvedImportsMetricSection": {
+      "type": "object",
+      "required": [
+        "ratio",
+        "metric_version",
+        "unresolved_imports",
+        "runtime_imports",
+        "findings"
+      ],
+      "properties": {
+        "ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "metric_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "unresolved_imports": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "runtime_imports": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UnresolvedImportFinding"
+          }
+        },
+        "findings_left_out": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "UnresolvedImportFinding": {
+      "type": "object",
+      "required": [
+        "id",
+        "importer",
+        "specifier",
+        "reason"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "importer": {
+          "type": "string"
+        },
+        "specifier": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false

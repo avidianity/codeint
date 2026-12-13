@@ -58,6 +58,8 @@ struct TrendRow {
     #[serde(skip_serializing_if = "Option::is_none")]
     import_cycles: Option<Decimal>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    unresolved_imports: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     file_size: Option<Decimal>,
     #[serde(skip_serializing_if = "Option::is_none")]
     function_size: Option<Decimal>,
@@ -69,6 +71,7 @@ struct TrendRow {
 
 pub(crate) struct TrendColumns {
     pub(crate) import_cycles: bool,
+    pub(crate) unresolved_imports: bool,
     pub(crate) file_size: bool,
     pub(crate) function_size: bool,
     pub(crate) hazards: bool,
@@ -79,6 +82,10 @@ impl TrendColumns {
     pub(crate) fn optional_headers(&self) -> Vec<(&'static str, &'static str)> {
         [
             (self.import_cycles, ("Cycles", "Import cycles")),
+            (
+                self.unresolved_imports,
+                ("Unresolved", "Unresolved imports"),
+            ),
             (self.file_size, ("File size", "File size")),
             (self.function_size, ("Function size", "Function size")),
             (self.hazards, ("Hazards", "Hazards")),
@@ -141,6 +148,7 @@ impl TrendReport {
             .collect();
         TrendColumns {
             import_cycles: rows.iter().any(|row| row.import_cycles.is_some()),
+            unresolved_imports: rows.iter().any(|row| row.unresolved_imports.is_some()),
             file_size: rows.iter().any(|row| row.file_size.is_some()),
             function_size: rows.iter().any(|row| row.function_size.is_some()),
             hazards: rows.iter().any(|row| row.hazards.is_some()),
@@ -225,6 +233,16 @@ fn trend_metric_versions(
             Metric::ImportCycles.version(),
         );
     }
+    let has_unresolved_imports = all_rows
+        .iter()
+        .flat_map(|(_, rows)| rows.iter())
+        .any(|row| row.unresolved_imports.is_some());
+    if has_unresolved_imports {
+        versions.insert(
+            Metric::UnresolvedImports.key().to_owned(),
+            Metric::UnresolvedImports.version(),
+        );
+    }
     let has_file_size = all_rows
         .iter()
         .flat_map(|(_, rows)| rows.iter())
@@ -272,6 +290,10 @@ impl TrendRow {
                 .import_cycles
                 .as_ref()
                 .map(|cycles| Decimal::rounded(cycles.ratio)),
+            unresolved_imports: measured
+                .unresolved_imports
+                .as_ref()
+                .map(|unresolved| Decimal::rounded(unresolved.ratio)),
             file_size: measured
                 .file_size
                 .as_ref()
@@ -304,6 +326,7 @@ impl TrendRow {
         ];
         for (shown, value) in [
             (columns.import_cycles, self.import_cycles),
+            (columns.unresolved_imports, self.unresolved_imports),
             (columns.file_size, self.file_size),
             (columns.function_size, self.function_size),
             (columns.hazards, self.hazards),

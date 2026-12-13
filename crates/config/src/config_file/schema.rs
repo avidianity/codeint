@@ -14,6 +14,7 @@ use crate::hazards::HazardsConfigFile;
 use crate::ratchet::RatchetConfigFile;
 use crate::regression_limits::RegressionLimitSetting;
 use crate::thresholds::ThresholdOverrideFile;
+use crate::unresolved_imports::UnresolvedImportsFile;
 
 pub(super) const DEFAULT_MIN_SIMILARITY: f64 = 0.85;
 
@@ -148,6 +149,12 @@ pub(super) struct ConfigurationFile {
         description = "Dependency hygiene settings, including the allowlist of external package names excluded from unused, unlisted, and dev-in-production Findings."
     )]
     dependencies: DependenciesFile,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "UnresolvedImportsFile",
+        description = "Unresolved imports settings, including glob patterns of import specifiers excluded from Unresolved imports Findings."
+    )]
+    unresolved_imports: Option<UnresolvedImportsFile>,
     #[serde(default, skip_serializing_if = "DuplicationConfigFile::is_unset")]
     #[schemars(
         description = "Settings for Duplication detection, including opt-in shingle-based near-clone detection. Exact Clone groups remain the default when omitted."
@@ -214,6 +221,7 @@ pub(super) struct ConfigurationFileSections {
     pub(super) plugins: Vec<PluginEntry>,
     pub(super) boundaries: Option<BoundariesFile>,
     pub(super) dependencies: DependenciesFile,
+    pub(super) unresolved_imports: Option<UnresolvedImportsFile>,
     pub(super) duplication: DuplicationConfigFile,
     pub(super) file_size: FileSizeConfigFile,
     pub(super) function_size: Option<FunctionSizeConfigFile>,
@@ -275,6 +283,7 @@ impl ConfigurationFile {
             plugins: self.plugins,
             boundaries: self.boundaries,
             dependencies: self.dependencies,
+            unresolved_imports: self.unresolved_imports,
             duplication: self.duplication,
             file_size: self.file_size,
             function_size: self.function_size,
@@ -487,6 +496,9 @@ pub(super) struct RegressionLimitsFile {
     #[schemars(description = "The Regression limit of Orphan files in the Production Source set.")]
     orphan_files: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(description = "The Regression limit of Unresolved imports in every Source set.")]
+    unresolved_imports: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(description = "The Regression limit of File size in the Production Source set.")]
     file_size: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
@@ -567,6 +579,9 @@ struct MetricRegressionLimits {
     #[schemars(description = "The Regression limit of Boundaries in this Source set.")]
     boundaries: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(description = "The Regression limit of Unresolved imports in this Source set.")]
+    unresolved_imports: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(description = "The Regression limit of Hazards in this Source set.")]
     hazards: RegressionLimitSetting,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -609,6 +624,7 @@ impl MetricRegressionLimits {
             &self.verbosity,
             &self.import_cycles,
             &self.boundaries,
+            &self.unresolved_imports,
             &self.hazards,
         ]
         .into_iter()
@@ -624,6 +640,7 @@ impl MetricRegressionLimits {
             verbosity,
             import_cycles,
             boundaries,
+            unresolved_imports,
             hazards,
             external,
         } = self;
@@ -634,6 +651,7 @@ impl MetricRegressionLimits {
             verbosity,
             import_cycles,
             boundaries,
+            unresolved_imports,
             hazards,
         ])
         .chain(external)
@@ -671,6 +689,7 @@ impl RegressionLimitsFile {
             import_cycles,
             boundaries,
             orphan_files,
+            unresolved_imports,
             file_size,
             function_size,
             hazards,
@@ -697,6 +716,7 @@ impl RegressionLimitsFile {
                 verbosity,
                 import_cycles,
                 boundaries,
+                unresolved_imports,
                 hazards,
                 external,
             },
@@ -729,7 +749,7 @@ impl RegressionLimitsFile {
     }
 }
 
-fn all_source_set_metric_pairs<T>(values: [T; 7]) -> impl Iterator<Item = (String, T)> {
+fn all_source_set_metric_pairs<T>(values: [T; 8]) -> impl Iterator<Item = (String, T)> {
     [
         Metric::Erosion.key(),
         Metric::CognitiveComplexity.key(),
@@ -737,6 +757,7 @@ fn all_source_set_metric_pairs<T>(values: [T; 7]) -> impl Iterator<Item = (Strin
         Metric::Verbosity.key(),
         Metric::ImportCycles.key(),
         Metric::Boundaries.key(),
+        Metric::UnresolvedImports.key(),
         Metric::Hazards.key(),
     ]
     .into_iter()
@@ -905,6 +926,13 @@ struct SharedMetricBudgets {
     #[schemars(
         with = "f64",
         range(min = 0, max = 1),
+        description = "The highest Unresolved imports ratio, from 0 to 1."
+    )]
+    unresolved_imports: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
         description = "The highest Hazards ratio, from 0 to 1."
     )]
     hazards: Option<Budget>,
@@ -1018,6 +1046,7 @@ impl SharedMetricBudgets {
             self.verbosity,
             self.import_cycles,
             self.boundaries,
+            self.unresolved_imports,
             self.hazards,
         ]
         .into_iter()
@@ -1032,6 +1061,7 @@ impl SharedMetricBudgets {
             Some(Metric::Verbosity) => self.verbosity = Some(budget),
             Some(Metric::ImportCycles) => self.import_cycles = Some(budget),
             Some(Metric::Boundaries) => self.boundaries = Some(budget),
+            Some(Metric::UnresolvedImports) => self.unresolved_imports = Some(budget),
             Some(Metric::Hazards) => self.hazards = Some(budget),
             _ => return false,
         }
@@ -1046,6 +1076,7 @@ impl SharedMetricBudgets {
             self.verbosity,
             self.import_cycles,
             self.boundaries,
+            self.unresolved_imports,
             self.hazards,
         ])
         .filter_map(|(metric, ratio)| Some((metric, ratio?)))

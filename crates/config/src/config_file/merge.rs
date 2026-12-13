@@ -38,6 +38,7 @@ use crate::thresholds::{
     DEFAULT_FUNCTION_SIZE_MAX_SOURCE_LINES, FunctionSizeConfig, ThresholdOverrideFile,
     ThresholdOverrides,
 };
+use crate::unresolved_imports::{UnresolvedImportsConfig, UnresolvedImportsFile};
 
 fn parse_configuration_file(
     config_file_kind: ConfigFileKind,
@@ -58,6 +59,7 @@ fn parse_configuration_file(
 struct ParsedFeatureSections {
     boundaries: Option<Boundaries>,
     dependencies: DependenciesConfig,
+    unresolved_imports: UnresolvedImportsConfig,
     duplication: DuplicationConfig,
     file_size: FileSizeConfig,
     function_size: FunctionSizeConfig,
@@ -69,6 +71,7 @@ struct ParsedFeatureSections {
 struct FeatureSectionFiles {
     boundaries: Option<BoundariesFile>,
     dependencies: DependenciesFile,
+    unresolved_imports: Option<UnresolvedImportsFile>,
     duplication: DuplicationConfigFile,
     file_size: FileSizeConfigFile,
     function_size: Option<FunctionSizeConfigFile>,
@@ -87,6 +90,9 @@ fn parse_feature_sections(
     append_boundaries_settings(raw, boundaries.as_ref(), settings);
     let dependencies = DependenciesConfig::from_file(files.dependencies)?;
     append_dependencies_settings(raw, &dependencies, settings);
+    let unresolved_imports =
+        UnresolvedImportsConfig::from_file(files.unresolved_imports.unwrap_or_default())?;
+    append_unresolved_imports_settings(raw, &unresolved_imports, settings);
     let duplication = duplication_config(files.duplication)?;
     append_duplication_settings(raw, duplication, settings);
     let file_size = file_size_config(files.file_size);
@@ -102,6 +108,7 @@ fn parse_feature_sections(
     Ok(ParsedFeatureSections {
         boundaries,
         dependencies,
+        unresolved_imports,
         duplication,
         file_size,
         function_size,
@@ -156,6 +163,7 @@ pub(super) fn parse_value_with_overrides(
         FeatureSectionFiles {
             boundaries: sections.boundaries,
             dependencies: sections.dependencies,
+            unresolved_imports: sections.unresolved_imports,
             duplication: sections.duplication,
             file_size: sections.file_size,
             function_size: sections.function_size,
@@ -192,6 +200,7 @@ pub(super) fn parse_value_with_overrides(
         plugin_limits,
         boundaries: features.boundaries,
         dependencies: features.dependencies,
+        unresolved_imports: features.unresolved_imports,
         duplication: features.duplication,
         file_size: features.file_size,
         function_size: features.function_size,
@@ -301,13 +310,35 @@ fn append_dependencies_settings(
     dependencies: &DependenciesConfig,
     settings: &mut Vec<ResolvedSetting>,
 ) {
-    let source = if has_json_path(raw, &["dependencies", "ignore"]) {
+    let ignored: Vec<&str> = dependencies.ignored().iter().map(String::as_str).collect();
+    append_nested_setting(raw, &["dependencies", "ignore"], json!(ignored), settings);
+}
+
+fn append_unresolved_imports_settings(
+    raw: Option<&Value>,
+    unresolved_imports: &UnresolvedImportsConfig,
+    settings: &mut Vec<ResolvedSetting>,
+) {
+    append_nested_setting(
+        raw,
+        &["unresolved_imports", "ignore"],
+        json!(unresolved_imports.ignored()),
+        settings,
+    );
+}
+
+fn append_nested_setting(
+    raw: Option<&Value>,
+    path: &[&str],
+    value: Value,
+    settings: &mut Vec<ResolvedSetting>,
+) {
+    let source = if has_json_path(raw, path) {
         ConfigProvenance::File
     } else {
         ConfigProvenance::Default
     };
-    let ignored: Vec<&str> = dependencies.ignored().iter().map(String::as_str).collect();
-    push_setting(settings, "dependencies.ignore", json!(ignored), source);
+    push_setting(settings, path.join("."), value, source);
 }
 
 fn append_string_list_setting(

@@ -7,10 +7,10 @@ use super::{
 use crate::SourceSet;
 
 #[test]
-fn metric_registry_covers_all_fourteen_built_in_metrics_in_order() {
-    assert_eq!(Metric::ALL.len(), 14);
-    assert_eq!(Metric::DESCRIPTORS.len(), 14);
-    assert_eq!(Metric::BUILT_IN_KEYS.len(), 14);
+fn metric_registry_covers_all_fifteen_built_in_metrics_in_order() {
+    assert_eq!(Metric::ALL.len(), 15);
+    assert_eq!(Metric::DESCRIPTORS.len(), 15);
+    assert_eq!(Metric::BUILT_IN_KEYS.len(), 15);
     assert_eq!(
         Metric::BUILT_IN_KEYS,
         [
@@ -21,6 +21,7 @@ fn metric_registry_covers_all_fourteen_built_in_metrics_in_order() {
             "import_cycles",
             "boundaries",
             "orphan_files",
+            "unresolved_imports",
             "test_gap",
             "file_size",
             "function_size",
@@ -135,6 +136,18 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             NewFindingsRule::AnyNewFinding,
             MetricCapability::Imports,
             "orphan_files",
+        ),
+        (
+            Metric::UnresolvedImports,
+            "unresolved_imports",
+            "Unresolved imports",
+            1,
+            MetricKind::SoftwareEntropy,
+            MetricScope::AllSourceSets,
+            true,
+            NewFindingsRule::AnyNewFinding,
+            MetricCapability::Imports,
+            "unresolved_imports",
         ),
         (
             Metric::TestGap,

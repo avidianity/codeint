@@ -2,14 +2,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use codeint_config::{
     Boundaries as BoundariesConfig, DependenciesConfig, DuplicationConfig, FileSizeConfig,
-    FindingAnchor, FunctionSizeConfig, ThresholdOverrides,
+    FindingAnchor, FunctionSizeConfig, ThresholdOverrides, UnresolvedImportsConfig,
 };
 use codeint_metrics::{
     BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, DependencyHygiene,
     DevInProductionDependencyFinding, Duplication, ErodedFunction, FlaggedLineFinding,
     HazardLineFinding, ImportCycle, MinimumCloneTokens, MinimumDistinctTokens, OrphanFileFinding,
     OrphanFiles, OversizedFile, OversizedFunction, UnlistedDependencyFinding,
-    UnusedDependencyFinding,
+    UnresolvedImportFinding, UnusedDependencyFinding,
 };
 use codeint_model::{
     CodeModel, MetricPlugin, MetricPluginError, RepoPath, SourceSet, SourceSetModel, SourceSets,
@@ -23,7 +23,8 @@ use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
     ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
     ImportCycleFinding, ImportedDependencyRow, Measured, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, SectionModels, UnusedDependencyRow, model_has_hazard_rules,
+    OversizedFunctionRow, SectionModels, UnresolvedImportFindingRow, UnusedDependencyRow,
+    model_has_hazard_rules,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -53,33 +54,39 @@ pub(crate) struct DependenciesMeasurement {
     pub(crate) dev_in_production_dependencies: MetricMeasurement<ImportedDependencyRow>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-pub(crate) struct SourceSetMeasurement {
-    pub(crate) files: usize,
-    pub(crate) erosion: MetricMeasurement<ErodedFunctionFinding>,
-    #[serde(default)]
-    pub(crate) cognitive_complexity: MetricMeasurement<CognitiveComplexityFinding>,
-    pub(crate) duplication: MetricMeasurement<CloneGroupFinding>,
-    pub(crate) clone_families: Vec<CloneFamilyFinding>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) clone_family_anchors: Vec<FindingAnchor>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) clone_family_body_hashes: Vec<Option<u64>>,
-    pub(crate) verbosity: MetricMeasurement<FlaggedLineRow>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) import_cycles: Option<MetricMeasurement<ImportCycleFinding>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) boundaries: Option<MetricMeasurement<BoundaryFindingRow>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) orphan_files: Option<MetricMeasurement<OrphanFileRow>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) file_size: Option<MetricMeasurement<OversizedFileRow>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) function_size: Option<MetricMeasurement<OversizedFunctionRow>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) hazards: Option<MetricMeasurement<HazardLineRow>>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) external_metrics: BTreeMap<String, ExternalMetricCommitMeasurement>,
+macro_rules! define_source_set_measurement {
+    ($($opt_field:ident: $opt_ty:ty),* $(,)?) => {
+        #[derive(Debug, Serialize, Deserialize)]
+        pub(crate) struct SourceSetMeasurement {
+            pub(crate) files: usize,
+            pub(crate) erosion: MetricMeasurement<ErodedFunctionFinding>,
+            #[serde(default)]
+            pub(crate) cognitive_complexity: MetricMeasurement<CognitiveComplexityFinding>,
+            pub(crate) duplication: MetricMeasurement<CloneGroupFinding>,
+            pub(crate) clone_families: Vec<CloneFamilyFinding>,
+            #[serde(default, skip_serializing_if = "Vec::is_empty")]
+            pub(crate) clone_family_anchors: Vec<FindingAnchor>,
+            #[serde(default, skip_serializing_if = "Vec::is_empty")]
+            pub(crate) clone_family_body_hashes: Vec<Option<u64>>,
+            pub(crate) verbosity: MetricMeasurement<FlaggedLineRow>,
+            $(
+                #[serde(default, skip_serializing_if = "Option::is_none")]
+                pub(crate) $opt_field: Option<MetricMeasurement<$opt_ty>>,
+            )*
+            #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+            pub(crate) external_metrics: BTreeMap<String, ExternalMetricCommitMeasurement>,
+        }
+    };
+}
+
+define_source_set_measurement! {
+    import_cycles: ImportCycleFinding,
+    boundaries: BoundaryFindingRow,
+    orphan_files: OrphanFileRow,
+    unresolved_imports: UnresolvedImportFindingRow,
+    file_size: OversizedFileRow,
+    function_size: OversizedFunctionRow,
+    hazards: HazardLineRow,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -87,6 +94,7 @@ pub struct CommitMeasurementOptions<'a> {
     pub metric_plugins: &'a [&'a dyn MetricPlugin],
     pub boundaries: Option<&'a BoundariesConfig>,
     pub dependencies: Option<&'a DependenciesConfig>,
+    pub unresolved_imports: Option<&'a UnresolvedImportsConfig>,
     pub duplication: DuplicationConfig,
     pub file_size: FileSizeConfig,
     pub function_size: FunctionSizeConfig,
@@ -145,6 +153,9 @@ impl SourceSetMeasurement {
                 .as_ref()
                 .map(MetricMeasurement::has_missing_body_hashes),
             self.orphan_files
+                .as_ref()
+                .map(MetricMeasurement::has_missing_body_hashes),
+            self.unresolved_imports
                 .as_ref()
                 .map(MetricMeasurement::has_missing_body_hashes),
             self.file_size
@@ -222,6 +233,7 @@ impl_metric_body_hash!(
     FlaggedLineFinding,
     BoundaryFinding,
     OrphanFileFinding,
+    UnresolvedImportFinding,
     OversizedFile,
     OversizedFunction,
     HazardLineFinding,
@@ -456,6 +468,7 @@ impl SourceSetMeasurement {
             models,
             MeasureSettings {
                 boundaries,
+                unresolved_imports: options.unresolved_imports,
                 duplication: options.duplication,
                 file_size: options.file_size,
                 function_size: options.function_size,
@@ -472,6 +485,11 @@ impl SourceSetMeasurement {
         let orphan_files = orphan_files.map(|evaluated| {
             finding_measurement(evaluated.ratio(), evaluated.findings()).with_file_numerators(
                 presence_file_numerators(evaluated.findings().iter().map(|finding| &finding.path)),
+            )
+        });
+        let unresolved_imports = measured.unresolved_imports.as_ref().map(|evaluated| {
+            finding_measurement(evaluated.ratio(), evaluated.findings()).with_file_numerators(
+                count_file_numerators(evaluated.findings().iter().map(|finding| &finding.importer)),
             )
         });
         let hazards = measured.hazards.as_ref().map(|evaluated| {
@@ -635,6 +653,7 @@ impl SourceSetMeasurement {
             }),
             boundaries,
             orphan_files,
+            unresolved_imports,
             file_size,
             function_size,
             hazards,

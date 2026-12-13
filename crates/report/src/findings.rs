@@ -4,7 +4,7 @@ use codeint_config::{Codeowners, FindingAnchor};
 use codeint_metrics::{
     BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, ErodedFunction, FlaggedLineFinding,
     Fragment, HazardLineFinding, ImportCycle, OrphanFileFinding, OversizedFile, OversizedFunction,
-    TestGapFinding, UnresolvedImport,
+    TestGapFinding, UnresolvedImport, UnresolvedImportFinding,
 };
 use codeint_model::{ExternalFinding, RepoPath, SkippedFile};
 use serde::{Deserialize, Serialize};
@@ -48,6 +48,13 @@ pub struct HazardLineRow {
 
 crate_structs! {
     @finding
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct UnresolvedImportFindingRow {
+        importer: String,
+        specifier: String,
+        reason: String,
+    }
+
     #[derive(Debug, Serialize, Deserialize)]
     struct ErodedFunctionFinding {
         path: String,
@@ -247,6 +254,7 @@ impl_finding_kind!(
     UnusedDependencyRow,
     ImportedDependencyRow,
     OrphanFileRow,
+    UnresolvedImportFindingRow,
     OversizedFileRow,
     OversizedFunctionRow,
     TestGapFindingRow,
@@ -303,6 +311,7 @@ impl_single_path_owner!(UnresolvedImportRow, importer);
 impl_single_path_owner!(ExternalMetricFinding, path);
 impl_single_path_owner!(BoundaryFindingRow, importer);
 impl_single_path_owner!(OrphanFileRow, path);
+impl_single_path_owner!(UnresolvedImportFindingRow, importer);
 impl_single_path_owner!(OversizedFileRow, path);
 impl_single_path_owner!(OversizedFunctionRow, path);
 impl_single_path_owner!(TestGapFindingRow, path);
@@ -541,6 +550,28 @@ impl From<&OrphanFileFinding> for OrphanFileRow {
             kind: kind.key().to_owned(),
             test_importers: repo_path_strings(test_importers),
             message: message.clone(),
+            owners: Vec::new(),
+            anchor,
+        }
+    }
+}
+
+impl From<&UnresolvedImportFinding> for UnresolvedImportFindingRow {
+    fn from(
+        UnresolvedImportFinding {
+            importer,
+            specifier,
+            reason,
+            id,
+            context,
+        }: &UnresolvedImportFinding,
+    ) -> UnresolvedImportFindingRow {
+        let (finding_id, path, anchor) = single_path_id_and_anchor(*id, *context, importer);
+        UnresolvedImportFindingRow {
+            id: finding_id,
+            importer: path,
+            specifier: specifier.clone(),
+            reason: reason.clone(),
             owners: Vec::new(),
             anchor,
         }

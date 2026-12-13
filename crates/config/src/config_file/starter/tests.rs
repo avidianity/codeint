@@ -343,6 +343,7 @@ fn zero_budget_keys_cover_every_recorded_metric_of_the_registry_except_test_gap(
             "import_cycles",
             "boundaries",
             "orphan_files",
+            "unresolved_imports",
             "file_size",
             "function_size",
             "hazards"
@@ -357,6 +358,7 @@ fn zero_budget_keys_cover_every_recorded_metric_of_the_registry_except_test_gap(
             "verbosity",
             "import_cycles",
             "boundaries",
+            "unresolved_imports",
             "hazards"
         ]
     );

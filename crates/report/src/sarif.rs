@@ -11,7 +11,8 @@ use crate::{
     CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
     HazardLineRow, ImportCycleFinding, ImportedDependencyRow, NewFileBudgetFailure, OrphanFileRow,
     OversizedFileRow, OversizedFunctionRow, RatchetFailure, Report, ReportBaseline,
-    SourceSetSection, TestGapFindingRow, ThresholdOverrideRow, UnusedDependencyRow,
+    SourceSetSection, TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportFindingRow,
+    UnusedDependencyRow,
 };
 
 #[cfg(test)]
@@ -239,6 +240,7 @@ pub(crate) struct ListedFindings<'findings> {
     pub(crate) import_cycles: &'findings [ImportCycleFinding],
     pub(crate) boundaries: &'findings [BoundaryFindingRow],
     pub(crate) orphan_files: &'findings [OrphanFileRow],
+    pub(crate) unresolved_imports: &'findings [UnresolvedImportFindingRow],
     pub(crate) file_size: &'findings [OversizedFileRow],
     pub(crate) function_size: &'findings [OversizedFunctionRow],
     pub(crate) test_gap: &'findings [TestGapFindingRow],
@@ -297,6 +299,10 @@ impl SarifLog {
             .iter()
             .any(|(_, listed)| !listed.orphan_files.is_empty())
             .then(|| push_rule(&mut rules, descriptor(Metric::OrphanFiles)));
+        let unresolved_imports_rule_index = collected
+            .iter()
+            .any(|(_, listed)| !listed.unresolved_imports.is_empty())
+            .then(|| push_rule(&mut rules, descriptor(Metric::UnresolvedImports)));
         let test_gap_rule_index = collected
             .iter()
             .any(|(_, listed)| !listed.test_gap.is_empty())
@@ -315,6 +321,7 @@ impl SarifLog {
         let optional_rules = OptionalRuleIndices {
             boundaries: boundaries_rule_index,
             orphan_files: orphan_files_rule_index,
+            unresolved_imports: unresolved_imports_rule_index,
             test_gap: test_gap_rule_index,
             file_size: file_size_rule_index,
             function_size: function_size_rule_index,
@@ -492,6 +499,7 @@ fn push_rule(rules: &mut Vec<Rule>, rule: Rule) -> usize {
 struct OptionalRuleIndices<'a> {
     boundaries: Option<usize>,
     orphan_files: Option<usize>,
+    unresolved_imports: Option<usize>,
     test_gap: Option<usize>,
     file_size: Option<usize>,
     function_size: Option<usize>,
@@ -761,6 +769,10 @@ impl<'findings> ListedFindings<'findings> {
                 .orphan_files
                 .as_ref()
                 .map_or(&[], |orphans| orphans.findings.listed.as_slice()),
+            unresolved_imports: section
+                .unresolved_imports
+                .as_ref()
+                .map_or(&[], |unresolved| unresolved.findings.listed.as_slice()),
             file_size: section
                 .file_size
                 .as_ref()
@@ -890,6 +902,26 @@ fn results(
             package: None,
         },
     });
+    let unresolved_imports = listed.unresolved_imports.iter().map(|finding| SarifResult {
+        rule_id: Metric::UnresolvedImports.key().to_owned(),
+        rule_index: indices.unresolved_imports.unwrap_or_default(),
+        level: "warning",
+        message: Text {
+            text: format!(
+                "Unresolved import '{}' in {}: {}",
+                finding.specifier, finding.importer, finding.reason
+            ),
+        },
+        locations: [Location::in_repository(&finding.importer, 1, None)],
+        related_locations: Vec::new(),
+        partial_fingerprints: PartialFingerprints {
+            codeint_finding_id: finding.id.clone(),
+        },
+        properties: ResultProperties {
+            source_set: Some(source_set.key()),
+            package: None,
+        },
+    });
     let test_gap = listed.test_gap.iter().map(|finding| {
         function_metric_result(
             Metric::TestGap.key(),
@@ -984,6 +1016,7 @@ fn results(
         .chain(import_cycles)
         .chain(boundaries)
         .chain(orphan_files)
+        .chain(unresolved_imports)
         .chain(test_gap)
         .chain(file_size)
         .chain(function_size)

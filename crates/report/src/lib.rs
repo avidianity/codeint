@@ -6,6 +6,7 @@ use codeint_config::{
     Baseline, Boundaries as BoundariesConfig, Budgets, DependenciesConfig, DuplicationConfig,
     FileSizeConfig, FindingsShown, FunctionSizeConfig, MeasuredBaselineMetric,
     MeasuredRatchetMetric, Ratchet, RatchetVersionMismatch, ReportFormat, ThresholdOverrides,
+    UnresolvedImportsConfig,
 };
 use codeint_metrics::{DependencyHygiene, Duplication, OrphanFiles};
 use codeint_model::{
@@ -165,8 +166,8 @@ pub(crate) use findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
     ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, SkippedEntry,
-    TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow, clustered_clone_group_ids,
-    unlisted_clone_family_group_ids,
+    TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportFindingRow, UnresolvedImportRow,
+    clustered_clone_group_ids, unlisted_clone_family_group_ids,
 };
 pub(crate) use render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,
@@ -392,6 +393,7 @@ pub struct ReportOptions<'a> {
     pub metric_plugins: &'a [&'a dyn MetricPlugin],
     pub boundaries: Option<&'a BoundariesConfig>,
     pub dependencies: Option<&'a DependenciesConfig>,
+    pub unresolved_imports: Option<&'a UnresolvedImportsConfig>,
     pub dependency_hygiene: Option<&'a DependencyHygiene>,
     pub dependency_hygiene_by_language: Option<&'a BTreeMap<String, DependencyHygiene>>,
     pub duplication: DuplicationConfig,
@@ -415,6 +417,7 @@ impl<'a> ReportOptions<'a> {
             metric_plugins: &[],
             boundaries: None,
             dependencies: None,
+            unresolved_imports: None,
             dependency_hygiene: None,
             dependency_hygiene_by_language: None,
             duplication: DuplicationConfig::default(),
@@ -513,6 +516,7 @@ impl Report {
             findings: options.findings,
             metric_plugins: options.metric_plugins,
             boundaries: options.boundaries,
+            unresolved_imports: options.unresolved_imports,
             duplication: options.duplication,
             file_size: options.file_size,
             function_size: options.function_size,

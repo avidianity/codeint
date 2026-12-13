@@ -17,6 +17,7 @@ fn empty_listed_findings<'a>() -> ListedFindings<'a> {
         import_cycles: &[],
         boundaries: &[],
         orphan_files: &[],
+        unresolved_imports: &[],
         file_size: &[],
         function_size: &[],
         test_gap: &[],

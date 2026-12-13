@@ -939,6 +939,7 @@ import { sum } from "./sum";
 import { covered, untested } from "./covered";
 import { size0 } from "./oversized";
 import { longFunction } from "./long_fn";
+import { missingImport } from "./missing_module";
 
 export const schema = z.string();
 export const banner = chalk.bold(merge({}, { title: "planted" }).title);
@@ -956,6 +957,7 @@ export const results = [
   untested(4),
   size0,
   longFunction(5),
+  missingImport,
 ];
 "#;
 
@@ -1206,6 +1208,7 @@ const METRIC_PLANTS: &[(&str, &str)] = &[
     ("import_cycles", "src/cycle/first.ts src/cycle/second.ts"),
     ("boundaries", "src/ui/view.ts -> src/db/store.ts"),
     ("orphan_files", "src/orphan.ts"),
+    ("unresolved_imports", "src/index.ts -> ./missing_module"),
     ("file_size", "src/oversized.ts"),
     ("function_size", "src/long_fn.ts:1"),
     ("test_gap", "src/covered.ts:5"),
@@ -1259,6 +1262,11 @@ fn metric_finding_identity(metric: &str, finding: &Value) -> String {
             "{} -> {}",
             finding["importer"].as_str().unwrap_or_default(),
             finding["target"].as_str().unwrap_or_default()
+        ),
+        "unresolved_imports" => format!(
+            "{} -> {}",
+            finding["importer"].as_str().unwrap_or_default(),
+            finding["specifier"].as_str().unwrap_or_default()
         ),
         "orphan_files" | "file_size" => finding["path"].as_str().unwrap_or_default().to_owned(),
         "unused_dependencies" | "unlisted_dependencies" | "dev_in_production_dependencies" => {

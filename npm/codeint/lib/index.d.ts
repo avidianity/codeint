@@ -320,6 +320,24 @@ export interface OrphanFilesSection {
   baselined_findings?: number;
 }
 
+export interface UnresolvedImportFinding {
+  id: string;
+  importer: string;
+  specifier: string;
+  reason: string;
+  owners?: string[];
+}
+
+export interface UnresolvedImportsMetricSection {
+  ratio: number;
+  metric_version: number;
+  unresolved_imports: number;
+  runtime_imports: number;
+  findings: UnresolvedImportFinding[];
+  findings_left_out?: number;
+  baselined_findings?: number;
+}
+
 export interface OversizedFileFinding {
   id: string;
   path: string;
@@ -509,6 +527,7 @@ export interface SourceSetReport {
   import_cycles?: ImportCyclesSection;
   boundaries?: BoundariesSection;
   orphan_files?: OrphanFilesSection;
+  unresolved_imports?: UnresolvedImportsMetricSection;
   test_gap?: TestGapSection;
   file_size?: FileSizeSection;
   function_size?: FunctionSizeSection;
@@ -523,6 +542,7 @@ export interface SourceSetReport {
     | ImportCyclesSection
     | BoundariesSection
     | OrphanFilesSection
+    | UnresolvedImportsMetricSection
     | TestGapSection
     | FileSizeSection
     | FunctionSizeSection
@@ -687,6 +707,7 @@ export interface SourceSetChanges {
   import_cycles?: MetricChanges<ImportCycleFinding>;
   boundaries?: MetricChanges<BoundaryFinding>;
   orphan_files?: MetricChanges<OrphanFileFinding>;
+  unresolved_imports?: MetricChanges<UnresolvedImportFinding>;
   file_size?: MetricChanges<OversizedFileFinding>;
   function_size?: MetricChanges<OversizedFunctionFinding>;
   hazards?: MetricChanges<HazardLineFinding>;
@@ -698,6 +719,7 @@ export interface SourceSetChanges {
     | MetricChanges<ImportCycleFinding>
     | MetricChanges<BoundaryFinding>
     | MetricChanges<OrphanFileFinding>
+    | MetricChanges<UnresolvedImportFinding>
     | MetricChanges<OversizedFileFinding>
     | MetricChanges<OversizedFunctionFinding>
     | MetricChanges<HazardLineFinding>
@@ -777,6 +799,7 @@ export interface TrendRow {
   duplication: number;
   verbosity: number;
   import_cycles?: number;
+  unresolved_imports?: number;
   file_size?: number;
   function_size?: number;
   hazards?: number;

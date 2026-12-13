@@ -4,12 +4,13 @@ use std::num::NonZeroU32;
 use codeint_config::{
     Baseline, Boundaries as BoundariesConfig, BoundaryDirective, BoundaryRuleDecision,
     DuplicationConfig, FileSizeConfig, FindingsShown, FunctionSizeConfig, ThresholdOverrides,
+    UnresolvedImportsConfig,
 };
 use codeint_metrics::{
     Boundaries, BoundaryEdgeCheck, BoundaryPolicy, CognitiveComplexity, DependencyHygiene,
     Duplication, Erosion, FileSize, FunctionSize, Hazards, ImportCycles, MinimumCloneTokens,
     MinimumDistinctTokens, NearCloneConfig, NoThresholdOverrides, OrphanFiles, TestGap,
-    ThresholdPolicy, Verbosity,
+    ThresholdPolicy, UnresolvedImports, Verbosity,
 };
 use codeint_model::{
     CodeModel, Metric, MetricPlugin, MetricPluginError, Package, RepoPath, SourceFile, SourceSet,
@@ -36,8 +37,8 @@ use crate::sections::{
     PackageCognitiveComplexity, PackageDuplication, PackageErosion, PackageFileSize,
     PackageFunctionSize, PackageFunctionSizeMetric, PackageHazards, PackageImportCycles,
     PackageSection, PackageTestGap, PackageVerbosity, SourceSetSection, SourceSetSections,
-    TestGapSection, UnlistedDependenciesSection, UnresolvedImportsSection,
-    UnusedDependenciesSection, VerbosityTotals,
+    TestGapSection, UnlistedDependenciesSection, UnresolvedImportsMetricSection,
+    UnresolvedImportsSection, UnusedDependenciesSection, VerbosityTotals,
 };
 
 struct ConfigThresholdPolicy<'config>(&'config ThresholdOverrides);
@@ -115,6 +116,7 @@ pub(crate) struct SectionOptions<'a> {
     pub(crate) findings: FindingsShown,
     pub(crate) metric_plugins: &'a [&'a dyn MetricPlugin],
     pub(crate) boundaries: Option<&'a BoundariesConfig>,
+    pub(crate) unresolved_imports: Option<&'a UnresolvedImportsConfig>,
     pub(crate) duplication: DuplicationConfig,
     pub(crate) file_size: FileSizeConfig,
     pub(crate) function_size: FunctionSizeConfig,
@@ -167,6 +169,7 @@ pub(crate) struct Measured {
     pub(crate) verbosity: Verbosity,
     pub(crate) import_cycles: Option<ImportCycles>,
     pub(crate) boundaries: Option<Boundaries>,
+    pub(crate) unresolved_imports: Option<UnresolvedImports>,
     pub(crate) test_gap: Option<TestGap>,
     pub(crate) file_size: Option<FileSize>,
     pub(crate) function_size: Option<FunctionSize>,
@@ -175,6 +178,7 @@ pub(crate) struct Measured {
 
 pub(crate) struct MeasureSettings<'a> {
     pub(crate) boundaries: Option<&'a BoundariesConfig>,
+    pub(crate) unresolved_imports: Option<&'a UnresolvedImportsConfig>,
     pub(crate) duplication: DuplicationConfig,
     pub(crate) file_size: FileSizeConfig,
     pub(crate) function_size: FunctionSizeConfig,
@@ -284,6 +288,15 @@ impl Measured {
                 )
             },
         );
+        let unresolved_imports =
+            models
+                .import_model
+                .map(|imports| match settings.unresolved_imports {
+                    Some(config) => UnresolvedImports::measure_with_ignore(imports, |specifier| {
+                        config.is_ignored(specifier)
+                    }),
+                    None => UnresolvedImports::measure(imports),
+                });
         Measured {
             erosion,
             cognitive_complexity,
@@ -291,6 +304,7 @@ impl Measured {
             duplication,
             import_cycles,
             boundaries,
+            unresolved_imports,
             test_gap,
             file_size,
             function_size,
@@ -590,6 +604,7 @@ impl SourceSetSection {
             },
             MeasureSettings {
                 boundaries: boundaries_config,
+                unresolved_imports: options.unresolved_imports,
                 duplication: options.duplication,
                 file_size: options.file_size,
                 function_size: options.function_size,
@@ -607,6 +622,15 @@ impl SourceSetSection {
             .then_some(options.orphan_files)
             .flatten()
             .map(|measured| OrphanFilesSection::new(measured, view));
+        let unresolved_imports = measured.unresolved_imports.as_ref().map(|evaluated| {
+            let listed = view.map_baselined(Metric::UnresolvedImports.key(), evaluated.findings());
+            UnresolvedImportsMetricSection {
+                header: MetricRatioHeader::new(evaluated.ratio(), Metric::UnresolvedImports),
+                unresolved_imports: evaluated.unresolved_count(),
+                runtime_imports: evaluated.runtime_imports(),
+                findings: listed,
+            }
+        });
         let test_gap = measured
             .test_gap
             .as_ref()
@@ -729,6 +753,7 @@ impl SourceSetSection {
                 }),
             boundaries,
             orphan_files,
+            unresolved_imports,
             test_gap,
             file_size,
             function_size,

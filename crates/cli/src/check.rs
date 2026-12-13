@@ -511,6 +511,7 @@ fn measure_check_report(
             metric_plugins,
             boundaries: configuration.boundaries.as_ref(),
             dependencies: Some(&configuration.dependencies),
+            unresolved_imports: Some(&configuration.unresolved_imports),
             dependency_hygiene: Some(&dependency_hygiene),
             dependency_hygiene_by_language: Some(&dependency_hygiene_by_language),
             duplication: configuration.duplication,

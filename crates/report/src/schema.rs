@@ -18,7 +18,7 @@ pub(crate) struct BuiltInMetricDescriptor {
     pub(crate) help: &'static str,
 }
 
-const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 14] = [
+const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 15] = [
     BuiltInMetricDescriptor {
         name: Metric::Erosion.display_name(),
         short_description: "A function with cyclomatic complexity over 10",
@@ -60,6 +60,12 @@ const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 14] = [
         short_description: "A Production file unreachable from any entry point",
         full_description: "Orphan files measures the share of Production files that cannot be reached through resolved runtime imports from any manifest-declared, program-start, or configured entry point, annotating files imported only by tests as test-only.",
         help: "Delete the unused Production file (and any stale tests that only import it), wire it into an entry point, or add its path glob to entry_points in the configuration file.",
+    },
+    BuiltInMetricDescriptor {
+        name: Metric::UnresolvedImports.display_name(),
+        short_description: "A runtime import that the Language plugin could not resolve",
+        full_description: "Unresolved imports measures the share of runtime imports that the Language plugin could not resolve to a repository file, an external package, or a built-in module, excluding specifiers matched by unresolved_imports.ignore.",
+        help: "Fix the broken import path, install or configure the missing module, or add intentional virtual or generated specifier globs to unresolved_imports.ignore.",
     },
     BuiltInMetricDescriptor {
         name: Metric::TestGap.display_name(),
@@ -109,13 +115,14 @@ pub(crate) const fn built_in_metric_descriptor(metric: Metric) -> BuiltInMetricD
     BUILT_IN_METRIC_DESCRIPTORS[metric.index()]
 }
 
-const SCHEMA_METRIC_ORDER: [Metric; 13] = [
+const SCHEMA_METRIC_ORDER: [Metric; 14] = [
     Metric::Erosion,
     Metric::Duplication,
     Metric::Verbosity,
     Metric::ImportCycles,
     Metric::CognitiveComplexity,
     Metric::OrphanFiles,
+    Metric::UnresolvedImports,
     Metric::FileSize,
     Metric::FunctionSize,
     Metric::Hazards,

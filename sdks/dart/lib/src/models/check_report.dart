@@ -11,6 +11,7 @@ const Set<String> _knownSourceSetKeys = <String>{
   'import_cycles',
   'boundaries',
   'orphan_files',
+  'unresolved_imports',
   'test_gap',
   'file_size',
   'function_size',
@@ -62,6 +63,7 @@ typedef CognitiveComplexitySection = MetricSection<CognitiveComplexityFinding>;
 typedef ImportCyclesSection = MetricSection<ImportCycleFinding>;
 typedef BoundariesSection = MetricSection<BoundaryFinding>;
 typedef OrphanFilesSection = MetricSection<OrphanFileFinding>;
+typedef UnresolvedImportsMetricSection = MetricSection<UnresolvedImportFinding>;
 typedef TestGapSection = MetricSection<TestGapFinding>;
 typedef FileSizeSection = MetricSection<OversizedFileFinding>;
 typedef FunctionSizeSection = MetricSection<OversizedFunctionFinding>;
@@ -117,6 +119,11 @@ extension FileSizeSectionFields on FileSizeSection {
   int get maxSourceLines => intOf('max_source_lines');
   int get excessLines => intOf('excess_lines');
   int get sourceLines => intOf('source_lines');
+}
+
+extension UnresolvedImportsMetricSectionFields on UnresolvedImportsMetricSection {
+  int get unresolvedImports => intOf('unresolved_imports');
+  int get runtimeImports => intOf('runtime_imports');
 }
 
 extension FunctionSizeSectionFields on FunctionSizeSection {
@@ -295,6 +302,8 @@ class SourceSetReport extends JsonModel {
       _optional('boundaries', parseBoundaryFinding);
   OrphanFilesSection? get orphanFiles =>
       _optional('orphan_files', parseOrphanFileFinding);
+  UnresolvedImportsMetricSection? get unresolvedImports =>
+      _optional('unresolved_imports', parseUnresolvedImportFinding);
   TestGapSection? get testGap => _optional('test_gap', parseTestGapFinding);
   FileSizeSection? get fileSize =>
       _optional('file_size', parseOversizedFileFinding);

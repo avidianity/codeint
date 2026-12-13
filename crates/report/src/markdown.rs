@@ -3,7 +3,7 @@ use codeint_model::Metric;
 use crate::ownership::OwnedFinding;
 use crate::sections::{
     BoundariesSection, DependencyMetricSummary, FileSizeSection, FunctionSizeSection,
-    OrphanFilesSection, SourceSetMetricSummary, TestGapSection,
+    OrphanFilesSection, SourceSetMetricSummary, TestGapSection, UnresolvedImportsMetricSection,
 };
 use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
@@ -12,7 +12,7 @@ use crate::{
     ImportCycleFinding, ImportCyclesSection, ImportedDependencyRow, MeasuredSection, OrphanFileRow,
     OversizedFileRow, OversizedFunctionRow, PackageSection, ReferenceRangeEntry, Report,
     ScopeSummaryEntry, SourceSetSection, TestGapFindingRow, ThresholdOverrideRow,
-    UnresolvedImportRow, UnusedDependencyRow,
+    UnresolvedImportFindingRow, UnresolvedImportRow, UnusedDependencyRow,
 };
 
 #[cfg(test)]
@@ -63,7 +63,7 @@ pub(crate) const IMPORTED_DEPENDENCY_COLUMNS: [&str; 4] =
     ["Package", "Manifest", "Dependency", "Importers"];
 pub(crate) const ORPHAN_FILE_COLUMNS: [&str; 3] = ["File", "Kind", "Details"];
 const TEST_GAP_COLUMNS: [&str; 3] = ["Function", "Function mass", "Untested share"];
-const UNRESOLVED_IMPORT_COLUMNS: [&str; 3] = ["Importer", "Specifier", "Reason"];
+pub(crate) const UNRESOLVED_IMPORT_COLUMNS: [&str; 3] = ["Importer", "Specifier", "Reason"];
 
 pub(crate) struct Noun {
     one: &'static str,
@@ -138,7 +138,7 @@ const EXCESS_LINE: Noun = Noun {
     one: "excess line",
     many: "excess lines",
 };
-const UNRESOLVED_IMPORT: Noun = Noun {
+pub(crate) const UNRESOLVED_IMPORT: Noun = Noun {
     one: "unresolved import",
     many: "unresolved imports",
 };
@@ -568,6 +568,10 @@ fn optional_metric_behind_the_value(section: &SourceSetSection, metric: Metric) 
             .orphan_files
             .as_ref()
             .map_or_else(String::new, orphan_files_behind_the_value),
+        Metric::UnresolvedImports => section
+            .unresolved_imports
+            .as_ref()
+            .map_or_else(String::new, unresolved_imports_behind_the_value),
         Metric::TestGap => section
             .test_gap
             .as_ref()
@@ -625,6 +629,13 @@ fn orphan_files_behind_the_value(orphan_files: &OrphanFilesSection) -> String {
         orphan_files.evaluated_files,
         orphan_files.unreferenced,
         orphan_files.test_only
+    )
+}
+
+fn unresolved_imports_behind_the_value(unresolved: &UnresolvedImportsMetricSection) -> String {
+    format!(
+        "{} of {} runtime imports unresolved",
+        unresolved.unresolved_imports, unresolved.runtime_imports
     )
 }
 
@@ -761,13 +772,15 @@ fn findings_blocks(section: &SourceSetSection) -> Vec<String> {
             &IMPORT_CYCLE,
             |listed| list(listed.iter().map(import_cycle_item)),
         );
-        push_findings(
-            &mut blocks,
-            "Unresolved imports",
-            &import_cycles.unresolved_imports.imports,
-            &UNRESOLVED_IMPORT,
-            |listed| findings_table(&UNRESOLVED_IMPORT_COLUMNS, listed, unresolved_import_row),
-        );
+        if section.unresolved_imports.is_none() {
+            push_findings(
+                &mut blocks,
+                "Unresolved imports",
+                &import_cycles.unresolved_imports.imports,
+                &UNRESOLVED_IMPORT,
+                |listed| findings_table(&UNRESOLVED_IMPORT_COLUMNS, listed, unresolved_import_row),
+            );
+        }
     }
     macro_rules! push_metric_findings {
         ($($field:ident: $heading:literal, $noun:ident, $columns:ident => $row:path),* $(,)?) => {
@@ -785,6 +798,7 @@ fn findings_blocks(section: &SourceSetSection) -> Vec<String> {
     push_metric_findings! {
         boundaries: "Boundaries", FINDING, BOUNDARY_FINDING_COLUMNS => boundary_finding_row,
         orphan_files: "Orphan files", ORPHAN_FILE, ORPHAN_FILE_COLUMNS => orphan_file_row,
+        unresolved_imports: "Unresolved imports", UNRESOLVED_IMPORT, UNRESOLVED_IMPORT_COLUMNS => unresolved_import_finding_row,
         test_gap: "Test gap", UNTESTED_FUNCTION, TEST_GAP_COLUMNS => test_gap_row,
         file_size: "File size", OVERSIZED_FILE, OVERSIZED_FILE_COLUMNS => oversized_file_row,
         function_size: "Function size", OVERSIZED_FUNCTION, OVERSIZED_FUNCTION_COLUMNS => oversized_function_row,
@@ -1106,6 +1120,14 @@ pub(crate) fn orphan_file_row(row: &OrphanFileRow) -> Vec<String> {
         format!("only imported by tests: {}", importers.join(", "))
     };
     vec![code(&row.path), prose(&row.kind), details]
+}
+
+pub(crate) fn unresolved_import_finding_row(row: &UnresolvedImportFindingRow) -> Vec<String> {
+    vec![
+        code(&row.importer),
+        code(&row.specifier),
+        prose(&row.reason),
+    ]
 }
 
 fn test_gap_row(row: &TestGapFindingRow) -> Vec<String> {

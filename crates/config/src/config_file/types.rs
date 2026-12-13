@@ -19,6 +19,7 @@ use crate::framework_profiles::FrameworkProfilesConfig;
 use crate::hazards::HazardsConfig;
 use crate::ratchet::RatchetConfig;
 use crate::thresholds::{FunctionSizeConfig, ThresholdOverrides};
+use crate::unresolved_imports::UnresolvedImportsConfig;
 
 pub const DEPENDENCY_METRIC_KEYS: [&str; 3] = [
     Metric::UnusedDependencies.key(),
@@ -110,6 +111,7 @@ pub struct Configuration {
     pub plugin_limits: PluginLimits,
     pub boundaries: Option<Boundaries>,
     pub dependencies: DependenciesConfig,
+    pub unresolved_imports: UnresolvedImportsConfig,
     pub duplication: DuplicationConfig,
     pub file_size: FileSizeConfig,
     pub function_size: FunctionSizeConfig,

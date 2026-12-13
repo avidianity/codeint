@@ -10,6 +10,7 @@ const Set<String> _knownTrendRowKeys = <String>{
   'duplication',
   'verbosity',
   'import_cycles',
+  'unresolved_imports',
   'file_size',
   'function_size',
   'hazards',
@@ -112,6 +113,7 @@ class TrendRow extends JsonModel {
   double get duplication => dbl('duplication');
   double get verbosity => dbl('verbosity');
   double? get importCycles => optDbl('import_cycles');
+  double? get unresolvedImports => optDbl('unresolved_imports');
   double? get fileSize => optDbl('file_size');
   double? get functionSize => optDbl('function_size');
   double? get hazards => optDbl('hazards');

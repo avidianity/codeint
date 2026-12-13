@@ -814,15 +814,13 @@ fn compile_external_globs(
                 key: pattern_key,
             });
         }
-        let compiled = GlobBuilder::new(pattern)
-            .literal_separator(false)
-            .backslash_escape(true)
-            .build()
-            .map_err(|source| ConfigurationFileError::InvalidGlob {
+        let compiled = crate::config_error::compile_specifier_glob(pattern).map_err(|source| {
+            ConfigurationFileError::InvalidGlob {
                 file: ConfigFileKind::Json,
                 key: pattern_key,
                 source,
-            })?;
+            }
+        })?;
         builder.add(compiled);
     }
     builder

@@ -699,6 +699,9 @@
           "orphan_files": {
             "$ref": "#/$defs/OrphanFilesChanges"
           },
+          "unresolved_imports": {
+            "$ref": "#/$defs/UnresolvedImportsChanges"
+          },
           "file_size": {
             "$ref": "#/$defs/FileSizeChanges"
           },
@@ -1426,6 +1429,88 @@
           "unchanged": {
             "type": "integer",
             "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "UnresolvedImportsChanges": {
+        "type": "object",
+        "required": [
+          "base_ratio",
+          "head_ratio",
+          "metric_version",
+          "new",
+          "resolved",
+          "unchanged"
+        ],
+        "properties": {
+          "base_ratio": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "head_ratio": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "metric_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "new": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/UnresolvedImportFinding"
+            }
+          },
+          "new_left_out": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "resolved": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/UnresolvedImportFinding"
+            }
+          },
+          "resolved_left_out": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "unchanged": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "UnresolvedImportFinding": {
+        "type": "object",
+        "required": [
+          "id",
+          "importer",
+          "specifier",
+          "reason"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "importer": {
+            "type": "string"
+          },
+          "specifier": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "owners": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "additionalProperties": false
@@ -3247,6 +3332,11 @@
             "maximum": 1
           },
           "import_cycles": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "unresolved_imports": {
             "type": "number",
             "minimum": 0,
             "maximum": 1
