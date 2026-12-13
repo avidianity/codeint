@@ -10,9 +10,10 @@ use codeint_lang_rust::Rust;
 use codeint_lang_shell::Shell;
 use codeint_lang_sql::Sql;
 use codeint_lang_ts::TypeScriptAndJavaScript;
-use codeint_model::LanguagePlugin;
+use codeint_model::{FileModel, LanguagePlugin, LowerError, RepoPath, language};
 
 pub const TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME: &str = "typescript-javascript";
+pub const PYTHON_PLUGIN_NAME: &str = "python";
 pub const CSHARP_PLUGIN_NAME: &str = "csharp";
 
 const BUILT_IN_SQL: Sql = Sql::new();
@@ -47,7 +48,7 @@ const BUILT_IN_LANGUAGE_PLUGINS: [NamedLanguagePlugin<'static>; 9] = [
         plugin: &Dart,
     },
     NamedLanguagePlugin {
-        name: "python",
+        name: PYTHON_PLUGIN_NAME,
         plugin: &Python,
     },
     NamedLanguagePlugin {
@@ -74,6 +75,24 @@ pub fn csharp_project_ownership(manifests: &[codeint_model::Manifest]) -> CSharp
 
 pub fn csharp_plugin_with_test_files(test_files: BTreeSet<String>) -> CSharpWithTestFiles {
     codeint_lang_csharp::with_test_files(test_files)
+}
+
+pub fn lower_with_type_only_imports(
+    named: &NamedLanguagePlugin<'_>,
+    path: &RepoPath,
+    text: &str,
+    dialect: Option<&str>,
+) -> Result<(FileModel, Vec<language::ImportEdge>), LowerError> {
+    match named.name {
+        TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME => {
+            codeint_lang_ts::lower_with_type_only_imports(path, text)
+        }
+        PYTHON_PLUGIN_NAME => codeint_lang_python::lower_with_type_only_imports(path, text),
+        _ => named
+            .plugin
+            .lower(path, text, dialect)
+            .map(|model| (model, Vec::new())),
+    }
 }
 
 pub fn built_in_language_plugins() -> &'static [NamedLanguagePlugin<'static>] {

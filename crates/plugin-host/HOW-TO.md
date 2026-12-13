@@ -27,6 +27,7 @@ let ts_plugin = built_in_language_plugin("typescript-javascript");
 - `built_in_language_framework_profiles` returns the map of built-in Language plugins that expose Framework profiles to their declared profile names.
 - `csharp_project_ownership`, `CSharpProjectOwnership::is_test_project_file`, and `CSharpProjectOwnership::owning_package_root` delegate to `codeint_lang_csharp` so `crates/cli` resolves longest matching `.csproj` ownership (including `<Compile>` membership in shared and nested folders) without depending on `codeint-lang-csharp` directly.
 - `csharp_plugin_with_test_files` wraps `CSharp` in `CSharpWithTestFiles` so `crates/cli` passes the settled `SourceSet::Test` path set into C# import resolution through `resolve_runtime_imports` without altering the WIT contract or other Language plugins.
+- `lower_with_type_only_imports` lowers a file and also returns type-only import edges for built-in Language plugins that distinguish type-only imports (TypeScript/JavaScript and Python) without altering the WIT contract, so Orphan files can traverse them while Import cycles stays runtime-only.
 
 ## Dialects and cross-file scope analysis
 

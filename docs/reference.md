@@ -1987,7 +1987,8 @@ codeint check
 
 ### Orphan files
 
-Orphan files detection traverses resolved runtime imports from the union of manifest-declared entry points (such as `package.json`, `Cargo.toml`, `pyproject.toml`, `composer.json`, `pubspec.yaml`, Go public packages outside `internal/` relative to `go.mod`, and `.csproj` executable projects or library files outside `Internal/`), Production files marked as program starts by a Language plugin (such as Go files declaring `package main` and C# top-level programs or `static Main` methods), and configured `entry_points` globs in the configuration file.
+Orphan files detection traverses resolved runtime imports and resolved type-only imports (such as TypeScript `import type`, `export type ... from`, and inline `type` specifiers, and Python `if TYPE_CHECKING:` imports) from the union of manifest-declared entry points (such as `package.json`, `Cargo.toml`, `pyproject.toml`, `composer.json`, `pubspec.yaml`, Go public packages outside `internal/` relative to `go.mod`, and `.csproj` executable projects or library files outside `Internal/`), Production files marked as program starts by a Language plugin (such as Go files declaring `package main` and C# top-level programs or `static Main` methods), and configured `entry_points` globs in the configuration file.
+Import cycles continue to traverse runtime imports only, so type-only imports never form an Import cycle.
 Production files that hold a project-wide import, such as a C# `global using` directive, are entry points too, even when they are Tooling files.
 Marked files in the Test, Generated, or Vendored Source sets stay out of entry points.
 Production files unreachable from any Production entry point are reported as `unreferenced`, or as `test-only` when still imported by Test files.

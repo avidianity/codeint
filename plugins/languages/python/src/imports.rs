@@ -24,11 +24,15 @@ pub(crate) fn split_from_specifier(specifier: &str) -> Option<(&str, &str)> {
     specifier.strip_prefix("from ")?.split_once(" import ")
 }
 
-pub(crate) fn scan_imports(
-    tokens: &[PyToken],
-    logical_lines: &[LogicalLine],
-) -> (Vec<String>, BTreeSet<usize>) {
+pub(crate) struct ScannedImports {
+    pub(crate) runtime: Vec<String>,
+    pub(crate) type_only: Vec<String>,
+    pub(crate) marked_indices: BTreeSet<usize>,
+}
+
+pub(crate) fn scan_imports(tokens: &[PyToken], logical_lines: &[LogicalLine]) -> ScannedImports {
     let mut runtime_imports = RuntimeImports::default();
+    let mut type_only_imports = RuntimeImports::default();
     let mut marked_indices = BTreeSet::new();
     let mut type_checking_indent: Option<usize> = None;
     let mut inline_type_checking_line: Option<u32> = None;
@@ -53,45 +57,48 @@ pub(crate) fn scan_imports(
             if guard {
                 inline_type_checking_line = Some(line.end_line);
             }
+            let target = if is_runtime && !guard {
+                &mut runtime_imports
+            } else {
+                &mut type_only_imports
+            };
             process_import_stmt(
                 &slice[colon_pos + 1..],
                 line.tokens.start + colon_pos + 1,
-                is_runtime && !guard,
                 &mut marked_indices,
-                &mut runtime_imports,
+                target,
             );
             continue;
         }
-        process_import_stmt(
-            slice,
-            line.tokens.start,
-            is_runtime,
-            &mut marked_indices,
-            &mut runtime_imports,
-        );
+        let target = if is_runtime {
+            &mut runtime_imports
+        } else {
+            &mut type_only_imports
+        };
+        process_import_stmt(slice, line.tokens.start, &mut marked_indices, target);
     }
 
-    (runtime_imports.into_specifiers(), marked_indices)
+    ScannedImports {
+        runtime: runtime_imports.into_specifiers(),
+        type_only: type_only_imports.into_specifiers(),
+        marked_indices,
+    }
 }
 
 fn process_import_stmt(
     slice: &[PyToken],
     token_offset: usize,
-    is_runtime: bool,
     marked_indices: &mut BTreeSet<usize>,
-    runtime_imports: &mut RuntimeImports,
+    imports: &mut RuntimeImports,
 ) {
     let Some((kw_pos, is_from)) = import_stmt_head(slice) else {
         return;
     };
     marked_indices.extend(token_offset..token_offset + slice.len());
-    if !is_runtime {
-        return;
-    }
     if is_from {
-        parse_from_import_stmt(&slice[kw_pos + 1..], runtime_imports);
+        parse_from_import_stmt(&slice[kw_pos + 1..], imports);
     } else {
-        parse_import_stmt(&slice[kw_pos + 1..], &mut runtime_imports.modules);
+        parse_import_stmt(&slice[kw_pos + 1..], &mut imports.modules);
     }
 }
 

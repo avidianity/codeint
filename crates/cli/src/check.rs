@@ -694,6 +694,7 @@ fn measure(
         tree,
         plugins: &named_plugins,
         models: collected.models,
+        type_only_imports_by_plugin: collected.type_only_imports,
         manifest_facts_by_plugin,
         profiles_by_plugin,
         configured_entry_points: &configuration.entry_points,
@@ -710,6 +711,7 @@ struct SnapshotInputs<'a> {
     tree: &'a Snapshot,
     plugins: &'a [NamedLanguagePlugin<'a>],
     models: Vec<CodeModel>,
+    type_only_imports_by_plugin: Vec<Vec<(RepoPath, codeint_model::language::ImportEdge)>>,
     manifest_facts_by_plugin: Vec<manifests::PluginManifestFacts>,
     profiles_by_plugin: Vec<frameworks::ResolvedLanguageProfiles>,
     configured_entry_points: &'a EntryPoints,
@@ -721,6 +723,7 @@ fn resolve_measured_snapshot(inputs: SnapshotInputs<'_>) -> Result<MeasuredSnaps
         tree,
         plugins,
         models,
+        type_only_imports_by_plugin,
         manifest_facts_by_plugin,
         profiles_by_plugin,
         configured_entry_points,
@@ -730,9 +733,10 @@ fn resolve_measured_snapshot(inputs: SnapshotInputs<'_>) -> Result<MeasuredSnaps
     let mut entry_points_by_language = BTreeMap::new();
     let mut explicit_entry_points_by_language = BTreeMap::new();
     let mut framework_profiles_by_language = BTreeMap::new();
-    for (((named, model), manifest_facts), profiles) in plugins
+    for ((((named, model), type_only_imports), manifest_facts), profiles) in plugins
         .iter()
         .zip(models)
+        .zip(type_only_imports_by_plugin)
         .zip(manifest_facts_by_plugin)
         .zip(profiles_by_plugin)
     {
@@ -759,6 +763,7 @@ fn resolve_measured_snapshot(inputs: SnapshotInputs<'_>) -> Result<MeasuredSnaps
         let measured = manifests::finalize_language_model(manifests::FinalizeLanguageInputs {
             named,
             model,
+            type_only_imports,
             manifest_facts,
             profiles: &profiles,
             repository_paths: tree.files(),
