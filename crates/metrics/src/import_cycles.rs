@@ -119,8 +119,8 @@ impl ImportCycles {
             .collect();
         let modules_in_import_cycles = cycles
             .iter()
-            .flat_map(|cycle| &cycle.modules)
-            .filter(|path| include(path))
+            .flat_map(|cycle| cycle.modules.iter())
+            .filter(|path| include(*path))
             .count();
         let unresolved_imports = self
             .unresolved_imports
