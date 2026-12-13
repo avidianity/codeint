@@ -178,6 +178,15 @@ threshold_overrides:
     assert!(markdown.contains("## Threshold overrides"));
     assert!(markdown.contains("Known SQL grammar entry"));
     assert!(markdown.contains("Function size"));
+
+    let (sarif_text, _) = run_codeint_text(repo.path(), &["check", "--format", "sarif"], 0);
+    let sarif: Value = serde_json::from_str(&sarif_text).expect("valid sarif json");
+    let sarif_overrides = sarif["runs"][0]["properties"]["thresholdOverrides"]
+        .as_array()
+        .expect("thresholdOverrides in sarif run properties");
+    assert_eq!(sarif_overrides.len(), 2);
+    assert_eq!(sarif_overrides[0]["path"], "src/parsers/**");
+    assert_eq!(sarif_overrides[0]["matched_functions"], 3);
 }
 
 #[test]

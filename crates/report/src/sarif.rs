@@ -11,7 +11,7 @@ use crate::{
     CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
     HazardLineRow, ImportCycleFinding, ImportedDependencyRow, NewFileBudgetFailure, OrphanFileRow,
     OversizedFileRow, OversizedFunctionRow, RatchetFailure, Report, ReportBaseline,
-    SourceSetSection, TestGapFindingRow, UnusedDependencyRow,
+    SourceSetSection, TestGapFindingRow, ThresholdOverrideRow, UnusedDependencyRow,
 };
 
 #[cfg(test)]
@@ -51,6 +51,8 @@ struct RunProperties {
     ratchet_failures: Vec<SarifRatchetFailure>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     per_file_regressions: Vec<SarifPerFileRegression>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    threshold_overrides: Vec<ThresholdOverrideRow>,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -278,6 +280,7 @@ impl SarifLog {
         )
         .with_ratchet_failures(&report.over_ratchet)
         .with_baseline(report.baseline.as_ref())
+        .with_threshold_overrides(&report.measured.threshold_overrides)
     }
 
     pub(crate) fn listing<'findings>(
@@ -352,6 +355,13 @@ impl SarifLog {
         self.runs[0]
             .properties
             .get_or_insert_with(RunProperties::default)
+    }
+
+    fn with_threshold_overrides(mut self, overrides: &[ThresholdOverrideRow]) -> SarifLog {
+        if !overrides.is_empty() {
+            self.run_properties_mut().threshold_overrides = overrides.to_vec();
+        }
+        self
     }
 
     pub(crate) fn with_new_file_budget_failures(

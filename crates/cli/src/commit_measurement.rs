@@ -393,7 +393,7 @@ fn measure_snapshot_to_commit(
 }
 
 fn commit_measurement_options<'a>(
-    metric_plugins: &'a [&'a dyn MetricPlugin],
+    metric_plugins: &'a [&'a dyn codeint_model::MetricPlugin],
     configuration: &'a Configuration,
     orphan_files: Option<&'a codeint_metrics::OrphanFiles>,
     dependency_hygiene: &'a DependencyHygiene,
