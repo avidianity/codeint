@@ -8,13 +8,15 @@ use crate::dependencies::{ImportedDependencyRow, UnusedDependencyRow};
 use crate::findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
     ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
-    ImportCycleFinding, OrphanFileRow, OversizedFileRow, TestGapFindingRow, UnresolvedImportRow,
+    ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, TestGapFindingRow,
+    ThresholdOverrideRow, UnresolvedImportRow,
 };
 use crate::render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,
 };
 
 pub(crate) type SourceSetSections = PerSourceSet<SourceSetSection>;
+pub(crate) type PackageFunctionSize = PackageFileSize;
 
 pub(crate) fn default_metric_version() -> u32 {
     1
@@ -36,6 +38,8 @@ crate_structs! {
         test_gap_note: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         dependencies: Option<DependenciesSection>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        threshold_overrides: Vec<ThresholdOverrideRow>,
     }
 }
 
@@ -115,6 +119,8 @@ crate_structs! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         file_size: Option<FileSizeSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        function_size: Option<FunctionSizeSection>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         hazards: Option<HazardsSection>,
         #[serde(default, flatten)]
         external_metrics: BTreeMap<String, ExternalMetricSection>,
@@ -152,6 +158,17 @@ crate_structs! {
         source_lines: u64,
         #[serde(flatten)]
         findings: Findings<OversizedFileRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct FunctionSizeSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        source_lines: u64,
+        excess_lines: u64,
+        max_source_lines: u32,
+        #[serde(flatten)]
+        findings: Findings<OversizedFunctionRow>,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -231,16 +248,18 @@ crate_structs! {
         source_lines: u64,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         framework_profiles: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        function_size: Option<PackageFunctionSize>,
         erosion: PackageErosion,
-        cognitive_complexity: PackageCognitiveComplexity,
-        duplication: PackageDuplication,
-        verbosity: PackageVerbosity,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         import_cycles: Option<PackageImportCycles>,
+        cognitive_complexity: PackageCognitiveComplexity,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         test_gap: Option<PackageTestGap>,
+        duplication: PackageDuplication,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         file_size: Option<PackageFileSize>,
+        verbosity: PackageVerbosity,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         hazards: Option<PackageHazards>,
     }
@@ -449,6 +468,7 @@ impl SourceSetSection {
         push_opt!(self.orphan_files, Metric::OrphanFiles, "Orphan files");
         push_opt!(self.test_gap, Metric::TestGap, "Test gap");
         push_opt!(self.file_size, Metric::FileSize, "File size");
+        push_opt!(self.function_size, Metric::FunctionSize, "Function size");
         push_opt!(self.hazards, Metric::Hazards, "Hazards");
         for (key, item) in &self.external_metrics {
             summaries.push(summary_with_reference(

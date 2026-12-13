@@ -140,6 +140,28 @@ for file in file_size.oversized_files() {
 - `by_package(&model)` gives a `LineShare` for every package of `model.workspace`: its excess lines and its source lines.
 - The report crate measures File size only for the Production Source set, and only when `file_size.max_source_lines` is set.
 
+## Measure Function size
+
+```rust
+use std::num::NonZeroU32;
+use codeint_metrics::{DEFAULT_MAX_FUNCTION_SOURCE_LINES, FunctionSize};
+
+let limit = NonZeroU32::new(DEFAULT_MAX_FUNCTION_SOURCE_LINES).expect("positive Function size limit");
+let function_size = FunctionSize::measure(&model, limit);
+println!("{} of {}", function_size.excess_lines(), function_size.source_lines());
+println!("ratio {}", function_size.ratio());
+for function in function_size.oversized_functions() {
+    println!("{}:{} holds {} source lines, {} over limit {}", function.path, function.line, function.source_lines, function.excess_lines, function.max_source_lines);
+}
+```
+
+- `FunctionSize::measure` and `FunctionSize::measure_with_thresholds` read only each function's `source_lines` in the `SourceSetModel`; they never know the source language.
+- A function's excess lines are its source lines minus its effective Function size limit, or 0 at or below the limit.
+- `ratio` is the excess lines divided by the sum of all function source lines in the model, and 0 when there are no function source lines.
+- `oversized_functions` lists the Oversized function Findings, largest excess first, then by source lines, path, and line.
+- `Erosion::measure_with_thresholds`, `CognitiveComplexity::measure_with_thresholds`, and `FunctionSize::measure_with_thresholds` accept a `ThresholdPolicy` to raise or tune per-path and per-function ceilings.
+- The report crate measures Function size only for the Production Source set, and only when `function_size` or a Production `function_size` gate is configured.
+
 ## Split a Metric by workspace package
 
 ```rust

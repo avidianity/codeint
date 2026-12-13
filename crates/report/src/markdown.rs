@@ -2,16 +2,17 @@ use codeint_model::Metric;
 
 use crate::ownership::OwnedFinding;
 use crate::sections::{
-    BoundariesSection, DependencyMetricSummary, FileSizeSection, OrphanFilesSection,
-    SourceSetMetricSummary, TestGapSection,
+    BoundariesSection, DependencyMetricSummary, FileSizeSection, FunctionSizeSection,
+    OrphanFilesSection, SourceSetMetricSummary, TestGapSection,
 };
 use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, DependenciesSection, ErodedFunctionFinding, ExternalMetricFinding,
     FileDiagnosticEntry, Findings, FlaggedLineRow, HazardLineRow, HazardsSection,
     ImportCycleFinding, ImportCyclesSection, ImportedDependencyRow, MeasuredSection, OrphanFileRow,
-    OversizedFileRow, PackageSection, ReferenceRangeEntry, Report, ScopeSummaryEntry,
-    SourceSetSection, TestGapFindingRow, UnresolvedImportRow, UnusedDependencyRow,
+    OversizedFileRow, OversizedFunctionRow, PackageSection, ReferenceRangeEntry, Report,
+    ScopeSummaryEntry, SourceSetSection, TestGapFindingRow, ThresholdOverrideRow,
+    UnresolvedImportRow, UnusedDependencyRow,
 };
 
 #[cfg(test)]
@@ -167,6 +168,7 @@ pub(crate) fn render(report: &Report) -> String {
     push_header_notes(&mut blocks, report);
     blocks.extend(metric_table(&sections));
     push_dependencies_summary(&mut blocks, report.measured.dependencies.as_ref());
+    push_threshold_overrides(&mut blocks, &report.measured.threshold_overrides);
     if !report.over_budget.is_empty() {
         blocks.push("## Over Budget".to_string());
         blocks.push(list(report.over_budget.iter().map(sentence_item)));
@@ -574,6 +576,10 @@ fn optional_metric_behind_the_value(section: &SourceSetSection, metric: Metric) 
             .file_size
             .as_ref()
             .map_or_else(String::new, file_size_behind_the_value),
+        Metric::FunctionSize => section
+            .function_size
+            .as_ref()
+            .map_or_else(String::new, function_size_behind_the_value),
         Metric::Hazards => section
             .hazards
             .as_ref()
@@ -629,6 +635,44 @@ fn file_size_behind_the_value(file_size: &FileSizeSection) -> String {
         SOURCE_LINE.counted(file_size.source_lines),
         file_size.max_source_lines
     )
+}
+
+fn function_size_behind_the_value(function_size: &FunctionSizeSection) -> String {
+    format!(
+        "{} of {} over {} per function",
+        EXCESS_LINE.counted(function_size.excess_lines),
+        SOURCE_LINE.counted(function_size.source_lines),
+        function_size.max_source_lines
+    )
+}
+
+fn push_threshold_overrides(blocks: &mut Vec<String>, overrides: &[ThresholdOverrideRow]) {
+    if overrides.is_empty() {
+        return;
+    }
+    blocks.push("## Threshold overrides".to_owned());
+    let rows: Vec<Vec<String>> = overrides
+        .iter()
+        .map(|row| {
+            vec![
+                code(&row.path),
+                row.function.as_deref().map_or_else(|| "-".to_owned(), code),
+                row.format_limits(),
+                row.matched_functions.to_string(),
+                row.reason.as_deref().map_or_else(|| "-".to_owned(), prose),
+            ]
+        })
+        .collect();
+    blocks.push(table(
+        &[
+            "Path",
+            "Function",
+            "Overrides",
+            "Matched functions",
+            "Reason",
+        ],
+        rows,
+    ));
 }
 
 fn test_gap_behind_the_value(test_gap: &TestGapSection) -> String {
@@ -743,6 +787,7 @@ fn findings_blocks(section: &SourceSetSection) -> Vec<String> {
         orphan_files: "Orphan files", ORPHAN_FILE, ORPHAN_FILE_COLUMNS => orphan_file_row,
         test_gap: "Test gap", UNTESTED_FUNCTION, TEST_GAP_COLUMNS => test_gap_row,
         file_size: "File size", OVERSIZED_FILE, OVERSIZED_FILE_COLUMNS => oversized_file_row,
+        function_size: "Function size", OVERSIZED_FUNCTION, OVERSIZED_FUNCTION_COLUMNS => oversized_function_row,
         hazards: "Hazards", HAZARD_LINE, HAZARD_LINE_COLUMNS => hazard_line_row,
     }
     for external in section.external_metrics.values() {
@@ -1027,6 +1072,23 @@ pub(crate) fn oversized_file_row(row: &OversizedFileRow) -> Vec<String> {
     vec![
         code(&row.path),
         row.source_lines.to_string(),
+        row.excess_lines.to_string(),
+    ]
+}
+
+pub(crate) const OVERSIZED_FUNCTION: Noun = Noun {
+    one: "Oversized function",
+    many: "Oversized functions",
+};
+
+pub(crate) const OVERSIZED_FUNCTION_COLUMNS: [&str; 4] =
+    ["Function", "Source lines", "Limit", "Excess lines"];
+
+pub(crate) fn oversized_function_row(row: &OversizedFunctionRow) -> Vec<String> {
+    vec![
+        function_label(row.name.as_deref(), &row.path, row.line),
+        row.source_lines.to_string(),
+        row.max_source_lines.to_string(),
         row.excess_lines.to_string(),
     ]
 }

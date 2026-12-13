@@ -18,7 +18,7 @@ pub(crate) struct BuiltInMetricDescriptor {
     pub(crate) help: &'static str,
 }
 
-const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 13] = [
+const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 14] = [
     BuiltInMetricDescriptor {
         name: Metric::Erosion.display_name(),
         short_description: "A function with cyclomatic complexity over 10",
@@ -74,6 +74,12 @@ const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 13] = [
         help: "Split the file into smaller files at or below the File size limit, moving cohesive groups of functions into their own modules.",
     },
     BuiltInMetricDescriptor {
+        name: Metric::FunctionSize.display_name(),
+        short_description: "An Oversized function: a Production function with more source lines than its Function size limit",
+        full_description: "Function size is the share of Production function source lines that lie beyond their Function size limit. Each Production function adds its source lines above its effective limit (60 by default, or the matching threshold_overrides limit).",
+        help: "Extract cohesive helper functions so each Production function stays at or below the Function size limit.",
+    },
+    BuiltInMetricDescriptor {
         name: Metric::Hazards.display_name(),
         short_description: "A Hazard line: a parsed pattern likely to cause wrong results, slow execution, or a security exposure",
         full_description: "Hazards is the share of source lines that are Hazard lines in languages that have Hazard line rules. Each Hazard line Finding names its path, line, and rule, and never the source text.",
@@ -103,7 +109,7 @@ pub(crate) const fn built_in_metric_descriptor(metric: Metric) -> BuiltInMetricD
     BUILT_IN_METRIC_DESCRIPTORS[metric.index()]
 }
 
-const SCHEMA_METRIC_ORDER: [Metric; 12] = [
+const SCHEMA_METRIC_ORDER: [Metric; 13] = [
     Metric::Erosion,
     Metric::Duplication,
     Metric::Verbosity,
@@ -111,6 +117,7 @@ const SCHEMA_METRIC_ORDER: [Metric; 12] = [
     Metric::CognitiveComplexity,
     Metric::OrphanFiles,
     Metric::FileSize,
+    Metric::FunctionSize,
     Metric::Hazards,
     Metric::UnusedDependencies,
     Metric::UnlistedDependencies,

@@ -391,6 +391,12 @@ pub enum ConfigurationFileError {
         "--budget production.file_size needs file_size.max_source_lines; File size measures nothing without a limit"
     )]
     CliFileSizeBudgetWithoutLimit,
+    #[error("{file}: {key} must not be empty")]
+    EmptyThresholdOverrideField { file: ConfigFileKind, key: KeyPath },
+    #[error(
+        "{file}: {key} must set at least one of max_source_lines, max_cyclomatic_complexity, or max_cognitive_complexity"
+    )]
+    EmptyThresholdOverrideLimits { file: ConfigFileKind, key: KeyPath },
     #[error(
         "{file}: {key} is not supported; {} applies to the Production Source set only",
         metric.display_name()
@@ -529,6 +535,8 @@ impl ConfigurationFileError {
             | MetricBudgetOutsideProduction { file, .. }
             | MetricRegressionLimitOutsideProduction { file, .. }
             | FileSizeGateWithoutLimit { file, .. }
+            | EmptyThresholdOverrideField { file, .. }
+            | EmptyThresholdOverrideLimits { file, .. }
             | EmptyDialectLanguage { file, .. }
             | EmptyDialectName { file, .. }
             | EmptyDialectInclude { file, .. }

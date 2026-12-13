@@ -256,6 +256,10 @@ impl DiffReport {
                             .file_size
                             .as_ref()
                             .map_or(&[], |file_size| file_size.new.listed.as_slice()),
+                        function_size: changes
+                            .function_size
+                            .as_ref()
+                            .map_or(&[], |function_size| function_size.new.listed.as_slice()),
                         test_gap: &[],
                         hazards: changes
                             .hazards

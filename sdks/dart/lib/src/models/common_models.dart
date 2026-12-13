@@ -147,6 +147,26 @@ typedef OversizedFileFinding = ({
   int excessLines,
   List<String> owners,
 });
+typedef OversizedFunctionFinding = ({
+  String id,
+  String path,
+  int line,
+  int endLine,
+  String? name,
+  int sourceLines,
+  int excessLines,
+  int maxSourceLines,
+  List<String> owners,
+});
+typedef ThresholdOverrideRow = ({
+  String path,
+  String? function,
+  int? maxSourceLines,
+  int? maxCyclomaticComplexity,
+  int? maxCognitiveComplexity,
+  String? reason,
+  int matchedFunctions,
+});
 typedef TestGapFinding = ({
   String id,
   String path,
@@ -378,6 +398,31 @@ OversizedFileFinding parseOversizedFileFinding(Map<String, Object?> j) => (
       sourceLines: readInt(j, 'source_lines'),
       excessLines: readInt(j, 'excess_lines'),
       owners: readOptionalStringList(j, 'owners'),
+    );
+
+OversizedFunctionFinding parseOversizedFunctionFinding(
+  Map<String, Object?> j,
+) =>
+    (
+      id: readString(j, 'id'),
+      path: readString(j, 'path'),
+      line: readInt(j, 'line'),
+      endLine: readInt(j, 'end_line'),
+      name: readOptionalString(j, 'name'),
+      sourceLines: readInt(j, 'source_lines'),
+      excessLines: readInt(j, 'excess_lines'),
+      maxSourceLines: readInt(j, 'max_source_lines'),
+      owners: readOptionalStringList(j, 'owners'),
+    );
+
+ThresholdOverrideRow parseThresholdOverrideRow(Map<String, Object?> j) => (
+      path: readString(j, 'path'),
+      function: readOptionalString(j, 'function'),
+      maxSourceLines: readOptionalInt(j, 'max_source_lines'),
+      maxCyclomaticComplexity: readOptionalInt(j, 'max_cyclomatic_complexity'),
+      maxCognitiveComplexity: readOptionalInt(j, 'max_cognitive_complexity'),
+      reason: readOptionalString(j, 'reason'),
+      matchedFunctions: readInt(j, 'matched_functions'),
     );
 
 TestGapFinding parseTestGapFinding(Map<String, Object?> j) => (

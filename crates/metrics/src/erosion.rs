@@ -1,14 +1,14 @@
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 
 use codeint_model::{Metric, Package, RepoPath, SourceSetModel};
 
 use crate::FindingId;
 use crate::finding_id::{FindingContext, FindingIds, function_finding_identity, group_by_package};
+use crate::thresholds::{DEFAULT_MAX_CYCLOMATIC_COMPLEXITY, NoThresholdOverrides, ThresholdPolicy};
 
 #[cfg(test)]
 mod tests;
-
-const ERODED_ABOVE_CYCLOMATIC_COMPLEXITY: u32 = 10;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ErodedFunction {
@@ -59,6 +59,13 @@ pub(crate) fn function_mass(function: &codeint_model::language::Function) -> f64
 
 impl Erosion {
     pub fn measure(model: &SourceSetModel) -> Erosion {
+        Erosion::measure_with_thresholds(model, &NoThresholdOverrides)
+    }
+
+    pub fn measure_with_thresholds(
+        model: &SourceSetModel,
+        thresholds: &dyn ThresholdPolicy,
+    ) -> Erosion {
         let mut masses = FunctionMasses::default();
         let mut masses_by_file = BTreeMap::new();
         let mut eroded_functions = Vec::new();
@@ -69,7 +76,10 @@ impl Erosion {
                 let cyclomatic_complexity = function.decision_points.saturating_add(1);
                 let function_mass = function_mass(function);
                 file_masses.total += function_mass;
-                if cyclomatic_complexity > ERODED_ABOVE_CYCLOMATIC_COMPLEXITY {
+                let limit = thresholds
+                    .max_cyclomatic_complexity(&file.path, function.name.as_deref())
+                    .map_or(DEFAULT_MAX_CYCLOMATIC_COMPLEXITY, NonZeroU32::get);
+                if cyclomatic_complexity > limit {
                     file_masses.eroded += function_mass;
                     let (id, context) = function_finding_identity(
                         &mut ids,

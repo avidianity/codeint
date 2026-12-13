@@ -135,6 +135,11 @@
           "minimum": 0,
           "maximum": 1
         },
+        "function_size": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
         "hazards": {
           "type": "number",
           "minimum": 0,
