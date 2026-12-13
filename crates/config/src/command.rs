@@ -112,6 +112,7 @@ macro_rules! impl_full_output_format {
                     OutputFormat::Json => $target::Json,
                     OutputFormat::Sarif => $target::Sarif,
                     OutputFormat::Markdown => $target::Markdown,
+                    OutputFormat::Codeclimate => $target::Codeclimate,
                 }
             }
         }
@@ -140,6 +141,7 @@ pub enum ReportFormat {
     Json,
     Sarif,
     Markdown,
+    Codeclimate,
 }
 
 impl_full_output_format!(ReportFormat);
@@ -217,6 +219,7 @@ pub enum ReportRenderFormat {
     Json,
     Sarif,
     Markdown,
+    Codeclimate,
 }
 
 impl_full_output_format!(ReportRenderFormat);
@@ -229,6 +232,7 @@ impl ReportRenderFormat {
             ReportRenderFormat::Json => ReportFormat::Json,
             ReportRenderFormat::Sarif => ReportFormat::Sarif,
             ReportRenderFormat::Markdown => ReportFormat::Markdown,
+            ReportRenderFormat::Codeclimate => ReportFormat::Codeclimate,
         }
     }
 }
