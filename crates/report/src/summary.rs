@@ -34,10 +34,10 @@ use crate::sections::{
     FileSizeSection, FunctionSizeSection, HazardsSection, ImportCyclesSection, MeasuredSection,
     MetricHeader, MetricRatioHeader, MetricSection, NearClonesSummary, OrphanFilesSection,
     PackageCognitiveComplexity, PackageDuplication, PackageErosion, PackageFileSize,
-    PackageFunctionSize, PackageHazards, PackageImportCycles, PackageSection, PackageTestGap,
-    PackageVerbosity, SourceSetSection, SourceSetSections, TestGapSection,
-    UnlistedDependenciesSection, UnresolvedImportsSection, UnusedDependenciesSection,
-    VerbosityTotals,
+    PackageFunctionSize, PackageFunctionSizeMetric, PackageHazards, PackageImportCycles,
+    PackageSection, PackageTestGap, PackageVerbosity, SourceSetSection, SourceSetSections,
+    TestGapSection, UnlistedDependenciesSection, UnresolvedImportsSection,
+    UnusedDependenciesSection, VerbosityTotals,
 };
 
 struct ConfigThresholdPolicy<'config>(&'config ThresholdOverrides);
@@ -394,19 +394,6 @@ impl FileSizeSection {
     }
 }
 
-impl FunctionSizeSection {
-    fn new(evaluated: &FunctionSize, view: FindingsView<'_>) -> FunctionSizeSection {
-        FunctionSizeSection {
-            source_lines: evaluated.source_lines(),
-            excess_lines: evaluated.excess_lines(),
-            max_source_lines: evaluated.max_source_lines().get(),
-            findings: view
-                .map_baselined(Metric::FunctionSize.key(), evaluated.oversized_functions()),
-            header: MetricRatioHeader::new(evaluated.ratio(), Metric::FunctionSize),
-        }
-    }
-}
-
 impl HazardsSection {
     fn new(hazards: &Hazards, view: FindingsView<'_>) -> HazardsSection {
         HazardsSection {
@@ -632,10 +619,18 @@ impl SourceSetSection {
             .file_size
             .as_ref()
             .map(|evaluated| FileSizeSection::new(evaluated, view));
-        let function_size = measured
-            .function_size
-            .as_ref()
-            .map(|evaluated| FunctionSizeSection::new(evaluated, view));
+        let function_size = measured.function_size.as_ref().map(|evaluated| {
+            let ratio_header = MetricRatioHeader::new(evaluated.ratio(), Metric::FunctionSize);
+            let rows =
+                view.map_baselined(Metric::FunctionSize.key(), evaluated.oversized_functions());
+            FunctionSizeSection {
+                header: ratio_header,
+                source_lines: evaluated.source_lines(),
+                excess_lines: evaluated.excess_lines(),
+                max_source_lines: evaluated.max_source_lines().get(),
+                findings: rows,
+            }
+        });
         let mut external_metrics = BTreeMap::new();
         let external_model = (!options.metric_plugins.is_empty()).then(|| model.to_code_model());
         for plugin in options.metric_plugins {
@@ -881,7 +876,9 @@ fn package_sections<'a>(
                 import_cycles: package_import_cycles,
                 test_gap: package_test_gap,
                 file_size: package_file_size,
-                function_size: package_function_size,
+                function_size_metric: PackageFunctionSizeMetric {
+                    function_size: package_function_size,
+                },
                 hazards: package_hazards,
             }
         })

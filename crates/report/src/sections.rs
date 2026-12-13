@@ -248,20 +248,26 @@ crate_structs! {
         source_lines: u64,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         framework_profiles: Vec<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        function_size: Option<PackageFunctionSize>,
         erosion: PackageErosion,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        import_cycles: Option<PackageImportCycles>,
         cognitive_complexity: PackageCognitiveComplexity,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        test_gap: Option<PackageTestGap>,
         duplication: PackageDuplication,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        file_size: Option<PackageFileSize>,
         verbosity: PackageVerbosity,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        import_cycles: Option<PackageImportCycles>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        test_gap: Option<PackageTestGap>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file_size: Option<PackageFileSize>,
+        #[serde(flatten)]
+        function_size_metric: PackageFunctionSizeMetric,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         hazards: Option<PackageHazards>,
+    }
+
+    #[derive(Debug, Default, Serialize, Deserialize)]
+    struct PackageFunctionSizeMetric {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        function_size: Option<PackageFunctionSize>,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
