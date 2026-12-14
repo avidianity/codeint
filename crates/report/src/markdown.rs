@@ -14,8 +14,9 @@ use crate::{
     ImportedDependencyRow, MeasuredSection, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
     PackageCycleFinding, PackageSection, PolicyFindingRow, ReferenceRangeEntry, Report,
     ReportSuppressions, ScopeSummaryEntry, SourceSetSection, StaleSuppressionRow,
-    SuppressionEntryRow, TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow,
-    UnusedDependencyRow, UnusedExportRow, UnusedMemberRow, UnusedOptionalDependencyRow,
+    SuppressionEntryRow, TestGapFindingRow, ThresholdOverrideRow, UnlistedBinaryRow,
+    UnresolvedImportRow, UnusedDependencyRow, UnusedExportRow, UnusedMemberRow,
+    UnusedOptionalDependencyRow,
 };
 
 #[cfg(test)]
@@ -60,10 +61,6 @@ pub(crate) const BOUNDARY_FINDING_COLUMNS: [&str; 6] = [
     "Reason",
 ];
 const DEPENDENCY_SUMMARY_COLUMNS: [&str; 3] = ["Metric", "Value", "Behind the value"];
-pub(crate) const UNUSED_DEPENDENCY_COLUMNS: [&str; 4] =
-    ["Package", "Manifest", "Dependency", "Kind"];
-pub(crate) const IMPORTED_DEPENDENCY_COLUMNS: [&str; 4] =
-    ["Package", "Manifest", "Dependency", "Importers"];
 pub(crate) const ORPHAN_FILE_COLUMNS: [&str; 3] = ["File", "Kind", "Details"];
 const TEST_GAP_COLUMNS: [&str; 3] = ["Function", "Function mass", "Untested share"];
 const UNRESOLVED_IMPORT_COLUMNS: [&str; 3] = ["Importer", "Specifier", "Reason"];
@@ -1201,6 +1198,7 @@ fn dependency_behind_the_value(summary: &DependencyMetricSummary) -> String {
             "declared runtime dependencies imported only by tests"
         }
         Some(Metric::UnusedOptionalDependencies) => "declared optional dependencies unused",
+        Some(Metric::UnlistedBinaries) => "checked script binaries unlisted",
         _ => "catalog or override entries with issues",
     };
     format!("{} of {} {suffix}", summary.numerator, summary.denominator)
@@ -1261,8 +1259,23 @@ fn dependency_findings_blocks(dependencies: &DependenciesSection) -> Vec<String>
         &FINDING,
         |listed| findings_table(&CATALOG_OVERRIDE_COLUMNS, listed, catalog_override_row),
     );
+    push_findings(
+        &mut blocks,
+        "Unlisted binaries",
+        &dependencies.unlisted_binaries.findings,
+        &FINDING,
+        |listed| findings_table(&UNLISTED_BINARY_COLUMNS, listed, unlisted_binary_row),
+    );
     blocks
 }
+
+pub(crate) const UNUSED_DEPENDENCY_COLUMNS: [&str; 4] =
+    ["Package", "Manifest", "Dependency", "Kind"];
+
+pub(crate) const IMPORTED_DEPENDENCY_COLUMNS: [&str; 4] =
+    ["Package", "Manifest", "Dependency", "Importers"];
+
+pub(crate) const UNLISTED_BINARY_COLUMNS: [&str; 4] = ["Package", "Manifest", "Binary", "Scripts"];
 
 pub(crate) const CATALOG_OVERRIDE_COLUMNS: [&str; 5] =
     ["Package", "Manifest", "Entry", "Kind", "Detail"];
@@ -1306,6 +1319,16 @@ pub(crate) fn imported_dependency_row(row: &ImportedDependencyRow) -> Vec<String
         code(&row.manifest),
         code(&row.dependency),
         importers.join(", "),
+    ]
+}
+
+pub(crate) fn unlisted_binary_row(row: &UnlistedBinaryRow) -> Vec<String> {
+    let scripts: Vec<String> = row.scripts.iter().map(String::as_str).map(code).collect();
+    vec![
+        code(&row.package),
+        code(&row.manifest),
+        code(&row.binary),
+        scripts.join(", "),
     ]
 }
 

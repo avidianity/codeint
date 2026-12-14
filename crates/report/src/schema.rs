@@ -18,7 +18,7 @@ pub(crate) struct BuiltInMetricDescriptor {
     pub(crate) help: &'static str,
 }
 
-const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 23] = [
+const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 24] = [
     BuiltInMetricDescriptor {
         name: Metric::Erosion.display_name(),
         short_description: "A function with cyclomatic complexity over 10",
@@ -157,13 +157,19 @@ const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 23] = [
         full_description: "Dependency catalogs and overrides is the share of catalog entries, catalog references, and dependency overrides that are unused, missing, or misconfigured.",
         help: "Remove unused catalog entries and overrides, declare missing catalog entries, and fix misconfigured override keys.",
     },
+    BuiltInMetricDescriptor {
+        name: Metric::UnlistedBinaries.display_name(),
+        short_description: "A script binary called without a declared package providing it",
+        full_description: "Unlisted binaries is the share of checked script binaries invoked in package.json scripts or scripts/ shell scripts that no declared dependency in the package or workspace root provides.",
+        help: "Declare the package that provides the binary in package.json, or add the binary to dependencies.ignore_binaries in the configuration file.",
+    },
 ];
 
 pub(crate) const fn built_in_metric_descriptor(metric: Metric) -> BuiltInMetricDescriptor {
     BUILT_IN_METRIC_DESCRIPTORS[metric.index()]
 }
 
-const SCHEMA_METRIC_ORDER: [Metric; 22] = [
+const SCHEMA_METRIC_ORDER: [Metric; 23] = [
     Metric::Erosion,
     Metric::Duplication,
     Metric::Verbosity,
@@ -185,6 +191,7 @@ const SCHEMA_METRIC_ORDER: [Metric; 22] = [
     Metric::TestOnlyDependencies,
     Metric::UnusedOptionalDependencies,
     Metric::DependencyCatalogsAndOverrides,
+    Metric::UnlistedBinaries,
     Metric::TestGap,
 ];
 

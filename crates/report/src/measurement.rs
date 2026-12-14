@@ -10,8 +10,8 @@ use codeint_metrics::{
     ExportHygiene, ExportHygieneFinding, FlaggedLineFinding, HazardLineFinding, ImportCycle,
     ImportCycles, OrphanFileFinding, OrphanFiles, OversizedFile, OversizedFunction, PackageCycle,
     Policies, PolicyFinding, TestOnlyDependencyFinding, TypeOnlyDependencyFinding,
-    UnlistedDependencyFinding, UnusedDependencyFinding, UnusedExportFinding, UnusedExports,
-    UnusedMemberFinding, UnusedMembers, UnusedOptionalDependencyFinding,
+    UnlistedBinaryFinding, UnlistedDependencyFinding, UnusedDependencyFinding, UnusedExportFinding,
+    UnusedExports, UnusedMemberFinding, UnusedMembers, UnusedOptionalDependencyFinding,
 };
 use codeint_model::{
     CodeModel, MetricPlugin, MetricPluginError, RepoPath, SourceSet, SourceSetModel, SourceSets,
@@ -27,7 +27,7 @@ use crate::{
     CognitiveComplexityFinding, ErodedFunctionFinding, ExportHygieneRow, ExternalMetricFinding,
     FlaggedLineRow, HazardLineRow, ImportCycleFinding, ImportedDependencyRow, Measured,
     OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow,
-    SectionModels, UnusedDependencyRow, UnusedExportRow, UnusedMemberRow,
+    SectionModels, UnlistedBinaryRow, UnusedDependencyRow, UnusedExportRow, UnusedMemberRow,
     UnusedOptionalDependencyRow, model_has_hazard_rules,
 };
 
@@ -118,6 +118,8 @@ pub(crate) struct DependenciesMeasurement {
     pub(crate) unused_optional_dependencies: MetricMeasurement<UnusedOptionalDependencyRow>,
     #[serde(default)]
     pub(crate) dependency_catalogs_and_overrides: MetricMeasurement<CatalogOverrideRow>,
+    #[serde(default)]
+    pub(crate) unlisted_binaries: MetricMeasurement<UnlistedBinaryRow>,
 }
 
 macro_rules! define_source_set_measurement {
@@ -290,6 +292,7 @@ impl DependenciesMeasurement {
             || self
                 .dependency_catalogs_and_overrides
                 .has_missing_body_hashes()
+            || self.unlisted_binaries.has_missing_body_hashes()
     }
 }
 
@@ -356,6 +359,7 @@ impl_metric_body_hash!(
     TestOnlyDependencyFinding,
     UnusedOptionalDependencyFinding,
     CatalogOverrideFinding,
+    UnlistedBinaryFinding,
 );
 
 impl MetricBodyHash for ImportCycle {
@@ -677,6 +681,18 @@ impl DependenciesMeasurement {
             .with_file_numerators(count_file_numerators(
                 hygiene
                     .catalog_overrides()
+                    .iter()
+                    .map(|finding| &finding.manifest),
+            )),
+            unlisted_binaries: MetricMeasurement::from_items(
+                hygiene.unlisted_binaries_ratio(),
+                hygiene.unlisted_binaries().len() as f64,
+                hygiene.unlisted_binaries(),
+                UnlistedBinaryRow::from,
+            )
+            .with_file_numerators(count_file_numerators(
+                hygiene
+                    .unlisted_binaries()
                     .iter()
                     .map(|finding| &finding.manifest),
             )),
@@ -1151,11 +1167,19 @@ fn measure_single_language_commit(
         {
             Some(precomputed) => precomputed,
             None => {
+                let empty_ignored = BTreeSet::new();
                 let ignored = options
                     .dependencies
                     .map(|deps| deps.ignored_for_language(language))
                     .unwrap_or_default();
-                measured_hygiene = DependencyHygiene::measure(model, &ignored);
+                let ignored_binaries = options
+                    .dependencies
+                    .map_or(&empty_ignored, DependenciesConfig::ignored_binaries);
+                measured_hygiene = DependencyHygiene::measure_with_ignored_binaries(
+                    model,
+                    &ignored,
+                    ignored_binaries,
+                );
                 &measured_hygiene
             }
         }
@@ -1249,16 +1273,26 @@ fn measure_commit_hygiene(
         if !model_has_imports(model) {
             continue;
         }
+        let ignored_binaries =
+            dependencies.map_or(&empty_ignored, DependenciesConfig::ignored_binaries);
         let language = model_language_name(model);
         if let (Some(deps), Some(lang)) = (dependencies, language) {
             if !deps.is_enabled_for_language(lang) {
                 continue;
             }
             let ignored = deps.ignored_for_language(lang);
-            measured.push(DependencyHygiene::measure(model, &ignored));
+            measured.push(DependencyHygiene::measure_with_ignored_binaries(
+                model,
+                &ignored,
+                ignored_binaries,
+            ));
         } else {
             let ignored = dependencies.map_or(&empty_ignored, DependenciesConfig::ignored);
-            measured.push(DependencyHygiene::measure(model, ignored));
+            measured.push(DependencyHygiene::measure_with_ignored_binaries(
+                model,
+                ignored,
+                ignored_binaries,
+            ));
         }
     }
     DependencyHygiene::merge(measured)

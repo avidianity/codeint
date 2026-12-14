@@ -108,6 +108,7 @@ impl DependenciesSection {
             Metric::DependencyCatalogsAndOverrides,
             self.dependency_catalogs_and_overrides
         );
+        visit_findings!(visit, Metric::UnlistedBinaries, self.unlisted_binaries);
     }
 }
 

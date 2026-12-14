@@ -188,6 +188,14 @@
         "packages/b/src/z.ts": "import { w } from '../../a/src/w';\nexport const z = w + 1;\n"
       }
     },
+    "unlisted_binaries": {
+      "coverage_report": null,
+      "files": {
+        "package.json": "{\n  \"name\": \"unlisted-binaries-probe\",\n  \"private\": true,\n  \"scripts\": {\n    \"lint\": \"eslint src\"\n  }\n}\n",
+        "scripts/ci.sh": "#!/usr/bin/env bash\nset -euo pipefail\nnpx vitest run\n",
+        "src/index.ts": "export const answer = 42;\n"
+      }
+    },
     "policies": {
       "coverage_report": null,
       "files": {

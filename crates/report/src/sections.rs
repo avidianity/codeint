@@ -5,7 +5,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::baseline::{Baselined, BudgetedRatio};
 use crate::dependencies::{
-    CatalogOverrideRow, ImportedDependencyRow, UnusedDependencyRow, UnusedOptionalDependencyRow,
+    CatalogOverrideRow, ImportedDependencyRow, UnlistedBinaryRow, UnusedDependencyRow,
+    UnusedOptionalDependencyRow,
 };
 use crate::findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
@@ -78,6 +79,8 @@ crate_structs! {
         unused_optional_dependencies: UnusedOptionalDependenciesSection,
         #[serde(default)]
         dependency_catalogs_and_overrides: DependencyCatalogsAndOverridesSection,
+        #[serde(default)]
+        unlisted_binaries: UnlistedBinariesSection,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -155,6 +158,16 @@ crate_structs! {
         optional_declared: usize,
         #[serde(flatten)]
         findings: Findings<UnusedOptionalDependencyRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct UnlistedBinariesSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        unlisted: usize,
+        checked: usize,
+        #[serde(flatten)]
+        findings: Findings<UnlistedBinaryRow>,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -672,8 +685,19 @@ fn summary_without_reference<'a, T>(
     )
 }
 
+impl Default for UnlistedBinariesSection {
+    fn default() -> UnlistedBinariesSection {
+        UnlistedBinariesSection {
+            header: MetricRatioHeader::new(0.0, Metric::UnlistedBinaries),
+            unlisted: 0,
+            checked: 0,
+            findings: Findings::listing(Vec::new(), 0),
+        }
+    }
+}
+
 impl DependenciesSection {
-    pub(crate) fn metric_summaries(&self) -> [DependencyMetricSummary; 7] {
+    pub(crate) fn metric_summaries(&self) -> [DependencyMetricSummary; 8] {
         [
             DependencyMetricSummary {
                 key: Metric::UnusedDependencies.key(),
@@ -780,6 +804,20 @@ impl DependenciesSection {
                     .baselined
                     .hidden,
                 suppressed_count: self.dependency_catalogs_and_overrides.findings.suppressed,
+            },
+            DependencyMetricSummary {
+                key: Metric::UnlistedBinaries.key(),
+                label: "Unlisted binaries",
+                ratio: self.unlisted_binaries.header.ratio,
+                metric_version: self.unlisted_binaries.header.metric_version,
+                numerator: self.unlisted_binaries.unlisted,
+                denominator: self.unlisted_binaries.checked,
+                budgeted_ratio: self
+                    .unlisted_binaries
+                    .findings
+                    .budgeted(self.unlisted_binaries.header.ratio),
+                baselined_hidden: self.unlisted_binaries.findings.baselined.hidden,
+                suppressed_count: self.unlisted_binaries.findings.suppressed,
             },
         ]
     }

@@ -5,9 +5,9 @@ use codeint_git::Snapshot;
 use codeint_model::{
     CodeModel, DeclaredDep, DependencyManifest, ImportResolution, LanguageFacts, LanguagePlugin,
     LanguagePluginError, Manifest, ManifestUsedDep, PackageFrameworkProfiles, ProjectOwnership,
-    RepoPath, ResolveError, RuntimeImport, SkippedManifest, SourceFile, SourceSet, Workspace,
-    WorkspaceError, choose_manifests, language, resolve_export_imports, resolve_import_edges,
-    resolve_runtime_imports,
+    RepoPath, ResolveError, RuntimeImport, ScriptBinaryInvocation, SkippedManifest, SourceFile,
+    SourceSet, Workspace, WorkspaceError, choose_manifests, language, resolve_export_imports,
+    resolve_import_edges, resolve_runtime_imports,
 };
 use codeint_plugin_host::NamedLanguagePlugin;
 use codeint_report::MeasuredLanguage;
@@ -228,11 +228,24 @@ pub(super) fn finalize_language_model(
         profiles.reference_ranges_for_scope(named, None, config_file)?;
     let has_imports = named.plugin.has_imports();
     if has_imports {
+        if let Some(policy) = named.project_policy {
+            model
+                .script_binaries
+                .extend(policy.manifest_script_binaries(&manifest_facts.valid_manifests));
+            model
+                .provided_binaries
+                .extend(policy.manifest_provided_binaries(&manifest_facts.valid_manifests));
+        }
+        model.script_binaries.sort();
+        model.script_binaries.dedup();
+        model.provided_binaries.sort();
+        model.provided_binaries.dedup();
         model.dependency_manifests = filter_active_dependency_manifests(
             manifest_facts.dependency_manifests,
             &manifest_facts.members,
             &manifest_facts.declared_dependencies,
             &model.files,
+            &model.script_binaries,
         );
         model.declared_dependencies = manifest_facts.declared_dependencies;
         let mut inheritance = manifest_facts.root_dependency_inheritance;
@@ -434,6 +447,7 @@ fn filter_active_dependency_manifests(
     plugin_members: &[RepoPath],
     declared: &[DeclaredDep],
     files: &[SourceFile],
+    script_binaries: &[ScriptBinaryInvocation],
 ) -> Vec<DependencyManifest> {
     let declared_roots: HashSet<&str> = declared
         .iter()
@@ -447,11 +461,23 @@ fn filter_active_dependency_manifests(
             declared_roots.contains(root)
                 || member_roots.contains(root)
                 || owns_any_file(root, files)
+                || owns_any_script_binary(root, script_binaries)
         })
         .collect();
     collected.sort();
     collected.dedup();
     collected
+}
+
+fn owns_any_script_binary(root: &str, script_binaries: &[ScriptBinaryInvocation]) -> bool {
+    if root.is_empty() {
+        return !script_binaries.is_empty();
+    }
+    let prefix = format!("{root}/");
+    script_binaries.iter().any(|invocation| {
+        invocation.package_root.as_deref() == Some(root)
+            || invocation.source.as_str().starts_with(&prefix)
+    })
 }
 
 fn owns_any_file(root: &str, files: &[SourceFile]) -> bool {

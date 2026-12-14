@@ -10,8 +10,8 @@ use crate::{
     OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PackageSection,
     PolicyFindingRow, RatchetFailure, ReferenceRangeEntry, Report, ReportSuppressions,
     ScopeSummaryEntry, SkippedEntry, SourceSetSection, StaleSuppressionRow, SuppressionEntryRow,
-    TestGapFindingRow, ThresholdOverrideRow, UnusedDependencyRow, UnusedExportRow, UnusedMemberRow,
-    UnusedOptionalDependencyRow,
+    TestGapFindingRow, ThresholdOverrideRow, UnlistedBinaryRow, UnusedDependencyRow,
+    UnusedExportRow, UnusedMemberRow, UnusedOptionalDependencyRow,
 };
 
 #[cfg(test)]
@@ -319,26 +319,34 @@ pub(crate) fn format_catalog_override(finding: &CatalogOverrideRow) -> String {
 }
 
 pub(crate) fn format_imported_dependency(finding: &ImportedDependencyRow) -> String {
-    if finding.importers.is_empty() {
-        return format!("{}  {}", finding.manifest, finding.dependency);
+    format_callers_detail(
+        &finding.manifest,
+        &finding.dependency,
+        "imported by",
+        &finding.importers,
+    )
+}
+
+pub(crate) fn format_unlisted_binary(finding: &UnlistedBinaryRow) -> String {
+    format_callers_detail(
+        &finding.manifest,
+        &finding.binary,
+        "called by",
+        &finding.scripts,
+    )
+}
+
+fn format_callers_detail(manifest: &str, name: &str, verb: &str, callers: &[String]) -> String {
+    if callers.is_empty() {
+        return format!("{manifest}  {name}");
     }
-    let shown: Vec<&str> = finding
-        .importers
-        .iter()
-        .take(3)
-        .map(String::as_str)
-        .collect();
-    let suffix = if finding.importers.len() > 3 {
-        format!(", +{} more", finding.importers.len() - 3)
+    let shown: Vec<&str> = callers.iter().take(3).map(String::as_str).collect();
+    let suffix = if callers.len() > 3 {
+        format!(", +{} more", callers.len() - 3)
     } else {
         String::new()
     };
-    format!(
-        "{}  {}  (imported by {}{suffix})",
-        finding.manifest,
-        finding.dependency,
-        shown.join(", ")
-    )
+    format!("{manifest}  {name}  ({verb} {}{suffix})", shown.join(", "))
 }
 
 pub(crate) fn push_findings_lines<T>(
@@ -876,6 +884,13 @@ fn push_check_findings_blocks(blocks: &mut Vec<String>, report: &Report) {
             &dependencies.dependency_catalogs_and_overrides.findings,
             report.show_all,
             format_catalog_override,
+        );
+        push_findings_lines(
+            blocks,
+            "Unlisted binaries findings",
+            &dependencies.unlisted_binaries.findings,
+            report.show_all,
+            format_unlisted_binary,
         );
     }
 }

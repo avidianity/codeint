@@ -17,6 +17,26 @@ use codeint_model::{
 };
 use serde::{Deserialize, Serialize};
 
+macro_rules! listed_dependencies_from {
+    ($deps:expr, $branch:ident) => {
+        match $deps {
+            Some(deps) => crate::sarif::ListedDependencies::from_slices(
+                &deps.unused_dependencies.$branch.listed,
+                [
+                    &deps.unlisted_dependencies.$branch.listed,
+                    &deps.dev_in_production_dependencies.$branch.listed,
+                    &deps.type_only_dependencies.$branch.listed,
+                    &deps.test_only_dependencies.$branch.listed,
+                ],
+                &deps.unused_optional_dependencies.$branch.listed,
+                &deps.dependency_catalogs_and_overrides.$branch.listed,
+                &deps.unlisted_binaries.$branch.listed,
+            ),
+            None => crate::sarif::ListedDependencies::EMPTY,
+        }
+    };
+}
+
 macro_rules! crate_structs {
     (
         $(
@@ -237,7 +257,8 @@ pub use trend::{TrendPoint, TrendReport};
 
 pub(crate) use baseline::{BudgetedRatio, ReportBaseline};
 pub(crate) use dependencies::{
-    CatalogOverrideRow, ImportedDependencyRow, UnusedDependencyRow, UnusedOptionalDependencyRow,
+    CatalogOverrideRow, ImportedDependencyRow, UnlistedBinaryRow, UnusedDependencyRow,
+    UnusedOptionalDependencyRow,
 };
 pub(crate) use findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
@@ -407,7 +428,7 @@ pub(crate) fn over_language_budget<'a, R: Into<BudgetedRatio>>(
 
 pub(crate) fn dependency_over_budget(
     budgets: &Budgets,
-    ratios: [(Metric, BudgetedRatio); 7],
+    ratios: [(Metric, BudgetedRatio); 8],
 ) -> Vec<BudgetFailure> {
     dependency_over_budget_with(None, |key| budgets.dependency_budget(key), ratios)
 }
@@ -415,7 +436,7 @@ pub(crate) fn dependency_over_budget(
 pub(crate) fn language_dependency_over_budget(
     language: &str,
     budgets: &LanguageBudgets,
-    ratios: [(Metric, BudgetedRatio); 7],
+    ratios: [(Metric, BudgetedRatio); 8],
 ) -> Vec<BudgetFailure> {
     dependency_over_budget_with(Some(language), |key| budgets.dependency_budget(key), ratios)
 }
@@ -423,7 +444,7 @@ pub(crate) fn language_dependency_over_budget(
 fn dependency_over_budget_with(
     language: Option<&str>,
     lookup: impl Fn(&str) -> Option<codeint_config::Budget>,
-    ratios: [(Metric, BudgetedRatio); 7],
+    ratios: [(Metric, BudgetedRatio); 8],
 ) -> Vec<BudgetFailure> {
     ratios
         .into_iter()
@@ -435,7 +456,7 @@ fn dependency_over_budget_with(
 }
 
 impl DependenciesSection {
-    fn budgeted_ratios(&self) -> [(Metric, BudgetedRatio); 7] {
+    fn budgeted_ratios(&self) -> [(Metric, BudgetedRatio); 8] {
         let [
             unused,
             unlisted,
@@ -444,6 +465,7 @@ impl DependenciesSection {
             test_only,
             unused_optional,
             catalogs_and_overrides,
+            unlisted_binaries,
         ] = self.metric_summaries();
         [
             (Metric::UnusedDependencies, unused.budgeted_ratio),
@@ -462,6 +484,7 @@ impl DependenciesSection {
                 Metric::DependencyCatalogsAndOverrides,
                 catalogs_and_overrides.budgeted_ratio,
             ),
+            (Metric::UnlistedBinaries, unlisted_binaries.budgeted_ratio),
         ]
     }
 
@@ -1012,12 +1035,24 @@ fn measure_combined_hygiene(
                     && dependencies
                         .is_none_or(|deps| deps.is_enabled_for_language(&language.plugin))
             })
-            .map(|language| match dependencies {
-                Some(deps) => {
-                    let ignored = deps.ignored_for_language(&language.plugin);
-                    DependencyHygiene::measure(&language.model, &ignored)
+            .map(|language| {
+                let ignored_binaries =
+                    dependencies.map_or(&empty_ignored, DependenciesConfig::ignored_binaries);
+                match dependencies {
+                    Some(deps) => {
+                        let ignored = deps.ignored_for_language(&language.plugin);
+                        DependencyHygiene::measure_with_ignored_binaries(
+                            &language.model,
+                            &ignored,
+                            ignored_binaries,
+                        )
+                    }
+                    None => DependencyHygiene::measure_with_ignored_binaries(
+                        &language.model,
+                        &empty_ignored,
+                        ignored_binaries,
+                    ),
                 }
-                None => DependencyHygiene::measure(&language.model, &empty_ignored),
             }),
     )
 }
@@ -1190,10 +1225,17 @@ fn build_single_language_section(
         {
             Some(precomputed_item) => precomputed_item,
             None => {
+                let empty_ignored = BTreeSet::new();
                 let ignored = dependencies
                     .map(|deps| deps.ignored_for_language(&language.plugin))
                     .unwrap_or_default();
-                measured_language_hygiene = DependencyHygiene::measure(&language.model, &ignored);
+                let ignored_binaries =
+                    dependencies.map_or(&empty_ignored, DependenciesConfig::ignored_binaries);
+                measured_language_hygiene = DependencyHygiene::measure_with_ignored_binaries(
+                    &language.model,
+                    &ignored,
+                    ignored_binaries,
+                );
                 &measured_language_hygiene
             }
         }

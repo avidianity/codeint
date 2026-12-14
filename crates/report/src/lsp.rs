@@ -180,6 +180,7 @@ const METRIC_REFERENCE_ANCHORS: [(Metric, &str); Metric::ALL.len()] = [
         Metric::DependencyCatalogsAndOverrides,
         "docs/reference.md#dependencies",
     ),
+    (Metric::UnlistedBinaries, "docs/reference.md#dependencies"),
 ];
 
 fn reference_anchor_for_metric(metric: Metric) -> &'static str {
@@ -223,7 +224,8 @@ fn suppression_for_metric(metric: Metric, message: &str) -> LspSuppressionTarget
         | Metric::TypeOnlyDependencies
         | Metric::TestOnlyDependencies
         | Metric::UnusedOptionalDependencies
-        | Metric::DependencyCatalogsAndOverrides => LspSuppressionTarget {
+        | Metric::DependencyCatalogsAndOverrides
+        | Metric::UnlistedBinaries => LspSuppressionTarget {
             kind: SuppressionKind::File,
             target: metric.key().to_owned(),
         },

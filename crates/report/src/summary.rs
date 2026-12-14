@@ -40,9 +40,9 @@ use crate::sections::{
     PackageFileSize, PackageFunctionSize, PackageFunctionSizeMetric, PackageHazards,
     PackageImportCycles, PackageSection, PackageTestGap, PackageVerbosity, PoliciesSection,
     SourceSetSection, SourceSetSections, TestGapSection, TestOnlyDependenciesSection,
-    TypeOnlyDependenciesSection, UnlistedDependenciesSection, UnresolvedImportsSection,
-    UnusedDependenciesSection, UnusedExportsSection, UnusedMembersSection,
-    UnusedOptionalDependenciesSection, VerbosityTotals,
+    TypeOnlyDependenciesSection, UnlistedBinariesSection, UnlistedDependenciesSection,
+    UnresolvedImportsSection, UnusedDependenciesSection, UnusedExportsSection,
+    UnusedMembersSection, UnusedOptionalDependenciesSection, VerbosityTotals,
 };
 use crate::suppressions::{ReportSuppressions, SuppressionTracker, apply_retained_share};
 
@@ -388,6 +388,8 @@ impl DependenciesSection {
             Metric::DependencyCatalogsAndOverrides.key(),
             hygiene.catalog_overrides(),
         );
+        let (unlisted_binaries_findings, unlisted_binaries_share) =
+            view.map_findings(Metric::UnlistedBinaries.key(), hygiene.unlisted_binaries());
         Some(DependenciesSection {
             unused_dependencies: UnusedDependenciesSection {
                 header: MetricRatioHeader::new(
@@ -451,6 +453,18 @@ impl DependenciesSection {
                 issues: hygiene.catalog_overrides().len(),
                 entries: hygiene.catalog_override_entries(),
                 findings: catalog_override_findings,
+            },
+            unlisted_binaries: UnlistedBinariesSection {
+                header: MetricRatioHeader::new(
+                    apply_retained_share(
+                        hygiene.unlisted_binaries_ratio(),
+                        unlisted_binaries_share,
+                    ),
+                    Metric::UnlistedBinaries,
+                ),
+                unlisted: hygiene.unlisted_binaries().len(),
+                checked: hygiene.checked_binary_count(),
+                findings: unlisted_binaries_findings,
             },
         })
     }

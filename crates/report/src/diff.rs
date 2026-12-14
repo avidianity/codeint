@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use crate::measurement::CommitMeasurement;
-use crate::sarif::{ListedDependencies, ListedExternalMetric, ListedFindings, SarifLog};
+use crate::sarif::{ListedExternalMetric, ListedFindings, SarifLog};
 use crate::{RatchetFailure, ReportError, TEST_GAP_DIFF_NOTE};
 use codeint_config::{
     Budgets, DiffCheckRule, FindingsShown, MeasuredBaselineMetric, MeasuredRatchetMetric, Ratchet,
@@ -252,18 +252,7 @@ impl DiffReport {
     }
 
     pub(crate) fn new_findings_as_sarif(&self) -> SarifLog {
-        let dependencies = match &self.dependencies {
-            Some(deps) => ListedDependencies::from_slices(
-                &deps.unused_dependencies.new.listed,
-                &deps.unlisted_dependencies.new.listed,
-                &deps.dev_in_production_dependencies.new.listed,
-                &deps.type_only_dependencies.new.listed,
-                &deps.test_only_dependencies.new.listed,
-                &deps.unused_optional_dependencies.new.listed,
-                &deps.dependency_catalogs_and_overrides.new.listed,
-            ),
-            None => ListedDependencies::EMPTY,
-        };
+        let dependencies = listed_dependencies_from!(&self.dependencies, new);
         SarifLog::listing(
             self.source_sets.iter().map(|(source_set, changes)| {
                 (

@@ -937,6 +937,9 @@ const METRIC_PACKAGE_JSON: &str = r#"{
   "name": "planted-metrics",
   "version": "1.0.0",
   "main": "src/index.ts",
+  "scripts": {
+    "lint": "eslint src"
+  },
   "workspaces": ["packages/*"],
   "dependencies": {
     "left-pad": "1.3.0",
@@ -1325,6 +1328,7 @@ const METRIC_PLANTS: &[(&str, &str)] = &[
     ("test_only_dependencies", "msw"),
     ("unused_optional_dependencies", "fsevents"),
     ("dependency_catalogs_and_overrides", "stale-override"),
+    ("unlisted_binaries", "eslint"),
     ("policies", "src/index.ts:16"),
 ];
 
@@ -1365,7 +1369,29 @@ fn joined(values: &Value, field: Option<&str>) -> String {
     parts.join(" ")
 }
 
+fn dependency_finding_identity(metric: &str, finding: &Value) -> Option<String> {
+    match metric {
+        "unused_dependencies"
+        | "unlisted_dependencies"
+        | "dev_in_production_dependencies"
+        | "type_only_dependencies"
+        | "test_only_dependencies"
+        | "unused_optional_dependencies"
+        | "dependency_catalogs_and_overrides" => Some(
+            finding["dependency"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+        ),
+        "unlisted_binaries" => Some(finding["binary"].as_str().unwrap_or_default().to_owned()),
+        _ => None,
+    }
+}
+
 fn metric_finding_identity(metric: &str, finding: &Value) -> String {
+    if let Some(identity) = dependency_finding_identity(metric, finding) {
+        return identity;
+    }
     match metric {
         "duplication" => joined(&finding["locations"], Some("path")),
         "import_cycles" => joined(&finding["modules"], None),
@@ -1393,16 +1419,6 @@ fn metric_finding_identity(metric: &str, finding: &Value) -> String {
             finding["name"].as_str().unwrap_or_default(),
             finding["kind"].as_str().unwrap_or_default()
         ),
-        "unused_dependencies"
-        | "unlisted_dependencies"
-        | "dev_in_production_dependencies"
-        | "type_only_dependencies"
-        | "test_only_dependencies"
-        | "unused_optional_dependencies"
-        | "dependency_catalogs_and_overrides" => finding["dependency"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned(),
         _ => format!(
             "{}:{}",
             finding["path"].as_str().unwrap_or_default(),

@@ -80,6 +80,7 @@ typedef UnusedOptionalDependenciesSection
     = MetricSection<UnusedOptionalDependencyFinding>;
 typedef DependencyCatalogsAndOverridesSection
     = MetricSection<CatalogOverrideFinding>;
+typedef UnlistedBinariesSection = MetricSection<UnlistedBinaryFinding>;
 
 class VerbositySection extends MetricSection<FlaggedLineFinding> {
   const VerbositySection.fromJson(Map<String, Object?> json)
@@ -147,6 +148,11 @@ extension ExportHygieneSectionFields on ExportHygieneSection {
   int get duplicateExportAliases => intOf('duplicate_export_aliases');
   int get privateTypeLeaks => intOf('private_type_leaks');
   int get testOnlyExports => intOf('test_only_exports');
+}
+
+extension UnlistedBinariesSectionFields on UnlistedBinariesSection {
+  int get unlisted => intOf('unlisted');
+  int get checked => intOf('checked');
 }
 
 extension FileSizeSectionFields on FileSizeSection {
@@ -287,6 +293,10 @@ class DependenciesSection extends JsonModel {
           'dependency_catalogs_and_overrides',
         ),
         parseCatalogOverrideFinding,
+      );
+  UnlistedBinariesSection get unlistedBinaries => MetricSection.fromJson(
+        requireJsonMap(json['unlisted_binaries'], 'unlisted_binaries'),
+        parseUnlistedBinaryFinding,
       );
 }
 

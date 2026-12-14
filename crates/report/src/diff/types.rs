@@ -14,7 +14,8 @@ use crate::{
     ExportHygieneRow, ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow,
     ImportCycleFinding, ImportedDependencyRow, OrphanFileRow, OversizedFileRow,
     OversizedFunctionRow, PackageCycleFinding, PerSourceSet, PolicyFindingRow, RatchetFailure,
-    UnusedDependencyRow, UnusedExportRow, UnusedMemberRow, UnusedOptionalDependencyRow,
+    UnlistedBinaryRow, UnusedDependencyRow, UnusedExportRow, UnusedMemberRow,
+    UnusedOptionalDependencyRow,
 };
 
 pub struct BaseCommit {
@@ -349,6 +350,8 @@ pub(super) struct DependenciesChanges {
     pub(super) unused_optional_dependencies: MetricChanges<UnusedOptionalDependencyRow>,
     #[serde(default)]
     pub(super) dependency_catalogs_and_overrides: MetricChanges<CatalogOverrideRow>,
+    #[serde(default)]
+    pub(super) unlisted_binaries: MetricChanges<UnlistedBinaryRow>,
 }
 
 pub(super) struct DiffMetricSummary<'a> {
@@ -428,7 +431,7 @@ impl SourceSetChanges {
 }
 
 impl DependenciesChanges {
-    pub(super) fn metric_summaries(&self) -> [DiffMetricSummary<'_>; 7] {
+    pub(super) fn metric_summaries(&self) -> [DiffMetricSummary<'_>; 8] {
         [
             self.unused_dependencies
                 .summary(Metric::UnusedDependencies.key(), "Unused dependencies"),
@@ -450,6 +453,8 @@ impl DependenciesChanges {
                 Metric::DependencyCatalogsAndOverrides.key(),
                 "Dependency catalogs and overrides",
             ),
+            self.unlisted_binaries
+                .summary(Metric::UnlistedBinaries.key(), "Unlisted binaries"),
         ]
     }
 }

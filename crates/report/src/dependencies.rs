@@ -1,8 +1,8 @@
 use codeint_config::Codeowners;
 use codeint_metrics::{
     CatalogOverrideFinding, DevInProductionDependencyFinding, FindingContext, FindingId,
-    TestOnlyDependencyFinding, TypeOnlyDependencyFinding, UnlistedDependencyFinding,
-    UnusedDependencyFinding, UnusedOptionalDependencyFinding,
+    TestOnlyDependencyFinding, TypeOnlyDependencyFinding, UnlistedBinaryFinding,
+    UnlistedDependencyFinding, UnusedDependencyFinding, UnusedOptionalDependencyFinding,
 };
 use codeint_model::{Metric, RepoPath};
 use serde::{Deserialize, Serialize};
@@ -34,6 +34,13 @@ crate_structs! {
         manifest: String,
         dependency: String,
         importers: Vec<String>,
+    }
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct UnlistedBinaryRow {
+        package: String,
+        manifest: String,
+        binary: String,
+        scripts: Vec<String>,
     }
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -79,12 +86,49 @@ impl OwnedFinding for ImportedDependencyRow {
     }
 }
 
+impl OwnedFinding for UnlistedBinaryRow {
+    fn owners(&self) -> &[String] {
+        &self.owners
+    }
+
+    fn assign_owners(&mut self, codeowners: &Codeowners) {
+        let paths = self.scripts.iter().map(|entry| {
+            entry
+                .split_once('#')
+                .map_or(entry.as_str(), |(path, _)| path)
+        });
+        self.owners = codeowners.owners_for_many(paths);
+    }
+}
+
 fn package_label(package_root: &str) -> String {
     if package_root.is_empty() {
         ".".to_owned()
     } else {
         package_root.to_owned()
     }
+}
+
+macro_rules! impl_single_manifest_row {
+    ($from:ty => $to:ident, $metric:expr, |$finding:ident| { $($field:ident: $value:expr),+ $(,)? }) => {
+        impl From<&$from> for $to {
+            fn from($finding: &$from) -> $to {
+                let (id, manifest, anchor) =
+                    single_path_id_and_anchor($finding.id, $finding.context, &$finding.manifest);
+                let (actions, auto_fixable) = metric_remediation($metric).to_fields();
+                $to {
+                    id,
+                    package: package_label(&$finding.package_root),
+                    manifest,
+                    $($field: $value,)+
+                    owners: Vec::new(),
+                    actions,
+                    auto_fixable,
+                    anchor,
+                }
+            }
+        }
+    };
 }
 
 fn imported_row(
@@ -189,5 +233,14 @@ impl_manifest_row_from!(
         kind: finding.kind.key().to_owned(),
         catalog: finding.catalog.clone(),
         reason: finding.reason.clone(),
+    }
+);
+
+impl_single_manifest_row!(
+    UnlistedBinaryFinding => UnlistedBinaryRow,
+    Metric::UnlistedBinaries,
+    |finding| {
+        binary: finding.binary.clone(),
+        scripts: finding.scripts.clone(),
     }
 );

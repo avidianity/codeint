@@ -811,12 +811,33 @@ export interface CatalogOverrideFinding {
   auto_fixable?: boolean;
 }
 
+export interface UnlistedBinaryFinding {
+  id: string;
+  package: string;
+  manifest: string;
+  binary: string;
+  scripts: string[];
+  owners?: string[];
+  actions?: string[];
+  auto_fixable?: boolean;
+}
+
 export interface DependencyCatalogsAndOverridesSection {
   ratio: number;
   metric_version: number;
   issues: number;
   entries: number;
   findings: CatalogOverrideFinding[];
+  findings_left_out?: number;
+  baselined_findings?: number;
+}
+
+export interface UnlistedBinariesSection {
+  ratio: number;
+  metric_version: number;
+  unlisted: number;
+  checked: number;
+  findings: UnlistedBinaryFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
 }
@@ -829,6 +850,7 @@ export interface DependenciesSection {
   test_only_dependencies: TestOnlyDependenciesSection;
   unused_optional_dependencies: UnusedOptionalDependenciesSection;
   dependency_catalogs_and_overrides: DependencyCatalogsAndOverridesSection;
+  unlisted_binaries: UnlistedBinariesSection;
 }
 
 export interface MeasuredSection {
@@ -969,6 +991,7 @@ export interface DependenciesChanges {
   test_only_dependencies: MetricChanges<ImportedDependencyFinding>;
   unused_optional_dependencies: MetricChanges<UnusedOptionalDependencyFinding>;
   dependency_catalogs_and_overrides: MetricChanges<CatalogOverrideFinding>;
+  unlisted_binaries: MetricChanges<UnlistedBinaryFinding>;
 }
 
 export interface NewFileBudgetFailure {

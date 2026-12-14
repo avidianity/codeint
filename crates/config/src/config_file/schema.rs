@@ -591,6 +591,9 @@ pub(super) struct RegressionLimitsFile {
     #[schemars(description = "The Regression limit of dependency catalog and override issues.")]
     dependency_catalogs_and_overrides: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(description = "The Regression limit of unlisted script binaries.")]
+    unlisted_binaries: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(description = "The Regression limit of weakened tests reported by codeint diff.")]
     weakened_tests: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
@@ -742,6 +745,11 @@ struct LanguageRegressionLimitsFile {
         description = "The Regression limit of dependency catalog and override issues for this Language plugin."
     )]
     dependency_catalogs_and_overrides: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of unlisted script binaries for this Language plugin."
+    )]
+    unlisted_binaries: RegressionLimitSetting,
     #[serde(
         default,
         skip_serializing_if = "ProductionMetricRegressionLimits::is_unset"
@@ -923,29 +931,40 @@ impl MetricRegressionLimits {
     }
 }
 
-fn dependency_metric_pairs<T>(
-    unused: T,
-    unlisted: T,
-    dev_in_production: T,
-    type_only: T,
-    test_only: T,
-    unused_optional: T,
-    catalogs_and_overrides: T,
+const DEPENDENCY_METRICS: [Metric; 8] = [
+    Metric::UnusedDependencies,
+    Metric::UnlistedDependencies,
+    Metric::DevInProductionDependencies,
+    Metric::TypeOnlyDependencies,
+    Metric::TestOnlyDependencies,
+    Metric::UnusedOptionalDependencies,
+    Metric::DependencyCatalogsAndOverrides,
+    Metric::UnlistedBinaries,
+];
+
+const ALL_SOURCE_SET_METRICS: [Metric; 8] = [
+    Metric::Erosion,
+    Metric::CognitiveComplexity,
+    Metric::Duplication,
+    Metric::Verbosity,
+    Metric::ImportCycles,
+    Metric::Boundaries,
+    Metric::Hazards,
+    Metric::Policies,
+];
+
+fn metric_pairs<T, const N: usize>(
+    metrics: [Metric; N],
+    values: [T; N],
 ) -> impl Iterator<Item = (String, T)> {
-    [
-        (Metric::UnusedDependencies.key(), unused),
-        (Metric::UnlistedDependencies.key(), unlisted),
-        (Metric::DevInProductionDependencies.key(), dev_in_production),
-        (Metric::TypeOnlyDependencies.key(), type_only),
-        (Metric::TestOnlyDependencies.key(), test_only),
-        (Metric::UnusedOptionalDependencies.key(), unused_optional),
-        (
-            Metric::DependencyCatalogsAndOverrides.key(),
-            catalogs_and_overrides,
-        ),
-    ]
-    .into_iter()
-    .map(|(key, value)| (key.to_owned(), value))
+    metrics
+        .into_iter()
+        .zip(values)
+        .map(|(metric, value)| (metric.key().to_owned(), value))
+}
+
+fn dependency_metric_pairs<T>(values: [T; 8]) -> impl Iterator<Item = (String, T)> {
+    metric_pairs(DEPENDENCY_METRICS, values)
 }
 
 struct RegressionLimitParts {
@@ -978,13 +997,14 @@ impl LanguageRegressionLimitsFile {
             test_only_dependencies,
             unused_optional_dependencies,
             dependency_catalogs_and_overrides,
+            unlisted_binaries,
             production,
             test,
             generated,
             vendored,
             external,
         } = self;
-        let dependency_limits = dependency_metric_pairs(
+        let dependency_limits = dependency_metric_pairs([
             unused_dependencies,
             unlisted_dependencies,
             dev_in_production_dependencies,
@@ -992,7 +1012,8 @@ impl LanguageRegressionLimitsFile {
             test_only_dependencies,
             unused_optional_dependencies,
             dependency_catalogs_and_overrides,
-        )
+            unlisted_binaries,
+        ])
         .filter(|(_, setting)| !setting.is_unset());
         let every_source_set = ProductionMetricRegressionLimits {
             shared: MetricRegressionLimits {
@@ -1069,6 +1090,7 @@ impl RegressionLimitsFile {
             test_only_dependencies,
             unused_optional_dependencies,
             dependency_catalogs_and_overrides,
+            unlisted_binaries,
             weakened_tests,
             added_suppressions,
             loosened_checks,
@@ -1103,6 +1125,7 @@ impl RegressionLimitsFile {
             test_only_dependencies,
             unused_optional_dependencies,
             dependency_catalogs_and_overrides,
+            unlisted_binaries,
             production,
             test,
             generated,
@@ -1152,19 +1175,7 @@ impl RegressionLimitsFile {
 }
 
 fn all_source_set_metric_pairs<T>(values: [T; 8]) -> impl Iterator<Item = (String, T)> {
-    [
-        Metric::Erosion.key(),
-        Metric::CognitiveComplexity.key(),
-        Metric::Duplication.key(),
-        Metric::Verbosity.key(),
-        Metric::ImportCycles.key(),
-        Metric::Boundaries.key(),
-        Metric::Hazards.key(),
-        Metric::Policies.key(),
-    ]
-    .into_iter()
-    .zip(values)
-    .map(|(key, value)| (key.to_owned(), value))
+    metric_pairs(ALL_SOURCE_SET_METRICS, values)
 }
 
 macro_rules! source_set_budgets_struct {
@@ -1254,6 +1265,13 @@ source_set_budgets_struct!(
         description = "The highest share of catalog and override entries that may be unused, missing, or misconfigured, from 0 to 1."
     )]
     dependency_catalogs_and_overrides: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest share of checked script binaries that may be unlisted, from 0 to 1."
+    )]
+    unlisted_binaries: Option<Budget>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[schemars(
         description = "Per-Language-plugin Budgets keyed by Language plugin name. Each entry holds Source set Budgets and Dependency hygiene Budgets compared with that Language plugin's own ratios."
@@ -1316,6 +1334,13 @@ source_set_budgets_struct!(
         description = "The highest share of catalog and override entries that may be unused, missing, or misconfigured for this Language plugin, from 0 to 1."
     )]
     dependency_catalogs_and_overrides: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest share of checked script binaries that may be unlisted for this Language plugin, from 0 to 1."
+    )]
+    unlisted_binaries: Option<Budget>,
 );
 
 source_set_budgets_struct!(
@@ -1624,9 +1649,10 @@ impl SourceSetBudgets {
             test_only_dependencies,
             unused_optional_dependencies,
             dependency_catalogs_and_overrides,
+            unlisted_binaries,
             languages,
         } = self;
-        let dependency_set = dependency_metric_pairs(
+        let dependency_set = dependency_metric_pairs([
             unused_dependencies,
             unlisted_dependencies,
             dev_in_production_dependencies,
@@ -1634,13 +1660,14 @@ impl SourceSetBudgets {
             test_only_dependencies,
             unused_optional_dependencies,
             dependency_catalogs_and_overrides,
-        )
+            unlisted_binaries,
+        ])
         .filter_map(|(metric, ratio)| Some((metric, ratio?)))
         .collect();
         let languages = languages
             .into_iter()
             .map(|(language, entry)| {
-                let dep_set = dependency_metric_pairs(
+                let dep_set = dependency_metric_pairs([
                     entry.unused_dependencies,
                     entry.unlisted_dependencies,
                     entry.dev_in_production_dependencies,
@@ -1648,7 +1675,8 @@ impl SourceSetBudgets {
                     entry.test_only_dependencies,
                     entry.unused_optional_dependencies,
                     entry.dependency_catalogs_and_overrides,
-                )
+                    entry.unlisted_binaries,
+                ])
                 .filter_map(|(metric, ratio)| Some((metric, ratio?)))
                 .collect();
                 (

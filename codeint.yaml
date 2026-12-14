@@ -25,6 +25,7 @@ budgets:
   unused_dependencies: 0
   unlisted_dependencies: 0
   dev_in_production_dependencies: 0
+  unlisted_binaries: 0
 
 new_file_budgets:
   production:

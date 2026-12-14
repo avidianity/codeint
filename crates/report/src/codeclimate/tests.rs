@@ -206,6 +206,7 @@ fn sarif_conversion_preserves_literal_paths_hazards_and_dependencies() {
         ],
         unused_optional: &[],
         catalogs_and_overrides: &[],
+        unlisted_binaries: &[],
     };
 
     let log = SarifLog::listing(std::iter::once((SourceSet::Production, listed)), deps);

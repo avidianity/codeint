@@ -184,6 +184,11 @@ class DependenciesChanges extends JsonModel {
         ),
         parseCatalogOverrideFinding,
       );
+  MetricChanges<UnlistedBinaryFinding> get unlistedBinaries =>
+      MetricChanges.fromJson(
+        requireJsonMap(json['unlisted_binaries'], 'unlisted_binaries'),
+        parseUnlistedBinaryFinding,
+      );
 }
 
 typedef DiffCheckFinding = ({

@@ -15,9 +15,9 @@ use codeint_model::{
     CodeModel, LanguagePlugin, Manifest, MetricPlugin, RepoPath, SourceFile, SourceSet, Workspace,
 };
 use codeint_plugin_host::{
-    NamedLanguagePlugin, WasmLanguagePlugin, WasmMetricPlugin, built_in_language_descriptors,
-    built_in_language_names, built_in_language_plugins, load_language_plugins_with_limits,
-    load_metric_plugins_with_limits,
+    NamedLanguagePlugin, TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME, WasmLanguagePlugin, WasmMetricPlugin,
+    built_in_language_descriptors, built_in_language_names, built_in_language_plugins,
+    load_language_plugins_with_limits, load_metric_plugins_with_limits,
 };
 use codeint_report::{
     ConfigUnusedExportsPolicy, ConfigUnusedMembersPolicy, FileDiagnosticEntry, LanguageSchema,
@@ -576,17 +576,27 @@ pub(crate) fn compute_dependency_hygiene(
     dependencies: &DependenciesConfig,
     selected: Option<&SelectedPackage>,
 ) -> (DependencyHygiene, BTreeMap<String, DependencyHygiene>) {
+    let ignored_binaries = dependencies.ignored_binaries();
     let mut by_language = BTreeMap::new();
     for language in &snapshot.languages {
         if !language.has_imports || !dependencies.is_enabled_for_language(&language.plugin) {
             continue;
         }
         let ignored = dependencies.ignored_for_language(&language.plugin);
-        let measured = DependencyHygiene::measure_filtered(&language.model, &ignored, |root| {
-            selected.is_none_or(|pkg| {
-                package_filter::package_root_matches_selected(&language.model.workspace, pkg, root)
-            })
-        });
+        let measured = DependencyHygiene::measure_filtered_with_ignored_binaries(
+            &language.model,
+            &ignored,
+            ignored_binaries,
+            |root| {
+                selected.is_none_or(|pkg| {
+                    package_filter::package_root_matches_selected(
+                        &language.model.workspace,
+                        pkg,
+                        root,
+                    )
+                })
+            },
+        );
         by_language.insert(language.plugin.clone(), measured);
     }
     let total = DependencyHygiene::merge(by_language.values().cloned());
@@ -976,13 +986,14 @@ fn resolve_measured_snapshot(inputs: SnapshotInputs<'_>) -> Result<MeasuredSnaps
     let SnapshotInputs {
         tree,
         plugins,
-        models,
+        mut models,
         type_only_imports_by_plugin,
         manifest_facts_by_plugin,
         profiles_by_plugin,
         configured_entry_points,
         config_file,
     } = inputs;
+    forward_non_import_script_binaries(plugins, &mut models);
     let resolution_paths = import_resolution_paths(tree);
     let mut languages = Vec::with_capacity(plugins.len());
     let mut entry_points_by_language = BTreeMap::new();
@@ -1121,4 +1132,23 @@ fn collect_configured_entry_points(
         }
     }
     entries.into_iter().collect()
+}
+
+fn forward_non_import_script_binaries(
+    plugins: &[NamedLanguagePlugin<'_>],
+    models: &mut [CodeModel],
+) {
+    let Some(ts_index) = plugins
+        .iter()
+        .position(|named| named.name == TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME)
+    else {
+        return;
+    };
+    let mut forwarded = Vec::new();
+    for (index, named) in plugins.iter().enumerate() {
+        if !named.plugin.has_imports() {
+            forwarded.extend(std::mem::take(&mut models[index].script_binaries));
+        }
+    }
+    models[ts_index].script_binaries.extend(forwarded);
 }

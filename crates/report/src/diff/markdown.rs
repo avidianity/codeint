@@ -9,14 +9,15 @@ use crate::markdown::{
     EXTERNAL_FINDING_COLUMNS, FINDING, FLAGGED_LINE, FLAGGED_LINE_COLUMNS, HAZARD_LINE,
     HAZARD_LINE_COLUMNS, IMPORT_CYCLE, IMPORTED_DEPENDENCY_COLUMNS, Noun, ORPHAN_FILE,
     ORPHAN_FILE_COLUMNS, OVERSIZED_FILE, OVERSIZED_FILE_COLUMNS, OVERSIZED_FUNCTION,
-    OVERSIZED_FUNCTION_COLUMNS, PACKAGE_CYCLE, POLICY_FINDING_COLUMNS, UNUSED_DEPENDENCY_COLUMNS,
-    UNUSED_EXPORT, UNUSED_EXPORT_COLUMNS, UNUSED_MEMBER, UNUSED_MEMBER_COLUMNS,
-    boundary_finding_row, catalog_override_row, clone_family_item, clone_group_item, code,
-    complex_function_row, diverged_clone_sibling_item, eroded_function_row, export_hygiene_row,
-    external_finding_row, findings_table, flagged_line_row, hazard_line_row, import_cycle_item,
-    imported_dependency_row, list, orphan_file_row, oversized_file_row, oversized_function_row,
-    package_cycle_item, policy_finding_row, prose, push_findings, sentence_item, table,
-    unused_dependency_row, unused_export_row, unused_member_row, unused_optional_dependency_row,
+    OVERSIZED_FUNCTION_COLUMNS, PACKAGE_CYCLE, POLICY_FINDING_COLUMNS, UNLISTED_BINARY_COLUMNS,
+    UNUSED_DEPENDENCY_COLUMNS, UNUSED_EXPORT, UNUSED_EXPORT_COLUMNS, UNUSED_MEMBER,
+    UNUSED_MEMBER_COLUMNS, boundary_finding_row, catalog_override_row, clone_family_item,
+    clone_group_item, code, complex_function_row, diverged_clone_sibling_item, eroded_function_row,
+    export_hygiene_row, external_finding_row, findings_table, flagged_line_row, hazard_line_row,
+    import_cycle_item, imported_dependency_row, list, orphan_file_row, oversized_file_row,
+    oversized_function_row, package_cycle_item, policy_finding_row, prose, push_findings,
+    sentence_item, table, unlisted_binary_row, unused_dependency_row, unused_export_row,
+    unused_member_row, unused_optional_dependency_row,
 };
 
 const TITLE: &str = "# codeint diff";
@@ -377,6 +378,13 @@ fn dependency_findings_blocks(changes: &DependenciesChanges) -> Vec<String> {
         &changes.dependency_catalogs_and_overrides,
         &CATALOG_OVERRIDE_COLUMNS,
         catalog_override_row,
+    );
+    push_dependency_table(
+        &mut blocks,
+        "Unlisted binaries",
+        &changes.unlisted_binaries,
+        &UNLISTED_BINARY_COLUMNS,
+        unlisted_binary_row,
     );
     blocks
 }

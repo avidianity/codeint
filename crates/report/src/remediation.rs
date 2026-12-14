@@ -231,6 +231,13 @@ fn metric_config_keys(metric: Metric) -> Vec<String> {
             format!("regression_limits.{key}"),
         ];
     }
+    if metric == Metric::UnlistedBinaries {
+        return vec![
+            "dependencies.ignore_binaries".to_owned(),
+            format!("budgets.{key}"),
+            format!("regression_limits.{key}"),
+        ];
+    }
     if metric == Metric::TestGap {
         return vec![
             "coverage_reports".to_owned(),
@@ -246,7 +253,7 @@ fn metric_config_keys(metric: Metric) -> Vec<String> {
     keys
 }
 
-const METRIC_FIX_STEPS: [(Metric, &[&str]); 23] = [
+const METRIC_FIX_STEPS: [(Metric, &[&str]); 24] = [
     (
         Metric::Erosion,
         &[
@@ -421,6 +428,14 @@ const METRIC_FIX_STEPS: [(Metric, &[&str]); 23] = [
             "Inspect each catalog or override finding to see whether it is unused, missing, or misconfigured.",
             "Remove unused catalog entries and overrides, declare missing catalog entries in the workspace manifest, or fix misconfigured override keys.",
             "Re-run codeint check to confirm catalog and override definitions are clean.",
+        ],
+    ),
+    (
+        Metric::UnlistedBinaries,
+        &[
+            "Identify which package provides the invoked script binary.",
+            "Declare that package in the owning package.json (or workspace root package.json), or add the binary to dependencies.ignore_binaries if it is an intentional system tool.",
+            "Re-run codeint check to confirm all checked script binaries are backed by declared packages.",
         ],
     ),
     (

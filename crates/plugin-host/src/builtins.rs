@@ -57,7 +57,7 @@ const BUILT_IN_LANGUAGE_PLUGINS: [NamedLanguagePlugin<'static>; 10] = [
     NamedLanguagePlugin::new(PYTHON_PLUGIN_NAME, &Python),
     NamedLanguagePlugin::new("go", &Go).with_project_policy(&Go),
     NamedLanguagePlugin::new("sql", &BUILT_IN_SQL),
-    NamedLanguagePlugin::new("shell", &Shell),
+    NamedLanguagePlugin::new("shell", &Shell).with_project_policy(&Shell),
     NamedLanguagePlugin::new("csharp", &CSharp).with_project_policy(&CSharp),
     NamedLanguagePlugin::new(CSS_PLUGIN_NAME, &Css),
 ];

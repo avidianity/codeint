@@ -14,7 +14,7 @@ use crate::{
     ImportedDependencyRow, NewFileBudgetFailure, OrphanFileRow, OversizedFileRow,
     OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow, RatchetFailure, Report,
     ReportBaseline, ReportSuppressions, SourceSetSection, StaleSuppressionRow, TestGapFindingRow,
-    ThresholdOverrideRow, UnusedDependencyRow, UnusedExportRow, UnusedMemberRow,
+    ThresholdOverrideRow, UnlistedBinaryRow, UnusedDependencyRow, UnusedExportRow, UnusedMemberRow,
     UnusedOptionalDependencyRow,
 };
 
@@ -315,6 +315,7 @@ pub(crate) struct ListedDependencies<'findings> {
     pub(crate) imported: [(Metric, &'findings [ImportedDependencyRow]); 4],
     pub(crate) unused_optional: &'findings [UnusedOptionalDependencyRow],
     pub(crate) catalogs_and_overrides: &'findings [CatalogOverrideRow],
+    pub(crate) unlisted_binaries: &'findings [UnlistedBinaryRow],
 }
 
 impl ListedDependencies<'static> {
@@ -328,19 +329,19 @@ impl ListedDependencies<'static> {
         ],
         unused_optional: &[],
         catalogs_and_overrides: &[],
+        unlisted_binaries: &[],
     };
 }
 
 impl<'findings> ListedDependencies<'findings> {
     pub(crate) fn from_slices(
         unused: &'findings [UnusedDependencyRow],
-        unlisted: &'findings [ImportedDependencyRow],
-        dev_in_production: &'findings [ImportedDependencyRow],
-        type_only: &'findings [ImportedDependencyRow],
-        test_only: &'findings [ImportedDependencyRow],
+        imported: [&'findings [ImportedDependencyRow]; 4],
         unused_optional: &'findings [UnusedOptionalDependencyRow],
         catalogs_and_overrides: &'findings [CatalogOverrideRow],
+        unlisted_binaries: &'findings [UnlistedBinaryRow],
     ) -> ListedDependencies<'findings> {
+        let [unlisted, dev_in_production, type_only, test_only] = imported;
         ListedDependencies {
             unused,
             imported: [
@@ -351,24 +352,14 @@ impl<'findings> ListedDependencies<'findings> {
             ],
             unused_optional,
             catalogs_and_overrides,
+            unlisted_binaries,
         }
     }
 }
 
 impl SarifLog {
     pub(crate) fn new(report: &Report) -> SarifLog {
-        let dependencies = match &report.measured.dependencies {
-            Some(deps) => ListedDependencies::from_slices(
-                &deps.unused_dependencies.findings.listed,
-                &deps.unlisted_dependencies.findings.listed,
-                &deps.dev_in_production_dependencies.findings.listed,
-                &deps.type_only_dependencies.findings.listed,
-                &deps.test_only_dependencies.findings.listed,
-                &deps.unused_optional_dependencies.findings.listed,
-                &deps.dependency_catalogs_and_overrides.findings.listed,
-            ),
-            None => ListedDependencies::EMPTY,
-        };
+        let dependencies = listed_dependencies_from!(&report.measured.dependencies, findings);
         SarifLog::listing(
             report
                 .measured
@@ -788,6 +779,7 @@ struct DependencyRuleIndices {
     imported: [Option<usize>; 4],
     unused_optional: Option<usize>,
     catalogs_and_overrides: Option<usize>,
+    unlisted_binaries: Option<usize>,
 }
 
 fn register_dependency_rules(
@@ -804,6 +796,8 @@ fn register_dependency_rules(
             .then(|| push_rule(rules, descriptor(Metric::UnusedOptionalDependencies))),
         catalogs_and_overrides: (!dependencies.catalogs_and_overrides.is_empty())
             .then(|| push_rule(rules, descriptor(Metric::DependencyCatalogsAndOverrides))),
+        unlisted_binaries: (!dependencies.unlisted_binaries.is_empty())
+            .then(|| push_rule(rules, descriptor(Metric::UnlistedBinaries))),
     }
 }
 
@@ -958,6 +952,23 @@ fn dependency_results(
             result.level = "warning";
         }
         results.push(result);
+    }
+    for finding in dependencies.unlisted_binaries {
+        results.push(dependency_sarif_result(
+            Metric::UnlistedBinaries,
+            indices.unlisted_binaries.unwrap_or_default(),
+            &finding.id,
+            &finding.package,
+            &finding.manifest,
+            &[],
+            format!(
+                "Unlisted binary {} called by {} (no declared dependency in {} for package {} provides it).",
+                finding.binary,
+                finding.scripts.join(", "),
+                finding.manifest,
+                finding.package
+            ),
+        ));
     }
     results
 }

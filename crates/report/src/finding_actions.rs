@@ -26,7 +26,7 @@ impl FindingRemediation {
     }
 }
 
-const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 23] = [
+const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 24] = [
     (
         Metric::Erosion,
         FindingRemediation {
@@ -211,6 +211,13 @@ const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 23] = [
                 "declare-missing-catalog-entry",
                 "fix-override-key",
             ],
+            auto_fixable: false,
+        },
+    ),
+    (
+        Metric::UnlistedBinaries,
+        FindingRemediation {
+            actions: &["add-dependency", "ignore-binary"],
             auto_fixable: false,
         },
     ),

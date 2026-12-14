@@ -25,6 +25,10 @@
           "metric_version": 1,
           "finding_ids": []
         },
+        "dependencies.unlisted_binaries": {
+          "metric_version": 1,
+          "finding_ids": []
+        },
         "dependencies.unlisted_dependencies": {
           "metric_version": 3,
           "finding_ids": []
@@ -81,6 +85,10 @@
           "metric_version": 1
         },
         "dependencies.type_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.unlisted_binaries": {
           "finding_ids": [],
           "metric_version": 1
         },
@@ -185,6 +193,10 @@
           "metric_version": 1
         },
         "dependencies.type_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.unlisted_binaries": {
           "finding_ids": [],
           "metric_version": 1
         },
@@ -321,6 +333,10 @@
           "finding_ids": [
             "3e391223094dd31f"
           ],
+          "metric_version": 1
+        },
+        "dependencies.unlisted_binaries": {
+          "finding_ids": [],
           "metric_version": 1
         },
         "dependencies.unlisted_dependencies": {
@@ -603,6 +619,10 @@
           "metric_version": 1
         },
         "dependencies.type_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.unlisted_binaries": {
           "finding_ids": [],
           "metric_version": 1
         },
@@ -993,6 +1013,10 @@
           "finding_ids": [],
           "metric_version": 1
         },
+        "dependencies.unlisted_binaries": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
         "dependencies.unlisted_dependencies": {
           "finding_ids": [],
           "metric_version": 3
@@ -1197,6 +1221,10 @@
           "finding_ids": [],
           "metric_version": 1
         },
+        "dependencies.unlisted_binaries": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
         "dependencies.unlisted_dependencies": {
           "finding_ids": [],
           "metric_version": 3
@@ -1237,6 +1265,70 @@
             "ffe24b8053bada50"
           ],
           "metric_version": 1
+        },
+        "production.verbosity": {
+          "finding_ids": [],
+          "metric_version": 5
+        }
+      }
+    },
+    "unlisted_binaries": {
+      "input_hash": "5a2764e806b1dea1",
+      "metrics": {
+        "dependencies.dependency_catalogs_and_overrides": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.dev_in_production_dependencies": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "dependencies.test_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.type_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.unlisted_binaries": {
+          "finding_ids": [
+            "4502fabe88a561c9",
+            "9244c03c829ae245"
+          ],
+          "metric_version": 1
+        },
+        "dependencies.unlisted_dependencies": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "dependencies.unused_dependencies": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "dependencies.unused_optional_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "production.cognitive_complexity": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.duplication": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.erosion": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.hazards": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.import_cycles": {
+          "finding_ids": [],
+          "metric_version": 4
         },
         "production.verbosity": {
           "finding_ids": [],

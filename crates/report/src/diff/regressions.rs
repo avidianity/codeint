@@ -413,7 +413,7 @@ fn push_opt_metric<T, F: Fn(&str) -> Option<RegressionLimit>>(
 }
 
 impl DependenciesChanges {
-    fn head_budgeted_ratios(&self) -> [(Metric, crate::baseline::BudgetedRatio); 7] {
+    fn head_budgeted_ratios(&self) -> [(Metric, crate::baseline::BudgetedRatio); 8] {
         [
             (
                 Metric::UnusedDependencies,
@@ -442,6 +442,10 @@ impl DependenciesChanges {
             (
                 Metric::DependencyCatalogsAndOverrides,
                 self.dependency_catalogs_and_overrides.head_budgeted_ratio,
+            ),
+            (
+                Metric::UnlistedBinaries,
+                self.unlisted_binaries.head_budgeted_ratio,
             ),
         ]
     }
@@ -516,6 +520,13 @@ impl DependenciesChanges {
                     changed_files,
                 ),
         );
+        found.extend(self.unlisted_binaries.regressions_with_limit(
+            None,
+            None,
+            Metric::UnlistedBinaries.key(),
+            limits.limit_for_dependency(Metric::UnlistedBinaries.key()),
+            changed_files,
+        ));
         found
     }
 
@@ -594,6 +605,15 @@ impl DependenciesChanges {
                         changed_files,
                     ),
             );
+        }
+        if let Some(limit) = limits.limit_for_dependency(Metric::UnlistedBinaries.key()) {
+            found.extend(self.unlisted_binaries.regressions_with_limit(
+                Some(language),
+                None,
+                Metric::UnlistedBinaries.key(),
+                limit,
+                changed_files,
+            ));
         }
         found
     }

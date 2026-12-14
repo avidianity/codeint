@@ -6,6 +6,7 @@ mod flagged;
 mod functions;
 mod hazards;
 mod lexer;
+mod script_binaries;
 mod source_set;
 
 use codeint_model::language::{FileModel, LowerError, Token, TokenKind};
@@ -26,6 +27,16 @@ const SHELL_KEYWORDS_AND_BUILTINS: &[&str] = &[
 ];
 
 pub struct Shell;
+
+impl codeint_model::ProjectPolicy for Shell {
+    fn file_script_binaries(
+        &self,
+        path: &codeint_model::RepoPath,
+        text: &str,
+    ) -> Vec<codeint_model::ScriptBinaryInvocation> {
+        script_binaries::extract(path, text)
+    }
+}
 
 const SHELL_RANGES: CoreReferenceRanges = CoreReferenceRanges::new(
     (0.364, 0.930),
