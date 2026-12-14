@@ -9,7 +9,9 @@ use codeint_lang_rust::Rust;
 use codeint_lang_shell::Shell;
 use codeint_lang_sql::Sql;
 use codeint_lang_ts::TypeScriptAndJavaScript;
-use codeint_model::{FileModel, LanguagePlugin, LowerError, ProjectPolicy, RepoPath, language};
+use codeint_model::{
+    FileModel, LanguagePlugin, LowerError, LoweredFileModel, ProjectPolicy, RepoPath, language,
+};
 
 pub const TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME: &str = "typescript-javascript";
 pub const PYTHON_PLUGIN_NAME: &str = "python";
@@ -56,22 +58,32 @@ const BUILT_IN_LANGUAGE_PLUGINS: [NamedLanguagePlugin<'static>; 9] = [
     NamedLanguagePlugin::new("csharp", &CSharp).with_project_policy(&CSharp),
 ];
 
+pub fn lower_with_spans_and_type_only_imports(
+    named: &NamedLanguagePlugin<'_>,
+    path: &RepoPath,
+    text: &str,
+    dialect: Option<&str>,
+) -> Result<(LoweredFileModel, Vec<language::ImportEdge>), LowerError> {
+    match named.name {
+        TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME => {
+            codeint_lang_ts::lower_with_spans_and_type_only_imports(path, text)
+        }
+        PYTHON_PLUGIN_NAME => {
+            codeint_lang_python::lower_with_spans_and_type_only_imports(path, text)
+        }
+        _ => codeint_model::lower_with_spans(named.plugin, path, text, dialect)
+            .map(|lowered| (lowered, Vec::new())),
+    }
+}
+
 pub fn lower_with_type_only_imports(
     named: &NamedLanguagePlugin<'_>,
     path: &RepoPath,
     text: &str,
     dialect: Option<&str>,
 ) -> Result<(FileModel, Vec<language::ImportEdge>), LowerError> {
-    match named.name {
-        TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME => {
-            codeint_lang_ts::lower_with_type_only_imports(path, text)
-        }
-        PYTHON_PLUGIN_NAME => codeint_lang_python::lower_with_type_only_imports(path, text),
-        _ => named
-            .plugin
-            .lower(path, text, dialect)
-            .map(|model| (model, Vec::new())),
-    }
+    lower_with_spans_and_type_only_imports(named, path, text, dialect)
+        .map(|(lowered, type_only)| (lowered.model, type_only))
 }
 pub fn built_in_language_plugins() -> &'static [NamedLanguagePlugin<'static>] {
     &BUILT_IN_LANGUAGE_PLUGINS
