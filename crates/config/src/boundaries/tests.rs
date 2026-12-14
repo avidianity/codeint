@@ -27,6 +27,7 @@ fn base_rule(from: &str, reason: Option<&str>) -> BoundaryRuleFile {
         from: from.to_owned(),
         allow: None,
         deny: None,
+        allow_type_only: None,
         allow_external: None,
         deny_external: None,
         reason: reason.map(str::to_owned),
@@ -167,4 +168,40 @@ fn indexed_rules_preserve_specific_over_wildcard_precedence_and_reasons_at_scale
             reason: Some("wildcard external deny".to_owned()),
         }
     );
+}
+
+#[test]
+fn allow_type_only_permits_types_without_relaxing_runtime_imports_and_preserves_preset_rules() {
+    let boundaries = Boundaries::from_file(BoundariesFile {
+        preset: Some(super::BoundaryPreset::Layered),
+        rules: vec![BoundaryRuleFile {
+            allow_type_only: Some(to_strings(&["infrastructure"])),
+            ..base_rule("domain", Some("domain may reference infrastructure types"))
+        }],
+        ..Default::default()
+    })
+    .expect("compile layered preset with allow_type_only");
+
+    assert!(matches!(
+        boundaries.check_import("domain", "infrastructure"),
+        BoundaryRuleDecision::Denied {
+            directive: BoundaryDirective::Allow,
+            ..
+        }
+    ));
+    assert_eq!(
+        boundaries.check_type_only_import("domain", "infrastructure"),
+        BoundaryRuleDecision::Allowed
+    );
+    assert_eq!(
+        boundaries.type_only_allow_reason("domain", "infrastructure"),
+        Some("domain may reference infrastructure types")
+    );
+    assert!(matches!(
+        boundaries.check_type_only_import("domain", "presentation"),
+        BoundaryRuleDecision::Denied {
+            directive: BoundaryDirective::Allow,
+            ..
+        }
+    ));
 }

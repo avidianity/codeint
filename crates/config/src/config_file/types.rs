@@ -7,8 +7,8 @@ use globset::GlobSet;
 use serde::Serialize;
 
 use super::schema::{
-    Budget, ConfigurationFile, DEFAULT_MIN_SIMILARITY, LanguageGlobs, NewFileBudgetsFile,
-    OutputFormat, PluginKind, SourceSetBudgets, SourceSetGlobs,
+    Budget, ConfigurationFile, LanguageGlobs, NewFileBudgetsFile, OutputFormat, PluginKind,
+    SourceSetBudgets, SourceSetGlobs,
 };
 use crate::RegressionLimits;
 use crate::boundaries::Boundaries;
@@ -16,6 +16,7 @@ use crate::config_error::{ConfigFileKind, ConfigurationFileError, KeyPath, KeySe
 use crate::dependencies::DependenciesConfig;
 use crate::dialects::DialectRules;
 use crate::diff_checks::DiffChecksConfig;
+use crate::duplication::DuplicationConfig;
 use crate::framework_profiles::FrameworkProfilesConfig;
 use crate::hazards::HazardsConfig;
 use crate::ratchet::RatchetConfig;
@@ -37,44 +38,6 @@ pub const MIN_PLUGIN_MEMORY_MB: u64 = 1;
 pub const MAX_PLUGIN_MEMORY_MB: u64 = 4096;
 pub const MIN_PLUGIN_TIMEOUT_MS: u64 = 1;
 pub const MAX_PLUGIN_TIMEOUT_MS: u64 = 300_000;
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct MinSimilarity(f64);
-
-impl MinSimilarity {
-    pub const DEFAULT: MinSimilarity = MinSimilarity(DEFAULT_MIN_SIMILARITY);
-
-    pub fn new(value: f64) -> Option<MinSimilarity> {
-        (value.is_finite() && value > 0.0 && value <= 1.0).then_some(MinSimilarity(value))
-    }
-
-    pub fn ratio(self) -> f64 {
-        self.0
-    }
-}
-
-impl Default for MinSimilarity {
-    fn default() -> MinSimilarity {
-        MinSimilarity::DEFAULT
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct DuplicationConfig {
-    pub near_clones: bool,
-    pub min_similarity: MinSimilarity,
-    pub diverged_clone_siblings: bool,
-}
-
-impl Default for DuplicationConfig {
-    fn default() -> DuplicationConfig {
-        DuplicationConfig {
-            near_clones: false,
-            min_similarity: MinSimilarity::DEFAULT,
-            diverged_clone_siblings: false,
-        }
-    }
-}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct FileSizeConfig {

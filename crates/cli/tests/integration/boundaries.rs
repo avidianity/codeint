@@ -277,6 +277,16 @@ fn check_rejects_invalid_boundary_configurations_with_exit_code_two() {
             "ghost",
         ),
         (
+            "unknown_target_zone_in_allow_type_only",
+            r#"{
+  "boundaries": {
+    "zones": { "domain": { "patterns": ["src/domain/**"] } },
+    "rules": [{ "from": "domain", "allow_type_only": ["phantom"] }]
+  }
+}"#,
+            "phantom",
+        ),
+        (
             "invalid_glob",
             r#"{
   "boundaries": {
@@ -486,16 +496,12 @@ fn check_enforces_boundary_budget_overlap_precedence_and_optional_test_source_se
 
 fn check_preset_findings(preset: &str, files: &[(&str, &str)]) -> Vec<Value> {
     let config = format!(r#"{{"boundaries":{{"preset":"{preset}"}}}}"#);
-    let fixture = BoundaryFixture::init(&[("codeint.json", &config)]);
-    for &(rel, body) in files {
-        fixture.write(rel, body);
-    }
-    boundary_findings(&fixture.check_json(0), "production")
+    check_production_boundaries(&config, files)
 }
 
 #[test]
 fn check_supports_layered_preset() {
-    let findings = check_preset_findings(
+    assert_preset_zone_violations(
         "layered",
         &[
             ("src/infrastructure/db.ts", "export const db = 1;\n"),
@@ -512,20 +518,11 @@ fn check_supports_layered_preset() {
                 "import { db } from '../infrastructure/db';\nexport const view = db;\n",
             ),
         ],
+        &[
+            ("src/domain/order.ts", "domain", "infrastructure"),
+            ("src/presentation/view.ts", "presentation", "infrastructure"),
+        ],
     );
-    assert_eq!(findings.len(), 2, "got: {findings:?}");
-    let pairs: Vec<(&str, &str, &str)> = findings
-        .iter()
-        .map(|f| {
-            (
-                f["importer"].as_str().unwrap_or_default(),
-                f["source_zone"].as_str().unwrap_or_default(),
-                f["target_zone"].as_str().unwrap_or_default(),
-            )
-        })
-        .collect();
-    assert!(pairs.contains(&("src/domain/order.ts", "domain", "infrastructure")));
-    assert!(pairs.contains(&("src/presentation/view.ts", "presentation", "infrastructure")));
 }
 
 #[test]
@@ -1271,7 +1268,7 @@ fn diff_classifies_external_package_boundary_findings_across_formats() {
 
 #[test]
 fn presets_have_no_external_rules_and_keep_internal_rules_when_adding_external_only_rule() {
-    for preset in ["layered", "hexagonal"] {
+    for preset in ["layered", "hexagonal", "feature-sliced", "bulletproof"] {
         let config = format!(r#"{{"boundaries":{{"preset":"{preset}"}}}}"#);
         let fixture = BoundaryFixture::init(&[
             ("codeint.json", &config),
@@ -1319,4 +1316,206 @@ fn presets_have_no_external_rules_and_keep_internal_rules_when_adding_external_o
         .filter_map(|finding| finding["kind"].as_str())
         .collect();
     assert_eq!(kinds, vec!["external_package", "zone_rule"]);
+}
+
+fn assert_preset_zone_violations(
+    preset: &str,
+    files: &[(&str, &str)],
+    expected: &[(&str, &str, &str)],
+) {
+    let findings = check_preset_findings(preset, files);
+    let actual: Vec<(&str, &str, &str)> = findings
+        .iter()
+        .map(|finding| {
+            (
+                finding["importer"].as_str().unwrap_or_default(),
+                finding["source_zone"].as_str().unwrap_or_default(),
+                finding["target_zone"].as_str().unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert_eq!(actual, expected, "preset {preset} findings: {findings:?}");
+}
+
+fn check_production_boundaries(config_json: &str, files: &[(&str, &str)]) -> Vec<Value> {
+    let fixture = BoundaryFixture::init(&[("codeint.json", config_json)]);
+    for &(rel, body) in files {
+        fixture.write(rel, body);
+    }
+    boundary_findings(&fixture.check_json(0), "production")
+}
+
+#[test]
+fn check_flags_type_only_imports_by_default_and_honors_allow_type_only() {
+    let config = r#"{
+  "boundaries": {
+    "zones": {
+      "domain": { "patterns": ["src/domain/**"] },
+      "infra": {
+        "patterns": ["src/infra/**"],
+        "public_files": ["src/infra/public.ts"]
+      },
+      "ui": { "patterns": ["src/ui/**"] }
+    },
+    "rules": [
+      {
+        "from": "domain",
+        "deny": ["infra", "ui"],
+        "allow_type_only": ["infra"],
+        "reason": "Domain may import infra types only"
+      }
+    ]
+  }
+}"#;
+    let findings = check_production_boundaries(
+        config,
+        &[
+            (
+                "src/infra/public.ts",
+                "export interface DbConfig { url: string; }\nexport const db = 1;\n",
+            ),
+            (
+                "src/infra/internal.ts",
+                "export interface InternalRow { id: number; }\n",
+            ),
+            (
+                "src/ui/view.ts",
+                "export interface ViewProps { title: string; }\n",
+            ),
+            (
+                "src/domain/type_allowed.ts",
+                "import type { DbConfig } from '../infra/public';\nexport type Cfg = DbConfig;\n",
+            ),
+            (
+                "src/domain/type_deep.ts",
+                "import type { InternalRow } from '../infra/internal';\nexport type Row = InternalRow;\n",
+            ),
+            (
+                "src/domain/value_denied.ts",
+                "import { db } from '../infra/public';\nexport const v = db;\n",
+            ),
+            (
+                "src/domain/type_denied.ts",
+                "import type { ViewProps } from '../ui/view';\nexport type Props = ViewProps;\n",
+            ),
+        ],
+    );
+    assert_eq!(findings.len(), 3, "got: {findings:?}");
+    let expected = [
+        (
+            "src/domain/type_deep.ts",
+            "src/infra/internal.ts",
+            "public_files",
+        ),
+        ("src/domain/type_denied.ts", "src/ui/view.ts", "zone_rule"),
+        (
+            "src/domain/value_denied.ts",
+            "src/infra/public.ts",
+            "zone_rule",
+        ),
+    ];
+    for (finding, (importer, target, kind)) in findings.iter().zip(expected) {
+        assert_eq!(finding["importer"], importer);
+        assert_eq!(finding["target"], target);
+        assert_eq!(finding["kind"], kind);
+    }
+}
+
+#[test]
+fn check_supports_feature_sliced_and_bulletproof_presets() {
+    type PresetCase<'a> = (
+        &'a str,
+        &'a [(&'a str, &'a str)],
+        &'a [(&'a str, &'a str, &'a str)],
+    );
+    let cases: [PresetCase<'_>; 2] = [
+        (
+            "feature-sliced",
+            &[
+                ("src/shared/api.ts", "export const api = 1;\n"),
+                (
+                    "src/entities/user.ts",
+                    "import { api } from '../shared/api';\nexport const user = api;\n",
+                ),
+                (
+                    "src/features/auth.ts",
+                    "import { user } from '../entities/user';\nexport const auth = user;\n",
+                ),
+                (
+                    "src/widgets/header.ts",
+                    "import { auth } from '../features/auth';\nexport const header = auth;\n",
+                ),
+                (
+                    "src/pages/home.ts",
+                    "import { header } from '../widgets/header';\nexport const home = header;\n",
+                ),
+                (
+                    "src/app/index.ts",
+                    "import { home } from '../pages/home';\nexport const app = home;\n",
+                ),
+                (
+                    "src/entities/bad.ts",
+                    "import { auth } from '../features/auth';\nexport const bad = auth;\n",
+                ),
+                (
+                    "src/shared/bad.ts",
+                    "import { user } from '../entities/user';\nexport const bad = user;\n",
+                ),
+            ],
+            &[
+                ("src/entities/bad.ts", "entities", "features"),
+                ("src/shared/bad.ts", "shared", "entities"),
+            ],
+        ),
+        (
+            "bulletproof",
+            &[
+                ("src/components/button.ts", "export const button = 1;\n"),
+                (
+                    "src/features/auth/login.ts",
+                    "import { button } from '../../components/button';\nexport const login = button;\n",
+                ),
+                (
+                    "src/app/router.ts",
+                    "import { login } from '../features/auth/login';\nexport const router = login;\n",
+                ),
+                (
+                    "src/features/auth/bad.ts",
+                    "import { router } from '../../app/router';\nexport const bad = router;\n",
+                ),
+                (
+                    "src/utils/bad.ts",
+                    "import { login } from '../features/auth/login';\nexport const bad = login;\n",
+                ),
+            ],
+            &[
+                ("src/features/auth/bad.ts", "features", "app"),
+                ("src/utils/bad.ts", "shared", "features"),
+            ],
+        ),
+    ];
+    for (preset, files, expected) in cases {
+        assert_preset_zone_violations(preset, files, expected);
+    }
+}
+
+#[test]
+fn check_enforces_python_type_checking_imports_and_preset_allow_type_only() {
+    let config = r#"{"boundaries":{"preset":"layered","rules":[{"from":"domain","allow_type_only":["infrastructure"],"reason":"Domain may import infrastructure types only"}]}}"#;
+    let findings = check_production_boundaries(
+        config,
+        &[
+            ("src/infrastructure/db.py", "class Db:\n    pass\n"),
+            ("src/presentation/view.py", "class View:\n    pass\n"),
+            (
+                "src/domain/order.py",
+                "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from src.infrastructure.db import Db\n    from src.presentation.view import View\n",
+            ),
+        ],
+    );
+    assert_eq!(findings.len(), 1, "got: {findings:?}");
+    assert_eq!(findings[0]["importer"], "src/domain/order.py");
+    assert_eq!(findings[0]["target"], "src/presentation/view.py");
+    assert_eq!(findings[0]["source_zone"], "domain");
+    assert_eq!(findings[0]["target_zone"], "presentation");
 }
