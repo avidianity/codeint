@@ -2,7 +2,8 @@ use codeint_model::language::Function;
 use oxc_ast::AstKind;
 use oxc_ast::ast::{
     AssignmentExpression, BindingPattern, BreakStatement, CallExpression, CatchClause,
-    ComputedMemberExpression, ConditionalExpression, ContinueStatement, DoWhileStatement,
+    ComputedMemberExpression, ConditionalExpression, ContinueStatement, Declaration,
+    DoWhileStatement, ExportDeclaration, ExportDefaultDeclaration, ExportDefaultDeclarationKind,
     Expression, ForInStatement, ForOfStatement, ForStatement, FormalParameter, IfStatement,
     LogicalExpression, LogicalOperator, MethodDefinition, ObjectProperty, PrivateFieldExpression,
     Program, PropertyDefinition, PropertyKey, Statement, StaticMemberExpression, SwitchCase,
@@ -64,22 +65,29 @@ fn is_code_character(character: char) -> bool {
     !character.is_whitespace() && character != '\u{feff}'
 }
 
-pub(crate) fn functions(program: &Program<'_>, code_lines: &CodeLines) -> Vec<Function> {
+pub(crate) fn functions_with_spans(
+    program: &Program<'_>,
+    code_lines: &CodeLines,
+) -> (Vec<Function>, Vec<Span>) {
     let mut collector = FunctionCollector {
         code_lines,
         functions: Vec::new(),
+        function_spans: Vec::new(),
         open: Vec::new(),
         inferred_names: Vec::new(),
+        outer_spans: Vec::new(),
     };
     collector.visit_program(program);
-    collector.functions
+    (collector.functions, collector.function_spans)
 }
 
 struct FunctionCollector<'lines> {
     code_lines: &'lines CodeLines,
     functions: Vec<Function>,
+    function_spans: Vec<Span>,
     open: Vec<OpenFunction>,
     inferred_names: Vec<(Span, String)>,
+    outer_spans: Vec<(Span, Span)>,
 }
 
 struct OpenFunction {
@@ -124,6 +132,8 @@ impl FunctionCollector<'_> {
             name: name.clone(),
             counted_recursion: false,
         });
+        let outer_span = self.take_outer_span(span).unwrap_or(span);
+        self.function_spans.push(outer_span);
         self.functions.push(Function {
             line: saturating_u32(first_line_index + 1),
             end_line: saturating_u32(last_line_index + 1),
@@ -194,6 +204,14 @@ impl FunctionCollector<'_> {
             .iter()
             .rposition(|(candidate, _)| *candidate == span)?;
         Some(self.inferred_names.remove(position).1)
+    }
+
+    fn take_outer_span(&mut self, span: Span) -> Option<Span> {
+        let position = self
+            .outer_spans
+            .iter()
+            .rposition(|(candidate, _)| *candidate == span)?;
+        Some(self.outer_spans.remove(position).1)
     }
 
     fn record_loop_structure(&mut self) {
@@ -288,11 +306,30 @@ impl<'a> Visit<'a> for FunctionCollector<'_> {
         walk::walk_variable_declarator(self, it);
     }
 
-    fn visit_method_definition(&mut self, it: &MethodDefinition<'a>) {
-        if it.value.body.is_some()
-            && let Some(name) = property_key_name(&it.key)
+    fn visit_export_declaration(&mut self, it: &ExportDeclaration<'a>) {
+        if let Declaration::FunctionDeclaration(function) = &it.declaration
+            && function.body.is_some()
         {
-            self.inferred_names.push((it.value.span, name));
+            self.outer_spans.push((function.span, it.span));
+        }
+        walk::walk_export_declaration(self, it);
+    }
+
+    fn visit_export_default_declaration(&mut self, it: &ExportDefaultDeclaration<'a>) {
+        if let ExportDefaultDeclarationKind::FunctionDeclaration(function) = &it.declaration
+            && function.body.is_some()
+        {
+            self.outer_spans.push((function.span, it.span));
+        }
+        walk::walk_export_default_declaration(self, it);
+    }
+
+    fn visit_method_definition(&mut self, it: &MethodDefinition<'a>) {
+        if it.value.body.is_some() {
+            self.outer_spans.push((it.value.span, it.span));
+            if let Some(name) = property_key_name(&it.key) {
+                self.inferred_names.push((it.value.span, name));
+            }
         }
         walk::walk_method_definition(self, it);
     }
