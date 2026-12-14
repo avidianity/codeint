@@ -538,7 +538,7 @@ fn unnamed_function_span(expression: &Expression<'_>) -> Option<Span> {
     }
 }
 
-fn unwrap_expression<'a>(mut expression: &'a Expression<'a>) -> &'a Expression<'a> {
+pub(crate) fn unwrap_expression<'a>(mut expression: &'a Expression<'a>) -> &'a Expression<'a> {
     loop {
         match expression {
             Expression::ParenthesizedExpression(inner) => expression = &inner.expression,
@@ -548,6 +548,18 @@ fn unwrap_expression<'a>(mut expression: &'a Expression<'a>) -> &'a Expression<'
             Expression::TSNonNullExpression(inner) => expression = &inner.expression,
             _ => return expression,
         }
+    }
+}
+
+pub(crate) fn static_string_literal<'a>(expression: &'a Expression<'a>) -> Option<&'a str> {
+    match expression {
+        Expression::StringLiteral(literal) => literal.value.as_str(),
+        Expression::TemplateLiteral(template) if template.expressions.is_empty() => template
+            .quasis
+            .first()
+            .and_then(|quasi| quasi.value.cooked.as_ref())
+            .and_then(|cooked| cooked.as_str()),
+        _ => None,
     }
 }
 

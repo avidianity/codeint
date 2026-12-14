@@ -5,6 +5,7 @@ mod dependencies;
 mod entry_points;
 mod frameworks;
 mod functions;
+mod hazards;
 mod nesting;
 mod package_links;
 mod package_scripts;
@@ -34,6 +35,7 @@ use crate::runtime_imports::split_imports;
 use crate::source_set::source_set;
 use crate::tokens::tokens_with_starts;
 
+pub use hazards::{TS_HAZARD_RULES, hazard_line_rules};
 pub use rules::flagged_line_rules;
 
 pub(crate) const EXTENSIONS: [&str; 11] = [
@@ -154,7 +156,7 @@ codeint_model::impl_builtin_language_plugin!(
         ts_entry_points,
     ),
     frameworks(frameworks),
-    hazards(none),
+    hazards(TS_HAZARD_RULES),
 );
 
 pub(crate) fn is_declaration_file(path: &str) -> bool {
@@ -223,6 +225,7 @@ fn lower_script(
                 functions,
                 tokens,
                 flagged_lines: rules::flag(&parsed.program, &code, &code_lines)?,
+                hazard_lines: hazards::evaluate(&parsed.program, &code_lines)?,
                 runtime_imports: imports.runtime,
                 is_tooling_file: source_set::is_tooling_file(path),
                 scope_artifact,
@@ -238,10 +241,12 @@ fn lower_sfc(path: &str, text: &str) -> Result<(LoweredFileModel, Vec<ImportEdge
     let extracted = sfc::extract(path, text)?;
     let base_source_set = source_set(path, extracted.header_comments.into_iter());
     let is_tooling_file = source_set::is_tooling_file(path);
+    let sfc_hazards = hazards::evaluate_sfc_markup(path, text);
     if extracted.scripts.is_empty() {
         return Ok((
             LoweredFileModel {
                 model: FileModel {
+                    hazard_lines: sfc_hazards,
                     is_tooling_file,
                     ..codeint_model::empty_file_model(base_source_set)
                 },
@@ -250,7 +255,7 @@ fn lower_sfc(path: &str, text: &str) -> Result<(LoweredFileModel, Vec<ImportEdge
             Vec::new(),
         ));
     }
-    let mut state = SfcAccumulator::new(base_source_set);
+    let mut state = SfcAccumulator::new(base_source_set, sfc_hazards);
     for block in extracted.scripts {
         let padded = pad_lines(block.start_line, block.body);
         let (lowered, type_only) = lower_script(path, &padded, block.source_type)?;
@@ -265,6 +270,7 @@ struct SfcAccumulator {
     functions: Vec<(codeint_model::language::Function, Option<TokenRange>)>,
     tokens: Vec<codeint_model::Token>,
     flagged: Vec<codeint_model::language::FlaggedLine>,
+    hazards: Vec<codeint_model::language::HazardLine>,
     seen_imports: BTreeSet<(u8, String)>,
     imports: Vec<ImportEdge>,
     seen_type_only: BTreeSet<(u8, String)>,
@@ -273,13 +279,17 @@ struct SfcAccumulator {
 }
 
 impl SfcAccumulator {
-    fn new(source_set: codeint_model::language::SourceSet) -> Self {
+    fn new(
+        source_set: codeint_model::language::SourceSet,
+        hazards: Vec<codeint_model::language::HazardLine>,
+    ) -> Self {
         Self {
             source_set,
             total_lines: 0,
             functions: Vec::new(),
             tokens: Vec::new(),
             flagged: Vec::new(),
+            hazards,
             seen_imports: BTreeSet::new(),
             imports: Vec::new(),
             seen_type_only: BTreeSet::new(),
@@ -315,6 +325,7 @@ impl SfcAccumulator {
         }
         self.tokens.extend(lowered.model.tokens);
         self.flagged.extend(lowered.model.flagged_lines);
+        self.hazards.extend(lowered.model.hazard_lines);
         extend_unique_edges(
             &mut self.seen_imports,
             &mut self.imports,
@@ -328,13 +339,15 @@ impl SfcAccumulator {
         }
         Ok(())
     }
-
     fn finish(mut self, is_tooling_file: bool) -> (LoweredFileModel, Vec<ImportEdge>) {
         self.functions.sort_by_key(|(f, _)| (f.line, f.end_line));
         let (functions, function_token_spans): (Vec<_>, Vec<_>) =
             self.functions.into_iter().unzip();
         self.flagged
             .sort_by(|a, b| a.line.cmp(&b.line).then_with(|| a.rule.cmp(&b.rule)));
+        self.hazards
+            .sort_by(|a, b| a.line.cmp(&b.line).then_with(|| a.rule.cmp(&b.rule)));
+        self.hazards.dedup();
         let scope_artifact = (!self.facts.is_empty()).then(|| self.facts.encode());
         (
             LoweredFileModel {
@@ -343,6 +356,7 @@ impl SfcAccumulator {
                     functions,
                     tokens: self.tokens,
                     flagged_lines: self.flagged,
+                    hazard_lines: self.hazards,
                     runtime_imports: self.imports,
                     is_tooling_file,
                     scope_artifact,

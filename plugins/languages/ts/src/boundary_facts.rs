@@ -199,13 +199,5 @@ fn property_key_name<'a>(key: &'a PropertyKey<'a>) -> Option<&'a str> {
 }
 
 fn static_string_expression<'a>(expr: &'a Expression<'a>) -> Option<&'a str> {
-    match strip_wrappers(expr) {
-        Expression::StringLiteral(literal) => literal.value.as_str(),
-        Expression::TemplateLiteral(template) if template.expressions.is_empty() => template
-            .quasis
-            .first()
-            .and_then(|quasi| quasi.value.cooked.as_ref())
-            .and_then(|cooked| cooked.as_str()),
-        _ => None,
-    }
+    crate::functions::static_string_literal(strip_wrappers(expr))
 }
