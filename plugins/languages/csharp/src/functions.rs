@@ -3,6 +3,7 @@ mod context;
 
 use std::collections::BTreeSet;
 
+use codeint_model::TokenRange;
 use codeint_model::language::{Function, LowerError};
 
 use crate::functions::cognitive::compute_cognitive;
@@ -26,6 +27,7 @@ pub(crate) struct BlockBodyInfo {
 
 pub(crate) struct ExtractedFunctions {
     pub(crate) functions: Vec<Function>,
+    pub(crate) function_token_spans: Vec<Option<TokenRange>>,
     pub(crate) block_bodies: Vec<BlockBodyInfo>,
     pub(crate) program_start: bool,
 }
@@ -64,17 +66,23 @@ pub(crate) fn extract(
     spans.sort_by_key(|span| (span.header_start, std::cmp::Reverse(span.body_end)));
     let direct_children = build_direct_children(&spans);
 
-    let mut functions: Vec<Function> = spans
+    let mut paired: Vec<(Function, Option<TokenRange>)> = spans
         .iter()
         .enumerate()
         .map(|(owner, span)| {
-            score_span(
-                tokens,
-                code_lines,
-                &ctx,
-                span,
-                &direct_children[owner],
-                &spans,
+            (
+                score_span(
+                    tokens,
+                    code_lines,
+                    &ctx,
+                    span,
+                    &direct_children[owner],
+                    &spans,
+                ),
+                Some(TokenRange {
+                    start: span.header_start,
+                    end: span.body_end + 1,
+                }),
             )
         })
         .collect();
@@ -88,12 +96,14 @@ pub(crate) fn extract(
             &spans,
         )
     {
-        functions.push(top_fn);
+        paired.push((top_fn, None));
     }
 
-    functions.sort_by_key(|func| (func.line, func.end_line));
+    paired.sort_by_key(|(func, _)| (func.line, func.end_line));
+    let (functions, function_token_spans): (Vec<_>, Vec<_>) = paired.into_iter().unzip();
     Ok(ExtractedFunctions {
         functions,
+        function_token_spans,
         block_bodies: collector.block_bodies,
         program_start,
     })

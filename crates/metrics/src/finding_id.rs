@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 
 use codeint_model::language::Function;
-use codeint_model::{Metric, Package, RepoPath, SourceSetModel, StableHasher, Token};
+use codeint_model::{Metric, Package, RepoPath, SourceSetModel, StableHasher, Token, TokenRange};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FindingId(u64);
@@ -259,12 +259,21 @@ pub(crate) fn group_by_package<'model, T: Default + Copy>(
 pub(crate) fn function_finding_identity(
     ids: &mut FindingIds,
     path: &RepoPath,
-    function: &Function,
+    functions: &[Function],
+    function_index: usize,
     tokens: &[Token],
+    token_range: Option<TokenRange>,
 ) -> (FindingId, FindingContext) {
+    let function = &functions[function_index];
+    let effective_range =
+        if function.name.is_some() || shares_boundary_line(functions, function_index) {
+            token_range
+        } else {
+            None
+        };
     let (id, content_hash) = ids.next_with_content_hash(
         [path],
-        tokens_of(function, tokens)
+        tokens_of(function, tokens, effective_range)
             .iter()
             .map(|token| token.text_hash),
     );
@@ -274,11 +283,231 @@ pub(crate) fn function_finding_identity(
     )
 }
 
+fn shares_boundary_line(functions: &[Function], function_index: usize) -> bool {
+    let target = &functions[function_index];
+    functions.iter().enumerate().any(|(index, other)| {
+        index != function_index
+            && (other.line == target.line
+                || other.end_line == target.line
+                || other.line == target.end_line
+                || other.end_line == target.end_line)
+    })
+}
+
 pub(crate) fn tokens_of<'tokens>(
     function: &Function,
     tokens: &'tokens [Token],
+    token_range: Option<TokenRange>,
 ) -> &'tokens [Token] {
+    if let Some(range) = token_range
+        && range.start <= range.end
+        && range.end <= tokens.len()
+    {
+        return &tokens[range.start..range.end];
+    }
     let first = tokens.partition_point(|token| token.line < function.line);
     let after_last = tokens.partition_point(|token| token.line <= function.end_line);
     &tokens[first..after_last.max(first)]
+}
+
+#[cfg(test)]
+mod tests {
+    use codeint_model::language::{Function, Token, TokenKind};
+    use codeint_model::{Metric, RepoPath, TokenRange, token_text_hash};
+
+    use super::{FindingIds, function_finding_identity, tokens_of};
+
+    fn make_token(line: u32, text: &str) -> Token {
+        Token {
+            kind: TokenKind::Other,
+            text_hash: token_text_hash(text),
+            line,
+        }
+    }
+
+    fn make_function(line: u32, end_line: u32, name: &str) -> Function {
+        Function {
+            line,
+            end_line,
+            decision_points: 12,
+            source_lines: end_line - line + 1,
+            name: Some(name.to_owned()),
+            cognitive_complexity: 12,
+            coverage: None,
+        }
+    }
+
+    fn shared_line_tokens(clean_return: &str) -> Vec<Token> {
+        vec![
+            make_token(1, "export"),
+            make_token(1, "function"),
+            make_token(1, "legacy"),
+            make_token(1, "{"),
+            make_token(2, "}"),
+            make_token(2, "export"),
+            make_token(2, "function"),
+            make_token(2, "clean"),
+            make_token(2, "{"),
+            make_token(2, "return"),
+            make_token(2, clean_return),
+            make_token(2, "}"),
+        ]
+    }
+
+    #[test]
+    fn adjacent_functions_on_one_line_hash_only_owning_span() {
+        let path = RepoPath::new("src/shared.js").expect("valid path");
+        let legacy = make_function(1, 2, "legacy");
+        let clean = make_function(2, 2, "clean");
+        let initial_tokens = shared_line_tokens("1");
+        let edited_tokens = shared_line_tokens("2");
+        let functions = vec![legacy, clean];
+        let legacy_range = Some(TokenRange { start: 0, end: 5 });
+        let clean_range = Some(TokenRange { start: 5, end: 12 });
+
+        let (initial_legacy_id, _) = function_finding_identity(
+            &mut FindingIds::new(Metric::Erosion),
+            &path,
+            &functions,
+            0,
+            &initial_tokens,
+            legacy_range,
+        );
+        let (edited_legacy_id, _) = function_finding_identity(
+            &mut FindingIds::new(Metric::Erosion),
+            &path,
+            &functions,
+            0,
+            &edited_tokens,
+            legacy_range,
+        );
+        assert_eq!(initial_legacy_id, edited_legacy_id);
+
+        let (initial_clean_id, _) = function_finding_identity(
+            &mut FindingIds::new(Metric::Erosion),
+            &path,
+            &functions,
+            1,
+            &initial_tokens,
+            clean_range,
+        );
+        let (edited_clean_id, _) = function_finding_identity(
+            &mut FindingIds::new(Metric::Erosion),
+            &path,
+            &functions,
+            1,
+            &edited_tokens,
+            clean_range,
+        );
+        assert_ne!(initial_clean_id, edited_clean_id);
+    }
+
+    #[test]
+    fn separate_line_function_matches_line_range_fallback_and_handles_missing_or_invalid_bounds() {
+        let legacy = make_function(1, 2, "legacy");
+        let tokens = vec![
+            make_token(1, "export"),
+            make_token(1, "function"),
+            make_token(1, "legacy"),
+            make_token(2, "}"),
+            make_token(3, "export"),
+            make_token(3, "function"),
+            make_token(3, "clean"),
+        ];
+
+        let exact = tokens_of(&legacy, &tokens, Some(TokenRange { start: 0, end: 4 }));
+        let fallback = tokens_of(&legacy, &tokens, None);
+        let inverted = tokens_of(&legacy, &tokens, Some(TokenRange { start: 4, end: 2 }));
+        let out_of_bounds = tokens_of(&legacy, &tokens, Some(TokenRange { start: 0, end: 99 }));
+
+        assert_eq!(exact, fallback);
+        assert_eq!(inverted, fallback);
+        assert_eq!(out_of_bounds, fallback);
+    }
+
+    #[test]
+    fn anonymous_functions_isolate_only_when_sharing_boundary_line() {
+        let path = RepoPath::new("src/closures.ts").expect("valid path");
+        let anon_a = Function {
+            line: 1,
+            end_line: 1,
+            decision_points: 12,
+            source_lines: 1,
+            name: None,
+            cognitive_complexity: 12,
+            coverage: None,
+        };
+        let anon_b = Function {
+            line: 1,
+            end_line: 1,
+            decision_points: 0,
+            source_lines: 1,
+            name: None,
+            cognitive_complexity: 0,
+            coverage: None,
+        };
+        let initial_tokens = vec![
+            make_token(1, "("),
+            make_token(1, "x"),
+            make_token(1, ")"),
+            make_token(1, "=>"),
+            make_token(1, "x"),
+            make_token(1, ","),
+            make_token(1, "("),
+            make_token(1, ")"),
+            make_token(1, "=>"),
+            make_token(1, "1"),
+        ];
+        let edited_tokens = vec![
+            make_token(1, "("),
+            make_token(1, "x"),
+            make_token(1, ")"),
+            make_token(1, "=>"),
+            make_token(1, "x"),
+            make_token(1, ","),
+            make_token(1, "("),
+            make_token(1, ")"),
+            make_token(1, "=>"),
+            make_token(1, "2"),
+        ];
+        let shared_functions = vec![anon_a.clone(), anon_b];
+        let span_a = Some(TokenRange { start: 0, end: 5 });
+
+        let (before_shared, _) = function_finding_identity(
+            &mut FindingIds::new(Metric::Erosion),
+            &path,
+            &shared_functions,
+            0,
+            &initial_tokens,
+            span_a,
+        );
+        let (after_shared, _) = function_finding_identity(
+            &mut FindingIds::new(Metric::Erosion),
+            &path,
+            &shared_functions,
+            0,
+            &edited_tokens,
+            span_a,
+        );
+        assert_eq!(before_shared, after_shared);
+
+        let solo_functions = vec![anon_a];
+        let (solo_with_span, _) = function_finding_identity(
+            &mut FindingIds::new(Metric::Erosion),
+            &path,
+            &solo_functions,
+            0,
+            &initial_tokens,
+            span_a,
+        );
+        let (solo_without_span, _) = function_finding_identity(
+            &mut FindingIds::new(Metric::Erosion),
+            &path,
+            &solo_functions,
+            0,
+            &initial_tokens,
+            None,
+        );
+        assert_eq!(solo_with_span, solo_without_span);
+    }
 }

@@ -34,11 +34,24 @@ pub(crate) fn analyze_manifests(manifests: &[Manifest]) -> ManifestAnalysis {
         .collect();
     let declared_dependencies =
         crate::dependencies::extract_declared_from_active(&active_parsed, &local_names);
-    let manifest_used_dependencies = crate::package_scripts::extract_manifest_used_dependencies(
+    let mut manifest_used_dependencies = crate::package_scripts::extract_manifest_used_dependencies(
         &active_parsed,
         &workspace_packages,
         &declared_dependencies,
     );
+    let active_roots: Vec<&str> = active_parsed.iter().map(|(root, _, _)| *root).collect();
+    manifest_used_dependencies.extend(crate::tool_configs::extract_manifest_used_dependencies(
+        manifests,
+        &active_roots,
+        &workspace_packages,
+        &declared_dependencies,
+    ));
+    manifest_used_dependencies.sort_by(|a, b| {
+        a.package_root
+            .cmp(&b.package_root)
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    manifest_used_dependencies.dedup();
     let root_dependency_inheritance =
         collect_root_inheritance(&workspace_packages, &dependency_manifests);
     ManifestAnalysis {
