@@ -28,7 +28,7 @@ When you change behavior, update the document that owns it in the same change.
 `docs/reference.md` is the tested, authoritative CLI and configuration reference.
 When you add or change a user-visible command, Metric, configuration option, or contributor workflow, update `docs/reference.md` and keep the affected user-facing pages (`README.md`, `docs/guide/`, `llms.txt`, `CONTRIBUTING.md`, `GLOSSARY.md`) in sync in the same change.
 Keep exact flag tables and schema definitions in `docs/reference.md` and link to it from the guides rather than duplicating reference tables.
-The test `crates/cli/tests/reference` keeps it true: it compares the reference with `--help` and with the JSON schema, and runs every example.
+The test `crates/cli/tests/integration/reference` keeps it true: it compares the reference with `--help` and with the JSON schema, and runs every example.
 Give every fenced block in the reference one attribute after its language:
 
 ````markdown
