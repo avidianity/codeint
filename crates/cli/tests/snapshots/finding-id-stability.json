@@ -791,6 +791,10 @@
           "finding_ids": [],
           "metric_version": 3
         },
+        "production.hazards": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
         "production.import_cycles": {
           "finding_ids": [],
           "metric_version": 4

@@ -3,11 +3,8 @@ use std::path::PathBuf;
 use codeint_model::{Metric, MetricScope, SourceSet};
 use serde_json::Value;
 
-use super::schema::{DuplicationConfigFile, PluginEntry};
-use super::types::{
-    Budgets, Configuration, DuplicationConfig, MinSimilarity, PluginDeclaration, PluginSource,
-    Sha256Digest,
-};
+use super::schema::PluginEntry;
+use super::types::{Budgets, Configuration, PluginDeclaration, PluginSource, Sha256Digest};
 use crate::RegressionLimits;
 use crate::config_error::{
     ConfigFileKind, ConfigurationFileError, KeyPath, KeySegment, contains_parent_traversal,
@@ -587,31 +584,6 @@ pub(super) fn coverage_reports(reports: &[String]) -> Result<Vec<String>, Config
         validated.push(entry.clone());
     }
     Ok(validated)
-}
-
-pub(super) fn duplication_config(
-    file: DuplicationConfigFile,
-) -> Result<DuplicationConfig, ConfigurationFileError> {
-    let (near_clones, min_similarity, diverged_clone_siblings) = file.into_parts();
-    let min_similarity = match min_similarity {
-        Some(value) => MinSimilarity::new(value).ok_or_else(|| {
-            ConfigurationFileError::OutOfExclusiveMinRange {
-                file: ConfigFileKind::Json,
-                key: KeyPath::default()
-                    .child(KeySegment::Key("duplication".to_owned()))
-                    .child(KeySegment::Key("min_similarity".to_owned())),
-                exclusive_minimum: 0.0,
-                maximum: 1.0,
-                found: value,
-            }
-        })?,
-        None => MinSimilarity::DEFAULT,
-    };
-    Ok(DuplicationConfig {
-        near_clones: near_clones.unwrap_or(false),
-        min_similarity,
-        diverged_clone_siblings: diverged_clone_siblings.unwrap_or(false),
-    })
 }
 
 pub(super) fn plugins(
