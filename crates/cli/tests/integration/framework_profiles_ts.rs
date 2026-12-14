@@ -344,3 +344,96 @@ export const plain = 1;
         assert_eq!(by_pkg.get(isolated), Some(&None), "{isolated}");
     }
 }
+
+#[test]
+fn astro_profile_measures_components_resolves_imports_orphans_and_cycles() {
+    let fixture = TsFixture::from_bundle(
+        r#"
+--- package.json
+{"name":"astro-site","dependencies":{"astro":"^5.0.0"}}
+--- astro.config.mjs
+export default {};
+--- src/pages/index.astro
+---
+import { getCollection } from 'astro:content';
+import Layout from '../layouts/Layout.astro';
+import { formatTitle } from '../lib/util';
+
+function buildHeading(name: string): string {
+  return formatTitle(name);
+}
+const entries = await getCollection('blog');
+---
+<Layout title={buildHeading('Home')}>
+  <p>{entries.length}</p>
+</Layout>
+<script>
+function attachHandlers(count: number): number {
+  return count + 1;
+}
+attachHandlers(1);
+</script>
+--- src/layouts/Layout.astro
+---
+import CycleA from '../components/CycleA.astro';
+export const ready = Boolean(CycleA);
+---
+<html><body><slot /></body></html>
+--- src/components/CycleA.astro
+---
+import CycleB from './CycleB.astro';
+export const a = Boolean(CycleB);
+---
+<div>A</div>
+--- src/components/CycleB.astro
+---
+import CycleA from './CycleA.astro';
+export const b = Boolean(CycleA);
+---
+<div>B</div>
+--- src/components/Orphan.astro
+---
+export const unused = 1;
+---
+<div>Unused</div>
+--- src/lib/util.ts
+export function formatTitle(name: string): string {
+  return name.trim();
+}
+--- src/lib/unused.ts
+export function dead(): number {
+  return 0;
+}
+--- .astro/generated.mjs
+export const gen = 1;
+"#,
+    );
+
+    let report = fixture.run_check();
+    assert_framework_check(
+        &report,
+        &ExpectedCheck {
+            profiles: &["astro"],
+            adr: None,
+            orphans: &["src/components/Orphan.astro", "src/lib/unused.ts"],
+            generated_files: 1,
+        },
+    );
+    let cycle_count = report
+        .pointer("/source_sets/production/import_cycles/findings")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+    assert_eq!(cycle_count, 1, "expected CycleA <-> CycleB cycle: {report}");
+    let cycle_files: Vec<&str> = report
+        .pointer("/source_sets/production/import_cycles/findings/0/modules")
+        .and_then(Value::as_array)
+        .expect("cycle modules")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(
+        cycle_files.contains(&"src/components/CycleA.astro")
+            && cycle_files.contains(&"src/components/CycleB.astro"),
+        "expected CycleA.astro and CycleB.astro in cycle, got {cycle_files:?}"
+    );
+}

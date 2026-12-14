@@ -6,6 +6,34 @@ use oxc_span::Span;
 
 use crate::functions::CodeLines;
 
+macro_rules! ast_visit_rule {
+    ($id:literal, $finder:ident, $method:ident, $node:ident, $walk:path, $check:expr) => {
+        pub(super) const RULE: super::Rule = super::Rule {
+            id: $id,
+            find: find_matches,
+        };
+
+        fn find_matches(program: &oxc_ast::ast::Program<'_>, _code: &str) -> Vec<oxc_span::Span> {
+            let mut finder = $finder { spans: Vec::new() };
+            oxc_ast_visit::Visit::visit_program(&mut finder, program);
+            finder.spans
+        }
+
+        struct $finder {
+            spans: Vec<oxc_span::Span>,
+        }
+
+        impl<'a> oxc_ast_visit::Visit<'a> for $finder {
+            fn $method(&mut self, node: &$node<'a>) {
+                if let Some(span) = ($check)(node) {
+                    self.spans.push(span);
+                }
+                $walk(self, node);
+            }
+        }
+    };
+}
+
 mod catch_only_rethrows;
 mod conditional_yields_boolean;
 mod constructor_only_forwards;

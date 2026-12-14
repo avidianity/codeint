@@ -3,14 +3,14 @@ use super::types::{
 };
 use crate::markdown::{
     BOUNDARY_FINDING_COLUMNS, CLONE_FAMILY, CLONE_GROUP, COMPLEX_FUNCTION,
-    COMPLEX_FUNCTION_COLUMNS, ERODED_FUNCTION, ERODED_FUNCTION_COLUMNS, EXTERNAL_FINDING_COLUMNS,
-    FINDING, FLAGGED_LINE, FLAGGED_LINE_COLUMNS, HAZARD_LINE, HAZARD_LINE_COLUMNS, IMPORT_CYCLE,
-    Noun, ORPHAN_FILE, ORPHAN_FILE_COLUMNS, OVERSIZED_FILE, OVERSIZED_FILE_COLUMNS,
-    OVERSIZED_FUNCTION, OVERSIZED_FUNCTION_COLUMNS, boundary_finding_row, clone_family_item,
-    clone_group_item, code, complex_function_row, eroded_function_row, external_finding_row,
-    findings_table, flagged_line_row, hazard_line_row, import_cycle_item, list, orphan_file_row,
-    oversized_file_row, oversized_function_row, prose, push_findings, render_dependency_blocks,
-    sentence_item, table,
+    COMPLEX_FUNCTION_COLUMNS, DIVERGED_CLONE_SIBLING, ERODED_FUNCTION, ERODED_FUNCTION_COLUMNS,
+    EXTERNAL_FINDING_COLUMNS, FINDING, FLAGGED_LINE, FLAGGED_LINE_COLUMNS, HAZARD_LINE,
+    HAZARD_LINE_COLUMNS, IMPORT_CYCLE, Noun, ORPHAN_FILE, ORPHAN_FILE_COLUMNS, OVERSIZED_FILE,
+    OVERSIZED_FILE_COLUMNS, OVERSIZED_FUNCTION, OVERSIZED_FUNCTION_COLUMNS, boundary_finding_row,
+    clone_family_item, clone_group_item, code, complex_function_row, diverged_clone_sibling_item,
+    eroded_function_row, external_finding_row, findings_table, flagged_line_row, hazard_line_row,
+    import_cycle_item, list, orphan_file_row, oversized_file_row, oversized_function_row, prose,
+    push_findings, render_dependency_blocks, sentence_item, table,
 };
 
 const TITLE: &str = "# codeint diff";
@@ -181,6 +181,13 @@ fn findings_blocks(changes: &SourceSetChanges) -> Vec<String> {
             |listed| list(listed.iter().map(clone_family_item)),
         );
     }
+    push_findings(
+        &mut blocks,
+        "Diverged clone siblings",
+        &changes.duplication.diverged_clone_siblings,
+        &DIVERGED_CLONE_SIBLING,
+        |listed| list(listed.iter().map(diverged_clone_sibling_item)),
+    );
     push_changes(
         &mut blocks,
         "Verbosity",

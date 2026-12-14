@@ -17,7 +17,14 @@ struct PackageHeader {
 }
 
 pub(crate) fn find_pubspecs<P: AsRef<str>>(repository_paths: &[P]) -> Vec<String> {
-    find_manifests(repository_paths, PUBSPEC_MANIFEST)
+    let mut found = find_manifests(repository_paths, PUBSPEC_MANIFEST);
+    for path in repository_paths {
+        let raw = path.as_ref();
+        if crate::tool_configs::is_dart_tool_config(raw) {
+            found.push(raw.to_owned());
+        }
+    }
+    found
 }
 
 pub(crate) fn resolve_dart_imports<P: AsRef<str>>(
@@ -41,6 +48,9 @@ fn collect_package_roots(manifests: &[Manifest]) -> HashMap<String, String> {
     let suffix = format!("/{PUBSPEC_MANIFEST}");
     let mut roots = HashMap::new();
     for manifest in manifests {
+        if manifest.path != PUBSPEC_MANIFEST && !manifest.path.ends_with(&suffix) {
+            continue;
+        }
         let Ok(Some(header)) = serde_saphyr::from_str::<Option<PackageHeader>>(&manifest.text)
         else {
             continue;

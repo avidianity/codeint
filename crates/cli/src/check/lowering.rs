@@ -1,14 +1,17 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::string::FromUtf8Error;
 use std::sync::RwLock;
+#[cfg(test)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use codeint_config::{ConfigFileKind, LanguageCoverage};
 use codeint_git::{BlobId, Snapshot};
 use codeint_model::{
-    CodeModel, LowerError, RepoPath, ScriptBinaryInvocation, SkippedFile, SourceFile, Workspace,
-    language, settle_source_set, validate_file_diagnostics, validate_hazard_lines,
+    CodeModel, InlineSuppression, LowerError, RepoPath, ScriptBinaryInvocation, SkippedFile,
+    SourceFile, TokenRange, Workspace, language, scan_suppressions, settle_source_set,
+    validate_file_diagnostics, validate_hazard_lines,
 };
-use codeint_plugin_host::{NamedLanguagePlugin, lower_with_type_only_imports};
+use codeint_plugin_host::{NamedLanguagePlugin, lower_with_spans_and_type_only_imports, sha256};
 use codeint_report::FileDiagnosticEntry;
 use rayon::prelude::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
 
@@ -21,9 +24,15 @@ pub(crate) struct VersionedLanguagePlugin<'a> {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum ContentIdentity {
+    Blob(BlobId),
+    Sha256([u8; 32]),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct LoweringCacheKey {
     path: RepoPath,
-    blob_id: BlobId,
+    content: ContentIdentity,
     plugin_name: String,
     plugin_version: String,
     dialect: Option<String>,
@@ -32,6 +41,10 @@ struct LoweringCacheKey {
 #[derive(Default)]
 pub(crate) struct LoweringCache {
     entries: RwLock<HashMap<LoweringCacheKey, LoweredOutcome>>,
+    #[cfg(test)]
+    hits: AtomicUsize,
+    #[cfg(test)]
+    misses: AtomicUsize,
 }
 
 impl LoweringCache {
@@ -44,15 +57,32 @@ impl LoweringCache {
             .entries
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        entries.get(key).cloned()
+        let found = entries.get(key).cloned();
+        #[cfg(test)]
+        if found.is_some() {
+            self.hits.fetch_add(1, Ordering::Relaxed);
+        }
+        found
     }
 
     fn insert(&self, key: LoweringCacheKey, value: LoweredOutcome) {
+        #[cfg(test)]
+        self.misses.fetch_add(1, Ordering::Relaxed);
         let mut entries = self
             .entries
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         entries.insert(key, value);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn hit_count(&self) -> usize {
+        self.hits.load(Ordering::Relaxed)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn miss_count(&self) -> usize {
+        self.misses.load(Ordering::Relaxed)
     }
 }
 
@@ -69,12 +99,14 @@ pub(super) struct LoweredOutcome {
     file: LoweredFile,
     line_count: Option<(RepoPath, usize)>,
     dialect: Option<String>,
+    suppressions: Vec<InlineSuppression>,
 }
 
 #[derive(Clone)]
 enum LoweredFile {
     Measured {
-        file: SourceFile,
+        file: Box<SourceFile>,
+        function_token_spans: Vec<Option<TokenRange>>,
         type_only_imports: Vec<language::ImportEdge>,
         script_binaries: Vec<ScriptBinaryInvocation>,
     },
@@ -187,21 +219,38 @@ pub(super) fn lower_covered_files(
             || reader.thread_local(),
             |local_reader, (&(path, index), dialect)| {
                 let plugin = plugins[index];
-                let cache_key = lowering_cache.and_then(|_| {
+                let blob_key = lowering_cache.and_then(|_| {
                     local_reader.blob_id(path).map(|blob_id| LoweringCacheKey {
                         path: path.clone(),
-                        blob_id,
+                        content: ContentIdentity::Blob(blob_id),
                         plugin_name: plugin.named.name.to_owned(),
                         plugin_version: plugin.version.to_owned(),
                         dialect: dialect.clone(),
                     })
                 });
-                if let (Some(cache), Some(key)) = (lowering_cache, cache_key.as_ref())
+                if let (Some(cache), Some(key)) = (lowering_cache, blob_key.as_ref())
                     && let Some(cached) = cache.get(key)
                 {
                     return Ok((index, cached));
                 }
                 let bytes = local_reader.read(path)?;
+                let cache_key = match (lowering_cache, blob_key) {
+                    (Some(_), Some(key)) => Some(key),
+                    (Some(_), None) => {
+                        let key = LoweringCacheKey {
+                            path: path.clone(),
+                            content: ContentIdentity::Sha256(sha256(&bytes)),
+                            plugin_name: plugin.named.name.to_owned(),
+                            plugin_version: plugin.version.to_owned(),
+                            dialect: dialect.clone(),
+                        };
+                        if let Some(cached) = lowering_cache.and_then(|cache| cache.get(&key)) {
+                            return Ok((index, cached));
+                        }
+                        Some(key)
+                    }
+                    (None, _) => None,
+                };
                 let lowered = lower_bytes(
                     bytes,
                     path,
@@ -224,55 +273,83 @@ pub(super) fn collect_plugin_models(
     workspace: Workspace,
     outcomes: Vec<(usize, LoweredOutcome)>,
 ) -> CollectedPluginModels {
-    let mut models: Vec<CodeModel> = (0..plugin_count)
-        .map(|_| CodeModel {
-            workspace: workspace.clone(),
-            ..CodeModel::default()
-        })
-        .collect();
-    let mut type_only_imports: Vec<Vec<(RepoPath, language::ImportEdge)>> =
-        vec![Vec::new(); plugin_count];
-    let mut file_line_counts = BTreeMap::new();
-    let mut file_dialects = BTreeMap::new();
-    let mut file_diagnostics = Vec::new();
+    let mut collected = CollectedPluginModels {
+        models: (0..plugin_count)
+            .map(|_| CodeModel {
+                workspace: workspace.clone(),
+                ..CodeModel::default()
+            })
+            .collect(),
+        type_only_imports: vec![Vec::new(); plugin_count],
+        file_line_counts: BTreeMap::new(),
+        file_dialects: BTreeMap::new(),
+        file_diagnostics: Vec::new(),
+    };
     for (index, outcome) in outcomes {
         if let Some((path, lines)) = outcome.line_count {
-            file_line_counts.insert(path, lines);
+            collected.file_line_counts.insert(path, lines);
         }
-        let model = &mut models[index];
         match outcome.file {
             LoweredFile::Measured {
                 file,
-                type_only_imports: file_type_only_imports,
+                function_token_spans,
+                type_only_imports,
                 script_binaries,
             } => {
-                for diagnostic in &file.model.diagnostics {
-                    file_diagnostics.push(FileDiagnosticEntry {
-                        path: file.path.to_string(),
-                        line: diagnostic.line,
-                        kind: diagnostic.kind.clone(),
-                        message: diagnostic.message.clone(),
-                    });
-                }
-                file_dialects.insert(file.path.clone(), outcome.dialect);
-                for edge in file_type_only_imports {
-                    type_only_imports[index].push((file.path.clone(), edge));
-                }
-                model.script_binaries.extend(script_binaries);
-                model.files.push(file);
+                collected.models[index]
+                    .script_binaries
+                    .extend(script_binaries);
+                record_measured_file(
+                    &mut collected,
+                    index,
+                    *file,
+                    function_token_spans,
+                    type_only_imports,
+                    outcome.dialect,
+                    outcome.suppressions,
+                );
             }
-            LoweredFile::DeclarationOnly(path) => model.declaration_only.push(path),
-            LoweredFile::Skipped(skipped) => model.skipped.push(skipped),
+            LoweredFile::DeclarationOnly(path) => {
+                collected.models[index].declaration_only.push(path);
+            }
+            LoweredFile::Skipped(skipped) => collected.models[index].skipped.push(skipped),
         }
     }
-    sort_and_dedup_file_diagnostics(&mut file_diagnostics);
-    CollectedPluginModels {
-        models,
-        type_only_imports,
-        file_line_counts,
-        file_dialects,
-        file_diagnostics,
+    sort_and_dedup_file_diagnostics(&mut collected.file_diagnostics);
+    collected
+}
+
+fn record_measured_file(
+    collected: &mut CollectedPluginModels,
+    index: usize,
+    file: SourceFile,
+    function_token_spans: Vec<Option<TokenRange>>,
+    file_type_only_imports: Vec<language::ImportEdge>,
+    dialect: Option<String>,
+    suppressions: Vec<InlineSuppression>,
+) {
+    let model = &mut collected.models[index];
+    for diagnostic in &file.model.diagnostics {
+        collected.file_diagnostics.push(FileDiagnosticEntry {
+            path: file.path.to_string(),
+            line: diagnostic.line,
+            kind: diagnostic.kind.clone(),
+            message: diagnostic.message.clone(),
+        });
     }
+    collected.file_dialects.insert(file.path.clone(), dialect);
+    if !suppressions.is_empty() {
+        model.suppressions.insert(file.path.clone(), suppressions);
+    }
+    if !function_token_spans.is_empty() {
+        model
+            .function_token_spans
+            .insert(file.path.clone(), function_token_spans);
+    }
+    for edge in file_type_only_imports {
+        collected.type_only_imports[index].push((file.path.clone(), edge));
+    }
+    model.files.push(file);
 }
 
 pub(super) fn sort_and_dedup_file_diagnostics(diagnostics: &mut Vec<FileDiagnosticEntry>) {
@@ -308,13 +385,16 @@ fn lower_bytes(
                 file: LoweredFile::Skipped(not_utf8(path.clone(), &error)),
                 line_count: None,
                 dialect: dialect.map(str::to_owned),
+                suppressions: Vec::new(),
             });
         }
     };
     let line_count = text.lines().count();
     let recorded_lines = Some((path.clone(), line_count));
-    match lower_with_type_only_imports(named, path, &text, dialect) {
-        Ok((mut file, type_only_imports)) => {
+    match lower_with_spans_and_type_only_imports(named, path, &text, dialect) {
+        Ok((lowered, type_only_imports)) => {
+            let mut file = lowered.model;
+            let function_token_spans = lowered.function_token_spans;
             validate_hazard_lines(
                 named.name,
                 path,
@@ -336,23 +416,27 @@ fn lower_bytes(
                 .project_policy
                 .map(|policy| policy.file_script_binaries(path, &text))
                 .unwrap_or_default();
+            let suppressions = scan_suppressions(&text);
             Ok(LoweredOutcome {
                 file: LoweredFile::Measured {
-                    file: SourceFile {
+                    file: Box::new(SourceFile {
                         path: path.clone(),
                         model: file,
-                    },
+                    }),
+                    function_token_spans,
                     type_only_imports,
                     script_binaries,
                 },
                 line_count: recorded_lines,
                 dialect: dialect.map(str::to_owned),
+                suppressions,
             })
         }
         Err(LowerError::DeclarationOnly) => Ok(LoweredOutcome {
             file: LoweredFile::DeclarationOnly(path.clone()),
             line_count: recorded_lines,
             dialect: dialect.map(str::to_owned),
+            suppressions: Vec::new(),
         }),
         Err(LowerError::Contract(error)) => Err(CheckError::language_plugin(config_file, error)),
         Err(reason) => Ok(LoweredOutcome {
@@ -362,6 +446,7 @@ fn lower_bytes(
             }),
             line_count: recorded_lines,
             dialect: dialect.map(str::to_owned),
+            suppressions: Vec::new(),
         }),
     }
 }

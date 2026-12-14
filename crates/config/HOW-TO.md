@@ -59,7 +59,9 @@ if let Some(budget) = configuration.budgets.budget(SourceSet::Production, Metric
 - Setting `test_gap` under `budgets.test`, `budgets.generated`, or `budgets.vendored` fails with `ConfigurationFileError::TestGapBudgetOutsideProduction` (exit code 2), because Test gap covers only the Production Source set.
 - Setting `test_gap` under `regression_limits` (top-level or under any Source set) fails with `ConfigurationFileError::TestGapRegressionLimit` (exit code 2), because Test gap has no Regression check.
 - `dependency_budget` reads top-level Dependency hygiene Budgets (`unused_dependencies`, `unlisted_dependencies`, and `dev_in_production_dependencies`).
-- A Budget applies to the total of every Language plugin; the report never checks the section of one Language plugin against it.
+- Unscoped Budgets apply to the total of every Language plugin; `budgets.languages.<plugin>` (`language_budget`, `language_budget_for_key`, `language_dependency_budget`) and `new_file_budgets.languages.<plugin>` scope Budgets to one Language plugin ([ADR 0052](../../docs/adr/0052-language-scoped-budgets-and-dependencies.md)).
+- `regression_limits.languages.<plugin>` (`language_limit`, `language_limit_for_key`, `language_dependency_limit`) scopes Regression limits to one Language plugin, returning `Option<RegressionLimit>` (`Some` only for explicitly configured Metrics).
+- `dependencies.languages.<plugin>` (`is_enabled_for_language`, `is_ignored_for_language`, `ignored_for_language`) lets a repository disable Dependency hygiene or extend `dependencies.ignore` for one Language plugin; `Configuration::validate_scoped_languages` rejects unknown plugin names across all four `languages` maps with exit code 2.
 - A Budget is a ratio from 0 to 1; the shape check rejects any other number with exit code 2.
 - `admits` passes a ratio equal to the Budget.
   Pass the ratio rounded as the report shows it, so that a ratio the user sees as equal to its Budget passes.

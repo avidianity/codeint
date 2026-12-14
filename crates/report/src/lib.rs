@@ -4,8 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use codeint_config::{
     Baseline, Boundaries as BoundariesConfig, Budgets, DependenciesConfig, DuplicationConfig,
-    FileSizeConfig, FindingsShown, FunctionSizeConfig, MeasuredBaselineMetric,
-    MeasuredRatchetMetric, Ratchet, RatchetVersionMismatch, ReportFormat, ThresholdOverrides,
+    FileSizeConfig, FindingsShown, FunctionSizeConfig, LanguageBudgets, MeasuredBaselineMetric,
+    MeasuredRatchetMetric, Ratchet, RatchetVersionMismatch, ReportFormat, SuppressionsConfig,
+    ThresholdOverrides,
 };
 use codeint_metrics::{DependencyHygiene, Duplication, OrphanFiles};
 use codeint_model::{
@@ -106,6 +107,7 @@ mod guard;
 #[cfg(test)]
 mod hazards_tests;
 mod impact;
+mod lsp;
 mod markdown;
 mod measurement;
 mod ownership;
@@ -119,6 +121,7 @@ mod schema;
 mod sections;
 mod state_check;
 mod summary;
+mod suppressions;
 #[cfg(test)]
 mod tests;
 mod text;
@@ -126,7 +129,8 @@ mod trace;
 mod trend;
 
 pub use agent::{
-    AgentInstallAction, AgentInstallEntry, AgentInstallReport, AgentStatusEntry, AgentStatusReport,
+    AgentHookEntry, AgentInstallAction, AgentInstallEntry, AgentInstallReport,
+    AgentInstructionsEntry, AgentStatusEntry, AgentStatusReport, AgentUninstallReport,
 };
 pub use baseline_listing::render_baseline_update;
 pub use check_run::{
@@ -138,11 +142,15 @@ pub use churn::{ChurnHistoryInput, ChurnReport};
 pub use codeint_metrics::TraceError;
 pub use config::ConfigReport;
 pub use coupling::{CouplingHistoryInput, CouplingReport};
-pub use diff::{BaseCommit, DiffReport, DiffReportOptions, Head, HeadCommit, NewFileBudgetFailure};
+pub use diff::{
+    BaseCommit, BaseDiffEdits, BaseFileEdits, DiffReport, DiffReportOptions, EditedLineRange, Head,
+    HeadCommit, NewFileBudgetFailure,
+};
 pub use doctor::{DoctorCheck, DoctorReport, DoctorStatus, DoctorSummary};
 pub use findings::{FileDiagnosticEntry, HazardLineRow, ScopeSummaryEntry};
 pub use guard::{GuardAllowedTarget, GuardDeniedTarget, GuardExternalImports, GuardReport};
 pub use impact::{ChangedBase, ImpactReport};
+pub use lsp::{LspFinding, LspSeverity, LspSuppressionTarget};
 pub use measurement::{
     CommitMeasurement, CommitMeasurementOptions, measure_duplication_by_source_set,
     measure_import_cycles_by_source_set,
@@ -160,6 +168,9 @@ pub use schema::{ExitCodeSchema, LanguageSchema, McpToolSchema, MetricSchema, Sc
 pub use state_check::{
     STATE_CHECK_SCHEMA_VERSION, StateCheckBase, StateCheckHead, StateCheckReport,
 };
+pub use suppressions::{
+    ReportSuppressions, StaleSuppressionRow, StaleSuppressionStatus, SuppressionEntryRow,
+};
 pub use trace::{TraceMultiFileImport, TraceReport};
 pub use trend::{TrendPoint, TrendReport};
 
@@ -167,10 +178,10 @@ pub(crate) use baseline::{BudgetedRatio, ReportBaseline};
 pub(crate) use dependencies::{ImportedDependencyRow, UnlistedBinaryRow, UnusedDependencyRow};
 pub(crate) use findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
-    CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
-    ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, SkippedEntry,
-    TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow, clustered_clone_group_ids,
-    unlisted_clone_family_group_ids,
+    CognitiveComplexityFinding, DivergedCloneSiblingFinding, ErodedFunctionFinding,
+    ExternalMetricFinding, FlaggedLineRow, ImportCycleFinding, OrphanFileRow, OversizedFileRow,
+    OversizedFunctionRow, SkippedEntry, TestGapFindingRow, ThresholdOverrideRow,
+    UnresolvedImportRow, clustered_clone_group_ids, unlisted_clone_family_group_ids,
 };
 pub(crate) use render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,
@@ -195,6 +206,8 @@ pub struct Report {
     manifest_warnings: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     baseline: Option<ReportBaseline>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    suppressions: Option<ReportSuppressions>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     languages: BTreeMap<String, MeasuredSection>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -218,6 +231,8 @@ pub struct Report {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct BudgetFailure {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    language: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     source_set: Option<String>,
     metric: String,
     ratio: Decimal,
@@ -236,6 +251,11 @@ impl std::fmt::Display for BudgetFailure {
         } else {
             "the"
         };
+        let language = self
+            .language
+            .as_deref()
+            .map(|language| format!(" {language}"))
+            .unwrap_or_default();
         let source_set = self
             .source_set
             .as_deref()
@@ -243,7 +263,7 @@ impl std::fmt::Display for BudgetFailure {
             .unwrap_or_default();
         write!(
             formatter,
-            "{scope}{source_set} {} ratio {} is over its Budget {}",
+            "{scope}{language}{source_set} {} ratio {} is over its Budget {}",
             self.metric, self.ratio.0, self.budget
         )?;
         if !self.finding_ids.is_empty() {
@@ -265,12 +285,14 @@ impl std::fmt::Display for BudgetFailure {
 
 impl BudgetFailure {
     fn exceeding(
+        language: Option<&str>,
         source_set: Option<SourceSet>,
         metric: &str,
         measured: BudgetedRatio,
         budget: codeint_config::Budget,
     ) -> Option<BudgetFailure> {
         (!budget.admits(measured.ratio)).then(|| BudgetFailure {
+            language: language.map(str::to_owned),
             source_set: source_set.map(|source_set| source_set.key().to_owned()),
             metric: metric.to_owned(),
             ratio: Decimal(measured.ratio),
@@ -281,65 +303,114 @@ impl BudgetFailure {
     }
 }
 
-pub(crate) fn over_budget<'a, R: Into<BudgetedRatio>>(
-    budgets: &Budgets,
+fn over_budget_with<'a, R: Into<BudgetedRatio>>(
+    language: Option<&str>,
+    lookup: impl Fn(SourceSet, &str) -> Option<codeint_config::Budget>,
     displayed_ratios: impl Iterator<Item = (SourceSet, &'a str, R)>,
 ) -> Vec<BudgetFailure> {
     displayed_ratios
         .filter_map(|(source_set, metric, ratio)| {
-            let budget = budgets.budget_for_key(source_set, metric)?;
-            BudgetFailure::exceeding(Some(source_set), metric, ratio.into(), budget)
+            let budget = lookup(source_set, metric)?;
+            BudgetFailure::exceeding(language, Some(source_set), metric, ratio.into(), budget)
         })
         .collect()
 }
 
-pub(crate) fn dependency_over_budget(
+pub(crate) fn over_budget<'a, R: Into<BudgetedRatio>>(
     budgets: &Budgets,
-    unused: impl Into<BudgetedRatio>,
-    unlisted: impl Into<BudgetedRatio>,
-    dev_in_production: impl Into<BudgetedRatio>,
-    unlisted_binaries: impl Into<BudgetedRatio>,
+    displayed_ratios: impl Iterator<Item = (SourceSet, &'a str, R)>,
+) -> Vec<BudgetFailure> {
+    over_budget_with(
+        None,
+        |source_set, metric| budgets.budget_for_key(source_set, metric),
+        displayed_ratios,
+    )
+}
+
+pub(crate) fn over_language_budget<'a, R: Into<BudgetedRatio>>(
+    language: &str,
+    budgets: &LanguageBudgets,
+    displayed_ratios: impl Iterator<Item = (SourceSet, &'a str, R)>,
+) -> Vec<BudgetFailure> {
+    over_budget_with(
+        Some(language),
+        |source_set, metric| budgets.budget_for_key(source_set, metric),
+        displayed_ratios,
+    )
+}
+
+pub(crate) fn dependency_over_budget(
+    language: Option<&str>,
+    lookup: impl Fn(&str) -> Option<codeint_config::Budget>,
+    ratios: [BudgetedRatio; 4],
 ) -> Vec<BudgetFailure> {
     [
-        (Metric::UnusedDependencies, unused.into()),
-        (Metric::UnlistedDependencies, unlisted.into()),
-        (
-            Metric::DevInProductionDependencies,
-            dev_in_production.into(),
-        ),
-        (Metric::UnlistedBinaries, unlisted_binaries.into()),
+        Metric::UnusedDependencies,
+        Metric::UnlistedDependencies,
+        Metric::DevInProductionDependencies,
+        Metric::UnlistedBinaries,
     ]
     .into_iter()
+    .zip(ratios)
     .filter_map(|(metric, ratio)| {
-        let budget = budgets.dependency_budget(metric.key())?;
-        BudgetFailure::exceeding(None, metric.key(), ratio, budget)
+        let budget = lookup(metric.key())?;
+        BudgetFailure::exceeding(language, None, metric.key(), ratio, budget)
     })
     .collect()
 }
 
 impl DependenciesSection {
     fn over_budget(&self, budgets: &Budgets) -> Vec<BudgetFailure> {
-        let [unused, unlisted, dev_in_production, unlisted_binaries] = self.metric_summaries();
-        dependency_over_budget(
-            budgets,
-            unused.budgeted_ratio,
-            unlisted.budgeted_ratio,
-            dev_in_production.budgeted_ratio,
-            unlisted_binaries.budgeted_ratio,
-        )
+        let ratios = self
+            .metric_summaries()
+            .map(|summary| summary.budgeted_ratio);
+        dependency_over_budget(None, |key| budgets.dependency_budget(key), ratios)
+    }
+
+    fn over_language_budget(
+        &self,
+        language: &str,
+        budgets: &LanguageBudgets,
+    ) -> Vec<BudgetFailure> {
+        let ratios = self
+            .metric_summaries()
+            .map(|summary| summary.budgeted_ratio);
+        dependency_over_budget(Some(language), |key| budgets.dependency_budget(key), ratios)
     }
 }
 
 impl SourceSetSections {
     fn over_budget(&self, budgets: &Budgets) -> Vec<BudgetFailure> {
+        self.over_budget_with(None, |source_set, key| {
+            budgets.budget_for_key(source_set, key)
+        })
+    }
+
+    fn over_language_budget(
+        &self,
+        language: &str,
+        budgets: &LanguageBudgets,
+    ) -> Vec<BudgetFailure> {
+        self.over_budget_with(Some(language), |source_set, key| {
+            budgets.budget_for_key(source_set, key)
+        })
+    }
+
+    fn over_budget_with(
+        &self,
+        language: Option<&str>,
+        lookup: impl Fn(SourceSet, &str) -> Option<codeint_config::Budget>,
+    ) -> Vec<BudgetFailure> {
+        let lookup = &lookup;
         self.iter()
             .flat_map(|(source_set, section)| {
                 section
                     .metric_summaries()
                     .into_iter()
                     .filter_map(move |summary| {
-                        let budget = budgets.budget_for_key(source_set, summary.key)?;
+                        let budget = lookup(source_set, summary.key)?;
                         let mut failure = BudgetFailure::exceeding(
+                            language,
                             Some(source_set),
                             summary.key,
                             summary.budgeted_ratio,
@@ -445,9 +516,15 @@ pub struct ReportExtras {
     pub file_diagnostics: Vec<FileDiagnosticEntry>,
     pub scope_summaries: Vec<ScopeSummaryEntry>,
     pub manifest_warnings: Vec<String>,
+    pub suppressions: SuppressionsConfig,
 }
 
 impl ReportExtras {
+    pub fn with_suppressions(mut self, suppressions: SuppressionsConfig) -> ReportExtras {
+        self.suppressions = suppressions;
+        self
+    }
+
     pub fn with_manifest_warnings(mut self, warnings: Vec<String>) -> ReportExtras {
         self.manifest_warnings = warnings;
         self
@@ -477,6 +554,10 @@ impl Report {
         &self.manifest_warnings
     }
 
+    pub fn suppressions(&self) -> Option<&ReportSuppressions> {
+        self.suppressions.as_ref()
+    }
+
     pub fn summarize(
         languages: Vec<MeasuredLanguage>,
         submodules: Vec<RepoPath>,
@@ -492,26 +573,19 @@ impl Report {
         submodules: Vec<RepoPath>,
         options: ReportOptions<'_>,
     ) -> Result<Report, MetricPluginError> {
-        let empty_ignored = BTreeSet::new();
-        let ignored = options
-            .dependencies
-            .map_or(&empty_ignored, DependenciesConfig::ignored);
-        let ignored_binaries = options
-            .dependencies
-            .map_or(&empty_ignored, DependenciesConfig::ignored_binaries);
         let extras = options.extras;
         let measured_total_hygiene;
         let total_hygiene = match options.dependency_hygiene {
             Some(precomputed) => precomputed,
             None => {
-                measured_total_hygiene =
-                    measure_combined_hygiene(&languages, ignored, ignored_binaries);
+                measured_total_hygiene = measure_combined_hygiene(&languages, options.dependencies);
                 &measured_total_hygiene
             }
         };
         let (measured, unmeasured): (Vec<MeasuredLanguage>, Vec<MeasuredLanguage>) = languages
             .into_iter()
             .partition(|language| !language.model.files.is_empty());
+        let only_language = (measured.len() == 1).then(|| measured[0].plugin.clone());
         let top_has_imports =
             measured.is_empty() || measured.iter().any(|language| language.has_imports);
         let top_has_hazard_rules = measured
@@ -539,14 +613,14 @@ impl Report {
             framework_profiles_by_package: &top_framework_profiles_by_package,
             reference_range_note: top_reference_range_note.as_deref(),
             baseline: options.baseline,
+            suppressions: extras.suppressions,
         };
         let (total_ranges, sections_per_language, precomputed_duplication) =
             build_per_language_sections(
                 &measured,
                 options.dependency_hygiene_by_language,
                 options.orphan_files_by_language,
-                ignored,
-                ignored_binaries,
+                options.dependencies,
                 section_options,
             )?;
         let import_bearing_model = collect_import_bearing_model(&measured, top_has_imports);
@@ -564,7 +638,7 @@ impl Report {
             .iter()
             .map(RepoPath::to_string)
             .collect();
-        let (measured, _) = MeasuredSection::new(
+        let (measured, _, suppressions) = MeasuredSection::new(
             MeasuredSectionModels {
                 model,
                 import_model: import_bearing_model,
@@ -580,11 +654,19 @@ impl Report {
         if let Some(dependencies) = &measured.dependencies {
             failures.extend(dependencies.over_budget(options.budgets));
         }
+        collect_language_budget_failures(
+            options.budgets,
+            &measured,
+            &sections_per_language,
+            only_language.as_deref(),
+            &mut failures,
+        );
         let baseline = options
             .baseline
             .map(|_| ReportBaseline::new(measured.hidden_by_baseline()));
         Ok(Report {
             baseline,
+            suppressions,
             over_budget: failures,
             over_ratchet: Vec::new(),
             skipped,
@@ -608,6 +690,23 @@ impl Report {
             .source_sets
             .production()
             .is_some_and(|section| section.test_gap.is_some())
+    }
+
+    pub fn has_language_production_test_gap(&self, language: &str) -> Option<bool> {
+        if let Some(section) = self.languages.get(language) {
+            return section
+                .source_sets
+                .production()
+                .map(|production| production.test_gap.is_some());
+        }
+        if self.languages.is_empty() {
+            return self
+                .measured
+                .source_sets
+                .production()
+                .map(|production| production.test_gap.is_some());
+        }
+        None
     }
 
     pub(crate) fn populate_external_metric_names(&mut self) {
@@ -670,21 +769,76 @@ impl Report {
     }
 }
 
+fn collect_language_budget_failures(
+    budgets: &Budgets,
+    measured: &MeasuredSection,
+    sections_per_language: &BTreeMap<String, MeasuredSection>,
+    only_language: Option<&str>,
+    failures: &mut Vec<BudgetFailure>,
+) {
+    if !budgets.has_language_budgets() {
+        return;
+    }
+    if !sections_per_language.is_empty() {
+        for (language, section) in sections_per_language {
+            if let Some(lang_budgets) = budgets.language_budgets(language) {
+                failures.extend(
+                    section
+                        .source_sets
+                        .over_language_budget(language, lang_budgets),
+                );
+                if let Some(dependencies) = &section.dependencies {
+                    failures.extend(dependencies.over_language_budget(language, lang_budgets));
+                }
+            }
+        }
+        return;
+    }
+    if let Some(language) = only_language
+        && let Some(lang_budgets) = budgets.language_budgets(language)
+    {
+        failures.extend(
+            measured
+                .source_sets
+                .over_language_budget(language, lang_budgets),
+        );
+        if let Some(dependencies) = &measured.dependencies {
+            failures.extend(dependencies.over_language_budget(language, lang_budgets));
+        }
+    }
+}
+
 fn measure_combined_hygiene(
     languages: &[MeasuredLanguage],
-    ignored: &BTreeSet<String>,
-    ignored_binaries: &BTreeSet<String>,
+    dependencies: Option<&DependenciesConfig>,
 ) -> DependencyHygiene {
+    let empty_ignored = BTreeSet::new();
     DependencyHygiene::merge(
         languages
             .iter()
-            .filter(|language| language.has_imports)
+            .filter(|language| {
+                language.has_imports
+                    && dependencies
+                        .is_none_or(|deps| deps.is_enabled_for_language(&language.plugin))
+            })
             .map(|language| {
-                DependencyHygiene::measure_with_ignored_binaries(
-                    &language.model,
-                    ignored,
-                    ignored_binaries,
-                )
+                let ignored_binaries =
+                    dependencies.map_or(&empty_ignored, DependenciesConfig::ignored_binaries);
+                match dependencies {
+                    Some(deps) => {
+                        let ignored = deps.ignored_for_language(&language.plugin);
+                        DependencyHygiene::measure_with_ignored_binaries(
+                            &language.model,
+                            &ignored,
+                            ignored_binaries,
+                        )
+                    }
+                    None => DependencyHygiene::measure_with_ignored_binaries(
+                        &language.model,
+                        &empty_ignored,
+                        ignored_binaries,
+                    ),
+                }
             }),
     )
 }
@@ -790,8 +944,7 @@ fn build_per_language_sections(
     measured: &[MeasuredLanguage],
     dependency_hygiene_by_language: Option<&BTreeMap<String, DependencyHygiene>>,
     orphan_files_by_language: Option<&BTreeMap<String, OrphanFiles>>,
-    ignored: &BTreeSet<String>,
-    ignored_binaries: &BTreeSet<String>,
+    dependencies: Option<&DependenciesConfig>,
     section_options: SectionOptions<'_>,
 ) -> Result<PerLanguageSections, MetricPluginError> {
     match measured {
@@ -813,8 +966,7 @@ fn build_per_language_sections(
                     language,
                     dependency_hygiene_by_language,
                     orphan_files_by_language,
-                    ignored,
-                    ignored_binaries,
+                    dependencies,
                     section_options,
                 )?;
                 per_language.insert(language.plugin.clone(), section);
@@ -839,18 +991,25 @@ fn build_single_language_section(
     language: &MeasuredLanguage,
     dependency_hygiene_by_language: Option<&BTreeMap<String, DependencyHygiene>>,
     orphan_files_by_language: Option<&BTreeMap<String, OrphanFiles>>,
-    ignored: &BTreeSet<String>,
-    ignored_binaries: &BTreeSet<String>,
+    dependencies: Option<&DependenciesConfig>,
     section_options: SectionOptions<'_>,
 ) -> Result<(MeasuredSection, BTreeMap<SourceSet, Duplication>), MetricPluginError> {
     let measured_language_hygiene;
-    let language_hygiene = if language.has_imports {
+    let enabled = language.has_imports
+        && dependencies.is_none_or(|deps| deps.is_enabled_for_language(&language.plugin));
+    let language_hygiene = if enabled {
         match dependency_hygiene_by_language.and_then(|map| map.get(&language.plugin)) {
             Some(precomputed) => precomputed,
             None => {
+                let empty_ignored = BTreeSet::new();
+                let ignored = dependencies
+                    .map(|deps| deps.ignored_for_language(&language.plugin))
+                    .unwrap_or_default();
+                let ignored_binaries =
+                    dependencies.map_or(&empty_ignored, DependenciesConfig::ignored_binaries);
                 measured_language_hygiene = DependencyHygiene::measure_with_ignored_binaries(
                     &language.model,
-                    ignored,
+                    &ignored,
                     ignored_binaries,
                 );
                 &measured_language_hygiene
@@ -865,7 +1024,7 @@ fn build_single_language_section(
         .then(|| orphan_files_by_language.and_then(|map| map.get(&language.plugin)))
         .flatten();
     let language_has_hazard_rules = model_has_hazard_rules(&language.model);
-    MeasuredSection::new(
+    let (section, duplication, _) = MeasuredSection::new(
         MeasuredSectionModels {
             model: language.model.clone(),
             import_model: None,
@@ -885,5 +1044,6 @@ fn build_single_language_section(
             ..section_options
         },
         None,
-    )
+    )?;
+    Ok((section, duplication))
 }

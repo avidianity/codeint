@@ -1,5 +1,6 @@
 use std::collections::{BTreeSet, HashMap};
 
+use codeint_model::TokenRange;
 use codeint_model::language::Function;
 use codeint_model::scan::{find_arrow_expr_end, paren_then_brace, score_function_spans};
 
@@ -47,7 +48,10 @@ enum Frame {
     Ternary { in_else: bool },
 }
 
-pub(crate) fn functions(tokens: &[RawToken], code_lines: &BTreeSet<u32>) -> Vec<Function> {
+pub(crate) fn functions_with_spans(
+    tokens: &[RawToken],
+    code_lines: &BTreeSet<u32>,
+) -> (Vec<Function>, Vec<Option<TokenRange>>) {
     let spans = collect_function_spans(tokens);
     let raw_spans: Vec<(usize, usize, u32, u32)> = spans
         .iter()
@@ -56,11 +60,38 @@ pub(crate) fn functions(tokens: &[RawToken], code_lines: &BTreeSet<u32>) -> Vec<
     let mut scored = score_function_spans(tokens, code_lines, &raw_spans, decision_increment);
     let mut order: Vec<usize> = (0..spans.len()).collect();
     order.sort_by_key(|&i| (spans[i].start_line, spans[i].end_line));
+    let mut token_spans = Vec::with_capacity(order.len());
     for (func, owner) in scored.iter_mut().zip(order) {
-        func.name = spans[owner].name.clone();
+        let span = &spans[owner];
+        func.name = span.name.clone();
         func.cognitive_complexity = score_php_cognitive(tokens, &spans, owner);
+        let start = include_same_line_modifiers(tokens, span.header_idx);
+        token_spans.push(Some(TokenRange {
+            start,
+            end: span.body_end + 1,
+        }));
     }
-    scored
+    (scored, token_spans)
+}
+
+fn include_same_line_modifiers(tokens: &[RawToken], header_idx: usize) -> usize {
+    let line = tokens[header_idx].line;
+    let mut start = header_idx;
+    while start > 0 {
+        let prev = &tokens[start - 1];
+        if prev.line == line
+            && prev.kind == RawKind::Keyword
+            && matches!(
+                prev.lower.as_str(),
+                "public" | "protected" | "private" | "static" | "abstract" | "final"
+            )
+        {
+            start -= 1;
+        } else {
+            break;
+        }
+    }
+    start
 }
 
 fn collect_function_spans(tokens: &[RawToken]) -> Vec<PhpSpan> {

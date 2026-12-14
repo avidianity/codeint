@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    LanguagePlugin, Manifest, ManifestUsedDep, RepoPath, ScriptBinaryInvocation, SourceFile,
+    CodeModel, LanguagePlugin, Manifest, ManifestUsedDep, PackageFrameworkProfiles, RepoPath,
+    ScriptBinaryInvocation, SourceFile,
 };
 
 #[cfg(test)]
@@ -41,6 +42,14 @@ pub trait ProjectPolicy: Sync {
     }
 
     fn file_script_binaries(&self, _path: &RepoPath, _text: &str) -> Vec<ScriptBinaryInvocation> {
+        Vec::new()
+    }
+
+    fn extra_used_dependencies(
+        &self,
+        _model: &CodeModel,
+        _package_profiles: &[PackageFrameworkProfiles],
+    ) -> Vec<ManifestUsedDep> {
         Vec::new()
     }
 }
