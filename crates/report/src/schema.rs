@@ -18,7 +18,7 @@ pub(crate) struct BuiltInMetricDescriptor {
     pub(crate) help: &'static str,
 }
 
-const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 21] = [
+const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 22] = [
     BuiltInMetricDescriptor {
         name: Metric::Erosion.display_name(),
         short_description: "A function with cyclomatic complexity over 10",
@@ -145,13 +145,19 @@ const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 21] = [
         full_description: "Unused optional dependencies is the share of declared optional dependencies in package manifests that are not imported by any source file in the owning package.",
         help: "Remove the unused optional dependency from the package manifest, or add it to dependencies.ignore in the configuration file if it is used outside source imports.",
     },
+    BuiltInMetricDescriptor {
+        name: Metric::UnusedMembers.display_name(),
+        short_description: "A Production enum or class member that no reachable Production code reads",
+        full_description: "Unused members is the share of evaluated Production enum and class members in reachable files that no reachable Production code references.",
+        help: "Remove the unused member, or mark framework-invoked members with a decorator, JSDoc tag, active Framework profile, unused_members.used_class_members, or unused_members.ignore.",
+    },
 ];
 
 pub(crate) const fn built_in_metric_descriptor(metric: Metric) -> BuiltInMetricDescriptor {
     BUILT_IN_METRIC_DESCRIPTORS[metric.index()]
 }
 
-const SCHEMA_METRIC_ORDER: [Metric; 20] = [
+const SCHEMA_METRIC_ORDER: [Metric; 21] = [
     Metric::Erosion,
     Metric::Duplication,
     Metric::Verbosity,
@@ -159,6 +165,7 @@ const SCHEMA_METRIC_ORDER: [Metric; 20] = [
     Metric::CognitiveComplexity,
     Metric::OrphanFiles,
     Metric::UnusedExports,
+    Metric::UnusedMembers,
     Metric::ExportHygiene,
     Metric::FileSize,
     Metric::FunctionSize,

@@ -32,6 +32,7 @@ mod state_check;
 mod suppressions;
 mod thresholds;
 mod unused_exports;
+mod unused_members;
 
 pub use baseline::{
     BASELINE_PATH, BASELINE_SCHEMA_VERSION, Baseline, BaselineEntry, BaselineFileError,
@@ -122,3 +123,4 @@ pub use thresholds::{
     ThresholdOverrides,
 };
 pub use unused_exports::{DEFAULT_KEEP_EXPORT_TAGS, UnusedExportsConfig};
+pub use unused_members::{ScopedUsedClassMembers, UnusedMembersConfig, UsedClassMemberEntry};

@@ -2,17 +2,18 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use codeint_model::language::ImportKind;
 use codeint_model::{
-    ExportKind, ExportSymbol, FileExports, ImportedNames, LowerError, ReExportEdge, ReExportKind,
-    RepoPath, SymbolImport,
+    ExportKind, ExportSymbol, FileExports, ImportedNames, ImportedSymbolUsage, LowerError,
+    ReExportEdge, ReExportKind, RepoPath, SymbolImport, SymbolMemberUsage,
 };
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     BindingPattern, CallExpression, ComputedMemberExpression, Declaration, ExportAllDeclaration,
     ExportDefaultDeclaration, ExportDefaultDeclarationKind, ExportFromDeclaration,
     ExportNamedDeclaration, Expression, IdentifierReference, ImportDeclarationSpecifier,
-    ImportExpression, JSXIdentifier, JSXMemberExpression, JSXMemberExpressionObject, Program,
-    PropertyKey, Statement, StaticMemberExpression, TSImportEqualsDeclaration, TSModuleReference,
-    TSQualifiedName, TSTypeName, VariableDeclarator,
+    ImportExpression, JSXIdentifier, JSXMemberExpression, JSXMemberExpressionObject, ObjectPattern,
+    PrivateFieldExpression, Program, PropertyKey, Statement, StaticMemberExpression,
+    TSEnumDeclaration, TSImportEqualsDeclaration, TSModuleReference, TSQualifiedName, TSTypeName,
+    TSTypeReference, VariableDeclarator,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
@@ -20,6 +21,10 @@ use oxc_span::{GetSpan, SourceType};
 
 use crate::export_hygiene::{
     AliasCandidate, collect_duplicate_export_aliases, collect_private_type_leaks,
+};
+pub(crate) use crate::members::LineIndex;
+use crate::members::{
+    collect_member_declarations, enum_member_name_set, leading_jsdoc_tags, merge_tags,
 };
 use crate::runtime_imports::literal_text;
 use crate::{nesting, pad_lines, sfc, source_type};
@@ -48,6 +53,28 @@ fn extract_sfc_exports(path: &str, text: &str) -> Result<Option<FileExports>, Lo
         combined.exports.extend(part.exports);
         combined.symbol_imports.extend(part.symbol_imports);
         combined.re_exports.extend(part.re_exports);
+        combined.enums.extend(part.enums);
+        combined.classes.extend(part.classes);
+        for (name, usage) in part.local_symbol_usages {
+            let entry =
+                combined
+                    .local_symbol_usages
+                    .entry(name)
+                    .or_insert_with(|| SymbolMemberUsage {
+                        members: Vec::new(),
+                        escapes: false,
+                    });
+            entry.escapes |= usage.escapes;
+            for member in usage.members {
+                if !entry.members.contains(&member) {
+                    entry.members.push(member);
+                }
+            }
+        }
+        combined
+            .imported_symbol_usages
+            .extend(part.imported_symbol_usages);
+        combined.accessed_members.extend(part.accessed_members);
         combined
             .duplicate_export_aliases
             .extend(part.duplicate_export_aliases);
@@ -64,29 +91,6 @@ fn extract_script_exports(text: &str, source_type: SourceType) -> Result<FileExp
         return Ok(FileExports::default());
     }
     Ok(collect_file_exports(&parsed.program, text))
-}
-
-pub(crate) struct LineIndex {
-    line_starts: Vec<u32>,
-}
-
-impl LineIndex {
-    fn new(text: &str) -> Self {
-        let mut line_starts = vec![0u32];
-        for (idx, byte) in text.bytes().enumerate() {
-            if byte == b'\n'
-                && let Ok(next) = u32::try_from(idx + 1)
-            {
-                line_starts.push(next);
-            }
-        }
-        Self { line_starts }
-    }
-
-    pub(crate) fn line_of(&self, offset: u32) -> u32 {
-        let idx = self.line_starts.partition_point(|&start| start <= offset);
-        u32::try_from(idx.max(1)).unwrap_or(u32::MAX)
-    }
 }
 
 struct PendingExport {
@@ -111,6 +115,7 @@ struct CollectedStatements {
     re_exports: Vec<ReExportEdge>,
     symbol_imports: Vec<SymbolImport>,
     namespace_imports: Vec<(String, String, bool)>,
+    imported_bindings: Vec<(String, String, String)>,
     imported_locals: HashSet<String>,
 }
 
@@ -130,33 +135,50 @@ fn collect_file_exports(program: &Program<'_>, text: &str) -> FileExports {
         );
     }
 
+    let exported_locals: HashSet<String> = collected
+        .pending_exports
+        .iter()
+        .filter_map(|item| item.local_name.clone())
+        .collect();
+    let (enums, classes) = collect_member_declarations(program, text, &lines, &exported_locals);
+
     let ns_locals: BTreeMap<String, NamespaceUsage> = collected
         .namespace_imports
         .iter()
         .map(|(local, _, _)| (local.clone(), NamespaceUsage::default()))
         .collect();
+    let mut tracked_symbols: BTreeMap<String, NamespaceUsage> = BTreeMap::new();
+    for item in &enums {
+        tracked_symbols.insert(item.name.clone(), NamespaceUsage::default());
+    }
+    for (local, _, _) in &collected.imported_bindings {
+        tracked_symbols.entry(local.clone()).or_default();
+    }
     let mut analyzer = ReferenceAnalyzer {
         referenced_names: HashSet::new(),
         namespace_usages: ns_locals,
+        tracked_symbols,
+        ns_symbol_usages: BTreeMap::new(),
+        accessed_members: BTreeSet::new(),
+        active_enum_stack: Vec::new(),
         dynamic_imports: Vec::new(),
     };
     analyzer.visit_program(program);
 
     let mut symbol_imports = collected.symbol_imports;
     symbol_imports.extend(analyzer.dynamic_imports);
-    for (local, specifier, is_type_only) in collected.namespace_imports {
-        let usage = analyzer.namespace_usages.remove(&local).unwrap_or_default();
-        symbol_imports.push(SymbolImport {
-            specifier,
-            kind: ImportKind::Import,
-            is_type_only,
-            names: ImportedNames::Namespace {
-                members: usage.members.into_iter().collect(),
-                escapes: usage.escapes,
-            },
-        });
-    }
-
+    let imported_symbol_usages = build_imported_symbol_usages(
+        collected.imported_bindings,
+        &collected.namespace_imports,
+        &mut analyzer.tracked_symbols,
+        analyzer.ns_symbol_usages,
+    );
+    append_namespace_imports(
+        collected.namespace_imports,
+        &mut analyzer.namespace_usages,
+        &mut symbol_imports,
+    );
+    let local_symbol_usages = build_local_symbol_usages(analyzer.tracked_symbols);
     let alias_candidates: Vec<AliasCandidate<'_>> = collected
         .pending_exports
         .iter()
@@ -194,9 +216,89 @@ fn collect_file_exports(program: &Program<'_>, text: &str) -> FileExports {
         ),
         symbol_imports,
         re_exports: collected.re_exports,
+        enums,
+        classes,
+        local_symbol_usages,
+        imported_symbol_usages,
+        accessed_members: analyzer.accessed_members,
         duplicate_export_aliases,
         private_type_leaks,
     }
+}
+
+fn build_imported_symbol_usages(
+    imported_bindings: Vec<(String, String, String)>,
+    namespace_imports: &[(String, String, bool)],
+    tracked_symbols: &mut BTreeMap<String, NamespaceUsage>,
+    ns_symbol_usages: BTreeMap<(String, String), NamespaceUsage>,
+) -> Vec<ImportedSymbolUsage> {
+    let mut imported_symbol_usages = Vec::new();
+    for (local, specifier, imported_name) in imported_bindings {
+        if let Some(usage) = tracked_symbols.remove(&local)
+            && (!usage.members.is_empty() || usage.escapes)
+        {
+            imported_symbol_usages.push(ImportedSymbolUsage {
+                specifier,
+                imported_name,
+                members: usage.members.into_iter().collect(),
+                escapes: usage.escapes,
+            });
+        }
+    }
+    let ns_specifiers: HashMap<&str, &str> = namespace_imports
+        .iter()
+        .map(|(local, spec, _)| (local.as_str(), spec.as_str()))
+        .collect();
+    for ((ns_local, symbol_name), usage) in ns_symbol_usages {
+        if let Some(&specifier) = ns_specifiers.get(ns_local.as_str())
+            && (!usage.members.is_empty() || usage.escapes)
+        {
+            imported_symbol_usages.push(ImportedSymbolUsage {
+                specifier: specifier.to_owned(),
+                imported_name: symbol_name,
+                members: usage.members.into_iter().collect(),
+                escapes: usage.escapes,
+            });
+        }
+    }
+    imported_symbol_usages
+}
+
+fn append_namespace_imports(
+    namespace_imports: Vec<(String, String, bool)>,
+    namespace_usages: &mut BTreeMap<String, NamespaceUsage>,
+    symbol_imports: &mut Vec<SymbolImport>,
+) {
+    for (local, specifier, is_type_only) in namespace_imports {
+        let usage = namespace_usages.remove(&local).unwrap_or_default();
+        symbol_imports.push(SymbolImport {
+            specifier,
+            kind: ImportKind::Import,
+            is_type_only,
+            names: ImportedNames::Namespace {
+                members: usage.members.into_iter().collect(),
+                escapes: usage.escapes,
+            },
+        });
+    }
+}
+
+fn build_local_symbol_usages(
+    tracked_symbols: BTreeMap<String, NamespaceUsage>,
+) -> BTreeMap<String, SymbolMemberUsage> {
+    tracked_symbols
+        .into_iter()
+        .filter(|(_, usage)| !usage.members.is_empty() || usage.escapes)
+        .map(|(name, usage)| {
+            (
+                name,
+                SymbolMemberUsage {
+                    members: usage.members.into_iter().collect(),
+                    escapes: usage.escapes,
+                },
+            )
+        })
+        .collect()
 }
 
 fn collect_local_metadata(
@@ -258,6 +360,7 @@ fn collect_statement(
                 decl,
                 &mut out.symbol_imports,
                 &mut out.namespace_imports,
+                &mut out.imported_bindings,
                 &mut out.imported_locals,
             );
         }
@@ -344,18 +447,6 @@ fn collect_named_exports(
             is_local_definition: true,
         });
     }
-}
-
-fn merge_tags(base: &[String], extra: Option<&Vec<String>>) -> Vec<String> {
-    let mut combined = base.to_vec();
-    if let Some(extra_tags) = extra {
-        for tag in extra_tags {
-            if !combined.contains(tag) {
-                combined.push(tag.clone());
-            }
-        }
-    }
-    combined
 }
 
 fn build_default_export(
@@ -553,6 +644,7 @@ fn collect_import_declaration(
     decl: &oxc_ast::ast::ImportDeclaration<'_>,
     symbol_imports: &mut Vec<SymbolImport>,
     namespace_imports: &mut Vec<(String, String, bool)>,
+    imported_bindings: &mut Vec<(String, String, String)>,
     imported_locals: &mut HashSet<String>,
 ) {
     let Some(specifiers) = &decl.specifiers else {
@@ -575,12 +667,17 @@ fn collect_import_declaration(
     for item in specifiers {
         match item {
             ImportDeclarationSpecifier::ImportSpecifier(spec) => {
-                named.push(spec.imported.name().as_str().to_owned());
-                imported_locals.insert(spec.local.name.as_str().to_owned());
+                let imported_name = spec.imported.name().as_str().to_owned();
+                let local_name = spec.local.name.as_str().to_owned();
+                named.push(imported_name.clone());
+                imported_locals.insert(local_name.clone());
+                imported_bindings.push((local_name, specifier.clone(), imported_name));
             }
             ImportDeclarationSpecifier::ImportDefaultSpecifier(spec) => {
+                let local_name = spec.local.name.as_str().to_owned();
                 named.push("default".to_owned());
-                imported_locals.insert(spec.local.name.as_str().to_owned());
+                imported_locals.insert(local_name.clone());
+                imported_bindings.push((local_name, specifier.clone(), "default".to_owned()));
             }
             ImportDeclarationSpecifier::ImportNamespaceSpecifier(ns) => {
                 imported_locals.insert(ns.local.name.as_str().to_owned());
@@ -605,6 +702,10 @@ fn collect_import_declaration(
 struct ReferenceAnalyzer {
     referenced_names: HashSet<String>,
     namespace_usages: BTreeMap<String, NamespaceUsage>,
+    tracked_symbols: BTreeMap<String, NamespaceUsage>,
+    ns_symbol_usages: BTreeMap<(String, String), NamespaceUsage>,
+    accessed_members: BTreeSet<String>,
+    active_enum_stack: Vec<(String, HashSet<String>)>,
     dynamic_imports: Vec<SymbolImport>,
 }
 
@@ -617,12 +718,25 @@ impl ReferenceAnalyzer {
         true
     }
 
+    fn record_tracked_member(&mut self, object_name: &str, member: &str) -> bool {
+        let Some(usage) = self.tracked_symbols.get_mut(object_name) else {
+            return false;
+        };
+        usage.members.insert(member.to_owned());
+        self.referenced_names.insert(object_name.to_owned());
+        true
+    }
+
     fn record_escape(&mut self, name: &str) {
         self.referenced_names.insert(name.to_owned());
         if let Some(usage) = self.namespace_usages.get_mut(name) {
             usage.escapes = true;
         }
+        if let Some(usage) = self.tracked_symbols.get_mut(name) {
+            usage.escapes = true;
+        }
     }
+
     fn push_all_import(&mut self, specifier: &str, kind: ImportKind, is_type_only: bool) {
         self.dynamic_imports.push(SymbolImport {
             specifier: specifier.to_owned(),
@@ -636,67 +750,155 @@ impl ReferenceAnalyzer {
 impl<'a> Visit<'a> for ReferenceAnalyzer {
     fn visit_export_specifier(&mut self, _specifier: &oxc_ast::ast::ExportSpecifier<'a>) {}
 
+    fn visit_ts_enum_declaration(&mut self, decl: &TSEnumDeclaration<'a>) {
+        let enum_name = decl.id.name.as_str().to_owned();
+        let member_names = enum_member_name_set(decl);
+        self.active_enum_stack.push((enum_name, member_names));
+        walk::walk_ts_enum_declaration(self, decl);
+        self.active_enum_stack.pop();
+    }
+
     fn visit_static_member_expression(&mut self, expr: &StaticMemberExpression<'a>) {
+        let prop = expr.property.name.as_str();
+        self.accessed_members.insert(prop.to_owned());
+        if let Expression::StaticMemberExpression(inner) = &expr.object
+            && let Expression::Identifier(ns_id) = &inner.object
+            && self.namespace_usages.contains_key(ns_id.name.as_str())
+        {
+            let symbol_name = inner.property.name.as_str();
+            self.accessed_members.insert(symbol_name.to_owned());
+            self.record_ns_member(ns_id.name.as_str(), symbol_name);
+            self.ns_symbol_usages
+                .entry((ns_id.name.as_str().to_owned(), symbol_name.to_owned()))
+                .or_default()
+                .members
+                .insert(prop.to_owned());
+            return;
+        }
         if let Expression::Identifier(id) = &expr.object
-            && self.record_ns_member(id.name.as_str(), expr.property.name.as_str())
+            && (self.record_ns_member(id.name.as_str(), prop)
+                || self.record_tracked_member(id.name.as_str(), prop))
         {
             return;
         }
         walk::walk_static_member_expression(self, expr);
     }
 
+    fn visit_private_field_expression(&mut self, expr: &PrivateFieldExpression<'a>) {
+        self.accessed_members
+            .insert(format!("#{}", expr.field.name.as_str()));
+        walk::walk_private_field_expression(self, expr);
+    }
+
     fn visit_computed_member_expression(&mut self, expr: &ComputedMemberExpression<'a>) {
-        if let Expression::Identifier(id) = &expr.object
-            && let Some(usage) = self.namespace_usages.get_mut(id.name.as_str())
-        {
-            if let Some(member) = literal_text(&expr.expression) {
-                usage.members.insert(member.to_owned());
-            } else {
-                usage.escapes = true;
+        let literal = literal_text(&expr.expression).map(str::to_owned);
+        if let Some(member) = &literal {
+            self.accessed_members.insert(member.clone());
+        }
+        if let Expression::Identifier(id) = &expr.object {
+            if let Some(usage) = self.namespace_usages.get_mut(id.name.as_str()) {
+                if let Some(member) = literal {
+                    usage.members.insert(member);
+                } else {
+                    usage.escapes = true;
+                }
+                self.visit_expression(&expr.expression);
+                return;
             }
-            self.visit_expression(&expr.expression);
-            return;
+            if let Some(usage) = self.tracked_symbols.get_mut(id.name.as_str()) {
+                if let Some(member) = literal {
+                    usage.members.insert(member);
+                } else {
+                    usage.escapes = true;
+                }
+                self.referenced_names.insert(id.name.as_str().to_owned());
+                self.visit_expression(&expr.expression);
+                return;
+            }
         }
         walk::walk_computed_member_expression(self, expr);
+    }
+
+    fn visit_object_pattern(&mut self, pattern: &ObjectPattern<'a>) {
+        for prop in &pattern.properties {
+            if let Some(name) = static_property_key_name(&prop.key, prop.computed) {
+                self.accessed_members.insert(name);
+            }
+        }
+        walk::walk_object_pattern(self, pattern);
     }
 
     fn visit_variable_declarator(&mut self, declarator: &VariableDeclarator<'a>) {
         if let Some(Expression::Identifier(init_id)) = &declarator.init
             && let BindingPattern::ObjectPattern(obj) = &declarator.id
-            && let Some(usage) = self.namespace_usages.get_mut(init_id.name.as_str())
         {
-            if obj.rest.is_some() {
-                usage.escapes = true;
+            if let Some(usage) = self.namespace_usages.get_mut(init_id.name.as_str()) {
+                record_object_pattern_usage(obj, usage, &mut self.accessed_members);
+                self.visit_binding_pattern(&declarator.id);
+                return;
             }
-            for prop in &obj.properties {
-                if let Some(name) = static_property_key_name(&prop.key, prop.computed) {
-                    usage.members.insert(name);
-                } else {
-                    usage.escapes = true;
-                }
+            if let Some(usage) = self.tracked_symbols.get_mut(init_id.name.as_str()) {
+                record_object_pattern_usage(obj, usage, &mut self.accessed_members);
+                self.referenced_names
+                    .insert(init_id.name.as_str().to_owned());
+                self.visit_binding_pattern(&declarator.id);
+                return;
             }
-            self.visit_binding_pattern(&declarator.id);
-            return;
         }
         walk::walk_variable_declarator(self, declarator);
     }
 
+    fn visit_ts_type_reference(&mut self, type_ref: &TSTypeReference<'a>) {
+        if let TSTypeName::IdentifierReference(id) = &type_ref.type_name {
+            self.referenced_names.insert(id.name.as_str().to_owned());
+            if let Some(args) = &type_ref.type_arguments {
+                self.visit_ts_type_parameter_instantiation(args);
+            }
+            return;
+        }
+        walk::walk_ts_type_reference(self, type_ref);
+    }
+
     fn visit_ts_qualified_name(&mut self, name: &TSQualifiedName<'a>) {
-        let handled = matches!(&name.left, TSTypeName::IdentifierReference(id) if self.record_ns_member(id.name.as_str(), name.right.name.as_str()));
+        let right = name.right.name.as_str();
+        self.accessed_members.insert(right.to_owned());
+        let handled = matches!(
+            &name.left,
+            TSTypeName::IdentifierReference(id)
+                if self.record_ns_member(id.name.as_str(), right)
+                    || self.record_tracked_member(id.name.as_str(), right)
+        );
         if !handled {
             walk::walk_ts_qualified_name(self, name);
         }
     }
 
     fn visit_jsx_member_expression(&mut self, expr: &JSXMemberExpression<'a>) {
-        let handled = matches!(&expr.object, JSXMemberExpressionObject::IdentifierReference(id) if self.record_ns_member(id.name.as_str(), expr.property.name.as_str()));
+        let prop = expr.property.name.as_str();
+        self.accessed_members.insert(prop.to_owned());
+        let handled = matches!(
+            &expr.object,
+            JSXMemberExpressionObject::IdentifierReference(id)
+                if self.record_ns_member(id.name.as_str(), prop)
+                    || self.record_tracked_member(id.name.as_str(), prop)
+        );
         if !handled {
             walk::walk_jsx_member_expression(self, expr);
         }
     }
 
     fn visit_identifier_reference(&mut self, ident: &IdentifierReference<'a>) {
-        self.record_escape(ident.name.as_str());
+        let name = ident.name.as_str();
+        if let Some((enum_name, members)) = self.active_enum_stack.last()
+            && members.contains(name)
+        {
+            let target = enum_name.clone();
+            if let Some(usage) = self.tracked_symbols.get_mut(&target) {
+                usage.members.insert(name.to_owned());
+            }
+            return;
+        }
+        self.record_escape(name);
     }
 
     fn visit_jsx_identifier(&mut self, ident: &JSXIdentifier<'a>) {
@@ -729,6 +931,24 @@ impl<'a> Visit<'a> for ReferenceAnalyzer {
     }
 }
 
+fn record_object_pattern_usage(
+    obj: &ObjectPattern<'_>,
+    usage: &mut NamespaceUsage,
+    accessed_members: &mut BTreeSet<String>,
+) {
+    if obj.rest.is_some() {
+        usage.escapes = true;
+    }
+    for prop in &obj.properties {
+        if let Some(name) = static_property_key_name(&prop.key, prop.computed) {
+            usage.members.insert(name.clone());
+            accessed_members.insert(name);
+        } else {
+            usage.escapes = true;
+        }
+    }
+}
+
 fn static_property_key_name(key: &PropertyKey<'_>, computed: bool) -> Option<String> {
     if !computed {
         return match key {
@@ -741,61 +961,4 @@ fn static_property_key_name(key: &PropertyKey<'_>, computed: bool) -> Option<Str
         PropertyKey::StringLiteral(lit) => lit.value.as_str().map(str::to_owned),
         _ => None,
     }
-}
-
-fn leading_jsdoc_tags(program: &Program<'_>, text: &str, decl_start: u32) -> Vec<String> {
-    let mut tags = Vec::new();
-    let mut boundary = decl_start as usize;
-    for comment in program.comments.iter().rev() {
-        let start = comment.span.start as usize;
-        let end = comment.span.end as usize;
-        if end > boundary {
-            continue;
-        }
-        if !text
-            .get(end..boundary)
-            .unwrap_or("")
-            .chars()
-            .all(char::is_whitespace)
-        {
-            break;
-        }
-        boundary = start;
-        let raw = text.get(start..end).unwrap_or("");
-        if raw.starts_with("/**") {
-            extract_jsdoc_tags(raw, &mut tags);
-        }
-    }
-    tags.sort();
-    tags.dedup();
-    tags
-}
-
-fn extract_jsdoc_tags(comment: &str, out: &mut Vec<String>) {
-    let bytes = comment.as_bytes();
-    for (idx, &byte) in bytes.iter().enumerate() {
-        if byte == b'@'
-            && is_tag_boundary(bytes, idx)
-            && let Some(tag) = read_tag_name(comment, idx + 1)
-        {
-            out.push(tag);
-        }
-    }
-}
-
-fn is_tag_boundary(bytes: &[u8], at_idx: usize) -> bool {
-    at_idx == 0
-        || matches!(
-            bytes[at_idx - 1],
-            b' ' | b'\t' | b'\r' | b'\n' | b'*' | b'{'
-        )
-}
-
-fn read_tag_name(comment: &str, start: usize) -> Option<String> {
-    let tail = comment.get(start..)?;
-    let len = tail
-        .bytes()
-        .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-')
-        .count();
-    (len > 0).then(|| tail[..len].to_ascii_lowercase())
 }

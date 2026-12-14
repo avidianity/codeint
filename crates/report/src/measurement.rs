@@ -10,7 +10,8 @@ use codeint_metrics::{
     ExportHygieneFinding, FlaggedLineFinding, HazardLineFinding, ImportCycle, ImportCycles,
     OrphanFileFinding, OrphanFiles, OversizedFile, OversizedFunction, PackageCycle, Policies,
     PolicyFinding, TestOnlyDependencyFinding, TypeOnlyDependencyFinding, UnlistedDependencyFinding,
-    UnusedDependencyFinding, UnusedExportFinding, UnusedExports, UnusedOptionalDependencyFinding,
+    UnusedDependencyFinding, UnusedExportFinding, UnusedExports, UnusedMemberFinding,
+    UnusedMembers, UnusedOptionalDependencyFinding,
 };
 use codeint_model::{
     CodeModel, MetricPlugin, MetricPluginError, RepoPath, SourceSet, SourceSetModel, SourceSets,
@@ -26,7 +27,8 @@ use crate::{
     ErodedFunctionFinding, ExportHygieneRow, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
     ImportCycleFinding, ImportedDependencyRow, Measured, OrphanFileRow, OversizedFileRow,
     OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow, SectionModels,
-    UnusedDependencyRow, UnusedExportRow, UnusedOptionalDependencyRow, model_has_hazard_rules,
+    UnusedDependencyRow, UnusedExportRow, UnusedMemberRow, UnusedOptionalDependencyRow,
+    model_has_hazard_rules,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -148,6 +150,7 @@ define_source_set_measurement!(
     boundaries: BoundaryFindingRow,
     orphan_files: OrphanFileRow,
     unused_exports: UnusedExportRow,
+    unused_members: UnusedMemberRow,
     export_hygiene: ExportHygieneRow,
     file_size: OversizedFileRow,
     function_size: OversizedFunctionRow,
@@ -176,6 +179,8 @@ pub struct CommitMeasurementOptions<'a> {
     pub policies_by_language: Option<&'a BTreeMap<String, BTreeMap<SourceSet, Policies>>>,
     pub unused_exports: Option<&'a UnusedExports>,
     pub unused_exports_by_language: Option<&'a BTreeMap<String, UnusedExports>>,
+    pub unused_members: Option<&'a UnusedMembers>,
+    pub unused_members_by_language: Option<&'a BTreeMap<String, UnusedMembers>>,
     pub export_hygiene: Option<&'a ExportHygiene>,
     pub export_hygiene_by_language: Option<&'a BTreeMap<String, ExportHygiene>>,
     pub dependency_hygiene: Option<&'a DependencyHygiene>,
@@ -239,6 +244,9 @@ impl SourceSetMeasurement {
                 .as_ref()
                 .map(MetricMeasurement::has_missing_body_hashes),
             self.unused_exports
+                .as_ref()
+                .map(MetricMeasurement::has_missing_body_hashes),
+            self.unused_members
                 .as_ref()
                 .map(MetricMeasurement::has_missing_body_hashes),
             self.export_hygiene
@@ -330,6 +338,7 @@ impl_metric_body_hash!(
     BoundaryFinding,
     OrphanFileFinding,
     UnusedExportFinding,
+    UnusedMemberFinding,
     ExportHygieneFinding,
     OversizedFile,
     OversizedFunction,
@@ -512,6 +521,7 @@ impl CommitMeasurement {
                 PrecomputedProductionMetrics {
                     orphan_files: options.orphan_files,
                     unused_exports: options.unused_exports,
+                    unused_members: options.unused_members,
                     export_hygiene: options.export_hygiene,
                 },
             )?,
@@ -679,6 +689,9 @@ impl SourceSetMeasurement {
         let unused_exports = is_production_with_imports
             .then_some(precomputed.unused_exports)
             .flatten();
+        let unused_members = is_production_with_imports
+            .then_some(precomputed.unused_members)
+            .flatten();
         let export_hygiene = is_production_with_imports
             .then_some(precomputed.export_hygiene)
             .flatten();
@@ -724,9 +737,18 @@ impl SourceSetMeasurement {
                     .apply_suppressions(&tracker, codeint_model::Metric::Policies.key())
             });
         let unused_exports = unused_exports.map(|evaluated| {
-            finding_measurement(evaluated.ratio(), evaluated.findings()).with_file_numerators(
-                count_file_numerators(evaluated.findings().iter().map(|finding| &finding.path)),
-            )
+            finding_measurement(evaluated.ratio(), evaluated.findings())
+                .with_file_numerators(count_file_numerators(
+                    evaluated.findings().iter().map(|finding| &finding.path),
+                ))
+                .apply_suppressions(&tracker, codeint_model::Metric::UnusedExports.key())
+        });
+        let unused_members = unused_members.map(|evaluated| {
+            finding_measurement(evaluated.ratio(), evaluated.findings())
+                .with_file_numerators(count_file_numerators(
+                    evaluated.findings().iter().map(|finding| &finding.path),
+                ))
+                .apply_suppressions(&tracker, codeint_model::Metric::UnusedMembers.key())
         });
         let export_hygiene = export_hygiene.map(|evaluated| {
             finding_measurement(evaluated.ratio(), evaluated.findings())
@@ -898,6 +920,7 @@ impl SourceSetMeasurement {
             boundaries,
             orphan_files,
             unused_exports,
+            unused_members,
             export_hygiene,
             file_size,
             function_size,
@@ -1145,6 +1168,13 @@ fn measure_single_language_commit(
                 .and_then(|map| map.get(language))
         })
         .flatten();
+    let unused_members = has_imports
+        .then(|| {
+            options
+                .unused_members_by_language
+                .and_then(|map| map.get(language))
+        })
+        .flatten();
     let export_hygiene = has_imports
         .then(|| {
             options
@@ -1177,6 +1207,7 @@ fn measure_single_language_commit(
             PrecomputedProductionMetrics {
                 orphan_files: orphans,
                 unused_exports,
+                unused_members,
                 export_hygiene,
             },
         )?,
@@ -1328,6 +1359,7 @@ pub fn measure_import_cycles_by_source_set(
 struct PrecomputedProductionMetrics<'a> {
     orphan_files: Option<&'a OrphanFiles>,
     unused_exports: Option<&'a UnusedExports>,
+    unused_members: Option<&'a UnusedMembers>,
     export_hygiene: Option<&'a ExportHygiene>,
 }
 

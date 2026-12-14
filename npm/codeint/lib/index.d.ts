@@ -360,6 +360,19 @@ export interface UnusedExportsSection {
   baselined_findings?: number;
 }
 
+export interface UnusedMemberFinding {
+  id: string;
+  path: string;
+  line: number;
+  owner: string;
+  member: string;
+  kind: "enum_member" | "class_method" | "class_property" | "class_getter" | "class_setter";
+  message: string;
+  owners?: string[];
+  actions?: string[];
+  auto_fixable?: boolean;
+}
+
 export type ExportHygieneKind =
   | "duplicate_exports"
   | "duplicate_export_aliases"
@@ -380,6 +393,18 @@ export interface ExportHygieneFinding {
   owners?: string[];
   actions?: string[];
   auto_fixable?: boolean;
+}
+
+export interface UnusedMembersSection {
+  ratio: number;
+  metric_version: number;
+  unused_members: number;
+  evaluated_members: number;
+  enum_members: number;
+  class_members: number;
+  findings: UnusedMemberFinding[];
+  findings_left_out?: number;
+  baselined_findings?: number;
 }
 
 export interface ExportHygieneSection {
@@ -622,6 +647,7 @@ export interface SourceSetReport {
   boundaries?: BoundariesSection;
   orphan_files?: OrphanFilesSection;
   unused_exports?: UnusedExportsSection;
+  unused_members?: UnusedMembersSection;
   export_hygiene?: ExportHygieneSection;
   test_gap?: TestGapSection;
   file_size?: FileSizeSection;
@@ -640,6 +666,7 @@ export interface SourceSetReport {
     | BoundariesSection
     | OrphanFilesSection
     | UnusedExportsSection
+    | UnusedMembersSection
     | ExportHygieneSection
     | TestGapSection
     | FileSizeSection
@@ -879,6 +906,7 @@ export interface SourceSetChanges {
   boundaries?: MetricChanges<BoundaryFinding>;
   orphan_files?: MetricChanges<OrphanFileFinding>;
   unused_exports?: MetricChanges<UnusedExportFinding>;
+  unused_members?: MetricChanges<UnusedMemberFinding>;
   export_hygiene?: MetricChanges<ExportHygieneFinding>;
   file_size?: MetricChanges<OversizedFileFinding>;
   function_size?: MetricChanges<OversizedFunctionFinding>;
@@ -894,6 +922,7 @@ export interface SourceSetChanges {
     | MetricChanges<BoundaryFinding>
     | MetricChanges<OrphanFileFinding>
     | MetricChanges<UnusedExportFinding>
+    | MetricChanges<UnusedMemberFinding>
     | MetricChanges<ExportHygieneFinding>
     | MetricChanges<OversizedFileFinding>
     | MetricChanges<OversizedFunctionFinding>

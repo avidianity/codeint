@@ -21,6 +21,7 @@ mod test_gap;
 mod thresholds;
 mod trace;
 mod unused_exports;
+mod unused_members;
 mod verbosity;
 
 pub use crate::orphan_files::{OrphanFileFinding, OrphanFileKind, OrphanFiles};
@@ -71,6 +72,9 @@ pub use trace::{DEFAULT_MAX_TRACE_PATHS, MultiFileImport, TraceError, TraceResul
 pub use unused_exports::{
     DefaultUnusedExportsPolicy, ExportTraceError, ExportTraceResult, ExportTraceStatus,
     UnusedExportFinding, UnusedExports, UnusedExportsPolicy, trace_export,
+};
+pub use unused_members::{
+    DefaultUnusedMembersPolicy, UnusedMemberFinding, UnusedMembers, UnusedMembersPolicy,
 };
 pub use verbosity::{FlaggedLineFinding, Verbosity};
 

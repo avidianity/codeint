@@ -12,7 +12,7 @@ use crate::findings::{
     ErodedFunctionFinding, ExportHygieneRow, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
     ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding,
     PolicyFindingRow, TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow,
-    UnusedExportRow,
+    UnusedExportRow, UnusedMemberRow,
 };
 use crate::render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,
@@ -153,6 +153,8 @@ crate_structs! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         unused_exports: Option<UnusedExportsSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        unused_members: Option<UnusedMembersSection>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         export_hygiene: Option<ExportHygieneSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         test_gap: Option<TestGapSection>,
@@ -248,6 +250,18 @@ crate_structs! {
         types: usize,
         #[serde(flatten)]
         findings: Findings<UnusedExportRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct UnusedMembersSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        unused_members: usize,
+        evaluated_members: usize,
+        enum_members: usize,
+        class_members: usize,
+        #[serde(flatten)]
+        findings: Findings<UnusedMemberRow>,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -565,6 +579,7 @@ impl SourceSetSection {
         push_opt!(self.boundaries, Metric::Boundaries, "Boundaries");
         push_opt!(self.orphan_files, Metric::OrphanFiles, "Orphan files");
         push_opt!(self.unused_exports, Metric::UnusedExports, "Unused exports");
+        push_opt!(self.unused_members, Metric::UnusedMembers, "Unused members");
         push_opt!(self.export_hygiene, Metric::ExportHygiene, "Export hygiene");
         push_opt!(self.test_gap, Metric::TestGap, "Test gap");
         push_opt!(self.file_size, Metric::FileSize, "File size");

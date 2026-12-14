@@ -11,7 +11,7 @@ use codeint_metrics::{
     Duplication, DuplicationOptions, Erosion, ExportHygiene, ExportHygieneKind, FileSize,
     FindingId, FunctionSize, Hazards, ImportCycles, MinimumCloneTokens, MinimumDistinctTokens,
     NearCloneConfig, NoThresholdOverrides, OrphanFiles, PackageCycles, Policies, TestGap,
-    ThresholdPolicy, TokenNormalization, UnusedExports, Verbosity,
+    ThresholdPolicy, TokenNormalization, UnusedExports, UnusedMembers, Verbosity,
 };
 use codeint_model::{
     CodeModel, Metric, MetricPlugin, MetricPluginError, Package, RepoPath, SourceFile, SourceSet,
@@ -41,7 +41,7 @@ use crate::sections::{
     PackageVerbosity, PoliciesSection, SourceSetSection, SourceSetSections, TestGapSection,
     TestOnlyDependenciesSection, TypeOnlyDependenciesSection, UnlistedDependenciesSection,
     UnresolvedImportsSection, UnusedDependenciesSection, UnusedExportsSection,
-    UnusedOptionalDependenciesSection, VerbosityTotals,
+    UnusedMembersSection, UnusedOptionalDependenciesSection, VerbosityTotals,
 };
 use crate::suppressions::{ReportSuppressions, SuppressionTracker, apply_retained_share};
 
@@ -131,6 +131,7 @@ pub(crate) struct SectionOptions<'a> {
     pub(crate) orphan_files: Option<&'a OrphanFiles>,
     pub(crate) policies: Option<&'a BTreeMap<SourceSet, Policies>>,
     pub(crate) unused_exports: Option<&'a UnusedExports>,
+    pub(crate) unused_members: Option<&'a UnusedMembers>,
     pub(crate) export_hygiene: Option<&'a ExportHygiene>,
     pub(crate) ownership: OwnershipOptions<'a>,
     pub(crate) has_imports: bool,
@@ -676,6 +677,9 @@ impl SourceSetSections {
                     unused_exports: options
                         .unused_exports
                         .filter(|_| import_model.is_some() && source_set == SourceSet::Production),
+                    unused_members: options
+                        .unused_members
+                        .filter(|_| import_model.is_some() && source_set == SourceSet::Production),
                     export_hygiene: options
                         .export_hygiene
                         .filter(|_| import_model.is_some() && source_set == SourceSet::Production),
@@ -788,6 +792,25 @@ impl SourceSetSection {
                     evaluated_exports: measured.evaluated_exports(),
                     values: measured.value_count(),
                     types: measured.type_count(),
+                    findings,
+                }
+            });
+        let unused_members = effective_import_model
+            .is_some()
+            .then_some(options.unused_members)
+            .flatten()
+            .map(|measured| {
+                let (findings, share) =
+                    view.map_findings(Metric::UnusedMembers.key(), measured.findings());
+                UnusedMembersSection {
+                    header: MetricRatioHeader::new(
+                        apply_retained_share(measured.ratio(), share),
+                        Metric::UnusedMembers,
+                    ),
+                    unused_members: measured.findings().len(),
+                    evaluated_members: measured.evaluated_members(),
+                    enum_members: measured.enum_member_count(),
+                    class_members: measured.class_member_count(),
                     findings,
                 }
             });
@@ -961,6 +984,7 @@ impl SourceSetSection {
             boundaries,
             orphan_files,
             unused_exports,
+            unused_members,
             export_hygiene,
             test_gap,
             file_size,

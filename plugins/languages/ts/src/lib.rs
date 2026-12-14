@@ -7,6 +7,7 @@ mod exports;
 mod frameworks;
 mod functions;
 mod hazards;
+mod members;
 mod nesting;
 mod package_links;
 mod package_scripts;

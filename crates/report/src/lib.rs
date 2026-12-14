@@ -6,11 +6,11 @@ use codeint_config::{
     Baseline, Boundaries as BoundariesConfig, Budgets, DependenciesConfig, DuplicationConfig,
     FileSizeConfig, FindingsShown, FunctionSizeConfig, LanguageBudgets, MeasuredBaselineMetric,
     MeasuredRatchetMetric, Ratchet, RatchetVersionMismatch, ReportFormat, SuppressionsConfig,
-    ThresholdOverrides, UnusedExportsConfig,
+    ThresholdOverrides, UnusedExportsConfig, UnusedMembersConfig,
 };
 use codeint_metrics::{
     DependencyHygiene, Duplication, ExportHygiene, OrphanFiles, Policies, UnusedExports,
-    UnusedExportsPolicy,
+    UnusedExportsPolicy, UnusedMembers, UnusedMembersPolicy,
 };
 use codeint_model::{
     CodeModel, Metric, MetricPlugin, MetricPluginError, ReferenceRanges, RepoPath, SourceSet,
@@ -244,7 +244,7 @@ pub(crate) use findings::{
     CognitiveComplexityFinding, DivergedCloneSiblingFinding, ErodedFunctionFinding,
     ExportHygieneRow, ExternalMetricFinding, FlaggedLineRow, ImportCycleFinding, OrphanFileRow,
     OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow, SkippedEntry,
-    TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow, UnusedExportRow,
+    TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow, UnusedExportRow, UnusedMemberRow,
     clustered_clone_group_ids, unlisted_clone_family_group_ids,
 };
 pub(crate) use render::{
@@ -582,6 +582,8 @@ pub struct ReportOptions<'a> {
     pub coverage_reports_named: bool,
     pub unmatched_coverage_paths: &'a [String],
     pub baseline: Option<&'a Baseline>,
+    pub unused_members: Option<&'a UnusedMembers>,
+    pub unused_members_by_language: Option<&'a BTreeMap<String, UnusedMembers>>,
     pub extras: ReportExtras,
 }
 
@@ -605,6 +607,8 @@ impl<'a> ReportOptions<'a> {
             policies_by_language: None,
             unused_exports: None,
             unused_exports_by_language: None,
+            unused_members: None,
+            unused_members_by_language: None,
             export_hygiene: None,
             export_hygiene_by_language: None,
             ownership: OwnershipOptions::default(),
@@ -633,6 +637,44 @@ impl UnusedExportsPolicy for ConfigUnusedExportsPolicy<'_> {
 
     fn is_public_package(&self, package_root: &str) -> bool {
         self.0.is_public_package(package_root)
+    }
+}
+
+pub struct ConfigUnusedMembersPolicy<'a> {
+    pub members: &'a UnusedMembersConfig,
+    pub exports: &'a UnusedExportsConfig,
+    pub active_profiles: &'a dyn Fn(&str) -> Vec<String>,
+}
+
+impl UnusedMembersPolicy for ConfigUnusedMembersPolicy<'_> {
+    fn ignore_decorators(&self) -> bool {
+        self.members.ignore_decorators()
+    }
+
+    fn keep_tag(&self, tags: &[String]) -> Option<String> {
+        self.members.has_keep_tag(tags)
+    }
+
+    fn is_ignored(&self, path: &RepoPath, owner: &str, member: &str) -> bool {
+        self.members.is_ignored(path.as_str(), owner, member)
+    }
+
+    fn is_used_class_member(
+        &self,
+        extends: Option<&str>,
+        implements: &[String],
+        member: &str,
+    ) -> bool {
+        self.members
+            .is_used_class_member(extends, implements, member)
+    }
+
+    fn is_public_package(&self, package_root: &str) -> bool {
+        self.exports.is_public_package(package_root)
+    }
+
+    fn active_framework_profiles(&self, package_root: &str) -> Vec<String> {
+        (self.active_profiles)(package_root)
     }
 }
 
@@ -731,6 +773,7 @@ impl Report {
             orphan_files: options.orphan_files,
             policies: options.policies,
             unused_exports: options.unused_exports,
+            unused_members: options.unused_members,
             export_hygiene: options.export_hygiene,
             ownership: options.ownership,
             has_imports: top_has_imports,
@@ -752,6 +795,7 @@ impl Report {
                     orphan_files: options.orphan_files_by_language,
                     policies: options.policies_by_language,
                     unused_exports: options.unused_exports_by_language,
+                    unused_members: options.unused_members_by_language,
                     export_hygiene: options.export_hygiene_by_language,
                 },
                 options.dependencies,
@@ -1076,6 +1120,7 @@ struct PerLanguagePrecomputed<'a> {
     orphan_files: Option<&'a BTreeMap<String, OrphanFiles>>,
     policies: Option<&'a BTreeMap<String, BTreeMap<SourceSet, Policies>>>,
     unused_exports: Option<&'a BTreeMap<String, UnusedExports>>,
+    unused_members: Option<&'a BTreeMap<String, UnusedMembers>>,
     export_hygiene: Option<&'a BTreeMap<String, ExportHygiene>>,
 }
 
@@ -1170,6 +1215,14 @@ fn build_single_language_section(
                 .and_then(|map| map.get(&language.plugin))
         })
         .flatten();
+    let language_unused_members = language
+        .has_imports
+        .then(|| {
+            precomputed
+                .unused_members
+                .and_then(|map| map.get(&language.plugin))
+        })
+        .flatten();
     let language_export_hygiene = language
         .has_imports
         .then(|| {
@@ -1192,6 +1245,7 @@ fn build_single_language_section(
             orphan_files: language_orphans,
             policies: language_policies,
             unused_exports: language_unused_exports,
+            unused_members: language_unused_members,
             export_hygiene: language_export_hygiene,
             has_imports: language.has_imports,
             has_hazard_rules: language_has_hazard_rules,

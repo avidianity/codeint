@@ -21,7 +21,7 @@ use crate::{
     ExportHygieneRow, ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow,
     ImportCycleFinding, ImportedDependencyRow, OrphanFileRow, OversizedFileRow,
     OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow, UnusedDependencyRow,
-    UnusedExportRow, UnusedOptionalDependencyRow, clustered_clone_group_ids,
+    UnusedExportRow, UnusedMemberRow, UnusedOptionalDependencyRow, clustered_clone_group_ids,
     unlisted_clone_family_group_ids,
 };
 
@@ -168,6 +168,13 @@ pub(super) fn source_set_changes(
         head.unused_exports,
         context,
     );
+    let unused_members = classify_optional(
+        Metric::UnusedMembers.key(),
+        Metric::UnusedMembers.version(),
+        base.unused_members,
+        head.unused_members,
+        context,
+    );
     let export_hygiene = classify_optional(
         Metric::ExportHygiene.key(),
         Metric::ExportHygiene.version(),
@@ -282,6 +289,7 @@ pub(super) fn source_set_changes(
         boundaries,
         orphan_files,
         unused_exports,
+        unused_members,
         export_hygiene,
         file_size,
         function_size,
@@ -861,6 +869,7 @@ impl_single_file_attributed!(UnusedDependencyRow, manifest);
 impl_single_file_attributed!(UnusedOptionalDependencyRow, manifest);
 impl_single_file_attributed!(OrphanFileRow, path);
 impl_single_file_attributed!(UnusedExportRow, path);
+impl_single_file_attributed!(UnusedMemberRow, path);
 impl_single_file_attributed!(ExportHygieneRow, path);
 impl_single_file_attributed!(OversizedFileRow, path);
 impl_single_file_attributed!(OversizedFunctionRow, path);
@@ -916,6 +925,7 @@ impl_single_rename_path!(UnusedOptionalDependencyRow, manifest);
 impl_single_rename_path!(ImportedDependencyRow, manifest);
 impl_single_rename_path!(OrphanFileRow, path);
 impl_single_rename_path!(UnusedExportRow, path);
+impl_single_rename_path!(UnusedMemberRow, path);
 impl_single_rename_path!(ExportHygieneRow, path);
 impl_single_rename_path!(OversizedFileRow, path);
 impl_single_rename_path!(OversizedFunctionRow, path);

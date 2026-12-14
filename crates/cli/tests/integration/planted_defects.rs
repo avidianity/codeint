@@ -1071,8 +1071,13 @@ export function fetchRow(): string {
 }
 "#;
 
-const METRIC_STORE: &str = r#"export function load(): string {
-  return "row";
+const METRIC_STORE: &str = r#"enum StoreMode {
+  Read = "read",
+  UnusedMode = "unused",
+}
+
+export function load(): string {
+  return StoreMode.Read;
 }
 
 export { load as loadRow };
@@ -1302,6 +1307,7 @@ const METRIC_PLANTS: &[(&str, &str)] = &[
     ("boundaries", "src/ui/view.ts -> src/db/store.ts"),
     ("orphan_files", "src/orphan.ts"),
     ("unused_exports", "src/db/store.ts:UnusedMetricType"),
+    ("unused_members", "src/db/store.ts:StoreMode.UnusedMode"),
     (
         "export_hygiene",
         "src/db/store.ts:load:duplicate_export_aliases",
@@ -1370,6 +1376,12 @@ fn metric_finding_identity(metric: &str, finding: &Value) -> String {
             "{}:{}",
             finding["path"].as_str().unwrap_or_default(),
             finding["name"].as_str().unwrap_or_default()
+        ),
+        "unused_members" => format!(
+            "{}:{}.{}",
+            finding["path"].as_str().unwrap_or_default(),
+            finding["owner"].as_str().unwrap_or_default(),
+            finding["member"].as_str().unwrap_or_default()
         ),
         "export_hygiene" => format!(
             "{}:{}:{}",

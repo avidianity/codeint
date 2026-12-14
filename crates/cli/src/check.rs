@@ -5,10 +5,12 @@ use std::path::{Path, PathBuf};
 use codeint_config::{
     Baseline, Codeowners, ConfigFileKind, Configuration, DependenciesConfig, EntryPoints,
     ExportHygieneConfig, FindingsShown, LanguageCoverage, OwnerFilter, PluginHostConfig,
-    PluginKind, UnusedExportsConfig, read_configuration,
+    PluginKind, UnusedExportsConfig, UnusedMembersConfig, display_package_key, read_configuration,
 };
 use codeint_git::{CommitId, Repository, Snapshot, SymlinkDiagnostic, SymlinkIssueKind};
-use codeint_metrics::{DependencyHygiene, ExportHygiene, OrphanFiles, UnusedExports};
+use codeint_metrics::{
+    DependencyHygiene, ExportHygiene, OrphanFiles, UnusedExports, UnusedMembers,
+};
 use codeint_model::{
     CodeModel, LanguagePlugin, Manifest, MetricPlugin, RepoPath, SourceFile, SourceSet, Workspace,
 };
@@ -18,8 +20,8 @@ use codeint_plugin_host::{
     load_metric_plugins_with_limits,
 };
 use codeint_report::{
-    ConfigUnusedExportsPolicy, FileDiagnosticEntry, LanguageSchema, MeasuredLanguage,
-    OwnershipOptions, Report, ReportExtras, ReportOptions, ScopeSummaryEntry,
+    ConfigUnusedExportsPolicy, ConfigUnusedMembersPolicy, FileDiagnosticEntry, LanguageSchema,
+    MeasuredLanguage, OwnershipOptions, Report, ReportExtras, ReportOptions, ScopeSummaryEntry,
 };
 
 mod control_characters;
@@ -452,6 +454,71 @@ fn compute_unused_exports_inner(
     )
 }
 
+pub(crate) fn compute_unused_members(
+    snapshot: &MeasuredSnapshot,
+    members_config: &UnusedMembersConfig,
+    exports_config: &UnusedExportsConfig,
+    selected: Option<&SelectedPackage>,
+) -> (Option<UnusedMembers>, BTreeMap<String, UnusedMembers>) {
+    compute_unused_members_inner(snapshot, members_config, exports_config, selected, None)
+}
+
+pub(crate) fn compute_unused_members_for_subset(
+    snapshot: &MeasuredSnapshot,
+    members_config: &UnusedMembersConfig,
+    exports_config: &UnusedExportsConfig,
+    selected: Option<&SelectedPackage>,
+    subset: &HashSet<RepoPath>,
+) -> (Option<UnusedMembers>, BTreeMap<String, UnusedMembers>) {
+    compute_unused_members_inner(
+        snapshot,
+        members_config,
+        exports_config,
+        selected,
+        Some(subset),
+    )
+}
+
+fn compute_unused_members_inner(
+    snapshot: &MeasuredSnapshot,
+    members_config: &UnusedMembersConfig,
+    exports_config: &UnusedExportsConfig,
+    selected: Option<&SelectedPackage>,
+    subset: Option<&HashSet<RepoPath>>,
+) -> (Option<UnusedMembers>, BTreeMap<String, UnusedMembers>) {
+    compute_per_language_entry_metric(
+        snapshot,
+        |language, path| matches_package_and_subset(language, path, selected, subset),
+        |language, entry_points, explicit_entry_points, filter| {
+            let active_profiles = |package_root: &str| {
+                let display_key = display_package_key(package_root);
+                language
+                    .framework_profiles_by_package
+                    .get(display_key)
+                    .cloned()
+                    .unwrap_or_else(|| language.framework_profiles.clone())
+            };
+            let policy = ConfigUnusedMembersPolicy {
+                members: members_config,
+                exports: exports_config,
+                active_profiles: &active_profiles,
+            };
+            (!language.model.file_exports.is_empty())
+                .then(|| {
+                    UnusedMembers::measure_filtered(
+                        &language.model,
+                        entry_points,
+                        explicit_entry_points,
+                        &policy,
+                        filter,
+                    )
+                })
+                .flatten()
+        },
+        UnusedMembers::merge,
+    )
+}
+
 fn compute_export_metric<T: Clone>(
     snapshot: &MeasuredSnapshot,
     selected: Option<&SelectedPackage>,
@@ -646,6 +713,12 @@ fn measure_check_report(
         compute_policies(&snapshot, &configuration.policies, selected_ref);
     let (unused_exports, unused_exports_by_language) =
         compute_unused_exports(&snapshot, &configuration.unused_exports, selected_ref);
+    let (unused_members, unused_members_by_language) = compute_unused_members(
+        &snapshot,
+        &configuration.unused_members,
+        &configuration.unused_exports,
+        selected_ref,
+    );
     let (export_hygiene, export_hygiene_by_language) = compute_export_hygiene(
         &snapshot,
         &configuration.unused_exports,
@@ -683,6 +756,8 @@ fn measure_check_report(
                 .then_some(&policies_by_language),
             unused_exports: unused_exports.as_ref(),
             unused_exports_by_language: Some(&unused_exports_by_language),
+            unused_members: unused_members.as_ref(),
+            unused_members_by_language: Some(&unused_members_by_language),
             export_hygiene: export_hygiene.as_ref(),
             export_hygiene_by_language: Some(&export_hygiene_by_language),
             ownership: request.ownership,

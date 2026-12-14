@@ -1157,6 +1157,54 @@
           "metric_version": 5
         }
       }
+    },
+    "unused_members": {
+      "input_hash": "bc129c1655a4cb64",
+      "metrics": {
+        "production.cognitive_complexity": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.duplication": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.erosion": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.export_hygiene": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "production.hazards": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.import_cycles": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.orphan_files": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.unused_exports": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "production.unused_members": {
+          "finding_ids": [
+            "20d910173d3dddf9",
+            "fb4395301c6881d0"
+          ],
+          "metric_version": 1
+        },
+        "production.verbosity": {
+          "finding_ids": [],
+          "metric_version": 5
+        }
+      }
     }
   }
 }

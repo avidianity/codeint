@@ -197,6 +197,13 @@ fn source_set_measurement_ratios(measurement: &SourceSetMeasurement) -> Vec<(&st
                 .as_ref()
                 .map(|metric| metric.ratio),
         ),
+        (
+            Metric::UnusedMembers,
+            measurement
+                .unused_members
+                .as_ref()
+                .map(|metric| metric.ratio),
+        ),
     ];
     let mut ratios = vec![
         (Metric::Erosion.key(), measurement.erosion.ratio),
@@ -326,6 +333,12 @@ impl SourceSetChanges {
             &mut found,
             self.unused_exports.as_ref(),
             Metric::UnusedExports.key(),
+            ctx,
+        );
+        push_opt_metric(
+            &mut found,
+            self.unused_members.as_ref(),
+            Metric::UnusedMembers.key(),
             ctx,
         );
         push_opt_metric(

@@ -156,6 +156,16 @@ typedef UnusedExportFinding = ({
   String message,
   List<String> owners,
 });
+typedef UnusedMemberFinding = ({
+  String id,
+  String path,
+  int line,
+  String owner,
+  String member,
+  String kind,
+  String message,
+  List<String> owners,
+});
 typedef ExportHygieneFinding = ({
   String id,
   String path,
@@ -449,6 +459,17 @@ UnusedExportFinding parseUnusedExportFinding(Map<String, Object?> j) => (
       path: readString(j, 'path'),
       line: readInt(j, 'line'),
       name: readString(j, 'name'),
+      kind: readString(j, 'kind'),
+      message: readString(j, 'message'),
+      owners: readOptionalStringList(j, 'owners'),
+    );
+
+UnusedMemberFinding parseUnusedMemberFinding(Map<String, Object?> j) => (
+      id: readString(j, 'id'),
+      path: readString(j, 'path'),
+      line: readInt(j, 'line'),
+      owner: readString(j, 'owner'),
+      member: readString(j, 'member'),
       kind: readString(j, 'kind'),
       message: readString(j, 'message'),
       owners: readOptionalStringList(j, 'owners'),

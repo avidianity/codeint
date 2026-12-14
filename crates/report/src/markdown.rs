@@ -4,7 +4,7 @@ use crate::ownership::OwnedFinding;
 use crate::sections::{
     BoundariesSection, DependencyMetricSummary, ExportHygieneSection, FileSizeSection,
     FunctionSizeSection, OrphanFilesSection, PackageCyclesSection, PoliciesSection,
-    SourceSetMetricSummary, TestGapSection, UnusedExportsSection,
+    SourceSetMetricSummary, TestGapSection, UnusedExportsSection, UnusedMembersSection,
 };
 use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
@@ -15,7 +15,7 @@ use crate::{
     PackageCycleFinding, PackageSection, PolicyFindingRow, ReferenceRangeEntry, Report,
     ReportSuppressions, ScopeSummaryEntry, SourceSetSection, StaleSuppressionRow,
     SuppressionEntryRow, TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow,
-    UnusedDependencyRow, UnusedExportRow, UnusedOptionalDependencyRow,
+    UnusedDependencyRow, UnusedExportRow, UnusedMemberRow, UnusedOptionalDependencyRow,
 };
 
 #[cfg(test)]
@@ -150,6 +150,11 @@ pub(crate) const UNUSED_EXPORT: Noun = Noun {
     many: "unused exports",
 };
 pub(crate) const UNUSED_EXPORT_COLUMNS: [&str; 4] = ["Location", "Export", "Kind", "Details"];
+pub(crate) const UNUSED_MEMBER: Noun = Noun {
+    one: "unused member",
+    many: "unused members",
+};
+pub(crate) const UNUSED_MEMBER_COLUMNS: [&str; 4] = ["Location", "Member", "Kind", "Details"];
 pub(crate) const EXPORT_HYGIENE_FINDING: Noun = Noun {
     one: "export hygiene finding",
     many: "export hygiene findings",
@@ -604,6 +609,12 @@ const OPTIONAL_BEHIND_THE_VALUE: &[(Metric, BehindTheValueFormatter)] = &[
             .as_ref()
             .map(unused_exports_behind_the_value)
     }),
+    (Metric::UnusedMembers, |section| {
+        section
+            .unused_members
+            .as_ref()
+            .map(unused_members_behind_the_value)
+    }),
     (Metric::ExportHygiene, |section| {
         section
             .export_hygiene
@@ -691,6 +702,16 @@ fn unused_exports_behind_the_value(unused_exports: &UnusedExportsSection) -> Str
         unused_exports.evaluated_exports,
         unused_exports.values,
         unused_exports.types
+    )
+}
+
+fn unused_members_behind_the_value(unused_members: &UnusedMembersSection) -> String {
+    format!(
+        "{} of {} evaluated members unused ({} enum, {} class)",
+        unused_members.unused_members,
+        unused_members.evaluated_members,
+        unused_members.enum_members,
+        unused_members.class_members
     )
 }
 
@@ -889,6 +910,7 @@ fn findings_blocks(section: &SourceSetSection) -> Vec<String> {
         boundaries: "Boundaries", FINDING, BOUNDARY_FINDING_COLUMNS => boundary_finding_row,
         orphan_files: "Orphan files", ORPHAN_FILE, ORPHAN_FILE_COLUMNS => orphan_file_row,
         unused_exports: "Unused exports", UNUSED_EXPORT, UNUSED_EXPORT_COLUMNS => unused_export_row,
+        unused_members: "Unused members", UNUSED_MEMBER, UNUSED_MEMBER_COLUMNS => unused_member_row,
         export_hygiene: "Export hygiene", EXPORT_HYGIENE_FINDING, EXPORT_HYGIENE_COLUMNS => export_hygiene_row,
         test_gap: "Test gap", UNTESTED_FUNCTION, TEST_GAP_COLUMNS => test_gap_row,
         file_size: "File size", OVERSIZED_FILE, OVERSIZED_FILE_COLUMNS => oversized_file_row,
@@ -1307,6 +1329,15 @@ pub(crate) fn unused_export_row(row: &UnusedExportRow) -> Vec<String> {
     vec![
         code(&format!("{}:{}", row.path, row.line)),
         code(&row.name),
+        prose(&row.kind),
+        prose(&row.message),
+    ]
+}
+
+pub(crate) fn unused_member_row(row: &UnusedMemberRow) -> Vec<String> {
+    vec![
+        code(&format!("{}:{}", row.path, row.line)),
+        code(&format!("{}.{}", row.owner, row.member)),
         prose(&row.kind),
         prose(&row.message),
     ]

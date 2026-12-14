@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -117,13 +117,150 @@ pub struct ReExportEdge {
     pub tags: Vec<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemberKind {
+    EnumMember,
+    ClassMethod,
+    ClassProperty,
+    ClassGetter,
+    ClassSetter,
+}
+
+impl MemberKind {
+    pub const fn key(self) -> &'static str {
+        match self {
+            MemberKind::EnumMember => "enum_member",
+            MemberKind::ClassMethod => "class_method",
+            MemberKind::ClassProperty => "class_property",
+            MemberKind::ClassGetter => "class_getter",
+            MemberKind::ClassSetter => "class_setter",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            MemberKind::EnumMember => "enum member",
+            MemberKind::ClassMethod => "class method",
+            MemberKind::ClassProperty => "class property",
+            MemberKind::ClassGetter => "class getter",
+            MemberKind::ClassSetter => "class setter",
+        }
+    }
+
+    pub const fn is_enum_member(self) -> bool {
+        matches!(self, MemberKind::EnumMember)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum MemberVisibility {
+    Public,
+    Protected,
+    Private,
+}
+
+impl MemberVisibility {
+    pub const fn is_private(self) -> bool {
+        matches!(self, MemberVisibility::Private)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EnumMemberDecl {
+    pub name: String,
+    pub line: u32,
+    pub tags: Vec<String>,
+}
+
+impl EnumMemberDecl {
+    pub fn has_tags(&self) -> bool {
+        !self.tags.is_empty()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EnumDecl {
+    pub name: String,
+    pub line: u32,
+    pub exported: bool,
+    pub tags: Vec<String>,
+    pub members: Vec<EnumMemberDecl>,
+}
+
+impl EnumDecl {
+    pub fn has_members(&self) -> bool {
+        !self.members.is_empty()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClassMemberDecl {
+    pub name: String,
+    pub kind: MemberKind,
+    pub line: u32,
+    pub visibility: MemberVisibility,
+    pub is_static: bool,
+    pub has_decorator: bool,
+    pub tags: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClassDecl {
+    pub name: String,
+    pub line: u32,
+    pub exported: bool,
+    pub extends: Option<String>,
+    pub implements: Vec<String>,
+    pub has_decorator: bool,
+    pub tags: Vec<String>,
+    pub members: Vec<ClassMemberDecl>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SymbolMemberUsage {
+    pub members: Vec<String>,
+    pub escapes: bool,
+}
+
+impl SymbolMemberUsage {
+    pub fn is_active(&self) -> bool {
+        !self.members.is_empty() || self.escapes
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImportedSymbolUsage {
+    pub specifier: String,
+    pub imported_name: String,
+    pub members: Vec<String>,
+    pub escapes: bool,
+}
+
+impl ImportedSymbolUsage {
+    pub fn is_active(&self) -> bool {
+        !self.members.is_empty() || self.escapes
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FileExports {
     pub exports: Vec<ExportSymbol>,
     pub symbol_imports: Vec<SymbolImport>,
     pub re_exports: Vec<ReExportEdge>,
+    pub enums: Vec<EnumDecl>,
+    pub classes: Vec<ClassDecl>,
+    pub local_symbol_usages: BTreeMap<String, SymbolMemberUsage>,
+    pub imported_symbol_usages: Vec<ImportedSymbolUsage>,
+    pub accessed_members: BTreeSet<String>,
     pub duplicate_export_aliases: Vec<DuplicateExportAlias>,
     pub private_type_leaks: Vec<PrivateTypeLeak>,
+}
+
+impl FileExports {
+    pub fn has_member_declarations(&self) -> bool {
+        !self.enums.is_empty() || !self.classes.is_empty()
+    }
 }
 
 pub fn resolve_export_imports(

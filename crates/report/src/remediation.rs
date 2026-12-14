@@ -185,6 +185,7 @@ const METRIC_EXTRA_CONFIG_KEYS: &[(Metric, &[&str])] = &[
     (Metric::Boundaries, &["boundaries"]),
     (Metric::OrphanFiles, &["entry_points"]),
     (Metric::UnusedExports, &["unused_exports", "entry_points"]),
+    (Metric::UnusedMembers, &["unused_members", "entry_points"]),
     (
         Metric::ExportHygiene,
         &["export_hygiene", "unused_exports", "entry_points"],
@@ -244,7 +245,7 @@ fn metric_config_keys(metric: Metric) -> Vec<String> {
     keys
 }
 
-const METRIC_FIX_STEPS: [(Metric, &[&str]); 21] = [
+const METRIC_FIX_STEPS: [(Metric, &[&str]); 22] = [
     (
         Metric::Erosion,
         &[
@@ -315,6 +316,14 @@ const METRIC_FIX_STEPS: [(Metric, &[&str]); 21] = [
             "Run codeint trace --export <path>:<name> to confirm no internal module or entry point references the export.",
             "Remove the export keyword (or delete the symbol if unused inside the file), or keep intentional public APIs via entry_points, JSDoc keep_export_tags, or unused_exports.ignore.",
             "Re-run codeint check to confirm the unused export is resolved.",
+        ],
+    ),
+    (
+        Metric::UnusedMembers,
+        &[
+            "Confirm no reachable Production code reads the enum or class member.",
+            "Delete the unused member, or keep intentional framework or public API members via JSDoc keep_tags, unused_members.ignore, or unused_members.used_class_members.",
+            "Re-run codeint check to confirm the unused member is resolved.",
         ],
     ),
     (

@@ -5,7 +5,7 @@ use codeint_metrics::{
     BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, ErodedFunction,
     ExportHygieneFinding, FlaggedLineFinding, Fragment, HazardLineFinding, ImportCycle,
     OrphanFileFinding, OversizedFile, OversizedFunction, PackageCycle, PolicyFinding,
-    TestGapFinding, UnresolvedImport, UnusedExportFinding,
+    TestGapFinding, UnresolvedImport, UnusedExportFinding, UnusedMemberFinding,
 };
 use codeint_model::{ExternalFinding, Metric, RepoPath, SkippedFile};
 use serde::{Deserialize, Serialize};
@@ -170,6 +170,16 @@ crate_structs! {
     }
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct UnusedMemberRow {
+        path: String,
+        line: u32,
+        owner: String,
+        member: String,
+        kind: String,
+        message: String,
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
     struct ExportHygieneRow {
         path: String,
         line: u32,
@@ -302,6 +312,7 @@ impl_finding_kind!(
     ImportedDependencyRow,
     OrphanFileRow,
     UnusedExportRow,
+    UnusedMemberRow,
     ExportHygieneRow,
     OversizedFileRow,
     OversizedFunctionRow,
@@ -361,6 +372,7 @@ impl_single_path_owner!(ExternalMetricFinding, path);
 impl_single_path_owner!(BoundaryFindingRow, importer);
 impl_single_path_owner!(OrphanFileRow, path);
 impl_single_path_owner!(UnusedExportRow, path);
+impl_single_path_owner!(UnusedMemberRow, path);
 impl_single_path_owner!(OversizedFileRow, path);
 impl_single_path_owner!(OversizedFunctionRow, path);
 impl_single_path_owner!(TestGapFindingRow, path);
@@ -657,62 +669,57 @@ impl From<&OrphanFileFinding> for OrphanFileRow {
     }
 }
 
-impl From<&UnusedExportFinding> for UnusedExportRow {
-    fn from(finding: &UnusedExportFinding) -> UnusedExportRow {
-        finding_row!(@single_path UnusedExportRow, finding, Metric::UnusedExports, {
-            line: finding.line,
-            name: finding.name.clone(),
-            kind: finding.kind.key().to_owned(),
-            message: finding.message.clone(),
-        })
-    }
-}
-
-impl From<&ExportHygieneFinding> for ExportHygieneRow {
-    fn from(finding: &ExportHygieneFinding) -> ExportHygieneRow {
-        let (id, path, anchor) =
-            single_path_id_and_anchor(finding.id, finding.context, &finding.path);
-        let (actions, auto_fixable) = metric_remediation(Metric::ExportHygiene).to_fields();
-        ExportHygieneRow {
-            id,
-            path,
-            line: finding.line,
-            name: finding.name.clone(),
-            kind: finding.kind.key().to_owned(),
-            related_paths: repo_path_strings(&finding.related_paths),
-            aliases: finding.aliases.clone(),
-            leaked_type: finding.leaked_type.clone(),
-            test_importers: repo_path_strings(&finding.test_importers),
-            message: finding.message.clone(),
-            owners: Vec::new(),
-            actions,
-            auto_fixable,
-            anchor,
+macro_rules! impl_single_path_finding {
+    ($from:ty, $to:ident, $metric:expr, |$finding:ident| { $($field:ident: $expr:expr,)* }) => {
+        impl From<&$from> for $to {
+            fn from($finding: &$from) -> $to {
+                finding_row!(@single_path $to, $finding, $metric, {
+                    $($field: $expr,)*
+                })
+            }
         }
-    }
+    };
 }
 
-impl From<&OversizedFile> for OversizedFileRow {
-    fn from(finding: &OversizedFile) -> OversizedFileRow {
-        finding_row!(@single_path OversizedFileRow, finding, Metric::FileSize, {
-            source_lines: finding.source_lines,
-            excess_lines: finding.excess_lines,
-        })
-    }
-}
+impl_single_path_finding!(UnusedExportFinding, UnusedExportRow, Metric::UnusedExports, |finding| {
+    line: finding.line,
+    name: finding.name.clone(),
+    kind: finding.kind.key().to_owned(),
+    message: finding.message.clone(),
+});
 
-impl From<&OversizedFunction> for OversizedFunctionRow {
-    fn from(finding: &OversizedFunction) -> OversizedFunctionRow {
-        finding_row!(@single_path OversizedFunctionRow, finding, Metric::FunctionSize, {
-            line: finding.line,
-            end_line: finding.end_line,
-            name: finding.name.clone(),
-            source_lines: finding.source_lines,
-            excess_lines: finding.excess_lines,
-            max_source_lines: finding.max_source_lines,
-        })
-    }
-}
+impl_single_path_finding!(ExportHygieneFinding, ExportHygieneRow, Metric::ExportHygiene, |finding| {
+    line: finding.line,
+    name: finding.name.clone(),
+    kind: finding.kind.key().to_owned(),
+    related_paths: repo_path_strings(&finding.related_paths),
+    aliases: finding.aliases.clone(),
+    leaked_type: finding.leaked_type.clone(),
+    test_importers: repo_path_strings(&finding.test_importers),
+    message: finding.message.clone(),
+});
+
+impl_single_path_finding!(UnusedMemberFinding, UnusedMemberRow, Metric::UnusedMembers, |finding| {
+    line: finding.line,
+    owner: finding.owner.clone(),
+    member: finding.member.clone(),
+    kind: finding.kind.key().to_owned(),
+    message: finding.message.clone(),
+});
+
+impl_single_path_finding!(OversizedFile, OversizedFileRow, Metric::FileSize, |finding| {
+    source_lines: finding.source_lines,
+    excess_lines: finding.excess_lines,
+});
+
+impl_single_path_finding!(OversizedFunction, OversizedFunctionRow, Metric::FunctionSize, |finding| {
+    line: finding.line,
+    end_line: finding.end_line,
+    name: finding.name.clone(),
+    source_lines: finding.source_lines,
+    excess_lines: finding.excess_lines,
+    max_source_lines: finding.max_source_lines,
+});
 
 impl From<&ExternalFinding> for ExternalMetricFinding {
     fn from(finding: &ExternalFinding) -> ExternalMetricFinding {
