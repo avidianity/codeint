@@ -225,62 +225,79 @@ pub(super) fn collect_plugin_models(
     workspace: Workspace,
     outcomes: Vec<(usize, LoweredOutcome)>,
 ) -> CollectedPluginModels {
-    let mut models: Vec<CodeModel> = (0..plugin_count)
-        .map(|_| CodeModel {
-            workspace: workspace.clone(),
-            ..CodeModel::default()
-        })
-        .collect();
-    let mut type_only_imports: Vec<Vec<(RepoPath, language::ImportEdge)>> =
-        vec![Vec::new(); plugin_count];
-    let mut file_line_counts = BTreeMap::new();
-    let mut file_dialects = BTreeMap::new();
-    let mut file_diagnostics = Vec::new();
+    let mut collected = CollectedPluginModels {
+        models: (0..plugin_count)
+            .map(|_| CodeModel {
+                workspace: workspace.clone(),
+                ..CodeModel::default()
+            })
+            .collect(),
+        type_only_imports: vec![Vec::new(); plugin_count],
+        file_line_counts: BTreeMap::new(),
+        file_dialects: BTreeMap::new(),
+        file_diagnostics: Vec::new(),
+    };
     for (index, outcome) in outcomes {
         if let Some((path, lines)) = outcome.line_count {
-            file_line_counts.insert(path, lines);
+            collected.file_line_counts.insert(path, lines);
         }
-        let model = &mut models[index];
         match outcome.file {
             LoweredFile::Measured {
                 file,
                 function_token_spans,
-                type_only_imports: file_type_only_imports,
+                type_only_imports,
             } => {
-                for diagnostic in &file.model.diagnostics {
-                    file_diagnostics.push(FileDiagnosticEntry {
-                        path: file.path.to_string(),
-                        line: diagnostic.line,
-                        kind: diagnostic.kind.clone(),
-                        message: diagnostic.message.clone(),
-                    });
-                }
-                file_dialects.insert(file.path.clone(), outcome.dialect);
-                if let Some(exports) = outcome.exports {
-                    model.file_exports.insert(file.path.clone(), exports);
-                }
-                if !function_token_spans.is_empty() {
-                    model
-                        .function_token_spans
-                        .insert(file.path.clone(), function_token_spans);
-                }
-                for edge in file_type_only_imports {
-                    type_only_imports[index].push((file.path.clone(), edge));
-                }
-                model.files.push(file);
+                record_measured_file(
+                    &mut collected,
+                    index,
+                    file,
+                    function_token_spans,
+                    type_only_imports,
+                    outcome.dialect,
+                    outcome.exports,
+                );
             }
-            LoweredFile::DeclarationOnly(path) => model.declaration_only.push(path),
-            LoweredFile::Skipped(skipped) => model.skipped.push(skipped),
+            LoweredFile::DeclarationOnly(path) => {
+                collected.models[index].declaration_only.push(path);
+            }
+            LoweredFile::Skipped(skipped) => collected.models[index].skipped.push(skipped),
         }
     }
-    sort_and_dedup_file_diagnostics(&mut file_diagnostics);
-    CollectedPluginModels {
-        models,
-        type_only_imports,
-        file_line_counts,
-        file_dialects,
-        file_diagnostics,
+    sort_and_dedup_file_diagnostics(&mut collected.file_diagnostics);
+    collected
+}
+
+fn record_measured_file(
+    collected: &mut CollectedPluginModels,
+    index: usize,
+    file: SourceFile,
+    function_token_spans: Vec<Option<TokenRange>>,
+    file_type_only_imports: Vec<language::ImportEdge>,
+    dialect: Option<String>,
+    exports: Option<FileExports>,
+) {
+    let model = &mut collected.models[index];
+    for diagnostic in &file.model.diagnostics {
+        collected.file_diagnostics.push(FileDiagnosticEntry {
+            path: file.path.to_string(),
+            line: diagnostic.line,
+            kind: diagnostic.kind.clone(),
+            message: diagnostic.message.clone(),
+        });
     }
+    collected.file_dialects.insert(file.path.clone(), dialect);
+    if let Some(exports) = exports {
+        model.file_exports.insert(file.path.clone(), exports);
+    }
+    if !function_token_spans.is_empty() {
+        model
+            .function_token_spans
+            .insert(file.path.clone(), function_token_spans);
+    }
+    for edge in file_type_only_imports {
+        collected.type_only_imports[index].push((file.path.clone(), edge));
+    }
+    model.files.push(file);
 }
 
 pub(super) fn sort_and_dedup_file_diagnostics(diagnostics: &mut Vec<FileDiagnosticEntry>) {
