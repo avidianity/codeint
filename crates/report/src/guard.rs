@@ -22,6 +22,8 @@ pub struct GuardReport {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     public_files: Vec<String>,
     allowed_targets: Vec<GuardAllowedTarget>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    allowed_type_only_targets: Vec<GuardAllowedTarget>,
     denied_targets: Vec<GuardDeniedTarget>,
     allowed_importers: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -71,6 +73,7 @@ impl GuardReport {
                 is_public_file: None,
                 public_files: Vec::new(),
                 allowed_targets: Vec::new(),
+                allowed_type_only_targets: Vec::new(),
                 denied_targets: Vec::new(),
                 allowed_importers: Vec::new(),
                 external_imports: None,
@@ -94,6 +97,7 @@ impl GuardReport {
                 is_public_file: None,
                 public_files: Vec::new(),
                 allowed_targets: Vec::new(),
+                allowed_type_only_targets: Vec::new(),
                 denied_targets: Vec::new(),
                 allowed_importers: Vec::new(),
                 external_imports: None,
@@ -104,7 +108,7 @@ impl GuardReport {
         let public_files = boundaries.public_file_patterns(matched_zone).to_vec();
         let is_public_file = boundaries.is_public_file(matched_zone, path);
         let all_zones = boundaries.zone_names();
-        let (allowed_targets, denied_targets) =
+        let (allowed_targets, allowed_type_only_targets, denied_targets) =
             collect_target_decisions(boundaries, matched_zone, &all_zones);
         let allowed_importers =
             collect_allowed_importers(boundaries, matched_zone, is_public_file, &all_zones);
@@ -126,6 +130,7 @@ impl GuardReport {
             is_public_file: Some(is_public_file),
             public_files,
             allowed_targets,
+            allowed_type_only_targets,
             denied_targets,
             allowed_importers,
             external_imports,
@@ -168,6 +173,7 @@ impl GuardReport {
         let _ = writeln!(out, "zone: {zone}");
         self.write_public_files(out);
         self.write_allowed_targets(out);
+        self.write_allowed_type_only_targets(out);
         self.write_denied_targets(out);
         self.write_allowed_importers(out);
         self.write_external_imports(out);
@@ -223,6 +229,16 @@ impl GuardReport {
         }
         let _ = writeln!(out, "allowed_targets:");
         for target in &self.allowed_targets {
+            let _ = writeln!(out, "  - {}", format_allowed_target(target));
+        }
+    }
+
+    fn write_allowed_type_only_targets(&self, out: &mut String) {
+        if self.allowed_type_only_targets.is_empty() {
+            return;
+        }
+        let _ = writeln!(out, "allowed_type_only_targets:");
+        for target in &self.allowed_type_only_targets {
             let _ = writeln!(out, "  - {}", format_allowed_target(target));
         }
     }
@@ -284,8 +300,13 @@ fn collect_target_decisions(
     boundaries: &BoundariesConfig,
     matched_zone: &str,
     all_zones: &[&str],
-) -> (Vec<GuardAllowedTarget>, Vec<GuardDeniedTarget>) {
+) -> (
+    Vec<GuardAllowedTarget>,
+    Vec<GuardAllowedTarget>,
+    Vec<GuardDeniedTarget>,
+) {
     let mut allowed_targets = Vec::new();
+    let mut allowed_type_only_targets = Vec::new();
     let mut denied_targets = Vec::new();
     for &target_zone in all_zones {
         match boundaries.check_import(matched_zone, target_zone) {
@@ -305,6 +326,18 @@ fn collect_target_decisions(
                 });
             }
             BoundaryRuleDecision::Denied { directive, reason } => {
+                if matches!(
+                    boundaries.check_type_only_import(matched_zone, target_zone),
+                    BoundaryRuleDecision::Allowed
+                ) {
+                    allowed_type_only_targets.push(GuardAllowedTarget {
+                        zone: target_zone.to_owned(),
+                        public_files: boundaries.public_file_patterns(target_zone).to_vec(),
+                        reason: boundaries
+                            .type_only_allow_reason(matched_zone, target_zone)
+                            .map(str::to_owned),
+                    });
+                }
                 denied_targets.push(GuardDeniedTarget {
                     zone: target_zone.to_owned(),
                     directive: directive_label(directive),
@@ -313,7 +346,7 @@ fn collect_target_decisions(
             }
         }
     }
-    (allowed_targets, denied_targets)
+    (allowed_targets, allowed_type_only_targets, denied_targets)
 }
 
 fn collect_allowed_importers(
