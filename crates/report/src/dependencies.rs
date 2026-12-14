@@ -4,10 +4,11 @@ use codeint_metrics::{
     TypeOnlyDependencyFinding, UnlistedDependencyFinding, UnusedDependencyFinding,
     UnusedOptionalDependencyFinding,
 };
-use codeint_model::RepoPath;
+use codeint_model::{Metric, RepoPath};
 use serde::{Deserialize, Serialize};
 
 use crate::baseline::{id_and_anchor, single_path_id_and_anchor};
+use crate::finding_actions::metric_remediation;
 use crate::ownership::OwnedFinding;
 
 crate_structs! {
@@ -82,9 +83,11 @@ fn imported_row(
     manifest: &RepoPath,
     dependency: &str,
     importers: &[RepoPath],
+    metric: Metric,
 ) -> ImportedDependencyRow {
     let manifest_path = manifest.to_string();
     let (id, anchor) = id_and_anchor(id, context, vec![manifest_path.clone()]);
+    let (actions, auto_fixable) = metric_remediation(metric).to_fields();
     ImportedDependencyRow {
         id,
         package: package_label(package_root),
@@ -92,12 +95,14 @@ fn imported_row(
         dependency: dependency.to_owned(),
         importers: importers.iter().map(ToString::to_string).collect(),
         owners: Vec::new(),
+        actions,
+        auto_fixable,
         anchor,
     }
 }
 
 macro_rules! impl_from_imported_finding {
-    ($($finding:ty),+ $(,)?) => {
+    ($(($finding:ty, $metric:expr)),+ $(,)?) => {
         $(
             impl From<&$finding> for ImportedDependencyRow {
                 fn from(finding: &$finding) -> ImportedDependencyRow {
@@ -108,6 +113,7 @@ macro_rules! impl_from_imported_finding {
                         &finding.manifest,
                         &finding.dependency,
                         &finding.importers,
+                        $metric,
                     )
                 }
             }
@@ -116,10 +122,13 @@ macro_rules! impl_from_imported_finding {
 }
 
 impl_from_imported_finding!(
-    UnlistedDependencyFinding,
-    DevInProductionDependencyFinding,
-    TypeOnlyDependencyFinding,
-    TestOnlyDependencyFinding,
+    (UnlistedDependencyFinding, Metric::UnlistedDependencies),
+    (
+        DevInProductionDependencyFinding,
+        Metric::DevInProductionDependencies
+    ),
+    (TypeOnlyDependencyFinding, Metric::TypeOnlyDependencies),
+    (TestOnlyDependencyFinding, Metric::TestOnlyDependencies),
 );
 
 fn unused_optional_row(
@@ -128,14 +137,18 @@ fn unused_optional_row(
     package_root: &str,
     manifest: &RepoPath,
     dependency: &str,
+    metric: Metric,
 ) -> UnusedOptionalDependencyRow {
     let (id, manifest, anchor) = single_path_id_and_anchor(id, context, manifest);
+    let (actions, auto_fixable) = metric_remediation(metric).to_fields();
     UnusedOptionalDependencyRow {
         id,
         package: package_label(package_root),
         manifest,
         dependency: dependency.to_owned(),
         owners: Vec::new(),
+        actions,
+        auto_fixable,
         anchor,
     }
 }
@@ -148,6 +161,7 @@ impl From<&UnusedDependencyFinding> for UnusedDependencyRow {
             &finding.package_root,
             &finding.manifest,
             &finding.dependency,
+            Metric::UnusedDependencies,
         );
         UnusedDependencyRow {
             id: base.id,
@@ -156,6 +170,8 @@ impl From<&UnusedDependencyFinding> for UnusedDependencyRow {
             dependency: base.dependency,
             kind: finding.kind.key().to_owned(),
             owners: base.owners,
+            actions: base.actions,
+            auto_fixable: base.auto_fixable,
             anchor: base.anchor,
         }
     }
@@ -169,6 +185,7 @@ impl From<&UnusedOptionalDependencyFinding> for UnusedOptionalDependencyRow {
             &finding.package_root,
             &finding.manifest,
             &finding.dependency,
+            Metric::UnusedOptionalDependencies,
         )
     }
 }

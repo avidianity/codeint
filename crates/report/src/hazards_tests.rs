@@ -444,7 +444,15 @@ fn file_diagnostics_scope_summaries_templated_skipped_and_zero_secret_leakage() 
         .collect();
     assert_eq!(
         finding_keys,
-        BTreeSet::from(["id", "path", "line", "rule", "owners"])
+        BTreeSet::from([
+            "id",
+            "path",
+            "line",
+            "rule",
+            "owners",
+            "actions",
+            "auto_fixable"
+        ])
     );
 
     assert!(md_text.contains("| Path | Line | Rule | Owners |"));

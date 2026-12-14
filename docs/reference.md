@@ -39,9 +39,10 @@ It also holds a `plugins` folder with four Wasm Plugin files built from the test
 | `trace` | Find the shortest runtime import path between two files in the repository; see [`codeint trace`](#codeint-trace) |
 | `init` | Write a starter `codeint.jsonc`, and with `--adopt` the initial Ratchet and Baseline; see [`codeint init`](#codeint-init) |
 | `update` | Update a standalone codeint binary in place from GitHub Releases; see [`codeint update`](#codeint-update) |
-| `mcp` | Run a local stdio Model Context Protocol (MCP) server exposing `check`, `diff`, `trend`, `guard`, `impact`, `trace`, `churn`, and `coupling` tools; see [`codeint mcp`](#codeint-mcp) |
+| `mcp` | Run a local stdio Model Context Protocol (MCP) server exposing `check`, `diff`, `trend`, `guard`, `impact`, `trace`, `churn`, `coupling`, and `explain` tools; see [`codeint mcp`](#codeint-mcp) |
 | `lsp` | Run a local stdio Language Server Protocol (LSP) server publishing editor diagnostics, hover explanations, and inline suppression quickfixes; see [`codeint lsp`](#codeint-lsp) |
 | `guard` | Show the architectural boundary zone, allowed and denied target zones, `public_files` constraints, allowed importers, and external-package rules for a file path; see [`codeint guard`](#codeint-guard) |
+| `explain` | Explain a Metric, boundary rule, Hazard line rule, or Flagged line rule, including its default limits and remediation steps; see [`codeint explain`](#codeint-explain) |
 | `schema` | Print a machine-readable capability manifest of CLI commands, flags, built-in Metrics, output formats, MCP tools, and exit codes; see [`codeint schema`](#codeint-schema) |
 | `config` | Inspect the effective active configuration and where each setting came from; see [`codeint config`](#codeint-config) |
 | `report` | Re-render a saved `check` or `diff` JSON report into another format or publish a GitHub Checks API check run without re-running analysis; see [`codeint report`](#codeint-report) |
@@ -264,8 +265,18 @@ source_sets:
         source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca"
       eroded_function_mass: 67.8823
       total_function_mass: 85.0032
-      findings[1]{id,path,line,end_line,name,cyclomatic_complexity,cognitive_complexity,source_lines,function_mass}:
-        f0740d06c0975d68,src/route.ts,1,18,route,16,15,18,67.8823
+      findings[1]:
+        - id: f0740d06c0975d68
+          path: src/route.ts
+          line: 1
+          end_line: 18
+          name: route
+          cyclomatic_complexity: 16
+          cognitive_complexity: 15
+          source_lines: 18
+          function_mass: 67.8823
+          actions[2]: extract-function,simplify-branching
+          auto_fixable: false
     cognitive_complexity:
       ratio: 0
       metric_version: 3
@@ -294,8 +305,13 @@ source_sets:
         source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca"
       verbose_lines: 1
       flagged_lines: 1
-      findings[1]{id,path,line,rule}:
-        2a57800b29941394,src/sign.ts,4,else-after-return
+      findings[1]:
+        - id: 2a57800b29941394
+          path: src/sign.ts
+          line: 4
+          rule: else-after-return
+          actions[3]: collapse-verbose-line,delete-redundant-code,suppress-line
+          auto_fixable: false
     import_cycles:
       ratio: 0
       metric_version: 4
@@ -392,10 +408,30 @@ source_sets:
       base_ratio: 0.8946
       head_ratio: 0.7986
       metric_version: 3
-      new[1]{id,path,line,end_line,name,cyclomatic_complexity,cognitive_complexity,source_lines,function_mass}:
-        f0740d06c0975d68,src/route.ts,1,18,route,16,15,18,67.8823
-      resolved[1]{id,path,line,end_line,name,cyclomatic_complexity,cognitive_complexity,source_lines,function_mass}:
-        1b3d7d358ce8632e,src/parse.ts,1,14,parse,12,11,14,44.8999
+      new[1]:
+        - id: f0740d06c0975d68
+          path: src/route.ts
+          line: 1
+          end_line: 18
+          name: route
+          cyclomatic_complexity: 16
+          cognitive_complexity: 15
+          source_lines: 18
+          function_mass: 67.8823
+          actions[2]: extract-function,simplify-branching
+          auto_fixable: false
+      resolved[1]:
+        - id: 1b3d7d358ce8632e
+          path: src/parse.ts
+          line: 1
+          end_line: 14
+          name: parse
+          cyclomatic_complexity: 12
+          cognitive_complexity: 11
+          source_lines: 14
+          function_mass: 44.8999
+          actions[2]: extract-function,simplify-branching
+          auto_fixable: false
       unchanged: 0
     cognitive_complexity:
       base_ratio: 0
@@ -434,6 +470,7 @@ source_sets:
       unchanged: 0
 regressions[1]{source_set,metric,rule,base,head,new_findings,ratio_rise_limit}:
   production,erosion,numerator_rise,44.8999,67.8823,1,0.01
+next_steps[1]: codeint explain erosion
 ```
 
 ```text stderr
@@ -507,8 +544,18 @@ source_sets:
       head_ratio: 0
       metric_version: 3
       new: []
-      resolved[1]{id,path,line,end_line,name,cyclomatic_complexity,cognitive_complexity,source_lines,function_mass}:
-        1b3d7d358ce8632e,src/parse.ts,1,14,parse,12,11,14,44.8999
+      resolved[1]:
+        - id: 1b3d7d358ce8632e
+          path: src/parse.ts
+          line: 1
+          end_line: 14
+          name: parse
+          cyclomatic_complexity: 12
+          cognitive_complexity: 11
+          source_lines: 14
+          function_mass: 44.8999
+          actions[2]: extract-function,simplify-branching
+          auto_fixable: false
       unchanged: 0
     cognitive_complexity:
       base_ratio: 0
@@ -849,6 +896,27 @@ codeint guard src/route.ts
 codeint guard src/route.ts --format text
 codeint guard src/route.ts --format toon
 codeint guard src/route.ts --format json
+```
+
+### `codeint explain`
+
+| Argument | Meaning |
+| -------- | ------- |
+| `<TOPIC>` | Metric key, boundary rule kind, Hazard line rule, or Flagged line rule to explain |
+
+| Option | Meaning |
+| ------ | ------- |
+| `--format <FORMAT>` | The format of the output: `text`, the default, `toon`, or `json` |
+| `-h, --help` | Print the help of `codeint explain` |
+
+`codeint explain <topic>` prints the meaning, default limits, machine-readable remediation `actions`, `auto_fixable` flag, and ordered fix steps for a built-in Metric, boundary rule kind (`zone_rule`, `external_package`, `public_files`, `unzoned_file`), Hazard line rule, or Flagged line rule.
+It works offline and outside a Git repository.
+
+```sh exit=0
+codeint explain erosion
+codeint explain erosion --format text
+codeint explain erosion --format toon
+codeint explain erosion --format json
 ```
 
 ### `codeint schema`
@@ -1513,7 +1581,7 @@ Reports show the suppression reason only and never include matched Hazard source
 
 Set `format` to choose the default output format for `check`, `diff`, `trend`, `report`, `impact`, `trace`, `churn`, and `coupling`: `toon` (the built-in default), `text`, `json`, `sarif`, `markdown`, or `codeclimate`.
 CLI `--format` always overrides `format` in the configuration file.
-Utility commands (`doctor`, `guard`, `config`, `ratchet`, `baseline`, `agent`, `plugin test`), `schema`, and MCP tools ignore `format` and keep their own defaults.
+Utility commands (`doctor`, `guard`, `explain`, `config`, `ratchet`, `baseline`, `agent`, `plugin test`), `schema`, and MCP tools ignore `format` and keep their own defaults.
 When one of the eight analysis and report commands does not support the configured format, codeint stops with exit code 2 and names the command, the configured format, and the supported formats.
 
 ```json codeint.json
@@ -1785,7 +1853,7 @@ Each entry of `languages` names a Language plugin, the globs of the folders or f
 Several entries may name one Language plugin; it measures what any of them includes.
 Without `languages`, every Language plugin measures the whole repository; with it, a Language plugin measures only what its entries include.
 When two Language plugins claim the same file extension for the same folder, codeint stops with exit code 2 until `languages` assigns separate folders to each plugin.
-codeint ships nine built-in Language plugins:
+codeint ships ten built-in Language plugins:
 
 | Plugin name | Extensions | Workspace manifest |
 | ----------- | ---------- | ------------------ |
@@ -1798,6 +1866,7 @@ codeint ships nine built-in Language plugins:
 | `sql` | `.sql` | none (no imports; belongs to enclosing Workspace package) |
 | `shell` | `.sh`, `.bash`, `.zsh` | none (no imports; belongs to enclosing Workspace package) |
 | `csharp` | `.cs` | `.csproj` / `.sln` / `.slnx` / `Directory.Build.props` / `Directory.Packages.props` |
+| `css` | `.css`, `.scss`, `.less` | `package.json` |
 
 For Go (`go`), each folder with a `go.mod` file below the repository root is one Workspace package (`go.work` is not read), an import of a repository Go package leads to every non-test `.go` file in that folder, standard library and cgo (`"C"`) imports count as built in, every named function and method (`ReceiverType.MethodName`) with a body is one function, function literals inside a function count toward the enclosing function one nesting level deeper (package-level function literals are not separate functions), and decision points are `if`, `for`, `case` except `default`, `&&`, and `||`.
 Go Verbosity applies five Flagged line rules (never flagging idiomatic `if err != nil` checks):
@@ -1819,6 +1888,10 @@ See [Shell](#shell) below and [docs/guide/shell.md](./guide/shell.md) for detail
 For C# (`csharp`), codeint reads every `.cs` file with a hand-written zero-`unsafe` lexer ([ADR 0047](./adr/0047-csharp-lexer-namespaces-and-nuget.md)), reads `.csproj`, `.sln`, `.slnx`, `Directory.Build.props`, and `Directory.Packages.props` manifests, treats each `.csproj` folder below the repository root as one Workspace package, resolves local `using` and `global using` namespaces by declaration across `<ProjectReference>` links, tries a `using` inside a namespace relative to its enclosing namespaces first, resolves `using static` against declared type names rather than file names, treats each file with a `global using` as an Orphan files entry point, credits eligible inherited NuGet packages to the declaring project for Dependency hygiene, classifies `bin/`, `obj/`, `*.g.cs`, `*.g.i.cs`, `*.generated.cs`, `*.Designer.cs`, `*ModelSnapshot.cs`, and `<auto-generated` headers as Generated, marks `GlobalUsings.cs` and `AssemblyInfo.cs` as Tooling files, ships `aspnet-core` and `ef-core` Framework profiles, defines 6 Flagged line rules (`else-after-return`, `if-else-returns-boolean`, `ternary-yields-boolean`, `catch-only-rethrows`, `trailing-bare-return`, and `constructor-only-forwards`), and leaves Hazards absent in v1.
 Calibrated C# Reference ranges come from a stratified panel of 100 current public C# repositories ([ADR 0048](./adr/0048-csharp-reference-ranges.md), source `codeint stratified panel of 100 C# repositories, ADR 0048, eval/panels.json, 2026-12-10, commit 81ed601f1889`): Erosion `12.2% to 70.4%`, Cognitive complexity `11.6% to 57.8%`, Duplication `3.3% to 27.6%`, Verbosity `0.1% to 1.2%`, and Import cycles `0.0% to 28.5%`.
 See [docs/guide/csharp.md](./guide/csharp.md) for the full C# guide, including Coverlet Cobertura XML Test gap setup (`dotnet test --collect:"XPlat Code Coverage"`).
+
+For CSS, SCSS, and Less (`css`), codeint reads every `.css`, `.scss`, and `.less` file with a hand-written zero-`unsafe` lexer and also measures `<style>` blocks inside `.vue` and `.svelte` files without claiming `.vue` or `.svelte` in `extensions()`.
+It models rule blocks, `@mixin`, `@function`, and `@keyframes` blocks as functions with selector and nesting complexity, emits declaration-block tokens for Duplication, resolves `@import`, `@use`, and `@forward` imports (including SCSS `_partial` files and `sass:*` built-in modules) for Import cycles and Orphan files, defines 2 Flagged line rules (`empty-ruleset` and `important-override`), leaves Hazards absent, and omits Reference ranges until panel calibration is published.
+See [docs/guide/css.md](./guide/css.md) for the full CSS, SCSS, and Less guide.
 
 ```json codeint.json
 {
@@ -2513,7 +2586,7 @@ All 10 built-in Shell Hazard line rules:
 **Hazards** (`hazards`, a reserved built-in Metric key) is the share of source lines that are Hazard lines (`hazard_lines / source_lines`), sitting next to Software entropy ([ADR 0016](./adr/0016-hazards-next-to-software-entropy.md)).
 See [docs/guide/hazards.md](./guide/hazards.md) for the full guide.
 
-- **Absent when no rules exist**: for languages whose Language plugin defines no Hazard line rules (`rust`, `php`, `dart`, `python`, `go`, and `csharp`), Hazards is absent (never `0`).
+- **Absent when no rules exist**: for languages whose Language plugin defines no Hazard line rules (`rust`, `php`, `dart`, `python`, `go`, `csharp`, and `css`), Hazards is absent (never `0`).
   Repository totals count only files of languages with Hazard line rules on both numerator and denominator.
 - **Built-in TypeScript and JavaScript rules**: `typescript-javascript` defines 6 AST-only security Hazard line rules (plus `.vue` `v-html` and `.svelte` `{@html}` template checks): `ssrf-request-url`, `raw-sql-interpolation`, `path-traversal-sink`, `open-redirect`, `dangerous-html`, and `sensitive-data-in-log`.
 - **Equal weight and AST-only**: every Hazard line carries equal weight with no severity levels, and every rule matches parsed statements rather than raw text.
@@ -2770,7 +2843,12 @@ codeint check --format json
             "cyclomatic_complexity": 16,
             "cognitive_complexity": 15,
             "source_lines": 18,
-            "function_mass": 67.8823
+            "function_mass": 67.8823,
+            "actions": [
+              "extract-function",
+              "simplify-branching"
+            ],
+            "auto_fixable": false
           }
         ]
       },
@@ -2812,7 +2890,13 @@ codeint check --format json
             "id": "2a57800b29941394",
             "path": "src/sign.ts",
             "line": 4,
-            "rule": "else-after-return"
+            "rule": "else-after-return",
+            "actions": [
+              "collapse-verbose-line",
+              "delete-redundant-code",
+              "suppress-line"
+            ],
+            "auto_fixable": false
           }
         ]
       },

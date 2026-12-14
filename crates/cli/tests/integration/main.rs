@@ -21,6 +21,7 @@ mod csharp;
 mod csharp_coverage;
 mod csharp_frameworks;
 mod csharp_workspaces;
+mod css;
 mod dependencies;
 mod diff;
 mod diff_checks;
@@ -28,6 +29,7 @@ mod diff_per_file;
 mod doctor;
 #[cfg(unix)]
 mod evaluation_runner;
+mod explain_and_remediation;
 mod file_size;
 mod file_size_diff;
 mod finding_id_stability;

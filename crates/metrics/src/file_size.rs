@@ -23,21 +23,23 @@ impl FileSize {
         let mut source_lines = 0u64;
         let mut excess_lines = 0u64;
         let mut oversized_files = Vec::new();
-        let mut files: Vec<_> = model.files.iter().collect();
-        files.sort_by(|left, right| left.path.cmp(&right.path));
-        for file in files {
-            let lines = file.model.source_lines;
+        let mut lines_by_path: BTreeMap<&RepoPath, u32> = BTreeMap::new();
+        for file in &model.files {
+            let entry = lines_by_path.entry(&file.path).or_insert(0);
+            *entry = entry.saturating_add(file.model.source_lines);
+        }
+        for (path, lines) in lines_by_path {
             source_lines += u64::from(lines);
             let excess = lines.saturating_sub(max_source_lines.get());
             if excess == 0 {
                 continue;
             }
             excess_lines += u64::from(excess);
-            let (id, hashes) = ids.next_with_content_hash([&file.path], []);
+            let (id, hashes) = ids.next_with_content_hash([path], []);
             oversized_files.push(OversizedFile {
                 id,
                 context: FindingContext::from_hashes(hashes),
-                path: file.path.clone(),
+                path: path.clone(),
                 source_lines: lines,
                 excess_lines: excess,
             });
