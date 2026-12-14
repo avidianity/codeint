@@ -13,6 +13,7 @@ mod project_policy;
 mod runtime_imports;
 pub mod scan;
 mod source_set;
+mod suppressions;
 #[cfg(test)]
 mod tests;
 mod tooling;
@@ -81,6 +82,7 @@ pub use source_set::{
     has_generated_header_marker, has_generated_header_marker_with_extra, path_file_name,
     settle_source_set,
 };
+pub use suppressions::{InlineSuppression, SuppressionKind, scan_suppressions};
 pub use tooling::UniversalToolingPaths;
 pub use workspace::{Package, SkippedManifest, Workspace, WorkspaceError};
 
@@ -274,6 +276,7 @@ pub struct CodeModel {
     pub languages: Vec<LanguageFacts>,
     pub file_exports: BTreeMap<RepoPath, FileExports>,
     pub type_imports: Vec<RuntimeImport>,
+    pub suppressions: BTreeMap<RepoPath, Vec<InlineSuppression>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -284,6 +287,7 @@ pub struct SourceSetModel {
     pub runtime_imports: Vec<RuntimeImport>,
     pub file_dependency_owners: BTreeMap<RepoPath, String>,
     pub languages: Vec<LanguageFacts>,
+    pub suppressions: BTreeMap<RepoPath, Vec<InlineSuppression>>,
     pub function_token_spans: BTreeMap<RepoPath, Vec<Option<TokenRange>>>,
 }
 
@@ -302,6 +306,7 @@ impl SourceSetModel {
             runtime_imports: Vec::new(),
             file_dependency_owners: BTreeMap::new(),
             languages: Vec::new(),
+            suppressions: BTreeMap::new(),
             function_token_spans: BTreeMap::new(),
         }
     }
@@ -330,22 +335,24 @@ impl SourceSetModel {
         let mut merged = SourceSetModel::empty(source_set);
         let mut languages: BTreeMap<String, LanguageFacts> = BTreeMap::new();
         for model in models {
-            merge_language_facts(&mut languages, model.languages);
-            merged
-                .function_token_spans
-                .extend(model.function_token_spans);
-            merged.workspace.join(model.workspace);
-            merged
-                .file_dependency_owners
-                .extend(model.file_dependency_owners);
-            merged.runtime_imports.extend(model.runtime_imports);
-            merged.files.extend(model.files);
+            merged.absorb(model, &mut languages);
         }
         merged
             .files
             .sort_by(|left, right| left.path.cmp(&right.path));
         merged.languages = languages.into_values().collect();
         merged
+    }
+
+    fn absorb(&mut self, model: SourceSetModel, languages: &mut BTreeMap<String, LanguageFacts>) {
+        self.files.extend(model.files);
+        self.runtime_imports.extend(model.runtime_imports);
+        self.workspace.join(model.workspace);
+        self.file_dependency_owners
+            .extend(model.file_dependency_owners);
+        self.suppressions.extend(model.suppressions);
+        self.function_token_spans.extend(model.function_token_spans);
+        merge_language_facts(languages, model.languages);
     }
 
     pub fn to_code_model(&self) -> CodeModel {
@@ -355,6 +362,7 @@ impl SourceSetModel {
             runtime_imports: self.runtime_imports.clone(),
             file_dependency_owners: self.file_dependency_owners.clone(),
             languages: self.languages.clone(),
+            suppressions: self.suppressions.clone(),
             function_token_spans: self.function_token_spans.clone(),
             ..CodeModel::default()
         }
@@ -376,6 +384,19 @@ impl Default for SourceSets {
             test: SourceSetModel::empty(SourceSet::Test),
             generated: SourceSetModel::empty(SourceSet::Generated),
             vendored: SourceSetModel::empty(SourceSet::Vendored),
+        }
+    }
+}
+
+fn partition_map_by_source_set<V>(
+    entries: BTreeMap<RepoPath, V>,
+    source_set_of_importer: &BTreeMap<RepoPath, SourceSet>,
+    source_sets: &mut SourceSets,
+    select: impl Fn(&mut SourceSetModel) -> &mut BTreeMap<RepoPath, V>,
+) {
+    for (path, value) in entries {
+        if let Some(&source_set) = source_set_of_importer.get(&path) {
+            select(source_sets.get_mut(source_set)).insert(path, value);
         }
     }
 }
@@ -434,6 +455,7 @@ impl CodeModel {
                 .extend(model.root_dependency_inheritance);
             merged.file_exports.extend(model.file_exports);
             merged.type_imports.extend(model.type_imports);
+            merged.suppressions.extend(model.suppressions);
             merged
                 .function_token_spans
                 .extend(model.function_token_spans);
@@ -480,22 +502,24 @@ impl CodeModel {
                 source_sets.get_mut(source_set).runtime_imports.push(import);
             }
         }
-        for (path, owner) in self.file_dependency_owners {
-            if let Some(&source_set) = source_set_of_importer.get(&path) {
-                source_sets
-                    .get_mut(source_set)
-                    .file_dependency_owners
-                    .insert(path, owner);
-            }
-        }
-        for (path, spans) in self.function_token_spans {
-            if let Some(&source_set) = source_set_of_importer.get(&path) {
-                source_sets
-                    .get_mut(source_set)
-                    .function_token_spans
-                    .insert(path, spans);
-            }
-        }
+        partition_map_by_source_set(
+            self.file_dependency_owners,
+            &source_set_of_importer,
+            &mut source_sets,
+            |set| &mut set.file_dependency_owners,
+        );
+        partition_map_by_source_set(
+            self.suppressions,
+            &source_set_of_importer,
+            &mut source_sets,
+            |set| &mut set.suppressions,
+        );
+        partition_map_by_source_set(
+            self.function_token_spans,
+            &source_set_of_importer,
+            &mut source_sets,
+            |set| &mut set.function_token_spans,
+        );
         source_sets
     }
 

@@ -18,6 +18,7 @@ use crate::dialects::DialectRules;
 use crate::framework_profiles::FrameworkProfilesConfig;
 use crate::hazards::HazardsConfig;
 use crate::ratchet::RatchetConfig;
+use crate::suppressions::SuppressionsConfig;
 use crate::thresholds::{FunctionSizeConfig, ThresholdOverrides};
 use crate::unused_exports::UnusedExportsConfig;
 
@@ -124,6 +125,7 @@ pub struct Configuration {
     pub hazards: HazardsConfig,
     pub framework_profiles: FrameworkProfilesConfig,
     pub ratchet: RatchetConfig,
+    pub suppressions: SuppressionsConfig,
     pub(super) config_file: ConfigFileKind,
     pub(super) effective: ConfigurationFile,
 }

@@ -11,8 +11,9 @@ use crate::{
     ErodedFunctionFinding, ExternalMetricFinding, FileDiagnosticEntry, Findings, FlaggedLineRow,
     HazardLineRow, HazardsSection, ImportCycleFinding, ImportCyclesSection, ImportedDependencyRow,
     MeasuredSection, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageSection,
-    ReferenceRangeEntry, Report, ScopeSummaryEntry, SourceSetSection, TestGapFindingRow,
-    ThresholdOverrideRow, UnresolvedImportRow, UnusedDependencyRow, UnusedExportRow,
+    ReferenceRangeEntry, Report, ReportSuppressions, ScopeSummaryEntry, SourceSetSection,
+    StaleSuppressionRow, SuppressionEntryRow, TestGapFindingRow, ThresholdOverrideRow,
+    UnresolvedImportRow, UnusedDependencyRow, UnusedExportRow,
 };
 
 #[cfg(test)]
@@ -178,6 +179,7 @@ pub(crate) fn render(report: &Report) -> String {
     blocks.extend(metric_table(&sections));
     push_dependencies_summary(&mut blocks, report.measured.dependencies.as_ref());
     push_threshold_overrides(&mut blocks, &report.measured.threshold_overrides);
+    push_suppressions(&mut blocks, report.suppressions.as_ref());
     if !report.over_budget.is_empty() {
         blocks.push("## Over Budget".to_string());
         blocks.push(list(report.over_budget.iter().map(sentence_item)));
@@ -1243,4 +1245,56 @@ fn on_one_line(text: &str) -> String {
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+fn push_suppressions(blocks: &mut Vec<String>, suppressions: Option<&ReportSuppressions>) {
+    let Some(suppressions) = suppressions else {
+        return;
+    };
+    if !suppressions.entries.is_empty() {
+        blocks.push("## Suppressions".to_string());
+        blocks.push(table(
+            &["Location", "Kind", "Target", "Matched", "Reason"],
+            suppressions
+                .entries
+                .iter()
+                .map(suppression_entry_row)
+                .collect(),
+        ));
+    }
+    if !suppressions.stale.is_empty() {
+        blocks.push("## Stale suppressions".to_string());
+        blocks.push(table(
+            &["Location", "Kind", "Target", "Status", "Message", "Reason"],
+            suppressions
+                .stale
+                .iter()
+                .map(stale_suppression_row)
+                .collect(),
+        ));
+    }
+}
+
+fn suppression_entry_row(entry: &SuppressionEntryRow) -> Vec<String> {
+    vec![
+        code(&format!("{}:{}", entry.path, entry.line)),
+        code(entry.kind.key()),
+        code(&entry.target),
+        entry.matched_findings.to_string(),
+        entry
+            .reason
+            .as_deref()
+            .map_or_else(|| "-".to_string(), prose),
+    ]
+}
+
+fn stale_suppression_row(row: &StaleSuppressionRow) -> Vec<String> {
+    vec![
+        code(&format!("{}:{}", row.path, row.line)),
+        code(row.kind.key()),
+        code(&row.target),
+        code(row.status.key()),
+        prose(&row.message),
+        row.reason.as_deref().map_or_else(|| "-".to_string(), prose),
+    ]
 }

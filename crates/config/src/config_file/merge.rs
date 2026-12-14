@@ -34,6 +34,7 @@ use crate::resolved::{
     BudgetOverride, ConfigOverrides, ConfigProvenance, ResolvedConfiguration, ResolvedSetting,
     SourceSetOverride, resolve_with_provenance,
 };
+use crate::suppressions::{SuppressionsConfig, SuppressionsConfigFile};
 use crate::thresholds::{
     DEFAULT_FUNCTION_SIZE_MAX_SOURCE_LINES, FunctionSizeConfig, ThresholdOverrideFile,
     ThresholdOverrides,
@@ -186,6 +187,7 @@ pub(super) fn parse_value_with_overrides(
         sections.packages,
         &mut settings,
     )?;
+    let suppressions = parse_suppressions(raw.as_ref(), sections.suppressions, &mut settings);
     let configuration = Configuration {
         format,
         config_file: config_file_kind,
@@ -210,6 +212,7 @@ pub(super) fn parse_value_with_overrides(
         hazards,
         framework_profiles,
         ratchet,
+        suppressions,
     };
     Ok(ResolvedConfiguration {
         config_file,
@@ -273,6 +276,26 @@ fn parse_dialects_hazards_and_ratchet(
         ratchet_source,
     );
     Ok((dialects, hazards, ratchet))
+}
+
+fn parse_suppressions(
+    raw: Option<&Value>,
+    suppressions_file: SuppressionsConfigFile,
+    settings: &mut Vec<ResolvedSetting>,
+) -> SuppressionsConfig {
+    let suppressions = SuppressionsConfig::from_file(suppressions_file);
+    let source = if has_json_path(raw, &["suppressions", "require_reason"]) {
+        ConfigProvenance::File
+    } else {
+        ConfigProvenance::Default
+    };
+    push_setting(
+        settings,
+        "suppressions.require_reason",
+        json!(suppressions.require_reason),
+        source,
+    );
+    suppressions
 }
 
 fn parse_framework_profiles(
