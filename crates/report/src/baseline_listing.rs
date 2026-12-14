@@ -60,6 +60,7 @@ impl SourceSetSection {
         visit_optional_findings!(visit, Metric::ImportCycles, self.import_cycles);
         visit_optional_findings!(visit, Metric::Boundaries, self.boundaries);
         visit_optional_findings!(visit, Metric::OrphanFiles, self.orphan_files);
+        visit_optional_findings!(visit, Metric::UnresolvedImports, self.unresolved_imports);
         visit_optional_findings!(visit, Metric::UnusedExports, self.unused_exports);
         visit_optional_findings!(visit, Metric::UnusedMembers, self.unused_members);
         visit_optional_findings!(visit, Metric::ExportHygiene, self.export_hygiene);

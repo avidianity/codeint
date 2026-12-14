@@ -5,7 +5,8 @@ use codeint_metrics::{
     BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, CrapFinding, ErodedFunction,
     ExportHygieneFinding, FlaggedLineFinding, Fragment, HazardLineFinding, ImportCycle,
     OrphanFileFinding, OversizedFile, OversizedFunction, PackageCycle, PolicyFinding,
-    TestGapFinding, UnresolvedImport, UnusedExportFinding, UnusedMemberFinding,
+    TestGapFinding, UnresolvedImport, UnresolvedImportFinding, UnusedExportFinding,
+    UnusedMemberFinding,
 };
 use codeint_model::{ExternalFinding, Metric, RepoPath, SkippedFile};
 use serde::{Deserialize, Serialize};
@@ -179,6 +180,13 @@ crate_structs! {
     }
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct UnresolvedImportFindingRow {
+        importer: String,
+        specifier: String,
+        reason: String,
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
     struct UnusedMemberRow {
         path: String,
         line: u32,
@@ -327,6 +335,7 @@ impl_finding_kind!(
     CatalogOverrideRow,
     UnlistedBinaryRow,
     OrphanFileRow,
+    UnresolvedImportFindingRow,
     UnusedExportRow,
     UnusedMemberRow,
     ExportHygieneRow,
@@ -388,6 +397,7 @@ impl_single_path_owner!(UnresolvedImportRow, importer);
 impl_single_path_owner!(ExternalMetricFinding, path);
 impl_single_path_owner!(BoundaryFindingRow, importer);
 impl_single_path_owner!(OrphanFileRow, path);
+impl_single_path_owner!(UnresolvedImportFindingRow, importer);
 impl_single_path_owner!(UnusedExportRow, path);
 impl_single_path_owner!(UnusedMemberRow, path);
 impl_single_path_owner!(OversizedFileRow, path);
@@ -720,6 +730,31 @@ macro_rules! impl_single_path_finding {
             }
         }
     };
+}
+
+impl From<&UnresolvedImportFinding> for UnresolvedImportFindingRow {
+    fn from(
+        UnresolvedImportFinding {
+            importer,
+            specifier,
+            reason,
+            id,
+            context,
+        }: &UnresolvedImportFinding,
+    ) -> UnresolvedImportFindingRow {
+        let (finding_id, path, anchor) = single_path_id_and_anchor(*id, *context, importer);
+        let (actions, auto_fixable) = metric_remediation(Metric::UnresolvedImports).to_fields();
+        UnresolvedImportFindingRow {
+            id: finding_id,
+            importer: path,
+            specifier: specifier.clone(),
+            reason: reason.clone(),
+            owners: Vec::new(),
+            actions,
+            auto_fixable,
+            anchor,
+        }
+    }
 }
 
 impl_single_path_finding!(UnusedExportFinding, UnusedExportRow, Metric::UnusedExports, |finding| {

@@ -6,7 +6,7 @@ use codeint_config::{
     Baseline, Boundaries as BoundariesConfig, Budgets, DependenciesConfig, DuplicationConfig,
     FileSizeConfig, FindingsShown, FunctionSizeConfig, LanguageBudgets, MeasuredBaselineMetric,
     MeasuredRatchetMetric, Ratchet, RatchetVersionMismatch, ReportFormat, SuppressionsConfig,
-    ThresholdOverrides, UnusedExportsConfig, UnusedMembersConfig,
+    ThresholdOverrides, UnresolvedImportsConfig, UnusedExportsConfig, UnusedMembersConfig,
 };
 use codeint_metrics::{
     DependencyHygiene, Duplication, ExportHygiene, OrphanFiles, Policies, UnusedExports,
@@ -16,6 +16,24 @@ use codeint_model::{
     CodeModel, Metric, MetricPlugin, MetricPluginError, ReferenceRanges, RepoPath, SourceSet,
 };
 use serde::{Deserialize, Serialize};
+
+macro_rules! for_optional_source_set_metrics {
+    ($callback:ident) => {
+        $callback!(
+            import_cycles: ImportCycleFinding,
+            boundaries: BoundaryFindingRow,
+            orphan_files: OrphanFileRow,
+            unresolved_imports: UnresolvedImportFindingRow,
+            unused_exports: UnusedExportRow,
+            unused_members: UnusedMemberRow,
+            export_hygiene: ExportHygieneRow,
+            file_size: OversizedFileRow,
+            function_size: OversizedFunctionRow,
+            hazards: HazardLineRow,
+            policies: PolicyFindingRow,
+        );
+    };
+}
 
 macro_rules! listed_dependencies_from {
     ($deps:expr, $branch:ident) => {
@@ -265,8 +283,8 @@ pub(crate) use findings::{
     CognitiveComplexityFinding, CrapFindingRow, DivergedCloneSiblingFinding, ErodedFunctionFinding,
     ExportHygieneRow, ExternalMetricFinding, FlaggedLineRow, ImportCycleFinding, OrphanFileRow,
     OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow, SkippedEntry,
-    TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow, UnusedExportRow, UnusedMemberRow,
-    clustered_clone_group_ids, unlisted_clone_family_group_ids,
+    TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportFindingRow, UnresolvedImportRow,
+    UnusedExportRow, UnusedMemberRow, clustered_clone_group_ids, unlisted_clone_family_group_ids,
 };
 pub(crate) use render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,
@@ -592,6 +610,7 @@ pub struct ReportOptions<'a> {
     pub metric_plugins: &'a [&'a dyn MetricPlugin],
     pub boundaries: Option<&'a BoundariesConfig>,
     pub dependencies: Option<&'a DependenciesConfig>,
+    pub unresolved_imports: Option<&'a UnresolvedImportsConfig>,
     pub dependency_hygiene: Option<&'a DependencyHygiene>,
     pub dependency_hygiene_by_language: Option<&'a BTreeMap<String, DependencyHygiene>>,
     pub duplication: DuplicationConfig,
@@ -624,6 +643,7 @@ impl<'a> ReportOptions<'a> {
             metric_plugins: &[],
             boundaries: None,
             dependencies: None,
+            unresolved_imports: None,
             dependency_hygiene: None,
             dependency_hygiene_by_language: None,
             duplication: DuplicationConfig::default(),
@@ -796,6 +816,7 @@ impl Report {
             findings: options.findings,
             metric_plugins: options.metric_plugins,
             boundaries: options.boundaries,
+            unresolved_imports: options.unresolved_imports,
             duplication: &options.duplication,
             file_size: options.file_size,
             function_size: options.function_size,

@@ -182,6 +182,10 @@ const METRIC_REFERENCE_ANCHORS: [(Metric, &str); Metric::ALL.len()] = [
     ),
     (Metric::UnlistedBinaries, "docs/reference.md#dependencies"),
     (Metric::Crap, "docs/reference.md#crap"),
+    (
+        Metric::UnresolvedImports,
+        "docs/reference.md#unresolved-imports",
+    ),
 ];
 
 fn reference_anchor_for_metric(metric: Metric) -> &'static str {
@@ -219,6 +223,7 @@ fn suppression_for_metric(metric: Metric, message: &str) -> LspSuppressionTarget
         | Metric::OrphanFiles
         | Metric::Boundaries
         | Metric::ImportCycles
+        | Metric::UnresolvedImports
         | Metric::PackageCycles
         | Metric::UnusedDependencies
         | Metric::UnlistedDependencies

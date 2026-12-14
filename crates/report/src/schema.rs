@@ -18,7 +18,7 @@ pub(crate) struct BuiltInMetricDescriptor {
     pub(crate) help: &'static str,
 }
 
-const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 25] = [
+const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 26] = [
     BuiltInMetricDescriptor {
         name: Metric::Erosion.display_name(),
         short_description: "A function with cyclomatic complexity over 10",
@@ -169,19 +169,26 @@ const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 25] = [
         full_description: "CRAP (Change Risk Anti-Patterns) is the share of total Production Function mass held by functions whose CRAP score (cc^2 * (1 - cov)^3 + cc) exceeds the CRAP limit (30.0 by default), computed from cyclomatic complexity and LCOV or Cobertura XML Coverage reports.",
         help: "Reduce the function's cyclomatic complexity or increase its test coverage so its CRAP score stays at or below the CRAP limit.",
     },
+    BuiltInMetricDescriptor {
+        name: Metric::UnresolvedImports.display_name(),
+        short_description: "A runtime import that the Language plugin could not resolve",
+        full_description: "Unresolved imports measures the share of runtime imports that the Language plugin could not resolve to a repository file, an external package, or a built-in module, excluding specifiers matched by unresolved_imports.ignore.",
+        help: "Fix the broken import path, install or configure the missing module, or add intentional virtual or generated specifier globs to unresolved_imports.ignore.",
+    },
 ];
 
 pub(crate) const fn built_in_metric_descriptor(metric: Metric) -> BuiltInMetricDescriptor {
     BUILT_IN_METRIC_DESCRIPTORS[metric.index()]
 }
 
-const SCHEMA_METRIC_ORDER: [Metric; 24] = [
+const SCHEMA_METRIC_ORDER: [Metric; 25] = [
     Metric::Erosion,
     Metric::Duplication,
     Metric::Verbosity,
     Metric::ImportCycles,
     Metric::CognitiveComplexity,
     Metric::OrphanFiles,
+    Metric::UnresolvedImports,
     Metric::UnusedExports,
     Metric::UnusedMembers,
     Metric::ExportHygiene,

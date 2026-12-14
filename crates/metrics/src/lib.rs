@@ -21,6 +21,7 @@ mod policies;
 mod test_gap;
 mod thresholds;
 mod trace;
+mod unresolved_imports;
 mod unused_exports;
 mod unused_members;
 mod verbosity;
@@ -72,6 +73,7 @@ pub use thresholds::{
     DEFAULT_MAX_FUNCTION_SOURCE_LINES, NoThresholdOverrides, ThresholdPolicy,
 };
 pub use trace::{DEFAULT_MAX_TRACE_PATHS, MultiFileImport, TraceError, TraceResult, trace_imports};
+pub use unresolved_imports::{UnresolvedImportFinding, UnresolvedImports};
 pub use unused_exports::{
     DefaultUnusedExportsPolicy, ExportTraceError, ExportTraceResult, ExportTraceStatus,
     UnusedExportFinding, UnusedExports, UnusedExportsPolicy, trace_export,

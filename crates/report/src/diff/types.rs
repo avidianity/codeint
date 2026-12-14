@@ -14,8 +14,8 @@ use crate::{
     ExportHygieneRow, ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow,
     ImportCycleFinding, ImportedDependencyRow, OrphanFileRow, OversizedFileRow,
     OversizedFunctionRow, PackageCycleFinding, PerSourceSet, PolicyFindingRow, RatchetFailure,
-    UnlistedBinaryRow, UnusedDependencyRow, UnusedExportRow, UnusedMemberRow,
-    UnusedOptionalDependencyRow,
+    UnlistedBinaryRow, UnresolvedImportFindingRow, UnusedDependencyRow, UnusedExportRow,
+    UnusedMemberRow, UnusedOptionalDependencyRow,
 };
 
 pub struct BaseCommit {
@@ -181,18 +181,7 @@ macro_rules! define_source_set_changes {
     };
 }
 
-define_source_set_changes!(
-    import_cycles: ImportCycleFinding,
-    boundaries: BoundaryFindingRow,
-    orphan_files: OrphanFileRow,
-    unused_exports: UnusedExportRow,
-    unused_members: UnusedMemberRow,
-    export_hygiene: ExportHygieneRow,
-    file_size: OversizedFileRow,
-    function_size: OversizedFunctionRow,
-    hazards: HazardLineRow,
-    policies: PolicyFindingRow,
-);
+for_optional_source_set_metrics!(define_source_set_changes);
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub(super) struct PackageCyclesChangesSlot {
@@ -408,6 +397,7 @@ impl SourceSetChanges {
             import_cycles: Metric::ImportCycles, "Import cycles",
             boundaries: Metric::Boundaries, "Boundaries",
             orphan_files: Metric::OrphanFiles, "Orphan files",
+            unresolved_imports: Metric::UnresolvedImports, "Unresolved imports",
             unused_exports: Metric::UnusedExports, "Unused exports",
             unused_members: Metric::UnusedMembers, "Unused members",
             export_hygiene: Metric::ExportHygiene, "Export hygiene",

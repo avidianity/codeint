@@ -188,6 +188,12 @@
         "packages/b/src/z.ts": "import { w } from '../../a/src/w';\nexport const z = w + 1;\n"
       }
     },
+    "unresolved_imports": {
+      "coverage_report": null,
+      "files": {
+        "src/app.ts": "import { missing } from \"./does-not-exist\";\nexport const value = missing;\n"
+      }
+    },
     "unlisted_binaries": {
       "coverage_report": null,
       "files": {

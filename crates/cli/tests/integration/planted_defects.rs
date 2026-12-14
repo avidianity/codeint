@@ -1023,6 +1023,7 @@ import { sum } from "./sum";
 import { covered, untested } from "./covered";
 import { size0 } from "./oversized";
 import { longFunction } from "./long_fn";
+import { missingImport } from "./missing_module";
 
 export type PlantedValue = JsonValue;
 export const schema = z.string();
@@ -1041,6 +1042,7 @@ export const results = [
   untested(4),
   size0,
   longFunction(5),
+  missingImport,
 ];
 "#;
 
@@ -1317,6 +1319,7 @@ const METRIC_PLANTS: &[(&str, &str)] = &[
     ("package_cycles", "packages/pkg-a packages/pkg-b"),
     ("boundaries", "src/ui/view.ts -> src/db/store.ts"),
     ("orphan_files", "src/orphan.ts"),
+    ("unresolved_imports", "src/index.ts -> ./missing_module"),
     ("unused_exports", "src/db/store.ts:UnusedMetricType"),
     ("unused_members", "src/db/store.ts:StoreMode.UnusedMode"),
     (
@@ -1335,7 +1338,7 @@ const METRIC_PLANTS: &[(&str, &str)] = &[
     ("unused_optional_dependencies", "fsevents"),
     ("dependency_catalogs_and_overrides", "stale-override"),
     ("unlisted_binaries", "eslint"),
-    ("policies", "src/index.ts:16"),
+    ("policies", "src/index.ts:17"),
 ];
 
 const LINE_RULE_METRICS: [&str; 2] = ["verbosity", "hazards"];
@@ -1394,8 +1397,31 @@ fn dependency_finding_identity(metric: &str, finding: &Value) -> Option<String> 
     }
 }
 
+fn export_finding_identity(metric: &str, finding: &Value) -> Option<String> {
+    let path = finding["path"].as_str().unwrap_or_default();
+    match metric {
+        "unused_exports" => Some(format!(
+            "{path}:{}",
+            finding["name"].as_str().unwrap_or_default()
+        )),
+        "unused_members" => Some(format!(
+            "{path}:{}.{}",
+            finding["owner"].as_str().unwrap_or_default(),
+            finding["member"].as_str().unwrap_or_default()
+        )),
+        "export_hygiene" => Some(format!(
+            "{path}:{}:{}",
+            finding["name"].as_str().unwrap_or_default(),
+            finding["kind"].as_str().unwrap_or_default()
+        )),
+        _ => None,
+    }
+}
+
 fn metric_finding_identity(metric: &str, finding: &Value) -> String {
-    if let Some(identity) = dependency_finding_identity(metric, finding) {
+    if let Some(identity) = dependency_finding_identity(metric, finding)
+        .or_else(|| export_finding_identity(metric, finding))
+    {
         return identity;
     }
     match metric {
@@ -1407,24 +1433,12 @@ fn metric_finding_identity(metric: &str, finding: &Value) -> String {
             finding["importer"].as_str().unwrap_or_default(),
             finding["target"].as_str().unwrap_or_default()
         ),
+        "unresolved_imports" => format!(
+            "{} -> {}",
+            finding["importer"].as_str().unwrap_or_default(),
+            finding["specifier"].as_str().unwrap_or_default()
+        ),
         "orphan_files" | "file_size" => finding["path"].as_str().unwrap_or_default().to_owned(),
-        "unused_exports" => format!(
-            "{}:{}",
-            finding["path"].as_str().unwrap_or_default(),
-            finding["name"].as_str().unwrap_or_default()
-        ),
-        "unused_members" => format!(
-            "{}:{}.{}",
-            finding["path"].as_str().unwrap_or_default(),
-            finding["owner"].as_str().unwrap_or_default(),
-            finding["member"].as_str().unwrap_or_default()
-        ),
-        "export_hygiene" => format!(
-            "{}:{}:{}",
-            finding["path"].as_str().unwrap_or_default(),
-            finding["name"].as_str().unwrap_or_default(),
-            finding["kind"].as_str().unwrap_or_default()
-        ),
         _ => format!(
             "{}:{}",
             finding["path"].as_str().unwrap_or_default(),

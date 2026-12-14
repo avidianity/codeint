@@ -13,7 +13,7 @@ use crate::findings::{
     CrapFindingRow, ErodedFunctionFinding, ExportHygieneRow, ExternalMetricFinding, FlaggedLineRow,
     HazardLineRow, ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
     PackageCycleFinding, PolicyFindingRow, TestGapFindingRow, ThresholdOverrideRow,
-    UnresolvedImportRow, UnusedExportRow, UnusedMemberRow,
+    UnresolvedImportFindingRow, UnresolvedImportRow, UnusedExportRow, UnusedMemberRow,
 };
 use crate::render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,
@@ -187,6 +187,8 @@ crate_structs! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         orphan_files: Option<OrphanFilesSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        unresolved_imports: Option<UnresolvedImportsMetricSection>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         unused_exports: Option<UnusedExportsSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         unused_members: Option<UnusedMembersSection>,
@@ -335,6 +337,16 @@ crate_structs! {
         resolved_imports: usize,
         #[serde(flatten)]
         findings: Findings<BoundaryFindingRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct UnresolvedImportsMetricSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        unresolved_imports: usize,
+        runtime_imports: usize,
+        #[serde(flatten)]
+        findings: Findings<UnresolvedImportFindingRow>,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -643,6 +655,11 @@ impl SourceSetSection {
         );
         push_opt!(self.boundaries, Metric::Boundaries, "Boundaries");
         push_opt!(self.orphan_files, Metric::OrphanFiles, "Orphan files");
+        push_opt!(
+            self.unresolved_imports,
+            Metric::UnresolvedImports,
+            "Unresolved imports"
+        );
         push_opt!(self.unused_exports, Metric::UnusedExports, "Unused exports");
         push_opt!(self.unused_members, Metric::UnusedMembers, "Unused members");
         push_opt!(self.export_hygiene, Metric::ExportHygiene, "Export hygiene");

@@ -26,7 +26,7 @@ impl FindingRemediation {
     }
 }
 
-const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 25] = [
+const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 26] = [
     (
         Metric::Erosion,
         FindingRemediation {
@@ -91,6 +91,17 @@ const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 25] = [
                 "delete-orphan-file",
                 "wire-into-entry-point",
                 "add-entry-point",
+            ],
+            auto_fixable: false,
+        },
+    ),
+    (
+        Metric::UnresolvedImports,
+        FindingRemediation {
+            actions: &[
+                "fix-import-path",
+                "remove-broken-import",
+                "ignore-unresolved-import",
             ],
             auto_fixable: false,
         },

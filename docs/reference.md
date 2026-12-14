@@ -175,7 +175,7 @@ codeint init --adopt
 
 ```text stdout
 Wrote /home/me/shop/codeint.jsonc
-Wrote /home/me/shop/.codeint/ratchet.json (6 Metric ceilings)
+Wrote /home/me/shop/.codeint/ratchet.json (7 Metric ceilings)
 Wrote /home/me/shop/.codeint/baseline.json (2 existing Findings)
 
 Next steps:
@@ -326,6 +326,12 @@ source_sets:
       unresolved_imports:
         count: 0
         imports: []
+    unresolved_imports:
+      ratio: 0
+      metric_version: 1
+      unresolved_imports: 0
+      runtime_imports: 0
+      findings: []
     hazards:
       ratio: 0
       metric_version: 4
@@ -463,6 +469,13 @@ source_sets:
       new: []
       resolved: []
       unchanged: 0
+    unresolved_imports:
+      base_ratio: 0
+      head_ratio: 0
+      metric_version: 1
+      new: []
+      resolved: []
+      unchanged: 0
     hazards:
       base_ratio: 0
       head_ratio: 0
@@ -587,6 +600,13 @@ source_sets:
       new: []
       resolved: []
       unchanged: 0
+    unresolved_imports:
+      base_ratio: 0
+      head_ratio: 0
+      metric_version: 1
+      new: []
+      resolved: []
+      unchanged: 0
     hazards:
       base_ratio: 0
       head_ratio: 0
@@ -623,11 +643,11 @@ codeint diff main --owner @team
 A Regression is a Metric that got worse from the merge-base to the head side by more than its limit.
 `codeint diff` checks each Metric of each Source set against three default rules:
 
-- Any new Finding on Import cycles, Boundaries, Orphan files, Unused exports, Export hygiene, Hazards, or Dependency hygiene is a Regression (`any_new_finding`, plus numerator rise).
+- Any new Finding on Import cycles, Boundaries, Orphan files, Unresolved imports, Unused exports, Export hygiene, Hazards, or Dependency hygiene is a Regression (`any_new_finding`, plus numerator rise).
 - A ratio rise over 0.01 is a Regression.
   codeint compares the ratios as the report shows them, rounded to four decimal places, so a rise of exactly 0.01 passes when the numerator does not rise.
 - Any numerator rise (rounded to four decimal places) is a Regression (`numerator_rise`), even when no new Finding identifier appeared.
-  The numerator is `eroded_function_mass`, `complex_cognitive_complexity`, `clone_lines`, `verbose_lines`, `modules_in_import_cycles`, `boundary_findings`, `orphan_files`, `unused_exports`, `unused_members`, `export_hygiene_findings`, `excess_lines`, `hazard_lines`, `unused`, `unlisted`, or `dev_in_production`.
+  The numerator is `eroded_function_mass`, `complex_cognitive_complexity`, `clone_lines`, `verbose_lines`, `modules_in_import_cycles`, `boundary_findings`, `orphan_files`, `unresolved_imports`, `unused_exports`, `unused_members`, `export_hygiene_findings`, `excess_lines`, `hazard_lines`, `unused`, `unlisted`, or `dev_in_production`.
   A Finding that only moves to another file, so the numerator stays the same, is not a Regression under `numerator_rise`.
 - When `regression_limits.per_file` is `true` (`false` by default), `codeint diff` also compares file-level Metric numerators and Findings for every modified file.
   If any individual modified file worsens, `codeint diff` reports a per-file Regression naming that file, Metric, base value, and head value even when another file shrank enough to keep the repository total flat or lower.
@@ -666,12 +686,13 @@ metric_versions:
   erosion: 3
   hazards: 4
   import_cycles: 4
+  unresolved_imports: 1
   verbosity: 5
 source_sets:
-  production[3]{commit,committed_on,files,erosion,cognitive_complexity,duplication,verbosity,import_cycles,hazards}:
-    2864291867e0e3a3ef91cd050c1893d5ae9eb809,2026-11-02,1,0,0,0,0.1429,0,0
-    2ef203655bd71559d3e54d1ab60a2390fb90674c,2026-11-09,2,0.8946,0,0,0.0476,0,0
-    e3bc223e22791aa541f8104438ce1606515231ce,2026-11-16,3,0,0,0,0.0476,0,0
+  production[3]{commit,committed_on,files,erosion,cognitive_complexity,duplication,verbosity,import_cycles,unresolved_imports,hazards}:
+    2864291867e0e3a3ef91cd050c1893d5ae9eb809,2026-11-02,1,0,0,0,0.1429,0,0,0
+    2ef203655bd71559d3e54d1ab60a2390fb90674c,2026-11-09,2,0.8946,0,0,0.0476,0,0,0
+    e3bc223e22791aa541f8104438ce1606515231ce,2026-11-16,3,0,0,0,0.0476,0,0,0
 ```
 
 The main line is the first-parent history of HEAD: a merge commit is a row, and the commits of the branch it merged are not.
@@ -697,11 +718,12 @@ metric_versions:
   erosion: 3
   hazards: 4
   import_cycles: 4
+  unresolved_imports: 1
   verbosity: 5
 source_sets:
-  production[2]{commit,committed_on,files,erosion,cognitive_complexity,duplication,verbosity,import_cycles,hazards}:
-    2ef203655bd71559d3e54d1ab60a2390fb90674c,2026-11-09,2,0.8946,0,0,0.0476,0,0
-    e3bc223e22791aa541f8104438ce1606515231ce,2026-11-16,3,0,0,0,0.0476,0,0
+  production[2]{commit,committed_on,files,erosion,cognitive_complexity,duplication,verbosity,import_cycles,unresolved_imports,hazards}:
+    2ef203655bd71559d3e54d1ab60a2390fb90674c,2026-11-09,2,0.8946,0,0,0.0476,0,0,0
+    e3bc223e22791aa541f8104438ce1606515231ce,2026-11-16,3,0,0,0,0.0476,0,0,0
 ```
 
 codeint compares the committer date, the date that `git log --since` uses, and scans up to 14 days earlier than that day before stopping so out-of-order commit timestamps do not truncate newer commits.
@@ -1383,6 +1405,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `budgets.{source_set}.{metric}` | number from 0 to 1 | The highest ratio of this Metric in this Source set |
 | `budgets.{source_set}.boundaries` | number from 0 to 1 | The highest Boundaries ratio in this Source set |
 | `budgets.production.orphan_files` | number from 0 to 1 | The highest Orphan files ratio in the Production Source set; setting `orphan_files` under any other Source set stops the run with exit code 2 |
+| `budgets.{source_set}.unresolved_imports` | number from 0 to 1 | The highest Unresolved imports ratio in this Source set; see [Unresolved imports](#unresolved-imports) |
 | `budgets.production.unused_exports` | number from 0 to 1 | The highest Unused exports ratio in the Production Source set; setting `unused_exports` under any other Source set stops the run with exit code 2; see [Unused exports](#unused-exports) |
 | `budgets.production.unused_members` | number from 0 to 1 | The highest Unused members ratio in the Production Source set; setting `unused_members` under any other Source set stops the run with exit code 2; see [Unused members](#unused-members) |
 | `budgets.production.export_hygiene` | number from 0 to 1 | The highest Export hygiene ratio in the Production Source set; setting `export_hygiene` under any other Source set stops the run with exit code 2; see [Export hygiene](#export-hygiene) |
@@ -1400,6 +1423,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `new_file_budgets.{source_set}.{metric}` | number from 0 to 1 | The highest ratio of this Metric across newly added files in this Source set |
 | `new_file_budgets.{source_set}.boundaries` | number from 0 to 1 | The highest Boundaries ratio across newly added files in this Source set |
 | `new_file_budgets.production.orphan_files` | number from 0 to 1 | The highest Orphan files ratio across newly added Production files; setting `orphan_files` under any other Source set stops the run with exit code 2 |
+| `new_file_budgets.{source_set}.unresolved_imports` | number from 0 to 1 | The highest Unresolved imports ratio across newly added files in this Source set |
 | `new_file_budgets.production.unused_exports` | number from 0 to 1 | The highest Unused exports ratio across newly added Production files; setting `unused_exports` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.production.unused_members` | number from 0 to 1 | The highest Unused members ratio across newly added Production files; setting `unused_members` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.production.export_hygiene` | number from 0 to 1 | The highest Export hygiene ratio across newly added Production files; setting `export_hygiene` under any other Source set stops the run with exit code 2 |
@@ -1422,6 +1446,9 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `regression_limits.orphan_files` | object | The Regression limit of Orphan files in the Production Source set |
 | `regression_limits.orphan_files.ratio_rise` | number from 0 to 1 | The highest Orphan files ratio rise that passes |
 | `regression_limits.orphan_files.new_findings` | string | When new Orphan files Findings or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
+| `regression_limits.unresolved_imports` | object | The Regression limit of Unresolved imports in every Source set; see [Unresolved imports](#unresolved-imports) |
+| `regression_limits.unresolved_imports.ratio_rise` | number from 0 to 1 | The highest Unresolved imports ratio rise that passes; `0.01` by default |
+| `regression_limits.unresolved_imports.new_findings` | string | When new Unresolved imports Findings or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
 | `regression_limits.unused_exports` | object | The Regression limit of Unused exports in the Production Source set |
 | `regression_limits.unused_exports.ratio_rise` | number from 0 to 1 | The highest Unused exports ratio rise that passes |
 | `regression_limits.unused_exports.new_findings` | string | When new Unused exports Findings or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
@@ -1462,6 +1489,9 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `regression_limits.production.orphan_files` | object | The Regression limit of Orphan files in the Production Source set; setting `orphan_files` under any other Source set stops the run with exit code 2 |
 | `regression_limits.production.orphan_files.ratio_rise` | number from 0 to 1 | The highest Orphan files ratio rise that passes |
 | `regression_limits.production.orphan_files.new_findings` | string | When new Orphan files Findings or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
+| `regression_limits.{source_set}.unresolved_imports` | object | The Regression limit of Unresolved imports in this Source set; see [Unresolved imports](#unresolved-imports) |
+| `regression_limits.{source_set}.unresolved_imports.ratio_rise` | number from 0 to 1 | The highest Unresolved imports ratio rise that passes in this Source set |
+| `regression_limits.{source_set}.unresolved_imports.new_findings` | string | When new Unresolved imports Findings or a numerator rise are a Regression in this Source set: `any_new_finding` (default), `numerator_rise`, or `never` |
 | `regression_limits.production.unused_exports` | object | The Regression limit of Unused exports in the Production Source set; setting `unused_exports` under any other Source set stops the run with exit code 2 |
 | `regression_limits.production.unused_exports.ratio_rise` | number from 0 to 1 | The highest Unused exports ratio rise that passes |
 | `regression_limits.production.unused_exports.new_findings` | string | When new Unused exports Findings or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
@@ -1526,6 +1556,8 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `dependencies.ignore` | list of strings | Canonical external package names excluded from unused, unlisted, and dev-in-production dependency Findings; empty by default |
 | `dependencies.ignore_binaries` | list of strings | Script binary names excluded from unlisted binary Findings in addition to shell builtins and common OS tools; empty by default |
 | `dependencies.languages` | object | Per-Language-plugin Dependency hygiene settings keyed by Language plugin name (`enabled` boolean, `true` by default, and `ignore` list of canonical external package names); empty by default; see [Dependencies](#dependencies) |
+| `unresolved_imports` | object | Unresolved imports Metric settings; see [Unresolved imports](#unresolved-imports) |
+| `unresolved_imports.ignore` | list of strings | Glob patterns of import specifiers excluded from Unresolved imports Findings (such as `"virtual:*"`); empty by default |
 | `unused_exports` | object | Settings for the Unused exports Metric; see [Unused exports](#unused-exports) |
 | `unused_exports.keep_export_tags` | list of strings | JSDoc tags that keep an export from being reported as unused; defaults to `["@public", "@internal", "@alpha", "@beta"]` |
 | `unused_exports.ignore` | list of strings | Patterns for exports to ignore (`path:exportName`, path glob, or export name); empty by default |
@@ -1622,7 +1654,7 @@ codeint check
 ```
 
 ```text stderr
-codeint: codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, unused_exports, unused_members, export_hygiene, duplication, file_size, function_size, crap, threshold_overrides, entry_points, coverage_reports, dialects, hazards, policies, framework_profiles, packages, ratchet, suppressions, diff_checks
+codeint: codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, unresolved_imports, unused_exports, unused_members, export_hygiene, duplication, file_size, function_size, crap, threshold_overrides, entry_points, coverage_reports, dialects, hazards, policies, framework_profiles, packages, ratchet, suppressions, diff_checks
 Remove the key, or correct its spelling to one of the allowed keys.
 ```
 
@@ -1666,7 +1698,7 @@ Inline suppression comments silence a specific Finding or file-level Metric with
 - `codeint-ignore-next-line <metric-or-rule> -- <reason>` silences matching Findings on the next code line (consecutive `codeint-ignore-next-line` lines stack onto the same target line).
 - `codeint-ignore-file <metric-or-rule> -- <reason>` silences matching Findings anywhere in the file.
 
-`<metric-or-rule>` may be a Metric key (such as `erosion`, `cognitive_complexity`, `verbosity`, `hazards`, `file_size`, `function_size`, `duplication`, `orphan_files`, `import_cycles`, `boundaries`, or `test_gap`) or a line-rule name (such as `else-after-return` or `select-star`).
+`<metric-or-rule>` may be a Metric key (such as `erosion`, `cognitive_complexity`, `verbosity`, `hazards`, `file_size`, `function_size`, `duplication`, `orphan_files`, `unresolved_imports`, `import_cycles`, `boundaries`, or `test_gap`) or a line-rule name (such as `else-after-return` or `select-star`).
 Codeint recognizes inline suppression comments in `//`, `/* ... */`, `#`, `--`, and `<!-- ... -->` comment syntax across every Language plugin, while ignoring directives inside string literals.
 
 A suppressed Finding is left out of Metric ratios and Budgets, and the report records `suppressed_findings` on each affected Metric plus a top-level `suppressions` section listing active entries and stale suppressions.
@@ -1707,6 +1739,7 @@ Production (4 files, 39 lines)
   Duplication                0  0.018-0.252  ok
   Verbosity             0.0256  0-0.002      ok
   Import cycles              0  0-0.182      ok
+  Unresolved imports         0  -            ok
   Hazards                    0  -            ok
 
 Production Erosion findings (1):
@@ -2567,6 +2600,50 @@ In `codeint diff`, each Orphan files Finding carries a stable `id` so pre-existi
 codeint check
 ```
 
+### Unresolved imports
+
+**Unresolved imports** (`unresolved_imports`, a reserved built-in Metric key) is the share of runtime imports in a Source set that the Language plugin could not resolve to a repository file, an external package, or a built-in module.
+Each Finding carries a stable `id` per importer path and specifier, so pre-existing unresolved imports can be baselined while newly introduced ones fail `codeint diff` by default (`new_findings: "any_new_finding"`).
+Use `unresolved_imports.ignore` to exclude intentional virtual or generated specifier globs (such as `"virtual:*"`) from Findings and ratio calculations.
+Pass `--all` to list every unresolved import without truncation.
+
+```json codeint.json
+{
+  "unresolved_imports": {
+    "ignore": ["virtual:*"]
+  },
+  "budgets": {
+    "production": {
+      "unresolved_imports": 0
+    },
+    "test": {
+      "unresolved_imports": 0
+    }
+  },
+  "new_file_budgets": {
+    "production": {
+      "unresolved_imports": 0
+    }
+  },
+  "regression_limits": {
+    "unresolved_imports": {
+      "ratio_rise": 0.01,
+      "new_findings": "any_new_finding"
+    },
+    "production": {
+      "unresolved_imports": {
+        "ratio_rise": 0,
+        "new_findings": "any_new_finding"
+      }
+    }
+  }
+}
+```
+
+```sh exit=0
+codeint check
+```
+
 ### Unused exports
 
 **Unused exports** (`unused_exports`, a reserved built-in Production-only Metric key) reports each Production exported value or exported type (`kind`: `"value"` or `"type"`) in a reachable file that no other reachable Production file imports.
@@ -3139,6 +3216,7 @@ Production (4 files, 39 lines)
   Duplication                0  0.018-0.252  ok
   Verbosity             0.0256  0-0.002      ok
   Import cycles              0  0-0.182      ok
+  Unresolved imports         0  -            ok
   Hazards                    0  -            ok
 
 Production Erosion findings (1):
@@ -3278,6 +3356,13 @@ codeint check --format json
           "imports": []
         }
       },
+      "unresolved_imports": {
+        "ratio": 0.0,
+        "metric_version": 1,
+        "unresolved_imports": 0,
+        "runtime_imports": 0,
+        "findings": []
+      },
       "hazards": {
         "ratio": 0.0,
         "metric_version": 4,
@@ -3324,7 +3409,7 @@ The top-level object has these fields:
 When a Duplication Budget fails with a Baseline, JSON and TOON include every contributing Clone group ID in `over_budget[].finding_ids`, in report order.
 Standard error shows up to ten IDs and the number of remaining IDs.
 
-A Source set section has `files` and `source_lines` for that Source set, and one object per measured Metric: `erosion`, `cognitive_complexity`, `duplication`, `verbosity`, (in `production` when covered by a Coverage report) `test_gap`, (when at least one measured language defines Hazard line rules) `hazards`, and (for languages with imports) `import_cycles`, `boundaries`, and `orphan_files`.
+A Source set section has `files` and `source_lines` for that Source set, and one object per measured Metric: `erosion`, `cognitive_complexity`, `duplication`, `verbosity`, (in `production` when covered by a Coverage report) `test_gap`, (when at least one measured language defines Hazard line rules) `hazards`, and (for languages with imports) `import_cycles`, `boundaries`, `orphan_files`, and `unresolved_imports`.
 Each Metric object has these fields:
 
 - `ratio`: the Metric value, a number from 0 to 1, rounded to four decimal places.
@@ -3583,7 +3668,7 @@ Each issue object holds:
   Hazard line Findings print only `Hazard line: rule <rule>.` and never include matched source text.
 - `check_name`: `codeint/<metric>` for built-in and external Metrics, or `codeint/hazards/<rule>` for Hazard lines.
 - `fingerprint`: the Finding's stable `id` (falling back to a deterministic 16-character hex hash if absent).
-- `severity`: CodeClimate severity mapped from the Finding kind: `critical` for Hazards; `major` for `boundaries`, `import_cycles`, `unlisted_dependencies`, `dev_in_production_dependencies`, and `unlisted_binaries`; `info` for `verbosity`, `orphan_files`, `unused_dependencies`, and `dependency_catalogs_and_overrides`; and `minor` for `erosion`, `cognitive_complexity`, `duplication`, `file_size`, `function_size`, `test_gap`, and external Metrics.
+- `severity`: CodeClimate severity mapped from the Finding kind: `critical` for Hazards; `major` for `boundaries`, `import_cycles`, `unresolved_imports`, `unlisted_dependencies`, `dev_in_production_dependencies`, and `unlisted_binaries`; `info` for `verbosity`, `orphan_files`, `unused_dependencies`, and `dependency_catalogs_and_overrides`; and `minor` for `erosion`, `cognitive_complexity`, `duplication`, `file_size`, `function_size`, `test_gap`, and external Metrics.
 - `location`: `{ "path": "<repo-relative path>", "lines": { "begin": <line> } }` using the literal repository-relative path (not URI-encoded) and a 1-based start line.
 
 ```sh exit=0
@@ -3624,6 +3709,7 @@ CRAP is not measured because no Coverage report was named.
 | Production | Duplication | 0 | 0 clone lines of 39 source lines | 0.018 to 0.252, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |
 | Production | Verbosity | 0.0256 | 1 Flagged line of 39 source lines | 0 to 0.002, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |
 | Production | Import cycles | 0 | 0 of 4 modules in an Import cycle | 0 to 0.182, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |
+| Production | Unresolved imports | 0 | 0 of 0 runtime imports unresolved | not applicable |
 | Production | Hazards | 0 | 0 of 39 Hazard lines | not applicable |
 
 ## Production Findings

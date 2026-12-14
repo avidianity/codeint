@@ -295,6 +295,10 @@ impl DiffReport {
                             .orphan_files
                             .as_ref()
                             .map_or(&[], |orphans| orphans.new.listed.as_slice()),
+                        unresolved_imports: changes
+                            .unresolved_imports
+                            .as_ref()
+                            .map_or(&[], |unresolved| unresolved.new.listed.as_slice()),
                         unused_exports: changes
                             .unused_exports
                             .as_ref()

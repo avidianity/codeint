@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use codeint_config::{
     Boundaries as BoundariesConfig, CrapConfig, DependenciesConfig, DuplicationConfig,
     FileSizeConfig, FindingAnchor, FunctionSizeConfig, SuppressionsConfig, ThresholdOverrides,
+    UnresolvedImportsConfig,
 };
 use codeint_metrics::{
     BoundaryFinding, CatalogOverrideFinding, CloneFamily, CloneGroup, ComplexFunction,
@@ -10,8 +11,9 @@ use codeint_metrics::{
     ExportHygiene, ExportHygieneFinding, FlaggedLineFinding, HazardLineFinding, ImportCycle,
     ImportCycles, OrphanFileFinding, OrphanFiles, OversizedFile, OversizedFunction, PackageCycle,
     Policies, PolicyFinding, TestOnlyDependencyFinding, TypeOnlyDependencyFinding,
-    UnlistedBinaryFinding, UnlistedDependencyFinding, UnusedDependencyFinding, UnusedExportFinding,
-    UnusedExports, UnusedMemberFinding, UnusedMembers, UnusedOptionalDependencyFinding,
+    UnlistedBinaryFinding, UnlistedDependencyFinding, UnresolvedImportFinding,
+    UnusedDependencyFinding, UnusedExportFinding, UnusedExports, UnusedMemberFinding,
+    UnusedMembers, UnusedOptionalDependencyFinding,
 };
 use codeint_model::{
     CodeModel, MetricPlugin, MetricPluginError, RepoPath, SourceSet, SourceSetModel, SourceSets,
@@ -27,8 +29,8 @@ use crate::{
     CognitiveComplexityFinding, ErodedFunctionFinding, ExportHygieneRow, ExternalMetricFinding,
     FlaggedLineRow, HazardLineRow, ImportCycleFinding, ImportedDependencyRow, Measured,
     OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow,
-    SectionModels, UnlistedBinaryRow, UnusedDependencyRow, UnusedExportRow, UnusedMemberRow,
-    UnusedOptionalDependencyRow, model_has_hazard_rules,
+    SectionModels, UnlistedBinaryRow, UnresolvedImportFindingRow, UnusedDependencyRow,
+    UnusedExportRow, UnusedMemberRow, UnusedOptionalDependencyRow, model_has_hazard_rules,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -153,18 +155,7 @@ macro_rules! define_source_set_measurement {
     };
 }
 
-define_source_set_measurement!(
-    import_cycles: ImportCycleFinding,
-    boundaries: BoundaryFindingRow,
-    orphan_files: OrphanFileRow,
-    unused_exports: UnusedExportRow,
-    unused_members: UnusedMemberRow,
-    export_hygiene: ExportHygieneRow,
-    file_size: OversizedFileRow,
-    function_size: OversizedFunctionRow,
-    hazards: HazardLineRow,
-    policies: PolicyFindingRow,
-);
+for_optional_source_set_metrics!(define_source_set_measurement);
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub(crate) struct PackageCyclesMeasurementSlot {
@@ -177,6 +168,7 @@ pub struct CommitMeasurementOptions<'a> {
     pub metric_plugins: &'a [&'a dyn MetricPlugin],
     pub boundaries: Option<&'a BoundariesConfig>,
     pub dependencies: Option<&'a DependenciesConfig>,
+    pub unresolved_imports: Option<&'a UnresolvedImportsConfig>,
     pub duplication: DuplicationConfig,
     pub file_size: FileSizeConfig,
     pub function_size: FunctionSizeConfig,
@@ -250,6 +242,9 @@ impl SourceSetMeasurement {
                 .as_ref()
                 .map(MetricMeasurement::has_missing_body_hashes),
             self.orphan_files
+                .as_ref()
+                .map(MetricMeasurement::has_missing_body_hashes),
+            self.unresolved_imports
                 .as_ref()
                 .map(MetricMeasurement::has_missing_body_hashes),
             self.unused_exports
@@ -350,6 +345,7 @@ impl_metric_body_hash!(
     FlaggedLineFinding,
     BoundaryFinding,
     OrphanFileFinding,
+    UnresolvedImportFinding,
     UnusedExportFinding,
     UnusedMemberFinding,
     ExportHygieneFinding,
@@ -762,6 +758,7 @@ impl SourceSetMeasurement {
             models,
             MeasureSettings {
                 boundaries,
+                unresolved_imports: options.unresolved_imports,
                 duplication: &options.duplication,
                 file_size: options.file_size,
                 function_size: options.function_size,
@@ -787,6 +784,13 @@ impl SourceSetMeasurement {
                     evaluated.findings().iter().map(|finding| &finding.path),
                 ))
                 .apply_suppressions(&tracker, codeint_model::Metric::OrphanFiles.key())
+        });
+        let unresolved_imports = measured.unresolved_imports.as_ref().map(|evaluated| {
+            finding_measurement(evaluated.ratio(), evaluated.findings())
+                .with_file_numerators(count_file_numerators(
+                    evaluated.findings().iter().map(|finding| &finding.importer),
+                ))
+                .apply_suppressions(&tracker, codeint_model::Metric::UnresolvedImports.key())
         });
         let policies = options
             .policies
@@ -981,6 +985,7 @@ impl SourceSetMeasurement {
             }),
             boundaries,
             orphan_files,
+            unresolved_imports,
             unused_exports,
             unused_members,
             export_hygiene,

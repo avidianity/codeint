@@ -207,6 +207,7 @@ const METRIC_EXTRA_CONFIG_KEYS: &[(Metric, &[&str])] = &[
             "policies.banned_exports",
         ],
     ),
+    (Metric::UnresolvedImports, &["unresolved_imports.ignore"]),
 ];
 
 fn metric_extra_config_keys(metric: Metric) -> &'static [&'static str] {
@@ -264,7 +265,7 @@ fn metric_config_keys(metric: Metric) -> Vec<String> {
     keys
 }
 
-const METRIC_FIX_STEPS: [(Metric, &[&str]); 25] = [
+const METRIC_FIX_STEPS: [(Metric, &[&str]); 26] = [
     (
         Metric::Erosion,
         &[
@@ -327,6 +328,14 @@ const METRIC_FIX_STEPS: [(Metric, &[&str]); 25] = [
             "Confirm whether the Production file is genuinely unused or only imported by tests.",
             "Delete unused files (and stale tests), wire active files into an entry point, or add intentional entry-point globs to entry_points.",
             "Re-run codeint check to verify reachability.",
+        ],
+    ),
+    (
+        Metric::UnresolvedImports,
+        &[
+            "Inspect the importer path, line, and unresolved import specifier in the report.",
+            "Fix the typo or moved target path, remove the dead import, or configure path aliases.",
+            "Add intentional virtual or ambient specifiers to unresolved_imports.ignore in codeint configuration.",
         ],
     ),
     (

@@ -13,7 +13,7 @@ use crate::findings::{
     CognitiveComplexityFinding, CrapFindingRow, ErodedFunctionFinding, ExportHygieneRow,
     ExternalMetricFinding, FlaggedLineRow, HazardLineRow, ImportCycleFinding, OrphanFileRow,
     OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow,
-    TestGapFindingRow, UnusedExportRow, UnusedMemberRow,
+    TestGapFindingRow, UnresolvedImportFindingRow, UnusedExportRow, UnusedMemberRow,
 };
 use crate::suppressions::{Suppressible, matches_path_and_line};
 
@@ -98,6 +98,7 @@ impl BaselineWeight for PackageCycleFinding {
 
 impl BaselineWeight for BoundaryFindingRow {}
 impl BaselineWeight for OrphanFileRow {}
+impl BaselineWeight for UnresolvedImportFindingRow {}
 impl BaselineWeight for PolicyFindingRow {}
 impl BaselineWeight for UnusedExportRow {}
 impl BaselineWeight for UnusedMemberRow {}
@@ -150,6 +151,7 @@ impl_identified!(
     CatalogOverrideRow,
     UnlistedBinaryRow,
     OrphanFileRow,
+    UnresolvedImportFindingRow,
     UnusedExportRow,
     UnusedMemberRow,
     ExportHygieneRow,
@@ -207,6 +209,7 @@ impl_suppressible!(
     UnusedMemberRow => (path, |row| Some(row.line), |_| None),
     ExportHygieneRow => (path, |row| Some(row.line), |_| None),
     BoundaryFindingRow => (importer, |_| None, |_| None),
+    UnresolvedImportFindingRow => (importer, |_| None, |_| None),
     UnusedDependencyRow => (manifest, |_| None, |_| None),
     UnusedOptionalDependencyRow => (manifest, |_| None, |_| None),
     CatalogOverrideRow => (manifest, |_| None, |_| None),

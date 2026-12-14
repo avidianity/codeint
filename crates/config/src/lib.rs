@@ -31,6 +31,7 @@ mod result_cache_folder;
 mod state_check;
 mod suppressions;
 mod thresholds;
+mod unresolved_imports;
 mod unused_exports;
 mod unused_members;
 
@@ -123,5 +124,6 @@ pub use thresholds::{
     CrapConfig, DEFAULT_FUNCTION_SIZE_MAX_SOURCE_LINES, DEFAULT_MAX_CRAP, FunctionSizeConfig,
     ThresholdOverride, ThresholdOverrides,
 };
+pub use unresolved_imports::UnresolvedImportsConfig;
 pub use unused_exports::{DEFAULT_KEEP_EXPORT_TAGS, UnusedExportsConfig};
 pub use unused_members::{ScopedUsedClassMembers, UnusedMembersConfig, UsedClassMemberEntry};

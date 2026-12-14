@@ -14,8 +14,8 @@ use crate::{
     ImportedDependencyRow, NewFileBudgetFailure, OrphanFileRow, OversizedFileRow,
     OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow, RatchetFailure, Report,
     ReportBaseline, ReportSuppressions, SourceSetSection, StaleSuppressionRow, TestGapFindingRow,
-    ThresholdOverrideRow, UnlistedBinaryRow, UnusedDependencyRow, UnusedExportRow, UnusedMemberRow,
-    UnusedOptionalDependencyRow,
+    ThresholdOverrideRow, UnlistedBinaryRow, UnresolvedImportFindingRow, UnusedDependencyRow,
+    UnusedExportRow, UnusedMemberRow, UnusedOptionalDependencyRow,
 };
 
 #[cfg(test)]
@@ -298,6 +298,7 @@ pub(crate) struct ListedFindings<'findings> {
     pub(crate) import_cycles: &'findings [ImportCycleFinding],
     pub(crate) boundaries: &'findings [BoundaryFindingRow],
     pub(crate) orphan_files: &'findings [OrphanFileRow],
+    pub(crate) unresolved_imports: &'findings [UnresolvedImportFindingRow],
     pub(crate) unused_exports: &'findings [UnusedExportRow],
     pub(crate) unused_members: &'findings [UnusedMemberRow],
     pub(crate) export_hygiene: &'findings [ExportHygieneRow],
@@ -389,6 +390,10 @@ impl SarifLog {
             .iter()
             .any(|(_, listed)| !listed.orphan_files.is_empty())
             .then(|| push_rule(&mut rules, descriptor(Metric::OrphanFiles)));
+        let unresolved_imports_rule_index = collected
+            .iter()
+            .any(|(_, listed)| !listed.unresolved_imports.is_empty())
+            .then(|| push_rule(&mut rules, descriptor(Metric::UnresolvedImports)));
         let unused_exports_rule_index = collected
             .iter()
             .any(|(_, listed)| !listed.unused_exports.is_empty())
@@ -431,6 +436,7 @@ impl SarifLog {
         let optional_rules = OptionalRuleIndices {
             boundaries: boundaries_rule_index,
             orphan_files: orphan_files_rule_index,
+            unresolved_imports: unresolved_imports_rule_index,
             unused_exports: unused_exports_rule_index,
             unused_members: unused_members_rule_index,
             export_hygiene: export_hygiene_rule_index,
@@ -697,6 +703,7 @@ fn push_rule(rules: &mut Vec<Rule>, rule: Rule) -> usize {
 struct OptionalRuleIndices<'a> {
     boundaries: Option<usize>,
     orphan_files: Option<usize>,
+    unresolved_imports: Option<usize>,
     unused_exports: Option<usize>,
     unused_members: Option<usize>,
     export_hygiene: Option<usize>,
@@ -1083,6 +1090,10 @@ impl<'findings> ListedFindings<'findings> {
                 .orphan_files
                 .as_ref()
                 .map_or(&[], |orphans| orphans.findings.listed.as_slice()),
+            unresolved_imports: section
+                .unresolved_imports
+                .as_ref()
+                .map_or(&[], |unresolved| unresolved.findings.listed.as_slice()),
             unused_exports: section
                 .unused_exports
                 .as_ref()
@@ -1251,6 +1262,27 @@ fn results(
         },
         category: ResultCategory::Metric(Metric::OrphanFiles),
     });
+    let unresolved_imports = listed.unresolved_imports.iter().map(|finding| SarifResult {
+        rule_id: Metric::UnresolvedImports.key().to_owned(),
+        rule_index: indices.unresolved_imports.unwrap_or_default(),
+        level: "warning",
+        message: Text {
+            text: format!(
+                "Unresolved import '{}' in {}: {}",
+                finding.specifier, finding.importer, finding.reason
+            ),
+        },
+        locations: [Location::in_repository(&finding.importer, 1, None)],
+        related_locations: Vec::new(),
+        partial_fingerprints: PartialFingerprints {
+            codeint_finding_id: finding.id.clone(),
+        },
+        properties: ResultProperties {
+            source_set: Some(source_set.key()),
+            package: None,
+        },
+        category: ResultCategory::Metric(Metric::UnresolvedImports),
+    });
     let unused_exports = listed.unused_exports.iter().map(|finding| {
         function_metric_result(
             FunctionMetricRule::Metric(Metric::UnusedExports),
@@ -1412,6 +1444,7 @@ fn results(
         .chain(import_cycles)
         .chain(boundaries)
         .chain(orphan_files)
+        .chain(unresolved_imports)
         .chain(unused_exports)
         .chain(unused_members)
         .chain(export_hygiene)

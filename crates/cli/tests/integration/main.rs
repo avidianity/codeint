@@ -82,6 +82,7 @@ mod suppressions;
 mod test_gap;
 mod trace;
 mod trend;
+mod unresolved_imports;
 mod unused_exports;
 mod unused_members;
 mod update;

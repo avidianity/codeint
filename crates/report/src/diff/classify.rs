@@ -21,8 +21,8 @@ use crate::{
     ExportHygieneRow, ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow,
     ImportCycleFinding, ImportedDependencyRow, OrphanFileRow, OversizedFileRow,
     OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow, UnlistedBinaryRow,
-    UnusedDependencyRow, UnusedExportRow, UnusedMemberRow, UnusedOptionalDependencyRow,
-    clustered_clone_group_ids, unlisted_clone_family_group_ids,
+    UnresolvedImportFindingRow, UnusedDependencyRow, UnusedExportRow, UnusedMemberRow,
+    UnusedOptionalDependencyRow, clustered_clone_group_ids, unlisted_clone_family_group_ids,
 };
 
 trait FileAttributed {
@@ -161,6 +161,13 @@ pub(super) fn source_set_changes(
         head.orphan_files,
         context,
     );
+    let unresolved_imports = classify_optional(
+        Metric::UnresolvedImports.key(),
+        Metric::UnresolvedImports.version(),
+        base.unresolved_imports,
+        head.unresolved_imports,
+        context,
+    );
     let unused_exports = classify_optional(
         Metric::UnusedExports.key(),
         Metric::UnusedExports.version(),
@@ -288,6 +295,7 @@ pub(super) fn source_set_changes(
         import_cycles,
         boundaries,
         orphan_files,
+        unresolved_imports,
         unused_exports,
         unused_members,
         export_hygiene,
@@ -883,6 +891,7 @@ impl_single_file_attributed!(UnusedDependencyRow, manifest);
 impl_single_file_attributed!(UnusedOptionalDependencyRow, manifest);
 impl_single_file_attributed!(CatalogOverrideRow, manifest);
 impl_single_file_attributed!(OrphanFileRow, path);
+impl_single_file_attributed!(UnresolvedImportFindingRow, importer);
 impl_single_file_attributed!(UnusedExportRow, path);
 impl_single_file_attributed!(UnusedMemberRow, path);
 impl_single_file_attributed!(ExportHygieneRow, path);
@@ -953,6 +962,7 @@ impl_single_rename_path!(CatalogOverrideRow, manifest);
 impl_single_rename_path!(ImportedDependencyRow, manifest);
 impl_single_rename_path!(UnlistedBinaryRow, manifest);
 impl_single_rename_path!(OrphanFileRow, path);
+impl_single_rename_path!(UnresolvedImportFindingRow, importer);
 impl_single_rename_path!(UnusedExportRow, path);
 impl_single_rename_path!(UnusedMemberRow, path);
 impl_single_rename_path!(ExportHygieneRow, path);

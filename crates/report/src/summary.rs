@@ -4,14 +4,15 @@ use std::num::{NonZeroU32, NonZeroUsize};
 use codeint_config::{
     Baseline, Boundaries as BoundariesConfig, BoundaryDirective, BoundaryRuleDecision, CrapConfig,
     DuplicationConfig, DuplicationNormalization, FileSizeConfig, FindingsShown, FunctionSizeConfig,
-    SuppressionsConfig, ThresholdOverrides,
+    SuppressionsConfig, ThresholdOverrides, UnresolvedImportsConfig,
 };
 use codeint_metrics::{
     Boundaries, BoundaryEdgeCheck, BoundaryPolicy, CognitiveComplexity, Crap, DependencyHygiene,
     Duplication, DuplicationOptions, Erosion, ExportHygiene, ExportHygieneKind, FileSize,
     FindingId, FunctionSize, Hazards, ImportCycles, MinimumCloneTokens, MinimumDistinctTokens,
     NearCloneConfig, NoThresholdOverrides, OrphanFiles, PackageCycles, Policies, TestGap,
-    ThresholdPolicy, TokenNormalization, UnusedExports, UnusedMembers, Verbosity,
+    ThresholdPolicy, TokenNormalization, UnresolvedImports, UnusedExports, UnusedMembers,
+    Verbosity,
 };
 use codeint_model::{
     CodeModel, Metric, MetricPlugin, MetricPluginError, Package, RepoPath, SourceFile, SourceSet,
@@ -42,8 +43,9 @@ use crate::sections::{
     PackageFunctionSizeMetric, PackageHazards, PackageImportCycles, PackageSection, PackageTestGap,
     PackageVerbosity, PoliciesSection, SourceSetSection, SourceSetSections, TestGapSection,
     TestOnlyDependenciesSection, TypeOnlyDependenciesSection, UnlistedBinariesSection,
-    UnlistedDependenciesSection, UnresolvedImportsSection, UnusedDependenciesSection,
-    UnusedExportsSection, UnusedMembersSection, UnusedOptionalDependenciesSection, VerbosityTotals,
+    UnlistedDependenciesSection, UnresolvedImportsMetricSection, UnresolvedImportsSection,
+    UnusedDependenciesSection, UnusedExportsSection, UnusedMembersSection,
+    UnusedOptionalDependenciesSection, VerbosityTotals,
 };
 use crate::suppressions::{ReportSuppressions, SuppressionTracker, apply_retained_share};
 
@@ -130,6 +132,7 @@ pub(crate) struct SectionOptions<'a> {
     pub(crate) findings: FindingsShown,
     pub(crate) metric_plugins: &'a [&'a dyn MetricPlugin],
     pub(crate) boundaries: Option<&'a BoundariesConfig>,
+    pub(crate) unresolved_imports: Option<&'a UnresolvedImportsConfig>,
     pub(crate) duplication: &'a DuplicationConfig,
     pub(crate) file_size: FileSizeConfig,
     pub(crate) function_size: FunctionSizeConfig,
@@ -193,6 +196,7 @@ pub(crate) struct Measured {
     pub(crate) verbosity: Verbosity,
     pub(crate) import_cycles: Option<ImportCycles>,
     pub(crate) boundaries: Option<Boundaries>,
+    pub(crate) unresolved_imports: Option<UnresolvedImports>,
     pub(crate) test_gap: Option<TestGap>,
     pub(crate) crap: Option<Crap>,
     pub(crate) file_size: Option<FileSize>,
@@ -203,6 +207,7 @@ pub(crate) struct Measured {
 
 pub(crate) struct MeasureSettings<'a> {
     pub(crate) boundaries: Option<&'a BoundariesConfig>,
+    pub(crate) unresolved_imports: Option<&'a UnresolvedImportsConfig>,
     pub(crate) duplication: &'a DuplicationConfig,
     pub(crate) file_size: FileSizeConfig,
     pub(crate) function_size: FunctionSizeConfig,
@@ -369,6 +374,15 @@ impl Measured {
                 )
             },
         );
+        let unresolved_imports =
+            models
+                .import_model
+                .map(|imports| match settings.unresolved_imports {
+                    Some(config) => UnresolvedImports::measure_with_ignore(imports, |specifier| {
+                        config.is_ignored(specifier)
+                    }),
+                    None => UnresolvedImports::measure(imports),
+                });
         Measured {
             erosion,
             cognitive_complexity,
@@ -376,6 +390,7 @@ impl Measured {
             duplication,
             import_cycles,
             boundaries,
+            unresolved_imports,
             test_gap,
             crap,
             file_size,
@@ -812,6 +827,7 @@ impl SourceSetSection {
             },
             MeasureSettings {
                 boundaries: boundaries_config,
+                unresolved_imports: options.unresolved_imports,
                 duplication: options.duplication,
                 file_size: options.file_size,
                 function_size: options.function_size,
@@ -831,6 +847,19 @@ impl SourceSetSection {
             .then_some(options.orphan_files)
             .flatten()
             .map(|measured| OrphanFilesSection::new(measured, view));
+        let unresolved_imports = measured.unresolved_imports.as_ref().map(|evaluated| {
+            let (listed, share) =
+                view.map_findings(Metric::UnresolvedImports.key(), evaluated.findings());
+            UnresolvedImportsMetricSection {
+                header: MetricRatioHeader::new(
+                    apply_retained_share(evaluated.ratio(), share),
+                    Metric::UnresolvedImports,
+                ),
+                unresolved_imports: evaluated.unresolved_count(),
+                runtime_imports: evaluated.runtime_imports(),
+                findings: listed,
+            }
+        });
         let unused_exports = effective_import_model
             .is_some()
             .then_some(options.unused_exports)
@@ -1051,6 +1080,7 @@ impl SourceSetSection {
             }),
             boundaries,
             orphan_files,
+            unresolved_imports,
             unused_exports,
             unused_members,
             export_hygiene,

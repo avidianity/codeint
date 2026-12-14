@@ -11,8 +11,8 @@ use crate::{
     PackageCycleFinding, PackageSection, PolicyFindingRow, RatchetFailure, ReferenceRangeEntry,
     Report, ReportSuppressions, ScopeSummaryEntry, SkippedEntry, SourceSetSection,
     StaleSuppressionRow, SuppressionEntryRow, TestGapFindingRow, ThresholdOverrideRow,
-    UnlistedBinaryRow, UnusedDependencyRow, UnusedExportRow, UnusedMemberRow,
-    UnusedOptionalDependencyRow,
+    UnlistedBinaryRow, UnresolvedImportFindingRow, UnusedDependencyRow, UnusedExportRow,
+    UnusedMemberRow, UnusedOptionalDependencyRow,
 };
 
 #[cfg(test)]
@@ -210,6 +210,13 @@ pub(crate) fn format_boundary_finding(finding: &BoundaryFindingRow) -> String {
 
 pub(crate) fn format_orphan_file(finding: &OrphanFileRow) -> String {
     format!("{}  ({})", finding.path, finding.kind)
+}
+
+pub(crate) fn format_unresolved_import(finding: &UnresolvedImportFindingRow) -> String {
+    format!(
+        "{} -> {}  ({})",
+        finding.importer, finding.specifier, finding.reason
+    )
 }
 
 pub(crate) fn format_unused_export(finding: &UnusedExportRow) -> String {
@@ -944,6 +951,7 @@ fn push_optional_source_set_findings(
     push_metric_findings! {
         boundaries: "Boundaries" => format_boundary_finding,
         orphan_files: "Orphan files" => format_orphan_file,
+        unresolved_imports: "Unresolved imports" => format_unresolved_import,
         unused_exports: "Unused exports" => format_unused_export,
         unused_members: "Unused members" => format_unused_member,
         export_hygiene: "Export hygiene" => format_export_hygiene,

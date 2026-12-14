@@ -9,6 +9,7 @@ const Set<String> _knownDiffMetricKeys = <String>{
   'import_cycles',
   'boundaries',
   'orphan_files',
+  'unresolved_imports',
   'unused_exports',
   'unused_members',
   'export_hygiene',
@@ -96,6 +97,8 @@ class SourceSetChanges extends JsonModel {
       _optional('boundaries', parseBoundaryFinding);
   MetricChanges<OrphanFileFinding>? get orphanFiles =>
       _optional('orphan_files', parseOrphanFileFinding);
+  MetricChanges<UnresolvedImportFinding>? get unresolvedImports =>
+      _optional('unresolved_imports', parseUnresolvedImportFinding);
   MetricChanges<UnusedExportFinding>? get unusedExports =>
       _optional('unused_exports', parseUnusedExportFinding);
   MetricChanges<UnusedMemberFinding>? get unusedMembers =>

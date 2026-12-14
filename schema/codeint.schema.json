@@ -72,6 +72,10 @@
       "$ref": "#/$defs/DependenciesFile",
       "description": "Dependency hygiene settings, including the allowlist of external package names excluded from unused, unlisted, dev-in-production, type-only, test-only, and unused optional Findings."
     },
+    "unresolved_imports": {
+      "$ref": "#/$defs/UnresolvedImportsFile",
+      "description": "Unresolved imports settings, including glob patterns of import specifiers excluded from Unresolved imports Findings."
+    },
     "unused_exports": {
       "$ref": "#/$defs/UnusedExportsFile",
       "description": "Settings for the Unused exports Metric, including JSDoc keep tags, ignored exports, same-file usage handling, and public workspace packages."
@@ -350,6 +354,13 @@
           "minimum": 0,
           "maximum": 1
         },
+        "unresolved_imports": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest Unresolved imports ratio, from 0 to 1.",
+          "minimum": 0,
+          "maximum": 1
+        },
         "hazards": {
           "type": "number",
           "format": "double",
@@ -480,6 +491,13 @@
           "type": "number",
           "format": "double",
           "description": "The highest Boundaries ratio, from 0 to 1.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "unresolved_imports": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest Unresolved imports ratio, from 0 to 1.",
           "minimum": 0,
           "maximum": 1
         },
@@ -678,6 +696,10 @@
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Orphan files in the Production Source set."
         },
+        "unresolved_imports": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Unresolved imports in every Source set."
+        },
         "unused_exports": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Unused exports in the Production Source set."
@@ -839,6 +861,10 @@
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Boundaries in this Source set."
         },
+        "unresolved_imports": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Unresolved imports in this Source set."
+        },
         "hazards": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Hazards in this Source set."
@@ -907,6 +933,10 @@
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Boundaries in this Source set."
         },
+        "unresolved_imports": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Unresolved imports in this Source set."
+        },
         "hazards": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Hazards in this Source set."
@@ -950,6 +980,10 @@
         "orphan_files": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Orphan files in the Production Source set for this Language plugin."
+        },
+        "unresolved_imports": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Unresolved imports in every Source set for this Language plugin."
         },
         "unused_exports": {
           "$ref": "#/$defs/RegressionLimitSetting",
@@ -1299,6 +1333,19 @@
             "type": "string"
           },
           "description": "Canonical external package names excluded from Dependency hygiene Findings for this Language plugin, in addition to top-level dependencies.ignore."
+        }
+      }
+    },
+    "UnresolvedImportsFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ignore": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Glob patterns of import specifiers excluded from Unresolved imports Findings."
         }
       }
     },

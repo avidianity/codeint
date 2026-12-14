@@ -764,6 +764,7 @@ fn commit_measurement_options<'a>(
         metric_plugins,
         boundaries: configuration.boundaries.as_ref(),
         dependencies: Some(&configuration.dependencies),
+        unresolved_imports: Some(&configuration.unresolved_imports),
         duplication: configuration.duplication.clone(),
         file_size: configuration.file_size,
         function_size: configuration.function_size,

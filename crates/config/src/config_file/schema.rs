@@ -19,6 +19,7 @@ use crate::ratchet::RatchetConfigFile;
 use crate::regression_limits::{LanguageRegressionLimits, RegressionLimitSetting};
 use crate::suppressions::SuppressionsConfigFile;
 use crate::thresholds::{DEFAULT_MAX_CRAP, ThresholdOverrideFile};
+use crate::unresolved_imports::UnresolvedImportsFile;
 use crate::unused_exports::UnusedExportsFile;
 use crate::unused_members::UnusedMembersFile;
 
@@ -155,6 +156,12 @@ pub(super) struct ConfigurationFile {
         description = "Dependency hygiene settings, including the allowlist of external package names excluded from unused, unlisted, dev-in-production, type-only, test-only, and unused optional Findings."
     )]
     dependencies: DependenciesFile,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "UnresolvedImportsFile",
+        description = "Unresolved imports settings, including glob patterns of import specifiers excluded from Unresolved imports Findings."
+    )]
+    unresolved_imports: Option<UnresolvedImportsFile>,
     #[serde(default, skip_serializing_if = "UnusedExportsFile::is_unset")]
     #[schemars(
         description = "Settings for the Unused exports Metric, including JSDoc keep tags, ignored exports, same-file usage handling, and public workspace packages."
@@ -262,6 +269,7 @@ pub(super) struct ConfigurationFileSections {
     pub(super) plugins: Vec<PluginEntry>,
     pub(super) boundaries: Option<BoundariesFile>,
     pub(super) dependencies: DependenciesFile,
+    pub(super) unresolved_imports: Option<UnresolvedImportsFile>,
     pub(super) unused_exports: UnusedExportsFile,
     pub(super) unused_members: UnusedMembersFile,
     pub(super) export_hygiene: ExportHygieneFile,
@@ -333,6 +341,7 @@ impl ConfigurationFile {
             plugins: self.plugins,
             boundaries: self.boundaries,
             dependencies: self.dependencies,
+            unresolved_imports: self.unresolved_imports,
             unused_exports: self.unused_exports,
             unused_members: self.unused_members,
             export_hygiene: self.export_hygiene,
@@ -565,6 +574,9 @@ pub(super) struct RegressionLimitsFile {
     #[schemars(description = "The Regression limit of Orphan files in the Production Source set.")]
     orphan_files: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(description = "The Regression limit of Unresolved imports in every Source set.")]
+    unresolved_imports: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(
         description = "The Regression limit of Unused exports in the Production Source set."
     )]
@@ -703,6 +715,11 @@ struct LanguageRegressionLimitsFile {
         description = "The Regression limit of Orphan files in the Production Source set for this Language plugin."
     )]
     orphan_files: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of Unresolved imports in every Source set for this Language plugin."
+    )]
+    unresolved_imports: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(
         description = "The Regression limit of Unused exports in the Production Source set for this Language plugin."
@@ -872,6 +889,9 @@ struct MetricRegressionLimits {
     #[schemars(description = "The Regression limit of Boundaries in this Source set.")]
     boundaries: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(description = "The Regression limit of Unresolved imports in this Source set.")]
+    unresolved_imports: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(description = "The Regression limit of Hazards in this Source set.")]
     hazards: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
@@ -929,6 +949,7 @@ impl MetricRegressionLimits {
             &self.verbosity,
             &self.import_cycles,
             &self.boundaries,
+            &self.unresolved_imports,
             &self.hazards,
             &self.policies,
         ]
@@ -945,6 +966,7 @@ impl MetricRegressionLimits {
             verbosity,
             import_cycles,
             boundaries,
+            unresolved_imports,
             hazards,
             policies,
             external,
@@ -956,6 +978,7 @@ impl MetricRegressionLimits {
             verbosity,
             import_cycles,
             boundaries,
+            unresolved_imports,
             hazards,
             policies,
         ])
@@ -975,13 +998,14 @@ const DEPENDENCY_METRICS: [Metric; 8] = [
     Metric::UnlistedBinaries,
 ];
 
-const ALL_SOURCE_SET_METRICS: [Metric; 8] = [
+const ALL_SOURCE_SET_METRICS: [Metric; 9] = [
     Metric::Erosion,
     Metric::CognitiveComplexity,
     Metric::Duplication,
     Metric::Verbosity,
     Metric::ImportCycles,
     Metric::Boundaries,
+    Metric::UnresolvedImports,
     Metric::Hazards,
     Metric::Policies,
 ];
@@ -1015,6 +1039,7 @@ impl LanguageRegressionLimitsFile {
             import_cycles,
             boundaries,
             orphan_files,
+            unresolved_imports,
             unused_exports,
             unused_members,
             export_hygiene,
@@ -1056,6 +1081,7 @@ impl LanguageRegressionLimitsFile {
                 verbosity,
                 import_cycles,
                 boundaries,
+                unresolved_imports,
                 hazards,
                 policies,
                 external,
@@ -1108,6 +1134,7 @@ impl RegressionLimitsFile {
             import_cycles,
             boundaries,
             orphan_files,
+            unresolved_imports,
             unused_exports,
             unused_members,
             export_hygiene,
@@ -1143,6 +1170,7 @@ impl RegressionLimitsFile {
             import_cycles,
             boundaries,
             orphan_files,
+            unresolved_imports,
             unused_exports,
             unused_members,
             export_hygiene,
@@ -1207,7 +1235,7 @@ impl RegressionLimitsFile {
     }
 }
 
-fn all_source_set_metric_pairs<T>(values: [T; 8]) -> impl Iterator<Item = (String, T)> {
+fn all_source_set_metric_pairs<T>(values: [T; 9]) -> impl Iterator<Item = (String, T)> {
     metric_pairs(ALL_SOURCE_SET_METRICS, values)
 }
 
@@ -1524,6 +1552,13 @@ struct SharedMetricBudgets {
     #[schemars(
         with = "f64",
         range(min = 0, max = 1),
+        description = "The highest Unresolved imports ratio, from 0 to 1."
+    )]
+    unresolved_imports: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
         description = "The highest Hazards ratio, from 0 to 1."
     )]
     hazards: Option<Budget>,
@@ -1755,6 +1790,7 @@ impl SharedMetricBudgets {
             self.verbosity,
             self.import_cycles,
             self.boundaries,
+            self.unresolved_imports,
             self.hazards,
             self.policies,
         ]
@@ -1770,6 +1806,7 @@ impl SharedMetricBudgets {
             Some(Metric::Verbosity) => self.verbosity = Some(budget),
             Some(Metric::ImportCycles) => self.import_cycles = Some(budget),
             Some(Metric::Boundaries) => self.boundaries = Some(budget),
+            Some(Metric::UnresolvedImports) => self.unresolved_imports = Some(budget),
             Some(Metric::Hazards) => self.hazards = Some(budget),
             Some(Metric::Policies) => self.policies = Some(budget),
             _ => return false,
@@ -1785,6 +1822,7 @@ impl SharedMetricBudgets {
             self.verbosity,
             self.import_cycles,
             self.boundaries,
+            self.unresolved_imports,
             self.hazards,
             self.policies,
         ])

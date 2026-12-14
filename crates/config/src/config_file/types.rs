@@ -24,6 +24,7 @@ use crate::policies::PoliciesConfig;
 use crate::ratchet::RatchetConfig;
 use crate::suppressions::SuppressionsConfig;
 use crate::thresholds::{CrapConfig, FunctionSizeConfig, ThresholdOverrides};
+use crate::unresolved_imports::UnresolvedImportsConfig;
 use crate::unused_exports::UnusedExportsConfig;
 use crate::unused_members::UnusedMembersConfig;
 
@@ -78,6 +79,7 @@ pub struct Configuration {
     pub plugin_limits: PluginLimits,
     pub boundaries: Option<Boundaries>,
     pub dependencies: DependenciesConfig,
+    pub unresolved_imports: UnresolvedImportsConfig,
     pub unused_exports: UnusedExportsConfig,
     pub unused_members: UnusedMembersConfig,
     pub export_hygiene: ExportHygieneConfig,

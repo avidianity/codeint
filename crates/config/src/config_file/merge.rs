@@ -45,6 +45,7 @@ use crate::thresholds::{
     CrapConfig, DEFAULT_FUNCTION_SIZE_MAX_SOURCE_LINES, DEFAULT_MAX_CRAP, FunctionSizeConfig,
     ThresholdOverrideFile, ThresholdOverrides, validate_crap_limit,
 };
+use crate::unresolved_imports::{UnresolvedImportsConfig, UnresolvedImportsFile};
 use crate::unused_exports::{UnusedExportsConfig, UnusedExportsFile};
 use crate::unused_members::{UnusedMembersConfig, UnusedMembersFile};
 
@@ -67,6 +68,7 @@ fn parse_configuration_file(
 struct ParsedFeatureSections {
     boundaries: Option<Boundaries>,
     dependencies: DependenciesConfig,
+    unresolved_imports: UnresolvedImportsConfig,
     unused_exports: UnusedExportsConfig,
     unused_members: UnusedMembersConfig,
     export_hygiene: ExportHygieneConfig,
@@ -82,6 +84,7 @@ struct ParsedFeatureSections {
 struct FeatureSectionFiles {
     boundaries: Option<BoundariesFile>,
     dependencies: DependenciesFile,
+    unresolved_imports: Option<UnresolvedImportsFile>,
     unused_exports: UnusedExportsFile,
     unused_members: UnusedMembersFile,
     export_hygiene: ExportHygieneFile,
@@ -93,22 +96,54 @@ struct FeatureSectionFiles {
     threshold_overrides: Vec<ThresholdOverrideFile>,
 }
 
+struct ParsedImportSections {
+    boundaries: Option<Boundaries>,
+    dependencies: DependenciesConfig,
+    unresolved_imports: UnresolvedImportsConfig,
+    unused_exports: UnusedExportsConfig,
+    unused_members: UnusedMembersConfig,
+    export_hygiene: ExportHygieneConfig,
+}
+
+fn parse_import_sections(
+    raw: Option<&Value>,
+    files: &mut FeatureSectionFiles,
+    settings: &mut Vec<ResolvedSetting>,
+) -> Result<ParsedImportSections, ConfigurationFileError> {
+    let boundaries = files
+        .boundaries
+        .take()
+        .map(Boundaries::from_file)
+        .transpose()?;
+    append_boundaries_settings(raw, boundaries.as_ref(), settings);
+    let dependencies = DependenciesConfig::from_file(std::mem::take(&mut files.dependencies))?;
+    append_dependencies_settings(raw, &dependencies, settings);
+    let unresolved_imports =
+        UnresolvedImportsConfig::from_file(files.unresolved_imports.take().unwrap_or_default())?;
+    append_unresolved_imports_settings(raw, &unresolved_imports, settings);
+    let unused_exports = UnusedExportsConfig::from_file(std::mem::take(&mut files.unused_exports))?;
+    let unused_members = UnusedMembersConfig::from_file(std::mem::take(&mut files.unused_members))?;
+    append_unused_analysis_settings(raw, &unused_exports, &unused_members, settings);
+    let export_hygiene = std::mem::take(&mut files.export_hygiene).into_config();
+    append_export_hygiene_settings(raw, export_hygiene, settings);
+    Ok(ParsedImportSections {
+        boundaries,
+        dependencies,
+        unresolved_imports,
+        unused_exports,
+        unused_members,
+        export_hygiene,
+    })
+}
+
 fn parse_feature_sections(
     raw: Option<&Value>,
-    files: FeatureSectionFiles,
+    mut files: FeatureSectionFiles,
     entry_points_globs: &[String],
     coverage_report_paths: &[String],
     settings: &mut Vec<ResolvedSetting>,
 ) -> Result<ParsedFeatureSections, ConfigurationFileError> {
-    let boundaries = files.boundaries.map(Boundaries::from_file).transpose()?;
-    append_boundaries_settings(raw, boundaries.as_ref(), settings);
-    let dependencies = DependenciesConfig::from_file(files.dependencies)?;
-    append_dependencies_settings(raw, &dependencies, settings);
-    let unused_exports = UnusedExportsConfig::from_file(files.unused_exports)?;
-    let unused_members = UnusedMembersConfig::from_file(files.unused_members)?;
-    append_unused_analysis_settings(raw, &unused_exports, &unused_members, settings);
-    let export_hygiene = files.export_hygiene.into_config();
-    append_export_hygiene_settings(raw, export_hygiene, settings);
+    let imports = parse_import_sections(raw, &mut files, settings)?;
     let duplication = DuplicationConfig::from_file(files.duplication)?;
     append_duplication_settings(raw, &duplication, settings);
     let file_size = file_size_config(files.file_size);
@@ -124,11 +159,12 @@ fn parse_feature_sections(
     let coverage_reports = coverage_reports(coverage_report_paths)?;
     append_string_list_setting(raw, "coverage_reports", &coverage_reports, settings);
     Ok(ParsedFeatureSections {
-        boundaries,
-        dependencies,
-        unused_exports,
-        unused_members,
-        export_hygiene,
+        boundaries: imports.boundaries,
+        dependencies: imports.dependencies,
+        unresolved_imports: imports.unresolved_imports,
+        unused_exports: imports.unused_exports,
+        unused_members: imports.unused_members,
+        export_hygiene: imports.export_hygiene,
         duplication,
         file_size,
         function_size,
@@ -177,6 +213,7 @@ pub(super) fn parse_value_with_overrides(
         FeatureSectionFiles {
             boundaries: sections.boundaries,
             dependencies: sections.dependencies,
+            unresolved_imports: sections.unresolved_imports,
             unused_exports: sections.unused_exports,
             unused_members: sections.unused_members,
             export_hygiene: sections.export_hygiene,
@@ -220,6 +257,7 @@ pub(super) fn parse_value_with_overrides(
         plugin_limits,
         boundaries: features.boundaries,
         dependencies: features.dependencies,
+        unresolved_imports: features.unresolved_imports,
         unused_exports: features.unused_exports,
         unused_members: features.unused_members,
         export_hygiene: features.export_hygiene,
@@ -411,40 +449,50 @@ fn append_dependencies_settings(
     dependencies: &DependenciesConfig,
     settings: &mut Vec<ResolvedSetting>,
 ) {
-    let source = if has_json_path(raw, &["dependencies", "ignore"]) {
+    let ignored: Vec<&str> = dependencies.ignored().iter().map(String::as_str).collect();
+    append_nested_setting(raw, &["dependencies", "ignore"], json!(ignored), settings);
+    for (language, lang_cfg) in dependencies.languages() {
+        append_nested_setting(
+            raw,
+            &["dependencies", "languages", language, "enabled"],
+            json!(lang_cfg.enabled()),
+            settings,
+        );
+        let lang_ignored: Vec<&str> = lang_cfg.ignored().iter().map(String::as_str).collect();
+        append_nested_setting(
+            raw,
+            &["dependencies", "languages", language, "ignore"],
+            json!(lang_ignored),
+            settings,
+        );
+    }
+}
+
+fn append_unresolved_imports_settings(
+    raw: Option<&Value>,
+    unresolved_imports: &UnresolvedImportsConfig,
+    settings: &mut Vec<ResolvedSetting>,
+) {
+    append_nested_setting(
+        raw,
+        &["unresolved_imports", "ignore"],
+        json!(unresolved_imports.ignored()),
+        settings,
+    );
+}
+
+fn append_nested_setting(
+    raw: Option<&Value>,
+    path: &[&str],
+    value: Value,
+    settings: &mut Vec<ResolvedSetting>,
+) {
+    let source = if has_json_path(raw, path) {
         ConfigProvenance::File
     } else {
         ConfigProvenance::Default
     };
-    let ignored: Vec<&str> = dependencies.ignored().iter().map(String::as_str).collect();
-    push_setting(settings, "dependencies.ignore", json!(ignored), source);
-    for (language, lang_cfg) in dependencies.languages() {
-        let enabled_source =
-            if has_json_path(raw, &["dependencies", "languages", language, "enabled"]) {
-                ConfigProvenance::File
-            } else {
-                ConfigProvenance::Default
-            };
-        push_setting(
-            settings,
-            format!("dependencies.languages.{language}.enabled"),
-            json!(lang_cfg.enabled()),
-            enabled_source,
-        );
-        let ignore_source =
-            if has_json_path(raw, &["dependencies", "languages", language, "ignore"]) {
-                ConfigProvenance::File
-            } else {
-                ConfigProvenance::Default
-            };
-        let lang_ignored: Vec<&str> = lang_cfg.ignored().iter().map(String::as_str).collect();
-        push_setting(
-            settings,
-            format!("dependencies.languages.{language}.ignore"),
-            json!(lang_ignored),
-            ignore_source,
-        );
-    }
+    push_setting(settings, path.join("."), value, source);
 }
 
 fn format_jsdoc_tags(tags: &std::collections::BTreeSet<String>) -> Vec<String> {

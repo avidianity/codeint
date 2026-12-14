@@ -336,6 +336,26 @@ export interface OrphanFilesSection {
   baselined_findings?: number;
 }
 
+export interface UnresolvedImportFinding {
+  id: string;
+  importer: string;
+  specifier: string;
+  reason: string;
+  owners?: string[];
+  actions?: string[];
+  auto_fixable?: boolean;
+}
+
+export interface UnresolvedImportsMetricSection {
+  ratio: number;
+  metric_version: number;
+  unresolved_imports: number;
+  runtime_imports: number;
+  findings: UnresolvedImportFinding[];
+  findings_left_out?: number;
+  baselined_findings?: number;
+}
+
 export interface UnusedExportFinding {
   id: string;
   path: string;
@@ -681,6 +701,7 @@ export interface SourceSetReport {
   import_cycles?: ImportCyclesSection;
   boundaries?: BoundariesSection;
   orphan_files?: OrphanFilesSection;
+  unresolved_imports?: UnresolvedImportsMetricSection;
   unused_exports?: UnusedExportsSection;
   unused_members?: UnusedMembersSection;
   export_hygiene?: ExportHygieneSection;
@@ -701,6 +722,7 @@ export interface SourceSetReport {
     | ImportCyclesSection
     | BoundariesSection
     | OrphanFilesSection
+    | UnresolvedImportsMetricSection
     | UnusedExportsSection
     | UnusedMembersSection
     | ExportHygieneSection
@@ -993,6 +1015,7 @@ export interface SourceSetChanges {
   import_cycles?: MetricChanges<ImportCycleFinding>;
   boundaries?: MetricChanges<BoundaryFinding>;
   orphan_files?: MetricChanges<OrphanFileFinding>;
+  unresolved_imports?: MetricChanges<UnresolvedImportFinding>;
   unused_exports?: MetricChanges<UnusedExportFinding>;
   unused_members?: MetricChanges<UnusedMemberFinding>;
   export_hygiene?: MetricChanges<ExportHygieneFinding>;
@@ -1009,6 +1032,7 @@ export interface SourceSetChanges {
     | MetricChanges<ImportCycleFinding>
     | MetricChanges<BoundaryFinding>
     | MetricChanges<OrphanFileFinding>
+    | MetricChanges<UnresolvedImportFinding>
     | MetricChanges<UnusedExportFinding>
     | MetricChanges<UnusedMemberFinding>
     | MetricChanges<ExportHygieneFinding>
@@ -1136,6 +1160,7 @@ export interface TrendRow {
   duplication: number;
   verbosity: number;
   import_cycles?: number;
+  unresolved_imports?: number;
   file_size?: number;
   function_size?: number;
   package_cycles?: number;

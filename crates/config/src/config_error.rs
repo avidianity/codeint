@@ -340,6 +340,8 @@ pub enum ConfigurationFileError {
     #[error("{file}: {key} must not be empty")]
     EmptyDependencyIgnore { file: ConfigFileKind, key: KeyPath },
     #[error("{file}: {key} must not be empty")]
+    EmptyUnresolvedImportIgnore { file: ConfigFileKind, key: KeyPath },
+    #[error("{file}: {key} must not be empty")]
     EmptyPolicyField { file: ConfigFileKind, key: KeyPath },
     #[error("{file}: {key} must not be empty")]
     EmptyDuplicationIgnore { file: ConfigFileKind, key: KeyPath },
@@ -560,6 +562,7 @@ impl ConfigurationFileError {
             | ConflictingExternalBoundaryDirectives { file, .. }
             | EmptyBoundaryExternalPattern { file, .. }
             | EmptyDependencyIgnore { file, .. }
+            | EmptyUnresolvedImportIgnore { file, .. }
             | EmptyPolicyField { file, .. }
             | EmptyDuplicationIgnore { file, .. }
             | InvalidAcceptedCloneId { file, .. }
@@ -618,6 +621,13 @@ pub(crate) fn contains_parent_traversal(path: &str) -> bool {
 pub(crate) fn compile_glob(glob: &str) -> Result<Glob, globset::Error> {
     GlobBuilder::new(glob)
         .literal_separator(true)
+        .backslash_escape(true)
+        .build()
+}
+
+pub(crate) fn compile_specifier_glob(glob: &str) -> Result<Glob, globset::Error> {
+    GlobBuilder::new(glob)
+        .literal_separator(false)
         .backslash_escape(true)
         .build()
 }

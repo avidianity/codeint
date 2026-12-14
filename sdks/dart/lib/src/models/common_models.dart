@@ -165,6 +165,13 @@ typedef OrphanFileFinding = ({
   String message,
   List<String> owners,
 });
+typedef UnresolvedImportFinding = ({
+  String id,
+  String importer,
+  String specifier,
+  String reason,
+  List<String> owners,
+});
 typedef UnusedExportFinding = ({
   String id,
   String path,
@@ -505,6 +512,15 @@ OrphanFileFinding parseOrphanFileFinding(Map<String, Object?> j) => (
       kind: readString(j, 'kind'),
       testImporters: readOptionalStringList(j, 'test_importers'),
       message: readString(j, 'message'),
+      owners: readOptionalStringList(j, 'owners'),
+    );
+
+UnresolvedImportFinding parseUnresolvedImportFinding(Map<String, Object?> j) =>
+    (
+      id: readString(j, 'id'),
+      importer: readString(j, 'importer'),
+      specifier: readString(j, 'specifier'),
+      reason: readString(j, 'reason'),
       owners: readOptionalStringList(j, 'owners'),
     );
 

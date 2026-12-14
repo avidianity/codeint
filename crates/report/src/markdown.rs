@@ -4,7 +4,8 @@ use crate::ownership::OwnedFinding;
 use crate::sections::{
     BoundariesSection, CrapSection, DependencyMetricSummary, ExportHygieneSection, FileSizeSection,
     FunctionSizeSection, OrphanFilesSection, PackageCyclesSection, PoliciesSection,
-    SourceSetMetricSummary, TestGapSection, UnusedExportsSection, UnusedMembersSection,
+    SourceSetMetricSummary, TestGapSection, UnresolvedImportsMetricSection, UnusedExportsSection,
+    UnusedMembersSection,
 };
 use crate::{
     BoundaryFindingRow, CatalogOverrideRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
@@ -15,8 +16,8 @@ use crate::{
     PackageCycleFinding, PackageSection, PolicyFindingRow, ReferenceRangeEntry, Report,
     ReportSuppressions, ScopeSummaryEntry, SourceSetSection, StaleSuppressionRow,
     SuppressionEntryRow, TestGapFindingRow, ThresholdOverrideRow, UnlistedBinaryRow,
-    UnresolvedImportRow, UnusedDependencyRow, UnusedExportRow, UnusedMemberRow,
-    UnusedOptionalDependencyRow,
+    UnresolvedImportFindingRow, UnresolvedImportRow, UnusedDependencyRow, UnusedExportRow,
+    UnusedMemberRow, UnusedOptionalDependencyRow,
 };
 
 #[cfg(test)]
@@ -63,7 +64,7 @@ pub(crate) const BOUNDARY_FINDING_COLUMNS: [&str; 6] = [
 const DEPENDENCY_SUMMARY_COLUMNS: [&str; 3] = ["Metric", "Value", "Behind the value"];
 pub(crate) const ORPHAN_FILE_COLUMNS: [&str; 3] = ["File", "Kind", "Details"];
 const TEST_GAP_COLUMNS: [&str; 3] = ["Function", "Function mass", "Untested share"];
-const UNRESOLVED_IMPORT_COLUMNS: [&str; 3] = ["Importer", "Specifier", "Reason"];
+pub(crate) const UNRESOLVED_IMPORT_COLUMNS: [&str; 3] = ["Importer", "Specifier", "Reason"];
 
 pub(crate) struct Noun {
     one: &'static str,
@@ -165,7 +166,7 @@ const EXCESS_LINE: Noun = Noun {
     one: "excess line",
     many: "excess lines",
 };
-const UNRESOLVED_IMPORT: Noun = Noun {
+pub(crate) const UNRESOLVED_IMPORT: Noun = Noun {
     one: "unresolved import",
     many: "unresolved imports",
 };
@@ -667,6 +668,12 @@ const OPTIONAL_BEHIND_THE_VALUE: &[(Metric, BehindTheValueFormatter)] = &[
     (Metric::Policies, |section| {
         section.policies.as_ref().map(policies_behind_the_value)
     }),
+    (Metric::UnresolvedImports, |section| {
+        section
+            .unresolved_imports
+            .as_ref()
+            .map(unresolved_imports_behind_the_value)
+    }),
 ];
 
 fn optional_metric_behind_the_value(section: &SourceSetSection, metric: Metric) -> String {
@@ -714,6 +721,13 @@ fn orphan_files_behind_the_value(orphan_files: &OrphanFilesSection) -> String {
         orphan_files.evaluated_files,
         orphan_files.unreferenced,
         orphan_files.test_only
+    )
+}
+
+fn unresolved_imports_behind_the_value(unresolved: &UnresolvedImportsMetricSection) -> String {
+    format!(
+        "{} of {} runtime imports unresolved",
+        unresolved.unresolved_imports, unresolved.runtime_imports
     )
 }
 
@@ -908,13 +922,15 @@ fn findings_blocks(section: &SourceSetSection) -> Vec<String> {
             &IMPORT_CYCLE,
             |listed| list(listed.iter().map(import_cycle_item)),
         );
-        push_findings(
-            &mut blocks,
-            "Unresolved imports",
-            &import_cycles.unresolved_imports.imports,
-            &UNRESOLVED_IMPORT,
-            |listed| findings_table(&UNRESOLVED_IMPORT_COLUMNS, listed, unresolved_import_row),
-        );
+        if section.unresolved_imports.is_none() {
+            push_findings(
+                &mut blocks,
+                "Unresolved imports",
+                &import_cycles.unresolved_imports.imports,
+                &UNRESOLVED_IMPORT,
+                |listed| findings_table(&UNRESOLVED_IMPORT_COLUMNS, listed, unresolved_import_row),
+            );
+        }
     }
     if let Some(package_cycles) = &section.package_cycles {
         push_findings(
@@ -941,6 +957,7 @@ fn findings_blocks(section: &SourceSetSection) -> Vec<String> {
     push_metric_findings! {
         boundaries: "Boundaries", FINDING, BOUNDARY_FINDING_COLUMNS => boundary_finding_row,
         orphan_files: "Orphan files", ORPHAN_FILE, ORPHAN_FILE_COLUMNS => orphan_file_row,
+        unresolved_imports: "Unresolved imports", UNRESOLVED_IMPORT, UNRESOLVED_IMPORT_COLUMNS => unresolved_import_finding_row,
         unused_exports: "Unused exports", UNUSED_EXPORT, UNUSED_EXPORT_COLUMNS => unused_export_row,
         unused_members: "Unused members", UNUSED_MEMBER, UNUSED_MEMBER_COLUMNS => unused_member_row,
         export_hygiene: "Export hygiene", EXPORT_HYGIENE_FINDING, EXPORT_HYGIENE_COLUMNS => export_hygiene_row,
@@ -1410,31 +1427,40 @@ pub(crate) fn orphan_file_row(row: &OrphanFileRow) -> Vec<String> {
     vec![code(&row.path), prose(&row.kind), details]
 }
 
-pub(crate) fn unused_export_row(row: &UnusedExportRow) -> Vec<String> {
+pub(crate) fn unresolved_import_finding_row(row: &UnresolvedImportFindingRow) -> Vec<String> {
     vec![
-        code(&format!("{}:{}", row.path, row.line)),
-        code(&row.name),
-        prose(&row.kind),
-        prose(&row.message),
+        code(&row.importer),
+        code(&row.specifier),
+        prose(&row.reason),
     ]
+}
+
+fn symbol_finding_row(
+    path: &str,
+    line: u32,
+    symbol: &str,
+    kind: &str,
+    message: &str,
+) -> Vec<String> {
+    vec![
+        code(&format!("{path}:{line}")),
+        code(symbol),
+        prose(kind),
+        prose(message),
+    ]
+}
+
+pub(crate) fn unused_export_row(row: &UnusedExportRow) -> Vec<String> {
+    symbol_finding_row(&row.path, row.line, &row.name, &row.kind, &row.message)
 }
 
 pub(crate) fn unused_member_row(row: &UnusedMemberRow) -> Vec<String> {
-    vec![
-        code(&format!("{}:{}", row.path, row.line)),
-        code(&format!("{}.{}", row.owner, row.member)),
-        prose(&row.kind),
-        prose(&row.message),
-    ]
+    let symbol = format!("{}.{}", row.owner, row.member);
+    symbol_finding_row(&row.path, row.line, &symbol, &row.kind, &row.message)
 }
 
 pub(crate) fn export_hygiene_row(row: &ExportHygieneRow) -> Vec<String> {
-    vec![
-        code(&format!("{}:{}", row.path, row.line)),
-        code(&row.name),
-        prose(&row.kind),
-        prose(&row.message),
-    ]
+    symbol_finding_row(&row.path, row.line, &row.name, &row.kind, &row.message)
 }
 
 fn test_gap_row(row: &TestGapFindingRow) -> Vec<String> {

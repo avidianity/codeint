@@ -28,6 +28,12 @@ fn maps_every_category_to_expected_check_name_and_severity() {
             "major",
         ),
         (
+            ResultCategory::Metric(Metric::UnresolvedImports),
+            "unresolved_imports",
+            "codeint/unresolved_imports",
+            "major",
+        ),
+        (
             ResultCategory::Metric(Metric::UnlistedDependencies),
             "unlisted_dependencies",
             "codeint/unlisted_dependencies",
