@@ -6,8 +6,8 @@ use codeint_model::{
     CodeModel, FrameworkProfileSelection, LanguagePlugin, Manifest, Metric, MetricPlugin, RepoPath,
 };
 use codeint_plugin_host::{
-    PLUGIN_INTERFACE_VERSION, TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME, built_in_language_plugin,
-    built_in_language_plugins,
+    CSS_PLUGIN_NAME, PLUGIN_INTERFACE_VERSION, TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME,
+    built_in_language_plugin, built_in_language_plugins,
 };
 
 #[derive(Debug, PartialEq, Eq)]
@@ -572,11 +572,19 @@ fn every_built_in_language_reference_range_matches_current_metric_version() {
             );
             count += 1;
         }
-        assert!(
-            count > 0,
-            "{}: expected built-in Reference ranges to be checked",
-            named.name
-        );
+        if named.name == CSS_PLUGIN_NAME {
+            assert_eq!(
+                count, 0,
+                "{}: update uncalibrated Reference range exception once CSS ranges ship",
+                named.name
+            );
+        } else {
+            assert!(
+                count > 0,
+                "{}: expected built-in Reference ranges to be checked",
+                named.name
+            );
+        }
     }
 
     let ts = built_in_language_plugin(TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME)

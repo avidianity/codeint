@@ -1,38 +1,32 @@
-use codeint_config::{Codeowners, FindingAnchor};
+use codeint_config::Codeowners;
 use codeint_metrics::{
     DevInProductionDependencyFinding, FindingContext, FindingId, UnlistedDependencyFinding,
     UnusedDependencyFinding,
 };
-use codeint_model::RepoPath;
+use codeint_model::{Metric, RepoPath};
 use serde::{Deserialize, Serialize};
 
 use crate::baseline::{id_and_anchor, single_path_id_and_anchor};
+use crate::finding_actions::metric_remediation;
 use crate::ownership::OwnedFinding;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct UnusedDependencyRow {
-    pub(crate) id: String,
-    pub(crate) package: String,
-    pub(crate) manifest: String,
-    pub(crate) dependency: String,
-    pub(crate) kind: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) owners: Vec<String>,
-    #[serde(skip)]
-    pub(crate) anchor: Option<FindingAnchor>,
-}
+crate_structs! {
+    @finding
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct UnusedDependencyRow {
+        package: String,
+        manifest: String,
+        dependency: String,
+        kind: String,
+    }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct ImportedDependencyRow {
-    pub(crate) id: String,
-    pub(crate) package: String,
-    pub(crate) manifest: String,
-    pub(crate) dependency: String,
-    pub(crate) importers: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) owners: Vec<String>,
-    #[serde(skip)]
-    pub(crate) anchor: Option<FindingAnchor>,
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct ImportedDependencyRow {
+        package: String,
+        manifest: String,
+        dependency: String,
+        importers: Vec<String>,
+    }
 }
 
 impl OwnedFinding for UnusedDependencyRow {
@@ -71,9 +65,11 @@ fn imported_row(
     manifest: &RepoPath,
     dependency: &str,
     importers: &[RepoPath],
+    metric: Metric,
 ) -> ImportedDependencyRow {
     let manifest_path = manifest.to_string();
     let (id, anchor) = id_and_anchor(id, context, vec![manifest_path.clone()]);
+    let (actions, auto_fixable) = metric_remediation(metric).to_fields();
     ImportedDependencyRow {
         id,
         package: package_label(package_root),
@@ -81,6 +77,8 @@ fn imported_row(
         dependency: dependency.to_owned(),
         importers: importers.iter().map(ToString::to_string).collect(),
         owners: Vec::new(),
+        actions,
+        auto_fixable,
         anchor,
     }
 }
@@ -89,6 +87,7 @@ impl From<&UnusedDependencyFinding> for UnusedDependencyRow {
     fn from(finding: &UnusedDependencyFinding) -> UnusedDependencyRow {
         let (id, manifest, anchor) =
             single_path_id_and_anchor(finding.id, finding.context, &finding.manifest);
+        let (actions, auto_fixable) = metric_remediation(Metric::UnusedDependencies).to_fields();
         UnusedDependencyRow {
             id,
             package: package_label(&finding.package_root),
@@ -96,6 +95,8 @@ impl From<&UnusedDependencyFinding> for UnusedDependencyRow {
             dependency: finding.dependency.clone(),
             kind: finding.kind.key().to_owned(),
             owners: Vec::new(),
+            actions,
+            auto_fixable,
             anchor,
         }
     }
@@ -110,6 +111,7 @@ impl From<&UnlistedDependencyFinding> for ImportedDependencyRow {
             &finding.manifest,
             &finding.dependency,
             &finding.importers,
+            Metric::UnlistedDependencies,
         )
     }
 }
@@ -123,6 +125,7 @@ impl From<&DevInProductionDependencyFinding> for ImportedDependencyRow {
             &finding.manifest,
             &finding.dependency,
             &finding.importers,
+            Metric::DevInProductionDependencies,
         )
     }
 }

@@ -7,10 +7,10 @@ use super::{
 use crate::SourceSet;
 
 #[test]
-fn metric_registry_covers_all_fifteen_built_in_metrics_in_order() {
-    assert_eq!(Metric::ALL.len(), 15);
-    assert_eq!(Metric::DESCRIPTORS.len(), 15);
-    assert_eq!(Metric::BUILT_IN_KEYS.len(), 15);
+fn metric_registry_covers_all_sixteen_built_in_metrics_in_order() {
+    assert_eq!(Metric::ALL.len(), 16);
+    assert_eq!(Metric::DESCRIPTORS.len(), 16);
+    assert_eq!(Metric::BUILT_IN_KEYS.len(), 16);
     assert_eq!(
         Metric::BUILT_IN_KEYS,
         [
