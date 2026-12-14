@@ -4,22 +4,24 @@ use std::path::{Path, PathBuf};
 
 use codeint_config::{
     Baseline, Codeowners, ConfigFileKind, Configuration, DependenciesConfig, EntryPoints,
-    FindingsShown, LanguageCoverage, OwnerFilter, PluginHostConfig, PluginKind,
-    UnusedExportsConfig, read_configuration,
+    ExportHygieneConfig, FindingsShown, LanguageCoverage, OwnerFilter, PluginHostConfig,
+    PluginKind, UnusedExportsConfig, UnusedMembersConfig, display_package_key, read_configuration,
 };
 use codeint_git::{CommitId, Repository, Snapshot, SymlinkDiagnostic, SymlinkIssueKind};
-use codeint_metrics::{DependencyHygiene, OrphanFiles, UnusedExports};
+use codeint_metrics::{
+    DependencyHygiene, ExportHygiene, OrphanFiles, UnusedExports, UnusedMembers,
+};
 use codeint_model::{
     CodeModel, LanguagePlugin, Manifest, MetricPlugin, RepoPath, SourceFile, SourceSet, Workspace,
 };
 use codeint_plugin_host::{
-    NamedLanguagePlugin, WasmLanguagePlugin, WasmMetricPlugin, built_in_language_descriptors,
-    built_in_language_names, built_in_language_plugins, load_language_plugins_with_limits,
-    load_metric_plugins_with_limits,
+    NamedLanguagePlugin, TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME, WasmLanguagePlugin, WasmMetricPlugin,
+    built_in_language_descriptors, built_in_language_names, built_in_language_plugins,
+    load_language_plugins_with_limits, load_metric_plugins_with_limits,
 };
 use codeint_report::{
-    ConfigUnusedExportsPolicy, FileDiagnosticEntry, LanguageSchema, MeasuredLanguage,
-    OwnershipOptions, Report, ReportExtras, ReportOptions, ScopeSummaryEntry,
+    ConfigUnusedExportsPolicy, ConfigUnusedMembersPolicy, FileDiagnosticEntry, LanguageSchema,
+    MeasuredLanguage, OwnershipOptions, Report, ReportExtras, ReportOptions, ScopeSummaryEntry,
 };
 
 mod control_characters;
@@ -29,6 +31,7 @@ mod frameworks;
 mod lowering;
 mod manifests;
 mod package_filter;
+mod policies;
 mod scope;
 #[cfg(test)]
 mod tests;
@@ -41,6 +44,7 @@ use package_filter::filter_model_to_package;
 pub(crate) use package_filter::{
     SelectedPackage, filter_languages_to_package, select_workspace_package, workspace_of_languages,
 };
+pub(crate) use policies::{compute_policies, compute_policies_for_subset};
 
 pub(crate) fn built_in_languages() -> Vec<LanguageSchema> {
     built_in_language_descriptors()
@@ -328,6 +332,7 @@ pub(crate) struct MeasuredSnapshot {
     pub(crate) framework_profiles_by_language:
         BTreeMap<String, frameworks::ResolvedLanguageProfiles>,
     pub(crate) file_line_counts: BTreeMap<RepoPath, usize>,
+    pub(crate) policy_source_texts: BTreeMap<RepoPath, String>,
     pub(crate) file_diagnostics: Vec<FileDiagnosticEntry>,
     pub(crate) scope_summaries: Vec<ScopeSummaryEntry>,
     pub(crate) manifest_warnings: Vec<String>,
@@ -395,6 +400,32 @@ pub(crate) fn compute_unused_exports_for_subset(
     compute_unused_exports_inner(snapshot, config, selected, Some(subset))
 }
 
+pub(crate) fn compute_export_hygiene(
+    snapshot: &MeasuredSnapshot,
+    unused_config: &UnusedExportsConfig,
+    hygiene_config: ExportHygieneConfig,
+    selected: Option<&SelectedPackage>,
+    subset: Option<&HashSet<RepoPath>>,
+) -> (Option<ExportHygiene>, BTreeMap<String, ExportHygiene>) {
+    let policy = ConfigUnusedExportsPolicy(unused_config);
+    compute_export_metric(
+        snapshot,
+        selected,
+        subset,
+        |model, entry_points, explicit_entry_points, filter| {
+            ExportHygiene::measure_filtered(
+                model,
+                entry_points,
+                explicit_entry_points,
+                &policy,
+                hygiene_config,
+                filter,
+            )
+        },
+        ExportHygiene::merge,
+    )
+}
+
 fn compute_unused_exports_inner(
     snapshot: &MeasuredSnapshot,
     config: &UnusedExportsConfig,
@@ -402,14 +433,15 @@ fn compute_unused_exports_inner(
     subset: Option<&HashSet<RepoPath>>,
 ) -> (Option<UnusedExports>, BTreeMap<String, UnusedExports>) {
     let policy = ConfigUnusedExportsPolicy(config);
-    compute_per_language_entry_metric(
+    compute_export_metric(
         snapshot,
-        |language, path| matches_package_and_subset(language, path, selected, subset),
-        |language, entry_points, explicit_entry_points, filter| {
-            (!language.model.file_exports.is_empty())
+        selected,
+        subset,
+        |model, entry_points, explicit_entry_points, filter| {
+            (!model.file_exports.is_empty())
                 .then(|| {
                     UnusedExports::measure_filtered(
-                        &language.model,
+                        model,
                         entry_points,
                         explicit_entry_points,
                         &policy,
@@ -419,6 +451,88 @@ fn compute_unused_exports_inner(
                 .flatten()
         },
         UnusedExports::merge,
+    )
+}
+
+pub(crate) fn compute_unused_members(
+    snapshot: &MeasuredSnapshot,
+    members_config: &UnusedMembersConfig,
+    exports_config: &UnusedExportsConfig,
+    selected: Option<&SelectedPackage>,
+) -> (Option<UnusedMembers>, BTreeMap<String, UnusedMembers>) {
+    compute_unused_members_inner(snapshot, members_config, exports_config, selected, None)
+}
+
+pub(crate) fn compute_unused_members_for_subset(
+    snapshot: &MeasuredSnapshot,
+    members_config: &UnusedMembersConfig,
+    exports_config: &UnusedExportsConfig,
+    selected: Option<&SelectedPackage>,
+    subset: &HashSet<RepoPath>,
+) -> (Option<UnusedMembers>, BTreeMap<String, UnusedMembers>) {
+    compute_unused_members_inner(
+        snapshot,
+        members_config,
+        exports_config,
+        selected,
+        Some(subset),
+    )
+}
+
+fn compute_unused_members_inner(
+    snapshot: &MeasuredSnapshot,
+    members_config: &UnusedMembersConfig,
+    exports_config: &UnusedExportsConfig,
+    selected: Option<&SelectedPackage>,
+    subset: Option<&HashSet<RepoPath>>,
+) -> (Option<UnusedMembers>, BTreeMap<String, UnusedMembers>) {
+    compute_per_language_entry_metric(
+        snapshot,
+        |language, path| matches_package_and_subset(language, path, selected, subset),
+        |language, entry_points, explicit_entry_points, filter| {
+            let active_profiles = |package_root: &str| {
+                let display_key = display_package_key(package_root);
+                language
+                    .framework_profiles_by_package
+                    .get(display_key)
+                    .cloned()
+                    .unwrap_or_else(|| language.framework_profiles.clone())
+            };
+            let policy = ConfigUnusedMembersPolicy {
+                members: members_config,
+                exports: exports_config,
+                active_profiles: &active_profiles,
+            };
+            (!language.model.file_exports.is_empty())
+                .then(|| {
+                    UnusedMembers::measure_filtered(
+                        &language.model,
+                        entry_points,
+                        explicit_entry_points,
+                        &policy,
+                        filter,
+                    )
+                })
+                .flatten()
+        },
+        UnusedMembers::merge,
+    )
+}
+
+fn compute_export_metric<T: Clone>(
+    snapshot: &MeasuredSnapshot,
+    selected: Option<&SelectedPackage>,
+    subset: Option<&HashSet<RepoPath>>,
+    measure: impl Fn(&CodeModel, &[RepoPath], &[RepoPath], &dyn Fn(&RepoPath) -> bool) -> Option<T>,
+    merge: fn(Vec<T>) -> Option<T>,
+) -> (Option<T>, BTreeMap<String, T>) {
+    compute_per_language_entry_metric(
+        snapshot,
+        |language, path| matches_package_and_subset(language, path, selected, subset),
+        |language, entry_points, explicit_entry_points, filter| {
+            measure(&language.model, entry_points, explicit_entry_points, filter)
+        },
+        merge,
     )
 }
 
@@ -462,17 +576,27 @@ pub(crate) fn compute_dependency_hygiene(
     dependencies: &DependenciesConfig,
     selected: Option<&SelectedPackage>,
 ) -> (DependencyHygiene, BTreeMap<String, DependencyHygiene>) {
+    let ignored_binaries = dependencies.ignored_binaries();
     let mut by_language = BTreeMap::new();
     for language in &snapshot.languages {
         if !language.has_imports || !dependencies.is_enabled_for_language(&language.plugin) {
             continue;
         }
         let ignored = dependencies.ignored_for_language(&language.plugin);
-        let measured = DependencyHygiene::measure_filtered(&language.model, &ignored, |root| {
-            selected.is_none_or(|pkg| {
-                package_filter::package_root_matches_selected(&language.model.workspace, pkg, root)
-            })
-        });
+        let measured = DependencyHygiene::measure_filtered_with_ignored_binaries(
+            &language.model,
+            &ignored,
+            ignored_binaries,
+            |root| {
+                selected.is_none_or(|pkg| {
+                    package_filter::package_root_matches_selected(
+                        &language.model.workspace,
+                        pkg,
+                        root,
+                    )
+                })
+            },
+        );
         by_language.insert(language.plugin.clone(), measured);
     }
     let total = DependencyHygiene::merge(by_language.values().cloned());
@@ -595,8 +719,23 @@ fn measure_check_report(
     let selected = package_filter::resolve_package_selection(&snapshot.languages, request.package)?;
     let selected_ref = selected.as_ref().map(|(pkg, _)| pkg);
     let (orphan_files, orphan_files_by_language) = compute_orphan_files(&snapshot, selected_ref);
+    let (policies, policies_by_language) =
+        compute_policies(&snapshot, &configuration.policies, selected_ref);
     let (unused_exports, unused_exports_by_language) =
         compute_unused_exports(&snapshot, &configuration.unused_exports, selected_ref);
+    let (unused_members, unused_members_by_language) = compute_unused_members(
+        &snapshot,
+        &configuration.unused_members,
+        &configuration.unused_exports,
+        selected_ref,
+    );
+    let (export_hygiene, export_hygiene_by_language) = compute_export_hygiene(
+        &snapshot,
+        &configuration.unused_exports,
+        configuration.export_hygiene,
+        selected_ref,
+        None,
+    );
     let (dependency_hygiene, dependency_hygiene_by_language) =
         compute_dependency_hygiene(&snapshot, &configuration.dependencies, selected_ref);
     apply_selected_package(
@@ -623,8 +762,15 @@ fn measure_check_report(
             threshold_overrides: Some(&configuration.threshold_overrides),
             orphan_files: orphan_files.as_ref(),
             orphan_files_by_language: Some(&orphan_files_by_language),
+            policies: policies.as_ref(),
+            policies_by_language: (!policies_by_language.is_empty())
+                .then_some(&policies_by_language),
             unused_exports: unused_exports.as_ref(),
             unused_exports_by_language: Some(&unused_exports_by_language),
+            unused_members: unused_members.as_ref(),
+            unused_members_by_language: Some(&unused_members_by_language),
+            export_hygiene: export_hygiene.as_ref(),
+            export_hygiene_by_language: Some(&export_hygiene_by_language),
             ownership: request.ownership,
             coverage_reports_named,
             unmatched_coverage_paths: &coverage_outcome.unmatched_paths,
@@ -827,6 +973,8 @@ fn measure(
         config_file,
     })?;
     snapshot.file_line_counts = collected.file_line_counts;
+    snapshot.policy_source_texts =
+        policies::read_policy_source_texts(tree, &snapshot.languages, &configuration.policies)?;
     snapshot.file_diagnostics = collected.file_diagnostics;
     append_symlink_diagnostics(&mut snapshot.file_diagnostics, tree.symlink_diagnostics());
     snapshot.scope_summaries = scope_summaries;
@@ -849,13 +997,14 @@ fn resolve_measured_snapshot(inputs: SnapshotInputs<'_>) -> Result<MeasuredSnaps
     let SnapshotInputs {
         tree,
         plugins,
-        models,
+        mut models,
         type_only_imports_by_plugin,
         manifest_facts_by_plugin,
         profiles_by_plugin,
         configured_entry_points,
         config_file,
     } = inputs;
+    forward_non_import_script_binaries(plugins, &mut models);
     let resolution_paths = import_resolution_paths(tree);
     let mut languages = Vec::with_capacity(plugins.len());
     let mut entry_points_by_language = BTreeMap::new();
@@ -912,6 +1061,7 @@ fn resolve_measured_snapshot(inputs: SnapshotInputs<'_>) -> Result<MeasuredSnaps
         explicit_entry_points_by_language,
         framework_profiles_by_language,
         file_line_counts: BTreeMap::new(),
+        policy_source_texts: BTreeMap::new(),
         file_diagnostics: Vec::new(),
         scope_summaries: Vec::new(),
         manifest_warnings: Vec::new(),
@@ -993,4 +1143,23 @@ fn collect_configured_entry_points(
         }
     }
     entries.into_iter().collect()
+}
+
+fn forward_non_import_script_binaries(
+    plugins: &[NamedLanguagePlugin<'_>],
+    models: &mut [CodeModel],
+) {
+    let Some(ts_index) = plugins
+        .iter()
+        .position(|named| named.name == TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME)
+    else {
+        return;
+    };
+    let mut forwarded = Vec::new();
+    for (index, named) in plugins.iter().enumerate() {
+        if !named.plugin.has_imports() {
+            forwarded.extend(std::mem::take(&mut models[index].script_binaries));
+        }
+    }
+    models[ts_index].script_binaries.extend(forwarded);
 }

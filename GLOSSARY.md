@@ -1,6 +1,6 @@
 # codeint
 
-codeint measures the Software entropy of a codebase (Erosion, Cognitive complexity, Test gap, CRAP, Duplication, Verbosity, Import cycles, Package cycles, Import boundaries, Orphan files, Unused exports, File size, Function size, and Dependency hygiene) and reports Hazards next to Software entropy, in any language that has a Language plugin.
+codeint measures the Software entropy of a codebase (Erosion, Cognitive complexity, Test gap, CRAP, Duplication, Verbosity, Import cycles, Package cycles, Import boundaries, Policies, Orphan files, Unused exports, Unused members, Export hygiene, File size, Function size, and Dependency hygiene) and reports Hazards next to Software entropy, in any language that has a Language plugin.
 It is for developers whose code is increasingly written by coding agents, so they see Software entropy grow before it compounds.
 Built-in Language plugins cover TypeScript/JavaScript/Vue/Svelte, Rust, PHP, Dart, Python, Go, SQL, Shell, C#, and CSS/SCSS/Less.
 
@@ -87,6 +87,10 @@ _Avoid_: circular dependency, dependency loop
 A directional rule or public-file constraint governing which architectural zones may import modules from another zone or which third-party external packages a zone may import.
 _Avoid_: layer rule, module fence
 
+**Policies**:
+Declarative rules in configuration that forbid named function or method calls (`banned_calls`), external packages in manifests and imports (`banned_dependencies`), or export name patterns (`banned_exports`), reporting each match with its configured reason and optional replacement.
+_Avoid_: custom lint rules, rule packs
+
 **Orphan file**:
 A Production source file unreachable through runtime imports from any entry point, classified as unreferenced or test-only.
 _Avoid_: dead file, unused file
@@ -95,8 +99,16 @@ _Avoid_: dead file, unused file
 A Production exported value or exported type in a reachable file that no other reachable Production file imports.
 _Avoid_: dead export, unused symbol
 
+**Unused member**:
+A Production enum member or class member (method, property, getter, or setter) in a reachable file that no reachable Production code reads.
+_Avoid_: dead member, unused method
+
+**Export hygiene**:
+The set of Production export API hygiene checks reporting duplicate export names across modules (`duplicate_exports`), duplicate export aliases in one module (`duplicate_export_aliases`), exported signatures referencing unexported local types (`private_type_leaks`), and Production exports imported only by Test Source set files (`test_only_exports`).
+_Avoid_: export lint, API smell
+
 **Dependency hygiene**:
-The set of three independent Metrics comparing package manifests against imported external packages: unused dependencies, unlisted dependencies, and dev dependencies imported in Production.
+The set of eight independent Metrics checking package manifests against imported external packages, script binaries, catalogs, and overrides: unused dependencies, unlisted dependencies, dev dependencies imported in Production, type-only runtime dependencies, test-only runtime dependencies, unused optional dependencies, dependency catalogs and overrides, and unlisted binaries.
 _Avoid_: package audit, dependency audit
 
 **File size**:

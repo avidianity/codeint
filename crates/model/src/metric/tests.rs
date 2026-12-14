@@ -7,10 +7,10 @@ use super::{
 use crate::SourceSet;
 
 #[test]
-fn metric_registry_covers_all_seventeen_built_in_metrics_in_order() {
-    assert_eq!(Metric::ALL.len(), 17);
-    assert_eq!(Metric::DESCRIPTORS.len(), 17);
-    assert_eq!(Metric::BUILT_IN_KEYS.len(), 17);
+fn metric_registry_covers_all_twenty_five_built_in_metrics_in_order() {
+    assert_eq!(Metric::ALL.len(), 25);
+    assert_eq!(Metric::DESCRIPTORS.len(), 25);
+    assert_eq!(Metric::BUILT_IN_KEYS.len(), 25);
     assert_eq!(
         Metric::BUILT_IN_KEYS,
         [
@@ -22,7 +22,6 @@ fn metric_registry_covers_all_seventeen_built_in_metrics_in_order() {
             "boundaries",
             "orphan_files",
             "test_gap",
-            "crap",
             "file_size",
             "function_size",
             "package_cycles",
@@ -31,6 +30,15 @@ fn metric_registry_covers_all_seventeen_built_in_metrics_in_order() {
             "unlisted_dependencies",
             "dev_in_production_dependencies",
             "unused_exports",
+            "policies",
+            "export_hygiene",
+            "type_only_dependencies",
+            "test_only_dependencies",
+            "unused_optional_dependencies",
+            "unused_members",
+            "dependency_catalogs_and_overrides",
+            "unlisted_binaries",
+            "crap",
         ]
     );
 
@@ -152,18 +160,6 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             "untested_function_mass",
         ),
         (
-            Metric::Crap,
-            "crap",
-            "CRAP",
-            1,
-            MetricKind::SoftwareEntropy,
-            MetricScope::ProductionOnly,
-            false,
-            NewFindingsRule::NumeratorRise,
-            MetricCapability::CoverageReport,
-            "crap_function_mass",
-        ),
-        (
             Metric::FileSize,
             "file_size",
             "File size",
@@ -258,6 +254,114 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             NewFindingsRule::AnyNewFinding,
             MetricCapability::Imports,
             "unused_exports",
+        ),
+        (
+            Metric::Policies,
+            "policies",
+            "Policies",
+            1,
+            MetricKind::SoftwareEntropy,
+            MetricScope::AllSourceSets,
+            true,
+            NewFindingsRule::AnyNewFinding,
+            MetricCapability::None,
+            "policy_violations",
+        ),
+        (
+            Metric::ExportHygiene,
+            "export_hygiene",
+            "Export hygiene",
+            1,
+            MetricKind::SoftwareEntropy,
+            MetricScope::ProductionOnly,
+            true,
+            NewFindingsRule::AnyNewFinding,
+            MetricCapability::Imports,
+            "export_hygiene_findings",
+        ),
+        (
+            Metric::TypeOnlyDependencies,
+            "type_only_dependencies",
+            "Type-only dependencies",
+            1,
+            MetricKind::SoftwareEntropy,
+            MetricScope::RepositoryWide,
+            true,
+            NewFindingsRule::AnyNewFinding,
+            MetricCapability::Imports,
+            "type_only",
+        ),
+        (
+            Metric::TestOnlyDependencies,
+            "test_only_dependencies",
+            "Test-only dependencies",
+            1,
+            MetricKind::SoftwareEntropy,
+            MetricScope::RepositoryWide,
+            true,
+            NewFindingsRule::AnyNewFinding,
+            MetricCapability::Imports,
+            "test_only",
+        ),
+        (
+            Metric::UnusedOptionalDependencies,
+            "unused_optional_dependencies",
+            "Unused optional dependencies",
+            1,
+            MetricKind::SoftwareEntropy,
+            MetricScope::RepositoryWide,
+            true,
+            NewFindingsRule::AnyNewFinding,
+            MetricCapability::Imports,
+            "unused_optional",
+        ),
+        (
+            Metric::UnusedMembers,
+            "unused_members",
+            "Unused members",
+            1,
+            MetricKind::SoftwareEntropy,
+            MetricScope::ProductionOnly,
+            true,
+            NewFindingsRule::AnyNewFinding,
+            MetricCapability::Imports,
+            "unused_members",
+        ),
+        (
+            Metric::DependencyCatalogsAndOverrides,
+            "dependency_catalogs_and_overrides",
+            "Dependency catalogs and overrides",
+            1,
+            MetricKind::SoftwareEntropy,
+            MetricScope::RepositoryWide,
+            true,
+            NewFindingsRule::AnyNewFinding,
+            MetricCapability::Imports,
+            "issues",
+        ),
+        (
+            Metric::UnlistedBinaries,
+            "unlisted_binaries",
+            "Unlisted binaries",
+            1,
+            MetricKind::SoftwareEntropy,
+            MetricScope::RepositoryWide,
+            true,
+            NewFindingsRule::AnyNewFinding,
+            MetricCapability::Imports,
+            "unlisted",
+        ),
+        (
+            Metric::Crap,
+            "crap",
+            "CRAP",
+            1,
+            MetricKind::SoftwareEntropy,
+            MetricScope::ProductionOnly,
+            false,
+            NewFindingsRule::NumeratorRise,
+            MetricCapability::CoverageReport,
+            "crap_function_mass",
         ),
     ];
 

@@ -32,6 +32,11 @@ pub(crate) struct DependenciesFile {
         description = "Canonical external package names excluded from unused, unlisted, and dev-in-production dependency Findings."
     )]
     ignore: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(
+        description = "Script binary names excluded from unlisted binary Findings in addition to shell builtins and common OS tools."
+    )]
+    ignore_binaries: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[schemars(
         description = "Per-Language-plugin Dependency hygiene settings keyed by Language plugin name, allowing Dependency hygiene to be disabled or given extra ignored packages for one Language plugin."
@@ -42,6 +47,7 @@ pub(crate) struct DependenciesFile {
 impl DependenciesFile {
     pub(crate) fn is_unset(&self) -> bool {
         self.ignore.is_empty()
+            && self.ignore_binaries.is_empty()
             && self
                 .languages
                 .values()
@@ -68,6 +74,7 @@ impl LanguageDependenciesConfig {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DependenciesConfig {
     ignore: BTreeSet<String>,
+    ignore_binaries: BTreeSet<String>,
     languages: BTreeMap<String, LanguageDependenciesConfig>,
 }
 
@@ -79,6 +86,10 @@ impl DependenciesConfig {
         let ignore = parse_ignore_list(
             file.ignore,
             &deps_key.child(KeySegment::Key("ignore".to_owned())),
+        )?;
+        let ignore_binaries = parse_ignore_list(
+            file.ignore_binaries,
+            &deps_key.child(KeySegment::Key("ignore_binaries".to_owned())),
         )?;
         let languages_key = deps_key.child(KeySegment::Key("languages".to_owned()));
         let mut languages = BTreeMap::new();
@@ -102,7 +113,11 @@ impl DependenciesConfig {
                 },
             );
         }
-        Ok(DependenciesConfig { ignore, languages })
+        Ok(DependenciesConfig {
+            ignore,
+            ignore_binaries,
+            languages,
+        })
     }
 
     pub fn ignored(&self) -> &BTreeSet<String> {
@@ -111,6 +126,14 @@ impl DependenciesConfig {
 
     pub fn is_ignored(&self, dependency: &str) -> bool {
         self.ignore.contains(dependency)
+    }
+
+    pub fn ignored_binaries(&self) -> &BTreeSet<String> {
+        &self.ignore_binaries
+    }
+
+    pub fn is_binary_ignored(&self, binary: &str) -> bool {
+        self.ignore_binaries.contains(binary)
     }
 
     pub fn is_enabled_for_language(&self, language: &str) -> bool {

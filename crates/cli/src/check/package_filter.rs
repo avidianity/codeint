@@ -127,6 +127,18 @@ pub(super) fn filter_model_to_package(model: &mut CodeModel, selected: &Selected
         retained_roots.contains(&dep.package_root)
             || matches_selected_package_root(selected, &dep.package_root)
     });
+    model.provided_binaries.retain(|dep| {
+        retained_roots.contains(&dep.package_root)
+            || matches_selected_package_root(selected, &dep.package_root)
+    });
+    model
+        .script_binaries
+        .retain(|invocation| match invocation.package_root.as_deref() {
+            Some(root) => {
+                retained_roots.contains(root) || matches_selected_package_root(selected, root)
+            }
+            None => selected.matches(workspace.package_of(&invocation.source)),
+        });
     model.root_dependency_inheritance.retain(|root| {
         retained_roots.contains(root) || matches_selected_package_root(selected, root)
     });

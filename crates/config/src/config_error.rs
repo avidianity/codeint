@@ -340,6 +340,8 @@ pub enum ConfigurationFileError {
     #[error("{file}: {key} must not be empty")]
     EmptyDependencyIgnore { file: ConfigFileKind, key: KeyPath },
     #[error("{file}: {key} must not be empty")]
+    EmptyPolicyField { file: ConfigFileKind, key: KeyPath },
+    #[error("{file}: {key} must not be empty")]
     EmptyDuplicationIgnore { file: ConfigFileKind, key: KeyPath },
     #[error("{file}: {key} must be a 16-character hexadecimal Clone group id, not {found:?}")]
     InvalidAcceptedCloneId {
@@ -558,6 +560,7 @@ impl ConfigurationFileError {
             | ConflictingExternalBoundaryDirectives { file, .. }
             | EmptyBoundaryExternalPattern { file, .. }
             | EmptyDependencyIgnore { file, .. }
+            | EmptyPolicyField { file, .. }
             | EmptyDuplicationIgnore { file, .. }
             | InvalidAcceptedCloneId { file, .. }
             | DuplicateAcceptedCloneId { file, .. }

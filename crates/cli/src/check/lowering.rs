@@ -7,9 +7,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use codeint_config::{ConfigFileKind, LanguageCoverage};
 use codeint_git::{BlobId, Snapshot};
 use codeint_model::{
-    CodeModel, FileExports, InlineSuppression, LowerError, LoweredFileModel, RepoPath, SkippedFile,
-    SourceFile, TokenRange, Workspace, language, scan_suppressions, settle_source_set,
-    validate_file_diagnostics, validate_hazard_lines,
+    CodeModel, FileExports, InlineSuppression, LowerError, LoweredFileModel, RepoPath,
+    ScriptBinaryInvocation, SkippedFile, SourceFile, TokenRange, Workspace, language,
+    scan_suppressions, settle_source_set, validate_file_diagnostics, validate_hazard_lines,
 };
 use codeint_plugin_host::{
     CSS_PLUGIN_NAME, NamedLanguagePlugin, is_embedded_style_host, lower_embedded_styles,
@@ -109,9 +109,10 @@ pub(super) struct LoweredOutcome {
 #[derive(Clone)]
 enum LoweredFile {
     Measured {
-        file: SourceFile,
+        file: Box<SourceFile>,
         function_token_spans: Vec<Option<TokenRange>>,
         type_only_imports: Vec<language::ImportEdge>,
+        script_binaries: Vec<ScriptBinaryInvocation>,
     },
     DeclarationOnly(RepoPath),
     Skipped(SkippedFile),
@@ -318,12 +319,16 @@ pub(super) fn collect_plugin_models(
                 file,
                 function_token_spans,
                 type_only_imports,
+                script_binaries,
             } => {
+                collected.models[index]
+                    .script_binaries
+                    .extend(script_binaries);
                 record_measured_file(
                     &mut collected,
                     index,
                     MeasuredFileInput {
-                        file,
+                        file: *file,
                         function_token_spans,
                         type_only_imports,
                         dialect: outcome.dialect,
@@ -546,14 +551,20 @@ fn finalize_measured_file(
             .ok()
             .flatten()
     });
+    let script_binaries = context
+        .named
+        .project_policy
+        .map(|policy| policy.file_script_binaries(context.path, context.text))
+        .unwrap_or_default();
     Ok(LoweredOutcome {
         file: LoweredFile::Measured {
-            file: SourceFile {
+            file: Box::new(SourceFile {
                 path: context.path.clone(),
                 model: file,
-            },
+            }),
             function_token_spans: lowered.function_token_spans,
             type_only_imports,
+            script_binaries,
         },
         exports,
         line_count: Some((context.path.clone(), context.line_count)),

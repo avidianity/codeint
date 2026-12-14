@@ -17,15 +17,17 @@ use serde::Serialize;
 use crate::check::coverage::NewFileCoverageSource;
 use crate::check::{
     CheckError, LoadedPlugins, LoweringCache, MeasuredSnapshot, SelectedPackage,
-    compute_dependency_hygiene, compute_orphan_files, compute_orphan_files_for_subset,
-    compute_unused_exports, compute_unused_exports_for_subset, external_language_plugin_versions,
+    compute_dependency_hygiene, compute_export_hygiene, compute_orphan_files,
+    compute_orphan_files_for_subset, compute_policies, compute_policies_for_subset,
+    compute_unused_exports, compute_unused_exports_for_subset, compute_unused_members,
+    compute_unused_members_for_subset, external_language_plugin_versions,
     filter_languages_to_package, measure_snapshot_with_cache, select_workspace_package,
     workspace_of_languages,
 };
 use crate::describe;
 
 const CODEINT_VERSION: &str = env!("CARGO_PKG_VERSION");
-const MEASUREMENT_CACHE_VERSION: u32 = 12;
+const MEASUREMENT_CACHE_VERSION: u32 = 13;
 
 #[derive(Serialize)]
 struct MeasurementSettings<'configuration> {
@@ -255,11 +257,27 @@ fn measure_new_files_subset(
     }
     let (orphan_files, orphan_files_by_language) =
         compute_orphan_files_for_subset(snapshot, selected, new_files);
+    let (policies, policies_by_language) =
+        compute_policies_for_subset(snapshot, &configuration.policies, selected, new_files);
     let (unused_exports, unused_exports_by_language) = compute_unused_exports_for_subset(
         snapshot,
         &configuration.unused_exports,
         selected,
         new_files,
+    );
+    let (unused_members, unused_members_by_language) = compute_unused_members_for_subset(
+        snapshot,
+        &configuration.unused_members,
+        &configuration.unused_exports,
+        selected,
+        new_files,
+    );
+    let (export_hygiene, export_hygiene_by_language) = compute_export_hygiene(
+        snapshot,
+        &configuration.unused_exports,
+        configuration.export_hygiene,
+        selected,
+        Some(new_files),
     );
     let full_models: Vec<CodeModel> = snapshot
         .languages
@@ -292,13 +310,21 @@ fn measure_new_files_subset(
     let mut options = commit_measurement_options(
         &metric_plugins,
         configuration,
-        orphan_files.as_ref(),
-        unused_exports.as_ref(),
-        &empty_hygiene,
+        PrecomputedCommitMetrics {
+            orphan_files: orphan_files.as_ref(),
+            policies: policies.as_ref(),
+            unused_exports: unused_exports.as_ref(),
+            unused_members: unused_members.as_ref(),
+            export_hygiene: export_hygiene.as_ref(),
+            dependency_hygiene: &empty_hygiene,
+        },
         &disabled_hazard_rules,
     );
     options.orphan_files_by_language = Some(&orphan_files_by_language);
+    options.policies_by_language = Some(&policies_by_language);
     options.unused_exports_by_language = Some(&unused_exports_by_language);
+    options.unused_members_by_language = Some(&unused_members_by_language);
+    options.export_hygiene_by_language = Some(&export_hygiene_by_language);
     options.measure_languages = (!scoped_languages.is_empty()).then_some(&scoped_languages);
     options.precomputed_duplication = Some(&new_file_duplication);
     options.precomputed_import_cycles = Some(&new_file_import_cycles);
@@ -658,8 +684,23 @@ fn measure_snapshot_to_commit_with_precomputed(
     let metric_plugins = plugins.metric_plugins();
     let manifest_warnings = std::mem::take(&mut snapshot.manifest_warnings);
     let (orphan_files, orphan_files_by_language) = compute_orphan_files(&snapshot, selected);
+    let (policies, policies_by_language) =
+        compute_policies(&snapshot, &configuration.policies, selected);
     let (unused_exports, unused_exports_by_language) =
         compute_unused_exports(&snapshot, &configuration.unused_exports, selected);
+    let (unused_members, unused_members_by_language) = compute_unused_members(
+        &snapshot,
+        &configuration.unused_members,
+        &configuration.unused_exports,
+        selected,
+    );
+    let (export_hygiene, export_hygiene_by_language) = compute_export_hygiene(
+        &snapshot,
+        &configuration.unused_exports,
+        configuration.export_hygiene,
+        selected,
+        None,
+    );
     let (dependency_hygiene, dependency_hygiene_by_language) =
         compute_dependency_hygiene(&snapshot, &configuration.dependencies, selected);
     if let Some(selected) = selected {
@@ -680,13 +721,21 @@ fn measure_snapshot_to_commit_with_precomputed(
     let mut options = commit_measurement_options(
         &metric_plugins,
         configuration,
-        orphan_files.as_ref(),
-        unused_exports.as_ref(),
-        &dependency_hygiene,
+        PrecomputedCommitMetrics {
+            orphan_files: orphan_files.as_ref(),
+            policies: policies.as_ref(),
+            unused_exports: unused_exports.as_ref(),
+            unused_members: unused_members.as_ref(),
+            export_hygiene: export_hygiene.as_ref(),
+            dependency_hygiene: &dependency_hygiene,
+        },
         &disabled_hazard_rules,
     );
     options.orphan_files_by_language = Some(&orphan_files_by_language);
+    options.policies_by_language = Some(&policies_by_language);
     options.unused_exports_by_language = Some(&unused_exports_by_language);
+    options.unused_members_by_language = Some(&unused_members_by_language);
+    options.export_hygiene_by_language = Some(&export_hygiene_by_language);
     options.dependency_hygiene_by_language = Some(&dependency_hygiene_by_language);
     options.measure_languages = (!scoped_languages.is_empty()).then_some(&scoped_languages);
     options.precomputed_duplication = precomputed_duplication;
@@ -696,12 +745,19 @@ fn measure_snapshot_to_commit_with_precomputed(
         .map_err(|error| CheckError::metric_plugin(configuration.config_file(), error))
 }
 
+struct PrecomputedCommitMetrics<'a> {
+    orphan_files: Option<&'a codeint_metrics::OrphanFiles>,
+    policies: Option<&'a BTreeMap<SourceSet, codeint_metrics::Policies>>,
+    unused_exports: Option<&'a codeint_metrics::UnusedExports>,
+    unused_members: Option<&'a codeint_metrics::UnusedMembers>,
+    export_hygiene: Option<&'a codeint_metrics::ExportHygiene>,
+    dependency_hygiene: &'a DependencyHygiene,
+}
+
 fn commit_measurement_options<'a>(
     metric_plugins: &'a [&'a dyn codeint_model::MetricPlugin],
     configuration: &'a Configuration,
-    orphan_files: Option<&'a codeint_metrics::OrphanFiles>,
-    unused_exports: Option<&'a codeint_metrics::UnusedExports>,
-    dependency_hygiene: &'a DependencyHygiene,
+    precomputed: PrecomputedCommitMetrics<'a>,
     disabled_hazard_rules: &'a std::collections::BTreeSet<String>,
 ) -> CommitMeasurementOptions<'a> {
     CommitMeasurementOptions {
@@ -713,11 +769,17 @@ fn commit_measurement_options<'a>(
         function_size: configuration.function_size,
         crap: configuration.crap,
         threshold_overrides: Some(&configuration.threshold_overrides),
-        orphan_files,
+        orphan_files: precomputed.orphan_files,
         orphan_files_by_language: None,
-        unused_exports,
+        policies: precomputed.policies,
+        policies_by_language: None,
+        unused_exports: precomputed.unused_exports,
         unused_exports_by_language: None,
-        dependency_hygiene: Some(dependency_hygiene),
+        unused_members: precomputed.unused_members,
+        unused_members_by_language: None,
+        export_hygiene: precomputed.export_hygiene,
+        export_hygiene_by_language: None,
+        dependency_hygiene: Some(precomputed.dependency_hygiene),
         dependency_hygiene_by_language: None,
         disabled_hazard_rules: Some(disabled_hazard_rules),
         precomputed_duplication: None,

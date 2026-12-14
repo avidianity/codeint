@@ -17,18 +17,17 @@ use crate::dependencies::DependenciesConfig;
 use crate::dialects::DialectRules;
 use crate::diff_checks::DiffChecksConfig;
 use crate::duplication::DuplicationConfig;
+use crate::export_hygiene::ExportHygieneConfig;
 use crate::framework_profiles::FrameworkProfilesConfig;
 use crate::hazards::HazardsConfig;
+use crate::policies::PoliciesConfig;
 use crate::ratchet::RatchetConfig;
 use crate::suppressions::SuppressionsConfig;
 use crate::thresholds::{CrapConfig, FunctionSizeConfig, ThresholdOverrides};
 use crate::unused_exports::UnusedExportsConfig;
+use crate::unused_members::UnusedMembersConfig;
 
-pub const DEPENDENCY_METRIC_KEYS: [&str; 3] = [
-    Metric::UnusedDependencies.key(),
-    Metric::UnlistedDependencies.key(),
-    Metric::DevInProductionDependencies.key(),
-];
+pub use crate::repo_state::DEPENDENCY_METRIC_KEYS;
 
 pub const TEST_GAP_METRIC_KEY: &str = Metric::TestGap.key();
 pub const CRAP_METRIC_KEY: &str = Metric::Crap.key();
@@ -80,6 +79,8 @@ pub struct Configuration {
     pub boundaries: Option<Boundaries>,
     pub dependencies: DependenciesConfig,
     pub unused_exports: UnusedExportsConfig,
+    pub unused_members: UnusedMembersConfig,
+    pub export_hygiene: ExportHygieneConfig,
     pub duplication: DuplicationConfig,
     pub file_size: FileSizeConfig,
     pub function_size: FunctionSizeConfig,
@@ -89,6 +90,7 @@ pub struct Configuration {
     pub coverage_reports: Vec<String>,
     pub dialects: BTreeMap<String, DialectRules>,
     pub hazards: HazardsConfig,
+    pub policies: PoliciesConfig,
     pub framework_profiles: FrameworkProfilesConfig,
     pub ratchet: RatchetConfig,
     pub suppressions: SuppressionsConfig,

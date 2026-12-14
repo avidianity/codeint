@@ -153,8 +153,17 @@ fn indent(line: &str) -> usize {
 
 fn source_set_sizes(output: &Output) -> Vec<String> {
     let mut sizes = Vec::new();
+    let mut in_source_sets = false;
     for line in stdout(output).lines() {
-        match indent(line) {
+        let depth = indent(line);
+        if depth == 0 {
+            in_source_sets = line.trim() == "source_sets:";
+            continue;
+        }
+        if !in_source_sets {
+            continue;
+        }
+        match depth {
             2 => sizes.push(line.trim().to_owned()),
             METRIC_INDENT
                 if line.trim_start().starts_with("files")
@@ -2729,7 +2738,7 @@ fn an_unknown_key_in_codeint_json_is_named_with_the_allowed_keys_and_exits_2() {
 fn an_unknown_top_level_key_in_codeint_json_is_named_and_exits_2() {
     assert_codeint_json_is_rejected(
         r#"{ "budget": {} }"#,
-        "codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, unused_exports, duplication, file_size, function_size, crap, threshold_overrides, entry_points, coverage_reports, dialects, hazards, framework_profiles, packages, ratchet, suppressions, diff_checks",
+        "codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, unused_exports, unused_members, export_hygiene, duplication, file_size, function_size, crap, threshold_overrides, entry_points, coverage_reports, dialects, hazards, policies, framework_profiles, packages, ratchet, suppressions, diff_checks",
         UNKNOWN_KEY_REMEDY,
     );
 }
@@ -4315,7 +4324,7 @@ fn a_budget_for_an_unknown_metric_names_the_metrics_and_exits_2() {
     assert_codeint_json_is_rejected(
         r#"{ "budgets": { "production": { "complexity": 0.1 } } }"#,
         "codeint.json has an unknown key budgets.production.complexity; \
-         the keys allowed there are erosion, duplication, verbosity, import_cycles, cognitive_complexity, boundaries, orphan_files, file_size, function_size, package_cycles, hazards, test_gap, crap, unused_exports",
+         the keys allowed there are erosion, duplication, verbosity, import_cycles, cognitive_complexity, boundaries, orphan_files, file_size, function_size, package_cycles, hazards, test_gap, unused_exports, policies, export_hygiene, unused_members, crap",
         UNKNOWN_KEY_REMEDY,
     );
 }

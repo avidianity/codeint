@@ -1,14 +1,96 @@
 {
   "schema_version": 1,
   "suites": {
+    "catalogs_and_overrides": {
+      "input_hash": "24ed1ae7fb81c676",
+      "metrics": {
+        "dependencies.dependency_catalogs_and_overrides": {
+          "metric_version": 1,
+          "finding_ids": [
+            "162617a477929e53",
+            "6cbd10ac3891b184",
+            "aba37cfbf4f9cc76",
+            "d9d0542479b027f1"
+          ]
+        },
+        "dependencies.dev_in_production_dependencies": {
+          "metric_version": 3,
+          "finding_ids": []
+        },
+        "dependencies.test_only_dependencies": {
+          "metric_version": 1,
+          "finding_ids": []
+        },
+        "dependencies.type_only_dependencies": {
+          "metric_version": 1,
+          "finding_ids": []
+        },
+        "dependencies.unlisted_binaries": {
+          "metric_version": 1,
+          "finding_ids": []
+        },
+        "dependencies.unlisted_dependencies": {
+          "metric_version": 3,
+          "finding_ids": []
+        },
+        "dependencies.unused_dependencies": {
+          "metric_version": 3,
+          "finding_ids": []
+        },
+        "dependencies.unused_optional_dependencies": {
+          "metric_version": 1,
+          "finding_ids": []
+        },
+        "production.cognitive_complexity": {
+          "metric_version": 3,
+          "finding_ids": []
+        },
+        "production.duplication": {
+          "metric_version": 3,
+          "finding_ids": []
+        },
+        "production.erosion": {
+          "metric_version": 3,
+          "finding_ids": []
+        },
+        "production.hazards": {
+          "metric_version": 4,
+          "finding_ids": []
+        },
+        "production.import_cycles": {
+          "metric_version": 4,
+          "finding_ids": []
+        },
+        "production.verbosity": {
+          "metric_version": 5,
+          "finding_ids": []
+        }
+      }
+    },
     "csharp": {
       "input_hash": "48144fcc5771201b",
       "metrics": {
+        "dependencies.dependency_catalogs_and_overrides": {
+          "metric_version": 1,
+          "finding_ids": []
+        },
         "dependencies.dev_in_production_dependencies": {
           "finding_ids": [
             "c706a100ca20224f"
           ],
           "metric_version": 3
+        },
+        "dependencies.test_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.type_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.unlisted_binaries": {
+          "finding_ids": [],
+          "metric_version": 1
         },
         "dependencies.unlisted_dependencies": {
           "finding_ids": [
@@ -21,6 +103,10 @@
             "a5f85d8f8da3def0"
           ],
           "metric_version": 3
+        },
+        "dependencies.unused_optional_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
         },
         "production.cognitive_complexity": {
           "finding_ids": [
@@ -92,11 +178,27 @@
     "dart": {
       "input_hash": "58486088d59ec89b",
       "metrics": {
+        "dependencies.dependency_catalogs_and_overrides": {
+          "metric_version": 1,
+          "finding_ids": []
+        },
         "dependencies.dev_in_production_dependencies": {
           "finding_ids": [
             "c6348edb4a5b5795"
           ],
           "metric_version": 3
+        },
+        "dependencies.test_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.type_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.unlisted_binaries": {
+          "finding_ids": [],
+          "metric_version": 1
         },
         "dependencies.unlisted_dependencies": {
           "finding_ids": [
@@ -109,6 +211,10 @@
             "9584ab326d44a946"
           ],
           "metric_version": 3
+        },
+        "dependencies.unused_optional_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
         },
         "production.boundaries": {
           "finding_ids": [
@@ -209,6 +315,184 @@
             "c2559156f4cb818b",
             "dfb0cdab1d42ab68"
           ],
+          "metric_version": 5
+        }
+      }
+    },
+    "dependency_categories": {
+      "input_hash": "8f8f9de7ace28742",
+      "metrics": {
+        "dependencies.dependency_catalogs_and_overrides": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.dev_in_production_dependencies": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "dependencies.test_only_dependencies": {
+          "finding_ids": [
+            "9e7fa68ade85a9f8"
+          ],
+          "metric_version": 1
+        },
+        "dependencies.type_only_dependencies": {
+          "finding_ids": [
+            "3e391223094dd31f"
+          ],
+          "metric_version": 1
+        },
+        "dependencies.unlisted_binaries": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.unlisted_dependencies": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "dependencies.unused_dependencies": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "dependencies.unused_optional_dependencies": {
+          "finding_ids": [
+            "f1bac729afccc276"
+          ],
+          "metric_version": 1
+        },
+        "production.cognitive_complexity": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.duplication": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.erosion": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.export_hygiene": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "production.hazards": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.import_cycles": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.orphan_files": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.unused_exports": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "production.verbosity": {
+          "finding_ids": [],
+          "metric_version": 5
+        },
+        "test.cognitive_complexity": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "test.duplication": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "test.erosion": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "test.hazards": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "test.import_cycles": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "test.verbosity": {
+          "finding_ids": [],
+          "metric_version": 5
+        }
+      }
+    },
+    "export_hygiene": {
+      "input_hash": "6349b2b395072e94",
+      "metrics": {
+        "production.cognitive_complexity": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.duplication": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.erosion": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.export_hygiene": {
+          "finding_ids": [
+            "28d009afb2f13438",
+            "2a0f7695a6f7c80d",
+            "8e1f838dcc34b660",
+            "b650ff7a73d27521",
+            "d06eca14532aaee8"
+          ],
+          "metric_version": 1
+        },
+        "production.hazards": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.import_cycles": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.orphan_files": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.unused_exports": {
+          "finding_ids": [
+            "48604c305832b52b",
+            "b91816ebe564a6e5",
+            "f73979ae3880eab2"
+          ],
+          "metric_version": 1
+        },
+        "production.verbosity": {
+          "finding_ids": [],
+          "metric_version": 5
+        },
+        "test.cognitive_complexity": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "test.duplication": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "test.erosion": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "test.hazards": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "test.import_cycles": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "test.verbosity": {
+          "finding_ids": [],
           "metric_version": 5
         }
       }
@@ -327,11 +611,27 @@
     "php_composer_application_scope": {
       "input_hash": "cfdb7171ea4fcefe",
       "metrics": {
+        "dependencies.dependency_catalogs_and_overrides": {
+          "metric_version": 1,
+          "finding_ids": []
+        },
         "dependencies.dev_in_production_dependencies": {
           "finding_ids": [
             "2e4796ad3fe5f2c5"
           ],
           "metric_version": 3
+        },
+        "dependencies.test_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.type_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.unlisted_binaries": {
+          "finding_ids": [],
+          "metric_version": 1
         },
         "dependencies.unlisted_dependencies": {
           "finding_ids": [],
@@ -340,6 +640,10 @@
         "dependencies.unused_dependencies": {
           "finding_ids": [],
           "metric_version": 3
+        },
+        "dependencies.unused_optional_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
         },
         "production.boundaries": {
           "finding_ids": [],
@@ -663,6 +967,10 @@
           "finding_ids": [],
           "metric_version": 3
         },
+        "production.export_hygiene": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
         "production.hazards": {
           "finding_ids": [],
           "metric_version": 4
@@ -696,9 +1004,25 @@
     "typescript": {
       "input_hash": "b753788f2ec2fa4e",
       "metrics": {
+        "dependencies.dependency_catalogs_and_overrides": {
+          "metric_version": 1,
+          "finding_ids": []
+        },
         "dependencies.dev_in_production_dependencies": {
           "finding_ids": [],
           "metric_version": 3
+        },
+        "dependencies.test_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.type_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.unlisted_binaries": {
+          "finding_ids": [],
+          "metric_version": 1
         },
         "dependencies.unlisted_dependencies": {
           "finding_ids": [],
@@ -710,6 +1034,10 @@
             "686cbccc292261a0"
           ],
           "metric_version": 3
+        },
+        "dependencies.unused_optional_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
         },
         "production.cognitive_complexity": {
           "finding_ids": [
@@ -809,6 +1137,10 @@
           "finding_ids": [],
           "metric_version": 3
         },
+        "production.export_hygiene": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
         "production.hazards": {
           "finding_ids": [],
           "metric_version": 4
@@ -849,6 +1181,10 @@
           "finding_ids": [],
           "metric_version": 3
         },
+        "production.export_hygiene": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
         "production.hazards": {
           "finding_ids": [],
           "metric_version": 4
@@ -872,6 +1208,188 @@
         },
         "production.unused_exports": {
           "finding_ids": [],
+          "metric_version": 1
+        },
+        "production.verbosity": {
+          "finding_ids": [],
+          "metric_version": 5
+        }
+      }
+    },
+    "policies": {
+      "input_hash": "26f2631b0b1ed0df",
+      "metrics": {
+        "dependencies.dependency_catalogs_and_overrides": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.dev_in_production_dependencies": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "dependencies.test_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.type_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.unlisted_binaries": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.unlisted_dependencies": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "dependencies.unused_dependencies": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "dependencies.unused_optional_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "production.cognitive_complexity": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.duplication": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.erosion": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.hazards": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.import_cycles": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.policies": {
+          "finding_ids": [
+            "43a06520bfbe5726",
+            "a1d465f7544386bb",
+            "c0a415317196ad72",
+            "ffe24b8053bada50"
+          ],
+          "metric_version": 1
+        },
+        "production.verbosity": {
+          "finding_ids": [],
+          "metric_version": 5
+        }
+      }
+    },
+    "unlisted_binaries": {
+      "input_hash": "5a2764e806b1dea1",
+      "metrics": {
+        "dependencies.dependency_catalogs_and_overrides": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.dev_in_production_dependencies": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "dependencies.test_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.type_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.unlisted_binaries": {
+          "finding_ids": [
+            "4502fabe88a561c9",
+            "9244c03c829ae245"
+          ],
+          "metric_version": 1
+        },
+        "dependencies.unlisted_dependencies": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "dependencies.unused_dependencies": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "dependencies.unused_optional_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "production.cognitive_complexity": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.duplication": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.erosion": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.hazards": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.import_cycles": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.verbosity": {
+          "finding_ids": [],
+          "metric_version": 5
+        }
+      }
+    },
+    "unused_members": {
+      "input_hash": "bc129c1655a4cb64",
+      "metrics": {
+        "production.cognitive_complexity": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.duplication": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.erosion": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.export_hygiene": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "production.hazards": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.import_cycles": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.orphan_files": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.unused_exports": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "production.unused_members": {
+          "finding_ids": [
+            "20d910173d3dddf9",
+            "fb4395301c6881d0"
+          ],
           "metric_version": 1
         },
         "production.verbosity": {

@@ -31,6 +31,7 @@ mod doctor;
 #[cfg(unix)]
 mod evaluation_runner;
 mod explain_and_remediation;
+mod export_hygiene;
 mod file_size;
 mod file_size_diff;
 mod finding_id_stability;
@@ -62,6 +63,7 @@ mod package_filter;
 mod planted_defects;
 mod plugin_test;
 mod plugins;
+mod policies;
 mod ratchet;
 mod reference;
 #[cfg(unix)]
@@ -81,4 +83,5 @@ mod test_gap;
 mod trace;
 mod trend;
 mod unused_exports;
+mod unused_members;
 mod update;
