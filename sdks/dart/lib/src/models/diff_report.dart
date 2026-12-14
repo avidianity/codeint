@@ -10,6 +10,7 @@ const Set<String> _knownDiffMetricKeys = <String>{
   'boundaries',
   'orphan_files',
   'unresolved_imports',
+  'unused_exports',
   'file_size',
   'function_size',
   'package_cycles',
@@ -95,6 +96,8 @@ class SourceSetChanges extends JsonModel {
       _optional('orphan_files', parseOrphanFileFinding);
   MetricChanges<UnresolvedImportFinding>? get unresolvedImports =>
       _optional('unresolved_imports', parseUnresolvedImportFinding);
+  MetricChanges<UnusedExportFinding>? get unusedExports =>
+      _optional('unused_exports', parseUnusedExportFinding);
   MetricChanges<OversizedFileFinding>? get fileSize =>
       _optional('file_size', parseOversizedFileFinding);
   MetricChanges<OversizedFunctionFinding>? get functionSize =>
@@ -220,4 +223,5 @@ class DiffReport extends JsonModel {
       optList('over_ratchet', parseRatchetFailure);
   List<RegressionEntry> get regressions =>
       optList('regressions', parseRegressionEntry);
+  List<String> get nextSteps => optStrs('next_steps');
 }

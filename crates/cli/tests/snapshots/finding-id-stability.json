@@ -252,8 +252,8 @@
           "metric_version": 4
         },
         "production.unresolved_imports": {
-          "metric_version": 1,
-          "finding_ids": []
+          "finding_ids": [],
+          "metric_version": 1
         },
         "production.verbosity": {
           "finding_ids": [],
@@ -727,6 +727,10 @@
           "finding_ids": [],
           "metric_version": 1
         },
+        "production.unused_exports": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
         "production.verbosity": {
           "finding_ids": [],
           "metric_version": 5
@@ -839,34 +843,78 @@
       "input_hash": "5ab838ecaa25a4e9",
       "metrics": {
         "production.cognitive_complexity": {
-          "metric_version": 3,
-          "finding_ids": []
+          "finding_ids": [],
+          "metric_version": 3
         },
         "production.duplication": {
-          "metric_version": 3,
-          "finding_ids": []
+          "finding_ids": [],
+          "metric_version": 3
         },
         "production.erosion": {
-          "metric_version": 3,
-          "finding_ids": []
+          "finding_ids": [],
+          "metric_version": 3
         },
         "production.hazards": {
           "finding_ids": [],
           "metric_version": 4
         },
         "production.import_cycles": {
-          "metric_version": 4,
-          "finding_ids": []
+          "finding_ids": [],
+          "metric_version": 4
         },
         "production.unresolved_imports": {
-          "metric_version": 1,
           "finding_ids": [
             "230bc1f34b211cf3"
-          ]
+          ],
+          "metric_version": 1
         },
         "production.verbosity": {
-          "metric_version": 5,
-          "finding_ids": []
+          "finding_ids": [],
+          "metric_version": 5
+        }
+      }
+    },
+    "unused_exports": {
+      "input_hash": "9117c59a2bae7ae3",
+      "metrics": {
+        "production.cognitive_complexity": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.duplication": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.erosion": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.hazards": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.import_cycles": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.orphan_files": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.unresolved_imports": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "production.unused_exports": {
+          "finding_ids": [
+            "363525604fa51d80",
+            "6714151189cb9e34"
+          ],
+          "metric_version": 1
+        },
+        "production.verbosity": {
+          "finding_ids": [],
+          "metric_version": 5
         }
       }
     },
@@ -907,6 +955,10 @@
           "metric_version": 1
         },
         "production.unresolved_imports": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "production.unused_exports": {
           "finding_ids": [],
           "metric_version": 1
         },

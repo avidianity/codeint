@@ -65,6 +65,13 @@ npx codeint check
    codeint check --format text
    ```
 
+   Preview or apply safe dependency fixes (unused dependencies and dev-in-production dependencies) while keeping manifest formatting and comments:
+
+   ```sh
+   codeint fix --dry-run
+   codeint fix
+   ```
+
 6. Compare your branch against `main` and fail on any Budget, Ratchet, or Regression failure:
 
    ```sh

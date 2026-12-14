@@ -149,30 +149,53 @@ fn source_set_measurement_ratios(measurement: &SourceSetMeasurement) -> Vec<(&st
         (Metric::Duplication.key(), measurement.duplication.ratio),
         (Metric::Verbosity.key(), measurement.verbosity.ratio),
     ];
-    if let Some(cycles) = &measurement.import_cycles {
-        ratios.push((Metric::ImportCycles.key(), cycles.ratio));
-    }
-    if let Some(boundaries) = &measurement.boundaries {
-        ratios.push((Metric::Boundaries.key(), boundaries.ratio));
-    }
-    if let Some(orphans) = &measurement.orphan_files {
-        ratios.push((Metric::OrphanFiles.key(), orphans.ratio));
-    }
-    if let Some(unresolved) = &measurement.unresolved_imports {
-        ratios.push((Metric::UnresolvedImports.key(), unresolved.ratio));
-    }
-    if let Some(file_size) = &measurement.file_size {
-        ratios.push((Metric::FileSize.key(), file_size.ratio));
-    }
-    if let Some(function_size) = &measurement.function_size {
-        ratios.push((Metric::FunctionSize.key(), function_size.ratio));
-    }
-    if let Some(package_cycles) = &measurement.package_cycles.package_cycles {
-        ratios.push((Metric::PackageCycles.key(), package_cycles.ratio));
-    }
-    if let Some(hazards) = &measurement.hazards {
-        ratios.push((Metric::Hazards.key(), hazards.ratio));
-    }
+    let optional = [
+        (
+            Metric::ImportCycles,
+            measurement.import_cycles.as_ref().map(|m| m.ratio),
+        ),
+        (
+            Metric::Boundaries,
+            measurement.boundaries.as_ref().map(|m| m.ratio),
+        ),
+        (
+            Metric::OrphanFiles,
+            measurement.orphan_files.as_ref().map(|m| m.ratio),
+        ),
+        (
+            Metric::UnresolvedImports,
+            measurement.unresolved_imports.as_ref().map(|m| m.ratio),
+        ),
+        (
+            Metric::UnusedExports,
+            measurement.unused_exports.as_ref().map(|m| m.ratio),
+        ),
+        (
+            Metric::FileSize,
+            measurement.file_size.as_ref().map(|m| m.ratio),
+        ),
+        (
+            Metric::FunctionSize,
+            measurement.function_size.as_ref().map(|m| m.ratio),
+        ),
+        (
+            Metric::PackageCycles,
+            measurement
+                .package_cycles
+                .package_cycles
+                .as_ref()
+                .map(|m| m.ratio),
+        ),
+        (
+            Metric::Hazards,
+            measurement.hazards.as_ref().map(|m| m.ratio),
+        ),
+    ];
+    ratios.extend(
+        optional
+            .into_iter()
+            .filter_map(|(metric, ratio)| Some((metric.key(), ratio?))),
+    );
     for (key, external) in &measurement.external_metrics {
         ratios.push((key.as_str(), external.measurement.ratio));
     }
@@ -284,6 +307,12 @@ impl SourceSetChanges {
             &mut found,
             self.unresolved_imports.as_ref(),
             Metric::UnresolvedImports.key(),
+            ctx,
+        );
+        push_opt_metric(
+            &mut found,
+            self.unused_exports.as_ref(),
+            Metric::UnusedExports.key(),
             ctx,
         );
         push_opt_metric(

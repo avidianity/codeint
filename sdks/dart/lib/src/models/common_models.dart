@@ -147,6 +147,15 @@ typedef UnresolvedImportFinding = ({
   String reason,
   List<String> owners,
 });
+typedef UnusedExportFinding = ({
+  String id,
+  String path,
+  int line,
+  String name,
+  String kind,
+  String message,
+  List<String> owners,
+});
 typedef OversizedFileFinding = ({
   String id,
   String path,
@@ -417,6 +426,16 @@ UnresolvedImportFinding parseUnresolvedImportFinding(Map<String, Object?> j) =>
       importer: readString(j, 'importer'),
       specifier: readString(j, 'specifier'),
       reason: readString(j, 'reason'),
+      owners: readOptionalStringList(j, 'owners'),
+    );
+
+UnusedExportFinding parseUnusedExportFinding(Map<String, Object?> j) => (
+      id: readString(j, 'id'),
+      path: readString(j, 'path'),
+      line: readInt(j, 'line'),
+      name: readString(j, 'name'),
+      kind: readString(j, 'kind'),
+      message: readString(j, 'message'),
       owners: readOptionalStringList(j, 'owners'),
     );
 

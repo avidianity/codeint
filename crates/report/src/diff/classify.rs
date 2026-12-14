@@ -20,7 +20,7 @@ use crate::{
     CognitiveComplexityFinding, Decimal, DivergedCloneSiblingFinding, ErodedFunctionFinding,
     ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
     ImportedDependencyRow, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
-    PackageCycleFinding, UnresolvedImportFindingRow, UnusedDependencyRow,
+    PackageCycleFinding, UnresolvedImportFindingRow, UnusedDependencyRow, UnusedExportRow,
     clustered_clone_group_ids, unlisted_clone_family_group_ids,
 };
 
@@ -167,6 +167,13 @@ pub(super) fn source_set_changes(
         head.unresolved_imports,
         context,
     );
+    let unused_exports = classify_optional(
+        Metric::UnusedExports.key(),
+        Metric::UnusedExports.version(),
+        base.unused_exports,
+        head.unused_exports,
+        context,
+    );
     let file_size = classify_optional(
         Metric::FileSize.key(),
         Metric::FileSize.version(),
@@ -267,6 +274,7 @@ pub(super) fn source_set_changes(
         boundaries,
         orphan_files,
         unresolved_imports,
+        unused_exports,
         file_size,
         function_size,
         hazards,
@@ -822,6 +830,7 @@ impl_single_file_attributed!(BoundaryFindingRow, importer);
 impl_single_file_attributed!(UnusedDependencyRow, manifest);
 impl_single_file_attributed!(OrphanFileRow, path);
 impl_single_file_attributed!(UnresolvedImportFindingRow, importer);
+impl_single_file_attributed!(UnusedExportRow, path);
 impl_single_file_attributed!(OversizedFileRow, path);
 impl_single_file_attributed!(OversizedFunctionRow, path);
 impl_single_file_attributed!(HazardLineRow, path);
@@ -874,6 +883,7 @@ impl_single_rename_path!(UnusedDependencyRow, manifest);
 impl_single_rename_path!(ImportedDependencyRow, manifest);
 impl_single_rename_path!(OrphanFileRow, path);
 impl_single_rename_path!(UnresolvedImportFindingRow, importer);
+impl_single_rename_path!(UnusedExportRow, path);
 impl_single_rename_path!(OversizedFileRow, path);
 impl_single_rename_path!(OversizedFunctionRow, path);
 impl_single_rename_path!(HazardLineRow, path);

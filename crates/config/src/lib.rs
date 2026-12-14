@@ -30,6 +30,7 @@ mod state_check;
 mod suppressions;
 mod thresholds;
 mod unresolved_imports;
+mod unused_exports;
 
 pub use baseline::{
     BASELINE_PATH, BASELINE_SCHEMA_VERSION, Baseline, BaselineEntry, BaselineFileError,
@@ -56,11 +57,11 @@ pub use command::{
     DEFAULT_CHECK_RUN_MAX_TIME_SECONDS, DEFAULT_CHECK_RUN_NAME, DEFAULT_GITHUB_API_URL,
     DEFAULT_MAX_TRACE_PATHS, DEFAULT_PLUGIN_MAX_DOWNLOAD_BYTES, DEFAULT_RENAME_THRESHOLD,
     DEFAULT_UPDATE_CONNECT_TIMEOUT_SECONDS, DEFAULT_UPDATE_DOWNLOAD_MAX_TIME_SECONDS,
-    DEFAULT_UPDATE_METADATA_MAX_TIME_SECONDS, DoctorFormat, FindingsShown, GuardFormat,
-    ImpactFormat, InitFormat, Invocation, MAX_RENAME_THRESHOLD, PluginCommand, PluginHostConfig,
-    PluginTestFormat, RatchetCommand, RatchetFormat, ReportDestination, ReportFormat, ReportInput,
-    ReportMode, ReportRenderFormat, SchemaFormat, StateCheckFormat, StateCommand,
-    StateUpdateCommand, TraceFormat, TrendFormat, TrendRange,
+    DEFAULT_UPDATE_METADATA_MAX_TIME_SECONDS, DoctorFormat, ExplainFormat, FindingsShown,
+    FixMetric, GuardFormat, ImpactFormat, InitFormat, Invocation, MAX_RENAME_THRESHOLD,
+    PluginCommand, PluginHostConfig, PluginTestFormat, RatchetCommand, RatchetFormat,
+    ReportDestination, ReportFormat, ReportInput, ReportMode, ReportRenderFormat, SchemaFormat,
+    StateCheckFormat, StateCommand, StateUpdateCommand, TraceFormat, TrendFormat, TrendRange,
 };
 pub use config_error::{
     ConfigFileKind, ConfigSyntax, ConfigurationFileError, JsonType, JsoncError, KeyPath, KeySegment,
@@ -118,3 +119,4 @@ pub use thresholds::{
     ThresholdOverrides,
 };
 pub use unresolved_imports::UnresolvedImportsConfig;
+pub use unused_exports::{DEFAULT_KEEP_EXPORT_TAGS, UnusedExportsConfig};

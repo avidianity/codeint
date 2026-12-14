@@ -4,7 +4,7 @@ use crate::ownership::OwnedFinding;
 use crate::sections::{
     BoundariesSection, DependencyMetricSummary, FileSizeSection, FunctionSizeSection,
     OrphanFilesSection, PackageCyclesSection, SourceSetMetricSummary, TestGapSection,
-    UnresolvedImportsMetricSection,
+    UnresolvedImportsMetricSection, UnusedExportsSection,
 };
 use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
@@ -15,6 +15,7 @@ use crate::{
     PackageSection, ReferenceRangeEntry, Report, ReportSuppressions, ScopeSummaryEntry,
     SourceSetSection, StaleSuppressionRow, SuppressionEntryRow, TestGapFindingRow,
     ThresholdOverrideRow, UnresolvedImportFindingRow, UnresolvedImportRow, UnusedDependencyRow,
+    UnusedExportRow,
 };
 
 #[cfg(test)]
@@ -144,6 +145,11 @@ pub(crate) const ORPHAN_FILE: Noun = Noun {
     one: "orphan file",
     many: "orphan files",
 };
+pub(crate) const UNUSED_EXPORT: Noun = Noun {
+    one: "unused export",
+    many: "unused exports",
+};
+pub(crate) const UNUSED_EXPORT_COLUMNS: [&str; 4] = ["Location", "Export", "Kind", "Details"];
 pub(crate) const OVERSIZED_FILE: Noun = Noun {
     one: "Oversized file",
     many: "Oversized files",
@@ -570,44 +576,51 @@ fn metric_behind_the_value(section: &SourceSetSection, key: &str) -> String {
 }
 
 fn optional_metric_behind_the_value(section: &SourceSetSection, metric: Metric) -> String {
+    import_metric_behind_the_value(section, metric)
+        .or_else(|| size_or_hazard_metric_behind_the_value(section, metric))
+        .unwrap_or_default()
+}
+
+fn import_metric_behind_the_value(section: &SourceSetSection, metric: Metric) -> Option<String> {
     match metric {
         Metric::ImportCycles => section
             .import_cycles
             .as_ref()
-            .map_or_else(String::new, import_cycles_behind_the_value),
-        Metric::Boundaries => section
-            .boundaries
-            .as_ref()
-            .map_or_else(String::new, boundaries_behind_the_value),
+            .map(import_cycles_behind_the_value),
+        Metric::Boundaries => section.boundaries.as_ref().map(boundaries_behind_the_value),
         Metric::OrphanFiles => section
             .orphan_files
             .as_ref()
-            .map_or_else(String::new, orphan_files_behind_the_value),
+            .map(orphan_files_behind_the_value),
         Metric::UnresolvedImports => section
             .unresolved_imports
             .as_ref()
-            .map_or_else(String::new, unresolved_imports_behind_the_value),
-        Metric::TestGap => section
-            .test_gap
+            .map(unresolved_imports_behind_the_value),
+        Metric::UnusedExports => section
+            .unused_exports
             .as_ref()
-            .map_or_else(String::new, test_gap_behind_the_value),
-        Metric::FileSize => section
-            .file_size
-            .as_ref()
-            .map_or_else(String::new, file_size_behind_the_value),
-        Metric::FunctionSize => section
-            .function_size
-            .as_ref()
-            .map_or_else(String::new, function_size_behind_the_value),
+            .map(unused_exports_behind_the_value),
         Metric::PackageCycles => section
             .package_cycles
             .as_ref()
-            .map_or_else(String::new, package_cycles_behind_the_value),
-        Metric::Hazards => section
-            .hazards
+            .map(package_cycles_behind_the_value),
+        _ => None,
+    }
+}
+
+fn size_or_hazard_metric_behind_the_value(
+    section: &SourceSetSection,
+    metric: Metric,
+) -> Option<String> {
+    match metric {
+        Metric::TestGap => section.test_gap.as_ref().map(test_gap_behind_the_value),
+        Metric::FileSize => section.file_size.as_ref().map(file_size_behind_the_value),
+        Metric::FunctionSize => section
+            .function_size
             .as_ref()
-            .map_or_else(String::new, hazards_behind_the_value),
-        _ => String::new(),
+            .map(function_size_behind_the_value),
+        Metric::Hazards => section.hazards.as_ref().map(hazards_behind_the_value),
+        _ => None,
     }
 }
 
@@ -655,6 +668,16 @@ fn unresolved_imports_behind_the_value(unresolved: &UnresolvedImportsMetricSecti
     format!(
         "{} of {} runtime imports unresolved",
         unresolved.unresolved_imports, unresolved.runtime_imports
+    )
+}
+
+fn unused_exports_behind_the_value(unused_exports: &UnusedExportsSection) -> String {
+    format!(
+        "{} of {} evaluated exports unused ({} value, {} type)",
+        unused_exports.unused_exports,
+        unused_exports.evaluated_exports,
+        unused_exports.values,
+        unused_exports.types
     )
 }
 
@@ -835,6 +858,7 @@ fn findings_blocks(section: &SourceSetSection) -> Vec<String> {
         boundaries: "Boundaries", FINDING, BOUNDARY_FINDING_COLUMNS => boundary_finding_row,
         orphan_files: "Orphan files", ORPHAN_FILE, ORPHAN_FILE_COLUMNS => orphan_file_row,
         unresolved_imports: "Unresolved imports", UNRESOLVED_IMPORT, UNRESOLVED_IMPORT_COLUMNS => unresolved_import_finding_row,
+        unused_exports: "Unused exports", UNUSED_EXPORT, UNUSED_EXPORT_COLUMNS => unused_export_row,
         test_gap: "Test gap", UNTESTED_FUNCTION, TEST_GAP_COLUMNS => test_gap_row,
         file_size: "File size", OVERSIZED_FILE, OVERSIZED_FILE_COLUMNS => oversized_file_row,
         function_size: "Function size", OVERSIZED_FUNCTION, OVERSIZED_FUNCTION_COLUMNS => oversized_function_row,
@@ -1195,6 +1219,15 @@ pub(crate) fn unresolved_import_finding_row(row: &UnresolvedImportFindingRow) ->
         code(&row.importer),
         code(&row.specifier),
         prose(&row.reason),
+    ]
+}
+
+pub(crate) fn unused_export_row(row: &UnusedExportRow) -> Vec<String> {
+    vec![
+        code(&format!("{}:{}", row.path, row.line)),
+        code(&row.name),
+        prose(&row.kind),
+        prose(&row.message),
     ]
 }
 
