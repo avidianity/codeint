@@ -122,6 +122,9 @@ fn tooling_remedy(error: &CliError) -> Cow<'static, str> {
         Init(error) => init_remedy(error),
         Update(error) => Cow::Borrowed(update_remedy(error)),
         Report(_) | Rerender(_) | CheckRun(_) => Cow::Borrowed(report_output_remedy(error)),
+        UnknownExplainTopic { .. } => Cow::Borrowed(
+            "Run codeint schema to list built-in Metrics and Hazard line rules, or pass a boundary rule (zone_rule, external_package, public_files, unzoned_file).",
+        ),
         Output(_) => Cow::Borrowed("Keep standard output open until codeint exits."),
         OutputFile { .. } => Cow::Borrowed(
             "Pass --output a file path that you have permission to write, not a folder.",
