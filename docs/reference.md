@@ -150,7 +150,7 @@ When no file belongs to a Language plugin, the file leaves `languages` out, so e
 When a detected Language plugin declares Dialects (such as `sql`), `codeint init` adds a commented `dialects.<language>` hint to the starter file.
 `codeint init` also adds a commented-out Import boundary starter block only when high-confidence signals exist:
 when built-in Language plugins discover two or more Workspace packages, it suggests commented-out `boundaries.zones` entries for each Workspace package;
-in a single-package repository whose Production source files match at least two zones of the `layered` or `hexagonal` preset, it suggests the matching commented-out `boundaries.preset`;
+in a single-package repository whose Production source files match at least two zones of the `layered`, `hexagonal`, `feature-sliced`, or `bulletproof` preset, it suggests the matching commented-out `boundaries.preset`;
 in a flat or custom layout without those signals, it emits no boundary suggestions.
 Because the suggested block stays commented out, `codeint check` and `codeint config` pass cleanly immediately after `codeint init`.
 `codeint init --adopt` onboards an existing codebase in one step ([Adopting codeint on an existing codebase](./guide/adopting-on-an-existing-codebase.md)).
@@ -1358,13 +1358,14 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `plugin_limits` | object | Memory cap and time limit enforced on each WebAssembly Plugin; see [Plugins](#plugins) |
 | `plugin_limits.memory_mb` | integer from 1 to 4096 | Maximum linear memory in MiB that a WebAssembly Plugin may allocate; `64` by default |
 | `plugin_limits.timeout_ms` | integer from 1 to 300000 | Maximum wall-clock time in milliseconds for each WebAssembly Plugin call; `5000` by default |
-| `boundaries` | object | Architectural import boundaries defining named zones, optional `public_files` entry points, directional internal `allow` or `deny` rules, external-package `allow_external` or `deny_external` glob rules, and optional `strict_zones` mode |
-| `boundaries.preset` | string | Optional built-in architecture preset (`layered` or `hexagonal`) providing default zones and internal rules that can be overridden or extended |
+| `boundaries` | object | Architectural import boundaries defining named zones, optional `public_files` entry points, directional internal `allow`, `deny`, or `allow_type_only` rules, external-package `allow_external` or `deny_external` glob rules, and optional `strict_zones` mode |
+| `boundaries.preset` | string | Optional built-in architecture preset (`layered`, `hexagonal`, `feature-sliced`, or `bulletproof`) providing default zones and internal rules that can be overridden or extended |
 | `boundaries.zones` | object | Map of zone name to zone definition (`patterns` globs and optional `public_files` globs) |
 | `boundaries.rules` | list of objects | Directional import rules between architectural zones and for external packages |
 | `boundaries.rules[].from` | string | Source zone name, or `*` to match any zone without a specific rule |
 | `boundaries.rules[].allow` | list of strings | Target zone names (or `*`) that the source zone is allowed to import; mutually exclusive with `deny` |
 | `boundaries.rules[].deny` | list of strings | Target zone names (or `*`) that the source zone is forbidden to import; mutually exclusive with `allow` |
+| `boundaries.rules[].allow_type_only` | list of strings | Target zone names (or `*`) that the source zone may import types from via type-only imports while runtime imports remain governed by `allow` or `deny` |
 | `boundaries.rules[].allow_external` | list of strings | External package name globs that the source zone is allowed to import (use `[]` to forbid all third-party packages while still permitting standard-library built-ins); mutually exclusive with `deny_external` |
 | `boundaries.rules[].deny_external` | list of strings | External package name globs that the source zone is forbidden to import; mutually exclusive with `allow_external` |
 | `boundaries.rules[].reason` | string | Optional human-readable explanation shown in boundary Findings |
@@ -1851,13 +1852,14 @@ codeint check
 
 ### Boundaries
 
-`boundaries` enforces directional internal zone rules, `public_files` encapsulation, and optional external-package rules (`allow_external` and `deny_external`) over runtime imports across every supported Language plugin.
+`boundaries` enforces directional internal zone rules, `public_files` encapsulation, and optional external-package rules (`allow_external` and `deny_external`) over both runtime imports and type-only imports across every supported Language plugin ([ADR 0053](./adr/0053-boundaries-type-only-imports.md)).
 When `boundaries` is omitted, boundary evaluation is completely inactive.
-Set `boundaries.preset` to `layered` (`presentation`, `application`, `domain`, `infrastructure`) or `hexagonal` (`domain`, `ports`, `application`, `adapters`) to start from built-in zone globs and directional internal rules; built-in presets never include guessed third-party package rules.
-Entries in `boundaries.zones` override matching preset zones or add new ones; rules in `boundaries.rules` with `allow` or `deny` replace preset rules for matching `from` zones, while rules setting only `allow_external` or `deny_external` keep the preset's internal rules intact.
+Set `boundaries.preset` to `layered` (`presentation`, `application`, `domain`, `infrastructure`), `hexagonal` (`domain`, `ports`, `application`, `adapters`), `feature-sliced` (`app`, `pages`, `widgets`, `features`, `entities`, `shared`), or `bulletproof` (`app`, `features`, `shared`) to start from built-in zone globs and directional internal rules; built-in presets never include guessed third-party package rules.
+Entries in `boundaries.zones` override matching preset zones or add new ones; rules in `boundaries.rules` with `allow` or `deny` replace preset rules for matching `from` zones, while rules setting only `allow_type_only`, `allow_external`, or `deny_external` keep the preset's internal rules intact.
 Each zone in `boundaries.zones` declares repository-relative `patterns` globs and optional `public_files` globs naming the only files external zones may import.
 When a file matches patterns in multiple zones, the most specific pattern (most literal characters, then longest pattern, then zone name alphabetically) wins.
-Each rule in `boundaries.rules` sets `from` (a zone name or `*`), at least one of internal (`allow` or `deny`, mutually exclusive) or external (`allow_external` or `deny_external`, mutually exclusive), and an optional `reason`.
+Each rule in `boundaries.rules` sets `from` (a zone name or `*`), at least one of internal (`allow` or `deny`, mutually exclusive), `allow_type_only`, or external (`allow_external` or `deny_external`, mutually exclusive), and an optional `reason`.
+`allow_type_only` permits type-only imports (such as TypeScript `import type` and Python `if TYPE_CHECKING:` imports) from the listed target zones while keeping runtime imports governed by `allow` or `deny`; `public_files` encapsulation still applies to allowed type-only imports.
 Internal and external directives are independent and may be combined on the same `from` zone; mixing `allow` and `deny` or mixing `allow_external` and `deny_external` for the same `from` zone stops the run with exit code `2`.
 `allow_external` and `deny_external` match third-party package names with globs (such as `prisma` or `@aws-sdk/*`) while always permitting standard-library built-ins, so `allow_external: []` allows pure standard-library code.
 When no rule sets `allow_external` or `deny_external`, `resolved_imports` counts resolved internal imports only; when at least one external-package rule exists, checked external imports are included in `resolved_imports`.
@@ -1900,8 +1902,9 @@ See [docs/guide/import-boundaries.md](./guide/import-boundaries.md) for walkthro
       {
         "from": "app",
         "allow": ["app"],
+        "allow_type_only": ["infra"],
         "allow_external": [],
-        "reason": "App layer stays independent of infrastructure and third-party packages"
+        "reason": "App layer may import infra types only and stays independent of third-party packages"
       },
       {
         "from": "infra",
