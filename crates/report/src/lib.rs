@@ -180,8 +180,9 @@ pub(crate) use findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, DivergedCloneSiblingFinding, ErodedFunctionFinding,
     ExternalMetricFinding, FlaggedLineRow, ImportCycleFinding, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, SkippedEntry, TestGapFindingRow, ThresholdOverrideRow,
-    UnresolvedImportRow, clustered_clone_group_ids, unlisted_clone_family_group_ids,
+    OversizedFunctionRow, PackageCycleFinding, SkippedEntry, TestGapFindingRow,
+    ThresholdOverrideRow, UnresolvedImportRow, clustered_clone_group_ids,
+    unlisted_clone_family_group_ids,
 };
 pub(crate) use render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,

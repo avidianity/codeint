@@ -283,6 +283,11 @@ impl DiffReport {
                             .function_size
                             .as_ref()
                             .map_or(&[], |function_size| function_size.new.listed.as_slice()),
+                        package_cycles: changes
+                            .package_cycles
+                            .package_cycles
+                            .as_ref()
+                            .map_or(&[], |package_cycles| package_cycles.new.listed.as_slice()),
                         test_gap: &[],
                         hazards: changes
                             .hazards

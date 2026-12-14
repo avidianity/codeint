@@ -12,8 +12,8 @@ use crate::{
     BoundaryFindingRow, BudgetFailure, CloneFamilyFinding, CloneGroupFinding,
     CognitiveComplexityFinding, Decimal, DivergedCloneSiblingFinding, ErodedFunctionFinding,
     ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
-    ImportedDependencyRow, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PerSourceSet,
-    RatchetFailure, UnusedDependencyRow,
+    ImportedDependencyRow, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
+    PackageCycleFinding, PerSourceSet, RatchetFailure, UnusedDependencyRow,
 };
 
 pub struct BaseCommit {
@@ -174,7 +174,15 @@ pub(super) struct SourceSetChanges {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) hazards: Option<MetricChanges<HazardLineRow>>,
     #[serde(default, flatten)]
+    pub(super) package_cycles: PackageCyclesChangesSlot,
+    #[serde(default, flatten)]
     pub(super) external_metrics: BTreeMap<String, ExternalMetricChanges>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub(super) struct PackageCyclesChangesSlot {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) package_cycles: Option<MetricChanges<PackageCycleFinding>>,
 }
 
 #[derive(Debug)]
@@ -282,6 +290,9 @@ impl SourceSetChanges {
             file_size: Metric::FileSize, "File size",
             function_size: Metric::FunctionSize, "Function size",
             hazards: Metric::Hazards, "Hazards",
+        }
+        if let Some(package_cycles) = &self.package_cycles.package_cycles {
+            summaries.push(package_cycles.summary(Metric::PackageCycles.key(), "Package cycles"));
         }
         for (key, external) in &self.external_metrics {
             summaries.push(

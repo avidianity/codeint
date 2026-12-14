@@ -1290,6 +1290,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `budgets.production.test_gap` | number from 0 to 1 | The highest Test gap ratio in the Production Source set; setting `test_gap` under any other Source set stops the run with exit code 2 |
 | `budgets.production.file_size` | number from 0 to 1 | The highest File size ratio in the Production Source set; setting `file_size` under any other Source set stops the run with exit code 2; see [File size](#file-size) |
 | `budgets.production.function_size` | number from 0 to 1 | The highest Function size ratio in the Production Source set; setting `function_size` under any other Source set stops the run with exit code 2; see [Function size](#function-size) |
+| `budgets.production.package_cycles` | number from 0 to 1 | The highest Package cycles ratio in the Production Source set; setting `package_cycles` under any other Source set stops the run with exit code 2; see [Package cycles](#package-cycles) |
 | `budgets.{dependency_metric}` | number from 0 to 1 | The highest ratio of this Dependency hygiene Metric across workspace packages |
 | `budgets.languages` | object | Per-Language-plugin Budgets keyed by Language plugin name; each entry accepts the same Source set and Dependency hygiene keys as top-level `budgets`; empty by default; see [Budgets](#budgets) |
 | `new_file_budgets` | object | The Budgets enforced across newly added files in `codeint diff`, per Source set; see [New-file Budgets](#new-file-budgets) |
@@ -1301,6 +1302,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `new_file_budgets.production.test_gap` | number from 0 to 1 | The highest Test gap ratio across newly added Production files; setting `test_gap` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.production.file_size` | number from 0 to 1 | The highest File size ratio across newly added Production files; setting `file_size` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.production.function_size` | number from 0 to 1 | The highest Function size ratio across newly added Production files; setting `function_size` under any other Source set stops the run with exit code 2 |
+| `new_file_budgets.production.package_cycles` | number from 0 to 1 | The highest Package cycles ratio across newly added Production files; setting `package_cycles` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.languages` | object | Per-Language-plugin new-file Budgets keyed by Language plugin name; each entry accepts the same Source set keys as top-level `new_file_budgets`; empty by default; see [New-file Budgets](#new-file-budgets) |
 | `regression_limits` | object | How much each Metric may get worse in `codeint diff`; see [Regression limits](#regression-limits) |
 | `regression_limits.per_file` | boolean | When `true`, `codeint diff` compares file-level Metric numerators and Findings for every modified file and fails if any modified file worsens; `false` by default |
@@ -1341,6 +1343,12 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `regression_limits.production.function_size` | object | The Regression limit of Function size in the Production Source set; setting `function_size` under any other Source set stops the run with exit code 2 |
 | `regression_limits.production.function_size.ratio_rise` | number from 0 to 1 | The highest Function size ratio rise that passes |
 | `regression_limits.production.function_size.new_findings` | string | When new Oversized functions or a numerator rise are a Regression: `any_new_finding`, `numerator_rise` (default), or `never` |
+| `regression_limits.package_cycles` | object | The Regression limit of Package cycles in the Production Source set; see [Package cycles](#package-cycles) |
+| `regression_limits.package_cycles.ratio_rise` | number from 0 to 1 | The highest Package cycles ratio rise that passes; `0.01` by default |
+| `regression_limits.package_cycles.new_findings` | string | When new Package cycles or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
+| `regression_limits.production.package_cycles` | object | The Regression limit of Package cycles in the Production Source set; setting `package_cycles` under any other Source set stops the run with exit code 2 |
+| `regression_limits.production.package_cycles.ratio_rise` | number from 0 to 1 | The highest Package cycles ratio rise that passes |
+| `regression_limits.production.package_cycles.new_findings` | string | When new Package cycles or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
 | `regression_limits.{source_set}.hazards` | object | The Regression limit of Hazards in this Source set; see [Hazards](#hazards) |
 | `regression_limits.{source_set}.hazards.ratio_rise` | number from 0 to 1 | The highest Hazards ratio rise that passes in this Source set |
 | `regression_limits.{source_set}.hazards.new_findings` | string | When new Hazards Findings or a numerator rise are a Regression in this Source set: `any_new_finding` (default), `numerator_rise`, or `never` |
@@ -2151,6 +2159,45 @@ A function that passes its overridden ceiling is still reported as a Finding, an
       "reason": "Known pricing table"
     }
   ]
+}
+```
+
+```sh exit=0
+codeint check
+```
+
+### Package cycles
+
+**Package cycles** (`package_cycles`) measures the share of active Production Workspace packages that belong to a strongly connected component of two or more Workspace packages through resolved runtime imports.
+Two packages that import each other through non-overlapping files form a Package cycle even when no module-level Import cycle exists.
+Codeint measures Package cycles on the Production Source set whenever a repository has at least two active Workspace packages in languages that resolve imports, and omits the section on single-package repositories.
+Each Finding has a stable `id`, lists the Workspace packages in the cycle, and includes one deterministic representative import edge (`from_package`, `to_package`, `from_file`, `to_file`) for each package-to-package edge in the cycle.
+Configure `budgets.production.package_cycles` or `regression_limits.package_cycles` to gate Package cycles in `codeint check` and `codeint diff`.
+
+```json codeint.json
+{
+  "budgets": {
+    "production": {
+      "package_cycles": 0
+    }
+  },
+  "new_file_budgets": {
+    "production": {
+      "package_cycles": 0
+    }
+  },
+  "regression_limits": {
+    "package_cycles": {
+      "ratio_rise": 0.01,
+      "new_findings": "any_new_finding"
+    },
+    "production": {
+      "package_cycles": {
+        "ratio_rise": 0.01,
+        "new_findings": "any_new_finding"
+      }
+    }
+  }
 }
 ```
 

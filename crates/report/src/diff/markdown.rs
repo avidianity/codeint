@@ -7,11 +7,12 @@ use crate::markdown::{
     EXTERNAL_FINDING_COLUMNS, FINDING, FLAGGED_LINE, FLAGGED_LINE_COLUMNS, HAZARD_LINE,
     HAZARD_LINE_COLUMNS, IMPORT_CYCLE, IMPORTED_DEPENDENCY_COLUMNS, Noun, ORPHAN_FILE,
     ORPHAN_FILE_COLUMNS, OVERSIZED_FILE, OVERSIZED_FILE_COLUMNS, OVERSIZED_FUNCTION,
-    OVERSIZED_FUNCTION_COLUMNS, UNUSED_DEPENDENCY_COLUMNS, boundary_finding_row, clone_family_item,
-    clone_group_item, code, complex_function_row, diverged_clone_sibling_item, eroded_function_row,
-    external_finding_row, findings_table, flagged_line_row, hazard_line_row, import_cycle_item,
-    imported_dependency_row, list, orphan_file_row, oversized_file_row, oversized_function_row,
-    prose, push_findings, sentence_item, table, unused_dependency_row,
+    OVERSIZED_FUNCTION_COLUMNS, PACKAGE_CYCLE, UNUSED_DEPENDENCY_COLUMNS, boundary_finding_row,
+    clone_family_item, clone_group_item, code, complex_function_row, diverged_clone_sibling_item,
+    eroded_function_row, external_finding_row, findings_table, flagged_line_row, hazard_line_row,
+    import_cycle_item, imported_dependency_row, list, orphan_file_row, oversized_file_row,
+    oversized_function_row, package_cycle_item, prose, push_findings, sentence_item, table,
+    unused_dependency_row,
 };
 
 const TITLE: &str = "# codeint diff";
@@ -189,12 +190,12 @@ fn findings_blocks(changes: &SourceSetChanges) -> Vec<String> {
         |listed| findings_table(&FLAGGED_LINE_COLUMNS, listed, flagged_line_row),
     );
     if let Some(import_cycles) = &changes.import_cycles {
-        push_changes(
+        push_list_changes(
             &mut blocks,
             "Import cycles",
             import_cycles,
             &IMPORT_CYCLE,
-            |listed| list(listed.iter().map(import_cycle_item)),
+            import_cycle_item,
         );
     }
     if let Some(boundaries) = &changes.boundaries {
@@ -227,6 +228,15 @@ fn findings_blocks(changes: &SourceSetChanges) -> Vec<String> {
             function_size,
             &OVERSIZED_FUNCTION,
             |listed| findings_table(&OVERSIZED_FUNCTION_COLUMNS, listed, oversized_function_row),
+        );
+    }
+    if let Some(package_cycles) = &changes.package_cycles.package_cycles {
+        push_list_changes(
+            &mut blocks,
+            "Package cycles",
+            package_cycles,
+            &PACKAGE_CYCLE,
+            package_cycle_item,
         );
     }
     if let Some(hazards) = &changes.hazards {
@@ -291,6 +301,18 @@ fn dependency_findings_blocks(changes: &DependenciesChanges) -> Vec<String> {
         });
     }
     blocks
+}
+
+fn push_list_changes<T>(
+    blocks: &mut Vec<String>,
+    heading: &str,
+    changes: &MetricChanges<T>,
+    noun: &Noun,
+    format_item: fn(&T) -> String,
+) {
+    push_changes(blocks, heading, changes, noun, |listed| {
+        list(listed.iter().map(format_item))
+    });
 }
 
 fn push_changes<T>(
