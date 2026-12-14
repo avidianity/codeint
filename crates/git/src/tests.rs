@@ -1036,8 +1036,6 @@ fn commit_snapshot_resolves_symlinks_with_repository_containment_and_keeps_files
 #[cfg(unix)]
 #[test]
 fn working_tree_snapshot_resolves_symlinks_consistently_with_containment() {
-    use std::os::unix::fs::symlink;
-
     use crate::SnapshotFileLookup;
 
     let temp = TempRepo::new("working-tree-symlink-lookup");
@@ -1086,9 +1084,7 @@ fn working_tree_snapshot_resolves_symlinks_consistently_with_containment() {
         ("no_such_dir", "broken_dir"),
         ("../outside_dir", "escape_dir"),
     ];
-    for &(target, link_path) in links {
-        symlink(target, temp.path().join(link_path)).expect("create symlink");
-    }
+    create_unix_symlinks(temp.path(), links);
 
     let repo = Repository::discover(temp.path()).expect("discover");
     let snapshot = repo.working_tree().expect("working tree snapshot");
@@ -1190,5 +1186,171 @@ fn windows_disk_symlink_targets_normalize_backslashes_to_forward_slashes() {
     assert_eq!(
         normalize_disk_symlink_target(r"..\shared\real.json", false),
         r"..\shared\real.json"
+    );
+}
+
+#[test]
+fn commit_snapshot_collects_contained_symlink_aliases_and_invalid_symlink_diagnostics() {
+    use std::collections::BTreeMap;
+
+    use gix::objs::tree::EntryKind;
+
+    use crate::{SymlinkDiagnostic, SymlinkIssueKind};
+
+    let dir = TempRepo::new("commit-symlink-aliases");
+    let gix_repo = gix::open_opts(
+        dir.path(),
+        gix::open::Options::isolated()
+            .config_overrides(["user.name=Test", "user.email=test@example.invalid"]),
+    )
+    .expect("open gix repo");
+
+    let mut tree = gix_repo.empty_tree().edit().expect("empty tree editor");
+    let entries: &[(&str, EntryKind, &[u8])] = &[
+        (
+            "shared/wire_enum.dart",
+            EntryKind::Blob,
+            b"enum Wire { a }\n",
+        ),
+        (
+            "packages/sdk/lib/src/wire_enum.dart",
+            EntryKind::Link,
+            b"../../../../shared/wire_enum.dart",
+        ),
+        (
+            "packages/sdk/lib/src/chain_enum.dart",
+            EntryKind::Link,
+            b"wire_enum.dart",
+        ),
+        (
+            "packages/sdk/lib/linked_shared",
+            EntryKind::Link,
+            b"../../../shared",
+        ),
+        (
+            "packages/sdk/lib/broken.dart",
+            EntryKind::Link,
+            b"missing.dart",
+        ),
+        (
+            "packages/sdk/lib/loop_a.dart",
+            EntryKind::Link,
+            b"loop_b.dart",
+        ),
+        (
+            "packages/sdk/lib/loop_b.dart",
+            EntryKind::Link,
+            b"loop_a.dart",
+        ),
+        (
+            "packages/sdk/lib/escape_rel.dart",
+            EntryKind::Link,
+            b"../../../../outside.dart",
+        ),
+        (
+            "packages/sdk/lib/escape_abs.dart",
+            EntryKind::Link,
+            b"/etc/outside.dart",
+        ),
+    ];
+    for &(entry_path, kind, content) in entries {
+        let oid = gix_repo.write_blob(content).expect("write blob").detach();
+        tree.upsert(entry_path, kind, oid).expect("upsert entry");
+    }
+    let tree_id = tree.write().expect("write tree");
+    let commit_id = gix_repo
+        .commit("HEAD", "symlink aliases\n", tree_id, None::<gix::ObjectId>)
+        .expect("commit tree")
+        .detach();
+
+    let repo = Repository::discover(dir.path()).expect("discover");
+    let snapshot = repo.commit(CommitId(commit_id)).expect("commit snapshot");
+
+    assert_eq!(snapshot.files(), &[repo_path("shared/wire_enum.dart")]);
+    assert_eq!(
+        snapshot.symlinks(),
+        &BTreeMap::from([
+            (
+                repo_path("packages/sdk/lib/linked_shared/wire_enum.dart"),
+                repo_path("shared/wire_enum.dart"),
+            ),
+            (
+                repo_path("packages/sdk/lib/src/chain_enum.dart"),
+                repo_path("shared/wire_enum.dart"),
+            ),
+            (
+                repo_path("packages/sdk/lib/src/wire_enum.dart"),
+                repo_path("shared/wire_enum.dart"),
+            ),
+        ])
+    );
+    assert_eq!(
+        snapshot.symlink_diagnostics(),
+        &[
+            SymlinkDiagnostic {
+                path: repo_path("packages/sdk/lib/broken.dart"),
+                kind: SymlinkIssueKind::Broken,
+            },
+            SymlinkDiagnostic {
+                path: repo_path("packages/sdk/lib/escape_abs.dart"),
+                kind: SymlinkIssueKind::OutsideRepository,
+            },
+            SymlinkDiagnostic {
+                path: repo_path("packages/sdk/lib/escape_rel.dart"),
+                kind: SymlinkIssueKind::OutsideRepository,
+            },
+            SymlinkDiagnostic {
+                path: repo_path("packages/sdk/lib/loop_a.dart"),
+                kind: SymlinkIssueKind::Loop,
+            },
+            SymlinkDiagnostic {
+                path: repo_path("packages/sdk/lib/loop_b.dart"),
+                kind: SymlinkIssueKind::Loop,
+            },
+        ]
+    );
+}
+
+#[cfg(unix)]
+fn create_unix_symlinks(root: &Path, links: &[(&str, &str)]) {
+    for &(target, link_path) in links {
+        std::os::unix::fs::symlink(target, root.join(link_path)).expect("create symlink");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn working_tree_and_commit_snapshots_produce_identical_symlink_aliases_and_diagnostics() {
+    let temp = TempRepo::new("working-vs-commit-symlinks");
+    temp.write("shared/wire_enum.dart", "enum Wire { a }\n");
+    fs::create_dir_all(temp.path().join("packages/sdk/lib/src")).expect("mkdir src");
+    let links: &[(&str, &str)] = &[
+        (
+            "../../../../shared/wire_enum.dart",
+            "packages/sdk/lib/src/wire_enum.dart",
+        ),
+        ("wire_enum.dart", "packages/sdk/lib/src/chain_enum.dart"),
+        ("../../../shared", "packages/sdk/lib/linked_shared"),
+        ("missing.dart", "packages/sdk/lib/broken.dart"),
+        ("loop_b.dart", "packages/sdk/lib/loop_a.dart"),
+        ("loop_a.dart", "packages/sdk/lib/loop_b.dart"),
+        (
+            "../../../../outside.dart",
+            "packages/sdk/lib/escape_rel.dart",
+        ),
+        ("/etc/outside.dart", "packages/sdk/lib/escape_abs.dart"),
+    ];
+    create_unix_symlinks(temp.path(), links);
+    let head = temp.commit_head("add symlinks");
+
+    let repo = Repository::discover(temp.path()).expect("discover");
+    let working = repo.working_tree().expect("working tree");
+    let committed = repo.commit(head).expect("commit snapshot");
+
+    assert_eq!(working.files(), committed.files());
+    assert_eq!(working.symlinks(), committed.symlinks());
+    assert_eq!(
+        working.symlink_diagnostics(),
+        committed.symlink_diagnostics()
     );
 }

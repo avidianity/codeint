@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 
 use codeint_model::RepoPath;
@@ -15,6 +15,25 @@ pub enum SnapshotFileLookup {
     OutsideRepository,
     BrokenSymlink,
     NotAFile,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SymlinkIssueKind {
+    OutsideRepository,
+    Broken,
+    Loop,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct SymlinkDiagnostic {
+    pub path: RepoPath,
+    pub kind: SymlinkIssueKind,
+}
+
+#[derive(Default)]
+pub(crate) struct ResolvedSymlinks {
+    pub(crate) aliases: BTreeMap<RepoPath, RepoPath>,
+    pub(crate) diagnostics: Vec<SymlinkDiagnostic>,
 }
 
 impl Repository {
@@ -64,6 +83,8 @@ trait PathTree {
         segment: &str,
     ) -> Result<TreeNode<Self::FileHandle>, GitError>;
     fn read_file(&self, handle: Self::FileHandle) -> Result<SnapshotFileLookup, GitError>;
+    fn is_file_contained(&self, handle: &Self::FileHandle) -> Result<bool, GitError>;
+    fn is_directory_contained(&self, resolved: &[String]) -> Result<bool, GitError>;
 }
 
 struct CommitTree<'a> {
@@ -123,6 +144,14 @@ impl PathTree for CommitTree<'_> {
         let bytes = self.read_blob(oid)?;
         Ok(SnapshotFileLookup::File(bytes))
     }
+
+    fn is_file_contained(&self, _oid: &gix::ObjectId) -> Result<bool, GitError> {
+        Ok(true)
+    }
+
+    fn is_directory_contained(&self, _resolved: &[String]) -> Result<bool, GitError> {
+        Ok(true)
+    }
 }
 
 struct WorkingTreeFs<'a> {
@@ -179,6 +208,20 @@ impl PathTree for WorkingTreeFs<'_> {
             std::fs::read(&canonical).map_err(|source| read_error(self.requested_path, source))?;
         Ok(SnapshotFileLookup::File(bytes))
     }
+
+    fn is_file_contained(&self, full: &PathBuf) -> Result<bool, GitError> {
+        let canonical = canonicalize_path(full, self.requested_path)?;
+        Ok(canonical.starts_with(&self.canonical_root))
+    }
+
+    fn is_directory_contained(&self, resolved: &[String]) -> Result<bool, GitError> {
+        let mut full = self.root.to_path_buf();
+        for part in resolved {
+            full.push(part);
+        }
+        let canonical = canonicalize_path(&full, self.requested_path)?;
+        Ok(canonical.starts_with(&self.canonical_root))
+    }
 }
 
 fn inspect_disk_metadata(
@@ -215,9 +258,19 @@ fn is_nested_git_repository(dir: &Path, requested_path: &RepoPath) -> Result<boo
     }
 }
 
-enum WalkStep {
+enum WalkOutcome<H> {
+    Missing,
+    File { path: RepoPath, handle: H },
+    Directory { segments: Vec<String> },
+    OutsideRepository,
+    BrokenSymlink,
+    SymlinkLoop,
+    NotAFile,
+}
+
+enum WalkStep<H> {
     Continue,
-    Done(SnapshotFileLookup),
+    Done(WalkOutcome<H>),
 }
 
 struct PathWalker<'a, T: PathTree> {
@@ -246,6 +299,20 @@ impl<'a, T: PathTree> PathWalker<'a, T> {
     }
 
     fn walk(&mut self) -> Result<SnapshotFileLookup, GitError> {
+        match self.walk_outcome()? {
+            WalkOutcome::Missing => Ok(SnapshotFileLookup::Missing),
+            WalkOutcome::File { handle, .. } => self.tree.read_file(handle),
+            WalkOutcome::Directory { .. } | WalkOutcome::NotAFile => {
+                Ok(SnapshotFileLookup::NotAFile)
+            }
+            WalkOutcome::OutsideRepository => Ok(SnapshotFileLookup::OutsideRepository),
+            WalkOutcome::BrokenSymlink | WalkOutcome::SymlinkLoop => {
+                Ok(SnapshotFileLookup::BrokenSymlink)
+            }
+        }
+    }
+
+    fn walk_outcome(&mut self) -> Result<WalkOutcome<T::FileHandle>, GitError> {
         while let Some(segment) = self.pending.pop_front() {
             let from_symlink = self.symlink_target_remaining > 0;
             self.symlink_target_remaining = self.symlink_target_remaining.saturating_sub(1);
@@ -253,10 +320,16 @@ impl<'a, T: PathTree> PathWalker<'a, T> {
                 return Ok(outcome);
             }
         }
-        Ok(SnapshotFileLookup::NotAFile)
+        Ok(WalkOutcome::Directory {
+            segments: self.resolved.clone(),
+        })
     }
 
-    fn step(&mut self, segment: String, from_symlink: bool) -> Result<WalkStep, GitError> {
+    fn step(
+        &mut self,
+        segment: String,
+        from_symlink: bool,
+    ) -> Result<WalkStep<T::FileHandle>, GitError> {
         if segment.is_empty() || segment == "." {
             return Ok(WalkStep::Continue);
         }
@@ -267,9 +340,9 @@ impl<'a, T: PathTree> PathWalker<'a, T> {
         self.step_node(node, segment, from_symlink)
     }
 
-    fn step_parent(&mut self) -> WalkStep {
+    fn step_parent(&mut self) -> WalkStep<T::FileHandle> {
         if self.resolved.pop().is_none() {
-            return WalkStep::Done(SnapshotFileLookup::OutsideRepository);
+            return WalkStep::Done(WalkOutcome::OutsideRepository);
         }
         WalkStep::Continue
     }
@@ -279,52 +352,59 @@ impl<'a, T: PathTree> PathWalker<'a, T> {
         node: TreeNode<T::FileHandle>,
         segment: String,
         from_symlink: bool,
-    ) -> Result<WalkStep, GitError> {
+    ) -> Result<WalkStep<T::FileHandle>, GitError> {
         match node {
             TreeNode::Missing => Ok(WalkStep::Done(missing_outcome(from_symlink))),
             TreeNode::Symlink(target) => Ok(self.expand_symlink(target)),
             TreeNode::Directory => Ok(self.step_directory(segment)),
-            TreeNode::File(handle) => self.step_file(handle, from_symlink),
-            TreeNode::Other => Ok(WalkStep::Done(SnapshotFileLookup::NotAFile)),
+            TreeNode::File(handle) => self.step_file(handle, segment, from_symlink),
+            TreeNode::Other => Ok(WalkStep::Done(WalkOutcome::NotAFile)),
         }
     }
 
-    fn step_directory(&mut self, segment: String) -> WalkStep {
+    fn step_directory(&mut self, segment: String) -> WalkStep<T::FileHandle> {
         self.resolved.push(segment);
         if self.pending.is_empty() {
-            return WalkStep::Done(SnapshotFileLookup::NotAFile);
+            return WalkStep::Done(WalkOutcome::Directory {
+                segments: self.resolved.clone(),
+            });
         }
         WalkStep::Continue
     }
 
-    fn step_file(&self, handle: T::FileHandle, from_symlink: bool) -> Result<WalkStep, GitError> {
+    fn step_file(
+        &self,
+        handle: T::FileHandle,
+        segment: String,
+        from_symlink: bool,
+    ) -> Result<WalkStep<T::FileHandle>, GitError> {
         if !self.pending.is_empty() {
             return Ok(WalkStep::Done(missing_outcome(from_symlink)));
         }
         if self.require_directory {
-            return Ok(WalkStep::Done(SnapshotFileLookup::BrokenSymlink));
+            return Ok(WalkStep::Done(WalkOutcome::BrokenSymlink));
         }
-        let outcome = self.tree.read_file(handle)?;
-        Ok(WalkStep::Done(outcome))
+        let path = join_repo_path(&self.resolved, &segment)?;
+        Ok(WalkStep::Done(WalkOutcome::File { path, handle }))
     }
 
-    fn expand_symlink(&mut self, target: Option<String>) -> WalkStep {
+    fn expand_symlink(&mut self, target: Option<String>) -> WalkStep<T::FileHandle> {
         self.symlink_hops += 1;
         if self.symlink_hops > MAX_SYMLINK_HOPS {
-            return WalkStep::Done(SnapshotFileLookup::BrokenSymlink);
+            return WalkStep::Done(WalkOutcome::SymlinkLoop);
         }
         let Some(target) = target else {
-            return WalkStep::Done(SnapshotFileLookup::BrokenSymlink);
+            return WalkStep::Done(WalkOutcome::BrokenSymlink);
         };
         self.enqueue_symlink_target(&target)
     }
 
-    fn enqueue_symlink_target(&mut self, target: &str) -> WalkStep {
+    fn enqueue_symlink_target(&mut self, target: &str) -> WalkStep<T::FileHandle> {
         if target.is_empty() {
-            return WalkStep::Done(SnapshotFileLookup::BrokenSymlink);
+            return WalkStep::Done(WalkOutcome::BrokenSymlink);
         }
         if is_absolute_target(target) {
-            return WalkStep::Done(SnapshotFileLookup::OutsideRepository);
+            return WalkStep::Done(WalkOutcome::OutsideRepository);
         }
         let target_segments = split_relative_segments(target);
         if target_segments.is_empty() {
@@ -340,20 +420,206 @@ impl<'a, T: PathTree> PathWalker<'a, T> {
         WalkStep::Continue
     }
 
-    fn step_self_target(&self) -> WalkStep {
+    fn step_self_target(&self) -> WalkStep<T::FileHandle> {
         if self.pending.is_empty() {
-            return WalkStep::Done(SnapshotFileLookup::NotAFile);
+            return WalkStep::Done(WalkOutcome::Directory {
+                segments: self.resolved.clone(),
+            });
         }
         WalkStep::Continue
     }
 }
 
-fn missing_outcome(from_symlink: bool) -> SnapshotFileLookup {
+fn missing_outcome<H>(from_symlink: bool) -> WalkOutcome<H> {
     if from_symlink {
-        SnapshotFileLookup::BrokenSymlink
+        WalkOutcome::BrokenSymlink
     } else {
-        SnapshotFileLookup::Missing
+        WalkOutcome::Missing
     }
+}
+
+fn join_repo_path(resolved: &[String], segment: &str) -> Result<RepoPath, GitError> {
+    let mut joined = String::new();
+    for part in resolved {
+        joined.push_str(part);
+        joined.push('/');
+    }
+    joined.push_str(segment);
+    Ok(RepoPath::new(joined)?)
+}
+
+fn join_directory_path(segments: &[String]) -> Result<Option<RepoPath>, GitError> {
+    if segments.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(RepoPath::new(segments.join("/"))?))
+}
+
+pub(crate) fn resolve_working_tree_symlinks(
+    root: &Path,
+    index: &gix::worktree::Index,
+    files: &[RepoPath],
+    symlink_paths: &[RepoPath],
+) -> Result<ResolvedSymlinks, GitError> {
+    let Some(first) = symlink_paths.first() else {
+        return Ok(ResolvedSymlinks::default());
+    };
+    let canonical_root = canonicalize_path(root, first)?;
+    resolve_symlink_list(files, symlink_paths, |link_path| {
+        let tree = WorkingTreeFs {
+            root,
+            canonical_root: canonical_root.clone(),
+            index,
+            requested_path: link_path,
+        };
+        let outcome = PathWalker::new(&tree, link_path).walk_outcome()?;
+        classify_symlink_outcome(&tree, outcome)
+    })
+}
+
+pub(crate) fn resolve_commit_symlinks(
+    repository: &gix::Repository,
+    commit: CommitId,
+    root_tree: &gix::Tree<'_>,
+    files: &[RepoPath],
+    symlink_paths: &[RepoPath],
+) -> Result<ResolvedSymlinks, GitError> {
+    if symlink_paths.is_empty() {
+        return Ok(ResolvedSymlinks::default());
+    }
+    resolve_symlink_list(files, symlink_paths, |link_path| {
+        let tree = CommitTree {
+            repository,
+            commit,
+            root_tree,
+            requested_path: link_path,
+            max_bytes: None,
+        };
+        let outcome = PathWalker::new(&tree, link_path).walk_outcome()?;
+        classify_symlink_outcome(&tree, outcome)
+    })
+}
+
+enum ClassifiedSymlink {
+    File(RepoPath),
+    Directory(Option<RepoPath>),
+    Issue(SymlinkIssueKind),
+    Ignored,
+}
+
+fn classify_symlink_outcome<T: PathTree>(
+    tree: &T,
+    outcome: WalkOutcome<T::FileHandle>,
+) -> Result<ClassifiedSymlink, GitError> {
+    match outcome {
+        WalkOutcome::File { path, handle } => classify_file_target(tree, path, &handle),
+        WalkOutcome::Directory { segments } => classify_directory_target(tree, &segments),
+        WalkOutcome::OutsideRepository => Ok(ClassifiedSymlink::Issue(
+            SymlinkIssueKind::OutsideRepository,
+        )),
+        WalkOutcome::BrokenSymlink => Ok(ClassifiedSymlink::Issue(SymlinkIssueKind::Broken)),
+        WalkOutcome::SymlinkLoop => Ok(ClassifiedSymlink::Issue(SymlinkIssueKind::Loop)),
+        WalkOutcome::Missing | WalkOutcome::NotAFile => Ok(ClassifiedSymlink::Ignored),
+    }
+}
+
+fn classify_file_target<T: PathTree>(
+    tree: &T,
+    path: RepoPath,
+    handle: &T::FileHandle,
+) -> Result<ClassifiedSymlink, GitError> {
+    if tree.is_file_contained(handle)? {
+        Ok(ClassifiedSymlink::File(path))
+    } else {
+        Ok(ClassifiedSymlink::Issue(
+            SymlinkIssueKind::OutsideRepository,
+        ))
+    }
+}
+
+fn classify_directory_target<T: PathTree>(
+    tree: &T,
+    segments: &[String],
+) -> Result<ClassifiedSymlink, GitError> {
+    if tree.is_directory_contained(segments)? {
+        Ok(ClassifiedSymlink::Directory(join_directory_path(segments)?))
+    } else {
+        Ok(ClassifiedSymlink::Issue(
+            SymlinkIssueKind::OutsideRepository,
+        ))
+    }
+}
+
+fn resolve_symlink_list(
+    files: &[RepoPath],
+    symlink_paths: &[RepoPath],
+    mut resolve_one: impl FnMut(&RepoPath) -> Result<ClassifiedSymlink, GitError>,
+) -> Result<ResolvedSymlinks, GitError> {
+    let mut aliases = BTreeMap::new();
+    let mut diagnostics = Vec::new();
+    let mut dir_links = Vec::new();
+    for link_path in symlink_paths {
+        match resolve_one(link_path)? {
+            ClassifiedSymlink::File(target_path) => {
+                if files.binary_search(&target_path).is_ok() {
+                    aliases.insert(link_path.clone(), target_path);
+                }
+            }
+            ClassifiedSymlink::Directory(Some(target_dir)) => {
+                if !is_self_or_ancestor(&target_dir, link_path) {
+                    dir_links.push((link_path.clone(), target_dir));
+                }
+            }
+            ClassifiedSymlink::Issue(kind) => {
+                diagnostics.push(SymlinkDiagnostic {
+                    path: link_path.clone(),
+                    kind,
+                });
+            }
+            ClassifiedSymlink::Directory(None) | ClassifiedSymlink::Ignored => {}
+        }
+    }
+    expand_directory_symlinks(files, &dir_links, &mut aliases)?;
+    diagnostics.sort();
+    diagnostics.dedup();
+    Ok(ResolvedSymlinks {
+        aliases,
+        diagnostics,
+    })
+}
+
+fn expand_directory_symlinks(
+    files: &[RepoPath],
+    dir_links: &[(RepoPath, RepoPath)],
+    aliases: &mut BTreeMap<RepoPath, RepoPath>,
+) -> Result<(), GitError> {
+    if dir_links.is_empty() {
+        return Ok(());
+    }
+    let file_aliases: Vec<(RepoPath, RepoPath)> = aliases
+        .iter()
+        .map(|(link, target)| (link.clone(), target.clone()))
+        .collect();
+    for (dir_link, target_dir) in dir_links {
+        let prefix = format!("{target_dir}/");
+        for file in files {
+            if let Some(suffix) = file.as_str().strip_prefix(&prefix) {
+                let alias = RepoPath::new(format!("{dir_link}/{suffix}"))?;
+                aliases.entry(alias).or_insert_with(|| file.clone());
+            }
+        }
+        for (file_link, target) in &file_aliases {
+            if let Some(suffix) = file_link.as_str().strip_prefix(&prefix) {
+                let alias = RepoPath::new(format!("{dir_link}/{suffix}"))?;
+                aliases.entry(alias).or_insert_with(|| target.clone());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn is_self_or_ancestor(dir_path: &RepoPath, link_path: &RepoPath) -> bool {
+    link_path == dir_path || link_path.as_str().starts_with(&format!("{dir_path}/"))
 }
 
 fn target_requires_directory(target: &str) -> bool {

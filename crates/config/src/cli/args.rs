@@ -6,7 +6,8 @@ use crate::PluginKind;
 use crate::calendar_day::CalendarDay;
 use crate::churn::{ChurnFormat, ChurnSince};
 use crate::command::{
-    AgentClient, AgentFormat, BaselineFormat, CheckRunConclusionMode, ConfigFormat,
+    AgentClient, AgentFormat, AgentHook, BaselineFormat, CheckRunConclusionMode, ConfigFormat,
+    DEFAULT_AGENT_HOOK_BASE_REF, DEFAULT_AGENT_INSTRUCTIONS_FILE,
     DEFAULT_CHECK_RUN_MAX_ANNOTATIONS, DEFAULT_CHECK_RUN_NAME, DEFAULT_MAX_TRACE_PATHS,
     DEFAULT_RENAME_THRESHOLD, DoctorFormat, GuardFormat, ImpactFormat, InitFormat,
     MAX_RENAME_THRESHOLD, PluginTestFormat, RatchetFormat, ReportFormat, ReportRenderFormat,
@@ -387,6 +388,40 @@ pub(super) struct PluginLimitArguments {
     pub(super) timeout_ms: Option<u64>,
 }
 
+#[derive(Debug, Args)]
+pub(super) struct AgentRepoArguments {
+    #[arg(long, help = "Preview exact changes without modifying any files")]
+    pub(super) dry_run: bool,
+    #[arg(
+        long,
+        value_enum,
+        default_value_t = AgentFormat::Text,
+        help = "The format of the output"
+    )]
+    pub(super) format: AgentFormat,
+    #[arg(
+        long,
+        value_enum,
+        value_name = "HOOK",
+        help = "Target this managed Git hook (repeatable)"
+    )]
+    pub(super) hook: Vec<AgentHook>,
+    #[arg(
+        long,
+        value_name = "FILE",
+        num_args = 0..=1,
+        default_missing_value = DEFAULT_AGENT_INSTRUCTIONS_FILE,
+        help = "Target the managed codeint section in an agent instructions file (defaults to AGENTS.md)"
+    )]
+    pub(super) instructions: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "DIR",
+        help = "Repository folder for managed Git hooks and agent instructions (defaults to current folder)"
+    )]
+    pub(super) path: Option<PathBuf>,
+}
+
 #[derive(Debug, Subcommand)]
 pub(super) enum AgentSubcommandArguments {
     #[command(
@@ -409,13 +444,8 @@ pub(super) enum AgentSubcommandArguments {
         )]
         config_root: Option<PathBuf>,
     },
-    #[command(about = "Register codeint mcp in supported local coding agent configuration files")]
+    #[command(about = "Register codeint mcp, optional managed Git hooks, and agent instructions")]
     Install {
-        #[arg(
-            long,
-            help = "Preview exact configuration changes without modifying any files"
-        )]
-        dry_run: bool,
         #[arg(
             long,
             value_enum,
@@ -424,17 +454,24 @@ pub(super) enum AgentSubcommandArguments {
         client: Option<AgentClient>,
         #[arg(
             long,
-            value_enum,
-            default_value_t = AgentFormat::Text,
-            help = "The format of the output"
+            value_name = "REF",
+            default_value = DEFAULT_AGENT_HOOK_BASE_REF,
+            help = "Base Git ref passed to codeint diff in managed hooks"
         )]
-        format: AgentFormat,
+        base: String,
         #[arg(
             long,
             value_name = "DIR",
             help = "Override the home folder containing agent configuration files"
         )]
         config_root: Option<PathBuf>,
+        #[command(flatten)]
+        repo: AgentRepoArguments,
+    },
+    #[command(about = "Remove codeint-managed Git hooks and agent instructions sections")]
+    Uninstall {
+        #[command(flatten)]
+        repo: AgentRepoArguments,
     },
 }
 

@@ -43,10 +43,11 @@ pub use cli_schema::{
 };
 pub use codeowners::{Codeowners, CodeownersError, OwnerFilter};
 pub use command::{
-    AgentClient, AgentCommand, AgentFormat, BaselineCommand, BaselineFormat,
+    AgentClient, AgentCommand, AgentFormat, AgentHook, BaselineCommand, BaselineFormat,
     CHECK_RUN_ANNOTATION_MESSAGE_MAX_BYTES, CHECK_RUN_ANNOTATIONS_PER_REQUEST,
     CHECK_RUN_API_ERROR_MAX_CHARS, CHECK_RUN_SUMMARY_MAX_BYTES, CheckRunConclusionMode,
     CheckRunConfig, CheckRunPublishConfig, Command, ConfigError, ConfigFormat,
+    DEFAULT_AGENT_HOOK_BASE_REF, DEFAULT_AGENT_INSTRUCTIONS_FILE,
     DEFAULT_CHECK_RUN_CONNECT_TIMEOUT_SECONDS, DEFAULT_CHECK_RUN_MAX_ANNOTATIONS,
     DEFAULT_CHECK_RUN_MAX_TIME_SECONDS, DEFAULT_CHECK_RUN_NAME, DEFAULT_GITHUB_API_URL,
     DEFAULT_MAX_TRACE_PATHS, DEFAULT_PLUGIN_MAX_DOWNLOAD_BYTES, DEFAULT_RENAME_THRESHOLD,

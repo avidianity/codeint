@@ -251,7 +251,7 @@ fn schema_matches_live_cli_commands_flags_metrics_formats_mcp_tools_version_and_
         .collect();
     assert_eq!(
         format_names,
-        BTreeSet::from(["json", "markdown", "sarif", "text", "toon"])
+        BTreeSet::from(["codeclimate", "json", "markdown", "sarif", "text", "toon"])
     );
     let text_format = manifest["output_formats"]
         .as_array()

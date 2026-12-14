@@ -93,7 +93,23 @@ pub fn resolve_runtime_imports(
                 .map(|edge| (&file.path, edge))
         })
         .collect();
-    if pending.is_empty() {
+    resolve_import_edges(
+        plugin,
+        repository_paths,
+        manifests,
+        &pending,
+        package_profiles,
+    )
+}
+
+pub fn resolve_import_edges(
+    plugin: &dyn LanguagePlugin,
+    repository_paths: &[RepoPath],
+    manifests: Vec<Manifest>,
+    pending: &[(&RepoPath, &language::ImportEdge)],
+    package_profiles: &[PackageFrameworkProfiles],
+) -> Result<Vec<RuntimeImport>, ResolveError> {
+    if !plugin.has_imports() || pending.is_empty() {
         return Ok(Vec::new());
     }
     resolve_pending_imports(
@@ -101,8 +117,8 @@ pub fn resolve_runtime_imports(
         repository_paths,
         manifests,
         pending
-            .into_iter()
-            .map(|(importer, edge)| (importer, edge.specifier.as_str(), edge.kind))
+            .iter()
+            .map(|&(importer, edge)| (importer, edge.specifier.as_str(), edge.kind))
             .collect(),
         package_profiles,
     )
@@ -136,13 +152,13 @@ pub(crate) fn resolve_pending_imports(
     }
     let known_paths: HashSet<&str> = repository_paths.iter().map(RepoPath::as_str).collect();
     pending
-        .into_iter()
+        .iter()
         .zip(resolutions)
         .map(|((importer, specifier, _), resolution)| {
             let resolution = validate_resolution(importer, specifier, resolution, &known_paths)?;
             Ok(RuntimeImport {
-                importer: importer.clone(),
-                specifier: specifier.to_owned(),
+                importer: (*importer).clone(),
+                specifier: (*specifier).to_owned(),
                 resolution,
             })
         })

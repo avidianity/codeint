@@ -201,7 +201,7 @@ impl Metric {
             MetricDescriptor {
                 key: "orphan_files",
                 display_name: "Orphan files",
-                version: 3,
+                version: 4,
                 kind: MetricKind::SoftwareEntropy,
                 scope: MetricScope::ProductionOnly,
                 supports_diff_regression: true,

@@ -5,10 +5,10 @@ use std::sync::RwLock;
 use codeint_config::{ConfigFileKind, LanguageCoverage};
 use codeint_git::{BlobId, Snapshot};
 use codeint_model::{
-    CodeModel, FileExports, LowerError, RepoPath, SkippedFile, SourceFile, Workspace,
-    settle_source_set, validate_file_diagnostics, validate_hazard_lines,
+    CodeModel, FileExports, LowerError, RepoPath, SkippedFile, SourceFile, TokenRange, Workspace,
+    language, settle_source_set, validate_file_diagnostics, validate_hazard_lines,
 };
-use codeint_plugin_host::NamedLanguagePlugin;
+use codeint_plugin_host::{NamedLanguagePlugin, lower_with_spans_and_type_only_imports};
 use codeint_report::FileDiagnosticEntry;
 use rayon::prelude::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
 
@@ -58,6 +58,7 @@ impl LoweringCache {
 
 pub(super) struct CollectedPluginModels {
     pub(super) models: Vec<CodeModel>,
+    pub(super) type_only_imports: Vec<Vec<(RepoPath, language::ImportEdge)>>,
     pub(super) file_line_counts: BTreeMap<RepoPath, usize>,
     pub(super) file_dialects: BTreeMap<RepoPath, Option<String>>,
     pub(super) file_diagnostics: Vec<FileDiagnosticEntry>,
@@ -73,7 +74,11 @@ pub(super) struct LoweredOutcome {
 
 #[derive(Clone)]
 enum LoweredFile {
-    Measured(SourceFile),
+    Measured {
+        file: SourceFile,
+        function_token_spans: Vec<Option<TokenRange>>,
+        type_only_imports: Vec<language::ImportEdge>,
+    },
     DeclarationOnly(RepoPath),
     Skipped(SkippedFile),
 }
@@ -226,6 +231,8 @@ pub(super) fn collect_plugin_models(
             ..CodeModel::default()
         })
         .collect();
+    let mut type_only_imports: Vec<Vec<(RepoPath, language::ImportEdge)>> =
+        vec![Vec::new(); plugin_count];
     let mut file_line_counts = BTreeMap::new();
     let mut file_dialects = BTreeMap::new();
     let mut file_diagnostics = Vec::new();
@@ -235,7 +242,11 @@ pub(super) fn collect_plugin_models(
         }
         let model = &mut models[index];
         match outcome.file {
-            LoweredFile::Measured(file) => {
+            LoweredFile::Measured {
+                file,
+                function_token_spans,
+                type_only_imports: file_type_only_imports,
+            } => {
                 for diagnostic in &file.model.diagnostics {
                     file_diagnostics.push(FileDiagnosticEntry {
                         path: file.path.to_string(),
@@ -248,13 +259,32 @@ pub(super) fn collect_plugin_models(
                 if let Some(exports) = outcome.exports {
                     model.file_exports.insert(file.path.clone(), exports);
                 }
+                if !function_token_spans.is_empty() {
+                    model
+                        .function_token_spans
+                        .insert(file.path.clone(), function_token_spans);
+                }
+                for edge in file_type_only_imports {
+                    type_only_imports[index].push((file.path.clone(), edge));
+                }
                 model.files.push(file);
             }
             LoweredFile::DeclarationOnly(path) => model.declaration_only.push(path),
             LoweredFile::Skipped(skipped) => model.skipped.push(skipped),
         }
     }
-    file_diagnostics.sort_by(|left, right| {
+    sort_and_dedup_file_diagnostics(&mut file_diagnostics);
+    CollectedPluginModels {
+        models,
+        type_only_imports,
+        file_line_counts,
+        file_dialects,
+        file_diagnostics,
+    }
+}
+
+pub(super) fn sort_and_dedup_file_diagnostics(diagnostics: &mut Vec<FileDiagnosticEntry>) {
+    diagnostics.sort_by(|left, right| {
         (
             left.path.as_str(),
             left.line,
@@ -268,13 +298,7 @@ pub(super) fn collect_plugin_models(
                 right.message.as_str(),
             ))
     });
-    file_diagnostics.dedup();
-    CollectedPluginModels {
-        models,
-        file_line_counts,
-        file_dialects,
-        file_diagnostics,
-    }
+    diagnostics.dedup();
 }
 
 fn lower_bytes(
@@ -298,8 +322,10 @@ fn lower_bytes(
     };
     let line_count = text.lines().count();
     let recorded_lines = Some((path.clone(), line_count));
-    match named.plugin.lower(path, &text, dialect) {
-        Ok(mut file) => {
+    match lower_with_spans_and_type_only_imports(named, path, &text, dialect) {
+        Ok((lowered, type_only_imports)) => {
+            let mut file = lowered.model;
+            let function_token_spans = lowered.function_token_spans;
             validate_hazard_lines(
                 named.name,
                 path,
@@ -323,10 +349,14 @@ fn lower_bytes(
                 None
             };
             Ok(LoweredOutcome {
-                file: LoweredFile::Measured(SourceFile {
-                    path: path.clone(),
-                    model: file,
-                }),
+                file: LoweredFile::Measured {
+                    file: SourceFile {
+                        path: path.clone(),
+                        model: file,
+                    },
+                    function_token_spans,
+                    type_only_imports,
+                },
                 exports,
                 line_count: recorded_lines,
                 dialect: dialect.map(str::to_owned),

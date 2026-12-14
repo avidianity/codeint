@@ -151,6 +151,45 @@ struct SarifResult {
     related_locations: Vec<Location>,
     partial_fingerprints: PartialFingerprints,
     properties: ResultProperties,
+    #[serde(skip)]
+    category: ResultCategory,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ResultCategory {
+    Metric(Metric),
+    Hazard,
+    External,
+}
+
+enum FunctionMetricRule<'a> {
+    Metric(Metric),
+    Hazard(&'a str),
+}
+
+impl FunctionMetricRule<'_> {
+    fn category(&self) -> ResultCategory {
+        match self {
+            FunctionMetricRule::Metric(metric) => ResultCategory::Metric(*metric),
+            FunctionMetricRule::Hazard(_) => ResultCategory::Hazard,
+        }
+    }
+
+    fn rule_id(&self) -> &str {
+        match self {
+            FunctionMetricRule::Metric(metric) => metric.key(),
+            FunctionMetricRule::Hazard(rule) => rule,
+        }
+    }
+}
+
+pub(crate) struct SarifResultEntry<'a> {
+    pub(crate) category: ResultCategory,
+    pub(crate) rule_id: &'a str,
+    pub(crate) message: &'a str,
+    pub(crate) path: &'a str,
+    pub(crate) start_line: u32,
+    pub(crate) finding_id: &'a str,
 }
 
 #[derive(Debug, Serialize)]
@@ -400,6 +439,20 @@ impl SarifLog {
         self
     }
 
+    pub(crate) fn result_entries(&self) -> impl Iterator<Item = SarifResultEntry<'_>> {
+        self.runs.iter().flat_map(|run| &run.results).map(|result| {
+            let physical = &result.locations[0].physical_location;
+            SarifResultEntry {
+                category: result.category,
+                rule_id: result.rule_id.as_str(),
+                message: result.message.text.as_str(),
+                path: physical.artifact_location.raw_path.as_str(),
+                start_line: physical.region.start_line.max(1),
+                finding_id: result.partial_fingerprints.codeint_finding_id.as_str(),
+            }
+        })
+    }
+
     pub(crate) fn located_findings(&self) -> Vec<LocatedFinding> {
         self.runs
             .iter()
@@ -605,10 +658,11 @@ fn dependency_results(
             source_set: None,
             package: Some(finding.package.clone()),
         },
+        category: ResultCategory::Metric(Metric::UnusedDependencies),
     });
     let unlisted = dependencies.unlisted.iter().map(|finding| {
         imported_dependency_sarif_result(
-            Metric::UnlistedDependencies.key(),
+            Metric::UnlistedDependencies,
             indices.unlisted.unwrap_or_default(),
             finding,
             format!(
@@ -622,7 +676,7 @@ fn dependency_results(
     });
     let dev_in_production = dependencies.dev_in_production.iter().map(|finding| {
         imported_dependency_sarif_result(
-            Metric::DevInProductionDependencies.key(),
+            Metric::DevInProductionDependencies,
             indices.dev_in_production.unwrap_or_default(),
             finding,
             format!(
@@ -638,7 +692,7 @@ fn dependency_results(
 }
 
 fn imported_dependency_sarif_result(
-    rule_id: &str,
+    metric: Metric,
     rule_index: usize,
     finding: &ImportedDependencyRow,
     message: String,
@@ -648,7 +702,7 @@ fn imported_dependency_sarif_result(
         None => (finding.manifest.as_str(), &[][..]),
     };
     SarifResult {
-        rule_id: rule_id.to_owned(),
+        rule_id: metric.key().to_owned(),
         rule_index,
         level: "note",
         message: Text { text: message },
@@ -665,6 +719,7 @@ fn imported_dependency_sarif_result(
             source_set: None,
             package: Some(finding.package.clone()),
         },
+        category: ResultCategory::Metric(metric),
     }
 }
 
@@ -712,6 +767,7 @@ fn metric_result(
             source_set: Some(source_set.key()),
             package: None,
         },
+        category: ResultCategory::Metric(metric),
     }
 }
 
@@ -878,6 +934,7 @@ fn results(
                 source_set: Some(source_set.key()),
                 package: None,
             },
+            category: ResultCategory::Metric(Metric::Boundaries),
         }
     });
     let orphan_files = listed.orphan_files.iter().map(|finding| SarifResult {
@@ -901,10 +958,11 @@ fn results(
             source_set: Some(source_set.key()),
             package: None,
         },
+        category: ResultCategory::Metric(Metric::OrphanFiles),
     });
     let unused_exports = listed.unused_exports.iter().map(|finding| {
         function_metric_result(
-            Metric::UnusedExports.key(),
+            FunctionMetricRule::Metric(Metric::UnusedExports),
             indices.unused_exports.unwrap_or_default(),
             source_set,
             &finding.id,
@@ -915,7 +973,7 @@ fn results(
     });
     let test_gap = listed.test_gap.iter().map(|finding| {
         function_metric_result(
-            Metric::TestGap.key(),
+            FunctionMetricRule::Metric(Metric::TestGap),
             indices.test_gap.unwrap_or_default(),
             source_set,
             &finding.id,
@@ -926,7 +984,7 @@ fn results(
     });
     let file_size = listed.file_size.iter().map(|finding| {
         function_metric_result(
-            Metric::FileSize.key(),
+            FunctionMetricRule::Metric(Metric::FileSize),
             indices.file_size.unwrap_or_default(),
             source_set,
             &finding.id,
@@ -943,7 +1001,7 @@ fn results(
     let function_size = listed.function_size.iter().map(|finding| {
         let label = finding.name.as_deref().unwrap_or("<anonymous>");
         function_metric_result(
-            Metric::FunctionSize.key(),
+            FunctionMetricRule::Metric(Metric::FunctionSize),
             indices.function_size.unwrap_or_default(),
             source_set,
             &finding.id,
@@ -962,7 +1020,7 @@ fn results(
             .copied()
             .unwrap_or_default();
         function_metric_result(
-            &finding.rule,
+            FunctionMetricRule::Hazard(&finding.rule),
             rule_index,
             source_set,
             &finding.id,
@@ -997,6 +1055,7 @@ fn results(
                 source_set: Some(source_set.key()),
                 package: None,
             },
+            category: ResultCategory::External,
         })
     });
     eroded_functions
@@ -1017,7 +1076,7 @@ fn results(
 }
 
 fn function_metric_result(
-    rule_id: &str,
+    rule: FunctionMetricRule<'_>,
     rule_index: usize,
     source_set: SourceSet,
     finding_id: &str,
@@ -1026,7 +1085,7 @@ fn function_metric_result(
     line: u32,
 ) -> SarifResult {
     SarifResult {
-        rule_id: rule_id.to_owned(),
+        rule_id: rule.rule_id().to_owned(),
         rule_index,
         level: "note",
         message: Text { text: message },
@@ -1039,6 +1098,7 @@ fn function_metric_result(
             source_set: Some(source_set.key()),
             package: None,
         },
+        category: rule.category(),
     }
 }
 

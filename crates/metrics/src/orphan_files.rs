@@ -311,11 +311,15 @@ fn build_import_graphs(
     let count = model.files.len();
     let mut forward = vec![Vec::new(); count];
     let mut direct_test_importers = vec![BTreeSet::new(); count];
-    for runtime_import in &model.runtime_imports {
-        let ImportResolution::Resolved(targets) = &runtime_import.resolution else {
+    for import in model
+        .runtime_imports
+        .iter()
+        .chain(model.type_only_imports.iter())
+    {
+        let ImportResolution::Resolved(targets) = &import.resolution else {
             continue;
         };
-        let Some(&from) = index_of.get(&runtime_import.importer) else {
+        let Some(&from) = index_of.get(&import.importer) else {
             continue;
         };
         for target in targets {

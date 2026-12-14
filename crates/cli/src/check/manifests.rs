@@ -3,10 +3,11 @@ use std::collections::{BTreeMap, HashSet};
 use codeint_config::{ConfigFileKind, display_package_key};
 use codeint_git::Snapshot;
 use codeint_model::{
-    CodeModel, DeclaredDep, DependencyManifest, LanguageFacts, LanguagePlugin, LanguagePluginError,
-    Manifest, ManifestUsedDep, PackageFrameworkProfiles, ProjectOwnership, RepoPath, ResolveError,
-    RuntimeImport, SkippedManifest, SourceFile, SourceSet, Workspace, WorkspaceError,
-    choose_manifests, resolve_export_imports, resolve_runtime_imports,
+    CodeModel, DeclaredDep, DependencyManifest, ImportResolution, LanguageFacts, LanguagePlugin,
+    LanguagePluginError, Manifest, ManifestUsedDep, PackageFrameworkProfiles, ProjectOwnership,
+    RepoPath, ResolveError, RuntimeImport, SkippedManifest, SourceFile, SourceSet, Workspace,
+    WorkspaceError, choose_manifests, language, resolve_export_imports, resolve_import_edges,
+    resolve_runtime_imports,
 };
 use codeint_plugin_host::NamedLanguagePlugin;
 use codeint_report::MeasuredLanguage;
@@ -202,9 +203,11 @@ fn find_valid_plugin_workspace(
 pub(super) struct FinalizeLanguageInputs<'a> {
     pub(super) named: &'a NamedLanguagePlugin<'a>,
     pub(super) model: CodeModel,
+    pub(super) type_only_imports: Vec<(RepoPath, language::ImportEdge)>,
     pub(super) manifest_facts: PluginManifestFacts,
     pub(super) profiles: &'a ResolvedLanguageProfiles,
     pub(super) repository_paths: &'a [RepoPath],
+    pub(super) symlinks: &'a BTreeMap<RepoPath, RepoPath>,
     pub(super) config_file: ConfigFileKind,
 }
 
@@ -214,9 +217,11 @@ pub(super) fn finalize_language_model(
     let FinalizeLanguageInputs {
         named,
         mut model,
+        type_only_imports,
         manifest_facts,
         profiles,
         repository_paths,
+        symlinks,
         config_file,
     } = inputs;
     let (reference_ranges, reference_range_note) =
@@ -244,16 +249,21 @@ pub(super) fn finalize_language_model(
         {
             set_dependency_owners(&mut model, ownership.as_ref());
         }
-        let (runtime_imports, type_imports) = resolve_imports_with_profiles(
+        let mut resolved = resolve_imports_with_profiles(
             named,
             &model,
+            &type_only_imports,
             repository_paths,
             manifest_facts.valid_manifests,
             profiles,
             config_file,
         )?;
-        model.runtime_imports = runtime_imports;
-        model.type_imports = type_imports;
+        remap_symlink_targets(&mut resolved.runtime_imports, symlinks);
+        remap_symlink_targets(&mut resolved.type_only_imports, symlinks);
+        remap_symlink_targets(&mut resolved.type_imports, symlinks);
+        model.runtime_imports = resolved.runtime_imports;
+        model.type_only_imports = resolved.type_only_imports;
+        model.type_imports = resolved.type_imports;
     }
     if !model.files.is_empty() {
         model.languages = vec![LanguageFacts {
@@ -274,16 +284,27 @@ pub(super) fn finalize_language_model(
     })
 }
 
+struct ResolvedPluginImports {
+    runtime_imports: Vec<RuntimeImport>,
+    type_only_imports: Vec<RuntimeImport>,
+    type_imports: Vec<RuntimeImport>,
+}
+
 fn resolve_imports_with_profiles(
     named: &NamedLanguagePlugin<'_>,
     model: &CodeModel,
+    type_only_imports: &[(RepoPath, language::ImportEdge)],
     repository_paths: &[RepoPath],
     manifests: Vec<Manifest>,
     profiles: &ResolvedLanguageProfiles,
     config_file: ConfigFileKind,
-) -> Result<(Vec<RuntimeImport>, Vec<RuntimeImport>), CheckError> {
+) -> Result<ResolvedPluginImports, CheckError> {
     if model.files.is_empty() {
-        return Ok((Vec::new(), Vec::new()));
+        return Ok(ResolvedPluginImports {
+            runtime_imports: Vec::new(),
+            type_only_imports: Vec::new(),
+            type_imports: Vec::new(),
+        });
     }
     let mut package_roots: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for file in &model.files {
@@ -304,6 +325,7 @@ fn resolve_imports_with_profiles(
         .project_policy
         .and_then(|policy| policy.import_resolver_for_files(&model.files));
     let plugin: &dyn LanguagePlugin = contextual_plugin.as_deref().unwrap_or(named.plugin);
+    let type_only_manifests = (!type_only_imports.is_empty()).then(|| manifests.clone());
     let map_resolve_error = |source: ResolveError| match source {
         ResolveError::Plugin(error) => CheckError::language_plugin(config_file, error),
         other => CheckError::Resolve {
@@ -328,7 +350,47 @@ fn resolve_imports_with_profiles(
         &package_profiles,
     )
     .map_err(map_resolve_error)?;
-    Ok((runtime_imports, type_imports))
+    let resolved_type_only = if let Some(type_only_manifests) = type_only_manifests {
+        let pending: Vec<(&RepoPath, &language::ImportEdge)> = type_only_imports
+            .iter()
+            .map(|(importer, edge)| (importer, edge))
+            .collect();
+        resolve_import_edges(
+            plugin,
+            repository_paths,
+            type_only_manifests,
+            &pending,
+            &package_profiles,
+        )
+        .map_err(map_resolve_error)?
+    } else {
+        Vec::new()
+    };
+    Ok(ResolvedPluginImports {
+        runtime_imports,
+        type_only_imports: resolved_type_only,
+        type_imports,
+    })
+}
+
+fn remap_symlink_targets(imports: &mut [RuntimeImport], symlinks: &BTreeMap<RepoPath, RepoPath>) {
+    if symlinks.is_empty() {
+        return;
+    }
+    for import in imports {
+        let ImportResolution::Resolved(targets) = &mut import.resolution else {
+            continue;
+        };
+        let mut remapped = Vec::with_capacity(targets.len());
+        let mut seen = HashSet::with_capacity(targets.len());
+        for target in targets.drain(..) {
+            let canonical = symlinks.get(&target).cloned().unwrap_or(target);
+            if seen.insert(canonical.clone()) {
+                remapped.push(canonical);
+            }
+        }
+        *targets = remapped;
+    }
 }
 
 fn set_dependency_owners(model: &mut CodeModel, ownership: &dyn ProjectOwnership) {
