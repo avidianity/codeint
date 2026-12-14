@@ -10,10 +10,13 @@ const Set<String> _knownDiffMetricKeys = <String>{
   'boundaries',
   'orphan_files',
   'unused_exports',
+  'unused_members',
+  'export_hygiene',
   'file_size',
   'function_size',
   'package_cycles',
   'hazards',
+  'policies',
 };
 
 typedef DiffBase = ({String ref, String mergeBase});
@@ -95,6 +98,10 @@ class SourceSetChanges extends JsonModel {
       _optional('orphan_files', parseOrphanFileFinding);
   MetricChanges<UnusedExportFinding>? get unusedExports =>
       _optional('unused_exports', parseUnusedExportFinding);
+  MetricChanges<UnusedMemberFinding>? get unusedMembers =>
+      _optional('unused_members', parseUnusedMemberFinding);
+  MetricChanges<ExportHygieneFinding>? get exportHygiene =>
+      _optional('export_hygiene', parseExportHygieneFinding);
   MetricChanges<OversizedFileFinding>? get fileSize =>
       _optional('file_size', parseOversizedFileFinding);
   MetricChanges<OversizedFunctionFinding>? get functionSize =>
@@ -145,6 +152,30 @@ class DependenciesChanges extends JsonModel {
         ),
         parseImportedDependencyFinding,
       );
+  MetricChanges<ImportedDependencyFinding> get typeOnlyDependencies =>
+      MetricChanges.fromJson(
+        requireJsonMap(
+          json['type_only_dependencies'],
+          'type_only_dependencies',
+        ),
+        parseImportedDependencyFinding,
+      );
+  MetricChanges<ImportedDependencyFinding> get testOnlyDependencies =>
+      MetricChanges.fromJson(
+        requireJsonMap(
+          json['test_only_dependencies'],
+          'test_only_dependencies',
+        ),
+        parseImportedDependencyFinding,
+      );
+  MetricChanges<UnusedOptionalDependencyFinding>
+      get unusedOptionalDependencies => MetricChanges.fromJson(
+            requireJsonMap(
+              json['unused_optional_dependencies'],
+              'unused_optional_dependencies',
+            ),
+            parseUnusedOptionalDependencyFinding,
+          );
   MetricChanges<CatalogOverrideFinding> get dependencyCatalogsAndOverrides =>
       MetricChanges.fromJson(
         requireJsonMap(

@@ -7,11 +7,12 @@ use super::types::{
 use crate::text::{
     align_table, format_boundary_finding, format_catalog_override, format_clone_family,
     format_clone_group, format_complex_function, format_diverged_clone_sibling,
-    format_eroded_function, format_external_finding, format_flagged_line, format_hazard_line,
-    format_import_cycle, format_imported_dependency, format_orphan_file, format_oversized_file,
-    format_oversized_function, format_package_cycle, format_unused_dependency,
-    format_unused_export, plural, push_bullet_block, push_findings_lines, push_notes_section,
-    short_hash, source_set_heading,
+    format_eroded_function, format_export_hygiene, format_external_finding, format_flagged_line,
+    format_hazard_line, format_import_cycle, format_imported_dependency, format_orphan_file,
+    format_oversized_file, format_oversized_function, format_package_cycle, format_policy_finding,
+    format_unused_dependency, format_unused_export, format_unused_member,
+    format_unused_optional_dependency, plural, push_bullet_block, push_findings_lines,
+    push_notes_section, short_hash, source_set_heading,
 };
 
 pub(super) fn render(report: &DiffReport) -> String {
@@ -347,6 +348,27 @@ fn push_diff_findings(blocks: &mut Vec<String>, report: &DiffReport) {
         );
         push_change_findings(
             blocks,
+            "Type-only dependencies",
+            &dependencies.type_only_dependencies,
+            report.show_all,
+            format_imported_dependency,
+        );
+        push_change_findings(
+            blocks,
+            "Test-only dependencies",
+            &dependencies.test_only_dependencies,
+            report.show_all,
+            format_imported_dependency,
+        );
+        push_change_findings(
+            blocks,
+            "Unused optional dependencies",
+            &dependencies.unused_optional_dependencies,
+            report.show_all,
+            format_unused_optional_dependency,
+        );
+        push_change_findings(
+            blocks,
             "Dependency catalogs and overrides",
             &dependencies.dependency_catalogs_and_overrides,
             report.show_all,
@@ -384,9 +406,12 @@ fn push_optional_diff_findings(
         boundaries: "Boundaries" => format_boundary_finding,
         orphan_files: "Orphan files" => format_orphan_file,
         unused_exports: "Unused exports" => format_unused_export,
+        unused_members: "Unused members" => format_unused_member,
+        export_hygiene: "Export hygiene" => format_export_hygiene,
         file_size: "File size" => format_oversized_file,
         function_size: "Function size" => format_oversized_function,
         hazards: "Hazards" => format_hazard_line,
+        policies: "Policies" => format_policy_finding,
     }
     if let Some(package_cycles) = &changes.package_cycles.package_cycles {
         push_change_findings(

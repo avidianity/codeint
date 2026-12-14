@@ -109,11 +109,17 @@ pub enum Metric {
     UnlistedDependencies = 13,
     DevInProductionDependencies = 14,
     UnusedExports = 15,
-    DependencyCatalogsAndOverrides = 16,
+    Policies = 16,
+    ExportHygiene = 17,
+    TypeOnlyDependencies = 18,
+    TestOnlyDependencies = 19,
+    UnusedOptionalDependencies = 20,
+    UnusedMembers = 21,
+    DependencyCatalogsAndOverrides = 22,
 }
 
 impl Metric {
-    pub const DESCRIPTORS: [(Metric, MetricDescriptor); 17] = [
+    pub const DESCRIPTORS: [(Metric, MetricDescriptor); 23] = [
         (
             Metric::Erosion,
             MetricDescriptor {
@@ -339,6 +345,90 @@ impl Metric {
             },
         ),
         (
+            Metric::Policies,
+            MetricDescriptor {
+                key: "policies",
+                display_name: "Policies",
+                version: 1,
+                kind: MetricKind::SoftwareEntropy,
+                scope: MetricScope::AllSourceSets,
+                supports_diff_regression: true,
+                default_new_findings_rule: NewFindingsRule::AnyNewFinding,
+                required_capability: MetricCapability::None,
+                numerator_field: "policy_violations",
+            },
+        ),
+        (
+            Metric::ExportHygiene,
+            MetricDescriptor {
+                key: "export_hygiene",
+                display_name: "Export hygiene",
+                version: 1,
+                kind: MetricKind::SoftwareEntropy,
+                scope: MetricScope::ProductionOnly,
+                supports_diff_regression: true,
+                default_new_findings_rule: NewFindingsRule::AnyNewFinding,
+                required_capability: MetricCapability::Imports,
+                numerator_field: "export_hygiene_findings",
+            },
+        ),
+        (
+            Metric::TypeOnlyDependencies,
+            MetricDescriptor {
+                key: "type_only_dependencies",
+                display_name: "Type-only dependencies",
+                version: 1,
+                kind: MetricKind::SoftwareEntropy,
+                scope: MetricScope::RepositoryWide,
+                supports_diff_regression: true,
+                default_new_findings_rule: NewFindingsRule::AnyNewFinding,
+                required_capability: MetricCapability::Imports,
+                numerator_field: "type_only",
+            },
+        ),
+        (
+            Metric::TestOnlyDependencies,
+            MetricDescriptor {
+                key: "test_only_dependencies",
+                display_name: "Test-only dependencies",
+                version: 1,
+                kind: MetricKind::SoftwareEntropy,
+                scope: MetricScope::RepositoryWide,
+                supports_diff_regression: true,
+                default_new_findings_rule: NewFindingsRule::AnyNewFinding,
+                required_capability: MetricCapability::Imports,
+                numerator_field: "test_only",
+            },
+        ),
+        (
+            Metric::UnusedOptionalDependencies,
+            MetricDescriptor {
+                key: "unused_optional_dependencies",
+                display_name: "Unused optional dependencies",
+                version: 1,
+                kind: MetricKind::SoftwareEntropy,
+                scope: MetricScope::RepositoryWide,
+                supports_diff_regression: true,
+                default_new_findings_rule: NewFindingsRule::AnyNewFinding,
+                required_capability: MetricCapability::Imports,
+                numerator_field: "unused_optional",
+            },
+        ),
+        (
+            Metric::UnusedMembers,
+            MetricDescriptor {
+                key: "unused_members",
+                display_name: "Unused members",
+                version: 1,
+                kind: MetricKind::SoftwareEntropy,
+                scope: MetricScope::ProductionOnly,
+                supports_diff_regression: true,
+                default_new_findings_rule: NewFindingsRule::AnyNewFinding,
+                required_capability: MetricCapability::Imports,
+                numerator_field: "unused_members",
+            },
+        ),
+        (
             Metric::DependencyCatalogsAndOverrides,
             MetricDescriptor {
                 key: "dependency_catalogs_and_overrides",
@@ -354,7 +444,7 @@ impl Metric {
         ),
     ];
 
-    pub const ALL: [Metric; 17] = [
+    pub const ALL: [Metric; 23] = [
         Metric::DESCRIPTORS[0].0,
         Metric::DESCRIPTORS[1].0,
         Metric::DESCRIPTORS[2].0,
@@ -372,9 +462,15 @@ impl Metric {
         Metric::DESCRIPTORS[14].0,
         Metric::DESCRIPTORS[15].0,
         Metric::DESCRIPTORS[16].0,
+        Metric::DESCRIPTORS[17].0,
+        Metric::DESCRIPTORS[18].0,
+        Metric::DESCRIPTORS[19].0,
+        Metric::DESCRIPTORS[20].0,
+        Metric::DESCRIPTORS[21].0,
+        Metric::DESCRIPTORS[22].0,
     ];
 
-    pub const BUILT_IN_KEYS: [&'static str; 17] = [
+    pub const BUILT_IN_KEYS: [&'static str; 23] = [
         Metric::DESCRIPTORS[0].1.key,
         Metric::DESCRIPTORS[1].1.key,
         Metric::DESCRIPTORS[2].1.key,
@@ -392,6 +488,12 @@ impl Metric {
         Metric::DESCRIPTORS[14].1.key,
         Metric::DESCRIPTORS[15].1.key,
         Metric::DESCRIPTORS[16].1.key,
+        Metric::DESCRIPTORS[17].1.key,
+        Metric::DESCRIPTORS[18].1.key,
+        Metric::DESCRIPTORS[19].1.key,
+        Metric::DESCRIPTORS[20].1.key,
+        Metric::DESCRIPTORS[21].1.key,
+        Metric::DESCRIPTORS[22].1.key,
     ];
 
     pub const fn descriptor(self) -> &'static MetricDescriptor {

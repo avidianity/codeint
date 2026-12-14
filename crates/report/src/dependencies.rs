@@ -1,7 +1,8 @@
 use codeint_config::Codeowners;
 use codeint_metrics::{
     CatalogOverrideFinding, DevInProductionDependencyFinding, FindingContext, FindingId,
-    UnlistedDependencyFinding, UnusedDependencyFinding,
+    TestOnlyDependencyFinding, TypeOnlyDependencyFinding, UnlistedDependencyFinding,
+    UnusedDependencyFinding, UnusedOptionalDependencyFinding,
 };
 use codeint_model::{Metric, RepoPath};
 use serde::{Deserialize, Serialize};
@@ -18,6 +19,13 @@ crate_structs! {
         manifest: String,
         dependency: String,
         kind: String,
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct UnusedOptionalDependencyRow {
+        package: String,
+        manifest: String,
+        dependency: String,
     }
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -55,8 +63,11 @@ macro_rules! impl_manifest_owned {
     };
 }
 
-impl_manifest_owned!(UnusedDependencyRow, CatalogOverrideRow);
-
+impl_manifest_owned!(
+    UnusedDependencyRow,
+    UnusedOptionalDependencyRow,
+    CatalogOverrideRow
+);
 impl OwnedFinding for ImportedDependencyRow {
     fn owners(&self) -> &[String] {
         &self.owners
@@ -127,12 +138,48 @@ macro_rules! impl_manifest_row_from {
     };
 }
 
+macro_rules! impl_from_imported_finding {
+    ($(($finding:ty, $metric:expr)),+ $(,)?) => {
+        $(
+            impl From<&$finding> for ImportedDependencyRow {
+                fn from(finding: &$finding) -> ImportedDependencyRow {
+                    imported_row(
+                        finding.id,
+                        finding.context,
+                        &finding.package_root,
+                        &finding.manifest,
+                        &finding.dependency,
+                        &finding.importers,
+                        $metric,
+                    )
+                }
+            }
+        )+
+    };
+}
+
+impl_from_imported_finding!(
+    (UnlistedDependencyFinding, Metric::UnlistedDependencies),
+    (
+        DevInProductionDependencyFinding,
+        Metric::DevInProductionDependencies
+    ),
+    (TypeOnlyDependencyFinding, Metric::TypeOnlyDependencies),
+    (TestOnlyDependencyFinding, Metric::TestOnlyDependencies),
+);
+
 impl_manifest_row_from!(
     UnusedDependencyFinding => UnusedDependencyRow,
     Metric::UnusedDependencies,
     |finding| {
         kind: finding.kind.key().to_owned(),
     }
+);
+
+impl_manifest_row_from!(
+    UnusedOptionalDependencyFinding => UnusedOptionalDependencyRow,
+    Metric::UnusedOptionalDependencies,
+    |_finding| {}
 );
 
 impl_manifest_row_from!(
@@ -144,31 +191,3 @@ impl_manifest_row_from!(
         reason: finding.reason.clone(),
     }
 );
-
-impl From<&UnlistedDependencyFinding> for ImportedDependencyRow {
-    fn from(finding: &UnlistedDependencyFinding) -> ImportedDependencyRow {
-        imported_row(
-            finding.id,
-            finding.context,
-            &finding.package_root,
-            &finding.manifest,
-            &finding.dependency,
-            &finding.importers,
-            Metric::UnlistedDependencies,
-        )
-    }
-}
-
-impl From<&DevInProductionDependencyFinding> for ImportedDependencyRow {
-    fn from(finding: &DevInProductionDependencyFinding) -> ImportedDependencyRow {
-        imported_row(
-            finding.id,
-            finding.context,
-            &finding.package_root,
-            &finding.manifest,
-            &finding.dependency,
-            &finding.importers,
-            Metric::DevInProductionDependencies,
-        )
-    }
-}

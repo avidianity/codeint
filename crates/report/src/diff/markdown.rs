@@ -5,16 +5,18 @@ use super::types::{
 use crate::markdown::{
     BOUNDARY_FINDING_COLUMNS, CATALOG_OVERRIDE_COLUMNS, CLONE_FAMILY, CLONE_GROUP,
     COMPLEX_FUNCTION, COMPLEX_FUNCTION_COLUMNS, DIVERGED_CLONE_SIBLING, ERODED_FUNCTION,
-    ERODED_FUNCTION_COLUMNS, EXTERNAL_FINDING_COLUMNS, FINDING, FLAGGED_LINE, FLAGGED_LINE_COLUMNS,
-    HAZARD_LINE, HAZARD_LINE_COLUMNS, IMPORT_CYCLE, IMPORTED_DEPENDENCY_COLUMNS, Noun, ORPHAN_FILE,
+    ERODED_FUNCTION_COLUMNS, EXPORT_HYGIENE_COLUMNS, EXPORT_HYGIENE_FINDING,
+    EXTERNAL_FINDING_COLUMNS, FINDING, FLAGGED_LINE, FLAGGED_LINE_COLUMNS, HAZARD_LINE,
+    HAZARD_LINE_COLUMNS, IMPORT_CYCLE, IMPORTED_DEPENDENCY_COLUMNS, Noun, ORPHAN_FILE,
     ORPHAN_FILE_COLUMNS, OVERSIZED_FILE, OVERSIZED_FILE_COLUMNS, OVERSIZED_FUNCTION,
-    OVERSIZED_FUNCTION_COLUMNS, PACKAGE_CYCLE, UNUSED_DEPENDENCY_COLUMNS, UNUSED_EXPORT,
-    UNUSED_EXPORT_COLUMNS, boundary_finding_row, catalog_override_row, clone_family_item,
-    clone_group_item, code, complex_function_row, diverged_clone_sibling_item, eroded_function_row,
+    OVERSIZED_FUNCTION_COLUMNS, PACKAGE_CYCLE, POLICY_FINDING_COLUMNS, UNUSED_DEPENDENCY_COLUMNS,
+    UNUSED_EXPORT, UNUSED_EXPORT_COLUMNS, UNUSED_MEMBER, UNUSED_MEMBER_COLUMNS,
+    boundary_finding_row, catalog_override_row, clone_family_item, clone_group_item, code,
+    complex_function_row, diverged_clone_sibling_item, eroded_function_row, export_hygiene_row,
     external_finding_row, findings_table, flagged_line_row, hazard_line_row, import_cycle_item,
     imported_dependency_row, list, orphan_file_row, oversized_file_row, oversized_function_row,
-    package_cycle_item, prose, push_findings, sentence_item, table, unused_dependency_row,
-    unused_export_row,
+    package_cycle_item, policy_finding_row, prose, push_findings, sentence_item, table,
+    unused_dependency_row, unused_export_row, unused_member_row, unused_optional_dependency_row,
 };
 
 const TITLE: &str = "# codeint diff";
@@ -251,6 +253,22 @@ fn findings_blocks(changes: &SourceSetChanges) -> Vec<String> {
     );
     push_optional_table_changes(
         &mut blocks,
+        "Unused members",
+        changes.unused_members.as_ref(),
+        &UNUSED_MEMBER,
+        &UNUSED_MEMBER_COLUMNS,
+        unused_member_row,
+    );
+    push_optional_table_changes(
+        &mut blocks,
+        "Export hygiene",
+        changes.export_hygiene.as_ref(),
+        &EXPORT_HYGIENE_FINDING,
+        &EXPORT_HYGIENE_COLUMNS,
+        export_hygiene_row,
+    );
+    push_optional_table_changes(
+        &mut blocks,
         "File size",
         changes.file_size.as_ref(),
         &OVERSIZED_FILE,
@@ -279,6 +297,14 @@ fn findings_blocks(changes: &SourceSetChanges) -> Vec<String> {
         &HAZARD_LINE,
         &HAZARD_LINE_COLUMNS,
         hazard_line_row,
+    );
+    push_optional_table_changes(
+        &mut blocks,
+        "Policies",
+        changes.policies.as_ref(),
+        &FINDING,
+        &POLICY_FINDING_COLUMNS,
+        policy_finding_row,
     );
     for external in changes.external_metrics.values() {
         push_changes(
@@ -314,28 +340,38 @@ fn dependency_table(changes: &DependenciesChanges) -> String {
 
 fn dependency_findings_blocks(changes: &DependenciesChanges) -> Vec<String> {
     let mut blocks = Vec::new();
-    push_change_table(
+    push_dependency_table(
         &mut blocks,
         "Unused dependencies",
         &changes.unused_dependencies,
         &UNUSED_DEPENDENCY_COLUMNS,
         unused_dependency_row,
     );
-    push_change_table(
+    for (heading, metric_changes) in [
+        ("Unlisted dependencies", &changes.unlisted_dependencies),
+        (
+            "Dev dependencies in production",
+            &changes.dev_in_production_dependencies,
+        ),
+        ("Type-only dependencies", &changes.type_only_dependencies),
+        ("Test-only dependencies", &changes.test_only_dependencies),
+    ] {
+        push_dependency_table(
+            &mut blocks,
+            heading,
+            metric_changes,
+            &IMPORTED_DEPENDENCY_COLUMNS,
+            imported_dependency_row,
+        );
+    }
+    push_dependency_table(
         &mut blocks,
-        "Unlisted dependencies",
-        &changes.unlisted_dependencies,
-        &IMPORTED_DEPENDENCY_COLUMNS,
-        imported_dependency_row,
+        "Unused optional dependencies",
+        &changes.unused_optional_dependencies,
+        &UNUSED_DEPENDENCY_COLUMNS[..3],
+        unused_optional_dependency_row,
     );
-    push_change_table(
-        &mut blocks,
-        "Dev dependencies in production",
-        &changes.dev_in_production_dependencies,
-        &IMPORTED_DEPENDENCY_COLUMNS,
-        imported_dependency_row,
-    );
-    push_change_table(
+    push_dependency_table(
         &mut blocks,
         "Dependency catalogs and overrides",
         &changes.dependency_catalogs_and_overrides,
@@ -345,15 +381,15 @@ fn dependency_findings_blocks(changes: &DependenciesChanges) -> Vec<String> {
     blocks
 }
 
-fn push_change_table<T: crate::ownership::OwnedFinding>(
+fn push_dependency_table<T: crate::ownership::OwnedFinding>(
     blocks: &mut Vec<String>,
-    metric: &str,
+    heading: &str,
     changes: &MetricChanges<T>,
     columns: &[&str],
-    row: fn(&T) -> Vec<String>,
+    row: impl Fn(&T) -> Vec<String>,
 ) {
-    push_changes(blocks, metric, changes, &FINDING, |listed| {
-        findings_table(columns, listed, row)
+    push_changes(blocks, heading, changes, &FINDING, |listed| {
+        findings_table(columns, listed, &row)
     });
 }
 

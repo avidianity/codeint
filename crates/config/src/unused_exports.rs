@@ -49,7 +49,7 @@ impl UnusedExportsFile {
 }
 
 #[derive(Debug, Clone)]
-enum IgnoreRule {
+pub(crate) enum IgnoreRule {
     PathAndName {
         path: GlobMatcher,
         name: GlobMatcher,
@@ -71,10 +71,7 @@ pub struct UnusedExportsConfig {
 impl Default for UnusedExportsConfig {
     fn default() -> UnusedExportsConfig {
         UnusedExportsConfig {
-            keep_export_tags: DEFAULT_KEEP_EXPORT_TAGS
-                .iter()
-                .map(|tag| (*tag).to_owned())
-                .collect(),
+            keep_export_tags: default_keep_tags(),
             ignore_raw: Vec::new(),
             ignore_rules: Vec::new(),
             ignore_exports_used_in_file: false,
@@ -99,31 +96,8 @@ impl UnusedExportsConfig {
     pub(crate) fn from_file(
         file: UnusedExportsFile,
     ) -> Result<UnusedExportsConfig, ConfigurationFileError> {
-        let root_key = KeyPath::default().child(KeySegment::Key("unused_exports".to_owned()));
-        let keep_export_tags = match file.keep_export_tags {
-            Some(tags) => tags
-                .into_iter()
-                .map(|tag| normalize_tag(&tag))
-                .filter(|tag| !tag.is_empty())
-                .collect(),
-            None => DEFAULT_KEEP_EXPORT_TAGS
-                .iter()
-                .map(|tag| (*tag).to_owned())
-                .collect(),
-        };
-
-        let ignore_key = root_key.child(KeySegment::Key("ignore".to_owned()));
-        let mut ignore_raw = Vec::with_capacity(file.ignore.len());
-        let mut ignore_rules = Vec::with_capacity(file.ignore.len());
-        for (index, entry) in file.ignore.into_iter().enumerate() {
-            let trimmed = entry.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            let rule = parse_ignore_rule(trimmed, &ignore_key.child(KeySegment::Index(index)))?;
-            ignore_raw.push(trimmed.to_owned());
-            ignore_rules.push(rule);
-        }
+        let (root_key, keep_export_tags, ignore_raw, ignore_rules) =
+            parse_tags_and_ignore("unused_exports", file.keep_export_tags, file.ignore, true)?;
 
         let public_key = root_key.child(KeySegment::Key("public_packages".to_owned()));
         let mut public_packages_raw = Vec::with_capacity(file.public_packages.len());
@@ -160,12 +134,7 @@ impl UnusedExportsConfig {
     }
 
     pub fn has_keep_tag(&self, tags: &[String]) -> Option<String> {
-        tags.iter().find_map(|tag| {
-            let normalized = normalize_tag(tag);
-            self.keep_export_tags
-                .contains(&normalized)
-                .then_some(normalized)
-        })
+        find_matching_keep_tag(&self.keep_export_tags, tags)
     }
 
     pub fn ignore_exports_used_in_file(&self) -> bool {
@@ -196,40 +165,122 @@ impl UnusedExportsConfig {
     }
 }
 
-fn normalize_tag(tag: &str) -> String {
+pub(crate) fn default_keep_tags() -> BTreeSet<String> {
+    DEFAULT_KEEP_EXPORT_TAGS
+        .iter()
+        .map(|tag| (*tag).to_owned())
+        .collect()
+}
+
+pub(crate) fn find_matching_keep_tag(
+    keep_tags: &BTreeSet<String>,
+    tags: &[String],
+) -> Option<String> {
+    tags.iter().find_map(|tag| {
+        let normalized = normalize_tag(tag);
+        keep_tags.contains(&normalized).then_some(normalized)
+    })
+}
+
+pub(crate) fn compile_matcher_for_key(
+    pattern: &str,
+    key: &KeyPath,
+) -> Result<GlobMatcher, ConfigurationFileError> {
+    compile_glob(pattern)
+        .map(|glob| glob.compile_matcher())
+        .map_err(|source| ConfigurationFileError::InvalidGlob {
+            file: ConfigFileKind::Json,
+            key: key.clone(),
+            source,
+        })
+}
+
+pub(crate) fn parse_keep_tags(tags: Option<Vec<String>>) -> BTreeSet<String> {
+    match tags {
+        Some(tags) => tags
+            .into_iter()
+            .map(|tag| normalize_tag(&tag))
+            .filter(|tag| !tag.is_empty())
+            .collect(),
+        None => default_keep_tags(),
+    }
+}
+
+pub(crate) fn parse_ignore_entries<T>(
+    entries: Vec<String>,
+    key: &KeyPath,
+    parse: fn(&str, &KeyPath) -> Result<T, ConfigurationFileError>,
+) -> Result<(Vec<String>, Vec<T>), ConfigurationFileError> {
+    let mut raw = Vec::with_capacity(entries.len());
+    let mut rules = Vec::with_capacity(entries.len());
+    for (index, entry) in entries.into_iter().enumerate() {
+        let trimmed = entry.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let rule = parse(trimmed, &key.child(KeySegment::Index(index)))?;
+        raw.push(trimmed.to_owned());
+        rules.push(rule);
+    }
+    Ok((raw, rules))
+}
+
+pub(crate) fn normalize_tag(tag: &str) -> String {
     tag.trim().trim_start_matches('@').to_ascii_lowercase()
 }
 
-fn parse_ignore_rule(raw: &str, key: &KeyPath) -> Result<IgnoreRule, ConfigurationFileError> {
+pub(crate) fn parse_path_or_name_rule(
+    raw: &str,
+    key: &KeyPath,
+    dot_means_path: bool,
+) -> Result<IgnoreRule, ConfigurationFileError> {
     if let Some((path_part, name_part)) = raw.rsplit_once(':')
         && !path_part.is_empty()
         && !name_part.is_empty()
     {
-        let path =
-            compile_glob(path_part).map_err(|source| ConfigurationFileError::InvalidGlob {
-                file: ConfigFileKind::Json,
-                key: key.clone(),
-                source,
-            })?;
-        let name =
-            compile_glob(name_part).map_err(|source| ConfigurationFileError::InvalidGlob {
-                file: ConfigFileKind::Json,
-                key: key.clone(),
-                source,
-            })?;
         return Ok(IgnoreRule::PathAndName {
-            path: path.compile_matcher(),
-            name: name.compile_matcher(),
+            path: compile_matcher_for_key(path_part, key)?,
+            name: compile_matcher_for_key(name_part, key)?,
         });
     }
-    let compiled = compile_glob(raw).map_err(|source| ConfigurationFileError::InvalidGlob {
-        file: ConfigFileKind::Json,
-        key: key.clone(),
-        source,
-    })?;
-    if raw.contains('/') || raw.contains('.') {
-        Ok(IgnoreRule::PathOnly(compiled.compile_matcher()))
+    let matcher = compile_matcher_for_key(raw, key)?;
+    if raw.contains('/') || (dot_means_path && raw.contains('.')) {
+        Ok(IgnoreRule::PathOnly(matcher))
     } else {
-        Ok(IgnoreRule::NameOnly(compiled.compile_matcher()))
+        Ok(IgnoreRule::NameOnly(matcher))
     }
+}
+
+pub(crate) type ParsedTagsAndIgnore = (KeyPath, BTreeSet<String>, Vec<String>, Vec<IgnoreRule>);
+
+pub(crate) fn parse_tags_and_ignore(
+    section: &str,
+    keep_tags: Option<Vec<String>>,
+    ignore: Vec<String>,
+    dot_means_path: bool,
+) -> Result<ParsedTagsAndIgnore, ConfigurationFileError> {
+    let root_key = KeyPath::default().child(KeySegment::Key(section.to_owned()));
+    let tags = parse_keep_tags(keep_tags);
+    let ignore_key = root_key.child(KeySegment::Key("ignore".to_owned()));
+    let parse_rule = if dot_means_path {
+        parse_export_ignore_rule
+    } else {
+        parse_member_ignore_rule
+    };
+    let (ignore_raw, ignore_rules) = parse_ignore_entries(ignore, &ignore_key, parse_rule)?;
+    Ok((root_key, tags, ignore_raw, ignore_rules))
+}
+
+fn parse_export_ignore_rule(
+    raw: &str,
+    key: &KeyPath,
+) -> Result<IgnoreRule, ConfigurationFileError> {
+    parse_path_or_name_rule(raw, key, true)
+}
+
+fn parse_member_ignore_rule(
+    raw: &str,
+    key: &KeyPath,
+) -> Result<IgnoreRule, ConfigurationFileError> {
+    parse_path_or_name_rule(raw, key, false)
 }

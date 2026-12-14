@@ -140,6 +140,71 @@ fn collect_new_file_budget_failures(
 }
 
 fn source_set_measurement_ratios(measurement: &SourceSetMeasurement) -> Vec<(&str, f64)> {
+    let optional = [
+        (
+            Metric::ImportCycles,
+            measurement
+                .import_cycles
+                .as_ref()
+                .map(|metric| metric.ratio),
+        ),
+        (
+            Metric::Boundaries,
+            measurement.boundaries.as_ref().map(|metric| metric.ratio),
+        ),
+        (
+            Metric::OrphanFiles,
+            measurement.orphan_files.as_ref().map(|metric| metric.ratio),
+        ),
+        (
+            Metric::UnusedExports,
+            measurement
+                .unused_exports
+                .as_ref()
+                .map(|metric| metric.ratio),
+        ),
+        (
+            Metric::FileSize,
+            measurement.file_size.as_ref().map(|metric| metric.ratio),
+        ),
+        (
+            Metric::FunctionSize,
+            measurement
+                .function_size
+                .as_ref()
+                .map(|metric| metric.ratio),
+        ),
+        (
+            Metric::PackageCycles,
+            measurement
+                .package_cycles
+                .package_cycles
+                .as_ref()
+                .map(|metric| metric.ratio),
+        ),
+        (
+            Metric::Hazards,
+            measurement.hazards.as_ref().map(|metric| metric.ratio),
+        ),
+        (
+            Metric::Policies,
+            measurement.policies.as_ref().map(|metric| metric.ratio),
+        ),
+        (
+            Metric::ExportHygiene,
+            measurement
+                .export_hygiene
+                .as_ref()
+                .map(|metric| metric.ratio),
+        ),
+        (
+            Metric::UnusedMembers,
+            measurement
+                .unused_members
+                .as_ref()
+                .map(|metric| metric.ratio),
+        ),
+    ];
     let mut ratios = vec![
         (Metric::Erosion.key(), measurement.erosion.ratio),
         (
@@ -149,33 +214,17 @@ fn source_set_measurement_ratios(measurement: &SourceSetMeasurement) -> Vec<(&st
         (Metric::Duplication.key(), measurement.duplication.ratio),
         (Metric::Verbosity.key(), measurement.verbosity.ratio),
     ];
-    if let Some(cycles) = &measurement.import_cycles {
-        ratios.push((Metric::ImportCycles.key(), cycles.ratio));
-    }
-    if let Some(boundaries) = &measurement.boundaries {
-        ratios.push((Metric::Boundaries.key(), boundaries.ratio));
-    }
-    if let Some(orphans) = &measurement.orphan_files {
-        ratios.push((Metric::OrphanFiles.key(), orphans.ratio));
-    }
-    if let Some(unused_exports) = &measurement.unused_exports {
-        ratios.push((Metric::UnusedExports.key(), unused_exports.ratio));
-    }
-    if let Some(file_size) = &measurement.file_size {
-        ratios.push((Metric::FileSize.key(), file_size.ratio));
-    }
-    if let Some(function_size) = &measurement.function_size {
-        ratios.push((Metric::FunctionSize.key(), function_size.ratio));
-    }
-    if let Some(package_cycles) = &measurement.package_cycles.package_cycles {
-        ratios.push((Metric::PackageCycles.key(), package_cycles.ratio));
-    }
-    if let Some(hazards) = &measurement.hazards {
-        ratios.push((Metric::Hazards.key(), hazards.ratio));
-    }
-    for (key, external) in &measurement.external_metrics {
-        ratios.push((key.as_str(), external.measurement.ratio));
-    }
+    ratios.extend(
+        optional
+            .into_iter()
+            .filter_map(|(metric, ratio)| ratio.map(|value| (metric.key(), value))),
+    );
+    ratios.extend(
+        measurement
+            .external_metrics
+            .iter()
+            .map(|(key, external)| (key.as_str(), external.measurement.ratio)),
+    );
     ratios
 }
 
@@ -288,6 +337,18 @@ impl SourceSetChanges {
         );
         push_opt_metric(
             &mut found,
+            self.unused_members.as_ref(),
+            Metric::UnusedMembers.key(),
+            ctx,
+        );
+        push_opt_metric(
+            &mut found,
+            self.export_hygiene.as_ref(),
+            Metric::ExportHygiene.key(),
+            ctx,
+        );
+        push_opt_metric(
+            &mut found,
             self.file_size.as_ref(),
             Metric::FileSize.key(),
             ctx,
@@ -308,6 +369,12 @@ impl SourceSetChanges {
             &mut found,
             self.hazards.as_ref(),
             Metric::Hazards.key(),
+            ctx,
+        );
+        push_opt_metric(
+            &mut found,
+            self.policies.as_ref(),
+            Metric::Policies.key(),
             ctx,
         );
         for (key, external) in &self.external_metrics {
@@ -346,12 +413,36 @@ fn push_opt_metric<T, F: Fn(&str) -> Option<RegressionLimit>>(
 }
 
 impl DependenciesChanges {
-    fn head_budgeted_ratios(&self) -> [crate::baseline::BudgetedRatio; 4] {
+    fn head_budgeted_ratios(&self) -> [(Metric, crate::baseline::BudgetedRatio); 7] {
         [
-            self.unused_dependencies.head_budgeted_ratio,
-            self.unlisted_dependencies.head_budgeted_ratio,
-            self.dev_in_production_dependencies.head_budgeted_ratio,
-            self.dependency_catalogs_and_overrides.head_budgeted_ratio,
+            (
+                Metric::UnusedDependencies,
+                self.unused_dependencies.head_budgeted_ratio,
+            ),
+            (
+                Metric::UnlistedDependencies,
+                self.unlisted_dependencies.head_budgeted_ratio,
+            ),
+            (
+                Metric::DevInProductionDependencies,
+                self.dev_in_production_dependencies.head_budgeted_ratio,
+            ),
+            (
+                Metric::TypeOnlyDependencies,
+                self.type_only_dependencies.head_budgeted_ratio,
+            ),
+            (
+                Metric::TestOnlyDependencies,
+                self.test_only_dependencies.head_budgeted_ratio,
+            ),
+            (
+                Metric::UnusedOptionalDependencies,
+                self.unused_optional_dependencies.head_budgeted_ratio,
+            ),
+            (
+                Metric::DependencyCatalogsAndOverrides,
+                self.dependency_catalogs_and_overrides.head_budgeted_ratio,
+            ),
         ]
     }
 
@@ -392,6 +483,27 @@ impl DependenciesChanges {
             None,
             Metric::DevInProductionDependencies.key(),
             limits.limit_for_dependency(Metric::DevInProductionDependencies.key()),
+            changed_files,
+        ));
+        found.extend(self.type_only_dependencies.regressions_with_limit(
+            None,
+            None,
+            Metric::TypeOnlyDependencies.key(),
+            limits.limit_for_dependency(Metric::TypeOnlyDependencies.key()),
+            changed_files,
+        ));
+        found.extend(self.test_only_dependencies.regressions_with_limit(
+            None,
+            None,
+            Metric::TestOnlyDependencies.key(),
+            limits.limit_for_dependency(Metric::TestOnlyDependencies.key()),
+            changed_files,
+        ));
+        found.extend(self.unused_optional_dependencies.regressions_with_limit(
+            None,
+            None,
+            Metric::UnusedOptionalDependencies.key(),
+            limits.limit_for_dependency(Metric::UnusedOptionalDependencies.key()),
             changed_files,
         ));
         found.extend(
@@ -438,6 +550,33 @@ impl DependenciesChanges {
                 Some(language),
                 None,
                 Metric::DevInProductionDependencies.key(),
+                limit,
+                changed_files,
+            ));
+        }
+        if let Some(limit) = limits.limit_for_dependency(Metric::TypeOnlyDependencies.key()) {
+            found.extend(self.type_only_dependencies.regressions_with_limit(
+                Some(language),
+                None,
+                Metric::TypeOnlyDependencies.key(),
+                limit,
+                changed_files,
+            ));
+        }
+        if let Some(limit) = limits.limit_for_dependency(Metric::TestOnlyDependencies.key()) {
+            found.extend(self.test_only_dependencies.regressions_with_limit(
+                Some(language),
+                None,
+                Metric::TestOnlyDependencies.key(),
+                limit,
+                changed_files,
+            ));
+        }
+        if let Some(limit) = limits.limit_for_dependency(Metric::UnusedOptionalDependencies.key()) {
+            found.extend(self.unused_optional_dependencies.regressions_with_limit(
+                Some(language),
+                None,
+                Metric::UnusedOptionalDependencies.key(),
                 limit,
                 changed_files,
             ));

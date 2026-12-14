@@ -253,12 +253,15 @@ impl DiffReport {
 
     pub(crate) fn new_findings_as_sarif(&self) -> SarifLog {
         let dependencies = match &self.dependencies {
-            Some(deps) => ListedDependencies {
-                unused: &deps.unused_dependencies.new.listed,
-                unlisted: &deps.unlisted_dependencies.new.listed,
-                dev_in_production: &deps.dev_in_production_dependencies.new.listed,
-                catalogs_and_overrides: &deps.dependency_catalogs_and_overrides.new.listed,
-            },
+            Some(deps) => ListedDependencies::from_slices(
+                &deps.unused_dependencies.new.listed,
+                &deps.unlisted_dependencies.new.listed,
+                &deps.dev_in_production_dependencies.new.listed,
+                &deps.type_only_dependencies.new.listed,
+                &deps.test_only_dependencies.new.listed,
+                &deps.unused_optional_dependencies.new.listed,
+                &deps.dependency_catalogs_and_overrides.new.listed,
+            ),
             None => ListedDependencies::EMPTY,
         };
         SarifLog::listing(
@@ -302,6 +305,14 @@ impl DiffReport {
                             .unused_exports
                             .as_ref()
                             .map_or(&[], |unused| unused.new.listed.as_slice()),
+                        unused_members: changes
+                            .unused_members
+                            .as_ref()
+                            .map_or(&[], |unused| unused.new.listed.as_slice()),
+                        export_hygiene: changes
+                            .export_hygiene
+                            .as_ref()
+                            .map_or(&[], |hygiene| hygiene.new.listed.as_slice()),
                         file_size: changes
                             .file_size
                             .as_ref()
@@ -320,6 +331,10 @@ impl DiffReport {
                             .hazards
                             .as_ref()
                             .map_or(&[], |hazards| hazards.new.listed.as_slice()),
+                        policies: changes
+                            .policies
+                            .as_ref()
+                            .map_or(&[], |policies| policies.new.listed.as_slice()),
                         external_metrics: changes
                             .external_metrics
                             .iter()

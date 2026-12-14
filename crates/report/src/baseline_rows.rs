@@ -4,12 +4,15 @@ use codeint_config::FindingAnchor;
 use codeint_model::InlineSuppression;
 
 use crate::baseline::{BaselineWeight, Identified};
-use crate::dependencies::{CatalogOverrideRow, ImportedDependencyRow, UnusedDependencyRow};
+use crate::dependencies::{
+    CatalogOverrideRow, ImportedDependencyRow, UnusedDependencyRow, UnusedOptionalDependencyRow,
+};
 use crate::findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
-    CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
-    HazardLineRow, ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
-    PackageCycleFinding, TestGapFindingRow, UnusedExportRow,
+    CognitiveComplexityFinding, ErodedFunctionFinding, ExportHygieneRow, ExternalMetricFinding,
+    FlaggedLineRow, HazardLineRow, ImportCycleFinding, OrphanFileRow, OversizedFileRow,
+    OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow, TestGapFindingRow,
+    UnusedExportRow, UnusedMemberRow,
 };
 use crate::suppressions::{Suppressible, matches_path_and_line};
 
@@ -88,12 +91,16 @@ impl BaselineWeight for PackageCycleFinding {
 
 impl BaselineWeight for BoundaryFindingRow {}
 impl BaselineWeight for OrphanFileRow {}
+impl BaselineWeight for PolicyFindingRow {}
 impl BaselineWeight for UnusedExportRow {}
+impl BaselineWeight for UnusedMemberRow {}
+impl BaselineWeight for ExportHygieneRow {}
 
 impl_u32_baseline_weight!(OversizedFileRow, excess_lines);
 impl_u32_baseline_weight!(OversizedFunctionRow, excess_lines);
 impl BaselineWeight for ExternalMetricFinding {}
 impl BaselineWeight for UnusedDependencyRow {}
+impl BaselineWeight for UnusedOptionalDependencyRow {}
 impl BaselineWeight for ImportedDependencyRow {}
 impl BaselineWeight for CatalogOverrideRow {}
 
@@ -130,14 +137,18 @@ impl_identified!(
     ExternalMetricFinding,
     BoundaryFindingRow,
     UnusedDependencyRow,
+    UnusedOptionalDependencyRow,
     ImportedDependencyRow,
     CatalogOverrideRow,
     OrphanFileRow,
     UnusedExportRow,
+    UnusedMemberRow,
+    ExportHygieneRow,
     OversizedFileRow,
     OversizedFunctionRow,
     HazardLineRow,
     TestGapFindingRow,
+    PolicyFindingRow,
 );
 
 macro_rules! impl_suppressible {
@@ -180,9 +191,13 @@ impl_suppressible!(
     HazardLineRow => (path, |row| Some(row.line), |row| Some(row.rule.as_str())),
     OversizedFileRow => (path, |_| None, |_| None),
     OrphanFileRow => (path, |_| None, |_| None),
+    PolicyFindingRow => (path, |row| row.line, |_| None),
     UnusedExportRow => (path, |row| Some(row.line), |_| None),
+    UnusedMemberRow => (path, |row| Some(row.line), |_| None),
+    ExportHygieneRow => (path, |row| Some(row.line), |_| None),
     BoundaryFindingRow => (importer, |_| None, |_| None),
     UnusedDependencyRow => (manifest, |_| None, |_| None),
+    UnusedOptionalDependencyRow => (manifest, |_| None, |_| None),
     CatalogOverrideRow => (manifest, |_| None, |_| None),
 );
 
