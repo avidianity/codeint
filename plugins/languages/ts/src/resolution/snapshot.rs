@@ -47,6 +47,13 @@ impl Snapshot {
         }
         snapshot.texts = manifests
             .into_iter()
+            .filter(|manifest| {
+                let name = manifest
+                    .path
+                    .rsplit_once('/')
+                    .map_or(manifest.path.as_str(), |(_, n)| n);
+                name == "package.json" || (name.starts_with("tsconfig") && name.ends_with(".json"))
+            })
             .map(|manifest| (manifest.path, manifest.text))
             .collect();
         snapshot

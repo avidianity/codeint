@@ -9,6 +9,7 @@ mod lexer;
 mod resolution;
 mod rules;
 mod source_set;
+mod tool_configs;
 mod workspaces;
 
 use std::collections::BTreeSet;
@@ -23,6 +24,81 @@ use crate::lexer::{DartKind, DartToken};
 pub use rules::flagged_line_rules;
 
 pub struct Dart;
+
+impl codeint_model::ProjectPolicy for Dart {
+    fn extra_used_dependencies(
+        &self,
+        model: &codeint_model::CodeModel,
+        _package_profiles: &[codeint_model::PackageFrameworkProfiles],
+    ) -> Vec<codeint_model::ManifestUsedDep> {
+        let sorted_roots = codeint_model::scan::sort_package_roots(
+            model
+                .dependency_manifests
+                .iter()
+                .map(|entry| entry.package_root.as_str()),
+        );
+        if sorted_roots.is_empty() {
+            return Vec::new();
+        }
+        let mut candidates_by_root: std::collections::HashMap<
+            &str,
+            std::collections::HashSet<&str>,
+        > = std::collections::HashMap::new();
+        for file in &model.files {
+            let Some(owner) =
+                codeint_model::scan::owning_package_root(file.path.as_str(), &sorted_roots)
+            else {
+                continue;
+            };
+            let has_g_dart = file.path.as_str().ends_with(".g.dart")
+                || file
+                    .model
+                    .runtime_imports
+                    .iter()
+                    .any(|edge| edge.specifier.ends_with(".g.dart"));
+            let has_freezed = file.path.as_str().ends_with(".freezed.dart")
+                || file
+                    .model
+                    .runtime_imports
+                    .iter()
+                    .any(|edge| edge.specifier.ends_with(".freezed.dart"));
+            if has_g_dart {
+                candidates_by_root.entry(owner).or_default().extend([
+                    "build_runner",
+                    "json_serializable",
+                    "source_gen",
+                    "source_helper",
+                ]);
+            }
+            if has_freezed {
+                candidates_by_root.entry(owner).or_default().extend([
+                    "build_runner",
+                    "freezed",
+                    "source_gen",
+                    "source_helper",
+                ]);
+            }
+        }
+        let mut used = BTreeSet::new();
+        for dep in &model.declared_dependencies {
+            if !matches!(
+                dep.kind,
+                codeint_model::language::DepKind::Runtime | codeint_model::language::DepKind::Dev
+            ) {
+                continue;
+            }
+            if candidates_by_root
+                .get(dep.package_root.as_str())
+                .is_some_and(|names| names.contains(dep.name.as_str()))
+            {
+                used.insert((dep.package_root.clone(), dep.name.clone()));
+            }
+        }
+        used.into_iter()
+            .map(|(package_root, name)| codeint_model::ManifestUsedDep { package_root, name })
+            .collect()
+    }
+}
 
 const DART_RANGES: CoreReferenceRanges = CoreReferenceRanges::new(
     (0.039, 0.495),
