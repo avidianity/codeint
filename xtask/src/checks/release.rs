@@ -23,6 +23,7 @@ const DART_PUBSPEC_MANIFEST: &str = "sdks/dart/pubspec.yaml";
 const DART_OPTIONS_SOURCE: &str = "sdks/dart/lib/src/options.dart";
 const DART_VERSION_PREFIX: &str = "const String codeintVersion = ";
 const PUBLISH_CRATES_SCRIPT: &str = "scripts/publish-crates.sh";
+const MAX_CRATES_IO_KEYWORDS: usize = 5;
 const WIT_CRATE_DIRS: [&str; 3] = ["crates/model", "crates/plugin-sdk", "crates/plugin-host"];
 const WIT_FILES: [&str; 2] = ["language.wit", "metric.wit"];
 
@@ -476,20 +477,38 @@ fn package_is_publishable(package: &Table, workspace_publish_default: bool) -> b
     }
 }
 
+fn package_keywords_count(package: &Table, workspace_keywords_count: usize) -> usize {
+    match package.get("keywords") {
+        Some(Value::Array(keywords)) => keywords.len(),
+        Some(Value::Table(table))
+            if table.get("workspace").and_then(Value::as_bool) == Some(true) =>
+        {
+            workspace_keywords_count
+        }
+        _ => 0,
+    }
+}
+
 struct WorkspaceMemberInfo {
     name: String,
     path: String,
     publishable: bool,
+    keywords_count: usize,
     dependencies: Vec<String>,
 }
 
 fn load_workspace_members(root: &Path, table: &Table) -> Result<Vec<WorkspaceMemberInfo>, String> {
-    let workspace_publish_default = table
+    let workspace_package = table
         .get("workspace")
-        .and_then(|workspace| workspace.get("package"))
+        .and_then(|workspace| workspace.get("package"));
+    let workspace_publish_default = workspace_package
         .and_then(|package| package.get("publish"))
         .and_then(Value::as_bool)
         .unwrap_or(true);
+    let workspace_keywords_count = workspace_package
+        .and_then(|package| package.get("keywords"))
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
     let mut members = Vec::new();
     for dir in expand_workspace_members(root, table)? {
         let manifest = read_toml_table(root, &format!("{dir}/Cargo.toml"))?;
@@ -508,6 +527,7 @@ fn load_workspace_members(root: &Path, table: &Table) -> Result<Vec<WorkspaceMem
             name: name.to_string(),
             path: dir,
             publishable: package_is_publishable(package, workspace_publish_default),
+            keywords_count: package_keywords_count(package, workspace_keywords_count),
             dependencies,
         });
     }
@@ -635,6 +655,17 @@ fn check_workspace_dependency_entry(
     }
 }
 
+fn check_publishable_crate_keywords(members: &[WorkspaceMemberInfo], violations: &mut Violations) {
+    for member in members {
+        if member.publishable && member.keywords_count > MAX_CRATES_IO_KEYWORDS {
+            violations.push(format!(
+                "{}/Cargo.toml package \"{}\" has {} keywords, which exceeds the crates.io limit of {MAX_CRATES_IO_KEYWORDS}.",
+                member.path, member.name, member.keywords_count
+            ));
+        }
+    }
+}
+
 fn check_workspace_dependencies(
     root: &Path,
     expected: &str,
@@ -652,6 +683,7 @@ fn check_workspace_dependencies(
             check_workspace_dependency_entry(name, spec, &members, &expected_pin, violations);
         }
     }
+    check_publishable_crate_keywords(&members, violations);
     check_publish_crates_script(root, &members, violations)
 }
 
