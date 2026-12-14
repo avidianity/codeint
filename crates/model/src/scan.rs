@@ -1,8 +1,8 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::language::{
-    DeclaredDep, DependencyManifestOwner, FlaggedLine, Function, LowerError, Manifest,
-    ManifestAnalysis, ReferenceRange, WorkspaceError,
+    DeclaredDep, DepKind, DependencyManifestOwner, FlaggedLine, Function, LowerError, Manifest,
+    ManifestAnalysis, PackageDependency, ReferenceRange, WorkspaceError,
 };
 
 #[cfg(test)]
@@ -484,4 +484,47 @@ pub fn analyze_parsed_manifests<'a, Doc>(
         manifest_used_dependencies: Vec::new(),
         root_dependency_inheritance: Vec::new(),
     }
+}
+
+pub fn sort_package_roots<'a>(roots: impl IntoIterator<Item = &'a str>) -> Vec<&'a str> {
+    let mut sorted: Vec<&'a str> = roots.into_iter().collect();
+    sorted.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+    sorted.dedup();
+    sorted
+}
+
+pub fn owning_package_root<'a>(path: &str, sorted_roots: &[&'a str]) -> Option<&'a str> {
+    for &root in sorted_roots {
+        if root.is_empty() {
+            return Some("");
+        }
+        if path
+            .strip_prefix(root)
+            .is_some_and(|rest| rest.starts_with('/'))
+        {
+            return Some(root);
+        }
+    }
+    None
+}
+
+pub fn filter_declared_used_dependencies<S: std::hash::BuildHasher>(
+    declared: &[DeclaredDep],
+    candidates_by_root: &HashMap<&str, HashSet<String, S>>,
+) -> Vec<PackageDependency> {
+    let mut used = BTreeSet::new();
+    for dep in declared {
+        if !matches!(dep.kind, DepKind::Runtime | DepKind::Dev) {
+            continue;
+        }
+        if candidates_by_root
+            .get(dep.package_root.as_str())
+            .is_some_and(|names| names.contains(&dep.name))
+        {
+            used.insert((dep.package_root.clone(), dep.name.clone()));
+        }
+    }
+    used.into_iter()
+        .map(|(package_root, name)| PackageDependency { package_root, name })
+        .collect()
 }

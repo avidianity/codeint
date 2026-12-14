@@ -12,7 +12,7 @@
     },
     "format": {
       "$ref": "#/$defs/OutputFormat",
-      "description": "Default output format for check, diff, trend, report, impact, trace, churn, and coupling: toon, text, json, sarif, or markdown. Omitted defaults to toon. CLI --format always overrides this setting."
+      "description": "Default output format for check, diff, trend, report, impact, trace, churn, and coupling: toon, text, json, sarif, markdown, or codeclimate. Omitted defaults to toon. CLI --format always overrides this setting."
     },
     "source_sets": {
       "$ref": "#/$defs/SourceSetGlobs",
@@ -74,7 +74,7 @@
     },
     "duplication": {
       "$ref": "#/$defs/DuplicationConfigFile",
-      "description": "Settings for Duplication detection, including opt-in shingle-based near-clone detection. Exact Clone groups remain the default when omitted."
+      "description": "Settings for Duplication detection, including opt-in shingle-based near-clone detection and opt-in diverged clone sibling detection in codeint diff. Exact Clone groups remain the default when omitted."
     },
     "file_size": {
       "$ref": "#/$defs/FileSizeConfigFile",
@@ -137,6 +137,10 @@
     "ratchet": {
       "$ref": "#/$defs/RatchetConfigFile",
       "description": "Ratchet settings, including an optional repository-relative path for the Ratchet file (.codeint/ratchet.json by default)."
+    },
+    "suppressions": {
+      "$ref": "#/$defs/SuppressionsConfigFile",
+      "description": "Inline suppression comment settings, including whether a reason after -- is required."
     }
   },
   "title": "codeint configuration",
@@ -150,7 +154,8 @@
         "text",
         "json",
         "sarif",
-        "markdown"
+        "markdown",
+        "codeclimate"
       ]
     },
     "SourceSetGlobs": {
@@ -849,6 +854,10 @@
           "description": "Minimum Jaccard shingle similarity in (0, 1] required for two blocks to match as a near-clone; 0.85 by default.",
           "maximum": 1,
           "exclusiveMinimum": 0
+        },
+        "diverged_clone_siblings": {
+          "type": "boolean",
+          "description": "When true, codeint diff reports a Finding for each base Clone group where a change edits at least one copy and leaves at least one other copy unchanged; false by default."
         }
       }
     },
@@ -1046,6 +1055,16 @@
         "path": {
           "type": "string",
           "description": "Path relative to the repository root of the Ratchet file; .codeint/ratchet.json by default."
+        }
+      }
+    },
+    "SuppressionsConfigFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "require_reason": {
+          "type": "boolean",
+          "description": "When true, every inline suppression comment (codeint-ignore-next-line or codeint-ignore-file) must include a reason after --; a suppression without a reason is not applied and is reported as a stale suppression Finding. False by default."
         }
       }
     }

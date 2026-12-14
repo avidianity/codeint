@@ -79,7 +79,7 @@ impl TestGap {
             if file.model.source_set != SourceSet::Production {
                 continue;
             }
-            let file_masses = measure_file(file, &mut ids, &mut findings);
+            let file_masses = measure_file(model, file, &mut ids, &mut findings);
             masses.add(file_masses);
             masses_by_file.insert(file.path.clone(), file_masses);
         }
@@ -154,6 +154,7 @@ pub(crate) fn model_has_coverage(model: &SourceSetModel) -> bool {
 }
 
 fn measure_file(
+    model: &SourceSetModel,
     file: &SourceFile,
     ids: &mut FindingIds,
     findings: &mut Vec<TestGapFinding>,
@@ -162,7 +163,7 @@ fn measure_file(
         files: 1,
         ..TestGapMasses::default()
     };
-    for function in &file.model.functions {
+    for (function_index, function) in file.model.functions.iter().enumerate() {
         let Some((untested_share, listed_lines, executed_lines)) =
             function_untested_share(function)
         else {
@@ -174,8 +175,14 @@ fn measure_file(
         totals.untested += untested_mass;
         totals.measured_functions += 1;
         if untested_share > 0.0 {
-            let (id, context) =
-                function_finding_identity(ids, &file.path, function, &file.model.tokens);
+            let (id, context) = function_finding_identity(
+                ids,
+                &file.path,
+                &file.model.functions,
+                function_index,
+                &file.model.tokens,
+                model.function_token_span(&file.path, function_index),
+            );
             findings.push(TestGapFinding {
                 id,
                 context,

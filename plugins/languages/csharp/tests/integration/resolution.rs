@@ -2135,3 +2135,73 @@ fn using_static_resolves_each_declared_type_by_its_full_name() {
         );
     }
 }
+
+#[test]
+fn testhost_companion_follows_project_references_respects_compile_assets_and_prefers_importer() {
+    let paths = repo_paths(&[
+        "tests/TestSupport/TestSupport.csproj",
+        "tests/TestSupport/Harness.cs",
+        "tests/App.Tests/App.Tests.csproj",
+        "tests/App.Tests/ApiTests.cs",
+    ]);
+    let resolve_case = |test_pkg: &str, support_pkg: &str| {
+        let test_xml = format!(
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup><ItemGroup><ProjectReference Include=\"../TestSupport/TestSupport.csproj\" /><PackageReference Include=\"xunit\" Version=\"2.9.0\" />{test_pkg}</ItemGroup></Project>"
+        );
+        let support_xml = format!(
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup>{support_pkg}</ItemGroup></Project>"
+        );
+        resolve_pairs(
+            &paths,
+            vec![
+                manifest("tests/App.Tests/App.Tests.csproj", &test_xml),
+                manifest("tests/TestSupport/TestSupport.csproj", &support_xml),
+            ],
+            &[
+                (
+                    "tests/App.Tests/ApiTests.cs",
+                    "Microsoft.AspNetCore.TestHost",
+                ),
+                (
+                    "tests/App.Tests/ApiTests.cs",
+                    "Microsoft.AspNetCore.TestHost.Extensions",
+                ),
+            ],
+        )
+    };
+
+    let exported =
+        r#"<PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="9.0.0" />"#;
+    assert_eq!(
+        resolve_case("", exported),
+        vec![
+            Resolution::External("Microsoft.AspNetCore.Mvc.Testing".to_owned()),
+            Resolution::External("Microsoft.AspNetCore.Mvc.Testing".to_owned()),
+        ]
+    );
+
+    for non_compile in [
+        r#"<PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="9.0.0" PrivateAssets="all" />"#,
+        r#"<PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="9.0.0" PrivateAssets="compile" />"#,
+        r#"<PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="9.0.0" ExcludeAssets="compile" />"#,
+    ] {
+        assert_eq!(
+            resolve_case("", non_compile),
+            vec![
+                Resolution::External("Microsoft.AspNetCore".to_owned()),
+                Resolution::External("Microsoft.AspNetCore".to_owned()),
+            ],
+            "non-compile companion ref must not flow transitively: {non_compile}"
+        );
+    }
+
+    let importer_lowercase =
+        r#"<PackageReference Include="microsoft.aspnetcore.mvc.testing" Version="9.0.0" />"#;
+    assert_eq!(
+        resolve_case(importer_lowercase, exported),
+        vec![
+            Resolution::External("microsoft.aspnetcore.mvc.testing".to_owned()),
+            Resolution::External("microsoft.aspnetcore.mvc.testing".to_owned()),
+        ]
+    );
+}

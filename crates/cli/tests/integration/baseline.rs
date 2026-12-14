@@ -798,3 +798,60 @@ fn inserting_an_identical_eroded_function_and_flagged_line_above_reports_the_new
     assert_metric_baseline_state(&report, "erosion", 1, &[2]);
     assert_metric_baseline_state(&report, "verbosity", 1, &[2]);
 }
+
+#[test]
+fn editing_neighboring_function_on_same_line_preserves_baseline_and_diff_identity() {
+    let legacy = eroded_ts("legacy", 12);
+    let legacy_without_newline = legacy.trim_end();
+    let initial = format!("{legacy_without_newline} export function clean() {{ return 1; }}\n");
+    let updated = format!("{legacy_without_newline} export function clean() {{ return 2; }}\n");
+    let repo = init_git_repo(&[
+        ("codeint.json", STRICT_EROSION_BUDGET),
+        ("src/shared_line.ts", &initial),
+    ]);
+    run_codeint_text(repo.path(), &["baseline", "update"], 0);
+    check_json(repo.path(), &[], 0);
+    run_git(repo.path(), &["add", BASELINE_FILE]);
+    run_git(repo.path(), &["commit", "-qm", "record Baseline"]);
+
+    write_repo_files(repo.path(), &[("src/shared_line.ts", &updated)]);
+    let check_report = check_json(repo.path(), &[], 0);
+    assert_eq!(
+        check_report["source_sets"]["production"]["erosion"]["baselined_findings"],
+        1
+    );
+    assert!(listed_erosion_paths(&check_report).is_empty());
+
+    let diff_report = diff_head_json(repo.path(), 0);
+    let new_erosion = diff_report["source_sets"]["production"]["erosion"]["new"]
+        .as_array()
+        .expect("diff erosion new");
+    assert!(new_erosion.is_empty());
+    assert!(
+        diff_report["source_sets"]["production"]["erosion"]
+            .get("resolved")
+            .and_then(Value::as_array)
+            .is_none_or(Vec::is_empty)
+    );
+
+    let commented_and_reformatted = format!(
+        "{legacy_without_newline} /* boundary */ \n  export function clean() {{ return 3; }} // trailing\n"
+    );
+    write_repo_files(
+        repo.path(),
+        &[("src/shared_line.ts", &commented_and_reformatted)],
+    );
+    let check_reformatted = check_json(repo.path(), &[], 0);
+    assert_eq!(
+        check_reformatted["source_sets"]["production"]["erosion"]["baselined_findings"],
+        1
+    );
+    assert!(listed_erosion_paths(&check_reformatted).is_empty());
+    let diff_reformatted = diff_head_json(repo.path(), 0);
+    assert!(
+        diff_reformatted["source_sets"]["production"]["erosion"]["new"]
+            .as_array()
+            .expect("diff erosion new")
+            .is_empty()
+    );
+}

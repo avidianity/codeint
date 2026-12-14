@@ -90,8 +90,14 @@ impl Crap {
             .iter()
             .filter(|file| file.model.source_set == SourceSet::Production)
         {
-            let per_file =
-                measure_file(file, default_max_crap, thresholds, &mut ids, &mut findings);
+            let per_file = measure_file(
+                model,
+                file,
+                default_max_crap,
+                thresholds,
+                &mut ids,
+                &mut findings,
+            );
             masses.merge(per_file);
             masses_by_file.insert(file.path.clone(), per_file);
         }
@@ -150,6 +156,7 @@ impl Crap {
 }
 
 fn measure_file(
+    model: &SourceSetModel,
     file: &SourceFile,
     default_max_crap: f64,
     thresholds: &dyn ThresholdPolicy,
@@ -160,7 +167,7 @@ fn measure_file(
         files: 1,
         ..CrapMasses::default()
     };
-    for function in &file.model.functions {
+    for (function_index, function) in file.model.functions.iter().enumerate() {
         let Some(coverage) = function_coverage_ratio(function) else {
             continue;
         };
@@ -174,8 +181,14 @@ fn measure_file(
             .unwrap_or(default_max_crap);
         if crap > limit {
             totals.over_limit += mass;
-            let (id, context) =
-                function_finding_identity(ids, &file.path, function, &file.model.tokens);
+            let (id, context) = function_finding_identity(
+                ids,
+                &file.path,
+                &file.model.functions,
+                function_index,
+                &file.model.tokens,
+                model.function_token_span(&file.path, function_index),
+            );
             findings.push(CrapFinding {
                 crap,
                 max_crap: limit,

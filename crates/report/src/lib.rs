@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use codeint_config::{
     Baseline, Boundaries as BoundariesConfig, Budgets, DependenciesConfig, DuplicationConfig,
     FileSizeConfig, FindingsShown, FunctionSizeConfig, MeasuredBaselineMetric,
-    MeasuredRatchetMetric, Ratchet, RatchetVersionMismatch, ReportFormat, ThresholdOverrides,
+    MeasuredRatchetMetric, Ratchet, RatchetVersionMismatch, ReportFormat, SuppressionsConfig,
+    ThresholdOverrides,
 };
 use codeint_metrics::{DependencyHygiene, Duplication, OrphanFiles};
 use codeint_model::{
@@ -95,6 +96,7 @@ mod baseline_rows;
 mod check_run;
 mod churn;
 mod clone_line_anchors;
+mod codeclimate;
 mod config;
 mod coupling;
 mod dependencies;
@@ -118,6 +120,7 @@ mod schema;
 mod sections;
 mod state_check;
 mod summary;
+mod suppressions;
 #[cfg(test)]
 mod tests;
 mod text;
@@ -125,7 +128,8 @@ mod trace;
 mod trend;
 
 pub use agent::{
-    AgentInstallAction, AgentInstallEntry, AgentInstallReport, AgentStatusEntry, AgentStatusReport,
+    AgentHookEntry, AgentInstallAction, AgentInstallEntry, AgentInstallReport,
+    AgentInstructionsEntry, AgentStatusEntry, AgentStatusReport, AgentUninstallReport,
 };
 pub use baseline_listing::render_baseline_update;
 pub use check_run::{
@@ -137,12 +141,18 @@ pub use churn::{ChurnHistoryInput, ChurnReport};
 pub use codeint_metrics::TraceError;
 pub use config::ConfigReport;
 pub use coupling::{CouplingHistoryInput, CouplingReport};
-pub use diff::{BaseCommit, DiffReport, DiffReportOptions, Head, HeadCommit, NewFileBudgetFailure};
+pub use diff::{
+    BaseCommit, BaseDiffEdits, BaseFileEdits, DiffReport, DiffReportOptions, EditedLineRange, Head,
+    HeadCommit, NewFileBudgetFailure,
+};
 pub use doctor::{DoctorCheck, DoctorReport, DoctorStatus, DoctorSummary};
 pub use findings::{FileDiagnosticEntry, HazardLineRow, ScopeSummaryEntry};
 pub use guard::{GuardAllowedTarget, GuardDeniedTarget, GuardExternalImports, GuardReport};
 pub use impact::{ChangedBase, ImpactReport};
-pub use measurement::{CommitMeasurement, CommitMeasurementOptions};
+pub use measurement::{
+    CommitMeasurement, CommitMeasurementOptions, measure_duplication_by_source_set,
+    measure_import_cycles_by_source_set,
+};
 pub use ownership::OwnershipOptions;
 pub use plugin_test::{PluginTestCheck, PluginTestReport, PluginTestStatus, PluginTestSummary};
 pub use ratchet::{RATCHET_PACKAGE_SKIPPED_NOTE, RatchetFailure, RatchetUpdateReport};
@@ -156,6 +166,9 @@ pub use schema::{ExitCodeSchema, LanguageSchema, McpToolSchema, MetricSchema, Sc
 pub use state_check::{
     STATE_CHECK_SCHEMA_VERSION, StateCheckBase, StateCheckHead, StateCheckReport,
 };
+pub use suppressions::{
+    ReportSuppressions, StaleSuppressionRow, StaleSuppressionStatus, SuppressionEntryRow,
+};
 pub use trace::{TraceMultiFileImport, TraceReport};
 pub use trend::{TrendPoint, TrendReport};
 
@@ -163,10 +176,10 @@ pub(crate) use baseline::{BudgetedRatio, ReportBaseline};
 pub(crate) use dependencies::{ImportedDependencyRow, UnusedDependencyRow};
 pub(crate) use findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
-    CognitiveComplexityFinding, CrapFindingRow, ErodedFunctionFinding, ExternalMetricFinding,
-    FlaggedLineRow, ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
-    SkippedEntry, TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow,
-    clustered_clone_group_ids, unlisted_clone_family_group_ids,
+    CognitiveComplexityFinding, CrapFindingRow, DivergedCloneSiblingFinding, ErodedFunctionFinding,
+    ExternalMetricFinding, FlaggedLineRow, ImportCycleFinding, OrphanFileRow, OversizedFileRow,
+    OversizedFunctionRow, SkippedEntry, TestGapFindingRow, ThresholdOverrideRow,
+    UnresolvedImportRow, clustered_clone_group_ids, unlisted_clone_family_group_ids,
 };
 pub(crate) use render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,
@@ -191,6 +204,8 @@ pub struct Report {
     manifest_warnings: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     baseline: Option<ReportBaseline>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    suppressions: Option<ReportSuppressions>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     languages: BTreeMap<String, MeasuredSection>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -440,9 +455,15 @@ pub struct ReportExtras {
     pub file_diagnostics: Vec<FileDiagnosticEntry>,
     pub scope_summaries: Vec<ScopeSummaryEntry>,
     pub manifest_warnings: Vec<String>,
+    pub suppressions: SuppressionsConfig,
 }
 
 impl ReportExtras {
+    pub fn with_suppressions(mut self, suppressions: SuppressionsConfig) -> ReportExtras {
+        self.suppressions = suppressions;
+        self
+    }
+
     pub fn with_manifest_warnings(mut self, warnings: Vec<String>) -> ReportExtras {
         self.manifest_warnings = warnings;
         self
@@ -470,6 +491,10 @@ impl ReportExtras {
 impl Report {
     pub fn manifest_warnings(&self) -> &[String] {
         &self.manifest_warnings
+    }
+
+    pub fn suppressions(&self) -> Option<&ReportSuppressions> {
+        self.suppressions.as_ref()
     }
 
     pub fn summarize(
@@ -531,6 +556,7 @@ impl Report {
             framework_profiles_by_package: &top_framework_profiles_by_package,
             reference_range_note: top_reference_range_note.as_deref(),
             baseline: options.baseline,
+            suppressions: extras.suppressions,
         };
         let (total_ranges, sections_per_language, precomputed_duplication) =
             build_per_language_sections(
@@ -555,7 +581,7 @@ impl Report {
             .iter()
             .map(RepoPath::to_string)
             .collect();
-        let (measured, _) = MeasuredSection::new(
+        let (measured, _, suppressions) = MeasuredSection::new(
             MeasuredSectionModels {
                 model,
                 import_model: import_bearing_model,
@@ -576,6 +602,7 @@ impl Report {
             .map(|_| ReportBaseline::new(measured.hidden_by_baseline()));
         Ok(Report {
             baseline,
+            suppressions,
             over_budget: failures,
             over_ratchet: Vec::new(),
             skipped,
@@ -663,6 +690,7 @@ impl Report {
             ReportFormat::Sarif => serde_json::to_string_pretty(&sarif::SarifLog::new(self))
                 .map_err(ReportError::Sarif),
             ReportFormat::Markdown => Ok(markdown::render(self)),
+            ReportFormat::Codeclimate => codeclimate::render_check(self),
         }
     }
 }
@@ -848,7 +876,7 @@ fn build_single_language_section(
         .then(|| orphan_files_by_language.and_then(|map| map.get(&language.plugin)))
         .flatten();
     let language_has_hazard_rules = model_has_hazard_rules(&language.model);
-    MeasuredSection::new(
+    let (section, duplication, _) = MeasuredSection::new(
         MeasuredSectionModels {
             model: language.model.clone(),
             import_model: None,
@@ -868,5 +896,6 @@ fn build_single_language_section(
             ..section_options
         },
         None,
-    )
+    )?;
+    Ok((section, duplication))
 }

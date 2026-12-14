@@ -432,6 +432,7 @@ pub(crate) struct SourceSetMetricSummary<'a> {
     pub(crate) reference_range: Option<&'a ReferenceRangeEntry>,
     pub(crate) budgeted_ratio: BudgetedRatio,
     pub(crate) baselined_hidden: usize,
+    pub(crate) suppressed_count: usize,
 }
 
 pub(crate) struct DependencyMetricSummary {
@@ -443,6 +444,7 @@ pub(crate) struct DependencyMetricSummary {
     pub(crate) denominator: usize,
     pub(crate) budgeted_ratio: BudgetedRatio,
     pub(crate) baselined_hidden: usize,
+    pub(crate) suppressed_count: usize,
 }
 
 impl SourceSetSection {
@@ -536,6 +538,7 @@ fn metric_summary<'a, T>(
         reference_range,
         budgeted_ratio: findings.budgeted(ratio),
         baselined_hidden: findings.baselined.hidden,
+        suppressed_count: findings.suppressed,
     }
 }
 
@@ -586,6 +589,7 @@ impl DependenciesSection {
                     .findings
                     .budgeted(self.unused_dependencies.header.ratio),
                 baselined_hidden: self.unused_dependencies.findings.baselined.hidden,
+                suppressed_count: self.unused_dependencies.findings.suppressed,
             },
             DependencyMetricSummary {
                 key: Metric::UnlistedDependencies.key(),
@@ -599,6 +603,7 @@ impl DependenciesSection {
                     .findings
                     .budgeted(self.unlisted_dependencies.header.ratio),
                 baselined_hidden: self.unlisted_dependencies.findings.baselined.hidden,
+                suppressed_count: self.unlisted_dependencies.findings.suppressed,
             },
             DependencyMetricSummary {
                 key: Metric::DevInProductionDependencies.key(),
@@ -616,6 +621,7 @@ impl DependenciesSection {
                     .findings
                     .baselined
                     .hidden,
+                suppressed_count: self.dev_in_production_dependencies.findings.suppressed,
             },
         ]
     }
@@ -640,6 +646,8 @@ impl<'de> Deserialize<'de> for DuplicationSection {
             #[serde(default)]
             baselined_findings: usize,
             #[serde(default)]
+            suppressed_findings: usize,
+            #[serde(default)]
             clone_families: Vec<CloneFamilyFinding>,
             #[serde(default)]
             clone_families_left_out: usize,
@@ -661,6 +669,7 @@ impl<'de> Deserialize<'de> for DuplicationSection {
                     hidden: raw.baselined_findings,
                     retained_share: None,
                 },
+                suppressed: raw.suppressed_findings,
                 ..Findings::listing(raw.clone_groups, raw.findings_left_out)
             },
             clone_families: Findings::listing(raw.clone_families, raw.clone_families_left_out),

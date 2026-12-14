@@ -102,13 +102,17 @@ fn git_exec(cwd: &Path, args: &[&str]) {
     assert!(ok, "git {args:?} failed");
 }
 
-fn branching_ts(name: &str, branches: usize) -> String {
+fn branching_ts_with_op(name: &str, branches: usize, operator: &str) -> String {
     let mut source = format!("export function {name}(v: number): number {{\n");
     for idx in 1..=branches {
-        source.push_str(&format!("  if (v === {idx}) return {idx};\n"));
+        source.push_str(&format!("  if (v {operator} {idx}) return {idx};\n"));
     }
     source.push_str("  return 0;\n}\n");
     source
+}
+
+fn branching_ts(name: &str, branches: usize) -> String {
+    branching_ts_with_op(name, branches, "===")
 }
 
 fn simple_ts(name: &str) -> String {
@@ -254,10 +258,16 @@ fn per_file_true_fails_worsened_modified_file_even_when_another_file_shrinks_acr
 
 #[test]
 fn per_file_true_passes_unmodified_improved_and_equal_modified_files() {
-    let steady = branching_ts("steady", 12);
+    let steady = branching_ts_with_op("steady", 12, ">");
     let ws = PerFileWorkspace::from_base(&[
-        ("src/untouched.ts", &branching_ts("untouched", 14)),
-        ("src/improved.ts", &branching_ts("improved", 16)),
+        (
+            "src/untouched.ts",
+            &branching_ts_with_op("untouched", 14, "==="),
+        ),
+        (
+            "src/improved.ts",
+            &branching_ts_with_op("improved", 16, "<"),
+        ),
         ("src/steady.ts", &steady),
         ("src/clean.ts", &simple_ts("clean")),
         (
@@ -266,7 +276,10 @@ fn per_file_true_passes_unmodified_improved_and_equal_modified_files() {
         ),
     ]);
 
-    ws.put("src/improved.ts", &branching_ts("improved", 12));
+    ws.put(
+        "src/improved.ts",
+        &branching_ts_with_op("improved", 12, "<"),
+    );
     ws.put(
         "src/steady.ts",
         &format!("{steady}\n{}", simple_ts("extra")),

@@ -7,12 +7,13 @@ use crate::sections::{
 };
 use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
-    CognitiveComplexityFinding, CrapFindingRow, DependenciesSection, ErodedFunctionFinding,
-    ExternalMetricFinding, FileDiagnosticEntry, Findings, FlaggedLineRow, HazardLineRow,
-    HazardsSection, ImportCycleFinding, ImportCyclesSection, ImportedDependencyRow,
+    CognitiveComplexityFinding, CrapFindingRow, DependenciesSection, DivergedCloneSiblingFinding,
+    ErodedFunctionFinding, ExternalMetricFinding, FileDiagnosticEntry, Findings, FlaggedLineRow,
+    HazardLineRow, HazardsSection, ImportCycleFinding, ImportCyclesSection, ImportedDependencyRow,
     MeasuredSection, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageSection,
-    ReferenceRangeEntry, Report, ScopeSummaryEntry, SourceSetSection, TestGapFindingRow,
-    ThresholdOverrideRow, UnresolvedImportRow, UnusedDependencyRow,
+    ReferenceRangeEntry, Report, ReportSuppressions, ScopeSummaryEntry, SourceSetSection,
+    StaleSuppressionRow, SuppressionEntryRow, TestGapFindingRow, ThresholdOverrideRow,
+    UnresolvedImportRow, UnusedDependencyRow,
 };
 
 #[cfg(test)]
@@ -63,13 +64,6 @@ pub(crate) const IMPORTED_DEPENDENCY_COLUMNS: [&str; 4] =
     ["Package", "Manifest", "Dependency", "Importers"];
 pub(crate) const ORPHAN_FILE_COLUMNS: [&str; 3] = ["File", "Kind", "Details"];
 const TEST_GAP_COLUMNS: [&str; 3] = ["Function", "Function mass", "Untested share"];
-const CRAP_COLUMNS: [&str; 5] = [
-    "Function",
-    "CRAP",
-    "Complexity",
-    "Coverage",
-    "Function mass",
-];
 const UNRESOLVED_IMPORT_COLUMNS: [&str; 3] = ["Importer", "Specifier", "Reason"];
 
 pub(crate) struct Noun {
@@ -112,6 +106,10 @@ pub(crate) const COMPLEX_FUNCTION: Noun = Noun {
 pub(crate) const CLONE_GROUP: Noun = Noun {
     one: "Clone group",
     many: "Clone groups",
+};
+pub(crate) const DIVERGED_CLONE_SIBLING: Noun = Noun {
+    one: "diverged clone sibling",
+    many: "diverged clone siblings",
 };
 pub(crate) const CLONE_FAMILY: Noun = Noun {
     one: "Clone family",
@@ -176,6 +174,7 @@ pub(crate) fn render(report: &Report) -> String {
     blocks.extend(metric_table(&sections));
     push_dependencies_summary(&mut blocks, report.measured.dependencies.as_ref());
     push_threshold_overrides(&mut blocks, &report.measured.threshold_overrides);
+    push_suppressions(&mut blocks, report.suppressions.as_ref());
     if !report.over_budget.is_empty() {
         blocks.push("## Over Budget".to_string());
         blocks.push(list(report.over_budget.iter().map(sentence_item)));
@@ -952,6 +951,18 @@ pub(crate) fn clone_group_item(group: &CloneGroupFinding) -> String {
     with_owners_suffix(summary, &group.owners)
 }
 
+pub(crate) fn diverged_clone_sibling_item(finding: &DivergedCloneSiblingFinding) -> String {
+    let edited: Vec<String> = finding.edited.iter().map(clone_location).collect();
+    let unchanged: Vec<String> = finding.unchanged.iter().map(clone_location).collect();
+    let summary = format!(
+        "base clone group {}: edited {}; unchanged {}",
+        code(&finding.base_clone_group_id),
+        edited.join(", "),
+        unchanged.join(", "),
+    );
+    with_owners_suffix(summary, &finding.owners)
+}
+
 pub(crate) fn format_similarity_percent(ratio: f64) -> String {
     if ratio > 0.0 && ratio < 0.005 {
         "<1%".to_owned()
@@ -1164,6 +1175,13 @@ const CRAP_FUNCTION: Noun = Noun {
     one: "high-CRAP function",
     many: "high-CRAP functions",
 };
+const CRAP_COLUMNS: [&str; 5] = [
+    "Function",
+    "CRAP",
+    "Complexity",
+    "Coverage",
+    "Function mass",
+];
 
 fn crap_row(row: &CrapFindingRow) -> Vec<String> {
     vec![
@@ -1257,4 +1275,56 @@ fn on_one_line(text: &str) -> String {
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+fn push_suppressions(blocks: &mut Vec<String>, suppressions: Option<&ReportSuppressions>) {
+    let Some(suppressions) = suppressions else {
+        return;
+    };
+    if !suppressions.entries.is_empty() {
+        blocks.push("## Suppressions".to_string());
+        blocks.push(table(
+            &["Location", "Kind", "Target", "Matched", "Reason"],
+            suppressions
+                .entries
+                .iter()
+                .map(suppression_entry_row)
+                .collect(),
+        ));
+    }
+    if !suppressions.stale.is_empty() {
+        blocks.push("## Stale suppressions".to_string());
+        blocks.push(table(
+            &["Location", "Kind", "Target", "Status", "Message", "Reason"],
+            suppressions
+                .stale
+                .iter()
+                .map(stale_suppression_row)
+                .collect(),
+        ));
+    }
+}
+
+fn suppression_entry_row(entry: &SuppressionEntryRow) -> Vec<String> {
+    vec![
+        code(&format!("{}:{}", entry.path, entry.line)),
+        code(entry.kind.key()),
+        code(&entry.target),
+        entry.matched_findings.to_string(),
+        entry
+            .reason
+            .as_deref()
+            .map_or_else(|| "-".to_string(), prose),
+    ]
+}
+
+fn stale_suppression_row(row: &StaleSuppressionRow) -> Vec<String> {
+    vec![
+        code(&format!("{}:{}", row.path, row.line)),
+        code(row.kind.key()),
+        code(&row.target),
+        code(row.status.key()),
+        prose(&row.message),
+        row.reason.as_deref().map_or_else(|| "-".to_string(), prose),
+    ]
 }

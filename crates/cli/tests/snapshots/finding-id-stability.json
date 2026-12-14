@@ -50,7 +50,7 @@
           "finding_ids": [
             "132f2d87cabf081c"
           ],
-          "metric_version": 3
+          "metric_version": 4
         },
         "production.verbosity": {
           "finding_ids": [
@@ -157,7 +157,7 @@
           "finding_ids": [
             "dfc11a02a53014b9"
           ],
-          "metric_version": 3
+          "metric_version": 4
         },
         "production.test_gap": {
           "finding_ids": [
@@ -240,7 +240,7 @@
         },
         "production.orphan_files": {
           "finding_ids": [],
-          "metric_version": 3
+          "metric_version": 4
         },
         "production.verbosity": {
           "finding_ids": [
@@ -333,7 +333,7 @@
             "631d50236d9a39e1",
             "f5128112a45409eb"
           ],
-          "metric_version": 3
+          "metric_version": 4
         },
         "production.verbosity": {
           "finding_ids": [],
@@ -439,7 +439,7 @@
         },
         "production.orphan_files": {
           "finding_ids": [],
-          "metric_version": 3
+          "metric_version": 4
         },
         "production.verbosity": {
           "finding_ids": [],
@@ -630,7 +630,7 @@
         },
         "production.orphan_files": {
           "finding_ids": [],
-          "metric_version": 3
+          "metric_version": 4
         },
         "production.verbosity": {
           "finding_ids": [],
