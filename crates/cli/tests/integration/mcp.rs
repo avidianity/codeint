@@ -38,7 +38,7 @@ fn mcp_initialize_list_and_call_tools() {
     assert_eq!(
         names,
         [
-            "check", "diff", "trend", "guard", "impact", "trace", "churn", "coupling"
+            "check", "diff", "trend", "guard", "impact", "trace", "churn", "coupling", "explain"
         ]
     );
 
@@ -457,7 +457,7 @@ fn mcp_all_eight_tools_default_to_toon_and_support_json_format() {
         &[json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})],
     );
     let tools = list_responses[0]["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 8);
+    assert_eq!(tools.len(), 9);
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
         let format_prop = &tool["inputSchema"]["properties"]["format"];
@@ -479,6 +479,7 @@ fn mcp_all_eight_tools_default_to_toon_and_support_json_format() {
         ("trace", json!({"from": "src/a.ts", "to": "src/b.ts"})),
         ("churn", json!({"commits": 5})),
         ("coupling", json!({"commits": 5})),
+        ("explain", json!({"topic": "erosion"})),
     ];
 
     let mut requests = Vec::new();

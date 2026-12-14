@@ -18,6 +18,7 @@ mod package_cycles;
 mod test_gap;
 mod thresholds;
 mod trace;
+mod unused_exports;
 mod verbosity;
 
 pub use crate::orphan_files::{OrphanFileFinding, OrphanFileKind, OrphanFiles};
@@ -57,6 +58,10 @@ pub use thresholds::{
     DEFAULT_MAX_FUNCTION_SOURCE_LINES, NoThresholdOverrides, ThresholdPolicy,
 };
 pub use trace::{DEFAULT_MAX_TRACE_PATHS, MultiFileImport, TraceError, TraceResult, trace_imports};
+pub use unused_exports::{
+    DefaultUnusedExportsPolicy, ExportTraceError, ExportTraceResult, ExportTraceStatus,
+    UnusedExportFinding, UnusedExports, UnusedExportsPolicy, trace_export,
+};
 pub use verbosity::{FlaggedLineFinding, Verbosity};
 
 pub(crate) fn build_resolved_import_adjacency(

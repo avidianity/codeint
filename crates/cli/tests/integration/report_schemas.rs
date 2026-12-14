@@ -110,6 +110,9 @@ fn live_cli_json_outputs_conform_to_published_report_schemas() {
     let guard_json = run_cli_json(root, &["guard", "src/app.ts", "--format", "json"], &[0]);
     assert_conforms(ReportSchemaKind::Guard, &guard_json);
 
+    let explain_json = run_cli_json(root, &["explain", "erosion", "--format", "json"], &[0]);
+    assert_conforms(ReportSchemaKind::Explain, &explain_json);
+
     let schema_json = run_cli_json(root, &["schema", "--format", "json"], &[0]);
     assert_conforms(ReportSchemaKind::Schema, &schema_json);
 

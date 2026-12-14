@@ -21,21 +21,24 @@ pub struct CatalogOverrideFinding {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(usize)]
 pub enum CatalogOverrideIssueKind {
-    UnusedCatalogEntry,
-    MissingCatalogEntry,
-    UnusedOverride,
-    MisconfiguredOverride,
+    UnusedCatalogEntry = 0,
+    MissingCatalogEntry = 1,
+    UnusedOverride = 2,
+    MisconfiguredOverride = 3,
 }
 
 impl CatalogOverrideIssueKind {
+    const KEYS: [&'static str; 4] = [
+        "unused_catalog_entry",
+        "missing_catalog_entry",
+        "unused_override",
+        "misconfigured_override",
+    ];
+
     pub const fn key(self) -> &'static str {
-        match self {
-            CatalogOverrideIssueKind::UnusedCatalogEntry => "unused_catalog_entry",
-            CatalogOverrideIssueKind::MissingCatalogEntry => "missing_catalog_entry",
-            CatalogOverrideIssueKind::UnusedOverride => "unused_override",
-            CatalogOverrideIssueKind::MisconfiguredOverride => "misconfigured_override",
-        }
+        Self::KEYS[self as usize]
     }
 }
 

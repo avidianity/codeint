@@ -112,12 +112,34 @@ pub fn resolve_import_edges(
     if !plugin.has_imports() || pending.is_empty() {
         return Ok(Vec::new());
     }
+    resolve_pending_imports(
+        plugin,
+        repository_paths,
+        manifests,
+        pending
+            .iter()
+            .map(|&(importer, edge)| (importer, edge.specifier.as_str(), edge.kind))
+            .collect(),
+        package_profiles,
+    )
+}
+
+pub(crate) fn resolve_pending_imports(
+    plugin: &dyn LanguagePlugin,
+    repository_paths: &[RepoPath],
+    manifests: Vec<Manifest>,
+    pending: Vec<(&RepoPath, &str, language::ImportKind)>,
+    package_profiles: &[PackageFrameworkProfiles],
+) -> Result<Vec<RuntimeImport>, ResolveError> {
+    if pending.is_empty() {
+        return Ok(Vec::new());
+    }
     let requests = pending
         .iter()
-        .map(|(importer, edge)| language::ImportRequest {
+        .map(|(importer, specifier, kind)| language::ImportRequest {
             importer: importer.as_str().to_owned(),
-            specifier: edge.specifier.clone(),
-            kind: edge.kind,
+            specifier: (*specifier).to_owned(),
+            kind: *kind,
         })
         .collect();
     let resolutions =
@@ -132,12 +154,11 @@ pub fn resolve_import_edges(
     pending
         .iter()
         .zip(resolutions)
-        .map(|(&(importer, edge), resolution)| {
-            let specifier = &edge.specifier;
+        .map(|((importer, specifier, _), resolution)| {
             let resolution = validate_resolution(importer, specifier, resolution, &known_paths)?;
             Ok(RuntimeImport {
-                importer: importer.clone(),
-                specifier: specifier.clone(),
+                importer: (*importer).clone(),
+                specifier: (*specifier).to_owned(),
                 resolution,
             })
         })

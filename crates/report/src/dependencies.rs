@@ -1,42 +1,45 @@
-use codeint_config::{Codeowners, FindingAnchor};
+use codeint_config::Codeowners;
 use codeint_metrics::{
     CatalogOverrideFinding, DevInProductionDependencyFinding, FindingContext, FindingId,
     UnlistedDependencyFinding, UnusedDependencyFinding,
 };
-use codeint_model::RepoPath;
+use codeint_model::{Metric, RepoPath};
 use serde::{Deserialize, Serialize};
 
 use crate::baseline::{id_and_anchor, single_path_id_and_anchor};
+use crate::finding_actions::metric_remediation;
 use crate::ownership::OwnedFinding;
 
-macro_rules! dependency_row {
-    ($name:ident { $($(#[$meta:meta])* $field:ident : $ty:ty),* $(,)? }) => {
-        #[derive(Debug, Clone, Serialize, Deserialize)]
-        pub(crate) struct $name {
-            pub(crate) id: String,
-            pub(crate) package: String,
-            pub(crate) manifest: String,
-            pub(crate) dependency: String,
-            $($(#[$meta])* pub(crate) $field: $ty,)*
-            #[serde(default, skip_serializing_if = "Vec::is_empty")]
-            pub(crate) owners: Vec<String>,
-            #[serde(skip)]
-            pub(crate) anchor: Option<FindingAnchor>,
-        }
-    };
-}
+crate_structs! {
+    @finding
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct UnusedDependencyRow {
+        package: String,
+        manifest: String,
+        dependency: String,
+        kind: String,
+    }
 
-dependency_row!(UnusedDependencyRow { kind: String });
-dependency_row!(ImportedDependencyRow {
-    importers: Vec<String>
-});
-dependency_row!(CatalogOverrideRow {
-    kind: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    catalog: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    reason: Option<String>,
-});
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct ImportedDependencyRow {
+        package: String,
+        manifest: String,
+        dependency: String,
+        importers: Vec<String>,
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct CatalogOverrideRow {
+        package: String,
+        manifest: String,
+        dependency: String,
+        kind: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        catalog: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    }
+}
 
 macro_rules! impl_manifest_owned {
     ($($ty:ty),+ $(,)?) => {
@@ -80,9 +83,11 @@ fn imported_row(
     manifest: &RepoPath,
     dependency: &str,
     importers: &[RepoPath],
+    metric: Metric,
 ) -> ImportedDependencyRow {
     let manifest_path = manifest.to_string();
     let (id, anchor) = id_and_anchor(id, context, vec![manifest_path.clone()]);
+    let (actions, auto_fixable) = metric_remediation(metric).to_fields();
     ImportedDependencyRow {
         id,
         package: package_label(package_root),
@@ -90,12 +95,14 @@ fn imported_row(
         dependency: dependency.to_owned(),
         importers: importers.iter().map(ToString::to_string).collect(),
         owners: Vec::new(),
+        actions,
+        auto_fixable,
         anchor,
     }
 }
 
 macro_rules! impl_manifest_row_from {
-    ($src:ty => $dst:ident, |$finding:ident| { $($field:ident : $expr:expr),* $(,)? }) => {
+    ($src:ty => $dst:ident, $metric:expr, |$finding:ident| { $($field:ident : $expr:expr),* $(,)? }) => {
         impl From<&$src> for $dst {
             fn from($finding: &$src) -> $dst {
                 let (id, manifest, anchor) = single_path_id_and_anchor(
@@ -103,6 +110,7 @@ macro_rules! impl_manifest_row_from {
                     $finding.context,
                     &$finding.manifest,
                 );
+                let (actions, auto_fixable) = metric_remediation($metric).to_fields();
                 $dst {
                     id,
                     package: package_label(&$finding.package_root),
@@ -110,6 +118,8 @@ macro_rules! impl_manifest_row_from {
                     dependency: $finding.dependency.clone(),
                     $($field: $expr,)*
                     owners: Vec::new(),
+                    actions,
+                    auto_fixable,
                     anchor,
                 }
             }
@@ -117,15 +127,23 @@ macro_rules! impl_manifest_row_from {
     };
 }
 
-impl_manifest_row_from!(UnusedDependencyFinding => UnusedDependencyRow, |finding| {
-    kind: finding.kind.key().to_owned(),
-});
+impl_manifest_row_from!(
+    UnusedDependencyFinding => UnusedDependencyRow,
+    Metric::UnusedDependencies,
+    |finding| {
+        kind: finding.kind.key().to_owned(),
+    }
+);
 
-impl_manifest_row_from!(CatalogOverrideFinding => CatalogOverrideRow, |finding| {
-    kind: finding.kind.key().to_owned(),
-    catalog: finding.catalog.clone(),
-    reason: finding.reason.clone(),
-});
+impl_manifest_row_from!(
+    CatalogOverrideFinding => CatalogOverrideRow,
+    Metric::DependencyCatalogsAndOverrides,
+    |finding| {
+        kind: finding.kind.key().to_owned(),
+        catalog: finding.catalog.clone(),
+        reason: finding.reason.clone(),
+    }
+);
 
 impl From<&UnlistedDependencyFinding> for ImportedDependencyRow {
     fn from(finding: &UnlistedDependencyFinding) -> ImportedDependencyRow {
@@ -136,6 +154,7 @@ impl From<&UnlistedDependencyFinding> for ImportedDependencyRow {
             &finding.manifest,
             &finding.dependency,
             &finding.importers,
+            Metric::UnlistedDependencies,
         )
     }
 }
@@ -149,6 +168,7 @@ impl From<&DevInProductionDependencyFinding> for ImportedDependencyRow {
             &finding.manifest,
             &finding.dependency,
             &finding.importers,
+            Metric::DevInProductionDependencies,
         )
     }
 }
