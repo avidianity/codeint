@@ -17,8 +17,7 @@ use crate::{
     guard, impact, trace, trend,
 };
 
-mod workspace_cache;
-use workspace_cache::WorkspaceCache;
+use crate::workspace_cache::WorkspaceCache;
 
 const DEFAULT_PROTOCOL_VERSION: &str = "2024-11-05";
 
