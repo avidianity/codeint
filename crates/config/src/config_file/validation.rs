@@ -68,27 +68,71 @@ impl Configuration {
         self.validate_file_size_gates_have_a_limit()
     }
 
+    pub fn validate_scoped_languages(
+        &self,
+        known_plugins: &[&str],
+    ) -> Result<(), ConfigurationFileError> {
+        let known: Vec<String> = known_plugins
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect();
+        let sections: [(&str, Vec<&str>); 4] = [
+            ("budgets", self.budgets.language_names().collect()),
+            (
+                "new_file_budgets",
+                self.new_file_budgets.language_names().collect(),
+            ),
+            (
+                "regression_limits",
+                self.regression_limits.language_names().collect(),
+            ),
+            (
+                "dependencies",
+                self.dependencies
+                    .languages()
+                    .keys()
+                    .map(String::as_str)
+                    .collect(),
+            ),
+        ];
+        for (section, names) in sections {
+            for name in names {
+                if !known_plugins.contains(&name) {
+                    return Err(ConfigurationFileError::UnknownLanguagePlugin {
+                        file: self.config_file,
+                        key: KeyPath::nested(section, "languages")
+                            .child(KeySegment::Key(name.to_owned())),
+                        name: name.to_owned(),
+                        known,
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn validate_file_size_gates_have_a_limit(&self) -> Result<(), ConfigurationFileError> {
         if self.file_size.max_source_lines.is_some() {
             return Ok(());
         }
         let file_size = Metric::FileSize.key();
-        let budget_key = [
-            ("budgets", &self.budgets),
-            ("new_file_budgets", &self.new_file_budgets),
-        ]
-        .into_iter()
-        .find(|(_, budgets)| {
-            budgets
-                .budget_for_key(SourceSet::Production, file_size)
-                .is_some()
-        })
-        .map(|(section, _)| budget_key_path(section, SourceSet::Production, file_size));
+        let budget_key =
+            find_file_size_budget_key(&self.budgets, "budgets", file_size).or_else(|| {
+                find_file_size_budget_key(&self.new_file_budgets, "new_file_budgets", file_size)
+            });
         let regression_key = || {
             self.regression_limits
                 .metric_keys()
                 .find(|(_, metric_key)| *metric_key == file_size)
-                .map(|(source_set, _)| regression_limit_key_path(source_set, file_size))
+                .map(|(source_set, _)| regression_limit_key_path(None, source_set, file_size))
+                .or_else(|| {
+                    self.regression_limits
+                        .language_metric_keys()
+                        .find(|(_, _, metric_key)| *metric_key == file_size)
+                        .map(|(lang, source_set, _)| {
+                            regression_limit_key_path(Some(lang), source_set, file_size)
+                        })
+                })
         };
         match budget_key.or_else(regression_key) {
             Some(key) => Err(ConfigurationFileError::FileSizeGateWithoutLimit {
@@ -100,18 +144,70 @@ impl Configuration {
     }
 }
 
+fn find_file_size_budget_key(budgets: &Budgets, section: &str, file_size: &str) -> Option<KeyPath> {
+    if budgets
+        .budget_for_key(SourceSet::Production, file_size)
+        .is_some()
+    {
+        return Some(budget_key_path(
+            section,
+            None,
+            SourceSet::Production,
+            file_size,
+        ));
+    }
+    budgets
+        .languages
+        .iter()
+        .find(|(_, entry)| {
+            entry
+                .budget_for_key(SourceSet::Production, file_size)
+                .is_some()
+        })
+        .map(|(language, _)| {
+            budget_key_path(section, Some(language), SourceSet::Production, file_size)
+        })
+}
+
 fn validate_source_set_budgets(
     config_file: ConfigFileKind,
     section: &str,
     budgets: &Budgets,
     external_metric_keys: &[&str],
 ) -> Result<(), ConfigurationFileError> {
-    for (source_set, metric_key, _) in &budgets.set {
+    validate_budget_entries(
+        config_file,
+        section,
+        None,
+        &budgets.top.set,
+        external_metric_keys,
+    )?;
+    for (language, entry) in &budgets.languages {
+        validate_budget_entries(
+            config_file,
+            section,
+            Some(language.as_str()),
+            &entry.set,
+            external_metric_keys,
+        )?;
+    }
+    Ok(())
+}
+
+fn validate_budget_entries(
+    config_file: ConfigFileKind,
+    section: &str,
+    language: Option<&str>,
+    entries: &[(SourceSet, String, super::schema::Budget)],
+    external_metric_keys: &[&str],
+) -> Result<(), ConfigurationFileError> {
+    for (source_set, metric_key, _) in entries {
         if let Some(metric) = Metric::from_key(metric_key) {
             if is_production_only_outside_production(metric, *source_set) {
                 return Err(production_only_budget_error(
                     config_file,
                     section,
+                    language,
                     *source_set,
                     metric,
                 ));
@@ -124,7 +220,7 @@ fn validate_source_set_budgets(
         }
         return Err(ConfigurationFileError::UnknownKey {
             file: config_file,
-            key: budget_key_path(section, *source_set, metric_key),
+            key: budget_key_path(section, language, *source_set, metric_key),
             allowed: allowed_budget_metric_keys(*source_set, external_metric_keys),
         });
     }
@@ -136,15 +232,33 @@ fn is_production_only_outside_production(metric: Metric, source_set: SourceSet) 
         && !metric.scope().applies_to_source_set(source_set)
 }
 
-fn budget_key_path(section: &str, source_set: SourceSet, metric_key: &str) -> KeyPath {
-    KeyPath::default()
-        .child(KeySegment::Key(section.to_owned()))
-        .child(KeySegment::Key(source_set.key().to_owned()))
+fn budget_key_path(
+    section: &str,
+    language: Option<&str>,
+    source_set: SourceSet,
+    metric_key: &str,
+) -> KeyPath {
+    let mut path = KeyPath::default().child(KeySegment::Key(section.to_owned()));
+    if let Some(language) = language {
+        path = path
+            .child(KeySegment::Key("languages".to_owned()))
+            .child(KeySegment::Key(language.to_owned()));
+    }
+    path.child(KeySegment::Key(source_set.key().to_owned()))
         .child(KeySegment::Key(metric_key.to_owned()))
 }
 
-fn regression_limit_key_path(source_set: Option<SourceSet>, metric_key: &str) -> KeyPath {
+fn regression_limit_key_path(
+    language: Option<&str>,
+    source_set: Option<SourceSet>,
+    metric_key: &str,
+) -> KeyPath {
     let mut path = KeyPath::default().child(KeySegment::Key("regression_limits".to_owned()));
+    if let Some(language) = language {
+        path = path
+            .child(KeySegment::Key("languages".to_owned()))
+            .child(KeySegment::Key(language.to_owned()));
+    }
     if let Some(source_set) = source_set {
         path = path.child(KeySegment::Key(source_set.key().to_owned()));
     }
@@ -154,10 +268,11 @@ fn regression_limit_key_path(source_set: Option<SourceSet>, metric_key: &str) ->
 fn production_only_budget_error(
     file: ConfigFileKind,
     section: &str,
+    language: Option<&str>,
     source_set: SourceSet,
     metric: Metric,
 ) -> ConfigurationFileError {
-    let key = budget_key_path(section, source_set, metric.key());
+    let key = budget_key_path(section, language, source_set, metric.key());
     match metric {
         Metric::TestGap => ConfigurationFileError::TestGapBudgetOutsideProduction { file, key },
         other => ConfigurationFileError::MetricBudgetOutsideProduction {
@@ -187,13 +302,29 @@ fn validate_regression_limit_keys(
     external_metric_keys: &[&str],
 ) -> Result<(), ConfigurationFileError> {
     for (source_set, metric_key) in limits.metric_keys() {
-        validate_regression_limit_key(config_file, source_set, metric_key, external_metric_keys)?;
+        validate_regression_limit_key(
+            config_file,
+            None,
+            source_set,
+            metric_key,
+            external_metric_keys,
+        )?;
+    }
+    for (language, source_set, metric_key) in limits.language_metric_keys() {
+        validate_regression_limit_key(
+            config_file,
+            Some(language),
+            source_set,
+            metric_key,
+            external_metric_keys,
+        )?;
     }
     Ok(())
 }
 
 fn validate_regression_limit_key(
     config_file: ConfigFileKind,
+    language: Option<&str>,
     source_set: Option<SourceSet>,
     metric_key: &str,
     external_metric_keys: &[&str],
@@ -202,7 +333,7 @@ fn validate_regression_limit_key(
         if !metric.supports_diff_regression() {
             return Err(ConfigurationFileError::TestGapRegressionLimit {
                 file: config_file,
-                key: regression_limit_key_path(source_set, metric_key),
+                key: regression_limit_key_path(language, source_set, metric_key),
             });
         }
         let Some(set) = source_set else {
@@ -212,7 +343,7 @@ fn validate_regression_limit_key(
             return Err(
                 ConfigurationFileError::MetricRegressionLimitOutsideProduction {
                     file: config_file,
-                    key: regression_limit_key_path(Some(set), metric_key),
+                    key: regression_limit_key_path(language, Some(set), metric_key),
                     metric,
                 },
             );
@@ -225,7 +356,7 @@ fn validate_regression_limit_key(
     }
     Err(ConfigurationFileError::UnknownKey {
         file: config_file,
-        key: regression_limit_key_path(source_set, metric_key),
+        key: regression_limit_key_path(language, source_set, metric_key),
         allowed: allowed_regression_limit_metric_keys(source_set, external_metric_keys),
     })
 }
@@ -312,8 +443,36 @@ pub(super) fn reject_unsupported_metric_keys(root: &Value) -> Result<(), Configu
     Ok(())
 }
 
+fn visit_with_scoped_languages(
+    map: &serde_json::Map<String, Value>,
+    mut check: impl FnMut(
+        Option<&str>,
+        &serde_json::Map<String, Value>,
+    ) -> Result<(), ConfigurationFileError>,
+) -> Result<(), ConfigurationFileError> {
+    check(None, map)?;
+    if let Some(languages) = map.get("languages").and_then(Value::as_object) {
+        for (language, entry) in languages {
+            if let Some(obj) = entry.as_object() {
+                check(Some(language.as_str()), obj)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 fn reject_unsupported_budget_keys(
     section_name: &str,
+    budgets: &serde_json::Map<String, Value>,
+) -> Result<(), ConfigurationFileError> {
+    visit_with_scoped_languages(budgets, |language, obj| {
+        reject_unsupported_budget_object(section_name, language, obj)
+    })
+}
+
+fn reject_unsupported_budget_object(
+    section_name: &str,
+    language: Option<&str>,
     budgets: &serde_json::Map<String, Value>,
 ) -> Result<(), ConfigurationFileError> {
     for source_set in SourceSet::ALL {
@@ -328,6 +487,7 @@ fn reject_unsupported_budget_keys(
                 return Err(production_only_budget_error(
                     ConfigFileKind::Json,
                     section_name,
+                    language,
                     source_set,
                     metric,
                 ));
@@ -335,7 +495,7 @@ fn reject_unsupported_budget_keys(
             if metric.scope() == MetricScope::RepositoryWide {
                 return Err(ConfigurationFileError::UnknownKey {
                     file: ConfigFileKind::Json,
-                    key: budget_key_path(section_name, source_set, metric.key()),
+                    key: budget_key_path(section_name, language, source_set, metric.key()),
                     allowed: allowed_budget_metric_keys(source_set, &[]),
                 });
             }
@@ -347,11 +507,18 @@ fn reject_unsupported_budget_keys(
 fn reject_unsupported_regression_limit_keys(
     limits: &serde_json::Map<String, Value>,
 ) -> Result<(), ConfigurationFileError> {
+    visit_with_scoped_languages(limits, reject_unsupported_regression_limit_object)
+}
+
+fn reject_unsupported_regression_limit_object(
+    language: Option<&str>,
+    limits: &serde_json::Map<String, Value>,
+) -> Result<(), ConfigurationFileError> {
     for metric in Metric::ALL {
         if !metric.supports_diff_regression() && limits.contains_key(metric.key()) {
             return Err(ConfigurationFileError::TestGapRegressionLimit {
                 file: ConfigFileKind::Json,
-                key: regression_limit_key_path(None, metric.key()),
+                key: regression_limit_key_path(language, None, metric.key()),
             });
         }
     }
@@ -359,12 +526,13 @@ fn reject_unsupported_regression_limit_keys(
         let Some(section) = limits.get(source_set.key()).and_then(Value::as_object) else {
             continue;
         };
-        reject_unsupported_source_set_regression_limit_keys(source_set, section)?;
+        reject_unsupported_source_set_regression_limit_keys(language, source_set, section)?;
     }
     Ok(())
 }
 
 fn reject_unsupported_source_set_regression_limit_keys(
+    language: Option<&str>,
     source_set: SourceSet,
     section: &serde_json::Map<String, Value>,
 ) -> Result<(), ConfigurationFileError> {
@@ -375,14 +543,14 @@ fn reject_unsupported_source_set_regression_limit_keys(
         if !metric.supports_diff_regression() {
             return Err(ConfigurationFileError::TestGapRegressionLimit {
                 file: ConfigFileKind::Json,
-                key: regression_limit_key_path(Some(source_set), metric.key()),
+                key: regression_limit_key_path(language, Some(source_set), metric.key()),
             });
         }
         if is_production_only_outside_production(metric, source_set) {
             return Err(
                 ConfigurationFileError::MetricRegressionLimitOutsideProduction {
                     file: ConfigFileKind::Json,
-                    key: regression_limit_key_path(Some(source_set), metric.key()),
+                    key: regression_limit_key_path(language, Some(source_set), metric.key()),
                     metric,
                 },
             );
@@ -424,7 +592,7 @@ pub(super) fn coverage_reports(reports: &[String]) -> Result<Vec<String>, Config
 pub(super) fn duplication_config(
     file: DuplicationConfigFile,
 ) -> Result<DuplicationConfig, ConfigurationFileError> {
-    let (near_clones, min_similarity) = file.into_parts();
+    let (near_clones, min_similarity, diverged_clone_siblings) = file.into_parts();
     let min_similarity = match min_similarity {
         Some(value) => MinSimilarity::new(value).ok_or_else(|| {
             ConfigurationFileError::OutOfExclusiveMinRange {
@@ -442,6 +610,7 @@ pub(super) fn duplication_config(
     Ok(DuplicationConfig {
         near_clones: near_clones.unwrap_or(false),
         min_similarity,
+        diverged_clone_siblings: diverged_clone_siblings.unwrap_or(false),
     })
 }
 

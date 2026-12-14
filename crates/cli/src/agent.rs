@@ -1,86 +1,22 @@
-use std::fs::{self, OpenOptions};
-use std::io::Write;
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-use codeint_config::AgentClient;
+use codeint_config::{AgentClient, AgentHook};
 use codeint_report::{
     AgentInstallAction, AgentInstallEntry, AgentInstallReport, AgentStatusEntry, AgentStatusReport,
+    AgentUninstallReport,
 };
 use serde_json::{Map as JsonMap, Value as JsonValue};
+
+pub(crate) use crate::agent_fs::AgentError;
+use crate::agent_fs::{ConfigTarget, atomic_write, read_config_file, resolve_config_target};
+use crate::agent_repo;
 
 const CODEINT_SERVER_NAME: &str = "codeint";
 const CODEINT_COMMAND: &str = "codeint";
 const CODEINT_MCP_ARG: &str = "mcp";
 const JSON_MCP_KEY: &str = "mcpServers";
 const TOML_MCP_KEY: &str = "mcp_servers";
-
-static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
-
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum AgentError {
-    #[error("cannot read agent configuration file {}", path.display())]
-    Read {
-        path: PathBuf,
-        #[source]
-        source: std::io::Error,
-    },
-    #[error("agent configuration file {} is not valid JSON", path.display())]
-    InvalidJson {
-        path: PathBuf,
-        #[source]
-        source: serde_json::Error,
-    },
-    #[error("agent configuration file {} is not valid TOML", path.display())]
-    InvalidToml {
-        path: PathBuf,
-        #[source]
-        source: toml::de::Error,
-    },
-    #[error("cannot serialize JSON configuration for {}", path.display())]
-    SerializeJson {
-        path: PathBuf,
-        #[source]
-        source: serde_json::Error,
-    },
-    #[error("cannot serialize TOML configuration for {}", path.display())]
-    SerializeToml {
-        path: PathBuf,
-        #[source]
-        source: toml::ser::Error,
-    },
-    #[error(
-        "agent configuration file {} must contain a top-level JSON object",
-        path.display()
-    )]
-    ExpectedRootObject { path: PathBuf },
-    #[error(
-        "agent configuration file {} has a non-object {key} entry",
-        path.display()
-    )]
-    InvalidMcpSection { path: PathBuf, key: &'static str },
-    #[error(
-        "agent configuration file {} has a non-object {key} server entry",
-        path.display()
-    )]
-    InvalidCodeintEntry { path: PathBuf, key: &'static str },
-    #[error("agent configuration file {} is a dangling symlink", path.display())]
-    DanglingSymlink { path: PathBuf },
-    #[error("cannot create folder {}", path.display())]
-    CreateDir {
-        path: PathBuf,
-        #[source]
-        source: std::io::Error,
-    },
-    #[error("cannot write agent configuration file {}", path.display())]
-    Write {
-        path: PathBuf,
-        #[source]
-        source: std::io::Error,
-    },
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ConfigFormat {
@@ -101,9 +37,11 @@ struct PlannedUpdate {
     content: Option<String>,
 }
 
-enum ConfigTarget {
-    Missing { write_path: PathBuf },
-    Existing { write_path: PathBuf },
+pub(crate) struct AgentInstallOptions<'a> {
+    pub repo_root: &'a Path,
+    pub hooks: &'a [AgentHook],
+    pub base_ref: &'a str,
+    pub instructions: Option<&'a Path>,
 }
 
 trait ConfigDocument: Sized {
@@ -258,32 +196,88 @@ pub(crate) fn install(
     selected: Option<AgentClient>,
     dry_run: bool,
 ) -> Result<AgentInstallReport, AgentError> {
+    install_with_options(
+        config_root,
+        selected,
+        &AgentInstallOptions {
+            repo_root: config_root,
+            hooks: &[],
+            base_ref: codeint_config::DEFAULT_AGENT_HOOK_BASE_REF,
+            instructions: None,
+        },
+        dry_run,
+    )
+}
+
+pub(crate) fn install_with_options(
+    config_root: &Path,
+    selected: Option<AgentClient>,
+    options: &AgentInstallOptions<'_>,
+    dry_run: bool,
+) -> Result<AgentInstallReport, AgentError> {
     let targets = resolve_install_targets(config_root, selected);
-    if targets.is_empty() {
-        return Ok(AgentInstallReport {
-            config_root: config_root.display().to_string(),
-            dry_run,
-            results: Vec::new(),
-            note: Some(
-                "No supported coding agents detected; pass --client <name> to configure one explicitly."
-                    .to_owned(),
-            ),
-        });
+    if targets.is_empty() && options.hooks.is_empty() && options.instructions.is_none() {
+        return Ok(empty_install_report(config_root, dry_run));
     }
-    let mut plans = Vec::with_capacity(targets.len());
-    for client in targets {
-        plans.push(plan_client_update(config_root, client)?);
-    }
-    let mut results = Vec::with_capacity(plans.len());
-    for plan in plans {
-        results.push(apply_or_preview(plan, dry_run)?);
-    }
+    let plans = plan_client_updates(config_root, targets)?;
+    let hook_plans =
+        agent_repo::plan_install_hooks(options.repo_root, options.hooks, options.base_ref)?;
+    let instructions_plan = agent_repo::plan_install_instructions(
+        options.repo_root,
+        options.instructions,
+        options.base_ref,
+    )?;
     Ok(AgentInstallReport {
         config_root: config_root.display().to_string(),
         dry_run,
-        results,
+        results: apply_client_plans(plans, dry_run)?,
+        hooks: agent_repo::apply_hook_plans(hook_plans, dry_run)?,
+        instructions: agent_repo::apply_instructions_plan(instructions_plan, dry_run)?,
         note: None,
     })
+}
+
+fn empty_install_report(config_root: &Path, dry_run: bool) -> AgentInstallReport {
+    AgentInstallReport {
+        config_root: config_root.display().to_string(),
+        dry_run,
+        results: Vec::new(),
+        hooks: Vec::new(),
+        instructions: None,
+        note: Some(
+            "No supported coding agents detected; pass --client <name> to configure one explicitly."
+                .to_owned(),
+        ),
+    }
+}
+
+fn plan_client_updates(
+    config_root: &Path,
+    targets: Vec<AgentClient>,
+) -> Result<Vec<PlannedUpdate>, AgentError> {
+    targets
+        .into_iter()
+        .map(|client| plan_client_update(config_root, client))
+        .collect()
+}
+
+fn apply_client_plans(
+    plans: Vec<PlannedUpdate>,
+    dry_run: bool,
+) -> Result<Vec<AgentInstallEntry>, AgentError> {
+    plans
+        .into_iter()
+        .map(|plan| apply_or_preview(plan, dry_run))
+        .collect()
+}
+
+pub(crate) fn uninstall(
+    repo_root: &Path,
+    hooks: &[AgentHook],
+    instructions: Option<&Path>,
+    dry_run: bool,
+) -> Result<AgentUninstallReport, AgentError> {
+    agent_repo::uninstall(repo_root, hooks, instructions, dry_run)
 }
 
 fn resolve_install_targets(config_root: &Path, selected: Option<AgentClient>) -> Vec<AgentClient> {
@@ -465,135 +459,9 @@ fn config_entry_present(path: &Path) -> bool {
     path.is_file() || fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
 }
 
-fn resolve_config_target(path: &Path) -> Result<ConfigTarget, AgentError> {
-    let metadata = match fs::symlink_metadata(path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(ConfigTarget::Missing {
-                write_path: path.to_path_buf(),
-            });
-        }
-        Err(source) => {
-            return Err(AgentError::Read {
-                path: path.to_path_buf(),
-                source,
-            });
-        }
-    };
-    if !metadata.file_type().is_symlink() {
-        return Ok(ConfigTarget::Existing {
-            write_path: path.to_path_buf(),
-        });
-    }
-    resolve_symlink_target(path)
-}
-
-fn resolve_symlink_target(path: &Path) -> Result<ConfigTarget, AgentError> {
-    match fs::metadata(path) {
-        Ok(_) => {
-            let write_path = fs::canonicalize(path).map_err(|source| AgentError::Read {
-                path: path.to_path_buf(),
-                source,
-            })?;
-            Ok(ConfigTarget::Existing { write_path })
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            Err(AgentError::DanglingSymlink {
-                path: path.to_path_buf(),
-            })
-        }
-        Err(source) => Err(AgentError::Read {
-            path: path.to_path_buf(),
-            source,
-        }),
-    }
-}
-
 fn client_format(client: AgentClient) -> ConfigFormat {
     match client {
         AgentClient::ClaudeCode | AgentClient::Cursor => ConfigFormat::Json,
         AgentClient::Codex => ConfigFormat::Toml,
     }
-}
-
-fn read_config_file(path: &Path) -> Result<String, AgentError> {
-    fs::read_to_string(path).map_err(|source| AgentError::Read {
-        path: path.to_path_buf(),
-        source,
-    })
-}
-
-fn atomic_write(target: &Path, bytes: &[u8]) -> Result<(), AgentError> {
-    let parent = target.parent().unwrap_or_else(|| Path::new("."));
-    fs::create_dir_all(parent).map_err(|source| AgentError::CreateDir {
-        path: parent.to_path_buf(),
-        source,
-    })?;
-    let existing_permissions = existing_file_permissions(target)?;
-    let (temp_path, mut file) = create_temp_file(parent, target)?;
-    let commit = (|| -> std::io::Result<()> {
-        file.write_all(bytes)?;
-        if let Some(permissions) = existing_permissions {
-            file.set_permissions(permissions)?;
-        }
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&temp_path, target)
-    })();
-    if let Err(source) = commit {
-        let _ = fs::remove_file(&temp_path);
-        return Err(AgentError::Write {
-            path: target.to_path_buf(),
-            source,
-        });
-    }
-    Ok(())
-}
-
-fn existing_file_permissions(target: &Path) -> Result<Option<fs::Permissions>, AgentError> {
-    match fs::metadata(target) {
-        Ok(metadata) => Ok(Some(metadata.permissions())),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(source) => Err(AgentError::Write {
-            path: target.to_path_buf(),
-            source,
-        }),
-    }
-}
-
-fn temp_file_open_options() -> OpenOptions {
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    options.mode(0o600);
-    options
-}
-
-fn create_temp_file(parent: &Path, target: &Path) -> Result<(PathBuf, fs::File), AgentError> {
-    let base_name = target
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("config");
-    let pid = std::process::id();
-    for _ in 0..64 {
-        let seq = TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let candidate = parent.join(format!(".{base_name}.codeint-tmp-{pid}-{seq}"));
-        match temp_file_open_options().open(&candidate) {
-            Ok(file) => return Ok((candidate, file)),
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(source) => {
-                return Err(AgentError::Write {
-                    path: target.to_path_buf(),
-                    source,
-                });
-            }
-        }
-    }
-    Err(AgentError::Write {
-        path: target.to_path_buf(),
-        source: std::io::Error::new(
-            std::io::ErrorKind::AlreadyExists,
-            "could not allocate a unique temporary file",
-        ),
-    })
 }

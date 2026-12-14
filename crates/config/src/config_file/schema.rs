@@ -12,7 +12,8 @@ use crate::dialects::DialectEntryFile;
 use crate::framework_profiles::{FrameworkProfileRuleFile, PackageConfigFile};
 use crate::hazards::HazardsConfigFile;
 use crate::ratchet::RatchetConfigFile;
-use crate::regression_limits::RegressionLimitSetting;
+use crate::regression_limits::{LanguageRegressionLimits, RegressionLimitSetting};
+use crate::suppressions::SuppressionsConfigFile;
 use crate::thresholds::ThresholdOverrideFile;
 
 pub(super) const DEFAULT_MIN_SIMILARITY: f64 = 0.85;
@@ -26,6 +27,7 @@ pub enum OutputFormat {
     Json,
     Sarif,
     Markdown,
+    Codeclimate,
 }
 
 impl std::fmt::Display for OutputFormat {
@@ -36,6 +38,7 @@ impl std::fmt::Display for OutputFormat {
             OutputFormat::Json => "json",
             OutputFormat::Sarif => "sarif",
             OutputFormat::Markdown => "markdown",
+            OutputFormat::Codeclimate => "codeclimate",
         })
     }
 }
@@ -99,7 +102,7 @@ pub(super) struct ConfigurationFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(
         with = "OutputFormat",
-        description = "Default output format for check, diff, trend, report, impact, trace, churn, and coupling: toon, text, json, sarif, or markdown. Omitted defaults to toon. CLI --format always overrides this setting."
+        description = "Default output format for check, diff, trend, report, impact, trace, churn, and coupling: toon, text, json, sarif, markdown, or codeclimate. Omitted defaults to toon. CLI --format always overrides this setting."
     )]
     format: Option<OutputFormat>,
     #[serde(default)]
@@ -150,7 +153,7 @@ pub(super) struct ConfigurationFile {
     dependencies: DependenciesFile,
     #[serde(default, skip_serializing_if = "DuplicationConfigFile::is_unset")]
     #[schemars(
-        description = "Settings for Duplication detection, including opt-in shingle-based near-clone detection. Exact Clone groups remain the default when omitted."
+        description = "Settings for Duplication detection, including opt-in shingle-based near-clone detection and opt-in diverged clone sibling detection in codeint diff. Exact Clone groups remain the default when omitted."
     )]
     duplication: DuplicationConfigFile,
     #[serde(default, skip_serializing_if = "FileSizeConfigFile::is_unset")]
@@ -205,6 +208,14 @@ pub(super) struct ConfigurationFile {
         description = "Ratchet settings, including an optional repository-relative path for the Ratchet file (.codeint/ratchet.json by default)."
     )]
     ratchet: RatchetConfigFile,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::suppressions::is_suppressions_unset"
+    )]
+    #[schemars(
+        description = "Inline suppression comment settings, including whether a reason after -- is required."
+    )]
+    suppressions: SuppressionsConfigFile,
 }
 
 pub(super) struct ConfigurationFileSections {
@@ -223,6 +234,7 @@ pub(super) struct ConfigurationFileSections {
     pub(super) framework_profiles: Option<FrameworkProfileRuleFile>,
     pub(super) packages: BTreeMap<String, PackageConfigFile>,
     pub(super) ratchet: RatchetConfigFile,
+    pub(super) suppressions: SuppressionsConfigFile,
 }
 
 impl ConfigurationFile {
@@ -259,6 +271,7 @@ impl ConfigurationFile {
             regression_limits: self.regression_limits.clone().normalized(),
             duplication: self.duplication.clone().normalized(),
             dialects,
+            suppressions: self.suppressions.normalized(),
             ..self.clone()
         }
     }
@@ -284,6 +297,7 @@ impl ConfigurationFile {
             framework_profiles: self.framework_profiles,
             packages: self.packages,
             ratchet: self.ratchet,
+            suppressions: self.suppressions,
         }
     }
 
@@ -379,11 +393,19 @@ pub(super) struct DuplicationConfigFile {
         description = "Minimum Jaccard shingle similarity in (0, 1] required for two blocks to match as a near-clone; 0.85 by default."
     )]
     min_similarity: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "bool",
+        description = "When true, codeint diff reports a Finding for each base Clone group where a change edits at least one copy and leaves at least one other copy unchanged; false by default."
+    )]
+    diverged_clone_siblings: Option<bool>,
 }
 
 impl DuplicationConfigFile {
     fn is_unset(&self) -> bool {
-        self.near_clones.is_none() && self.min_similarity.is_none()
+        self.near_clones.is_none()
+            && self.min_similarity.is_none()
+            && self.diverged_clone_siblings.is_none()
     }
 
     fn normalized(self) -> DuplicationConfigFile {
@@ -392,11 +414,16 @@ impl DuplicationConfigFile {
             min_similarity: self
                 .min_similarity
                 .filter(|&ratio| ratio != DEFAULT_MIN_SIMILARITY),
+            diverged_clone_siblings: self.diverged_clone_siblings.filter(|&enabled| enabled),
         }
     }
 
-    pub(super) fn into_parts(self) -> (Option<bool>, Option<f64>) {
-        (self.near_clones, self.min_similarity)
+    pub(super) fn into_parts(self) -> (Option<bool>, Option<f64>, Option<bool>) {
+        (
+            self.near_clones,
+            self.min_similarity,
+            self.diverged_clone_siblings,
+        )
     }
 }
 
@@ -533,6 +560,120 @@ pub(super) struct RegressionLimitsFile {
     generated: MetricRegressionLimits,
     #[serde(default, skip_serializing_if = "MetricRegressionLimits::is_unset")]
     #[schemars(description = "The Regression limits of the Vendored Source set.")]
+    vendored: MetricRegressionLimits,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[schemars(
+        description = "Per-Language-plugin Regression limits keyed by Language plugin name. Each entry holds Metric, Source set, and Dependency hygiene Regression limits enforced on that Language plugin's diff."
+    )]
+    languages: BTreeMap<String, LanguageRegressionLimitsFile>,
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    external: BTreeMap<String, RegressionLimitSetting>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
+struct LanguageRegressionLimitsFile {
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of Erosion in every Source set for this Language plugin."
+    )]
+    erosion: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of Cognitive complexity in every Source set for this Language plugin."
+    )]
+    cognitive_complexity: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of Duplication in every Source set for this Language plugin."
+    )]
+    duplication: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of Verbosity in every Source set for this Language plugin."
+    )]
+    verbosity: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of Import cycles in every Source set for this Language plugin."
+    )]
+    import_cycles: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of Boundaries in every Source set for this Language plugin."
+    )]
+    boundaries: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of Orphan files in the Production Source set for this Language plugin."
+    )]
+    orphan_files: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of File size in the Production Source set for this Language plugin."
+    )]
+    file_size: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of Function size in the Production Source set for this Language plugin."
+    )]
+    function_size: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of Hazards in every Source set for this Language plugin."
+    )]
+    hazards: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of unused declared dependencies for this Language plugin."
+    )]
+    unused_dependencies: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of unlisted external dependencies for this Language plugin."
+    )]
+    unlisted_dependencies: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of dev dependencies imported in production for this Language plugin."
+    )]
+    dev_in_production_dependencies: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of runtime dependencies imported only through type-only imports for this Language plugin."
+    )]
+    type_only_dependencies: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of runtime dependencies imported only by Test files for this Language plugin."
+    )]
+    test_only_dependencies: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of unused optional dependencies for this Language plugin."
+    )]
+    unused_optional_dependencies: RegressionLimitSetting,
+    #[serde(
+        default,
+        skip_serializing_if = "ProductionMetricRegressionLimits::is_unset"
+    )]
+    #[schemars(
+        description = "The Regression limits of the Production Source set for this Language plugin."
+    )]
+    production: ProductionMetricRegressionLimits,
+    #[serde(default, skip_serializing_if = "MetricRegressionLimits::is_unset")]
+    #[schemars(
+        description = "The Regression limits of the Test Source set for this Language plugin."
+    )]
+    test: MetricRegressionLimits,
+    #[serde(default, skip_serializing_if = "MetricRegressionLimits::is_unset")]
+    #[schemars(
+        description = "The Regression limits of the Generated Source set for this Language plugin."
+    )]
+    generated: MetricRegressionLimits,
+    #[serde(default, skip_serializing_if = "MetricRegressionLimits::is_unset")]
+    #[schemars(
+        description = "The Regression limits of the Vendored Source set for this Language plugin."
+    )]
     vendored: MetricRegressionLimits,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     external: BTreeMap<String, RegressionLimitSetting>,
@@ -674,15 +815,14 @@ fn dependency_metric_pairs<T>(
     .map(|(key, value)| (key.to_owned(), value))
 }
 
-impl RegressionLimitsFile {
-    fn normalized(mut self) -> RegressionLimitsFile {
-        self.per_file = self.per_file.filter(|&enabled| enabled);
-        self
-    }
+struct RegressionLimitParts {
+    every_source_set: Vec<(String, RegressionLimitSetting)>,
+    one_source_set: Vec<(SourceSet, String, RegressionLimitSetting)>,
+}
 
-    pub(super) fn into_regression_limits(self) -> RegressionLimits {
-        let RegressionLimitsFile {
-            per_file,
+impl LanguageRegressionLimitsFile {
+    fn into_parts(self) -> RegressionLimitParts {
+        let LanguageRegressionLimitsFile {
             erosion,
             cognitive_complexity,
             duplication,
@@ -746,10 +886,84 @@ impl RegressionLimitsFile {
                 .by_metric()
                 .map(move |(metric, setting)| (source_set, metric, setting))
         });
+        RegressionLimitParts {
+            every_source_set,
+            one_source_set: production_limits.chain(other_limits).collect(),
+        }
+    }
+}
+
+impl RegressionLimitsFile {
+    fn normalized(mut self) -> RegressionLimitsFile {
+        self.per_file = self.per_file.filter(|&enabled| enabled);
+        self
+    }
+
+    pub(super) fn into_regression_limits(self) -> RegressionLimits {
+        let RegressionLimitsFile {
+            per_file,
+            erosion,
+            cognitive_complexity,
+            duplication,
+            verbosity,
+            import_cycles,
+            boundaries,
+            orphan_files,
+            file_size,
+            function_size,
+            hazards,
+            unused_dependencies,
+            unlisted_dependencies,
+            dev_in_production_dependencies,
+            type_only_dependencies,
+            test_only_dependencies,
+            unused_optional_dependencies,
+            production,
+            test,
+            generated,
+            vendored,
+            languages,
+            external,
+        } = self;
+        let top = LanguageRegressionLimitsFile {
+            erosion,
+            cognitive_complexity,
+            duplication,
+            verbosity,
+            import_cycles,
+            boundaries,
+            orphan_files,
+            file_size,
+            function_size,
+            hazards,
+            unused_dependencies,
+            unlisted_dependencies,
+            dev_in_production_dependencies,
+            type_only_dependencies,
+            test_only_dependencies,
+            unused_optional_dependencies,
+            production,
+            test,
+            generated,
+            vendored,
+            external,
+        }
+        .into_parts();
+        let language_limits = languages
+            .into_iter()
+            .map(|(language, file)| {
+                let parts = file.into_parts();
+                (
+                    language,
+                    LanguageRegressionLimits::new(parts.every_source_set, parts.one_source_set),
+                )
+            })
+            .collect();
         RegressionLimits::new(
             per_file.unwrap_or(false),
-            every_source_set,
-            production_limits.chain(other_limits).collect(),
+            top.every_source_set,
+            top.one_source_set,
+            language_limits,
         )
     }
 }
@@ -849,6 +1063,61 @@ source_set_budgets_struct!(
         description = "The highest share of declared optional dependencies that may be unused, from 0 to 1."
     )]
     unused_optional_dependencies: Option<Budget>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[schemars(
+        description = "Per-Language-plugin Budgets keyed by Language plugin name. Each entry holds Source set Budgets and Dependency hygiene Budgets compared with that Language plugin's own ratios."
+    )]
+    languages: BTreeMap<String, LanguageBudgetsFile>,
+);
+
+source_set_budgets_struct!(
+    LanguageBudgetsFile,
+    "The Budgets of the Production Source set for this Language plugin.",
+    "The Budgets of the Test Source set for this Language plugin.",
+    "The Budgets of the Generated Source set for this Language plugin.",
+    "The Budgets of the Vendored Source set for this Language plugin.",
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest share of declared dependencies that may be unused for this Language plugin, from 0 to 1."
+    )]
+    unused_dependencies: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest share of imported external packages that may be unlisted for this Language plugin, from 0 to 1."
+    )]
+    unlisted_dependencies: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest share of production-imported external packages that may be dev-only for this Language plugin, from 0 to 1."
+    )]
+    dev_in_production_dependencies: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest share of declared runtime dependencies that may be imported only through type-only imports for this Language plugin, from 0 to 1."
+    )]
+    type_only_dependencies: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest share of declared runtime dependencies that may be imported only by Test files for this Language plugin, from 0 to 1."
+    )]
+    test_only_dependencies: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest share of declared optional dependencies that may be unused for this Language plugin, from 0 to 1."
+    )]
+    unused_optional_dependencies: Option<Budget>,
 );
 
 source_set_budgets_struct!(
@@ -857,6 +1126,19 @@ source_set_budgets_struct!(
     "The new-file Budgets of the Test Source set.",
     "The new-file Budgets of the Generated Source set.",
     "The new-file Budgets of the Vendored Source set.",
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[schemars(
+        description = "Per-Language-plugin new-file Budgets keyed by Language plugin name. Each entry holds Source set new-file Budgets compared with newly added files of that Language plugin."
+    )]
+    languages: BTreeMap<String, LanguageNewFileBudgetsFile>,
+);
+
+source_set_budgets_struct!(
+    LanguageNewFileBudgetsFile,
+    "The new-file Budgets of the Production Source set for this Language plugin.",
+    "The new-file Budgets of the Test Source set for this Language plugin.",
+    "The new-file Budgets of the Generated Source set for this Language plugin.",
+    "The new-file Budgets of the Vendored Source set for this Language plugin.",
 );
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
@@ -956,22 +1238,67 @@ struct SharedMetricBudgets {
     hazards: Option<Budget>,
 }
 
-impl NewFileBudgetsFile {
-    pub(super) fn is_unset(&self) -> bool {
+impl LanguageNewFileBudgetsFile {
+    fn is_unset(&self) -> bool {
         self.production.is_unset()
             && self.test.is_unset()
             && self.generated.is_unset()
             && self.vendored.is_unset()
     }
 
-    pub(super) fn into_entries(self) -> Vec<(SourceSet, String, Budget)> {
+    fn into_entries(self) -> Vec<(SourceSet, String, Budget)> {
         source_set_budget_entries(self.production, self.test, self.generated, self.vendored)
     }
+}
+
+impl NewFileBudgetsFile {
+    pub(super) fn is_unset(&self) -> bool {
+        self.production.is_unset()
+            && self.test.is_unset()
+            && self.generated.is_unset()
+            && self.vendored.is_unset()
+            && self
+                .languages
+                .values()
+                .all(LanguageNewFileBudgetsFile::is_unset)
+    }
+
+    pub(super) fn into_entries(self) -> BudgetEntries {
+        let languages = self
+            .languages
+            .into_iter()
+            .map(|(language, entry)| {
+                (
+                    language,
+                    LanguageBudgetEntries {
+                        set: entry.into_entries(),
+                        dependency_set: Vec::new(),
+                    },
+                )
+            })
+            .collect();
+        BudgetEntries {
+            set: source_set_budget_entries(
+                self.production,
+                self.test,
+                self.generated,
+                self.vendored,
+            ),
+            dependency_set: Vec::new(),
+            languages,
+        }
+    }
+}
+
+pub(super) struct LanguageBudgetEntries {
+    pub(super) set: Vec<(SourceSet, String, Budget)>,
+    pub(super) dependency_set: Vec<(String, Budget)>,
 }
 
 pub(super) struct BudgetEntries {
     pub(super) set: Vec<(SourceSet, String, Budget)>,
     pub(super) dependency_set: Vec<(String, Budget)>,
+    pub(super) languages: BTreeMap<String, LanguageBudgetEntries>,
 }
 
 fn source_set_budget_entries(
@@ -1043,6 +1370,7 @@ impl SourceSetBudgets {
             type_only_dependencies,
             test_only_dependencies,
             unused_optional_dependencies,
+            languages,
         } = self;
         let dependency_set = dependency_metric_pairs(
             unused_dependencies,
@@ -1054,9 +1382,37 @@ impl SourceSetBudgets {
         )
         .filter_map(|(metric, ratio)| Some((metric, ratio?)))
         .collect();
+        let languages = languages
+            .into_iter()
+            .map(|(language, entry)| {
+                let dep_set = dependency_metric_pairs(
+                    entry.unused_dependencies,
+                    entry.unlisted_dependencies,
+                    entry.dev_in_production_dependencies,
+                    entry.type_only_dependencies,
+                    entry.test_only_dependencies,
+                    entry.unused_optional_dependencies,
+                )
+                .filter_map(|(metric, ratio)| Some((metric, ratio?)))
+                .collect();
+                (
+                    language,
+                    LanguageBudgetEntries {
+                        set: source_set_budget_entries(
+                            entry.production,
+                            entry.test,
+                            entry.generated,
+                            entry.vendored,
+                        ),
+                        dependency_set: dep_set,
+                    },
+                )
+            })
+            .collect();
         BudgetEntries {
             set: source_set_budget_entries(production, test, generated, vendored),
             dependency_set,
+            languages,
         }
     }
 }

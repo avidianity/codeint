@@ -71,6 +71,9 @@
       },
       "additionalProperties": false
     },
+    "suppressions": {
+      "$ref": "#/$defs/ReportSuppressions"
+    },
     "dependencies": {
       "$ref": "#/$defs/DependenciesSection"
     },
@@ -295,6 +298,10 @@
         "baselined_findings": {
           "type": "integer",
           "minimum": 1
+        },
+        "suppressed_findings": {
+          "type": "integer",
+          "minimum": 1
         }
       },
       "additionalProperties": false
@@ -373,6 +380,10 @@
         "baselined_findings": {
           "type": "integer",
           "minimum": 1
+        },
+        "suppressed_findings": {
+          "type": "integer",
+          "minimum": 1
         }
       },
       "additionalProperties": false
@@ -415,6 +426,10 @@
           "minimum": 1
         },
         "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "suppressed_findings": {
           "type": "integer",
           "minimum": 1
         }
@@ -799,6 +814,10 @@
         "baselined_findings": {
           "type": "integer",
           "minimum": 1
+        },
+        "suppressed_findings": {
+          "type": "integer",
+          "minimum": 1
         }
       },
       "additionalProperties": false
@@ -902,6 +921,10 @@
         "baselined_findings": {
           "type": "integer",
           "minimum": 1
+        },
+        "suppressed_findings": {
+          "type": "integer",
+          "minimum": 1
         }
       },
       "additionalProperties": false
@@ -996,6 +1019,10 @@
           "minimum": 1
         },
         "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "suppressed_findings": {
           "type": "integer",
           "minimum": 1
         },
@@ -1170,6 +1197,10 @@
         "baselined_findings": {
           "type": "integer",
           "minimum": 1
+        },
+        "suppressed_findings": {
+          "type": "integer",
+          "minimum": 1
         }
       },
       "additionalProperties": false
@@ -1248,6 +1279,10 @@
           "minimum": 1
         },
         "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "suppressed_findings": {
           "type": "integer",
           "minimum": 1
         },
@@ -1387,6 +1422,10 @@
         "baselined_findings": {
           "type": "integer",
           "minimum": 1
+        },
+        "suppressed_findings": {
+          "type": "integer",
+          "minimum": 1
         }
       },
       "additionalProperties": false
@@ -1476,6 +1515,10 @@
         "baselined_findings": {
           "type": "integer",
           "minimum": 1
+        },
+        "suppressed_findings": {
+          "type": "integer",
+          "minimum": 1
         }
       },
       "additionalProperties": false
@@ -1555,6 +1598,10 @@
           "minimum": 1
         },
         "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "suppressed_findings": {
           "type": "integer",
           "minimum": 1
         }
@@ -1690,6 +1737,10 @@
         "baselined_findings": {
           "type": "integer",
           "minimum": 1
+        },
+        "suppressed_findings": {
+          "type": "integer",
+          "minimum": 1
         }
       },
       "additionalProperties": false
@@ -1763,6 +1814,10 @@
           "minimum": 1
         },
         "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "suppressed_findings": {
           "type": "integer",
           "minimum": 1
         }
@@ -1867,6 +1922,10 @@
           "minimum": 1
         },
         "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "suppressed_findings": {
           "type": "integer",
           "minimum": 1
         }
@@ -2148,6 +2207,10 @@
         "baselined_findings": {
           "type": "integer",
           "minimum": 1
+        },
+        "suppressed_findings": {
+          "type": "integer",
+          "minimum": 1
         }
       },
       "additionalProperties": false
@@ -2316,6 +2379,9 @@
         "budget"
       ],
       "properties": {
+        "language": {
+          "type": "string"
+        },
         "source_set": {
           "type": "string"
         },
@@ -2369,6 +2435,129 @@
           "type": "number",
           "minimum": 0,
           "maximum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "ReportSuppressions": {
+      "type": "object",
+      "description": "Summary of inline suppression comments (codeint-ignore-next-line and codeint-ignore-file) and any stale or missing-reason suppressions; omitted when no inline suppression comments exist.",
+      "required": [
+        "suppressed_findings"
+      ],
+      "properties": {
+        "suppressed_findings": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SuppressionEntryRow"
+          }
+        },
+        "stale": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StaleSuppressionRow"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "SuppressionEntryRow": {
+      "type": "object",
+      "required": [
+        "path",
+        "line",
+        "kind",
+        "target",
+        "matched_findings"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "next_line",
+            "file"
+          ]
+        },
+        "target": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "matched_findings": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "StaleSuppressionRow": {
+      "type": "object",
+      "required": [
+        "id",
+        "path",
+        "line",
+        "kind",
+        "target",
+        "status",
+        "message"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "next_line",
+            "file"
+          ]
+        },
+        "target": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "unused",
+            "missing_reason"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false

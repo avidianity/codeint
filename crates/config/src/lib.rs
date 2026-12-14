@@ -24,6 +24,7 @@ mod repo_state;
 mod resolved;
 mod result_cache_folder;
 mod state_check;
+mod suppressions;
 mod thresholds;
 
 pub use baseline::{
@@ -42,10 +43,11 @@ pub use cli_schema::{
 };
 pub use codeowners::{Codeowners, CodeownersError, OwnerFilter};
 pub use command::{
-    AgentClient, AgentCommand, AgentFormat, BaselineCommand, BaselineFormat,
+    AgentClient, AgentCommand, AgentFormat, AgentHook, BaselineCommand, BaselineFormat,
     CHECK_RUN_ANNOTATION_MESSAGE_MAX_BYTES, CHECK_RUN_ANNOTATIONS_PER_REQUEST,
     CHECK_RUN_API_ERROR_MAX_CHARS, CHECK_RUN_SUMMARY_MAX_BYTES, CheckRunConclusionMode,
     CheckRunConfig, CheckRunPublishConfig, Command, ConfigError, ConfigFormat,
+    DEFAULT_AGENT_HOOK_BASE_REF, DEFAULT_AGENT_INSTRUCTIONS_FILE,
     DEFAULT_CHECK_RUN_CONNECT_TIMEOUT_SECONDS, DEFAULT_CHECK_RUN_MAX_ANNOTATIONS,
     DEFAULT_CHECK_RUN_MAX_TIME_SECONDS, DEFAULT_CHECK_RUN_NAME, DEFAULT_GITHUB_API_URL,
     DEFAULT_MAX_TRACE_PATHS, DEFAULT_PLUGIN_MAX_DOWNLOAD_BYTES, DEFAULT_RENAME_THRESHOLD,
@@ -62,13 +64,14 @@ pub use config_error::{
 pub use config_file::{
     Budget, Budgets, Configuration, ConfigurationInspection, DEPENDENCY_METRIC_KEYS,
     DetectedLanguage, DiscoveredConfigFile, DuplicationConfig, EntryPoints, FileSizeConfig,
-    HAZARDS_METRIC_KEY, LanguageCoverage, Languages, MAX_PLUGIN_MEMORY_MB, MAX_PLUGIN_TIMEOUT_MS,
-    MIN_PLUGIN_MEMORY_MB, MIN_PLUGIN_TIMEOUT_MS, MinSimilarity, OutputFormat, PluginDeclaration,
-    PluginKind, PluginLimits, PluginSource, RewrittenSchema, RewrittenSchemaForm, SchemaValueSpan,
-    SchemaVersionStatus, Sha256Digest, SourceSetOverrides, StarterBoundaries, StarterBoundaryZone,
-    StarterConfigurationError, TEST_GAP_METRIC_KEY, configuration_schema, discover_config_file,
-    inspect_configuration, is_broken_symlink, parse_configuration_files, published_schema_address,
-    read_configuration, read_resolved_configuration, rewrite_schema_tag, schema_value_span,
+    HAZARDS_METRIC_KEY, LanguageBudgets, LanguageCoverage, Languages, MAX_PLUGIN_MEMORY_MB,
+    MAX_PLUGIN_TIMEOUT_MS, MIN_PLUGIN_MEMORY_MB, MIN_PLUGIN_TIMEOUT_MS, MinSimilarity,
+    OutputFormat, PluginDeclaration, PluginKind, PluginLimits, PluginSource, RewrittenSchema,
+    RewrittenSchemaForm, SchemaValueSpan, SchemaVersionStatus, Sha256Digest, SourceSetOverrides,
+    StarterBoundaries, StarterBoundaryZone, StarterConfigurationError, TEST_GAP_METRIC_KEY,
+    configuration_schema, discover_config_file, inspect_configuration, is_broken_symlink,
+    parse_configuration_files, published_schema_address, read_configuration,
+    read_resolved_configuration, rewrite_schema_tag, schema_value_span,
     write_adoption_starter_configuration, write_adoption_zero_budgets, write_starter_configuration,
     write_starter_configuration_in_format,
 };
@@ -76,7 +79,7 @@ pub use coupling::{
     CouplingRatio, CouplingRatioError, CouplingSettings, DEFAULT_MAX_COMMIT_FILES,
     DEFAULT_MIN_CO_CHANGES, DEFAULT_MIN_COUPLING_RATIO,
 };
-pub use dependencies::DependenciesConfig;
+pub use dependencies::{DependenciesConfig, LanguageDependenciesConfig};
 pub use dialects::{DialectConflict, DialectRules, validate_dialects};
 pub use finding_anchor::{
     AnchorMatch, CloneLineAnchor, FindingAnchor, match_anchors, match_anchors_with_aliases,
@@ -89,7 +92,9 @@ pub use ratchet::{
     RatchetEntry, RatchetFileError, RatchetSourceSets, RatchetUpdateSummary,
     RatchetVersionMismatch, RatchetViolation, round_ratchet_ratio,
 };
-pub use regression_limits::{NewFindingsRule, RatioRise, RegressionLimit, RegressionLimits};
+pub use regression_limits::{
+    LanguageRegressionLimits, NewFindingsRule, RatioRise, RegressionLimit, RegressionLimits,
+};
 pub use repo_state::{
     LoadedForUpdate, MetricVersionMismatch, RepoStateFile, SourceSetEntries, StateFileError,
 };
@@ -98,6 +103,7 @@ pub use resolved::{
     SourceSetOverride,
 };
 pub use state_check::{StateCheckComparison, StateCheckViolation, compare_state};
+pub use suppressions::SuppressionsConfig;
 pub use thresholds::{
     DEFAULT_FUNCTION_SIZE_MAX_SOURCE_LINES, FunctionSizeConfig, ThresholdOverride,
     ThresholdOverrides,

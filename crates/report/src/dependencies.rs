@@ -1,4 +1,4 @@
-use codeint_config::{Codeowners, FindingAnchor};
+use codeint_config::Codeowners;
 use codeint_metrics::{
     DevInProductionDependencyFinding, FindingContext, FindingId, TestOnlyDependencyFinding,
     TypeOnlyDependencyFinding, UnlistedDependencyFinding, UnusedDependencyFinding,
@@ -10,42 +10,30 @@ use serde::{Deserialize, Serialize};
 use crate::baseline::{id_and_anchor, single_path_id_and_anchor};
 use crate::ownership::OwnedFinding;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct UnusedDependencyRow {
-    pub(crate) id: String,
-    pub(crate) package: String,
-    pub(crate) manifest: String,
-    pub(crate) dependency: String,
-    pub(crate) kind: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) owners: Vec<String>,
-    #[serde(skip)]
-    pub(crate) anchor: Option<FindingAnchor>,
-}
+crate_structs! {
+    @finding
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct UnusedDependencyRow {
+        package: String,
+        manifest: String,
+        dependency: String,
+        kind: String,
+    }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct UnusedOptionalDependencyRow {
-    pub(crate) id: String,
-    pub(crate) package: String,
-    pub(crate) manifest: String,
-    pub(crate) dependency: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) owners: Vec<String>,
-    #[serde(skip)]
-    pub(crate) anchor: Option<FindingAnchor>,
-}
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct UnusedOptionalDependencyRow {
+        package: String,
+        manifest: String,
+        dependency: String,
+    }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct ImportedDependencyRow {
-    pub(crate) id: String,
-    pub(crate) package: String,
-    pub(crate) manifest: String,
-    pub(crate) dependency: String,
-    pub(crate) importers: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) owners: Vec<String>,
-    #[serde(skip)]
-    pub(crate) anchor: Option<FindingAnchor>,
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct ImportedDependencyRow {
+        package: String,
+        manifest: String,
+        dependency: String,
+        importers: Vec<String>,
+    }
 }
 
 impl OwnedFinding for UnusedDependencyRow {

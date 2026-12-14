@@ -1,6 +1,9 @@
 use std::collections::BTreeSet;
 
-use codeint_config::{Budgets, NewFindingsRule, RegressionLimit, RegressionLimits};
+use codeint_config::{
+    Budgets, LanguageBudgets, LanguageRegressionLimits, NewFindingsRule, RegressionLimit,
+    RegressionLimits,
+};
 use codeint_model::{Metric, SourceSet};
 
 use super::types::{
@@ -8,7 +11,10 @@ use super::types::{
     SourceSetChanges, SourceSetChangesSections,
 };
 use crate::measurement::{CommitMeasurement, SourceSetMeasurement};
-use crate::{BudgetFailure, Decimal, dependency_over_budget};
+use crate::{
+    BudgetFailure, Decimal, dependency_over_budget, language_dependency_over_budget,
+    over_language_budget as report_over_language_budget,
+};
 
 const REGRESSION_RULES: [RegressionRule; 3] = [
     RegressionRule::RatioRise,
@@ -31,34 +37,97 @@ pub(super) fn over_budget(
     )
 }
 
+pub(super) fn over_language_budget(
+    language: &str,
+    source_sets: &SourceSetChangesSections,
+    budgets: &LanguageBudgets,
+) -> Vec<BudgetFailure> {
+    report_over_language_budget(
+        language,
+        budgets,
+        source_sets.iter().flat_map(|(source_set, changes)| {
+            changes
+                .metric_summaries()
+                .into_iter()
+                .map(move |summary| (source_set, summary.key, summary.head_budgeted_ratio))
+        }),
+    )
+}
+
 pub(super) fn over_new_file_budget(
     new_files: Option<CommitMeasurement>,
     budgets: &Budgets,
 ) -> Vec<NewFileBudgetFailure> {
-    let Some(measurement) = new_files else {
+    let Some(mut measurement) = new_files else {
         return Vec::new();
     };
     if budgets.is_empty() {
         return Vec::new();
     }
     let test_gap = measurement.new_file_test_gap.as_ref().map(|gap| gap.ratio);
+    let test_gap_by_language = std::mem::take(&mut measurement.new_file_test_gap_by_language);
+    let only_language = measurement.only_language.clone();
+    let mut language_measurements = std::mem::take(&mut measurement.languages);
+    let source_sets = measurement.into_source_sets();
     let mut failures = Vec::new();
-    for (source_set, set_measurement) in measurement.into_source_sets() {
+    collect_new_file_budget_failures(
+        None,
+        &source_sets,
+        test_gap,
+        |source_set, metric| budgets.budget_for_key(source_set, metric),
+        &mut failures,
+    );
+    for language in budgets.language_names() {
+        let Some(lang_budgets) = budgets.language_budgets(language) else {
+            continue;
+        };
+        let lang_test_gap = test_gap_by_language.get(language).copied();
+        if let Some(lang_measurement) = language_measurements.remove(language) {
+            let lang_sets = lang_measurement.into_source_sets();
+            collect_new_file_budget_failures(
+                Some(language),
+                &lang_sets,
+                lang_test_gap,
+                |source_set, metric| lang_budgets.budget_for_key(source_set, metric),
+                &mut failures,
+            );
+        } else if only_language.as_deref() == Some(language) {
+            collect_new_file_budget_failures(
+                Some(language),
+                &source_sets,
+                lang_test_gap.or(test_gap),
+                |source_set, metric| lang_budgets.budget_for_key(source_set, metric),
+                &mut failures,
+            );
+        }
+    }
+    failures
+}
+
+fn collect_new_file_budget_failures(
+    language: Option<&str>,
+    source_sets: &[(SourceSet, SourceSetMeasurement); 4],
+    test_gap: Option<f64>,
+    lookup: impl Fn(SourceSet, &str) -> Option<codeint_config::Budget>,
+    failures: &mut Vec<NewFileBudgetFailure>,
+) {
+    for (source_set, set_measurement) in source_sets {
         if set_measurement.files == 0 {
             continue;
         }
-        let mut ratios = source_set_measurement_ratios(&set_measurement);
-        if source_set == SourceSet::Production
+        let mut ratios = source_set_measurement_ratios(set_measurement);
+        if *source_set == SourceSet::Production
             && let Some(ratio) = test_gap
         {
             ratios.push((Metric::TestGap.key(), ratio));
         }
         for (metric, ratio) in ratios {
             let rounded = Decimal::rounded(ratio);
-            if let Some(budget) = budgets.budget_for_key(source_set, metric)
+            if let Some(budget) = lookup(*source_set, metric)
                 && !budget.admits(rounded.0)
             {
                 failures.push(NewFileBudgetFailure {
+                    language: language.map(str::to_owned),
                     source_set: source_set.key().to_owned(),
                     metric: metric.to_owned(),
                     ratio: rounded,
@@ -68,7 +137,6 @@ pub(super) fn over_new_file_budget(
             }
         }
     }
-    failures
 }
 
 fn source_set_measurement_ratios(measurement: &SourceSetMeasurement) -> Vec<(&str, f64)> {
@@ -112,19 +180,40 @@ pub(super) fn regressions(
 ) -> Vec<Regression> {
     source_sets
         .iter()
-        .flat_map(|(source_set, changes)| changes.regressions(source_set, limits, changed_files))
+        .flat_map(|(source_set, changes)| {
+            changes.regressions_with(None, source_set, changed_files, |key| {
+                Some(limits.limit_for_key(source_set, key))
+            })
+        })
+        .collect()
+}
+
+pub(super) fn language_regressions(
+    language: &str,
+    source_sets: &SourceSetChangesSections,
+    limits: &LanguageRegressionLimits,
+    changed_files: &BTreeSet<String>,
+) -> Vec<Regression> {
+    source_sets
+        .iter()
+        .flat_map(|(source_set, changes)| {
+            changes.regressions_with(Some(language), source_set, changed_files, |key| {
+                limits.limit_for_key(source_set, key)
+            })
+        })
         .collect()
 }
 
 impl SourceSetChanges {
-    fn regressions(
+    fn regressions_with(
         &self,
+        language: Option<&str>,
         source_set: SourceSet,
-        limits: &RegressionLimits,
         changed_files: &BTreeSet<String>,
+        lookup: impl Fn(&str) -> Option<RegressionLimit>,
     ) -> Vec<Regression> {
         let mut found = Vec::new();
-        let ctx = (source_set, limits, changed_files);
+        let ctx = (language, source_set, changed_files, &lookup);
         push_metric(&mut found, &self.erosion, Metric::Erosion.key(), ctx);
         push_metric(
             &mut found,
@@ -182,20 +271,28 @@ impl SourceSetChanges {
     }
 }
 
-fn push_metric<T>(
+fn push_metric<T, F: Fn(&str) -> Option<RegressionLimit>>(
     found: &mut Vec<Regression>,
     changes: &MetricChanges<T>,
     metric_key: &str,
-    (source_set, limits, changed_files): (SourceSet, &RegressionLimits, &BTreeSet<String>),
+    (language, source_set, changed_files, lookup): (Option<&str>, SourceSet, &BTreeSet<String>, &F),
 ) {
-    found.extend(changes.regressions(source_set, metric_key, limits, changed_files));
+    if let Some(limit) = lookup(metric_key) {
+        found.extend(changes.regressions_with_limit(
+            language,
+            Some(source_set.key()),
+            metric_key,
+            limit,
+            changed_files,
+        ));
+    }
 }
 
-fn push_opt_metric<T>(
+fn push_opt_metric<T, F: Fn(&str) -> Option<RegressionLimit>>(
     found: &mut Vec<Regression>,
     changes: Option<&MetricChanges<T>>,
     metric_key: &str,
-    ctx: (SourceSet, &RegressionLimits, &BTreeSet<String>),
+    ctx: (Option<&str>, SourceSet, &BTreeSet<String>, &F),
 ) {
     if let Some(changes) = changes {
         push_metric(found, changes, metric_key, ctx);
@@ -203,36 +300,45 @@ fn push_opt_metric<T>(
 }
 
 impl DependenciesChanges {
+    fn head_budgeted_ratios(&self) -> [(Metric, crate::baseline::BudgetedRatio); 6] {
+        [
+            (
+                Metric::UnusedDependencies,
+                self.unused_dependencies.head_budgeted_ratio,
+            ),
+            (
+                Metric::UnlistedDependencies,
+                self.unlisted_dependencies.head_budgeted_ratio,
+            ),
+            (
+                Metric::DevInProductionDependencies,
+                self.dev_in_production_dependencies.head_budgeted_ratio,
+            ),
+            (
+                Metric::TypeOnlyDependencies,
+                self.type_only_dependencies.head_budgeted_ratio,
+            ),
+            (
+                Metric::TestOnlyDependencies,
+                self.test_only_dependencies.head_budgeted_ratio,
+            ),
+            (
+                Metric::UnusedOptionalDependencies,
+                self.unused_optional_dependencies.head_budgeted_ratio,
+            ),
+        ]
+    }
+
     pub(super) fn over_budget(&self, budgets: &Budgets) -> Vec<BudgetFailure> {
-        dependency_over_budget(
-            budgets,
-            [
-                (
-                    Metric::UnusedDependencies,
-                    self.unused_dependencies.head_budgeted_ratio,
-                ),
-                (
-                    Metric::UnlistedDependencies,
-                    self.unlisted_dependencies.head_budgeted_ratio,
-                ),
-                (
-                    Metric::DevInProductionDependencies,
-                    self.dev_in_production_dependencies.head_budgeted_ratio,
-                ),
-                (
-                    Metric::TypeOnlyDependencies,
-                    self.type_only_dependencies.head_budgeted_ratio,
-                ),
-                (
-                    Metric::TestOnlyDependencies,
-                    self.test_only_dependencies.head_budgeted_ratio,
-                ),
-                (
-                    Metric::UnusedOptionalDependencies,
-                    self.unused_optional_dependencies.head_budgeted_ratio,
-                ),
-            ],
-        )
+        dependency_over_budget(budgets, self.head_budgeted_ratios())
+    }
+
+    pub(super) fn over_language_budget(
+        &self,
+        language: &str,
+        budgets: &LanguageBudgets,
+    ) -> Vec<BudgetFailure> {
+        language_dependency_over_budget(language, budgets, self.head_budgeted_ratios())
     }
 
     pub(super) fn regressions(
@@ -243,11 +349,13 @@ impl DependenciesChanges {
         let mut found = Vec::new();
         found.extend(self.unused_dependencies.regressions_with_limit(
             None,
+            None,
             Metric::UnusedDependencies.key(),
             limits.limit_for_dependency(Metric::UnusedDependencies.key()),
             changed_files,
         ));
         found.extend(self.unlisted_dependencies.regressions_with_limit(
+            None,
             None,
             Metric::UnlistedDependencies.key(),
             limits.limit_for_dependency(Metric::UnlistedDependencies.key()),
@@ -255,11 +363,13 @@ impl DependenciesChanges {
         ));
         found.extend(self.dev_in_production_dependencies.regressions_with_limit(
             None,
+            None,
             Metric::DevInProductionDependencies.key(),
             limits.limit_for_dependency(Metric::DevInProductionDependencies.key()),
             changed_files,
         ));
         found.extend(self.type_only_dependencies.regressions_with_limit(
+            None,
             None,
             Metric::TypeOnlyDependencies.key(),
             limits.limit_for_dependency(Metric::TypeOnlyDependencies.key()),
@@ -267,11 +377,13 @@ impl DependenciesChanges {
         ));
         found.extend(self.test_only_dependencies.regressions_with_limit(
             None,
+            None,
             Metric::TestOnlyDependencies.key(),
             limits.limit_for_dependency(Metric::TestOnlyDependencies.key()),
             changed_files,
         ));
         found.extend(self.unused_optional_dependencies.regressions_with_limit(
+            None,
             None,
             Metric::UnusedOptionalDependencies.key(),
             limits.limit_for_dependency(Metric::UnusedOptionalDependencies.key()),
@@ -279,26 +391,77 @@ impl DependenciesChanges {
         ));
         found
     }
+
+    pub(super) fn language_regressions(
+        &self,
+        language: &str,
+        limits: &LanguageRegressionLimits,
+        changed_files: &BTreeSet<String>,
+    ) -> Vec<Regression> {
+        let mut found = Vec::new();
+        if let Some(limit) = limits.limit_for_dependency(Metric::UnusedDependencies.key()) {
+            found.extend(self.unused_dependencies.regressions_with_limit(
+                Some(language),
+                None,
+                Metric::UnusedDependencies.key(),
+                limit,
+                changed_files,
+            ));
+        }
+        if let Some(limit) = limits.limit_for_dependency(Metric::UnlistedDependencies.key()) {
+            found.extend(self.unlisted_dependencies.regressions_with_limit(
+                Some(language),
+                None,
+                Metric::UnlistedDependencies.key(),
+                limit,
+                changed_files,
+            ));
+        }
+        if let Some(limit) = limits.limit_for_dependency(Metric::DevInProductionDependencies.key())
+        {
+            found.extend(self.dev_in_production_dependencies.regressions_with_limit(
+                Some(language),
+                None,
+                Metric::DevInProductionDependencies.key(),
+                limit,
+                changed_files,
+            ));
+        }
+        if let Some(limit) = limits.limit_for_dependency(Metric::TypeOnlyDependencies.key()) {
+            found.extend(self.type_only_dependencies.regressions_with_limit(
+                Some(language),
+                None,
+                Metric::TypeOnlyDependencies.key(),
+                limit,
+                changed_files,
+            ));
+        }
+        if let Some(limit) = limits.limit_for_dependency(Metric::TestOnlyDependencies.key()) {
+            found.extend(self.test_only_dependencies.regressions_with_limit(
+                Some(language),
+                None,
+                Metric::TestOnlyDependencies.key(),
+                limit,
+                changed_files,
+            ));
+        }
+        if let Some(limit) = limits.limit_for_dependency(Metric::UnusedOptionalDependencies.key()) {
+            found.extend(self.unused_optional_dependencies.regressions_with_limit(
+                Some(language),
+                None,
+                Metric::UnusedOptionalDependencies.key(),
+                limit,
+                changed_files,
+            ));
+        }
+        found
+    }
 }
 
 impl<T> MetricChanges<T> {
-    fn regressions(
-        &self,
-        source_set: SourceSet,
-        metric_key: &str,
-        limits: &RegressionLimits,
-        changed_files: &BTreeSet<String>,
-    ) -> Vec<Regression> {
-        self.regressions_with_limit(
-            Some(source_set.key()),
-            metric_key,
-            limits.limit_for_key(source_set, metric_key),
-            changed_files,
-        )
-    }
-
     fn regressions_with_limit(
         &self,
+        language: Option<&str>,
         source_set: Option<&'static str>,
         metric_key: &str,
         limit: RegressionLimit,
@@ -310,6 +473,7 @@ impl<T> MetricChanges<T> {
             .map(|rule| {
                 let (base, head) = self.compared_values(rule);
                 Regression {
+                    language: language.map(str::to_owned),
                     source_set: source_set.map(str::to_owned),
                     file: None,
                     metric: metric_key.to_owned(),
@@ -322,6 +486,7 @@ impl<T> MetricChanges<T> {
             })
             .collect();
         found.extend(self.per_file_regressions_with_limit(
+            language,
             source_set,
             metric_key,
             limit,
@@ -332,6 +497,7 @@ impl<T> MetricChanges<T> {
 
     fn per_file_regressions_with_limit(
         &self,
+        language: Option<&str>,
         source_set: Option<&'static str>,
         metric_key: &str,
         limit: RegressionLimit,
@@ -356,6 +522,7 @@ impl<T> MetricChanges<T> {
             let rule = per_file_regression_rule(base, head, new_findings, limit.new_findings);
             if let Some(rule) = rule {
                 found.push(Regression {
+                    language: language.map(str::to_owned),
                     source_set: source_set.map(str::to_owned),
                     file: Some(file.clone()),
                     metric: metric_key.to_owned(),
@@ -460,21 +627,27 @@ impl Regression {
     }
 
     fn scope_prose(&self) -> String {
-        match self.source_set.as_deref() {
-            Some(source_set) => format!(
-                "{} {}",
-                crate::markdown::prose(source_set),
-                crate::markdown::prose(&self.metric)
-            ),
-            None => crate::markdown::prose(&self.metric),
+        let mut parts = Vec::new();
+        if let Some(language) = self.language.as_deref() {
+            parts.push(language.to_owned());
         }
+        if let Some(source_set) = self.source_set.as_deref() {
+            parts.push(crate::markdown::prose(source_set));
+        }
+        parts.push(crate::markdown::prose(&self.metric));
+        parts.join(" ")
     }
 
     fn scope_plain(&self) -> String {
-        match self.source_set.as_deref() {
-            Some(source_set) => format!("{source_set} {}", self.metric),
-            None => self.metric.clone(),
+        let mut parts = Vec::new();
+        if let Some(language) = self.language.as_deref() {
+            parts.push(language);
         }
+        if let Some(source_set) = self.source_set.as_deref() {
+            parts.push(source_set);
+        }
+        parts.push(&self.metric);
+        parts.join(" ")
     }
 }
 
