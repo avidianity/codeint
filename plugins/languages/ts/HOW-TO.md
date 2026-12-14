@@ -63,11 +63,12 @@ fn find_empty_statements(program: &Program<'_>, _code: &str) -> Vec<Span> {
 ## Change how imports resolve
 
 - `src/resolution.rs` resolves each import with `oxc_resolver`, the way TypeScript resolves it: relative paths, tsconfig `paths` and `baseUrl`, and the `exports`, `main`, and `index` entries of packages.
-- `manifest_paths` asks the host for every `package.json` file, every file whose name starts with `tsconfig` and ends with `.json`, and the `pnpm-workspace.yaml` at the repository root.
+- `manifest_paths` asks the host for every `package.json` file, every file whose name starts with `tsconfig` and ends with `.json`, the `pnpm-workspace.yaml` at the repository root, and tool configuration or stylesheet files outside build/vendor folders (`components.json`, `*.css`, `postcss.config.*`, `.postcssrc*`, `tailwind.config.*`, `playwright.config.*`, `vitest.config.*`, `vite.config.*`, `commitlint.config.*`, `.commitlintrc*`, `eslint.config.*`, and `.eslintrc*`).
   A tsconfig `extends` entry that names any other file, or a package outside the repository, cannot be read; the importer then resolves without that tsconfig.
-- `src/resolution/snapshot.rs` is the virtual file system that `oxc_resolver` reads: the repository paths, the manifest texts, and a `node_modules` link for each package of the repository.
+- `src/resolution/snapshot.rs` is the virtual file system that `oxc_resolver` reads: the repository paths, the `package.json` and `tsconfig*.json` manifest texts, and a `node_modules` link for each package of the repository.
   It reads no real file, so a tsconfig never reaches outside the snapshot.
-- `manifest_paths` is also how the plugin asks for the `package.json` files that `analyze_manifests` reads, so the host reads each manifest once.
+- `manifest_paths` is also how the plugin asks for the `package.json` and tool configuration files that `analyze_manifests` reads, so the host reads each manifest once.
+- `src/tool_configs.rs` credits declared dependencies named in those tool configuration files and CSS `@import`/`@plugin`/`@config` directives (propagating workspace member credits to the root `package.json`), and `TypeScriptAndJavaScript`'s `ProjectPolicy::extra_used_dependencies` in `src/lib.rs` credits `next` and `react-dom` when the `nextjs` Framework profile is active.
 - `src/package_links.rs` selects the `package.json` of each workspace package that the workspace declares, plus the root `package.json` when its `name` does not collide with a workspace member, so an import of a workspace package follows its `exports` field (falling back to source files or `Builtin` when build outputs are absent).
   Both callers pass the workspace packages discovered by `src/workspaces.rs`, which also splits the report by package.
   A non-root package outside the declared workspaces (including subfolder packages in a repository without workspaces) is not linked, because npm, Yarn, and Bun do not install it in `node_modules`.
