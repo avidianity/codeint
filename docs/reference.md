@@ -150,7 +150,7 @@ When no file belongs to a Language plugin, the file leaves `languages` out, so e
 When a detected Language plugin declares Dialects (such as `sql`), `codeint init` adds a commented `dialects.<language>` hint to the starter file.
 `codeint init` also adds a commented-out Import boundary starter block only when high-confidence signals exist:
 when built-in Language plugins discover two or more Workspace packages, it suggests commented-out `boundaries.zones` entries for each Workspace package;
-in a single-package repository whose Production source files match at least two zones of the `layered` or `hexagonal` preset, it suggests the matching commented-out `boundaries.preset`;
+in a single-package repository whose Production source files match at least two zones of the `layered`, `hexagonal`, `feature-sliced`, or `bulletproof` preset, it suggests the matching commented-out `boundaries.preset`;
 in a flat or custom layout without those signals, it emits no boundary suggestions.
 Because the suggested block stays commented out, `codeint check` and `codeint config` pass cleanly immediately after `codeint init`.
 `codeint init --adopt` onboards an existing codebase in one step ([Adopting codeint on an existing codebase](./guide/adopting-on-an-existing-codebase.md)).
@@ -173,7 +173,7 @@ codeint init --adopt
 
 ```text stdout
 Wrote /home/me/shop/codeint.jsonc
-Wrote /home/me/shop/.codeint/ratchet.json (5 Metric ceilings)
+Wrote /home/me/shop/.codeint/ratchet.json (6 Metric ceilings)
 Wrote /home/me/shop/.codeint/baseline.json (2 existing Findings)
 
 Next steps:
@@ -309,6 +309,12 @@ source_sets:
       unresolved_imports:
         count: 0
         imports: []
+    hazards:
+      ratio: 0
+      metric_version: 4
+      hazard_lines: 0
+      source_lines: 39
+      findings: []
 test_gap_note: Test gap is not measured because no Coverage report was named.
 skipped[1]{path,reason}:
   src/broken.ts,"cannot parse: Unexpected token at line 1, column 23"
@@ -413,6 +419,13 @@ source_sets:
       resolved: []
       unchanged: 1
     import_cycles:
+      base_ratio: 0
+      head_ratio: 0
+      metric_version: 4
+      new: []
+      resolved: []
+      unchanged: 0
+    hazards:
       base_ratio: 0
       head_ratio: 0
       metric_version: 4
@@ -525,6 +538,13 @@ source_sets:
       new: []
       resolved: []
       unchanged: 0
+    hazards:
+      base_ratio: 0
+      head_ratio: 0
+      metric_version: 4
+      new: []
+      resolved: []
+      unchanged: 0
 ```
 
 codeint reads the head ref from Git objects too, so neither the working tree nor HEAD takes part.
@@ -595,13 +615,14 @@ metric_versions:
   cognitive_complexity: 3
   duplication: 3
   erosion: 3
+  hazards: 4
   import_cycles: 4
   verbosity: 5
 source_sets:
-  production[3]{commit,committed_on,files,erosion,cognitive_complexity,duplication,verbosity,import_cycles}:
-    2864291867e0e3a3ef91cd050c1893d5ae9eb809,2026-11-02,1,0,0,0,0.1429,0
-    2ef203655bd71559d3e54d1ab60a2390fb90674c,2026-11-09,2,0.8946,0,0,0.0476,0
-    e3bc223e22791aa541f8104438ce1606515231ce,2026-11-16,3,0,0,0,0.0476,0
+  production[3]{commit,committed_on,files,erosion,cognitive_complexity,duplication,verbosity,import_cycles,hazards}:
+    2864291867e0e3a3ef91cd050c1893d5ae9eb809,2026-11-02,1,0,0,0,0.1429,0,0
+    2ef203655bd71559d3e54d1ab60a2390fb90674c,2026-11-09,2,0.8946,0,0,0.0476,0,0
+    e3bc223e22791aa541f8104438ce1606515231ce,2026-11-16,3,0,0,0,0.0476,0,0
 ```
 
 The main line is the first-parent history of HEAD: a merge commit is a row, and the commits of the branch it merged are not.
@@ -625,12 +646,13 @@ metric_versions:
   cognitive_complexity: 3
   duplication: 3
   erosion: 3
+  hazards: 4
   import_cycles: 4
   verbosity: 5
 source_sets:
-  production[2]{commit,committed_on,files,erosion,cognitive_complexity,duplication,verbosity,import_cycles}:
-    2ef203655bd71559d3e54d1ab60a2390fb90674c,2026-11-09,2,0.8946,0,0,0.0476,0
-    e3bc223e22791aa541f8104438ce1606515231ce,2026-11-16,3,0,0,0,0.0476,0
+  production[2]{commit,committed_on,files,erosion,cognitive_complexity,duplication,verbosity,import_cycles,hazards}:
+    2ef203655bd71559d3e54d1ab60a2390fb90674c,2026-11-09,2,0.8946,0,0,0.0476,0,0
+    e3bc223e22791aa541f8104438ce1606515231ce,2026-11-16,3,0,0,0,0.0476,0,0
 ```
 
 codeint compares the committer date, the date that `git log --since` uses, and scans up to 14 days earlier than that day before stopping so out-of-order commit timestamps do not truncate newer commits.
@@ -1346,13 +1368,14 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `plugin_limits` | object | Memory cap and time limit enforced on each WebAssembly Plugin; see [Plugins](#plugins) |
 | `plugin_limits.memory_mb` | integer from 1 to 4096 | Maximum linear memory in MiB that a WebAssembly Plugin may allocate; `64` by default |
 | `plugin_limits.timeout_ms` | integer from 1 to 300000 | Maximum wall-clock time in milliseconds for each WebAssembly Plugin call; `5000` by default |
-| `boundaries` | object | Architectural import boundaries defining named zones, optional `public_files` entry points, directional internal `allow` or `deny` rules, external-package `allow_external` or `deny_external` glob rules, and optional `strict_zones` mode |
-| `boundaries.preset` | string | Optional built-in architecture preset (`layered` or `hexagonal`) providing default zones and internal rules that can be overridden or extended |
+| `boundaries` | object | Architectural import boundaries defining named zones, optional `public_files` entry points, directional internal `allow`, `deny`, or `allow_type_only` rules, external-package `allow_external` or `deny_external` glob rules, and optional `strict_zones` mode |
+| `boundaries.preset` | string | Optional built-in architecture preset (`layered`, `hexagonal`, `feature-sliced`, or `bulletproof`) providing default zones and internal rules that can be overridden or extended |
 | `boundaries.zones` | object | Map of zone name to zone definition (`patterns` globs and optional `public_files` globs) |
 | `boundaries.rules` | list of objects | Directional import rules between architectural zones and for external packages |
 | `boundaries.rules[].from` | string | Source zone name, or `*` to match any zone without a specific rule |
 | `boundaries.rules[].allow` | list of strings | Target zone names (or `*`) that the source zone is allowed to import; mutually exclusive with `deny` |
 | `boundaries.rules[].deny` | list of strings | Target zone names (or `*`) that the source zone is forbidden to import; mutually exclusive with `allow` |
+| `boundaries.rules[].allow_type_only` | list of strings | Target zone names (or `*`) that the source zone may import types from via type-only imports while runtime imports remain governed by `allow` or `deny` |
 | `boundaries.rules[].allow_external` | list of strings | External package name globs that the source zone is allowed to import (use `[]` to forbid all third-party packages while still permitting standard-library built-ins); mutually exclusive with `deny_external` |
 | `boundaries.rules[].deny_external` | list of strings | External package name globs that the source zone is forbidden to import; mutually exclusive with `allow_external` |
 | `boundaries.rules[].reason` | string | Optional human-readable explanation shown in boundary Findings |
@@ -1366,10 +1389,19 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `unused_exports.ignore` | list of strings | Patterns for exports to ignore (`path:exportName`, path glob, or export name); empty by default |
 | `unused_exports.ignore_exports_used_in_file` | boolean | When `true`, exports referenced inside their own declaring file are not reported as unused; `false` by default |
 | `unused_exports.public_packages` | list of strings | Workspace package roots or globs whose exports are treated as public API and kept; empty by default |
-| `duplication` | object | Settings for Duplication detection, including opt-in shingle-based near-clone detection and opt-in diverged clone sibling detection in `codeint diff`; see [Duplication](#duplication) |
+| `duplication` | object | Settings for Duplication detection, including thresholds, file ignore globs, reviewed accepted Clone groups, token normalization, opt-in near-clone detection, and opt-in diverged clone sibling detection in `codeint diff`; see [Duplication](#duplication) |
 | `duplication.near_clones` | boolean | When `true`, detect near-duplicate code blocks using shingle similarity in addition to exact Clone groups; `false` by default |
 | `duplication.min_similarity` | number in (0, 1] | Minimum Jaccard shingle similarity required for two blocks to match as a near-clone; `0.85` by default |
 | `duplication.diverged_clone_siblings` | boolean | When `true`, `codeint diff` reports a Finding for each base Clone group where a change edits at least one copy and leaves at least one other copy unchanged; `false` by default |
+| `duplication.min_tokens` | integer from 1 to 1000000 | Minimum normalized tokens required for a Clone group; `75` by default |
+| `duplication.min_lines` | integer from 1 to 1000000 | Minimum source lines spanned by each occurrence in a Clone group; `1` by default |
+| `duplication.min_occurrences` | integer from 2 to 1000000 | Minimum non-overlapping occurrences required for a Clone group; `2` by default |
+| `duplication.normalization` | string | Token normalization mode for Clone detection: `structural` (default, normalizes identifiers and literals), `preserve_literals` (normalizes identifiers only so boilerplate classes differing only in literal values do not match), or `strict` (compares identifiers and literals verbatim) |
+| `duplication.ignore` | list of strings | Globs of repository-relative file paths excluded from Duplication only while remaining measured by all other Metrics; empty by default |
+| `duplication.accepted_clones` | list of objects | Reviewed Clone groups accepted at a recorded instance count; when a new instance appears, the group reports again; empty by default |
+| `duplication.accepted_clones[].id` | string | The 16-character hexadecimal Finding id of the accepted Clone group |
+| `duplication.accepted_clones[].instances` | integer from 2 to 1000000 | Reviewed instance count of the Clone group; when the group grows past this count, codeint reports it again |
+| `duplication.accepted_clones[].reason` | string | Optional explanation for why this Clone group is accepted |
 | `file_size` | object | Settings for the File size Metric; File size is measured only when `max_source_lines` is set; see [File size](#file-size) |
 | `file_size.max_source_lines` | integer from 1 to 1000000 | The File size limit: the most source lines one Production file may hold before its further lines count toward File size; unset by default |
 | `function_size` | object | Settings for the Function size Metric; measured when this section is present (defaulting `max_source_lines` to 60) or when a Production `function_size` gate is configured; see [Function size](#function-size) |
@@ -1459,6 +1491,7 @@ Production (4 files, 39 lines)
   Duplication                0  0.018-0.252  ok
   Verbosity             0.0256  0-0.002      ok
   Import cycles              0  0-0.182      ok
+  Hazards                    0  -            ok
 
 Production Erosion findings (1):
   src/route.ts:1  route  cc=16  lines=18  mass=67.8823
@@ -1834,13 +1867,14 @@ codeint check
 
 ### Boundaries
 
-`boundaries` enforces directional internal zone rules, `public_files` encapsulation, and optional external-package rules (`allow_external` and `deny_external`) over runtime imports across every supported Language plugin.
+`boundaries` enforces directional internal zone rules, `public_files` encapsulation, and optional external-package rules (`allow_external` and `deny_external`) over both runtime imports and type-only imports across every supported Language plugin ([ADR 0053](./adr/0053-boundaries-type-only-imports.md)).
 When `boundaries` is omitted, boundary evaluation is completely inactive.
-Set `boundaries.preset` to `layered` (`presentation`, `application`, `domain`, `infrastructure`) or `hexagonal` (`domain`, `ports`, `application`, `adapters`) to start from built-in zone globs and directional internal rules; built-in presets never include guessed third-party package rules.
-Entries in `boundaries.zones` override matching preset zones or add new ones; rules in `boundaries.rules` with `allow` or `deny` replace preset rules for matching `from` zones, while rules setting only `allow_external` or `deny_external` keep the preset's internal rules intact.
+Set `boundaries.preset` to `layered` (`presentation`, `application`, `domain`, `infrastructure`), `hexagonal` (`domain`, `ports`, `application`, `adapters`), `feature-sliced` (`app`, `pages`, `widgets`, `features`, `entities`, `shared`), or `bulletproof` (`app`, `features`, `shared`) to start from built-in zone globs and directional internal rules; built-in presets never include guessed third-party package rules.
+Entries in `boundaries.zones` override matching preset zones or add new ones; rules in `boundaries.rules` with `allow` or `deny` replace preset rules for matching `from` zones, while rules setting only `allow_type_only`, `allow_external`, or `deny_external` keep the preset's internal rules intact.
 Each zone in `boundaries.zones` declares repository-relative `patterns` globs and optional `public_files` globs naming the only files external zones may import.
 When a file matches patterns in multiple zones, the most specific pattern (most literal characters, then longest pattern, then zone name alphabetically) wins.
-Each rule in `boundaries.rules` sets `from` (a zone name or `*`), at least one of internal (`allow` or `deny`, mutually exclusive) or external (`allow_external` or `deny_external`, mutually exclusive), and an optional `reason`.
+Each rule in `boundaries.rules` sets `from` (a zone name or `*`), at least one of internal (`allow` or `deny`, mutually exclusive), `allow_type_only`, or external (`allow_external` or `deny_external`, mutually exclusive), and an optional `reason`.
+`allow_type_only` permits type-only imports (such as TypeScript `import type` and Python `if TYPE_CHECKING:` imports) from the listed target zones while keeping runtime imports governed by `allow` or `deny`; `public_files` encapsulation still applies to allowed type-only imports.
 Internal and external directives are independent and may be combined on the same `from` zone; mixing `allow` and `deny` or mixing `allow_external` and `deny_external` for the same `from` zone stops the run with exit code `2`.
 `allow_external` and `deny_external` match third-party package names with globs (such as `prisma` or `@aws-sdk/*`) while always permitting standard-library built-ins, so `allow_external: []` allows pure standard-library code.
 When no rule sets `allow_external` or `deny_external`, `resolved_imports` counts resolved internal imports only; when at least one external-package rule exists, checked external imports are included in `resolved_imports`.
@@ -1883,8 +1917,9 @@ See [docs/guide/import-boundaries.md](./guide/import-boundaries.md) for walkthro
       {
         "from": "app",
         "allow": ["app"],
+        "allow_type_only": ["infra"],
         "allow_external": [],
-        "reason": "App layer stays independent of infrastructure and third-party packages"
+        "reason": "App layer may import infra types only and stays independent of third-party packages"
       },
       {
         "from": "infra",
@@ -1958,8 +1993,12 @@ codeint check
 
 By default, Duplication reports exact normalized Clone groups within each Language plugin and aggregates per-language measurements into the repository total so calibrated Reference ranges stay unchanged and unrelated languages never cross-match ([ADR 0037](./adr/0037-metric-v2-duplication-and-boundaries.md)).
 TypeScript, JavaScript, Vue, Svelte, and Astro share one Language plugin, so clones across those files still match.
+Set `duplication.min_tokens` (`75` by default), `duplication.min_lines` (`1` by default), and `duplication.min_occurrences` (`2` by default) to tune the minimum size and repetition of Clone groups.
+Set `duplication.ignore` to repository-relative globs that leave matching files out of Duplication only while keeping them in every other Metric.
+Set `duplication.accepted_clones` to a list of `{ "id", "instances", "reason" }` entries to accept reviewed Clone groups at a recorded instance count; when a new instance appears and the group grows past `instances`, codeint reports it again.
+Set `duplication.normalization` to `preserve_literals` to keep identifier normalization while comparing literals by their written text, which drops structural boilerplate such as error classes that differ only in names and string or status literals without ignoring renamed logic clones; set `strict` to compare both identifiers and literals verbatim.
 Set `duplication.near_clones` to `true` to also detect near-duplicate blocks that differ by small insertions, deletions, or edits using shingle Jaccard similarity at or above `duplication.min_similarity` (`0.85` by default, in `(0, 1]`), with anchor-checked clustering and similarity-ordered LSH bucket capping.
-Near-clone mode honors the same `import-or-export`, minimum token, and minimum distinct token rules as exact Clone groups, clusters overlapping exact and near-clone fragments across three or more locations into Clone families, and leaves Verbosity unaffected because Verbosity counts Flagged lines only ([ADR 0024](./adr/0024-verbosity-decoupling.md)).
+Near-clone mode honors the same `import-or-export`, `min_tokens`, `min_lines`, `min_occurrences`, `normalization`, `ignore`, `accepted_clones`, and minimum distinct token rules as exact Clone groups, clusters overlapping exact and near-clone fragments across three or more locations into Clone families, and leaves Verbosity unaffected because Verbosity counts Flagged lines only ([ADR 0024](./adr/0024-verbosity-decoupling.md)).
 Set `duplication.diverged_clone_siblings` to `true` (`false` by default) to have `codeint diff` report an opt-in Finding (`diverged_clone_siblings` under each Source set's `duplication` section, plus text, Markdown, and SARIF output) whenever a change edits at least one copy of a base Clone group so it no longer matches while leaving at least one other copy unchanged, including across renamed files and near clones.
 
 ```json codeint.json
@@ -1967,7 +2006,19 @@ Set `duplication.diverged_clone_siblings` to `true` (`false` by default) to have
   "duplication": {
     "near_clones": true,
     "min_similarity": 0.85,
-    "diverged_clone_siblings": true
+    "diverged_clone_siblings": true,
+    "min_tokens": 75,
+    "min_lines": 5,
+    "min_occurrences": 2,
+    "normalization": "preserve_literals",
+    "ignore": ["**/exceptions/*.ts"],
+    "accepted_clones": [
+      {
+        "id": "0123456789abcdef",
+        "instances": 2,
+        "reason": "Reviewed intentional split"
+      }
+    ]
   }
 }
 ```
@@ -2416,8 +2467,9 @@ All 10 built-in Shell Hazard line rules:
 **Hazards** (`hazards`, a reserved built-in Metric key) is the share of source lines that are Hazard lines (`hazard_lines / source_lines`), sitting next to Software entropy ([ADR 0016](./adr/0016-hazards-next-to-software-entropy.md)).
 See [docs/guide/hazards.md](./guide/hazards.md) for the full guide.
 
-- **Absent when no rules exist**: for languages whose Language plugin defines no Hazard line rules (`typescript-javascript`, `rust`, `php`, `dart`, `python`, `go`, and `csharp`), Hazards is absent (never `0`).
+- **Absent when no rules exist**: for languages whose Language plugin defines no Hazard line rules (`rust`, `php`, `dart`, `python`, `go`, and `csharp`), Hazards is absent (never `0`).
   Repository totals count only files of languages with Hazard line rules on both numerator and denominator.
+- **Built-in TypeScript and JavaScript rules**: `typescript-javascript` defines 6 AST-only security Hazard line rules (plus `.vue` `v-html` and `.svelte` `{@html}` template checks): `ssrf-request-url`, `raw-sql-interpolation`, `path-traversal-sink`, `open-redirect`, `dangerous-html`, and `sensitive-data-in-log`.
 - **Equal weight and AST-only**: every Hazard line carries equal weight with no severity levels, and every rule matches parsed statements rather than raw text.
   A line matching several rules counts as one Hazard line and produces one Finding per rule.
 - **Strict non-leakage**: a Hazard line Finding holds only `id`, `path`, `line`, `rule`, and optional `owners`; no report format, log line, or error message prints the matched source text.
@@ -2607,6 +2659,7 @@ Production (4 files, 39 lines)
   Duplication                0  0.018-0.252  ok
   Verbosity             0.0256  0-0.002      ok
   Import cycles              0  0-0.182      ok
+  Hazards                    0  -            ok
 
 Production Erosion findings (1):
   src/route.ts:1  route  cc=16  lines=18  mass=67.8823
@@ -2732,6 +2785,13 @@ codeint check --format json
           "count": 0,
           "imports": []
         }
+      },
+      "hazards": {
+        "ratio": 0.0,
+        "metric_version": 4,
+        "hazard_lines": 0,
+        "source_lines": 39,
+        "findings": []
       }
     }
   },
@@ -3067,6 +3127,7 @@ Test gap is not measured because no Coverage report was named.
 | Production | Duplication | 0 | 0 clone lines of 39 source lines | 0.018 to 0.252, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |
 | Production | Verbosity | 0.0256 | 1 Flagged line of 39 source lines | 0 to 0.002, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |
 | Production | Import cycles | 0 | 0 of 4 modules in an Import cycle | 0 to 0.182, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |
+| Production | Hazards | 0 | 0 of 39 Hazard lines | not applicable |
 
 ## Production Findings
 

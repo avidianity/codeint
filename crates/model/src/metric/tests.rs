@@ -117,7 +117,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::Boundaries,
             "boundaries",
             "Import boundaries",
-            5,
+            6,
             MetricKind::SoftwareEntropy,
             MetricScope::AllSourceSets,
             true,
@@ -177,7 +177,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::Hazards,
             "hazards",
             "Hazards",
-            3,
+            4,
             MetricKind::Hazards,
             MetricScope::AllSourceSets,
             true,
@@ -392,7 +392,7 @@ fn bumped_metrics_declare_expected_versions_after_adr_0046() {
     assert_eq!(Metric::Duplication.version(), 3);
     assert_eq!(Metric::Verbosity.version(), 5);
     assert_eq!(Metric::ImportCycles.version(), 4);
-    assert_eq!(Metric::Boundaries.version(), 5);
+    assert_eq!(Metric::Boundaries.version(), 6);
     assert_eq!(Metric::TestGap.version(), 2);
-    assert_eq!(Metric::Hazards.version(), 3);
+    assert_eq!(Metric::Hazards.version(), 4);
 }

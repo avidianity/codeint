@@ -52,7 +52,7 @@ const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 15] = [
     BuiltInMetricDescriptor {
         name: "Boundaries",
         short_description: "An import or file that breaks configured architectural boundaries",
-        full_description: "Boundaries checks runtime imports against configured architectural zones, directional internal allow or deny rules, external-package allow_external or deny_external glob rules, public_files encapsulation, and optional strict_zones coverage.",
+        full_description: "Boundaries checks runtime and type-only imports against configured architectural zones, directional internal allow, deny, or allow_type_only rules, external-package allow_external or deny_external glob rules, public_files encapsulation, and optional strict_zones coverage.",
         help: "Import through an allowed zone, a target zone's public_files entry point, or an allowed external package, or assign the file to a configured zone.",
     },
     BuiltInMetricDescriptor {

@@ -666,7 +666,7 @@ impl Report {
             findings: options.findings,
             metric_plugins: options.metric_plugins,
             boundaries: options.boundaries,
-            duplication: options.duplication,
+            duplication: &options.duplication,
             file_size: options.file_size,
             function_size: options.function_size,
             threshold_overrides: options.threshold_overrides,

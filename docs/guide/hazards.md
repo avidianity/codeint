@@ -8,7 +8,7 @@ Every other Metric in codeint measures Software entropy, the maintainability cos
 
 - **Ratio**: `hazard_lines / source_lines`, measured per Source set (`production`, `test`, `generated`, `vendored`), per language, and per Workspace package.
   A line that matches several rules counts as one Hazard line in `hazard_lines` and produces one Finding per matched rule.
-- **Absent when no rules exist**: for any language whose Language plugin defines no Hazard line rules (`typescript-javascript`, `rust`, `php`, `dart`, `python`, `go`, and `csharp`), Hazards is absent rather than `0`.
+- **Absent when no rules exist**: for any language whose Language plugin defines no Hazard line rules (`rust`, `php`, `dart`, `python`, `go`, and `csharp`), Hazards is absent rather than `0`.
   In a multi-language repository, repository Hazards totals count only files of languages that define Hazard line rules on both numerator and denominator.
 - **Equal weight, no severity levels**: every Hazard line counts equally, with no severity tiers, grades, or weights ([ADR 0016](../adr/0016-hazards-next-to-software-entropy.md)).
   Turn off any rule that does not fit your codebase in `hazards.disabled_rules`.
@@ -18,7 +18,7 @@ Every other Metric in codeint measures Software entropy, the maintainability cos
   No report format, log line, or error message prints the matched source text, so a line matched by `plain-text-secret` or `hardcoded-secret` never copies a secret into a report or CI log.
 - **No Reference range**: Hazards has no published Reference range.
 
-Currently, the built-in `sql` Language plugin defines 32 Hazard line rules (27 statement rules and 5 schema-backed rules), and the built-in `shell` Language plugin defines 10.
+Currently, the built-in `typescript-javascript` Language plugin defines 6 security Hazard line rules (`ssrf-request-url`, `raw-sql-interpolation`, `path-traversal-sink`, `open-redirect`, `dangerous-html`, and `sensitive-data-in-log`), the built-in `sql` Language plugin defines 32 Hazard line rules (27 statement rules and 5 schema-backed rules), and the built-in `shell` Language plugin defines 10.
 External WebAssembly Language plugins can also export Hazard line rules through `codeint:plugin@0.7.0`; see [docs/plugins.md](../plugins.md).
 See the complete 32-rule SQL list in [docs/reference.md#sql](../reference.md#sql) and the 10-rule Shell list in [docs/reference.md#shell](../reference.md#shell).
 

@@ -4,7 +4,7 @@
     "production": {
       "boundaries": {
         "ceiling": 0.0,
-        "metric_version": 5
+        "metric_version": 6
       },
       "cognitive_complexity": {
         "ceiling": 0.0262,
@@ -20,7 +20,7 @@
       },
       "hazards": {
         "ceiling": 0.0,
-        "metric_version": 3
+        "metric_version": 4
       },
       "import_cycles": {
         "ceiling": 0.0,
@@ -50,7 +50,7 @@
       },
       "hazards": {
         "ceiling": 0.0,
-        "metric_version": 3
+        "metric_version": 4
       },
       "import_cycles": {
         "ceiling": 0.0,
@@ -76,7 +76,7 @@
       },
       "hazards": {
         "ceiling": 0.0,
-        "metric_version": 3
+        "metric_version": 4
       },
       "import_cycles": {
         "ceiling": 0.0,

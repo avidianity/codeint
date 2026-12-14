@@ -1,14 +1,15 @@
 # Import boundaries
 
-**Import boundaries** (`boundaries`) enforce architectural rules across your codebase in every Language plugin that emits runtime imports.
-An Import boundary governs both internal dependencies between named architectural zones (with optional `public_files` entry-point encapsulation) and external dependencies on third-party packages (`allow_external` and `deny_external`).
+**Import boundaries** (`boundaries`) enforce architectural rules across your codebase in every Language plugin that emits runtime or type-only imports.
+An Import boundary governs internal dependencies between named architectural zones (with optional `allow_type_only` rules and `public_files` entry-point encapsulation) and external dependencies on third-party packages (`allow_external` and `deny_external`).
 
 ## How Import boundaries work
 
 - **Inactive until configured**: when `boundaries` is omitted from the configuration file, boundary evaluation does not run and reports omit `boundaries`.
 - **Named zones and precedence**: each zone under `boundaries.zones` lists repository-relative path globs under `patterns` and optional `public_files` globs naming the only files other zones may import.
   When a file matches multiple zones, the most specific pattern wins (most literal characters, then longest pattern, then zone name alphabetically).
-- **Internal zone rules (`allow` and `deny`)**: each rule under `boundaries.rules` names a `from` zone (or `*` as a fallback for zones without a specific rule) and sets either `allow` or `deny` (mutually exclusive) to govern cross-zone internal imports.
+- **Internal zone rules (`allow`, `deny`, and `allow_type_only`)**: each rule under `boundaries.rules` names a `from` zone (or `*` as a fallback for zones without a specific rule) and sets `allow` or `deny` (mutually exclusive) to govern cross-zone imports, and/or `allow_type_only` to permit type-only imports (such as TypeScript `import type` and Python `if TYPE_CHECKING:` imports) from listed target zones while runtime value imports remain forbidden unless also permitted by `allow` or `deny`.
+  Type-only imports are checked by default ([ADR 0053](../adr/0053-boundaries-type-only-imports.md)), and `public_files` encapsulation applies to allowed type-only imports too.
   Same-zone imports are always permitted.
 - **External package rules (`allow_external` and `deny_external`)**: each rule can also set `allow_external` or `deny_external` (mutually exclusive) using package-name globs such as `"prisma"`, `"@aws-sdk/*"`, or `"github.com/aws/*"`.
   Internal (`allow`/`deny`) and external (`allow_external`/`deny_external`) rules are completely independent: you can combine them on the same `from` zone, put them in separate rules, or write a rule with only `allow_external` or `deny_external`.
@@ -80,12 +81,12 @@ An Import boundary governs both internal dependencies between named architectura
 }
 ```
 
-### Built-in presets (`layered` and `hexagonal`)
+### Built-in presets (`layered`, `hexagonal`, `feature-sliced`, and `bulletproof`)
 
-Set `boundaries.preset` to `"layered"` (`presentation`, `application`, `domain`, `infrastructure`) or `"hexagonal"` (`domain`, `ports`, `application`, `adapters`) to start from built-in zone globs and internal directional rules.
+Set `boundaries.preset` to `"layered"` (`presentation`, `application`, `domain`, `infrastructure`), `"hexagonal"` (`domain`, `ports`, `application`, `adapters`), `"feature-sliced"` (`app`, `pages`, `widgets`, `features`, `entities`, `shared`), or `"bulletproof"` (`app`, `features`, `shared`) to start from built-in zone globs and internal directional rules.
 Built-in presets never guess third-party package rules; they define internal zone boundaries only.
 Entries in `boundaries.zones` override matching preset zones or add new ones.
-Rules in `boundaries.rules` that set `allow` or `deny` replace the preset's internal rule for that `from` zone, while an external-only rule (setting only `allow_external` or `deny_external`) keeps the preset's internal rule intact:
+Rules in `boundaries.rules` that set `allow` or `deny` replace the preset's internal rule for that `from` zone, while a rule setting only `allow_type_only`, `allow_external`, or `deny_external` keeps the preset's internal rule intact:
 
 ```jsonc
 {
@@ -111,8 +112,8 @@ Rules in `boundaries.rules` that set `allow` or `deny` replace the preset's inte
 
 codeint validates `boundaries` before scanning and stops with exit code `2` and an actionable remedy when:
 
-- a rule references an unknown zone name in `from`, `allow`, or `deny`;
-- a rule sets neither internal (`allow`/`deny`) nor external (`allow_external`/`deny_external`) directives;
+- a rule references an unknown zone name in `from`, `allow`, `deny`, or `allow_type_only`;
+- a rule sets none of internal (`allow`/`deny`), `allow_type_only`, or external (`allow_external`/`deny_external`) directives;
 - a rule mixes `allow` with `deny`, or mixes `allow_external` with `deny_external`, on the same rule entry or across multiple rule entries for the same `from` zone;
 - a zone `patterns`, `public_files`, `allow_external`, or `deny_external` entry contains invalid glob syntax or an empty pattern.
 

@@ -454,7 +454,7 @@ fn push_named_exports(
     }
 }
 
-fn collect_binding_names(pattern: &BindingPattern<'_>, out: &mut Vec<String>) {
+pub(crate) fn collect_binding_names(pattern: &BindingPattern<'_>, out: &mut Vec<String>) {
     match pattern {
         BindingPattern::BindingIdentifier(id) => out.push(id.name.as_str().to_owned()),
         BindingPattern::ObjectPattern(obj) => {

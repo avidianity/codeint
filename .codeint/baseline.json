@@ -3,7 +3,7 @@
   "source_sets": {
     "production": {
       "boundaries": {
-        "metric_version": 5,
+        "metric_version": 6,
         "findings": []
       },
       "cognitive_complexity": {
@@ -5312,7 +5312,7 @@
         ]
       },
       "hazards": {
-        "metric_version": 3,
+        "metric_version": 4,
         "findings": []
       },
       "import_cycles": {
@@ -19992,7 +19992,7 @@
         ]
       },
       "hazards": {
-        "metric_version": 3,
+        "metric_version": 4,
         "findings": []
       },
       "import_cycles": {
@@ -20041,7 +20041,7 @@
         "findings": []
       },
       "hazards": {
-        "metric_version": 3,
+        "metric_version": 4,
         "findings": []
       },
       "import_cycles": {

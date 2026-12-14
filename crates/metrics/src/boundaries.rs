@@ -24,6 +24,10 @@ pub trait BoundaryPolicy {
 
     fn check_import(&self, source_zone: &str, target_zone: &str) -> BoundaryEdgeCheck;
 
+    fn check_type_only_import(&self, source_zone: &str, target_zone: &str) -> BoundaryEdgeCheck {
+        self.check_import(source_zone, target_zone)
+    }
+
     fn has_external_rules(&self) -> bool;
 
     fn check_external_import(&self, source_zone: &str, package: &str) -> BoundaryEdgeCheck;
@@ -154,27 +158,55 @@ fn evaluate_imports<'a>(
     policy: &'a dyn BoundaryPolicy,
     zone_cache: &mut ZoneCache<'a>,
 ) -> (usize, Vec<PendingFinding>) {
-    let mut resolved_imports = 0usize;
     let mut pending = Vec::new();
     let check_external = policy.has_external_rules();
-    for runtime_import in &model.runtime_imports {
-        match &runtime_import.resolution {
+    let runtime_count = evaluate_import_list(
+        &model.runtime_imports,
+        false,
+        check_external,
+        policy,
+        zone_cache,
+        &mut pending,
+    );
+    let type_only_count = evaluate_import_list(
+        &model.type_only_imports,
+        true,
+        check_external,
+        policy,
+        zone_cache,
+        &mut pending,
+    );
+    (runtime_count + type_only_count, pending)
+}
+
+fn evaluate_import_list<'a>(
+    imports: &'a [codeint_model::RuntimeImport],
+    is_type_only: bool,
+    check_external: bool,
+    policy: &'a dyn BoundaryPolicy,
+    zone_cache: &mut ZoneCache<'a>,
+    pending: &mut Vec<PendingFinding>,
+) -> usize {
+    let mut resolved_imports = 0usize;
+    for import in imports {
+        match &import.resolution {
             ImportResolution::Resolved(targets) => {
                 resolved_imports += evaluate_resolved_targets(
-                    &runtime_import.importer,
+                    &import.importer,
                     targets,
-                    &runtime_import.specifier,
+                    &import.specifier,
+                    is_type_only,
                     policy,
                     zone_cache,
-                    &mut pending,
+                    pending,
                 );
             }
             ImportResolution::External(package) if check_external => {
                 resolved_imports += 1;
                 if let Some(finding) = check_external_import_edge(
-                    &runtime_import.importer,
+                    &import.importer,
                     package,
-                    &runtime_import.specifier,
+                    &import.specifier,
                     policy,
                     zone_cache,
                 ) {
@@ -186,13 +218,14 @@ fn evaluate_imports<'a>(
             | ImportResolution::Unresolved { .. } => {}
         }
     }
-    (resolved_imports, pending)
+    resolved_imports
 }
 
 fn evaluate_resolved_targets<'a>(
     importer: &'a RepoPath,
     targets: &'a [RepoPath],
     specifier: &str,
+    is_type_only: bool,
     policy: &'a dyn BoundaryPolicy,
     zone_cache: &mut ZoneCache<'a>,
     pending: &mut Vec<PendingFinding>,
@@ -204,7 +237,14 @@ fn evaluate_resolved_targets<'a>(
             continue;
         }
         counted += 1;
-        if let Some(finding) = check_import_edge(importer, target, specifier, policy, zone_cache) {
+        if let Some(finding) = check_import_edge(
+            importer,
+            target,
+            specifier,
+            is_type_only,
+            policy,
+            zone_cache,
+        ) {
             pending.push(finding);
         }
     }
@@ -265,6 +305,7 @@ fn check_import_edge<'a>(
     importer: &'a RepoPath,
     target: &'a RepoPath,
     specifier: &str,
+    is_type_only: bool,
     policy: &'a dyn BoundaryPolicy,
     zone_cache: &mut ZoneCache<'a>,
 ) -> Option<PendingFinding> {
@@ -276,7 +317,12 @@ fn check_import_edge<'a>(
     if source_zone == target_zone {
         return None;
     }
-    match policy.check_import(source_zone, target_zone) {
+    let check = if is_type_only {
+        policy.check_type_only_import(source_zone, target_zone)
+    } else {
+        policy.check_import(source_zone, target_zone)
+    };
+    match check {
         BoundaryEdgeCheck::DeniedByDenyRule { reason } => Some(zone_rule_finding(
             importer,
             target,

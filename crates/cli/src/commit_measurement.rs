@@ -266,10 +266,11 @@ fn measure_new_files_subset(
         .map(|language| language.model.clone())
         .collect();
     let (full_duplication, full_import_cycles) = rayon::join(
-        || measure_duplication_by_source_set(&full_models, configuration.duplication),
+        || measure_duplication_by_source_set(&full_models, &configuration.duplication),
         || measure_import_cycles_by_source_set(&full_models),
     );
-    let new_file_duplication = attribute_duplication_to_subset(&full_duplication, &models);
+    let new_file_duplication =
+        attribute_duplication_to_subset(&full_duplication, &models, &configuration.duplication);
     let new_file_import_cycles = attribute_import_cycles_to_subset(&full_import_cycles, &models);
     let has_new_prod_functions = models.iter().flat_map(|model| &model.files).any(|file| {
         file.model.source_set == SourceSet::Production && !file.model.functions.is_empty()
@@ -330,6 +331,7 @@ fn measure_new_files_subset(
 fn attribute_duplication_to_subset(
     full: &BTreeMap<SourceSet, Duplication>,
     subset_models: &[CodeModel],
+    duplication_config: &codeint_config::DuplicationConfig,
 ) -> BTreeMap<SourceSet, Duplication> {
     let subset_paths: HashSet<&RepoPath> = subset_models
         .iter()
@@ -340,7 +342,9 @@ fn attribute_duplication_to_subset(
         let source_lines: u64 = subset_models
             .iter()
             .flat_map(|model| &model.files)
-            .filter(|file| file.model.source_set == source_set)
+            .filter(|file| {
+                file.model.source_set == source_set && !duplication_config.is_ignored(&file.path)
+            })
             .map(|file| u64::from(file.model.source_lines))
             .sum();
         if let Some(duplication) = full.get(&source_set) {
@@ -625,7 +629,7 @@ fn commit_measurement_options<'a>(
         metric_plugins,
         boundaries: configuration.boundaries.as_ref(),
         dependencies: Some(&configuration.dependencies),
-        duplication: configuration.duplication,
+        duplication: configuration.duplication.clone(),
         file_size: configuration.file_size,
         function_size: configuration.function_size,
         threshold_overrides: Some(&configuration.threshold_overrides),
