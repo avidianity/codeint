@@ -3,14 +3,16 @@ use std::fmt::Write as _;
 use codeint_model::{Metric, SourceSet};
 
 use crate::{
-    BoundaryFindingRow, BudgetFailure, ClientServerBoundaryFindingRow, CloneFamilyFinding,
-    CloneGroupFinding, CloneLocation, CognitiveComplexityFinding, DependenciesSection,
-    DivergedCloneSiblingFinding, ErodedFunctionFinding, ExternalMetricFinding, FileDiagnosticEntry,
-    Findings, FlaggedLineRow, HazardLineRow, ImportCycleFinding, ImportedDependencyRow,
-    MeasuredSection, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding,
-    PackageSection, RatchetFailure, ReferenceRangeEntry, Report, ReportSuppressions,
-    ScopeSummaryEntry, SkippedEntry, SourceSetSection, StaleSuppressionRow, SuppressionEntryRow,
-    TestGapFindingRow, ThresholdOverrideRow, UnusedDependencyRow, UnusedExportRow,
+    BoundaryFindingRow, BudgetFailure, CatalogOverrideRow, ClientServerBoundaryFindingRow,
+    CloneFamilyFinding, CloneGroupFinding, CloneLocation, CognitiveComplexityFinding,
+    CrapFindingRow, DependenciesSection, DivergedCloneSiblingFinding, ErodedFunctionFinding,
+    ExportHygieneRow, ExternalMetricFinding, FileDiagnosticEntry, Findings, FlaggedLineRow,
+    HazardLineRow, ImportCycleFinding, ImportedDependencyRow, MeasuredSection, OrphanFileRow,
+    OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PackageSection, PolicyFindingRow,
+    RatchetFailure, ReferenceRangeEntry, Report, ReportSuppressions, ScopeSummaryEntry,
+    SkippedEntry, SourceSetSection, StaleSuppressionRow, SuppressionEntryRow, TestGapFindingRow,
+    ThresholdOverrideRow, UnlistedBinaryRow, UnresolvedImportFindingRow, UnusedDependencyRow,
+    UnusedExportRow, UnusedMemberRow, UnusedOptionalDependencyRow,
 };
 
 #[cfg(test)]
@@ -210,10 +212,31 @@ pub(crate) fn format_orphan_file(finding: &OrphanFileRow) -> String {
     format!("{}  ({})", finding.path, finding.kind)
 }
 
+pub(crate) fn format_unresolved_import(finding: &UnresolvedImportFindingRow) -> String {
+    format!(
+        "{} -> {}  ({})",
+        finding.importer, finding.specifier, finding.reason
+    )
+}
+
 pub(crate) fn format_unused_export(finding: &UnusedExportRow) -> String {
     format!(
         "{}:{}  {} ({})",
         finding.path, finding.line, finding.name, finding.kind
+    )
+}
+
+pub(crate) fn format_unused_member(finding: &UnusedMemberRow) -> String {
+    format!(
+        "{}:{}  {}.{} ({})",
+        finding.path, finding.line, finding.owner, finding.member, finding.kind
+    )
+}
+
+pub(crate) fn format_export_hygiene(finding: &ExportHygieneRow) -> String {
+    format!(
+        "{}:{}  {} ({})  {}",
+        finding.path, finding.line, finding.name, finding.kind, finding.message
     )
 }
 
@@ -242,6 +265,23 @@ pub(crate) fn format_client_server_boundary_finding(
     format!("{}  [{}]  {}", finding.path, finding.kind, finding.message)
 }
 
+pub(crate) fn format_policy_finding(finding: &PolicyFindingRow) -> String {
+    let location = match finding.line {
+        Some(line) => format!("{}:{line}", finding.path),
+        None => finding.path.clone(),
+    };
+    match finding.replacement.as_deref() {
+        Some(replacement) => format!(
+            "{location}  {}  {}  ({}; use {replacement})",
+            finding.kind, finding.target, finding.reason
+        ),
+        None => format!(
+            "{location}  {}  {}  ({})",
+            finding.kind, finding.target, finding.reason
+        ),
+    }
+}
+
 fn format_threshold_override(row: &ThresholdOverrideRow) -> String {
     let scope = match row.function.as_deref() {
         Some(function) => format!("{} :: {function}", row.path),
@@ -268,6 +308,19 @@ pub(crate) fn format_test_gap(finding: &TestGapFindingRow) -> String {
     )
 }
 
+pub(crate) fn format_crap(finding: &CrapFindingRow) -> String {
+    let label = finding.name.as_deref().unwrap_or("<anonymous>");
+    let cov_pct = (finding.coverage.0 * 100.0).round() as u32;
+    format!(
+        "{}:{}  {label}  crap={}  cc={}  cov={cov_pct}%  mass={}",
+        finding.path,
+        finding.line,
+        finding.crap.0,
+        finding.cyclomatic_complexity,
+        finding.function_mass.0
+    )
+}
+
 pub(crate) fn format_external_finding(finding: &ExternalMetricFinding) -> String {
     format_line_detail(&finding.path, finding.line, &finding.message)
 }
@@ -279,27 +332,48 @@ pub(crate) fn format_unused_dependency(finding: &UnusedDependencyRow) -> String 
     )
 }
 
+pub(crate) fn format_unused_optional_dependency(finding: &UnusedOptionalDependencyRow) -> String {
+    format!("{}  {}", finding.manifest, finding.dependency)
+}
+
+pub(crate) fn format_catalog_override(finding: &CatalogOverrideRow) -> String {
+    let detail = match (&finding.catalog, &finding.reason) {
+        (Some(catalog), _) => format!("{}, catalog={catalog}", finding.kind),
+        (None, Some(reason)) => format!("{}: {reason}", finding.kind),
+        (None, None) => finding.kind.clone(),
+    };
+    format!("{}  {}  ({detail})", finding.manifest, finding.dependency)
+}
+
 pub(crate) fn format_imported_dependency(finding: &ImportedDependencyRow) -> String {
-    if finding.importers.is_empty() {
-        return format!("{}  {}", finding.manifest, finding.dependency);
+    format_callers_detail(
+        &finding.manifest,
+        &finding.dependency,
+        "imported by",
+        &finding.importers,
+    )
+}
+
+pub(crate) fn format_unlisted_binary(finding: &UnlistedBinaryRow) -> String {
+    format_callers_detail(
+        &finding.manifest,
+        &finding.binary,
+        "called by",
+        &finding.scripts,
+    )
+}
+
+fn format_callers_detail(manifest: &str, name: &str, verb: &str, callers: &[String]) -> String {
+    if callers.is_empty() {
+        return format!("{manifest}  {name}");
     }
-    let shown: Vec<&str> = finding
-        .importers
-        .iter()
-        .take(3)
-        .map(String::as_str)
-        .collect();
-    let suffix = if finding.importers.len() > 3 {
-        format!(", +{} more", finding.importers.len() - 3)
+    let shown: Vec<&str> = callers.iter().take(3).map(String::as_str).collect();
+    let suffix = if callers.len() > 3 {
+        format!(", +{} more", callers.len() - 3)
     } else {
         String::new()
     };
-    format!(
-        "{}  {}  (imported by {}{suffix})",
-        finding.manifest,
-        finding.dependency,
-        shown.join(", ")
-    )
+    format!("{manifest}  {name}  ({verb} {}{suffix})", shown.join(", "))
 }
 
 pub(crate) fn push_findings_lines<T>(
@@ -735,6 +809,10 @@ fn failing_optional_package_metrics(
             pkg.test_gap.as_ref().map(|item| item.ratio.0),
         ),
         (
+            Metric::Crap.key(),
+            pkg.crap_metric.crap.as_ref().map(|item| item.ratio.0),
+        ),
+        (
             Metric::Hazards.key(),
             pkg.hazards.as_ref().map(|item| item.ratio.0),
         ),
@@ -810,6 +888,41 @@ fn push_check_findings_blocks(blocks: &mut Vec<String>, report: &Report) {
             report.show_all,
             format_imported_dependency,
         );
+        push_findings_lines(
+            blocks,
+            "Type-only dependencies findings",
+            &dependencies.type_only_dependencies.findings,
+            report.show_all,
+            format_imported_dependency,
+        );
+        push_findings_lines(
+            blocks,
+            "Test-only dependencies findings",
+            &dependencies.test_only_dependencies.findings,
+            report.show_all,
+            format_imported_dependency,
+        );
+        push_findings_lines(
+            blocks,
+            "Unused optional dependencies findings",
+            &dependencies.unused_optional_dependencies.findings,
+            report.show_all,
+            format_unused_optional_dependency,
+        );
+        push_findings_lines(
+            blocks,
+            "Dependency catalogs and overrides findings",
+            &dependencies.dependency_catalogs_and_overrides.findings,
+            report.show_all,
+            format_catalog_override,
+        );
+        push_findings_lines(
+            blocks,
+            "Unlisted binaries findings",
+            &dependencies.unlisted_binaries.findings,
+            report.show_all,
+            format_unlisted_binary,
+        );
     }
 }
 
@@ -844,13 +957,18 @@ fn push_optional_source_set_findings(
     push_metric_findings! {
         boundaries: "Boundaries" => format_boundary_finding,
         orphan_files: "Orphan files" => format_orphan_file,
+        unresolved_imports: "Unresolved imports" => format_unresolved_import,
         unused_exports: "Unused exports" => format_unused_export,
+        unused_members: "Unused members" => format_unused_member,
+        export_hygiene: "Export hygiene" => format_export_hygiene,
         test_gap: "Test gap" => format_test_gap,
+        crap: "CRAP" => format_crap,
         file_size: "File size" => format_oversized_file,
         function_size: "Function size" => format_oversized_function,
         package_cycles: "Package cycles" => format_package_cycle,
         client_server_boundaries: "Client-server boundaries" => format_client_server_boundary_finding,
         hazards: "Hazards" => format_hazard_line,
+        policies: "Policies" => format_policy_finding,
     }
     for external in section.external_metrics.values() {
         push_findings_lines(
@@ -868,6 +986,7 @@ fn collect_check_notes(report: &Report) -> Vec<String> {
         report.measured.reference_range_note.as_deref(),
         report.measured.import_metrics_note.as_deref(),
         report.measured.test_gap_note.as_deref(),
+        report.measured.crap_note.as_deref(),
         report.coverage_unmatched_note.as_deref(),
         report.ratchet_note.as_deref(),
     ]

@@ -282,9 +282,9 @@ fn trend_prints_toon_by_default_with_one_table_per_source_set() {
     let output = history.trend(&[]);
 
     assert_eq!(output.status.code(), Some(0), "{}", stderr_of(&output));
-    let columns = "{commit,committed_on,files,erosion,cognitive_complexity,duplication,verbosity,import_cycles,hazards}";
+    let columns = "{commit,committed_on,files,erosion,cognitive_complexity,duplication,verbosity,import_cycles,unresolved_imports,hazards}";
     let expected = format!(
-        "commits: 3\nmetric_versions:\n  cognitive_complexity: 3\n  duplication: 3\n  erosion: 3\n  hazards: 4\n  import_cycles: 4\n  verbosity: 5\nsource_sets:\n  production[3]{columns}:\n    {first},2026-03-01,1,0,0,0,0,0,0\n    {second},2026-03-01,2,0,0,0,0,0,0\n    {third},2026-03-02,2,0,0,0,0,0,0\n  test[3]:\n    - commit: {first}\n      committed_on: 2026-03-01\n      files: 0\n      erosion: 0\n      cognitive_complexity: 0\n      duplication: 0\n      verbosity: 0\n      import_cycles: 0\n    - commit: {second}\n      committed_on: 2026-03-01\n      files: 0\n      erosion: 0\n      cognitive_complexity: 0\n      duplication: 0\n      verbosity: 0\n      import_cycles: 0\n    - commit: {third}\n      committed_on: 2026-03-02\n      files: 1\n      erosion: 0\n      cognitive_complexity: 0\n      duplication: 0\n      verbosity: 0\n      import_cycles: 0\n      hazards: 0\n"
+        "commits: 3\nmetric_versions:\n  cognitive_complexity: 3\n  duplication: 3\n  erosion: 3\n  hazards: 4\n  import_cycles: 4\n  unresolved_imports: 1\n  verbosity: 5\nsource_sets:\n  production[3]{columns}:\n    {first},2026-03-01,1,0,0,0,0,0,0,0\n    {second},2026-03-01,2,0,0,0,0,0,0,0\n    {third},2026-03-02,2,0,0,0,0,0,0,0\n  test[3]:\n    - commit: {first}\n      committed_on: 2026-03-01\n      files: 0\n      erosion: 0\n      cognitive_complexity: 0\n      duplication: 0\n      verbosity: 0\n      import_cycles: 0\n      unresolved_imports: 0\n    - commit: {second}\n      committed_on: 2026-03-01\n      files: 0\n      erosion: 0\n      cognitive_complexity: 0\n      duplication: 0\n      verbosity: 0\n      import_cycles: 0\n      unresolved_imports: 0\n    - commit: {third}\n      committed_on: 2026-03-02\n      files: 1\n      erosion: 0\n      cognitive_complexity: 0\n      duplication: 0\n      verbosity: 0\n      import_cycles: 0\n      unresolved_imports: 0\n      hazards: 0\n"
     );
     assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
 }
@@ -299,7 +299,7 @@ fn format_markdown_shows_one_table_per_source_set_oldest_commit_first() {
 
     assert_eq!(output.status.code(), Some(0), "{}", stderr_of(&output));
     let expected = format!(
-        "# codeint trend\n\ncodeint measured 2 commits of the main line of HEAD, oldest first.\n\n## Production\n\n| Commit | Committed on | Files | Erosion | Cognitive complexity | Duplication | Verbosity | Import cycles | Hazards |\n| ------ | ------------ | ----- | ------- | -------------------- | ----------- | --------- | ------------- | ------- |\n| `{first}` | 2026-03-01 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |\n| `{second}` | 2026-03-01 | 2 | 0 | 0 | 0 | 0 | 0 | 0 |\n"
+        "# codeint trend\n\ncodeint measured 2 commits of the main line of HEAD, oldest first.\n\n## Production\n\n| Commit | Committed on | Files | Erosion | Cognitive complexity | Duplication | Verbosity | Import cycles | Unresolved imports | Hazards |\n| ------ | ------------ | ----- | ------- | -------------------- | ----------- | --------- | ------------- | ------------------ | ------- |\n| `{first}` | 2026-03-01 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n| `{second}` | 2026-03-01 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n"
     );
     assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
 }

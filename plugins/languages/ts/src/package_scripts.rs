@@ -5,87 +5,14 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::iter::Peekable;
 use std::str::Chars;
 
-use codeint_model::language::{DeclaredDep, DepKind, PackageDependency};
+use codeint_model::language::{DeclaredDep, DepKind, Manifest, PackageDependency};
+use codeint_model::{
+    ManifestUsedDep, RepoPath, ScriptBinaryInvocation, is_checkable_binary_name,
+    normalize_script_command_token, package_matches_script_tokens,
+};
 use serde_json::Value;
 
 const MAX_RUNNER_DEPTH: u8 = 4;
-
-const PACKAGE_BIN_ALIASES: &[(&str, &[&str])] = &[
-    ("typescript", &["tsc", "tsserver"]),
-    ("@changesets/cli", &["changeset"]),
-    ("@playwright/test", &["playwright"]),
-    ("@sveltejs/kit", &["svelte-kit"]),
-    ("@sveltejs/package", &["svelte-package"]),
-    ("@babel/cli", &["babel"]),
-    ("@tailwindcss/cli", &["tailwindcss"]),
-    ("@commitlint/cli", &["commitlint"]),
-    ("@arethetypeswrong/cli", &["attw"]),
-    ("@angular/cli", &["ng"]),
-    ("@nestjs/cli", &["nest"]),
-    ("@docusaurus/core", &["docusaurus"]),
-    ("@remix-run/dev", &["remix"]),
-    ("@storybook/cli", &["storybook"]),
-    ("@astrojs/check", &["astro-check"]),
-    ("npm-run-all", &["run-s", "run-p"]),
-    ("npm-run-all2", &["npm-run-all", "run-s", "run-p"]),
-    ("webpack-cli", &["webpack"]),
-    ("postcss-cli", &["postcss"]),
-    ("cpy-cli", &["cpy"]),
-    ("del-cli", &["del"]),
-    ("start-server-and-test", &["start-test"]),
-    ("nuxt", &["nuxi"]),
-];
-
-const GENERIC_SCOPED_TAILS: &[&str] = &[
-    "all",
-    "bash",
-    "build",
-    "bun",
-    "cat",
-    "check",
-    "clean",
-    "cli",
-    "config",
-    "core",
-    "coverage",
-    "cp",
-    "dev",
-    "dist",
-    "docs",
-    "echo",
-    "env",
-    "fix",
-    "format",
-    "git",
-    "lint",
-    "loader",
-    "mkdir",
-    "mv",
-    "node",
-    "npm",
-    "npx",
-    "package",
-    "plugin",
-    "pnpm",
-    "preset",
-    "publish",
-    "release",
-    "rm",
-    "run",
-    "serve",
-    "sh",
-    "src",
-    "start",
-    "test",
-    "tests",
-    "typecheck",
-    "types",
-    "utils",
-    "watch",
-    "yarn",
-];
-
-const DIST_TAGS: &[&str] = &["latest", "next", "beta", "alpha", "canary", "rc"];
 
 pub(crate) fn extract_manifest_used_dependencies(
     parsed_manifests: &[(&str, &str, Value)],
@@ -102,7 +29,7 @@ pub(crate) fn extract_manifest_used_dependencies(
             continue;
         }
         if let Some(tokens) = tokens_by_root.get(dep.package_root.as_str())
-            && is_invoked_in_scripts(&dep.name, tokens)
+            && package_matches_script_tokens(&dep.name, tokens)
         {
             used.insert((dep.package_root.clone(), dep.name.clone()));
         }
@@ -110,6 +37,87 @@ pub(crate) fn extract_manifest_used_dependencies(
     used.into_iter()
         .map(|(package_root, name)| PackageDependency { package_root, name })
         .collect()
+}
+
+pub(crate) fn extract_script_binary_invocations(
+    manifests: &[Manifest],
+) -> Vec<ScriptBinaryInvocation> {
+    let mut invocations = BTreeSet::new();
+    for manifest in manifests {
+        let Some(root) = crate::workspaces::package_manifest_root(&manifest.path) else {
+            continue;
+        };
+        let Ok(source) = RepoPath::new(&manifest.path) else {
+            continue;
+        };
+        let Ok(doc) = serde_json::from_str::<Value>(&manifest.text) else {
+            continue;
+        };
+        let Some(scripts) = doc.get("scripts").and_then(Value::as_object) else {
+            continue;
+        };
+        for (script_name, command) in scripts {
+            let Some(command_text) = command.as_str() else {
+                continue;
+            };
+            let mut tokens = HashSet::new();
+            extract_commands_from_script(command_text, &mut tokens, 0);
+            for binary in tokens {
+                if !is_checkable_binary_name(&binary) {
+                    continue;
+                }
+                invocations.insert(ScriptBinaryInvocation {
+                    package_root: Some(root.to_owned()),
+                    binary,
+                    source: source.clone(),
+                    script_name: Some(script_name.clone()),
+                });
+            }
+        }
+    }
+    invocations.into_iter().collect()
+}
+
+pub(crate) fn extract_provided_binaries(manifests: &[Manifest]) -> Vec<ManifestUsedDep> {
+    let mut provided = BTreeSet::new();
+    for manifest in manifests {
+        let Some(root) = crate::workspaces::package_manifest_root(&manifest.path) else {
+            continue;
+        };
+        let Ok(doc) = serde_json::from_str::<Value>(&manifest.text) else {
+            continue;
+        };
+        collect_bin_names(root, &doc, &mut provided);
+    }
+    provided
+        .into_iter()
+        .map(|(package_root, name)| ManifestUsedDep { package_root, name })
+        .collect()
+}
+
+fn collect_bin_names(root: &str, doc: &Value, out: &mut BTreeSet<(String, String)>) {
+    match doc.get("bin") {
+        Some(Value::String(_)) => {
+            if let Some(pkg_name) = doc.get("name").and_then(Value::as_str) {
+                let bin_name = pkg_name
+                    .rsplit_once('/')
+                    .map_or(pkg_name, |(_, tail)| tail)
+                    .trim();
+                if !bin_name.is_empty() {
+                    out.insert((root.to_owned(), bin_name.to_owned()));
+                }
+            }
+        }
+        Some(Value::Object(entries)) => {
+            for name in entries.keys() {
+                let trimmed = name.trim();
+                if !trimmed.is_empty() {
+                    out.insert((root.to_owned(), trimmed.to_owned()));
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 fn collect_tokens_by_root<'a>(
@@ -574,86 +582,5 @@ fn is_env_assignment(token: &str) -> bool {
 }
 
 fn normalize_command_token(token: &str) -> &str {
-    let bin = strip_node_modules_bin_prefix(token);
-    strip_valid_package_version(bin)
-}
-
-fn strip_node_modules_bin_prefix(token: &str) -> &str {
-    if let Some(rest) = token.strip_prefix("node_modules/.bin/") {
-        return rest;
-    }
-    if let Some((_, rest)) = token.rsplit_once("/node_modules/.bin/") {
-        return rest;
-    }
-    token
-}
-
-fn strip_valid_package_version(bin: &str) -> &str {
-    if let Some(rest) = bin.strip_prefix('@') {
-        let Some((scope, after_scope)) = rest.split_once('/') else {
-            return bin;
-        };
-        let Some((name, version)) = after_scope.split_once('@') else {
-            return bin;
-        };
-        if is_valid_pkg_segment(scope)
-            && is_valid_pkg_segment(name)
-            && is_valid_version_or_tag(version)
-        {
-            return &bin[..bin.len() - version.len() - 1];
-        }
-        return bin;
-    }
-    let Some((name, version)) = bin.split_once('@') else {
-        return bin;
-    };
-    if is_valid_pkg_segment(name) && is_valid_version_or_tag(version) {
-        return name;
-    }
-    bin
-}
-
-fn is_valid_pkg_segment(segment: &str) -> bool {
-    !segment.is_empty()
-        && !segment.starts_with('.')
-        && !segment.starts_with('-')
-        && segment
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
-}
-
-fn is_valid_version_or_tag(version: &str) -> bool {
-    let Some(first) = version.bytes().next() else {
-        return false;
-    };
-    if version.contains('/') || version.contains('@') {
-        return false;
-    }
-    if DIST_TAGS.contains(&version) {
-        return true;
-    }
-    first.is_ascii_digit() || matches!(first, b'^' | b'~' | b'*' | b'=' | b'<' | b'>')
-}
-
-fn is_invoked_in_scripts(package_name: &str, script_tokens: &HashSet<String>) -> bool {
-    if script_tokens.contains(package_name) {
-        return true;
-    }
-    if let Some((_, aliases)) = PACKAGE_BIN_ALIASES
-        .iter()
-        .find(|&&(pkg, _)| pkg == package_name)
-        && aliases.iter().any(|alias| script_tokens.contains(*alias))
-    {
-        return true;
-    }
-    if let Some((_, tail)) = package_name
-        .strip_prefix('@')
-        .and_then(|rest| rest.split_once('/'))
-        && tail.len() >= 3
-        && !GENERIC_SCOPED_TAILS.contains(&tail)
-        && script_tokens.contains(tail)
-    {
-        return true;
-    }
-    false
+    normalize_script_command_token(token)
 }

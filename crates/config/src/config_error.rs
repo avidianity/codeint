@@ -340,6 +340,10 @@ pub enum ConfigurationFileError {
     #[error("{file}: {key} must not be empty")]
     EmptyDependencyIgnore { file: ConfigFileKind, key: KeyPath },
     #[error("{file}: {key} must not be empty")]
+    EmptyUnresolvedImportIgnore { file: ConfigFileKind, key: KeyPath },
+    #[error("{file}: {key} must not be empty")]
+    EmptyPolicyField { file: ConfigFileKind, key: KeyPath },
+    #[error("{file}: {key} must not be empty")]
     EmptyDuplicationIgnore { file: ConfigFileKind, key: KeyPath },
     #[error("{file}: {key} must be a 16-character hexadecimal Clone group id, not {found:?}")]
     InvalidAcceptedCloneId {
@@ -379,6 +383,23 @@ pub enum ConfigurationFileError {
     #[error("{file}: {key} is not supported; Test gap has no Regression check")]
     TestGapRegressionLimit { file: ConfigFileKind, key: KeyPath },
     #[error(
+        "{file}: {key} is not supported; {} has no Regression check",
+        metric.display_name()
+    )]
+    MetricRegressionLimitUnsupported {
+        file: ConfigFileKind,
+        key: KeyPath,
+        metric: Metric,
+    },
+    #[error(
+        "{file}: {key} must be a finite number greater than 0 and at most 1000000, got {value}"
+    )]
+    InvalidCrapLimit {
+        file: ConfigFileKind,
+        key: KeyPath,
+        value: f64,
+    },
+    #[error(
         "{file}: {key} is not supported; {} applies to the Production Source set only",
         metric.display_name()
     )]
@@ -410,7 +431,7 @@ pub enum ConfigurationFileError {
     #[error("{file}: {key} must not be empty")]
     EmptyClientServerBoundaryPrefix { file: ConfigFileKind, key: KeyPath },
     #[error(
-        "{file}: {key} must set at least one of max_source_lines, max_cyclomatic_complexity, or max_cognitive_complexity"
+        "{file}: {key} must set at least one of max_source_lines, max_cyclomatic_complexity, max_cognitive_complexity, or max_crap"
     )]
     EmptyThresholdOverrideLimits { file: ConfigFileKind, key: KeyPath },
     #[error(
@@ -543,6 +564,8 @@ impl ConfigurationFileError {
             | ConflictingExternalBoundaryDirectives { file, .. }
             | EmptyBoundaryExternalPattern { file, .. }
             | EmptyDependencyIgnore { file, .. }
+            | EmptyUnresolvedImportIgnore { file, .. }
+            | EmptyPolicyField { file, .. }
             | EmptyDuplicationIgnore { file, .. }
             | InvalidAcceptedCloneId { file, .. }
             | DuplicateAcceptedCloneId { file, .. }
@@ -551,6 +574,8 @@ impl ConfigurationFileError {
             | ParentTraversalCoverageReportPath { file, .. }
             | TestGapBudgetOutsideProduction { file, .. }
             | TestGapRegressionLimit { file, .. }
+            | MetricRegressionLimitUnsupported { file, .. }
+            | InvalidCrapLimit { file, .. }
             | MetricBudgetOutsideProduction { file, .. }
             | MetricRegressionLimitOutsideProduction { file, .. }
             | FileSizeGateWithoutLimit { file, .. }
@@ -599,6 +624,13 @@ pub(crate) fn contains_parent_traversal(path: &str) -> bool {
 pub(crate) fn compile_glob(glob: &str) -> Result<Glob, globset::Error> {
     GlobBuilder::new(glob)
         .literal_separator(true)
+        .backslash_escape(true)
+        .build()
+}
+
+pub(crate) fn compile_specifier_glob(glob: &str) -> Result<Glob, globset::Error> {
+    GlobBuilder::new(glob)
+        .literal_separator(false)
         .backslash_escape(true)
         .build()
 }

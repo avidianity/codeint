@@ -10,11 +10,13 @@ const Set<String> _knownTrendRowKeys = <String>{
   'duplication',
   'verbosity',
   'import_cycles',
+  'unresolved_imports',
   'file_size',
   'function_size',
   'package_cycles',
   'client_server_boundaries',
   'hazards',
+  'policies',
 };
 
 typedef CommitManifestWarnings = ({String commit, List<String> warnings});
@@ -114,11 +116,13 @@ class TrendRow extends JsonModel {
   double get duplication => dbl('duplication');
   double get verbosity => dbl('verbosity');
   double? get importCycles => optDbl('import_cycles');
+  double? get unresolvedImports => optDbl('unresolved_imports');
   double? get fileSize => optDbl('file_size');
   double? get functionSize => optDbl('function_size');
   double? get packageCycles => optDbl('package_cycles');
   double? get clientServerBoundaries => optDbl('client_server_boundaries');
   double? get hazards => optDbl('hazards');
+  double? get policies => optDbl('policies');
 
   Map<String, double> get externalMetrics {
     final external = <String, double>{};

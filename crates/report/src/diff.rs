@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use crate::measurement::CommitMeasurement;
-use crate::sarif::{ListedDependencies, ListedExternalMetric, ListedFindings, SarifLog};
+use crate::sarif::{ListedExternalMetric, ListedFindings, SarifLog};
 use crate::{RatchetFailure, ReportError, TEST_GAP_DIFF_NOTE};
 use codeint_config::{
     Budgets, DiffCheckRule, FindingsShown, MeasuredBaselineMetric, MeasuredRatchetMetric, Ratchet,
@@ -90,7 +90,12 @@ impl DiffReport {
         let coverage_unmatched_note = options
             .new_files
             .as_ref()
-            .and_then(|measurement| measurement.new_file_test_gap.as_ref())
+            .and_then(|measurement| {
+                measurement
+                    .new_file_test_gap
+                    .as_ref()
+                    .or(measurement.new_file_crap.as_ref())
+            })
             .and_then(|gap| crate::format_unmatched_coverage_note(&gap.unmatched_coverage_paths));
         let test_gap_note = options
             .include_test_gap_note
@@ -252,14 +257,7 @@ impl DiffReport {
     }
 
     pub(crate) fn new_findings_as_sarif(&self) -> SarifLog {
-        let dependencies = match &self.dependencies {
-            Some(deps) => ListedDependencies {
-                unused: &deps.unused_dependencies.new.listed,
-                unlisted: &deps.unlisted_dependencies.new.listed,
-                dev_in_production: &deps.dev_in_production_dependencies.new.listed,
-            },
-            None => ListedDependencies::EMPTY,
-        };
+        let dependencies = listed_dependencies_from!(&self.dependencies, new);
         SarifLog::listing(
             self.source_sets.iter().map(|(source_set, changes)| {
                 (
@@ -297,10 +295,22 @@ impl DiffReport {
                             .orphan_files
                             .as_ref()
                             .map_or(&[], |orphans| orphans.new.listed.as_slice()),
+                        unresolved_imports: changes
+                            .unresolved_imports
+                            .as_ref()
+                            .map_or(&[], |unresolved| unresolved.new.listed.as_slice()),
                         unused_exports: changes
                             .unused_exports
                             .as_ref()
                             .map_or(&[], |unused| unused.new.listed.as_slice()),
+                        unused_members: changes
+                            .unused_members
+                            .as_ref()
+                            .map_or(&[], |unused| unused.new.listed.as_slice()),
+                        export_hygiene: changes
+                            .export_hygiene
+                            .as_ref()
+                            .map_or(&[], |hygiene| hygiene.new.listed.as_slice()),
                         file_size: changes
                             .file_size
                             .as_ref()
@@ -320,10 +330,15 @@ impl DiffReport {
                             .as_ref()
                             .map_or(&[], |boundaries| boundaries.new.listed.as_slice()),
                         test_gap: &[],
+                        crap: &[],
                         hazards: changes
                             .hazards
                             .as_ref()
                             .map_or(&[], |hazards| hazards.new.listed.as_slice()),
+                        policies: changes
+                            .policies
+                            .as_ref()
+                            .map_or(&[], |policies| policies.new.listed.as_slice()),
                         external_metrics: changes
                             .external_metrics
                             .iter()

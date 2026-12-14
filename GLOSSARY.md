@@ -1,6 +1,6 @@
 # codeint
 
-codeint measures the Software entropy of a codebase (Erosion, Cognitive complexity, Test gap, Duplication, Verbosity, Import cycles, Package cycles, Import boundaries, Orphan files, Unused exports, File size, Function size, Client-server boundaries, and Dependency hygiene) and reports Hazards next to Software entropy, in any language that has a Language plugin.
+codeint measures the Software entropy of a codebase (Erosion, Cognitive complexity, Test gap, CRAP, Duplication, Verbosity, Import cycles, Package cycles, Import boundaries, Policies, Orphan files, Unresolved imports, Unused exports, Unused members, Export hygiene, File size, Function size, Client-server boundaries, and Dependency hygiene) and reports Hazards next to Software entropy, in any language that has a Language plugin.
 It is for developers whose code is increasingly written by coding agents, so they see Software entropy grow before it compounds.
 Built-in Language plugins cover TypeScript/JavaScript/Vue/Svelte, Rust, PHP, Dart, Python, Go, SQL, Shell, C#, and CSS/SCSS/Less.
 
@@ -35,6 +35,10 @@ _Avoid_: readability score, nesting score
 **Test gap**:
 The share of total Function mass that tests do not execute.
 Each function adds its Function mass times the share of it that the Coverage report shows as not executed.
+
+**CRAP**:
+The share of total Production Function mass held by functions whose Change Risk Anti-Patterns score (`cc^2 * (1 - cov)^3 + cc`) exceeds the CRAP limit (`30.0` by default).
+CRAP combines cyclomatic complexity with line coverage from Coverage reports and is measured only when a Coverage report applies.
 _Avoid_: CRAP, change risk, coverage score
 
 **Coverage report**:
@@ -83,6 +87,10 @@ _Avoid_: circular dependency, dependency loop
 A directional rule or public-file constraint governing which architectural zones may import modules from another zone or which third-party external packages a zone may import.
 _Avoid_: layer rule, module fence
 
+**Policies**:
+Declarative rules in configuration that forbid named function or method calls (`banned_calls`), external packages in manifests and imports (`banned_dependencies`), or export name patterns (`banned_exports`), reporting each match with its configured reason and optional replacement.
+_Avoid_: custom lint rules, rule packs
+
 **Orphan file**:
 A Production source file unreachable through runtime imports from any entry point, classified as unreferenced or test-only.
 _Avoid_: dead file, unused file
@@ -91,8 +99,16 @@ _Avoid_: dead file, unused file
 A Production exported value or exported type in a reachable file that no other reachable Production file imports.
 _Avoid_: dead export, unused symbol
 
+**Unused member**:
+A Production enum member or class member (method, property, getter, or setter) in a reachable file that no reachable Production code reads.
+_Avoid_: dead member, unused method
+
+**Export hygiene**:
+The set of Production export API hygiene checks reporting duplicate export names across modules (`duplicate_exports`), duplicate export aliases in one module (`duplicate_export_aliases`), exported signatures referencing unexported local types (`private_type_leaks`), and Production exports imported only by Test Source set files (`test_only_exports`).
+_Avoid_: export lint, API smell
+
 **Dependency hygiene**:
-The set of three independent Metrics comparing package manifests against imported external packages: unused dependencies, unlisted dependencies, and dev dependencies imported in Production.
+The set of eight independent Metrics checking package manifests against imported external packages, script binaries, catalogs, and overrides: unused dependencies, unlisted dependencies, dev dependencies imported in Production, type-only runtime dependencies, test-only runtime dependencies, unused optional dependencies, dependency catalogs and overrides, and unlisted binaries.
 _Avoid_: package audit, dependency audit
 
 **File size**:
@@ -136,6 +152,10 @@ _Avoid_: circular package dependency, inter-package ring
 **Client-server boundaries**:
 The share of Production files that either reach a non-public environment variable from a `"use client"` file or re-export both `"use client"` and server-only modules from the same barrel.
 _Avoid_: client leak, env leak, server leak
+
+**Unresolved imports**:
+The share of runtime imports in a Source set that the Language plugin could not resolve to a repository file, an external package, or a built-in module, excluding specifiers matched by `unresolved_imports.ignore`.
+_Avoid_: broken imports ratio, missing imports metric
 
 **Unresolved import**:
 A runtime import that the Language plugin could not match to a repository file or classify as external.
@@ -233,6 +253,7 @@ _Avoid_: analyzer, detector, rule
 - **Verbosity** counts **Flagged lines** only and is independent of **Duplication**.
 - **Test gap** reads test execution from a **Coverage report**; codeint never runs tests.
 - **Test gap** covers the Production **Source set** only.
+- **CRAP** reads test execution from a **Coverage report** and covers the Production **Source set** only.
 - **File size** covers the Production **Source set** only, and codeint measures it only when the user sets a **File size limit**.
 - **Function size** covers the Production **Source set** only, and codeint measures it only when `function_size` or a Production `function_size` gate is configured.
 - **Package cycles** covers the Production **Source set** only, and codeint omits it when fewer than two **Workspace** packages hold Production files.

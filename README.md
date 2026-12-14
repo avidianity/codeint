@@ -12,7 +12,7 @@
 </p>
 
 codeint checks your codebase for changes that make it harder to maintain.
-Use it to spot duplicated code, complex functions, import cycles, package cycles, unused exports, and unused dependencies before you merge a pull request.
+Use it to spot duplicated code, complex functions, import cycles, package cycles, unused exports, unused members, export hygiene issues, and unused dependencies before you merge a pull request.
 
 ## Quick start
 
@@ -40,7 +40,7 @@ Then run `npx codeint diff main` in CI to catch regressions on pull requests.
 ## Languages and tools
 
 codeint supports TypeScript, JavaScript, Vue, Svelte, Astro, Rust, PHP, Dart, Python, Go, SQL, Shell, C#, and CSS/SCSS/Less.
-It can also read LCOV and Cobertura reports to identify untested production code.
+It can also read LCOV and Cobertura reports to identify untested production code and high-CRAP functions.
 
 - [Install the CLI](./docs/guide/getting-started.md) or [use an SDK](./docs/programmatic.md)
 - [Configure checks](./docs/guide/configuration.md) and [add GitHub Actions or GitLab CI](./docs/guide/ci-and-github-actions.md)

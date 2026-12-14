@@ -23,14 +23,136 @@ pub trait UnusedExportsPolicy {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DefaultUnusedExportsPolicy;
 
+pub(crate) struct ExportReachability<'a> {
+    pub(crate) index_of: HashMap<&'a RepoPath, usize>,
+    pub(crate) source_sets: Vec<SourceSet>,
+    pub(crate) is_tooling: Vec<bool>,
+    pub(crate) explicit_roots: HashSet<usize>,
+    pub(crate) roots: BTreeSet<usize>,
+    pub(crate) live: Vec<bool>,
+    pub(crate) resolutions: BTreeMap<(RepoPath, String), Vec<RepoPath>>,
+}
+
+impl ExportReachability<'_> {
+    pub(crate) fn evaluated_file_exports<'m>(
+        &self,
+        model: &'m CodeModel,
+        active_packages: Option<&HashSet<codeint_model::Package<'_>>>,
+        include_in_report: &impl Fn(&RepoPath) -> bool,
+    ) -> Vec<(usize, &'m RepoPath, &'m FileExports)> {
+        model
+            .files
+            .iter()
+            .enumerate()
+            .filter_map(|(index, file)| {
+                let excluded_tooling =
+                    self.is_tooling[index] && !self.explicit_roots.contains(&index);
+                if !self.live[index]
+                    || !is_evaluated_production_file(
+                        model,
+                        file.model.source_set,
+                        excluded_tooling,
+                        &file.path,
+                        active_packages,
+                        include_in_report,
+                    )
+                {
+                    return None;
+                }
+                let fe = model.file_exports.get(&file.path)?;
+                Some((index, &file.path, fe))
+            })
+            .collect()
+    }
+}
+
+pub(crate) fn build_export_reachability<'a>(
+    model: &'a CodeModel,
+    entry_points: &[RepoPath],
+    explicit_entry_points: &[RepoPath],
+) -> Option<ExportReachability<'a>> {
+    if model.file_exports.is_empty() {
+        return None;
+    }
+    let ReachabilityInputs {
+        index_of,
+        source_sets,
+        is_tooling,
+        explicit_roots,
+    } = collect_reachability_inputs(model, explicit_entry_points);
+    let mut roots = collect_roots(
+        &index_of,
+        &source_sets,
+        entry_points,
+        &explicit_roots,
+        &is_tooling,
+    );
+    add_program_start_roots(model, &source_sets, &is_tooling, &mut roots);
+    if roots.is_empty() {
+        return None;
+    }
+    let resolutions = merge_export_resolutions(&model.runtime_imports, &model.type_imports);
+    let forward = build_forward_graph(model, &index_of, &source_sets, &resolutions);
+    let live = traverse_live(&roots, &forward, &source_sets);
+    Some(ExportReachability {
+        index_of,
+        source_sets,
+        is_tooling,
+        explicit_roots,
+        roots,
+        live,
+        resolutions,
+    })
+}
+
+pub(crate) fn merge_measured_findings<T, M>(
+    measurements: impl IntoIterator<Item = M>,
+    split: fn(M) -> (usize, Vec<T>),
+) -> Option<(usize, Vec<T>)> {
+    let mut total = 0usize;
+    let mut findings = Vec::new();
+    for item in measurements {
+        let (count, items) = split(item);
+        total += count;
+        findings.extend(items);
+    }
+    (total > 0).then_some((total, findings))
+}
+
+pub(crate) fn match_default_keep_tag(tags: &[String]) -> Option<String> {
+    tags.iter().find_map(|tag| {
+        let normalized = tag.trim().trim_start_matches('@').to_ascii_lowercase();
+        DEFAULT_KEEP_TAGS
+            .contains(&normalized.as_str())
+            .then_some(normalized)
+    })
+}
+
+pub(crate) fn ratio_of(findings: usize, evaluated: usize) -> f64 {
+    if evaluated > 0 {
+        findings as f64 / evaluated as f64
+    } else {
+        0.0
+    }
+}
+
+pub(crate) fn live_production_file_exports<'a>(
+    model: &'a CodeModel,
+    live: &'a [bool],
+    source_sets: &'a [SourceSet],
+) -> impl Iterator<Item = (usize, &'a RepoPath, &'a FileExports)> {
+    model.files.iter().enumerate().filter_map(|(index, file)| {
+        if !live[index] || source_sets[index] != SourceSet::Production {
+            return None;
+        }
+        let fe = model.file_exports.get(&file.path)?;
+        Some((index, &file.path, fe))
+    })
+}
+
 impl UnusedExportsPolicy for DefaultUnusedExportsPolicy {
     fn keep_tag(&self, tags: &[String]) -> Option<String> {
-        tags.iter().find_map(|tag| {
-            let normalized = tag.trim().trim_start_matches('@').to_ascii_lowercase();
-            DEFAULT_KEEP_TAGS
-                .contains(&normalized.as_str())
-                .then_some(normalized)
-        })
+        match_default_keep_tag(tags)
     }
 
     fn is_ignored(&self, _path: &RepoPath, _export_name: &str) -> bool {
@@ -102,32 +224,32 @@ pub struct ExportTraceResult {
 }
 
 #[derive(Clone, Default)]
-struct FlagBucket {
-    active: bool,
-    reasons: BTreeSet<String>,
-    importers: BTreeSet<usize>,
+pub(crate) struct FlagBucket {
+    pub(crate) active: bool,
+    pub(crate) reasons: BTreeSet<String>,
+    pub(crate) importers: BTreeSet<usize>,
 }
 
 impl FlagBucket {
-    fn mark(&mut self, reason: String, importer: Option<usize>) -> bool {
+    pub(crate) fn mark(&mut self, reason: String, importer: Option<usize>) -> bool {
         let mut changed = !self.active;
         self.active = true;
         changed |= self.reasons.insert(reason);
         if let Some(imp) = importer {
-            self.importers.insert(imp);
+            changed |= self.importers.insert(imp);
         }
         changed
     }
 }
 
-struct UsageState {
-    all: Vec<FlagBucket>,
-    non_default: Vec<FlagBucket>,
-    by_name: Vec<BTreeMap<String, FlagBucket>>,
+pub(crate) struct UsageState {
+    pub(crate) all: Vec<FlagBucket>,
+    pub(crate) non_default: Vec<FlagBucket>,
+    pub(crate) by_name: Vec<BTreeMap<String, FlagBucket>>,
 }
 
 impl UsageState {
-    fn new(count: usize) -> Self {
+    pub(crate) fn new(count: usize) -> Self {
         Self {
             all: (0..count).map(|_| FlagBucket::default()).collect(),
             non_default: (0..count).map(|_| FlagBucket::default()).collect(),
@@ -135,11 +257,16 @@ impl UsageState {
         }
     }
 
-    fn mark_all(&mut self, target: usize, reason: String, importer: Option<usize>) -> bool {
+    pub(crate) fn mark_all(
+        &mut self,
+        target: usize,
+        reason: String,
+        importer: Option<usize>,
+    ) -> bool {
         self.all[target].mark(reason, importer)
     }
 
-    fn mark_all_non_default(
+    pub(crate) fn mark_all_non_default(
         &mut self,
         target: usize,
         reason: String,
@@ -148,7 +275,7 @@ impl UsageState {
         self.non_default[target].mark(reason, importer)
     }
 
-    fn mark_name(
+    pub(crate) fn mark_name(
         &mut self,
         target: usize,
         name: &str,
@@ -161,23 +288,63 @@ impl UsageState {
             .mark(reason, importer)
     }
 
-    fn is_used(&self, target: usize, name: &str) -> bool {
+    pub(crate) fn is_used(&self, target: usize, name: &str) -> bool {
         self.all[target].active
             || (name != "default" && self.non_default[target].active)
             || self.by_name[target].contains_key(name)
     }
+
+    pub(crate) fn importers_of(&self, target: usize, name: &str) -> BTreeSet<usize> {
+        let mut out = BTreeSet::new();
+        if self.all[target].active {
+            out.extend(self.all[target].importers.iter().copied());
+        }
+        if name != "default" && self.non_default[target].active {
+            out.extend(self.non_default[target].importers.iter().copied());
+        }
+        if let Some(bucket) = self.by_name[target].get(name)
+            && bucket.active
+        {
+            out.extend(bucket.importers.iter().copied());
+        }
+        out
+    }
 }
 
-struct AnalyzedGraph<'a> {
-    index_of: HashMap<&'a RepoPath, usize>,
-    is_tooling: Vec<bool>,
-    explicit_roots: HashSet<usize>,
-    roots: BTreeSet<usize>,
-    live: Vec<bool>,
-    usage: UsageState,
+pub(crate) struct AnalyzedGraph<'a> {
+    pub(crate) index_of: HashMap<&'a RepoPath, usize>,
+    pub(crate) source_sets: Vec<SourceSet>,
+    pub(crate) is_tooling: Vec<bool>,
+    pub(crate) explicit_roots: HashSet<usize>,
+    pub(crate) roots: BTreeSet<usize>,
+    pub(crate) live: Vec<bool>,
+    pub(crate) resolutions: BTreeMap<(RepoPath, String), Vec<RepoPath>>,
+    pub(crate) usage: UsageState,
 }
 
-fn analyze_graph<'a>(
+impl AnalyzedGraph<'_> {
+    pub(crate) fn resolved_production_targets(
+        &self,
+        importer: &RepoPath,
+        specifier: &str,
+    ) -> Vec<usize> {
+        let Some(targets) = self
+            .resolutions
+            .get(&(importer.clone(), specifier.to_owned()))
+        else {
+            return Vec::new();
+        };
+        targets
+            .iter()
+            .filter_map(|target| {
+                let &idx = self.index_of.get(target)?;
+                (self.source_sets[idx] == SourceSet::Production).then_some(idx)
+            })
+            .collect()
+    }
+}
+
+pub(crate) fn analyze_graph<'a>(
     model: &'a CodeModel,
     entry_points: &[RepoPath],
     explicit_entry_points: &[RepoPath],
@@ -212,15 +379,17 @@ fn analyze_graph<'a>(
 
     AnalyzedGraph {
         index_of,
+        source_sets,
         is_tooling,
         explicit_roots,
         roots,
         live,
+        resolutions,
         usage,
     }
 }
 
-fn add_program_start_roots(
+pub(crate) fn add_program_start_roots(
     model: &CodeModel,
     source_sets: &[SourceSet],
     is_tooling: &[bool],
@@ -299,15 +468,8 @@ impl UnusedExports {
     }
 
     pub fn merge(measurements: impl IntoIterator<Item = UnusedExports>) -> Option<UnusedExports> {
-        let mut evaluated_exports = 0usize;
-        let mut findings = Vec::new();
-        for measurement in measurements {
-            evaluated_exports += measurement.evaluated_exports;
-            findings.extend(measurement.findings);
-        }
-        if evaluated_exports == 0 {
-            return None;
-        }
+        let (evaluated_exports, mut findings) =
+            merge_measured_findings(measurements, |item| (item.evaluated_exports, item.findings))?;
         findings.sort_by(|left, right| {
             (&left.path, &left.name, left.line).cmp(&(&right.path, &right.name, right.line))
         });
@@ -319,11 +481,7 @@ impl UnusedExports {
     }
 
     pub fn ratio(&self) -> f64 {
-        if self.evaluated_exports > 0 {
-            self.findings.len() as f64 / self.evaluated_exports as f64
-        } else {
-            0.0
-        }
+        ratio_of(self.findings.len(), self.evaluated_exports)
     }
 
     pub fn evaluated_exports(&self) -> usize {
@@ -492,7 +650,7 @@ fn collect_usage_reasons(
     (reasons, importers)
 }
 
-fn build_forward_graph(
+pub(crate) fn build_forward_graph(
     model: &CodeModel,
     index_of: &HashMap<&RepoPath, usize>,
     source_sets: &[SourceSet],
@@ -531,30 +689,15 @@ fn propagate_usage(
     policy: &dyn UnusedExportsPolicy,
 ) -> UsageState {
     let mut state = UsageState::new(model.files.len());
-    let local_export_names: Vec<HashSet<&str>> = model
-        .files
-        .iter()
-        .map(|file| {
-            model
-                .file_exports
-                .get(&file.path)
-                .map(|fe| fe.exports.iter().map(|e| e.name.as_str()).collect())
-                .unwrap_or_default()
-        })
-        .collect();
+    let local_export_names = collect_local_export_names(model);
     let ctx = PropagateContext {
         index_of,
         source_sets,
         resolutions,
         policy,
     };
-    for (index, file) in model.files.iter().enumerate() {
-        if live[index]
-            && source_sets[index] == SourceSet::Production
-            && let Some(fe) = model.file_exports.get(&file.path)
-        {
-            seed_direct_imports(index, &file.path, fe, &ctx, &mut state);
-        }
+    for (index, path, fe) in live_production_file_exports(model, live, source_sets) {
+        seed_direct_imports(index, path, fe, &ctx, &mut state);
     }
     while run_re_export_pass(
         model,
@@ -578,23 +721,17 @@ fn run_re_export_pass(
     state: &mut UsageState,
 ) -> bool {
     let mut changed = false;
-    for (index, file) in model.files.iter().enumerate() {
-        if !live[index] || source_sets[index] != SourceSet::Production {
-            continue;
-        }
-        let Some(fe) = model.file_exports.get(&file.path) else {
-            continue;
-        };
+    for (index, path, fe) in live_production_file_exports(model, live, source_sets) {
         if fe.re_exports.is_empty() {
             continue;
         }
         let file_is_public = roots.contains(&index)
             || ctx
                 .policy
-                .is_public_package(package_root_str(model.package_of_file(&file.path)));
+                .is_public_package(package_root_str(model.package_of_file(path)));
         changed |= propagate_file_re_exports(
             index,
-            &file.path,
+            path,
             fe,
             file_is_public,
             &local_export_names[index],
@@ -625,7 +762,7 @@ fn seed_direct_imports(
     }
 }
 
-fn apply_imported_names(
+pub(crate) fn apply_imported_names(
     importer_idx: usize,
     importer_path: &RepoPath,
     target_idx: usize,
@@ -818,7 +955,20 @@ fn propagate_star_re_export(
     changed
 }
 
-fn package_root_str(package: Package<'_>) -> &str {
+pub(crate) fn collect_local_export_names(model: &CodeModel) -> Vec<HashSet<&str>> {
+    model
+        .files
+        .iter()
+        .map(|file| {
+            model
+                .file_exports
+                .get(&file.path)
+                .map(|fe| fe.exports.iter().map(|e| e.name.as_str()).collect())
+                .unwrap_or_default()
+        })
+        .collect()
+}
+pub(crate) fn package_root_str(package: Package<'_>) -> &str {
     match package {
         Package::Root => "",
         Package::Member(root) => root.as_str(),

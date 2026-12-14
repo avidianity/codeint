@@ -130,7 +130,18 @@ impl TestGap {
     }
 }
 
-fn model_has_coverage(model: &SourceSetModel) -> bool {
+pub(crate) fn has_covered_production_files(model: &SourceSetModel) -> bool {
+    if !model_has_coverage(model) {
+        return false;
+    }
+    model.files.is_empty()
+        || model
+            .files
+            .iter()
+            .any(|file| file.model.source_set == SourceSet::Production)
+}
+
+pub(crate) fn model_has_coverage(model: &SourceSetModel) -> bool {
     if !model.languages.is_empty() {
         return model.languages.iter().any(|facts| facts.has_coverage);
     }

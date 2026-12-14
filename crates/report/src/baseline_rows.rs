@@ -4,12 +4,16 @@ use codeint_config::FindingAnchor;
 use codeint_model::InlineSuppression;
 
 use crate::baseline::{BaselineWeight, Identified};
-use crate::dependencies::{ImportedDependencyRow, UnusedDependencyRow};
+use crate::dependencies::{
+    CatalogOverrideRow, ImportedDependencyRow, UnlistedBinaryRow, UnusedDependencyRow,
+    UnusedOptionalDependencyRow,
+};
 use crate::findings::{
     BoundaryFindingRow, ClientServerBoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding,
-    CloneLocation, CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding,
-    FlaggedLineRow, HazardLineRow, ImportCycleFinding, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, PackageCycleFinding, TestGapFindingRow, UnusedExportRow,
+    CloneLocation, CognitiveComplexityFinding, CrapFindingRow, ErodedFunctionFinding,
+    ExportHygieneRow, ExternalMetricFinding, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
+    OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow,
+    TestGapFindingRow, UnresolvedImportFindingRow, UnusedExportRow, UnusedMemberRow,
 };
 use crate::suppressions::{Suppressible, matches_path_and_line};
 
@@ -44,6 +48,12 @@ impl BaselineWeight for TestGapFindingRow {
         rows.iter()
             .map(|row| row.function_mass.0 * row.untested_share.0)
             .sum()
+    }
+}
+
+impl BaselineWeight for CrapFindingRow {
+    fn weight(rows: &[&Self]) -> f64 {
+        rows.iter().map(|row| row.function_mass.0).sum()
     }
 }
 
@@ -84,20 +94,36 @@ impl BaselineWeight for PackageCycleFinding {
     }
 }
 
-impl BaselineWeight for BoundaryFindingRow {}
-impl BaselineWeight for OrphanFileRow {}
-impl BaselineWeight for UnusedExportRow {}
-
-impl_u32_baseline_weight!(OversizedFileRow, excess_lines);
-impl_u32_baseline_weight!(OversizedFunctionRow, excess_lines);
 impl BaselineWeight for ClientServerBoundaryFindingRow {
     fn weight(rows: &[&Self]) -> f64 {
         unique_count(rows.iter().map(|row| row.path.as_str()))
     }
 }
-impl BaselineWeight for ExternalMetricFinding {}
-impl BaselineWeight for UnusedDependencyRow {}
-impl BaselineWeight for ImportedDependencyRow {}
+
+macro_rules! impl_default_baseline_weight {
+    ($($ty:ty),+ $(,)?) => {
+        $(impl BaselineWeight for $ty {})+
+    };
+}
+
+impl_default_baseline_weight!(
+    BoundaryFindingRow,
+    OrphanFileRow,
+    UnresolvedImportFindingRow,
+    PolicyFindingRow,
+    UnusedExportRow,
+    UnusedMemberRow,
+    ExportHygieneRow,
+    ExternalMetricFinding,
+    UnusedDependencyRow,
+    UnusedOptionalDependencyRow,
+    ImportedDependencyRow,
+    CatalogOverrideRow,
+    UnlistedBinaryRow,
+);
+
+impl_u32_baseline_weight!(OversizedFileRow, excess_lines);
+impl_u32_baseline_weight!(OversizedFunctionRow, excess_lines);
 
 macro_rules! impl_identified {
     ($($ty:ty),+ $(,)?) => {
@@ -132,14 +158,22 @@ impl_identified!(
     ExternalMetricFinding,
     BoundaryFindingRow,
     UnusedDependencyRow,
+    UnusedOptionalDependencyRow,
     ImportedDependencyRow,
+    CatalogOverrideRow,
+    UnlistedBinaryRow,
     OrphanFileRow,
+    UnresolvedImportFindingRow,
     UnusedExportRow,
+    UnusedMemberRow,
+    ExportHygieneRow,
     OversizedFileRow,
     OversizedFunctionRow,
     ClientServerBoundaryFindingRow,
     HazardLineRow,
     TestGapFindingRow,
+    CrapFindingRow,
+    PolicyFindingRow,
 );
 
 macro_rules! impl_suppressible {
@@ -177,15 +211,23 @@ impl_suppressible!(
     CognitiveComplexityFinding => (path, |row| Some(row.line), |_| None),
     OversizedFunctionRow => (path, |row| Some(row.line), |_| None),
     TestGapFindingRow => (path, |row| Some(row.line), |_| None),
+    CrapFindingRow => (path, |row| Some(row.line), |_| None),
     ExternalMetricFinding => (path, |row| Some(row.line), |_| None),
     FlaggedLineRow => (path, |row| Some(row.line), |row| Some(row.rule.as_str())),
     HazardLineRow => (path, |row| Some(row.line), |row| Some(row.rule.as_str())),
     OversizedFileRow => (path, |_| None, |_| None),
     OrphanFileRow => (path, |_| None, |_| None),
+    PolicyFindingRow => (path, |row| row.line, |_| None),
     UnusedExportRow => (path, |row| Some(row.line), |_| None),
+    UnusedMemberRow => (path, |row| Some(row.line), |_| None),
+    ExportHygieneRow => (path, |row| Some(row.line), |_| None),
     BoundaryFindingRow => (importer, |_| None, |_| None),
     ClientServerBoundaryFindingRow => (path, |_| None, |row| Some(row.kind.as_str())),
+    UnresolvedImportFindingRow => (importer, |_| None, |_| None),
     UnusedDependencyRow => (manifest, |_| None, |_| None),
+    UnusedOptionalDependencyRow => (manifest, |_| None, |_| None),
+    CatalogOverrideRow => (manifest, |_| None, |_| None),
+    UnlistedBinaryRow => (manifest, |_| None, |_| None),
 );
 
 impl Suppressible for CloneGroupFinding {

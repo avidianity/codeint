@@ -130,6 +130,11 @@
           "minimum": 0,
           "maximum": 1
         },
+        "unresolved_imports": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
         "file_size": {
           "type": "number",
           "minimum": 0,
@@ -151,6 +156,11 @@
           "maximum": 1
         },
         "hazards": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "policies": {
           "type": "number",
           "minimum": 0,
           "maximum": 1

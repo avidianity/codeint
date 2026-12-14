@@ -9,12 +9,16 @@ const Set<String> _knownDiffMetricKeys = <String>{
   'import_cycles',
   'boundaries',
   'orphan_files',
+  'unresolved_imports',
   'unused_exports',
+  'unused_members',
+  'export_hygiene',
   'file_size',
   'function_size',
   'package_cycles',
   'client_server_boundaries',
   'hazards',
+  'policies',
 };
 
 typedef DiffBase = ({String ref, String mergeBase});
@@ -94,8 +98,14 @@ class SourceSetChanges extends JsonModel {
       _optional('boundaries', parseBoundaryFinding);
   MetricChanges<OrphanFileFinding>? get orphanFiles =>
       _optional('orphan_files', parseOrphanFileFinding);
+  MetricChanges<UnresolvedImportFinding>? get unresolvedImports =>
+      _optional('unresolved_imports', parseUnresolvedImportFinding);
   MetricChanges<UnusedExportFinding>? get unusedExports =>
       _optional('unused_exports', parseUnusedExportFinding);
+  MetricChanges<UnusedMemberFinding>? get unusedMembers =>
+      _optional('unused_members', parseUnusedMemberFinding);
+  MetricChanges<ExportHygieneFinding>? get exportHygiene =>
+      _optional('export_hygiene', parseExportHygieneFinding);
   MetricChanges<OversizedFileFinding>? get fileSize =>
       _optional('file_size', parseOversizedFileFinding);
   MetricChanges<OversizedFunctionFinding>? get functionSize =>
@@ -147,6 +157,43 @@ class DependenciesChanges extends JsonModel {
           'dev_in_production_dependencies',
         ),
         parseImportedDependencyFinding,
+      );
+  MetricChanges<ImportedDependencyFinding> get typeOnlyDependencies =>
+      MetricChanges.fromJson(
+        requireJsonMap(
+          json['type_only_dependencies'],
+          'type_only_dependencies',
+        ),
+        parseImportedDependencyFinding,
+      );
+  MetricChanges<ImportedDependencyFinding> get testOnlyDependencies =>
+      MetricChanges.fromJson(
+        requireJsonMap(
+          json['test_only_dependencies'],
+          'test_only_dependencies',
+        ),
+        parseImportedDependencyFinding,
+      );
+  MetricChanges<UnusedOptionalDependencyFinding>
+      get unusedOptionalDependencies => MetricChanges.fromJson(
+            requireJsonMap(
+              json['unused_optional_dependencies'],
+              'unused_optional_dependencies',
+            ),
+            parseUnusedOptionalDependencyFinding,
+          );
+  MetricChanges<CatalogOverrideFinding> get dependencyCatalogsAndOverrides =>
+      MetricChanges.fromJson(
+        requireJsonMap(
+          json['dependency_catalogs_and_overrides'],
+          'dependency_catalogs_and_overrides',
+        ),
+        parseCatalogOverrideFinding,
+      );
+  MetricChanges<UnlistedBinaryFinding> get unlistedBinaries =>
+      MetricChanges.fromJson(
+        requireJsonMap(json['unlisted_binaries'], 'unlisted_binaries'),
+        parseUnlistedBinaryFinding,
       );
 }
 

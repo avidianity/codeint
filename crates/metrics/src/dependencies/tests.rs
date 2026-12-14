@@ -560,3 +560,75 @@ fn file_dependency_owners_routes_excluded_nested_file_imports_to_enclosing_manif
     assert!(result.unlisted().is_empty());
     assert!(result.dev_in_production().is_empty());
 }
+
+#[test]
+fn detects_type_only_test_only_and_unused_optional_while_preserving_ambient_types() {
+    let mut model = model_with(
+        source_files(&[
+            ("src/app.ts", SourceSet::Production),
+            ("src/app.test.ts", SourceSet::Test),
+            ("src/gen.ts", SourceSet::Generated),
+        ]),
+        vec![manifest("", "package.json")],
+        declared_list(&[
+            ("", "zod", DepKind::Runtime),
+            ("", "type-fest", DepKind::Runtime),
+            ("", "both-type-and-value", DepKind::Runtime),
+            ("", "msw", DepKind::Runtime),
+            ("", "generated-runtime", DepKind::Runtime),
+            ("", "script-runtime", DepKind::Runtime),
+            ("", "ts-essentials", DepKind::Dev),
+            ("", "@types/node", DepKind::Optional),
+            ("", "fsevents", DepKind::Optional),
+            ("", "sharp", DepKind::Optional),
+            ("", "optional-type", DepKind::Optional),
+        ]),
+        externals(&[
+            ("src/app.ts", "zod"),
+            ("src/app.ts", "both-type-and-value"),
+            ("src/app.ts", "sharp"),
+            ("src/app.test.ts", "msw"),
+            ("src/gen.ts", "generated-runtime"),
+        ]),
+    );
+    model.type_only_imports = externals(&[
+        ("src/app.ts", "type-fest"),
+        ("src/app.ts", "both-type-and-value"),
+        ("src/app.ts", "ts-essentials"),
+        ("src/app.ts", "optional-type"),
+    ]);
+    model.manifest_used_dependencies = vec![ManifestUsedDep {
+        package_root: String::new(),
+        name: "script-runtime".to_owned(),
+    }];
+
+    let result = DependencyHygiene::measure(&model, &BTreeSet::new());
+
+    assert_eq!(result.runtime_declared_count(), 6);
+    assert_eq!(result.optional_declared_count(), 3);
+    assert!(result.unused().is_empty());
+    assert!(result.unlisted().is_empty());
+    assert!(result.dev_in_production().is_empty());
+    assert_eq!(result.type_only().len(), 1);
+    assert_eq!(result.type_only()[0].dependency, "type-fest");
+    assert_eq!(
+        result.type_only()[0]
+            .importers
+            .iter()
+            .map(RepoPath::as_str)
+            .collect::<Vec<_>>(),
+        vec!["src/app.ts"]
+    );
+    assert_eq!(result.test_only().len(), 1);
+    assert_eq!(result.test_only()[0].dependency, "msw");
+    assert_eq!(
+        result.test_only()[0]
+            .importers
+            .iter()
+            .map(RepoPath::as_str)
+            .collect::<Vec<_>>(),
+        vec!["src/app.test.ts"]
+    );
+    assert_eq!(result.unused_optional().len(), 1);
+    assert_eq!(result.unused_optional()[0].dependency, "fsevents");
+}

@@ -236,6 +236,26 @@ for import in import_cycles.unresolved_imports() {
 - An unresolved import adds no edge and never changes the ratio; it only shows how complete the import graph is.
 - The report shows the count and the first unresolved imports under `import_cycles.unresolved_imports` of each Source set, with the same limit and `--all` option as Findings.
 
+## Measure Unresolved imports
+
+```rust
+use codeint_metrics::UnresolvedImports;
+
+let unresolved = UnresolvedImports::measure_with_ignore(&model, |specifier| {
+    specifier.starts_with("virtual:")
+});
+println!("{} of {}", unresolved.unresolved_count(), unresolved.runtime_imports());
+println!("ratio {}", unresolved.ratio());
+for finding in unresolved.findings() {
+    println!("{} {} -> {} ({})", finding.id, finding.importer, finding.specifier, finding.reason);
+}
+```
+
+- `UnresolvedImports::measure` and `UnresolvedImports::measure_with_ignore` read only `SourceSetModel::runtime_imports`; they never know the source language.
+- Specifiers matched by `is_ignored` are omitted from `findings` and `unresolved_count`, while `runtime_imports` holds the total runtime imports in the Source set.
+- `ratio` is `unresolved_count / runtime_imports`, and `0` when `runtime_imports` is `0`.
+- Each `UnresolvedImportFinding` carries a stable `FindingId` hashed from the `unresolved_imports` key, the importer path, and the specifier (not the reason), ordered by importer, specifier, and reason.
+
 ## Measure Dependency hygiene
 
 ```rust

@@ -1,12 +1,15 @@
 #![forbid(unsafe_code)]
 
 mod boundary_facts;
+mod catalogs_overrides;
 mod dependencies;
 mod entry_points;
+mod export_hygiene;
 mod exports;
 mod frameworks;
 mod functions;
 mod hazards;
+mod members;
 mod nesting;
 mod package_links;
 mod package_scripts;
@@ -55,6 +58,27 @@ const TS_RANGES: CoreReferenceRanges = CoreReferenceRanges::new(
 pub struct TypeScriptAndJavaScript;
 
 impl codeint_model::ProjectPolicy for TypeScriptAndJavaScript {
+    fn manifest_script_binaries(
+        &self,
+        manifests: &[codeint_model::Manifest],
+    ) -> Vec<codeint_model::ScriptBinaryInvocation> {
+        package_scripts::extract_script_binary_invocations(manifests)
+    }
+
+    fn manifest_provided_binaries(
+        &self,
+        manifests: &[codeint_model::Manifest],
+    ) -> Vec<codeint_model::ManifestUsedDep> {
+        package_scripts::extract_provided_binaries(manifests)
+    }
+
+    fn catalog_override_facts(
+        &self,
+        manifests: &[codeint_model::Manifest],
+    ) -> codeint_model::CatalogOverrideFacts {
+        catalogs_overrides::extract_catalog_override_facts(manifests)
+    }
+
     fn extra_used_dependencies(
         &self,
         model: &codeint_model::CodeModel,

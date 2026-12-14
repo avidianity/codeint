@@ -859,7 +859,7 @@ func main() {
     let repo = init_git_repo(&[
         (
             "go.mod",
-            "module myapp\n\ngo 1.24\n\nreplace mylib => ./local/mylib\n",
+            "module myapp\n\ngo 1.24\n\nrequire mylib v0.0.0\n\nreplace mylib => ./local/mylib\n",
         ),
         ("main.go", main_src),
         (
@@ -885,10 +885,10 @@ func main() {
         orphan_pairs(&report),
         vec![("internal/dead/unused.go", "unreferenced")]
     );
-    assert!(
-        report["dependencies"].is_null(),
-        "expected no dependency findings for stdlib and local imports, got: {}",
-        report["dependencies"]
+    assert_dep_hygiene(&report, &[], &[], &[]);
+    assert_eq!(
+        report.pointer("/dependencies/dependency_catalogs_and_overrides/findings"),
+        Some(&json!([]))
     );
 
     let traced_internal = run_json(

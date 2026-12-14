@@ -96,16 +96,16 @@ fn nextjs_profile_reports_transitive_server_env_leak_and_mixed_barrel() {
         serde_json::json!(["src/lib/actions.ts"])
     );
 
-    let (sarif_stdout, _) = run_codeint_text(repo.path(), &["check", "--format", "sarif"], 0);
-    let sarif_json: Value = serde_json::from_str(&sarif_stdout).expect("valid sarif");
-    let results = sarif_json["runs"][0]["results"]
+    let sarif: Value =
+        serde_json::from_str(&run_codeint_text(repo.path(), &["check", "--format", "sarif"], 0).0)
+            .expect("valid sarif");
+    let sarif_rule_ids: Vec<&str> = sarif["runs"][0]["results"]
         .as_array()
-        .expect("sarif results");
-    assert!(
-        results
-            .iter()
-            .any(|result| result["ruleId"] == "client_server_boundaries")
-    );
+        .expect("sarif results")
+        .iter()
+        .filter_map(|entry| entry["ruleId"].as_str())
+        .collect();
+    assert!(sarif_rule_ids.contains(&"client_server_boundaries"));
 }
 
 #[test]
