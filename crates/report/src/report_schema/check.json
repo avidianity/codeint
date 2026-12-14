@@ -528,6 +528,9 @@
         "function_size": {
           "$ref": "#/$defs/FunctionSizeSection"
         },
+        "package_cycles": {
+          "$ref": "#/$defs/PackageCyclesSection"
+        },
         "hazards": {
           "$ref": "#/$defs/HazardsSection"
         },
@@ -582,6 +585,7 @@
         "test_gap": false,
         "file_size": false,
         "function_size": false,
+        "package_cycles": false,
         "hazards": {
           "$ref": "#/$defs/HazardsSection"
         },
@@ -1474,6 +1478,108 @@
         "max_source_lines": {
           "type": "integer",
           "minimum": 1
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "PackageCyclesSection": {
+      "type": "object",
+      "required": [
+        "ratio",
+        "metric_version",
+        "packages_in_package_cycles",
+        "packages",
+        "findings"
+      ],
+      "properties": {
+        "ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "metric_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "packages_in_package_cycles": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "packages": {
+          "type": "integer",
+          "minimum": 2
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageCycleFinding"
+          }
+        },
+        "findings_left_out": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "PackageCycleEdge": {
+      "type": "object",
+      "required": [
+        "from_package",
+        "to_package",
+        "from_file",
+        "to_file"
+      ],
+      "properties": {
+        "from_package": {
+          "type": "string"
+        },
+        "to_package": {
+          "type": "string"
+        },
+        "from_file": {
+          "type": "string"
+        },
+        "to_file": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "PackageCycleFinding": {
+      "type": "object",
+      "required": [
+        "id",
+        "packages",
+        "edges"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "packages": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "string"
+          }
+        },
+        "edges": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "$ref": "#/$defs/PackageCycleEdge"
+          }
         },
         "owners": {
           "type": "array",

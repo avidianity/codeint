@@ -41,7 +41,9 @@ impl Report {
             let severity = map_severity(entry.level);
             let include_related = matches!(
                 entry.category,
-                ResultCategory::Metric(Metric::Duplication | Metric::ImportCycles)
+                ResultCategory::Metric(
+                    Metric::Duplication | Metric::ImportCycles | Metric::PackageCycles
+                )
             );
             push_finding(&mut out, &entry.primary, severity, &entry, &metadata);
             if include_related {
@@ -142,6 +144,7 @@ fn reference_anchor_for_metric(metric: Metric) -> &'static str {
         | Metric::CognitiveComplexity
         | Metric::Verbosity
         | Metric::ImportCycles => "docs/reference.md#budgets",
+        Metric::PackageCycles => "docs/reference.md#package-cycles",
         Metric::Duplication => "docs/reference.md#duplication",
         Metric::Boundaries => "docs/reference.md#boundaries",
         Metric::OrphanFiles => "docs/reference.md#orphan-files",
@@ -179,6 +182,7 @@ fn suppression_for_metric(metric: Metric, message: &str) -> LspSuppressionTarget
         | Metric::OrphanFiles
         | Metric::Boundaries
         | Metric::ImportCycles
+        | Metric::PackageCycles
         | Metric::UnusedDependencies
         | Metric::UnlistedDependencies
         | Metric::DevInProductionDependencies => LspSuppressionTarget {

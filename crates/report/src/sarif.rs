@@ -12,9 +12,9 @@ use crate::{
     CognitiveComplexityFinding, DivergedCloneSiblingFinding, ErodedFunctionFinding,
     ExternalMetricFinding, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
     ImportedDependencyRow, NewFileBudgetFailure, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, RatchetFailure, Report, ReportBaseline, ReportSuppressions,
-    SourceSetSection, StaleSuppressionRow, TestGapFindingRow, ThresholdOverrideRow,
-    UnusedDependencyRow,
+    OversizedFunctionRow, PackageCycleFinding, RatchetFailure, Report, ReportBaseline,
+    ReportSuppressions, SourceSetSection, StaleSuppressionRow, TestGapFindingRow,
+    ThresholdOverrideRow, UnusedDependencyRow,
 };
 
 #[cfg(test)]
@@ -285,6 +285,7 @@ pub(crate) struct ListedExternalMetric<'findings> {
     pub(crate) findings: &'findings [ExternalMetricFinding],
 }
 
+#[derive(Default)]
 pub(crate) struct ListedFindings<'findings> {
     pub(crate) eroded_functions: &'findings [ErodedFunctionFinding],
     pub(crate) cognitive_complexity: &'findings [CognitiveComplexityFinding],
@@ -298,6 +299,7 @@ pub(crate) struct ListedFindings<'findings> {
     pub(crate) orphan_files: &'findings [OrphanFileRow],
     pub(crate) file_size: &'findings [OversizedFileRow],
     pub(crate) function_size: &'findings [OversizedFunctionRow],
+    pub(crate) package_cycles: &'findings [PackageCycleFinding],
     pub(crate) test_gap: &'findings [TestGapFindingRow],
     pub(crate) hazards: &'findings [HazardLineRow],
     pub(crate) external_metrics: Vec<ListedExternalMetric<'findings>>,
@@ -935,6 +937,12 @@ impl<'findings> ListedFindings<'findings> {
             function_size: section.function_size.as_ref().map_or(&[], |function_size| {
                 function_size.findings.listed.as_slice()
             }),
+            package_cycles: section
+                .package_cycles
+                .as_ref()
+                .map_or(&[], |package_cycles| {
+                    package_cycles.findings.listed.as_slice()
+                }),
             test_gap: section
                 .test_gap
                 .as_ref()
@@ -1018,6 +1026,10 @@ fn results(
         .import_cycles
         .iter()
         .filter_map(|cycle| import_cycle_result(source_set, cycle));
+    let package_cycles = listed
+        .package_cycles
+        .iter()
+        .filter_map(|cycle| package_cycle_result(source_set, cycle));
     let boundaries = listed.boundaries.iter().map(|finding| {
         let related_locations = finding
             .target
@@ -1165,6 +1177,7 @@ fn results(
         .chain(test_gap)
         .chain(file_size)
         .chain(function_size)
+        .chain(package_cycles)
         .chain(hazards)
         .chain(external_findings)
         .collect()
@@ -1361,6 +1374,37 @@ fn import_cycle_result(source_set: SourceSet, cycle: &ImportCycleFinding) -> Opt
         ),
         module_location(first),
         related(others.iter().map(module_location)),
+    ))
+}
+
+fn package_cycle_result(source_set: SourceSet, cycle: &PackageCycleFinding) -> Option<SarifResult> {
+    let first_edge = cycle.edges.first()?;
+    let primary = Location::in_repository(&first_edge.from_file, 1, None);
+    let mut seen = BTreeSet::new();
+    seen.insert(first_edge.from_file.as_str());
+    let mut other_paths = Vec::new();
+    for edge in &cycle.edges {
+        for path in [edge.from_file.as_str(), edge.to_file.as_str()] {
+            if seen.insert(path) {
+                other_paths.push(path);
+            }
+        }
+    }
+    Some(metric_result(
+        Metric::PackageCycles,
+        source_set,
+        &cycle.id,
+        format!(
+            "Package cycle of {} packages: {}.",
+            cycle.packages.len(),
+            cycle.packages.join(", ")
+        ),
+        primary,
+        related(
+            other_paths
+                .into_iter()
+                .map(|path| Location::in_repository(path, 1, None)),
+        ),
     ))
 }
 

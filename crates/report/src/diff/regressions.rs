@@ -164,6 +164,9 @@ fn source_set_measurement_ratios(measurement: &SourceSetMeasurement) -> Vec<(&st
     if let Some(function_size) = &measurement.function_size {
         ratios.push((Metric::FunctionSize.key(), function_size.ratio));
     }
+    if let Some(package_cycles) = &measurement.package_cycles.package_cycles {
+        ratios.push((Metric::PackageCycles.key(), package_cycles.ratio));
+    }
     if let Some(hazards) = &measurement.hazards {
         ratios.push((Metric::Hazards.key(), hazards.ratio));
     }
@@ -284,6 +287,12 @@ impl SourceSetChanges {
             &mut found,
             self.function_size.as_ref(),
             Metric::FunctionSize.key(),
+            ctx,
+        );
+        push_opt_metric(
+            &mut found,
+            self.package_cycles.package_cycles.as_ref(),
+            Metric::PackageCycles.key(),
             ctx,
         );
         push_opt_metric(
