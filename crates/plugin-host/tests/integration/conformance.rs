@@ -118,9 +118,14 @@ fn assert_import_conformance(
     let analysis = plugin
         .analyze_manifests(valid_manifest.clone())
         .unwrap_or_else(|error| panic!("{label}: analyze_manifests failed: {error}"));
+    let expected_workspace_packages: Vec<String> = if imports.expected_workspace_package.is_empty()
+    {
+        Vec::new()
+    } else {
+        vec![imports.expected_workspace_package.to_owned()]
+    };
     assert_eq!(
-        analysis.workspace_packages,
-        vec![imports.expected_workspace_package.to_owned()],
+        analysis.workspace_packages, expected_workspace_packages,
         "{label}: analyze_manifests workspace_packages"
     );
 
@@ -1068,7 +1073,7 @@ fn built_in_css_plugin_passes_seam_2_conformance() {
         ),
         (
             "packages/app/package.json",
-            "packages/app",
+            "",
             "{ invalid json\n",
             &[
                 "packages/app/package.json",

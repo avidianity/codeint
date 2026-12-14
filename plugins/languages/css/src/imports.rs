@@ -24,15 +24,10 @@ pub(crate) fn manifest_paths(repository_paths: &[RepoPath]) -> Vec<String> {
 }
 
 pub(crate) fn analyze_manifests(manifests: &[Manifest]) -> ManifestAnalysis {
-    let mut workspace_packages = BTreeSet::new();
     let mut invalid_manifests = Vec::new();
     for manifest in manifests {
         match serde_json::from_str::<Value>(&manifest.text) {
-            Ok(Value::Object(_)) => {
-                if let Some(root) = manifest_package_root(&manifest.path) {
-                    workspace_packages.insert(root);
-                }
-            }
+            Ok(Value::Object(_)) => {}
             Ok(_) => invalid_manifests.push(WorkspaceError {
                 path: manifest.path.clone(),
                 message: "package.json root must be a JSON object".to_owned(),
@@ -44,7 +39,7 @@ pub(crate) fn analyze_manifests(manifests: &[Manifest]) -> ManifestAnalysis {
         }
     }
     ManifestAnalysis {
-        workspace_packages: workspace_packages.into_iter().collect(),
+        workspace_packages: Vec::new(),
         invalid_manifests,
         declared_dependencies: Vec::new(),
         dependency_manifests: Vec::new(),
@@ -251,13 +246,6 @@ fn extract_package_name(specifier: &str) -> String {
         (Some(name), _) => name.to_owned(),
         _ => specifier.to_owned(),
     }
-}
-
-fn manifest_package_root(path: &str) -> Option<String> {
-    if path == "package.json" {
-        return None;
-    }
-    path.strip_suffix("/package.json").map(str::to_owned)
 }
 
 fn parent_dir(path: &str) -> &str {

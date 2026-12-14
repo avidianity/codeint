@@ -162,7 +162,7 @@ fn resolves_partials_extensions_builtins_externals_and_entry_points() {
             },
         ])
         .unwrap();
-    assert_eq!(analysis.workspace_packages, vec!["packages/app"]);
+    assert!(analysis.workspace_packages.is_empty());
     assert!(analysis.invalid_manifests.is_empty());
 
     let resolutions = Css
