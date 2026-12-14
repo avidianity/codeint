@@ -47,6 +47,7 @@ mod init_adopt;
 mod install;
 mod install_windows;
 mod invalid_manifest;
+mod lsp;
 mod mcp;
 mod mcp_cache;
 mod npm_packages;

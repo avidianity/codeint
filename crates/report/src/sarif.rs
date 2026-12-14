@@ -257,6 +257,18 @@ pub(crate) struct LocatedFinding {
     pub(crate) related: Vec<FindingLocation>,
 }
 
+pub(crate) struct SarifLspEntry<'a> {
+    pub(crate) category: ResultCategory,
+    pub(crate) rule_id: &'a str,
+    pub(crate) rule_name: &'a str,
+    pub(crate) rule_description: &'a str,
+    pub(crate) rule_help: &'a str,
+    pub(crate) level: SarifLevel,
+    pub(crate) message: &'a str,
+    pub(crate) primary: FindingLocation,
+    pub(crate) related: Vec<FindingLocation>,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Region {
@@ -498,6 +510,40 @@ impl SarifLog {
                     .collect(),
             })
             .collect()
+    }
+
+    pub(crate) fn lsp_entries(&self) -> Vec<SarifLspEntry<'_>> {
+        let mut entries = Vec::new();
+        for run in &self.runs {
+            let rules = &run.tool.driver.rules;
+            for result in &run.results {
+                let rule = rules.get(result.rule_index);
+                entries.push(SarifLspEntry {
+                    category: result.category,
+                    rule_id: result.rule_id.as_str(),
+                    rule_name: rule
+                        .map(|r| r.name.as_str())
+                        .unwrap_or(result.rule_id.as_str()),
+                    rule_description: rule
+                        .map(|r| r.full_description.text.as_str())
+                        .unwrap_or_default(),
+                    rule_help: rule.map(|r| r.help.text.as_str()).unwrap_or_default(),
+                    level: match result.level {
+                        "error" => SarifLevel::Error,
+                        "warning" => SarifLevel::Warning,
+                        _ => SarifLevel::Note,
+                    },
+                    message: result.message.text.as_str(),
+                    primary: finding_location_of(&result.locations[0]),
+                    related: result
+                        .related_locations
+                        .iter()
+                        .map(finding_location_of)
+                        .collect(),
+                });
+            }
+        }
+        entries
     }
 
     pub(crate) fn with_per_file_regressions(mut self, regressions: &[Regression]) -> SarifLog {

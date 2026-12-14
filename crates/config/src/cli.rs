@@ -110,6 +110,10 @@ fn build_auxiliary_command(
             plugin_host: plugin_host_config_of_this_process(current_folder)?,
             folder: current_folder.to_path_buf(),
         }),
+        CommandArguments::Lsp => Ok(Command::Lsp {
+            plugin_host: plugin_host_config_of_this_process(current_folder)?,
+            folder: current_folder.to_path_buf(),
+        }),
         CommandArguments::Guard { path, format } => Ok(Command::Guard {
             folder: current_folder.to_path_buf(),
             target: path,
@@ -192,6 +196,7 @@ fn build_management_command(
         | CommandArguments::Init { .. }
         | CommandArguments::Update { .. }
         | CommandArguments::Mcp
+        | CommandArguments::Lsp
         | CommandArguments::Guard { .. }
         | CommandArguments::Churn { .. }
         | CommandArguments::Coupling { .. }
