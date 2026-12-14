@@ -165,14 +165,18 @@ fn installs_from_local_artifacts_and_runs_codeint_version() {
     );
 }
 
-#[test]
-fn installs_from_file_uri_release_base_url() {
+fn setup_artifacts_workspace() -> (TempDir, PathBuf, PathBuf, String, String) {
     let workspace = TempDir::new().expect("create temp workspace");
     let artifacts_dir = workspace.path().join("artifacts");
     let install_dir = workspace.path().join("install");
     fs::create_dir_all(&artifacts_dir).expect("create artifacts dir");
-
     let (archive_name, hash) = package_release_archive(&artifacts_dir);
+    (workspace, artifacts_dir, install_dir, archive_name, hash)
+}
+
+#[test]
+fn installs_from_file_uri_release_base_url() {
+    let (_workspace, artifacts_dir, install_dir, archive_name, hash) = setup_artifacts_workspace();
     fs::write(
         artifacts_dir.join("SHA256SUMS"),
         format!("{hash}  {archive_name}\n"),
@@ -194,20 +198,13 @@ fn installs_from_file_uri_release_base_url() {
     assert!(install_dir.join("codeint.exe").is_file());
 }
 
-#[test]
-fn checksum_mismatch_stops_install_and_leaves_no_binary() {
-    let workspace = TempDir::new().expect("create temp workspace");
-    let artifacts_dir = workspace.path().join("artifacts");
-    let install_dir = workspace.path().join("install");
-    fs::create_dir_all(&artifacts_dir).expect("create artifacts dir");
-
-    let (archive_name, _actual_hash) = package_release_archive(&artifacts_dir);
-    let wrong_hash = "0".repeat(64);
+fn assert_checksum_failure(sha256sums_line: impl FnOnce(&str, &str) -> String, needle: &str) {
+    let (_workspace, artifacts_dir, install_dir, archive_name, hash) = setup_artifacts_workspace();
     fs::write(
         artifacts_dir.join("SHA256SUMS"),
-        format!("{wrong_hash}  {archive_name}\n"),
+        sha256sums_line(&archive_name, &hash),
     )
-    .expect("write mismatched SHA256SUMS");
+    .expect("write SHA256SUMS");
 
     let output = run_installer(&[
         ("CODEINT_ARTIFACTS_DIR", artifacts_dir.as_os_str()),
@@ -215,50 +212,32 @@ fn checksum_mismatch_stops_install_and_leaves_no_binary() {
     ]);
     assert!(
         !output.status.success(),
-        "expected install.ps1 to fail on checksum mismatch, stdout: {}",
+        "expected install.ps1 to fail, stdout: {}",
         text(&output.stdout)
     );
     let stderr = text(&output.stderr).to_lowercase();
     assert!(
-        stderr.contains("checksum mismatch"),
-        "expected checksum mismatch error in stderr, got: {stderr}"
+        stderr.contains(&needle.to_lowercase()),
+        "expected {needle:?} error in stderr, got: {stderr}"
     );
     assert!(
         !install_dir.join("codeint.exe").exists(),
-        "checksum mismatch must leave no binary installed"
+        "failed install must leave no binary installed"
+    );
+}
+
+#[test]
+fn checksum_mismatch_stops_install_and_leaves_no_binary() {
+    assert_checksum_failure(
+        |archive_name, _| format!("{}  {archive_name}\n", "0".repeat(64)),
+        "checksum mismatch",
     );
 }
 
 #[test]
 fn missing_checksum_entry_stops_install_and_leaves_no_binary() {
-    let workspace = TempDir::new().expect("create temp workspace");
-    let artifacts_dir = workspace.path().join("artifacts");
-    let install_dir = workspace.path().join("install");
-    fs::create_dir_all(&artifacts_dir).expect("create artifacts dir");
-
-    let (_archive_name, hash) = package_release_archive(&artifacts_dir);
-    fs::write(
-        artifacts_dir.join("SHA256SUMS"),
-        format!("{hash}  codeint-other-target.zip\n"),
-    )
-    .expect("write SHA256SUMS without matching entry");
-
-    let output = run_installer(&[
-        ("CODEINT_ARTIFACTS_DIR", artifacts_dir.as_os_str()),
-        ("CODEINT_INSTALL_DIR", install_dir.as_os_str()),
-    ]);
-    assert!(
-        !output.status.success(),
-        "expected install.ps1 to fail on missing SHA256SUMS entry, stdout: {}",
-        text(&output.stdout)
-    );
-    let stderr = text(&output.stderr);
-    assert!(
-        stderr.contains("SHA256SUMS"),
-        "expected SHA256SUMS error in stderr, got: {stderr}"
-    );
-    assert!(
-        !install_dir.join("codeint.exe").exists(),
-        "missing checksum entry must leave no binary installed"
+    assert_checksum_failure(
+        |_, hash| format!("{hash}  codeint-other-target.zip\n"),
+        "SHA256SUMS",
     );
 }

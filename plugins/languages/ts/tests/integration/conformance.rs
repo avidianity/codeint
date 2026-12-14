@@ -30,7 +30,7 @@ fn the_plugin_declares_every_typescript_and_javascript_extension_without_a_leadi
     assert_eq!(
         extensions,
         [
-            "cjs", "cts", "js", "jsx", "mjs", "mts", "svelte", "ts", "tsx", "vue"
+            "astro", "cjs", "cts", "js", "jsx", "mjs", "mts", "svelte", "ts", "tsx", "vue"
         ]
     );
 }
@@ -206,33 +206,19 @@ fn a_javascript_file_without_jsx_keeps_its_functions_and_comparison_tokens() {
         functions("src/range.js", text),
         [named_function(1, 3, 1, 3, Some("inRange"), 1)]
     );
-    assert_token_kinds(
-        "src/range.js",
-        text,
-        &[
-            ("export", Other),
-            ("function", Other),
-            ("inRange", Identifier),
-            ("(", Other),
-            ("value", Identifier),
-            (",", Other),
-            ("low", Identifier),
-            (",", Other),
-            ("high", Identifier),
-            (")", Other),
-            ("{", Other),
-            ("return", Other),
-            ("value", Identifier),
-            ("<", Other),
-            ("high", Identifier),
-            ("&&", Other),
-            ("value", Identifier),
-            (">", Other),
-            ("low", Identifier),
-            (";", Other),
-            ("}", Other),
-        ],
-    );
+    let expected: Vec<(&str, TokenKind)> =
+        "export:O function:O inRange:I (:O value:I ,:O low:I ,:O high:I ):O {:O return:O value:I <:O high:I &&:O value:I >:O low:I ;:O }:O"
+            .split_whitespace()
+            .map(|entry| {
+                let (token, tag) = entry.rsplit_once(':').expect("token:tag");
+                let kind = match tag {
+                    "I" => Identifier,
+                    _ => Other,
+                };
+                (token, kind)
+            })
+            .collect();
+    assert_token_kinds("src/range.js", text, &expected);
 }
 
 #[test]
