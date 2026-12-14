@@ -496,18 +496,10 @@ impl SarifLog {
             .flat_map(|run| &run.results)
             .map(|result| LocatedFinding {
                 rule_id: result.rule_id.clone(),
-                level: match result.level {
-                    "error" => SarifLevel::Error,
-                    "warning" => SarifLevel::Warning,
-                    _ => SarifLevel::Note,
-                },
+                level: sarif_level_of(result.level),
                 message: result.message.text.clone(),
                 primary: finding_location_of(&result.locations[0]),
-                related: result
-                    .related_locations
-                    .iter()
-                    .map(finding_location_of)
-                    .collect(),
+                related: finding_locations_of(&result.related_locations),
             })
             .collect()
     }
@@ -528,18 +520,10 @@ impl SarifLog {
                         .map(|r| r.full_description.text.as_str())
                         .unwrap_or_default(),
                     rule_help: rule.map(|r| r.help.text.as_str()).unwrap_or_default(),
-                    level: match result.level {
-                        "error" => SarifLevel::Error,
-                        "warning" => SarifLevel::Warning,
-                        _ => SarifLevel::Note,
-                    },
+                    level: sarif_level_of(result.level),
                     message: result.message.text.as_str(),
                     primary: finding_location_of(&result.locations[0]),
-                    related: result
-                        .related_locations
-                        .iter()
-                        .map(finding_location_of)
-                        .collect(),
+                    related: finding_locations_of(&result.related_locations),
                 });
             }
         }
@@ -597,6 +581,18 @@ impl From<&RatchetFailure> for SarifRatchetFailure {
             message: failure.to_string(),
         }
     }
+}
+
+fn sarif_level_of(level: &str) -> SarifLevel {
+    match level {
+        "error" => SarifLevel::Error,
+        "warning" => SarifLevel::Warning,
+        _ => SarifLevel::Note,
+    }
+}
+
+fn finding_locations_of(locations: &[Location]) -> Vec<FindingLocation> {
+    locations.iter().map(finding_location_of).collect()
 }
 
 fn finding_location_of(location: &Location) -> FindingLocation {

@@ -86,6 +86,89 @@ impl LspClient {
         }
     }
 
+    fn initialize(&mut self, root_uri: &str) -> Value {
+        self.send(&json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "processId": null,
+                "rootUri": root_uri,
+                "capabilities": {}
+            }
+        }));
+        let init = self.read_response(1);
+        self.send(&json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}));
+        init
+    }
+
+    fn did_open(&mut self, uri: &str, language_id: &str, text: &str) -> Vec<Value> {
+        self.send(&json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {
+                "textDocument": {
+                    "uri": uri,
+                    "languageId": language_id,
+                    "version": 1,
+                    "text": text
+                }
+            }
+        }));
+        self.read_diagnostics_for(uri)
+    }
+
+    fn did_save(&mut self, uri: &str) -> Vec<Value> {
+        self.send(&json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didSave",
+            "params": { "textDocument": { "uri": uri } }
+        }));
+        self.read_diagnostics_for(uri)
+    }
+
+    fn did_close(&mut self, uri: &str) -> Vec<Value> {
+        self.send(&json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didClose",
+            "params": { "textDocument": { "uri": uri } }
+        }));
+        self.read_diagnostics_for(uri)
+    }
+
+    fn hover(&mut self, id: u64, uri: &str, line: u64) -> String {
+        self.send(&json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "textDocument/hover",
+            "params": {
+                "textDocument": { "uri": uri },
+                "position": { "line": line, "character": 0 }
+            }
+        }));
+        self.read_response(id)["result"]["contents"]["value"]
+            .as_str()
+            .expect("hover markdown")
+            .to_owned()
+    }
+
+    fn code_actions(&mut self, id: u64, uri: &str, diag: &Value) -> Vec<Value> {
+        self.send(&json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "textDocument/codeAction",
+            "params": {
+                "textDocument": { "uri": uri },
+                "range": diag["range"],
+                "context": { "diagnostics": [diag] }
+            }
+        }));
+        self.read_response(id)["result"]
+            .as_array()
+            .expect("code actions array")
+            .clone()
+    }
+
     fn finish(mut self) {
         self.send(&json!({"jsonrpc": "2.0", "id": 999, "method": "shutdown"}));
         let shutdown_response = self.read_response(999);
@@ -121,6 +204,24 @@ fn apply_single_line_insert(path: &Path, edit: &Value) {
     std::fs::write(path, lines.concat()).expect("write edited source");
 }
 
+fn find_diagnostic<'a>(diags: &'a [Value], code: &str) -> &'a Value {
+    diags
+        .iter()
+        .find(|d| d["code"].as_str() == Some(code))
+        .unwrap_or_else(|| panic!("expected diagnostic with code {code}"))
+}
+
+fn find_quickfix<'a>(actions: &'a [Value], needle: &str) -> &'a Value {
+    actions
+        .iter()
+        .find(|a| {
+            a["title"]
+                .as_str()
+                .is_some_and(|title| title.contains(needle))
+        })
+        .unwrap_or_else(|| panic!("expected quickfix matching {needle}"))
+}
+
 #[test]
 fn lsp_publishes_diagnostics_hover_and_suppression_quickfixes() {
     let ts_source = format!(
@@ -139,17 +240,7 @@ fn lsp_publishes_diagnostics_hover_and_suppression_quickfixes() {
     let root_uri = file_uri(repo.path());
 
     let mut client = LspClient::spawn(repo.path());
-    client.send(&json!({
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "initialize",
-        "params": {
-            "processId": null,
-            "rootUri": root_uri,
-            "capabilities": {}
-        }
-    }));
-    let init = client.read_response(1);
+    let init = client.initialize(&root_uri);
     assert_eq!(init["result"]["serverInfo"]["name"], "codeint");
     assert_eq!(init["result"]["capabilities"]["hoverProvider"], true);
     assert!(
@@ -157,41 +248,12 @@ fn lsp_publishes_diagnostics_hover_and_suppression_quickfixes() {
             && init["result"]["capabilities"]["codeActionProvider"] != json!(false)
     );
 
-    client.send(&json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}));
-    client.send(&json!({
-        "jsonrpc": "2.0",
-        "method": "textDocument/didOpen",
-        "params": {
-            "textDocument": {
-                "uri": ts_uri,
-                "languageId": "typescript",
-                "version": 1,
-                "text": ts_source
-            }
-        }
-    }));
-
-    let ts_diags = client.read_diagnostics_for(&ts_uri);
-    let erosion_diag = ts_diags
-        .iter()
-        .find(|d| d["code"].as_str() == Some("erosion"))
-        .expect("erosion diagnostic");
+    let ts_diags = client.did_open(&ts_uri, "typescript", &ts_source);
+    let erosion_diag = find_diagnostic(&ts_diags, "erosion");
     assert_eq!(erosion_diag["source"], "codeint");
     let erosion_line = erosion_diag["range"]["start"]["line"].as_u64().unwrap();
 
-    client.send(&json!({
-        "jsonrpc": "2.0",
-        "id": 2,
-        "method": "textDocument/hover",
-        "params": {
-            "textDocument": { "uri": ts_uri },
-            "position": { "line": erosion_line, "character": 0 }
-        }
-    }));
-    let hover = client.read_response(2);
-    let hover_text = hover["result"]["contents"]["value"]
-        .as_str()
-        .expect("hover markdown");
+    let hover_text = client.hover(2, &ts_uri, erosion_line);
     assert!(
         hover_text.contains("Erosion"),
         "hover should explain Erosion: {hover_text}"
@@ -201,26 +263,8 @@ fn lsp_publishes_diagnostics_hover_and_suppression_quickfixes() {
         "hover should link docs/reference.md: {hover_text}"
     );
 
-    client.send(&json!({
-        "jsonrpc": "2.0",
-        "id": 3,
-        "method": "textDocument/codeAction",
-        "params": {
-            "textDocument": { "uri": ts_uri },
-            "range": erosion_diag["range"],
-            "context": { "diagnostics": [erosion_diag] }
-        }
-    }));
-    let actions = client.read_response(3);
-    let action_list = actions["result"].as_array().expect("code actions array");
-    let erosion_fix = action_list
-        .iter()
-        .find(|a| {
-            a["title"]
-                .as_str()
-                .is_some_and(|title| title.contains("erosion"))
-        })
-        .expect("erosion quickfix");
+    let action_list = client.code_actions(3, &ts_uri, erosion_diag);
+    let erosion_fix = find_quickfix(&action_list, "erosion");
     assert_eq!(erosion_fix["kind"], "quickfix");
     let edits = erosion_fix["edit"]["changes"][&ts_uri]
         .as_array()
@@ -233,14 +277,7 @@ fn lsp_publishes_diagnostics_hover_and_suppression_quickfixes() {
     );
 
     apply_single_line_insert(&ts_path, &edits[0]);
-    client.send(&json!({
-        "jsonrpc": "2.0",
-        "method": "textDocument/didSave",
-        "params": {
-            "textDocument": { "uri": ts_uri }
-        }
-    }));
-    let after_save = client.read_diagnostics_for(&ts_uri);
+    let after_save = client.did_save(&ts_uri);
     assert!(
         after_save
             .iter()
@@ -248,63 +285,17 @@ fn lsp_publishes_diagnostics_hover_and_suppression_quickfixes() {
         "erosion should be suppressed after applying quickfix: {after_save:?}"
     );
 
-    client.send(&json!({
-        "jsonrpc": "2.0",
-        "method": "textDocument/didOpen",
-        "params": {
-            "textDocument": {
-                "uri": sql_uri,
-                "languageId": "sql",
-                "version": 1,
-                "text": sql_source
-            }
-        }
-    }));
-    let sql_diags = client.read_diagnostics_for(&sql_uri);
-    let hazard_diag = sql_diags
-        .iter()
-        .find(|d| d["code"].as_str() == Some("select-star"))
-        .expect("select-star hazard diagnostic");
+    let sql_diags = client.did_open(&sql_uri, "sql", sql_source);
+    let hazard_diag = find_diagnostic(&sql_diags, "select-star");
 
-    client.send(&json!({
-        "jsonrpc": "2.0",
-        "id": 4,
-        "method": "textDocument/hover",
-        "params": {
-            "textDocument": { "uri": sql_uri },
-            "position": { "line": 0, "character": 0 }
-        }
-    }));
-    let sql_hover = client.read_response(4);
-    let sql_hover_text = sql_hover["result"]["contents"]["value"]
-        .as_str()
-        .expect("sql hover markdown");
+    let sql_hover_text = client.hover(4, &sql_uri, 0);
     assert!(
         sql_hover_text.contains("docs/reference.md#hazards"),
         "sql hover should link docs/reference.md#hazards: {sql_hover_text}"
     );
 
-    client.send(&json!({
-        "jsonrpc": "2.0",
-        "id": 5,
-        "method": "textDocument/codeAction",
-        "params": {
-            "textDocument": { "uri": sql_uri },
-            "range": hazard_diag["range"],
-            "context": { "diagnostics": [hazard_diag] }
-        }
-    }));
-    let sql_actions = client.read_response(5);
-    let sql_fix = sql_actions["result"]
-        .as_array()
-        .expect("sql code actions")
-        .iter()
-        .find(|a| {
-            a["title"]
-                .as_str()
-                .is_some_and(|title| title.contains("select-star"))
-        })
-        .expect("select-star quickfix");
+    let sql_actions = client.code_actions(5, &sql_uri, hazard_diag);
+    let sql_fix = find_quickfix(&sql_actions, "select-star");
     let sql_insert = sql_fix["edit"]["changes"][&sql_uri][0]["newText"]
         .as_str()
         .unwrap();
@@ -313,14 +304,7 @@ fn lsp_publishes_diagnostics_hover_and_suppression_quickfixes() {
         "expected SQL comment suppression, got: {sql_insert:?}"
     );
 
-    client.send(&json!({
-        "jsonrpc": "2.0",
-        "method": "textDocument/didClose",
-        "params": {
-            "textDocument": { "uri": ts_uri }
-        }
-    }));
-    let closed_diags = client.read_diagnostics_for(&ts_uri);
+    let closed_diags = client.did_close(&ts_uri);
     assert!(closed_diags.is_empty());
 
     client.finish();
@@ -346,49 +330,13 @@ fn lsp_code_action_respects_python_comment_syntax_and_require_reason() {
     let py_uri = file_uri(&py_path);
 
     let mut client = LspClient::spawn(repo.path());
-    client.send(&json!({
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "initialize",
-        "params": { "processId": null, "rootUri": file_uri(repo.path()), "capabilities": {} }
-    }));
-    let _ = client.read_response(1);
-    client.send(&json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}));
-    client.send(&json!({
-        "jsonrpc": "2.0",
-        "method": "textDocument/didOpen",
-        "params": {
-            "textDocument": {
-                "uri": py_uri,
-                "languageId": "python",
-                "version": 1,
-                "text": py_source
-            }
-        }
-    }));
+    let _ = client.initialize(&file_uri(repo.path()));
 
-    let diags = client.read_diagnostics_for(&py_uri);
-    let verbosity_diag = diags
-        .iter()
-        .find(|d| d["code"].as_str() == Some("verbosity"))
-        .expect("verbosity diagnostic");
+    let diags = client.did_open(&py_uri, "python", py_source);
+    let verbosity_diag = find_diagnostic(&diags, "verbosity");
 
-    client.send(&json!({
-        "jsonrpc": "2.0",
-        "id": 2,
-        "method": "textDocument/codeAction",
-        "params": {
-            "textDocument": { "uri": py_uri },
-            "range": verbosity_diag["range"],
-            "context": { "diagnostics": [verbosity_diag] }
-        }
-    }));
-    let actions = client.read_response(2);
-    let fix = actions["result"]
-        .as_array()
-        .expect("actions")
-        .first()
-        .expect("python quickfix");
+    let actions = client.code_actions(2, &py_uri, verbosity_diag);
+    let fix = actions.first().expect("python quickfix");
     let edit = &fix["edit"]["changes"][&py_uri][0];
     let inserted = edit["newText"].as_str().unwrap();
     assert!(
@@ -397,12 +345,7 @@ fn lsp_code_action_respects_python_comment_syntax_and_require_reason() {
     );
 
     apply_single_line_insert(&py_path, edit);
-    client.send(&json!({
-        "jsonrpc": "2.0",
-        "method": "textDocument/didSave",
-        "params": { "textDocument": { "uri": py_uri } }
-    }));
-    let after_save = client.read_diagnostics_for(&py_uri);
+    let after_save = client.did_save(&py_uri);
     assert_eq!(
         after_save.len(),
         diags.len() - 1,

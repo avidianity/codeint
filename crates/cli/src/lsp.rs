@@ -35,21 +35,12 @@ pub(crate) fn serve_stdio(
     default_folder: &Path,
     plugin_host: PluginHostConfig,
 ) -> Result<(), std::io::Error> {
-    let stdin = std::io::stdin();
-    let stdout = std::io::stdout();
-    let mut reader = stdin.lock();
-    let mut writer = stdout.lock();
-    serve(&mut reader, &mut writer, default_folder, plugin_host)
-}
-
-fn serve<R: BufRead, W: Write>(
-    reader: &mut R,
-    writer: &mut W,
-    default_folder: &Path,
-    plugin_host: PluginHostConfig,
-) -> Result<(), std::io::Error> {
     let mut server = LspServer::new(default_folder, plugin_host);
-    serve_with_state(reader, writer, &mut server)
+    serve_with_state(
+        &mut std::io::stdin().lock(),
+        &mut std::io::stdout().lock(),
+        &mut server,
+    )
 }
 
 fn serve_with_state<R: BufRead, W: Write>(
@@ -214,11 +205,7 @@ impl LspServer {
     }
 
     fn handle_did_change(&mut self, params: Option<&Value>) {
-        let Some(uri_str) = params
-            .and_then(|p| p.get("textDocument"))
-            .and_then(|d| d.get("uri"))
-            .and_then(Value::as_str)
-        else {
+        let Some(uri_str) = text_document_uri(params) else {
             return;
         };
         let Some(doc) = self.open_documents.get_mut(uri_str) else {
@@ -240,11 +227,7 @@ impl LspServer {
         writer: &mut W,
         params: Option<&Value>,
     ) -> Result<(), std::io::Error> {
-        let Some(uri_str) = params
-            .and_then(|p| p.get("textDocument"))
-            .and_then(|d| d.get("uri"))
-            .and_then(Value::as_str)
-        else {
+        let Some(uri_str) = text_document_uri(params) else {
             return Ok(());
         };
         let saved_text = params
@@ -282,11 +265,7 @@ impl LspServer {
         writer: &mut W,
         params: Option<&Value>,
     ) -> Result<(), std::io::Error> {
-        let Some(uri_str) = params
-            .and_then(|p| p.get("textDocument"))
-            .and_then(|d| d.get("uri"))
-            .and_then(Value::as_str)
-        else {
+        let Some(uri_str) = text_document_uri(params) else {
             return Ok(());
         };
         self.open_documents.remove(uri_str);
@@ -390,11 +369,7 @@ impl LspServer {
     }
 
     fn handle_hover(&self, params: Option<&Value>) -> Value {
-        let Some(uri_str) = params
-            .and_then(|p| p.get("textDocument"))
-            .and_then(|d| d.get("uri"))
-            .and_then(Value::as_str)
-        else {
+        let Some(uri_str) = text_document_uri(params) else {
             return Value::Null;
         };
         let Some(line) = params
@@ -415,11 +390,7 @@ impl LspServer {
     }
 
     fn handle_code_action(&self, params: Option<&Value>) -> Value {
-        let Some(uri_str) = params
-            .and_then(|p| p.get("textDocument"))
-            .and_then(|d| d.get("uri"))
-            .and_then(Value::as_str)
-        else {
+        let Some(uri_str) = text_document_uri(params) else {
             return json!([]);
         };
         let Some(doc) = self.open_documents.get(uri_str) else {
@@ -482,17 +453,42 @@ fn initialize_result() -> Value {
     })
 }
 
+fn text_document_uri(params: Option<&Value>) -> Option<&str> {
+    params
+        .and_then(|p| p.get("textDocument"))
+        .and_then(|d| d.get("uri"))
+        .and_then(Value::as_str)
+}
+
 fn canonical_root(root: &Path) -> PathBuf {
     std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf())
 }
 
-fn read_lsp_message<R: BufRead>(reader: &mut R) -> Result<Option<Vec<u8>>, std::io::Error> {
+fn parse_content_length_header(line: &str) -> Result<Option<usize>, std::io::Error> {
+    let Some((name, value)) = line.split_once(':') else {
+        return Ok(None);
+    };
+    if !name.trim().eq_ignore_ascii_case("content-length") {
+        return Ok(None);
+    }
+    let parsed = value.trim().parse::<usize>().map_err(|_| {
+        std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid Content-Length")
+    })?;
+    if parsed > MAX_LSP_MESSAGE_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "LSP message exceeds maximum size",
+        ));
+    }
+    Ok(Some(parsed))
+}
+
+fn read_content_length<R: BufRead>(reader: &mut R) -> Result<Option<usize>, std::io::Error> {
     let mut content_length: Option<usize> = None;
     let mut saw_header = false;
     loop {
         let mut line = String::new();
-        let bytes = reader.read_line(&mut line)?;
-        if bytes == 0 {
+        if reader.read_line(&mut line)? == 0 {
             if !saw_header {
                 return Ok(None);
             }
@@ -506,24 +502,19 @@ fn read_lsp_message<R: BufRead>(reader: &mut R) -> Result<Option<Vec<u8>>, std::
         if trimmed.is_empty() {
             break;
         }
-        if let Some((name, value)) = trimmed.split_once(':')
-            && name.trim().eq_ignore_ascii_case("content-length")
-        {
-            let parsed = value.trim().parse::<usize>().map_err(|_| {
-                std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid Content-Length")
-            })?;
-            if parsed > MAX_LSP_MESSAGE_BYTES {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
-                    "LSP message exceeds maximum size",
-                ));
-            }
+        if let Some(parsed) = parse_content_length_header(trimmed)? {
             content_length = Some(parsed);
         }
     }
-    let len = content_length.ok_or_else(|| {
+    content_length.map(Some).ok_or_else(|| {
         std::io::Error::new(std::io::ErrorKind::InvalidData, "missing Content-Length")
-    })?;
+    })
+}
+
+fn read_lsp_message<R: BufRead>(reader: &mut R) -> Result<Option<Vec<u8>>, std::io::Error> {
+    let Some(len) = read_content_length(reader)? else {
+        return Ok(None);
+    };
     let mut body = vec![0u8; len];
     reader.read_exact(&mut body)?;
     Ok(Some(body))

@@ -41,10 +41,7 @@ pub(super) fn build_hover(findings: &[&LspFinding], source_text: Option<&str>) -
     if findings.is_empty() {
         return None;
     }
-    let sections: Vec<String> = findings
-        .iter()
-        .map(|finding| format_hover_section(finding))
-        .collect();
+    let sections: Vec<String> = findings.iter().copied().map(format_hover_section).collect();
     let range = finding_range(findings[0], source_text);
     Some(json!({
         "contents": {
