@@ -483,6 +483,11 @@ pub(super) struct RegressionLimitsFile {
     )]
     function_size: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of Package cycles in the Production Source set."
+    )]
+    package_cycles: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(description = "The Regression limit of Hazards in every Source set.")]
     hazards: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
@@ -572,6 +577,11 @@ struct LanguageRegressionLimitsFile {
     function_size: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(
+        description = "The Regression limit of Package cycles in the Production Source set for this Language plugin."
+    )]
+    package_cycles: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
         description = "The Regression limit of Hazards in every Source set for this Language plugin."
     )]
     hazards: RegressionLimitSetting,
@@ -641,6 +651,11 @@ struct ProductionMetricRegressionLimits {
         description = "The Regression limit of Function size. Applies to the Production Source set only."
     )]
     function_size: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of Package cycles. Applies to the Production Source set only."
+    )]
+    package_cycles: RegressionLimitSetting,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
@@ -677,6 +692,7 @@ impl ProductionMetricRegressionLimits {
             && self.unused_exports.is_unset()
             && self.file_size.is_unset()
             && self.function_size.is_unset()
+            && self.package_cycles.is_unset()
     }
 
     fn by_metric(self) -> impl Iterator<Item = (String, RegressionLimitSetting)> {
@@ -686,6 +702,7 @@ impl ProductionMetricRegressionLimits {
             unused_exports,
             file_size,
             function_size,
+            package_cycles,
         } = self;
         shared.by_metric().chain(
             [
@@ -693,6 +710,7 @@ impl ProductionMetricRegressionLimits {
                 (Metric::UnusedExports.key().to_owned(), unused_exports),
                 (Metric::FileSize.key().to_owned(), file_size),
                 (Metric::FunctionSize.key().to_owned(), function_size),
+                (Metric::PackageCycles.key().to_owned(), package_cycles),
             ]
             .into_iter()
             .filter(|(_, setting)| !setting.is_unset()),
@@ -773,6 +791,7 @@ impl LanguageRegressionLimitsFile {
             unused_exports,
             file_size,
             function_size,
+            package_cycles,
             hazards,
             unused_dependencies,
             unlisted_dependencies,
@@ -804,6 +823,7 @@ impl LanguageRegressionLimitsFile {
             unused_exports,
             file_size,
             function_size,
+            package_cycles,
         }
         .by_metric()
         .chain(dependency_limits)
@@ -848,6 +868,7 @@ impl RegressionLimitsFile {
             unused_exports,
             file_size,
             function_size,
+            package_cycles,
             hazards,
             unused_dependencies,
             unlisted_dependencies,
@@ -870,6 +891,7 @@ impl RegressionLimitsFile {
             unused_exports,
             file_size,
             function_size,
+            package_cycles,
             hazards,
             unused_dependencies,
             unlisted_dependencies,
@@ -1070,6 +1092,13 @@ struct ProductionMetricBudgets {
         description = "The highest Function size ratio, from 0 to 1. Applies to the Production Source set only."
     )]
     function_size: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest Package cycles ratio, from 0 to 1. Applies to the Production Source set only."
+    )]
+    package_cycles: Option<Budget>,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     external: BTreeMap<String, Budget>,
 }
@@ -1232,6 +1261,11 @@ fn source_set_budget_entries(
                 .function_size
                 .map(|ratio| (Metric::FunctionSize.key().to_owned(), ratio)),
         )
+        .chain(
+            production
+                .package_cycles
+                .map(|ratio| (Metric::PackageCycles.key().to_owned(), ratio)),
+        )
         .chain(production.external)
         .map(|(metric, ratio)| (SourceSet::Production, metric, ratio));
     let other_entries = [
@@ -1361,6 +1395,7 @@ impl ProductionMetricBudgets {
             && self.test_gap.is_none()
             && self.file_size.is_none()
             && self.function_size.is_none()
+            && self.package_cycles.is_none()
             && self.external.is_empty()
     }
 
@@ -1374,6 +1409,7 @@ impl ProductionMetricBudgets {
             Some(Metric::TestGap) => self.test_gap = Some(budget),
             Some(Metric::FileSize) => self.file_size = Some(budget),
             Some(Metric::FunctionSize) => self.function_size = Some(budget),
+            Some(Metric::PackageCycles) => self.package_cycles = Some(budget),
             _ => {
                 self.external.insert(metric.to_owned(), budget);
             }

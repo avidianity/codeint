@@ -469,6 +469,12 @@
           "finding_ids": [],
           "metric_version": 4
         },
+        "production.package_cycles": {
+          "finding_ids": [
+            "f9cc2bc07ca7095c"
+          ],
+          "metric_version": 1
+        },
         "production.verbosity": {
           "finding_ids": [],
           "metric_version": 5
@@ -664,6 +670,12 @@
           "finding_ids": [],
           "metric_version": 4
         },
+        "production.package_cycles": {
+          "finding_ids": [
+            "b46e8babe09997f6"
+          ],
+          "metric_version": 1
+        },
         "production.unused_exports": {
           "finding_ids": [],
           "metric_version": 1
@@ -800,6 +812,52 @@
             "363525604fa51d80",
             "6714151189cb9e34"
           ],
+          "metric_version": 1
+        },
+        "production.verbosity": {
+          "finding_ids": [],
+          "metric_version": 5
+        }
+      }
+    },
+    "package_cycles": {
+      "input_hash": "d52c7bc5bb35f30d",
+      "metrics": {
+        "production.cognitive_complexity": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.duplication": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.erosion": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.hazards": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.import_cycles": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.orphan_files": {
+          "finding_ids": [
+            "3fdeaa5aff229910",
+            "a919d4db9896d2b4"
+          ],
+          "metric_version": 4
+        },
+        "production.package_cycles": {
+          "finding_ids": [
+            "d56d1deba16e38b8"
+          ],
+          "metric_version": 1
+        },
+        "production.unused_exports": {
+          "finding_ids": [],
           "metric_version": 1
         },
         "production.verbosity": {

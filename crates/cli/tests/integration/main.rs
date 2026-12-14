@@ -52,6 +52,7 @@ mod mcp;
 mod mcp_cache;
 mod npm_packages;
 mod orphan_files;
+mod package_cycles;
 mod package_filter;
 mod planted_defects;
 mod plugin_test;

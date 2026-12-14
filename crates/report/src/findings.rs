@@ -4,7 +4,7 @@ use codeint_config::{Codeowners, FindingAnchor};
 use codeint_metrics::{
     BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, ErodedFunction, FlaggedLineFinding,
     Fragment, HazardLineFinding, ImportCycle, OrphanFileFinding, OversizedFile, OversizedFunction,
-    TestGapFinding, UnresolvedImport, UnusedExportFinding,
+    PackageCycle, TestGapFinding, UnresolvedImport, UnusedExportFinding,
 };
 use codeint_model::{ExternalFinding, RepoPath, SkippedFile};
 use serde::{Deserialize, Serialize};
@@ -120,6 +120,12 @@ crate_structs! {
     }
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct PackageCycleFinding {
+        packages: Vec<String>,
+        edges: Vec<PackageCycleEdgeRow>,
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
     struct OrphanFileRow {
         path: String,
         kind: String,
@@ -213,6 +219,14 @@ impl ThresholdOverrideRow {
 }
 
 crate_structs! {
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct PackageCycleEdgeRow {
+        from_package: String,
+        to_package: String,
+        from_file: String,
+        to_file: String,
+    }
+
     #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
     struct CloneLocation {
         path: String,
@@ -261,6 +275,7 @@ impl_finding_kind!(
     CognitiveComplexityFinding,
     FlaggedLineRow,
     ImportCycleFinding,
+    PackageCycleFinding,
     ExternalMetricFinding,
     BoundaryFindingRow,
     UnusedDependencyRow,
@@ -343,6 +358,11 @@ impl_multi_path_owner!(DivergedCloneSiblingFinding, |self| {
 });
 impl_multi_path_owner!(ImportCycleFinding, |self| {
     self.modules.iter().map(String::as_str)
+});
+impl_multi_path_owner!(PackageCycleFinding, |self| {
+    self.edges
+        .iter()
+        .flat_map(|edge| [edge.from_file.as_str(), edge.to_file.as_str()])
 });
 
 macro_rules! impl_line_rule_row {
@@ -652,6 +672,29 @@ impl From<&ExternalFinding> for ExternalMetricFinding {
             line: finding.line,
             end_line: finding.end_line,
             message: finding.message.clone(),
+            owners: Vec::new(),
+            anchor,
+        }
+    }
+}
+
+impl From<&PackageCycle> for PackageCycleFinding {
+    fn from(cycle: &PackageCycle) -> PackageCycleFinding {
+        let (id, anchor) = id_and_anchor(cycle.id(), cycle.context(), Vec::new());
+        let edges = cycle
+            .edges()
+            .iter()
+            .map(|edge| PackageCycleEdgeRow {
+                from_package: edge.from_package.clone(),
+                to_package: edge.to_package.clone(),
+                from_file: edge.from_file.to_string(),
+                to_file: edge.to_file.to_string(),
+            })
+            .collect();
+        PackageCycleFinding {
+            id,
+            packages: cycle.packages().to_vec(),
+            edges,
             owners: Vec::new(),
             anchor,
         }
