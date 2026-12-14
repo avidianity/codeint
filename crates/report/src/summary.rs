@@ -1,16 +1,16 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroUsize};
 
 use codeint_config::{
     Baseline, Boundaries as BoundariesConfig, BoundaryDirective, BoundaryRuleDecision,
-    DuplicationConfig, FileSizeConfig, FindingsShown, FunctionSizeConfig, SuppressionsConfig,
-    ThresholdOverrides,
+    DuplicationConfig, DuplicationNormalization, FileSizeConfig, FindingsShown, FunctionSizeConfig,
+    SuppressionsConfig, ThresholdOverrides,
 };
 use codeint_metrics::{
     Boundaries, BoundaryEdgeCheck, BoundaryPolicy, CognitiveComplexity, DependencyHygiene,
-    Duplication, Erosion, FileSize, FunctionSize, Hazards, ImportCycles, MinimumCloneTokens,
-    MinimumDistinctTokens, NearCloneConfig, NoThresholdOverrides, OrphanFiles, TestGap,
-    ThresholdPolicy, Verbosity,
+    Duplication, DuplicationOptions, Erosion, FileSize, FindingId, FunctionSize, Hazards,
+    ImportCycles, MinimumCloneTokens, MinimumDistinctTokens, NearCloneConfig, NoThresholdOverrides,
+    OrphanFiles, TestGap, ThresholdPolicy, TokenNormalization, Verbosity,
 };
 use codeint_model::{
     CodeModel, Metric, MetricPlugin, MetricPluginError, Package, RepoPath, SourceFile, SourceSet,
@@ -117,7 +117,7 @@ pub(crate) struct SectionOptions<'a> {
     pub(crate) findings: FindingsShown,
     pub(crate) metric_plugins: &'a [&'a dyn MetricPlugin],
     pub(crate) boundaries: Option<&'a BoundariesConfig>,
-    pub(crate) duplication: DuplicationConfig,
+    pub(crate) duplication: &'a DuplicationConfig,
     pub(crate) file_size: FileSizeConfig,
     pub(crate) function_size: FunctionSizeConfig,
     pub(crate) threshold_overrides: Option<&'a ThresholdOverrides>,
@@ -183,18 +183,51 @@ pub(crate) struct Measured {
 
 pub(crate) struct MeasureSettings<'a> {
     pub(crate) boundaries: Option<&'a BoundariesConfig>,
-    pub(crate) duplication: DuplicationConfig,
+    pub(crate) duplication: &'a DuplicationConfig,
     pub(crate) file_size: FileSizeConfig,
     pub(crate) function_size: FunctionSizeConfig,
     pub(crate) threshold_overrides: Option<&'a ThresholdOverrides>,
     pub(crate) disabled_hazard_rules: &'a BTreeSet<String>,
 }
 
-pub(crate) fn near_clone_config(duplication_config: DuplicationConfig) -> Option<NearCloneConfig> {
+pub(crate) fn near_clone_config(duplication_config: &DuplicationConfig) -> Option<NearCloneConfig> {
     duplication_config.near_clones.then(|| {
         NearCloneConfig::new(duplication_config.min_similarity.ratio())
             .expect("validated min_similarity is in (0, 1]")
     })
+}
+
+pub(crate) fn measure_duplication(
+    model: &SourceSetModel,
+    config: &DuplicationConfig,
+) -> Duplication {
+    let minimum_tokens = MinimumCloneTokens::new(
+        NonZeroUsize::new(config.min_tokens.get() as usize).expect("validated non-zero min_tokens"),
+    );
+    let normalization = match config.normalization {
+        DuplicationNormalization::Structural => TokenNormalization::Structural,
+        DuplicationNormalization::PreserveLiterals => TokenNormalization::PreserveLiterals,
+        DuplicationNormalization::Strict => TokenNormalization::Strict,
+    };
+    let accepted_clones: BTreeMap<FindingId, usize> = config
+        .accepted_clones()
+        .iter()
+        .filter_map(|entry| Some((FindingId::parse_hex(&entry.id)?, entry.instances as usize)))
+        .collect();
+    let ignore_predicate = |path: &RepoPath| config.is_ignored(path);
+    let options = DuplicationOptions {
+        minimum_tokens,
+        minimum_distinct: MinimumDistinctTokens::DEFAULT,
+        minimum_lines: config.min_lines,
+        minimum_occurrences: config.min_occurrences as usize,
+        normalization,
+        near_clones: near_clone_config(config),
+        is_ignored: config
+            .has_ignores()
+            .then_some(&ignore_predicate as &(dyn Fn(&RepoPath) -> bool + Sync)),
+        accepted_clones: (!accepted_clones.is_empty()).then_some(&accepted_clones),
+    };
+    Duplication::measure_with_options(model, &options)
 }
 
 impl Measured {
@@ -228,7 +261,7 @@ impl Measured {
                     .applies_to_source_set(model.source_set)
             })
             .map(|limit| FunctionSize::measure_with_thresholds(model, limit, thresholds));
-        let near_clones = near_clone_config(settings.duplication);
+        let duplication_config = settings.duplication;
         let (
             duplication,
             (
@@ -238,12 +271,7 @@ impl Measured {
         ) = rayon::join(
             || match precomputed_duplication {
                 Some(duplication) => duplication,
-                None => Duplication::measure_with_near_clones(
-                    model,
-                    MinimumCloneTokens::DEFAULT,
-                    MinimumDistinctTokens::DEFAULT,
-                    near_clones,
-                ),
+                None => measure_duplication(model, duplication_config),
             },
             || {
                 rayon::join(
@@ -468,7 +496,7 @@ impl DuplicationSection {
         duplication: &Duplication,
         ranges: &ReferenceRangeScope,
         view: FindingsView<'_>,
-        config: DuplicationConfig,
+        config: &DuplicationConfig,
     ) -> DuplicationSection {
         let (reference_range, near_clones) = if config.near_clones {
             (

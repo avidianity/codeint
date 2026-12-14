@@ -1373,10 +1373,19 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `dependencies` | object | Dependency hygiene settings; see [Dependencies](#dependencies) |
 | `dependencies.ignore` | list of strings | Canonical external package names excluded from unused, unlisted, and dev-in-production dependency Findings; empty by default |
 | `dependencies.languages` | object | Per-Language-plugin Dependency hygiene settings keyed by Language plugin name (`enabled` boolean, `true` by default, and `ignore` list of canonical external package names); empty by default; see [Dependencies](#dependencies) |
-| `duplication` | object | Settings for Duplication detection, including opt-in shingle-based near-clone detection and opt-in diverged clone sibling detection in `codeint diff`; see [Duplication](#duplication) |
+| `duplication` | object | Settings for Duplication detection, including thresholds, file ignore globs, reviewed accepted Clone groups, token normalization, opt-in near-clone detection, and opt-in diverged clone sibling detection in `codeint diff`; see [Duplication](#duplication) |
 | `duplication.near_clones` | boolean | When `true`, detect near-duplicate code blocks using shingle similarity in addition to exact Clone groups; `false` by default |
 | `duplication.min_similarity` | number in (0, 1] | Minimum Jaccard shingle similarity required for two blocks to match as a near-clone; `0.85` by default |
 | `duplication.diverged_clone_siblings` | boolean | When `true`, `codeint diff` reports a Finding for each base Clone group where a change edits at least one copy and leaves at least one other copy unchanged; `false` by default |
+| `duplication.min_tokens` | integer from 1 to 1000000 | Minimum normalized tokens required for a Clone group; `75` by default |
+| `duplication.min_lines` | integer from 1 to 1000000 | Minimum source lines spanned by each occurrence in a Clone group; `1` by default |
+| `duplication.min_occurrences` | integer from 2 to 1000000 | Minimum non-overlapping occurrences required for a Clone group; `2` by default |
+| `duplication.normalization` | string | Token normalization mode for Clone detection: `structural` (default, normalizes identifiers and literals), `preserve_literals` (normalizes identifiers only so boilerplate classes differing only in literal values do not match), or `strict` (compares identifiers and literals verbatim) |
+| `duplication.ignore` | list of strings | Globs of repository-relative file paths excluded from Duplication only while remaining measured by all other Metrics; empty by default |
+| `duplication.accepted_clones` | list of objects | Reviewed Clone groups accepted at a recorded instance count; when a new instance appears, the group reports again; empty by default |
+| `duplication.accepted_clones[].id` | string | The 16-character hexadecimal Finding id of the accepted Clone group |
+| `duplication.accepted_clones[].instances` | integer from 2 to 1000000 | Reviewed instance count of the Clone group; when the group grows past this count, codeint reports it again |
+| `duplication.accepted_clones[].reason` | string | Optional explanation for why this Clone group is accepted |
 | `file_size` | object | Settings for the File size Metric; File size is measured only when `max_source_lines` is set; see [File size](#file-size) |
 | `file_size.max_source_lines` | integer from 1 to 1000000 | The File size limit: the most source lines one Production file may hold before its further lines count toward File size; unset by default |
 | `function_size` | object | Settings for the Function size Metric; measured when this section is present (defaulting `max_source_lines` to 60) or when a Production `function_size` gate is configured; see [Function size](#function-size) |
@@ -1966,8 +1975,12 @@ codeint check
 
 By default, Duplication reports exact normalized Clone groups within each Language plugin and aggregates per-language measurements into the repository total so calibrated Reference ranges stay unchanged and unrelated languages never cross-match ([ADR 0037](./adr/0037-metric-v2-duplication-and-boundaries.md)).
 TypeScript, JavaScript, Vue, Svelte, and Astro share one Language plugin, so clones across those files still match.
+Set `duplication.min_tokens` (`75` by default), `duplication.min_lines` (`1` by default), and `duplication.min_occurrences` (`2` by default) to tune the minimum size and repetition of Clone groups.
+Set `duplication.ignore` to repository-relative globs that leave matching files out of Duplication only while keeping them in every other Metric.
+Set `duplication.accepted_clones` to a list of `{ "id", "instances", "reason" }` entries to accept reviewed Clone groups at a recorded instance count; when a new instance appears and the group grows past `instances`, codeint reports it again.
+Set `duplication.normalization` to `preserve_literals` to keep identifier normalization while comparing literals by their written text, which drops structural boilerplate such as error classes that differ only in names and string or status literals without ignoring renamed logic clones; set `strict` to compare both identifiers and literals verbatim.
 Set `duplication.near_clones` to `true` to also detect near-duplicate blocks that differ by small insertions, deletions, or edits using shingle Jaccard similarity at or above `duplication.min_similarity` (`0.85` by default, in `(0, 1]`), with anchor-checked clustering and similarity-ordered LSH bucket capping.
-Near-clone mode honors the same `import-or-export`, minimum token, and minimum distinct token rules as exact Clone groups, clusters overlapping exact and near-clone fragments across three or more locations into Clone families, and leaves Verbosity unaffected because Verbosity counts Flagged lines only ([ADR 0024](./adr/0024-verbosity-decoupling.md)).
+Near-clone mode honors the same `import-or-export`, `min_tokens`, `min_lines`, `min_occurrences`, `normalization`, `ignore`, `accepted_clones`, and minimum distinct token rules as exact Clone groups, clusters overlapping exact and near-clone fragments across three or more locations into Clone families, and leaves Verbosity unaffected because Verbosity counts Flagged lines only ([ADR 0024](./adr/0024-verbosity-decoupling.md)).
 Set `duplication.diverged_clone_siblings` to `true` (`false` by default) to have `codeint diff` report an opt-in Finding (`diverged_clone_siblings` under each Source set's `duplication` section, plus text, Markdown, and SARIF output) whenever a change edits at least one copy of a base Clone group so it no longer matches while leaving at least one other copy unchanged, including across renamed files and near clones.
 
 ```json codeint.json
@@ -1975,7 +1988,19 @@ Set `duplication.diverged_clone_siblings` to `true` (`false` by default) to have
   "duplication": {
     "near_clones": true,
     "min_similarity": 0.85,
-    "diverged_clone_siblings": true
+    "diverged_clone_siblings": true,
+    "min_tokens": 75,
+    "min_lines": 5,
+    "min_occurrences": 2,
+    "normalization": "preserve_literals",
+    "ignore": ["**/exceptions/*.ts"],
+    "accepted_clones": [
+      {
+        "id": "0123456789abcdef",
+        "instances": 2,
+        "reason": "Reviewed intentional split"
+      }
+    ]
   }
 }
 ```
