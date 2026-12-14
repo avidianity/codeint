@@ -85,18 +85,18 @@ pub struct AcceptedClone {
 pub(crate) struct DuplicationConfigFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(
-        with = "bool",
-        description = "When true, detect near-duplicate code blocks using shingle similarity in addition to exact Clone groups; false by default."
-    )]
-    near_clones: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(
         with = "f64",
         range(max = 1),
         extend("exclusiveMinimum" = 0),
         description = "Minimum Jaccard shingle similarity in (0, 1] required for two blocks to match as a near-clone; 0.85 by default."
     )]
     min_similarity: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "bool",
+        description = "When true, detect near-duplicate code blocks using shingle similarity in addition to exact Clone groups; false by default."
+    )]
+    near_clones: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(
         with = "bool",

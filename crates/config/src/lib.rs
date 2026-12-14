@@ -65,13 +65,13 @@ pub use config_error::{
 pub use config_file::{
     Budget, Budgets, Configuration, ConfigurationInspection, DEPENDENCY_METRIC_KEYS,
     DetectedLanguage, DiscoveredConfigFile, EntryPoints, FileSizeConfig, HAZARDS_METRIC_KEY,
-    LanguageCoverage, Languages, MAX_PLUGIN_MEMORY_MB, MAX_PLUGIN_TIMEOUT_MS, MIN_PLUGIN_MEMORY_MB,
-    MIN_PLUGIN_TIMEOUT_MS, OutputFormat, PluginDeclaration, PluginKind, PluginLimits, PluginSource,
-    RewrittenSchema, RewrittenSchemaForm, SchemaValueSpan, SchemaVersionStatus, Sha256Digest,
-    SourceSetOverrides, StarterBoundaries, StarterBoundaryZone, StarterConfigurationError,
-    TEST_GAP_METRIC_KEY, configuration_schema, discover_config_file, inspect_configuration,
-    is_broken_symlink, parse_configuration_files, published_schema_address, read_configuration,
-    read_resolved_configuration, rewrite_schema_tag, schema_value_span,
+    LanguageBudgets, LanguageCoverage, Languages, MAX_PLUGIN_MEMORY_MB, MAX_PLUGIN_TIMEOUT_MS,
+    MIN_PLUGIN_MEMORY_MB, MIN_PLUGIN_TIMEOUT_MS, OutputFormat, PluginDeclaration, PluginKind,
+    PluginLimits, PluginSource, RewrittenSchema, RewrittenSchemaForm, SchemaValueSpan,
+    SchemaVersionStatus, Sha256Digest, SourceSetOverrides, StarterBoundaries, StarterBoundaryZone,
+    StarterConfigurationError, TEST_GAP_METRIC_KEY, configuration_schema, discover_config_file,
+    inspect_configuration, is_broken_symlink, parse_configuration_files, published_schema_address,
+    read_configuration, read_resolved_configuration, rewrite_schema_tag, schema_value_span,
     write_adoption_starter_configuration, write_adoption_zero_budgets, write_starter_configuration,
     write_starter_configuration_in_format,
 };
@@ -79,7 +79,7 @@ pub use coupling::{
     CouplingRatio, CouplingRatioError, CouplingSettings, DEFAULT_MAX_COMMIT_FILES,
     DEFAULT_MIN_CO_CHANGES, DEFAULT_MIN_COUPLING_RATIO,
 };
-pub use dependencies::DependenciesConfig;
+pub use dependencies::{DependenciesConfig, LanguageDependenciesConfig};
 pub use dialects::{DialectConflict, DialectRules, validate_dialects};
 pub use duplication::{
     AcceptedClone, DEFAULT_MIN_LINES, DEFAULT_MIN_OCCURRENCES, DEFAULT_MIN_SIMILARITY,
@@ -96,7 +96,9 @@ pub use ratchet::{
     RatchetEntry, RatchetFileError, RatchetSourceSets, RatchetUpdateSummary,
     RatchetVersionMismatch, RatchetViolation, round_ratchet_ratio,
 };
-pub use regression_limits::{NewFindingsRule, RatioRise, RegressionLimit, RegressionLimits};
+pub use regression_limits::{
+    LanguageRegressionLimits, NewFindingsRule, RatioRise, RegressionLimit, RegressionLimits,
+};
 pub use repo_state::{
     LoadedForUpdate, MetricVersionMismatch, RepoStateFile, SourceSetEntries, StateFileError,
 };
