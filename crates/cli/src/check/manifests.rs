@@ -233,15 +233,19 @@ pub(super) fn finalize_language_model(
             &manifest_facts.declared_dependencies,
             &model.files,
         );
-        let mut manifest_used = manifest_facts.manifest_used_dependencies;
-        manifest_used.sort();
-        manifest_used.dedup();
-        model.manifest_used_dependencies = manifest_used;
         model.declared_dependencies = manifest_facts.declared_dependencies;
         let mut inheritance = manifest_facts.root_dependency_inheritance;
         inheritance.sort();
         inheritance.dedup();
         model.root_dependency_inheritance = inheritance;
+        let package_profiles = collect_package_profiles(&model, profiles);
+        let mut manifest_used = manifest_facts.manifest_used_dependencies;
+        if let Some(policy) = named.project_policy {
+            manifest_used.extend(policy.extra_used_dependencies(&model, &package_profiles));
+        }
+        manifest_used.sort();
+        manifest_used.dedup();
+        model.manifest_used_dependencies = manifest_used;
         if let Some(ownership) = named
             .project_policy
             .and_then(|policy| policy.project_ownership(&manifest_facts.valid_manifests))
@@ -254,7 +258,7 @@ pub(super) fn finalize_language_model(
             &type_only_imports,
             repository_paths,
             manifest_facts.valid_manifests,
-            profiles,
+            &package_profiles,
             config_file,
         )?;
         let mut runtime_imports = runtime_imports;
@@ -283,18 +287,10 @@ pub(super) fn finalize_language_model(
     })
 }
 
-fn resolve_imports_with_profiles(
-    named: &NamedLanguagePlugin<'_>,
+fn collect_package_profiles(
     model: &CodeModel,
-    type_only_imports: &[(RepoPath, language::ImportEdge)],
-    repository_paths: &[RepoPath],
-    manifests: Vec<Manifest>,
     profiles: &ResolvedLanguageProfiles,
-    config_file: ConfigFileKind,
-) -> Result<(Vec<RuntimeImport>, Vec<RuntimeImport>), CheckError> {
-    if model.files.is_empty() {
-        return Ok((Vec::new(), Vec::new()));
-    }
+) -> Vec<PackageFrameworkProfiles> {
     let mut package_roots: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for file in &model.files {
         let pkg_root = package_root_key(model.package_of_file(&file.path));
@@ -302,13 +298,32 @@ fn resolve_imports_with_profiles(
             .entry(pkg_root.clone())
             .or_insert_with(|| profiles.active_profiles_for_package(&pkg_root));
     }
-    let package_profiles: Vec<PackageFrameworkProfiles> = package_roots
+    for manifest in &model.dependency_manifests {
+        package_roots
+            .entry(manifest.package_root.clone())
+            .or_insert_with(|| profiles.active_profiles_for_package(&manifest.package_root));
+    }
+    package_roots
         .into_iter()
         .map(|(package_root, active_profiles)| PackageFrameworkProfiles {
             package_root,
             active_profiles,
         })
-        .collect();
+        .collect()
+}
+
+fn resolve_imports_with_profiles(
+    named: &NamedLanguagePlugin<'_>,
+    model: &CodeModel,
+    type_only_imports: &[(RepoPath, language::ImportEdge)],
+    repository_paths: &[RepoPath],
+    manifests: Vec<Manifest>,
+    package_profiles: &[PackageFrameworkProfiles],
+    config_file: ConfigFileKind,
+) -> Result<(Vec<RuntimeImport>, Vec<RuntimeImport>), CheckError> {
+    if model.files.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
+    }
     let importers: Vec<&SourceFile> = model.files.iter().collect();
     let contextual_plugin = named
         .project_policy
@@ -327,7 +342,7 @@ fn resolve_imports_with_profiles(
         repository_paths,
         manifests,
         &importers,
-        &package_profiles,
+        package_profiles,
     )
     .map_err(map_resolve_error)?;
     let resolved_type_only = if let Some(type_only_manifests) = type_only_manifests {
@@ -340,7 +355,7 @@ fn resolve_imports_with_profiles(
             repository_paths,
             type_only_manifests,
             &pending,
-            &package_profiles,
+            package_profiles,
         )
         .map_err(map_resolve_error)?
     } else {

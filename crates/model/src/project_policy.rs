@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
-use crate::{LanguagePlugin, Manifest, SourceFile};
+use crate::{
+    CodeModel, LanguagePlugin, Manifest, ManifestUsedDep, PackageFrameworkProfiles, SourceFile,
+};
 
 #[cfg(test)]
 mod tests;
@@ -28,5 +30,13 @@ pub trait ProjectPolicy: Sync {
 
     fn import_resolver_for_files(&self, _files: &[SourceFile]) -> Option<Box<dyn LanguagePlugin>> {
         None
+    }
+
+    fn extra_used_dependencies(
+        &self,
+        _model: &CodeModel,
+        _package_profiles: &[PackageFrameworkProfiles],
+    ) -> Vec<ManifestUsedDep> {
+        Vec::new()
     }
 }
