@@ -463,13 +463,22 @@ fn assert_reference_ranges_and_concurrency(
     let ranges = plugin
         .reference_ranges()
         .unwrap_or_else(|error| panic!("{label}: reference_ranges failed: {error}"));
-    let erosion = ranges
-        .for_metric("erosion")
-        .unwrap_or_else(|| panic!("{label}: expected erosion reference range"));
-    assert!(
-        erosion.metric_version >= 1,
-        "{label}: expected positive erosion reference range metric_version"
-    );
+    if label != "css" {
+        let erosion = ranges
+            .for_metric("erosion")
+            .unwrap_or_else(|| panic!("{label}: expected erosion reference range"));
+        assert!(
+            erosion.metric_version >= 1,
+            "{label}: expected positive erosion reference range metric_version"
+        );
+    }
+    for range in ranges.iter() {
+        assert!(
+            range.metric_version >= 1,
+            "{label}: expected positive reference range metric_version for {}",
+            range.metric
+        );
+    }
     let known_profiles = plugin.known_framework_profiles();
     for profile in &known_profiles {
         assert!(
@@ -1036,6 +1045,44 @@ fn built_in_csharp_plugin_passes_seam_2_conformance() {
                 ("src/App/Runner.cs", "App.Helpers"),
                 ("src/App/Runner.cs", "System"),
                 ("src/App/Runner.cs", "App.Missing"),
+            ],
+        ),
+    );
+}
+
+#[test]
+fn built_in_css_plugin_passes_seam_2_conformance() {
+    use codeint_lang_css::Css;
+    run_simple_conformance(
+        &Css,
+        "css",
+        "@use \"./tokens\";\n\n/* comment */\n.card > .header:hover {\n  color: #111111;\n  padding: 12px;\n}\n",
+        (
+            "packages/app/src/main.scss",
+            "packages/app/src/_tokens.scss",
+            "packages/app/tests/card.test.scss",
+            ".fixture { color: red; }\n",
+            "packages/app/src/empty.scss",
+            "packages/app/src/broken.scss",
+            ".broken { color: red;\n",
+        ),
+        (
+            "packages/app/package.json",
+            "packages/app",
+            "{ invalid json\n",
+            &[
+                "packages/app/package.json",
+                "packages/app/src/main.scss",
+                "packages/app/src/_tokens.scss",
+            ],
+            &[(
+                "packages/app/package.json",
+                r#"{"name":"app","style":"src/main.scss"}"#,
+            )],
+            &[
+                ("packages/app/src/main.scss", "./tokens"),
+                ("packages/app/src/main.scss", "sass:math"),
+                ("packages/app/src/main.scss", "./missing.scss"),
             ],
         ),
     );

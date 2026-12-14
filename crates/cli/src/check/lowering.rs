@@ -8,7 +8,10 @@ use codeint_model::{
     CodeModel, LowerError, RepoPath, SkippedFile, SourceFile, Workspace, language,
     settle_source_set, validate_file_diagnostics, validate_hazard_lines,
 };
-use codeint_plugin_host::{NamedLanguagePlugin, lower_with_type_only_imports};
+use codeint_plugin_host::{
+    CSS_PLUGIN_NAME, NamedLanguagePlugin, is_embedded_style_host, lower_embedded_styles,
+    lower_with_type_only_imports,
+};
 use codeint_report::FileDiagnosticEntry;
 use rayon::prelude::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
 
@@ -79,6 +82,7 @@ enum LoweredFile {
     },
     DeclarationOnly(RepoPath),
     Skipped(SkippedFile),
+    Omitted,
 }
 
 pub(super) fn assign_files_to_plugins<'tree>(
@@ -145,6 +149,26 @@ pub(super) fn assign_files_to_plugins<'tree>(
         }
     }
     Ok(covered_files)
+}
+
+pub(super) fn append_embedded_style_files<'tree>(
+    tree: &'tree Snapshot,
+    plugins: &[NamedLanguagePlugin<'_>],
+    coverage: &[LanguageCoverage<'_>],
+    mut covered_files: Vec<(&'tree RepoPath, usize)>,
+) -> Vec<(&'tree RepoPath, usize)> {
+    let Some(css_index) = plugins
+        .iter()
+        .position(|plugin| plugin.name == CSS_PLUGIN_NAME)
+    else {
+        return covered_files;
+    };
+    for path in tree.files() {
+        if is_embedded_style_host(path) && coverage[css_index].covers(path) {
+            covered_files.push((path, css_index));
+        }
+    }
+    covered_files
 }
 
 fn first_two_plugin_names(
@@ -260,6 +284,7 @@ pub(super) fn collect_plugin_models(
             }
             LoweredFile::DeclarationOnly(path) => model.declaration_only.push(path),
             LoweredFile::Skipped(skipped) => model.skipped.push(skipped),
+            LoweredFile::Omitted => {}
         }
     }
     sort_and_dedup_file_diagnostics(&mut file_diagnostics);
@@ -310,7 +335,22 @@ fn lower_bytes(
     };
     let line_count = text.lines().count();
     let recorded_lines = Some((path.clone(), line_count));
-    match lower_with_type_only_imports(named, path, &text, dialect) {
+    let lowered_result = if named.name == CSS_PLUGIN_NAME && is_embedded_style_host(path) {
+        match lower_embedded_styles(path, &text) {
+            Ok(Some(file)) => Ok((file, Vec::new())),
+            Ok(None) => {
+                return Ok(LoweredOutcome {
+                    file: LoweredFile::Omitted,
+                    line_count: None,
+                    dialect: dialect.map(str::to_owned),
+                });
+            }
+            Err(error) => Err(error),
+        }
+    } else {
+        lower_with_type_only_imports(named, path, &text, dialect)
+    };
+    match lowered_result {
         Ok((mut file, type_only_imports)) => {
             validate_hazard_lines(
                 named.name,

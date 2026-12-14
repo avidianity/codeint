@@ -62,7 +62,9 @@ impl ImportCycle {
 
 impl ImportCycles {
     pub fn measure(model: &SourceSetModel) -> ImportCycles {
-        let modules: Vec<&RepoPath> = model.files.iter().map(|file| &file.path).collect();
+        let mut modules: Vec<&RepoPath> = model.files.iter().map(|file| &file.path).collect();
+        modules.sort();
+        modules.dedup();
         let index_of: HashMap<&RepoPath, usize> = modules
             .iter()
             .enumerate()

@@ -647,6 +647,8 @@ fn measure(
     let config_file = configuration.config_file();
     let covered_files =
         lowering::assign_files_to_plugins(tree, &named_plugins, coverage, config_file)?;
+    let covered_files =
+        lowering::append_embedded_style_files(tree, &named_plugins, coverage, covered_files);
     let file_dialects = scope::resolve_file_dialects(
         &named_plugins,
         &covered_files,

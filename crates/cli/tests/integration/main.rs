@@ -21,6 +21,7 @@ mod csharp;
 mod csharp_coverage;
 mod csharp_frameworks;
 mod csharp_workspaces;
+mod css;
 mod dependencies;
 mod diff;
 mod diff_per_file;
