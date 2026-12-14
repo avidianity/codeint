@@ -20,7 +20,8 @@ use crate::{
     CognitiveComplexityFinding, Decimal, DivergedCloneSiblingFinding, ErodedFunctionFinding,
     ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
     ImportedDependencyRow, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
-    UnusedDependencyRow, clustered_clone_group_ids, unlisted_clone_family_group_ids,
+    PackageCycleFinding, UnusedDependencyRow, clustered_clone_group_ids,
+    unlisted_clone_family_group_ids,
 };
 
 trait FileAttributed {
@@ -173,6 +174,13 @@ pub(super) fn source_set_changes(
         head.function_size,
         context,
     );
+    let package_cycles = classify_optional(
+        Metric::PackageCycles.key(),
+        Metric::PackageCycles.version(),
+        base.package_cycles.package_cycles,
+        head.package_cycles.package_cycles,
+        context,
+    );
     let hazards = classify_optional(
         Metric::Hazards.key(),
         Metric::Hazards.version(),
@@ -254,6 +262,7 @@ pub(super) fn source_set_changes(
         file_size,
         function_size,
         hazards,
+        package_cycles: super::types::PackageCyclesChangesSlot { package_cycles },
         external_metrics,
     }
 }
@@ -824,6 +833,12 @@ impl FileAttributed for ImportCycleFinding {
     }
 }
 
+impl FileAttributed for PackageCycleFinding {
+    fn visit_files(&self, visit: &mut dyn FnMut(&str)) {
+        self.edges.iter().for_each(|edge| visit(&edge.from_file));
+    }
+}
+
 impl FileAttributed for ImportedDependencyRow {
     fn visit_files(&self, visit: &mut dyn FnMut(&str)) {
         for importer in &self.importers {
@@ -886,6 +901,12 @@ impl RenamePaths for ImportCycleFinding {
 
     fn sort_rename_paths(&self) -> bool {
         true
+    }
+}
+
+impl RenamePaths for PackageCycleFinding {
+    fn rename_paths(&self) -> Vec<&str> {
+        Vec::new()
     }
 }
 

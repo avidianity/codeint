@@ -16,6 +16,7 @@ mod line_share;
 mod mutation;
 mod mutation_gap;
 mod orphan_files;
+mod package_cycles;
 mod test_gap;
 mod thresholds;
 mod trace;
@@ -59,6 +60,7 @@ pub use mutation::{
 pub use mutation_gap::{
     MUTATION_GAP_METRIC_KEY, MutationGap, MutationGapFinding, MutationGapTotals,
 };
+pub use package_cycles::{PackageCycle, PackageCycleEdge, PackageCycles};
 pub use test_gap::{TEST_GAP_METRIC_KEY, TestGap, TestGapFinding, TestGapMasses};
 pub use thresholds::{
     DEFAULT_MAX_COGNITIVE_COMPLEXITY, DEFAULT_MAX_CYCLOMATIC_COMPLEXITY,

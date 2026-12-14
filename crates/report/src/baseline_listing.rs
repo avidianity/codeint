@@ -64,6 +64,7 @@ impl SourceSetSection {
         visit_optional_findings!(visit, Metric::MutationGap, self.mutation_gap);
         visit_optional_findings!(visit, Metric::FileSize, self.file_size);
         visit_optional_findings!(visit, Metric::FunctionSize, self.function_size);
+        visit_optional_findings!(visit, Metric::PackageCycles, self.package_cycles);
         visit_optional_findings!(visit, Metric::Hazards, self.hazards);
         for (key, section) in &self.external_metrics {
             visit(key, section.header.metric_version, &section.findings);

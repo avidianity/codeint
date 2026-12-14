@@ -24,6 +24,7 @@ use crate::boundaries::{Boundaries, BoundariesFile};
 use crate::config_error::{ConfigFileKind, ConfigurationFileError, compile_glob};
 use crate::dependencies::{DependenciesConfig, DependenciesFile};
 use crate::dialects::{DialectEntryFile, DialectRules, parse_dialects_map};
+use crate::diff_checks::{DiffCheckRule, DiffChecksConfig, DiffChecksConfigFile};
 use crate::duplication::{DuplicationConfig, DuplicationConfigFile};
 use crate::framework_profiles::{
     FrameworkProfileRuleFile, FrameworkProfilesConfig, PackageConfigFile,
@@ -181,6 +182,7 @@ pub(super) fn parse_value_with_overrides(
         &mut settings,
     )?;
     let suppressions = parse_suppressions(raw.as_ref(), sections.suppressions, &mut settings);
+    let diff_checks = parse_diff_checks(raw.as_ref(), sections.diff_checks, &mut settings);
     let configuration = Configuration {
         format,
         config_file: config_file_kind,
@@ -206,6 +208,7 @@ pub(super) fn parse_value_with_overrides(
         framework_profiles,
         ratchet,
         suppressions,
+        diff_checks,
     };
     Ok(ResolvedConfiguration {
         config_file,
@@ -305,6 +308,29 @@ fn parse_suppressions(
         source,
     );
     suppressions
+}
+
+fn parse_diff_checks(
+    raw: Option<&Value>,
+    diff_checks_file: DiffChecksConfigFile,
+    settings: &mut Vec<ResolvedSetting>,
+) -> DiffChecksConfig {
+    let diff_checks = DiffChecksConfig::from_file(diff_checks_file);
+    for rule in DiffCheckRule::ALL {
+        let key = rule.key();
+        let source = if has_json_path(raw, &["diff_checks", key]) {
+            ConfigProvenance::File
+        } else {
+            ConfigProvenance::Default
+        };
+        push_setting(
+            settings,
+            format!("diff_checks.{key}"),
+            json!(diff_checks.is_enabled(rule)),
+            source,
+        );
+    }
+    diff_checks
 }
 
 fn parse_framework_profiles(
@@ -822,6 +848,12 @@ fn append_regression_limit_settings(
         let metric_key = metric.key();
         let resolved = limits.resolved_limit_for_dependency(metric_key);
         let prefix = format!("regression_limits.{metric_key}");
+        push_resolved_regression_limit(settings, &prefix, resolved);
+    }
+    for rule in DiffCheckRule::ALL {
+        let rule_key = rule.key();
+        let resolved = limits.resolved_limit_for_dependency(rule_key);
+        let prefix = format!("regression_limits.{rule_key}");
         push_resolved_regression_limit(settings, &prefix, resolved);
     }
     append_language_regression_limit_settings(limits, &extra_metric_keys, settings);

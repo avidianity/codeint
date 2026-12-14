@@ -9,7 +9,8 @@ use crate::findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
     ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
     ImportCycleFinding, MutationGapFindingRow, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow,
+    OversizedFunctionRow, PackageCycleFinding, TestGapFindingRow, ThresholdOverrideRow,
+    UnresolvedImportRow,
 };
 use crate::render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,
@@ -20,6 +21,36 @@ pub(crate) type PackageFunctionSize = PackageFileSize;
 
 pub(crate) fn default_metric_version() -> u32 {
     1
+}
+
+macro_rules! package_metric_structs {
+    (
+        $(
+            $name:ident {
+                $($field:ident: $ty:ty),+ $(,)?
+            }
+        )*
+    ) => {
+        $(
+            #[derive(Debug, Serialize, Deserialize)]
+            pub(crate) struct $name {
+                pub(crate) ratio: Decimal,
+                $(pub(crate) $field: $ty,)+
+            }
+        )*
+    };
+}
+
+package_metric_structs! {
+    PackageFileSize { excess_lines: u64, source_lines: u64 }
+    PackageHazards { hazard_lines: u64, source_lines: u64 }
+    PackageTestGap { untested_function_mass: Decimal, total_function_mass: Decimal }
+    PackageMutationGap { surviving_mutants: u64, killed_mutants: u64, total_mutants: u64 }
+    PackageErosion { eroded_function_mass: Decimal, total_function_mass: Decimal }
+    PackageCognitiveComplexity { complex_cognitive_complexity: u64, total_cognitive_complexity: u64 }
+    PackageDuplication { clone_lines: u64 }
+    PackageVerbosity { verbose_lines: u64 }
+    PackageImportCycles { modules_in_import_cycles: usize }
 }
 
 crate_structs! {
@@ -125,6 +156,8 @@ crate_structs! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         function_size: Option<FunctionSizeSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        package_cycles: Option<PackageCyclesSection>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         hazards: Option<HazardsSection>,
         #[serde(default, flatten)]
         external_metrics: BTreeMap<String, ExternalMetricSection>,
@@ -185,6 +218,16 @@ crate_structs! {
         max_source_lines: u32,
         #[serde(flatten)]
         findings: Findings<OversizedFunctionRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct PackageCyclesSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        packages_in_package_cycles: usize,
+        packages: usize,
+        #[serde(flatten)]
+        findings: Findings<PackageCycleFinding>,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -257,6 +300,12 @@ crate_structs! {
         findings: Findings<ExternalMetricFinding>,
     }
 
+    #[derive(Debug, Default, Serialize, Deserialize)]
+    struct PackageFunctionSizeMetric {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        function_size: Option<PackageFunctionSize>,
+    }
+
     #[derive(Debug, Serialize, Deserialize)]
     struct PackageSection {
         path: String,
@@ -280,73 +329,6 @@ crate_structs! {
         file_size: Option<PackageFileSize>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         hazards: Option<PackageHazards>,
-    }
-
-    #[derive(Debug, Default, Serialize, Deserialize)]
-    struct PackageFunctionSizeMetric {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        function_size: Option<PackageFunctionSize>,
-    }
-
-    #[derive(Debug, Serialize, Deserialize)]
-    struct PackageFileSize {
-        ratio: Decimal,
-        excess_lines: u64,
-        source_lines: u64,
-    }
-
-    #[derive(Debug, Serialize, Deserialize)]
-    struct PackageHazards {
-        ratio: Decimal,
-        hazard_lines: u64,
-        source_lines: u64,
-    }
-
-    #[derive(Debug, Serialize, Deserialize)]
-    struct PackageTestGap {
-        ratio: Decimal,
-        untested_function_mass: Decimal,
-        total_function_mass: Decimal,
-    }
-
-    #[derive(Debug, Serialize, Deserialize)]
-    struct PackageMutationGap {
-        ratio: Decimal,
-        surviving_mutants: u64,
-        killed_mutants: u64,
-        total_mutants: u64,
-    }
-
-    #[derive(Debug, Serialize, Deserialize)]
-    struct PackageErosion {
-        ratio: Decimal,
-        eroded_function_mass: Decimal,
-        total_function_mass: Decimal,
-    }
-
-    #[derive(Debug, Serialize, Deserialize)]
-    struct PackageCognitiveComplexity {
-        ratio: Decimal,
-        complex_cognitive_complexity: u64,
-        total_cognitive_complexity: u64,
-    }
-
-    #[derive(Debug, Serialize, Deserialize)]
-    struct PackageDuplication {
-        ratio: Decimal,
-        clone_lines: u64,
-    }
-
-    #[derive(Debug, Serialize, Deserialize)]
-    struct PackageVerbosity {
-        ratio: Decimal,
-        verbose_lines: u64,
-    }
-
-    #[derive(Debug, Serialize, Deserialize)]
-    struct PackageImportCycles {
-        ratio: Decimal,
-        modules_in_import_cycles: usize,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -504,6 +486,7 @@ impl SourceSetSection {
         push_opt!(self.mutation_gap, Metric::MutationGap, "Mutation gap");
         push_opt!(self.file_size, Metric::FileSize, "File size");
         push_opt!(self.function_size, Metric::FunctionSize, "Function size");
+        push_opt!(self.package_cycles, Metric::PackageCycles, "Package cycles");
         push_opt!(self.hazards, Metric::Hazards, "Hazards");
         for (key, item) in &self.external_metrics {
             summaries.push(summary_with_reference(

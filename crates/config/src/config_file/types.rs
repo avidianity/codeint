@@ -15,6 +15,7 @@ use crate::boundaries::Boundaries;
 use crate::config_error::{ConfigFileKind, ConfigurationFileError, KeyPath, KeySegment, glob_set};
 use crate::dependencies::DependenciesConfig;
 use crate::dialects::DialectRules;
+use crate::diff_checks::DiffChecksConfig;
 use crate::duplication::DuplicationConfig;
 use crate::framework_profiles::FrameworkProfilesConfig;
 use crate::hazards::HazardsConfig;
@@ -89,6 +90,7 @@ pub struct Configuration {
     pub framework_profiles: FrameworkProfilesConfig,
     pub ratchet: RatchetConfig,
     pub suppressions: SuppressionsConfig,
+    pub diff_checks: DiffChecksConfig,
     pub(super) config_file: ConfigFileKind,
     pub(super) effective: ConfigurationFile,
 }
@@ -96,6 +98,16 @@ pub struct Configuration {
 impl Configuration {
     pub fn config_file(&self) -> ConfigFileKind {
         self.config_file
+    }
+
+    pub(crate) fn source_set_globs_for(&self, source_set: SourceSet) -> &[String] {
+        self.effective.source_set_globs_for(source_set)
+    }
+
+    pub(crate) fn language_exclude_globs(
+        &self,
+    ) -> BTreeMap<String, std::collections::BTreeSet<String>> {
+        self.effective.language_exclude_globs()
     }
 }
 
@@ -207,6 +219,14 @@ impl LanguageBudgets {
             .find(|(measured, _)| measured == metric_key)
             .map(|(_, budget)| *budget)
     }
+
+    pub(crate) fn source_set_entries(&self) -> &[(SourceSet, String, Budget)] {
+        &self.set
+    }
+
+    pub(crate) fn dependency_entries(&self) -> &[(String, Budget)] {
+        &self.dependency_set
+    }
 }
 
 #[derive(Debug, Default)]
@@ -310,6 +330,14 @@ impl Budgets {
 
     pub fn dependency_budget(&self, metric_key: &str) -> Option<Budget> {
         self.top.dependency_budget(metric_key)
+    }
+
+    pub(crate) fn source_set_entries(&self) -> &[(SourceSet, String, Budget)] {
+        self.top.source_set_entries()
+    }
+
+    pub(crate) fn dependency_entries(&self) -> &[(String, Budget)] {
+        self.top.dependency_entries()
     }
 }
 

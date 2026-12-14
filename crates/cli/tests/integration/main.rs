@@ -23,6 +23,7 @@ mod csharp_frameworks;
 mod csharp_workspaces;
 mod dependencies;
 mod diff;
+mod diff_checks;
 mod diff_per_file;
 mod doctor;
 #[cfg(unix)]
@@ -53,6 +54,7 @@ mod mcp_cache;
 mod mutation_gap;
 mod npm_packages;
 mod orphan_files;
+mod package_cycles;
 mod package_filter;
 mod planted_defects;
 mod plugin_test;

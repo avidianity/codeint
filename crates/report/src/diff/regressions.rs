@@ -7,8 +7,8 @@ use codeint_config::{
 use codeint_model::{Metric, SourceSet};
 
 use super::types::{
-    DependenciesChanges, MetricChanges, NewFileBudgetFailure, Regression, RegressionRule,
-    SourceSetChanges, SourceSetChangesSections,
+    DependenciesChanges, DiffChecksSection, MetricChanges, NewFileBudgetFailure, Regression,
+    RegressionRule, SourceSetChanges, SourceSetChangesSections,
 };
 use crate::measurement::{CommitMeasurement, SourceSetMeasurement};
 use crate::{
@@ -182,6 +182,9 @@ fn source_set_measurement_ratios(measurement: &SourceSetMeasurement) -> Vec<(&st
     if let Some(function_size) = &measurement.function_size {
         ratios.push((Metric::FunctionSize.key(), function_size.ratio));
     }
+    if let Some(package_cycles) = &measurement.package_cycles.package_cycles {
+        ratios.push((Metric::PackageCycles.key(), package_cycles.ratio));
+    }
     if let Some(hazards) = &measurement.hazards {
         ratios.push((Metric::Hazards.key(), hazards.ratio));
     }
@@ -220,6 +223,34 @@ pub(super) fn language_regressions(
             })
         })
         .collect()
+}
+
+pub(super) fn diff_check_regressions(
+    diff_checks: &DiffChecksSection,
+    limits: &RegressionLimits,
+) -> Vec<Regression> {
+    let mut found = Vec::new();
+    for (rule, changes) in diff_checks.iter() {
+        let count = changes.total_count();
+        if count == 0 {
+            continue;
+        }
+        let limit = limits.limit_for_diff_check(rule);
+        if limit.new_findings != NewFindingsRule::Never {
+            found.push(Regression {
+                language: None,
+                source_set: None,
+                file: None,
+                metric: rule.key().to_owned(),
+                rule: RegressionRule::NewFindings,
+                base: Decimal(0.0),
+                head: Decimal(count as f64),
+                new_findings: count,
+                ratio_rise_limit: limit.ratio_rise.ratio(),
+            });
+        }
+    }
+    found
 }
 
 impl SourceSetChanges {
@@ -274,6 +305,12 @@ impl SourceSetChanges {
             &mut found,
             self.function_size.as_ref(),
             Metric::FunctionSize.key(),
+            ctx,
+        );
+        push_opt_metric(
+            &mut found,
+            self.package_cycles.package_cycles.as_ref(),
+            Metric::PackageCycles.key(),
             ctx,
         );
         push_opt_metric(

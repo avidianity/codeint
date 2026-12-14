@@ -10,6 +10,7 @@ use crate::config_error::{
     ConfigFileKind, ConfigurationFileError, KeyPath, KeySegment, contains_parent_traversal,
     is_absolute_repo_path,
 };
+use crate::diff_checks::DiffCheckRule;
 use crate::resolved::BudgetOverride;
 
 impl Configuration {
@@ -349,7 +350,9 @@ fn validate_regression_limit_key(
         if metric.scope().applies_to_source_set(set) {
             return Ok(());
         }
-    } else if external_metric_keys.contains(&metric_key) {
+    } else if (source_set.is_none() && DiffCheckRule::from_key(metric_key).is_some())
+        || external_metric_keys.contains(&metric_key)
+    {
         return Ok(());
     }
     Err(ConfigurationFileError::UnknownKey {
@@ -421,6 +424,7 @@ pub(super) fn allowed_regression_limit_metric_keys(
                 .filter(|metric| is_repository_wide_diff_metric(*metric))
                 .map(|metric| metric.key().to_owned()),
         );
+        allowed.extend(DiffCheckRule::ALL.map(|rule| rule.key().to_owned()));
         allowed.extend(SourceSet::ALL.map(|set| set.key().to_owned()));
     }
     allowed

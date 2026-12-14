@@ -1,5 +1,6 @@
 use super::types::{
-    DependenciesChanges, DiffReport, HeadEntry, MetricChanges, Regression, SourceSetChanges,
+    DependenciesChanges, DiffCheckFinding, DiffChecksSection, DiffReport, HeadEntry, MetricChanges,
+    Regression, SourceSetChanges,
 };
 use crate::markdown::{
     BOUNDARY_FINDING_COLUMNS, CLONE_FAMILY, CLONE_GROUP, COMPLEX_FUNCTION,
@@ -7,11 +8,12 @@ use crate::markdown::{
     EXTERNAL_FINDING_COLUMNS, FINDING, FLAGGED_LINE, FLAGGED_LINE_COLUMNS, HAZARD_LINE,
     HAZARD_LINE_COLUMNS, IMPORT_CYCLE, IMPORTED_DEPENDENCY_COLUMNS, Noun, ORPHAN_FILE,
     ORPHAN_FILE_COLUMNS, OVERSIZED_FILE, OVERSIZED_FILE_COLUMNS, OVERSIZED_FUNCTION,
-    OVERSIZED_FUNCTION_COLUMNS, UNUSED_DEPENDENCY_COLUMNS, boundary_finding_row, clone_family_item,
-    clone_group_item, code, complex_function_row, diverged_clone_sibling_item, eroded_function_row,
-    external_finding_row, findings_table, flagged_line_row, hazard_line_row, import_cycle_item,
-    imported_dependency_row, list, orphan_file_row, oversized_file_row, oversized_function_row,
-    prose, push_findings, sentence_item, table, unused_dependency_row,
+    OVERSIZED_FUNCTION_COLUMNS, PACKAGE_CYCLE, UNUSED_DEPENDENCY_COLUMNS, boundary_finding_row,
+    clone_family_item, clone_group_item, code, complex_function_row, diverged_clone_sibling_item,
+    eroded_function_row, external_finding_row, findings_table, flagged_line_row, hazard_line_row,
+    import_cycle_item, imported_dependency_row, list, orphan_file_row, oversized_file_row,
+    oversized_function_row, package_cycle_item, prose, push_findings, sentence_item, table,
+    unused_dependency_row,
 };
 
 const TITLE: &str = "# codeint diff";
@@ -43,6 +45,15 @@ fn push_manifest_warnings(blocks: &mut Vec<String>, report: &DiffReport) {
 pub(super) fn render(report: &DiffReport) -> String {
     let sections = report.source_sets.named();
     let mut blocks = vec![TITLE.to_string(), comparison_sentence(report)];
+    push_notes(&mut blocks, report);
+    push_manifest_warnings(&mut blocks, report);
+    push_summary_tables(&mut blocks, &sections, report);
+    push_failure_blocks(&mut blocks, report);
+    push_change_sections(&mut blocks, &sections, report);
+    blocks.join("\n\n")
+}
+
+fn push_notes(blocks: &mut Vec<String>, report: &DiffReport) {
     if let Some(note) = &report.test_gap_note {
         blocks.push(prose(note));
     }
@@ -52,7 +63,13 @@ pub(super) fn render(report: &DiffReport) -> String {
     if let Some(note) = &report.ratchet_note {
         blocks.push(prose(note));
     }
-    push_manifest_warnings(&mut blocks, report);
+}
+
+fn push_summary_tables(
+    blocks: &mut Vec<String>,
+    sections: &[(&str, &SourceSetChanges)],
+    report: &DiffReport,
+) {
     if !sections.is_empty() {
         blocks.push(table(
             &METRIC_COLUMNS,
@@ -66,8 +83,14 @@ pub(super) fn render(report: &DiffReport) -> String {
         blocks.push("## Dependencies".to_string());
         blocks.push(dependency_table(dependencies));
     }
-    push_failure_blocks(&mut blocks, report);
-    for (name, changes) in &sections {
+}
+
+fn push_change_sections(
+    blocks: &mut Vec<String>,
+    sections: &[(&str, &SourceSetChanges)],
+    report: &DiffReport,
+) {
+    for (name, changes) in sections {
         let findings = findings_blocks(changes);
         if !findings.is_empty() {
             blocks.push(format!("## {name} changes"));
@@ -81,7 +104,13 @@ pub(super) fn render(report: &DiffReport) -> String {
             blocks.extend(findings);
         }
     }
-    blocks.join("\n\n")
+    if let Some(diff_checks) = &report.diff_checks {
+        let findings = diff_checks_blocks(diff_checks);
+        if !findings.is_empty() {
+            blocks.push("## Diff checks".to_string());
+            blocks.extend(findings);
+        }
+    }
 }
 
 fn push_failure_blocks(blocks: &mut Vec<String>, report: &DiffReport) {
@@ -192,12 +221,12 @@ fn findings_blocks(changes: &SourceSetChanges) -> Vec<String> {
         |listed| findings_table(&FLAGGED_LINE_COLUMNS, listed, flagged_line_row),
     );
     if let Some(import_cycles) = &changes.import_cycles {
-        push_changes(
+        push_list_changes(
             &mut blocks,
             "Import cycles",
             import_cycles,
             &IMPORT_CYCLE,
-            |listed| list(listed.iter().map(import_cycle_item)),
+            import_cycle_item,
         );
     }
     if let Some(boundaries) = &changes.boundaries {
@@ -230,6 +259,15 @@ fn findings_blocks(changes: &SourceSetChanges) -> Vec<String> {
             function_size,
             &OVERSIZED_FUNCTION,
             |listed| findings_table(&OVERSIZED_FUNCTION_COLUMNS, listed, oversized_function_row),
+        );
+    }
+    if let Some(package_cycles) = &changes.package_cycles.package_cycles {
+        push_list_changes(
+            &mut blocks,
+            "Package cycles",
+            package_cycles,
+            &PACKAGE_CYCLE,
+            package_cycle_item,
         );
     }
     if let Some(hazards) = &changes.hazards {
@@ -294,6 +332,42 @@ fn dependency_findings_blocks(changes: &DependenciesChanges) -> Vec<String> {
         });
     }
     blocks
+}
+
+fn diff_checks_blocks(diff_checks: &DiffChecksSection) -> Vec<String> {
+    const COLUMNS: [&str; 4] = ["Path", "Line", "Kind", "Detail"];
+    let mut blocks = Vec::new();
+    for (rule, changes) in diff_checks.iter() {
+        push_findings(
+            &mut blocks,
+            rule.label(),
+            &changes.findings,
+            &FINDING,
+            |listed| findings_table(&COLUMNS, listed, diff_check_finding_row),
+        );
+    }
+    blocks
+}
+
+fn diff_check_finding_row(finding: &DiffCheckFinding) -> Vec<String> {
+    vec![
+        code(&finding.path),
+        finding.line.to_string(),
+        code(&finding.kind),
+        prose(&finding.detail),
+    ]
+}
+
+fn push_list_changes<T>(
+    blocks: &mut Vec<String>,
+    heading: &str,
+    changes: &MetricChanges<T>,
+    noun: &Noun,
+    format_item: fn(&T) -> String,
+) {
+    push_changes(blocks, heading, changes, noun, |listed| {
+        list(listed.iter().map(format_item))
+    });
 }
 
 fn push_changes<T>(

@@ -2,17 +2,18 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde::Serialize;
 
+use codeint_config::DiffCheckRule;
 use codeint_model::{Metric, SourceSet};
 
-use crate::diff::Regression;
+use crate::diff::{DiffCheckFinding, DiffChecksSection, Regression};
 use crate::schema::built_in_metric_descriptor;
 use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, DivergedCloneSiblingFinding, ErodedFunctionFinding,
     ExternalMetricFinding, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
     ImportedDependencyRow, MutationGapFindingRow, NewFileBudgetFailure, OrphanFileRow,
-    OversizedFileRow, OversizedFunctionRow, RatchetFailure, Report, ReportBaseline,
-    ReportSuppressions, SourceSetSection, StaleSuppressionRow, TestGapFindingRow,
+    OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, RatchetFailure, Report,
+    ReportBaseline, ReportSuppressions, SourceSetSection, StaleSuppressionRow, TestGapFindingRow,
     ThresholdOverrideRow, UnusedDependencyRow,
 };
 
@@ -298,6 +299,7 @@ pub(crate) struct ListedFindings<'findings> {
     pub(crate) orphan_files: &'findings [OrphanFileRow],
     pub(crate) file_size: &'findings [OversizedFileRow],
     pub(crate) function_size: &'findings [OversizedFunctionRow],
+    pub(crate) package_cycles: &'findings [PackageCycleFinding],
     pub(crate) test_gap: &'findings [TestGapFindingRow],
     pub(crate) mutation_gap: &'findings [MutationGapFindingRow],
     pub(crate) hazards: &'findings [HazardLineRow],
@@ -544,6 +546,24 @@ impl SarifLog {
             .collect();
         if !per_file.is_empty() {
             self.run_properties_mut().per_file_regressions = per_file;
+        }
+        self
+    }
+
+    pub(crate) fn with_diff_checks(mut self, diff_checks: Option<&DiffChecksSection>) -> SarifLog {
+        let Some(diff_checks) = diff_checks else {
+            return self;
+        };
+        for (rule, changes) in diff_checks.iter() {
+            if changes.findings.listed.is_empty() {
+                continue;
+            }
+            let rule_index = push_rule(&mut self.runs[0].tool.driver.rules, diff_check_rule(rule));
+            for finding in &changes.findings.listed {
+                self.runs[0]
+                    .results
+                    .push(diff_check_result(rule, finding, rule_index));
+            }
         }
         self
     }
@@ -924,6 +944,12 @@ impl<'findings> ListedFindings<'findings> {
             function_size: section.function_size.as_ref().map_or(&[], |function_size| {
                 function_size.findings.listed.as_slice()
             }),
+            package_cycles: section
+                .package_cycles
+                .as_ref()
+                .map_or(&[], |package_cycles| {
+                    package_cycles.findings.listed.as_slice()
+                }),
             test_gap: section
                 .test_gap
                 .as_ref()
@@ -1011,6 +1037,10 @@ fn results(
         .import_cycles
         .iter()
         .filter_map(|cycle| import_cycle_result(source_set, cycle));
+    let package_cycles = listed
+        .package_cycles
+        .iter()
+        .filter_map(|cycle| package_cycle_result(source_set, cycle));
     let boundaries = listed.boundaries.iter().map(|finding| {
         let related_locations = finding
             .target
@@ -1170,6 +1200,7 @@ fn results(
         .chain(mutation_gap)
         .chain(file_size)
         .chain(function_size)
+        .chain(package_cycles)
         .chain(hazards)
         .chain(external_findings)
         .collect()
@@ -1382,6 +1413,37 @@ fn import_cycle_result(source_set: SourceSet, cycle: &ImportCycleFinding) -> Opt
     ))
 }
 
+fn package_cycle_result(source_set: SourceSet, cycle: &PackageCycleFinding) -> Option<SarifResult> {
+    let first_edge = cycle.edges.first()?;
+    let primary = Location::in_repository(&first_edge.from_file, 1, None);
+    let mut seen = BTreeSet::new();
+    seen.insert(first_edge.from_file.as_str());
+    let mut other_paths = Vec::new();
+    for edge in &cycle.edges {
+        for path in [edge.from_file.as_str(), edge.to_file.as_str()] {
+            if seen.insert(path) {
+                other_paths.push(path);
+            }
+        }
+    }
+    Some(metric_result(
+        Metric::PackageCycles,
+        source_set,
+        &cycle.id,
+        format!(
+            "Package cycle of {} packages: {}.",
+            cycle.packages.len(),
+            cycle.packages.join(", ")
+        ),
+        primary,
+        related(
+            other_paths
+                .into_iter()
+                .map(|path| Location::in_repository(path, 1, None)),
+        ),
+    ))
+}
+
 fn related(locations: impl Iterator<Item = Location>) -> Vec<Location> {
     locations
         .zip(1..)
@@ -1405,6 +1467,70 @@ fn is_kept_in_a_uri_path(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=@/".contains(&byte)
 }
 
+fn diff_check_rule(rule: DiffCheckRule) -> Rule {
+    Rule {
+        id: rule.key().to_owned(),
+        name: rule.label().to_owned(),
+        short_description: Text {
+            text: rule.description().to_owned(),
+        },
+        full_description: Text {
+            text: rule.description().to_owned(),
+        },
+        help: Text {
+            text: format!(
+                "Resolve the {} finding or adjust regression_limits.{} or diff_checks.{} in your codeint configuration.",
+                rule.label(),
+                rule.key(),
+                rule.key()
+            ),
+        },
+    }
+}
+
+fn external_warning_result(
+    rule_id: &str,
+    rule_index: usize,
+    message: &str,
+    path: &str,
+    line: u32,
+    finding_id: &str,
+) -> SarifResult {
+    SarifResult {
+        rule_id: rule_id.to_owned(),
+        rule_index,
+        level: "warning",
+        message: Text {
+            text: message.to_owned(),
+        },
+        locations: [Location::in_repository(path, line, None)],
+        related_locations: Vec::new(),
+        partial_fingerprints: PartialFingerprints {
+            codeint_finding_id: finding_id.to_owned(),
+        },
+        properties: ResultProperties {
+            source_set: None,
+            package: None,
+        },
+        category: ResultCategory::External,
+    }
+}
+
+fn diff_check_result(
+    rule: DiffCheckRule,
+    finding: &DiffCheckFinding,
+    rule_index: usize,
+) -> SarifResult {
+    external_warning_result(
+        rule.key(),
+        rule_index,
+        &finding.detail,
+        &finding.path,
+        finding.line,
+        &finding.id,
+    )
+}
+
 fn stale_suppression_rule() -> Rule {
     Rule {
         id: "stale_suppression".to_owned(),
@@ -1425,22 +1551,12 @@ fn stale_suppression_rule() -> Rule {
 }
 
 fn stale_suppression_result(row: &StaleSuppressionRow, rule_index: usize) -> SarifResult {
-    SarifResult {
-        rule_id: "stale_suppression".to_owned(),
+    external_warning_result(
+        "stale_suppression",
         rule_index,
-        level: "warning",
-        message: Text {
-            text: row.message.clone(),
-        },
-        locations: [Location::in_repository(&row.path, row.line, None)],
-        related_locations: Vec::new(),
-        partial_fingerprints: PartialFingerprints {
-            codeint_finding_id: row.id.clone(),
-        },
-        properties: ResultProperties {
-            source_set: None,
-            package: None,
-        },
-        category: ResultCategory::External,
-    }
+        &row.message,
+        &row.path,
+        row.line,
+        &row.id,
+    )
 }

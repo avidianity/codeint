@@ -10,7 +10,8 @@ use codeint_metrics::{
     Boundaries, BoundaryEdgeCheck, BoundaryPolicy, CognitiveComplexity, DependencyHygiene,
     Duplication, DuplicationOptions, Erosion, FileSize, FindingId, FunctionSize, Hazards,
     ImportCycles, MinimumCloneTokens, MinimumDistinctTokens, MutationGap, NearCloneConfig,
-    NoThresholdOverrides, OrphanFiles, TestGap, ThresholdPolicy, TokenNormalization, Verbosity,
+    NoThresholdOverrides, OrphanFiles, PackageCycles, TestGap, ThresholdPolicy, TokenNormalization,
+    Verbosity,
 };
 use codeint_model::{
     CodeModel, Metric, MetricPlugin, MetricPluginError, Package, RepoPath, SourceFile, SourceSet,
@@ -35,11 +36,12 @@ use crate::sections::{
     DevInProductionDependenciesSection, DuplicationSection, ErosionTotals, ExternalMetricSection,
     FileSizeSection, FunctionSizeSection, HazardsSection, ImportCyclesSection, MeasuredSection,
     MetricHeader, MetricRatioHeader, MetricSection, MutationGapSection, NearClonesSummary,
-    OrphanFilesSection, PackageCognitiveComplexity, PackageDuplication, PackageErosion,
-    PackageFileSize, PackageFunctionSize, PackageFunctionSizeMetric, PackageHazards,
-    PackageImportCycles, PackageMutationGap, PackageSection, PackageTestGap, PackageVerbosity,
-    SourceSetSection, SourceSetSections, TestGapSection, UnlistedDependenciesSection,
-    UnresolvedImportsSection, UnusedDependenciesSection, VerbosityTotals,
+    OrphanFilesSection, PackageCognitiveComplexity, PackageCyclesSection, PackageDuplication,
+    PackageErosion, PackageFileSize, PackageFunctionSize, PackageFunctionSizeMetric,
+    PackageHazards, PackageImportCycles, PackageMutationGap, PackageSection, PackageTestGap,
+    PackageVerbosity, SourceSetSection, SourceSetSections, TestGapSection,
+    UnlistedDependenciesSection, UnresolvedImportsSection, UnusedDependenciesSection,
+    VerbosityTotals,
 };
 use crate::suppressions::{ReportSuppressions, SuppressionTracker, apply_retained_share};
 
@@ -84,6 +86,10 @@ impl BoundaryPolicy for ConfigBoundaryPolicy<'_> {
 
     fn check_import(&self, source_zone: &str, target_zone: &str) -> BoundaryEdgeCheck {
         map_boundary_decision(self.0.check_import(source_zone, target_zone))
+    }
+
+    fn check_type_only_import(&self, source_zone: &str, target_zone: &str) -> BoundaryEdgeCheck {
+        map_boundary_decision(self.0.check_type_only_import(source_zone, target_zone))
     }
 
     fn has_external_rules(&self) -> bool {
@@ -183,6 +189,7 @@ pub(crate) struct Measured {
     pub(crate) mutation_gap: Option<MutationGap>,
     pub(crate) file_size: Option<FileSize>,
     pub(crate) function_size: Option<FunctionSize>,
+    pub(crate) package_cycles: Option<PackageCycles>,
     pub(crate) hazards: Option<Hazards>,
 }
 
@@ -267,6 +274,11 @@ impl Measured {
             })
             .map(|limit| FunctionSize::measure_with_thresholds(model, limit, thresholds));
         let mutation_gap = models.mutation_model.and_then(MutationGap::measure);
+        let package_cycles = Metric::PackageCycles
+            .scope()
+            .applies_to_source_set(model.source_set)
+            .then(|| models.import_model.and_then(PackageCycles::measure))
+            .flatten();
         let duplication_config = settings.duplication;
         let (
             duplication,
@@ -343,6 +355,7 @@ impl Measured {
             mutation_gap,
             file_size,
             function_size,
+            package_cycles,
             hazards,
         }
     }
@@ -877,6 +890,16 @@ impl SourceSetSection {
             mutation_gap,
             file_size,
             function_size,
+            package_cycles: measured.package_cycles.as_ref().map(|cycles| {
+                let (header, findings) =
+                    map_ratio_section(view, Metric::PackageCycles, cycles.ratio(), cycles.cycles());
+                PackageCyclesSection {
+                    header,
+                    packages_in_package_cycles: cycles.packages_in_package_cycles(),
+                    packages: cycles.packages(),
+                    findings,
+                }
+            }),
             hazards,
             external_metrics,
             packages: package_sections(

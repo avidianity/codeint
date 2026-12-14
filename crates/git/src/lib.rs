@@ -20,7 +20,7 @@ mod snapshot_lookup;
 #[cfg(test)]
 mod tests;
 
-pub use changed_lines::{BaseDiffEdits, BaseFileEdits, LineRange};
+pub use changed_lines::{BaseDiffEdits, BaseFileEdits, LineRange, changed_line_ranges};
 pub use churn::{ChurnRange, CoChangeSummary, FileChurnSummary};
 pub use history::{CommitRange, HistoryCommit};
 pub use rename::{DEFAULT_RENAME_THRESHOLD, MAX_RENAME_THRESHOLD, RenameMap};
@@ -408,7 +408,7 @@ impl Snapshot {
         }
     }
 
-    pub(crate) fn contains_file(&self, path: &RepoPath) -> bool {
+    pub fn contains_file(&self, path: &RepoPath) -> bool {
         match &self.contents {
             Contents::Commit { blobs, .. } => blobs.contains_key(path),
             Contents::WorkingTree { .. } => self.files.binary_search(path).is_ok(),

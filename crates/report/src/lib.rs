@@ -143,8 +143,9 @@ pub use codeint_metrics::TraceError;
 pub use config::ConfigReport;
 pub use coupling::{CouplingHistoryInput, CouplingReport};
 pub use diff::{
-    BaseCommit, BaseDiffEdits, BaseFileEdits, DiffReport, DiffReportOptions, EditedLineRange, Head,
-    HeadCommit, NewFileBudgetFailure,
+    BaseCommit, BaseDiffEdits, BaseFileEdits, DiffCheckFinding, DiffCheckRuleChanges,
+    DiffChecksSection, DiffReport, DiffReportOptions, EditedLineRange, Head, HeadCommit,
+    NewFileBudgetFailure,
 };
 pub use doctor::{DoctorCheck, DoctorReport, DoctorStatus, DoctorSummary};
 pub use findings::{FileDiagnosticEntry, HazardLineRow, ScopeSummaryEntry};
@@ -180,8 +181,8 @@ pub(crate) use findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, DivergedCloneSiblingFinding, ErodedFunctionFinding,
     ExternalMetricFinding, FlaggedLineRow, ImportCycleFinding, MutationGapFindingRow,
-    OrphanFileRow, OversizedFileRow, OversizedFunctionRow, SkippedEntry, TestGapFindingRow,
-    ThresholdOverrideRow, UnresolvedImportRow, clustered_clone_group_ids,
+    OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, SkippedEntry,
+    TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow, clustered_clone_group_ids,
     unlisted_clone_family_group_ids,
 };
 pub(crate) use render::{

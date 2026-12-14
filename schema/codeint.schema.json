@@ -66,7 +66,7 @@
     },
     "boundaries": {
       "$ref": "#/$defs/BoundariesFile",
-      "description": "Architectural import boundaries defining named zones, optional public_files entry points, directional internal allow or deny rules, external package allow_external or deny_external glob rules, and optional strict_zones mode."
+      "description": "Architectural import boundaries defining named zones, optional public_files entry points, directional internal allow, deny, or allow_type_only rules, external package allow_external or deny_external glob rules, and optional strict_zones mode."
     },
     "dependencies": {
       "$ref": "#/$defs/DependenciesFile",
@@ -144,6 +144,10 @@
     "suppressions": {
       "$ref": "#/$defs/SuppressionsConfigFile",
       "description": "Inline suppression comment settings, including whether a reason after -- is required."
+    },
+    "diff_checks": {
+      "$ref": "#/$defs/DiffChecksConfigFile",
+      "description": "Per-rule toggles for codeint diff integrity checks: weakened_tests, added_suppressions, loosened_checks, and test_only_branches. Each rule is true by default."
     }
   },
   "title": "codeint configuration",
@@ -337,6 +341,13 @@
           "type": "number",
           "format": "double",
           "description": "The highest Function size ratio, from 0 to 1. Applies to the Production Source set only.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "package_cycles": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest Package cycles ratio, from 0 to 1. Applies to the Production Source set only.",
           "minimum": 0,
           "maximum": 1
         }
@@ -557,6 +568,10 @@
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Function size in the Production Source set."
         },
+        "package_cycles": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Package cycles in the Production Source set."
+        },
         "hazards": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Hazards in every Source set."
@@ -572,6 +587,22 @@
         "dev_in_production_dependencies": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of dev dependencies imported in production."
+        },
+        "weakened_tests": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of weakened tests reported by codeint diff."
+        },
+        "added_suppressions": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of added suppression comments reported by codeint diff."
+        },
+        "loosened_checks": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of loosened checks reported by codeint diff."
+        },
+        "test_only_branches": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of added test-only branches reported by codeint diff."
         },
         "production": {
           "$ref": "#/$defs/ProductionMetricRegressionLimits",
@@ -669,6 +700,10 @@
         "function_size": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Function size. Applies to the Production Source set only."
+        },
+        "package_cycles": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Package cycles. Applies to the Production Source set only."
         }
       },
       "additionalProperties": {
@@ -749,6 +784,10 @@
         "function_size": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Function size in the Production Source set for this Language plugin."
+        },
+        "package_cycles": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Package cycles in the Production Source set for this Language plugin."
         },
         "hazards": {
           "$ref": "#/$defs/RegressionLimitSetting",
@@ -886,7 +925,7 @@
       "properties": {
         "preset": {
           "$ref": "#/$defs/BoundaryPreset",
-          "description": "Optional built-in architecture preset (\"layered\" or \"hexagonal\") providing default zones and rules that can be overridden or extended by zones and rules."
+          "description": "Optional built-in architecture preset (\"layered\", \"hexagonal\", \"feature-sliced\", or \"bulletproof\") providing default zones and rules that can be overridden or extended by zones and rules."
         },
         "zones": {
           "type": "object",
@@ -920,7 +959,9 @@
       "type": "string",
       "enum": [
         "layered",
-        "hexagonal"
+        "hexagonal",
+        "feature-sliced",
+        "bulletproof"
       ]
     },
     "BoundaryZoneFile": {
@@ -967,6 +1008,13 @@
             "type": "string"
           },
           "description": "Target zone names (or \"*\") that the source zone is forbidden to import. Mutually exclusive with allow."
+        },
+        "allow_type_only": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Target zone names (or \"*\") that the source zone may import types from via type-only imports, while runtime imports remain governed by allow or deny."
         },
         "allow_external": {
           "type": "array",
@@ -1317,6 +1365,28 @@
         "require_reason": {
           "type": "boolean",
           "description": "When true, every inline suppression comment (codeint-ignore-next-line or codeint-ignore-file) must include a reason after --; a suppression without a reason is not applied and is reported as a stale suppression Finding. False by default."
+        }
+      }
+    },
+    "DiffChecksConfigFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "weakened_tests": {
+          "type": "boolean",
+          "description": "When true, codeint diff reports added skip or focus markers and removed test cases or assertions in Test files. True by default."
+        },
+        "added_suppressions": {
+          "type": "boolean",
+          "description": "When true, codeint diff reports newly added lint, type-check, compiler, and codeint inline suppression comments. True by default."
+        },
+        "loosened_checks": {
+          "type": "boolean",
+          "description": "When true, codeint diff reports loosened Budgets, Regression limits, ignore lists, Ratchet ceilings, and Baseline growth. True by default."
+        },
+        "test_only_branches": {
+          "type": "boolean",
+          "description": "When true, codeint diff reports added test-environment branches (such as NODE_ENV === 'test') in Production files. True by default."
         }
       }
     }
