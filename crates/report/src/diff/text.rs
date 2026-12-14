@@ -182,6 +182,16 @@ fn diff_summary_row(
     ]
 }
 
+fn render_metric_diff_table(heading: &str, rows: &[Vec<String>]) -> String {
+    let mut lines = vec![heading.to_owned()];
+    lines.extend(align_table(
+        &["Metric", "Base", "Head", "New", "Resolved", "Status"],
+        rows,
+        &[false, true, true, true, true, false],
+    ));
+    lines.join("\n")
+}
+
 fn source_set_diff_table(
     source_set: SourceSet,
     changes: &SourceSetChanges,
@@ -193,13 +203,7 @@ fn source_set_diff_table(
         .into_iter()
         .map(|summary| diff_summary_row(key, summary, report))
         .collect();
-    let mut lines = vec![source_set_heading(source_set).to_owned()];
-    lines.extend(align_table(
-        &["Metric", "Base", "Head", "New", "Resolved", "Status"],
-        &rows,
-        &[false, true, true, true, true, false],
-    ));
-    lines.join("\n")
+    render_metric_diff_table(source_set_heading(source_set), &rows)
 }
 
 fn dependencies_diff_table(dependencies: &DependenciesChanges, report: &DiffReport) -> String {
@@ -208,13 +212,7 @@ fn dependencies_diff_table(dependencies: &DependenciesChanges, report: &DiffRepo
         .into_iter()
         .map(|summary| diff_summary_row(None, summary, report))
         .collect();
-    let mut lines = vec!["Dependencies".to_owned()];
-    lines.extend(align_table(
-        &["Metric", "Base", "Head", "New", "Resolved", "Status"],
-        &rows,
-        &[false, true, true, true, true, false],
-    ));
-    lines.join("\n")
+    render_metric_diff_table("Dependencies", &rows)
 }
 
 fn diff_checks_table(diff_checks: &DiffChecksSection, report: &DiffReport) -> String {

@@ -12,6 +12,7 @@ mod codeowners;
 mod command;
 mod config_error;
 mod config_file;
+mod config_loosening;
 mod coupling;
 mod dependencies;
 mod dialects;
@@ -75,15 +76,14 @@ pub use config_file::{
     write_adoption_starter_configuration, write_adoption_zero_budgets, write_starter_configuration,
     write_starter_configuration_in_format,
 };
+pub use config_loosening::{ConfigLoosening, compare_configuration_loosening};
 pub use coupling::{
     CouplingRatio, CouplingRatioError, CouplingSettings, DEFAULT_MAX_COMMIT_FILES,
     DEFAULT_MIN_CO_CHANGES, DEFAULT_MIN_COUPLING_RATIO,
 };
 pub use dependencies::DependenciesConfig;
 pub use dialects::{DialectConflict, DialectRules, validate_dialects};
-pub use diff_checks::{
-    ConfigLoosening, DiffCheckRule, DiffChecksConfig, compare_configuration_loosening,
-};
+pub use diff_checks::{DiffCheckRule, DiffChecksConfig};
 pub use finding_anchor::{
     AnchorMatch, CloneLineAnchor, FindingAnchor, match_anchors, match_anchors_with_aliases,
     match_anchors_with_renames, remap_anchor_paths,

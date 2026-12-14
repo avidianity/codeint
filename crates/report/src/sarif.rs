@@ -1366,22 +1366,25 @@ fn diff_check_rule(rule: DiffCheckRule) -> Rule {
     }
 }
 
-fn diff_check_result(
-    rule: DiffCheckRule,
-    finding: &DiffCheckFinding,
+fn external_warning_result(
+    rule_id: &str,
     rule_index: usize,
+    message: &str,
+    path: &str,
+    line: u32,
+    finding_id: &str,
 ) -> SarifResult {
     SarifResult {
-        rule_id: rule.key().to_owned(),
+        rule_id: rule_id.to_owned(),
         rule_index,
         level: "warning",
         message: Text {
-            text: finding.detail.clone(),
+            text: message.to_owned(),
         },
-        locations: [Location::in_repository(&finding.path, finding.line, None)],
+        locations: [Location::in_repository(path, line, None)],
         related_locations: Vec::new(),
         partial_fingerprints: PartialFingerprints {
-            codeint_finding_id: finding.id.clone(),
+            codeint_finding_id: finding_id.to_owned(),
         },
         properties: ResultProperties {
             source_set: None,
@@ -1389,6 +1392,21 @@ fn diff_check_result(
         },
         category: ResultCategory::External,
     }
+}
+
+fn diff_check_result(
+    rule: DiffCheckRule,
+    finding: &DiffCheckFinding,
+    rule_index: usize,
+) -> SarifResult {
+    external_warning_result(
+        rule.key(),
+        rule_index,
+        &finding.detail,
+        &finding.path,
+        finding.line,
+        &finding.id,
+    )
 }
 
 fn stale_suppression_rule() -> Rule {
@@ -1411,22 +1429,12 @@ fn stale_suppression_rule() -> Rule {
 }
 
 fn stale_suppression_result(row: &StaleSuppressionRow, rule_index: usize) -> SarifResult {
-    SarifResult {
-        rule_id: "stale_suppression".to_owned(),
+    external_warning_result(
+        "stale_suppression",
         rule_index,
-        level: "warning",
-        message: Text {
-            text: row.message.clone(),
-        },
-        locations: [Location::in_repository(&row.path, row.line, None)],
-        related_locations: Vec::new(),
-        partial_fingerprints: PartialFingerprints {
-            codeint_finding_id: row.id.clone(),
-        },
-        properties: ResultProperties {
-            source_set: None,
-            package: None,
-        },
-        category: ResultCategory::External,
-    }
+        &row.message,
+        &row.path,
+        row.line,
+        &row.id,
+    )
 }

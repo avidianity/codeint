@@ -44,13 +44,28 @@ fn push_manifest_warnings(blocks: &mut Vec<String>, report: &DiffReport) {
 pub(super) fn render(report: &DiffReport) -> String {
     let sections = report.source_sets.named();
     let mut blocks = vec![TITLE.to_string(), comparison_sentence(report)];
+    push_notes(&mut blocks, report);
+    push_manifest_warnings(&mut blocks, report);
+    push_summary_tables(&mut blocks, &sections, report);
+    push_failure_blocks(&mut blocks, report);
+    push_change_sections(&mut blocks, &sections, report);
+    blocks.join("\n\n")
+}
+
+fn push_notes(blocks: &mut Vec<String>, report: &DiffReport) {
     if let Some(note) = &report.test_gap_note {
         blocks.push(prose(note));
     }
     if let Some(note) = &report.ratchet_note {
         blocks.push(prose(note));
     }
-    push_manifest_warnings(&mut blocks, report);
+}
+
+fn push_summary_tables(
+    blocks: &mut Vec<String>,
+    sections: &[(&str, &SourceSetChanges)],
+    report: &DiffReport,
+) {
     if !sections.is_empty() {
         blocks.push(table(
             &METRIC_COLUMNS,
@@ -64,8 +79,14 @@ pub(super) fn render(report: &DiffReport) -> String {
         blocks.push("## Dependencies".to_string());
         blocks.push(dependency_table(dependencies));
     }
-    push_failure_blocks(&mut blocks, report);
-    for (name, changes) in &sections {
+}
+
+fn push_change_sections(
+    blocks: &mut Vec<String>,
+    sections: &[(&str, &SourceSetChanges)],
+    report: &DiffReport,
+) {
+    for (name, changes) in sections {
         let findings = findings_blocks(changes);
         if !findings.is_empty() {
             blocks.push(format!("## {name} changes"));
@@ -86,7 +107,6 @@ pub(super) fn render(report: &DiffReport) -> String {
             blocks.extend(findings);
         }
     }
-    blocks.join("\n\n")
 }
 
 fn push_failure_blocks(blocks: &mut Vec<String>, report: &DiffReport) {

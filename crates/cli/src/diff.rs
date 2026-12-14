@@ -1,12 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
-use codeint_config::{Baseline, FindingsShown, PluginHostConfig};
+use codeint_config::{Baseline, DiffCheckRule, FindingsShown, PluginHostConfig};
 use codeint_git::{CommitId, GitError, RenameMap, Repository, ResultCache, Snapshot};
 use codeint_model::RepoPath;
 use codeint_report::{
-    BaseCommit, BaseDiffEdits, BaseFileEdits, CommitMeasurement, DiffReport, DiffReportOptions,
-    EditedLineRange, Head, HeadCommit,
+    BaseCommit, BaseDiffEdits, BaseFileEdits, CommitMeasurement, DiffCheckFinding, DiffReport,
+    DiffReportOptions, EditedLineRange,
 };
 
 use crate::check::coverage::NewFileCoverageSource;
@@ -18,23 +18,14 @@ use crate::commit_measurement::{
     measure_all_languages_with_new_files,
 };
 use crate::diff_checks::{DiffChecksContext, collect_diff_checks};
-
-pub(crate) struct Refs<'a> {
-    pub(crate) base: &'a str,
-    pub(crate) head: Option<&'a str>,
-}
+pub(crate) use crate::diff_refs::Refs;
+use crate::diff_refs::{Sides, sides};
 
 pub(crate) struct DiffScope<'a> {
     pub(crate) findings: FindingsShown,
     pub(crate) package: Option<&'a str>,
     pub(crate) owner: Option<&'a str>,
     pub(crate) rename_threshold: u8,
-}
-
-pub(crate) struct Sides {
-    pub(crate) merge_base: CommitId,
-    pub(crate) head: Head,
-    pub(crate) head_commit: Option<CommitId>,
 }
 
 struct MeasuredHead {
@@ -107,20 +98,8 @@ pub(crate) fn diff_with_workspace(
         &lowering_cache,
         !head.renames.is_empty(),
     )?;
-    let diff_checks = match (head.base_snapshot.as_ref(), head.head_snapshot.as_ref()) {
-        (Some(base_snapshot), Some(head_snapshot)) if run_diff_checks => {
-            collect_diff_checks(&DiffChecksContext {
-                repository: workspace.repository,
-                configuration: workspace.configuration,
-                base_snapshot,
-                head_snapshot,
-                head_commit,
-                renames: &head.renames,
-                selected_package: head.selected.as_ref(),
-            })
-        }
-        _ => BTreeMap::new(),
-    };
+    let diff_checks =
+        collect_diff_checks_if_enabled(workspace, &head, head_commit, run_diff_checks);
     let baseline = Baseline::load_optional(workspace.repository.root())?;
     let mut report = DiffReport::compare_with_options(
         BaseCommit {
@@ -156,6 +135,31 @@ pub(crate) fn diff_with_workspace(
         DiffReport::apply_ratchet,
     )?;
     Ok(report)
+}
+
+fn collect_diff_checks_if_enabled(
+    workspace: WorkspaceRef<'_>,
+    head: &MeasuredHead,
+    head_commit: Option<CommitId>,
+    run_diff_checks: bool,
+) -> BTreeMap<DiffCheckRule, Vec<DiffCheckFinding>> {
+    if !run_diff_checks {
+        return BTreeMap::new();
+    }
+    let (Some(base_snapshot), Some(head_snapshot)) =
+        (head.base_snapshot.as_ref(), head.head_snapshot.as_ref())
+    else {
+        return BTreeMap::new();
+    };
+    collect_diff_checks(&DiffChecksContext {
+        repository: workspace.repository,
+        configuration: workspace.configuration,
+        base_snapshot,
+        head_snapshot,
+        head_commit,
+        renames: &head.renames,
+        selected_package: head.selected.as_ref(),
+    })
 }
 
 fn remeasure_head_if_missing_body_hashes(
@@ -480,27 +484,5 @@ fn measure_head_without_new_files(
             Some(lowering_cache),
         );
         Ok((None, measurer.measure_with(commit, None, head_snapshot)?))
-    }
-}
-
-pub(crate) fn sides(repository: &Repository, refs: &Refs<'_>) -> Result<Sides, GitError> {
-    match refs.head {
-        None => Ok(Sides {
-            merge_base: repository.merge_base_with_head(refs.base)?,
-            head: Head::WorkingTree,
-            head_commit: None,
-        }),
-        Some(head_ref) => {
-            let merge_base = repository.merge_base(refs.base, head_ref)?;
-            let head_commit = repository.resolve(head_ref)?;
-            Ok(Sides {
-                merge_base,
-                head: Head::Commit(HeadCommit {
-                    git_ref: head_ref.to_owned(),
-                    commit: head_commit.to_string(),
-                }),
-                head_commit: Some(head_commit),
-            })
-        }
     }
 }

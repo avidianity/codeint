@@ -274,40 +274,20 @@ impl<'de> Deserialize<'de> for DiffCheckRuleChanges {
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
-pub struct DiffChecksSection {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub weakened_tests: Option<DiffCheckRuleChanges>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub added_suppressions: Option<DiffCheckRuleChanges>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub loosened_checks: Option<DiffCheckRuleChanges>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub test_only_branches: Option<DiffCheckRuleChanges>,
-}
+#[serde(transparent)]
+pub struct DiffChecksSection(BTreeMap<DiffCheckRule, DiffCheckRuleChanges>);
 
 impl DiffChecksSection {
+    pub fn insert(&mut self, rule: DiffCheckRule, changes: DiffCheckRuleChanges) {
+        self.0.insert(rule, changes);
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.weakened_tests.is_none()
-            && self.added_suppressions.is_none()
-            && self.loosened_checks.is_none()
-            && self.test_only_branches.is_none()
+        self.0.is_empty()
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (DiffCheckRule, &DiffCheckRuleChanges)> {
-        [
-            (DiffCheckRule::WeakenedTests, self.weakened_tests.as_ref()),
-            (
-                DiffCheckRule::AddedSuppressions,
-                self.added_suppressions.as_ref(),
-            ),
-            (DiffCheckRule::LoosenedChecks, self.loosened_checks.as_ref()),
-            (
-                DiffCheckRule::TestOnlyBranches,
-                self.test_only_branches.as_ref(),
-            ),
-        ]
-        .into_iter()
-        .filter_map(|(rule, slot)| slot.map(|changes| (rule, changes)))
+        self.0.iter().map(|(&rule, changes)| (rule, changes))
     }
 }
 

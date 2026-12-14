@@ -313,13 +313,7 @@ fn build_diff_checks_section(
         if findings.listed.is_empty() && findings.left_out == 0 {
             continue;
         }
-        let changes = DiffCheckRuleChanges { findings };
-        match rule {
-            DiffCheckRule::WeakenedTests => section.weakened_tests = Some(changes),
-            DiffCheckRule::AddedSuppressions => section.added_suppressions = Some(changes),
-            DiffCheckRule::LoosenedChecks => section.loosened_checks = Some(changes),
-            DiffCheckRule::TestOnlyBranches => section.test_only_branches = Some(changes),
-        }
+        section.insert(rule, DiffCheckRuleChanges { findings });
     }
     (!section.is_empty()).then_some(section)
 }

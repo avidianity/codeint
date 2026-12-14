@@ -12,7 +12,7 @@ use codeint_report::{BaseCommit, StateCheckReport};
 
 use crate::check::{CheckError, LoadedPlugins};
 use crate::commit_measurement::measure_all_languages_for_package;
-use crate::diff::{Refs, Sides, sides};
+use crate::diff_refs::{Refs, Sides, sides};
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum StateCheckError {

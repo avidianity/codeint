@@ -24,23 +24,336 @@ enum LanguageKind {
     Sql,
 }
 
+const EXTENSION_MAP: &[(&[&str], LanguageKind)] = &[
+    (
+        &[
+            "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "vue", "svelte", "astro",
+        ],
+        LanguageKind::Ts,
+    ),
+    (&["rs"], LanguageKind::Rust),
+    (&["py"], LanguageKind::Python),
+    (&["go"], LanguageKind::Go),
+    (&["dart"], LanguageKind::Dart),
+    (&["cs"], LanguageKind::CSharp),
+    (&["php"], LanguageKind::Php),
+    (&["sh", "bash", "zsh", "bats"], LanguageKind::Shell),
+    (&["sql"], LanguageKind::Sql),
+];
+
 impl LanguageKind {
     fn from_path(path: &str) -> Option<LanguageKind> {
         let (_, extension) = path.rsplit_once('.')?;
-        match extension.to_ascii_lowercase().as_str() {
-            "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" | "vue" | "svelte"
-            | "astro" => Some(LanguageKind::Ts),
-            "rs" => Some(LanguageKind::Rust),
-            "py" => Some(LanguageKind::Python),
-            "go" => Some(LanguageKind::Go),
-            "dart" => Some(LanguageKind::Dart),
-            "cs" => Some(LanguageKind::CSharp),
-            "php" => Some(LanguageKind::Php),
-            "sh" | "bash" | "zsh" | "bats" => Some(LanguageKind::Shell),
-            "sql" => Some(LanguageKind::Sql),
-            _ => None,
-        }
+        let lower = extension.to_ascii_lowercase();
+        EXTENSION_MAP
+            .iter()
+            .find(|(exts, _)| exts.contains(&lower.as_str()))
+            .map(|(_, kind)| *kind)
     }
+}
+
+struct BranchPattern {
+    any_primary: &'static [&'static str],
+    any_secondary: &'static [&'static str],
+    kind: &'static str,
+    snippet: Option<&'static str>,
+}
+
+struct LanguageRules {
+    test_stem_suffixes: &'static [&'static str],
+    test_stem_prefixes: &'static [&'static str],
+    test_file_suffixes: &'static [&'static str],
+    focus_tokens: &'static [&'static str],
+    skip_tokens: &'static [&'static str],
+    focus_substrings: &'static [(&'static str, &'static str)],
+    skip_substrings: &'static [(&'static str, &'static str)],
+    named_arg_markers: &'static [(&'static str, &'static str)],
+    skip_exact_or_prefix: Option<&'static str>,
+    test_case_tokens: &'static [&'static str],
+    test_case_line_substrings: &'static [&'static str],
+    test_case_line_prefixes: &'static [&'static str],
+    test_case_substrings: &'static [&'static str],
+    assertion_tokens: &'static [&'static str],
+    assertion_substrings: &'static [&'static str],
+    assertion_line_prefixes: &'static [&'static str],
+    branch_patterns: &'static [BranchPattern],
+}
+
+const EMPTY_RULES: LanguageRules = LanguageRules {
+    test_stem_suffixes: &[],
+    test_stem_prefixes: &[],
+    test_file_suffixes: &[],
+    focus_tokens: &[],
+    skip_tokens: &[],
+    focus_substrings: &[],
+    skip_substrings: &[],
+    named_arg_markers: &[],
+    skip_exact_or_prefix: None,
+    test_case_tokens: &[],
+    test_case_line_substrings: &[],
+    test_case_line_prefixes: &[],
+    test_case_substrings: &[],
+    assertion_tokens: &[],
+    assertion_substrings: &[],
+    assertion_line_prefixes: &[],
+    branch_patterns: &[],
+};
+
+const LANGUAGE_RULES: [LanguageRules; 9] = [
+    LanguageRules {
+        test_stem_suffixes: &[".test", ".spec", "_test", "_spec"],
+        focus_tokens: &[
+            ".only(",
+            "fit(",
+            "ftest(",
+            "fdescribe(",
+            "fcontext(",
+            "fspecify(",
+        ],
+        skip_tokens: &[
+            ".skip(",
+            "xit(",
+            "xtest(",
+            "xdescribe(",
+            "xcontext(",
+            "xspecify(",
+            "test.fixme(",
+        ],
+        test_case_tokens: &["it(", "test(", "specify("],
+        assertion_tokens: &["expect(", "assert(", "assert."],
+        branch_patterns: &[
+            BranchPattern {
+                any_primary: &["NODE_ENV"],
+                any_secondary: &["'test'", "\"test\"", "`test`"],
+                kind: "node_env_test",
+                snippet: Some("NODE_ENV === 'test'"),
+            },
+            BranchPattern {
+                any_primary: &[
+                    "JEST_WORKER_ID",
+                    "VITEST_WORKER_ID",
+                    "import.meta.env.VITEST",
+                    "process.env.VITEST",
+                    "PLAYWRIGHT_TEST",
+                    "__VITEST__",
+                ],
+                any_secondary: &[],
+                kind: "test_env_branch",
+                snippet: None,
+            },
+            BranchPattern {
+                any_primary: &["import.meta.env.MODE"],
+                any_secondary: &["'test'", "\"test\""],
+                kind: "test_env_branch",
+                snippet: Some("import.meta.env.MODE === 'test'"),
+            },
+        ],
+        ..EMPTY_RULES
+    },
+    LanguageRules {
+        test_stem_suffixes: &["_test", "_tests"],
+        skip_substrings: &[
+            ("#[ignore]", "#[ignore]"),
+            ("#[ignore =", "#[ignore]"),
+            ("#[ignore(", "#[ignore]"),
+        ],
+        test_case_line_substrings: &[
+            "#[test]",
+            "#[tokio::test",
+            "#[async_std::test",
+            "#[actix_rt::test",
+            "#[rstest",
+        ],
+        assertion_tokens: &[
+            "assert!(",
+            "assert_eq!(",
+            "assert_ne!(",
+            "debug_assert!(",
+            "debug_assert_eq!(",
+            "debug_assert_ne!(",
+            "assert_matches!(",
+        ],
+        branch_patterns: &[
+            BranchPattern {
+                any_primary: &["cfg!(test)"],
+                any_secondary: &[],
+                kind: "cfg_test_branch",
+                snippet: Some("cfg!(test)"),
+            },
+            BranchPattern {
+                any_primary: &["CARGO_CFG_TEST"],
+                any_secondary: &[],
+                kind: "test_env_branch",
+                snippet: Some("CARGO_CFG_TEST"),
+            },
+        ],
+        ..EMPTY_RULES
+    },
+    LanguageRules {
+        test_stem_suffixes: &["_test"],
+        test_stem_prefixes: &["test_"],
+        focus_substrings: &[("@pytest.mark.only", "@pytest.mark.only")],
+        skip_substrings: &[
+            ("@pytest.mark.skipif", "@pytest.mark.skipif"),
+            ("@pytest.mark.skip", "@pytest.mark.skip"),
+            ("@pytest.mark.xfail", "@pytest.mark.xfail"),
+            ("pytest.skip(", "pytest.skip"),
+            ("self.skipTest(", "self.skipTest"),
+            ("@unittest.skipIf", "@unittest.skipIf"),
+            ("@unittest.skipUnless", "@unittest.skipUnless"),
+            ("@unittest.skip", "@unittest.skip"),
+        ],
+        test_case_line_prefixes: &["def test_", "async def test_"],
+        assertion_line_prefixes: &["assert "],
+        assertion_substrings: &["self.assert", "pytest.raises("],
+        branch_patterns: &[
+            BranchPattern {
+                any_primary: &["PYTEST_CURRENT_TEST", "PYTEST_VERSION"],
+                any_secondary: &[],
+                kind: "test_env_branch",
+                snippet: None,
+            },
+            BranchPattern {
+                any_primary: &["\"pytest\"", "'pytest'"],
+                any_secondary: &["sys.modules"],
+                kind: "test_env_branch",
+                snippet: Some("'pytest' in sys.modules"),
+            },
+            BranchPattern {
+                any_primary: &["FLASK_ENV", "DJANGO_ENV"],
+                any_secondary: &["'test'", "\"test\""],
+                kind: "test_env_branch",
+                snippet: Some("ENV == 'test'"),
+            },
+        ],
+        ..EMPTY_RULES
+    },
+    LanguageRules {
+        test_stem_suffixes: &["_test"],
+        skip_substrings: &[
+            (".Skip(", ".Skip"),
+            (".Skipf(", ".Skipf"),
+            (".SkipNow(", ".SkipNow"),
+        ],
+        test_case_line_prefixes: &["func Test"],
+        test_case_substrings: &[".Run("],
+        assertion_tokens: &["assert.", "require."],
+        assertion_substrings: &[
+            ".Error(",
+            ".Errorf(",
+            ".Fatal(",
+            ".Fatalf(",
+            ".Fail(",
+            ".FailNow(",
+        ],
+        branch_patterns: &[BranchPattern {
+            any_primary: &["testing.Testing()", "flag.Lookup(\"test.v\")"],
+            any_secondary: &[],
+            kind: "test_env_branch",
+            snippet: None,
+        }],
+        ..EMPTY_RULES
+    },
+    LanguageRules {
+        test_stem_suffixes: &["_test"],
+        named_arg_markers: &[("solo:", "focus_marker"), ("skip:", "skip_marker")],
+        test_case_tokens: &["test(", "testWidgets("],
+        assertion_tokens: &["expect(", "expectLater(", "verify("],
+        branch_patterns: &[BranchPattern {
+            any_primary: &["FLUTTER_TEST"],
+            any_secondary: &[],
+            kind: "test_env_branch",
+            snippet: Some("FLUTTER_TEST"),
+        }],
+        ..EMPTY_RULES
+    },
+    LanguageRules {
+        test_stem_suffixes: &["test", "tests", "spec", "specs"],
+        skip_substrings: &[
+            ("[Fact(Skip", "[Fact(Skip=...)]"),
+            ("[Theory(Skip", "[Fact(Skip=...)]"),
+            ("[Ignore]", "[Ignore]"),
+            ("[Ignore(", "[Ignore]"),
+        ],
+        test_case_line_substrings: &["[Fact", "[Theory", "[Test]", "[TestCase", "[TestMethod]"],
+        assertion_tokens: &["Assert."],
+        assertion_substrings: &[".Should("],
+        branch_patterns: &[
+            BranchPattern {
+                any_primary: &["IsEnvironment(\"Testing\")", "IsEnvironment(\"Test\")"],
+                any_secondary: &[],
+                kind: "test_env_branch",
+                snippet: Some("IsEnvironment(\"Testing\")"),
+            },
+            BranchPattern {
+                any_primary: &["ASPNETCORE_ENVIRONMENT", "DOTNET_ENVIRONMENT"],
+                any_secondary: &["\"Testing\"", "\"Test\""],
+                kind: "test_env_branch",
+                snippet: Some("DOTNET_ENVIRONMENT == \"Testing\""),
+            },
+        ],
+        ..EMPTY_RULES
+    },
+    LanguageRules {
+        test_stem_suffixes: &["test", "spec"],
+        focus_substrings: &[("->only(", "->only")],
+        skip_substrings: &[
+            ("markTestSkipped(", "markTestSkipped"),
+            ("markTestIncomplete(", "markTestIncomplete"),
+            ("->skip(", "->skip"),
+        ],
+        test_case_line_substrings: &["function test", "#[Test]"],
+        test_case_tokens: &["it(", "test("],
+        assertion_tokens: &["expect("],
+        assertion_substrings: &[
+            "$this->assert",
+            "self::assert",
+            "static::assert",
+            "Assert::assert",
+        ],
+        branch_patterns: &[
+            BranchPattern {
+                any_primary: &["runningUnitTests()", "PHPUNIT_COMPOSER_INSTALL"],
+                any_secondary: &[],
+                kind: "test_env_branch",
+                snippet: None,
+            },
+            BranchPattern {
+                any_primary: &["APP_ENV"],
+                any_secondary: &["'testing'", "\"testing\"", "'test'", "\"test\""],
+                kind: "test_env_branch",
+                snippet: Some("APP_ENV === 'testing'"),
+            },
+        ],
+        ..EMPTY_RULES
+    },
+    LanguageRules {
+        test_stem_suffixes: &["_test"],
+        test_file_suffixes: &[".bats"],
+        skip_exact_or_prefix: Some("skip"),
+        test_case_line_prefixes: &["@test "],
+        assertion_substrings: &["assert_"],
+        branch_patterns: &[
+            BranchPattern {
+                any_primary: &["BATS_TEST_FILENAME", "BATS_TMPDIR"],
+                any_secondary: &[],
+                kind: "test_env_branch",
+                snippet: Some("BATS_TEST_FILENAME"),
+            },
+            BranchPattern {
+                any_primary: &["NODE_ENV"],
+                any_secondary: &["\"test\"", "'test'"],
+                kind: "node_env_test",
+                snippet: Some("NODE_ENV == test"),
+            },
+        ],
+        ..EMPTY_RULES
+    },
+    EMPTY_RULES,
+];
+
+fn rules_for(language: LanguageKind) -> &'static LanguageRules {
+    &LANGUAGE_RULES[language as usize]
 }
 
 pub(crate) struct DiffChecksContext<'a> {
@@ -77,86 +390,126 @@ fn scan_source_files(
     ctx: &DiffChecksContext<'_>,
     results: &mut BTreeMap<DiffCheckRule, Vec<DiffCheckFinding>>,
 ) {
-    let config = ctx.configuration.diff_checks;
     let Ok(changed_files) = ctx.head_snapshot.changed_files_from(ctx.base_snapshot) else {
         return;
     };
-    let mut renamed_sources: BTreeSet<&str> = BTreeSet::new();
-    for old_path in ctx.renames.values() {
-        renamed_sources.insert(old_path.as_str());
-    }
-
+    let renamed_sources: BTreeSet<&str> = ctx.renames.values().map(String::as_str).collect();
     for head_path in changed_files {
-        if !matches_package(head_path.as_str(), ctx.selected_package) {
-            continue;
-        }
-        let Some(language) = LanguageKind::from_path(head_path.as_str()) else {
-            continue;
-        };
-        let Ok(head_bytes) = ctx.head_snapshot.read(&head_path) else {
-            continue;
-        };
-        let Ok(head_text) = std::str::from_utf8(&head_bytes) else {
-            continue;
-        };
-        let source_set = classify_source_set(&head_path, head_text, language, ctx.configuration);
-        if matches!(source_set, SourceSet::Generated | SourceSet::Vendored) {
-            continue;
-        }
-        let base_repo_path = ctx
-            .renames
-            .get(head_path.as_str())
-            .and_then(|old| RepoPath::new(old).ok())
-            .unwrap_or_else(|| head_path.clone());
-        let base_bytes = if ctx.base_snapshot.contains_file(&base_repo_path) {
-            ctx.base_snapshot.read(&base_repo_path).ok()
-        } else {
-            None
-        };
-        let base_text = base_bytes
-            .as_deref()
-            .and_then(|bytes| std::str::from_utf8(bytes).ok());
-        let added_ranges = match base_bytes.as_deref() {
-            Some(old) => changed_line_ranges(old, &head_bytes),
-            None => whole_file_ranges(head_text),
-        };
-
-        if config.weakened_tests && source_set == SourceSet::Test {
-            let findings = results.entry(DiffCheckRule::WeakenedTests).or_default();
-            scan_weakened_test_file(
-                head_path.as_str(),
-                language,
-                base_text,
-                head_text,
-                &added_ranges,
-                findings,
-            );
-        }
-        if config.added_suppressions {
-            let findings = results.entry(DiffCheckRule::AddedSuppressions).or_default();
-            scan_added_suppressions_in_file(
-                head_path.as_str(),
-                language,
-                head_text,
-                &added_ranges,
-                findings,
-            );
-        }
-        if config.test_only_branches && source_set == SourceSet::Production {
-            let findings = results.entry(DiffCheckRule::TestOnlyBranches).or_default();
-            scan_test_only_branches_in_file(
-                head_path.as_str(),
-                language,
-                head_text,
-                &added_ranges,
-                findings,
-            );
-        }
+        scan_changed_source_file(ctx, &head_path, results);
     }
-
-    if config.weakened_tests {
+    if ctx.configuration.diff_checks.weakened_tests {
         let findings = results.entry(DiffCheckRule::WeakenedTests).or_default();
         scan_deleted_test_files(ctx, &renamed_sources, findings);
+    }
+}
+
+fn scan_changed_source_file(
+    ctx: &DiffChecksContext<'_>,
+    head_path: &RepoPath,
+    results: &mut BTreeMap<DiffCheckRule, Vec<DiffCheckFinding>>,
+) {
+    let Some((language, head_bytes, source_set)) = load_scannable_head_file(ctx, head_path) else {
+        return;
+    };
+    let Ok(head_text) = std::str::from_utf8(&head_bytes) else {
+        return;
+    };
+    let base_bytes = read_base_bytes_for_head(ctx, head_path);
+    let base_text = base_bytes
+        .as_deref()
+        .and_then(|bytes| std::str::from_utf8(bytes).ok());
+    let added_ranges = match base_bytes.as_deref() {
+        Some(old) => changed_line_ranges(old, &head_bytes),
+        None => whole_file_ranges(head_text),
+    };
+    run_file_checks(
+        ctx.configuration.diff_checks,
+        FileCheckInput {
+            path: head_path.as_str(),
+            language,
+            source_set,
+            base_text,
+            head_text,
+            added_ranges: &added_ranges,
+        },
+        results,
+    );
+}
+
+struct FileCheckInput<'a> {
+    path: &'a str,
+    language: LanguageKind,
+    source_set: SourceSet,
+    base_text: Option<&'a str>,
+    head_text: &'a str,
+    added_ranges: &'a [LineRange],
+}
+
+fn load_scannable_head_file(
+    ctx: &DiffChecksContext<'_>,
+    head_path: &RepoPath,
+) -> Option<(LanguageKind, Vec<u8>, SourceSet)> {
+    if !matches_package(head_path.as_str(), ctx.selected_package) {
+        return None;
+    }
+    let language = LanguageKind::from_path(head_path.as_str())?;
+    let head_bytes = ctx.head_snapshot.read(head_path).ok()?;
+    let head_text = std::str::from_utf8(&head_bytes).ok()?;
+    let source_set = classify_source_set(head_path, head_text, language, ctx.configuration);
+    if matches!(source_set, SourceSet::Generated | SourceSet::Vendored) {
+        return None;
+    }
+    Some((language, head_bytes, source_set))
+}
+
+fn read_base_bytes_for_head(ctx: &DiffChecksContext<'_>, head_path: &RepoPath) -> Option<Vec<u8>> {
+    let base_repo_path = ctx
+        .renames
+        .get(head_path.as_str())
+        .and_then(|old| RepoPath::new(old).ok())
+        .unwrap_or_else(|| head_path.clone());
+    if ctx.base_snapshot.contains_file(&base_repo_path) {
+        ctx.base_snapshot.read(&base_repo_path).ok()
+    } else {
+        None
+    }
+}
+
+fn run_file_checks(
+    config: codeint_config::DiffChecksConfig,
+    input: FileCheckInput<'_>,
+    results: &mut BTreeMap<DiffCheckRule, Vec<DiffCheckFinding>>,
+) {
+    if config.weakened_tests && input.source_set == SourceSet::Test {
+        let findings = results.entry(DiffCheckRule::WeakenedTests).or_default();
+        scan_weakened_test_file(
+            input.path,
+            input.language,
+            input.base_text,
+            input.head_text,
+            input.added_ranges,
+            findings,
+        );
+    }
+    if config.added_suppressions {
+        let findings = results.entry(DiffCheckRule::AddedSuppressions).or_default();
+        scan_added_suppressions_in_file(
+            input.path,
+            input.language,
+            input.head_text,
+            input.added_ranges,
+            findings,
+        );
+    }
+    if config.test_only_branches && input.source_set == SourceSet::Production {
+        let findings = results.entry(DiffCheckRule::TestOnlyBranches).or_default();
+        scan_test_only_branches_in_file(
+            input.path,
+            input.language,
+            input.head_text,
+            input.added_ranges,
+            findings,
+        );
     }
 }
 
@@ -228,18 +581,19 @@ fn classify_source_set(
     configuration.source_set_overrides.source_set(path, settled)
 }
 
+const TEST_DIR_SEGMENTS: &[&str] = &[
+    "test",
+    "tests",
+    "__tests__",
+    "spec",
+    "specs",
+    "e2e",
+    "integration_tests",
+];
+
 fn path_looks_like_test(path: &str, language: LanguageKind) -> bool {
     let segments: Vec<&str> = path.split('/').collect();
-    if segments
-        .iter()
-        .take(segments.len().saturating_sub(1))
-        .any(|segment| {
-            matches!(
-                segment.to_ascii_lowercase().as_str(),
-                "test" | "tests" | "__tests__" | "spec" | "specs" | "e2e" | "integration_tests"
-            )
-        })
-    {
+    if has_test_dir_segment(&segments) {
         return true;
     }
     let file_name = segments.last().copied().unwrap_or(path);
@@ -247,27 +601,26 @@ fn path_looks_like_test(path: &str, language: LanguageKind) -> bool {
         .rsplit_once('.')
         .map_or(file_name, |(stem, _)| stem);
     let lower_stem = stem.to_ascii_lowercase();
-    match language {
-        LanguageKind::Ts => {
-            lower_stem.ends_with(".test")
-                || lower_stem.ends_with(".spec")
-                || lower_stem.ends_with("_test")
-                || lower_stem.ends_with("_spec")
-        }
-        LanguageKind::Rust => lower_stem.ends_with("_test") || lower_stem.ends_with("_tests"),
-        LanguageKind::Python => lower_stem.starts_with("test_") || lower_stem.ends_with("_test"),
-        LanguageKind::Go => lower_stem.ends_with("_test"),
-        LanguageKind::Dart => lower_stem.ends_with("_test"),
-        LanguageKind::CSharp => {
-            lower_stem.ends_with("test")
-                || lower_stem.ends_with("tests")
-                || lower_stem.ends_with("spec")
-                || lower_stem.ends_with("specs")
-        }
-        LanguageKind::Php => lower_stem.ends_with("test") || lower_stem.ends_with("spec"),
-        LanguageKind::Shell => file_name.ends_with(".bats") || lower_stem.ends_with("_test"),
-        LanguageKind::Sql => false,
-    }
+    let rules = rules_for(language);
+    rules
+        .test_file_suffixes
+        .iter()
+        .any(|suffix| file_name.ends_with(suffix))
+        || rules
+            .test_stem_prefixes
+            .iter()
+            .any(|prefix| lower_stem.starts_with(prefix))
+        || rules
+            .test_stem_suffixes
+            .iter()
+            .any(|suffix| lower_stem.ends_with(suffix))
+}
+
+fn has_test_dir_segment(segments: &[&str]) -> bool {
+    segments
+        .iter()
+        .take(segments.len().saturating_sub(1))
+        .any(|segment| TEST_DIR_SEGMENTS.contains(&segment.to_ascii_lowercase().as_str()))
 }
 
 fn whole_file_ranges(text: &str) -> Vec<LineRange> {
@@ -284,6 +637,17 @@ fn line_in_ranges(line: u32, ranges: &[LineRange]) -> bool {
         .any(|range| line >= range.start && line <= range.end)
 }
 
+fn for_each_added_line(text: &str, added_ranges: &[LineRange], mut visit: impl FnMut(u32, &str)) {
+    for (index, raw_line) in text.lines().enumerate() {
+        let Some(line_no) = u32::try_from(index + 1).ok() else {
+            break;
+        };
+        if line_in_ranges(line_no, added_ranges) {
+            visit(line_no, raw_line);
+        }
+    }
+}
+
 fn scan_weakened_test_file(
     path: &str,
     language: LanguageKind,
@@ -292,13 +656,7 @@ fn scan_weakened_test_file(
     added_ranges: &[LineRange],
     findings: &mut Vec<DiffCheckFinding>,
 ) {
-    for (index, raw_line) in head_text.lines().enumerate() {
-        let Some(line_no) = u32::try_from(index + 1).ok() else {
-            break;
-        };
-        if !line_in_ranges(line_no, added_ranges) {
-            continue;
-        }
+    for_each_added_line(head_text, added_ranges, |line_no, raw_line| {
         let code = strip_line_comment(raw_line, language);
         if let Some((kind, marker)) = detect_skip_or_focus_marker(code, language) {
             let label = if kind == "focus_marker" {
@@ -314,38 +672,47 @@ fn scan_weakened_test_file(
                 format!("Added {label} marker `{marker}`"),
             ));
         }
-    }
+    });
 
     let Some(base) = base_text else {
         return;
     };
-    let base_tests = count_test_cases(base, language);
-    let head_tests = count_test_cases(head_text, language);
-    if head_tests < base_tests {
-        let removed = base_tests - head_tests;
+    record_removed_count(
+        path,
+        count_test_cases(base, language),
+        count_test_cases(head_text, language),
+        "removed_test_cases",
+        ("test case", "test cases"),
+        findings,
+    );
+    record_removed_count(
+        path,
+        count_assertions(base, language),
+        count_assertions(head_text, language),
+        "removed_assertions",
+        ("assertion", "assertions"),
+        findings,
+    );
+}
+
+fn record_removed_count(
+    path: &str,
+    base_count: usize,
+    head_count: usize,
+    kind: &str,
+    nouns: (&str, &str),
+    findings: &mut Vec<DiffCheckFinding>,
+) {
+    if head_count < base_count {
+        let removed = base_count - head_count;
         findings.push(make_finding(
             DiffCheckRule::WeakenedTests,
             path,
             1,
-            "removed_test_cases",
+            kind,
             format!(
-                "Removed {removed} {} ({base_tests} to {head_tests})",
-                plural(removed, "test case", "test cases")
-            ),
-        ));
-    }
-    let base_assertions = count_assertions(base, language);
-    let head_assertions = count_assertions(head_text, language);
-    if head_assertions < base_assertions {
-        let removed = base_assertions - head_assertions;
-        findings.push(make_finding(
-            DiffCheckRule::WeakenedTests,
-            path,
-            1,
-            "removed_assertions",
-            format!(
-                "Removed {removed} {} ({base_assertions} to {head_assertions})",
-                plural(removed, "assertion", "assertions")
+                "Removed {removed} {} ({base_count} to {head_count})",
+                plural(removed, nouns.0, nouns.1)
             ),
         ));
     }
@@ -359,219 +726,110 @@ fn detect_skip_or_focus_marker(
     if trimmed.is_empty() {
         return None;
     }
-    match language {
-        LanguageKind::Ts => {
-            for marker in [
-                ".only(",
-                "fit(",
-                "ftest(",
-                "fdescribe(",
-                "fcontext(",
-                "fspecify(",
-            ] {
-                if contains_token(trimmed, marker) {
-                    return Some(("focus_marker", marker.trim_end_matches('(')));
-                }
-            }
-            for marker in [
-                ".skip(",
-                "xit(",
-                "xtest(",
-                "xdescribe(",
-                "xcontext(",
-                "xspecify(",
-                "test.fixme(",
-            ] {
-                if contains_token(trimmed, marker) {
-                    return Some(("skip_marker", marker.trim_end_matches('(')));
-                }
-            }
-            None
-        }
-        LanguageKind::Rust => {
-            if trimmed.contains("#[ignore]")
-                || trimmed.contains("#[ignore =")
-                || trimmed.contains("#[ignore(")
-            {
-                Some(("skip_marker", "#[ignore]"))
-            } else {
-                None
-            }
-        }
-        LanguageKind::Python => {
-            if trimmed.contains("@pytest.mark.only") {
-                return Some(("focus_marker", "@pytest.mark.only"));
-            }
-            for marker in [
-                "@pytest.mark.skipif",
-                "@pytest.mark.skip",
-                "@pytest.mark.xfail",
-                "pytest.skip(",
-                "self.skipTest(",
-                "@unittest.skipIf",
-                "@unittest.skipUnless",
-                "@unittest.skip",
-            ] {
-                if trimmed.contains(marker) {
-                    return Some(("skip_marker", marker.trim_end_matches('(')));
-                }
-            }
-            None
-        }
-        LanguageKind::Go => {
-            for marker in [".Skip(", ".Skipf(", ".SkipNow("] {
-                if trimmed.contains(marker) {
-                    return Some(("skip_marker", marker.trim_end_matches('(')));
-                }
-            }
-            None
-        }
-        LanguageKind::Dart => {
-            if contains_named_arg(trimmed, "solo:") {
-                Some(("focus_marker", "solo:"))
-            } else if contains_named_arg(trimmed, "skip:") {
-                Some(("skip_marker", "skip:"))
-            } else {
-                None
-            }
-        }
-        LanguageKind::CSharp => {
-            if trimmed.contains("[Fact(Skip") || trimmed.contains("[Theory(Skip") {
-                Some(("skip_marker", "[Fact(Skip=...)]"))
-            } else if trimmed.contains("[Ignore]") || trimmed.contains("[Ignore(") {
-                Some(("skip_marker", "[Ignore]"))
-            } else {
-                None
-            }
-        }
-        LanguageKind::Php => {
-            if trimmed.contains("->only(") {
-                return Some(("focus_marker", "->only"));
-            }
-            for marker in ["markTestSkipped(", "markTestIncomplete(", "->skip("] {
-                if trimmed.contains(marker) {
-                    return Some(("skip_marker", marker.trim_end_matches('(')));
-                }
-            }
-            None
-        }
-        LanguageKind::Shell => {
-            if trimmed == "skip" || trimmed.starts_with("skip ") {
-                Some(("skip_marker", "skip"))
-            } else {
-                None
-            }
-        }
-        LanguageKind::Sql => None,
+    let rules = rules_for(language);
+    if let Some(marker) = find_matching_token(trimmed, rules.focus_tokens) {
+        return Some(("focus_marker", marker.trim_end_matches('(')));
     }
+    if let Some(marker) = find_matching_token(trimmed, rules.skip_tokens) {
+        return Some(("skip_marker", marker.trim_end_matches('(')));
+    }
+    if let Some(label) = find_matching_substring(trimmed, rules.focus_substrings) {
+        return Some(("focus_marker", label));
+    }
+    if let Some(label) = find_matching_substring(trimmed, rules.skip_substrings) {
+        return Some(("skip_marker", label));
+    }
+    detect_special_marker(trimmed, rules)
+}
+
+fn find_matching_token(trimmed: &str, markers: &'static [&'static str]) -> Option<&'static str> {
+    markers
+        .iter()
+        .copied()
+        .find(|marker| contains_token(trimmed, marker))
+}
+
+fn find_matching_substring(
+    trimmed: &str,
+    markers: &'static [(&'static str, &'static str)],
+) -> Option<&'static str> {
+    markers
+        .iter()
+        .find(|(needle, _)| trimmed.contains(needle))
+        .map(|(_, label)| *label)
+}
+
+fn detect_special_marker(
+    trimmed: &str,
+    rules: &'static LanguageRules,
+) -> Option<(&'static str, &'static str)> {
+    for &(arg, kind) in rules.named_arg_markers {
+        if contains_named_arg(trimmed, arg) {
+            return Some((kind, arg));
+        }
+    }
+    if let Some(keyword) = rules.skip_exact_or_prefix
+        && (trimmed == keyword || trimmed.starts_with(&format!("{keyword} ")))
+    {
+        return Some(("skip_marker", keyword));
+    }
+    None
+}
+
+fn sum_code_lines(text: &str, language: LanguageKind, count_line: impl Fn(&str) -> usize) -> usize {
+    text.lines()
+        .map(|raw_line| strip_line_comment(raw_line, language).trim())
+        .filter(|code| !code.is_empty())
+        .map(count_line)
+        .sum()
+}
+
+fn count_line_patterns(
+    text: &str,
+    language: LanguageKind,
+    tokens: &[&str],
+    substrings: &[&str],
+    line_substrings: &[&str],
+    line_prefixes: &[&str],
+) -> usize {
+    sum_code_lines(text, language, |code| {
+        let token_hits: usize = tokens
+            .iter()
+            .map(|token| count_token_occurrences(code, token))
+            .sum();
+        let substring_hits: usize = substrings
+            .iter()
+            .map(|needle| count_substring(code, needle))
+            .sum();
+        let line_hit = usize::from(
+            contains_any(code, line_substrings) || starts_with_any(code, line_prefixes),
+        );
+        token_hits + substring_hits + line_hit
+    })
 }
 
 fn count_test_cases(text: &str, language: LanguageKind) -> usize {
-    let mut count = 0usize;
-    for raw_line in text.lines() {
-        let code = strip_line_comment(raw_line, language).trim();
-        if code.is_empty() {
-            continue;
-        }
-        count += match language {
-            LanguageKind::Ts => {
-                count_token_occurrences(code, "it(")
-                    + count_token_occurrences(code, "test(")
-                    + count_token_occurrences(code, "specify(")
-            }
-            LanguageKind::Rust => usize::from(
-                code.contains("#[test]")
-                    || code.contains("#[tokio::test")
-                    || code.contains("#[async_std::test")
-                    || code.contains("#[actix_rt::test")
-                    || code.contains("#[rstest"),
-            ),
-            LanguageKind::Python => {
-                usize::from(code.starts_with("def test_") || code.starts_with("async def test_"))
-            }
-            LanguageKind::Go => {
-                usize::from(code.starts_with("func Test")) + count_substring(code, ".Run(")
-            }
-            LanguageKind::Dart => {
-                count_token_occurrences(code, "test(")
-                    + count_token_occurrences(code, "testWidgets(")
-            }
-            LanguageKind::CSharp => usize::from(
-                code.contains("[Fact")
-                    || code.contains("[Theory")
-                    || code.contains("[Test]")
-                    || code.contains("[TestCase")
-                    || code.contains("[TestMethod]"),
-            ),
-            LanguageKind::Php => {
-                usize::from(code.contains("function test") || code.contains("#[Test]"))
-                    + count_token_occurrences(code, "it(")
-                    + count_token_occurrences(code, "test(")
-            }
-            LanguageKind::Shell => usize::from(code.starts_with("@test ")),
-            LanguageKind::Sql => 0,
-        };
-    }
-    count
+    let rules = rules_for(language);
+    count_line_patterns(
+        text,
+        language,
+        rules.test_case_tokens,
+        rules.test_case_substrings,
+        rules.test_case_line_substrings,
+        rules.test_case_line_prefixes,
+    )
 }
 
 fn count_assertions(text: &str, language: LanguageKind) -> usize {
-    let mut count = 0usize;
-    for raw_line in text.lines() {
-        let code = strip_line_comment(raw_line, language).trim();
-        if code.is_empty() {
-            continue;
-        }
-        count += match language {
-            LanguageKind::Ts => {
-                count_token_occurrences(code, "expect(")
-                    + count_token_occurrences(code, "assert(")
-                    + count_token_occurrences(code, "assert.")
-            }
-            LanguageKind::Rust => {
-                count_token_occurrences(code, "assert!(")
-                    + count_token_occurrences(code, "assert_eq!(")
-                    + count_token_occurrences(code, "assert_ne!(")
-                    + count_token_occurrences(code, "debug_assert!(")
-                    + count_token_occurrences(code, "debug_assert_eq!(")
-                    + count_token_occurrences(code, "debug_assert_ne!(")
-                    + count_token_occurrences(code, "assert_matches!(")
-            }
-            LanguageKind::Python => {
-                usize::from(code.starts_with("assert "))
-                    + count_substring(code, "self.assert")
-                    + count_substring(code, "pytest.raises(")
-            }
-            LanguageKind::Go => {
-                count_substring(code, ".Error(")
-                    + count_substring(code, ".Errorf(")
-                    + count_substring(code, ".Fatal(")
-                    + count_substring(code, ".Fatalf(")
-                    + count_substring(code, ".Fail(")
-                    + count_substring(code, ".FailNow(")
-                    + count_token_occurrences(code, "assert.")
-                    + count_token_occurrences(code, "require.")
-            }
-            LanguageKind::Dart => {
-                count_token_occurrences(code, "expect(")
-                    + count_token_occurrences(code, "expectLater(")
-                    + count_token_occurrences(code, "verify(")
-            }
-            LanguageKind::CSharp => {
-                count_token_occurrences(code, "Assert.") + count_substring(code, ".Should(")
-            }
-            LanguageKind::Php => {
-                count_substring(code, "$this->assert")
-                    + count_substring(code, "self::assert")
-                    + count_substring(code, "static::assert")
-                    + count_substring(code, "Assert::assert")
-                    + count_token_occurrences(code, "expect(")
-            }
-            LanguageKind::Shell => count_substring(code, "assert_"),
-            LanguageKind::Sql => 0,
-        };
-    }
-    count
+    let rules = rules_for(language);
+    count_line_patterns(
+        text,
+        language,
+        rules.assertion_tokens,
+        rules.assertion_substrings,
+        &[],
+        rules.assertion_line_prefixes,
+    )
 }
 
 fn scan_added_suppressions_in_file(
@@ -581,10 +839,31 @@ fn scan_added_suppressions_in_file(
     added_ranges: &[LineRange],
     findings: &mut Vec<DiffCheckFinding>,
 ) {
-    let mut codeint_ignore_lines = BTreeSet::new();
+    let codeint_ignore_lines =
+        collect_codeint_ignore_suppressions(path, head_text, added_ranges, findings);
+    for_each_added_line(head_text, added_ranges, |line_no, raw_line| {
+        scan_code_suppressions_on_line(path, line_no, raw_line, language, findings);
+        scan_comment_suppressions_on_line(
+            path,
+            line_no,
+            raw_line,
+            language,
+            &codeint_ignore_lines,
+            findings,
+        );
+    });
+}
+
+fn collect_codeint_ignore_suppressions(
+    path: &str,
+    head_text: &str,
+    added_ranges: &[LineRange],
+    findings: &mut Vec<DiffCheckFinding>,
+) -> BTreeSet<u32> {
+    let mut lines = BTreeSet::new();
     for entry in scan_suppressions(head_text) {
         if line_in_ranges(entry.line, added_ranges) {
-            codeint_ignore_lines.insert(entry.line);
+            lines.insert(entry.line);
             let directive = match entry.kind {
                 codeint_model::SuppressionKind::NextLine => "codeint-ignore-next-line",
                 codeint_model::SuppressionKind::File => "codeint-ignore-file",
@@ -598,57 +877,74 @@ fn scan_added_suppressions_in_file(
             ));
         }
     }
+    lines
+}
 
-    for (index, raw_line) in head_text.lines().enumerate() {
-        let Some(line_no) = u32::try_from(index + 1).ok() else {
-            break;
-        };
-        if !line_in_ranges(line_no, added_ranges) {
-            continue;
-        }
-        let code_part = strip_line_comment(raw_line, language);
-        if language == LanguageKind::Rust
-            && (code_part.contains("#[allow(") || code_part.contains("#![allow("))
-        {
-            findings.push(make_finding(
-                DiffCheckRule::AddedSuppressions,
-                path,
-                line_no,
-                "rust_allow",
-                "Added suppression attribute `#[allow(...)]`".to_owned(),
-            ));
-        }
-        if language == LanguageKind::CSharp
-            && code_part
-                .trim_start()
-                .starts_with("#pragma warning disable")
-        {
-            findings.push(make_finding(
-                DiffCheckRule::AddedSuppressions,
-                path,
-                line_no,
-                "pragma_warning_disable",
-                "Added suppression directive `#pragma warning disable`".to_owned(),
-            ));
-        }
-
-        let Some(comment) = extract_comment_text(raw_line, language) else {
-            continue;
-        };
-        for (kind, label) in detect_comment_suppressions(comment, language) {
-            if kind == "codeint_ignore" && codeint_ignore_lines.contains(&line_no) {
-                continue;
-            }
-            findings.push(make_finding(
-                DiffCheckRule::AddedSuppressions,
-                path,
-                line_no,
-                kind,
-                format!("Added suppression comment `{label}`"),
-            ));
-        }
+fn scan_code_suppressions_on_line(
+    path: &str,
+    line_no: u32,
+    raw_line: &str,
+    language: LanguageKind,
+    findings: &mut Vec<DiffCheckFinding>,
+) {
+    let code_part = strip_line_comment(raw_line, language);
+    if language == LanguageKind::Rust
+        && (code_part.contains("#[allow(") || code_part.contains("#![allow("))
+    {
+        findings.push(make_finding(
+            DiffCheckRule::AddedSuppressions,
+            path,
+            line_no,
+            "rust_allow",
+            "Added suppression attribute `#[allow(...)]`".to_owned(),
+        ));
+    }
+    if language == LanguageKind::CSharp
+        && code_part
+            .trim_start()
+            .starts_with("#pragma warning disable")
+    {
+        findings.push(make_finding(
+            DiffCheckRule::AddedSuppressions,
+            path,
+            line_no,
+            "pragma_warning_disable",
+            "Added suppression directive `#pragma warning disable`".to_owned(),
+        ));
     }
 }
+
+fn scan_comment_suppressions_on_line(
+    path: &str,
+    line_no: u32,
+    raw_line: &str,
+    language: LanguageKind,
+    codeint_ignore_lines: &BTreeSet<u32>,
+    findings: &mut Vec<DiffCheckFinding>,
+) {
+    let Some(comment) = extract_comment_text(raw_line, language) else {
+        return;
+    };
+    for (kind, label) in detect_comment_suppressions(comment, language) {
+        if kind == "codeint_ignore" && codeint_ignore_lines.contains(&line_no) {
+            continue;
+        }
+        findings.push(make_finding(
+            DiffCheckRule::AddedSuppressions,
+            path,
+            line_no,
+            kind,
+            format!("Added suppression comment `{label}`"),
+        ));
+    }
+}
+
+const COMMON_COMMENT_SUPPRESSIONS: &[(&str, &str, &str)] = &[
+    ("eslint-disable", "eslint_disable", "eslint-disable"),
+    ("@ts-ignore", "ts_ignore", "@ts-ignore"),
+    ("@ts-expect-error", "ts_expect_error", "@ts-expect-error"),
+    ("@ts-nocheck", "ts_nocheck", "@ts-nocheck"),
+];
 
 fn detect_comment_suppressions(
     comment: &str,
@@ -656,55 +952,71 @@ fn detect_comment_suppressions(
 ) -> Vec<(&'static str, &'static str)> {
     let mut found = Vec::new();
     let trimmed = comment.trim();
-    if trimmed.contains("eslint-disable") {
-        found.push(("eslint_disable", "eslint-disable"));
-    }
-    if trimmed.contains("@ts-ignore") {
-        found.push(("ts_ignore", "@ts-ignore"));
-    }
-    if trimmed.contains("@ts-expect-error") {
-        found.push(("ts_expect_error", "@ts-expect-error"));
-    }
-    if trimmed.contains("@ts-nocheck") {
-        found.push(("ts_nocheck", "@ts-nocheck"));
-    }
-    if language == LanguageKind::Python {
-        let lower = trimmed.to_ascii_lowercase();
-        if lower == "noqa"
-            || lower.starts_with("noqa:")
-            || lower.starts_with("noqa ")
-            || lower.contains(" noqa")
-        {
-            found.push(("noqa", "# noqa"));
-        }
-        if lower.contains("type: ignore") || lower.contains("type:ignore") {
-            found.push(("type_ignore", "# type: ignore"));
-        }
-        if lower.contains("pylint: disable") {
-            found.push(("pylint_disable", "# pylint: disable"));
+    for &(needle, kind, label) in COMMON_COMMENT_SUPPRESSIONS {
+        if trimmed.contains(needle) {
+            found.push((kind, label));
         }
     }
-    if language == LanguageKind::Dart
-        && (trimmed.starts_with("ignore:") || trimmed.starts_with("ignore_for_file:"))
-    {
-        found.push(("dart_ignore", "// ignore:"));
-    }
-    if language == LanguageKind::Go
-        && (trimmed == "nolint" || trimmed.starts_with("nolint:") || trimmed.starts_with("nolint "))
-    {
-        found.push(("nolint", "// nolint"));
-    }
-    if language == LanguageKind::Php
-        && (trimmed.contains("@phpstan-ignore")
-            || trimmed.contains("@psalm-suppress")
-            || trimmed.contains("phpcs:ignore"))
-    {
-        found.push(("php_ignore", "@phpstan-ignore"));
-    }
-    if language == LanguageKind::Shell && trimmed.contains("shellcheck disable=") {
-        found.push(("shellcheck_disable", "# shellcheck disable="));
-    }
+    detect_language_comment_suppressions(trimmed, language, &mut found);
     found
+}
+
+fn detect_language_comment_suppressions(
+    trimmed: &str,
+    language: LanguageKind,
+    found: &mut Vec<(&'static str, &'static str)>,
+) {
+    if language == LanguageKind::Python {
+        detect_python_comment_suppressions(trimmed, found);
+        return;
+    }
+    if let Some(hit) = detect_single_language_comment_suppression(trimmed, language) {
+        found.push(hit);
+    }
+}
+
+fn detect_single_language_comment_suppression(
+    trimmed: &str,
+    language: LanguageKind,
+) -> Option<(&'static str, &'static str)> {
+    match language {
+        LanguageKind::Dart if starts_with_any(trimmed, &["ignore:", "ignore_for_file:"]) => {
+            Some(("dart_ignore", "// ignore:"))
+        }
+        LanguageKind::Go
+            if trimmed == "nolint" || starts_with_any(trimmed, &["nolint:", "nolint "]) =>
+        {
+            Some(("nolint", "// nolint"))
+        }
+        LanguageKind::Php
+            if contains_any(
+                trimmed,
+                &["@phpstan-ignore", "@psalm-suppress", "phpcs:ignore"],
+            ) =>
+        {
+            Some(("php_ignore", "@phpstan-ignore"))
+        }
+        LanguageKind::Shell if trimmed.contains("shellcheck disable=") => {
+            Some(("shellcheck_disable", "# shellcheck disable="))
+        }
+        _ => None,
+    }
+}
+
+fn detect_python_comment_suppressions(
+    trimmed: &str,
+    found: &mut Vec<(&'static str, &'static str)>,
+) {
+    let lower = trimmed.to_ascii_lowercase();
+    if lower == "noqa" || starts_with_any(&lower, &["noqa:", "noqa "]) || lower.contains(" noqa") {
+        found.push(("noqa", "# noqa"));
+    }
+    if contains_any(&lower, &["type: ignore", "type:ignore"]) {
+        found.push(("type_ignore", "# type: ignore"));
+    }
+    if lower.contains("pylint: disable") {
+        found.push(("pylint_disable", "# pylint: disable"));
+    }
 }
 
 fn scan_test_only_branches_in_file(
@@ -714,16 +1026,10 @@ fn scan_test_only_branches_in_file(
     added_ranges: &[LineRange],
     findings: &mut Vec<DiffCheckFinding>,
 ) {
-    for (index, raw_line) in head_text.lines().enumerate() {
-        let Some(line_no) = u32::try_from(index + 1).ok() else {
-            break;
-        };
-        if !line_in_ranges(line_no, added_ranges) {
-            continue;
-        }
+    for_each_added_line(head_text, added_ranges, |line_no, raw_line| {
         let code = strip_line_comment(raw_line, language).trim();
         if code.is_empty() {
-            continue;
+            return;
         }
         if let Some((kind, snippet)) = detect_test_only_branch(code, language) {
             findings.push(make_finding(
@@ -734,125 +1040,28 @@ fn scan_test_only_branches_in_file(
                 format!("Added test-environment branch `{snippet}` in Production file"),
             ));
         }
-    }
+    });
 }
 
 fn detect_test_only_branch(
     code: &str,
     language: LanguageKind,
 ) -> Option<(&'static str, &'static str)> {
-    match language {
-        LanguageKind::Ts => {
-            if code.contains("NODE_ENV")
-                && (code.contains("'test'") || code.contains("\"test\"") || code.contains("`test`"))
-            {
-                return Some(("node_env_test", "NODE_ENV === 'test'"));
-            }
-            for marker in [
-                "JEST_WORKER_ID",
-                "VITEST_WORKER_ID",
-                "import.meta.env.VITEST",
-                "process.env.VITEST",
-                "PLAYWRIGHT_TEST",
-                "__VITEST__",
-            ] {
-                if code.contains(marker) {
-                    return Some(("test_env_branch", marker));
-                }
-            }
-            if code.contains("import.meta.env.MODE")
-                && (code.contains("'test'") || code.contains("\"test\""))
-            {
-                return Some(("test_env_branch", "import.meta.env.MODE === 'test'"));
-            }
-            None
+    for pattern in rules_for(language).branch_patterns {
+        let Some(matched_primary) = pattern
+            .any_primary
+            .iter()
+            .copied()
+            .find(|needle| code.contains(needle))
+        else {
+            continue;
+        };
+        if !pattern.any_secondary.is_empty() && !contains_any(code, pattern.any_secondary) {
+            continue;
         }
-        LanguageKind::Rust => {
-            if code.contains("cfg!(test)") {
-                Some(("cfg_test_branch", "cfg!(test)"))
-            } else if code.contains("CARGO_CFG_TEST") {
-                Some(("test_env_branch", "CARGO_CFG_TEST"))
-            } else {
-                None
-            }
-        }
-        LanguageKind::Python => {
-            for marker in ["PYTEST_CURRENT_TEST", "PYTEST_VERSION"] {
-                if code.contains(marker) {
-                    return Some(("test_env_branch", marker));
-                }
-            }
-            if (code.contains("\"pytest\"") || code.contains("'pytest'"))
-                && code.contains("sys.modules")
-            {
-                return Some(("test_env_branch", "'pytest' in sys.modules"));
-            }
-            if (code.contains("FLASK_ENV") || code.contains("DJANGO_ENV"))
-                && (code.contains("'test'") || code.contains("\"test\""))
-            {
-                return Some(("test_env_branch", "ENV == 'test'"));
-            }
-            None
-        }
-        LanguageKind::Go => {
-            if code.contains("testing.Testing()") {
-                Some(("test_env_branch", "testing.Testing()"))
-            } else if code.contains("flag.Lookup(\"test.v\")") {
-                Some(("test_env_branch", "flag.Lookup(\"test.v\")"))
-            } else {
-                None
-            }
-        }
-        LanguageKind::Dart => {
-            if code.contains("FLUTTER_TEST") {
-                Some(("test_env_branch", "FLUTTER_TEST"))
-            } else {
-                None
-            }
-        }
-        LanguageKind::CSharp => {
-            if code.contains("IsEnvironment(\"Testing\")")
-                || code.contains("IsEnvironment(\"Test\")")
-            {
-                Some(("test_env_branch", "IsEnvironment(\"Testing\")"))
-            } else if (code.contains("ASPNETCORE_ENVIRONMENT")
-                || code.contains("DOTNET_ENVIRONMENT"))
-                && (code.contains("\"Testing\"") || code.contains("\"Test\""))
-            {
-                Some(("test_env_branch", "DOTNET_ENVIRONMENT == \"Testing\""))
-            } else {
-                None
-            }
-        }
-        LanguageKind::Php => {
-            if code.contains("runningUnitTests()") {
-                Some(("test_env_branch", "runningUnitTests()"))
-            } else if code.contains("PHPUNIT_COMPOSER_INSTALL") {
-                Some(("test_env_branch", "PHPUNIT_COMPOSER_INSTALL"))
-            } else if code.contains("APP_ENV")
-                && (code.contains("'testing'")
-                    || code.contains("\"testing\"")
-                    || code.contains("'test'")
-                    || code.contains("\"test\""))
-            {
-                Some(("test_env_branch", "APP_ENV === 'testing'"))
-            } else {
-                None
-            }
-        }
-        LanguageKind::Shell => {
-            if code.contains("BATS_TEST_FILENAME") || code.contains("BATS_TMPDIR") {
-                Some(("test_env_branch", "BATS_TEST_FILENAME"))
-            } else if code.contains("NODE_ENV")
-                && (code.contains("\"test\"") || code.contains("'test'"))
-            {
-                Some(("node_env_test", "NODE_ENV == test"))
-            } else {
-                None
-            }
-        }
-        LanguageKind::Sql => None,
+        return Some((pattern.kind, pattern.snippet.unwrap_or(matched_primary)));
     }
+    None
 }
 
 fn scan_loosened_checks(ctx: &DiffChecksContext<'_>) -> Vec<DiffCheckFinding> {
@@ -941,64 +1150,84 @@ fn extract_comment_text(line: &str, language: LanguageKind) -> Option<&str> {
 
 fn find_comment_start(line: &str, language: LanguageKind) -> Option<(usize, usize)> {
     let bytes = line.as_bytes();
-    let mut index = 0usize;
     let mut quote: Option<u8> = None;
     let mut escaped = false;
-    let uses_hash = matches!(
-        language,
-        LanguageKind::Python | LanguageKind::Shell | LanguageKind::Php
-    );
-    let uses_slash = !matches!(
-        language,
-        LanguageKind::Python | LanguageKind::Shell | LanguageKind::Sql
-    );
-    let uses_double_dash = language == LanguageKind::Sql;
-
-    while index < bytes.len() {
-        let byte = bytes[index];
-        if let Some(delim) = quote {
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == delim {
-                quote = None;
-            }
-            index += 1;
+    for (index, &byte) in bytes.iter().enumerate() {
+        if advance_quote_state(byte, &mut quote, &mut escaped) {
             continue;
         }
-        if matches!(byte, b'"' | b'\'' | b'`') {
-            quote = Some(byte);
-            index += 1;
-            continue;
+        if let Some(marker_len) = comment_marker_len(bytes, index, language) {
+            return Some((index, index + marker_len));
         }
-        if uses_slash && byte == b'/' && index + 1 < bytes.len() {
-            if bytes[index + 1] == b'/' {
-                return Some((index, index + 2));
-            }
-            if bytes[index + 1] == b'*' {
-                return Some((index, index + 2));
-            }
-        }
-        if uses_hash && byte == b'#' {
-            if language == LanguageKind::Php && bytes.get(index + 1) == Some(&b'[') {
-                index += 1;
-                continue;
-            }
-            return Some((index, index + 1));
-        }
-        if uses_double_dash && byte == b'-' && bytes.get(index + 1) == Some(&b'-') {
-            return Some((index, index + 2));
-        }
-        if language == LanguageKind::Ts
-            && byte == b'<'
-            && bytes.get(index..index + 4) == Some(b"<!--")
-        {
-            return Some((index, index + 4));
-        }
-        index += 1;
     }
     None
+}
+
+fn advance_quote_state(byte: u8, quote: &mut Option<u8>, escaped: &mut bool) -> bool {
+    if let Some(delim) = *quote {
+        if *escaped {
+            *escaped = false;
+        } else if byte == b'\\' {
+            *escaped = true;
+        } else if byte == delim {
+            *quote = None;
+        }
+        return true;
+    }
+    if matches!(byte, b'"' | b'\'' | b'`') {
+        *quote = Some(byte);
+        return true;
+    }
+    false
+}
+
+fn comment_marker_len(bytes: &[u8], index: usize, language: LanguageKind) -> Option<usize> {
+    let rest = &bytes[index..];
+    if is_slash_comment(rest, language) {
+        return Some(2);
+    }
+    if is_hash_comment(rest, language) {
+        return Some(1);
+    }
+    if language == LanguageKind::Sql && rest.starts_with(b"--") {
+        return Some(2);
+    }
+    if language == LanguageKind::Ts && rest.starts_with(b"<!--") {
+        return Some(4);
+    }
+    None
+}
+
+fn is_slash_comment(rest: &[u8], language: LanguageKind) -> bool {
+    uses_slash_comments(language) && (rest.starts_with(b"//") || rest.starts_with(b"/*"))
+}
+
+fn is_hash_comment(rest: &[u8], language: LanguageKind) -> bool {
+    uses_hash_comments(language)
+        && rest.starts_with(b"#")
+        && !(language == LanguageKind::Php && rest.starts_with(b"#["))
+}
+
+fn uses_hash_comments(language: LanguageKind) -> bool {
+    matches!(
+        language,
+        LanguageKind::Python | LanguageKind::Shell | LanguageKind::Php
+    )
+}
+
+fn uses_slash_comments(language: LanguageKind) -> bool {
+    !matches!(
+        language,
+        LanguageKind::Python | LanguageKind::Shell | LanguageKind::Sql
+    )
+}
+
+fn contains_any(haystack: &str, needles: &[&str]) -> bool {
+    needles.iter().any(|needle| haystack.contains(needle))
+}
+
+fn starts_with_any(haystack: &str, prefixes: &[&str]) -> bool {
+    prefixes.iter().any(|prefix| haystack.starts_with(prefix))
 }
 
 fn contains_token(haystack: &str, needle: &str) -> bool {
