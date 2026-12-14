@@ -340,6 +340,20 @@ pub enum ConfigurationFileError {
     #[error("{file}: {key} must not be empty")]
     EmptyDependencyIgnore { file: ConfigFileKind, key: KeyPath },
     #[error("{file}: {key} must not be empty")]
+    EmptyDuplicationIgnore { file: ConfigFileKind, key: KeyPath },
+    #[error("{file}: {key} must be a 16-character hexadecimal Clone group id, not {found:?}")]
+    InvalidAcceptedCloneId {
+        file: ConfigFileKind,
+        key: KeyPath,
+        found: String,
+    },
+    #[error("{file}: {key} duplicates accepted Clone group id {id:?}")]
+    DuplicateAcceptedCloneId {
+        file: ConfigFileKind,
+        key: KeyPath,
+        id: String,
+    },
+    #[error("{file}: {key} must not be empty")]
     EmptyCoverageReportPath { file: ConfigFileKind, key: KeyPath },
     #[error(
         "{file}: {key} must be a path relative to the repository root, not an absolute path ({path:?})"
@@ -552,6 +566,9 @@ impl ConfigurationFileError {
             | ConflictingExternalBoundaryDirectives { file, .. }
             | EmptyBoundaryExternalPattern { file, .. }
             | EmptyDependencyIgnore { file, .. }
+            | EmptyDuplicationIgnore { file, .. }
+            | InvalidAcceptedCloneId { file, .. }
+            | DuplicateAcceptedCloneId { file, .. }
             | EmptyCoverageReportPath { file, .. }
             | AbsoluteCoverageReportPath { file, .. }
             | ParentTraversalCoverageReportPath { file, .. }
