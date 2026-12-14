@@ -1,6 +1,6 @@
 {
   "name": "@avidian/codeint-linux-arm64",
-  "version": "0.12.1",
+  "version": "0.13.0",
   "description": "Linux arm64 binary for codeint",
   "license": "MIT",
   "repository": {
