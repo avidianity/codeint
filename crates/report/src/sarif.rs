@@ -1183,6 +1183,7 @@ fn diverged_clone_sibling_result(
             source_set: Some(source_set.key()),
             package: None,
         },
+        category: ResultCategory::Metric(Metric::Duplication),
     })
 }
 
