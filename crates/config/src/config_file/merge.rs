@@ -151,15 +151,8 @@ pub(super) fn parse_value_with_overrides(
     append_plugins_setting(raw.as_ref(), effective.plugins(), &mut settings);
     let plugins = plugins(sections.plugins)?;
     let plugin_limits = merge_plugin_limits(&mut effective, overrides, &mut settings);
-    let function_size_gated = budgets
-        .budget(SourceSet::Production, Metric::FunctionSize)
-        .is_some()
-        || new_file_budgets
-            .budget(SourceSet::Production, Metric::FunctionSize)
-            .is_some()
-        || regression_limits
-            .metric_keys()
-            .any(|(_, metric_key)| metric_key == Metric::FunctionSize.key());
+    let function_size_gated =
+        is_function_size_gated(&budgets, &new_file_budgets, &regression_limits);
     let features = parse_feature_sections(
         raw.as_ref(),
         FeatureSectionFiles {
@@ -222,6 +215,22 @@ pub(super) fn parse_value_with_overrides(
         configuration,
         settings,
     })
+}
+
+fn is_function_size_gated(
+    budgets: &Budgets,
+    new_file_budgets: &Budgets,
+    regression_limits: &RegressionLimits,
+) -> bool {
+    let key = Metric::FunctionSize.key();
+    budgets.has_any_production_function_size()
+        || new_file_budgets.has_any_production_function_size()
+        || regression_limits
+            .metric_keys()
+            .any(|(_, metric_key)| metric_key == key)
+        || regression_limits
+            .language_metric_keys()
+            .any(|(_, _, metric_key)| metric_key == key)
 }
 
 fn parse_dialects_hazards_and_ratchet(
@@ -341,6 +350,33 @@ fn append_dependencies_settings(
     };
     let ignored: Vec<&str> = dependencies.ignored().iter().map(String::as_str).collect();
     push_setting(settings, "dependencies.ignore", json!(ignored), source);
+    for (language, lang_cfg) in dependencies.languages() {
+        let enabled_source =
+            if has_json_path(raw, &["dependencies", "languages", language, "enabled"]) {
+                ConfigProvenance::File
+            } else {
+                ConfigProvenance::Default
+            };
+        push_setting(
+            settings,
+            format!("dependencies.languages.{language}.enabled"),
+            json!(lang_cfg.enabled()),
+            enabled_source,
+        );
+        let ignore_source =
+            if has_json_path(raw, &["dependencies", "languages", language, "ignore"]) {
+                ConfigProvenance::File
+            } else {
+                ConfigProvenance::Default
+            };
+        let lang_ignored: Vec<&str> = lang_cfg.ignored().iter().map(String::as_str).collect();
+        push_setting(
+            settings,
+            format!("dependencies.languages.{language}.ignore"),
+            json!(lang_ignored),
+            ignore_source,
+        );
+    }
 }
 
 fn append_string_list_setting(
@@ -598,7 +634,7 @@ fn merge_budgets(
 ) -> Budgets {
     let parsed_file = budgets(file_budgets.clone());
     let mut resolved: BTreeMap<(SourceSet, String), (Budget, ConfigProvenance)> = BTreeMap::new();
-    for (source_set, metric, budget) in parsed_file.set {
+    for (source_set, metric, budget) in parsed_file.top.set {
         resolved.insert((source_set, metric), (budget, ConfigProvenance::File));
     }
     for entry in overrides {
@@ -608,22 +644,36 @@ fn merge_budgets(
             (entry.budget, ConfigProvenance::Cli),
         );
     }
-    append_budget_settings(&resolved, &parsed_file.dependency_set, settings);
+    append_budget_settings(
+        &resolved,
+        &parsed_file.top.dependency_set,
+        &parsed_file.languages,
+        settings,
+    );
     Budgets {
-        set: resolved
-            .into_iter()
-            .map(|((source_set, metric), (budget, _))| (source_set, metric, budget))
-            .collect(),
-        dependency_set: parsed_file.dependency_set,
+        top: super::types::LanguageBudgets {
+            set: resolved
+                .into_iter()
+                .map(|((source_set, metric), (budget, _))| (source_set, metric, budget))
+                .collect(),
+            dependency_set: parsed_file.top.dependency_set,
+        },
+        languages: parsed_file.languages,
     }
 }
 
 fn append_budget_settings(
     resolved: &BTreeMap<(SourceSet, String), (Budget, ConfigProvenance)>,
     dependency_set: &[(String, Budget)],
+    languages: &BTreeMap<String, super::types::LanguageBudgets>,
     settings: &mut Vec<ResolvedSetting>,
 ) {
-    if resolved.is_empty() && dependency_set.is_empty() {
+    if resolved.is_empty()
+        && dependency_set.is_empty()
+        && languages
+            .values()
+            .all(super::types::LanguageBudgets::is_empty)
+    {
         push_setting(settings, "budgets", json!({}), ConfigProvenance::Default);
         return;
     }
@@ -647,6 +697,39 @@ fn append_budget_settings(
             ConfigProvenance::File,
         );
     }
+    append_language_budget_settings("budgets", languages, settings);
+}
+
+fn append_language_budget_settings(
+    section: &str,
+    languages: &BTreeMap<String, super::types::LanguageBudgets>,
+    settings: &mut Vec<ResolvedSetting>,
+) {
+    for (language, entry) in languages {
+        for source_set in SourceSet::ALL {
+            for (set, metric, budget) in &entry.set {
+                if *set == source_set {
+                    push_setting(
+                        settings,
+                        format!(
+                            "{section}.languages.{language}.{}.{metric}",
+                            source_set.key()
+                        ),
+                        json!(budget.ratio()),
+                        ConfigProvenance::File,
+                    );
+                }
+            }
+        }
+        for (metric, budget) in &entry.dependency_set {
+            push_setting(
+                settings,
+                format!("{section}.languages.{language}.{metric}"),
+                json!(budget.ratio()),
+                ConfigProvenance::File,
+            );
+        }
+    }
 }
 
 fn append_new_file_budget_settings(budgets: &Budgets, settings: &mut Vec<ResolvedSetting>) {
@@ -660,6 +743,7 @@ fn append_new_file_budget_settings(budgets: &Budgets, settings: &mut Vec<Resolve
         return;
     }
     let resolved: BTreeMap<(SourceSet, &str), Budget> = budgets
+        .top
         .set
         .iter()
         .map(|(source_set, metric, budget)| ((*source_set, metric.as_str()), *budget))
@@ -674,6 +758,7 @@ fn append_new_file_budget_settings(budgets: &Budgets, settings: &mut Vec<Resolve
             );
         }
     }
+    append_language_budget_settings("new_file_budgets", &budgets.languages, settings);
 }
 
 fn push_resolved_regression_limit(
@@ -738,6 +823,47 @@ fn append_regression_limit_settings(
         let resolved = limits.resolved_limit_for_dependency(metric_key);
         let prefix = format!("regression_limits.{metric_key}");
         push_resolved_regression_limit(settings, &prefix, resolved);
+    }
+    append_language_regression_limit_settings(limits, &extra_metric_keys, settings);
+}
+
+fn append_language_regression_limit_settings(
+    limits: &RegressionLimits,
+    extra_metric_keys: &[String],
+    settings: &mut Vec<ResolvedSetting>,
+) {
+    for (language, lang_limits) in limits.languages() {
+        append_one_language_regression_limits(language, lang_limits, extra_metric_keys, settings);
+    }
+}
+
+fn append_one_language_regression_limits(
+    language: &str,
+    lang_limits: &crate::LanguageRegressionLimits,
+    extra_metric_keys: &[String],
+    settings: &mut Vec<ResolvedSetting>,
+) {
+    for source_set in SourceSet::ALL {
+        let metric_keys = allowed_regression_limit_metric_keys(Some(source_set), &[]);
+        for metric_key in metric_keys.iter().chain(extra_metric_keys) {
+            if let Some(resolved) = lang_limits.resolved_limit_for_key(source_set, metric_key) {
+                let prefix = format!(
+                    "regression_limits.languages.{language}.{}.{metric_key}",
+                    source_set.key()
+                );
+                push_resolved_regression_limit(settings, &prefix, resolved);
+            }
+        }
+    }
+    for metric in Metric::ALL
+        .into_iter()
+        .filter(|metric| is_repository_wide_diff_metric(*metric))
+    {
+        let metric_key = metric.key();
+        if let Some(resolved) = lang_limits.resolved_limit_for_dependency(metric_key) {
+            let prefix = format!("regression_limits.languages.{language}.{metric_key}");
+            push_resolved_regression_limit(settings, &prefix, resolved);
+        }
     }
 }
 

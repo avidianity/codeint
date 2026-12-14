@@ -442,10 +442,11 @@ fn metric_status(
     over_ratchet: &[RatchetFailure],
 ) -> String {
     let mut reasons = Vec::new();
-    if let Some(failure) = over_budget
-        .iter()
-        .find(|item| item.source_set.as_deref() == source_set && item.metric == metric_key)
-    {
+    if let Some(failure) = over_budget.iter().find(|item| {
+        item.language.is_none()
+            && item.source_set.as_deref() == source_set
+            && item.metric == metric_key
+    }) {
         reasons.push(format!("budget {}", failure.budget));
     }
     if let Some(failure) = over_ratchet
@@ -671,7 +672,8 @@ fn package_metric_fails_limit(
 ) -> bool {
     let key = source_set.key();
     over_budget.iter().any(|failure| {
-        failure.source_set.as_deref() == Some(key)
+        failure.language.is_none()
+            && failure.source_set.as_deref() == Some(key)
             && failure.metric == metric_key
             && ratio > failure.budget
     }) || over_ratchet.iter().any(|failure| {
