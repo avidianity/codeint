@@ -9,7 +9,7 @@ use codeint_config::{
     ThresholdOverrides, UnusedExportsConfig,
 };
 use codeint_metrics::{
-    DependencyHygiene, Duplication, OrphanFiles, UnusedExports, UnusedExportsPolicy,
+    DependencyHygiene, Duplication, OrphanFiles, Policies, UnusedExports, UnusedExportsPolicy,
 };
 use codeint_model::{
     CodeModel, Metric, MetricPlugin, MetricPluginError, ReferenceRanges, RepoPath, SourceSet,
@@ -240,7 +240,7 @@ pub(crate) use findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, DivergedCloneSiblingFinding, ErodedFunctionFinding,
     ExternalMetricFinding, FlaggedLineRow, ImportCycleFinding, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, PackageCycleFinding, SkippedEntry, TestGapFindingRow,
+    OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow, SkippedEntry, TestGapFindingRow,
     ThresholdOverrideRow, UnresolvedImportRow, UnusedExportRow, clustered_clone_group_ids,
     unlisted_clone_family_group_ids,
 };
@@ -582,6 +582,8 @@ pub struct ReportOptions<'a> {
     pub threshold_overrides: Option<&'a ThresholdOverrides>,
     pub orphan_files: Option<&'a OrphanFiles>,
     pub orphan_files_by_language: Option<&'a BTreeMap<String, OrphanFiles>>,
+    pub policies: Option<&'a BTreeMap<SourceSet, Policies>>,
+    pub policies_by_language: Option<&'a BTreeMap<String, BTreeMap<SourceSet, Policies>>>,
     pub unused_exports: Option<&'a UnusedExports>,
     pub unused_exports_by_language: Option<&'a BTreeMap<String, UnusedExports>>,
     pub ownership: OwnershipOptions<'a>,
@@ -607,6 +609,8 @@ impl<'a> ReportOptions<'a> {
             threshold_overrides: None,
             orphan_files: None,
             orphan_files_by_language: None,
+            policies: None,
+            policies_by_language: None,
             unused_exports: None,
             unused_exports_by_language: None,
             ownership: OwnershipOptions::default(),
@@ -731,6 +735,7 @@ impl Report {
             function_size: options.function_size,
             threshold_overrides: options.threshold_overrides,
             orphan_files: options.orphan_files,
+            policies: options.policies,
             unused_exports: options.unused_exports,
             ownership: options.ownership,
             has_imports: top_has_imports,
@@ -749,6 +754,7 @@ impl Report {
                 &measured,
                 options.dependency_hygiene_by_language,
                 options.orphan_files_by_language,
+                options.policies_by_language,
                 options.unused_exports_by_language,
                 options.dependencies,
                 section_options,
@@ -1070,6 +1076,7 @@ fn build_per_language_sections(
     measured: &[MeasuredLanguage],
     dependency_hygiene_by_language: Option<&BTreeMap<String, DependencyHygiene>>,
     orphan_files_by_language: Option<&BTreeMap<String, OrphanFiles>>,
+    policies_by_language: Option<&BTreeMap<String, BTreeMap<SourceSet, Policies>>>,
     unused_exports_by_language: Option<&BTreeMap<String, UnusedExports>>,
     dependencies: Option<&DependenciesConfig>,
     section_options: SectionOptions<'_>,
@@ -1093,6 +1100,7 @@ fn build_per_language_sections(
                     language,
                     dependency_hygiene_by_language,
                     orphan_files_by_language,
+                    policies_by_language,
                     unused_exports_by_language,
                     dependencies,
                     section_options,
@@ -1119,6 +1127,7 @@ fn build_single_language_section(
     language: &MeasuredLanguage,
     dependency_hygiene_by_language: Option<&BTreeMap<String, DependencyHygiene>>,
     orphan_files_by_language: Option<&BTreeMap<String, OrphanFiles>>,
+    policies_by_language: Option<&BTreeMap<String, BTreeMap<SourceSet, Policies>>>,
     unused_exports_by_language: Option<&BTreeMap<String, UnusedExports>>,
     dependencies: Option<&DependenciesConfig>,
     section_options: SectionOptions<'_>,
@@ -1145,6 +1154,7 @@ fn build_single_language_section(
         .has_imports
         .then(|| orphan_files_by_language.and_then(|map| map.get(&language.plugin)))
         .flatten();
+    let language_policies = policies_by_language.and_then(|map| map.get(&language.plugin));
     let language_unused_exports = language
         .has_imports
         .then(|| unused_exports_by_language.and_then(|map| map.get(&language.plugin)))
@@ -1161,6 +1171,7 @@ fn build_single_language_section(
         &ReferenceRangeScope::OneLanguage(language.reference_ranges.clone()),
         SectionOptions {
             orphan_files: language_orphans,
+            policies: language_policies,
             unused_exports: language_unused_exports,
             has_imports: language.has_imports,
             has_hazard_rules: language_has_hazard_rules,

@@ -9,7 +9,8 @@ use crate::findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
     ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
     ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding,
-    TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow, UnusedExportRow,
+    PolicyFindingRow, TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow,
+    UnusedExportRow,
 };
 use crate::render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,
@@ -126,6 +127,8 @@ crate_structs! {
         package_cycles: Option<PackageCyclesSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         hazards: Option<HazardsSection>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        policies: Option<PoliciesSection>,
         #[serde(default, flatten)]
         external_metrics: BTreeMap<String, ExternalMetricSection>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -217,6 +220,16 @@ crate_structs! {
         resolved_imports: usize,
         #[serde(flatten)]
         findings: Findings<BoundaryFindingRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct PoliciesSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        policy_violations: usize,
+        evaluated_files: usize,
+        #[serde(flatten)]
+        findings: Findings<PolicyFindingRow>,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -506,6 +519,7 @@ impl SourceSetSection {
         push_opt!(self.function_size, Metric::FunctionSize, "Function size");
         push_opt!(self.package_cycles, Metric::PackageCycles, "Package cycles");
         push_opt!(self.hazards, Metric::Hazards, "Hazards");
+        push_opt!(self.policies, Metric::Policies, "Policies");
         for (key, item) in &self.external_metrics {
             summaries.push(summary_with_reference(
                 key.as_str(),

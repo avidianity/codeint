@@ -13,6 +13,7 @@ use crate::diff_checks::{DiffCheckRule, DiffChecksConfigFile};
 use crate::duplication::DuplicationConfigFile;
 use crate::framework_profiles::{FrameworkProfileRuleFile, PackageConfigFile};
 use crate::hazards::HazardsConfigFile;
+use crate::policies::PoliciesConfigFile;
 use crate::ratchet::RatchetConfigFile;
 use crate::regression_limits::{LanguageRegressionLimits, RegressionLimitSetting};
 use crate::suppressions::SuppressionsConfigFile;
@@ -198,6 +199,11 @@ pub(super) struct ConfigurationFile {
         description = "Hazards Metric settings, including Hazard line rules turned off across the repository."
     )]
     hazards: HazardsConfigFile,
+    #[serde(default, skip_serializing_if = "PoliciesConfigFile::is_unset")]
+    #[schemars(
+        description = "Declarative policy rules forbidding specific calls, dependencies, and export patterns."
+    )]
+    policies: PoliciesConfigFile,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(
         with = "FrameworkProfileRuleFile",
@@ -246,6 +252,7 @@ pub(super) struct ConfigurationFileSections {
     pub(super) threshold_overrides: Vec<ThresholdOverrideFile>,
     pub(super) dialects: BTreeMap<String, Vec<DialectEntryFile>>,
     pub(super) hazards: HazardsConfigFile,
+    pub(super) policies: PoliciesConfigFile,
     pub(super) framework_profiles: Option<FrameworkProfileRuleFile>,
     pub(super) packages: BTreeMap<String, PackageConfigFile>,
     pub(super) ratchet: RatchetConfigFile,
@@ -312,6 +319,7 @@ impl ConfigurationFile {
             threshold_overrides: self.threshold_overrides,
             dialects: self.dialects,
             hazards: self.hazards,
+            policies: self.policies,
             framework_profiles: self.framework_profiles,
             packages: self.packages,
             ratchet: self.ratchet,
@@ -529,6 +537,9 @@ pub(super) struct RegressionLimitsFile {
     #[schemars(description = "The Regression limit of Hazards in every Source set.")]
     hazards: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(description = "The Regression limit of Policies in every Source set.")]
+    policies: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(description = "The Regression limit of unused declared dependencies.")]
     unused_dependencies: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
@@ -641,6 +652,11 @@ struct LanguageRegressionLimitsFile {
     hazards: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(
+        description = "The Regression limit of Policies in every Source set for this Language plugin."
+    )]
+    policies: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
         description = "The Regression limit of unused declared dependencies for this Language plugin."
     )]
     unused_dependencies: RegressionLimitSetting,
@@ -735,6 +751,9 @@ struct MetricRegressionLimits {
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(description = "The Regression limit of Hazards in this Source set.")]
     hazards: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(description = "The Regression limit of Policies in this Source set.")]
+    policies: RegressionLimitSetting,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     external: BTreeMap<String, RegressionLimitSetting>,
 }
@@ -782,6 +801,7 @@ impl MetricRegressionLimits {
             &self.import_cycles,
             &self.boundaries,
             &self.hazards,
+            &self.policies,
         ]
         .into_iter()
         .chain(self.external.values())
@@ -797,6 +817,7 @@ impl MetricRegressionLimits {
             import_cycles,
             boundaries,
             hazards,
+            policies,
             external,
         } = self;
         all_source_set_metric_pairs([
@@ -807,6 +828,7 @@ impl MetricRegressionLimits {
             import_cycles,
             boundaries,
             hazards,
+            policies,
         ])
         .chain(external)
         .filter(|(_, setting)| !setting.is_unset())
@@ -847,6 +869,7 @@ impl LanguageRegressionLimitsFile {
             function_size,
             package_cycles,
             hazards,
+            policies,
             unused_dependencies,
             unlisted_dependencies,
             dev_in_production_dependencies,
@@ -871,6 +894,7 @@ impl LanguageRegressionLimitsFile {
                 import_cycles,
                 boundaries,
                 hazards,
+                policies,
                 external,
             },
             orphan_files,
@@ -924,6 +948,7 @@ impl RegressionLimitsFile {
             function_size,
             package_cycles,
             hazards,
+            policies,
             unused_dependencies,
             unlisted_dependencies,
             dev_in_production_dependencies,
@@ -951,6 +976,7 @@ impl RegressionLimitsFile {
             function_size,
             package_cycles,
             hazards,
+            policies,
             unused_dependencies,
             unlisted_dependencies,
             dev_in_production_dependencies,
@@ -1002,7 +1028,7 @@ impl RegressionLimitsFile {
     }
 }
 
-fn all_source_set_metric_pairs<T>(values: [T; 7]) -> impl Iterator<Item = (String, T)> {
+fn all_source_set_metric_pairs<T>(values: [T; 8]) -> impl Iterator<Item = (String, T)> {
     [
         Metric::Erosion.key(),
         Metric::CognitiveComplexity.key(),
@@ -1011,6 +1037,7 @@ fn all_source_set_metric_pairs<T>(values: [T; 7]) -> impl Iterator<Item = (Strin
         Metric::ImportCycles.key(),
         Metric::Boundaries.key(),
         Metric::Hazards.key(),
+        Metric::Policies.key(),
     ]
     .into_iter()
     .zip(values)
@@ -1242,6 +1269,13 @@ struct SharedMetricBudgets {
         description = "The highest Hazards ratio, from 0 to 1."
     )]
     hazards: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest Policies ratio, from 0 to 1."
+    )]
+    policies: Option<Budget>,
 }
 
 impl LanguageNewFileBudgetsFile {
@@ -1434,6 +1468,7 @@ impl SharedMetricBudgets {
             self.import_cycles,
             self.boundaries,
             self.hazards,
+            self.policies,
         ]
         .into_iter()
         .all(|entry| entry.is_none())
@@ -1448,6 +1483,7 @@ impl SharedMetricBudgets {
             Some(Metric::ImportCycles) => self.import_cycles = Some(budget),
             Some(Metric::Boundaries) => self.boundaries = Some(budget),
             Some(Metric::Hazards) => self.hazards = Some(budget),
+            Some(Metric::Policies) => self.policies = Some(budget),
             _ => return false,
         }
         true
@@ -1462,6 +1498,7 @@ impl SharedMetricBudgets {
             self.import_cycles,
             self.boundaries,
             self.hazards,
+            self.policies,
         ])
         .filter_map(|(metric, ratio)| Some((metric, ratio?)))
     }

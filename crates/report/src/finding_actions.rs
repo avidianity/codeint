@@ -1,4 +1,4 @@
-use codeint_metrics::{BoundaryFindingKind, OrphanFileKind};
+use codeint_metrics::{BoundaryFindingKind, OrphanFileKind, PolicyKind};
 use codeint_model::Metric;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -8,6 +8,13 @@ pub(crate) struct FindingRemediation {
 }
 
 impl FindingRemediation {
+    const fn manual(actions: &'static [&'static str]) -> Self {
+        Self {
+            actions,
+            auto_fixable: false,
+        }
+    }
+
     pub(crate) fn to_fields(self) -> (Vec<String>, bool) {
         (
             self.actions
@@ -19,7 +26,7 @@ impl FindingRemediation {
     }
 }
 
-const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 16] = [
+const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 17] = [
     (
         Metric::Erosion,
         FindingRemediation {
@@ -152,6 +159,17 @@ const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 16] = [
             auto_fixable: true,
         },
     ),
+    (
+        Metric::Policies,
+        FindingRemediation {
+            actions: &[
+                "replace-banned-call",
+                "remove-banned-dependency",
+                "remove-banned-export",
+            ],
+            auto_fixable: false,
+        },
+    ),
 ];
 
 pub(crate) fn metric_remediation(metric: Metric) -> FindingRemediation {
@@ -212,6 +230,15 @@ pub(crate) const fn orphan_file_remediation(kind: OrphanFileKind) -> FindingReme
             auto_fixable: false,
         },
     }
+}
+
+pub(crate) const fn policy_remediation(kind: PolicyKind) -> FindingRemediation {
+    let actions: &[&str] = match kind {
+        PolicyKind::BannedCall => &["replace-banned-call", "remove-banned-call"],
+        PolicyKind::BannedDependency => &["remove-banned-dependency", "replace-banned-dependency"],
+        PolicyKind::BannedExport => &["remove-banned-export", "rename-banned-export"],
+    };
+    FindingRemediation::manual(actions)
 }
 
 pub(crate) const fn external_metric_remediation() -> FindingRemediation {

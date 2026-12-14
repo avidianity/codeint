@@ -19,6 +19,7 @@ use crate::diff_checks::DiffChecksConfig;
 use crate::duplication::DuplicationConfig;
 use crate::framework_profiles::FrameworkProfilesConfig;
 use crate::hazards::HazardsConfig;
+use crate::policies::PoliciesConfig;
 use crate::ratchet::RatchetConfig;
 use crate::suppressions::SuppressionsConfig;
 use crate::thresholds::{FunctionSizeConfig, ThresholdOverrides};
@@ -87,6 +88,7 @@ pub struct Configuration {
     pub coverage_reports: Vec<String>,
     pub dialects: BTreeMap<String, DialectRules>,
     pub hazards: HazardsConfig,
+    pub policies: PoliciesConfig,
     pub framework_profiles: FrameworkProfilesConfig,
     pub ratchet: RatchetConfig,
     pub suppressions: SuppressionsConfig,

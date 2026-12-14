@@ -20,8 +20,8 @@ use crate::{
     CognitiveComplexityFinding, Decimal, DivergedCloneSiblingFinding, ErodedFunctionFinding,
     ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
     ImportedDependencyRow, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
-    PackageCycleFinding, UnusedDependencyRow, UnusedExportRow, clustered_clone_group_ids,
-    unlisted_clone_family_group_ids,
+    PackageCycleFinding, PolicyFindingRow, UnusedDependencyRow, UnusedExportRow,
+    clustered_clone_group_ids, unlisted_clone_family_group_ids,
 };
 
 trait FileAttributed {
@@ -195,6 +195,13 @@ pub(super) fn source_set_changes(
         head.hazards,
         context,
     );
+    let policies = classify_optional(
+        Metric::Policies.key(),
+        Metric::Policies.version(),
+        base.policies,
+        head.policies,
+        context,
+    );
     let (duplication_groups, diverged_clone_siblings) = classify_duplication(
         base.duplication,
         head.duplication,
@@ -270,6 +277,7 @@ pub(super) fn source_set_changes(
         file_size,
         function_size,
         hazards,
+        policies,
         package_cycles: super::types::PackageCyclesChangesSlot { package_cycles },
         external_metrics,
     }
@@ -825,6 +833,7 @@ impl_single_file_attributed!(UnusedExportRow, path);
 impl_single_file_attributed!(OversizedFileRow, path);
 impl_single_file_attributed!(OversizedFunctionRow, path);
 impl_single_file_attributed!(HazardLineRow, path);
+impl_single_file_attributed!(PolicyFindingRow, path);
 
 impl FileAttributed for CloneGroupFinding {
     fn visit_files(&self, visit: &mut dyn FnMut(&str)) {
@@ -877,6 +886,7 @@ impl_single_rename_path!(UnusedExportRow, path);
 impl_single_rename_path!(OversizedFileRow, path);
 impl_single_rename_path!(OversizedFunctionRow, path);
 impl_single_rename_path!(HazardLineRow, path);
+impl_single_rename_path!(PolicyFindingRow, path);
 
 impl RenamePaths for CloneGroupFinding {
     fn rename_paths(&self) -> Vec<&str> {

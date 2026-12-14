@@ -163,6 +163,9 @@ fn metric_threshold_prefix(metric: Metric) -> Option<String> {
         Metric::TestGap => {
             Some("Active when coverage_reports or --coverage-report supplies LCOV or Cobertura XML reports.".to_owned())
         }
+        Metric::Policies => {
+            Some("Active when policies.banned_calls, policies.banned_dependencies, or policies.banned_exports are configured.".to_owned())
+        }
         _ => None,
     }
 }
@@ -185,6 +188,11 @@ fn metric_extra_config_keys(metric: Metric) -> &'static [&'static str] {
         Metric::FileSize => &["file_size.max_source_lines"],
         Metric::FunctionSize => &["function_size.max_source_lines", "threshold_overrides"],
         Metric::Hazards => &["hazards.disabled_rules"],
+        Metric::Policies => &[
+            "policies.banned_calls",
+            "policies.banned_dependencies",
+            "policies.banned_exports",
+        ],
         _ => &[],
     }
 }
@@ -218,7 +226,7 @@ fn metric_config_keys(metric: Metric) -> Vec<String> {
     keys
 }
 
-const METRIC_FIX_STEPS: [(Metric, &[&str]); 16] = [
+const METRIC_FIX_STEPS: [(Metric, &[&str]); 17] = [
     (
         Metric::Erosion,
         &[
@@ -345,6 +353,14 @@ const METRIC_FIX_STEPS: [(Metric, &[&str]); 16] = [
             "Check whether Production files truly need the imported package at runtime.",
             "Move the package from dev dependencies to runtime dependencies in the manifest, or remove the import from Production files.",
             "Re-run codeint check to confirm no Production file imports dev-only packages.",
+        ],
+    ),
+    (
+        Metric::Policies,
+        &[
+            "Inspect the policy finding target, reason, and suggested replacement.",
+            "Replace or remove the banned call, dependency, or export in the flagged file.",
+            "Re-run codeint check to confirm no policy violations remain.",
         ],
     ),
 ];

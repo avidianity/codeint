@@ -171,6 +171,14 @@
         "packages/b/src/z.ts": "import { w } from '../../a/src/w';\nexport const z = w + 1;\n"
       }
     },
+    "policies": {
+      "coverage_report": null,
+      "files": {
+        "codeint.json": "{\n  \"policies\": {\n    \"banned_calls\": [{\"callee\": \"eval\", \"reason\": \"Avoid dynamic evaluation.\"}],\n    \"banned_dependencies\": [{\"package\": \"moment\", \"reason\": \"Use date-fns.\"}],\n    \"banned_exports\": [{\"pattern\": \"legacy*\", \"reason\": \"Remove legacy exports.\"}]\n  }\n}\n",
+        "package.json": "{\n  \"name\": \"policies-stability\",\n  \"version\": \"1.0.0\",\n  \"dependencies\": {\n    \"moment\": \"2.30.1\"\n  }\n}\n",
+        "src/app.ts": "import moment from \"moment\";\nexport function legacyRun(code: string): string {\n  return String(eval(code)) + moment().toISOString();\n}\n"
+      }
+    },
     "unused_exports": {
       "coverage_report": null,
       "files": {

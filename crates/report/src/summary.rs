@@ -10,8 +10,8 @@ use codeint_metrics::{
     Boundaries, BoundaryEdgeCheck, BoundaryPolicy, CognitiveComplexity, DependencyHygiene,
     Duplication, DuplicationOptions, Erosion, FileSize, FindingId, FunctionSize, Hazards,
     ImportCycles, MinimumCloneTokens, MinimumDistinctTokens, NearCloneConfig, NoThresholdOverrides,
-    OrphanFiles, PackageCycles, TestGap, ThresholdPolicy, TokenNormalization, UnusedExports,
-    Verbosity,
+    OrphanFiles, PackageCycles, Policies, TestGap, ThresholdPolicy, TokenNormalization,
+    UnusedExports, Verbosity,
 };
 use codeint_model::{
     CodeModel, Metric, MetricPlugin, MetricPluginError, Package, RepoPath, SourceFile, SourceSet,
@@ -37,9 +37,9 @@ use crate::sections::{
     MetricHeader, MetricRatioHeader, MetricSection, NearClonesSummary, OrphanFilesSection,
     PackageCognitiveComplexity, PackageCyclesSection, PackageDuplication, PackageErosion,
     PackageFileSize, PackageFunctionSize, PackageFunctionSizeMetric, PackageHazards,
-    PackageImportCycles, PackageSection, PackageTestGap, PackageVerbosity, SourceSetSection,
-    SourceSetSections, TestGapSection, UnlistedDependenciesSection, UnresolvedImportsSection,
-    UnusedDependenciesSection, UnusedExportsSection, VerbosityTotals,
+    PackageImportCycles, PackageSection, PackageTestGap, PackageVerbosity, PoliciesSection,
+    SourceSetSection, SourceSetSections, TestGapSection, UnlistedDependenciesSection,
+    UnresolvedImportsSection, UnusedDependenciesSection, UnusedExportsSection, VerbosityTotals,
 };
 use crate::suppressions::{ReportSuppressions, SuppressionTracker, apply_retained_share};
 
@@ -127,6 +127,7 @@ pub(crate) struct SectionOptions<'a> {
     pub(crate) function_size: FunctionSizeConfig,
     pub(crate) threshold_overrides: Option<&'a ThresholdOverrides>,
     pub(crate) orphan_files: Option<&'a OrphanFiles>,
+    pub(crate) policies: Option<&'a BTreeMap<SourceSet, Policies>>,
     pub(crate) unused_exports: Option<&'a UnusedExports>,
     pub(crate) ownership: OwnershipOptions<'a>,
     pub(crate) has_imports: bool,
@@ -757,6 +758,23 @@ impl SourceSetSection {
             .hazards
             .as_ref()
             .map(|evaluated| HazardsSection::new(evaluated, view));
+        let policies = options
+            .policies
+            .and_then(|map| map.get(&source_set))
+            .map(|evaluated| {
+                let (header, findings) = map_ratio_section(
+                    view,
+                    Metric::Policies,
+                    evaluated.ratio(),
+                    evaluated.findings(),
+                );
+                PoliciesSection {
+                    header,
+                    policy_violations: evaluated.policy_violations(),
+                    evaluated_files: evaluated.evaluated_files(),
+                    findings,
+                }
+            });
         let file_size = measured
             .file_size
             .as_ref()
@@ -894,6 +912,7 @@ impl SourceSetSection {
                 }
             }),
             hazards,
+            policies,
             external_metrics,
             packages: package_sections(
                 SectionModels {

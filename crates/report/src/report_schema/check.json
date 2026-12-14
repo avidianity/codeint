@@ -566,6 +566,9 @@
         "hazards": {
           "$ref": "#/$defs/HazardsSection"
         },
+        "policies": {
+          "$ref": "#/$defs/PoliciesSection"
+        },
         "packages": {
           "type": "array",
           "items": {
@@ -620,6 +623,9 @@
         "package_cycles": false,
         "hazards": {
           "$ref": "#/$defs/HazardsSection"
+        },
+        "policies": {
+          "$ref": "#/$defs/PoliciesSection"
         },
         "packages": {
           "type": "array",
@@ -2450,6 +2456,108 @@
           "minimum": 1
         },
         "rule": {
+          "type": "string"
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "actions": {
+          "type": "array",
+          "description": "Machine-readable remediation action slugs for this Finding.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "auto_fixable": {
+          "type": "boolean",
+          "description": "Whether this Finding is generally safe for automated mechanical remediation."
+        }
+      },
+      "additionalProperties": false
+    },
+    "PoliciesSection": {
+      "type": "object",
+      "description": "Declarative policy violations for this Source set; omitted when no policies rules apply.",
+      "required": [
+        "ratio",
+        "metric_version",
+        "policy_violations",
+        "evaluated_files",
+        "findings"
+      ],
+      "properties": {
+        "ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "metric_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "policy_violations": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "evaluated_files": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PolicyFinding"
+          }
+        },
+        "findings_left_out": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "PolicyFinding": {
+      "type": "object",
+      "required": [
+        "id",
+        "path",
+        "kind",
+        "target",
+        "reason"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "banned-call",
+            "banned-dependency",
+            "banned-export"
+          ]
+        },
+        "target": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "replacement": {
           "type": "string"
         },
         "owners": {

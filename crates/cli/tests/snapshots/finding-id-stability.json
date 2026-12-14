@@ -865,6 +865,56 @@
           "metric_version": 5
         }
       }
+    },
+    "policies": {
+      "input_hash": "26f2631b0b1ed0df",
+      "metrics": {
+        "dependencies.dev_in_production_dependencies": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "dependencies.unlisted_dependencies": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "dependencies.unused_dependencies": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.cognitive_complexity": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.duplication": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.erosion": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.hazards": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.import_cycles": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.policies": {
+          "finding_ids": [
+            "43a06520bfbe5726",
+            "a1d465f7544386bb",
+            "c0a415317196ad72",
+            "ffe24b8053bada50"
+          ],
+          "metric_version": 1
+        },
+        "production.verbosity": {
+          "finding_ids": [],
+          "metric_version": 5
+        }
+      }
     }
   }
 }

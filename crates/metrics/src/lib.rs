@@ -15,6 +15,7 @@ mod import_cycles;
 mod line_share;
 mod orphan_files;
 mod package_cycles;
+mod policies;
 mod test_gap;
 mod thresholds;
 mod trace;
@@ -51,6 +52,9 @@ pub use impact::{ImpactAnalysis, ImpactDependent, ImpactError, ImpactSummary, Im
 pub use import_cycles::{ImportCycle, ImportCycles, ModuleShare, UnresolvedImport};
 pub use line_share::LineShare;
 pub use package_cycles::{PackageCycle, PackageCycleEdge, PackageCycles};
+pub use policies::{
+    BannedCallSpec, Policies, PolicyFinding, PolicyKind, PolicyRuleMatch, PolicyRules,
+};
 pub use test_gap::{TEST_GAP_METRIC_KEY, TestGap, TestGapFinding, TestGapMasses};
 pub use thresholds::{
     DEFAULT_MAX_COGNITIVE_COMPLEXITY, DEFAULT_MAX_CYCLOMATIC_COMPLEXITY,

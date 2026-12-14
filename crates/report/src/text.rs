@@ -7,9 +7,9 @@ use crate::{
     CognitiveComplexityFinding, DependenciesSection, DivergedCloneSiblingFinding,
     ErodedFunctionFinding, ExternalMetricFinding, FileDiagnosticEntry, Findings, FlaggedLineRow,
     HazardLineRow, ImportCycleFinding, ImportedDependencyRow, MeasuredSection, OrphanFileRow,
-    OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PackageSection, RatchetFailure,
-    ReferenceRangeEntry, Report, ReportSuppressions, ScopeSummaryEntry, SkippedEntry,
-    SourceSetSection, StaleSuppressionRow, SuppressionEntryRow, TestGapFindingRow,
+    OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PackageSection, PolicyFindingRow,
+    RatchetFailure, ReferenceRangeEntry, Report, ReportSuppressions, ScopeSummaryEntry,
+    SkippedEntry, SourceSetSection, StaleSuppressionRow, SuppressionEntryRow, TestGapFindingRow,
     ThresholdOverrideRow, UnusedDependencyRow, UnusedExportRow,
 };
 
@@ -234,6 +234,23 @@ pub(crate) fn format_oversized_function(finding: &OversizedFunctionRow) -> Strin
         finding.max_source_lines,
         finding.excess_lines
     )
+}
+
+pub(crate) fn format_policy_finding(finding: &PolicyFindingRow) -> String {
+    let location = match finding.line {
+        Some(line) => format!("{}:{line}", finding.path),
+        None => finding.path.clone(),
+    };
+    match finding.replacement.as_deref() {
+        Some(replacement) => format!(
+            "{location}  {}  {}  ({}; use {replacement})",
+            finding.kind, finding.target, finding.reason
+        ),
+        None => format!(
+            "{location}  {}  {}  ({})",
+            finding.kind, finding.target, finding.reason
+        ),
+    }
 }
 
 fn format_threshold_override(row: &ThresholdOverrideRow) -> String {
@@ -844,6 +861,7 @@ fn push_optional_source_set_findings(
         function_size: "Function size" => format_oversized_function,
         package_cycles: "Package cycles" => format_package_cycle,
         hazards: "Hazards" => format_hazard_line,
+        policies: "Policies" => format_policy_finding,
     }
     for external in section.external_metrics.values() {
         push_findings_lines(

@@ -319,6 +319,10 @@ impl DiffReport {
                             .hazards
                             .as_ref()
                             .map_or(&[], |hazards| hazards.new.listed.as_slice()),
+                        policies: changes
+                            .policies
+                            .as_ref()
+                            .map_or(&[], |policies| policies.new.listed.as_slice()),
                         external_metrics: changes
                             .external_metrics
                             .iter()

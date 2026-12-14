@@ -1384,6 +1384,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `budgets.production.orphan_files` | number from 0 to 1 | The highest Orphan files ratio in the Production Source set; setting `orphan_files` under any other Source set stops the run with exit code 2 |
 | `budgets.production.unused_exports` | number from 0 to 1 | The highest Unused exports ratio in the Production Source set; setting `unused_exports` under any other Source set stops the run with exit code 2; see [Unused exports](#unused-exports) |
 | `budgets.{source_set}.hazards` | number from 0 to 1 | The highest Hazards ratio in this Source set; passes when Hazards is absent; see [Hazards](#hazards) |
+| `budgets.{source_set}.policies` | number from 0 to 1 | The highest Policies ratio in this Source set; see [Policies](#policies) |
 | `budgets.production.test_gap` | number from 0 to 1 | The highest Test gap ratio in the Production Source set; setting `test_gap` under any other Source set stops the run with exit code 2 |
 | `budgets.production.file_size` | number from 0 to 1 | The highest File size ratio in the Production Source set; setting `file_size` under any other Source set stops the run with exit code 2; see [File size](#file-size) |
 | `budgets.production.function_size` | number from 0 to 1 | The highest Function size ratio in the Production Source set; setting `function_size` under any other Source set stops the run with exit code 2; see [Function size](#function-size) |
@@ -1397,6 +1398,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `new_file_budgets.production.orphan_files` | number from 0 to 1 | The highest Orphan files ratio across newly added Production files; setting `orphan_files` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.production.unused_exports` | number from 0 to 1 | The highest Unused exports ratio across newly added Production files; setting `unused_exports` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.{source_set}.hazards` | number from 0 to 1 | The highest Hazards ratio across newly added files in this Source set; passes when Hazards is absent; see [Hazards](#hazards) |
+| `new_file_budgets.{source_set}.policies` | number from 0 to 1 | The highest Policies ratio across newly added files in this Source set; see [Policies](#policies) |
 | `new_file_budgets.production.test_gap` | number from 0 to 1 | The highest Test gap ratio across newly added Production files; setting `test_gap` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.production.file_size` | number from 0 to 1 | The highest File size ratio across newly added Production files; setting `file_size` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.production.function_size` | number from 0 to 1 | The highest Function size ratio across newly added Production files; setting `function_size` under any other Source set stops the run with exit code 2 |
@@ -1419,6 +1421,9 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `regression_limits.hazards` | object | The Regression limit of Hazards in every Source set; see [Hazards](#hazards) |
 | `regression_limits.hazards.ratio_rise` | number from 0 to 1 | The highest Hazards ratio rise that passes; `0.01` by default |
 | `regression_limits.hazards.new_findings` | string | When new Hazards Findings or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
+| `regression_limits.policies` | object | The Regression limit of Policies in every Source set; see [Policies](#policies) |
+| `regression_limits.policies.ratio_rise` | number from 0 to 1 | The highest Policies ratio rise that passes; `0.01` by default |
+| `regression_limits.policies.new_findings` | string | When new Policies Findings or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
 | `regression_limits.{dependency_metric}` | object | The Regression limit of this Dependency hygiene Metric |
 | `regression_limits.{dependency_metric}.ratio_rise` | number from 0 to 1 | The highest ratio rise that passes |
 | `regression_limits.{dependency_metric}.new_findings` | string | When new Dependency hygiene Findings or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
@@ -1468,6 +1473,9 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `regression_limits.{source_set}.hazards` | object | The Regression limit of Hazards in this Source set; see [Hazards](#hazards) |
 | `regression_limits.{source_set}.hazards.ratio_rise` | number from 0 to 1 | The highest Hazards ratio rise that passes in this Source set |
 | `regression_limits.{source_set}.hazards.new_findings` | string | When new Hazards Findings or a numerator rise are a Regression in this Source set: `any_new_finding` (default), `numerator_rise`, or `never` |
+| `regression_limits.{source_set}.policies` | object | The Regression limit of Policies in this Source set; see [Policies](#policies) |
+| `regression_limits.{source_set}.policies.ratio_rise` | number from 0 to 1 | The highest Policies ratio rise that passes in this Source set |
+| `regression_limits.{source_set}.policies.new_findings` | string | When new Policies Findings or a numerator rise are a Regression in this Source set: `any_new_finding` (default), `numerator_rise`, or `never` |
 | `regression_limits.languages` | object | Per-Language-plugin Regression limits keyed by Language plugin name; each entry accepts the same Metric, Source set, and Dependency hygiene keys as top-level `regression_limits`; empty by default; see [Regression limits](#regression-limits) |
 | `languages` | list of objects | Which Language plugin measures which folders; see [Languages](#languages) |
 | `languages[].plugin` | string | The name of the Language plugin, such as `typescript-javascript` |
@@ -1532,6 +1540,29 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `dialects` | object | Per-language Dialect mappings keyed by Language plugin name (such as `dialects.sql`), where each entry lists a `dialect` accepted by that plugin's `known-dialects` export (for `sql`: `postgresql`, `mysql`, `sqlite`, `duckdb`, or `mssql`; unconfigured SQL files use generic SQL) and `include` globs of repository-relative folders or files; empty by default; see [SQL](#sql) |
 | `hazards` | object | Hazards Metric settings; see [Hazards](#hazards) |
 | `hazards.disabled_rules` | list of strings | Names of Hazard line rules turned off across the repository; empty by default |
+| `policies` | object | Declarative policy rules forbidding specific calls, dependencies, and export patterns; see [Policies](#policies) |
+| `policies.banned_calls` | list of objects | Banned function or method call rules checked across measured files |
+| `policies.banned_calls[].callee` | string | Callee identifier or member path to forbid, such as `eval`, `console.log`, or `child_process.exec` |
+| `policies.banned_calls[].files` | list of strings | Optional repository-relative file globs limiting where this rule applies; applies to all files when omitted |
+| `policies.banned_calls[].exclude` | list of strings | Optional repository-relative file globs excluded from this rule |
+| `policies.banned_calls[].source_sets` | list of strings | Source sets evaluated by this rule; defaults to `["production"]` when omitted or empty |
+| `policies.banned_calls[].reason` | string | Human-readable explanation shown in Policy Findings |
+| `policies.banned_calls[].replacement` | string | Optional recommended replacement shown in Policy Findings |
+| `policies.banned_dependencies` | list of objects | Banned external package names or globs checked against both manifest declarations and source imports |
+| `policies.banned_dependencies[].package` | string | External package name or glob pattern to forbid, such as `moment` or `lodash*` |
+| `policies.banned_dependencies[].files` | list of strings | Optional repository-relative file globs limiting which manifests or source files this rule checks; checks all when omitted |
+| `policies.banned_dependencies[].exclude` | list of strings | Optional repository-relative file globs excluded from this rule |
+| `policies.banned_dependencies[].source_sets` | list of strings | Source sets evaluated for source-file imports by this rule; defaults to `["production"]` when omitted or empty |
+| `policies.banned_dependencies[].ignore_type_only` | boolean | When `true`, ignore type-only imports of this package while still checking runtime imports and manifest declarations; `false` by default |
+| `policies.banned_dependencies[].reason` | string | Human-readable explanation shown in Policy Findings |
+| `policies.banned_dependencies[].replacement` | string | Optional recommended replacement package shown in Policy Findings |
+| `policies.banned_exports` | list of objects | Banned export names or glob patterns checked across measured files |
+| `policies.banned_exports[].pattern` | string | Export name or glob pattern to forbid, such as `default`, `legacy*`, or `*_internal` |
+| `policies.banned_exports[].files` | list of strings | Optional repository-relative file globs limiting where this rule applies; applies to all files when omitted |
+| `policies.banned_exports[].exclude` | list of strings | Optional repository-relative file globs excluded from this rule |
+| `policies.banned_exports[].source_sets` | list of strings | Source sets evaluated by this rule; defaults to `["production"]` when omitted or empty |
+| `policies.banned_exports[].reason` | string | Human-readable explanation shown in Policy Findings |
+| `policies.banned_exports[].replacement` | string | Optional recommended replacement shown in Policy Findings |
 | `framework_profiles` | boolean, list of strings, or object | Global Framework profile selection (`false` to disable all, `true` for auto-detection, a list of profile names or `{"only": [...]}` to allow-list, or `{"exclude": [...]}` to exclude named profiles); auto-detected by default; see [Framework profiles](#framework-profiles) |
 | `packages` | object | Per-Workspace-package configuration overrides keyed by repository-relative package root (or `"."` for the repository root), such as `packages.<path>.framework_profiles`; empty by default; see [Framework profiles](#framework-profiles) |
 | `ratchet` | object | Ratchet settings; see [Ratchet](#ratchet) |
@@ -1558,7 +1589,7 @@ codeint check
 ```
 
 ```text stderr
-codeint: codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, unused_exports, duplication, file_size, function_size, threshold_overrides, entry_points, coverage_reports, dialects, hazards, framework_profiles, packages, ratchet, suppressions, diff_checks
+codeint: codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, unused_exports, duplication, file_size, function_size, threshold_overrides, entry_points, coverage_reports, dialects, hazards, policies, framework_profiles, packages, ratchet, suppressions, diff_checks
 Remove the key, or correct its spelling to one of the allowed keys.
 ```
 
@@ -2087,6 +2118,80 @@ See [docs/guide/import-boundaries.md](./guide/import-boundaries.md) for walkthro
     ],
     "strict_zones": false,
     "source_sets": ["production"]
+  }
+}
+```
+
+```sh exit=0
+codeint check
+```
+
+### Policies
+
+`policies` enforces declarative rules across measured files and manifests for banned calls (`banned_calls`), banned dependencies (`banned_dependencies`), and banned exports (`banned_exports`).
+When `policies` is omitted or empty, policy evaluation is completely inactive.
+Each rule requires a non-empty `reason`, accepts an optional `replacement`, optional repository-relative `files` and `exclude` globs, and optional `source_sets` (defaulting to `["production"]`).
+`banned_calls` matches callee identifiers or member paths (such as `eval`, `console.log`, or `child_process.exec`) against normalized tokens while ignoring comments, strings, and declarations.
+`banned_dependencies` matches external package names or globs (such as `moment` or `lodash*`) against both manifest declarations and source imports, with optional `ignore_type_only: true` to allow type-only imports.
+`banned_exports` matches exported symbol names or globs (such as `default`, `legacy*`, or `*_internal`) across supported languages.
+Findings carry stable content-based identifiers and integrate with Budgets, new-file Budgets, Baseline, Ratchet, `codeint diff` (defaulting to `new_findings: "any_new_finding"`), SARIF, and CodeClimate output.
+
+```json codeint.json
+{
+  "budgets": {
+    "production": {
+      "policies": 0
+    }
+  },
+  "new_file_budgets": {
+    "production": {
+      "policies": 0
+    }
+  },
+  "regression_limits": {
+    "policies": {
+      "ratio_rise": 0.01,
+      "new_findings": "any_new_finding"
+    },
+    "production": {
+      "policies": {
+        "ratio_rise": 0,
+        "new_findings": "any_new_finding"
+      }
+    }
+  },
+  "policies": {
+    "banned_calls": [
+      {
+        "callee": "eval",
+        "files": ["src/**"],
+        "exclude": ["src/legacy/**"],
+        "source_sets": ["production"],
+        "reason": "Dynamic evaluation is unsafe.",
+        "replacement": "JSON.parse"
+      }
+    ],
+    "banned_dependencies": [
+      {
+        "package": "moment",
+        "files": ["package.json", "src/**"],
+        "exclude": ["src/legacy/**"],
+        "source_sets": ["production"],
+        "ignore_type_only": true,
+        "reason": "moment is deprecated.",
+        "replacement": "date-fns"
+      }
+    ],
+    "banned_exports": [
+      {
+        "pattern": "legacy*",
+        "files": ["src/**"],
+        "exclude": ["src/legacy/**"],
+        "source_sets": ["production"],
+        "reason": "Do not add legacy exports.",
+        "replacement": "export function"
+      }
+    ]
   }
 }
 ```

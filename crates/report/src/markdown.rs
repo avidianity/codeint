@@ -3,8 +3,8 @@ use codeint_model::Metric;
 use crate::ownership::OwnedFinding;
 use crate::sections::{
     BoundariesSection, DependencyMetricSummary, FileSizeSection, FunctionSizeSection,
-    OrphanFilesSection, PackageCyclesSection, SourceSetMetricSummary, TestGapSection,
-    UnusedExportsSection,
+    OrphanFilesSection, PackageCyclesSection, PoliciesSection, SourceSetMetricSummary,
+    TestGapSection, UnusedExportsSection,
 };
 use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
@@ -12,9 +12,10 @@ use crate::{
     ErodedFunctionFinding, ExternalMetricFinding, FileDiagnosticEntry, Findings, FlaggedLineRow,
     HazardLineRow, HazardsSection, ImportCycleFinding, ImportCyclesSection, ImportedDependencyRow,
     MeasuredSection, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding,
-    PackageSection, ReferenceRangeEntry, Report, ReportSuppressions, ScopeSummaryEntry,
-    SourceSetSection, StaleSuppressionRow, SuppressionEntryRow, TestGapFindingRow,
-    ThresholdOverrideRow, UnresolvedImportRow, UnusedDependencyRow, UnusedExportRow,
+    PackageSection, PolicyFindingRow, ReferenceRangeEntry, Report, ReportSuppressions,
+    ScopeSummaryEntry, SourceSetSection, StaleSuppressionRow, SuppressionEntryRow,
+    TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow, UnusedDependencyRow,
+    UnusedExportRow,
 };
 
 #[cfg(test)]
@@ -574,46 +575,62 @@ fn metric_behind_the_value(section: &SourceSetSection, key: &str) -> String {
     }
 }
 
-fn optional_metric_behind_the_value(section: &SourceSetSection, metric: Metric) -> String {
-    match metric {
-        Metric::ImportCycles => section
+type BehindTheValueFormatter = fn(&SourceSetSection) -> Option<String>;
+
+const OPTIONAL_BEHIND_THE_VALUE: &[(Metric, BehindTheValueFormatter)] = &[
+    (Metric::ImportCycles, |section| {
+        section
             .import_cycles
             .as_ref()
-            .map_or_else(String::new, import_cycles_behind_the_value),
-        Metric::Boundaries => section
-            .boundaries
-            .as_ref()
-            .map_or_else(String::new, boundaries_behind_the_value),
-        Metric::OrphanFiles => section
+            .map(import_cycles_behind_the_value)
+    }),
+    (Metric::Boundaries, |section| {
+        section.boundaries.as_ref().map(boundaries_behind_the_value)
+    }),
+    (Metric::OrphanFiles, |section| {
+        section
             .orphan_files
             .as_ref()
-            .map_or_else(String::new, orphan_files_behind_the_value),
-        Metric::UnusedExports => section
+            .map(orphan_files_behind_the_value)
+    }),
+    (Metric::UnusedExports, |section| {
+        section
             .unused_exports
             .as_ref()
-            .map_or_else(String::new, unused_exports_behind_the_value),
-        Metric::TestGap => section
-            .test_gap
-            .as_ref()
-            .map_or_else(String::new, test_gap_behind_the_value),
-        Metric::FileSize => section
-            .file_size
-            .as_ref()
-            .map_or_else(String::new, file_size_behind_the_value),
-        Metric::FunctionSize => section
+            .map(unused_exports_behind_the_value)
+    }),
+    (Metric::TestGap, |section| {
+        section.test_gap.as_ref().map(test_gap_behind_the_value)
+    }),
+    (Metric::FileSize, |section| {
+        section.file_size.as_ref().map(file_size_behind_the_value)
+    }),
+    (Metric::FunctionSize, |section| {
+        section
             .function_size
             .as_ref()
-            .map_or_else(String::new, function_size_behind_the_value),
-        Metric::PackageCycles => section
+            .map(function_size_behind_the_value)
+    }),
+    (Metric::PackageCycles, |section| {
+        section
             .package_cycles
             .as_ref()
-            .map_or_else(String::new, package_cycles_behind_the_value),
-        Metric::Hazards => section
-            .hazards
-            .as_ref()
-            .map_or_else(String::new, hazards_behind_the_value),
-        _ => String::new(),
-    }
+            .map(package_cycles_behind_the_value)
+    }),
+    (Metric::Hazards, |section| {
+        section.hazards.as_ref().map(hazards_behind_the_value)
+    }),
+    (Metric::Policies, |section| {
+        section.policies.as_ref().map(policies_behind_the_value)
+    }),
+];
+
+fn optional_metric_behind_the_value(section: &SourceSetSection, metric: Metric) -> String {
+    OPTIONAL_BEHIND_THE_VALUE
+        .iter()
+        .find_map(|(candidate, format)| (*candidate == metric).then(|| format(section)))
+        .flatten()
+        .unwrap_or_default()
 }
 
 fn duplication_behind_the_value(section: &SourceSetSection) -> String {
@@ -689,6 +706,14 @@ fn package_cycles_behind_the_value(package_cycles: &PackageCyclesSection) -> Str
         "{} of {} in a Package cycle",
         package_cycles.packages_in_package_cycles,
         WORKSPACE_PACKAGE.counted(package_cycles.packages as u64)
+    )
+}
+
+fn policies_behind_the_value(policies: &PoliciesSection) -> String {
+    format!(
+        "{} across {} evaluated files",
+        FINDING.counted(policies.policy_violations as u64),
+        policies.evaluated_files
     )
 }
 
@@ -845,6 +870,7 @@ fn findings_blocks(section: &SourceSetSection) -> Vec<String> {
         file_size: "File size", OVERSIZED_FILE, OVERSIZED_FILE_COLUMNS => oversized_file_row,
         function_size: "Function size", OVERSIZED_FUNCTION, OVERSIZED_FUNCTION_COLUMNS => oversized_function_row,
         hazards: "Hazards", HAZARD_LINE, HAZARD_LINE_COLUMNS => hazard_line_row,
+        policies: "Policies", FINDING, POLICY_FINDING_COLUMNS => policy_finding_row,
     }
     for external in section.external_metrics.values() {
         push_findings(
@@ -1018,6 +1044,25 @@ pub(crate) fn flagged_line_row(row: &FlaggedLineRow) -> Vec<String> {
 
 pub(crate) fn hazard_line_row(row: &HazardLineRow) -> Vec<String> {
     vec![code(&row.path), row.line.to_string(), prose(&row.rule)]
+}
+
+pub(crate) const POLICY_FINDING_COLUMNS: [&str; 5] =
+    ["Location", "Kind", "Target", "Reason", "Replacement"];
+
+pub(crate) fn policy_finding_row(row: &PolicyFindingRow) -> Vec<String> {
+    let location = match row.line {
+        Some(line) => format!("{}:{line}", row.path),
+        None => row.path.clone(),
+    };
+    vec![
+        code(&location),
+        prose(&row.kind),
+        code(&row.target),
+        prose(&row.reason),
+        row.replacement
+            .as_deref()
+            .map_or_else(|| "-".to_owned(), code),
+    ]
 }
 
 pub(crate) fn external_finding_row(finding: &ExternalMetricFinding) -> Vec<String> {

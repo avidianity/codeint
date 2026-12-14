@@ -990,6 +990,11 @@ const METRIC_CODEINT_JSON: &str = r#"{
     "rules": [
       { "from": "ui", "allow": ["services"], "reason": "Views reach storage through services." }
     ]
+  },
+  "policies": {
+    "banned_exports": [
+      { "pattern": "schema", "reason": "Keep validation schemas internal." }
+    ]
   }
 }
 "#;
@@ -1288,6 +1293,7 @@ const METRIC_PLANTS: &[(&str, &str)] = &[
     ("unused_dependencies", "left-pad"),
     ("unlisted_dependencies", "lodash"),
     ("dev_in_production_dependencies", "chalk"),
+    ("policies", "src/index.ts:14"),
 ];
 
 const LINE_RULE_METRICS: [&str; 2] = ["verbosity", "hazards"];

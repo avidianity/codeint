@@ -7,10 +7,10 @@ use super::{
 use crate::SourceSet;
 
 #[test]
-fn metric_registry_covers_all_sixteen_built_in_metrics_in_order() {
-    assert_eq!(Metric::ALL.len(), 16);
-    assert_eq!(Metric::DESCRIPTORS.len(), 16);
-    assert_eq!(Metric::BUILT_IN_KEYS.len(), 16);
+fn metric_registry_covers_all_seventeen_built_in_metrics_in_order() {
+    assert_eq!(Metric::ALL.len(), 17);
+    assert_eq!(Metric::DESCRIPTORS.len(), 17);
+    assert_eq!(Metric::BUILT_IN_KEYS.len(), 17);
     assert_eq!(
         Metric::BUILT_IN_KEYS,
         [
@@ -30,6 +30,7 @@ fn metric_registry_covers_all_sixteen_built_in_metrics_in_order() {
             "unlisted_dependencies",
             "dev_in_production_dependencies",
             "unused_exports",
+            "policies",
         ]
     );
 
@@ -245,6 +246,18 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             NewFindingsRule::AnyNewFinding,
             MetricCapability::Imports,
             "unused_exports",
+        ),
+        (
+            Metric::Policies,
+            "policies",
+            "Policies",
+            1,
+            MetricKind::SoftwareEntropy,
+            MetricScope::AllSourceSets,
+            true,
+            NewFindingsRule::AnyNewFinding,
+            MetricCapability::None,
+            "policy_violations",
         ),
     ];
 

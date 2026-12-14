@@ -14,6 +14,7 @@ const Set<String> _knownDiffMetricKeys = <String>{
   'function_size',
   'package_cycles',
   'hazards',
+  'policies',
 };
 
 typedef DiffBase = ({String ref, String mergeBase});

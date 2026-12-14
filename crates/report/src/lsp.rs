@@ -157,6 +157,7 @@ const METRIC_REFERENCE_ANCHORS: &[(Metric, &str)] = &[
         Metric::DevInProductionDependencies,
         "docs/reference.md#dependencies",
     ),
+    (Metric::Policies, "docs/reference.md#policies"),
 ];
 
 fn reference_anchor_for_metric(metric: Metric) -> &'static str {
@@ -183,7 +184,8 @@ fn suppression_for_metric(metric: Metric, message: &str) -> LspSuppressionTarget
         | Metric::FunctionSize
         | Metric::TestGap
         | Metric::UnusedExports
-        | Metric::Hazards => LspSuppressionTarget {
+        | Metric::Hazards
+        | Metric::Policies => LspSuppressionTarget {
             kind: SuppressionKind::NextLine,
             target: metric.key().to_owned(),
         },

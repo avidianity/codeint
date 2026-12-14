@@ -17,7 +17,8 @@ use crate::check::coverage::NewFileCoverageSource;
 use crate::check::{
     CheckError, LoadedPlugins, LoweringCache, MeasuredSnapshot, SelectedPackage,
     compute_dependency_hygiene, compute_orphan_files, compute_orphan_files_for_subset,
-    compute_unused_exports, compute_unused_exports_for_subset, external_language_plugin_versions,
+    compute_policies, compute_policies_for_subset, compute_unused_exports,
+    compute_unused_exports_for_subset, external_language_plugin_versions,
     filter_languages_to_package, measure_snapshot_with_cache, select_workspace_package,
     workspace_of_languages,
 };
@@ -254,6 +255,8 @@ fn measure_new_files_subset(
     }
     let (orphan_files, orphan_files_by_language) =
         compute_orphan_files_for_subset(snapshot, selected, new_files);
+    let (policies, policies_by_language) =
+        compute_policies_for_subset(snapshot, &configuration.policies, selected, new_files);
     let (unused_exports, unused_exports_by_language) = compute_unused_exports_for_subset(
         snapshot,
         &configuration.unused_exports,
@@ -300,11 +303,13 @@ fn measure_new_files_subset(
         &metric_plugins,
         configuration,
         orphan_files.as_ref(),
+        policies.as_ref(),
         unused_exports.as_ref(),
         &empty_hygiene,
         &disabled_hazard_rules,
     );
     options.orphan_files_by_language = Some(&orphan_files_by_language);
+    options.policies_by_language = Some(&policies_by_language);
     options.unused_exports_by_language = Some(&unused_exports_by_language);
     options.measure_languages = (!scoped_languages.is_empty()).then_some(&scoped_languages);
     options.precomputed_duplication = Some(&new_file_duplication);
@@ -579,6 +584,8 @@ fn measure_snapshot_to_commit_with_precomputed(
     let metric_plugins = plugins.metric_plugins();
     let manifest_warnings = std::mem::take(&mut snapshot.manifest_warnings);
     let (orphan_files, orphan_files_by_language) = compute_orphan_files(&snapshot, selected);
+    let (policies, policies_by_language) =
+        compute_policies(&snapshot, &configuration.policies, selected);
     let (unused_exports, unused_exports_by_language) =
         compute_unused_exports(&snapshot, &configuration.unused_exports, selected);
     let (dependency_hygiene, dependency_hygiene_by_language) =
@@ -602,11 +609,13 @@ fn measure_snapshot_to_commit_with_precomputed(
         &metric_plugins,
         configuration,
         orphan_files.as_ref(),
+        policies.as_ref(),
         unused_exports.as_ref(),
         &dependency_hygiene,
         &disabled_hazard_rules,
     );
     options.orphan_files_by_language = Some(&orphan_files_by_language);
+    options.policies_by_language = Some(&policies_by_language);
     options.unused_exports_by_language = Some(&unused_exports_by_language);
     options.dependency_hygiene_by_language = Some(&dependency_hygiene_by_language);
     options.measure_languages = (!scoped_languages.is_empty()).then_some(&scoped_languages);
@@ -621,6 +630,7 @@ fn commit_measurement_options<'a>(
     metric_plugins: &'a [&'a dyn codeint_model::MetricPlugin],
     configuration: &'a Configuration,
     orphan_files: Option<&'a codeint_metrics::OrphanFiles>,
+    policies: Option<&'a BTreeMap<SourceSet, codeint_metrics::Policies>>,
     unused_exports: Option<&'a codeint_metrics::UnusedExports>,
     dependency_hygiene: &'a DependencyHygiene,
     disabled_hazard_rules: &'a std::collections::BTreeSet<String>,
@@ -635,6 +645,8 @@ fn commit_measurement_options<'a>(
         threshold_overrides: Some(&configuration.threshold_overrides),
         orphan_files,
         orphan_files_by_language: None,
+        policies,
+        policies_by_language: None,
         unused_exports,
         unused_exports_by_language: None,
         dependency_hygiene: Some(dependency_hygiene),
