@@ -8,12 +8,12 @@ use crate::markdown::{
     EXTERNAL_FINDING_COLUMNS, FINDING, FLAGGED_LINE, FLAGGED_LINE_COLUMNS, HAZARD_LINE,
     HAZARD_LINE_COLUMNS, IMPORT_CYCLE, IMPORTED_DEPENDENCY_COLUMNS, Noun, ORPHAN_FILE,
     ORPHAN_FILE_COLUMNS, OVERSIZED_FILE, OVERSIZED_FILE_COLUMNS, OVERSIZED_FUNCTION,
-    OVERSIZED_FUNCTION_COLUMNS, PACKAGE_CYCLE, UNUSED_DEPENDENCY_COLUMNS, boundary_finding_row,
-    clone_family_item, clone_group_item, code, complex_function_row, diverged_clone_sibling_item,
-    eroded_function_row, external_finding_row, findings_table, flagged_line_row, hazard_line_row,
-    import_cycle_item, imported_dependency_row, list, orphan_file_row, oversized_file_row,
-    oversized_function_row, package_cycle_item, prose, push_findings, sentence_item, table,
-    unused_dependency_row,
+    OVERSIZED_FUNCTION_COLUMNS, PACKAGE_CYCLE, UNUSED_DEPENDENCY_COLUMNS, UNUSED_EXPORT,
+    UNUSED_EXPORT_COLUMNS, boundary_finding_row, clone_family_item, clone_group_item, code,
+    complex_function_row, diverged_clone_sibling_item, eroded_function_row, external_finding_row,
+    findings_table, flagged_line_row, hazard_line_row, import_cycle_item, imported_dependency_row,
+    list, orphan_file_row, oversized_file_row, oversized_function_row, package_cycle_item, prose,
+    push_findings, sentence_item, table, unused_dependency_row, unused_export_row,
 };
 
 const TITLE: &str = "# codeint diff";
@@ -217,61 +217,68 @@ fn findings_blocks(changes: &SourceSetChanges) -> Vec<String> {
         &FLAGGED_LINE,
         |listed| findings_table(&FLAGGED_LINE_COLUMNS, listed, flagged_line_row),
     );
-    if let Some(import_cycles) = &changes.import_cycles {
-        push_list_changes(
-            &mut blocks,
-            "Import cycles",
-            import_cycles,
-            &IMPORT_CYCLE,
-            import_cycle_item,
-        );
-    }
-    if let Some(boundaries) = &changes.boundaries {
-        push_changes(&mut blocks, "Boundaries", boundaries, &FINDING, |listed| {
-            findings_table(&BOUNDARY_FINDING_COLUMNS, listed, boundary_finding_row)
-        });
-    }
-    if let Some(orphan_files) = &changes.orphan_files {
-        push_changes(
-            &mut blocks,
-            "Orphan files",
-            orphan_files,
-            &ORPHAN_FILE,
-            |listed| findings_table(&ORPHAN_FILE_COLUMNS, listed, orphan_file_row),
-        );
-    }
-    if let Some(file_size) = &changes.file_size {
-        push_changes(
-            &mut blocks,
-            "File size",
-            file_size,
-            &OVERSIZED_FILE,
-            |listed| findings_table(&OVERSIZED_FILE_COLUMNS, listed, oversized_file_row),
-        );
-    }
-    if let Some(function_size) = &changes.function_size {
-        push_changes(
-            &mut blocks,
-            "Function size",
-            function_size,
-            &OVERSIZED_FUNCTION,
-            |listed| findings_table(&OVERSIZED_FUNCTION_COLUMNS, listed, oversized_function_row),
-        );
-    }
-    if let Some(package_cycles) = &changes.package_cycles.package_cycles {
-        push_list_changes(
-            &mut blocks,
-            "Package cycles",
-            package_cycles,
-            &PACKAGE_CYCLE,
-            package_cycle_item,
-        );
-    }
-    if let Some(hazards) = &changes.hazards {
-        push_changes(&mut blocks, "Hazards", hazards, &HAZARD_LINE, |listed| {
-            findings_table(&HAZARD_LINE_COLUMNS, listed, hazard_line_row)
-        });
-    }
+    push_optional_list_changes(
+        &mut blocks,
+        "Import cycles",
+        changes.import_cycles.as_ref(),
+        &IMPORT_CYCLE,
+        import_cycle_item,
+    );
+    push_optional_table_changes(
+        &mut blocks,
+        "Boundaries",
+        changes.boundaries.as_ref(),
+        &FINDING,
+        &BOUNDARY_FINDING_COLUMNS,
+        boundary_finding_row,
+    );
+    push_optional_table_changes(
+        &mut blocks,
+        "Orphan files",
+        changes.orphan_files.as_ref(),
+        &ORPHAN_FILE,
+        &ORPHAN_FILE_COLUMNS,
+        orphan_file_row,
+    );
+    push_optional_table_changes(
+        &mut blocks,
+        "Unused exports",
+        changes.unused_exports.as_ref(),
+        &UNUSED_EXPORT,
+        &UNUSED_EXPORT_COLUMNS,
+        unused_export_row,
+    );
+    push_optional_table_changes(
+        &mut blocks,
+        "File size",
+        changes.file_size.as_ref(),
+        &OVERSIZED_FILE,
+        &OVERSIZED_FILE_COLUMNS,
+        oversized_file_row,
+    );
+    push_optional_table_changes(
+        &mut blocks,
+        "Function size",
+        changes.function_size.as_ref(),
+        &OVERSIZED_FUNCTION,
+        &OVERSIZED_FUNCTION_COLUMNS,
+        oversized_function_row,
+    );
+    push_optional_list_changes(
+        &mut blocks,
+        "Package cycles",
+        changes.package_cycles.package_cycles.as_ref(),
+        &PACKAGE_CYCLE,
+        package_cycle_item,
+    );
+    push_optional_table_changes(
+        &mut blocks,
+        "Hazards",
+        changes.hazards.as_ref(),
+        &HAZARD_LINE,
+        &HAZARD_LINE_COLUMNS,
+        hazard_line_row,
+    );
     for external in changes.external_metrics.values() {
         push_changes(
             &mut blocks,
@@ -355,16 +362,33 @@ fn diff_check_finding_row(finding: &DiffCheckFinding) -> Vec<String> {
     ]
 }
 
-fn push_list_changes<T>(
+fn push_optional_list_changes<T>(
     blocks: &mut Vec<String>,
     heading: &str,
-    changes: &MetricChanges<T>,
+    changes: Option<&MetricChanges<T>>,
     noun: &Noun,
     format_item: fn(&T) -> String,
 ) {
-    push_changes(blocks, heading, changes, noun, |listed| {
-        list(listed.iter().map(format_item))
-    });
+    if let Some(changes) = changes {
+        push_changes(blocks, heading, changes, noun, |listed| {
+            list(listed.iter().map(format_item))
+        });
+    }
+}
+
+fn push_optional_table_changes<T: crate::ownership::OwnedFinding>(
+    blocks: &mut Vec<String>,
+    heading: &str,
+    changes: Option<&MetricChanges<T>>,
+    noun: &Noun,
+    columns: &[&str],
+    row: fn(&T) -> Vec<String>,
+) {
+    if let Some(changes) = changes {
+        push_changes(blocks, heading, changes, noun, |listed| {
+            findings_table(columns, listed, row)
+        });
+    }
 }
 
 fn push_changes<T>(

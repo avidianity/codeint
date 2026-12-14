@@ -336,6 +336,30 @@ export interface OrphanFilesSection {
   baselined_findings?: number;
 }
 
+export interface UnusedExportFinding {
+  id: string;
+  path: string;
+  line: number;
+  name: string;
+  kind: "value" | "type";
+  message: string;
+  owners?: string[];
+  actions?: string[];
+  auto_fixable?: boolean;
+}
+
+export interface UnusedExportsSection {
+  ratio: number;
+  metric_version: number;
+  unused_exports: number;
+  evaluated_exports: number;
+  values: number;
+  types: number;
+  findings: UnusedExportFinding[];
+  findings_left_out?: number;
+  baselined_findings?: number;
+}
+
 export interface OversizedFileFinding {
   id: string;
   path: string;
@@ -561,6 +585,7 @@ export interface SourceSetReport {
   import_cycles?: ImportCyclesSection;
   boundaries?: BoundariesSection;
   orphan_files?: OrphanFilesSection;
+  unused_exports?: UnusedExportsSection;
   test_gap?: TestGapSection;
   file_size?: FileSizeSection;
   function_size?: FunctionSizeSection;
@@ -576,6 +601,7 @@ export interface SourceSetReport {
     | ImportCyclesSection
     | BoundariesSection
     | OrphanFilesSection
+    | UnusedExportsSection
     | TestGapSection
     | FileSizeSection
     | FunctionSizeSection
@@ -746,6 +772,7 @@ export interface SourceSetChanges {
   import_cycles?: MetricChanges<ImportCycleFinding>;
   boundaries?: MetricChanges<BoundaryFinding>;
   orphan_files?: MetricChanges<OrphanFileFinding>;
+  unused_exports?: MetricChanges<UnusedExportFinding>;
   file_size?: MetricChanges<OversizedFileFinding>;
   function_size?: MetricChanges<OversizedFunctionFinding>;
   package_cycles?: MetricChanges<PackageCycleFinding>;
@@ -758,6 +785,7 @@ export interface SourceSetChanges {
     | MetricChanges<ImportCycleFinding>
     | MetricChanges<BoundaryFinding>
     | MetricChanges<OrphanFileFinding>
+    | MetricChanges<UnusedExportFinding>
     | MetricChanges<OversizedFileFinding>
     | MetricChanges<OversizedFunctionFinding>
     | MetricChanges<PackageCycleFinding>

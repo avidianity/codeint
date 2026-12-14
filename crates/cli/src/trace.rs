@@ -2,7 +2,9 @@ use std::path::Path;
 
 use codeint_config::PluginHostConfig;
 use codeint_model::{CodeModel, RepoPath};
-use codeint_report::{TraceError, TraceReport};
+use codeint_report::{
+    ConfigUnusedExportsPolicy, ExportTraceError, ExportTraceReport, TraceError, TraceReport,
+};
 
 use crate::check::{CheckError, WorkspaceContext, WorkspaceRef};
 
@@ -12,8 +14,14 @@ pub(crate) enum TraceCommandError {
     Check(#[from] CheckError),
     #[error("file {path:?} is not in the measured Code model")]
     UnknownModule { path: String },
+    #[error(
+        "missing target module <TO> or export specifier; pass `codeint trace <FROM> <TO>`, `codeint trace <FILE>:<EXPORT>`, or `codeint trace <FILE> --export <EXPORT>`"
+    )]
+    MissingTargetOrExport,
     #[error(transparent)]
     Trace(#[from] TraceError),
+    #[error(transparent)]
+    ExportTrace(#[from] ExportTraceError),
 }
 
 pub(crate) fn trace(
@@ -44,6 +52,64 @@ pub(crate) fn trace_with_workspace(
     Ok(TraceReport::trace(
         &model, &from_path, &to_path, all, max_paths,
     )?)
+}
+
+pub(crate) fn trace_export(
+    folder: &Path,
+    raw_file: &str,
+    export_name: &str,
+    plugin_host: &PluginHostConfig,
+) -> Result<ExportTraceReport, TraceCommandError> {
+    let context = WorkspaceContext::load(folder, plugin_host)?;
+    trace_export_with_workspace(folder, context.as_ref(), raw_file, export_name)
+}
+
+pub(crate) fn trace_export_with_workspace(
+    folder: &Path,
+    workspace: WorkspaceRef<'_>,
+    raw_file: &str,
+    export_name: &str,
+) -> Result<ExportTraceReport, TraceCommandError> {
+    let snapshot = workspace.measure_working_tree_snapshot()?;
+    let policy = ConfigUnusedExportsPolicy(&workspace.configuration.unused_exports);
+    for language in &snapshot.languages {
+        if let Ok(resolved) = resolve_model_path(
+            raw_file,
+            folder,
+            workspace.repository.root(),
+            &language.model,
+        ) {
+            let entry_points = snapshot
+                .entry_points_by_language
+                .get(&language.plugin)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            let explicit_entry_points = snapshot
+                .explicit_entry_points_by_language
+                .get(&language.plugin)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            return Ok(ExportTraceReport::trace(
+                &language.model,
+                entry_points,
+                explicit_entry_points,
+                &policy,
+                &resolved,
+                export_name,
+            )?);
+        }
+    }
+    Err(TraceCommandError::UnknownModule {
+        path: raw_file.to_owned(),
+    })
+}
+
+pub(crate) fn split_export_specifier(raw: &str) -> Option<(&str, &str)> {
+    let (file_part, export_part) = raw.rsplit_once(':')?;
+    if file_part.is_empty() || export_part.is_empty() || export_part.contains('/') {
+        return None;
+    }
+    Some((file_part, export_part))
 }
 
 fn resolve_model_path(

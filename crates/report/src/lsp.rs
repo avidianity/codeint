@@ -138,24 +138,32 @@ fn finding_metadata(entry: &SarifLspEntry<'_>) -> FindingMetadata {
     }
 }
 
+const METRIC_REFERENCE_ANCHORS: &[(Metric, &str)] = &[
+    (Metric::PackageCycles, "docs/reference.md#package-cycles"),
+    (Metric::Duplication, "docs/reference.md#duplication"),
+    (Metric::Boundaries, "docs/reference.md#boundaries"),
+    (Metric::OrphanFiles, "docs/reference.md#orphan-files"),
+    (Metric::UnusedExports, "docs/reference.md#unused-exports"),
+    (Metric::TestGap, "docs/reference.md#test-gap"),
+    (Metric::FileSize, "docs/reference.md#file-size"),
+    (Metric::FunctionSize, "docs/reference.md#function-size"),
+    (Metric::Hazards, "docs/reference.md#hazards"),
+    (Metric::UnusedDependencies, "docs/reference.md#dependencies"),
+    (
+        Metric::UnlistedDependencies,
+        "docs/reference.md#dependencies",
+    ),
+    (
+        Metric::DevInProductionDependencies,
+        "docs/reference.md#dependencies",
+    ),
+];
+
 fn reference_anchor_for_metric(metric: Metric) -> &'static str {
-    match metric {
-        Metric::Erosion
-        | Metric::CognitiveComplexity
-        | Metric::Verbosity
-        | Metric::ImportCycles => "docs/reference.md#budgets",
-        Metric::PackageCycles => "docs/reference.md#package-cycles",
-        Metric::Duplication => "docs/reference.md#duplication",
-        Metric::Boundaries => "docs/reference.md#boundaries",
-        Metric::OrphanFiles => "docs/reference.md#orphan-files",
-        Metric::TestGap => "docs/reference.md#test-gap",
-        Metric::FileSize => "docs/reference.md#file-size",
-        Metric::FunctionSize => "docs/reference.md#function-size",
-        Metric::Hazards => "docs/reference.md#hazards",
-        Metric::UnusedDependencies
-        | Metric::UnlistedDependencies
-        | Metric::DevInProductionDependencies => "docs/reference.md#dependencies",
-    }
+    METRIC_REFERENCE_ANCHORS
+        .iter()
+        .find_map(|(entry, anchor)| (*entry == metric).then_some(*anchor))
+        .unwrap_or("docs/reference.md#budgets")
 }
 
 fn suppression_for_metric(metric: Metric, message: &str) -> LspSuppressionTarget {
@@ -174,6 +182,7 @@ fn suppression_for_metric(metric: Metric, message: &str) -> LspSuppressionTarget
         | Metric::Duplication
         | Metric::FunctionSize
         | Metric::TestGap
+        | Metric::UnusedExports
         | Metric::Hazards => LspSuppressionTarget {
             kind: SuppressionKind::NextLine,
             target: metric.key().to_owned(),

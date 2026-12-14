@@ -736,17 +736,30 @@ pub(super) struct ReportArguments {
 }
 
 #[derive(Debug, clap::Args)]
-pub(super) struct TraceArguments {
+pub(super) struct TraceTargetArguments {
     #[arg(
         value_name = "FROM",
-        help = "Repository-relative path of the starting module"
+        help = "Repository-relative path of the starting module, or PATH:EXPORT to trace an exported symbol"
     )]
     pub(super) from: String,
     #[arg(
         value_name = "TO",
-        help = "Repository-relative path of the target module"
+        help = "Repository-relative path of the target module (omit when tracing an export)"
     )]
-    pub(super) to: String,
+    pub(super) to: Option<String>,
+    #[arg(
+        long,
+        value_name = "NAME",
+        conflicts_with = "to",
+        help = "Trace why an exported symbol in FROM is used or unused"
+    )]
+    pub(super) export: Option<String>,
+}
+
+#[derive(Debug, clap::Args)]
+pub(super) struct TraceArguments {
+    #[command(flatten)]
+    pub(super) target: TraceTargetArguments,
     #[arg(
         long,
         help = "List all shortest runtime import paths up to --max-paths"

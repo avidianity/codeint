@@ -14,9 +14,10 @@ use oxc_ast::ast::{
 use oxc_ast_visit::{Visit, walk};
 use oxc_span::Span;
 
+use crate::exports::collect_binding_names;
 use crate::functions::CodeLines;
 
-use self::expr::{collect_binding_names, unwrap_expr};
+use self::expr::unwrap_expr;
 use self::sinks::{ImportedSinks, check_assignment, check_call, check_jsx_attribute};
 use self::taint::{ScopeState, is_dynamic_sql_string, is_request_derived, scan_body_guards};
 

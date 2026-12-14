@@ -4,7 +4,7 @@ use codeint_config::{Codeowners, FindingAnchor};
 use codeint_metrics::{
     BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, ErodedFunction, FlaggedLineFinding,
     Fragment, HazardLineFinding, ImportCycle, OrphanFileFinding, OversizedFile, OversizedFunction,
-    PackageCycle, TestGapFinding, UnresolvedImport,
+    PackageCycle, TestGapFinding, UnresolvedImport, UnusedExportFinding,
 };
 use codeint_model::{ExternalFinding, Metric, RepoPath, SkippedFile};
 use serde::{Deserialize, Serialize};
@@ -144,6 +144,15 @@ crate_structs! {
         source_lines: u32,
         excess_lines: u32,
     }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct UnusedExportRow {
+        path: String,
+        line: u32,
+        name: String,
+        kind: String,
+        message: String,
+    }
 }
 
 crate_structs! {
@@ -259,6 +268,7 @@ impl_finding_kind!(
     UnusedDependencyRow,
     ImportedDependencyRow,
     OrphanFileRow,
+    UnusedExportRow,
     OversizedFileRow,
     OversizedFunctionRow,
     TestGapFindingRow,
@@ -315,6 +325,7 @@ impl_single_path_owner!(UnresolvedImportRow, importer);
 impl_single_path_owner!(ExternalMetricFinding, path);
 impl_single_path_owner!(BoundaryFindingRow, importer);
 impl_single_path_owner!(OrphanFileRow, path);
+impl_single_path_owner!(UnusedExportRow, path);
 impl_single_path_owner!(OversizedFileRow, path);
 impl_single_path_owner!(OversizedFunctionRow, path);
 impl_single_path_owner!(TestGapFindingRow, path);
@@ -600,6 +611,35 @@ impl From<&OrphanFileFinding> for OrphanFileRow {
             path,
             kind: kind.key().to_owned(),
             test_importers: repo_path_strings(test_importers),
+            message: message.clone(),
+            owners: Vec::new(),
+            actions,
+            auto_fixable,
+            anchor,
+        }
+    }
+}
+
+impl From<&UnusedExportFinding> for UnusedExportRow {
+    fn from(
+        UnusedExportFinding {
+            id,
+            context,
+            path,
+            line,
+            name,
+            kind,
+            message,
+        }: &UnusedExportFinding,
+    ) -> UnusedExportRow {
+        let (id, path, anchor) = single_path_id_and_anchor(*id, *context, path);
+        let (actions, auto_fixable) = metric_remediation(Metric::UnusedExports).to_fields();
+        UnusedExportRow {
+            id,
+            path,
+            line: *line,
+            name: name.clone(),
+            kind: kind.key().to_owned(),
             message: message.clone(),
             owners: Vec::new(),
             actions,
