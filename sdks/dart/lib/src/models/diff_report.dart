@@ -11,6 +11,7 @@ const Set<String> _knownDiffMetricKeys = <String>{
   'orphan_files',
   'file_size',
   'function_size',
+  'package_cycles',
   'hazards',
 };
 
@@ -95,6 +96,8 @@ class SourceSetChanges extends JsonModel {
       _optional('file_size', parseOversizedFileFinding);
   MetricChanges<OversizedFunctionFinding>? get functionSize =>
       _optional('function_size', parseOversizedFunctionFinding);
+  MetricChanges<PackageCycleFinding>? get packageCycles =>
+      _optional('package_cycles', parsePackageCycleFinding);
   MetricChanges<HazardLineFinding>? get hazards =>
       _optional('hazards', parseLineRuleFinding);
 
@@ -165,6 +168,45 @@ class DependenciesChanges extends JsonModel {
           );
 }
 
+typedef DiffCheckFinding = ({
+  String id,
+  String path,
+  int line,
+  String kind,
+  String detail,
+  List<String>? owners,
+});
+
+DiffCheckFinding parseDiffCheckFinding(Map<String, dynamic> m) => (
+      id: readString(m, 'id'),
+      path: readString(m, 'path'),
+      line: readInt(m, 'line'),
+      kind: readString(m, 'kind'),
+      detail: readString(m, 'detail'),
+      owners: readOptionalStringList(m, 'owners'),
+    );
+
+class DiffCheckRuleChanges extends JsonModel {
+  const DiffCheckRuleChanges.fromJson(super.json);
+
+  List<DiffCheckFinding> get findings =>
+      optList('findings', parseDiffCheckFinding);
+  int? get leftOut => optInt('left_out');
+}
+
+class DiffChecksSection extends JsonModel {
+  const DiffChecksSection.fromJson(super.json);
+
+  DiffCheckRuleChanges? get weakenedTests =>
+      optObj('weakened_tests', DiffCheckRuleChanges.fromJson);
+  DiffCheckRuleChanges? get addedSuppressions =>
+      optObj('added_suppressions', DiffCheckRuleChanges.fromJson);
+  DiffCheckRuleChanges? get loosenedChecks =>
+      optObj('loosened_checks', DiffCheckRuleChanges.fromJson);
+  DiffCheckRuleChanges? get testOnlyBranches =>
+      optObj('test_only_branches', DiffCheckRuleChanges.fromJson);
+}
+
 class DiffReport extends JsonModel {
   const DiffReport.fromJson(super.json);
 
@@ -189,6 +231,8 @@ class DiffReport extends JsonModel {
       readObjectMap(json, 'source_sets', SourceSetChanges.fromJson);
   DependenciesChanges? get dependencies =>
       optObj('dependencies', DependenciesChanges.fromJson);
+  DiffChecksSection? get diffChecks =>
+      optObj('diff_checks', DiffChecksSection.fromJson);
   List<BudgetFailure> get overBudget =>
       optList('over_budget', parseBudgetFailure);
   List<NewFileBudgetFailure> get overNewFileBudget =>

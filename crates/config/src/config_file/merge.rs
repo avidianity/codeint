@@ -6,24 +6,26 @@ use codeint_model::{Metric, SourceSet};
 use serde_json::{Value, json};
 
 use super::schema::{
-    Budget, ConfigurationFile, DuplicationConfigFile, FileSizeConfigFile, FunctionSizeConfigFile,
-    LanguageGlobs, OutputFormat, PluginEntry, SourceSetBudgets, SourceSetGlobs,
+    Budget, ConfigurationFile, FileSizeConfigFile, FunctionSizeConfigFile, LanguageGlobs,
+    OutputFormat, PluginEntry, SourceSetBudgets, SourceSetGlobs,
 };
 use super::shape;
 use super::types::{
-    Budgets, Configuration, DEFAULT_PLUGIN_MEMORY_MB, DEFAULT_PLUGIN_TIMEOUT_MS, DuplicationConfig,
-    EntryPoints, FileSizeConfig, PluginLimits, SourceSetOverrides, budgets, entry_points,
-    languages, new_file_budgets, source_set_overrides,
+    Budgets, Configuration, DEFAULT_PLUGIN_MEMORY_MB, DEFAULT_PLUGIN_TIMEOUT_MS, EntryPoints,
+    FileSizeConfig, PluginLimits, SourceSetOverrides, budgets, entry_points, languages,
+    new_file_budgets, source_set_overrides,
 };
 use super::validation::{
-    allowed_regression_limit_metric_keys, coverage_reports, duplication_config,
-    is_repository_wide_diff_metric, plugins, reject_unsupported_metric_keys,
+    allowed_regression_limit_metric_keys, coverage_reports, is_repository_wide_diff_metric,
+    plugins, reject_unsupported_metric_keys,
 };
 use crate::RegressionLimits;
 use crate::boundaries::{Boundaries, BoundariesFile};
 use crate::config_error::{ConfigFileKind, ConfigurationFileError, compile_glob};
 use crate::dependencies::{DependenciesConfig, DependenciesFile};
 use crate::dialects::{DialectEntryFile, DialectRules, parse_dialects_map};
+use crate::diff_checks::{DiffCheckRule, DiffChecksConfig, DiffChecksConfigFile};
+use crate::duplication::{DuplicationConfig, DuplicationConfigFile};
 use crate::framework_profiles::{
     FrameworkProfileRuleFile, FrameworkProfilesConfig, PackageConfigFile,
 };
@@ -88,8 +90,8 @@ fn parse_feature_sections(
     append_boundaries_settings(raw, boundaries.as_ref(), settings);
     let dependencies = DependenciesConfig::from_file(files.dependencies)?;
     append_dependencies_settings(raw, &dependencies, settings);
-    let duplication = duplication_config(files.duplication)?;
-    append_duplication_settings(raw, duplication, settings);
+    let duplication = DuplicationConfig::from_file(files.duplication)?;
+    append_duplication_settings(raw, &duplication, settings);
     let file_size = file_size_config(files.file_size);
     append_file_size_settings(file_size, settings);
     let function_size = function_size_config(files.function_size, files.function_size_gated);
@@ -174,6 +176,7 @@ pub(super) fn parse_value_with_overrides(
         &mut settings,
     )?;
     let suppressions = parse_suppressions(raw.as_ref(), sections.suppressions, &mut settings);
+    let diff_checks = parse_diff_checks(raw.as_ref(), sections.diff_checks, &mut settings);
     let configuration = Configuration {
         format,
         config_file: config_file_kind,
@@ -198,6 +201,7 @@ pub(super) fn parse_value_with_overrides(
         framework_profiles,
         ratchet,
         suppressions,
+        diff_checks,
     };
     Ok(ResolvedConfiguration {
         config_file,
@@ -299,6 +303,29 @@ fn parse_suppressions(
     suppressions
 }
 
+fn parse_diff_checks(
+    raw: Option<&Value>,
+    diff_checks_file: DiffChecksConfigFile,
+    settings: &mut Vec<ResolvedSetting>,
+) -> DiffChecksConfig {
+    let diff_checks = DiffChecksConfig::from_file(diff_checks_file);
+    for rule in DiffCheckRule::ALL {
+        let key = rule.key();
+        let source = if has_json_path(raw, &["diff_checks", key]) {
+            ConfigProvenance::File
+        } else {
+            ConfigProvenance::Default
+        };
+        push_setting(
+            settings,
+            format!("diff_checks.{key}"),
+            json!(diff_checks.is_enabled(rule)),
+            source,
+        );
+    }
+    diff_checks
+}
+
 fn parse_framework_profiles(
     raw: Option<&Value>,
     global: Option<FrameworkProfileRuleFile>,
@@ -385,30 +412,63 @@ fn append_string_list_setting(
 
 fn append_duplication_settings(
     raw: Option<&Value>,
-    duplication: DuplicationConfig,
+    duplication: &DuplicationConfig,
     settings: &mut Vec<ResolvedSetting>,
 ) {
-    let near_clones_source = if has_json_path(raw, &["duplication", "near_clones"]) {
-        ConfigProvenance::File
-    } else {
-        ConfigProvenance::Default
+    let source = |key: &str| {
+        if has_json_path(raw, &["duplication", key]) {
+            ConfigProvenance::File
+        } else {
+            ConfigProvenance::Default
+        }
     };
     push_setting(
         settings,
         "duplication.near_clones",
         json!(duplication.near_clones),
-        near_clones_source,
+        source("near_clones"),
     );
-    let min_similarity_source = if has_json_path(raw, &["duplication", "min_similarity"]) {
-        ConfigProvenance::File
-    } else {
-        ConfigProvenance::Default
-    };
     push_setting(
         settings,
         "duplication.min_similarity",
         json!(duplication.min_similarity.ratio()),
-        min_similarity_source,
+        source("min_similarity"),
+    );
+    push_setting(
+        settings,
+        "duplication.min_tokens",
+        json!(duplication.min_tokens.get()),
+        source("min_tokens"),
+    );
+    push_setting(
+        settings,
+        "duplication.min_lines",
+        json!(duplication.min_lines.get()),
+        source("min_lines"),
+    );
+    push_setting(
+        settings,
+        "duplication.min_occurrences",
+        json!(duplication.min_occurrences),
+        source("min_occurrences"),
+    );
+    push_setting(
+        settings,
+        "duplication.normalization",
+        json!(duplication.normalization),
+        source("normalization"),
+    );
+    push_setting(
+        settings,
+        "duplication.ignore",
+        json!(duplication.ignore_globs()),
+        source("ignore"),
+    );
+    push_setting(
+        settings,
+        "duplication.accepted_clones",
+        json!(duplication.accepted_clones()),
+        source("accepted_clones"),
     );
     let diverged_source = if has_json_path(raw, &["duplication", "diverged_clone_siblings"]) {
         ConfigProvenance::File
@@ -781,6 +841,12 @@ fn append_regression_limit_settings(
         let metric_key = metric.key();
         let resolved = limits.resolved_limit_for_dependency(metric_key);
         let prefix = format!("regression_limits.{metric_key}");
+        push_resolved_regression_limit(settings, &prefix, resolved);
+    }
+    for rule in DiffCheckRule::ALL {
+        let rule_key = rule.key();
+        let resolved = limits.resolved_limit_for_dependency(rule_key);
+        let prefix = format!("regression_limits.{rule_key}");
         push_resolved_regression_limit(settings, &prefix, resolved);
     }
     append_language_regression_limit_settings(limits, &extra_metric_keys, settings);

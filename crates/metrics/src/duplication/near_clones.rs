@@ -5,9 +5,9 @@ use codeint_model::{SourceSetModel, StableHasher, Token};
 use rayon::prelude::*;
 
 use super::{
-    CloneGroup, Fragment, FragmentIdentifier, GroupClusterInput, SearchedRun, TokenSpan,
-    content_digest, distinct_normalized_tokens, fragment, merge_overlapping_spans, mixed,
-    normalized,
+    CloneGroup, Fragment, FragmentIdentifier, GroupClusterInput, SearchedRun, TokenNormalization,
+    TokenSpan, content_digest, distinct_normalized_tokens, fragment, fragment_line_span,
+    merge_overlapping_spans, mixed, normalized_for,
 };
 
 #[cfg(test)]
@@ -39,10 +39,19 @@ impl NearCloneConfig {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct NearCloneSearchParams {
+    pub(super) window: usize,
+    pub(super) minimum_distinct: usize,
+    pub(super) min_lines: u32,
+    pub(super) min_occurrences: usize,
+    pub(super) normalization: TokenNormalization,
+    pub(super) min_similarity: f64,
+}
+
 pub(super) struct NearCloneOutput {
     pub(super) groups: Vec<CloneGroup>,
     pub(super) cluster_inputs: Vec<GroupClusterInput>,
-    pub(super) spans: Vec<TokenSpan>,
 }
 
 struct CandidateBlock {
@@ -70,61 +79,51 @@ struct UnidentifiedNearGroup {
 pub(super) fn detect_near_clones(
     model: &SourceSetModel,
     runs: &[SearchedRun<'_>],
-    window: usize,
-    minimum_distinct: usize,
+    params: NearCloneSearchParams,
     exact_groups: &[GroupClusterInput],
-    config: NearCloneConfig,
 ) -> NearCloneOutput {
-    let candidates = extract_candidates(model, runs, window, minimum_distinct);
-    if candidates.len() < 2 {
+    let candidates = extract_candidates(model, runs, params);
+    if candidates.len() < params.min_occurrences {
         return NearCloneOutput {
             groups: Vec::new(),
             cluster_inputs: Vec::new(),
-            spans: Vec::new(),
         };
     }
-    let pairs = collect_candidate_pairs(model, &candidates, config.min_similarity);
+    let pairs = collect_candidate_pairs(model, &candidates, params);
     let exact_by_file = index_exact_spans(exact_groups);
-    let matched = verify_pairs(
-        model,
-        &candidates,
-        &pairs,
-        &exact_by_file,
-        config.min_similarity,
-    );
+    let matched = verify_pairs(model, &candidates, &pairs, &exact_by_file, params);
     let kept = suppress_subsumed_pairs(&candidates, matched);
-    build_near_clone_groups(model, &candidates, &kept)
+    build_near_clone_groups(model, &candidates, &kept, params)
 }
 
 fn extract_candidates(
     model: &SourceSetModel,
     runs: &[SearchedRun<'_>],
-    window: usize,
-    minimum_distinct: usize,
+    params: NearCloneSearchParams,
 ) -> Vec<CandidateBlock> {
     let mut spans: Vec<TokenSpan> = runs
         .par_iter()
-        .filter(|run| run.tokens.len() >= window)
+        .filter(|run| run.tokens.len() >= params.window)
         .flat_map_iter(|run| {
             let mut run_spans = Vec::new();
-            collect_run_candidate_spans(model, run, window, minimum_distinct, &mut run_spans);
+            collect_run_candidate_spans(model, run, params, &mut run_spans);
             run_spans
         })
         .collect();
     spans.par_sort_unstable();
     spans.dedup();
-    let shingle_len = SHINGLE_LEN.min(window).max(1);
+    let shingle_len = SHINGLE_LEN.min(params.window).max(1);
     let seeds = minhash_seeds();
     spans
         .into_par_iter()
         .filter_map(|span| {
             let tokens = &model.files[span.file].model.tokens[span.start_token..span.end_token];
-            let shingles = tagged_shingles(tokens, shingle_len);
+            let shingles = tagged_shingles(tokens, shingle_len, params.normalization);
             if shingles.is_empty() {
                 return None;
             }
             let signature = minhash_signature(&shingles, &seeds);
-            let content_hash = normalized_content_hash(tokens);
+            let content_hash = normalized_content_hash(tokens, params.normalization);
             Some(CandidateBlock {
                 span,
                 shingles,
@@ -138,8 +137,7 @@ fn extract_candidates(
 fn collect_run_candidate_spans(
     model: &SourceSetModel,
     run: &SearchedRun<'_>,
-    window: usize,
-    minimum_distinct: usize,
+    params: NearCloneSearchParams,
     spans: &mut Vec<TokenSpan>,
 ) {
     let mut function_ranges = Vec::new();
@@ -152,11 +150,11 @@ fn collect_run_candidate_spans(
             .partition_point(|token| token.line <= function.end_line);
         if hi > lo {
             function_ranges.push((lo, hi));
-            push_if_qualifying(run, lo, hi, window, minimum_distinct, spans);
+            push_if_qualifying(run, lo, hi, params, spans);
         }
     }
     for (gap_lo, gap_hi) in uncovered_gaps(run.tokens.len(), function_ranges) {
-        collect_gap_spans(run, gap_lo, gap_hi, window, minimum_distinct, spans);
+        collect_gap_spans(run, gap_lo, gap_hi, params, spans);
     }
 }
 
@@ -183,32 +181,38 @@ fn collect_gap_spans(
     run: &SearchedRun<'_>,
     gap_lo: usize,
     gap_hi: usize,
-    window: usize,
-    minimum_distinct: usize,
+    params: NearCloneSearchParams,
     spans: &mut Vec<TokenSpan>,
 ) {
     let gap_len = gap_hi - gap_lo;
-    if gap_len < window {
+    if gap_len < params.window {
         return;
     }
-    let single_limit = MAX_SINGLE_RUN_TOKENS.max(window.saturating_mul(4));
+    let single_limit = MAX_SINGLE_RUN_TOKENS.max(params.window.saturating_mul(4));
     if gap_len <= single_limit {
-        push_if_qualifying(run, gap_lo, gap_hi, window, minimum_distinct, spans);
+        push_if_qualifying(run, gap_lo, gap_hi, params, spans);
         return;
     }
-    let chunk = MIN_CHUNK_TOKENS.max(window.saturating_mul(2));
+    let chunk = MIN_CHUNK_TOKENS.max(params.window.saturating_mul(2));
     let stride = (chunk / 2).max(1);
     let min_step = (stride / 2).max(CDC_WINDOW).max(16);
     let max_step = chunk;
     let mask = ((stride / 3).max(16).next_power_of_two() - 1) as u64;
-    let boundaries =
-        content_defined_boundaries(run.tokens, gap_lo, gap_hi, min_step, max_step, mask);
+    let boundaries = content_defined_boundaries(
+        run.tokens,
+        gap_lo,
+        gap_hi,
+        min_step,
+        max_step,
+        mask,
+        params.normalization,
+    );
     for idx in 0..boundaries.len().saturating_sub(1) {
         let lo = boundaries[idx];
         let hi = boundaries[idx + 1];
-        push_if_qualifying(run, lo, hi, window, minimum_distinct, spans);
+        push_if_qualifying(run, lo, hi, params, spans);
         if let Some(&next_hi) = boundaries.get(idx + 2) {
-            push_if_qualifying(run, lo, next_hi, window, minimum_distinct, spans);
+            push_if_qualifying(run, lo, next_hi, params, spans);
         }
     }
 }
@@ -220,11 +224,20 @@ fn content_defined_boundaries(
     min_step: usize,
     max_step: usize,
     mask: u64,
+    normalization: TokenNormalization,
 ) -> Vec<usize> {
     let mut boundaries = vec![gap_lo];
     let mut start = gap_lo;
     while start + max_step < gap_hi {
-        let next = next_cdc_boundary(tokens, start, gap_hi, min_step, max_step, mask);
+        let next = next_cdc_boundary(
+            tokens,
+            start,
+            gap_hi,
+            min_step,
+            max_step,
+            mask,
+            normalization,
+        );
         boundaries.push(next);
         start = next;
     }
@@ -241,12 +254,13 @@ fn next_cdc_boundary(
     min_step: usize,
     max_step: usize,
     mask: u64,
+    normalization: TokenNormalization,
 ) -> usize {
     let limit = (start + max_step).min(gap_hi);
     let mut best_pos = limit;
     let mut best_hash = u64::MAX;
     for pos in (start + min_step)..=limit {
-        let hash = cdc_boundary_hash(tokens, pos);
+        let hash = cdc_boundary_hash(tokens, pos, normalization);
         if (hash & mask) == 0 {
             return pos;
         }
@@ -258,11 +272,11 @@ fn next_cdc_boundary(
     best_pos
 }
 
-fn cdc_boundary_hash(tokens: &[Token], pos: usize) -> u64 {
+fn cdc_boundary_hash(tokens: &[Token], pos: usize, normalization: TokenNormalization) -> u64 {
     tokens[pos - CDC_WINDOW..pos]
         .iter()
         .fold(StableHasher::new(), |hasher, token| {
-            hasher.write_u64(normalized(token).hash_input())
+            hasher.write_u64(normalized_for(token, normalization).hash_input())
         })
         .finish()
 }
@@ -271,14 +285,19 @@ fn push_if_qualifying(
     run: &SearchedRun<'_>,
     lo: usize,
     hi: usize,
-    window: usize,
-    minimum_distinct: usize,
+    params: NearCloneSearchParams,
     spans: &mut Vec<TokenSpan>,
 ) {
-    if hi - lo < window {
+    if hi - lo < params.window {
         return;
     }
-    if distinct_normalized_tokens(&run.tokens[lo..hi]) < minimum_distinct {
+    let slice = &run.tokens[lo..hi];
+    let first_line = slice.first().map_or(0, |token| token.line);
+    let last_line = slice.last().map_or(0, |token| token.line);
+    if last_line.saturating_sub(first_line) + 1 < params.min_lines {
+        return;
+    }
+    if distinct_normalized_tokens(slice) < params.minimum_distinct {
         return;
     }
     spans.push(TokenSpan {
@@ -288,13 +307,17 @@ fn push_if_qualifying(
     });
 }
 
-fn tagged_shingles(tokens: &[Token], shingle_len: usize) -> Vec<u64> {
+fn tagged_shingles(
+    tokens: &[Token],
+    shingle_len: usize,
+    normalization: TokenNormalization,
+) -> Vec<u64> {
     if tokens.len() < shingle_len {
         return Vec::new();
     }
     let normalized_ids: Vec<u64> = tokens
         .iter()
-        .map(|token| normalized(token).hash_input())
+        .map(|token| normalized_for(token, normalization).hash_input())
         .collect();
     let count = normalized_ids.len() - shingle_len + 1;
     let mut occurrences: HashMap<u64, u64> = HashMap::with_capacity(count);
@@ -346,11 +369,11 @@ fn lsh_band_shape(min_similarity: f64) -> (usize, usize) {
     }
 }
 
-fn normalized_content_hash(tokens: &[Token]) -> u64 {
+fn normalized_content_hash(tokens: &[Token], normalization: TokenNormalization) -> u64 {
     tokens
         .iter()
         .fold(StableHasher::new(), |hasher, token| {
-            hasher.write_u64(normalized(token).hash_input())
+            hasher.write_u64(normalized_for(token, normalization).hash_input())
         })
         .finish()
 }
@@ -359,16 +382,18 @@ fn candidates_normalized_equal(
     model: &SourceSetModel,
     left: &CandidateBlock,
     right: &CandidateBlock,
+    normalization: TokenNormalization,
 ) -> bool {
-    left.content_hash == right.content_hash && normalized_tokens_equal(model, left.span, right.span)
+    left.content_hash == right.content_hash
+        && normalized_tokens_equal(model, left.span, right.span, normalization)
 }
 
 fn collect_candidate_pairs(
     model: &SourceSetModel,
     candidates: &[CandidateBlock],
-    min_similarity: f64,
+    params: NearCloneSearchParams,
 ) -> Vec<(usize, usize)> {
-    let (bands, rows) = lsh_band_shape(min_similarity);
+    let (bands, rows) = lsh_band_shape(params.min_similarity);
     let band_entries: Vec<Vec<(u64, usize)>> = (0..bands)
         .into_par_iter()
         .map(|band| {
@@ -402,6 +427,7 @@ fn collect_candidate_pairs(
                 model,
                 candidates,
                 bucket,
+                params.normalization,
                 &mut seen_pairs,
                 &mut partner_counts,
             );
@@ -416,13 +442,19 @@ fn record_bucket_pairs(
     model: &SourceSetModel,
     candidates: &[CandidateBlock],
     bucket: &[(u64, usize)],
+    normalization: TokenNormalization,
     seen_pairs: &mut HashSet<(usize, usize)>,
     partner_counts: &mut [usize],
 ) {
     if bucket.len() <= BUCKET_ALL_PAIRS_LIMIT {
         for (pos, &(_, left)) in bucket.iter().enumerate() {
             for &(_, right) in &bucket[pos + 1..] {
-                if candidates_normalized_equal(model, &candidates[left], &candidates[right]) {
+                if candidates_normalized_equal(
+                    model,
+                    &candidates[left],
+                    &candidates[right],
+                    normalization,
+                ) {
                     continue;
                 }
                 try_insert_pair(left, right, seen_pairs, partner_counts);
@@ -431,7 +463,7 @@ fn record_bucket_pairs(
         return;
     }
     let max_pairs = bucket.len().saturating_mul(BUCKET_WINDOW_NEIGHBORS);
-    let mut scored = collect_bucket_pair_scores(model, candidates, bucket);
+    let mut scored = collect_bucket_pair_scores(model, candidates, bucket, normalization);
     scored.sort_unstable_by_key(|&(matches, left, right)| (Reverse(matches), left, right));
     for (_, left, right) in scored.into_iter().take(max_pairs) {
         try_insert_pair(left, right, seen_pairs, partner_counts);
@@ -442,11 +474,12 @@ fn collect_bucket_pair_scores(
     model: &SourceSetModel,
     candidates: &[CandidateBlock],
     bucket: &[(u64, usize)],
+    normalization: TokenNormalization,
 ) -> Vec<(usize, usize, usize)> {
     if bucket.len() <= BUCKET_RANKED_ALL_PAIRS_LIMIT {
-        return score_all_bucket_pairs(model, candidates, bucket);
+        return score_all_bucket_pairs(model, candidates, bucket, normalization);
     }
-    score_similarity_ordered_bucket_window(model, candidates, bucket)
+    score_similarity_ordered_bucket_window(model, candidates, bucket, normalization)
 }
 
 fn push_scored_bucket_pair(
@@ -454,9 +487,10 @@ fn push_scored_bucket_pair(
     candidates: &[CandidateBlock],
     left: usize,
     right: usize,
+    normalization: TokenNormalization,
     scored: &mut Vec<(usize, usize, usize)>,
 ) {
-    if candidates_normalized_equal(model, &candidates[left], &candidates[right]) {
+    if candidates_normalized_equal(model, &candidates[left], &candidates[right], normalization) {
         return;
     }
     let matches = minhash_matches(&candidates[left].signature, &candidates[right].signature);
@@ -467,11 +501,12 @@ fn score_all_bucket_pairs(
     model: &SourceSetModel,
     candidates: &[CandidateBlock],
     bucket: &[(u64, usize)],
+    normalization: TokenNormalization,
 ) -> Vec<(usize, usize, usize)> {
     let mut scored = Vec::with_capacity(bucket.len() * (bucket.len() - 1) / 2);
     for (pos, &(_, left)) in bucket.iter().enumerate() {
         for &(_, right) in &bucket[pos + 1..] {
-            push_scored_bucket_pair(model, candidates, left, right, &mut scored);
+            push_scored_bucket_pair(model, candidates, left, right, normalization, &mut scored);
         }
     }
     scored
@@ -481,6 +516,7 @@ fn score_similarity_ordered_bucket_window(
     model: &SourceSetModel,
     candidates: &[CandidateBlock],
     bucket: &[(u64, usize)],
+    normalization: TokenNormalization,
 ) -> Vec<(usize, usize, usize)> {
     let anchor = bucket[0].1;
     let mut ordered: Vec<(usize, usize)> = bucket
@@ -505,7 +541,7 @@ fn score_similarity_ordered_bucket_window(
     for (pos, &(_, left)) in ordered.iter().enumerate() {
         let end = (pos + 1 + BUCKET_WINDOW_NEIGHBORS).min(ordered.len());
         for &(_, right) in &ordered[pos + 1..end] {
-            push_scored_bucket_pair(model, candidates, left, right, &mut scored);
+            push_scored_bucket_pair(model, candidates, left, right, normalization, &mut scored);
         }
     }
     scored
@@ -563,7 +599,7 @@ fn verify_pairs(
     candidates: &[CandidateBlock],
     pairs: &[(usize, usize)],
     exact_by_file: &HashMap<usize, Vec<(usize, TokenSpan)>>,
-    min_similarity: f64,
+    params: NearCloneSearchParams,
 ) -> Vec<MatchedPair> {
     pairs
         .par_iter()
@@ -573,14 +609,14 @@ fn verify_pairs(
             if spans_overlap_same_file(a.span, b.span) {
                 return None;
             }
-            if !length_ratio_admits(a.shingles.len(), b.shingles.len(), min_similarity) {
+            if !length_ratio_admits(a.shingles.len(), b.shingles.len(), params.min_similarity) {
                 return None;
             }
             let similarity = jaccard_sorted(&a.shingles, &b.shingles);
-            if similarity < min_similarity {
+            if similarity < params.min_similarity {
                 return None;
             }
-            if normalized_tokens_equal(model, a.span, b.span)
+            if normalized_tokens_equal(model, a.span, b.span, params.normalization)
                 || covered_by_same_exact_group(a.span, b.span, exact_by_file)
             {
                 return None;
@@ -635,7 +671,12 @@ fn jaccard_sorted(left: &[u64], right: &[u64]) -> f64 {
     }
 }
 
-fn normalized_tokens_equal(model: &SourceSetModel, left: TokenSpan, right: TokenSpan) -> bool {
+fn normalized_tokens_equal(
+    model: &SourceSetModel,
+    left: TokenSpan,
+    right: TokenSpan,
+    normalization: TokenNormalization,
+) -> bool {
     if left.end_token - left.start_token != right.end_token - right.start_token {
         return false;
     }
@@ -643,8 +684,10 @@ fn normalized_tokens_equal(model: &SourceSetModel, left: TokenSpan, right: Token
     let right_tokens = &model.files[right.file].model.tokens[right.start_token..right.end_token];
     left_tokens
         .iter()
-        .map(normalized)
-        .eq(right_tokens.iter().map(normalized))
+        .map(|token| normalized_for(token, normalization))
+        .eq(right_tokens
+            .iter()
+            .map(|token| normalized_for(token, normalization)))
 }
 
 fn covered_by_same_exact_group(
@@ -721,24 +764,22 @@ fn build_near_clone_groups(
     model: &SourceSetModel,
     candidates: &[CandidateBlock],
     pairs: &[MatchedPair],
+    params: NearCloneSearchParams,
 ) -> NearCloneOutput {
     if pairs.is_empty() {
         return NearCloneOutput {
             groups: Vec::new(),
             cluster_inputs: Vec::new(),
-            spans: Vec::new(),
         };
     }
-    let clusters = cluster_pairs_by_anchor(model, candidates, pairs);
-    let unidentified = collect_unidentified_near_groups(model, candidates, clusters);
+    let clusters = cluster_pairs_by_anchor(model, candidates, pairs, params.normalization);
+    let unidentified = collect_unidentified_near_groups(model, candidates, clusters, params);
     let mut identifier = FragmentIdentifier::new("near_clone", model);
     let mut groups = Vec::with_capacity(unidentified.len());
     let mut cluster_inputs = Vec::with_capacity(unidentified.len());
-    let mut all_spans = Vec::new();
     for item in unidentified {
         let group_digest = content_digest(&item.content_digests);
         let (id, context) = identifier.identify(&item.fragments, item.content_digests);
-        all_spans.extend(item.spans.iter().copied());
         groups.push(CloneGroup {
             id,
             context,
@@ -755,7 +796,6 @@ fn build_near_clone_groups(
     NearCloneOutput {
         groups,
         cluster_inputs,
-        spans: all_spans,
     }
 }
 
@@ -835,11 +875,12 @@ fn pair_similarity_for_cluster(
     edge_similarity: &HashMap<(usize, usize), f64>,
     left: usize,
     right: usize,
+    normalization: TokenNormalization,
 ) -> Option<f64> {
     if let Some(&similarity) = edge_similarity.get(&normalized_edge(left, right)) {
         return Some(similarity);
     }
-    if candidates_normalized_equal(model, &candidates[left], &candidates[right]) {
+    if candidates_normalized_equal(model, &candidates[left], &candidates[right], normalization) {
         return Some(1.0);
     }
     None
@@ -851,6 +892,7 @@ fn grow_anchor_clique(
     edge_similarity: &HashMap<(usize, usize), f64>,
     anchor: usize,
     uncovered: &[(usize, f64)],
+    normalization: TokenNormalization,
 ) -> (Vec<usize>, Vec<MatchedPair>) {
     let mut members = vec![anchor];
     let mut cluster_pairs = Vec::new();
@@ -858,8 +900,14 @@ fn grow_anchor_clique(
         let mut min_similarity = anchor_similarity;
         let mut compatible = true;
         for &existing in &members[1..] {
-            match pair_similarity_for_cluster(model, candidates, edge_similarity, member, existing)
-            {
+            match pair_similarity_for_cluster(
+                model,
+                candidates,
+                edge_similarity,
+                member,
+                existing,
+                normalization,
+            ) {
                 Some(similarity) => min_similarity = min_similarity.min(similarity),
                 None => {
                     compatible = false;
@@ -883,6 +931,7 @@ fn cluster_pairs_by_anchor(
     model: &SourceSetModel,
     candidates: &[CandidateBlock],
     pairs: &[MatchedPair],
+    normalization: TokenNormalization,
 ) -> Vec<Vec<MatchedPair>> {
     let mut adjacency: HashMap<usize, Vec<(usize, f64)>> = HashMap::new();
     let mut edge_similarity: HashMap<(usize, usize), f64> = HashMap::with_capacity(pairs.len());
@@ -923,8 +972,14 @@ fn cluster_pairs_by_anchor(
             if uncovered.is_empty() {
                 break;
             }
-            let (members, cluster_pairs) =
-                grow_anchor_clique(model, candidates, &edge_similarity, anchor, &uncovered);
+            let (members, cluster_pairs) = grow_anchor_clique(
+                model,
+                candidates,
+                &edge_similarity,
+                anchor,
+                &uncovered,
+                normalization,
+            );
             mark_cluster_edges_covered(&members, &mut covered_edges);
             clusters.push(cluster_pairs);
         }
@@ -944,10 +999,13 @@ fn collect_unidentified_near_groups(
     model: &SourceSetModel,
     candidates: &[CandidateBlock],
     clusters: Vec<Vec<MatchedPair>>,
+    params: NearCloneSearchParams,
 ) -> Vec<UnidentifiedNearGroup> {
     let mut unidentified: Vec<UnidentifiedNearGroup> = clusters
         .into_par_iter()
-        .filter_map(|component_pairs| unidentified_near_group(model, candidates, &component_pairs))
+        .filter_map(|component_pairs| {
+            unidentified_near_group(model, candidates, &component_pairs, params)
+        })
         .collect();
     unidentified.sort_by(|left, right| left.fragments.cmp(&right.fragments));
     unidentified
@@ -957,6 +1015,7 @@ fn unidentified_near_group(
     model: &SourceSetModel,
     candidates: &[CandidateBlock],
     component_pairs: &[MatchedPair],
+    params: NearCloneSearchParams,
 ) -> Option<UnidentifiedNearGroup> {
     let mut raw_spans = Vec::with_capacity(component_pairs.len() * 2);
     let mut min_similarity = 1.0_f64;
@@ -966,29 +1025,42 @@ fn unidentified_near_group(
         min_similarity = min_similarity.min(pair.similarity);
     }
     let spans = merge_overlapping_spans(raw_spans);
-    if spans.len() < 2 {
+    if spans.len() < params.min_occurrences {
         return None;
     }
-    let tokens = spans.iter().map(|&span| span_len(span)).min().unwrap_or(0);
     let mut fragments = Vec::with_capacity(spans.len());
+    let mut kept_spans = Vec::with_capacity(spans.len());
     let mut content_digests = Vec::with_capacity(spans.len());
     for &span in &spans {
         let file = &model.files[span.file];
         let covered = &file.model.tokens[span.start_token..span.end_token];
-        fragments.push(fragment(&file.path, covered));
+        let frag = fragment(&file.path, covered);
+        if fragment_line_span(&frag) < params.min_lines {
+            continue;
+        }
+        fragments.push(frag);
+        kept_spans.push(span);
         let normalized_content: Vec<u64> = covered
             .iter()
-            .map(|token| normalized(token).hash_input())
+            .map(|token| normalized_for(token, params.normalization).hash_input())
             .collect();
         content_digests.push(content_digest(&normalized_content));
     }
+    if fragments.len() < params.min_occurrences {
+        return None;
+    }
+    let tokens = kept_spans
+        .iter()
+        .map(|&span| span_len(span))
+        .min()
+        .unwrap_or(0);
     fragments.sort();
     content_digests.sort_unstable();
     Some(UnidentifiedNearGroup {
         tokens,
         similarity: min_similarity,
         fragments,
-        spans,
+        spans: kept_spans,
         content_digests,
     })
 }

@@ -1,16 +1,16 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroUsize};
 
 use codeint_config::{
     Baseline, Boundaries as BoundariesConfig, BoundaryDirective, BoundaryRuleDecision,
-    DuplicationConfig, FileSizeConfig, FindingsShown, FunctionSizeConfig, SuppressionsConfig,
-    ThresholdOverrides,
+    DuplicationConfig, DuplicationNormalization, FileSizeConfig, FindingsShown, FunctionSizeConfig,
+    SuppressionsConfig, ThresholdOverrides,
 };
 use codeint_metrics::{
     Boundaries, BoundaryEdgeCheck, BoundaryPolicy, CognitiveComplexity, DependencyHygiene,
-    Duplication, Erosion, FileSize, FunctionSize, Hazards, ImportCycles, MinimumCloneTokens,
-    MinimumDistinctTokens, NearCloneConfig, NoThresholdOverrides, OrphanFiles, TestGap,
-    ThresholdPolicy, Verbosity,
+    Duplication, DuplicationOptions, Erosion, FileSize, FindingId, FunctionSize, Hazards,
+    ImportCycles, MinimumCloneTokens, MinimumDistinctTokens, NearCloneConfig, NoThresholdOverrides,
+    OrphanFiles, PackageCycles, TestGap, ThresholdPolicy, TokenNormalization, Verbosity,
 };
 use codeint_model::{
     CodeModel, Metric, MetricPlugin, MetricPluginError, Package, RepoPath, SourceFile, SourceSet,
@@ -34,10 +34,10 @@ use crate::sections::{
     DevInProductionDependenciesSection, DuplicationSection, ErosionTotals, ExternalMetricSection,
     FileSizeSection, FunctionSizeSection, HazardsSection, ImportCyclesSection, MeasuredSection,
     MetricHeader, MetricRatioHeader, MetricSection, NearClonesSummary, OrphanFilesSection,
-    PackageCognitiveComplexity, PackageDuplication, PackageErosion, PackageFileSize,
-    PackageFunctionSize, PackageFunctionSizeMetric, PackageHazards, PackageImportCycles,
-    PackageSection, PackageTestGap, PackageVerbosity, SourceSetSection, SourceSetSections,
-    TestGapSection, TestOnlyDependenciesSection, TypeOnlyDependenciesSection,
+    PackageCognitiveComplexity, PackageCyclesSection, PackageDuplication, PackageErosion,
+    PackageFileSize, PackageFunctionSize, PackageFunctionSizeMetric, PackageHazards,
+    PackageImportCycles, PackageSection, PackageTestGap, PackageVerbosity, SourceSetSection,
+    SourceSetSections, TestGapSection, TestOnlyDependenciesSection, TypeOnlyDependenciesSection,
     UnlistedDependenciesSection, UnresolvedImportsSection, UnusedDependenciesSection,
     UnusedOptionalDependenciesSection, VerbosityTotals,
 };
@@ -86,6 +86,10 @@ impl BoundaryPolicy for ConfigBoundaryPolicy<'_> {
         map_boundary_decision(self.0.check_import(source_zone, target_zone))
     }
 
+    fn check_type_only_import(&self, source_zone: &str, target_zone: &str) -> BoundaryEdgeCheck {
+        map_boundary_decision(self.0.check_type_only_import(source_zone, target_zone))
+    }
+
     fn has_external_rules(&self) -> bool {
         self.0.has_external_rules()
     }
@@ -118,7 +122,7 @@ pub(crate) struct SectionOptions<'a> {
     pub(crate) findings: FindingsShown,
     pub(crate) metric_plugins: &'a [&'a dyn MetricPlugin],
     pub(crate) boundaries: Option<&'a BoundariesConfig>,
-    pub(crate) duplication: DuplicationConfig,
+    pub(crate) duplication: &'a DuplicationConfig,
     pub(crate) file_size: FileSizeConfig,
     pub(crate) function_size: FunctionSizeConfig,
     pub(crate) threshold_overrides: Option<&'a ThresholdOverrides>,
@@ -179,23 +183,57 @@ pub(crate) struct Measured {
     pub(crate) test_gap: Option<TestGap>,
     pub(crate) file_size: Option<FileSize>,
     pub(crate) function_size: Option<FunctionSize>,
+    pub(crate) package_cycles: Option<PackageCycles>,
     pub(crate) hazards: Option<Hazards>,
 }
 
 pub(crate) struct MeasureSettings<'a> {
     pub(crate) boundaries: Option<&'a BoundariesConfig>,
-    pub(crate) duplication: DuplicationConfig,
+    pub(crate) duplication: &'a DuplicationConfig,
     pub(crate) file_size: FileSizeConfig,
     pub(crate) function_size: FunctionSizeConfig,
     pub(crate) threshold_overrides: Option<&'a ThresholdOverrides>,
     pub(crate) disabled_hazard_rules: &'a BTreeSet<String>,
 }
 
-pub(crate) fn near_clone_config(duplication_config: DuplicationConfig) -> Option<NearCloneConfig> {
+pub(crate) fn near_clone_config(duplication_config: &DuplicationConfig) -> Option<NearCloneConfig> {
     duplication_config.near_clones.then(|| {
         NearCloneConfig::new(duplication_config.min_similarity.ratio())
             .expect("validated min_similarity is in (0, 1]")
     })
+}
+
+pub(crate) fn measure_duplication(
+    model: &SourceSetModel,
+    config: &DuplicationConfig,
+) -> Duplication {
+    let minimum_tokens = MinimumCloneTokens::new(
+        NonZeroUsize::new(config.min_tokens.get() as usize).expect("validated non-zero min_tokens"),
+    );
+    let normalization = match config.normalization {
+        DuplicationNormalization::Structural => TokenNormalization::Structural,
+        DuplicationNormalization::PreserveLiterals => TokenNormalization::PreserveLiterals,
+        DuplicationNormalization::Strict => TokenNormalization::Strict,
+    };
+    let accepted_clones: BTreeMap<FindingId, usize> = config
+        .accepted_clones()
+        .iter()
+        .filter_map(|entry| Some((FindingId::parse_hex(&entry.id)?, entry.instances as usize)))
+        .collect();
+    let ignore_predicate = |path: &RepoPath| config.is_ignored(path);
+    let options = DuplicationOptions {
+        minimum_tokens,
+        minimum_distinct: MinimumDistinctTokens::DEFAULT,
+        minimum_lines: config.min_lines,
+        minimum_occurrences: config.min_occurrences as usize,
+        normalization,
+        near_clones: near_clone_config(config),
+        is_ignored: config
+            .has_ignores()
+            .then_some(&ignore_predicate as &(dyn Fn(&RepoPath) -> bool + Sync)),
+        accepted_clones: (!accepted_clones.is_empty()).then_some(&accepted_clones),
+    };
+    Duplication::measure_with_options(model, &options)
 }
 
 impl Measured {
@@ -229,7 +267,12 @@ impl Measured {
                     .applies_to_source_set(model.source_set)
             })
             .map(|limit| FunctionSize::measure_with_thresholds(model, limit, thresholds));
-        let near_clones = near_clone_config(settings.duplication);
+        let package_cycles = Metric::PackageCycles
+            .scope()
+            .applies_to_source_set(model.source_set)
+            .then(|| models.import_model.and_then(PackageCycles::measure))
+            .flatten();
+        let duplication_config = settings.duplication;
         let (
             duplication,
             (
@@ -239,12 +282,7 @@ impl Measured {
         ) = rayon::join(
             || match precomputed_duplication {
                 Some(duplication) => duplication,
-                None => Duplication::measure_with_near_clones(
-                    model,
-                    MinimumCloneTokens::DEFAULT,
-                    MinimumDistinctTokens::DEFAULT,
-                    near_clones,
-                ),
+                None => measure_duplication(model, duplication_config),
             },
             || {
                 rayon::join(
@@ -309,6 +347,7 @@ impl Measured {
             test_gap,
             file_size,
             function_size,
+            package_cycles,
             hazards,
         }
     }
@@ -504,7 +543,7 @@ impl DuplicationSection {
         duplication: &Duplication,
         ranges: &ReferenceRangeScope,
         view: FindingsView<'_>,
-        config: DuplicationConfig,
+        config: &DuplicationConfig,
     ) -> DuplicationSection {
         let (reference_range, near_clones) = if config.near_clones {
             (
@@ -855,6 +894,16 @@ impl SourceSetSection {
             test_gap,
             file_size,
             function_size,
+            package_cycles: measured.package_cycles.as_ref().map(|cycles| {
+                let (header, findings) =
+                    map_ratio_section(view, Metric::PackageCycles, cycles.ratio(), cycles.cycles());
+                PackageCyclesSection {
+                    header,
+                    packages_in_package_cycles: cycles.packages_in_package_cycles(),
+                    packages: cycles.packages(),
+                    findings,
+                }
+            }),
             hazards,
             external_metrics,
             packages: package_sections(

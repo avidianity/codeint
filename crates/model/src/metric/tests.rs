@@ -7,10 +7,10 @@ use super::{
 use crate::SourceSet;
 
 #[test]
-fn metric_registry_covers_all_seventeen_built_in_metrics_in_order() {
-    assert_eq!(Metric::ALL.len(), 17);
-    assert_eq!(Metric::DESCRIPTORS.len(), 17);
-    assert_eq!(Metric::BUILT_IN_KEYS.len(), 17);
+fn metric_registry_covers_all_eighteen_built_in_metrics_in_order() {
+    assert_eq!(Metric::ALL.len(), 18);
+    assert_eq!(Metric::DESCRIPTORS.len(), 18);
+    assert_eq!(Metric::BUILT_IN_KEYS.len(), 18);
     assert_eq!(
         Metric::BUILT_IN_KEYS,
         [
@@ -24,6 +24,7 @@ fn metric_registry_covers_all_seventeen_built_in_metrics_in_order() {
             "test_gap",
             "file_size",
             "function_size",
+            "package_cycles",
             "hazards",
             "unused_dependencies",
             "unlisted_dependencies",
@@ -119,7 +120,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::Boundaries,
             "boundaries",
             "Import boundaries",
-            5,
+            6,
             MetricKind::SoftwareEntropy,
             MetricScope::AllSourceSets,
             true,
@@ -174,6 +175,18 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             NewFindingsRule::NumeratorRise,
             MetricCapability::None,
             "excess_lines",
+        ),
+        (
+            Metric::PackageCycles,
+            "package_cycles",
+            "Package cycles",
+            1,
+            MetricKind::SoftwareEntropy,
+            MetricScope::ProductionOnly,
+            true,
+            NewFindingsRule::AnyNewFinding,
+            MetricCapability::Imports,
+            "packages_in_package_cycles",
         ),
         (
             Metric::Hazards,
@@ -418,7 +431,7 @@ fn bumped_metrics_declare_expected_versions_after_adr_0046() {
     assert_eq!(Metric::Duplication.version(), 3);
     assert_eq!(Metric::Verbosity.version(), 5);
     assert_eq!(Metric::ImportCycles.version(), 4);
-    assert_eq!(Metric::Boundaries.version(), 5);
+    assert_eq!(Metric::Boundaries.version(), 6);
     assert_eq!(Metric::TestGap.version(), 2);
     assert_eq!(Metric::Hazards.version(), 4);
 }

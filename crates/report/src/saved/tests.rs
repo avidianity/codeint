@@ -158,8 +158,9 @@ fn saved_check_and_diff_reports_preserve_metric_versions_across_json_and_toon_ro
         metric_plugins: &plugins,
         ..crate::CommitMeasurementOptions::default()
     };
-    let base_measurement = CommitMeasurement::of_languages(vec![model.clone()], plugin_options)
-        .expect("base measurement");
+    let base_measurement =
+        CommitMeasurement::of_languages(vec![model.clone()], plugin_options.clone())
+            .expect("base measurement");
     let head_measurement =
         CommitMeasurement::of_languages(vec![model], plugin_options).expect("head measurement");
     let diff = DiffReport::compare(

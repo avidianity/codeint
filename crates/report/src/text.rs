@@ -7,10 +7,10 @@ use crate::{
     CognitiveComplexityFinding, DependenciesSection, DivergedCloneSiblingFinding,
     ErodedFunctionFinding, ExternalMetricFinding, FileDiagnosticEntry, Findings, FlaggedLineRow,
     HazardLineRow, ImportCycleFinding, ImportedDependencyRow, MeasuredSection, OrphanFileRow,
-    OversizedFileRow, OversizedFunctionRow, PackageSection, RatchetFailure, ReferenceRangeEntry,
-    Report, ReportSuppressions, ScopeSummaryEntry, SkippedEntry, SourceSetSection,
-    StaleSuppressionRow, SuppressionEntryRow, TestGapFindingRow, ThresholdOverrideRow,
-    UnusedDependencyRow, UnusedOptionalDependencyRow,
+    OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PackageSection, RatchetFailure,
+    ReferenceRangeEntry, Report, ReportSuppressions, ScopeSummaryEntry, SkippedEntry,
+    SourceSetSection, StaleSuppressionRow, SuppressionEntryRow, TestGapFindingRow,
+    ThresholdOverrideRow, UnusedDependencyRow, UnusedOptionalDependencyRow,
 };
 
 #[cfg(test)]
@@ -177,6 +177,21 @@ pub(crate) fn format_import_cycle(finding: &ImportCycleFinding) -> String {
     finding.modules.first().map_or_else(String::new, |first| {
         format!("{} -> {first}", finding.modules.join(" -> "))
     })
+}
+
+pub(crate) fn format_package_cycle(finding: &PackageCycleFinding) -> String {
+    let packages = finding.packages.first().map_or_else(String::new, |first| {
+        format!("{} -> {first}", finding.packages.join(" -> "))
+    });
+    if finding.edges.is_empty() {
+        return packages;
+    }
+    let edges: Vec<String> = finding
+        .edges
+        .iter()
+        .map(|edge| format!("{} -> {}", edge.from_file, edge.to_file))
+        .collect();
+    format!("{packages} ({})", edges.join("; "))
 }
 
 pub(crate) fn format_boundary_finding(finding: &BoundaryFindingRow) -> String {
@@ -844,6 +859,7 @@ fn push_optional_source_set_findings(
         test_gap: "Test gap" => format_test_gap,
         file_size: "File size" => format_oversized_file,
         function_size: "Function size" => format_oversized_function,
+        package_cycles: "Package cycles" => format_package_cycle,
         hazards: "Hazards" => format_hazard_line,
     }
     for external in section.external_metrics.values() {

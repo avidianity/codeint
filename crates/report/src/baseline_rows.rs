@@ -11,7 +11,7 @@ use crate::findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
     HazardLineRow, ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
-    TestGapFindingRow,
+    PackageCycleFinding, TestGapFindingRow,
 };
 use crate::suppressions::{Suppressible, matches_path_and_line};
 
@@ -79,6 +79,15 @@ impl BaselineWeight for ImportCycleFinding {
     }
 }
 
+impl BaselineWeight for PackageCycleFinding {
+    fn weight(rows: &[&Self]) -> f64 {
+        rows.iter()
+            .flat_map(|row| row.packages.iter())
+            .collect::<BTreeSet<_>>()
+            .len() as f64
+    }
+}
+
 impl BaselineWeight for BoundaryFindingRow {}
 impl BaselineWeight for OrphanFileRow {}
 
@@ -118,6 +127,7 @@ impl_identified!(
     CloneFamilyFinding,
     FlaggedLineRow,
     ImportCycleFinding,
+    PackageCycleFinding,
     ExternalMetricFinding,
     BoundaryFindingRow,
     UnusedDependencyRow,
@@ -203,36 +213,36 @@ impl Suppressible for CloneGroupFinding {
     }
 }
 
-impl Suppressible for ImportCycleFinding {
-    fn suppression_paths(&self) -> Vec<&str> {
-        self.modules.iter().map(String::as_str).collect()
-    }
+macro_rules! impl_multi_path_suppressible {
+    ($ty:ty, |$self:ident| $paths:expr) => {
+        impl Suppressible for $ty {
+            fn suppression_paths(&$self) -> Vec<&str> {
+                let mut seen = HashSet::new();
+                $paths.filter(|path| seen.insert(*path)).collect()
+            }
 
-    fn matches_suppression(
-        &self,
-        metric: &str,
-        path: &str,
-        suppression: &InlineSuppression,
-    ) -> bool {
-        self.modules
-            .iter()
-            .any(|module| matches_path_and_line(module, None, metric, None, path, suppression))
-    }
+            fn matches_suppression(
+                &$self,
+                metric: &str,
+                path: &str,
+                suppression: &InlineSuppression,
+            ) -> bool {
+                $paths.any(|file| matches_path_and_line(file, None, metric, None, path, suppression))
+            }
+        }
+    };
 }
 
-impl Suppressible for ImportedDependencyRow {
-    fn suppression_paths(&self) -> Vec<&str> {
-        self.importers.iter().map(String::as_str).collect()
-    }
+impl_multi_path_suppressible!(ImportCycleFinding, |self| {
+    self.modules.iter().map(String::as_str)
+});
 
-    fn matches_suppression(
-        &self,
-        metric: &str,
-        path: &str,
-        suppression: &InlineSuppression,
-    ) -> bool {
-        self.importers
-            .iter()
-            .any(|imp| matches_path_and_line(imp, None, metric, None, path, suppression))
-    }
-}
+impl_multi_path_suppressible!(PackageCycleFinding, |self| {
+    self.edges
+        .iter()
+        .flat_map(|edge| [edge.from_file.as_str(), edge.to_file.as_str()])
+});
+
+impl_multi_path_suppressible!(ImportedDependencyRow, |self| {
+    self.importers.iter().map(String::as_str)
+});
