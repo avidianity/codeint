@@ -2751,7 +2751,7 @@ fn an_unknown_key_in_codeint_json_is_named_with_the_allowed_keys_and_exits_2() {
 fn an_unknown_top_level_key_in_codeint_json_is_named_and_exits_2() {
     assert_codeint_json_is_rejected(
         r#"{ "budget": {} }"#,
-        "codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, unused_exports, duplication, file_size, function_size, threshold_overrides, entry_points, coverage_reports, dialects, hazards, framework_profiles, packages, ratchet, suppressions",
+        "codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, unused_exports, duplication, file_size, function_size, threshold_overrides, entry_points, coverage_reports, dialects, hazards, framework_profiles, packages, ratchet, suppressions, diff_checks",
         UNKNOWN_KEY_REMEDY,
     );
 }
@@ -2895,7 +2895,7 @@ fn validation_errors_in_codeint_jsonc_name_codeint_jsonc() {
     assert_operational_error(
         &output,
         "codeint: codeint.jsonc names an unknown Language plugin cobol at languages[0].plugin; \
-         the Language plugins are typescript-javascript, rust, php, dart, python, go, sql, shell, csharp\n\
+         the Language plugins are typescript-javascript, rust, php, dart, python, go, sql, shell, csharp, css\n\
          Name one of the Language plugins listed, or remove the entry from languages.\n",
     );
 }
@@ -3067,7 +3067,7 @@ fn a_languages_entry_that_names_an_unknown_language_plugin_names_it_and_exits_2(
             { "plugin": "cobol", "include": ["scripts"] }
         ] }"#,
         "codeint.json names an unknown Language plugin cobol at languages[1].plugin; \
-         the Language plugins are typescript-javascript, rust, php, dart, python, go, sql, shell, csharp",
+         the Language plugins are typescript-javascript, rust, php, dart, python, go, sql, shell, csharp, css",
         "Name one of the Language plugins listed, or remove the entry from languages.",
     );
 }

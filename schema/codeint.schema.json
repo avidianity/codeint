@@ -141,6 +141,10 @@
     "suppressions": {
       "$ref": "#/$defs/SuppressionsConfigFile",
       "description": "Inline suppression comment settings, including whether a reason after -- is required."
+    },
+    "diff_checks": {
+      "$ref": "#/$defs/DiffChecksConfigFile",
+      "description": "Per-rule toggles for codeint diff integrity checks: weakened_tests, added_suppressions, loosened_checks, and test_only_branches. Each rule is true by default."
     }
   },
   "title": "codeint configuration",
@@ -584,6 +588,22 @@
         "dev_in_production_dependencies": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of dev dependencies imported in production."
+        },
+        "weakened_tests": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of weakened tests reported by codeint diff."
+        },
+        "added_suppressions": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of added suppression comments reported by codeint diff."
+        },
+        "loosened_checks": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of loosened checks reported by codeint diff."
+        },
+        "test_only_branches": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of added test-only branches reported by codeint diff."
         },
         "production": {
           "$ref": "#/$defs/ProductionMetricRegressionLimits",
@@ -1388,6 +1408,28 @@
         "require_reason": {
           "type": "boolean",
           "description": "When true, every inline suppression comment (codeint-ignore-next-line or codeint-ignore-file) must include a reason after --; a suppression without a reason is not applied and is reported as a stale suppression Finding. False by default."
+        }
+      }
+    },
+    "DiffChecksConfigFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "weakened_tests": {
+          "type": "boolean",
+          "description": "When true, codeint diff reports added skip or focus markers and removed test cases or assertions in Test files. True by default."
+        },
+        "added_suppressions": {
+          "type": "boolean",
+          "description": "When true, codeint diff reports newly added lint, type-check, compiler, and codeint inline suppression comments. True by default."
+        },
+        "loosened_checks": {
+          "type": "boolean",
+          "description": "When true, codeint diff reports loosened Budgets, Regression limits, ignore lists, Ratchet ceilings, and Baseline growth. True by default."
+        },
+        "test_only_branches": {
+          "type": "boolean",
+          "description": "When true, codeint diff reports added test-environment branches (such as NODE_ENV === 'test') in Production files. True by default."
         }
       }
     }

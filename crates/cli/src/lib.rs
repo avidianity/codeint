@@ -11,6 +11,8 @@ mod commit_measurement;
 mod config;
 mod coupling;
 mod diff;
+mod diff_checks;
+mod diff_refs;
 mod doctor;
 mod guard;
 mod impact;
