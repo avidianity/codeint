@@ -168,6 +168,7 @@ impl_suppressible!(
     HazardLineRow => (path, |row| Some(row.line), |row| Some(row.rule.as_str())),
     OversizedFileRow => (path, |_| None, |_| None),
     OrphanFileRow => (path, |_| None, |_| None),
+    UnusedExportRow => (path, |row| Some(row.line), |_| None),
     BoundaryFindingRow => (importer, |_| None, |_| None),
     UnusedDependencyRow => (manifest, |_| None, |_| None),
 );

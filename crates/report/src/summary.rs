@@ -694,13 +694,20 @@ impl SourceSetSection {
             .is_some()
             .then_some(options.unused_exports)
             .flatten()
-            .map(|measured| UnusedExportsSection {
-                header: MetricRatioHeader::new(measured.ratio(), Metric::UnusedExports),
-                unused_exports: measured.findings().len(),
-                evaluated_exports: measured.evaluated_exports(),
-                values: measured.value_count(),
-                types: measured.type_count(),
-                findings: view.map_baselined(Metric::UnusedExports.key(), measured.findings()),
+            .map(|measured| {
+                let (findings, share) =
+                    view.map_findings(Metric::UnusedExports.key(), measured.findings());
+                UnusedExportsSection {
+                    header: MetricRatioHeader::new(
+                        apply_retained_share(measured.ratio(), share),
+                        Metric::UnusedExports,
+                    ),
+                    unused_exports: measured.findings().len(),
+                    evaluated_exports: measured.evaluated_exports(),
+                    values: measured.value_count(),
+                    types: measured.type_count(),
+                    findings,
+                }
             });
         let test_gap = measured
             .test_gap
