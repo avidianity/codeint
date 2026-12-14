@@ -64,7 +64,10 @@ impl CognitiveComplexity {
             let file_totals =
                 measure_file(model, file, thresholds, &mut ids, &mut complex_functions);
             merge_totals(&mut totals, file_totals);
-            totals_by_file.insert(file.path.clone(), file_totals);
+            merge_totals(
+                totals_by_file.entry(file.path.clone()).or_default(),
+                file_totals,
+            );
         }
         complex_functions.sort_by_key(|item| {
             (
