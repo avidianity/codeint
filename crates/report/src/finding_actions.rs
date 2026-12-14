@@ -26,7 +26,7 @@ impl FindingRemediation {
     }
 }
 
-const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 18] = [
+const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 21] = [
     (
         Metric::Erosion,
         FindingRemediation {
@@ -168,6 +168,27 @@ const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 18] = [
         Metric::DevInProductionDependencies,
         FindingRemediation {
             actions: &["move-to-dependencies", "remove-import"],
+            auto_fixable: true,
+        },
+    ),
+    (
+        Metric::TypeOnlyDependencies,
+        FindingRemediation {
+            actions: &["move-to-dev-dependencies", "ignore-dependency"],
+            auto_fixable: true,
+        },
+    ),
+    (
+        Metric::TestOnlyDependencies,
+        FindingRemediation {
+            actions: &["move-to-dev-dependencies", "ignore-dependency"],
+            auto_fixable: true,
+        },
+    ),
+    (
+        Metric::UnusedOptionalDependencies,
+        FindingRemediation {
+            actions: &["remove-dependency", "ignore-dependency"],
             auto_fixable: true,
         },
     ),

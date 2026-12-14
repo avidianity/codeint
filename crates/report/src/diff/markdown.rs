@@ -15,7 +15,7 @@ use crate::markdown::{
     findings_table, flagged_line_row, hazard_line_row, import_cycle_item, imported_dependency_row,
     list, orphan_file_row, oversized_file_row, oversized_function_row, package_cycle_item,
     policy_finding_row, prose, push_findings, sentence_item, table, unused_dependency_row,
-    unused_export_row,
+    unused_export_row, unused_optional_dependency_row,
 };
 
 const TITLE: &str = "# codeint diff";
@@ -331,12 +331,12 @@ fn dependency_table(changes: &DependenciesChanges) -> String {
 
 fn dependency_findings_blocks(changes: &DependenciesChanges) -> Vec<String> {
     let mut blocks = Vec::new();
-    push_changes(
+    push_dependency_table(
         &mut blocks,
         "Unused dependencies",
         &changes.unused_dependencies,
-        &FINDING,
-        |listed| findings_table(&UNUSED_DEPENDENCY_COLUMNS, listed, unused_dependency_row),
+        &UNUSED_DEPENDENCY_COLUMNS,
+        unused_dependency_row,
     );
     for (heading, metric_changes) in [
         ("Unlisted dependencies", &changes.unlisted_dependencies),
@@ -344,16 +344,37 @@ fn dependency_findings_blocks(changes: &DependenciesChanges) -> Vec<String> {
             "Dev dependencies in production",
             &changes.dev_in_production_dependencies,
         ),
+        ("Type-only dependencies", &changes.type_only_dependencies),
+        ("Test-only dependencies", &changes.test_only_dependencies),
     ] {
-        push_changes(&mut blocks, heading, metric_changes, &FINDING, |listed| {
-            findings_table(
-                &IMPORTED_DEPENDENCY_COLUMNS,
-                listed,
-                imported_dependency_row,
-            )
-        });
+        push_dependency_table(
+            &mut blocks,
+            heading,
+            metric_changes,
+            &IMPORTED_DEPENDENCY_COLUMNS,
+            imported_dependency_row,
+        );
     }
+    push_dependency_table(
+        &mut blocks,
+        "Unused optional dependencies",
+        &changes.unused_optional_dependencies,
+        &UNUSED_DEPENDENCY_COLUMNS[..3],
+        unused_optional_dependency_row,
+    );
     blocks
+}
+
+fn push_dependency_table<T: crate::ownership::OwnedFinding>(
+    blocks: &mut Vec<String>,
+    heading: &str,
+    changes: &MetricChanges<T>,
+    columns: &[&str],
+    row: impl Fn(&T) -> Vec<String>,
+) {
+    push_changes(blocks, heading, changes, &FINDING, |listed| {
+        findings_table(columns, listed, &row)
+    });
 }
 
 fn diff_checks_blocks(diff_checks: &DiffChecksSection) -> Vec<String> {

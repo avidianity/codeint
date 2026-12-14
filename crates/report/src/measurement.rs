@@ -9,8 +9,8 @@ use codeint_metrics::{
     DevInProductionDependencyFinding, Duplication, ErodedFunction, ExportHygiene,
     ExportHygieneFinding, FlaggedLineFinding, HazardLineFinding, ImportCycle, ImportCycles,
     OrphanFileFinding, OrphanFiles, OversizedFile, OversizedFunction, PackageCycle, Policies,
-    PolicyFinding, UnlistedDependencyFinding, UnusedDependencyFinding, UnusedExportFinding,
-    UnusedExports,
+    PolicyFinding, TestOnlyDependencyFinding, TypeOnlyDependencyFinding, UnlistedDependencyFinding,
+    UnusedDependencyFinding, UnusedExportFinding, UnusedExports, UnusedOptionalDependencyFinding,
 };
 use codeint_model::{
     CodeModel, MetricPlugin, MetricPluginError, RepoPath, SourceSet, SourceSetModel, SourceSets,
@@ -26,7 +26,7 @@ use crate::{
     ErodedFunctionFinding, ExportHygieneRow, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
     ImportCycleFinding, ImportedDependencyRow, Measured, OrphanFileRow, OversizedFileRow,
     OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow, SectionModels,
-    UnusedDependencyRow, UnusedExportRow, model_has_hazard_rules,
+    UnusedDependencyRow, UnusedExportRow, UnusedOptionalDependencyRow, model_has_hazard_rules,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -108,6 +108,12 @@ pub(crate) struct DependenciesMeasurement {
     pub(crate) unused_dependencies: MetricMeasurement<UnusedDependencyRow>,
     pub(crate) unlisted_dependencies: MetricMeasurement<ImportedDependencyRow>,
     pub(crate) dev_in_production_dependencies: MetricMeasurement<ImportedDependencyRow>,
+    #[serde(default)]
+    pub(crate) type_only_dependencies: MetricMeasurement<ImportedDependencyRow>,
+    #[serde(default)]
+    pub(crate) test_only_dependencies: MetricMeasurement<ImportedDependencyRow>,
+    #[serde(default)]
+    pub(crate) unused_optional_dependencies: MetricMeasurement<UnusedOptionalDependencyRow>,
 }
 
 macro_rules! define_source_set_measurement {
@@ -268,6 +274,9 @@ impl DependenciesMeasurement {
             || self
                 .dev_in_production_dependencies
                 .has_missing_body_hashes()
+            || self.type_only_dependencies.has_missing_body_hashes()
+            || self.test_only_dependencies.has_missing_body_hashes()
+            || self.unused_optional_dependencies.has_missing_body_hashes()
     }
 }
 
@@ -329,6 +338,9 @@ impl_metric_body_hash!(
     UnusedDependencyFinding,
     UnlistedDependencyFinding,
     DevInProductionDependencyFinding,
+    TypeOnlyDependencyFinding,
+    TestOnlyDependencyFinding,
+    UnusedOptionalDependencyFinding,
 );
 
 impl MetricBodyHash for ImportCycle {
@@ -603,6 +615,42 @@ impl DependenciesMeasurement {
                     .dev_in_production()
                     .iter()
                     .flat_map(|finding| finding.importers.iter()),
+            )),
+            type_only_dependencies: MetricMeasurement::from_items(
+                hygiene.type_only_ratio(),
+                hygiene.type_only().len() as f64,
+                hygiene.type_only(),
+                ImportedDependencyRow::from,
+            )
+            .with_file_numerators(count_file_numerators(
+                hygiene
+                    .type_only()
+                    .iter()
+                    .flat_map(|finding| finding.importers.iter()),
+            )),
+            test_only_dependencies: MetricMeasurement::from_items(
+                hygiene.test_only_ratio(),
+                hygiene.test_only().len() as f64,
+                hygiene.test_only(),
+                ImportedDependencyRow::from,
+            )
+            .with_file_numerators(count_file_numerators(
+                hygiene
+                    .test_only()
+                    .iter()
+                    .flat_map(|finding| finding.importers.iter()),
+            )),
+            unused_optional_dependencies: MetricMeasurement::from_items(
+                hygiene.unused_optional_ratio(),
+                hygiene.unused_optional().len() as f64,
+                hygiene.unused_optional(),
+                UnusedOptionalDependencyRow::from,
+            )
+            .with_file_numerators(count_file_numerators(
+                hygiene
+                    .unused_optional()
+                    .iter()
+                    .map(|finding| &finding.manifest),
             )),
         })
     }

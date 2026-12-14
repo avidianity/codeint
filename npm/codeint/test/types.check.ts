@@ -91,6 +91,9 @@ function verifySourceSetMetrics(prod: SourceSetReport, deps: DependenciesSection
     deps.unused_dependencies.ratio,
     deps.unlisted_dependencies.ratio,
     deps.dev_in_production_dependencies.ratio,
+    deps.type_only_dependencies.ratio,
+    deps.test_only_dependencies.ratio,
+    deps.unused_optional_dependencies.ratio,
   ];
 }
 

@@ -11,7 +11,9 @@ use codeint_model::{ExternalFinding, Metric, RepoPath, SkippedFile};
 use serde::{Deserialize, Serialize};
 
 use crate::baseline::{id_and_anchor, single_path_id_and_anchor};
-use crate::dependencies::{ImportedDependencyRow, UnusedDependencyRow};
+use crate::dependencies::{
+    ImportedDependencyRow, UnusedDependencyRow, UnusedOptionalDependencyRow,
+};
 use crate::finding_actions::{
     boundary_remediation, clone_family_remediation, external_metric_remediation,
     metric_remediation, orphan_file_remediation, policy_remediation,
@@ -296,6 +298,7 @@ impl_finding_kind!(
     ExternalMetricFinding,
     BoundaryFindingRow,
     UnusedDependencyRow,
+    UnusedOptionalDependencyRow,
     ImportedDependencyRow,
     OrphanFileRow,
     UnusedExportRow,

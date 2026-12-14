@@ -686,6 +686,16 @@ export interface UnusedDependencyFinding {
   auto_fixable?: boolean;
 }
 
+export interface UnusedOptionalDependencyFinding {
+  id: string;
+  package: string;
+  manifest: string;
+  dependency: string;
+  owners?: string[];
+  actions?: string[];
+  auto_fixable?: boolean;
+}
+
 export interface ImportedDependencyFinding {
   id: string;
   package: string;
@@ -727,10 +737,43 @@ export interface DevInProductionDependenciesSection {
   baselined_findings?: number;
 }
 
+export interface TypeOnlyDependenciesSection {
+  ratio: number;
+  metric_version: number;
+  type_only: number;
+  runtime_declared: number;
+  findings: ImportedDependencyFinding[];
+  findings_left_out?: number;
+  baselined_findings?: number;
+}
+
+export interface TestOnlyDependenciesSection {
+  ratio: number;
+  metric_version: number;
+  test_only: number;
+  runtime_declared: number;
+  findings: ImportedDependencyFinding[];
+  findings_left_out?: number;
+  baselined_findings?: number;
+}
+
+export interface UnusedOptionalDependenciesSection {
+  ratio: number;
+  metric_version: number;
+  unused_optional: number;
+  optional_declared: number;
+  findings: UnusedOptionalDependencyFinding[];
+  findings_left_out?: number;
+  baselined_findings?: number;
+}
+
 export interface DependenciesSection {
   unused_dependencies: UnusedDependenciesSection;
   unlisted_dependencies: UnlistedDependenciesSection;
   dev_in_production_dependencies: DevInProductionDependenciesSection;
+  type_only_dependencies: TypeOnlyDependenciesSection;
+  test_only_dependencies: TestOnlyDependenciesSection;
+  unused_optional_dependencies: UnusedOptionalDependenciesSection;
 }
 
 export interface MeasuredSection {
@@ -865,6 +908,9 @@ export interface DependenciesChanges {
   unused_dependencies: MetricChanges<UnusedDependencyFinding>;
   unlisted_dependencies: MetricChanges<ImportedDependencyFinding>;
   dev_in_production_dependencies: MetricChanges<ImportedDependencyFinding>;
+  type_only_dependencies: MetricChanges<ImportedDependencyFinding>;
+  test_only_dependencies: MetricChanges<ImportedDependencyFinding>;
+  unused_optional_dependencies: MetricChanges<UnusedOptionalDependencyFinding>;
 }
 
 export interface NewFileBudgetFailure {

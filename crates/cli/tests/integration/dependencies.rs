@@ -9,10 +9,13 @@ use serde_json::{Value, json};
 
 use crate::common::{init_git_repo, mcp_payload, mcp_tool_call, send_mcp_requests};
 
-const DEP_METRICS: [&str; 3] = [
+const DEP_METRICS: [&str; 6] = [
     "unused_dependencies",
     "unlisted_dependencies",
     "dev_in_production_dependencies",
+    "type_only_dependencies",
+    "test_only_dependencies",
+    "unused_optional_dependencies",
 ];
 
 const VITEST_SUITE: &str = "import { describe } from 'vitest';\nexport const suite = describe;\n";
@@ -224,7 +227,11 @@ fn typescript_monorepo_reports_dependency_hygiene_across_all_formats_ignore_and_
 
     let sarif = expect_json(root, None, &["check", "--format", "sarif"], 0);
     let sarif_results = sarif["runs"][0]["results"].as_array().expect("results");
-    for rule in DEP_METRICS {
+    for rule in [
+        "unused_dependencies",
+        "unlisted_dependencies",
+        "dev_in_production_dependencies",
+    ] {
         assert!(sarif_results.iter().any(|item| item["ruleId"] == rule));
     }
     let unused_sarif = sarif_results
@@ -930,5 +937,113 @@ fn script_dev_dependencies_workspace_hoisting_and_ambient_types_work_end_to_end(
     assert_eq!(
         root_diff["dependencies"]["unused_dependencies"]["unchanged"],
         0
+    );
+}
+
+#[test]
+fn reports_type_only_test_only_and_unused_optional_dependencies() {
+    let manifest = json!({
+        "name": "dep-categories-app",
+        "dependencies": {
+            "zod": "^3.0.0",
+            "type-fest": "^4.0.0",
+            "msw": "^2.0.0",
+            "lodash": "^4.17.0"
+        },
+        "devDependencies": {
+            "vitest": "^2.0.0",
+            "ts-essentials": "^10.0.0",
+            "@types/node": "^22.0.0"
+        },
+        "optionalDependencies": {
+            "fsevents": "^2.3.0",
+            "sharp": "^0.33.0"
+        }
+    })
+    .to_string();
+    let repo = init_git_repo(&[
+        ("package.json", &manifest),
+        (
+            "src/index.ts",
+            concat!(
+                "import { z } from 'zod';\n",
+                "import type { JsonValue } from 'type-fest';\n",
+                "import type { DeepPartial } from 'ts-essentials';\n",
+                "import sharp from 'sharp';\n",
+                "export type Payload = DeepPartial<JsonValue>;\n",
+                "export const run = () => Boolean(z && sharp);\n",
+            ),
+        ),
+        (
+            "src/index.test.ts",
+            concat!(
+                "import { describe } from 'vitest';\n",
+                "import { http } from 'msw';\n",
+                "export const suite = () => Boolean(describe && http);\n",
+            ),
+        ),
+    ]);
+
+    let report = expect_json(repo.path(), None, &["check", "--format", "json"], 0);
+    let deps = &report["dependencies"];
+    assert_eq!(dep_names(deps, "unused_dependencies"), ["lodash"]);
+    assert!(dep_names(deps, "unlisted_dependencies").is_empty());
+    assert!(dep_names(deps, "dev_in_production_dependencies").is_empty());
+    assert_eq!(dep_names(deps, "type_only_dependencies"), ["type-fest"]);
+    assert_eq!(dep_names(deps, "test_only_dependencies"), ["msw"]);
+    assert_eq!(
+        dep_names(deps, "unused_optional_dependencies"),
+        ["fsevents"]
+    );
+    assert_eq!(deps["type_only_dependencies"]["runtime_declared"], 4);
+    assert_eq!(deps["test_only_dependencies"]["runtime_declared"], 4);
+    assert_eq!(deps["unused_optional_dependencies"]["optional_declared"], 2);
+
+    let sarif = expect_json(repo.path(), None, &["check", "--format", "sarif"], 0);
+    let sarif_results = sarif["runs"][0]["results"].as_array().expect("results");
+    for rule in [
+        "type_only_dependencies",
+        "test_only_dependencies",
+        "unused_optional_dependencies",
+    ] {
+        assert!(
+            sarif_results.iter().any(|item| item["ruleId"] == rule),
+            "missing SARIF rule {rule}"
+        );
+    }
+
+    let markdown = expect_stdout(repo.path(), None, &["check", "--format", "markdown"], 0);
+    for heading in [
+        "### Type-only dependencies",
+        "### Test-only dependencies",
+        "### Unused optional dependencies",
+    ] {
+        assert!(markdown.contains(heading), "missing {heading} in markdown");
+    }
+
+    write_config(
+        repo.path(),
+        r#"{
+  "budgets": {
+    "type_only_dependencies": 0,
+    "test_only_dependencies": 0,
+    "unused_optional_dependencies": 0
+  }
+}"#,
+    );
+    let over_budget = expect_json(repo.path(), None, &["check", "--format", "json"], 1);
+    let failed_metrics: Vec<&str> = over_budget["over_budget"]
+        .as_array()
+        .expect("over_budget")
+        .iter()
+        .map(|item| item["metric"].as_str().expect("metric"))
+        .collect();
+    assert_eq!(
+        failed_metrics,
+        [
+            "type_only_dependencies",
+            "test_only_dependencies",
+            "unused_optional_dependencies"
+        ]
     );
 }

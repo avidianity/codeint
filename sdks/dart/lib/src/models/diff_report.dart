@@ -149,6 +149,30 @@ class DependenciesChanges extends JsonModel {
         ),
         parseImportedDependencyFinding,
       );
+  MetricChanges<ImportedDependencyFinding> get typeOnlyDependencies =>
+      MetricChanges.fromJson(
+        requireJsonMap(
+          json['type_only_dependencies'],
+          'type_only_dependencies',
+        ),
+        parseImportedDependencyFinding,
+      );
+  MetricChanges<ImportedDependencyFinding> get testOnlyDependencies =>
+      MetricChanges.fromJson(
+        requireJsonMap(
+          json['test_only_dependencies'],
+          'test_only_dependencies',
+        ),
+        parseImportedDependencyFinding,
+      );
+  MetricChanges<UnusedOptionalDependencyFinding>
+      get unusedOptionalDependencies => MetricChanges.fromJson(
+            requireJsonMap(
+              json['unused_optional_dependencies'],
+              'unused_optional_dependencies',
+            ),
+            parseUnusedOptionalDependencyFinding,
+          );
 }
 
 typedef DiffCheckFinding = ({

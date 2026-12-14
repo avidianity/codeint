@@ -159,6 +159,14 @@
         "src/long.ts": "export function longStraight(x: number): number {\n  let total = x;\n  total += 1;\n  total += 2;\n  total += 3;\n  total += 4;\n  return total;\n}\n"
       }
     },
+    "dependency_categories": {
+      "coverage_report": null,
+      "files": {
+        "package.json": "{\n  \"name\": \"dep-categories-stability\",\n  \"main\": \"src/index.ts\",\n  \"dependencies\": {\n    \"zod\": \"^3.0.0\",\n    \"type-fest\": \"^4.0.0\",\n    \"msw\": \"^2.0.0\"\n  },\n  \"optionalDependencies\": {\n    \"fsevents\": \"^2.3.0\"\n  }\n}\n",
+        "src/index.ts": "import { z } from \"zod\";\nimport type { JsonValue } from \"type-fest\";\nexport type Value = JsonValue;\nexport const schema = z.string();\n",
+        "src/index.test.ts": "import { http } from \"msw\";\nexport const handler = http;\n"
+      }
+    },
     "package_cycles": {
       "coverage_report": null,
       "files": {

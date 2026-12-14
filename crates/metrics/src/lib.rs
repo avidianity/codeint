@@ -37,8 +37,11 @@ pub use coverage::{
 };
 pub use dependencies::{
     DEV_IN_PRODUCTION_DEPENDENCIES_METRIC_KEY, DependencyHygiene, DevInProductionDependencyFinding,
-    UNLISTED_DEPENDENCIES_METRIC_KEY, UNUSED_DEPENDENCIES_METRIC_KEY, UnlistedDependencyFinding,
-    UnusedDependencyFinding, UnusedDependencyKind,
+    TEST_ONLY_DEPENDENCIES_METRIC_KEY, TYPE_ONLY_DEPENDENCIES_METRIC_KEY,
+    TestOnlyDependencyFinding, TypeOnlyDependencyFinding, UNLISTED_DEPENDENCIES_METRIC_KEY,
+    UNUSED_DEPENDENCIES_METRIC_KEY, UNUSED_OPTIONAL_DEPENDENCIES_METRIC_KEY,
+    UnlistedDependencyFinding, UnusedDependencyFinding, UnusedDependencyKind,
+    UnusedOptionalDependencyFinding,
 };
 pub use duplication::{
     CloneFamily, CloneGroup, CloneLines, Duplication, DuplicationOptions, Fragment,

@@ -151,7 +151,7 @@ pub(super) struct ConfigurationFile {
     boundaries: Option<BoundariesFile>,
     #[serde(default, skip_serializing_if = "DependenciesFile::is_unset")]
     #[schemars(
-        description = "Dependency hygiene settings, including the allowlist of external package names excluded from unused, unlisted, and dev-in-production Findings."
+        description = "Dependency hygiene settings, including the allowlist of external package names excluded from unused, unlisted, dev-in-production, type-only, test-only, and unused optional Findings."
     )]
     dependencies: DependenciesFile,
     #[serde(default, skip_serializing_if = "UnusedExportsFile::is_unset")]
@@ -562,6 +562,19 @@ pub(super) struct RegressionLimitsFile {
     #[schemars(description = "The Regression limit of dev dependencies imported in production.")]
     dev_in_production_dependencies: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of runtime dependencies imported only through type-only imports."
+    )]
+    type_only_dependencies: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of runtime dependencies imported only by Test files."
+    )]
+    test_only_dependencies: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(description = "The Regression limit of unused optional dependencies.")]
+    unused_optional_dependencies: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(description = "The Regression limit of weakened tests reported by codeint diff.")]
     weakened_tests: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
@@ -688,6 +701,21 @@ struct LanguageRegressionLimitsFile {
         description = "The Regression limit of dev dependencies imported in production for this Language plugin."
     )]
     dev_in_production_dependencies: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of runtime dependencies imported only through type-only imports for this Language plugin."
+    )]
+    type_only_dependencies: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of runtime dependencies imported only by Test files for this Language plugin."
+    )]
+    test_only_dependencies: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of unused optional dependencies for this Language plugin."
+    )]
+    unused_optional_dependencies: RegressionLimitSetting,
     #[serde(
         default,
         skip_serializing_if = "ProductionMetricRegressionLimits::is_unset"
@@ -865,11 +893,17 @@ fn dependency_metric_pairs<T>(
     unused: T,
     unlisted: T,
     dev_in_production: T,
+    type_only: T,
+    test_only: T,
+    unused_optional: T,
 ) -> impl Iterator<Item = (String, T)> {
     [
         (Metric::UnusedDependencies.key(), unused),
         (Metric::UnlistedDependencies.key(), unlisted),
         (Metric::DevInProductionDependencies.key(), dev_in_production),
+        (Metric::TypeOnlyDependencies.key(), type_only),
+        (Metric::TestOnlyDependencies.key(), test_only),
+        (Metric::UnusedOptionalDependencies.key(), unused_optional),
     ]
     .into_iter()
     .map(|(key, value)| (key.to_owned(), value))
@@ -900,6 +934,9 @@ impl LanguageRegressionLimitsFile {
             unused_dependencies,
             unlisted_dependencies,
             dev_in_production_dependencies,
+            type_only_dependencies,
+            test_only_dependencies,
+            unused_optional_dependencies,
             production,
             test,
             generated,
@@ -910,6 +947,9 @@ impl LanguageRegressionLimitsFile {
             unused_dependencies,
             unlisted_dependencies,
             dev_in_production_dependencies,
+            type_only_dependencies,
+            test_only_dependencies,
+            unused_optional_dependencies,
         )
         .filter(|(_, setting)| !setting.is_unset());
         let every_source_set = ProductionMetricRegressionLimits {
@@ -981,6 +1021,9 @@ impl RegressionLimitsFile {
             unused_dependencies,
             unlisted_dependencies,
             dev_in_production_dependencies,
+            type_only_dependencies,
+            test_only_dependencies,
+            unused_optional_dependencies,
             weakened_tests,
             added_suppressions,
             loosened_checks,
@@ -1010,6 +1053,9 @@ impl RegressionLimitsFile {
             unused_dependencies,
             unlisted_dependencies,
             dev_in_production_dependencies,
+            type_only_dependencies,
+            test_only_dependencies,
+            unused_optional_dependencies,
             production,
             test,
             generated,
@@ -1133,6 +1179,27 @@ source_set_budgets_struct!(
         description = "The highest share of production-imported external packages that may be dev-only, from 0 to 1."
     )]
     dev_in_production_dependencies: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest share of declared runtime dependencies that may be imported only through type-only imports, from 0 to 1."
+    )]
+    type_only_dependencies: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest share of declared runtime dependencies that may be imported only by Test files, from 0 to 1."
+    )]
+    test_only_dependencies: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest share of declared optional dependencies that may be unused, from 0 to 1."
+    )]
+    unused_optional_dependencies: Option<Budget>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[schemars(
         description = "Per-Language-plugin Budgets keyed by Language plugin name. Each entry holds Source set Budgets and Dependency hygiene Budgets compared with that Language plugin's own ratios."
@@ -1167,6 +1234,27 @@ source_set_budgets_struct!(
         description = "The highest share of production-imported external packages that may be dev-only for this Language plugin, from 0 to 1."
     )]
     dev_in_production_dependencies: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest share of declared runtime dependencies that may be imported only through type-only imports for this Language plugin, from 0 to 1."
+    )]
+    type_only_dependencies: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest share of declared runtime dependencies that may be imported only by Test files for this Language plugin, from 0 to 1."
+    )]
+    test_only_dependencies: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest share of declared optional dependencies that may be unused for this Language plugin, from 0 to 1."
+    )]
+    unused_optional_dependencies: Option<Budget>,
 );
 
 source_set_budgets_struct!(
@@ -1459,12 +1547,18 @@ impl SourceSetBudgets {
             unused_dependencies,
             unlisted_dependencies,
             dev_in_production_dependencies,
+            type_only_dependencies,
+            test_only_dependencies,
+            unused_optional_dependencies,
             languages,
         } = self;
         let dependency_set = dependency_metric_pairs(
             unused_dependencies,
             unlisted_dependencies,
             dev_in_production_dependencies,
+            type_only_dependencies,
+            test_only_dependencies,
+            unused_optional_dependencies,
         )
         .filter_map(|(metric, ratio)| Some((metric, ratio?)))
         .collect();
@@ -1475,6 +1569,9 @@ impl SourceSetBudgets {
                     entry.unused_dependencies,
                     entry.unlisted_dependencies,
                     entry.dev_in_production_dependencies,
+                    entry.type_only_dependencies,
+                    entry.test_only_dependencies,
+                    entry.unused_optional_dependencies,
                 )
                 .filter_map(|(metric, ratio)| Some((metric, ratio?)))
                 .collect();

@@ -7,10 +7,10 @@ use super::{
 use crate::SourceSet;
 
 #[test]
-fn metric_registry_covers_all_eighteen_built_in_metrics_in_order() {
-    assert_eq!(Metric::ALL.len(), 18);
-    assert_eq!(Metric::DESCRIPTORS.len(), 18);
-    assert_eq!(Metric::BUILT_IN_KEYS.len(), 18);
+fn metric_registry_covers_all_twenty_one_built_in_metrics_in_order() {
+    assert_eq!(Metric::ALL.len(), 21);
+    assert_eq!(Metric::DESCRIPTORS.len(), 21);
+    assert_eq!(Metric::BUILT_IN_KEYS.len(), 21);
     assert_eq!(
         Metric::BUILT_IN_KEYS,
         [
@@ -32,6 +32,9 @@ fn metric_registry_covers_all_eighteen_built_in_metrics_in_order() {
             "unused_exports",
             "policies",
             "export_hygiene",
+            "type_only_dependencies",
+            "test_only_dependencies",
+            "unused_optional_dependencies",
         ]
     );
 
@@ -271,6 +274,42 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             NewFindingsRule::AnyNewFinding,
             MetricCapability::Imports,
             "export_hygiene_findings",
+        ),
+        (
+            Metric::TypeOnlyDependencies,
+            "type_only_dependencies",
+            "Type-only dependencies",
+            1,
+            MetricKind::SoftwareEntropy,
+            MetricScope::RepositoryWide,
+            true,
+            NewFindingsRule::AnyNewFinding,
+            MetricCapability::Imports,
+            "type_only",
+        ),
+        (
+            Metric::TestOnlyDependencies,
+            "test_only_dependencies",
+            "Test-only dependencies",
+            1,
+            MetricKind::SoftwareEntropy,
+            MetricScope::RepositoryWide,
+            true,
+            NewFindingsRule::AnyNewFinding,
+            MetricCapability::Imports,
+            "test_only",
+        ),
+        (
+            Metric::UnusedOptionalDependencies,
+            "unused_optional_dependencies",
+            "Unused optional dependencies",
+            1,
+            MetricKind::SoftwareEntropy,
+            MetricScope::RepositoryWide,
+            true,
+            NewFindingsRule::AnyNewFinding,
+            MetricCapability::Imports,
+            "unused_optional",
         ),
     ];
 

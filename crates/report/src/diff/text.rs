@@ -10,8 +10,8 @@ use crate::text::{
     format_export_hygiene, format_external_finding, format_flagged_line, format_hazard_line,
     format_import_cycle, format_imported_dependency, format_orphan_file, format_oversized_file,
     format_oversized_function, format_package_cycle, format_policy_finding,
-    format_unused_dependency, format_unused_export, plural, push_bullet_block, push_findings_lines,
-    push_notes_section, short_hash, source_set_heading,
+    format_unused_dependency, format_unused_export, format_unused_optional_dependency, plural,
+    push_bullet_block, push_findings_lines, push_notes_section, short_hash, source_set_heading,
 };
 
 pub(super) fn render(report: &DiffReport) -> String {
@@ -344,6 +344,27 @@ fn push_diff_findings(blocks: &mut Vec<String>, report: &DiffReport) {
             &dependencies.dev_in_production_dependencies,
             report.show_all,
             format_imported_dependency,
+        );
+        push_change_findings(
+            blocks,
+            "Type-only dependencies",
+            &dependencies.type_only_dependencies,
+            report.show_all,
+            format_imported_dependency,
+        );
+        push_change_findings(
+            blocks,
+            "Test-only dependencies",
+            &dependencies.test_only_dependencies,
+            report.show_all,
+            format_imported_dependency,
+        );
+        push_change_findings(
+            blocks,
+            "Unused optional dependencies",
+            &dependencies.unused_optional_dependencies,
+            report.show_all,
+            format_unused_optional_dependency,
         );
     }
     if let Some(diff_checks) = &report.diff_checks {

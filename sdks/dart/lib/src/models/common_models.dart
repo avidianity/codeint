@@ -60,6 +60,13 @@ typedef UnusedDependencyFinding = ({
   String kind,
   List<String> owners,
 });
+typedef UnusedOptionalDependencyFinding = ({
+  String id,
+  String package,
+  String manifest,
+  String dependency,
+  List<String> owners,
+});
 typedef ImportedDependencyFinding = ({
   String id,
   String package,
@@ -330,6 +337,17 @@ UnusedDependencyFinding parseUnusedDependencyFinding(Map<String, Object?> j) =>
       manifest: readString(j, 'manifest'),
       dependency: readString(j, 'dependency'),
       kind: readString(j, 'kind'),
+      owners: readOptionalStringList(j, 'owners'),
+    );
+
+UnusedOptionalDependencyFinding parseUnusedOptionalDependencyFinding(
+  Map<String, Object?> j,
+) =>
+    (
+      id: readString(j, 'id'),
+      package: readString(j, 'package'),
+      manifest: readString(j, 'manifest'),
+      dependency: readString(j, 'dependency'),
       owners: readOptionalStringList(j, 'owners'),
     );
 

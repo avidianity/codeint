@@ -1369,7 +1369,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | ----------- | ------ |
 | `{source_set}` | `production`, `test`, `generated`, `vendored` |
 | `{metric}` | `erosion`, `cognitive_complexity`, `duplication`, `verbosity`, `import_cycles` |
-| `{dependency_metric}` | `unused_dependencies`, `unlisted_dependencies`, `dev_in_production_dependencies` |
+| `{dependency_metric}` | `unused_dependencies`, `unlisted_dependencies`, `dev_in_production_dependencies`, `type_only_dependencies`, `test_only_dependencies`, `unused_optional_dependencies` |
 
 | Key | Type | Meaning |
 | --- | ---- | ------- |
@@ -2215,11 +2215,10 @@ codeint check
 
 ### Dependencies
 
-codeint compares declared manifest dependencies against imported external packages for every Workspace package that has a dependency manifest (`package.json`, `Cargo.toml`, `pyproject.toml`, `composer.json`, `pubspec.yaml`, `go.mod`, or `.csproj` with optional `Directory.Build.props` and `Directory.Packages.props`), reporting three independent Metrics:
+codeint compares declared manifest dependencies against imported external packages for every Workspace package that has a dependency manifest (`package.json`, `Cargo.toml`, `pyproject.toml`, `composer.json`, `pubspec.yaml`, `go.mod`, or `.csproj` with optional `Directory.Build.props` and `Directory.Packages.props`), reporting six independent Metrics:
 
-- `unused_dependencies`: declared runtime and dev dependencies not imported by any Production, Test, or Generated file in the owning package.
-  Optional declarations (such as `peerDependencies`, `optionalDependencies`, ambient `@types/*` packages, Cargo `optional = true`, Python `optional-dependencies`, Composer `suggest`, Go `require ... // indirect`, and NuGet `PrivateAssets="all"` or non-compile analyzer/build/test-runner references) satisfy imports without being flagged as unused.
-  In Go, a module imported only by `_test.go` files stays a runtime dependency with no Finding, and a local `replace` pointing at a repository folder resolves imports to that folder's Go files.
+- `unused_dependencies`: declared runtime and dev dependencies not imported by any Production, Test, or Generated file in the owning package (either at runtime or through type-only imports).
+  Ambient `@types/*` packages satisfy explicit imports without being flagged by any Dependency hygiene Metric.
   In JavaScript and TypeScript projects, `devDependencies` invoked in command position by `package.json` `scripts` (including workspace member scripts for root `devDependencies`) are credited as used while keeping their `dev` classification for `declared` counts and `dev_in_production_dependencies`.
   JavaScript and TypeScript projects also credit declared dependencies referenced by tool configuration files (`tsconfig*.json` `extends`/`compilerOptions.types`/`compilerOptions.plugins` plus `typescript`, `postcss.config.*`/`.postcssrc*`, `tailwind.config.*`, CSS `@import`/`@plugin`/`@config`, `components.json` for `shadcn`, `playwright.config.*`, `vitest.config.*`/`vite.config.*`, `commitlint.config.*`/`.commitlintrc*`, and `eslint.config.*`/`.eslintrc*`) as well as `next` and `react-dom` when the `nextjs` Framework profile is active.
   Dart projects credit declared dependencies referenced in `analysis_options.yaml` (`include: package:...` and `analyzer.plugins`), `build.yaml` (`build_runner` and declared builder packages), and code generators implied by `part '*.g.dart'` or `part '*.freezed.dart'` files (`build_runner`, `json_serializable`, `freezed`, `source_gen`, `source_helper`).
@@ -2228,13 +2227,17 @@ codeint compares declared manifest dependencies against imported external packag
   In JavaScript and TypeScript workspaces, a workspace member may import dependencies hoisted in the root `package.json`, crediting the root as used while still enforcing `dev_in_production_dependencies` for root dev dependencies imported by runtime Production files.
 - `dev_in_production_dependencies`: dependencies declared only as dev dependencies (including Go modules named only by `tool` directives without a plain `require` line) that are imported by runtime Production files.
   Dev dependencies imported by Test files or Tooling files (files inside universal repository tooling folders `.github/`, `scripts/`, `docs/`, `examples/`, `tools/`, and `benches/` at the repository root or a package root, plus language-specific Tooling files marked `is-tooling-file` by their owning Language plugin) are treated as used and are not flagged.
+- `type_only_dependencies`: declared runtime dependencies imported only through type-only imports (such as TypeScript `import type` or Python `if TYPE_CHECKING:` blocks) and never imported at runtime.
+  Moving a type-only dependency to `devDependencies` clears the Finding without triggering `unused_dependencies`.
+- `test_only_dependencies`: declared runtime dependencies imported only by Test files and never by Production or Generated files or manifest scripts.
+- `unused_optional_dependencies`: optional declarations (`optionalDependencies` and `peerDependencies` in npm, `optional = true` in Cargo, Python `optional-dependencies`, Composer `suggest`, Go `require ... // indirect`, and NuGet `PrivateAssets="all"` or non-compile references, excluding ambient `@types/*`) that nothing imports.
 
 For JavaScript and TypeScript, codeint excludes declarations for the same local package names that import resolution links.
-A nested manifest outside the declared workspaces leaves a matching external dependency declaration eligible for all three Metrics.
+A nested manifest outside the declared workspaces leaves a matching external dependency declaration eligible for all six Metrics.
 
-List canonical external package names under `dependencies.ignore` to exclude them from all three dependency Metrics across every Language plugin.
+List canonical external package names under `dependencies.ignore` to exclude them from all six dependency Metrics across every Language plugin.
 Use `dependencies.languages.<plugin>` to scope Dependency hygiene to one Language plugin ([ADR 0052](./adr/0052-language-scoped-budgets-and-dependencies.md)): set `enabled: false` to turn off Dependency hygiene for that Language plugin completely (omitting it from both repository totals and `languages.<plugin>.dependencies`), or list package names under `dependencies.languages.<plugin>.ignore` to ignore them for that Language plugin only.
-Set independent Budgets under `budgets.unused_dependencies`, `budgets.unlisted_dependencies`, and `budgets.dev_in_production_dependencies` (or per Language plugin under `budgets.languages.<plugin>`), and adjust `codeint diff` Regression limits under `regression_limits` (or `regression_limits.languages.<plugin>`; all three default to `new_findings: "any_new_finding"`):
+Set independent Budgets under `budgets.unused_dependencies`, `budgets.unlisted_dependencies`, `budgets.dev_in_production_dependencies`, `budgets.type_only_dependencies`, `budgets.test_only_dependencies`, and `budgets.unused_optional_dependencies` (or per Language plugin under `budgets.languages.<plugin>`), and adjust `codeint diff` Regression limits under `regression_limits` (or `regression_limits.languages.<plugin>`; all six default to `new_findings: "any_new_finding"`):
 
 ```json codeint.json
 {
@@ -2250,12 +2253,18 @@ Set independent Budgets under `budgets.unused_dependencies`, `budgets.unlisted_d
   "budgets": {
     "unused_dependencies": 0,
     "unlisted_dependencies": 0,
-    "dev_in_production_dependencies": 0
+    "dev_in_production_dependencies": 0,
+    "type_only_dependencies": 0,
+    "test_only_dependencies": 0,
+    "unused_optional_dependencies": 0
   },
   "regression_limits": {
     "unused_dependencies": { "ratio_rise": 0.01, "new_findings": "any_new_finding" },
     "unlisted_dependencies": { "ratio_rise": 0, "new_findings": "any_new_finding" },
-    "dev_in_production_dependencies": { "ratio_rise": 0, "new_findings": "any_new_finding" }
+    "dev_in_production_dependencies": { "ratio_rise": 0, "new_findings": "any_new_finding" },
+    "type_only_dependencies": { "ratio_rise": 0, "new_findings": "any_new_finding" },
+    "test_only_dependencies": { "ratio_rise": 0, "new_findings": "any_new_finding" },
+    "unused_optional_dependencies": { "ratio_rise": 0, "new_findings": "any_new_finding" }
   }
 }
 ```
@@ -3191,7 +3200,7 @@ The top-level object has these fields:
 | `coverage_unmatched_note` | string, optional | One note naming every Coverage report path that matched no repository file or matched several files equally well |
 | `manifest_warnings` | array of strings, optional | One warning for each invalid manifest that codeint skipped, naming the manifest path and the Language plugin's reason |
 | `source_sets` | object | One section per Source set, under the keys `production`, `test`, `generated`, and `vendored` |
-| `dependencies` | object, optional | Dependency hygiene Metrics (`unused_dependencies`, `unlisted_dependencies`, and `dev_in_production_dependencies`) when manifests are present for a language with imports |
+| `dependencies` | object, optional | Dependency hygiene Metrics (`unused_dependencies`, `unlisted_dependencies`, `dev_in_production_dependencies`, `type_only_dependencies`, `test_only_dependencies`, and `unused_optional_dependencies`) when manifests are present for a language with imports |
 | `languages` | object, optional | One section per Language plugin, under its name, when files of two or more Language plugins were measured; each section has `files`, `source_lines`, `source_sets`, and optional `import_metrics_note`, `test_gap_note`, and `dependencies` for that plugin's files |
 | `skipped` | array, optional | Files that codeint could not measure, each with its `path` and the `reason` (such as `cannot parse: templated SQL`) |
 | `file_diagnostics` | array, optional | Non-fatal per-file diagnostics emitted while lowering source files (such as unparsed SQL statements), each with `path`, `line`, `kind`, and `message` |
@@ -3225,7 +3234,7 @@ Each Metric object has these fields:
 It has `count`, the list `imports`, and the optional `imports_left_out`.
 Each import has `importer`, the path of the importing file, `specifier`, the text of the import, and `reason`.
 
-For a language with no imports, TOON and JSON reports omit `import_cycles`, `orphan_files`, `boundaries`, and `dependencies` (`unused_dependencies`, `unlisted_dependencies`, and `dev_in_production_dependencies`) from that language's section and its Workspace package entries.
+For a language with no imports, TOON and JSON reports omit `import_cycles`, `orphan_files`, `boundaries`, and `dependencies` (`unused_dependencies`, `unlisted_dependencies`, `dev_in_production_dependencies`, `type_only_dependencies`, `test_only_dependencies`, and `unused_optional_dependencies`) from that language's section and its Workspace package entries.
 Those six Metrics are absent rather than `0`.
 The section includes `import_metrics_note` as a single line stating that the language has no imports.
 In a multi-language repository, the repository totals for `import_cycles`, `orphan_files`, `boundaries`, and `dependencies` (including Workspace package entries and Budget checks) count only files and manifests of languages with imports on both sides of each ratio.

@@ -39,8 +39,9 @@ use crate::sections::{
     PackageDuplication, PackageErosion, PackageFileSize, PackageFunctionSize,
     PackageFunctionSizeMetric, PackageHazards, PackageImportCycles, PackageSection, PackageTestGap,
     PackageVerbosity, PoliciesSection, SourceSetSection, SourceSetSections, TestGapSection,
-    UnlistedDependenciesSection, UnresolvedImportsSection, UnusedDependenciesSection,
-    UnusedExportsSection, VerbosityTotals,
+    TestOnlyDependenciesSection, TypeOnlyDependenciesSection, UnlistedDependenciesSection,
+    UnresolvedImportsSection, UnusedDependenciesSection, UnusedExportsSection,
+    UnusedOptionalDependenciesSection, VerbosityTotals,
 };
 use crate::suppressions::{ReportSuppressions, SuppressionTracker, apply_retained_share};
 
@@ -373,6 +374,14 @@ impl DependenciesSection {
             Metric::DevInProductionDependencies.key(),
             hygiene.dev_in_production(),
         );
+        let (type_only_findings, type_only_share) =
+            view.map_findings(Metric::TypeOnlyDependencies.key(), hygiene.type_only());
+        let (test_only_findings, test_only_share) =
+            view.map_findings(Metric::TestOnlyDependencies.key(), hygiene.test_only());
+        let (unused_optional_findings, unused_optional_share) = view.map_findings(
+            Metric::UnusedOptionalDependencies.key(),
+            hygiene.unused_optional(),
+        );
         Some(DependenciesSection {
             unused_dependencies: UnusedDependenciesSection {
                 header: MetricRatioHeader::new(
@@ -400,6 +409,33 @@ impl DependenciesSection {
                 dev_in_production: hygiene.dev_in_production().len(),
                 production_imported: hygiene.production_imported_count(),
                 findings: dev_findings,
+            },
+            type_only_dependencies: TypeOnlyDependenciesSection {
+                header: MetricRatioHeader::new(
+                    apply_retained_share(hygiene.type_only_ratio(), type_only_share),
+                    Metric::TypeOnlyDependencies,
+                ),
+                type_only: hygiene.type_only().len(),
+                runtime_declared: hygiene.runtime_declared_count(),
+                findings: type_only_findings,
+            },
+            test_only_dependencies: TestOnlyDependenciesSection {
+                header: MetricRatioHeader::new(
+                    apply_retained_share(hygiene.test_only_ratio(), test_only_share),
+                    Metric::TestOnlyDependencies,
+                ),
+                test_only: hygiene.test_only().len(),
+                runtime_declared: hygiene.runtime_declared_count(),
+                findings: test_only_findings,
+            },
+            unused_optional_dependencies: UnusedOptionalDependenciesSection {
+                header: MetricRatioHeader::new(
+                    apply_retained_share(hygiene.unused_optional_ratio(), unused_optional_share),
+                    Metric::UnusedOptionalDependencies,
+                ),
+                unused_optional: hygiene.unused_optional().len(),
+                optional_declared: hygiene.optional_declared_count(),
+                findings: unused_optional_findings,
             },
         })
     }

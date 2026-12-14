@@ -26,10 +26,13 @@ use crate::suppressions::SuppressionsConfig;
 use crate::thresholds::{FunctionSizeConfig, ThresholdOverrides};
 use crate::unused_exports::UnusedExportsConfig;
 
-pub const DEPENDENCY_METRIC_KEYS: [&str; 3] = [
+pub const DEPENDENCY_METRIC_KEYS: [&str; 6] = [
     Metric::UnusedDependencies.key(),
     Metric::UnlistedDependencies.key(),
     Metric::DevInProductionDependencies.key(),
+    Metric::TypeOnlyDependencies.key(),
+    Metric::TestOnlyDependencies.key(),
+    Metric::UnusedOptionalDependencies.key(),
 ];
 
 pub const TEST_GAP_METRIC_KEY: &str = Metric::TestGap.key();

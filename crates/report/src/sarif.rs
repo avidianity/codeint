@@ -14,7 +14,7 @@ use crate::{
     ImportedDependencyRow, NewFileBudgetFailure, OrphanFileRow, OversizedFileRow,
     OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow, RatchetFailure, Report,
     ReportBaseline, ReportSuppressions, SourceSetSection, StaleSuppressionRow, TestGapFindingRow,
-    ThresholdOverrideRow, UnusedDependencyRow, UnusedExportRow,
+    ThresholdOverrideRow, UnusedDependencyRow, UnusedExportRow, UnusedOptionalDependencyRow,
 };
 
 #[cfg(test)]
@@ -310,26 +310,56 @@ pub(crate) struct ListedFindings<'findings> {
 
 pub(crate) struct ListedDependencies<'findings> {
     pub(crate) unused: &'findings [UnusedDependencyRow],
-    pub(crate) unlisted: &'findings [ImportedDependencyRow],
-    pub(crate) dev_in_production: &'findings [ImportedDependencyRow],
+    pub(crate) imported: [(Metric, &'findings [ImportedDependencyRow]); 4],
+    pub(crate) unused_optional: &'findings [UnusedOptionalDependencyRow],
 }
 
 impl ListedDependencies<'static> {
     pub(crate) const EMPTY: ListedDependencies<'static> = ListedDependencies {
         unused: &[],
-        unlisted: &[],
-        dev_in_production: &[],
+        imported: [
+            (Metric::UnlistedDependencies, &[]),
+            (Metric::DevInProductionDependencies, &[]),
+            (Metric::TypeOnlyDependencies, &[]),
+            (Metric::TestOnlyDependencies, &[]),
+        ],
+        unused_optional: &[],
     };
+}
+
+impl<'findings> ListedDependencies<'findings> {
+    pub(crate) fn from_slices(
+        unused: &'findings [UnusedDependencyRow],
+        unlisted: &'findings [ImportedDependencyRow],
+        dev_in_production: &'findings [ImportedDependencyRow],
+        type_only: &'findings [ImportedDependencyRow],
+        test_only: &'findings [ImportedDependencyRow],
+        unused_optional: &'findings [UnusedOptionalDependencyRow],
+    ) -> ListedDependencies<'findings> {
+        ListedDependencies {
+            unused,
+            imported: [
+                (Metric::UnlistedDependencies, unlisted),
+                (Metric::DevInProductionDependencies, dev_in_production),
+                (Metric::TypeOnlyDependencies, type_only),
+                (Metric::TestOnlyDependencies, test_only),
+            ],
+            unused_optional,
+        }
+    }
 }
 
 impl SarifLog {
     pub(crate) fn new(report: &Report) -> SarifLog {
         let dependencies = match &report.measured.dependencies {
-            Some(deps) => ListedDependencies {
-                unused: &deps.unused_dependencies.findings.listed,
-                unlisted: &deps.unlisted_dependencies.findings.listed,
-                dev_in_production: &deps.dev_in_production_dependencies.findings.listed,
-            },
+            Some(deps) => ListedDependencies::from_slices(
+                &deps.unused_dependencies.findings.listed,
+                &deps.unlisted_dependencies.findings.listed,
+                &deps.dev_in_production_dependencies.findings.listed,
+                &deps.type_only_dependencies.findings.listed,
+                &deps.test_only_dependencies.findings.listed,
+                &deps.unused_optional_dependencies.findings.listed,
+            ),
             None => ListedDependencies::EMPTY,
         };
         SarifLog::listing(
@@ -742,8 +772,8 @@ fn register_external_rules(
 
 struct DependencyRuleIndices {
     unused: Option<usize>,
-    unlisted: Option<usize>,
-    dev_in_production: Option<usize>,
+    imported: [Option<usize>; 4],
+    unused_optional: Option<usize>,
 }
 
 fn register_dependency_rules(
@@ -753,79 +783,23 @@ fn register_dependency_rules(
     DependencyRuleIndices {
         unused: (!dependencies.unused.is_empty())
             .then(|| push_rule(rules, descriptor(Metric::UnusedDependencies))),
-        unlisted: (!dependencies.unlisted.is_empty())
-            .then(|| push_rule(rules, descriptor(Metric::UnlistedDependencies))),
-        dev_in_production: (!dependencies.dev_in_production.is_empty())
-            .then(|| push_rule(rules, descriptor(Metric::DevInProductionDependencies))),
+        imported: dependencies
+            .imported
+            .map(|(metric, rows)| (!rows.is_empty()).then(|| push_rule(rules, descriptor(metric)))),
+        unused_optional: (!dependencies.unused_optional.is_empty())
+            .then(|| push_rule(rules, descriptor(Metric::UnusedOptionalDependencies))),
     }
 }
 
-fn dependency_results(
-    dependencies: &ListedDependencies<'_>,
-    indices: &DependencyRuleIndices,
-) -> Vec<SarifResult> {
-    let unused = dependencies.unused.iter().map(|finding| SarifResult {
-        rule_id: Metric::UnusedDependencies.key().to_owned(),
-        rule_index: indices.unused.unwrap_or_default(),
-        level: "note",
-        message: Text {
-            text: format!(
-                "Unused {} dependency {} declared in {} (package {}).",
-                finding.kind, finding.dependency, finding.manifest, finding.package
-            ),
-        },
-        locations: [Location::in_repository(&finding.manifest, 1, None)],
-        related_locations: Vec::new(),
-        partial_fingerprints: PartialFingerprints {
-            codeint_finding_id: finding.id.clone(),
-        },
-        properties: ResultProperties {
-            source_set: None,
-            package: Some(finding.package.clone()),
-        },
-        category: ResultCategory::Metric(Metric::UnusedDependencies),
-    });
-    let unlisted = dependencies.unlisted.iter().map(|finding| {
-        imported_dependency_sarif_result(
-            Metric::UnlistedDependencies,
-            indices.unlisted.unwrap_or_default(),
-            finding,
-            format!(
-                "Unlisted dependency {} imported in {} (not declared in {} for package {}).",
-                finding.dependency,
-                finding.importers.join(", "),
-                finding.manifest,
-                finding.package
-            ),
-        )
-    });
-    let dev_in_production = dependencies.dev_in_production.iter().map(|finding| {
-        imported_dependency_sarif_result(
-            Metric::DevInProductionDependencies,
-            indices.dev_in_production.unwrap_or_default(),
-            finding,
-            format!(
-                "Dev dependency {} imported in production file {} (declared only as dev in {} for package {}).",
-                finding.dependency,
-                finding.importers.join(", "),
-                finding.manifest,
-                finding.package
-            ),
-        )
-    });
-    unused.chain(unlisted).chain(dev_in_production).collect()
-}
-
-fn imported_dependency_sarif_result(
+fn dependency_sarif_result(
     metric: Metric,
     rule_index: usize,
-    finding: &ImportedDependencyRow,
+    id: &str,
+    package: &str,
+    primary: &str,
+    others: &[String],
     message: String,
 ) -> SarifResult {
-    let (primary, others) = match finding.importers.split_first() {
-        Some((first, rest)) => (first.as_str(), rest),
-        None => (finding.manifest.as_str(), &[][..]),
-    };
     SarifResult {
         rule_id: metric.key().to_owned(),
         rule_index,
@@ -838,14 +812,90 @@ fn imported_dependency_sarif_result(
                 .map(|path| Location::in_repository(path, 1, None)),
         ),
         partial_fingerprints: PartialFingerprints {
-            codeint_finding_id: finding.id.clone(),
+            codeint_finding_id: id.to_owned(),
         },
         properties: ResultProperties {
             source_set: None,
-            package: Some(finding.package.clone()),
+            package: Some(package.to_owned()),
         },
         category: ResultCategory::Metric(metric),
     }
+}
+
+fn imported_dependency_message(metric: Metric, finding: &ImportedDependencyRow) -> String {
+    let importers = finding.importers.join(", ");
+    match metric {
+        Metric::UnlistedDependencies => format!(
+            "Unlisted dependency {} imported in {} (not declared in {} for package {}).",
+            finding.dependency, importers, finding.manifest, finding.package
+        ),
+        Metric::DevInProductionDependencies => format!(
+            "Dev dependency {} imported in production file {} (declared only as dev in {} for package {}).",
+            finding.dependency, importers, finding.manifest, finding.package
+        ),
+        Metric::TypeOnlyDependencies => format!(
+            "Runtime dependency {} imported only through type-only imports in {} (declared in {} for package {}).",
+            finding.dependency, importers, finding.manifest, finding.package
+        ),
+        _ => format!(
+            "Runtime dependency {} imported only by Test files {} (declared in {} for package {}).",
+            finding.dependency, importers, finding.manifest, finding.package
+        ),
+    }
+}
+
+fn dependency_results(
+    dependencies: &ListedDependencies<'_>,
+    indices: &DependencyRuleIndices,
+) -> Vec<SarifResult> {
+    let mut results = Vec::new();
+    for finding in dependencies.unused {
+        results.push(dependency_sarif_result(
+            Metric::UnusedDependencies,
+            indices.unused.unwrap_or_default(),
+            &finding.id,
+            &finding.package,
+            &finding.manifest,
+            &[],
+            format!(
+                "Unused {} dependency {} declared in {} (package {}).",
+                finding.kind, finding.dependency, finding.manifest, finding.package
+            ),
+        ));
+    }
+    for ((metric, rows), rule_index) in dependencies.imported.into_iter().zip(indices.imported) {
+        let index = rule_index.unwrap_or_default();
+        for finding in rows {
+            let (primary, others) = match finding.importers.split_first() {
+                Some((first, rest)) => (first.as_str(), rest),
+                None => (finding.manifest.as_str(), &[][..]),
+            };
+            results.push(dependency_sarif_result(
+                metric,
+                index,
+                &finding.id,
+                &finding.package,
+                primary,
+                others,
+                imported_dependency_message(metric, finding),
+            ));
+        }
+    }
+    for finding in dependencies.unused_optional {
+        results.push(dependency_sarif_result(
+            Metric::UnusedOptionalDependencies,
+            indices.unused_optional.unwrap_or_default(),
+            &finding.id,
+            &finding.package,
+            &finding.manifest,
+            &[],
+            format!(
+                "Unused optional dependency {} declared in {} (package {}).",
+                finding.dependency, finding.manifest, finding.package
+            ),
+        ));
+    }
+    results
 }
 
 const CORE_SARIF_RULES: [Metric; 5] = [

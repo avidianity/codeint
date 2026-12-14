@@ -219,6 +219,9 @@ fn metric_config_keys(metric: Metric) -> Vec<String> {
         Metric::UnusedDependencies
             | Metric::UnlistedDependencies
             | Metric::DevInProductionDependencies
+            | Metric::TypeOnlyDependencies
+            | Metric::TestOnlyDependencies
+            | Metric::UnusedOptionalDependencies
     ) {
         return vec![
             "dependencies.ignore".to_owned(),
@@ -241,7 +244,7 @@ fn metric_config_keys(metric: Metric) -> Vec<String> {
     keys
 }
 
-const METRIC_FIX_STEPS: [(Metric, &[&str]); 18] = [
+const METRIC_FIX_STEPS: [(Metric, &[&str]); 21] = [
     (
         Metric::Erosion,
         &[
@@ -376,6 +379,30 @@ const METRIC_FIX_STEPS: [(Metric, &[&str]); 18] = [
             "Check whether Production files truly need the imported package at runtime.",
             "Move the package from dev dependencies to runtime dependencies in the manifest, or remove the import from Production files.",
             "Re-run codeint check to confirm no Production file imports dev-only packages.",
+        ],
+    ),
+    (
+        Metric::TypeOnlyDependencies,
+        &[
+            "Confirm the package is only referenced via type-only imports and is not needed at runtime.",
+            "Move the dependency from runtime dependencies to devDependencies, or add it to dependencies.ignore if loaded dynamically at runtime.",
+            "Re-run codeint check to confirm no runtime dependency is type-only.",
+        ],
+    ),
+    (
+        Metric::TestOnlyDependencies,
+        &[
+            "Confirm the package is only imported from test files and is not required by Production code.",
+            "Move the dependency from runtime dependencies to dev dependencies in the package manifest, or add it to dependencies.ignore if used at runtime outside source imports.",
+            "Re-run codeint check to confirm runtime dependencies are used by Production code.",
+        ],
+    ),
+    (
+        Metric::UnusedOptionalDependencies,
+        &[
+            "Verify the declared optional dependency is not loaded dynamically or required by a platform-specific plugin.",
+            "Remove the unused optional dependency from the package manifest, or add it to dependencies.ignore if used outside source imports.",
+            "Re-run codeint check to verify optional dependencies are clean.",
         ],
     ),
     (

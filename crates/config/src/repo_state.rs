@@ -187,10 +187,13 @@ impl StateFileError {
     }
 }
 
-pub(crate) const DEPENDENCY_METRIC_KEYS: [&str; 3] = [
+pub(crate) const DEPENDENCY_METRIC_KEYS: [&str; 6] = [
     Metric::UnusedDependencies.key(),
     Metric::UnlistedDependencies.key(),
     Metric::DevInProductionDependencies.key(),
+    Metric::TypeOnlyDependencies.key(),
+    Metric::TestOnlyDependencies.key(),
+    Metric::UnusedOptionalDependencies.key(),
 ];
 
 pub struct LoadedForUpdate<T> {

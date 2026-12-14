@@ -74,6 +74,8 @@ typedef FunctionSizeSection = MetricSection<OversizedFunctionFinding>;
 typedef PackageCyclesSection = MetricSection<PackageCycleFinding>;
 typedef ExternalMetricSummary = MetricSection<ExternalMetricFinding>;
 typedef UnusedDependenciesSection = MetricSection<UnusedDependencyFinding>;
+typedef UnusedOptionalDependenciesSection
+    = MetricSection<UnusedOptionalDependencyFinding>;
 
 class VerbositySection extends MetricSection<FlaggedLineFinding> {
   const VerbositySection.fromJson(Map<String, Object?> json)
@@ -212,6 +214,26 @@ extension type const DevInProductionDependenciesSection._(
   int get productionImported => _section.intOf('production_imported');
 }
 
+extension type const TypeOnlyDependenciesSection._(
+  MetricSection<ImportedDependencyFinding> _section
+) implements MetricSection<ImportedDependencyFinding> {
+  TypeOnlyDependenciesSection.fromJson(Map<String, Object?> json)
+      : _section = MetricSection.fromJson(json, parseImportedDependencyFinding);
+
+  int get typeOnly => _section.intOf('type_only');
+  int get runtimeDeclared => _section.intOf('runtime_declared');
+}
+
+extension type const TestOnlyDependenciesSection._(
+  MetricSection<ImportedDependencyFinding> _section
+) implements MetricSection<ImportedDependencyFinding> {
+  TestOnlyDependenciesSection.fromJson(Map<String, Object?> json)
+      : _section = MetricSection.fromJson(json, parseImportedDependencyFinding);
+
+  int get testOnly => _section.intOf('test_only');
+  int get runtimeDeclared => _section.intOf('runtime_declared');
+}
+
 class DependenciesSection extends JsonModel {
   const DependenciesSection.fromJson(super.json);
 
@@ -224,6 +246,22 @@ class DependenciesSection extends JsonModel {
   DevInProductionDependenciesSection get devInProductionDependencies => obj(
         'dev_in_production_dependencies',
         DevInProductionDependenciesSection.fromJson,
+      );
+  TypeOnlyDependenciesSection get typeOnlyDependencies => obj(
+        'type_only_dependencies',
+        TypeOnlyDependenciesSection.fromJson,
+      );
+  TestOnlyDependenciesSection get testOnlyDependencies => obj(
+        'test_only_dependencies',
+        TestOnlyDependenciesSection.fromJson,
+      );
+  UnusedOptionalDependenciesSection get unusedOptionalDependencies =>
+      MetricSection.fromJson(
+        requireJsonMap(
+          json['unused_optional_dependencies'],
+          'unused_optional_dependencies',
+        ),
+        parseUnusedOptionalDependencyFinding,
       );
 }
 

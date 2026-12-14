@@ -10,6 +10,14 @@
           ],
           "metric_version": 3
         },
+        "dependencies.test_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.type_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
         "dependencies.unlisted_dependencies": {
           "finding_ids": [
             "016e75059cecbe2d"
@@ -21,6 +29,10 @@
             "a5f85d8f8da3def0"
           ],
           "metric_version": 3
+        },
+        "dependencies.unused_optional_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
         },
         "production.cognitive_complexity": {
           "finding_ids": [
@@ -98,6 +110,14 @@
           ],
           "metric_version": 3
         },
+        "dependencies.test_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.type_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
         "dependencies.unlisted_dependencies": {
           "finding_ids": [
             "cc1985bd525d41e8"
@@ -109,6 +129,10 @@
             "9584ab326d44a946"
           ],
           "metric_version": 3
+        },
+        "dependencies.unused_optional_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
         },
         "production.boundaries": {
           "finding_ids": [
@@ -202,6 +226,101 @@
             "c2559156f4cb818b",
             "dfb0cdab1d42ab68"
           ],
+          "metric_version": 5
+        }
+      }
+    },
+    "dependency_categories": {
+      "input_hash": "8f8f9de7ace28742",
+      "metrics": {
+        "dependencies.dev_in_production_dependencies": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "dependencies.test_only_dependencies": {
+          "finding_ids": [
+            "9e7fa68ade85a9f8"
+          ],
+          "metric_version": 1
+        },
+        "dependencies.type_only_dependencies": {
+          "finding_ids": [
+            "3e391223094dd31f"
+          ],
+          "metric_version": 1
+        },
+        "dependencies.unlisted_dependencies": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "dependencies.unused_dependencies": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "dependencies.unused_optional_dependencies": {
+          "finding_ids": [
+            "f1bac729afccc276"
+          ],
+          "metric_version": 1
+        },
+        "production.cognitive_complexity": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.duplication": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.erosion": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.export_hygiene": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "production.hazards": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.import_cycles": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.orphan_files": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.unused_exports": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "production.verbosity": {
+          "finding_ids": [],
+          "metric_version": 5
+        },
+        "test.cognitive_complexity": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "test.duplication": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "test.erosion": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "test.hazards": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "test.import_cycles": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "test.verbosity": {
+          "finding_ids": [],
           "metric_version": 5
         }
       }
@@ -401,6 +520,14 @@
           ],
           "metric_version": 3
         },
+        "dependencies.test_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.type_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
         "dependencies.unlisted_dependencies": {
           "finding_ids": [],
           "metric_version": 3
@@ -408,6 +535,10 @@
         "dependencies.unused_dependencies": {
           "finding_ids": [],
           "metric_version": 3
+        },
+        "dependencies.unused_optional_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
         },
         "production.boundaries": {
           "finding_ids": [],
@@ -772,6 +903,14 @@
           "finding_ids": [],
           "metric_version": 3
         },
+        "dependencies.test_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.type_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
         "dependencies.unlisted_dependencies": {
           "finding_ids": [],
           "metric_version": 3
@@ -782,6 +921,10 @@
             "686cbccc292261a0"
           ],
           "metric_version": 3
+        },
+        "dependencies.unused_optional_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
         },
         "production.cognitive_complexity": {
           "finding_ids": [
@@ -960,6 +1103,14 @@
           "finding_ids": [],
           "metric_version": 3
         },
+        "dependencies.test_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.type_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
         "dependencies.unlisted_dependencies": {
           "finding_ids": [],
           "metric_version": 3
@@ -967,6 +1118,10 @@
         "dependencies.unused_dependencies": {
           "finding_ids": [],
           "metric_version": 3
+        },
+        "dependencies.unused_optional_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
         },
         "production.cognitive_complexity": {
           "finding_ids": [],
