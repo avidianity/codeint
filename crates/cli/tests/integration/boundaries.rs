@@ -731,9 +731,10 @@ fn diff_classifies_boundary_findings_and_gates_new_regressions_without_failing_o
     assert!(toon_text.contains("boundaries:"));
     assert!(toon_text.contains("src/domain/new_feature.ts"));
 
-    fixture.write(
-        "codeint.json",
-        r#"{
+    let relaxed = BoundaryFixture::init(&[
+        (
+            "codeint.json",
+            r#"{
   "boundaries": { "preset": "layered" },
   "regression_limits": {
     "production": {
@@ -741,10 +742,16 @@ fn diff_classifies_boundary_findings_and_gates_new_regressions_without_failing_o
     }
   }
 }"#,
+        ),
+        ("src/infrastructure/db.ts", "export const db = 1;\n"),
+    ]);
+    relaxed.commit("base with relaxed boundary limit");
+    relaxed.write(
+        "src/domain/new_feature.ts",
+        "import { db } from '../infrastructure/db';\nexport const feature = db;\n",
     );
-    fixture.diff_json(cache.path(), 0);
+    relaxed.diff_json(cache.path(), 0);
 
-    fixture.write("codeint.json", r#"{"boundaries":{"preset":"layered"}}"#);
     fixture.write("src/domain/legacy.ts", "export const legacy = 1;\n");
     fixture.write("src/domain/new_feature.ts", "export const feature = 2;\n");
     let resolved_json = fixture.diff_json(cache.path(), 0);

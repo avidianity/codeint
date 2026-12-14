@@ -30,6 +30,9 @@
     "dependencies": {
       "$ref": "#/$defs/DependenciesChanges"
     },
+    "diff_checks": {
+      "$ref": "#/$defs/DiffChecksSection"
+    },
     "over_budget": {
       "type": "array",
       "items": {
@@ -57,6 +60,78 @@
   },
   "additionalProperties": false,
   "$defs": {
+    "DiffChecksSection": {
+      "type": "object",
+      "properties": {
+        "weakened_tests": {
+          "$ref": "#/$defs/DiffCheckRuleChanges"
+        },
+        "added_suppressions": {
+          "$ref": "#/$defs/DiffCheckRuleChanges"
+        },
+        "loosened_checks": {
+          "$ref": "#/$defs/DiffCheckRuleChanges"
+        },
+        "test_only_branches": {
+          "$ref": "#/$defs/DiffCheckRuleChanges"
+        }
+      },
+      "additionalProperties": false
+    },
+    "DiffCheckRuleChanges": {
+      "type": "object",
+      "required": [
+        "findings"
+      ],
+      "properties": {
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DiffCheckFinding"
+          }
+        },
+        "left_out": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "DiffCheckFinding": {
+      "type": "object",
+      "required": [
+        "id",
+        "path",
+        "line",
+        "kind",
+        "detail"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "kind": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "BaseEntry": {
       "type": "object",
       "required": [

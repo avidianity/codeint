@@ -177,6 +177,10 @@ _Avoid_: pragma, lint ignore, mute comment
 An **Inline suppression** that matches no Finding or omits a required reason when `suppressions.require_reason` is `true`, reported as a Finding under `suppressions.stale`.
 _Avoid_: dead ignore, orphan comment
 
+**Diff checks**:
+The four integrity checks that `codeint diff` runs alongside Metric comparisons (`weakened_tests`, `added_suppressions`, `loosened_checks`, and `test_only_branches`), each configurable under `diff_checks` and `regression_limits`.
+_Avoid_: diff audit, anti-gaming checks
+
 ### Extension
 
 **Plugin**:

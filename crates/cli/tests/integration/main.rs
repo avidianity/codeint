@@ -24,6 +24,7 @@ mod csharp_workspaces;
 mod css;
 mod dependencies;
 mod diff;
+mod diff_checks;
 mod diff_per_file;
 mod doctor;
 #[cfg(unix)]
