@@ -227,12 +227,12 @@ pub struct PluginDeclaration {
 }
 
 #[derive(Debug, Default)]
-pub struct Budgets {
+pub struct LanguageBudgets {
     pub(super) set: Vec<(SourceSet, String, Budget)>,
     pub(super) dependency_set: Vec<(String, Budget)>,
 }
 
-impl Budgets {
+impl LanguageBudgets {
     pub fn is_empty(&self) -> bool {
         self.set.is_empty() && self.dependency_set.is_empty()
     }
@@ -248,11 +248,6 @@ impl Budgets {
             .map(|(_, _, budget)| *budget)
     }
 
-    pub fn production_test_gap(&self) -> Option<f64> {
-        self.budget_for_key(SourceSet::Production, TEST_GAP_METRIC_KEY)
-            .map(Budget::ratio)
-    }
-
     pub fn dependency_budget(&self, metric_key: &str) -> Option<Budget> {
         self.dependency_set
             .iter()
@@ -266,6 +261,96 @@ impl Budgets {
 
     pub(crate) fn dependency_entries(&self) -> &[(String, Budget)] {
         &self.dependency_set
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Budgets {
+    pub(super) top: LanguageBudgets,
+    pub(super) languages: BTreeMap<String, LanguageBudgets>,
+}
+
+impl Budgets {
+    pub fn is_empty(&self) -> bool {
+        self.top.is_empty() && self.languages.values().all(LanguageBudgets::is_empty)
+    }
+
+    pub fn has_language_budgets(&self) -> bool {
+        self.languages.values().any(|entry| !entry.is_empty())
+    }
+
+    pub fn language_names(&self) -> impl Iterator<Item = &str> {
+        self.languages.keys().map(String::as_str)
+    }
+
+    pub fn language_budgets(&self, language: &str) -> Option<&LanguageBudgets> {
+        self.languages.get(language)
+    }
+
+    pub fn language_budget(
+        &self,
+        language: &str,
+        source_set: SourceSet,
+        metric: Metric,
+    ) -> Option<Budget> {
+        self.languages.get(language)?.budget(source_set, metric)
+    }
+
+    pub fn language_dependency_budget(&self, language: &str, metric_key: &str) -> Option<Budget> {
+        self.languages.get(language)?.dependency_budget(metric_key)
+    }
+
+    pub fn language_production_test_gap(&self, language: &str) -> Option<f64> {
+        self.languages
+            .get(language)?
+            .budget_for_key(SourceSet::Production, TEST_GAP_METRIC_KEY)
+            .map(Budget::ratio)
+    }
+
+    pub fn has_any_production_test_gap(&self) -> bool {
+        self.production_test_gap().is_some()
+            || self.languages.values().any(|entry| {
+                entry
+                    .budget_for_key(SourceSet::Production, TEST_GAP_METRIC_KEY)
+                    .is_some()
+            })
+    }
+
+    pub fn has_any_production_function_size(&self) -> bool {
+        let key = Metric::FunctionSize.key();
+        self.top
+            .budget_for_key(SourceSet::Production, key)
+            .is_some()
+            || self
+                .languages
+                .values()
+                .any(|entry| entry.budget_for_key(SourceSet::Production, key).is_some())
+    }
+
+    pub fn budget(&self, source_set: SourceSet, metric: Metric) -> Option<Budget> {
+        self.top.budget(source_set, metric)
+    }
+
+    pub fn budget_for_key(&self, source_set: SourceSet, metric_key: &str) -> Option<Budget> {
+        self.top.budget_for_key(source_set, metric_key)
+    }
+
+    pub fn production_test_gap(&self) -> Option<f64> {
+        self.top
+            .budget_for_key(SourceSet::Production, TEST_GAP_METRIC_KEY)
+            .map(Budget::ratio)
+    }
+
+    pub fn dependency_budget(&self, metric_key: &str) -> Option<Budget> {
+        self.top.dependency_budget(metric_key)
+    }
+
+    pub(crate) fn source_set_entries(&self) -> &[(SourceSet, String, Budget)] {
+        self.top.source_set_entries()
+    }
+
+    pub(crate) fn dependency_entries(&self) -> &[(String, Budget)] {
+        self.top.dependency_entries()
     }
 }
 
@@ -374,19 +459,34 @@ pub(super) fn entry_points(globs: &[String]) -> Result<EntryPoints, Configuratio
     })
 }
 
-pub(super) fn budgets(file: SourceSetBudgets) -> Budgets {
-    let entries = file.into_entries();
+fn budgets_from_entries(entries: super::schema::BudgetEntries) -> Budgets {
     Budgets {
-        set: entries.set,
-        dependency_set: entries.dependency_set,
+        top: LanguageBudgets {
+            set: entries.set,
+            dependency_set: entries.dependency_set,
+        },
+        languages: entries
+            .languages
+            .into_iter()
+            .map(|(language, entry)| {
+                (
+                    language,
+                    LanguageBudgets {
+                        set: entry.set,
+                        dependency_set: entry.dependency_set,
+                    },
+                )
+            })
+            .collect(),
     }
 }
 
+pub(super) fn budgets(file: SourceSetBudgets) -> Budgets {
+    budgets_from_entries(file.into_entries())
+}
+
 pub(super) fn new_file_budgets(file: NewFileBudgetsFile) -> Budgets {
-    Budgets {
-        set: file.into_entries(),
-        dependency_set: Vec::new(),
-    }
+    budgets_from_entries(file.into_entries())
 }
 
 pub(super) fn languages(

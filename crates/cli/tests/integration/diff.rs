@@ -565,6 +565,7 @@ fn format_markdown_shows_each_metric_on_both_sides_then_the_new_and_resolved_fin
          | Production | Duplication | 0 | 0.4324 | 1 | 0 | 0 |\n\
          | Production | Verbosity | 0 | 0 | 0 | 0 | 0 |\n\
          | Production | Import cycles | 0 | 0 | 0 | 0 | 0 |\n\
+         | Production | Hazards | 0 | 0 | 0 | 0 | 0 |\n\
          \n\
          ## Regressions\n\
          \n\

@@ -74,6 +74,8 @@ pub struct DiffReport {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct NewFileBudgetFailure {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) language: Option<String>,
     pub(crate) source_set: String,
     pub(crate) metric: String,
     pub(crate) ratio: Decimal,
@@ -83,9 +85,14 @@ pub struct NewFileBudgetFailure {
 
 impl std::fmt::Display for NewFileBudgetFailure {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let language = self
+            .language
+            .as_deref()
+            .map(|language| format!(" {language}"))
+            .unwrap_or_default();
         write!(
             formatter,
-            "the new-file {} {} ratio {} is over its new-file Budget {}",
+            "the new-file{language} {} {} ratio {} is over its new-file Budget {}",
             self.source_set, self.metric, self.ratio.0, self.budget
         )
     }
@@ -93,6 +100,8 @@ impl std::fmt::Display for NewFileBudgetFailure {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct Regression {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) language: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) source_set: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
