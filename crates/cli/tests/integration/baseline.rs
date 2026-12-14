@@ -730,7 +730,7 @@ fn schema_version_1_baseline_still_hides_findings_and_upgrades_to_v2_on_update()
         "source_sets": {
             "production": {
                 "hazards": {
-                    "metric_version": 3,
+                    "metric_version": 4,
                     "findings": [legacy_id]
                 }
             }
