@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::string::FromUtf8Error;
 use std::sync::RwLock;
+#[cfg(test)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use codeint_config::{ConfigFileKind, LanguageCoverage};
 use codeint_git::{BlobId, Snapshot};
@@ -11,7 +13,7 @@ use codeint_model::{
 };
 use codeint_plugin_host::{
     CSS_PLUGIN_NAME, NamedLanguagePlugin, is_embedded_style_host, lower_embedded_styles,
-    lower_with_spans_and_type_only_imports,
+    lower_with_spans_and_type_only_imports, sha256,
 };
 use codeint_report::FileDiagnosticEntry;
 use rayon::prelude::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
@@ -25,9 +27,15 @@ pub(crate) struct VersionedLanguagePlugin<'a> {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum ContentIdentity {
+    Blob(BlobId),
+    Sha256([u8; 32]),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct LoweringCacheKey {
     path: RepoPath,
-    blob_id: BlobId,
+    content: ContentIdentity,
     plugin_name: String,
     plugin_version: String,
     dialect: Option<String>,
@@ -36,6 +44,10 @@ struct LoweringCacheKey {
 #[derive(Default)]
 pub(crate) struct LoweringCache {
     entries: RwLock<HashMap<LoweringCacheKey, LoweredOutcome>>,
+    #[cfg(test)]
+    hits: AtomicUsize,
+    #[cfg(test)]
+    misses: AtomicUsize,
 }
 
 impl LoweringCache {
@@ -48,15 +60,32 @@ impl LoweringCache {
             .entries
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        entries.get(key).cloned()
+        let found = entries.get(key).cloned();
+        #[cfg(test)]
+        if found.is_some() {
+            self.hits.fetch_add(1, Ordering::Relaxed);
+        }
+        found
     }
 
     fn insert(&self, key: LoweringCacheKey, value: LoweredOutcome) {
+        #[cfg(test)]
+        self.misses.fetch_add(1, Ordering::Relaxed);
         let mut entries = self
             .entries
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         entries.insert(key, value);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn hit_count(&self) -> usize {
+        self.hits.load(Ordering::Relaxed)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn miss_count(&self) -> usize {
+        self.misses.load(Ordering::Relaxed)
     }
 }
 
@@ -213,21 +242,38 @@ pub(super) fn lower_covered_files(
             || reader.thread_local(),
             |local_reader, (&(path, index), dialect)| {
                 let plugin = plugins[index];
-                let cache_key = lowering_cache.and_then(|_| {
+                let blob_key = lowering_cache.and_then(|_| {
                     local_reader.blob_id(path).map(|blob_id| LoweringCacheKey {
                         path: path.clone(),
-                        blob_id,
+                        content: ContentIdentity::Blob(blob_id),
                         plugin_name: plugin.named.name.to_owned(),
                         plugin_version: plugin.version.to_owned(),
                         dialect: dialect.clone(),
                     })
                 });
-                if let (Some(cache), Some(key)) = (lowering_cache, cache_key.as_ref())
+                if let (Some(cache), Some(key)) = (lowering_cache, blob_key.as_ref())
                     && let Some(cached) = cache.get(key)
                 {
                     return Ok((index, cached));
                 }
                 let bytes = local_reader.read(path)?;
+                let cache_key = match (lowering_cache, blob_key) {
+                    (Some(_), Some(key)) => Some(key),
+                    (Some(_), None) => {
+                        let key = LoweringCacheKey {
+                            path: path.clone(),
+                            content: ContentIdentity::Sha256(sha256(&bytes)),
+                            plugin_name: plugin.named.name.to_owned(),
+                            plugin_version: plugin.version.to_owned(),
+                            dialect: dialect.clone(),
+                        };
+                        if let Some(cached) = lowering_cache.and_then(|cache| cache.get(&key)) {
+                            return Ok((index, cached));
+                        }
+                        Some(key)
+                    }
+                    (None, _) => None,
+                };
                 let lowered = lower_bytes(
                     bytes,
                     path,

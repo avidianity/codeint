@@ -15,8 +15,9 @@ Each page below focuses on one topic and links to [docs/reference.md](../referen
 8. [CI and GitHub Actions](./ci-and-github-actions.md): gate pull requests and merge requests with the reusable GitHub Action, GitLab CI Code Quality template (`ci/gitlab-ci.yml`, `--format codeclimate`), Checks API line annotations, single-scan multi-format `codeint report` workflows, `CODEOWNERS` scoping, and SARIF upload.
 9. [Adopting codeint on an existing codebase](./adopting-on-an-existing-codebase.md): freeze legacy Findings with `codeint init --adopt`, then stop new decay with `.codeint/ratchet.json`, `.codeint/baseline.json`, zero Budgets, `new_file_budgets`, and `per_file` checks.
 10. [Coding-Agent Integration (MCP Server)](./mcp.md): set up `codeint mcp` with `codeint agent install`, inspect capabilities with `codeint schema`, and call all eight MCP tools.
-11. [Programmatic API](../programmatic.md): call codeint from JavaScript, TypeScript, or Rust.
-12. [Plugins](../plugins.md): build external WebAssembly Language and Metric plugins with `codeint-plugin-sdk` (`wasm32-wasip2` `no_std` or `wasm32-unknown-unknown` `std`), pin SHA-256 digests, and test them.
+11. [Editor Diagnostics (LSP Server)](./editor-lsp.md): connect `codeint lsp` to VS Code, Neovim, or Zed for live diagnostics, Metric hover explanations, and inline suppression quickfixes.
+12. [Programmatic API](../programmatic.md): call codeint from JavaScript, TypeScript, or Rust.
+13. [Plugins](../plugins.md): build external WebAssembly Language and Metric plugins with `codeint-plugin-sdk` (`wasm32-wasip2` `no_std` or `wasm32-unknown-unknown` `std`), pin SHA-256 digests, and test them.
 
 ## Reference and domain docs
 
