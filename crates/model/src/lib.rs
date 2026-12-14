@@ -381,6 +381,19 @@ impl Default for SourceSets {
     }
 }
 
+fn partition_map_by_source_set<V>(
+    entries: BTreeMap<RepoPath, V>,
+    source_set_of_importer: &BTreeMap<RepoPath, SourceSet>,
+    source_sets: &mut SourceSets,
+    select: impl Fn(&mut SourceSetModel) -> &mut BTreeMap<RepoPath, V>,
+) {
+    for (path, value) in entries {
+        if let Some(&source_set) = source_set_of_importer.get(&path) {
+            select(source_sets.get_mut(source_set)).insert(path, value);
+        }
+    }
+}
+
 fn merge_language_facts(
     target: &mut BTreeMap<String, LanguageFacts>,
     incoming: impl IntoIterator<Item = LanguageFacts>,
@@ -480,30 +493,24 @@ impl CodeModel {
                 source_sets.get_mut(source_set).runtime_imports.push(import);
             }
         }
-        for (path, owner) in self.file_dependency_owners {
-            if let Some(&source_set) = source_set_of_importer.get(&path) {
-                source_sets
-                    .get_mut(source_set)
-                    .file_dependency_owners
-                    .insert(path, owner);
-            }
-        }
-        for (path, entries) in self.suppressions {
-            if let Some(&source_set) = source_set_of_importer.get(&path) {
-                source_sets
-                    .get_mut(source_set)
-                    .suppressions
-                    .insert(path, entries);
-            }
-        }
-        for (path, spans) in self.function_token_spans {
-            if let Some(&source_set) = source_set_of_importer.get(&path) {
-                source_sets
-                    .get_mut(source_set)
-                    .function_token_spans
-                    .insert(path, spans);
-            }
-        }
+        partition_map_by_source_set(
+            self.file_dependency_owners,
+            &source_set_of_importer,
+            &mut source_sets,
+            |set| &mut set.file_dependency_owners,
+        );
+        partition_map_by_source_set(
+            self.suppressions,
+            &source_set_of_importer,
+            &mut source_sets,
+            |set| &mut set.suppressions,
+        );
+        partition_map_by_source_set(
+            self.function_token_spans,
+            &source_set_of_importer,
+            &mut source_sets,
+            |set| &mut set.function_token_spans,
+        );
         source_sets
     }
 
