@@ -773,7 +773,7 @@
         },
         "production.orphan_files": {
           "finding_ids": [],
-          "metric_version": 3
+          "metric_version": 4
         },
         "production.unused_exports": {
           "finding_ids": [

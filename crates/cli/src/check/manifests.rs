@@ -234,15 +234,19 @@ pub(super) fn finalize_language_model(
             &manifest_facts.declared_dependencies,
             &model.files,
         );
-        let mut manifest_used = manifest_facts.manifest_used_dependencies;
-        manifest_used.sort();
-        manifest_used.dedup();
-        model.manifest_used_dependencies = manifest_used;
         model.declared_dependencies = manifest_facts.declared_dependencies;
         let mut inheritance = manifest_facts.root_dependency_inheritance;
         inheritance.sort();
         inheritance.dedup();
         model.root_dependency_inheritance = inheritance;
+        let package_profiles = collect_package_profiles(&model, profiles);
+        let mut manifest_used = manifest_facts.manifest_used_dependencies;
+        if let Some(policy) = named.project_policy {
+            manifest_used.extend(policy.extra_used_dependencies(&model, &package_profiles));
+        }
+        manifest_used.sort();
+        manifest_used.dedup();
+        model.manifest_used_dependencies = manifest_used;
         if let Some(ownership) = named
             .project_policy
             .and_then(|policy| policy.project_ownership(&manifest_facts.valid_manifests))
@@ -255,7 +259,7 @@ pub(super) fn finalize_language_model(
             &type_only_imports,
             repository_paths,
             manifest_facts.valid_manifests,
-            profiles,
+            &package_profiles,
             config_file,
         )?;
         remap_symlink_targets(&mut resolved.runtime_imports, symlinks);
@@ -290,13 +294,38 @@ struct ResolvedPluginImports {
     type_imports: Vec<RuntimeImport>,
 }
 
+fn collect_package_profiles(
+    model: &CodeModel,
+    profiles: &ResolvedLanguageProfiles,
+) -> Vec<PackageFrameworkProfiles> {
+    let mut package_roots: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for file in &model.files {
+        let pkg_root = package_root_key(model.package_of_file(&file.path));
+        package_roots
+            .entry(pkg_root.clone())
+            .or_insert_with(|| profiles.active_profiles_for_package(&pkg_root));
+    }
+    for manifest in &model.dependency_manifests {
+        package_roots
+            .entry(manifest.package_root.clone())
+            .or_insert_with(|| profiles.active_profiles_for_package(&manifest.package_root));
+    }
+    package_roots
+        .into_iter()
+        .map(|(package_root, active_profiles)| PackageFrameworkProfiles {
+            package_root,
+            active_profiles,
+        })
+        .collect()
+}
+
 fn resolve_imports_with_profiles(
     named: &NamedLanguagePlugin<'_>,
     model: &CodeModel,
     type_only_imports: &[(RepoPath, language::ImportEdge)],
     repository_paths: &[RepoPath],
     manifests: Vec<Manifest>,
-    profiles: &ResolvedLanguageProfiles,
+    package_profiles: &[PackageFrameworkProfiles],
     config_file: ConfigFileKind,
 ) -> Result<ResolvedPluginImports, CheckError> {
     if model.files.is_empty() {
@@ -306,20 +335,6 @@ fn resolve_imports_with_profiles(
             type_imports: Vec::new(),
         });
     }
-    let mut package_roots: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for file in &model.files {
-        let pkg_root = package_root_key(model.package_of_file(&file.path));
-        package_roots
-            .entry(pkg_root.clone())
-            .or_insert_with(|| profiles.active_profiles_for_package(&pkg_root));
-    }
-    let package_profiles: Vec<PackageFrameworkProfiles> = package_roots
-        .into_iter()
-        .map(|(package_root, active_profiles)| PackageFrameworkProfiles {
-            package_root,
-            active_profiles,
-        })
-        .collect();
     let importers: Vec<&SourceFile> = model.files.iter().collect();
     let contextual_plugin = named
         .project_policy
@@ -338,7 +353,7 @@ fn resolve_imports_with_profiles(
         repository_paths,
         manifests.clone(),
         &importers,
-        &package_profiles,
+        package_profiles,
     )
     .map_err(map_resolve_error)?;
     let type_imports = resolve_export_imports(
@@ -347,7 +362,7 @@ fn resolve_imports_with_profiles(
         manifests,
         &model.file_exports,
         &runtime_imports,
-        &package_profiles,
+        package_profiles,
     )
     .map_err(map_resolve_error)?;
     let resolved_type_only = if let Some(type_only_manifests) = type_only_manifests {
@@ -360,7 +375,7 @@ fn resolve_imports_with_profiles(
             repository_paths,
             type_only_manifests,
             &pending,
-            &package_profiles,
+            package_profiles,
         )
         .map_err(map_resolve_error)?
     } else {
