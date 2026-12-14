@@ -176,6 +176,9 @@ fn source_set_measurement_ratios(measurement: &SourceSetMeasurement) -> Vec<(&st
     if let Some(orphans) = &measurement.orphan_files {
         ratios.push((Metric::OrphanFiles.key(), orphans.ratio));
     }
+    if let Some(unused_exports) = &measurement.unused_exports {
+        ratios.push((Metric::UnusedExports.key(), unused_exports.ratio));
+    }
     if let Some(file_size) = &measurement.file_size {
         ratios.push((Metric::FileSize.key(), file_size.ratio));
     }
@@ -293,6 +296,12 @@ impl SourceSetChanges {
             &mut found,
             self.orphan_files.as_ref(),
             Metric::OrphanFiles.key(),
+            ctx,
+        );
+        push_opt_metric(
+            &mut found,
+            self.unused_exports.as_ref(),
+            Metric::UnusedExports.key(),
             ctx,
         );
         push_opt_metric(

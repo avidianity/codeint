@@ -251,13 +251,42 @@ const SIGN_WITH_AN_ELSE_AFTER_RETURN: &str = "export function sign(value: number
 }
 ";
 
+fn verbosity_report(
+    files: &[(&str, &str)],
+    ratio: &str,
+    findings: &[(&str, usize, &str)],
+) -> (String, String, String) {
+    let repository = Repository::new();
+    for (path, content) in files {
+        repository.write(path, content);
+    }
+    repository.commit_all();
+    let output = repository.codeint(&["check"]);
+    assert_success(&output);
+    let mut section = format!(
+        "verbosity:\n  ratio: {ratio}\n  metric_version: 5\n  reference_range:\n    low: 0\n    high: 0.002\n    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n  verbose_lines: {count}\n  flagged_lines: {count}\n  findings[{count}]:\n",
+        count = findings.len()
+    );
+    for (path, line, rule) in findings {
+        section.push_str(&format!(
+            "    - id: <id>\n      path: {path}\n      line: {line}\n      rule: {rule}\n      actions[3]: collapse-verbose-line,delete-redundant-code,suppress-line\n      auto_fixable: false\n"
+        ));
+    }
+    (
+        summary(&output),
+        production_section(&output, "verbosity"),
+        section,
+    )
+}
+
 #[test]
 fn check_reports_verbosity_as_the_share_of_source_lines_that_are_flagged_and_names_each_rule() {
-    let repository = Repository::new();
-    repository.write("src/sign.ts", SIGN_WITH_AN_ELSE_AFTER_RETURN);
-    repository.write(
-        "src/size.ts",
-        "export function size(count: number): string {
+    let (actual_summary, actual_section, expected_section) = verbosity_report(
+        &[
+            ("src/sign.ts", SIGN_WITH_AN_ELSE_AFTER_RETURN),
+            (
+                "src/size.ts",
+                "export function size(count: number): string {
   if (count === 0) {
     return 'none';
   } else {
@@ -269,33 +298,21 @@ fn check_reports_verbosity_as_the_share_of_source_lines_that_are_flagged_and_nam
   }
 }
 ",
+            ),
+            (
+                "src/main.ts",
+                "import { sign } from './sign';\nconsole.log(sign(-1));\n",
+            ),
+        ],
+        "0.15",
+        &[
+            ("src/sign.ts", 4, "else-after-return"),
+            ("src/size.ts", 4, "else-after-return"),
+            ("src/size.ts", 7, "else-after-return"),
+        ],
     );
-    repository.write(
-        "src/main.ts",
-        "import { sign } from './sign';\nconsole.log(sign(-1));\n",
-    );
-    repository.commit_all();
-
-    let output = repository.codeint(&["check"]);
-
-    assert_success(&output);
-    assert_eq!(summary(&output), "files: 3\nsource_lines: 20\n");
-    assert_eq!(
-        production_section(&output, "verbosity"),
-        "verbosity:\n  \
-         ratio: 0.15\n  \
-         metric_version: 5\n  \
-         reference_range:\n    \
-         low: 0\n    \
-         high: 0.002\n    \
-         source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n  \
-         verbose_lines: 3\n  \
-         flagged_lines: 3\n  \
-         findings[3]{id,path,line,rule}:\n    \
-         <id>,src/sign.ts,4,else-after-return\n    \
-         <id>,src/size.ts,4,else-after-return\n    \
-         <id>,src/size.ts,7,else-after-return\n"
-    );
+    assert_eq!(actual_summary, "files: 3\nsource_lines: 20\n");
+    assert_eq!(actual_section, expected_section);
 }
 
 const PLURAL_LABEL: &str = concat!(
@@ -320,33 +337,18 @@ const SIGN: &str = concat!(
 
 #[test]
 fn verbosity_counts_only_flagged_lines_even_when_lines_are_also_duplicated() {
-    let repository = Repository::new();
-    repository.write("src/label.ts", PLURAL_LABEL);
-    repository.write("src/text.ts", &format!("{PLURAL_LABEL}{SIGN}"));
-    repository.commit_all();
-
-    let output = repository.codeint(&["check"]);
-
-    assert_success(&output);
-    assert_eq!(summary(&output), "files: 2\nsource_lines: 21\n");
-    assert_eq!(
-        production_section(&output, "verbosity"),
-        concat!(
-            "verbosity:\n",
-            "  ratio: 0.1429\n",
-            "  metric_version: 5\n",
-            "  reference_range:\n",
-            "    low: 0\n",
-            "    high: 0.002\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
-            "  verbose_lines: 3\n",
-            "  flagged_lines: 3\n",
-            "  findings[3]{id,path,line,rule}:\n",
-            "    <id>,src/label.ts,4,else-after-return\n",
-            "    <id>,src/text.ts,4,else-after-return\n",
-            "    <id>,src/text.ts,11,else-after-return\n",
-        )
+    let text = format!("{PLURAL_LABEL}{SIGN}");
+    let (actual_summary, actual_section, expected_section) = verbosity_report(
+        &[("src/label.ts", PLURAL_LABEL), ("src/text.ts", &text)],
+        "0.1429",
+        &[
+            ("src/label.ts", 4, "else-after-return"),
+            ("src/text.ts", 4, "else-after-return"),
+            ("src/text.ts", 11, "else-after-return"),
+        ],
     );
+    assert_eq!(actual_summary, "files: 2\nsource_lines: 21\n");
+    assert_eq!(actual_section, expected_section);
 }
 
 #[test]
@@ -595,63 +597,95 @@ fn erosion_reports_the_ratio_its_numerator_and_each_eroded_function() {
     let repository = Repository::new();
     repository.write(
         "src/mixed.ts",
-        concat!(
-            "export function eroded(value: number): number {\n",
-            "  const doubled = value * 2;\n",
-            "  if (doubled === 2) return 1;\n",
-            "  if (doubled === 4) return 2;\n",
-            "  if (doubled === 6) return 3;\n",
-            "  if (doubled === 8) return 4;\n",
-            "  if (doubled === 10) return 5;\n",
-            "  for (const step of [1, 2]) value += step;\n",
-            "  for (const key in { a: 1 }) value += key.length;\n",
-            "  for (let index = 0; index < 2; index++) value += index;\n",
-            "  while (value > 100) value -= 100;\n",
-            "  do value += 1; while (value < 0);\n",
-            "  if (doubled === 12) return 6;\n",
-            "  const tripled = value * 3;\n",
-            "  return tripled;\n",
-            "}\n",
-            "\n",
-            "export function small(values: number[]): number {\n",
-            "  let total = 0;\n",
-            "  const count = values.length;\n",
-            "  for (const value of values) {\n",
-            "    total += value;\n",
-            "  }\n",
-            "  total += count;\n",
-            "  return total;\n",
-            "}\n",
-        ),
+        r#"export function eroded(value: number): number {
+  const doubled = value * 2;
+  if (doubled === 2) return 1;
+  if (doubled === 4) return 2;
+  if (doubled === 6) return 3;
+  if (doubled === 8) return 4;
+  if (doubled === 10) return 5;
+  for (const step of [1, 2]) value += step;
+  for (const key in { a: 1 }) value += key.length;
+  for (let index = 0; index < 2; index++) value += index;
+  while (value > 100) value -= 100;
+  do value += 1; while (value < 0);
+  if (doubled === 12) return 6;
+  const tripled = value * 3;
+  return tripled;
+}
+
+export function small(values: number[]): number {
+  let total = 0;
+  const count = values.length;
+  for (const value of values) {
+    total += value;
+  }
+  total += count;
+  return total;
+}
+"#,
     );
-    assert_single_erosion_finding(
+    let (actual_summary, actual_section, expected_section) = erosion_report(
         &repository,
-        "files: 1\nsource_lines: 25\n",
         "0.8889",
         "48",
         "54",
-        "<id>,src/mixed.ts,1,16,eroded,12,11,16,48",
+        &[("src/mixed.ts", 1, 16, Some("eroded"), 12, 11, 16, "48")],
     );
+    assert_eq!(actual_summary, "files: 1\nsource_lines: 25\n");
+    assert_eq!(actual_section, expected_section);
 }
 
-fn assert_single_erosion_finding(
-    repository: &Repository,
-    expected_summary: &str,
+type ErosionFindingRow<'a> = (
+    &'a str,
+    usize,
+    usize,
+    Option<&'a str>,
+    usize,
+    usize,
+    usize,
+    &'a str,
+);
+
+fn expected_erosion_section(
     ratio: &str,
     eroded_mass: &str,
     total_mass: &str,
-    finding_row: &str,
-) {
+    findings: &[ErosionFindingRow<'_>],
+) -> String {
+    let mut section = format!(
+        "erosion:\n  ratio: {ratio}\n  metric_version: 3\n  reference_range:\n    low: 0.187\n    high: 0.671\n    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n  eroded_function_mass: {eroded_mass}\n  total_function_mass: {total_mass}\n  findings[{}]:\n",
+        findings.len()
+    );
+    for &(path, line, end_line, name, cyclomatic, cognitive, source_lines, mass) in findings {
+        section.push_str(&format!(
+            "    - id: <id>\n      path: {path}\n      line: {line}\n      end_line: {end_line}\n"
+        ));
+        if let Some(name) = name {
+            section.push_str(&format!("      name: {name}\n"));
+        }
+        section.push_str(&format!(
+            "      cyclomatic_complexity: {cyclomatic}\n      cognitive_complexity: {cognitive}\n      source_lines: {source_lines}\n      function_mass: {mass}\n      actions[2]: extract-function,simplify-branching\n      auto_fixable: false\n"
+        ));
+    }
+    section
+}
+
+fn erosion_report(
+    repository: &Repository,
+    ratio: &str,
+    eroded_mass: &str,
+    total_mass: &str,
+    findings: &[ErosionFindingRow<'_>],
+) -> (String, String, String) {
     repository.commit_all();
     let output = repository.codeint(&["check"]);
     assert_success(&output);
-    assert_eq!(summary(&output), expected_summary);
-    assert_eq!(
+    (
+        summary(&output),
         production_section(&output, "erosion"),
-        format!(
-            "erosion:\n  ratio: {ratio}\n  metric_version: 3\n  reference_range:\n    low: 0.187\n    high: 0.671\n    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n  eroded_function_mass: {eroded_mass}\n  total_function_mass: {total_mass}\n  findings[1]{{id,path,line,end_line,name,cyclomatic_complexity,cognitive_complexity,source_lines,function_mass}}:\n    {finding_row}\n"
-        )
-    );
+        expected_erosion_section(ratio, eroded_mass, total_mass, findings),
+    )
 }
 
 #[test]
@@ -660,29 +694,27 @@ fn a_function_with_10_if_statements_is_eroded_and_one_with_9_is_not() {
     repository.write("src/nine.ts", &function_with_if_statements("nine", 9));
     repository.write("src/ten.ts", &function_with_if_statements("ten", 10));
     repository.write("src/eleven.ts", &function_with_if_statements("eleven", 11));
-    repository.commit_all();
-
-    let output = repository.codeint(&["check"]);
-
-    assert_success(&output);
-    assert_eq!(summary(&output), "files: 3\nsource_lines: 39\n");
-    assert_eq!(
-        production_section(&output, "erosion"),
-        concat!(
-            "erosion:\n",
-            "  ratio: 0.7094\n",
-            "  metric_version: 3\n",
-            "  reference_range:\n",
-            "    low: 0.187\n",
-            "    high: 0.671\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
-            "  eroded_function_mass: 84.561\n",
-            "  total_function_mass: 119.202\n",
-            "  findings[2]{id,path,line,end_line,name,cyclomatic_complexity,cognitive_complexity,source_lines,function_mass}:\n",
-            "    <id>,src/eleven.ts,1,14,eleven,12,11,14,44.8999\n",
-            "    <id>,src/ten.ts,1,13,ten,11,10,13,39.6611\n",
-        )
+    let (actual_summary, actual_section, expected_section) = erosion_report(
+        &repository,
+        "0.7094",
+        "84.561",
+        "119.202",
+        &[
+            (
+                "src/eleven.ts",
+                1,
+                14,
+                Some("eleven"),
+                12,
+                11,
+                14,
+                "44.8999",
+            ),
+            ("src/ten.ts", 1, 13, Some("ten"), 11, 10, 13, "39.6611"),
+        ],
     );
+    assert_eq!(actual_summary, "files: 3\nsource_lines: 39\n");
+    assert_eq!(actual_section, expected_section);
 }
 
 #[test]
@@ -756,28 +788,15 @@ fn a_callback_with_11_if_statements_is_the_finding_and_not_its_parent() {
             "export function outer(rows: number[]): void {{\n  rows.forEach((row) => {{\n{branches}  }});\n}}\n"
         ),
     );
-    repository.commit_all();
-
-    let output = repository.codeint(&["check"]);
-
-    assert_success(&output);
-    assert_eq!(summary(&output), "files: 1\nsource_lines: 15\n");
-    assert_eq!(
-        production_section(&output, "erosion"),
-        concat!(
-            "erosion:\n",
-            "  ratio: 0.9683\n",
-            "  metric_version: 3\n",
-            "  reference_range:\n",
-            "    low: 0.187\n",
-            "    high: 0.671\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
-            "  eroded_function_mass: 43.2666\n",
-            "  total_function_mass: 44.6808\n",
-            "  findings[1]{id,path,line,end_line,cyclomatic_complexity,cognitive_complexity,source_lines,function_mass}:\n",
-            "    <id>,src/outer.ts,2,14,12,11,13,43.2666\n",
-        )
+    let (actual_summary, actual_section, expected_section) = erosion_report(
+        &repository,
+        "0.9683",
+        "43.2666",
+        "44.6808",
+        &[("src/outer.ts", 2, 14, None, 12, 11, 13, "43.2666")],
     );
+    assert_eq!(actual_summary, "files: 1\nsource_lines: 15\n");
+    assert_eq!(actual_section, expected_section);
 }
 
 fn write_eroded_functions_with_more_if_statements_in_later_files(
@@ -793,23 +812,31 @@ fn write_eroded_functions_with_more_if_statements_in_later_files(
 }
 
 fn erosion_findings_header(count: usize) -> String {
-    format!(
-        "  findings[{count}]{{id,path,line,end_line,name,cyclomatic_complexity,cognitive_complexity,source_lines,function_mass}}:"
-    )
+    format!("  findings[{count}]:")
 }
 
 fn erosion_findings_lines(output: &Output) -> Vec<String> {
-    production_section(output, "erosion")
+    let mut lines = Vec::new();
+    let mut current_id: Option<String> = None;
+    let mut current_path: Option<String> = None;
+    for line in production_section(output, "erosion")
         .lines()
         .skip_while(|line| !line.starts_with("  findings"))
-        .map(|line| match line.strip_prefix("    ") {
-            Some(row) => format!(
-                "    {}",
-                row.splitn(4, ',').take(3).collect::<Vec<_>>().join(",")
-            ),
-            None => line.to_string(),
-        })
-        .collect()
+    {
+        if let Some(id) = line.strip_prefix("    - id: ") {
+            current_id = Some(id.to_owned());
+            current_path = None;
+        } else if let Some(path) = line.strip_prefix("      path: ") {
+            current_path = Some(path.to_owned());
+        } else if let Some(line_number) = line.strip_prefix("      line: ") {
+            if let (Some(id), Some(path)) = (current_id.take(), current_path.take()) {
+                lines.push(format!("    {id},{path},{line_number}"));
+            }
+        } else if line.starts_with("  findings") {
+            lines.push(line.to_owned());
+        }
+    }
+    lines
 }
 
 #[test]
@@ -902,14 +929,15 @@ fn every_kind_of_decision_point_counts_toward_erosion() {
             "}\n",
         ),
     );
-    assert_single_erosion_finding(
+    let (actual_summary, actual_section, expected_section) = erosion_report(
         &repository,
-        "files: 1\nsource_lines: 18\n",
         "1",
         "46.669",
         "46.669",
-        "<id>,src/route.ts,1,18,route,11,7,18,46.669",
+        &[("src/route.ts", 1, 18, Some("route"), 11, 7, 18, "46.669")],
     );
+    assert_eq!(actual_summary, "files: 1\nsource_lines: 18\n");
+    assert_eq!(actual_section, expected_section);
 }
 
 #[test]
@@ -937,34 +965,29 @@ fn functions_of_test_files_count_toward_the_test_source_set_only() {
     );
     assert_eq!(
         metric_section(&output, "production", "erosion"),
-        concat!(
-            "erosion:\n",
-            "  ratio: 0.5338\n",
-            "  metric_version: 3\n",
-            "  reference_range:\n",
-            "    low: 0.187\n",
-            "    high: 0.671\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
-            "  eroded_function_mass: 39.6611\n",
-            "  total_function_mass: 74.3021\n",
-            "  findings[1]{id,path,line,end_line,name,cyclomatic_complexity,cognitive_complexity,source_lines,function_mass}:\n",
-            "    <id>,src/ten.ts,1,13,ten,11,10,13,39.6611\n",
+        expected_erosion_section(
+            "0.5338",
+            "39.6611",
+            "74.3021",
+            &[("src/ten.ts", 1, 13, Some("ten"), 11, 10, 13, "39.6611")],
         )
     );
     assert_eq!(
         metric_section(&output, "test", "erosion"),
-        concat!(
-            "erosion:\n",
-            "  ratio: 1\n",
-            "  metric_version: 3\n",
-            "  reference_range:\n",
-            "    low: 0.187\n",
-            "    high: 0.671\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
-            "  eroded_function_mass: 44.8999\n",
-            "  total_function_mass: 44.8999\n",
-            "  findings[1]{id,path,line,end_line,name,cyclomatic_complexity,cognitive_complexity,source_lines,function_mass}:\n",
-            "    <id>,src/eleven.test.ts,1,14,eleven,12,11,14,44.8999\n",
+        expected_erosion_section(
+            "1",
+            "44.8999",
+            "44.8999",
+            &[(
+                "src/eleven.test.ts",
+                1,
+                14,
+                Some("eleven"),
+                12,
+                11,
+                14,
+                "44.8999",
+            )],
         )
     );
 }
@@ -1432,7 +1455,7 @@ fn two_copies_of_one_function_across_files_form_one_clone_group_with_both_locati
 
 fn expected_single_cart_clone(ratio: &str, second_location: &str) -> String {
     format!(
-        "duplication:\n  ratio: {ratio}\n  metric_version: 3\n  reference_range:\n    low: 0.018\n    high: 0.252\n    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n  clone_lines: 18\n  clone_groups[1]:\n    - id: <id>\n      tokens: 83\n      locations[2]{{path,start_line,end_line}}:\n        src/cart.ts,1,9\n        {second_location}\n"
+        "duplication:\n  ratio: {ratio}\n  metric_version: 3\n  reference_range:\n    low: 0.018\n    high: 0.252\n    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n  clone_lines: 18\n  clone_groups[1]:\n    - id: <id>\n      tokens: 83\n      locations[2]{{path,start_line,end_line}}:\n        src/cart.ts,1,9\n        {second_location}\n      actions[2]: extract-shared-function,deduplicate-code\n      auto_fixable: false\n"
     )
 }
 
@@ -1552,6 +1575,8 @@ fn a_copy_of_74_tokens_is_not_a_clone_group_and_a_copy_of_75_tokens_is() {
             "      locations[2]{path,start_line,end_line}:\n",
             "        src/first.ts,1,10\n",
             "        src/second.ts,1,10\n",
+            "      actions[2]: extract-shared-function,deduplicate-code\n",
+            "      auto_fixable: false\n",
         )
     );
     assert_eq!(
@@ -1705,6 +1730,8 @@ fn a_copied_function_after_a_shared_import_list_forms_a_clone_group_of_the_funct
             "      locations[2]{path,start_line,end_line}:\n",
             "        src/first.ts,11,19\n",
             "        src/second.ts,11,19\n",
+            "      actions[2]: extract-shared-function,deduplicate-code\n",
+            "      auto_fixable: false\n",
         )
     );
 }
@@ -1757,301 +1784,261 @@ fn check_committed(files: &[(&str, &str)]) -> Output {
     repository.codeint(&["check"])
 }
 
-#[test]
-fn three_files_that_import_each_other_in_a_ring_form_one_import_cycle() {
-    let output = check_committed(&[
-        (
-            "src/a.ts",
-            "import { b } from './b';\nexport const a = () => b();\n",
-        ),
-        (
-            "src/b.ts",
-            "import { c } from './c.ts';\nexport const b = () => c();\n",
-        ),
-        (
-            "src/c.ts",
-            "import { a } from './a.js';\nexport const c = () => a();\n",
-        ),
-        ("src/main.ts", "import { a } from './a';\na();\n"),
-    ]);
+fn expected_import_cycles_section(
+    ratio: &str,
+    in_cycles: usize,
+    modules: usize,
+    cycles: &[&[&str]],
+    unresolved: &str,
+) -> String {
+    let mut section = format!(
+        "import_cycles:\n  ratio: {ratio}\n  metric_version: 4\n  reference_range:\n    low: 0\n    high: 0.182\n    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n  modules_in_import_cycles: {in_cycles}\n  modules: {modules}\n  findings[{}]:\n",
+        cycles.len()
+    );
+    for cycle in cycles {
+        section.push_str(&format!(
+            "    - id: <id>\n      modules[{}]: {}\n      actions[2]: break-import-cycle,extract-shared-module\n      auto_fixable: false\n",
+            cycle.len(),
+            cycle.join(",")
+        ));
+    }
+    section.push_str(unresolved);
+    section
+}
 
+const NO_UNRESOLVED_IMPORTS: &str = "  unresolved_imports:\n    count: 0\n    imports: []\n";
+
+fn assert_production_import_cycles(
+    files: &[(&str, &str)],
+    ratio: &str,
+    in_cycles: usize,
+    modules: usize,
+    cycles: &[&[&str]],
+    unresolved: &str,
+) {
+    let output = check_committed(files);
     assert_success(&output);
     assert_eq!(
         production_section(&output, "import_cycles"),
-        concat!(
-            "import_cycles:\n",
-            "  ratio: 0.75\n",
-            "  metric_version: 4\n",
-            "  reference_range:\n",
-            "    low: 0\n",
-            "    high: 0.182\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
-            "  modules_in_import_cycles: 3\n",
-            "  modules: 4\n",
-            "  findings[1]:\n",
-            "    - id: <id>\n",
-            "      modules[3]: src/a.ts,src/b.ts,src/c.ts\n",
-            "  unresolved_imports:\n",
-            "    count: 0\n",
-            "    imports: []\n",
-        )
+        expected_import_cycles_section(ratio, in_cycles, modules, cycles, unresolved)
+    );
+}
+
+#[test]
+fn three_files_that_import_each_other_in_a_ring_form_one_import_cycle() {
+    assert_production_import_cycles(
+        &[
+            (
+                "src/a.ts",
+                "import { b } from './b';\nexport const a = () => b();\n",
+            ),
+            (
+                "src/b.ts",
+                "import { c } from './c.ts';\nexport const b = () => c();\n",
+            ),
+            (
+                "src/c.ts",
+                "import { a } from './a.js';\nexport const c = () => a();\n",
+            ),
+            ("src/main.ts", "import { a } from './a';\na();\n"),
+        ],
+        "0.75",
+        3,
+        4,
+        &[&["src/a.ts", "src/b.ts", "src/c.ts"]],
+        NO_UNRESOLVED_IMPORTS,
     );
 }
 
 #[test]
 fn a_cycle_through_a_tsconfig_path_alias_is_an_import_cycle() {
-    let output = check_committed(&[
-        (
-            "tsconfig.base.json",
-            "{\n  \"compilerOptions\": {\n    \"baseUrl\": \".\",\n    \"paths\": { \"@app/*\": [\"src/app/*\"] }\n  }\n}\n",
-        ),
-        (
-            "tsconfig.json",
-            "{ \"extends\": \"./tsconfig.base.json\", \"include\": [\"src\"] }\n",
-        ),
-        (
-            "src/app/orders.ts",
-            "import { users } from '@app/users';\nexport const orders = () => users();\n",
-        ),
-        (
-            "src/app/users.ts",
-            "import { orders } from 'src/app/orders';\nexport const users = () => orders();\n",
-        ),
-        (
-            "src/main.ts",
-            "import { orders } from '@app/orders';\norders();\n",
-        ),
-    ]);
-
-    assert_success(&output);
-    assert_eq!(
-        production_section(&output, "import_cycles"),
-        concat!(
-            "import_cycles:\n",
-            "  ratio: 0.6667\n",
-            "  metric_version: 4\n",
-            "  reference_range:\n",
-            "    low: 0\n",
-            "    high: 0.182\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
-            "  modules_in_import_cycles: 2\n",
-            "  modules: 3\n",
-            "  findings[1]:\n",
-            "    - id: <id>\n",
-            "      modules[2]: src/app/orders.ts,src/app/users.ts\n",
-            "  unresolved_imports:\n",
-            "    count: 0\n",
-            "    imports: []\n",
-        )
+    assert_production_import_cycles(
+        &[
+            (
+                "tsconfig.base.json",
+                "{\n  \"compilerOptions\": {\n    \"baseUrl\": \".\",\n    \"paths\": { \"@app/*\": [\"src/app/*\"] }\n  }\n}\n",
+            ),
+            (
+                "tsconfig.json",
+                "{ \"extends\": \"./tsconfig.base.json\", \"include\": [\"src\"] }\n",
+            ),
+            (
+                "src/app/orders.ts",
+                "import { users } from '@app/users';\nexport const orders = () => users();\n",
+            ),
+            (
+                "src/app/users.ts",
+                "import { orders } from 'src/app/orders';\nexport const users = () => orders();\n",
+            ),
+            (
+                "src/main.ts",
+                "import { orders } from '@app/orders';\norders();\n",
+            ),
+        ],
+        "0.6667",
+        2,
+        3,
+        &[&["src/app/orders.ts", "src/app/users.ts"]],
+        NO_UNRESOLVED_IMPORTS,
     );
 }
 
 #[test]
 fn a_cycle_through_the_exports_of_a_workspace_package_is_an_import_cycle() {
-    let output = check_committed(&[
-        (
-            "package.json",
-            "{ \"name\": \"shop\", \"private\": true, \"workspaces\": [\"packages/*\"] }\n",
-        ),
-        (
-            "packages/billing/package.json",
-            concat!(
-                "{\n",
-                "  \"name\": \"@shop/billing\",\n",
-                "  \"exports\": {\n",
-                "    \".\": { \"types\": \"./src/index.ts\", \"import\": \"./dist/index.js\" },\n",
-                "    \"./invoices\": \"./src/invoices/public.ts\"\n",
-                "  }\n",
-                "}\n",
+    assert_production_import_cycles(
+        &[
+            (
+                "package.json",
+                "{ \"name\": \"shop\", \"private\": true, \"workspaces\": [\"packages/*\"] }\n",
             ),
-        ),
-        (
-            "packages/billing/src/index.ts",
-            "import { customer } from '@shop/accounts';\nexport const bill = () => customer();\n",
-        ),
-        (
-            "packages/billing/src/invoices/public.ts",
-            "export const invoice = () => 1;\n",
-        ),
-        (
-            "packages/accounts/package.json",
-            "{ \"name\": \"@shop/accounts\", \"exports\": \"./lib/accounts.ts\" }\n",
-        ),
-        (
+            (
+                "packages/billing/package.json",
+                concat!(
+                    "{\n",
+                    "  \"name\": \"@shop/billing\",\n",
+                    "  \"exports\": {\n",
+                    "    \".\": { \"types\": \"./src/index.ts\", \"import\": \"./dist/index.js\" },\n",
+                    "    \"./invoices\": \"./src/invoices/public.ts\"\n",
+                    "  }\n",
+                    "}\n",
+                ),
+            ),
+            (
+                "packages/billing/src/index.ts",
+                "import { customer } from '@shop/accounts';\nexport const bill = () => customer();\n",
+            ),
+            (
+                "packages/billing/src/invoices/public.ts",
+                "export const invoice = () => 1;\n",
+            ),
+            (
+                "packages/accounts/package.json",
+                "{ \"name\": \"@shop/accounts\", \"exports\": \"./lib/accounts.ts\" }\n",
+            ),
+            (
+                "packages/accounts/lib/accounts.ts",
+                concat!(
+                    "import { bill } from '@shop/billing';\n",
+                    "import { invoice } from '@shop/billing/invoices';\n",
+                    "export const customer = () => bill() + invoice();\n",
+                ),
+            ),
+        ],
+        "0.6667",
+        2,
+        3,
+        &[&[
             "packages/accounts/lib/accounts.ts",
-            concat!(
-                "import { bill } from '@shop/billing';\n",
-                "import { invoice } from '@shop/billing/invoices';\n",
-                "export const customer = () => bill() + invoice();\n",
-            ),
-        ),
-    ]);
+            "packages/billing/src/index.ts",
+        ]],
+        NO_UNRESOLVED_IMPORTS,
+    );
+}
 
+fn assert_no_production_import_cycles(files: &[(&str, &str)]) {
+    let output = check_committed(files);
     assert_success(&output);
     assert_eq!(
         production_section(&output, "import_cycles"),
-        concat!(
-            "import_cycles:\n",
-            "  ratio: 0.6667\n",
-            "  metric_version: 4\n",
-            "  reference_range:\n",
-            "    low: 0\n",
-            "    high: 0.182\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
-            "  modules_in_import_cycles: 2\n",
-            "  modules: 3\n",
-            "  findings[1]:\n",
-            "    - id: <id>\n",
-            "      modules[2]: packages/accounts/lib/accounts.ts,packages/billing/src/index.ts\n",
-            "  unresolved_imports:\n",
-            "    count: 0\n",
-            "    imports: []\n",
-        )
+        no_import_cycles(files.len())
     );
 }
 
 #[test]
 fn a_diamond_of_imports_without_a_cycle_reports_no_import_cycle() {
-    let repository = Repository::new();
-    repository.write(
-        "src/main.ts",
-        "import { left } from './left';\nimport { right } from './right';\nleft(right());\n",
-    );
-    repository.write(
-        "src/left.ts",
-        "import { shared } from './shared';\nexport const left = (value: number) => shared(value);\n",
-    );
-    repository.write(
-        "src/right.ts",
-        "import { shared } from './shared';\nexport const right = () => shared(1);\n",
-    );
-    repository.write(
-        "src/shared.ts",
-        "export const shared = (value: number) => value;\n",
-    );
-    repository.commit_all();
-
-    let output = repository.codeint(&["check"]);
-
-    assert_success(&output);
-    assert_eq!(
-        production_section(&output, "import_cycles"),
-        no_import_cycles(4)
-    );
+    assert_no_production_import_cycles(&[
+        (
+            "src/main.ts",
+            "import { left } from './left';\nimport { right } from './right';\nleft(right());\n",
+        ),
+        (
+            "src/left.ts",
+            "import { shared } from './shared';\nexport const left = (value: number) => shared(value);\n",
+        ),
+        (
+            "src/right.ts",
+            "import { shared } from './shared';\nexport const right = () => shared(1);\n",
+        ),
+        (
+            "src/shared.ts",
+            "export const shared = (value: number) => value;\n",
+        ),
+    ]);
 }
 
 #[test]
 fn dynamic_import_and_require_are_runtime_imports_that_close_a_cycle() {
-    let output = check_committed(&[
-        (
-            "lib/loader.js",
-            "export const load = () => import(`./plugin.js`);\n",
-        ),
-        (
-            "lib/plugin.js",
-            "const helpers = require('./helpers');\nexport default helpers;\n",
-        ),
-        (
-            "lib/helpers.js",
-            "const { load } = require('./loader');\nmodule.exports = { load };\n",
-        ),
-        (
-            "lib/standalone.js",
-            "const path = require('node:path');\nexport const join = path.join;\n",
-        ),
-    ]);
-
-    assert_success(&output);
-    assert_eq!(
-        production_section(&output, "import_cycles"),
-        concat!(
-            "import_cycles:\n",
-            "  ratio: 0.75\n",
-            "  metric_version: ",
-            "4\n",
-            "  reference_range:\n",
-            "    low: 0\n",
-            "    high: 0.182\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
-            "  modules_in_import_cycles: 3\n",
-            "  modules: 4\n",
-            "  findings[1]:\n",
-            "    - id: <id>\n",
-            "      modules[3]: lib/helpers.js,lib/loader.js,lib/plugin.js\n",
-            "  unresolved_imports:\n",
-            "    count: 0\n",
-            "    imports: []\n",
-        )
+    assert_production_import_cycles(
+        &[
+            (
+                "lib/loader.js",
+                "export const load = () => import(`./plugin.js`);\n",
+            ),
+            (
+                "lib/plugin.js",
+                "const helpers = require('./helpers');\nexport default helpers;\n",
+            ),
+            (
+                "lib/helpers.js",
+                "const { load } = require('./loader');\nmodule.exports = { load };\n",
+            ),
+            (
+                "lib/standalone.js",
+                "const path = require('node:path');\nexport const join = path.join;\n",
+            ),
+        ],
+        "0.75",
+        3,
+        4,
+        &[&["lib/helpers.js", "lib/loader.js", "lib/plugin.js"]],
+        NO_UNRESOLVED_IMPORTS,
     );
 }
 
 #[test]
 fn type_only_imports_and_exports_do_not_form_an_import_cycle() {
-    let repository = Repository::new();
-    repository.write(
-        "src/user.ts",
-        "import type { Order } from './order';\nexport interface User { orders: Order[] }\n",
-    );
-    repository.write(
-        "src/order.ts",
-        "import { type User } from './user';\nexport interface Order { owner: User }\n",
-    );
-    repository.write(
-        "src/index.ts",
-        "export type { User } from './user';\nexport type * from './order';\n",
-    );
-    repository.write(
-        "src/barrel.ts",
-        "import { type Order } from './order';\nexport * from './index';\nexport const none: Order[] = [];\n",
-    );
-    repository.commit_all();
-
-    let output = repository.codeint(&["check"]);
-
-    assert_success(&output);
-    assert_eq!(
-        production_section(&output, "import_cycles"),
-        no_import_cycles(4)
-    );
+    assert_no_production_import_cycles(&[
+        (
+            "src/user.ts",
+            "import type { Order } from './order';\nexport interface User { orders: Order[] }\n",
+        ),
+        (
+            "src/order.ts",
+            "import { type User } from './user';\nexport interface Order { owner: User }\n",
+        ),
+        (
+            "src/index.ts",
+            "export type { User } from './user';\nexport type * from './order';\n",
+        ),
+        (
+            "src/barrel.ts",
+            "import { type Order } from './order';\nexport * from './index';\nexport const none: Order[] = [];\n",
+        ),
+    ]);
 }
 
 #[test]
 fn a_mixed_import_or_reexport_with_one_value_specifier_closes_an_import_cycle() {
-    let output = check_committed(&[
-        (
-            "src/shape.ts",
-            "import { type Unit, scale } from './unit';\nexport interface Shape { unit: Unit }\nconst area = (side: number) => scale(side * side);\nexport default area;\n",
-        ),
-        (
-            "src/unit.ts",
-            "export { type Ratio, ratio } from './ratio';\nexport type Unit = 'cm';\nexport const scale = (value: number) => value;\n",
-        ),
-        (
-            "src/ratio.ts",
-            "import area, { type Shape } from './shape';\nexport type Ratio = number;\nexport const ratio = (shape: Shape) => area(1) / shape.unit.length;\n",
-        ),
-    ]);
-
-    assert_success(&output);
-    assert_eq!(
-        production_section(&output, "import_cycles"),
-        concat!(
-            "import_cycles:\n",
-            "  ratio: 1\n",
-            "  metric_version: 4\n",
-            "  reference_range:\n",
-            "    low: 0\n",
-            "    high: 0.182\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
-            "  modules_in_import_cycles: 3\n",
-            "  modules: 3\n",
-            "  findings[1]:\n",
-            "    - id: <id>\n",
-            "      modules[3]: src/ratio.ts,src/shape.ts,src/unit.ts\n",
-            "  unresolved_imports:\n",
-            "    count: 0\n",
-            "    imports: []\n",
-        )
+    assert_production_import_cycles(
+        &[
+            (
+                "src/shape.ts",
+                "import { type Unit, scale } from './unit';\nexport interface Shape { unit: Unit }\nconst area = (side: number) => scale(side * side);\nexport default area;\n",
+            ),
+            (
+                "src/unit.ts",
+                "export { type Ratio, ratio } from './ratio';\nexport type Unit = 'cm';\nexport const scale = (value: number) => value;\n",
+            ),
+            (
+                "src/ratio.ts",
+                "import area, { type Shape } from './shape';\nexport type Ratio = number;\nexport const ratio = (shape: Shape) => area(1) / shape.unit.length;\n",
+            ),
+        ],
+        "1",
+        3,
+        3,
+        &[&["src/ratio.ts", "src/shape.ts", "src/unit.ts"]],
+        NO_UNRESOLVED_IMPORTS,
     );
 }
 
@@ -2080,27 +2067,21 @@ fn each_import_cycle_is_a_finding_and_the_ratio_counts_every_module_in_one() {
     assert_eq!(summary(&output), "files: 7\nsource_lines: 11\n");
     assert_eq!(
         production_section(&output, "import_cycles"),
-        concat!(
-            "import_cycles:\n",
-            "  ratio: 0.7143\n",
-            "  metric_version: 4\n",
-            "  reference_range:\n",
-            "    low: 0\n",
-            "    high: 0.182\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
-            "  modules_in_import_cycles: 5\n",
-            "  modules: 7\n",
-            "  findings[3]:\n",
-            "    - id: <id>\n",
-            "      modules[2]: src/a.ts,src/b.ts\n",
-            "    - id: <id>\n",
-            "      modules[2]: src/x/index.ts,src/y.ts\n",
-            "    - id: <id>\n",
-            "      modules[1]: src/self.ts\n",
-            "  unresolved_imports:\n",
-            "    count: 1\n",
-            "    imports[1]{importer,specifier,reason}:\n",
-            "      src/z.ts,./missing,\"no file of the repository matches \\\"./missing\\\"\"\n",
+        expected_import_cycles_section(
+            "0.7143",
+            5,
+            7,
+            &[
+                &["src/a.ts", "src/b.ts"],
+                &["src/x/index.ts", "src/y.ts"],
+                &["src/self.ts"],
+            ],
+            concat!(
+                "  unresolved_imports:\n",
+                "    count: 1\n",
+                "    imports[1]{importer,specifier,reason}:\n",
+                "      src/z.ts,./missing,\"no file of the repository matches \\\"./missing\\\"\"\n",
+            ),
         )
     );
 }
@@ -2124,6 +2105,22 @@ fn import_cycle_findings(output: &Output) -> Vec<String> {
         .collect()
 }
 
+fn expected_self_import_cycle_findings(count: usize, left_out: Option<usize>) -> Vec<String> {
+    let mut expected = vec![format!("findings[{count}]:")];
+    expected.extend((1..=count).flat_map(|index| {
+        [
+            "- id: <id>".to_string(),
+            format!("modules[1]: src/self{index:02}.ts"),
+            "actions[2]: break-import-cycle,extract-shared-module".to_string(),
+            "auto_fixable: false".to_string(),
+        ]
+    }));
+    if let Some(left_out) = left_out {
+        expected.push(format!("findings_left_out: {left_out}"));
+    }
+    expected
+}
+
 #[test]
 fn the_report_lists_20_import_cycles_and_says_how_many_it_left_out() {
     let repository = Repository::new();
@@ -2133,15 +2130,10 @@ fn the_report_lists_20_import_cycles_and_says_how_many_it_left_out() {
     let output = repository.codeint(&["check"]);
 
     assert_success(&output);
-    let mut expected = vec!["findings[20]:".to_string()];
-    expected.extend((1..=20).flat_map(|index| {
-        [
-            "- id: <id>".to_string(),
-            format!("modules[1]: src/self{index:02}.ts"),
-        ]
-    }));
-    expected.push("findings_left_out: 1".to_string());
-    assert_eq!(import_cycle_findings(&output), expected);
+    assert_eq!(
+        import_cycle_findings(&output),
+        expected_self_import_cycle_findings(20, Some(1))
+    );
 }
 
 #[test]
@@ -2153,14 +2145,10 @@ fn all_lists_every_import_cycle() {
     let output = repository.codeint(&["check", "--all"]);
 
     assert_success(&output);
-    let mut expected = vec!["findings[21]:".to_string()];
-    expected.extend((1..=21).flat_map(|index| {
-        [
-            "- id: <id>".to_string(),
-            format!("modules[1]: src/self{index:02}.ts"),
-        ]
-    }));
-    assert_eq!(import_cycle_findings(&output), expected);
+    assert_eq!(
+        import_cycle_findings(&output),
+        expected_self_import_cycle_findings(21, None)
+    );
 }
 
 #[test]
@@ -2187,65 +2175,44 @@ fn each_source_set_finds_import_cycles_only_among_its_own_modules() {
     );
     assert_eq!(
         metric_section(&output, "test", "import_cycles"),
-        concat!(
-            "import_cycles:\n",
-            "  ratio: 1\n",
-            "  metric_version: 4\n",
-            "  reference_range:\n",
-            "    low: 0\n",
-            "    high: 0.182\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
-            "  modules_in_import_cycles: 2\n",
-            "  modules: 2\n",
-            "  findings[1]:\n",
-            "    - id: <id>\n",
-            "      modules[2]: src/greet.test.ts,src/helper.test.ts\n",
-            "  unresolved_imports:\n",
-            "    count: 0\n",
-            "    imports: []\n",
+        expected_import_cycles_section(
+            "1",
+            2,
+            2,
+            &[&["src/greet.test.ts", "src/helper.test.ts"]],
+            NO_UNRESOLVED_IMPORTS,
         )
     );
 }
 
 #[test]
 fn unresolved_imports_are_counted_and_listed_and_the_import_cycle_is_still_found() {
-    let output = check_committed(&[
-        (
-            "src/a.ts",
-            "import { b } from './b';\nimport { gone } from './gone';\nexport const a = () => b(gone);\n",
-        ),
-        (
-            "src/b.ts",
-            "import { a } from './a';\nexport const b = (value: unknown) => a() ?? value;\n",
-        ),
-        (
-            "src/c.ts",
-            "const outside = require('../../outside');\nexport const c = outside;\n",
-        ),
-    ]);
-
-    assert_success(&output);
-    assert_eq!(
-        production_section(&output, "import_cycles"),
+    assert_production_import_cycles(
+        &[
+            (
+                "src/a.ts",
+                "import { b } from './b';\nimport { gone } from './gone';\nexport const a = () => b(gone);\n",
+            ),
+            (
+                "src/b.ts",
+                "import { a } from './a';\nexport const b = (value: unknown) => a() ?? value;\n",
+            ),
+            (
+                "src/c.ts",
+                "const outside = require('../../outside');\nexport const c = outside;\n",
+            ),
+        ],
+        "0.6667",
+        2,
+        3,
+        &[&["src/a.ts", "src/b.ts"]],
         concat!(
-            "import_cycles:\n",
-            "  ratio: 0.6667\n",
-            "  metric_version: 4\n",
-            "  reference_range:\n",
-            "    low: 0\n",
-            "    high: 0.182\n",
-            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
-            "  modules_in_import_cycles: 2\n",
-            "  modules: 3\n",
-            "  findings[1]:\n",
-            "    - id: <id>\n",
-            "      modules[2]: src/a.ts,src/b.ts\n",
             "  unresolved_imports:\n",
             "    count: 2\n",
             "    imports[2]{importer,specifier,reason}:\n",
             "      src/a.ts,./gone,\"no file of the repository matches \\\"./gone\\\"\"\n",
             "      src/c.ts,../../outside,\"\\\"../../outside\\\" leads outside the repository\"\n",
-        )
+        ),
     );
 }
 
@@ -2597,8 +2564,18 @@ fn generated_files_do_not_change_production_metrics() {
         ]
     );
     assert!(
-        metric_section(&output, "generated", "erosion")
-            .contains("public/app.min.js,1,1,render,13,12,1,13"),
+        metric_section(&output, "generated", "erosion").contains(concat!(
+            "path: public/app.min.js\n",
+            "      line: 1\n",
+            "      end_line: 1\n",
+            "      name: render\n",
+            "      cyclomatic_complexity: 13\n",
+            "      cognitive_complexity: 12\n",
+            "      source_lines: 1\n",
+            "      function_mass: 13\n",
+            "      actions[2]: extract-function,simplify-branching\n",
+            "      auto_fixable: false\n",
+        )),
         "the eroded function of the bundle counts toward the Generated Source set"
     );
 }
@@ -2752,7 +2729,7 @@ fn an_unknown_key_in_codeint_json_is_named_with_the_allowed_keys_and_exits_2() {
 fn an_unknown_top_level_key_in_codeint_json_is_named_and_exits_2() {
     assert_codeint_json_is_rejected(
         r#"{ "budget": {} }"#,
-        "codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, duplication, file_size, function_size, threshold_overrides, entry_points, coverage_reports, mutation_reports, dialects, hazards, framework_profiles, packages, ratchet, suppressions, diff_checks",
+        "codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, unused_exports, duplication, file_size, function_size, threshold_overrides, entry_points, coverage_reports, mutation_reports, dialects, hazards, framework_profiles, packages, ratchet, suppressions, diff_checks",
         UNKNOWN_KEY_REMEDY,
     );
 }
@@ -2896,7 +2873,7 @@ fn validation_errors_in_codeint_jsonc_name_codeint_jsonc() {
     assert_operational_error(
         &output,
         "codeint: codeint.jsonc names an unknown Language plugin cobol at languages[0].plugin; \
-         the Language plugins are typescript-javascript, rust, php, dart, python, go, sql, shell, csharp\n\
+         the Language plugins are typescript-javascript, rust, php, dart, python, go, sql, shell, csharp, css\n\
          Name one of the Language plugins listed, or remove the entry from languages.\n",
     );
 }
@@ -3068,7 +3045,7 @@ fn a_languages_entry_that_names_an_unknown_language_plugin_names_it_and_exits_2(
             { "plugin": "cobol", "include": ["scripts"] }
         ] }"#,
         "codeint.json names an unknown Language plugin cobol at languages[1].plugin; \
-         the Language plugins are typescript-javascript, rust, php, dart, python, go, sql, shell, csharp",
+         the Language plugins are typescript-javascript, rust, php, dart, python, go, sql, shell, csharp, css",
         "Name one of the Language plugins listed, or remove the entry from languages.",
     );
 }
@@ -3401,7 +3378,13 @@ fn format_json_prints_the_report_as_json_with_the_documented_shape() {
             "id": "2a57800b29941394",
             "path": "src/sign.ts",
             "line": 4,
-            "rule": "else-after-return"
+            "rule": "else-after-return",
+            "actions": [
+              "collapse-verbose-line",
+              "delete-redundant-code",
+              "suppress-line"
+            ],
+            "auto_fixable": false
           }
         ]
       },
@@ -3444,6 +3427,19 @@ fn format_json_prints_the_report_as_json_with_the_documented_shape() {
 }
 "#
     );
+    let parsed: serde_json::Value = serde_json::from_str(&stdout(&output)).expect("valid JSON");
+    let verbosity_finding = &parsed["source_sets"]["production"]["verbosity"]["findings"][0];
+    assert_eq!(verbosity_finding["rule"], "else-after-return");
+    assert_eq!(
+        verbosity_finding["actions"],
+        serde_json::json!([
+            "collapse-verbose-line",
+            "delete-redundant-code",
+            "suppress-line"
+        ])
+    );
+    assert_eq!(verbosity_finding["auto_fixable"], false);
+    assert!(parsed.get("next_steps").is_none());
 }
 
 fn with_every_number_as_f64(value: serde_json::Value) -> serde_json::Value {
@@ -3641,12 +3637,13 @@ fn repository_root_relative_paths_with_forward_slashes_appear_in_the_toon_and_js
     assert_eq!(
         path_lines,
         [
-            "<id>,packages/app/src/deep/eroded.ts,1,14,route,12,11,14,44.8999",
+            "path: packages/app/src/deep/eroded.ts",
             "packages/app/src/cart.ts,1,9",
             "packages/lib/src/invoice.ts,1,9",
             "modules[2]: packages/app/src/ring/a.ts,packages/lib/src/ring/b.ts",
             "packages/lib/src/broken.ts,\"cannot parse: Unexpected token at line 2, column 14\"",
             "declaration_only[1]: packages/lib/types/index.d.ts",
+            "next_steps[1]: codeint trace packages/app/src/ring/a.ts packages/lib/src/ring/b.ts",
         ]
     );
     let json_report: serde_json::Value =
@@ -3657,6 +3654,7 @@ fn repository_root_relative_paths_with_forward_slashes_appear_in_the_toon_and_js
     assert_eq!(
         json_paths,
         [
+            "codeint trace packages/app/src/ring/a.ts packages/lib/src/ring/b.ts",
             "packages/app/src/cart.ts",
             "packages/app/src/deep/eroded.ts",
             "packages/app/src/ring/a.ts",
@@ -3697,8 +3695,18 @@ const TWO_PACKAGE_EROSION: &str = concat!(
     "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n",
     "  eroded_function_mass: 44.8999\n",
     "  total_function_mass: 54.6978\n",
-    "  findings[1]{id,path,line,end_line,name,cyclomatic_complexity,cognitive_complexity,source_lines,function_mass}:\n",
-    "    <id>,packages/eroded/src/branches.ts,1,14,branches,12,11,14,44.8999\n",
+    "  findings[1]:\n",
+    "    - id: <id>\n",
+    "      path: packages/eroded/src/branches.ts\n",
+    "      line: 1\n",
+    "      end_line: 14\n",
+    "      name: branches\n",
+    "      cyclomatic_complexity: 12\n",
+    "      cognitive_complexity: 11\n",
+    "      source_lines: 14\n",
+    "      function_mass: 44.8999\n",
+    "      actions[2]: extract-function,simplify-branching\n",
+    "      auto_fixable: false\n",
 );
 
 const TWO_PACKAGE_ROWS: &str = concat!(
@@ -4167,7 +4175,8 @@ fn check_with_a_production_erosion_budget_of_half(args: &[&str]) -> (Repository,
     (repository, output)
 }
 
-const PRODUCTION_EROSION_OVER_HALF: &str = "  production,erosion,1,0.5\n";
+const PRODUCTION_EROSION_OVER_HALF: &str =
+    "  production,erosion,1,0.5\nnext_steps[1]: codeint explain erosion\n";
 
 fn assert_production_erosion_over_its_budget_of_half(output: &Output, report: &str) {
     assert!(
@@ -4250,6 +4259,7 @@ fn every_metric_over_its_budget_is_named_in_source_set_and_metric_order() {
         "  production,erosion,1,0.25\n",
         "  production,import_cycles,0.5,0\n",
         "  test,erosion,1,0.5\n",
+        "next_steps[2]: codeint explain erosion,codeint explain import_cycles\n",
     );
     assert!(report.ends_with(rows), "unexpected report:\n{report}");
     assert_over_budget(
@@ -4305,7 +4315,7 @@ fn a_budget_for_an_unknown_metric_names_the_metrics_and_exits_2() {
     assert_codeint_json_is_rejected(
         r#"{ "budgets": { "production": { "complexity": 0.1 } } }"#,
         "codeint.json has an unknown key budgets.production.complexity; \
-         the keys allowed there are erosion, duplication, verbosity, import_cycles, cognitive_complexity, boundaries, orphan_files, file_size, function_size, package_cycles, hazards, test_gap, mutation_gap",
+         the keys allowed there are erosion, duplication, verbosity, import_cycles, cognitive_complexity, boundaries, orphan_files, file_size, function_size, package_cycles, hazards, test_gap, mutation_gap, unused_exports",
         UNKNOWN_KEY_REMEDY,
     );
 }

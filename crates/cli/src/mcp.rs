@@ -452,6 +452,18 @@ pub(crate) fn tool_definitions() -> Vec<McpToolSchema> {
                 }
             }),
         },
+        McpToolSchema {
+            name: "explain".to_owned(),
+            description: "Explain a built-in Metric, boundary rule kind, Hazard line rule, or Flagged line rule, including its default limits, remediation actions, and fix steps.".to_owned(),
+            input_schema: json!({
+                "type": "object",
+                "required": ["topic"],
+                "properties": {
+                    "topic": { "type": "string", "description": "Metric key, boundary rule kind, Hazard line rule, or Flagged line rule to explain." },
+                    "format": format_property()
+                }
+            }),
+        },
     ]
 }
 
@@ -496,6 +508,7 @@ fn dispatch_tool(
         "trace" => call_trace,
         "churn" => call_churn,
         "coupling" => call_coupling,
+        "explain" => call_explain,
         other => return Err((-32602, format!("Unknown tool: {other}"))),
     };
     let result = parse_format(args).and_then(|format| handler(args, ctx, format));
@@ -758,6 +771,18 @@ fn call_coupling(
         coupling::coupling_with_workspace(workspace, settings, findings)
     });
     render_cli_tool(result, CliError::Check, format)
+}
+
+fn call_explain(
+    args: Option<&Value>,
+    _ctx: &mut ServerContext<'_>,
+    format: McpFormat,
+) -> Result<ToolCallResult, ToolCallResult> {
+    let topic = required_str_arg(args, "topic")?;
+    Ok(match crate::explain(topic) {
+        Ok(report) => render_mcp_value(&report, format),
+        Err(err) => tool_err(&err.mcp_text()),
+    })
 }
 
 fn parse_format(args: Option<&Value>) -> Result<McpFormat, ToolCallResult> {

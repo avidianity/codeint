@@ -10,7 +10,7 @@ use crate::findings::{
     ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
     ImportCycleFinding, MutationGapFindingRow, OrphanFileRow, OversizedFileRow,
     OversizedFunctionRow, PackageCycleFinding, TestGapFindingRow, ThresholdOverrideRow,
-    UnresolvedImportRow,
+    UnresolvedImportRow, UnusedExportRow,
 };
 use crate::render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,
@@ -148,6 +148,8 @@ crate_structs! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         orphan_files: Option<OrphanFilesSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        unused_exports: Option<UnusedExportsSection>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         test_gap: Option<TestGapSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mutation_gap: Option<MutationGapSection>,
@@ -241,6 +243,18 @@ crate_structs! {
         test_only: usize,
         #[serde(flatten)]
         findings: Findings<OrphanFileRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct UnusedExportsSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        unused_exports: usize,
+        evaluated_exports: usize,
+        values: usize,
+        types: usize,
+        #[serde(flatten)]
+        findings: Findings<UnusedExportRow>,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -482,6 +496,7 @@ impl SourceSetSection {
         );
         push_opt!(self.boundaries, Metric::Boundaries, "Boundaries");
         push_opt!(self.orphan_files, Metric::OrphanFiles, "Orphan files");
+        push_opt!(self.unused_exports, Metric::UnusedExports, "Unused exports");
         push_opt!(self.test_gap, Metric::TestGap, "Test gap");
         push_opt!(self.mutation_gap, Metric::MutationGap, "Mutation gap");
         push_opt!(self.file_size, Metric::FileSize, "File size");

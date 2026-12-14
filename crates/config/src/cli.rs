@@ -116,6 +116,26 @@ fn build_auxiliary_command(
             target: path,
             format,
         }),
+        other => build_analysis_command(current_folder, other),
+    }
+}
+
+fn build_analysis_command(
+    current_folder: &Path,
+    arguments: CommandArguments,
+) -> Result<Command, ConfigError> {
+    match arguments {
+        CommandArguments::Explain { topic, format } => Ok(Command::Explain { topic, format }),
+        CommandArguments::Fix {
+            path,
+            dry_run,
+            only,
+        } => Ok(Command::Fix {
+            folder: existing_folder(current_folder, path)?,
+            dry_run,
+            only,
+            plugin_host: plugin_host_config_of_this_process(current_folder)?,
+        }),
         CommandArguments::Churn { history } => build_churn_command(current_folder, history),
         CommandArguments::Coupling {
             history,
@@ -203,6 +223,8 @@ fn build_management_command(
         | CommandArguments::Mcp
         | CommandArguments::Lsp
         | CommandArguments::Guard { .. }
+        | CommandArguments::Explain { .. }
+        | CommandArguments::Fix { .. }
         | CommandArguments::Churn { .. }
         | CommandArguments::Coupling { .. }
         | CommandArguments::Schema { .. }
@@ -580,8 +602,9 @@ impl ReportTarget {
     fn into_trace(self, args: TraceArguments) -> Command {
         Command::Trace {
             folder: self.folder,
-            from: args.from,
-            to: args.to,
+            from: args.target.from,
+            to: args.target.to,
+            export: args.target.export,
             all: args.all,
             max_paths: args.max_paths,
             package: args.package,

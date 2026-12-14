@@ -130,6 +130,8 @@ fn sarif_conversion_preserves_literal_paths_hazards_and_dependencies() {
         line: 7,
         rule: "select-star".to_owned(),
         owners: Vec::new(),
+        actions: Vec::new(),
+        auto_fixable: false,
         anchor: None,
     }];
     let external = [ExternalMetricFinding {
@@ -139,6 +141,8 @@ fn sarif_conversion_preserves_literal_paths_hazards_and_dependencies() {
         end_line: None,
         message: "External finding.".to_owned(),
         owners: Vec::new(),
+        actions: Vec::new(),
+        auto_fixable: false,
         anchor: None,
     }];
     let unused = [UnusedDependencyRow {
@@ -148,6 +152,8 @@ fn sarif_conversion_preserves_literal_paths_hazards_and_dependencies() {
         dependency: "left-pad".to_owned(),
         kind: "runtime".to_owned(),
         owners: Vec::new(),
+        actions: Vec::new(),
+        auto_fixable: false,
         anchor: None,
     }];
     let unlisted = [ImportedDependencyRow {
@@ -157,6 +163,8 @@ fn sarif_conversion_preserves_literal_paths_hazards_and_dependencies() {
         dependency: "lodash".to_owned(),
         importers: vec!["src/index.ts".to_owned()],
         owners: Vec::new(),
+        actions: Vec::new(),
+        auto_fixable: false,
         anchor: None,
     }];
 

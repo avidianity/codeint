@@ -272,6 +272,8 @@ pub enum GuardFormat {
     Json,
 }
 
+pub type ExplainFormat = GuardFormat;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum SchemaFormat {
     Json,
@@ -502,6 +504,17 @@ impl Default for TrendRange {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, clap::ValueEnum)]
+pub enum FixMetric {
+    #[value(name = "unused_dependencies", alias = "unused-dependencies")]
+    UnusedDependencies,
+    #[value(
+        name = "dev_in_production_dependencies",
+        alias = "dev-in-production-dependencies"
+    )]
+    DevInProductionDependencies,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     Check {
@@ -550,7 +563,8 @@ pub enum Command {
     Trace {
         folder: PathBuf,
         from: String,
-        to: String,
+        to: Option<String>,
+        export: Option<String>,
         all: bool,
         max_paths: usize,
         package: Option<String>,
@@ -582,6 +596,16 @@ pub enum Command {
         folder: PathBuf,
         target: PathBuf,
         format: GuardFormat,
+    },
+    Explain {
+        topic: String,
+        format: ExplainFormat,
+    },
+    Fix {
+        folder: PathBuf,
+        dry_run: bool,
+        only: Vec<FixMetric>,
+        plugin_host: PluginHostConfig,
     },
     Schema {
         destination: ReportDestination,

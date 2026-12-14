@@ -9,7 +9,7 @@ use crate::command::{
     AgentClient, AgentFormat, AgentHook, BaselineFormat, CheckRunConclusionMode, ConfigFormat,
     DEFAULT_AGENT_HOOK_BASE_REF, DEFAULT_AGENT_INSTRUCTIONS_FILE,
     DEFAULT_CHECK_RUN_MAX_ANNOTATIONS, DEFAULT_CHECK_RUN_NAME, DEFAULT_MAX_TRACE_PATHS,
-    DEFAULT_RENAME_THRESHOLD, DoctorFormat, GuardFormat, ImpactFormat, InitFormat,
+    DEFAULT_RENAME_THRESHOLD, DoctorFormat, FixMetric, GuardFormat, ImpactFormat, InitFormat,
     MAX_RENAME_THRESHOLD, PluginTestFormat, RatchetFormat, ReportFormat, ReportRenderFormat,
     SchemaFormat, StateCheckFormat, TraceFormat, TrendFormat,
 };
@@ -145,6 +145,43 @@ pub(super) enum CommandArguments {
             help = "The format of the output"
         )]
         format: GuardFormat,
+    },
+    #[command(
+        about = "Explain a Metric, boundary rule, Hazard line rule, or Flagged line rule, including its default limits and remediation steps"
+    )]
+    Explain {
+        #[arg(
+            value_name = "TOPIC",
+            help = "Metric key, boundary rule kind, Hazard line rule, or Flagged line rule to explain"
+        )]
+        topic: String,
+        #[arg(
+            long,
+            value_enum,
+            default_value_t = crate::command::ExplainFormat::Text,
+            help = "The format of the output"
+        )]
+        format: crate::command::ExplainFormat,
+    },
+    #[command(
+        about = "Apply safe fixes for auto-fixable Findings such as unused and dev-in-production dependencies"
+    )]
+    Fix {
+        #[arg(help = "A folder inside the Git repository to fix; the current folder by default")]
+        path: Option<PathBuf>,
+        #[arg(
+            long = "dry-run",
+            help = "Print a unified diff of every planned fix without modifying any file"
+        )]
+        dry_run: bool,
+        #[arg(
+            long = "only",
+            value_name = "METRIC",
+            value_delimiter = ',',
+            value_enum,
+            help = "Limit fixes to the given Metric; may repeat or use commas"
+        )]
+        only: Vec<FixMetric>,
     },
     #[command(
         about = "Print a machine-readable capability manifest of CLI commands, flags, built-in Metrics, output formats, MCP tools, and exit codes"
@@ -727,17 +764,30 @@ pub(super) struct ReportArguments {
 }
 
 #[derive(Debug, clap::Args)]
-pub(super) struct TraceArguments {
+pub(super) struct TraceTargetArguments {
     #[arg(
         value_name = "FROM",
-        help = "Repository-relative path of the starting module"
+        help = "Repository-relative path of the starting module, or PATH:EXPORT to trace an exported symbol"
     )]
     pub(super) from: String,
     #[arg(
         value_name = "TO",
-        help = "Repository-relative path of the target module"
+        help = "Repository-relative path of the target module (omit when tracing an export)"
     )]
-    pub(super) to: String,
+    pub(super) to: Option<String>,
+    #[arg(
+        long,
+        value_name = "NAME",
+        conflicts_with = "to",
+        help = "Trace why an exported symbol in FROM is used or unused"
+    )]
+    pub(super) export: Option<String>,
+}
+
+#[derive(Debug, clap::Args)]
+pub(super) struct TraceArguments {
+    #[command(flatten)]
+    pub(super) target: TraceTargetArguments,
     #[arg(
         long,
         help = "List all shortest runtime import paths up to --max-paths"

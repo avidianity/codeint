@@ -365,6 +365,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "codeint-lang-css"
+version = "0.12.1"
+dependencies = [
+ "codeint-model",
+ "serde_json",
+]
+
+[[package]]
 name = "codeint-lang-dart"
 version = "0.12.1"
 dependencies = [
@@ -470,6 +478,7 @@ version = "0.12.1"
 dependencies = [
  "codeint-config",
  "codeint-lang-csharp",
+ "codeint-lang-css",
  "codeint-lang-dart",
  "codeint-lang-go",
  "codeint-lang-php",

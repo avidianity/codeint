@@ -145,6 +145,8 @@ export interface ErodedFunctionFinding {
   source_lines: number;
   function_mass: number;
   owners?: string[];
+  actions?: string[];
+  auto_fixable?: boolean;
 }
 
 export interface ErosionSection {
@@ -168,6 +170,8 @@ export interface CognitiveComplexityFinding {
   cyclomatic_complexity: number;
   source_lines: number;
   owners?: string[];
+  actions?: string[];
+  auto_fixable?: boolean;
 }
 
 export interface CognitiveComplexitySection {
@@ -197,6 +201,8 @@ export interface CloneGroupFinding {
   similarity?: number;
   locations: CloneLocation[];
   owners?: string[];
+  actions?: string[];
+  auto_fixable?: boolean;
 }
 
 export interface CloneFamilyFinding {
@@ -205,6 +211,8 @@ export interface CloneFamilyFinding {
   clone_group_ids: string[];
   locations: CloneLocation[];
   owners?: string[];
+  actions?: string[];
+  auto_fixable?: boolean;
 }
 
 export interface DuplicationSection {
@@ -227,6 +235,8 @@ export interface FlaggedLineFinding {
   line: number;
   rule: string;
   owners?: string[];
+  actions?: string[];
+  auto_fixable?: boolean;
 }
 
 export interface VerbositySection {
@@ -244,6 +254,8 @@ export interface ImportCycleFinding {
   id: string;
   modules: string[];
   owners?: string[];
+  actions?: string[];
+  auto_fixable?: boolean;
 }
 
 export interface UnresolvedImportRow {
@@ -289,6 +301,8 @@ export interface BoundaryFinding {
   reason?: string;
   message: string;
   owners?: string[];
+  actions?: string[];
+  auto_fixable?: boolean;
 }
 
 export interface BoundariesSection {
@@ -307,6 +321,8 @@ export interface OrphanFileFinding {
   test_importers?: string[];
   message: string;
   owners?: string[];
+  actions?: string[];
+  auto_fixable?: boolean;
 }
 
 export interface OrphanFilesSection {
@@ -322,12 +338,38 @@ export interface OrphanFilesSection {
   baselined_findings?: number;
 }
 
+export interface UnusedExportFinding {
+  id: string;
+  path: string;
+  line: number;
+  name: string;
+  kind: "value" | "type";
+  message: string;
+  owners?: string[];
+  actions?: string[];
+  auto_fixable?: boolean;
+}
+
+export interface UnusedExportsSection {
+  ratio: number;
+  metric_version: number;
+  unused_exports: number;
+  evaluated_exports: number;
+  values: number;
+  types: number;
+  findings: UnusedExportFinding[];
+  findings_left_out?: number;
+  baselined_findings?: number;
+}
+
 export interface OversizedFileFinding {
   id: string;
   path: string;
   source_lines: number;
   excess_lines: number;
   owners?: string[];
+  actions?: string[];
+  auto_fixable?: boolean;
 }
 
 export interface FileSizeSection {
@@ -351,6 +393,8 @@ export interface OversizedFunctionFinding {
   excess_lines: number;
   max_source_lines: number;
   owners?: string[];
+  actions?: string[];
+  auto_fixable?: boolean;
 }
 
 export interface FunctionSizeSection {
@@ -376,6 +420,8 @@ export interface PackageCycleFinding {
   packages: string[];
   edges: PackageCycleEdge[];
   owners?: string[];
+  actions?: string[];
+  auto_fixable?: boolean;
 }
 
 export interface PackageCyclesSection {
@@ -407,6 +453,8 @@ export interface TestGapFinding {
   function_mass: number;
   untested_share: number;
   owners?: string[];
+  actions?: string[];
+  auto_fixable?: boolean;
 }
 
 export interface TestGapSection {
@@ -431,6 +479,8 @@ export interface MutationGapFinding {
   total_mutants: number;
   surviving_ratio: number;
   owners?: string[];
+  actions?: string[];
+  auto_fixable?: boolean;
 }
 
 export interface MutationGapSection {
@@ -451,6 +501,8 @@ export interface HazardLineFinding {
   line: number;
   rule: string;
   owners?: string[];
+  actions?: string[];
+  auto_fixable?: boolean;
 }
 
 export interface HazardsSection {
@@ -470,6 +522,8 @@ export interface ExternalMetricFinding {
   end_line?: number;
   message: string;
   owners?: string[];
+  actions?: string[];
+  auto_fixable?: boolean;
 }
 
 export interface ExternalMetricSection {
@@ -568,6 +622,7 @@ export interface SourceSetReport {
   import_cycles?: ImportCyclesSection;
   boundaries?: BoundariesSection;
   orphan_files?: OrphanFilesSection;
+  unused_exports?: UnusedExportsSection;
   test_gap?: TestGapSection;
   mutation_gap?: MutationGapSection;
   file_size?: FileSizeSection;
@@ -584,6 +639,7 @@ export interface SourceSetReport {
     | ImportCyclesSection
     | BoundariesSection
     | OrphanFilesSection
+    | UnusedExportsSection
     | TestGapSection
     | MutationGapSection
     | FileSizeSection
@@ -602,6 +658,8 @@ export interface UnusedDependencyFinding {
   dependency: string;
   kind: string;
   owners?: string[];
+  actions?: string[];
+  auto_fixable?: boolean;
 }
 
 export interface ImportedDependencyFinding {
@@ -611,6 +669,8 @@ export interface ImportedDependencyFinding {
   dependency: string;
   importers: string[];
   owners?: string[];
+  actions?: string[];
+  auto_fixable?: boolean;
 }
 
 export interface UnusedDependenciesSection {
@@ -715,6 +775,7 @@ export interface CheckReport extends MeasuredSection {
   submodules?: string[];
   over_budget?: BudgetFailure[];
   over_ratchet?: RatchetFailure[];
+  next_steps?: string[];
 }
 
 export interface MetricChanges<TFinding> {
@@ -751,6 +812,7 @@ export interface SourceSetChanges {
   import_cycles?: MetricChanges<ImportCycleFinding>;
   boundaries?: MetricChanges<BoundaryFinding>;
   orphan_files?: MetricChanges<OrphanFileFinding>;
+  unused_exports?: MetricChanges<UnusedExportFinding>;
   file_size?: MetricChanges<OversizedFileFinding>;
   function_size?: MetricChanges<OversizedFunctionFinding>;
   package_cycles?: MetricChanges<PackageCycleFinding>;
@@ -763,6 +825,7 @@ export interface SourceSetChanges {
     | MetricChanges<ImportCycleFinding>
     | MetricChanges<BoundaryFinding>
     | MetricChanges<OrphanFileFinding>
+    | MetricChanges<UnusedExportFinding>
     | MetricChanges<OversizedFileFinding>
     | MetricChanges<OversizedFunctionFinding>
     | MetricChanges<PackageCycleFinding>
@@ -850,6 +913,22 @@ export interface DiffReport {
   over_new_file_budget?: NewFileBudgetFailure[];
   over_ratchet?: RatchetFailure[];
   regressions?: Regression[];
+  next_steps?: string[];
+}
+
+export type ExplainKind = "metric" | "boundary_rule" | "hazard_rule" | "verbosity_rule";
+
+export interface ExplainReport {
+  topic: string;
+  kind: ExplainKind;
+  name: string;
+  meaning: string;
+  default_limit: string;
+  actions: string[];
+  auto_fixable: boolean;
+  fix_steps: string[];
+  languages?: string[];
+  config_keys?: string[];
 }
 
 export interface CommitManifestWarnings {

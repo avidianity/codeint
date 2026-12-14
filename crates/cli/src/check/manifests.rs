@@ -6,7 +6,8 @@ use codeint_model::{
     CodeModel, DeclaredDep, DependencyManifest, ImportResolution, LanguageFacts, LanguagePlugin,
     LanguagePluginError, Manifest, ManifestUsedDep, PackageFrameworkProfiles, ProjectOwnership,
     RepoPath, ResolveError, RuntimeImport, SkippedManifest, SourceFile, SourceSet, Workspace,
-    WorkspaceError, choose_manifests, language, resolve_import_edges, resolve_runtime_imports,
+    WorkspaceError, choose_manifests, language, resolve_export_imports, resolve_import_edges,
+    resolve_runtime_imports,
 };
 use codeint_plugin_host::NamedLanguagePlugin;
 use codeint_report::MeasuredLanguage;
@@ -252,7 +253,7 @@ pub(super) fn finalize_language_model(
         {
             set_dependency_owners(&mut model, ownership.as_ref());
         }
-        let (runtime_imports, resolved_type_only_imports) = resolve_imports_with_profiles(
+        let mut resolved = resolve_imports_with_profiles(
             named,
             &model,
             &type_only_imports,
@@ -261,12 +262,12 @@ pub(super) fn finalize_language_model(
             &package_profiles,
             config_file,
         )?;
-        let mut runtime_imports = runtime_imports;
-        let mut resolved_type_only_imports = resolved_type_only_imports;
-        remap_symlink_targets(&mut runtime_imports, symlinks);
-        remap_symlink_targets(&mut resolved_type_only_imports, symlinks);
-        model.runtime_imports = runtime_imports;
-        model.type_only_imports = resolved_type_only_imports;
+        remap_symlink_targets(&mut resolved.runtime_imports, symlinks);
+        remap_symlink_targets(&mut resolved.type_only_imports, symlinks);
+        remap_symlink_targets(&mut resolved.type_imports, symlinks);
+        model.runtime_imports = resolved.runtime_imports;
+        model.type_only_imports = resolved.type_only_imports;
+        model.type_imports = resolved.type_imports;
     }
     if !model.files.is_empty() {
         model.languages = vec![LanguageFacts {
@@ -285,6 +286,12 @@ pub(super) fn finalize_language_model(
         framework_profiles: profiles.active_profiles_union(),
         framework_profiles_by_package: profiles.active_profiles_by_package(),
     })
+}
+
+struct ResolvedPluginImports {
+    runtime_imports: Vec<RuntimeImport>,
+    type_only_imports: Vec<RuntimeImport>,
+    type_imports: Vec<RuntimeImport>,
 }
 
 fn collect_package_profiles(
@@ -320,9 +327,13 @@ fn resolve_imports_with_profiles(
     manifests: Vec<Manifest>,
     package_profiles: &[PackageFrameworkProfiles],
     config_file: ConfigFileKind,
-) -> Result<(Vec<RuntimeImport>, Vec<RuntimeImport>), CheckError> {
+) -> Result<ResolvedPluginImports, CheckError> {
     if model.files.is_empty() {
-        return Ok((Vec::new(), Vec::new()));
+        return Ok(ResolvedPluginImports {
+            runtime_imports: Vec::new(),
+            type_only_imports: Vec::new(),
+            type_imports: Vec::new(),
+        });
     }
     let importers: Vec<&SourceFile> = model.files.iter().collect();
     let contextual_plugin = named
@@ -330,7 +341,7 @@ fn resolve_imports_with_profiles(
         .and_then(|policy| policy.import_resolver_for_files(&model.files));
     let plugin: &dyn LanguagePlugin = contextual_plugin.as_deref().unwrap_or(named.plugin);
     let type_only_manifests = (!type_only_imports.is_empty()).then(|| manifests.clone());
-    let map_resolve_error = |source| match source {
+    let map_resolve_error = |source: ResolveError| match source {
         ResolveError::Plugin(error) => CheckError::language_plugin(config_file, error),
         other => CheckError::Resolve {
             plugin: named.name.to_owned(),
@@ -340,8 +351,17 @@ fn resolve_imports_with_profiles(
     let runtime_imports = resolve_runtime_imports(
         plugin,
         repository_paths,
-        manifests,
+        manifests.clone(),
         &importers,
+        package_profiles,
+    )
+    .map_err(map_resolve_error)?;
+    let type_imports = resolve_export_imports(
+        plugin,
+        repository_paths,
+        manifests,
+        &model.file_exports,
+        &runtime_imports,
         package_profiles,
     )
     .map_err(map_resolve_error)?;
@@ -361,7 +381,11 @@ fn resolve_imports_with_profiles(
     } else {
         Vec::new()
     };
-    Ok((runtime_imports, resolved_type_only))
+    Ok(ResolvedPluginImports {
+        runtime_imports,
+        type_only_imports: resolved_type_only,
+        type_imports,
+    })
 }
 
 fn remap_symlink_targets(imports: &mut [RuntimeImport], symlinks: &BTreeMap<RepoPath, RepoPath>) {
