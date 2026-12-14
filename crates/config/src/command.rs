@@ -572,6 +572,10 @@ pub enum Command {
         result_cache: Option<PathBuf>,
         plugin_host: PluginHostConfig,
     },
+    Lsp {
+        folder: PathBuf,
+        plugin_host: PluginHostConfig,
+    },
     Guard {
         folder: PathBuf,
         target: PathBuf,
