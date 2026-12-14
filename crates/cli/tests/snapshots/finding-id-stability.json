@@ -37,6 +37,10 @@
           "finding_ids": [],
           "metric_version": 3
         },
+        "production.hazards": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
         "production.import_cycles": {
           "finding_ids": [],
           "metric_version": 4
@@ -160,7 +164,7 @@
           "finding_ids": [
             "c08df5d71811ba3b"
           ],
-          "metric_version": 5
+          "metric_version": 6
         },
         "production.cognitive_complexity": {
           "finding_ids": [
@@ -347,7 +351,7 @@
         },
         "production.boundaries": {
           "finding_ids": [],
-          "metric_version": 5
+          "metric_version": 6
         },
         "production.cognitive_complexity": {
           "finding_ids": [],
@@ -456,7 +460,7 @@
           "finding_ids": [
             "1e2878d2521fe3ca"
           ],
-          "metric_version": 5
+          "metric_version": 6
         },
         "production.cognitive_complexity": {
           "finding_ids": [],
@@ -647,7 +651,7 @@
           "finding_ids": [
             "f551647d2f5cbcd1"
           ],
-          "metric_version": 5
+          "metric_version": 6
         },
         "production.cognitive_complexity": {
           "finding_ids": [],

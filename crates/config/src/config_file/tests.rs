@@ -54,8 +54,21 @@ fn rejects_min_similarity_outside_open_closed_unit_interval() {
 fn effective_serialization_matches_default_when_set_to_defaults_and_differs_when_enabled() {
     let default_json = serde_json::to_string(&parse("{}").expect("default")).expect("json");
     let explicit_default_json = serde_json::to_string(
-        &parse(r#"{ "duplication": { "near_clones": false, "min_similarity": 0.85 } }"#)
-            .expect("explicit default"),
+        &parse(
+            r#"{
+                "duplication": {
+                    "near_clones": false,
+                    "min_similarity": 0.85,
+                    "min_tokens": 75,
+                    "min_lines": 1,
+                    "min_occurrences": 2,
+                    "normalization": "structural",
+                    "ignore": [],
+                    "accepted_clones": []
+                }
+            }"#,
+        )
+        .expect("explicit default"),
     )
     .expect("json");
     let enabled_json = serde_json::to_string(
@@ -65,6 +78,96 @@ fn effective_serialization_matches_default_when_set_to_defaults_and_differs_when
 
     assert_eq!(default_json, explicit_default_json);
     assert_ne!(default_json, enabled_json);
+}
+
+#[test]
+fn parses_and_validates_duplication_thresholds_ignore_normalization_and_accepted_clones() {
+    let config = parse(
+        r#"{
+            "duplication": {
+                "min_tokens": 90,
+                "min_lines": 5,
+                "min_occurrences": 3,
+                "normalization": "preserve_literals",
+                "ignore": ["**/exceptions/*.ts"],
+                "accepted_clones": [
+                    { "id": "0123456789ABCDEF", "instances": 2, "reason": "Reviewed boilerplate" }
+                ]
+            }
+        }"#,
+    )
+    .expect("valid duplication config parses");
+
+    assert_eq!(config.duplication.min_tokens.get(), 90);
+    assert_eq!(config.duplication.min_lines.get(), 5);
+    assert_eq!(config.duplication.min_occurrences, 3);
+    assert_eq!(
+        config.duplication.normalization,
+        crate::DuplicationNormalization::PreserveLiterals
+    );
+    assert!(
+        config
+            .duplication
+            .is_ignored(&codeint_model::RepoPath::new("src/ops/exceptions/operator.ts").unwrap())
+    );
+    assert!(
+        !config
+            .duplication
+            .is_ignored(&codeint_model::RepoPath::new("src/ops/service.ts").unwrap())
+    );
+    assert_eq!(config.duplication.accepted_clones().len(), 1);
+    assert_eq!(
+        config.duplication.accepted_clones()[0].id,
+        "0123456789abcdef"
+    );
+    assert_eq!(config.duplication.accepted_clones()[0].instances, 2);
+
+    let empty_ignore =
+        parse(r#"{ "duplication": { "ignore": ["   "] } }"#).expect_err("empty ignore glob fails");
+    assert!(matches!(
+        empty_ignore,
+        ConfigurationFileError::EmptyDuplicationIgnore { .. }
+    ));
+
+    let bad_id =
+        parse(r#"{ "duplication": { "accepted_clones": [{ "id": "not-hex", "instances": 2 }] } }"#)
+            .expect_err("invalid accepted clone id fails");
+    assert!(matches!(
+        bad_id,
+        ConfigurationFileError::InvalidAcceptedCloneId { .. }
+    ));
+
+    let dup_id = parse(
+        r#"{
+            "duplication": {
+                "accepted_clones": [
+                    { "id": "0123456789abcdef", "instances": 2 },
+                    { "id": "0123456789ABCDEF", "instances": 3 }
+                ]
+            }
+        }"#,
+    )
+    .expect_err("duplicate accepted clone id fails");
+    assert!(matches!(
+        dup_id,
+        ConfigurationFileError::DuplicateAcceptedCloneId { .. }
+    ));
+
+    let low_instances = parse(
+        r#"{ "duplication": { "accepted_clones": [{ "id": "0123456789abcdef", "instances": 1 }] } }"#,
+    )
+    .expect_err("instances < 2 fails");
+    assert!(matches!(
+        low_instances,
+        ConfigurationFileError::OutOfRange { .. }
+    ));
+
+    let low_occurrences = parse(r#"{ "duplication": { "min_occurrences": 1 } }"#)
+        .expect_err("min_occurrences < 2 fails");
+    assert!(matches!(
+        low_occurrences,
+        ConfigurationFileError::OutOfRange { .. }
+    ));
 }
 
 #[test]

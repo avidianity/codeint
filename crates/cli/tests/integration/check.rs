@@ -4303,7 +4303,7 @@ fn a_budget_for_an_unknown_metric_names_the_metrics_and_exits_2() {
     assert_codeint_json_is_rejected(
         r#"{ "budgets": { "production": { "complexity": 0.1 } } }"#,
         "codeint.json has an unknown key budgets.production.complexity; \
-         the keys allowed there are erosion, duplication, verbosity, import_cycles, cognitive_complexity, boundaries, orphan_files, file_size, function_size, client_server_boundaries, hazards, test_gap",
+         the keys allowed there are erosion, duplication, verbosity, import_cycles, cognitive_complexity, boundaries, orphan_files, file_size, function_size, hazards, test_gap, client_server_boundaries",
         UNKNOWN_KEY_REMEDY,
     );
 }
@@ -5699,6 +5699,134 @@ fn invalid_near_clone_min_similarity_stops_check_with_exit_code_2() {
         "codeint: codeint.json: duplication.min_similarity must be greater than 0 and at most 1, not 0\n\
          Set the value to a ratio greater than 0 and at most 1, such as 0.85.\n",
     );
+}
+
+const SISBE_OPERATOR_EXCEPTIONS: &str = include_str!("../fixtures/sisbe_operator_exceptions.txt");
+
+const ORDER_TOTAL_IDENTIFIERS_RENAMED: &str = concat!(
+    "export function amount(lines: { cost: number; rebate: number; count: number }[]): number {\n",
+    "  let result = 0;\n",
+    "  for (const line of lines.filter(Present)) {\n",
+    "    if (line.count > 0) {\n",
+    "      result += (line.cost - line.rebate) * line.count;\n",
+    "    }\n",
+    "  }\n",
+    "  return Tally.floor(result * 100) / 100;\n",
+    "}\n",
+);
+
+fn production_duplication_state(repository: &Repository) -> (u64, u64, Vec<serde_json::Value>) {
+    let report = json_report(repository);
+    let production = &report["source_sets"]["production"];
+    let source_lines = production["source_lines"].as_u64().expect("source_lines");
+    let clone_lines = production["duplication"]["clone_lines"]
+        .as_u64()
+        .expect("clone_lines");
+    let groups = production["duplication"]["clone_groups"]
+        .as_array()
+        .expect("clone_groups")
+        .clone();
+    (source_lines, clone_lines, groups)
+}
+
+fn clone_group_for_path<'a>(
+    groups: &'a [serde_json::Value],
+    path: &str,
+) -> Option<&'a serde_json::Value> {
+    groups.iter().find(|group| {
+        group["locations"]
+            .as_array()
+            .is_some_and(|locations| locations.iter().any(|location| location["path"] == path))
+    })
+}
+
+#[test]
+fn duplication_config_supports_ignore_thresholds_accepted_clones_and_boilerplate_normalization() {
+    let exceptions_path = "src/modules/ops/exceptions/operator.ts";
+    let repository = repo_with_files(&[
+        (exceptions_path, SISBE_OPERATOR_EXCEPTIONS.to_owned()),
+        ("src/cart.ts", CART_TOTAL.to_owned()),
+        ("src/order.ts", ORDER_TOTAL_IDENTIFIERS_RENAMED.to_owned()),
+    ]);
+
+    let (baseline_source_lines, _, baseline_groups) = production_duplication_state(&repository);
+    assert!(
+        clone_group_for_path(&baseline_groups, exceptions_path).is_some(),
+        "default config should report the Sisbe error-class boilerplate as a clone group"
+    );
+    let logic_id = clone_group_for_path(&baseline_groups, "src/cart.ts")
+        .expect("cart/order logic clone group")["id"]
+        .as_str()
+        .expect("clone group id")
+        .to_owned();
+
+    repository.write(
+        "codeint.json",
+        r#"{ "duplication": { "normalization": "preserve_literals" } }"#,
+    );
+    let (_, _, preserve_groups) = production_duplication_state(&repository);
+    assert!(
+        clone_group_for_path(&preserve_groups, exceptions_path).is_none(),
+        "preserve_literals should drop Sisbe error-class boilerplate"
+    );
+    assert!(
+        clone_group_for_path(&preserve_groups, "src/cart.ts").is_some(),
+        "preserve_literals should still catch renamed logic clones with matching literals"
+    );
+
+    repository.write(
+        "codeint.json",
+        r#"{ "duplication": { "ignore": ["**/exceptions/*.ts"] } }"#,
+    );
+    let (ignore_source_lines, _, ignore_groups) = production_duplication_state(&repository);
+    assert_eq!(
+        ignore_source_lines, baseline_source_lines,
+        "duplication.ignore must keep ignored files in other metrics"
+    );
+    assert_eq!(ignore_groups.len(), 1);
+    assert_eq!(ignore_groups[0]["id"], logic_id);
+
+    repository.write(
+        "codeint.json",
+        &format!(
+            r#"{{
+  "duplication": {{
+    "ignore": ["**/exceptions/*.ts"],
+    "accepted_clones": [
+      {{ "id": "{logic_id}", "instances": 2, "reason": "Reviewed intentional split" }}
+    ]
+  }}
+}}"#
+        ),
+    );
+    let (_, accepted_clone_lines, accepted_groups) = production_duplication_state(&repository);
+    assert_eq!(accepted_clone_lines, 0);
+    assert!(accepted_groups.is_empty());
+
+    repository.write("src/third_order.ts", ORDER_TOTAL_RENAMED);
+    let (_, _, grew_groups) = production_duplication_state(&repository);
+    assert_eq!(
+        grew_groups.len(),
+        1,
+        "adding a third instance must make the accepted Clone group report again"
+    );
+    assert_eq!(
+        grew_groups[0]["locations"]
+            .as_array()
+            .expect("locations")
+            .len(),
+        3
+    );
+
+    for config in [
+        r#"{ "duplication": { "ignore": ["**/exceptions/*.ts"], "min_occurrences": 4 } }"#,
+        r#"{ "duplication": { "ignore": ["**/exceptions/*.ts"], "min_lines": 50 } }"#,
+        r#"{ "duplication": { "ignore": ["**/exceptions/*.ts"], "min_tokens": 200 } }"#,
+    ] {
+        repository.write("codeint.json", config);
+        let (_, clone_lines, _) = production_duplication_state(&repository);
+        assert_eq!(clone_lines, 0, "config={config}");
+    }
 }
 
 #[test]

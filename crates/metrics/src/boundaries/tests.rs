@@ -15,6 +15,7 @@ struct StubPolicy {
     zones: BTreeMap<String, String>,
     public_files: BTreeMap<String, BTreeSet<String>>,
     decisions: BTreeMap<(String, String), BoundaryEdgeCheck>,
+    type_only_decisions: BTreeMap<(String, String), BoundaryEdgeCheck>,
     external_rules_enabled: bool,
     external_decisions: BTreeMap<(String, String), BoundaryEdgeCheck>,
 }
@@ -28,6 +29,7 @@ impl StubPolicy {
                 .collect(),
             public_files: BTreeMap::new(),
             decisions: BTreeMap::new(),
+            type_only_decisions: BTreeMap::new(),
             external_rules_enabled: false,
             external_decisions: BTreeMap::new(),
         }
@@ -40,6 +42,17 @@ impl StubPolicy {
         decision: BoundaryEdgeCheck,
     ) -> StubPolicy {
         self.decisions
+            .insert((source_zone.to_owned(), target_zone.to_owned()), decision);
+        self
+    }
+
+    fn with_type_only_decision(
+        mut self,
+        source_zone: &str,
+        target_zone: &str,
+        decision: BoundaryEdgeCheck,
+    ) -> StubPolicy {
+        self.type_only_decisions
             .insert((source_zone.to_owned(), target_zone.to_owned()), decision);
         self
     }
@@ -85,6 +98,13 @@ impl BoundaryPolicy for StubPolicy {
             .get(&(source_zone.to_owned(), target_zone.to_owned()))
             .cloned()
             .unwrap_or(BoundaryEdgeCheck::Allowed)
+    }
+
+    fn check_type_only_import(&self, source_zone: &str, target_zone: &str) -> BoundaryEdgeCheck {
+        self.type_only_decisions
+            .get(&(source_zone.to_owned(), target_zone.to_owned()))
+            .cloned()
+            .unwrap_or_else(|| self.check_import(source_zone, target_zone))
     }
 
     fn has_external_rules(&self) -> bool {
@@ -527,4 +547,64 @@ fn strict_zones_without_imports_divides_unzoned_files_by_evaluated_files() {
     assert_eq!(measured.denominator(), 3);
     assert_eq!(measured.findings().len(), 2);
     assert_eq!(measured.ratio(), 2.0 / 3.0);
+}
+
+fn resolved_import(importer: &str, specifier: &str, target: &str) -> RuntimeImport {
+    RuntimeImport {
+        importer: path(importer),
+        specifier: specifier.to_owned(),
+        resolution: ImportResolution::Resolved(vec![path(target)]),
+    }
+}
+
+#[test]
+fn type_only_imports_are_checked_and_respect_type_only_allow_overrides() {
+    let model = SourceSetModel {
+        files: ["src/domain/a.ts", "src/infra/db.ts", "src/ui/view.ts"]
+            .into_iter()
+            .map(production_file)
+            .collect(),
+        runtime_imports: vec![resolved_import(
+            "src/domain/a.ts",
+            "../infra/db",
+            "src/infra/db.ts",
+        )],
+        type_only_imports: vec![
+            resolved_import("src/domain/a.ts", "../infra/db", "src/infra/db.ts"),
+            resolved_import("src/domain/a.ts", "../ui/view", "src/ui/view.ts"),
+        ],
+        ..SourceSetModel::default()
+    };
+    let policy = StubPolicy::new(&[
+        ("src/domain/a.ts", "domain"),
+        ("src/infra/db.ts", "infra"),
+        ("src/ui/view.ts", "ui"),
+    ])
+    .with_decision(
+        "domain",
+        "infra",
+        BoundaryEdgeCheck::DeniedByDenyRule {
+            reason: Some("no runtime infra in domain".to_owned()),
+        },
+    )
+    .with_type_only_decision("domain", "infra", BoundaryEdgeCheck::Allowed)
+    .with_decision(
+        "domain",
+        "ui",
+        BoundaryEdgeCheck::DeniedByDenyRule {
+            reason: Some("no ui in domain".to_owned()),
+        },
+    );
+
+    let measured = Boundaries::measure(&model, &policy);
+    assert_eq!(measured.resolved_imports(), 3);
+    let targets: Vec<Option<&str>> = measured
+        .findings()
+        .iter()
+        .map(|finding| finding.target.as_ref().map(RepoPath::as_str))
+        .collect();
+    assert_eq!(
+        targets,
+        vec![Some("src/infra/db.ts"), Some("src/ui/view.ts")]
+    );
 }

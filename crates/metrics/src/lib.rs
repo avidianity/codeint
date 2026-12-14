@@ -42,8 +42,8 @@ pub use dependencies::{
     UnusedDependencyFinding, UnusedDependencyKind,
 };
 pub use duplication::{
-    CloneFamily, CloneGroup, CloneLines, Duplication, Fragment, MinimumCloneTokens,
-    MinimumDistinctTokens, NearCloneConfig,
+    CloneFamily, CloneGroup, CloneLines, Duplication, DuplicationOptions, Fragment,
+    MinimumCloneTokens, MinimumDistinctTokens, NearCloneConfig, TokenNormalization,
 };
 pub use erosion::{ErodedFunction, Erosion, FunctionMasses};
 pub use file_size::{FileSize, OversizedFile};
