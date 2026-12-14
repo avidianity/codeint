@@ -282,6 +282,7 @@ pub(crate) fn check_with_workspace_and_cache(
             cli_mutation_reports: scope.mutation_reports,
             ownership: ownership.options(),
             baseline: baseline.as_ref(),
+            retain_clone_line_anchors: false,
             lowering_cache,
         },
     )
@@ -314,6 +315,7 @@ fn check_with(
             cli_mutation_reports: None,
             ownership: OwnershipOptions::default(),
             baseline: None,
+            retain_clone_line_anchors: false,
             lowering_cache: None,
         },
     )
@@ -327,6 +329,7 @@ struct CheckRequest<'a> {
     cli_mutation_reports: Option<&'a [PathBuf]>,
     ownership: OwnershipOptions<'a>,
     baseline: Option<&'a Baseline>,
+    retain_clone_line_anchors: bool,
     lowering_cache: Option<&'a LoweringCache>,
 }
 
@@ -629,6 +632,7 @@ pub(crate) fn measure_whole_repo(
             cli_mutation_reports: (!mutation_reports.is_empty()).then_some(mutation_reports),
             ownership: OwnershipOptions::default(),
             baseline: None,
+            retain_clone_line_anchors: true,
             lowering_cache: None,
         },
     )
@@ -801,6 +805,7 @@ fn measure_check_report(
             mutation_reports_named,
             unmatched_mutation_paths: &mutation_outcome.unmatched_paths,
             baseline: request.baseline,
+            retain_clone_line_anchors: request.retain_clone_line_anchors,
             extras: ReportExtras::default()
                 .with_disabled_hazard_rules(configuration.hazards.disabled_rules_set())
                 .with_file_diagnostics(snapshot.file_diagnostics)

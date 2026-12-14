@@ -285,3 +285,111 @@ fn polyglot_duplication_isolates_languages_and_aggregates_per_language_totals() 
     assert_eq!(agg_prod.duplication.numerator, 40.0);
     assert_eq!(agg_prod.duplication.findings_worst_first.len(), 1);
 }
+
+#[test]
+fn omitting_retained_clone_line_anchors_preserves_report_json_and_baseline_matching() {
+    use codeint_config::Baseline;
+
+    let mut rust_model = CodeModel::default();
+    rust_model.files.push(token_stream_file("src/a.rs", 20, 5));
+    rust_model.files.push(token_stream_file("src/b.rs", 20, 5));
+    let py_model = CodeModel::default();
+    let budgets = Budgets::default();
+
+    let make_languages = || {
+        vec![
+            MeasuredLanguage::new(
+                "rust",
+                rust_model.clone(),
+                ReferenceRanges::default(),
+                false,
+            ),
+            MeasuredLanguage::new(
+                "python",
+                py_model.clone(),
+                ReferenceRanges::default(),
+                false,
+            ),
+        ]
+    };
+
+    let retained = Report::summarize_with_options(
+        make_languages(),
+        Vec::new(),
+        ReportOptions {
+            retain_clone_line_anchors: true,
+            ..ReportOptions::new(FindingsShown::All, &budgets)
+        },
+    )
+    .expect("retained report");
+    let unretained = Report::summarize_with_options(
+        make_languages(),
+        Vec::new(),
+        ReportOptions {
+            retain_clone_line_anchors: false,
+            ..ReportOptions::new(FindingsShown::All, &budgets)
+        },
+    )
+    .expect("unretained report");
+
+    assert_eq!(
+        retained.render(ReportFormat::Json).expect("retained json"),
+        unretained
+            .render(ReportFormat::Json)
+            .expect("unretained json"),
+    );
+
+    let retained_dup = retained
+        .baseline_metrics()
+        .into_iter()
+        .find(|metric| metric.metric == "duplication")
+        .expect("retained duplication baseline metric");
+    assert!(
+        retained_dup
+            .findings
+            .iter()
+            .any(|anchor| !anchor.clone_lines.is_empty())
+    );
+    let unretained_dup = unretained
+        .baseline_metrics()
+        .into_iter()
+        .find(|metric| metric.metric == "duplication")
+        .expect("unretained duplication baseline metric");
+    assert!(
+        unretained_dup
+            .findings
+            .iter()
+            .all(|anchor| anchor.clone_lines.is_empty())
+    );
+
+    let (baseline, _) = Baseline::update(None, &retained.baseline_metrics(), false);
+    let baselined_retained = Report::summarize_with_options(
+        make_languages(),
+        Vec::new(),
+        ReportOptions {
+            baseline: Some(&baseline),
+            retain_clone_line_anchors: true,
+            ..ReportOptions::new(FindingsShown::All, &budgets)
+        },
+    )
+    .expect("baselined retained report");
+    let baselined_unretained = Report::summarize_with_options(
+        make_languages(),
+        Vec::new(),
+        ReportOptions {
+            baseline: Some(&baseline),
+            retain_clone_line_anchors: false,
+            ..ReportOptions::new(FindingsShown::All, &budgets)
+        },
+    )
+    .expect("baselined unretained report");
+
+    assert_eq!(
+        baselined_retained
+            .render(ReportFormat::Json)
+            .expect("baselined retained json"),
+        baselined_unretained
+            .render(ReportFormat::Json)
+            .expect("baselined unretained json"),
+    );
+}

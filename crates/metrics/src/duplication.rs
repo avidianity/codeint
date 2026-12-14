@@ -278,11 +278,12 @@ fn collect_unidentified_exact_groups(
     let window = options.minimum_tokens.0.get();
     let normalization = options.normalization;
     let classes = equal_window_classes(model, runs, window, normalization);
-    let mut unidentified_groups: Vec<UnidentifiedGroup> =
-        maximal_runs(model, &classes, window, normalization)
-            .into_par_iter()
-            .filter_map(|(tokens, starts)| build_unidentified_group(model, tokens, starts, options))
-            .collect();
+    let max_runs = maximal_runs(model, &classes, window, normalization);
+    drop(classes);
+    let mut unidentified_groups: Vec<UnidentifiedGroup> = max_runs
+        .into_par_iter()
+        .filter_map(|(tokens, starts)| build_unidentified_group(model, tokens, starts, options))
+        .collect();
     unidentified_groups.sort_by(|left, right| {
         right
             .tokens
@@ -323,16 +324,12 @@ fn build_unidentified_group(
     if fragments.len() < min_occurrences {
         return None;
     }
-    let normalized_content: Vec<u64> = first_fragment
-        .iter()
-        .map(|token| normalized_for(token, options.normalization).hash_input())
-        .collect();
     fragments.sort();
     Some(UnidentifiedGroup {
         tokens,
+        first,
         fragments,
         spans,
-        normalized_content,
     })
 }
 
@@ -345,10 +342,21 @@ fn collect_exact_groups(
     let mut identifier = FragmentIdentifier::new(Metric::Duplication.key(), model);
     let mut clone_groups = Vec::with_capacity(unidentified_groups.len());
     let mut cluster_inputs = Vec::with_capacity(unidentified_groups.len());
-    let mut all_exact_for_near = Vec::with_capacity(unidentified_groups.len());
+    let mut all_exact_for_near = if options.near_clones.is_some() {
+        Vec::with_capacity(unidentified_groups.len())
+    } else {
+        Vec::new()
+    };
     for group in unidentified_groups {
-        let digest = content_digest(&group.normalized_content);
-        let (id, context) = identifier.identify(&group.fragments, group.normalized_content);
+        let first_fragment = &model.files[group.first.file].model.tokens
+            [group.first.token..group.first.token + group.tokens];
+        let digest = normalized_content_digest(first_fragment, options.normalization);
+        let (id, context) = identifier.identify(
+            &group.fragments,
+            first_fragment
+                .iter()
+                .map(|token| normalized_for(token, options.normalization).hash_input()),
+        );
         let accepted = is_accepted_clone(options.accepted_clones, id, group.fragments.len());
         if options.near_clones.is_some() {
             all_exact_for_near.push(GroupClusterInput {
@@ -616,9 +624,9 @@ struct TokenSpan {
 
 struct UnidentifiedGroup {
     tokens: usize,
+    first: Position,
     fragments: Vec<Fragment>,
     spans: Vec<TokenSpan>,
-    normalized_content: Vec<u64>,
 }
 
 struct GroupClusterInput {
@@ -681,6 +689,16 @@ fn content_digest(normalized_content: &[u64]) -> u64 {
         .fold(
             StableHasher::new().write_u64(normalized_content.len() as u64),
             |hasher, &token| hasher.write_u64(token),
+        )
+        .finish()
+}
+
+fn normalized_content_digest(tokens: &[Token], normalization: TokenNormalization) -> u64 {
+    tokens
+        .iter()
+        .fold(
+            StableHasher::new().write_u64(tokens.len() as u64),
+            |hasher, token| hasher.write_u64(normalized_for(token, normalization).hash_input()),
         )
         .finish()
 }
@@ -1028,9 +1046,16 @@ fn equal_window_classes(
             equal_text
         })
         .collect();
+    drop(windows);
+    let total_classes: usize = grouped.iter().map(Vec::len).sum();
+    let total_positions: usize = grouped
+        .iter()
+        .flat_map(|equal_text| equal_text.iter())
+        .map(Vec::len)
+        .sum();
     let mut classes = WindowClasses {
-        starts: Vec::new(),
-        class_at: HashMap::new(),
+        starts: Vec::with_capacity(total_classes),
+        class_at: HashMap::with_capacity(total_positions),
     };
     for equal_text in grouped {
         for starts in equal_text {
@@ -1161,12 +1186,12 @@ fn advance_common_next_token(
 
 fn group_by_next_token(
     model: &SourceSetModel,
-    starts: Vec<Position>,
+    starts: &[Position],
     tokens: usize,
     normalization: TokenNormalization,
 ) -> HashMap<NormalizedToken, Vec<Position>> {
     let mut groups: HashMap<NormalizedToken, Vec<Position>> = HashMap::new();
-    for position in starts {
+    for &position in starts {
         if let Some(next_token) = next_normalized_token(model, position, tokens, normalization) {
             groups.entry(next_token).or_default().push(position);
         }
@@ -1205,17 +1230,24 @@ fn extend_right_subsets(
     let mut stack = vec![(initial_tokens, initial_starts)];
     while let Some((tokens, starts)) = stack.pop() {
         let extended_tokens = advance_common_next_token(model, &starts, tokens, normalization);
-        if has_two_non_overlapping(&starts, extended_tokens) {
-            output.push((extended_tokens, starts.clone()));
-        }
         let next_tokens = extended_tokens + 1;
         for subset in
-            group_by_next_token(model, starts, extended_tokens, normalization).into_values()
+            group_by_next_token(model, &starts, extended_tokens, normalization).into_values()
         {
             if let Some(valid) =
                 normalize_extended_subset(model, subset, next_tokens, normalization)
             {
                 stack.push((next_tokens, valid));
+            }
+        }
+        if has_two_non_overlapping(&starts, extended_tokens) {
+            let emitted = if has_self_overlap(&starts, extended_tokens) {
+                without_overlaps(starts, extended_tokens)
+            } else {
+                starts
+            };
+            if emitted.len() >= 2 {
+                output.push((extended_tokens, emitted));
             }
         }
     }
@@ -1270,10 +1302,6 @@ fn maximal_runs(
             maximal_runs_for_class(model, classes, starts, window, normalization)
         })
         .collect();
-    for (tokens, starts) in &mut runs {
-        *starts = without_overlaps(std::mem::take(starts), *tokens);
-    }
-    runs.retain(|(_, starts)| starts.len() >= 2);
     runs.sort_unstable();
     runs.dedup();
     runs

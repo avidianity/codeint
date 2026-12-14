@@ -1395,7 +1395,11 @@ fn run_check(
         Some(ReportFormat::from(configured))
     })?;
     let report = check::check(folder, options.scope(), &options.plugin_host)?;
-    write_report(&report.render(format)?, destination)?;
+    if format == ReportFormat::Json {
+        write_json_report(&report, destination)?;
+    } else {
+        write_report(&report.render(format)?, destination)?;
+    }
     Ok(Outcome::from_failures(report.failure_messages()))
 }
 
@@ -1410,7 +1414,11 @@ fn run_diff(
         Some(ReportFormat::from(configured))
     })?;
     let report = measure_diff(folder, base_ref, options)?;
-    write_report(&report.render(format)?, destination)?;
+    if format == ReportFormat::Json {
+        write_json_report(&report, destination)?;
+    } else {
+        write_report(&report.render(format)?, destination)?;
+    }
     Ok(Outcome::from_failures(report.failure_messages()))
 }
 
@@ -1508,11 +1516,60 @@ fn render_trace_report(
     )
 }
 
-fn write_report(report: &str, destination: &ReportDestination) -> Result<(), CliError> {
-    let text = format!("{report}\n");
+fn write_json_report<T: serde::Serialize>(
+    value: &T,
+    destination: &ReportDestination,
+) -> Result<(), CliError> {
     match destination {
-        ReportDestination::StandardOutput => print_report(&text),
-        ReportDestination::File(path) => save_report(&text, path),
+        ReportDestination::StandardOutput => {
+            let stdout = std::io::stdout().lock();
+            let mut writer = std::io::BufWriter::new(stdout);
+            serde_json::to_writer_pretty(&mut writer, value)
+                .map_err(codeint_report::ReportError::Json)?;
+            writer.write_all(b"\n").map_err(CliError::Output)?;
+            writer.flush().map_err(CliError::Output)
+        }
+        ReportDestination::File(path) => {
+            let file = std::fs::File::create(path).map_err(|source| CliError::OutputFile {
+                path: path.to_path_buf(),
+                source,
+            })?;
+            let mut writer = std::io::BufWriter::new(file);
+            serde_json::to_writer_pretty(&mut writer, value)
+                .map_err(codeint_report::ReportError::Json)?;
+            writer
+                .write_all(b"\n")
+                .and_then(|()| writer.flush())
+                .map_err(|source| CliError::OutputFile {
+                    path: path.to_path_buf(),
+                    source,
+                })
+        }
+    }
+}
+
+fn write_report(report: &str, destination: &ReportDestination) -> Result<(), CliError> {
+    match destination {
+        ReportDestination::StandardOutput => {
+            let mut output = std::io::stdout().lock();
+            output
+                .write_all(report.as_bytes())
+                .and_then(|()| output.write_all(b"\n"))
+                .and_then(|()| output.flush())
+                .map_err(CliError::Output)
+        }
+        ReportDestination::File(path) => {
+            let write = || -> std::io::Result<()> {
+                let mut file = std::io::BufWriter::new(std::fs::File::create(path)?);
+                file.write_all(report.as_bytes())?;
+                file.write_all(b"\n")?;
+                file.flush()
+            };
+            write().map_err(|source| CliError::OutputFile {
+                path: path.to_path_buf(),
+                source,
+            })
+        }
     }
 }
 
@@ -1522,13 +1579,6 @@ fn print_report(text: &str) -> Result<(), CliError> {
         .write_all(text.as_bytes())
         .and_then(|()| output.flush())
         .map_err(CliError::Output)
-}
-
-fn save_report(text: &str, path: &Path) -> Result<(), CliError> {
-    std::fs::write(path, text).map_err(|source| CliError::OutputFile {
-        path: path.to_path_buf(),
-        source,
-    })
 }
 
 pub(crate) fn describe(error: &dyn Error) -> String {

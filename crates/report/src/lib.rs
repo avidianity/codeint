@@ -638,6 +638,7 @@ pub struct ReportOptions<'a> {
     pub mutation_reports_named: bool,
     pub unmatched_mutation_paths: &'a [String],
     pub baseline: Option<&'a Baseline>,
+    pub retain_clone_line_anchors: bool,
     pub unused_members: Option<&'a UnusedMembers>,
     pub unused_members_by_language: Option<&'a BTreeMap<String, UnusedMembers>>,
     pub extras: ReportExtras,
@@ -676,6 +677,7 @@ impl<'a> ReportOptions<'a> {
             mutation_reports_named: false,
             unmatched_mutation_paths: &[],
             baseline: None,
+            retain_clone_line_anchors: true,
             extras: ReportExtras::default(),
         }
     }
@@ -850,6 +852,7 @@ impl Report {
             framework_profiles_by_package: &top_framework_profiles_by_package,
             reference_range_note: top_reference_range_note.as_deref(),
             baseline: options.baseline,
+            retain_clone_line_anchors: options.retain_clone_line_anchors,
             suppressions: extras.suppressions,
         };
         let (total_ranges, sections_per_language, precomputed_duplication) =
@@ -1377,6 +1380,7 @@ fn build_single_language_section(
             has_imports: language.has_imports,
             has_hazard_rules: language_has_hazard_rules,
             per_language_section: true,
+            retain_clone_line_anchors: false,
             framework_profiles: &language.framework_profiles,
             framework_profiles_by_package: &language.framework_profiles_by_package,
             reference_range_note: language.reference_range_note.as_deref(),

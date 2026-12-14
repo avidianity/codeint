@@ -1552,3 +1552,45 @@ fn duplication_options_filter_by_ignore_min_lines_min_occurrences_normalization_
     let re_reported = measure_accepted(2);
     assert_eq!(re_reported.clone_groups.len(), 1);
 }
+
+#[test]
+fn right_subset_extension_emits_non_overlapping_groups_with_stable_ids() {
+    let block = [
+        "let $a = $x + 1 ;",
+        "let $b = $a * 2 ;",
+        "let $c = $b - 3 ;",
+        "let $d = $c / 4 ;",
+    ];
+    let mut doubled = Vec::with_capacity(9);
+    doubled.extend_from_slice(&block);
+    doubled.extend_from_slice(&block);
+    doubled.push("return $d + \"alpha\" ;");
+    let mut single = block.to_vec();
+    single.push("return $d * 9 ;");
+    let source = model(vec![
+        file("src/a.ts", &doubled),
+        file("src/b.ts", &doubled),
+        file("src/c.ts", &single),
+    ]);
+    let options = crate::DuplicationOptions {
+        minimum_tokens: minimum(16),
+        minimum_distinct: MinimumDistinctTokens::new(0),
+        ..Default::default()
+    };
+    let first_run = Duplication::measure_with_options(&source, &options);
+    let second_run = Duplication::measure_with_options(&source, &options);
+
+    assert_eq!(first_run, second_run);
+    assert!(
+        first_run
+            .clone_groups
+            .iter()
+            .any(|group| group.fragments.len() == 2 && group.tokens > 32)
+    );
+    assert!(
+        first_run
+            .clone_groups
+            .iter()
+            .all(|group| group.fragments.len() >= 2)
+    );
+}
