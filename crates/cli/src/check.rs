@@ -239,6 +239,15 @@ pub(crate) fn check_with_workspace(
     scope: CheckScope<'_>,
     workspace: WorkspaceRef<'_>,
 ) -> Result<Report, CheckError> {
+    check_with_workspace_and_cache(folder, scope, workspace, None)
+}
+
+pub(crate) fn check_with_workspace_and_cache(
+    folder: &Path,
+    scope: CheckScope<'_>,
+    workspace: WorkspaceRef<'_>,
+    lowering_cache: Option<&LoweringCache>,
+) -> Result<Report, CheckError> {
     let ownership = PreparedOwnership::load(workspace.repository.root(), scope.owner)?;
     let plugins = workspace.plugins.as_named();
     let metric_plugins = workspace.plugins.metric_plugins();
@@ -259,6 +268,7 @@ pub(crate) fn check_with_workspace(
             cli_coverage_reports: scope.coverage_reports,
             ownership: ownership.options(),
             baseline: baseline.as_ref(),
+            lowering_cache,
         },
     )
 }
@@ -289,6 +299,7 @@ fn check_with(
             cli_coverage_reports: None,
             ownership: OwnershipOptions::default(),
             baseline: None,
+            lowering_cache: None,
         },
     )
 }
@@ -300,6 +311,7 @@ struct CheckRequest<'a> {
     cli_coverage_reports: Option<&'a [PathBuf]>,
     ownership: OwnershipOptions<'a>,
     baseline: Option<&'a Baseline>,
+    lowering_cache: Option<&'a LoweringCache>,
 }
 
 pub(crate) struct MeasuredSnapshot {
@@ -407,6 +419,7 @@ pub(crate) fn measure_whole_repo(
             cli_coverage_reports: (!coverage_reports.is_empty()).then_some(coverage_reports),
             ownership: OwnershipOptions::default(),
             baseline: None,
+            lowering_cache: None,
         },
     )
 }
@@ -493,7 +506,8 @@ fn measure_check_report(
     let loaded_coverage =
         coverage::load_coverage_reports(repository.root(), &selected_coverage_paths)?;
     let tree = repository.working_tree()?;
-    let mut snapshot = measure_snapshot(&tree, plugins, configuration)?;
+    let mut snapshot =
+        measure_snapshot_with_cache(&tree, plugins, configuration, request.lowering_cache)?;
     let coverage_outcome = coverage::apply_loaded_coverage_reports(
         &loaded_coverage,
         &mut snapshot.languages,
@@ -521,7 +535,7 @@ fn measure_check_report(
             dependencies: Some(&configuration.dependencies),
             dependency_hygiene: Some(&dependency_hygiene),
             dependency_hygiene_by_language: Some(&dependency_hygiene_by_language),
-            duplication: configuration.duplication,
+            duplication: configuration.duplication.clone(),
             file_size: configuration.file_size,
             function_size: configuration.function_size,
             threshold_overrides: Some(&configuration.threshold_overrides),

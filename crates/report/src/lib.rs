@@ -107,6 +107,7 @@ mod guard;
 #[cfg(test)]
 mod hazards_tests;
 mod impact;
+mod lsp;
 mod markdown;
 mod measurement;
 mod ownership;
@@ -149,6 +150,7 @@ pub use doctor::{DoctorCheck, DoctorReport, DoctorStatus, DoctorSummary};
 pub use findings::{FileDiagnosticEntry, HazardLineRow, ScopeSummaryEntry};
 pub use guard::{GuardAllowedTarget, GuardDeniedTarget, GuardExternalImports, GuardReport};
 pub use impact::{ChangedBase, ImpactReport};
+pub use lsp::{LspFinding, LspSeverity, LspSuppressionTarget};
 pub use measurement::{
     CommitMeasurement, CommitMeasurementOptions, measure_duplication_by_source_set,
     measure_import_cycles_by_source_set,
@@ -637,7 +639,7 @@ impl Report {
             findings: options.findings,
             metric_plugins: options.metric_plugins,
             boundaries: options.boundaries,
-            duplication: options.duplication,
+            duplication: &options.duplication,
             file_size: options.file_size,
             function_size: options.function_size,
             threshold_overrides: options.threshold_overrides,

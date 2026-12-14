@@ -9,14 +9,13 @@ use crate::RegressionLimits;
 use crate::boundaries::BoundariesFile;
 use crate::dependencies::DependenciesFile;
 use crate::dialects::DialectEntryFile;
+use crate::duplication::DuplicationConfigFile;
 use crate::framework_profiles::{FrameworkProfileRuleFile, PackageConfigFile};
 use crate::hazards::HazardsConfigFile;
 use crate::ratchet::RatchetConfigFile;
 use crate::regression_limits::{LanguageRegressionLimits, RegressionLimitSetting};
 use crate::suppressions::SuppressionsConfigFile;
 use crate::thresholds::ThresholdOverrideFile;
-
-pub(super) const DEFAULT_MIN_SIMILARITY: f64 = 0.85;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -153,7 +152,7 @@ pub(super) struct ConfigurationFile {
     dependencies: DependenciesFile,
     #[serde(default, skip_serializing_if = "DuplicationConfigFile::is_unset")]
     #[schemars(
-        description = "Settings for Duplication detection, including opt-in shingle-based near-clone detection and opt-in diverged clone sibling detection in codeint diff. Exact Clone groups remain the default when omitted."
+        description = "Settings for Duplication detection, including minimum clone thresholds, file ignore globs, reviewed accepted Clone groups, token normalization mode, opt-in shingle-based near-clone detection, and opt-in diverged clone sibling detection in codeint diff. Exact Clone groups remain the default when omitted."
     )]
     duplication: DuplicationConfigFile,
     #[serde(default, skip_serializing_if = "FileSizeConfigFile::is_unset")]
@@ -374,57 +373,6 @@ pub(super) struct FunctionSizeConfigFile {
         description = "The Function size limit: the most source lines one Production function may hold before its further lines count toward Function size, from 1 to 1000000; 60 by default when Function size is enabled."
     )]
     pub(super) max_source_lines: Option<NonZeroU32>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub(super) struct DuplicationConfigFile {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(
-        with = "bool",
-        description = "When true, detect near-duplicate code blocks using shingle similarity in addition to exact Clone groups; false by default."
-    )]
-    near_clones: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(
-        with = "f64",
-        range(max = 1),
-        extend("exclusiveMinimum" = 0),
-        description = "Minimum Jaccard shingle similarity in (0, 1] required for two blocks to match as a near-clone; 0.85 by default."
-    )]
-    min_similarity: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(
-        with = "bool",
-        description = "When true, codeint diff reports a Finding for each base Clone group where a change edits at least one copy and leaves at least one other copy unchanged; false by default."
-    )]
-    diverged_clone_siblings: Option<bool>,
-}
-
-impl DuplicationConfigFile {
-    fn is_unset(&self) -> bool {
-        self.near_clones.is_none()
-            && self.min_similarity.is_none()
-            && self.diverged_clone_siblings.is_none()
-    }
-
-    fn normalized(self) -> DuplicationConfigFile {
-        DuplicationConfigFile {
-            near_clones: self.near_clones.filter(|&enabled| enabled),
-            min_similarity: self
-                .min_similarity
-                .filter(|&ratio| ratio != DEFAULT_MIN_SIMILARITY),
-            diverged_clone_siblings: self.diverged_clone_siblings.filter(|&enabled| enabled),
-        }
-    }
-
-    pub(super) fn into_parts(self) -> (Option<bool>, Option<f64>, Option<bool>) {
-        (
-            self.near_clones,
-            self.min_similarity,
-            self.diverged_clone_siblings,
-        )
-    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]

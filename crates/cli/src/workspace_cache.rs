@@ -95,14 +95,14 @@ struct CachedWorkspace {
 }
 
 #[derive(Default)]
-pub(super) struct WorkspaceCache {
+pub(crate) struct WorkspaceCache {
     entries: HashMap<PathBuf, CachedWorkspace>,
     config_loads: usize,
     plugin_loads: usize,
 }
 
 impl WorkspaceCache {
-    pub(super) fn configuration(
+    pub(crate) fn configuration(
         &mut self,
         repo_root: &Path,
     ) -> Result<&Configuration, ConfigurationFileError> {
@@ -110,7 +110,7 @@ impl WorkspaceCache {
         Ok(&entry.configuration)
     }
 
-    pub(super) fn workspace(
+    pub(crate) fn workspace(
         &mut self,
         repo_root: &Path,
         plugin_host: &PluginHostConfig,
@@ -140,12 +140,12 @@ impl WorkspaceCache {
     }
 
     #[cfg(test)]
-    pub(super) fn config_load_count(&self) -> usize {
+    pub(crate) fn config_load_count(&self) -> usize {
         self.config_loads
     }
 
     #[cfg(test)]
-    pub(super) fn plugin_load_count(&self) -> usize {
+    pub(crate) fn plugin_load_count(&self) -> usize {
         self.plugin_loads
     }
 }
