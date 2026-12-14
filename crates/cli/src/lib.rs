@@ -14,6 +14,7 @@ mod diff;
 mod diff_checks;
 mod diff_refs;
 mod doctor;
+mod fix;
 mod guard;
 mod impact;
 mod init;
@@ -49,11 +50,11 @@ pub use crate::init::AdoptedFiles;
 pub use codeint_config::{
     AgentClient, AgentFormat, BaselineFormat, BaselineUpdateSummary, BudgetOverride, CalendarDay,
     ChurnFormat, ChurnSince, ChurnWindow, ConfigFormat, ConfigOverrides, CouplingRatio,
-    CouplingRatioError, CouplingSettings, DoctorFormat, ExplainFormat, FindingsShown, GuardFormat,
-    ImpactFormat, InitFormat, PluginHostConfig, PluginKind, PluginLimits, PluginTestFormat,
-    RatchetFormat, ReportFormat, ReportRenderFormat, SchemaFormat, SourceSetOverride,
-    StateCheckComparison, StateCheckFormat, StateCheckViolation, TraceFormat, TrendFormat,
-    TrendRange,
+    CouplingRatioError, CouplingSettings, DoctorFormat, ExplainFormat, FindingsShown, FixMetric,
+    GuardFormat, ImpactFormat, InitFormat, PluginHostConfig, PluginKind, PluginLimits,
+    PluginTestFormat, RatchetFormat, ReportFormat, ReportRenderFormat, SchemaFormat,
+    SourceSetOverride, StateCheckComparison, StateCheckFormat, StateCheckViolation, TraceFormat,
+    TrendFormat, TrendRange,
 };
 pub use codeint_report::{
     AgentInstallAction, AgentInstallEntry, AgentInstallReport, AgentStatusEntry, AgentStatusReport,
@@ -727,6 +728,8 @@ pub(crate) enum CliError {
     #[error(transparent)]
     Check(#[from] check::CheckError),
     #[error(transparent)]
+    Fix(#[from] fix::FixError),
+    #[error(transparent)]
     Guard(#[from] guard::GuardError),
     #[error(transparent)]
     State(#[from] state::StateCheckError),
@@ -970,6 +973,12 @@ fn run_tooling_command(command: Command) -> Result<Outcome, CliError> {
             format,
         } => run_guard(&folder, &target, format),
         Command::Explain { topic, format } => run_explain(&topic, format),
+        Command::Fix {
+            folder,
+            dry_run,
+            only,
+            plugin_host,
+        } => run_fix(&folder, dry_run, &only, &plugin_host),
         Command::Schema {
             destination,
             format,
@@ -1166,6 +1175,17 @@ fn run_state(command: StateCommand) -> Result<Outcome, CliError> {
 fn run_schema(destination: &ReportDestination, format: SchemaFormat) -> Result<Outcome, CliError> {
     let report = schema();
     write_report(&report.render(format)?, destination)?;
+    Ok(Outcome::Passed)
+}
+
+fn run_fix(
+    folder: &Path,
+    dry_run: bool,
+    only: &[FixMetric],
+    plugin_host: &PluginHostConfig,
+) -> Result<Outcome, CliError> {
+    let outcome = fix::fix(folder, dry_run, only, plugin_host)?;
+    print_report(&outcome.render())?;
     Ok(Outcome::Passed)
 }
 

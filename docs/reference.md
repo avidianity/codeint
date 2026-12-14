@@ -43,6 +43,7 @@ It also holds a `plugins` folder with four Wasm Plugin files built from the test
 | `lsp` | Run a local stdio Language Server Protocol (LSP) server publishing editor diagnostics, hover explanations, and inline suppression quickfixes; see [`codeint lsp`](#codeint-lsp) |
 | `guard` | Show the architectural boundary zone, allowed and denied target zones, `public_files` constraints, allowed importers, and external-package rules for a file path; see [`codeint guard`](#codeint-guard) |
 | `explain` | Explain a Metric, boundary rule, Hazard line rule, or Flagged line rule, including its default limits and remediation steps; see [`codeint explain`](#codeint-explain) |
+| `fix` | Apply safe fixes for auto-fixable Findings such as unused and dev-in-production dependencies; see [`codeint fix`](#codeint-fix) |
 | `schema` | Print a machine-readable capability manifest of CLI commands, flags, built-in Metrics, output formats, MCP tools, and exit codes; see [`codeint schema`](#codeint-schema) |
 | `config` | Inspect the effective active configuration and where each setting came from; see [`codeint config`](#codeint-config) |
 | `report` | Re-render a saved `check` or `diff` JSON report into another format or publish a GitHub Checks API check run without re-running analysis; see [`codeint report`](#codeint-report) |
@@ -917,6 +918,31 @@ codeint explain erosion
 codeint explain erosion --format text
 codeint explain erosion --format toon
 codeint explain erosion --format json
+```
+
+### `codeint fix`
+
+| Argument | Meaning |
+| -------- | ------- |
+| `[PATH]` | A folder inside the Git repository to fix; the current folder by default |
+
+| Option | Meaning |
+| ------ | ------- |
+| `--dry-run` | Print a unified diff of every planned fix without modifying any file |
+| `--only <METRIC>` | Limit fixes to the given Metric: `unused_dependencies` or `dev_in_production_dependencies`; may repeat or use commas |
+| `-h, --help` | Print the help of `codeint fix` |
+
+`codeint fix` applies safe manifest edits for auto-fixable dependency Findings while preserving formatting and comments.
+It removes unused dependencies from `package.json`, `pubspec.yaml`, `Cargo.toml`, `pyproject.toml`, `composer.json`, `go.mod`, and `.csproj`.
+It moves dev-in-production dependencies to the runtime section in `package.json`, `pubspec.yaml`, `Cargo.toml`, `pyproject.toml`, and `composer.json`.
+Pass `--dry-run` to preview every change as a unified diff without writing to disk.
+
+```sh exit=0
+codeint fix --dry-run
+codeint fix --dry-run --only unused_dependencies
+codeint fix --dry-run --only dev_in_production_dependencies
+codeint fix --dry-run --only unused_dependencies,dev_in_production_dependencies
+codeint fix . --dry-run
 ```
 
 ### `codeint schema`
