@@ -6,5 +6,6 @@ mod output_format;
 mod per_file_regression;
 mod rename_matching;
 mod schema;
+mod scoped_budgets;
 mod sql_hazards;
 mod test_gap;

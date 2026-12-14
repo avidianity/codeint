@@ -96,6 +96,9 @@ pub(super) fn filter_model_to_package(model: &mut CodeModel, selected: &Selected
         .runtime_imports
         .retain(|import| matches_file(&import.importer));
     model
+        .type_only_imports
+        .retain(|import| matches_file(&import.importer));
+    model
         .dependency_manifests
         .retain(|manifest| selected.matches(workspace.package_of(&manifest.path)));
     let retained_paths: HashSet<RepoPath> = model
@@ -107,6 +110,9 @@ pub(super) fn filter_model_to_package(model: &mut CodeModel, selected: &Selected
         .collect();
     model
         .file_dependency_owners
+        .retain(|path, _| retained_paths.contains(path));
+    model
+        .suppressions
         .retain(|path, _| retained_paths.contains(path));
     let retained_roots: HashSet<String> = model
         .dependency_manifests

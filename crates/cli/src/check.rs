@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -5,7 +6,7 @@ use codeint_config::{
     Baseline, Codeowners, ConfigFileKind, Configuration, DependenciesConfig, EntryPoints,
     FindingsShown, LanguageCoverage, OwnerFilter, PluginHostConfig, PluginKind, read_configuration,
 };
-use codeint_git::{Repository, Snapshot};
+use codeint_git::{CommitId, Repository, Snapshot, SymlinkDiagnostic, SymlinkIssueKind};
 use codeint_metrics::{DependencyHygiene, OrphanFiles};
 use codeint_model::{
     CodeModel, LanguagePlugin, Manifest, MetricPlugin, RepoPath, SourceFile, SourceSet, Workspace,
@@ -90,6 +91,8 @@ impl LoadedPlugins {
             external_metrics,
         };
         let named = loaded.as_named();
+        let plugin_names: Vec<&str> = named.iter().map(|plugin| plugin.name).collect();
+        configuration.validate_scoped_languages(&plugin_names)?;
         scope::validate_configured_dialects(&named, configuration)?;
         scope::validate_disabled_hazard_rules(&named, configuration)?;
         frameworks::validate_configured_framework_profiles(&named, configuration)?;
@@ -100,14 +103,9 @@ impl LoadedPlugins {
         built_in_language_plugins()
             .iter()
             .copied()
-            .chain(
-                self.external_languages
-                    .iter()
-                    .map(|(name, plugin)| NamedLanguagePlugin {
-                        name: name.as_str(),
-                        plugin: plugin as &dyn LanguagePlugin,
-                    }),
-            )
+            .chain(self.external_languages.iter().map(|(name, plugin)| {
+                NamedLanguagePlugin::new(name.as_str(), plugin as &dyn LanguagePlugin)
+            }))
             .collect()
     }
 
@@ -129,6 +127,15 @@ pub(crate) struct WorkspaceRef<'a> {
 impl<'a> WorkspaceRef<'a> {
     pub(crate) fn measure_working_tree_model(self) -> Result<CodeModel, CheckError> {
         self.measure_working_tree_model_for_package(None)
+    }
+
+    pub(crate) fn measure_commit_model(self, commit: CommitId) -> Result<CodeModel, CheckError> {
+        let plugins = self.plugins.as_named();
+        let tree = self.repository.commit(commit)?;
+        let languages = measure_with(&tree, &plugins, self.configuration)?;
+        Ok(CodeModel::merge(
+            languages.into_iter().map(|language| language.model),
+        ))
     }
 
     pub(crate) fn measure_working_tree_model_for_package(
@@ -265,6 +272,8 @@ fn check_with(
     let repository = Repository::discover(folder)?;
     let configuration = read_configuration(repository.root())?;
     configuration.validate_metrics(&[])?;
+    let plugin_names: Vec<&str> = plugins.iter().map(|plugin| plugin.name).collect();
+    configuration.validate_scoped_languages(&plugin_names)?;
     scope::validate_configured_dialects(plugins, &configuration)?;
     scope::validate_disabled_hazard_rules(plugins, &configuration)?;
     frameworks::validate_configured_framework_profiles(plugins, &configuration)?;
@@ -318,12 +327,11 @@ pub(crate) fn compute_orphan_files_for_subset(
     snapshot: &MeasuredSnapshot,
     selected: Option<&SelectedPackage>,
     subset: &HashSet<RepoPath>,
-) -> Option<OrphanFiles> {
+) -> (Option<OrphanFiles>, BTreeMap<String, OrphanFiles>) {
     compute_orphan_files_matching(snapshot, |language, path| {
         subset.contains(path)
             && selected.is_none_or(|pkg| pkg.matches(language.model.package_of_file(path)))
     })
-    .0
 }
 
 fn compute_orphan_files_matching(
@@ -363,13 +371,13 @@ pub(crate) fn compute_dependency_hygiene(
     dependencies: &DependenciesConfig,
     selected: Option<&SelectedPackage>,
 ) -> (DependencyHygiene, BTreeMap<String, DependencyHygiene>) {
-    let ignored = dependencies.ignored();
     let mut by_language = BTreeMap::new();
     for language in &snapshot.languages {
-        if !language.has_imports {
+        if !language.has_imports || !dependencies.is_enabled_for_language(&language.plugin) {
             continue;
         }
-        let measured = DependencyHygiene::measure_filtered(&language.model, ignored, |root| {
+        let ignored = dependencies.ignored_for_language(&language.plugin);
+        let measured = DependencyHygiene::measure_filtered(&language.model, &ignored, |root| {
             selected.is_none_or(|pkg| {
                 package_filter::package_root_matches_selected(&language.model.workspace, pkg, root)
             })
@@ -528,7 +536,8 @@ fn measure_check_report(
                 .with_disabled_hazard_rules(configuration.hazards.disabled_rules_set())
                 .with_file_diagnostics(snapshot.file_diagnostics)
                 .with_scope_summaries(snapshot.scope_summaries)
-                .with_manifest_warnings(snapshot.manifest_warnings),
+                .with_manifest_warnings(snapshot.manifest_warnings)
+                .with_suppressions(configuration.suppressions),
         },
     )
     .map_err(|error| CheckError::metric_plugin(configuration.config_file(), error))
@@ -568,6 +577,13 @@ fn ensure_test_gap_budget_present(
         && !report.has_production_test_gap()
     {
         return Err(CheckError::TestGapBudgetWithoutCoverage { budget });
+    }
+    for language in configuration.budgets.language_names() {
+        if let Some(budget) = configuration.budgets.language_production_test_gap(language)
+            && report.has_language_production_test_gap(language) == Some(false)
+        {
+            return Err(CheckError::TestGapBudgetWithoutCoverage { budget });
+        }
     }
     Ok(())
 }
@@ -695,6 +711,7 @@ fn measure(
         tree,
         plugins: &named_plugins,
         models: collected.models,
+        type_only_imports_by_plugin: collected.type_only_imports,
         manifest_facts_by_plugin,
         profiles_by_plugin,
         configured_entry_points: &configuration.entry_points,
@@ -702,6 +719,7 @@ fn measure(
     })?;
     snapshot.file_line_counts = collected.file_line_counts;
     snapshot.file_diagnostics = collected.file_diagnostics;
+    append_symlink_diagnostics(&mut snapshot.file_diagnostics, tree.symlink_diagnostics());
     snapshot.scope_summaries = scope_summaries;
     snapshot.manifest_warnings = manifest_warnings;
     Ok(snapshot)
@@ -711,6 +729,7 @@ struct SnapshotInputs<'a> {
     tree: &'a Snapshot,
     plugins: &'a [NamedLanguagePlugin<'a>],
     models: Vec<CodeModel>,
+    type_only_imports_by_plugin: Vec<Vec<(RepoPath, codeint_model::language::ImportEdge)>>,
     manifest_facts_by_plugin: Vec<manifests::PluginManifestFacts>,
     profiles_by_plugin: Vec<frameworks::ResolvedLanguageProfiles>,
     configured_entry_points: &'a EntryPoints,
@@ -722,26 +741,32 @@ fn resolve_measured_snapshot(inputs: SnapshotInputs<'_>) -> Result<MeasuredSnaps
         tree,
         plugins,
         models,
+        type_only_imports_by_plugin,
         manifest_facts_by_plugin,
         profiles_by_plugin,
         configured_entry_points,
         config_file,
     } = inputs;
+    let resolution_paths = import_resolution_paths(tree);
     let mut languages = Vec::with_capacity(plugins.len());
     let mut entry_points_by_language = BTreeMap::new();
     let mut explicit_entry_points_by_language = BTreeMap::new();
     let mut framework_profiles_by_language = BTreeMap::new();
-    for (((named, model), manifest_facts), profiles) in plugins
+    for ((((named, model), type_only_imports), manifest_facts), profiles) in plugins
         .iter()
         .zip(models)
+        .zip(type_only_imports_by_plugin)
         .zip(manifest_facts_by_plugin)
         .zip(profiles_by_plugin)
     {
         let manifest_entries = if named.plugin.has_imports() {
             named
                 .plugin
-                .entry_points(tree.files(), manifest_facts.valid_manifests.clone())
+                .entry_points(&resolution_paths, manifest_facts.valid_manifests.clone())
                 .map_err(|error| CheckError::language_plugin(config_file, error))?
+                .into_iter()
+                .map(|path| tree.symlinks().get(&path).cloned().unwrap_or(path))
+                .collect()
         } else {
             Vec::new()
         };
@@ -760,9 +785,11 @@ fn resolve_measured_snapshot(inputs: SnapshotInputs<'_>) -> Result<MeasuredSnaps
         let measured = manifests::finalize_language_model(manifests::FinalizeLanguageInputs {
             named,
             model,
+            type_only_imports,
             manifest_facts,
             profiles: &profiles,
-            repository_paths: tree.files(),
+            repository_paths: &resolution_paths,
+            symlinks: tree.symlinks(),
             config_file,
         })?;
         entry_points_by_language.insert(named.name.to_owned(), discovered_entries);
@@ -780,6 +807,50 @@ fn resolve_measured_snapshot(inputs: SnapshotInputs<'_>) -> Result<MeasuredSnaps
         scope_summaries: Vec::new(),
         manifest_warnings: Vec::new(),
     })
+}
+
+fn import_resolution_paths(tree: &Snapshot) -> Cow<'_, [RepoPath]> {
+    if tree.symlinks().is_empty() {
+        return Cow::Borrowed(tree.files());
+    }
+    let mut paths = Vec::with_capacity(tree.files().len() + tree.symlinks().len());
+    paths.extend(tree.files().iter().cloned());
+    paths.extend(tree.symlinks().keys().cloned());
+    paths.sort();
+    paths.dedup();
+    Cow::Owned(paths)
+}
+
+fn append_symlink_diagnostics(
+    file_diagnostics: &mut Vec<FileDiagnosticEntry>,
+    symlink_diagnostics: &[SymlinkDiagnostic],
+) {
+    if symlink_diagnostics.is_empty() {
+        return;
+    }
+    for entry in symlink_diagnostics {
+        let (kind, message) = match entry.kind {
+            SymlinkIssueKind::OutsideRepository => (
+                "symlink-escaped",
+                "symbolic link escapes the repository and was not followed",
+            ),
+            SymlinkIssueKind::Broken => (
+                "symlink-broken",
+                "symbolic link target does not exist and was not followed",
+            ),
+            SymlinkIssueKind::Loop => (
+                "symlink-loop",
+                "symbolic link forms a cycle and was not followed",
+            ),
+        };
+        file_diagnostics.push(FileDiagnosticEntry {
+            path: entry.path.to_string(),
+            line: 1,
+            kind: kind.to_owned(),
+            message: message.to_owned(),
+        });
+    }
+    lowering::sort_and_dedup_file_diagnostics(file_diagnostics);
 }
 
 fn combine_discovered_entry_points(

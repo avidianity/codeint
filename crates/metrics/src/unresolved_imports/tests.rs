@@ -24,6 +24,8 @@ fn model_with_imports(imports: Vec<RuntimeImport>) -> SourceSetModel {
         runtime_imports: imports,
         file_dependency_owners: Default::default(),
         languages: Default::default(),
+        function_token_spans: Default::default(),
+        suppressions: Default::default(),
     }
 }
 

@@ -227,6 +227,7 @@ impl LanguagePlugin for Plain {
 - `resolve_imports` receives every file path of the repository snapshot, each valid `Manifest`, the `ImportRequest` list, and per-package active Framework profiles (`package_profiles: &[PackageFrameworkProfiles]`), because a Plugin cannot read the file system.
   Return one `Resolution` per request, in request order: `Resolved` with a non-empty list of paths from `repository_paths`, `External` with the canonical third-party package name, `Builtin` for a standard-library or runtime built-in module, or `Unresolved` with the reason.
 - `entry_points` discovers standard entry-point source files from `repository_paths` and `manifests`, naming only paths from `repository_paths`.
+- Built-in Language plugins that need project-level ownership, ancestor manifest inheritance, or file-context import resolution implement `ProjectPolicy` (and `ProjectOwnership`), whose default methods are no-ops so plugins without custom project ownership add no boilerplate.
 
 ## Lower files in the core
 
@@ -245,7 +246,7 @@ assert_eq!(model.source_lines, 2);
 - Before lowering, call `choose_manifests(plugin, repository_paths)` once per Language plugin and read each path it returns, once, as `Manifest { path, text }`.
   Pass those manifests to `analyze_manifests`, and after lowering to `resolve_runtime_imports(plugin, repository_paths, manifests, &importers, package_profiles)` with the files the plugin lowered and per-package active Framework profiles.
   `choose_manifests` fails with `ResolveError::UnknownManifest` when the plugin names a path outside the snapshot.
-  `resolve_runtime_imports` returns one `RuntimeImport` per runtime import for `CodeModel::runtime_imports`, and a `ResolveError` when the plugin answers the wrong number of requests, returns an empty `Resolved` target list, returns an empty, blank/whitespace-only, invisible, or control-character `External` package name, or names a file outside the snapshot.
+  `resolve_runtime_imports` returns one `RuntimeImport` per runtime import for `CodeModel::runtime_imports`, and `resolve_import_edges` resolves any explicit `(importer, ImportEdge)` slice (such as type-only imports for `CodeModel::type_only_imports`) through the same validation; both return a `ResolveError` when the plugin answers the wrong number of requests, returns an empty `Resolved` target list, returns an empty, blank/whitespace-only, invisible, or control-character `External` package name, or names a file outside the snapshot.
 - `codeint_model::LowerError` is the core's error; it converts from the WIT `lower-error` and names the failure in its message.
 - A `LowerError` never stops the run.
   Push a `LowerError::DeclarationOnly` file onto `CodeModel::declaration_only`, and every other failure onto `CodeModel::skipped` as a `SkippedFile` whose `reason` is the error's message.

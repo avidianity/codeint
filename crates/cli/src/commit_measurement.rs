@@ -1,11 +1,16 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use codeint_config::Configuration;
 use codeint_git::{CommitId, Repository, ResultCache, Snapshot};
-use codeint_metrics::{DependencyHygiene, TestGap, apply_coverage_reports};
+use codeint_metrics::{
+    DependencyHygiene, Duplication, ImportCycles, TestGap, apply_coverage_reports,
+};
 use codeint_model::{CodeModel, Metric, RepoPath, SourceSet};
 use codeint_plugin_host::{PLUGIN_INTERFACE_VERSION, built_in_language_names};
-use codeint_report::{CommitMeasurement, CommitMeasurementOptions};
+use codeint_report::{
+    CommitMeasurement, CommitMeasurementOptions, measure_duplication_by_source_set,
+    measure_import_cycles_by_source_set,
+};
 use serde::Serialize;
 
 use crate::check::coverage::NewFileCoverageSource;
@@ -18,7 +23,7 @@ use crate::check::{
 use crate::describe;
 
 const CODEINT_VERSION: &str = env!("CARGO_PKG_VERSION");
-const MEASUREMENT_CACHE_VERSION: u32 = 11;
+const MEASUREMENT_CACHE_VERSION: u32 = 12;
 
 #[derive(Serialize)]
 struct MeasurementSettings<'configuration> {
@@ -192,7 +197,7 @@ pub(crate) fn measure_all_languages_with_new_files(
     let named = plugins.as_named();
     let snapshot = measure_snapshot_with_cache(tree, &named, configuration, lowering_cache)?;
     let selected = resolve_package(&snapshot, package)?;
-    let new_files_measurement = measure_new_files_subset(
+    let (new_files_measurement, full_duplication, full_import_cycles) = measure_new_files_subset(
         &snapshot,
         new_files,
         plugins,
@@ -200,8 +205,15 @@ pub(crate) fn measure_all_languages_with_new_files(
         selected.as_ref(),
         coverage_source,
     )?;
-    let measurement =
-        measure_snapshot_to_commit(snapshot, plugins, configuration, selected.as_ref())?;
+    let reuse_full = selected.is_none();
+    let measurement = measure_snapshot_to_commit_with_precomputed(
+        snapshot,
+        plugins,
+        configuration,
+        selected.as_ref(),
+        reuse_full.then_some(full_duplication.as_ref()).flatten(),
+        reuse_full.then_some(full_import_cycles.as_ref()).flatten(),
+    )?;
     Ok((selected, measurement, new_files_measurement))
 }
 
@@ -216,6 +228,12 @@ fn resolve_package(
     Ok(Some(select_workspace_package(&workspace, requested)?))
 }
 
+type NewFilesSubsetOutcome = (
+    Option<CommitMeasurement>,
+    Option<BTreeMap<SourceSet, Duplication>>,
+    Option<BTreeMap<SourceSet, ImportCycles>>,
+);
+
 fn measure_new_files_subset(
     snapshot: &MeasuredSnapshot,
     new_files: &HashSet<RepoPath>,
@@ -223,8 +241,7 @@ fn measure_new_files_subset(
     configuration: &Configuration,
     selected: Option<&SelectedPackage>,
     coverage_source: NewFileCoverageSource<'_>,
-) -> Result<Option<CommitMeasurement>, CheckError> {
-    let orphan_files = compute_orphan_files_for_subset(snapshot, selected, new_files);
+) -> Result<NewFilesSubsetOutcome, CheckError> {
     let models: Vec<CodeModel> = snapshot
         .languages
         .iter()
@@ -232,46 +249,136 @@ fn measure_new_files_subset(
         .filter(|model| !model.files.is_empty())
         .collect();
     if models.is_empty() {
-        return Ok(None);
+        return Ok((None, None, None));
     }
-    let test_gap = if configuration
-        .new_file_budgets
-        .production_test_gap()
-        .is_some()
-        && models.iter().flat_map(|model| &model.files).any(|file| {
-            file.model.source_set == SourceSet::Production && !file.model.functions.is_empty()
-        }) {
-        Some(measure_new_file_test_gap(
-            snapshot,
-            new_files,
-            selected,
-            coverage_source,
-            &configuration.coverage_reports,
-        )?)
-    } else {
-        None
-    };
+    let (orphan_files, orphan_files_by_language) =
+        compute_orphan_files_for_subset(snapshot, selected, new_files);
+    let full_models: Vec<CodeModel> = snapshot
+        .languages
+        .iter()
+        .map(|language| language.model.clone())
+        .collect();
+    let (full_duplication, full_import_cycles) = rayon::join(
+        || measure_duplication_by_source_set(&full_models, configuration.duplication),
+        || measure_import_cycles_by_source_set(&full_models),
+    );
+    let new_file_duplication = attribute_duplication_to_subset(&full_duplication, &models);
+    let new_file_import_cycles = attribute_import_cycles_to_subset(&full_import_cycles, &models);
+    let has_new_prod_functions = models.iter().flat_map(|model| &model.files).any(|file| {
+        file.model.source_set == SourceSet::Production && !file.model.functions.is_empty()
+    });
+    let test_gap =
+        if configuration.new_file_budgets.has_any_production_test_gap() && has_new_prod_functions {
+            Some(measure_new_file_test_gap(
+                snapshot,
+                new_files,
+                selected,
+                coverage_source,
+                &configuration.coverage_reports,
+                configuration,
+            )?)
+        } else {
+            None
+        };
     let metric_plugins = plugins.metric_plugins();
     let disabled_hazard_rules = configuration.hazards.disabled_rules_set();
     let empty_hygiene = DependencyHygiene::default();
-    let measurement = CommitMeasurement::of_languages(
-        models,
-        commit_measurement_options(
-            &metric_plugins,
-            configuration,
-            orphan_files.as_ref(),
-            &empty_hygiene,
-            &disabled_hazard_rules,
-        ),
-    )
-    .map_err(|error| CheckError::metric_plugin(configuration.config_file(), error))?;
+    let scoped_languages: BTreeSet<String> = configuration
+        .new_file_budgets
+        .language_names()
+        .map(str::to_owned)
+        .collect();
+    let mut options = commit_measurement_options(
+        &metric_plugins,
+        configuration,
+        orphan_files.as_ref(),
+        &empty_hygiene,
+        &disabled_hazard_rules,
+    );
+    options.orphan_files_by_language = Some(&orphan_files_by_language);
+    options.measure_languages = (!scoped_languages.is_empty()).then_some(&scoped_languages);
+    options.precomputed_duplication = Some(&new_file_duplication);
+    options.precomputed_import_cycles = Some(&new_file_import_cycles);
+    let measurement = CommitMeasurement::of_languages(models, options)
+        .map_err(|error| CheckError::metric_plugin(configuration.config_file(), error))?;
     let measurement = match test_gap {
-        Some((ratio, unmatched_paths)) => {
-            measurement.with_new_file_test_gap(ratio, unmatched_paths)
+        Some(gap) => {
+            let with_total = match gap.total {
+                Some(total) => measurement.with_new_file_test_gap(total, gap.unmatched_paths),
+                None => measurement,
+            };
+            with_total.with_new_file_test_gap_by_language(gap.by_language)
         }
         None => measurement,
     };
-    Ok(Some(measurement))
+    Ok((
+        Some(measurement),
+        Some(full_duplication),
+        Some(full_import_cycles),
+    ))
+}
+
+fn attribute_duplication_to_subset(
+    full: &BTreeMap<SourceSet, Duplication>,
+    subset_models: &[CodeModel],
+) -> BTreeMap<SourceSet, Duplication> {
+    let subset_paths: HashSet<&RepoPath> = subset_models
+        .iter()
+        .flat_map(|model| model.files.iter().map(|file| &file.path))
+        .collect();
+    let mut by_source_set = BTreeMap::new();
+    for source_set in SourceSet::ALL {
+        let source_lines: u64 = subset_models
+            .iter()
+            .flat_map(|model| &model.files)
+            .filter(|file| file.model.source_set == source_set)
+            .map(|file| u64::from(file.model.source_lines))
+            .sum();
+        if let Some(duplication) = full.get(&source_set) {
+            by_source_set.insert(
+                source_set,
+                duplication.for_subset(source_lines, |path| subset_paths.contains(path)),
+            );
+        }
+    }
+    by_source_set
+}
+
+fn attribute_import_cycles_to_subset(
+    full: &BTreeMap<SourceSet, ImportCycles>,
+    subset_models: &[CodeModel],
+) -> BTreeMap<SourceSet, ImportCycles> {
+    let import_models: Vec<&CodeModel> = subset_models
+        .iter()
+        .filter(|model| {
+            model.languages.is_empty() || model.languages.iter().any(|facts| facts.has_imports)
+        })
+        .collect();
+    let subset_paths: HashSet<&RepoPath> = import_models
+        .iter()
+        .flat_map(|model| model.files.iter().map(|file| &file.path))
+        .collect();
+    let mut by_source_set = BTreeMap::new();
+    for source_set in SourceSet::ALL {
+        let modules = import_models
+            .iter()
+            .flat_map(|model| &model.files)
+            .filter(|file| file.model.source_set == source_set)
+            .count();
+        if let Some(cycles) = full.get(&source_set) {
+            by_source_set.insert(
+                source_set,
+                cycles.for_subset(modules, |path| subset_paths.contains(path)),
+            );
+        }
+    }
+    by_source_set
+}
+
+struct NewFileTestGapOutcome {
+    total: Option<f64>,
+    by_language: BTreeMap<String, f64>,
+    unmatched_paths: Vec<String>,
 }
 
 fn measure_new_file_test_gap(
@@ -280,7 +387,8 @@ fn measure_new_file_test_gap(
     selected: Option<&SelectedPackage>,
     coverage_source: NewFileCoverageSource<'_>,
     coverage_paths: &[String],
-) -> Result<(f64, Vec<String>), CheckError> {
+    configuration: &Configuration,
+) -> Result<NewFileTestGapOutcome, CheckError> {
     let coverage = coverage_source.load(coverage_paths)?;
     let mut models: Vec<_> = snapshot
         .languages
@@ -292,13 +400,72 @@ fn measure_new_file_test_gap(
         })
         .collect();
     let outcome = apply_coverage_reports(&coverage, &mut models, &snapshot.file_line_counts)?;
-    for (model, measured) in models.iter_mut().zip(&snapshot.languages) {
+    retain_new_production_files(&mut models, &snapshot.languages, new_files, selected);
+    let by_language =
+        measure_language_new_file_test_gaps(&models, &snapshot.languages, configuration)?;
+    let total = measure_total_new_file_test_gap(models, configuration)?;
+    Ok(NewFileTestGapOutcome {
+        total,
+        by_language,
+        unmatched_paths: outcome.unmatched_paths,
+    })
+}
+
+fn retain_new_production_files(
+    models: &mut [CodeModel],
+    languages: &[codeint_report::MeasuredLanguage],
+    new_files: &HashSet<RepoPath>,
+    selected: Option<&SelectedPackage>,
+) {
+    for (model, measured) in models.iter_mut().zip(languages) {
         model.files.retain(|file| {
             file.model.source_set == SourceSet::Production
                 && new_files.contains(&file.path)
                 && selected
                     .is_none_or(|pkg| pkg.matches(measured.model.package_of_file(&file.path)))
         });
+    }
+}
+
+fn measure_language_new_file_test_gaps(
+    models: &[CodeModel],
+    languages: &[codeint_report::MeasuredLanguage],
+    configuration: &Configuration,
+) -> Result<BTreeMap<String, f64>, CheckError> {
+    let mut by_language = BTreeMap::new();
+    for (model, measured) in models.iter().zip(languages) {
+        let needs_gap = configuration
+            .new_file_budgets
+            .language_production_test_gap(&measured.plugin)
+            .is_some()
+            && model
+                .files
+                .iter()
+                .any(|file| !file.model.functions.is_empty());
+        if !needs_gap {
+            continue;
+        }
+        if !model.languages.iter().any(|facts| facts.has_coverage) {
+            return Err(CheckError::NewFileTestGapBudgetWithoutCoverage);
+        }
+        let sets = model.clone().into_source_sets();
+        if let Some(gap) = TestGap::measure(sets.get(SourceSet::Production)) {
+            by_language.insert(measured.plugin.clone(), gap.ratio());
+        }
+    }
+    Ok(by_language)
+}
+
+fn measure_total_new_file_test_gap(
+    models: Vec<CodeModel>,
+    configuration: &Configuration,
+) -> Result<Option<f64>, CheckError> {
+    if configuration
+        .new_file_budgets
+        .production_test_gap()
+        .is_none()
+    {
+        return Ok(None);
     }
     let covered = CodeModel::merge(models.into_iter().filter(|model| {
         model
@@ -309,7 +476,7 @@ fn measure_new_file_test_gap(
     }))
     .into_source_sets();
     TestGap::measure(covered.get(SourceSet::Production))
-        .map(|test_gap| (test_gap.ratio(), outcome.unmatched_paths))
+        .map(|test_gap| Some(test_gap.ratio()))
         .ok_or(CheckError::NewFileTestGapBudgetWithoutCoverage)
 }
 
@@ -337,11 +504,25 @@ fn filter_model_to_new_files(
         .filter(|import| matches(&import.importer))
         .cloned()
         .collect();
+    let suppressions = model
+        .suppressions
+        .iter()
+        .filter(|(path, _)| matches(path))
+        .map(|(path, entries)| (path.clone(), entries.clone()))
+        .collect();
+    let type_only_imports = model
+        .type_only_imports
+        .iter()
+        .filter(|import| matches(&import.importer))
+        .cloned()
+        .collect();
     CodeModel {
         files,
         workspace: model.workspace.clone(),
         runtime_imports,
+        type_only_imports,
         languages: model.languages.clone(),
+        suppressions,
         ..CodeModel::default()
     }
 }
@@ -359,15 +540,33 @@ fn measure_all_languages_selected(
 }
 
 fn measure_snapshot_to_commit(
-    mut snapshot: MeasuredSnapshot,
+    snapshot: MeasuredSnapshot,
     plugins: &LoadedPlugins,
     configuration: &Configuration,
     selected: Option<&SelectedPackage>,
 ) -> Result<CommitMeasurement, CheckError> {
+    measure_snapshot_to_commit_with_precomputed(
+        snapshot,
+        plugins,
+        configuration,
+        selected,
+        None,
+        None,
+    )
+}
+
+fn measure_snapshot_to_commit_with_precomputed(
+    mut snapshot: MeasuredSnapshot,
+    plugins: &LoadedPlugins,
+    configuration: &Configuration,
+    selected: Option<&SelectedPackage>,
+    precomputed_duplication: Option<&BTreeMap<SourceSet, Duplication>>,
+    precomputed_import_cycles: Option<&BTreeMap<SourceSet, ImportCycles>>,
+) -> Result<CommitMeasurement, CheckError> {
     let metric_plugins = plugins.metric_plugins();
     let manifest_warnings = std::mem::take(&mut snapshot.manifest_warnings);
-    let (orphan_files, _) = compute_orphan_files(&snapshot, selected);
-    let (dependency_hygiene, _) =
+    let (orphan_files, orphan_files_by_language) = compute_orphan_files(&snapshot, selected);
+    let (dependency_hygiene, dependency_hygiene_by_language) =
         compute_dependency_hygiene(&snapshot, &configuration.dependencies, selected);
     if let Some(selected) = selected {
         filter_languages_to_package(&mut snapshot.languages, selected);
@@ -378,18 +577,27 @@ fn measure_snapshot_to_commit(
         .map(|language| language.model)
         .collect();
     let disabled_hazard_rules = configuration.hazards.disabled_rules_set();
-    CommitMeasurement::of_languages(
-        models,
-        commit_measurement_options(
-            &metric_plugins,
-            configuration,
-            orphan_files.as_ref(),
-            &dependency_hygiene,
-            &disabled_hazard_rules,
-        ),
-    )
-    .map(|measurement| measurement.with_manifest_warnings(manifest_warnings))
-    .map_err(|error| CheckError::metric_plugin(configuration.config_file(), error))
+    let scoped_languages: BTreeSet<String> = configuration
+        .budgets
+        .language_names()
+        .chain(configuration.regression_limits.language_names())
+        .map(str::to_owned)
+        .collect();
+    let mut options = commit_measurement_options(
+        &metric_plugins,
+        configuration,
+        orphan_files.as_ref(),
+        &dependency_hygiene,
+        &disabled_hazard_rules,
+    );
+    options.orphan_files_by_language = Some(&orphan_files_by_language);
+    options.dependency_hygiene_by_language = Some(&dependency_hygiene_by_language);
+    options.measure_languages = (!scoped_languages.is_empty()).then_some(&scoped_languages);
+    options.precomputed_duplication = precomputed_duplication;
+    options.precomputed_import_cycles = precomputed_import_cycles;
+    CommitMeasurement::of_languages(models, options)
+        .map(|measurement| measurement.with_manifest_warnings(manifest_warnings))
+        .map_err(|error| CheckError::metric_plugin(configuration.config_file(), error))
 }
 
 fn commit_measurement_options<'a>(
@@ -409,7 +617,13 @@ fn commit_measurement_options<'a>(
         function_size: configuration.function_size,
         threshold_overrides: Some(&configuration.threshold_overrides),
         orphan_files,
+        orphan_files_by_language: None,
         dependency_hygiene: Some(dependency_hygiene),
+        dependency_hygiene_by_language: None,
         disabled_hazard_rules: Some(disabled_hazard_rules),
+        precomputed_duplication: None,
+        precomputed_import_cycles: None,
+        measure_languages: None,
+        suppressions: configuration.suppressions,
     }
 }

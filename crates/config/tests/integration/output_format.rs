@@ -73,6 +73,12 @@ fn parses_valid_output_formats_across_all_config_paths_and_defaults_to_toon() {
             r#"{ "format": "markdown" }"#,
             OutputFormat::Markdown,
         ),
+        (
+            "codeclimate-json",
+            "codeint.json",
+            r#"{ "format": "codeclimate" }"#,
+            OutputFormat::Codeclimate,
+        ),
     ];
 
     let default_serialized = serde_json::to_string(&default_cfg).expect("serialize default");
@@ -121,7 +127,7 @@ fn schema_resolved_provenance_and_starter_config_handle_format() {
     assert!(schema["properties"]["format"].is_object());
     assert_eq!(
         schema["$defs"]["OutputFormat"]["enum"],
-        json!(["toon", "text", "json", "sarif", "markdown"])
+        json!(["toon", "text", "json", "sarif", "markdown", "codeclimate"])
     );
 
     let cases = [

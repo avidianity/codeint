@@ -1,6 +1,8 @@
 use codeint_lang_csharp::{CSharp, flagged_line_rules};
 use codeint_model::language::{ImportRequest, Resolution};
-use codeint_model::{LanguagePlugin, LowerError, Manifest, RepoPath, SourceSet, TokenKind};
+use codeint_model::{
+    LanguagePlugin, LowerError, Manifest, ProjectPolicy, RepoPath, SourceFile, SourceSet, TokenKind,
+};
 
 fn lower_cs(path: &str, source: &str) -> codeint_model::FileModel {
     CSharp
@@ -302,5 +304,66 @@ fn csharp_manifests_imports_and_entry_points_satisfy_contract() {
     assert_eq!(
         entries,
         vec![RepoPath::new("src/App/Program.cs").expect("path")]
+    );
+}
+
+#[test]
+fn csharp_project_policy_exposes_ownership_ancestor_props_and_contextual_resolver() {
+    let manifests = vec![
+        Manifest {
+            path: "src/App/App.csproj".to_owned(),
+            text: "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><RootNamespace>Acme.App</RootNamespace></PropertyGroup></Project>\n".to_owned(),
+        },
+        Manifest {
+            path: "tests/App.Tests/App.Tests.csproj".to_owned(),
+            text: "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup></Project>\n".to_owned(),
+        },
+    ];
+    let ownership = CSharp
+        .project_ownership(&manifests)
+        .expect("csharp provides project ownership");
+    assert_eq!(
+        ownership.owning_package_root("src/App/Service.cs", false),
+        Some("src/App")
+    );
+    assert!(!ownership.is_test_project_file("src/App/Service.cs"));
+    assert!(ownership.is_test_project_file("tests/App.Tests/Helper.cs"));
+
+    assert!(CSharp.manifest_applies_to_package("src/App", "Directory.Build.props"));
+    assert!(CSharp.manifest_applies_to_package("src/App", "src/Directory.Build.props"));
+    assert!(!CSharp.manifest_applies_to_package("", "Directory.Build.props"));
+    assert!(!CSharp.manifest_applies_to_package("src/App", "src/App/Directory.Build.props"));
+    assert!(!CSharp.manifest_applies_to_package("src/App", "src/Other/Directory.Build.props"));
+
+    let declared_path = RepoPath::new("src/App/Nested/Custom.cs").expect("path");
+    let declared_model = lower_cs(
+        declared_path.as_str(),
+        "namespace Acme.App.Virtual;\npublic class Custom {}\n",
+    );
+    let files = vec![SourceFile {
+        path: declared_path.clone(),
+        model: declared_model,
+    }];
+    let resolver = CSharp
+        .import_resolver_for_files(&files)
+        .expect("csharp provides contextual import resolver");
+    let repo_paths = vec![
+        RepoPath::new("src/App/App.csproj").expect("path"),
+        RepoPath::new("src/App/Program.cs").expect("path"),
+        declared_path,
+    ];
+    let resolved = resolver
+        .resolve_imports(
+            &repo_paths,
+            manifests,
+            vec![ImportRequest::new("src/App/Program.cs", "Acme.App.Virtual")],
+            &[],
+        )
+        .expect("resolve with namespace artifact");
+    assert_eq!(
+        resolved,
+        vec![Resolution::Resolved(vec![
+            "src/App/Nested/Custom.cs".to_owned()
+        ])]
     );
 }

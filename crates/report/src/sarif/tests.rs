@@ -7,23 +7,7 @@ use crate::{
 };
 
 fn empty_listed_findings<'a>() -> ListedFindings<'a> {
-    ListedFindings {
-        eroded_functions: &[],
-        cognitive_complexity: &[],
-        clone_groups: &[],
-        clone_families: &[],
-        clustered_clone_group_ids: &[],
-        flagged_lines: &[],
-        import_cycles: &[],
-        boundaries: &[],
-        orphan_files: &[],
-        unresolved_imports: &[],
-        file_size: &[],
-        function_size: &[],
-        test_gap: &[],
-        hazards: &[],
-        external_metrics: Vec::new(),
-    }
+    ListedFindings::default()
 }
 
 #[test]

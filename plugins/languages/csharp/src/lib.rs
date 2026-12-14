@@ -19,8 +19,8 @@ use codeint_model::scan::CoreReferenceRanges;
 use codeint_model::{
     FileModel, FileScopeArtifact, FrameworkProfileResult, FrameworkProfileSelection,
     LanguagePlugin, LanguagePluginError, LowerError, Manifest, ManifestAnalysis,
-    PackageFrameworkProfiles, ReferenceRanges, RepoPath, ScopeAnalysis, Token, TokenKind, language,
-    token_text_hash,
+    PackageFrameworkProfiles, ProjectOwnership, ProjectPolicy, ReferenceRanges, RepoPath,
+    ScopeAnalysis, SourceFile, SourceSet, Token, TokenKind, language, token_text_hash,
 };
 
 use crate::lexer::CSharpKind;
@@ -166,7 +166,29 @@ impl LanguagePlugin for CSharpWithTestFiles {
 
 pub struct CSharp;
 
-fn lower_csharp(path: &str, text: &str) -> Result<FileModel, codeint_model::LowerError> {
+impl ProjectPolicy for CSharp {
+    fn project_ownership(&self, manifests: &[Manifest]) -> Option<Box<dyn ProjectOwnership>> {
+        Some(Box::new(project_ownership(manifests)))
+    }
+
+    fn manifest_applies_to_package(&self, package_root: &str, manifest_path: &str) -> bool {
+        manifests::is_ancestor_build_props(package_root, manifest_path)
+    }
+
+    fn import_resolver_for_files(&self, files: &[SourceFile]) -> Option<Box<dyn LanguagePlugin>> {
+        let test_files: BTreeSet<String> = files
+            .iter()
+            .filter(|file| file.model.source_set == SourceSet::Test)
+            .map(|file| file.path.as_str().to_owned())
+            .collect();
+        Some(Box::new(with_test_files(test_files).with_namespaces(files)))
+    }
+}
+
+fn lower_csharp_with_spans(
+    path: &str,
+    text: &str,
+) -> Result<codeint_model::LoweredFileModel, codeint_model::LowerError> {
     let lexed = lexer::scan(text).map_err(codeint_model::LowerError::from)?;
     let source_lines =
         u32::try_from(lexed.code_lines.len()).map_err(|_| codeint_model::LowerError::TooLarge)?;
@@ -210,7 +232,10 @@ fn lower_csharp(path: &str, text: &str) -> Result<FileModel, codeint_model::Lowe
             }
         })
         .collect();
-    Ok(model)
+    Ok(codeint_model::LoweredFileModel {
+        model,
+        function_token_spans: extracted.function_token_spans,
+    })
 }
 
 const CSHARP_CALIBRATION_SOURCE: &str = "codeint stratified panel of 100 C# repositories, ADR 0048, eval/panels.json, 2026-12-12, commit c40e7759ba6c";
@@ -226,7 +251,7 @@ const CSHARP_RANGES: CoreReferenceRanges = CoreReferenceRanges::new(
 codeint_model::impl_builtin_language_plugin!(
     CSharp,
     ["cs"],
-    lower_ext(lower_csharp, ".cs", "C#"),
+    lower_ext_spans(lower_csharp_with_spans, ".cs", "C#"),
     CSHARP_RANGES.build(CSHARP_CALIBRATION_SOURCE),
     flagged_lines(flagged_line_rules()),
     imports(

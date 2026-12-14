@@ -129,7 +129,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::OrphanFiles,
             "orphan_files",
             "Orphan files",
-            3,
+            4,
             MetricKind::SoftwareEntropy,
             MetricScope::ProductionOnly,
             true,

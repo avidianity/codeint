@@ -1704,7 +1704,7 @@ fn a_result_cached_under_plugin_interface_0_2_0_or_cache_version_7_is_not_reused
     }
 
     assert_eq!(current_settings["plugin_interface_version"], json!("0.7.0"));
-    assert_eq!(current_settings["cache_version"], json!(11));
+    assert_eq!(current_settings["cache_version"], json!(12));
 }
 
 #[test]
@@ -1728,7 +1728,7 @@ fn stale_cache_version_9_misses_and_re_measures_with_body_hashes_and_anchor_fiel
                 .expect("settings string in cache entry"),
         )
         .expect("parse settings");
-        if settings["cache_version"] == json!(11) {
+        if settings["cache_version"] == json!(12) {
             fresh_entries.push(parsed["result"].clone());
         }
     }
@@ -1784,7 +1784,9 @@ fn fixture_with_new_file_budgets(files: &[(&str, &str)], new_file_budgets: Value
             "regression_limits": {
                 "erosion": permissive,
                 "cognitive_complexity": permissive,
+                "duplication": permissive,
                 "verbosity": permissive,
+                "import_cycles": permissive,
                 "orphan_files": permissive
             },
             "new_file_budgets": new_file_budgets
@@ -1811,6 +1813,24 @@ fn assert_new_file_budget_failure(
     assert_eq!(list[0]["ratio"].as_f64(), Some(ratio));
     assert_eq!(list[0]["budget"].as_f64(), Some(budget));
     assert_eq!(list[0]["files"].as_u64(), Some(files));
+}
+
+fn assert_new_file_budget_rejected(
+    fixture: &Fixture,
+    base_ref: &str,
+    metric: &str,
+    ratio: f64,
+    files: u64,
+) -> Value {
+    let output = fixture.codeint_diff(&[base_ref, "--format", "json"]);
+    let stderr = String::from_utf8(output.stderr).expect("utf8 stderr");
+    assert_eq!(output.status.code(), Some(1), "stderr: {stderr}");
+    let expected =
+        format!("new-file production {metric} ratio {ratio} is over its new-file Budget 0");
+    assert!(stderr.contains(&expected), "unexpected stderr: {stderr}");
+    let report: Value = serde_json::from_slice(&output.stdout).expect("valid json");
+    assert_new_file_budget_failure(&report, metric, ratio, 0.0, files);
+    report
 }
 
 fn diff_failing_stdout(fixture: &Fixture, format: &str) -> String {
@@ -1943,13 +1963,78 @@ fn diff_new_file_budgets_checks_orphan_files_with_full_head_reachability() {
     assert_eq!(wired.get("over_new_file_budget"), None);
 
     fixture.put("src/orphan_new.ts", "export const unused = 7;\n");
-    let (code, report, stderr) = fixture.diff_outcome();
-    assert_eq!(code, Some(1), "stderr: {stderr}");
-    assert!(
-        stderr.contains("new-file production orphan_files ratio 0.5 is over its new-file Budget 0"),
-        "unexpected stderr: {stderr}"
+    assert_new_file_budget_rejected(&fixture, "main", "orphan_files", 0.5, 2);
+}
+
+fn duplicated_js_module() -> &'static str {
+    concat!(
+        "export function computeInvoiceSummary(order, discountRate, taxRate) {\n",
+        "  let subtotal = 0;\n",
+        "  let taxable = 0;\n",
+        "  for (const item of order.items) {\n",
+        "    if (item.quantity > 0 && item.unitPrice >= 0) {\n",
+        "      const lineTotal = item.quantity * item.unitPrice - (item.rebate ?? 0);\n",
+        "      subtotal += lineTotal;\n",
+        "      if (item.taxable) {\n",
+        "        taxable += lineTotal;\n",
+        "      }\n",
+        "    }\n",
+        "  }\n",
+        "  const discounted = Math.max(0, subtotal * (1 - discountRate));\n",
+        "  return { subtotal, discounted, total: Math.round((discounted + taxable * taxRate) * 100) / 100 };\n",
+        "}\n",
+    )
+}
+
+#[test]
+fn diff_new_file_budgets_checks_duplication_against_existing_code() {
+    let body = duplicated_js_module();
+    let fixture = Fixture::on_main();
+    fixture.put(
+        "codeint.json",
+        r#"{"new_file_budgets":{"production":{"duplication":0}}}"#,
     );
-    assert_new_file_budget_failure(&report, "orphan_files", 0.5, 0.0, 2);
+    fixture.put("src/old.js", body);
+    fixture.put("src/legacycopy.js", body);
+    fixture.commit("base");
+
+    fixture.put("src/legacycopy.js", "export const legacy = 1;\n");
+    fixture.put("src/copy.js", body);
+    assert_new_file_budget_rejected(&fixture, "HEAD", "duplication", 1.0, 1);
+
+    let clean_fifteen_lines = (1..=15)
+        .map(|n| format!("export const uniqueValue{n} = {n};"))
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    fixture.put("src/clean.js", &clean_fifteen_lines);
+    assert_new_file_budget_rejected(&fixture, "HEAD", "duplication", 0.5, 2);
+
+    fixture.put("src/legacycopy.js", body);
+    fixture.remove("src/copy.js");
+    let clean_only_report = fixture.diff_passing();
+    assert_eq!(clean_only_report.get("over_new_file_budget"), None);
+}
+
+#[test]
+fn diff_new_file_budgets_checks_import_cycles_against_existing_code() {
+    let fixture = fixture_with_new_file_budgets(
+        &[("src/existing.js", "export const existing = 1;\n")],
+        json!({ "production": { "import_cycles": 0 } }),
+    );
+
+    fixture.put(
+        "src/existing.js",
+        "import { added } from './cycle_new.js';\nexport const existing = added + 1;\n",
+    );
+    fixture.put(
+        "src/cycle_new.js",
+        "import { existing } from './existing.js';\nexport const added = existing + 1;\n",
+    );
+    assert_new_file_budget_rejected(&fixture, "main", "import_cycles", 1.0, 1);
+
+    fixture.put("src/clean_new.js", "export const clean = 2;\n");
+    assert_new_file_budget_rejected(&fixture, "main", "import_cycles", 0.5, 2);
 }
 
 fn assert_cached_diff_matches(fixture: &Fixture, cache: &Path, expected: &Value, entries: usize) {
@@ -2092,4 +2177,167 @@ fn diff_reports_inserted_duplicate_eroded_function_and_flagged_line_above_at_new
     let report = fixture.diff_json("main");
     assert_diff_metric_state(&report, "erosion", 1, &[2], 0);
     assert_diff_metric_state(&report, "verbosity", 1, &[2], 0);
+}
+
+fn clone_source_block() -> String {
+    [
+        "export function shippingQuote(parcels: { weight: number; zone: number; rush: boolean }[]): number {",
+        "  let charge = 0;",
+        "  for (const parcel of parcels) {",
+        "    if (parcel.weight > 0 && parcel.zone >= 1) {",
+        "      charge += parcel.weight * parcel.zone * (parcel.rush ? 2 : 1);",
+        "    }",
+        "  }",
+        "  return Math.ceil(charge * 10) / 10;",
+        "}",
+    ]
+    .join("\n")
+}
+
+fn edited_clone_block(source: &str) -> String {
+    source.replacen(
+        "      charge += parcel.weight * parcel.zone * (parcel.rush ? 2 : 1);",
+        "      const tier = parcel.rush ? 3 : 1;\n      charge += parcel.weight * parcel.zone * tier;",
+        1,
+    )
+}
+
+fn setup_clone_pair(config: Option<&str>, left: &str, right: &str) -> Fixture {
+    let fixture = Fixture::on_main();
+    if let Some(json) = config {
+        fixture.put("codeint.json", json);
+    }
+    fixture.put("src/a.ts", left);
+    fixture.put("src/b.ts", right);
+    fixture.commit("base");
+    fixture
+}
+
+fn setup_enabled_clone_pair() -> (Fixture, String, String) {
+    let block = clone_source_block();
+    let edited = edited_clone_block(&block);
+    let fixture = setup_clone_pair(
+        Some(r#"{"duplication":{"diverged_clone_siblings":true}}"#),
+        &block,
+        &block,
+    );
+    (fixture, block, edited)
+}
+
+fn diverged_list(report: &Value) -> Option<&Vec<Value>> {
+    report["source_sets"]["production"]["duplication"]
+        .get("diverged_clone_siblings")
+        .and_then(Value::as_array)
+}
+
+fn assert_single_diverged(report: &Value, edited_path: &str, unchanged_path: &str) -> Value {
+    let diverged = diverged_list(report).expect("diverged_clone_siblings array");
+    assert_eq!(diverged.len(), 1, "expected one diverged finding: {report}");
+    assert_eq!(diverged[0]["edited"][0]["path"], edited_path);
+    assert_eq!(diverged[0]["unchanged"][0]["path"], unchanged_path);
+    diverged[0].clone()
+}
+
+#[test]
+fn diff_reports_diverged_clone_sibling_across_formats_and_respects_opt_out() {
+    let block = clone_source_block();
+    let fixture = setup_clone_pair(None, &block, &block);
+
+    fixture.put("src/a.ts", &edited_clone_block(&block));
+    assert!(diverged_list(&fixture.diff_passing()).is_none());
+
+    fixture.put(
+        "codeint.json",
+        r#"{"duplication":{"diverged_clone_siblings":true}}"#,
+    );
+    let report = fixture.diff_passing();
+    let finding = assert_single_diverged(&report, "src/a.ts", "src/b.ts");
+    let finding_id = finding["id"].as_str().expect("id");
+    let base_id = finding["base_clone_group_id"]
+        .as_str()
+        .expect("base_clone_group_id");
+    assert_eq!(finding_id.len(), 16);
+    assert_eq!(
+        base_id,
+        report["source_sets"]["production"]["duplication"]["resolved"][0]["id"]
+            .as_str()
+            .expect("resolved id")
+    );
+
+    assert_eq!(
+        diverged_list(&fixture.diff_passing()).expect("second run")[0]["id"],
+        finding_id
+    );
+
+    for (format, needle) in [
+        ("toon", "diverged_clone_siblings"),
+        ("text", "Production Diverged clone siblings"),
+        ("markdown", "Diverged clone siblings"),
+    ] {
+        let output = fixture.successful_diff(&["main", "--format", format]);
+        assert!(
+            output.contains(needle) && output.contains(base_id) && output.contains("src/b.ts"),
+            "{format} output missing diverged clone sibling details:\n{output}"
+        );
+    }
+
+    let sarif: Value =
+        serde_json::from_str(&fixture.successful_diff(&["main", "--format", "sarif"]))
+            .expect("valid sarif");
+    let diverged_sarif = sarif["runs"][0]["results"]
+        .as_array()
+        .expect("results")
+        .iter()
+        .find(|item| item["ruleId"] == "diverged_clone_siblings")
+        .expect("diverged_clone_siblings sarif result");
+    assert_eq!(
+        diverged_sarif["partialFingerprints"]["codeintFindingId"],
+        finding_id
+    );
+    assert_eq!(
+        diverged_sarif["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
+        "src/a.ts"
+    );
+    assert_eq!(
+        diverged_sarif["relatedLocations"][0]["physicalLocation"]["artifactLocation"]["uri"],
+        "src/b.ts"
+    );
+}
+
+#[test]
+fn diff_omits_diverged_clone_sibling_when_both_copies_are_edited_identically() {
+    let (fixture, _, edited) = setup_enabled_clone_pair();
+    fixture.put("src/a.ts", &edited);
+    fixture.put("src/b.ts", &edited);
+    assert!(diverged_list(&fixture.diff_json("main")).is_none());
+}
+
+#[test]
+fn diff_tracks_renamed_unchanged_clone_sibling_and_near_clone_divergence() {
+    let (fixture, block, edited) = setup_enabled_clone_pair();
+    fixture.put("src/a.ts", &edited);
+    fs::rename(
+        fixture.folder.path().join("src/b.ts"),
+        fixture.folder.path().join("src/b_renamed.ts"),
+    )
+    .expect("rename sibling");
+    assert_single_diverged(&fixture.diff_passing(), "src/a.ts", "src/b_renamed.ts");
+
+    let near_copy = block.replacen(
+        "  let charge = 0;",
+        "  let charge = 0;\n  console.debug(parcels);",
+        1,
+    );
+    let near_fixture = setup_clone_pair(
+        Some(
+            r#"{"duplication":{"near_clones":true,"min_similarity":0.85,"diverged_clone_siblings":true}}"#,
+        ),
+        &block,
+        &near_copy,
+    );
+    near_fixture.put(
+        "src/a.ts",
+        "export function shippingQuote(): number {\n  return 0;\n}\n",
+    );
+    assert_single_diverged(&near_fixture.diff_passing(), "src/a.ts", "src/b.ts");
 }

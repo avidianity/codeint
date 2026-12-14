@@ -25,6 +25,7 @@ pub struct UnresolvedImport {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportCycles {
     modules: usize,
+    modules_in_import_cycles: usize,
     cycles: Vec<ImportCycle>,
     unresolved_imports: Vec<UnresolvedImport>,
 }
@@ -89,7 +90,7 @@ impl ImportCycles {
         cycle_modules
             .sort_by(|left, right| right.len().cmp(&left.len()).then_with(|| left.cmp(right)));
         let mut ids = FindingIds::new(Metric::ImportCycles);
-        let cycles = cycle_modules
+        let cycles: Vec<ImportCycle> = cycle_modules
             .into_iter()
             .map(|modules| {
                 let (id, hashes) = ids.next_with_content_hash(&modules, []);
@@ -100,10 +101,41 @@ impl ImportCycles {
                 }
             })
             .collect();
+        let modules_in_import_cycles = cycles.iter().map(|cycle| cycle.modules.len()).sum();
         ImportCycles {
             modules: modules.len(),
+            modules_in_import_cycles,
             cycles,
             unresolved_imports: unresolved_imports(model),
+        }
+    }
+
+    pub fn for_subset(&self, modules: usize, include: impl Fn(&RepoPath) -> bool) -> ImportCycles {
+        let cycles: Vec<ImportCycle> = self
+            .cycles
+            .iter()
+            .filter(|cycle| cycle.modules.iter().any(&include))
+            .cloned()
+            .collect();
+        let mut modules_in_import_cycles = 0;
+        for cycle in &cycles {
+            for path in &cycle.modules {
+                if include(path) {
+                    modules_in_import_cycles += 1;
+                }
+            }
+        }
+        let unresolved_imports = self
+            .unresolved_imports
+            .iter()
+            .filter(|import| include(&import.importer))
+            .cloned()
+            .collect();
+        ImportCycles {
+            modules,
+            modules_in_import_cycles,
+            cycles,
+            unresolved_imports,
         }
     }
 
@@ -120,7 +152,7 @@ impl ImportCycles {
     }
 
     pub fn modules_in_import_cycles(&self) -> usize {
-        self.cycles.iter().map(|cycle| cycle.modules.len()).sum()
+        self.modules_in_import_cycles
     }
 
     pub fn cycles(&self) -> &[ImportCycle] {
