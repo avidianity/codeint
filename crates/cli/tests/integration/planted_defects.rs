@@ -223,6 +223,33 @@ export class ChildClean extends Base {
 }
 "#;
 
+const TYPESCRIPT_HAZARDS: &str = r#"import fs from "node:fs";
+
+export async function proxy(req: any) {
+  return fetch(req.query.url);
+}
+
+export function queryUser(db: any, id: string) {
+  return db.query(`SELECT id FROM users WHERE id = ${id}`);
+}
+
+export function readUpload(req: any) {
+  return fs.readFileSync(req.params.file, "utf8");
+}
+
+export function goNext(req: any, res: any) {
+  return res.redirect(req.query.next);
+}
+
+export function renderHtml(el: HTMLElement, body: string) {
+  el.innerHTML = body;
+}
+
+export function audit(user: { password: string }) {
+  logger.info(user.password);
+}
+"#;
+
 const TYPESCRIPT_PLANTS: &[Plant] = &[
     flagged("else-after-return", "src/rules.ts", (4, 4)),
     flagged("else-after-return", "src/rules.ts", (19, 19)),
@@ -231,6 +258,12 @@ const TYPESCRIPT_PLANTS: &[Plant] = &[
     flagged("trailing-bare-return", "src/rules.ts", (34, 34)),
     flagged("catch-only-rethrows", "src/rules.ts", (44, 46)),
     flagged("constructor-only-forwards", "src/rules.ts", (63, 65)),
+    hazard_in("ssrf-request-url", "src/hazards.ts", 4),
+    hazard_in("raw-sql-interpolation", "src/hazards.ts", 8),
+    hazard_in("path-traversal-sink", "src/hazards.ts", 12),
+    hazard_in("open-redirect", "src/hazards.ts", 16),
+    hazard_in("dangerous-html", "src/hazards.ts", 20),
+    hazard_in("sensitive-data-in-log", "src/hazards.ts", 24),
 ];
 
 const RUST_RULES: &str = r#"pub fn sign(value: i32) -> &'static str {
@@ -791,7 +824,10 @@ const RUST_MANIFEST: &str =
 const RULE_SUITES: [RuleSuite; 8] = [
     RuleSuite {
         plugin: "typescript-javascript",
-        files: &[("src/rules.ts", TYPESCRIPT_RULES)],
+        files: &[
+            ("src/rules.ts", TYPESCRIPT_RULES),
+            ("src/hazards.ts", TYPESCRIPT_HAZARDS),
+        ],
         plants: TYPESCRIPT_PLANTS,
     },
     RuleSuite {
@@ -904,6 +940,7 @@ const METRIC_PACKAGE_JSON: &str = r#"{
   "scripts": {
     "lint": "eslint src"
   },
+  "workspaces": ["packages/*"],
   "dependencies": {
     "left-pad": "1.3.0",
     "zod": "3.23.8"
@@ -911,6 +948,36 @@ const METRIC_PACKAGE_JSON: &str = r#"{
   "devDependencies": {
     "chalk": "5.3.0"
   }
+}
+"#;
+
+const METRIC_PKG_A_JSON: &str = r#"{
+  "name": "pkg-a",
+  "version": "1.0.0",
+  "main": "src/a1.ts"
+}
+"#;
+
+const METRIC_PKG_B_JSON: &str = r#"{
+  "name": "pkg-b",
+  "version": "1.0.0"
+}
+"#;
+
+const METRIC_PKG_A_ONE: &str = r#"import { b1 } from "../../pkg-b/src/b1";
+
+export const a1 = b1();
+"#;
+
+const METRIC_PKG_B_ONE: &str = r#"import { a2 } from "../../pkg-a/src/a2";
+
+export function b1(): number {
+  return a2();
+}
+"#;
+
+const METRIC_PKG_A_TWO: &str = r#"export function a2(): number {
+  return 1;
 }
 "#;
 
@@ -1198,6 +1265,11 @@ const METRIC_FILES: &[(&str, &str)] = &[
     ("src/covered.ts", METRIC_COVERED),
     ("src/oversized.ts", METRIC_OVERSIZED),
     ("src/long_fn.ts", METRIC_LONG_FN),
+    ("packages/pkg-a/package.json", METRIC_PKG_A_JSON),
+    ("packages/pkg-b/package.json", METRIC_PKG_B_JSON),
+    ("packages/pkg-a/src/a1.ts", METRIC_PKG_A_ONE),
+    ("packages/pkg-b/src/b1.ts", METRIC_PKG_B_ONE),
+    ("packages/pkg-a/src/a2.ts", METRIC_PKG_A_TWO),
 ];
 
 const UNTESTED_LINES: (&str, u32, u32) = ("src/covered.ts", 5, 7);
@@ -1207,6 +1279,7 @@ const METRIC_PLANTS: &[(&str, &str)] = &[
     ("cognitive_complexity", "src/nested.ts:1"),
     ("duplication", "src/sum.ts:1-13 src/total.ts:1-13"),
     ("import_cycles", "src/cycle/first.ts src/cycle/second.ts"),
+    ("package_cycles", "packages/pkg-a packages/pkg-b"),
     ("boundaries", "src/ui/view.ts -> src/db/store.ts"),
     ("orphan_files", "src/orphan.ts"),
     ("file_size", "src/oversized.ts"),
@@ -1259,6 +1332,7 @@ fn metric_finding_identity(metric: &str, finding: &Value) -> String {
     match metric {
         "duplication" => joined(&finding["locations"], Some("path")),
         "import_cycles" => joined(&finding["modules"], None),
+        "package_cycles" => joined(&finding["packages"], None),
         "boundaries" => format!(
             "{} -> {}",
             finding["importer"].as_str().unwrap_or_default(),

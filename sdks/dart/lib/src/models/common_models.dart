@@ -166,6 +166,18 @@ typedef OversizedFunctionFinding = ({
   int maxSourceLines,
   List<String> owners,
 });
+typedef PackageCycleEdge = ({
+  String fromPackage,
+  String toPackage,
+  String fromFile,
+  String toFile,
+});
+typedef PackageCycleFinding = ({
+  String id,
+  List<String> packages,
+  List<PackageCycleEdge> edges,
+  List<String> owners,
+});
 typedef ThresholdOverrideRow = ({
   String path,
   String? function,
@@ -432,6 +444,20 @@ OversizedFunctionFinding parseOversizedFunctionFinding(
       sourceLines: readInt(j, 'source_lines'),
       excessLines: readInt(j, 'excess_lines'),
       maxSourceLines: readInt(j, 'max_source_lines'),
+      owners: readOptionalStringList(j, 'owners'),
+    );
+
+PackageCycleEdge parsePackageCycleEdge(Map<String, Object?> j) => (
+      fromPackage: readString(j, 'from_package'),
+      toPackage: readString(j, 'to_package'),
+      fromFile: readString(j, 'from_file'),
+      toFile: readString(j, 'to_file'),
+    );
+
+PackageCycleFinding parsePackageCycleFinding(Map<String, Object?> j) => (
+      id: readString(j, 'id'),
+      packages: readStringList(j, 'packages'),
+      edges: readObjectList(j, 'edges', parsePackageCycleEdge),
       owners: readOptionalStringList(j, 'owners'),
     );
 

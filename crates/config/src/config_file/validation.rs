@@ -3,16 +3,14 @@ use std::path::PathBuf;
 use codeint_model::{Metric, MetricScope, SourceSet};
 use serde_json::Value;
 
-use super::schema::{DuplicationConfigFile, PluginEntry};
-use super::types::{
-    Budgets, Configuration, DuplicationConfig, MinSimilarity, PluginDeclaration, PluginSource,
-    Sha256Digest,
-};
+use super::schema::PluginEntry;
+use super::types::{Budgets, Configuration, PluginDeclaration, PluginSource, Sha256Digest};
 use crate::RegressionLimits;
 use crate::config_error::{
     ConfigFileKind, ConfigurationFileError, KeyPath, KeySegment, contains_parent_traversal,
     is_absolute_repo_path,
 };
+use crate::diff_checks::DiffCheckRule;
 use crate::resolved::BudgetOverride;
 
 impl Configuration {
@@ -351,7 +349,9 @@ fn validate_regression_limit_key(
         if metric.scope().applies_to_source_set(set) {
             return Ok(());
         }
-    } else if external_metric_keys.contains(&metric_key) {
+    } else if (source_set.is_none() && DiffCheckRule::from_key(metric_key).is_some())
+        || external_metric_keys.contains(&metric_key)
+    {
         return Ok(());
     }
     Err(ConfigurationFileError::UnknownKey {
@@ -422,6 +422,7 @@ pub(super) fn allowed_regression_limit_metric_keys(
                 .filter(|metric| is_repository_wide_diff_metric(*metric))
                 .map(|metric| metric.key().to_owned()),
         );
+        allowed.extend(DiffCheckRule::ALL.map(|rule| rule.key().to_owned()));
         allowed.extend(SourceSet::ALL.map(|set| set.key().to_owned()));
     }
     allowed
@@ -587,31 +588,6 @@ pub(super) fn coverage_reports(reports: &[String]) -> Result<Vec<String>, Config
         validated.push(entry.clone());
     }
     Ok(validated)
-}
-
-pub(super) fn duplication_config(
-    file: DuplicationConfigFile,
-) -> Result<DuplicationConfig, ConfigurationFileError> {
-    let (near_clones, min_similarity, diverged_clone_siblings) = file.into_parts();
-    let min_similarity = match min_similarity {
-        Some(value) => MinSimilarity::new(value).ok_or_else(|| {
-            ConfigurationFileError::OutOfExclusiveMinRange {
-                file: ConfigFileKind::Json,
-                key: KeyPath::default()
-                    .child(KeySegment::Key("duplication".to_owned()))
-                    .child(KeySegment::Key("min_similarity".to_owned())),
-                exclusive_minimum: 0.0,
-                maximum: 1.0,
-                found: value,
-            }
-        })?,
-        None => MinSimilarity::DEFAULT,
-    };
-    Ok(DuplicationConfig {
-        near_clones: near_clones.unwrap_or(false),
-        min_similarity,
-        diverged_clone_siblings: diverged_clone_siblings.unwrap_or(false),
-    })
 }
 
 pub(super) fn plugins(

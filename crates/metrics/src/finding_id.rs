@@ -7,6 +7,15 @@ use codeint_model::{Metric, Package, RepoPath, SourceSetModel, StableHasher, Tok
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FindingId(u64);
 
+impl FindingId {
+    pub fn parse_hex(hex: &str) -> Option<FindingId> {
+        if hex.len() != 16 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return None;
+        }
+        u64::from_str_radix(hex, 16).ok().map(FindingId)
+    }
+}
+
 impl fmt::Display for FindingId {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(formatter, "{:016x}", self.0)
