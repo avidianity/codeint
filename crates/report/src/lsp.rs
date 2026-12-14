@@ -138,18 +138,15 @@ fn finding_metadata(entry: &SarifLspEntry<'_>) -> FindingMetadata {
     }
 }
 
-const METRIC_REFERENCE_ANCHORS: [(Metric, &str); Metric::ALL.len()] = [
-    (Metric::Erosion, "docs/reference.md#budgets"),
-    (Metric::CognitiveComplexity, "docs/reference.md#budgets"),
+const METRIC_REFERENCE_ANCHORS: &[(Metric, &str)] = &[
+    (Metric::PackageCycles, "docs/reference.md#package-cycles"),
     (Metric::Duplication, "docs/reference.md#duplication"),
-    (Metric::Verbosity, "docs/reference.md#budgets"),
-    (Metric::ImportCycles, "docs/reference.md#budgets"),
     (Metric::Boundaries, "docs/reference.md#boundaries"),
     (Metric::OrphanFiles, "docs/reference.md#orphan-files"),
+    (Metric::UnusedExports, "docs/reference.md#unused-exports"),
     (Metric::TestGap, "docs/reference.md#test-gap"),
     (Metric::FileSize, "docs/reference.md#file-size"),
     (Metric::FunctionSize, "docs/reference.md#function-size"),
-    (Metric::PackageCycles, "docs/reference.md#package-cycles"),
     (Metric::Hazards, "docs/reference.md#hazards"),
     (Metric::UnusedDependencies, "docs/reference.md#dependencies"),
     (
@@ -166,8 +163,8 @@ const METRIC_REFERENCE_ANCHORS: [(Metric, &str); Metric::ALL.len()] = [
 fn reference_anchor_for_metric(metric: Metric) -> &'static str {
     METRIC_REFERENCE_ANCHORS
         .iter()
-        .find(|(candidate, _)| *candidate == metric)
-        .map_or("docs/reference.md#budgets", |(_, anchor)| *anchor)
+        .find_map(|(entry, anchor)| (*entry == metric).then_some(*anchor))
+        .unwrap_or("docs/reference.md#budgets")
 }
 
 fn suppression_for_metric(metric: Metric, message: &str) -> LspSuppressionTarget {
@@ -186,6 +183,7 @@ fn suppression_for_metric(metric: Metric, message: &str) -> LspSuppressionTarget
         | Metric::Duplication
         | Metric::FunctionSize
         | Metric::TestGap
+        | Metric::UnusedExports
         | Metric::Hazards
         | Metric::Policies => LspSuppressionTarget {
             kind: SuppressionKind::NextLine,

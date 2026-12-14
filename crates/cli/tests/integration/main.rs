@@ -79,4 +79,5 @@ mod suppressions;
 mod test_gap;
 mod trace;
 mod trend;
+mod unused_exports;
 mod update;

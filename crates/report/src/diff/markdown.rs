@@ -9,11 +9,12 @@ use crate::markdown::{
     HAZARD_LINE_COLUMNS, IMPORT_CYCLE, IMPORTED_DEPENDENCY_COLUMNS, Noun, ORPHAN_FILE,
     ORPHAN_FILE_COLUMNS, OVERSIZED_FILE, OVERSIZED_FILE_COLUMNS, OVERSIZED_FUNCTION,
     OVERSIZED_FUNCTION_COLUMNS, PACKAGE_CYCLE, POLICY_FINDING_COLUMNS, UNUSED_DEPENDENCY_COLUMNS,
-    boundary_finding_row, clone_family_item, clone_group_item, code, complex_function_row,
-    diverged_clone_sibling_item, eroded_function_row, external_finding_row, findings_table,
-    flagged_line_row, hazard_line_row, import_cycle_item, imported_dependency_row, list,
-    orphan_file_row, oversized_file_row, oversized_function_row, package_cycle_item,
-    policy_finding_row, prose, push_findings, sentence_item, table, unused_dependency_row,
+    UNUSED_EXPORT, UNUSED_EXPORT_COLUMNS, boundary_finding_row, clone_family_item,
+    clone_group_item, code, complex_function_row, diverged_clone_sibling_item, eroded_function_row,
+    external_finding_row, findings_table, flagged_line_row, hazard_line_row, import_cycle_item,
+    imported_dependency_row, list, orphan_file_row, oversized_file_row, oversized_function_row,
+    package_cycle_item, policy_finding_row, prose, push_findings, sentence_item, table,
+    unused_dependency_row, unused_export_row,
 };
 
 const TITLE: &str = "# codeint diff";
@@ -217,15 +218,13 @@ fn findings_blocks(changes: &SourceSetChanges) -> Vec<String> {
         &FLAGGED_LINE,
         |listed| findings_table(&FLAGGED_LINE_COLUMNS, listed, flagged_line_row),
     );
-    if let Some(import_cycles) = &changes.import_cycles {
-        push_list_changes(
-            &mut blocks,
-            "Import cycles",
-            import_cycles,
-            &IMPORT_CYCLE,
-            import_cycle_item,
-        );
-    }
+    push_optional_list_changes(
+        &mut blocks,
+        "Import cycles",
+        changes.import_cycles.as_ref(),
+        &IMPORT_CYCLE,
+        import_cycle_item,
+    );
     push_optional_table_changes(
         &mut blocks,
         "Boundaries",
@@ -244,6 +243,14 @@ fn findings_blocks(changes: &SourceSetChanges) -> Vec<String> {
     );
     push_optional_table_changes(
         &mut blocks,
+        "Unused exports",
+        changes.unused_exports.as_ref(),
+        &UNUSED_EXPORT,
+        &UNUSED_EXPORT_COLUMNS,
+        unused_export_row,
+    );
+    push_optional_table_changes(
+        &mut blocks,
         "File size",
         changes.file_size.as_ref(),
         &OVERSIZED_FILE,
@@ -258,15 +265,13 @@ fn findings_blocks(changes: &SourceSetChanges) -> Vec<String> {
         &OVERSIZED_FUNCTION_COLUMNS,
         oversized_function_row,
     );
-    if let Some(package_cycles) = &changes.package_cycles.package_cycles {
-        push_list_changes(
-            &mut blocks,
-            "Package cycles",
-            package_cycles,
-            &PACKAGE_CYCLE,
-            package_cycle_item,
-        );
-    }
+    push_optional_list_changes(
+        &mut blocks,
+        "Package cycles",
+        changes.package_cycles.package_cycles.as_ref(),
+        &PACKAGE_CYCLE,
+        package_cycle_item,
+    );
     push_optional_table_changes(
         &mut blocks,
         "Hazards",
@@ -366,16 +371,33 @@ fn diff_check_finding_row(finding: &DiffCheckFinding) -> Vec<String> {
     ]
 }
 
-fn push_list_changes<T>(
+fn push_optional_list_changes<T>(
     blocks: &mut Vec<String>,
     heading: &str,
-    changes: &MetricChanges<T>,
+    changes: Option<&MetricChanges<T>>,
     noun: &Noun,
     format_item: fn(&T) -> String,
 ) {
-    push_changes(blocks, heading, changes, noun, |listed| {
-        list(listed.iter().map(format_item))
-    });
+    if let Some(changes) = changes {
+        push_changes(blocks, heading, changes, noun, |listed| {
+            list(listed.iter().map(format_item))
+        });
+    }
+}
+
+fn push_optional_table_changes<T: crate::ownership::OwnedFinding>(
+    blocks: &mut Vec<String>,
+    heading: &str,
+    changes: Option<&MetricChanges<T>>,
+    noun: &Noun,
+    columns: &[&str],
+    row: fn(&T) -> Vec<String>,
+) {
+    if let Some(changes) = changes {
+        push_changes(blocks, heading, changes, noun, |listed| {
+            findings_table(columns, listed, row)
+        });
+    }
 }
 
 fn push_changes<T>(
@@ -399,19 +421,4 @@ fn push_changes<T>(
         noun,
         &listed_block,
     );
-}
-
-fn push_optional_table_changes<T: crate::ownership::OwnedFinding>(
-    blocks: &mut Vec<String>,
-    metric: &str,
-    changes: Option<&MetricChanges<T>>,
-    noun: &Noun,
-    columns: &[&str],
-    row: impl Fn(&T) -> Vec<String>,
-) {
-    if let Some(changes) = changes {
-        push_changes(blocks, metric, changes, noun, |listed| {
-            findings_table(columns, listed, &row)
-        });
-    }
 }

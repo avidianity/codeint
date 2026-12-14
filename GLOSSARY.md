@@ -1,6 +1,6 @@
 # codeint
 
-codeint measures the Software entropy of a codebase (Erosion, Cognitive complexity, Test gap, Duplication, Verbosity, Import cycles, Package cycles, Import boundaries, Policies, Orphan files, File size, Function size, and Dependency hygiene) and reports Hazards next to Software entropy, in any language that has a Language plugin.
+codeint measures the Software entropy of a codebase (Erosion, Cognitive complexity, Test gap, Duplication, Verbosity, Import cycles, Package cycles, Import boundaries, Policies, Orphan files, Unused exports, File size, Function size, and Dependency hygiene) and reports Hazards next to Software entropy, in any language that has a Language plugin.
 It is for developers whose code is increasingly written by coding agents, so they see Software entropy grow before it compounds.
 Built-in Language plugins cover TypeScript/JavaScript/Vue/Svelte, Rust, PHP, Dart, Python, Go, SQL, Shell, C#, and CSS/SCSS/Less.
 
@@ -90,6 +90,10 @@ _Avoid_: custom lint rules, rule packs
 **Orphan file**:
 A Production source file unreachable through runtime imports from any entry point, classified as unreferenced or test-only.
 _Avoid_: dead file, unused file
+
+**Unused export**:
+A Production exported value or exported type in a reachable file that no other reachable Production file imports.
+_Avoid_: dead export, unused symbol
 
 **Dependency hygiene**:
 The set of three independent Metrics comparing package manifests against imported external packages: unused dependencies, unlisted dependencies, and dev dependencies imported in Production.

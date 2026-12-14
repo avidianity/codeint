@@ -178,6 +178,14 @@
         "package.json": "{\n  \"name\": \"policies-stability\",\n  \"version\": \"1.0.0\",\n  \"dependencies\": {\n    \"moment\": \"2.30.1\"\n  }\n}\n",
         "src/app.ts": "import moment from \"moment\";\nexport function legacyRun(code: string): string {\n  return String(eval(code)) + moment().toISOString();\n}\n"
       }
+    },
+    "unused_exports": {
+      "coverage_report": null,
+      "files": {
+        "package.json": "{\n  \"name\": \"stability-unused-exports\",\n  \"version\": \"1.0.0\",\n  \"main\": \"src/index.ts\"\n}\n",
+        "src/index.ts": "import { used } from \"./helpers\";\nexport const value = used();\n",
+        "src/helpers.ts": "export function used(): number {\n  return 1;\n}\n\nexport function unusedValue(): number {\n  return 2;\n}\n\nexport type UnusedType = string;\n"
+      }
     }
   }
 }

@@ -26,7 +26,7 @@ impl FindingRemediation {
     }
 }
 
-const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 16] = [
+const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 17] = [
     (
         Metric::Erosion,
         FindingRemediation {
@@ -91,6 +91,17 @@ const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 16] = [
                 "delete-orphan-file",
                 "wire-into-entry-point",
                 "add-entry-point",
+            ],
+            auto_fixable: false,
+        },
+    ),
+    (
+        Metric::UnusedExports,
+        FindingRemediation {
+            actions: &[
+                "remove-export",
+                "delete-unused-symbol",
+                "ignore-unused-export",
             ],
             auto_fixable: false,
         },

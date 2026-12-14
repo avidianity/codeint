@@ -550,7 +550,8 @@ pub enum Command {
     Trace {
         folder: PathBuf,
         from: String,
-        to: String,
+        to: Option<String>,
+        export: Option<String>,
         all: bool,
         max_paths: usize,
         package: Option<String>,

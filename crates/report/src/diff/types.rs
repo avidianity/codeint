@@ -14,6 +14,7 @@ use crate::{
     ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
     ImportedDependencyRow, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
     PackageCycleFinding, PerSourceSet, PolicyFindingRow, RatchetFailure, UnusedDependencyRow,
+    UnusedExportRow,
 };
 
 pub struct BaseCommit {
@@ -183,6 +184,7 @@ define_source_set_changes!(
     import_cycles: ImportCycleFinding,
     boundaries: BoundaryFindingRow,
     orphan_files: OrphanFileRow,
+    unused_exports: UnusedExportRow,
     file_size: OversizedFileRow,
     function_size: OversizedFunctionRow,
     hazards: HazardLineRow,
@@ -377,6 +379,7 @@ impl SourceSetChanges {
             import_cycles: Metric::ImportCycles, "Import cycles",
             boundaries: Metric::Boundaries, "Boundaries",
             orphan_files: Metric::OrphanFiles, "Orphan files",
+            unused_exports: Metric::UnusedExports, "Unused exports",
             file_size: Metric::FileSize, "File size",
             function_size: Metric::FunctionSize, "Function size",
             hazards: Metric::Hazards, "Hazards",
