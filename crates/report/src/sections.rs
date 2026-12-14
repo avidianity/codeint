@@ -7,7 +7,7 @@ use crate::baseline::{Baselined, BudgetedRatio};
 use crate::dependencies::{ImportedDependencyRow, UnusedDependencyRow};
 use crate::findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
-    ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
+    ErodedFunctionFinding, ExportHygieneRow, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
     ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding,
     PolicyFindingRow, TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow,
     UnusedExportRow,
@@ -118,6 +118,8 @@ crate_structs! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         unused_exports: Option<UnusedExportsSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        export_hygiene: Option<ExportHygieneSection>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         test_gap: Option<TestGapSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         file_size: Option<FileSizeSection>,
@@ -211,6 +213,20 @@ crate_structs! {
         types: usize,
         #[serde(flatten)]
         findings: Findings<UnusedExportRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct ExportHygieneSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        export_hygiene_findings: usize,
+        evaluated_exports: usize,
+        duplicate_exports: usize,
+        duplicate_export_aliases: usize,
+        private_type_leaks: usize,
+        test_only_exports: usize,
+        #[serde(flatten)]
+        findings: Findings<ExportHygieneRow>,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -514,6 +530,7 @@ impl SourceSetSection {
         push_opt!(self.boundaries, Metric::Boundaries, "Boundaries");
         push_opt!(self.orphan_files, Metric::OrphanFiles, "Orphan files");
         push_opt!(self.unused_exports, Metric::UnusedExports, "Unused exports");
+        push_opt!(self.export_hygiene, Metric::ExportHygiene, "Export hygiene");
         push_opt!(self.test_gap, Metric::TestGap, "Test gap");
         push_opt!(self.file_size, Metric::FileSize, "File size");
         push_opt!(self.function_size, Metric::FunctionSize, "Function size");

@@ -18,6 +18,7 @@ mod dependencies;
 mod dialects;
 mod diff_checks;
 mod duplication;
+mod export_hygiene;
 mod finding_anchor;
 mod framework_profiles;
 mod hazards;
@@ -91,6 +92,7 @@ pub use duplication::{
     AcceptedClone, DEFAULT_MIN_LINES, DEFAULT_MIN_OCCURRENCES, DEFAULT_MIN_SIMILARITY,
     DEFAULT_MIN_TOKENS, DuplicationConfig, DuplicationNormalization, MinSimilarity,
 };
+pub use export_hygiene::ExportHygieneConfig;
 pub use finding_anchor::{
     AnchorMatch, CloneLineAnchor, FindingAnchor, match_anchors, match_anchors_with_aliases,
     match_anchors_with_renames, remap_anchor_paths,

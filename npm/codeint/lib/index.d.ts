@@ -360,6 +360,42 @@ export interface UnusedExportsSection {
   baselined_findings?: number;
 }
 
+export type ExportHygieneKind =
+  | "duplicate_exports"
+  | "duplicate_export_aliases"
+  | "private_type_leaks"
+  | "test_only_exports";
+
+export interface ExportHygieneFinding {
+  id: string;
+  path: string;
+  line: number;
+  name: string;
+  kind: ExportHygieneKind;
+  related_paths?: string[];
+  aliases?: string[];
+  leaked_type?: string;
+  test_importers?: string[];
+  message: string;
+  owners?: string[];
+  actions?: string[];
+  auto_fixable?: boolean;
+}
+
+export interface ExportHygieneSection {
+  ratio: number;
+  metric_version: number;
+  export_hygiene_findings: number;
+  evaluated_exports: number;
+  duplicate_exports: number;
+  duplicate_export_aliases: number;
+  private_type_leaks: number;
+  test_only_exports: number;
+  findings: ExportHygieneFinding[];
+  findings_left_out?: number;
+  baselined_findings?: number;
+}
+
 export interface OversizedFileFinding {
   id: string;
   path: string;
@@ -586,6 +622,7 @@ export interface SourceSetReport {
   boundaries?: BoundariesSection;
   orphan_files?: OrphanFilesSection;
   unused_exports?: UnusedExportsSection;
+  export_hygiene?: ExportHygieneSection;
   test_gap?: TestGapSection;
   file_size?: FileSizeSection;
   function_size?: FunctionSizeSection;
@@ -603,6 +640,7 @@ export interface SourceSetReport {
     | BoundariesSection
     | OrphanFilesSection
     | UnusedExportsSection
+    | ExportHygieneSection
     | TestGapSection
     | FileSizeSection
     | FunctionSizeSection
@@ -798,6 +836,7 @@ export interface SourceSetChanges {
   boundaries?: MetricChanges<BoundaryFinding>;
   orphan_files?: MetricChanges<OrphanFileFinding>;
   unused_exports?: MetricChanges<UnusedExportFinding>;
+  export_hygiene?: MetricChanges<ExportHygieneFinding>;
   file_size?: MetricChanges<OversizedFileFinding>;
   function_size?: MetricChanges<OversizedFunctionFinding>;
   package_cycles?: MetricChanges<PackageCycleFinding>;
@@ -812,6 +851,7 @@ export interface SourceSetChanges {
     | MetricChanges<BoundaryFinding>
     | MetricChanges<OrphanFileFinding>
     | MetricChanges<UnusedExportFinding>
+    | MetricChanges<ExportHygieneFinding>
     | MetricChanges<OversizedFileFinding>
     | MetricChanges<OversizedFunctionFinding>
     | MetricChanges<PackageCycleFinding>

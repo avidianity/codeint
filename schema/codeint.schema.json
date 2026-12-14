@@ -76,6 +76,10 @@
       "$ref": "#/$defs/UnusedExportsFile",
       "description": "Settings for the Unused exports Metric, including JSDoc keep tags, ignored exports, same-file usage handling, and public workspace packages."
     },
+    "export_hygiene": {
+      "$ref": "#/$defs/ExportHygieneFile",
+      "description": "On/off switches for Export hygiene Finding kinds: duplicate_exports, duplicate_export_aliases, private_type_leaks, and test_only_exports."
+    },
     "duplication": {
       "$ref": "#/$defs/DuplicationConfigFile",
       "description": "Settings for Duplication detection, including minimum clone thresholds, file ignore globs, reviewed accepted Clone groups, token normalization mode, opt-in shingle-based near-clone detection, and opt-in diverged clone sibling detection in codeint diff. Exact Clone groups remain the default when omitted."
@@ -331,6 +335,13 @@
           "minimum": 0,
           "maximum": 1
         },
+        "export_hygiene": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest Export hygiene ratio, from 0 to 1. Applies to the Production Source set only.",
+          "minimum": 0,
+          "maximum": 1
+        },
         "test_gap": {
           "type": "number",
           "format": "double",
@@ -579,6 +590,10 @@
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Unused exports in the Production Source set."
         },
+        "export_hygiene": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Export hygiene in the Production Source set."
+        },
         "file_size": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of File size in the Production Source set."
@@ -724,6 +739,10 @@
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Unused exports. Applies to the Production Source set only."
         },
+        "export_hygiene": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Export hygiene. Applies to the Production Source set only."
+        },
         "file_size": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of File size. Applies to the Production Source set only."
@@ -815,6 +834,10 @@
         "unused_exports": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Unused exports in the Production Source set for this Language plugin."
+        },
+        "export_hygiene": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Export hygiene in the Production Source set for this Language plugin."
         },
         "file_size": {
           "$ref": "#/$defs/RegressionLimitSetting",
@@ -1159,6 +1182,40 @@
             "type": "string"
           },
           "description": "Workspace package roots or globs whose exports are treated as public API and kept."
+        }
+      }
+    },
+    "ExportHygieneFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "duplicate_exports": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Report export names defined in more than one Production module within the same package. Defaults to true."
+        },
+        "duplicate_export_aliases": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Report a module exporting the same binding under more than one name. Defaults to true."
+        },
+        "private_type_leaks": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Report an exported signature that references a type declared in the same module without exporting it. Defaults to false."
+        },
+        "test_only_exports": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Report a Production export that is only imported by Test Source set files. Defaults to false."
         }
       }
     },

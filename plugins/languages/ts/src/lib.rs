@@ -2,6 +2,7 @@
 
 mod dependencies;
 mod entry_points;
+mod export_hygiene;
 mod exports;
 mod frameworks;
 mod functions;

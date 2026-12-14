@@ -26,6 +26,7 @@ use crate::dependencies::{DependenciesConfig, DependenciesFile};
 use crate::dialects::{DialectEntryFile, DialectRules, parse_dialects_map};
 use crate::diff_checks::{DiffCheckRule, DiffChecksConfig, DiffChecksConfigFile};
 use crate::duplication::{DuplicationConfig, DuplicationConfigFile};
+use crate::export_hygiene::{ExportHygieneConfig, ExportHygieneFile};
 use crate::framework_profiles::{
     FrameworkProfileRuleFile, FrameworkProfilesConfig, PackageConfigFile,
 };
@@ -64,6 +65,7 @@ struct ParsedFeatureSections {
     boundaries: Option<Boundaries>,
     dependencies: DependenciesConfig,
     unused_exports: UnusedExportsConfig,
+    export_hygiene: ExportHygieneConfig,
     duplication: DuplicationConfig,
     file_size: FileSizeConfig,
     function_size: FunctionSizeConfig,
@@ -76,6 +78,7 @@ struct FeatureSectionFiles {
     boundaries: Option<BoundariesFile>,
     dependencies: DependenciesFile,
     unused_exports: UnusedExportsFile,
+    export_hygiene: ExportHygieneFile,
     duplication: DuplicationConfigFile,
     file_size: FileSizeConfigFile,
     function_size: Option<FunctionSizeConfigFile>,
@@ -96,6 +99,8 @@ fn parse_feature_sections(
     append_dependencies_settings(raw, &dependencies, settings);
     let unused_exports = UnusedExportsConfig::from_file(files.unused_exports)?;
     append_unused_exports_settings(raw, &unused_exports, settings);
+    let export_hygiene = files.export_hygiene.into_config();
+    append_export_hygiene_settings(raw, export_hygiene, settings);
     let duplication = DuplicationConfig::from_file(files.duplication)?;
     append_duplication_settings(raw, &duplication, settings);
     let file_size = file_size_config(files.file_size);
@@ -112,6 +117,7 @@ fn parse_feature_sections(
         boundaries,
         dependencies,
         unused_exports,
+        export_hygiene,
         duplication,
         file_size,
         function_size,
@@ -160,6 +166,7 @@ pub(super) fn parse_value_with_overrides(
             boundaries: sections.boundaries,
             dependencies: sections.dependencies,
             unused_exports: sections.unused_exports,
+            export_hygiene: sections.export_hygiene,
             duplication: sections.duplication,
             file_size: sections.file_size,
             function_size: sections.function_size,
@@ -200,6 +207,7 @@ pub(super) fn parse_value_with_overrides(
         boundaries: features.boundaries,
         dependencies: features.dependencies,
         unused_exports: features.unused_exports,
+        export_hygiene: features.export_hygiene,
         duplication: features.duplication,
         file_size: features.file_size,
         function_size: features.function_size,
@@ -481,6 +489,35 @@ fn append_unused_exports_settings(
         json!(unused_exports.public_packages()),
         public_source,
     );
+}
+
+fn append_export_hygiene_settings(
+    raw: Option<&Value>,
+    export_hygiene: ExportHygieneConfig,
+    settings: &mut Vec<ResolvedSetting>,
+) {
+    let entries = [
+        ("duplicate_exports", export_hygiene.duplicate_exports),
+        (
+            "duplicate_export_aliases",
+            export_hygiene.duplicate_export_aliases,
+        ),
+        ("private_type_leaks", export_hygiene.private_type_leaks),
+        ("test_only_exports", export_hygiene.test_only_exports),
+    ];
+    for (field, value) in entries {
+        let source = if has_json_path(raw, &["export_hygiene", field]) {
+            ConfigProvenance::File
+        } else {
+            ConfigProvenance::Default
+        };
+        push_setting(
+            settings,
+            format!("export_hygiene.{field}"),
+            json!(value),
+            source,
+        );
+    }
 }
 
 fn append_string_list_setting(

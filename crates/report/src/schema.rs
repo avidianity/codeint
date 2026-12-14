@@ -18,7 +18,7 @@ pub(crate) struct BuiltInMetricDescriptor {
     pub(crate) help: &'static str,
 }
 
-const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 17] = [
+const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 18] = [
     BuiltInMetricDescriptor {
         name: Metric::Erosion.display_name(),
         short_description: "A function with cyclomatic complexity over 10",
@@ -121,13 +121,19 @@ const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 17] = [
         full_description: "Policies checks source files and package manifests against configured banned_calls, banned_dependencies, and banned_exports rules.",
         help: "Remove the forbidden call, dependency, or export, or migrate to the configured replacement.",
     },
+    BuiltInMetricDescriptor {
+        name: Metric::ExportHygiene.display_name(),
+        short_description: "An export API hygiene issue: duplicate export name, duplicate alias, private type leak, or test-only export",
+        full_description: "Export hygiene reports duplicate export names defined across modules in the same package, bindings exported under multiple names in one module, exported signatures referencing unexported local types, and Production exports imported only by Test Source set files.",
+        help: "Rename or consolidate duplicate exports, remove redundant export aliases, export types named in public signatures, or move test-only exports into Test Source set helpers.",
+    },
 ];
 
 pub(crate) const fn built_in_metric_descriptor(metric: Metric) -> BuiltInMetricDescriptor {
     BUILT_IN_METRIC_DESCRIPTORS[metric.index()]
 }
 
-const SCHEMA_METRIC_ORDER: [Metric; 16] = [
+const SCHEMA_METRIC_ORDER: [Metric; 17] = [
     Metric::Erosion,
     Metric::Duplication,
     Metric::Verbosity,
@@ -135,6 +141,7 @@ const SCHEMA_METRIC_ORDER: [Metric; 16] = [
     Metric::CognitiveComplexity,
     Metric::OrphanFiles,
     Metric::UnusedExports,
+    Metric::ExportHygiene,
     Metric::FileSize,
     Metric::FunctionSize,
     Metric::PackageCycles,

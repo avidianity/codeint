@@ -12,6 +12,7 @@ const Set<String> _knownSourceSetKeys = <String>{
   'boundaries',
   'orphan_files',
   'unused_exports',
+  'export_hygiene',
   'test_gap',
   'file_size',
   'function_size',
@@ -66,6 +67,7 @@ typedef ImportCyclesSection = MetricSection<ImportCycleFinding>;
 typedef BoundariesSection = MetricSection<BoundaryFinding>;
 typedef OrphanFilesSection = MetricSection<OrphanFileFinding>;
 typedef UnusedExportsSection = MetricSection<UnusedExportFinding>;
+typedef ExportHygieneSection = MetricSection<ExportHygieneFinding>;
 typedef TestGapSection = MetricSection<TestGapFinding>;
 typedef FileSizeSection = MetricSection<OversizedFileFinding>;
 typedef FunctionSizeSection = MetricSection<OversizedFunctionFinding>;
@@ -123,6 +125,15 @@ extension UnusedExportsSectionFields on UnusedExportsSection {
   int get evaluatedExports => intOf('evaluated_exports');
   int get values => intOf('values');
   int get types => intOf('types');
+}
+
+extension ExportHygieneSectionFields on ExportHygieneSection {
+  int get exportHygieneFindings => intOf('export_hygiene_findings');
+  int get evaluatedExports => intOf('evaluated_exports');
+  int get duplicateExports => intOf('duplicate_exports');
+  int get duplicateExportAliases => intOf('duplicate_export_aliases');
+  int get privateTypeLeaks => intOf('private_type_leaks');
+  int get testOnlyExports => intOf('test_only_exports');
 }
 
 extension FileSizeSectionFields on FileSizeSection {
@@ -314,6 +325,8 @@ class SourceSetReport extends JsonModel {
       _optional('orphan_files', parseOrphanFileFinding);
   UnusedExportsSection? get unusedExports =>
       _optional('unused_exports', parseUnusedExportFinding);
+  ExportHygieneSection? get exportHygiene =>
+      _optional('export_hygiene', parseExportHygieneFinding);
   TestGapSection? get testGap => _optional('test_gap', parseTestGapFinding);
   FileSizeSection? get fileSize =>
       _optional('file_size', parseOversizedFileFinding);

@@ -6,6 +6,7 @@ mod coverage;
 mod dependencies;
 mod duplication;
 mod erosion;
+mod export_hygiene;
 mod file_size;
 mod finding_id;
 mod function_size;
@@ -44,6 +45,9 @@ pub use duplication::{
     MinimumCloneTokens, MinimumDistinctTokens, NearCloneConfig, TokenNormalization,
 };
 pub use erosion::{ErodedFunction, Erosion, FunctionMasses};
+pub use export_hygiene::{
+    ExportHygiene, ExportHygieneFinding, ExportHygieneKind, ExportHygieneRules,
+};
 pub use file_size::{FileSize, OversizedFile};
 pub use finding_id::{FindingContext, FindingId};
 pub use function_size::{FunctionSize, OversizedFunction};
