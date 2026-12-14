@@ -19,7 +19,7 @@ impl FindingRemediation {
     }
 }
 
-const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 14] = [
+const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 15] = [
     (
         Metric::Erosion,
         FindingRemediation {
@@ -56,6 +56,13 @@ const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 14] = [
         Metric::ImportCycles,
         FindingRemediation {
             actions: &["break-import-cycle", "extract-shared-module"],
+            auto_fixable: false,
+        },
+    ),
+    (
+        Metric::PackageCycles,
+        FindingRemediation {
+            actions: &["break-package-cycle", "extract-shared-package"],
             auto_fixable: false,
         },
     ),

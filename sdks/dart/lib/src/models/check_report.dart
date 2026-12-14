@@ -14,6 +14,7 @@ const Set<String> _knownSourceSetKeys = <String>{
   'test_gap',
   'file_size',
   'function_size',
+  'package_cycles',
   'hazards',
   'packages',
 };
@@ -65,6 +66,7 @@ typedef OrphanFilesSection = MetricSection<OrphanFileFinding>;
 typedef TestGapSection = MetricSection<TestGapFinding>;
 typedef FileSizeSection = MetricSection<OversizedFileFinding>;
 typedef FunctionSizeSection = MetricSection<OversizedFunctionFinding>;
+typedef PackageCyclesSection = MetricSection<PackageCycleFinding>;
 typedef ExternalMetricSummary = MetricSection<ExternalMetricFinding>;
 typedef UnusedDependenciesSection = MetricSection<UnusedDependencyFinding>;
 
@@ -123,6 +125,11 @@ extension FunctionSizeSectionFields on FunctionSizeSection {
   int get maxSourceLines => intOf('max_source_lines');
   int get excessLines => intOf('excess_lines');
   int get sourceLines => intOf('source_lines');
+}
+
+extension PackageCyclesSectionFields on PackageCyclesSection {
+  int get packagesInPackageCycles => intOf('packages_in_package_cycles');
+  int get packages => intOf('packages');
 }
 
 extension TestGapSectionFields on TestGapSection {
@@ -300,6 +307,8 @@ class SourceSetReport extends JsonModel {
       _optional('file_size', parseOversizedFileFinding);
   FunctionSizeSection? get functionSize =>
       _optional('function_size', parseOversizedFunctionFinding);
+  PackageCyclesSection? get packageCycles =>
+      _optional('package_cycles', parsePackageCycleFinding);
   HazardsSection? get hazards => optObj('hazards', HazardsSection.fromJson);
   List<PackageSection> get packages =>
       optList('packages', PackageSection.fromJson);

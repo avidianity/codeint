@@ -217,7 +217,7 @@ fn metric_config_keys(metric: Metric) -> Vec<String> {
     keys
 }
 
-const METRIC_FIX_STEPS: [(Metric, &[&str]); 14] = [
+const METRIC_FIX_STEPS: [(Metric, &[&str]); 15] = [
     (
         Metric::Erosion,
         &[
@@ -256,6 +256,14 @@ const METRIC_FIX_STEPS: [(Metric, &[&str]); 14] = [
             "Run codeint trace <from> <to> on two modules in the cycle to inspect the shortest import path.",
             "Move shared types or helpers into a leaf module that imports none of the cycle members, or invert the dependency.",
             "Re-run codeint check to confirm the cycle is broken.",
+        ],
+    ),
+    (
+        Metric::PackageCycles,
+        &[
+            "Inspect the cross-package edges listed in the Package cycle finding.",
+            "Move shared types or utilities into a leaf package with no dependency on the cycle, or invert the cross-package import.",
+            "Re-run codeint check to confirm the package cycle is broken.",
         ],
     ),
     (
