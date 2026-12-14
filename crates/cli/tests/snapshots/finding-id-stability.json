@@ -37,6 +37,10 @@
           "metric_version": 3,
           "finding_ids": []
         },
+        "production.hazards": {
+          "metric_version": 4,
+          "finding_ids": []
+        },
         "production.import_cycles": {
           "metric_version": 4,
           "finding_ids": []
@@ -280,6 +284,10 @@
             "d658c5f9eec85f63"
           ],
           "metric_version": 1
+        },
+        "production.hazards": {
+          "finding_ids": [],
+          "metric_version": 4
         },
         "production.import_cycles": {
           "finding_ids": [],
@@ -555,7 +563,7 @@
             "be90f2187e9c5594",
             "f96526abe15482ef"
           ],
-          "metric_version": 3
+          "metric_version": 4
         },
         "production.verbosity": {
           "finding_ids": [
@@ -584,7 +592,7 @@
         },
         "production.hazards": {
           "finding_ids": [],
-          "metric_version": 3
+          "metric_version": 4
         },
         "production.verbosity": {
           "finding_ids": [],
@@ -616,7 +624,7 @@
           "finding_ids": [
             "0e07d27bc7b185c5"
           ],
-          "metric_version": 3
+          "metric_version": 4
         },
         "production.verbosity": {
           "finding_ids": [
@@ -647,7 +655,7 @@
             "64b25afc3af9b17c",
             "dc526d13ce780598"
           ],
-          "metric_version": 3
+          "metric_version": 4
         },
         "production.verbosity": {
           "finding_ids": [],
@@ -675,7 +683,7 @@
             "296a3db85a817d54",
             "3def8e15396a1cbe"
           ],
-          "metric_version": 3
+          "metric_version": 4
         },
         "production.verbosity": {
           "finding_ids": [],
@@ -703,6 +711,10 @@
         "production.erosion": {
           "finding_ids": [],
           "metric_version": 3
+        },
+        "production.hazards": {
+          "finding_ids": [],
+          "metric_version": 4
         },
         "production.import_cycles": {
           "finding_ids": [
@@ -760,6 +772,10 @@
           ],
           "metric_version": 3
         },
+        "production.hazards": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
         "production.import_cycles": {
           "finding_ids": [],
           "metric_version": 4
@@ -792,6 +808,10 @@
         "test.erosion": {
           "finding_ids": [],
           "metric_version": 3
+        },
+        "test.hazards": {
+          "finding_ids": [],
+          "metric_version": 4
         },
         "test.import_cycles": {
           "finding_ids": [],

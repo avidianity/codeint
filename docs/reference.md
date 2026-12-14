@@ -40,6 +40,7 @@ It also holds a `plugins` folder with four Wasm Plugin files built from the test
 | `init` | Write a starter `codeint.jsonc`, and with `--adopt` the initial Ratchet and Baseline; see [`codeint init`](#codeint-init) |
 | `update` | Update a standalone codeint binary in place from GitHub Releases; see [`codeint update`](#codeint-update) |
 | `mcp` | Run a local stdio Model Context Protocol (MCP) server exposing `check`, `diff`, `trend`, `guard`, `impact`, `trace`, `churn`, and `coupling` tools; see [`codeint mcp`](#codeint-mcp) |
+| `lsp` | Run a local stdio Language Server Protocol (LSP) server publishing editor diagnostics, hover explanations, and inline suppression quickfixes; see [`codeint lsp`](#codeint-lsp) |
 | `guard` | Show the architectural boundary zone, allowed and denied target zones, `public_files` constraints, allowed importers, and external-package rules for a file path; see [`codeint guard`](#codeint-guard) |
 | `schema` | Print a machine-readable capability manifest of CLI commands, flags, built-in Metrics, output formats, MCP tools, and exit codes; see [`codeint schema`](#codeint-schema) |
 | `config` | Inspect the effective active configuration and where each setting came from; see [`codeint config`](#codeint-config) |
@@ -172,7 +173,7 @@ codeint init --adopt
 
 ```text stdout
 Wrote /home/me/shop/codeint.jsonc
-Wrote /home/me/shop/.codeint/ratchet.json (5 Metric ceilings)
+Wrote /home/me/shop/.codeint/ratchet.json (6 Metric ceilings)
 Wrote /home/me/shop/.codeint/baseline.json (2 existing Findings)
 
 Next steps:
@@ -308,6 +309,12 @@ source_sets:
       unresolved_imports:
         count: 0
         imports: []
+    hazards:
+      ratio: 0
+      metric_version: 4
+      hazard_lines: 0
+      source_lines: 39
+      findings: []
 test_gap_note: Test gap is not measured because no Coverage report was named.
 skipped[1]{path,reason}:
   src/broken.ts,"cannot parse: Unexpected token at line 1, column 23"
@@ -412,6 +419,13 @@ source_sets:
       resolved: []
       unchanged: 1
     import_cycles:
+      base_ratio: 0
+      head_ratio: 0
+      metric_version: 4
+      new: []
+      resolved: []
+      unchanged: 0
+    hazards:
       base_ratio: 0
       head_ratio: 0
       metric_version: 4
@@ -524,6 +538,13 @@ source_sets:
       new: []
       resolved: []
       unchanged: 0
+    hazards:
+      base_ratio: 0
+      head_ratio: 0
+      metric_version: 4
+      new: []
+      resolved: []
+      unchanged: 0
 ```
 
 codeint reads the head ref from Git objects too, so neither the working tree nor HEAD takes part.
@@ -594,13 +615,14 @@ metric_versions:
   cognitive_complexity: 3
   duplication: 3
   erosion: 3
+  hazards: 4
   import_cycles: 4
   verbosity: 5
 source_sets:
-  production[3]{commit,committed_on,files,erosion,cognitive_complexity,duplication,verbosity,import_cycles}:
-    2864291867e0e3a3ef91cd050c1893d5ae9eb809,2026-11-02,1,0,0,0,0.1429,0
-    2ef203655bd71559d3e54d1ab60a2390fb90674c,2026-11-09,2,0.8946,0,0,0.0476,0
-    e3bc223e22791aa541f8104438ce1606515231ce,2026-11-16,3,0,0,0,0.0476,0
+  production[3]{commit,committed_on,files,erosion,cognitive_complexity,duplication,verbosity,import_cycles,hazards}:
+    2864291867e0e3a3ef91cd050c1893d5ae9eb809,2026-11-02,1,0,0,0,0.1429,0,0
+    2ef203655bd71559d3e54d1ab60a2390fb90674c,2026-11-09,2,0.8946,0,0,0.0476,0,0
+    e3bc223e22791aa541f8104438ce1606515231ce,2026-11-16,3,0,0,0,0.0476,0,0
 ```
 
 The main line is the first-parent history of HEAD: a merge commit is a row, and the commits of the branch it merged are not.
@@ -624,12 +646,13 @@ metric_versions:
   cognitive_complexity: 3
   duplication: 3
   erosion: 3
+  hazards: 4
   import_cycles: 4
   verbosity: 5
 source_sets:
-  production[2]{commit,committed_on,files,erosion,cognitive_complexity,duplication,verbosity,import_cycles}:
-    2ef203655bd71559d3e54d1ab60a2390fb90674c,2026-11-09,2,0.8946,0,0,0.0476,0
-    e3bc223e22791aa541f8104438ce1606515231ce,2026-11-16,3,0,0,0,0.0476,0
+  production[2]{commit,committed_on,files,erosion,cognitive_complexity,duplication,verbosity,import_cycles,hazards}:
+    2ef203655bd71559d3e54d1ab60a2390fb90674c,2026-11-09,2,0.8946,0,0,0.0476,0,0
+    e3bc223e22791aa541f8104438ce1606515231ce,2026-11-16,3,0,0,0,0.0476,0,0
 ```
 
 codeint compares the committer date, the date that `git log --since` uses, and scans up to 14 days earlier than that day before stopping so out-of-order commit timestamps do not truncate newer commits.
@@ -789,6 +812,23 @@ When standard input closes, the server exits with code 0:
 
 ```sh exit=0
 codeint mcp
+```
+
+### `codeint lsp`
+
+| Option | Meaning |
+| ------ | ------- |
+| `-h, --help` | Print the help of `codeint lsp` |
+
+`codeint lsp` runs a local Language Server Protocol (LSP) server over standard input and standard output using JSON-RPC 2.0 `Content-Length` framing with no open network port.
+It publishes diagnostics (`textDocument/publishDiagnostics`) for Findings in open files on `textDocument/didOpen` and `textDocument/didSave`, and clears diagnostics on `textDocument/didClose`.
+The server keeps loaded configuration, plugins, and per-file lowering outputs in memory so saving a file re-lowers only changed files.
+`textDocument/hover` explains the Metric at the cursor and links the matching section of `docs/reference.md`.
+`textDocument/codeAction` offers a `quickfix` action that inserts an inline suppression comment (`codeint-ignore-next-line` or `codeint-ignore-file`) using the file language's comment syntax.
+When standard input closes or the client sends `exit`, the server exits with code 0:
+
+```sh exit=0
+codeint lsp
 ```
 
 ### `codeint guard`
@@ -1426,6 +1466,7 @@ Production (4 files, 39 lines)
   Duplication                0  0.018-0.252  ok
   Verbosity             0.0256  0-0.002      ok
   Import cycles              0  0-0.182      ok
+  Hazards                    0  -            ok
 
 Production Erosion findings (1):
   src/route.ts:1  route  cc=16  lines=18  mass=67.8823
@@ -2340,8 +2381,9 @@ All 10 built-in Shell Hazard line rules:
 **Hazards** (`hazards`, a reserved built-in Metric key) is the share of source lines that are Hazard lines (`hazard_lines / source_lines`), sitting next to Software entropy ([ADR 0016](./adr/0016-hazards-next-to-software-entropy.md)).
 See [docs/guide/hazards.md](./guide/hazards.md) for the full guide.
 
-- **Absent when no rules exist**: for languages whose Language plugin defines no Hazard line rules (`typescript-javascript`, `rust`, `php`, `dart`, `python`, `go`, and `csharp`), Hazards is absent (never `0`).
+- **Absent when no rules exist**: for languages whose Language plugin defines no Hazard line rules (`rust`, `php`, `dart`, `python`, `go`, and `csharp`), Hazards is absent (never `0`).
   Repository totals count only files of languages with Hazard line rules on both numerator and denominator.
+- **Built-in TypeScript and JavaScript rules**: `typescript-javascript` defines 6 AST-only security Hazard line rules (plus `.vue` `v-html` and `.svelte` `{@html}` template checks): `ssrf-request-url`, `raw-sql-interpolation`, `path-traversal-sink`, `open-redirect`, `dangerous-html`, and `sensitive-data-in-log`.
 - **Equal weight and AST-only**: every Hazard line carries equal weight with no severity levels, and every rule matches parsed statements rather than raw text.
   A line matching several rules counts as one Hazard line and produces one Finding per rule.
 - **Strict non-leakage**: a Hazard line Finding holds only `id`, `path`, `line`, `rule`, and optional `owners`; no report format, log line, or error message prints the matched source text.
@@ -2531,6 +2573,7 @@ Production (4 files, 39 lines)
   Duplication                0  0.018-0.252  ok
   Verbosity             0.0256  0-0.002      ok
   Import cycles              0  0-0.182      ok
+  Hazards                    0  -            ok
 
 Production Erosion findings (1):
   src/route.ts:1  route  cc=16  lines=18  mass=67.8823
@@ -2656,6 +2699,13 @@ codeint check --format json
           "count": 0,
           "imports": []
         }
+      },
+      "hazards": {
+        "ratio": 0.0,
+        "metric_version": 4,
+        "hazard_lines": 0,
+        "source_lines": 39,
+        "findings": []
       }
     }
   },
@@ -2991,6 +3041,7 @@ Test gap is not measured because no Coverage report was named.
 | Production | Duplication | 0 | 0 clone lines of 39 source lines | 0.018 to 0.252, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |
 | Production | Verbosity | 0.0256 | 1 Flagged line of 39 source lines | 0 to 0.002, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |
 | Production | Import cycles | 0 | 0 of 4 modules in an Import cycle | 0 to 0.182, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |
+| Production | Hazards | 0 | 0 of 39 Hazard lines | not applicable |
 
 ## Production Findings
 

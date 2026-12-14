@@ -239,7 +239,13 @@ fn report_without_findings(files: usize, source_lines: u64) -> String {
          findings: []\n      \
          unresolved_imports:\n        \
          count: 0\n        \
-         imports: []\n\
+         imports: []\n    \
+         hazards:\n      \
+         ratio: 0\n      \
+         metric_version: 4\n      \
+         hazard_lines: 0\n      \
+         source_lines: {source_lines}\n      \
+         findings: []\n\
          test_gap_note: Test gap is not measured because no Coverage report was named.\n"
     )
 }
@@ -3422,6 +3428,13 @@ fn format_json_prints_the_report_as_json_with_the_documented_shape() {
           "count": 0,
           "imports": []
         }
+      },
+      "hazards": {
+        "ratio": 0.0,
+        "metric_version": 4,
+        "hazard_lines": 0,
+        "source_lines": 7,
+        "findings": []
       }
     }
   },
@@ -3696,9 +3709,9 @@ const TWO_PACKAGE_EROSION: &str = concat!(
 );
 
 const TWO_PACKAGE_ROWS: &str = concat!(
-    "  .,1,1,0,0,0,0,0,0,0,0,0,0,0,0\n",
-    "  packages/eroded,1,14,1,44.8999,44.8999,0,0,11,0,0,0,0,0,0\n",
-    "  packages/small,1,6,0,0,9.798,0,0,3,0,0,0,0,0,0\n",
+    "  .,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1\n",
+    "  packages/eroded,1,14,1,44.8999,44.8999,0,0,11,0,0,0,0,0,0,0,0,14\n",
+    "  packages/small,1,6,0,0,9.798,0,0,3,0,0,0,0,0,0,0,0,6\n",
 );
 
 fn assert_two_package_report(output: &Output) {
@@ -3824,7 +3837,8 @@ const PACKAGES_HEADER: &str = concat!(
     "erosion{ratio,eroded_function_mass,total_function_mass},",
     "cognitive_complexity{ratio,complex_cognitive_complexity,total_cognitive_complexity},",
     "duplication{ratio,clone_lines},verbosity{ratio,verbose_lines},",
-    "import_cycles{ratio,modules_in_import_cycles}}:\n",
+    "import_cycles{ratio,modules_in_import_cycles},",
+    "hazards{ratio,hazard_lines,source_lines}}:\n",
 );
 
 fn packages_table(output: &Output, source_set: &str) -> String {
@@ -3837,6 +3851,81 @@ fn packages_table(output: &Output, source_set: &str) -> String {
         .take_while(|(index, line)| *index == 0 || indent(line) > METRIC_INDENT)
         .map(|(_, line)| format!("{}\n", &line[METRIC_INDENT..]))
         .collect()
+}
+
+struct PackageToonRow<'a> {
+    path: &'a str,
+    files: u64,
+    source_lines: u64,
+    erosion: (&'a str, &'a str, &'a str),
+    cognitive: (&'a str, u64, u64),
+    duplication: (&'a str, u64),
+    verbosity: (&'a str, u64),
+    cycles: (&'a str, u64),
+    hazards_lines: Option<u64>,
+}
+
+fn package_toon_entry(row: PackageToonRow<'_>) -> String {
+    let mut entry = format!(
+        "  - path: {}\n    files: {}\n    source_lines: {}\n    erosion:\n      ratio: {}\n      eroded_function_mass: {}\n      total_function_mass: {}\n    cognitive_complexity:\n      ratio: {}\n      complex_cognitive_complexity: {}\n      total_cognitive_complexity: {}\n    duplication:\n      ratio: {}\n      clone_lines: {}\n    verbosity:\n      ratio: {}\n      verbose_lines: {}\n    import_cycles:\n      ratio: {}\n      modules_in_import_cycles: {}\n",
+        row.path,
+        row.files,
+        row.source_lines,
+        row.erosion.0,
+        row.erosion.1,
+        row.erosion.2,
+        row.cognitive.0,
+        row.cognitive.1,
+        row.cognitive.2,
+        row.duplication.0,
+        row.duplication.1,
+        row.verbosity.0,
+        row.verbosity.1,
+        row.cycles.0,
+        row.cycles.1,
+    );
+    if let Some(lines) = row.hazards_lines {
+        entry.push_str(&format!(
+            "    hazards:\n      ratio: 0\n      hazard_lines: 0\n      source_lines: {lines}\n"
+        ));
+    }
+    entry
+}
+
+fn zero_package_entry(
+    path: &str,
+    files: u64,
+    source_lines: u64,
+    hazards_lines: Option<u64>,
+) -> String {
+    package_toon_entry(PackageToonRow {
+        path,
+        files,
+        source_lines,
+        erosion: ("0", "0", "0"),
+        cognitive: ("0", 0, 0),
+        duplication: ("0", 0),
+        verbosity: ("0", 0),
+        cycles: ("0", 0),
+        hazards_lines,
+    })
+}
+
+fn empty_root_package_entry() -> String {
+    zero_package_entry(".", 0, 0, None)
+}
+
+fn assert_zero_packages_table(
+    output: &Output,
+    source_set: &str,
+    entries: &[(&str, u64, u64, Option<u64>)],
+) {
+    let mut expected = format!("packages[{}]:\n", entries.len() + 1);
+    expected.push_str(&empty_root_package_entry());
+    for &(path, files, lines, hazards) in entries {
+        expected.push_str(&zero_package_entry(path, files, lines, hazards));
+    }
+    assert_eq!(packages_table(output, source_set), expected);
 }
 
 #[test]
@@ -3870,12 +3959,30 @@ fn each_workspace_package_reports_its_own_clone_lines_and_verbose_lines() {
     assert_eq!(summary(&output), "files: 3\nsource_lines: 27\n");
     assert_eq!(
         packages_table(&output, "production"),
-        PACKAGES_HEADER.to_owned()
-            + concat!(
-                "  .,0,0,0,0,0,0,0,0,0,0,0,0,0,0\n",
-                "  packages/cart,1,9,0,0,9,0,0,3,1,9,0,0,0,0\n",
-                "  packages/invoice,2,18,0,0,14.2915,0,0,5,0.5,9,0.0556,1,0,0\n",
-            )
+        "packages[3]:\n".to_owned()
+            + &empty_root_package_entry()
+            + &package_toon_entry(PackageToonRow {
+                path: "packages/cart",
+                files: 1,
+                source_lines: 9,
+                erosion: ("0", "0", "9"),
+                cognitive: ("0", 0, 3),
+                duplication: ("1", 9),
+                verbosity: ("0", 0),
+                cycles: ("0", 0),
+                hazards_lines: Some(9),
+            })
+            + &package_toon_entry(PackageToonRow {
+                path: "packages/invoice",
+                files: 2,
+                source_lines: 18,
+                erosion: ("0", "0", "14.2915"),
+                cognitive: ("0", 0, 5),
+                duplication: ("0.5", 9),
+                verbosity: ("0.0556", 1),
+                cycles: ("0", 0),
+                hazards_lines: Some(18),
+            })
     );
     assert!(production_section(&output, "duplication").contains("  clone_lines: 18\n"));
     assert!(production_section(&output, "verbosity").contains("  verbose_lines: 1\n"));
@@ -3898,23 +4005,21 @@ fn each_source_set_splits_into_every_workspace_package() {
     let output = repository.codeint(&["check"]);
 
     assert_success(&output);
-    assert_eq!(
-        packages_table(&output, "production"),
-        PACKAGES_HEADER.to_owned()
-            + concat!(
-                "  .,0,0,0,0,0,0,0,0,0,0,0,0,0,0\n",
-                "  packages/app,1,1,0,0,0,0,0,0,0,0,0,0,0,0\n",
-                "  packages/lib,1,1,0,0,0,0,0,0,0,0,0,0,0,0\n",
-            )
+    assert_zero_packages_table(
+        &output,
+        "production",
+        &[
+            ("packages/app", 1, 1, Some(1)),
+            ("packages/lib", 1, 1, Some(1)),
+        ],
     );
-    assert_eq!(
-        packages_table(&output, "test"),
-        PACKAGES_HEADER.to_owned()
-            + concat!(
-                "  .,0,0,0,0,0,0,0,0,0,0,0,0,0,0\n",
-                "  packages/app,1,2,0,0,0,0,0,0,0,0,0,0,0,0\n",
-                "  packages/lib,0,0,0,0,0,0,0,0,0,0,0,0,0,0\n",
-            )
+    assert_zero_packages_table(
+        &output,
+        "test",
+        &[
+            ("packages/app", 1, 2, Some(2)),
+            ("packages/lib", 0, 0, None),
+        ],
     );
 }
 
@@ -3943,36 +4048,57 @@ fn an_import_cycle_across_two_workspace_packages_counts_each_module_in_its_own_p
     );
     assert_eq!(
         packages_table(&output, "production"),
-        PACKAGES_HEADER.to_owned()
-            + concat!(
-                "  .,0,0,0,0,0,0,0,0,0,0,0,0,0,0\n",
-                "  packages/billing,2,3,0,0,1,0,0,0,0,0,0,0,0.5,1\n",
-                "  packages/orders,1,2,0,0,1,0,0,0,0,0,0,0,1,1\n",
-            )
+        "packages[3]:\n".to_owned()
+            + &empty_root_package_entry()
+            + &package_toon_entry(PackageToonRow {
+                path: "packages/billing",
+                files: 2,
+                source_lines: 3,
+                erosion: ("0", "0", "1"),
+                cognitive: ("0", 0, 0),
+                duplication: ("0", 0),
+                verbosity: ("0", 0),
+                cycles: ("0.5", 1),
+                hazards_lines: Some(3),
+            })
+            + &package_toon_entry(PackageToonRow {
+                path: "packages/orders",
+                files: 1,
+                source_lines: 2,
+                erosion: ("0", "0", "1"),
+                cognitive: ("0", 0, 0),
+                duplication: ("0", 0),
+                verbosity: ("0", 0),
+                cycles: ("1", 1),
+                hazards_lines: Some(2),
+            })
     );
 }
 
 #[test]
 fn a_member_manifest_that_is_not_utf_8_still_makes_its_folder_a_workspace_package() {
     let repository = Repository::new();
-    repository.write("package.json", "{\"workspaces\": [\"packages/*\"]}\n");
-    repository.write("packages/cafe/index.ts", "export const cafe = 1;\n");
+    for (path, content) in [
+        ("package.json", "{\"workspaces\": [\"packages/*\"]}\n"),
+        ("packages/cafe/index.ts", "export const cafe = 1;\n"),
+        ("packages/shop/package.json", "{\"name\": \"shop\"}\n"),
+        ("packages/shop/index.ts", "export const shop = 1;\n"),
+    ] {
+        repository.write(path, content);
+    }
     repository.write_bytes("packages/cafe/package.json", b"{\"name\": \"caf\xe9\"}\n");
-    repository.write("packages/shop/package.json", "{\"name\": \"shop\"}\n");
-    repository.write("packages/shop/index.ts", "export const shop = 1;\n");
     repository.commit_all();
 
     let output = repository.codeint(&["check"]);
 
     assert_success(&output);
-    assert_eq!(
-        packages_table(&output, "production"),
-        PACKAGES_HEADER.to_owned()
-            + concat!(
-                "  .,0,0,0,0,0,0,0,0,0,0,0,0,0,0\n",
-                "  packages/cafe,1,1,0,0,0,0,0,0,0,0,0,0,0,0\n",
-                "  packages/shop,1,1,0,0,0,0,0,0,0,0,0,0,0,0\n",
-            )
+    assert_zero_packages_table(
+        &output,
+        "production",
+        &[
+            ("packages/cafe", 1, 1, Some(1)),
+            ("packages/shop", 1, 1, Some(1)),
+        ],
     );
 }
 
@@ -4006,7 +4132,8 @@ fn the_json_report_lists_each_workspace_package_with_its_numerators() {
             },
             "duplication": { "ratio": 0.0, "clone_lines": 0 },
             "verbosity": { "ratio": 0.0, "verbose_lines": 0 },
-            "import_cycles": { "ratio": 0.0, "modules_in_import_cycles": 0 }
+            "import_cycles": { "ratio": 0.0, "modules_in_import_cycles": 0 },
+            "hazards": { "ratio": 0.0, "hazard_lines": 0, "source_lines": 14 }
         })
     );
     assert_eq!(packages.as_array().map(Vec::len), Some(3));
@@ -4209,6 +4336,7 @@ fn format_markdown_lists_each_metric_over_its_budget_after_the_metric_table_and_
     assert!(
         stdout(&output).contains(
             "| 0 to 0.182, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |\n\
+             | Production | Hazards | 0 | 0 of 14 Hazard lines | not applicable |\n\
              \n\
              ## Over Budget\n\
              \n\
@@ -4233,14 +4361,15 @@ fn format_markdown_lists_the_ratios_of_each_workspace_package_after_the_metric_t
     assert!(
         stdout(&output).contains(
             "| 0 to 0.182, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |\n\
+             | Production | Hazards | 0 | 0 of 21 Hazard lines | not applicable |\n\
              \n\
              ## Workspace packages\n\
              \n\
-             | Source set | Package | Files | Source lines | Erosion | Cognitive complexity | Duplication | Verbosity | Import cycles |\n\
-             | ---------- | ------- | ----- | ------------ | ------- | -------------------- | ----------- | --------- | ------------- |\n\
-             | Production | `.` | 1 | 1 | 0 | 0 | 0 | 0 | 0 |\n\
-             | Production | `packages/eroded` | 1 | 14 | 1 | 0 | 0 | 0 | 0 |\n\
-             | Production | `packages/small` | 1 | 6 | 0 | 0 | 0 | 0 | 0 |\n\
+             | Source set | Package | Files | Source lines | Erosion | Cognitive complexity | Duplication | Verbosity | Import cycles | Hazards |\n\
+             | ---------- | ------- | ----- | ------------ | ------- | -------------------- | ----------- | --------- | ------------- | ------- |\n\
+             | Production | `.` | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |\n\
+             | Production | `packages/eroded` | 1 | 14 | 1 | 0 | 0 | 0 | 0 | 0 |\n\
+             | Production | `packages/small` | 1 | 6 | 0 | 0 | 0 | 0 | 0 | 0 |\n\
              \n\
              ## Production Findings\n"
         ),

@@ -5,6 +5,7 @@ mod dependencies;
 mod entry_points;
 mod frameworks;
 mod functions;
+mod hazards;
 mod nesting;
 mod package_links;
 mod package_scripts;
@@ -34,6 +35,7 @@ use crate::runtime_imports::split_imports;
 use crate::source_set::source_set;
 use crate::tokens::tokens_with_starts;
 
+pub use hazards::{TS_HAZARD_RULES, hazard_line_rules};
 pub use rules::flagged_line_rules;
 
 pub(crate) const EXTENSIONS: [&str; 11] = [
@@ -161,7 +163,7 @@ codeint_model::impl_builtin_language_plugin!(
         ts_entry_points,
     ),
     frameworks(frameworks),
-    hazards(none),
+    hazards(TS_HAZARD_RULES),
 );
 
 pub(crate) fn is_declaration_file(path: &str) -> bool {
@@ -228,6 +230,7 @@ fn lower_script(
                 functions,
                 tokens,
                 flagged_lines: rules::flag(&parsed.program, &code, &code_lines)?,
+                hazard_lines: hazards::evaluate(&parsed.program, &code_lines)?,
                 runtime_imports: imports.runtime,
                 is_tooling_file: source_set::is_tooling_file(path),
                 ..codeint_model::empty_file_model(source_set(path, header_comments))
@@ -242,10 +245,12 @@ fn lower_sfc(path: &str, text: &str) -> Result<(LoweredFileModel, Vec<ImportEdge
     let extracted = sfc::extract(path, text)?;
     let mut base_source_set = source_set(path, extracted.header_comments.into_iter());
     let is_tooling_file = source_set::is_tooling_file(path);
+    let sfc_hazards = hazards::evaluate_sfc_markup(path, text);
     if extracted.scripts.is_empty() {
         return Ok((
             LoweredFileModel {
                 model: FileModel {
+                    hazard_lines: sfc_hazards,
                     is_tooling_file,
                     ..codeint_model::empty_file_model(base_source_set)
                 },
@@ -258,6 +263,7 @@ fn lower_sfc(path: &str, text: &str) -> Result<(LoweredFileModel, Vec<ImportEdge
     let mut all_functions = Vec::new();
     let mut all_tokens = Vec::new();
     let mut all_flagged = Vec::new();
+    let mut all_hazards = sfc_hazards;
     let mut seen_imports = BTreeSet::new();
     let mut all_imports = Vec::new();
     let mut seen_type_only = BTreeSet::new();
@@ -286,6 +292,7 @@ fn lower_sfc(path: &str, text: &str) -> Result<(LoweredFileModel, Vec<ImportEdge
         }
         all_tokens.extend(lowered.model.tokens);
         all_flagged.extend(lowered.model.flagged_lines);
+        all_hazards.extend(lowered.model.hazard_lines);
         extend_unique_edges(
             &mut seen_imports,
             &mut all_imports,
@@ -296,6 +303,8 @@ fn lower_sfc(path: &str, text: &str) -> Result<(LoweredFileModel, Vec<ImportEdge
     all_functions.sort_by_key(|(f, _)| (f.line, f.end_line));
     let (functions, function_token_spans): (Vec<_>, Vec<_>) = all_functions.into_iter().unzip();
     all_flagged.sort_by(|a, b| a.line.cmp(&b.line).then_with(|| a.rule.cmp(&b.rule)));
+    all_hazards.sort_by(|a, b| a.line.cmp(&b.line).then_with(|| a.rule.cmp(&b.rule)));
+    all_hazards.dedup();
     Ok((
         LoweredFileModel {
             model: FileModel {
@@ -303,6 +312,7 @@ fn lower_sfc(path: &str, text: &str) -> Result<(LoweredFileModel, Vec<ImportEdge
                 functions,
                 tokens: all_tokens,
                 flagged_lines: all_flagged,
+                hazard_lines: all_hazards,
                 runtime_imports: all_imports,
                 is_tooling_file,
                 ..codeint_model::empty_file_model(base_source_set)
