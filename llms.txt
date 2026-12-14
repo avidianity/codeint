@@ -1,7 +1,7 @@
 # codeint
 
 > codeint is a command-line tool, local MCP server, and programmatic SDK (JavaScript/TypeScript, Rust, and Dart) that measures Software entropy (Erosion, Cognitive complexity, Test gap, Duplication with Clone families and opt-in near-clones, Verbosity, Import cycles, Import boundaries, Orphan files, opt-in File size, opt-in Function size, and Dependency hygiene) and reports Hazards next to Software entropy across TypeScript/JavaScript (including React JSX/TSX, Vue, Svelte, and Astro), Rust, PHP, Dart, Python, Go, SQL (generic SQL plus PostgreSQL, MySQL/MariaDB, SQLite, DuckDB, and Microsoft SQL Server `mssql` Dialects), Shell (POSIX sh, Bash, and Zsh), C# (including ASP.NET Core and EF Core Framework profiles), and external WebAssembly Language and Metric plugins.
-> CLI commands include `check`, `diff`, `ratchet`, `baseline`, `state`, `trend`, `impact`, `trace`, `guard`, `explain`, `churn`, `coupling`, `report`, `config`, `schema`, `doctor`, `plugin`, `agent`, `mcp`, `init`, and `update`, configured via `codeint.{json,jsonc,toml,yaml,yml}` or `.codeint/config.{json,jsonc,toml,yaml,yml}`, with optional whole-repository ceilings in `.codeint/ratchet.json` and an optional Baseline of existing Findings in `.codeint/baseline.json` that `codeint check` hides (`--ignore-baseline` shows them).
+> CLI commands include `check`, `diff`, `ratchet`, `baseline`, `state`, `trend`, `impact`, `trace`, `guard`, `explain`, `churn`, `coupling`, `report`, `config`, `schema`, `doctor`, `plugin`, `agent`, `mcp`, `lsp`, `init`, and `update`, configured via `codeint.{json,jsonc,toml,yaml,yml}` or `.codeint/config.{json,jsonc,toml,yaml,yml}`, with optional whole-repository ceilings in `.codeint/ratchet.json` and an optional Baseline of existing Findings in `.codeint/baseline.json` that `codeint check` hides (`--ignore-baseline` shows them).
 
 ## Guide
 
@@ -20,6 +20,7 @@
 - [CI and GitHub Actions](docs/guide/ci-and-github-actions.md): reusable GitHub Action, GitLab CI Code Quality template (`ci/gitlab-ci.yml` with `--format codeclimate`), GitHub Checks API pull-request line annotations (`check-run: true` and `codeint report --publish-check-run`), single-scan multi-format `codeint report` workflows, `CODEOWNERS` `--owner` filtering, `--package` scoping, and SARIF upload.
 - [Adopting codeint on an existing codebase](docs/guide/adopting-on-an-existing-codebase.md): run `codeint init --adopt` to write the starter config (`per_file: true`, zero Budgets for each recorded Metric, commented `new_file_budgets`), `.codeint/ratchet.json`, and `.codeint/baseline.json`, then stop new decay locally and in pull requests while legacy debt shrinks.
 - [Coding-Agent Integration (MCP Server)](docs/guide/mcp.md): automatic `codeint agent status`/`install`/`uninstall` (MCP registration, managed `--hook pre-commit`/`pre-push` commit gates, and marker-delimited `--instructions` sections), `codeint schema`, and local stdio MCP server (`codeint mcp`) exposing `check`, `diff`, `trend`, `guard`, `impact`, `trace`, `churn`, `coupling`, and `explain` (TOON by default, optional `format: "json"`).
+- [Editor Diagnostics (LSP Server)](docs/guide/editor-lsp.md): generic VS Code, Neovim, and Zed setup for `codeint lsp` publishing diagnostics, Metric hover explanations linking `docs/reference.md`, and inline suppression quickfixes.
 
 ## Reference and APIs
 
@@ -74,6 +75,7 @@
 - [ADR 0039: Metric version 2 for Test gap](docs/adr/0039-metric-v2-test-gap.md)
 - [ADR 0041: File size Metric](docs/adr/0041-file-size-metric.md)
 - [ADR 0051: Function size Metric and Threshold overrides](docs/adr/0051-function-size-metric-and-threshold-overrides.md)
+- [ADR 0052: Language-scoped Budgets, Regression limits, and Dependency hygiene](docs/adr/0052-language-scoped-budgets-and-dependencies.md)
 - [ADR 0043: Metric version bumps after v0.10.0 parser fixes and Finding ID stability check](docs/adr/0043-metric-versions-after-parser-fixes.md)
 - [ADR 0044: Metric version bumps after import resolution and rule accuracy fixes](docs/adr/0044-metric-versions-after-resolution-and-rule-fixes.md)
 - [ADR 0047: C# hand-written lexer, namespace-to-folder imports, and NuGet Dependency hygiene](docs/adr/0047-csharp-lexer-namespaces-and-nuget.md)
