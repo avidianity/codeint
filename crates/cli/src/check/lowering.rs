@@ -360,11 +360,9 @@ fn lower_bytes(
                 file.program_start = false;
             }
             file.source_set = settle_source_set(path, &text, file.source_set);
-            let exports = if named.plugin.has_exports() {
-                named.plugin.extract_exports(path, &text).ok().flatten()
-            } else {
-                None
-            };
+            let exports = named
+                .project_policy
+                .and_then(|policy| policy.extract_exports(path, &text).ok().flatten());
             Ok(LoweredOutcome {
                 file: LoweredFile::Measured {
                     file: SourceFile {

@@ -86,7 +86,7 @@ pub fn resolve_export_imports(
     already_resolved: &[RuntimeImport],
     package_profiles: &[PackageFrameworkProfiles],
 ) -> Result<Vec<RuntimeImport>, ResolveError> {
-    if !plugin.has_imports() || !plugin.has_exports() || file_exports.is_empty() {
+    if !plugin.has_imports() || file_exports.is_empty() {
         return Ok(Vec::new());
     }
     let pending = collect_pending_export_imports(file_exports, already_resolved);

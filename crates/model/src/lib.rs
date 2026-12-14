@@ -1336,8 +1336,7 @@ macro_rules! impl_builtin_language_plugin {
         flagged_lines($flagged:expr),
         imports($($imports:tt)*),
         frameworks($($frameworks:tt)*),
-        hazards($($hazards:tt)*)
-        $(, exports($($exports:tt)*))? $(,)?
+        hazards($($hazards:tt)*) $(,)?
     ) => {
         impl $crate::LanguagePlugin for $plugin {
             fn extensions(&self) -> ::std::vec::Vec<::std::string::String> {
@@ -1370,7 +1369,6 @@ macro_rules! impl_builtin_language_plugin {
             $crate::impl_builtin_language_plugin!(@imports $($imports)*);
             $crate::impl_builtin_language_plugin!(@frameworks $($frameworks)*);
             $crate::impl_builtin_language_plugin!(@hazards $($hazards)*);
-            $($crate::impl_builtin_language_plugin!(@exports $($exports)*);)?
         }
     };
     (@lower_body $_self:ident, $path:ident, $text:ident, $_dialect:ident; lower_ext_spans($lower:path, $suffix:literal, $label:literal)) => {{
@@ -1468,19 +1466,6 @@ macro_rules! impl_builtin_language_plugin {
             $rules.iter().map(|rule| (*rule).to_owned()).collect()
         }
     };
-    (@exports $extract:path) => {
-        fn has_exports(&self) -> bool {
-            true
-        }
-
-        fn extract_exports(
-            &self,
-            path: &$crate::RepoPath,
-            text: &str,
-        ) -> ::std::result::Result<::core::option::Option<$crate::FileExports>, $crate::LowerError> {
-            $extract(path, text)
-        }
-    };
 }
 
 pub trait LanguagePlugin: Sync {
@@ -1559,18 +1544,6 @@ pub trait LanguagePlugin: Sync {
 
     fn has_imports(&self) -> bool {
         false
-    }
-
-    fn has_exports(&self) -> bool {
-        false
-    }
-
-    fn extract_exports(
-        &self,
-        _path: &RepoPath,
-        _text: &str,
-    ) -> Result<Option<FileExports>, LowerError> {
-        Ok(None)
     }
 
     fn has_scope_analysis(&self) -> bool {

@@ -91,6 +91,14 @@ impl codeint_model::ProjectPolicy for TypeScriptAndJavaScript {
             .map(|(package_root, name)| codeint_model::ManifestUsedDep { package_root, name })
             .collect()
     }
+
+    fn extract_exports(
+        &self,
+        path: &codeint_model::RepoPath,
+        text: &str,
+    ) -> Result<Option<codeint_model::FileExports>, codeint_model::LowerError> {
+        exports::extract_exports(path, text)
+    }
 }
 
 pub fn lower_with_spans_and_type_only_imports(
@@ -155,7 +163,6 @@ codeint_model::impl_builtin_language_plugin!(
     ),
     frameworks(frameworks),
     hazards(none),
-    exports(exports::extract_exports),
 );
 
 pub(crate) fn is_declaration_file(path: &str) -> bool {
