@@ -167,6 +167,12 @@ pub(super) struct ConfigurationFile {
         description = "Settings for the Function size Metric. Codeint measures Function size when this section is present (defaulting max_source_lines to 60) or when a Production function_size Budget or Regression limit is configured."
     )]
     function_size: Option<FunctionSizeConfigFile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "ClientServerBoundariesConfigFile",
+        description = "Settings for the Client-server boundaries Metric. Codeint measures Client-server boundaries automatically for Next.js and Vite-based Framework profiles with \"use client\" files, or whenever this section or a Production client_server_boundaries Budget or Regression limit is configured."
+    )]
+    client_server_boundaries: Option<ClientServerBoundariesConfigFile>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(
         description = "Per-path and optional per-function threshold overrides for Function size (max_source_lines), Erosion (max_cyclomatic_complexity), and Cognitive complexity (max_cognitive_complexity)."
@@ -228,6 +234,7 @@ pub(super) struct ConfigurationFileSections {
     pub(super) duplication: DuplicationConfigFile,
     pub(super) file_size: FileSizeConfigFile,
     pub(super) function_size: Option<FunctionSizeConfigFile>,
+    pub(super) client_server_boundaries: Option<ClientServerBoundariesConfigFile>,
     pub(super) threshold_overrides: Vec<ThresholdOverrideFile>,
     pub(super) dialects: BTreeMap<String, Vec<DialectEntryFile>>,
     pub(super) hazards: HazardsConfigFile,
@@ -291,6 +298,7 @@ impl ConfigurationFile {
             duplication: self.duplication,
             file_size: self.file_size,
             function_size: self.function_size,
+            client_server_boundaries: self.client_server_boundaries,
             threshold_overrides: self.threshold_overrides,
             dialects: self.dialects,
             hazards: self.hazards,
@@ -374,6 +382,17 @@ pub(super) struct FunctionSizeConfigFile {
         description = "The Function size limit: the most source lines one Production function may hold before its further lines count toward Function size, from 1 to 1000000; 60 by default when Function size is enabled."
     )]
     pub(super) max_source_lines: Option<NonZeroU32>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ClientServerBoundariesConfigFile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "Vec<String>",
+        description = "Environment variable prefixes treated as public in client bundles. Overrides the Framework profile defaults (NEXT_PUBLIC_ for nextjs, VITE_ for Vite-based profiles)."
+    )]
+    pub(super) public_env_prefixes: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
@@ -522,6 +541,11 @@ pub(super) struct RegressionLimitsFile {
     )]
     function_size: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of Client-server boundaries in the Production Source set."
+    )]
+    client_server_boundaries: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(description = "The Regression limit of Hazards in every Source set.")]
     hazards: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
@@ -606,6 +630,11 @@ struct LanguageRegressionLimitsFile {
     function_size: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(
+        description = "The Regression limit of Client-server boundaries in the Production Source set for this Language plugin."
+    )]
+    client_server_boundaries: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
         description = "The Regression limit of Hazards in every Source set for this Language plugin."
     )]
     hazards: RegressionLimitSetting,
@@ -670,6 +699,11 @@ struct ProductionMetricRegressionLimits {
         description = "The Regression limit of Function size. Applies to the Production Source set only."
     )]
     function_size: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of Client-server boundaries. Applies to the Production Source set only."
+    )]
+    client_server_boundaries: RegressionLimitSetting,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
@@ -705,6 +739,7 @@ impl ProductionMetricRegressionLimits {
             && self.orphan_files.is_unset()
             && self.file_size.is_unset()
             && self.function_size.is_unset()
+            && self.client_server_boundaries.is_unset()
     }
 
     fn by_metric(self) -> impl Iterator<Item = (String, RegressionLimitSetting)> {
@@ -713,12 +748,17 @@ impl ProductionMetricRegressionLimits {
             orphan_files,
             file_size,
             function_size,
+            client_server_boundaries,
         } = self;
         shared.by_metric().chain(
             [
                 (Metric::OrphanFiles.key().to_owned(), orphan_files),
                 (Metric::FileSize.key().to_owned(), file_size),
                 (Metric::FunctionSize.key().to_owned(), function_size),
+                (
+                    Metric::ClientServerBoundaries.key().to_owned(),
+                    client_server_boundaries,
+                ),
             ]
             .into_iter()
             .filter(|(_, setting)| !setting.is_unset()),
@@ -798,6 +838,7 @@ impl LanguageRegressionLimitsFile {
             orphan_files,
             file_size,
             function_size,
+            client_server_boundaries,
             hazards,
             unused_dependencies,
             unlisted_dependencies,
@@ -828,6 +869,7 @@ impl LanguageRegressionLimitsFile {
             orphan_files,
             file_size,
             function_size,
+            client_server_boundaries,
         }
         .by_metric()
         .chain(dependency_limits)
@@ -871,6 +913,7 @@ impl RegressionLimitsFile {
             orphan_files,
             file_size,
             function_size,
+            client_server_boundaries,
             hazards,
             unused_dependencies,
             unlisted_dependencies,
@@ -892,6 +935,7 @@ impl RegressionLimitsFile {
             orphan_files,
             file_size,
             function_size,
+            client_server_boundaries,
             hazards,
             unused_dependencies,
             unlisted_dependencies,
@@ -1085,6 +1129,13 @@ struct ProductionMetricBudgets {
         description = "The highest Function size ratio, from 0 to 1. Applies to the Production Source set only."
     )]
     function_size: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest Client-server boundaries ratio, from 0 to 1. Applies to the Production Source set only."
+    )]
+    client_server_boundaries: Option<Budget>,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     external: BTreeMap<String, Budget>,
 }
@@ -1242,6 +1293,11 @@ fn source_set_budget_entries(
                 .function_size
                 .map(|ratio| (Metric::FunctionSize.key().to_owned(), ratio)),
         )
+        .chain(
+            production
+                .client_server_boundaries
+                .map(|ratio| (Metric::ClientServerBoundaries.key().to_owned(), ratio)),
+        )
         .chain(production.external)
         .map(|(metric, ratio)| (SourceSet::Production, metric, ratio));
     let other_entries = [
@@ -1370,6 +1426,7 @@ impl ProductionMetricBudgets {
             && self.test_gap.is_none()
             && self.file_size.is_none()
             && self.function_size.is_none()
+            && self.client_server_boundaries.is_none()
             && self.external.is_empty()
     }
 
@@ -1382,6 +1439,7 @@ impl ProductionMetricBudgets {
             Some(Metric::TestGap) => self.test_gap = Some(budget),
             Some(Metric::FileSize) => self.file_size = Some(budget),
             Some(Metric::FunctionSize) => self.function_size = Some(budget),
+            Some(Metric::ClientServerBoundaries) => self.client_server_boundaries = Some(budget),
             _ => {
                 self.external.insert(metric.to_owned(), budget);
             }

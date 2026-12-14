@@ -6,6 +6,7 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 
+pub mod client_server_boundary;
 pub mod frameworks;
 mod metric;
 mod project_policy;
@@ -56,6 +57,7 @@ mod bindings {
 }
 
 pub use bindings::exports::codeint::plugin::language;
+pub use client_server_boundary::{EnvRead, EnvSource, FileBoundaryFacts};
 pub use language::{
     DeclaredDep, DepKind, DependencyManifestOwner, FileDiagnostic, FileHazards, FileModel,
     FileScopeArtifact, FrameworkProfileResult, FrameworkProfileSelection, FunctionCoverage,

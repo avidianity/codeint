@@ -6,10 +6,10 @@ use codeint_model::InlineSuppression;
 use crate::baseline::{BaselineWeight, Identified};
 use crate::dependencies::{ImportedDependencyRow, UnusedDependencyRow};
 use crate::findings::{
-    BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
-    CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
-    HazardLineRow, ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
-    TestGapFindingRow,
+    BoundaryFindingRow, ClientServerBoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding,
+    CloneLocation, CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding,
+    FlaggedLineRow, HazardLineRow, ImportCycleFinding, OrphanFileRow, OversizedFileRow,
+    OversizedFunctionRow, TestGapFindingRow,
 };
 use crate::suppressions::{Suppressible, matches_path_and_line};
 
@@ -82,6 +82,14 @@ impl BaselineWeight for OrphanFileRow {}
 
 impl_u32_baseline_weight!(OversizedFileRow, excess_lines);
 impl_u32_baseline_weight!(OversizedFunctionRow, excess_lines);
+impl BaselineWeight for ClientServerBoundaryFindingRow {
+    fn weight(rows: &[&Self]) -> f64 {
+        rows.iter()
+            .map(|row| row.path.as_str())
+            .collect::<BTreeSet<_>>()
+            .len() as f64
+    }
+}
 impl BaselineWeight for ExternalMetricFinding {}
 impl BaselineWeight for UnusedDependencyRow {}
 impl BaselineWeight for ImportedDependencyRow {}
@@ -122,6 +130,7 @@ impl_identified!(
     OrphanFileRow,
     OversizedFileRow,
     OversizedFunctionRow,
+    ClientServerBoundaryFindingRow,
     HazardLineRow,
     TestGapFindingRow,
 );
@@ -167,6 +176,7 @@ impl_suppressible!(
     OversizedFileRow => (path, |_| None, |_| None),
     OrphanFileRow => (path, |_| None, |_| None),
     BoundaryFindingRow => (importer, |_| None, |_| None),
+    ClientServerBoundaryFindingRow => (path, |_| None, |row| Some(row.kind.as_str())),
     UnusedDependencyRow => (manifest, |_| None, |_| None),
 );
 

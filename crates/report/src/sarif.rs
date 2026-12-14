@@ -7,8 +7,8 @@ use codeint_model::{Metric, SourceSet};
 use crate::diff::Regression;
 use crate::schema::built_in_metric_descriptor;
 use crate::{
-    BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
-    CognitiveComplexityFinding, DivergedCloneSiblingFinding, ErodedFunctionFinding,
+    BoundaryFindingRow, ClientServerBoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding,
+    CloneLocation, CognitiveComplexityFinding, DivergedCloneSiblingFinding, ErodedFunctionFinding,
     ExternalMetricFinding, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
     ImportedDependencyRow, NewFileBudgetFailure, OrphanFileRow, OversizedFileRow,
     OversizedFunctionRow, RatchetFailure, Report, ReportBaseline, ReportSuppressions,
@@ -272,6 +272,7 @@ pub(crate) struct ListedExternalMetric<'findings> {
     pub(crate) findings: &'findings [ExternalMetricFinding],
 }
 
+#[derive(Default)]
 pub(crate) struct ListedFindings<'findings> {
     pub(crate) eroded_functions: &'findings [ErodedFunctionFinding],
     pub(crate) cognitive_complexity: &'findings [CognitiveComplexityFinding],
@@ -285,6 +286,7 @@ pub(crate) struct ListedFindings<'findings> {
     pub(crate) orphan_files: &'findings [OrphanFileRow],
     pub(crate) file_size: &'findings [OversizedFileRow],
     pub(crate) function_size: &'findings [OversizedFunctionRow],
+    pub(crate) client_server_boundaries: &'findings [ClientServerBoundaryFindingRow],
     pub(crate) test_gap: &'findings [TestGapFindingRow],
     pub(crate) hazards: &'findings [HazardLineRow],
     pub(crate) external_metrics: Vec<ListedExternalMetric<'findings>>,
@@ -354,6 +356,10 @@ impl SarifLog {
             .iter()
             .any(|(_, listed)| !listed.function_size.is_empty())
             .then(|| push_rule(&mut rules, descriptor(Metric::FunctionSize)));
+        let client_server_boundaries_rule_index = collected
+            .iter()
+            .any(|(_, listed)| !listed.client_server_boundaries.is_empty())
+            .then(|| push_rule(&mut rules, descriptor(Metric::ClientServerBoundaries)));
         let diverged_clone_siblings_rule_index = collected
             .iter()
             .any(|(_, listed)| !listed.diverged_clone_siblings.is_empty())
@@ -367,6 +373,7 @@ impl SarifLog {
             test_gap: test_gap_rule_index,
             file_size: file_size_rule_index,
             function_size: function_size_rule_index,
+            client_server_boundaries: client_server_boundaries_rule_index,
             diverged_clone_siblings: diverged_clone_siblings_rule_index,
             hazards: &hazard_rule_indices,
             external: &external_rule_indices,
@@ -580,6 +587,7 @@ struct OptionalRuleIndices<'a> {
     test_gap: Option<usize>,
     file_size: Option<usize>,
     function_size: Option<usize>,
+    client_server_boundaries: Option<usize>,
     diverged_clone_siblings: Option<usize>,
     hazards: &'a BTreeMap<String, usize>,
     external: &'a BTreeMap<String, usize>,
@@ -874,6 +882,10 @@ impl<'findings> ListedFindings<'findings> {
             function_size: section.function_size.as_ref().map_or(&[], |function_size| {
                 function_size.findings.listed.as_slice()
             }),
+            client_server_boundaries: section
+                .client_server_boundaries
+                .as_ref()
+                .map_or(&[], |boundaries| boundaries.findings.listed.as_slice()),
             test_gap: section
                 .test_gap
                 .as_ref()
@@ -1047,6 +1059,17 @@ fn results(
             finding.line,
         )
     });
+    let client_server_boundaries = listed.client_server_boundaries.iter().map(|finding| {
+        function_metric_result(
+            FunctionMetricRule::Metric(Metric::ClientServerBoundaries),
+            indices.client_server_boundaries.unwrap_or_default(),
+            source_set,
+            &finding.id,
+            finding.message.clone(),
+            &finding.path,
+            finding.line().unwrap_or(1),
+        )
+    });
     let hazards = listed.hazards.iter().map(|finding| {
         let rule_index = indices
             .hazards
@@ -1104,6 +1127,7 @@ fn results(
         .chain(test_gap)
         .chain(file_size)
         .chain(function_size)
+        .chain(client_server_boundaries)
         .chain(hazards)
         .chain(external_findings)
         .collect()

@@ -776,6 +776,9 @@
           "function_size": {
             "$ref": "#/$defs/FunctionSizeChanges"
           },
+          "client_server_boundaries": {
+            "$ref": "#/$defs/ClientServerBoundariesChanges"
+          },
           "hazards": {
             "$ref": "#/$defs/HazardsChanges"
           }
@@ -1765,6 +1768,123 @@
           "max_source_lines": {
             "type": "integer",
             "minimum": 1
+          },
+          "owners": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "ClientServerBoundariesChanges": {
+        "type": "object",
+        "required": [
+          "base_ratio",
+          "head_ratio",
+          "metric_version",
+          "new",
+          "resolved",
+          "unchanged"
+        ],
+        "properties": {
+          "base_ratio": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "head_ratio": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "metric_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "new": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/ClientServerBoundaryFinding"
+            }
+          },
+          "new_left_out": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "resolved": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/ClientServerBoundaryFinding"
+            }
+          },
+          "resolved_left_out": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "unchanged": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "ClientServerBoundaryFinding": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "path",
+          "message"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "server-env-leak",
+              "mixed-client-server-barrel"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "reading_file": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "env_vars": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "import_path": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "client_exports": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "server_exports": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "message": {
+            "type": "string"
           },
           "owners": {
             "type": "array",
@@ -3385,6 +3505,11 @@
             "maximum": 1
           },
           "function_size": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "client_server_boundaries": {
             "type": "number",
             "minimum": 0,
             "maximum": 1

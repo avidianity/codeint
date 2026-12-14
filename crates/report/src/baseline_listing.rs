@@ -63,6 +63,11 @@ impl SourceSetSection {
         visit_optional_findings!(visit, Metric::TestGap, self.test_gap);
         visit_optional_findings!(visit, Metric::FileSize, self.file_size);
         visit_optional_findings!(visit, Metric::FunctionSize, self.function_size);
+        visit_optional_findings!(
+            visit,
+            Metric::ClientServerBoundaries,
+            self.client_server_boundaries
+        );
         visit_optional_findings!(visit, Metric::Hazards, self.hazards);
         for (key, section) in &self.external_metrics {
             visit(key, section.header.metric_version, &section.findings);

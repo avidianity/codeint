@@ -6,14 +6,15 @@ use codeint_model::{Metric, SourceSet};
 use serde_json::{Value, json};
 
 use super::schema::{
-    Budget, ConfigurationFile, DuplicationConfigFile, FileSizeConfigFile, FunctionSizeConfigFile,
-    LanguageGlobs, OutputFormat, PluginEntry, SourceSetBudgets, SourceSetGlobs,
+    Budget, ClientServerBoundariesConfigFile, ConfigurationFile, DuplicationConfigFile,
+    FileSizeConfigFile, FunctionSizeConfigFile, LanguageGlobs, OutputFormat, PluginEntry,
+    SourceSetBudgets, SourceSetGlobs,
 };
 use super::shape;
 use super::types::{
-    Budgets, Configuration, DEFAULT_PLUGIN_MEMORY_MB, DEFAULT_PLUGIN_TIMEOUT_MS, DuplicationConfig,
-    EntryPoints, FileSizeConfig, PluginLimits, SourceSetOverrides, budgets, entry_points,
-    languages, new_file_budgets, source_set_overrides,
+    Budgets, ClientServerBoundariesConfig, Configuration, DEFAULT_PLUGIN_MEMORY_MB,
+    DEFAULT_PLUGIN_TIMEOUT_MS, DuplicationConfig, EntryPoints, FileSizeConfig, PluginLimits,
+    SourceSetOverrides, budgets, entry_points, languages, new_file_budgets, source_set_overrides,
 };
 use super::validation::{
     allowed_regression_limit_metric_keys, coverage_reports, duplication_config,
@@ -62,6 +63,7 @@ struct ParsedFeatureSections {
     duplication: DuplicationConfig,
     file_size: FileSizeConfig,
     function_size: FunctionSizeConfig,
+    client_server_boundaries: ClientServerBoundariesConfig,
     threshold_overrides: ThresholdOverrides,
     entry_points: EntryPoints,
     coverage_reports: Vec<String>,
@@ -74,10 +76,13 @@ struct FeatureSectionFiles {
     file_size: FileSizeConfigFile,
     function_size: Option<FunctionSizeConfigFile>,
     function_size_gated: bool,
+    client_server_boundaries: Option<ClientServerBoundariesConfigFile>,
+    client_server_boundaries_gated: bool,
     threshold_overrides: Vec<ThresholdOverrideFile>,
 }
 
 fn parse_feature_sections(
+    config_file_kind: ConfigFileKind,
     raw: Option<&Value>,
     files: FeatureSectionFiles,
     entry_points_globs: &[String],
@@ -94,6 +99,12 @@ fn parse_feature_sections(
     append_file_size_settings(file_size, settings);
     let function_size = function_size_config(files.function_size, files.function_size_gated);
     append_function_size_settings(raw, function_size, settings);
+    let client_server_boundaries = client_server_boundaries_config(
+        config_file_kind,
+        files.client_server_boundaries,
+        files.client_server_boundaries_gated,
+    )?;
+    append_client_server_boundaries_settings(raw, &client_server_boundaries, settings);
     let threshold_overrides = ThresholdOverrides::from_files(files.threshold_overrides)?;
     append_threshold_overrides_settings(raw, &threshold_overrides, settings);
     let entry_points = entry_points(entry_points_globs)?;
@@ -106,6 +117,7 @@ fn parse_feature_sections(
         duplication,
         file_size,
         function_size,
+        client_server_boundaries,
         threshold_overrides,
         entry_points,
         coverage_reports,
@@ -143,9 +155,20 @@ pub(super) fn parse_value_with_overrides(
     append_plugins_setting(raw.as_ref(), effective.plugins(), &mut settings);
     let plugins = plugins(sections.plugins)?;
     let plugin_limits = merge_plugin_limits(&mut effective, overrides, &mut settings);
-    let function_size_gated =
-        is_function_size_gated(&budgets, &new_file_budgets, &regression_limits);
+    let function_size_gated = is_production_metric_gated(
+        &budgets,
+        &new_file_budgets,
+        &regression_limits,
+        Metric::FunctionSize,
+    );
+    let client_server_boundaries_gated = is_production_metric_gated(
+        &budgets,
+        &new_file_budgets,
+        &regression_limits,
+        Metric::ClientServerBoundaries,
+    );
     let features = parse_feature_sections(
+        config_file_kind,
         raw.as_ref(),
         FeatureSectionFiles {
             boundaries: sections.boundaries,
@@ -154,6 +177,8 @@ pub(super) fn parse_value_with_overrides(
             file_size: sections.file_size,
             function_size: sections.function_size,
             function_size_gated,
+            client_server_boundaries: sections.client_server_boundaries,
+            client_server_boundaries_gated,
             threshold_overrides: sections.threshold_overrides,
         },
         effective.entry_points(),
@@ -190,6 +215,7 @@ pub(super) fn parse_value_with_overrides(
         duplication: features.duplication,
         file_size: features.file_size,
         function_size: features.function_size,
+        client_server_boundaries: features.client_server_boundaries,
         threshold_overrides: features.threshold_overrides,
         entry_points: features.entry_points,
         coverage_reports: features.coverage_reports,
@@ -205,22 +231,6 @@ pub(super) fn parse_value_with_overrides(
         configuration,
         settings,
     })
-}
-
-fn is_function_size_gated(
-    budgets: &Budgets,
-    new_file_budgets: &Budgets,
-    regression_limits: &RegressionLimits,
-) -> bool {
-    let key = Metric::FunctionSize.key();
-    budgets.has_any_production_function_size()
-        || new_file_budgets.has_any_production_function_size()
-        || regression_limits
-            .metric_keys()
-            .any(|(_, metric_key)| metric_key == key)
-        || regression_limits
-            .language_metric_keys()
-            .any(|(_, _, metric_key)| metric_key == key)
 }
 
 fn parse_dialects_hazards_and_ratchet(
@@ -440,6 +450,23 @@ fn append_file_size_settings(file_size: FileSizeConfig, settings: &mut Vec<Resol
     }
 }
 
+fn is_production_metric_gated(
+    budgets: &Budgets,
+    new_file_budgets: &Budgets,
+    regression_limits: &RegressionLimits,
+    metric: Metric,
+) -> bool {
+    let key = metric.key();
+    budgets.has_any_production_metric(metric)
+        || new_file_budgets.has_any_production_metric(metric)
+        || regression_limits
+            .metric_keys()
+            .any(|(_, metric_key)| metric_key == key)
+        || regression_limits
+            .language_metric_keys()
+            .any(|(_, _, metric_key)| metric_key == key)
+}
+
 fn function_size_config(file: Option<FunctionSizeConfigFile>, gated: bool) -> FunctionSizeConfig {
     let default_limit = NonZeroU32::new(DEFAULT_FUNCTION_SIZE_MAX_SOURCE_LINES);
     let max_source_lines = match file {
@@ -465,6 +492,57 @@ fn append_function_size_settings(
             settings,
             "function_size.max_source_lines",
             json!(limit.get()),
+            provenance,
+        );
+    }
+}
+
+fn client_server_boundaries_config(
+    file: ConfigFileKind,
+    section: Option<ClientServerBoundariesConfigFile>,
+    gated: bool,
+) -> Result<ClientServerBoundariesConfig, ConfigurationFileError> {
+    let enabled = section.is_some() || gated;
+    let public_env_prefixes = match section.and_then(|value| value.public_env_prefixes) {
+        Some(prefixes) => {
+            for (index, prefix) in prefixes.iter().enumerate() {
+                if prefix.is_empty() {
+                    return Err(ConfigurationFileError::EmptyClientServerBoundaryPrefix {
+                        file,
+                        key: crate::config_error::KeyPath::nested(
+                            "client_server_boundaries",
+                            "public_env_prefixes",
+                        )
+                        .child(crate::config_error::KeySegment::Index(index)),
+                    });
+                }
+            }
+            Some(prefixes)
+        }
+        None => None,
+    };
+    Ok(ClientServerBoundariesConfig {
+        enabled,
+        public_env_prefixes,
+    })
+}
+
+fn append_client_server_boundaries_settings(
+    raw: Option<&Value>,
+    config: &ClientServerBoundariesConfig,
+    settings: &mut Vec<ResolvedSetting>,
+) {
+    if let Some(prefixes) = &config.public_env_prefixes {
+        let provenance = if has_json_path(raw, &["client_server_boundaries", "public_env_prefixes"])
+        {
+            ConfigProvenance::File
+        } else {
+            ConfigProvenance::Default
+        };
+        push_setting(
+            settings,
+            "client_server_boundaries.public_env_prefixes",
+            json!(prefixes),
             provenance,
         );
     }

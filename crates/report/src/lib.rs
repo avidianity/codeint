@@ -3,10 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use codeint_config::{
-    Baseline, Boundaries as BoundariesConfig, Budgets, DependenciesConfig, DuplicationConfig,
-    FileSizeConfig, FindingsShown, FunctionSizeConfig, LanguageBudgets, MeasuredBaselineMetric,
-    MeasuredRatchetMetric, Ratchet, RatchetVersionMismatch, ReportFormat, SuppressionsConfig,
-    ThresholdOverrides,
+    Baseline, Boundaries as BoundariesConfig, Budgets, ClientServerBoundariesConfig,
+    DependenciesConfig, DuplicationConfig, FileSizeConfig, FindingsShown, FunctionSizeConfig,
+    LanguageBudgets, MeasuredBaselineMetric, MeasuredRatchetMetric, Ratchet,
+    RatchetVersionMismatch, ReportFormat, SuppressionsConfig, ThresholdOverrides,
 };
 use codeint_metrics::{DependencyHygiene, Duplication, OrphanFiles};
 use codeint_model::{
@@ -175,8 +175,8 @@ pub use trend::{TrendPoint, TrendReport};
 pub(crate) use baseline::{BudgetedRatio, ReportBaseline};
 pub(crate) use dependencies::{ImportedDependencyRow, UnusedDependencyRow};
 pub(crate) use findings::{
-    BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
-    CognitiveComplexityFinding, DivergedCloneSiblingFinding, ErodedFunctionFinding,
+    BoundaryFindingRow, ClientServerBoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding,
+    CloneLocation, CognitiveComplexityFinding, DivergedCloneSiblingFinding, ErodedFunctionFinding,
     ExternalMetricFinding, FlaggedLineRow, ImportCycleFinding, OrphanFileRow, OversizedFileRow,
     OversizedFunctionRow, SkippedEntry, TestGapFindingRow, ThresholdOverrideRow,
     UnresolvedImportRow, clustered_clone_group_ids, unlisted_clone_family_group_ids,
@@ -514,6 +514,7 @@ pub struct ReportOptions<'a> {
     pub duplication: DuplicationConfig,
     pub file_size: FileSizeConfig,
     pub function_size: FunctionSizeConfig,
+    pub client_server_boundaries: Option<&'a ClientServerBoundariesConfig>,
     pub threshold_overrides: Option<&'a ThresholdOverrides>,
     pub orphan_files: Option<&'a OrphanFiles>,
     pub orphan_files_by_language: Option<&'a BTreeMap<String, OrphanFiles>>,
@@ -537,6 +538,7 @@ impl<'a> ReportOptions<'a> {
             duplication: DuplicationConfig::default(),
             file_size: FileSizeConfig::default(),
             function_size: FunctionSizeConfig::default(),
+            client_server_boundaries: None,
             threshold_overrides: None,
             orphan_files: None,
             orphan_files_by_language: None,
@@ -640,6 +642,7 @@ impl Report {
             duplication: options.duplication,
             file_size: options.file_size,
             function_size: options.function_size,
+            client_server_boundaries: options.client_server_boundaries,
             threshold_overrides: options.threshold_overrides,
             orphan_files: options.orphan_files,
             ownership: options.ownership,

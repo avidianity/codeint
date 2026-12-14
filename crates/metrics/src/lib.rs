@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod boundaries;
+mod client_server_boundaries;
 mod cognitive_complexity;
 mod coverage;
 mod dependencies;
@@ -22,6 +23,10 @@ mod verbosity;
 pub use crate::orphan_files::{OrphanFileFinding, OrphanFileKind, OrphanFiles};
 pub use boundaries::{
     Boundaries, BoundaryEdgeCheck, BoundaryFinding, BoundaryFindingKind, BoundaryPolicy,
+};
+pub use client_server_boundaries::{
+    ClientServerBoundaries, ClientServerBoundariesOptions, ClientServerBoundaryDetails,
+    ClientServerBoundaryFinding, ClientServerBoundaryFindingKind,
 };
 pub use cognitive_complexity::{CognitiveComplexity, CognitiveComplexityTotals, ComplexFunction};
 pub use coverage::{

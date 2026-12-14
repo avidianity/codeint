@@ -18,7 +18,7 @@ pub(crate) struct BuiltInMetricDescriptor {
     pub(crate) help: &'static str,
 }
 
-const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 14] = [
+const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 15] = [
     BuiltInMetricDescriptor {
         name: Metric::Erosion.display_name(),
         short_description: "A function with cyclomatic complexity over 10",
@@ -103,13 +103,19 @@ const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 14] = [
         full_description: "Dev dependencies in production is the share of production-imported external packages that are declared only as dev dependencies in the package manifest.",
         help: "Move the dependency to runtime dependencies in the package manifest, or stop importing it from Production files.",
     },
+    BuiltInMetricDescriptor {
+        name: Metric::ClientServerBoundaries.display_name(),
+        short_description: "A client-server boundary violation: a \"use client\" file reaching a non-public environment variable or a barrel mixing client and server-only re-exports",
+        full_description: "Client-server boundaries is the share of Production files that either reach a non-public process.env or import.meta.env variable from a \"use client\" file or re-export both \"use client\" and server-only modules from the same barrel.",
+        help: "Move server-only environment reads behind a \"use server\" boundary or API route, use a public prefix (such as NEXT_PUBLIC_ or VITE_), and split mixed client/server barrel files.",
+    },
 ];
 
 pub(crate) const fn built_in_metric_descriptor(metric: Metric) -> BuiltInMetricDescriptor {
     BUILT_IN_METRIC_DESCRIPTORS[metric.index()]
 }
 
-const SCHEMA_METRIC_ORDER: [Metric; 13] = [
+const SCHEMA_METRIC_ORDER: [Metric; 14] = [
     Metric::Erosion,
     Metric::Duplication,
     Metric::Verbosity,
@@ -118,6 +124,7 @@ const SCHEMA_METRIC_ORDER: [Metric; 13] = [
     Metric::OrphanFiles,
     Metric::FileSize,
     Metric::FunctionSize,
+    Metric::ClientServerBoundaries,
     Metric::Hazards,
     Metric::UnusedDependencies,
     Metric::UnlistedDependencies,

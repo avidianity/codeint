@@ -164,6 +164,12 @@ fn source_set_measurement_ratios(measurement: &SourceSetMeasurement) -> Vec<(&st
     if let Some(function_size) = &measurement.function_size {
         ratios.push((Metric::FunctionSize.key(), function_size.ratio));
     }
+    if let Some(client_server_boundaries) = &measurement.extra_boundaries.client_server_boundaries {
+        ratios.push((
+            Metric::ClientServerBoundaries.key(),
+            client_server_boundaries.ratio,
+        ));
+    }
     if let Some(hazards) = &measurement.hazards {
         ratios.push((Metric::Hazards.key(), hazards.ratio));
     }
@@ -256,6 +262,12 @@ impl SourceSetChanges {
             &mut found,
             self.function_size.as_ref(),
             Metric::FunctionSize.key(),
+            ctx,
+        );
+        push_opt_metric(
+            &mut found,
+            self.extra_boundaries.client_server_boundaries.as_ref(),
+            Metric::ClientServerBoundaries.key(),
             ctx,
         );
         push_opt_metric(

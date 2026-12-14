@@ -283,6 +283,7 @@ fn measure_new_files_subset(
     let metric_plugins = plugins.metric_plugins();
     let disabled_hazard_rules = configuration.hazards.disabled_rules_set();
     let empty_hygiene = DependencyHygiene::default();
+    let framework_profiles_by_package = collect_framework_profiles_by_package(&snapshot.languages);
     let scoped_languages: BTreeSet<String> = configuration
         .new_file_budgets
         .language_names()
@@ -294,6 +295,7 @@ fn measure_new_files_subset(
         orphan_files.as_ref(),
         &empty_hygiene,
         &disabled_hazard_rules,
+        &framework_profiles_by_package,
     );
     options.orphan_files_by_language = Some(&orphan_files_by_language);
     options.measure_languages = (!scoped_languages.is_empty()).then_some(&scoped_languages);
@@ -571,6 +573,7 @@ fn measure_snapshot_to_commit_with_precomputed(
     if let Some(selected) = selected {
         filter_languages_to_package(&mut snapshot.languages, selected);
     }
+    let framework_profiles_by_package = collect_framework_profiles_by_package(&snapshot.languages);
     let models = snapshot
         .languages
         .into_iter()
@@ -589,6 +592,7 @@ fn measure_snapshot_to_commit_with_precomputed(
         orphan_files.as_ref(),
         &dependency_hygiene,
         &disabled_hazard_rules,
+        &framework_profiles_by_package,
     );
     options.orphan_files_by_language = Some(&orphan_files_by_language);
     options.dependency_hygiene_by_language = Some(&dependency_hygiene_by_language);
@@ -600,12 +604,30 @@ fn measure_snapshot_to_commit_with_precomputed(
         .map_err(|error| CheckError::metric_plugin(configuration.config_file(), error))
 }
 
+fn collect_framework_profiles_by_package(
+    languages: &[codeint_report::MeasuredLanguage],
+) -> BTreeMap<String, Vec<String>> {
+    let mut combined: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for language in languages {
+        for (package, profiles) in &language.framework_profiles_by_package {
+            let entry = combined.entry(package.clone()).or_default();
+            for profile in profiles {
+                if !entry.contains(profile) {
+                    entry.push(profile.clone());
+                }
+            }
+        }
+    }
+    combined
+}
+
 fn commit_measurement_options<'a>(
     metric_plugins: &'a [&'a dyn codeint_model::MetricPlugin],
     configuration: &'a Configuration,
     orphan_files: Option<&'a codeint_metrics::OrphanFiles>,
     dependency_hygiene: &'a DependencyHygiene,
     disabled_hazard_rules: &'a std::collections::BTreeSet<String>,
+    framework_profiles_by_package: &'a BTreeMap<String, Vec<String>>,
 ) -> CommitMeasurementOptions<'a> {
     CommitMeasurementOptions {
         metric_plugins,
@@ -614,6 +636,8 @@ fn commit_measurement_options<'a>(
         duplication: configuration.duplication,
         file_size: configuration.file_size,
         function_size: configuration.function_size,
+        client_server_boundaries: Some(&configuration.client_server_boundaries),
+        framework_profiles_by_package: Some(framework_profiles_by_package),
         threshold_overrides: Some(&configuration.threshold_overrides),
         orphan_files,
         orphan_files_by_language: None,

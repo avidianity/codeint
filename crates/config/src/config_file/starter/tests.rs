@@ -345,7 +345,8 @@ fn zero_budget_keys_cover_every_recorded_metric_of_the_registry_except_test_gap(
             "orphan_files",
             "file_size",
             "function_size",
-            "hazards"
+            "hazards",
+            "client_server_boundaries"
         ]
     );
     assert_eq!(

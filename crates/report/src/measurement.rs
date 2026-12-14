@@ -1,15 +1,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use codeint_config::{
-    Boundaries as BoundariesConfig, DependenciesConfig, DuplicationConfig, FileSizeConfig,
-    FindingAnchor, FunctionSizeConfig, SuppressionsConfig, ThresholdOverrides,
+    Boundaries as BoundariesConfig, ClientServerBoundariesConfig, DependenciesConfig,
+    DuplicationConfig, FileSizeConfig, FindingAnchor, FunctionSizeConfig, SuppressionsConfig,
+    ThresholdOverrides,
 };
 use codeint_metrics::{
-    BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, DependencyHygiene,
-    DevInProductionDependencyFinding, Duplication, ErodedFunction, FlaggedLineFinding,
-    HazardLineFinding, ImportCycle, ImportCycles, MinimumCloneTokens, MinimumDistinctTokens,
-    OrphanFileFinding, OrphanFiles, OversizedFile, OversizedFunction, UnlistedDependencyFinding,
-    UnusedDependencyFinding,
+    BoundaryFinding, ClientServerBoundaryFinding, CloneFamily, CloneGroup, ComplexFunction,
+    DependencyHygiene, DevInProductionDependencyFinding, Duplication, ErodedFunction,
+    FlaggedLineFinding, HazardLineFinding, ImportCycle, ImportCycles, MinimumCloneTokens,
+    MinimumDistinctTokens, OrphanFileFinding, OrphanFiles, OversizedFile, OversizedFunction,
+    UnlistedDependencyFinding, UnusedDependencyFinding,
 };
 use codeint_model::{
     CodeModel, MetricPlugin, MetricPluginError, RepoPath, SourceSet, SourceSetModel, SourceSets,
@@ -21,10 +22,11 @@ use crate::clone_line_anchors::CloneLineAnchors;
 use crate::summary::MeasureSettings;
 use crate::suppressions::{Suppressible, SuppressionTracker, apply_retained_share};
 use crate::{
-    BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
-    ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
-    ImportCycleFinding, ImportedDependencyRow, Measured, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, SectionModels, UnusedDependencyRow, model_has_hazard_rules,
+    BoundaryFindingRow, ClientServerBoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding,
+    CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
+    HazardLineRow, ImportCycleFinding, ImportedDependencyRow, Measured, OrphanFileRow,
+    OversizedFileRow, OversizedFunctionRow, SectionModels, UnusedDependencyRow,
+    model_has_hazard_rules,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -131,10 +133,18 @@ pub(crate) struct SourceSetMeasurement {
     pub(crate) file_size: Option<MetricMeasurement<OversizedFileRow>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) function_size: Option<MetricMeasurement<OversizedFunctionRow>>,
+    #[serde(flatten)]
+    pub(crate) extra_boundaries: ExtraBoundaryMeasurements,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) hazards: Option<MetricMeasurement<HazardLineRow>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) external_metrics: BTreeMap<String, ExternalMetricCommitMeasurement>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub(crate) struct ExtraBoundaryMeasurements {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) client_server_boundaries: Option<MetricMeasurement<ClientServerBoundaryFindingRow>>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -145,6 +155,8 @@ pub struct CommitMeasurementOptions<'a> {
     pub duplication: DuplicationConfig,
     pub file_size: FileSizeConfig,
     pub function_size: FunctionSizeConfig,
+    pub client_server_boundaries: Option<&'a ClientServerBoundariesConfig>,
+    pub framework_profiles_by_package: Option<&'a BTreeMap<String, Vec<String>>>,
     pub threshold_overrides: Option<&'a ThresholdOverrides>,
     pub orphan_files: Option<&'a OrphanFiles>,
     pub orphan_files_by_language: Option<&'a BTreeMap<String, OrphanFiles>>,
@@ -212,6 +224,10 @@ impl SourceSetMeasurement {
                 .as_ref()
                 .map(MetricMeasurement::has_missing_body_hashes),
             self.function_size
+                .as_ref()
+                .map(MetricMeasurement::has_missing_body_hashes),
+            self.extra_boundaries
+                .client_server_boundaries
                 .as_ref()
                 .map(MetricMeasurement::has_missing_body_hashes),
             self.hazards
@@ -285,6 +301,7 @@ impl_metric_body_hash!(
     OrphanFileFinding,
     OversizedFile,
     OversizedFunction,
+    ClientServerBoundaryFinding,
     HazardLineFinding,
     UnusedDependencyFinding,
     UnlistedDependencyFinding,
@@ -568,6 +585,10 @@ impl SourceSetMeasurement {
         let model = models.model;
         let empty_disabled = BTreeSet::new();
         let disabled_hazard_rules = options.disabled_hazard_rules.unwrap_or(&empty_disabled);
+        let empty_profiles = BTreeMap::new();
+        let framework_profiles_by_package = options
+            .framework_profiles_by_package
+            .unwrap_or(&empty_profiles);
         let measured = Measured::new(
             models,
             MeasureSettings {
@@ -575,6 +596,8 @@ impl SourceSetMeasurement {
                 duplication: options.duplication,
                 file_size: options.file_size,
                 function_size: options.function_size,
+                client_server_boundaries: options.client_server_boundaries,
+                framework_profiles_by_package,
                 threshold_overrides: options.threshold_overrides,
                 disabled_hazard_rules,
             },
@@ -637,6 +660,22 @@ impl SourceSetMeasurement {
                     .map(|(path, lines)| (path, lines as f64)),
             )
         });
+        let client_server_boundaries =
+            measured.client_server_boundaries.as_ref().map(|evaluated| {
+                MetricMeasurement::from_items(
+                    evaluated.ratio(),
+                    evaluated.violating_files() as f64,
+                    evaluated.findings(),
+                    ClientServerBoundaryFindingRow::from,
+                )
+                .with_file_numerators(presence_file_numerators(
+                    evaluated.findings().iter().map(|finding| &finding.path),
+                ))
+                .apply_suppressions(
+                    &tracker,
+                    codeint_model::Metric::ClientServerBoundaries.key(),
+                )
+            });
         let mut external_metrics = BTreeMap::new();
         let external_model = (!options.metric_plugins.is_empty()).then(|| model.to_code_model());
         for plugin in options.metric_plugins {
@@ -765,6 +804,9 @@ impl SourceSetMeasurement {
             orphan_files,
             file_size,
             function_size,
+            extra_boundaries: ExtraBoundaryMeasurements {
+                client_server_boundaries,
+            },
             hazards,
             external_metrics,
         })

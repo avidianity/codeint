@@ -101,6 +101,12 @@ impl PluginLimits {
     }
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct ClientServerBoundariesConfig {
+    pub enabled: bool,
+    pub public_env_prefixes: Option<Vec<String>>,
+}
+
 #[derive(Debug, Default)]
 pub struct Configuration {
     pub format: OutputFormat,
@@ -116,6 +122,7 @@ pub struct Configuration {
     pub duplication: DuplicationConfig,
     pub file_size: FileSizeConfig,
     pub function_size: FunctionSizeConfig,
+    pub client_server_boundaries: ClientServerBoundariesConfig,
     pub threshold_overrides: ThresholdOverrides,
     pub entry_points: EntryPoints,
     pub coverage_reports: Vec<String>,
@@ -297,7 +304,11 @@ impl Budgets {
     }
 
     pub fn has_any_production_function_size(&self) -> bool {
-        let key = Metric::FunctionSize.key();
+        self.has_any_production_metric(Metric::FunctionSize)
+    }
+
+    pub fn has_any_production_metric(&self, metric: Metric) -> bool {
+        let key = metric.key();
         self.top
             .budget_for_key(SourceSet::Production, key)
             .is_some()

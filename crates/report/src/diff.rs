@@ -283,6 +283,11 @@ impl DiffReport {
                             .function_size
                             .as_ref()
                             .map_or(&[], |function_size| function_size.new.listed.as_slice()),
+                        client_server_boundaries: changes
+                            .extra_boundaries
+                            .client_server_boundaries
+                            .as_ref()
+                            .map_or(&[], |boundaries| boundaries.new.listed.as_slice()),
                         test_gap: &[],
                         hazards: changes
                             .hazards

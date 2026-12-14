@@ -3,14 +3,14 @@ use std::fmt::Write as _;
 use codeint_model::{Metric, SourceSet};
 
 use crate::{
-    BoundaryFindingRow, BudgetFailure, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
-    CognitiveComplexityFinding, DependenciesSection, DivergedCloneSiblingFinding,
-    ErodedFunctionFinding, ExternalMetricFinding, FileDiagnosticEntry, Findings, FlaggedLineRow,
-    HazardLineRow, ImportCycleFinding, ImportedDependencyRow, MeasuredSection, OrphanFileRow,
-    OversizedFileRow, OversizedFunctionRow, PackageSection, RatchetFailure, ReferenceRangeEntry,
-    Report, ReportSuppressions, ScopeSummaryEntry, SkippedEntry, SourceSetSection,
-    StaleSuppressionRow, SuppressionEntryRow, TestGapFindingRow, ThresholdOverrideRow,
-    UnusedDependencyRow,
+    BoundaryFindingRow, BudgetFailure, ClientServerBoundaryFindingRow, CloneFamilyFinding,
+    CloneGroupFinding, CloneLocation, CognitiveComplexityFinding, DependenciesSection,
+    DivergedCloneSiblingFinding, ErodedFunctionFinding, ExternalMetricFinding, FileDiagnosticEntry,
+    Findings, FlaggedLineRow, HazardLineRow, ImportCycleFinding, ImportedDependencyRow,
+    MeasuredSection, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageSection,
+    RatchetFailure, ReferenceRangeEntry, Report, ReportSuppressions, ScopeSummaryEntry,
+    SkippedEntry, SourceSetSection, StaleSuppressionRow, SuppressionEntryRow, TestGapFindingRow,
+    ThresholdOverrideRow, UnusedDependencyRow,
 };
 
 #[cfg(test)]
@@ -212,6 +212,12 @@ pub(crate) fn format_oversized_function(finding: &OversizedFunctionRow) -> Strin
         finding.max_source_lines,
         finding.excess_lines
     )
+}
+
+pub(crate) fn format_client_server_boundary_finding(
+    finding: &ClientServerBoundaryFindingRow,
+) -> String {
+    format!("{}  [{}]  {}", finding.path, finding.kind, finding.message)
 }
 
 fn format_threshold_override(row: &ThresholdOverrideRow) -> String {
@@ -819,6 +825,7 @@ fn push_optional_source_set_findings(
         test_gap: "Test gap" => format_test_gap,
         file_size: "File size" => format_oversized_file,
         function_size: "Function size" => format_oversized_function,
+        client_server_boundaries: "Client-server boundaries" => format_client_server_boundary_finding,
         hazards: "Hazards" => format_hazard_line,
     }
     for external in section.external_metrics.values() {

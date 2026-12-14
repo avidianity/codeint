@@ -9,11 +9,11 @@ use crate::baseline::BudgetedRatio;
 use crate::measurement::CommitMeasurement;
 use crate::ownership::OwnershipOptions;
 use crate::{
-    BoundaryFindingRow, BudgetFailure, CloneFamilyFinding, CloneGroupFinding,
-    CognitiveComplexityFinding, Decimal, DivergedCloneSiblingFinding, ErodedFunctionFinding,
-    ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
-    ImportedDependencyRow, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PerSourceSet,
-    RatchetFailure, UnusedDependencyRow,
+    BoundaryFindingRow, BudgetFailure, ClientServerBoundaryFindingRow, CloneFamilyFinding,
+    CloneGroupFinding, CognitiveComplexityFinding, Decimal, DivergedCloneSiblingFinding,
+    ErodedFunctionFinding, ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow,
+    ImportCycleFinding, ImportedDependencyRow, OrphanFileRow, OversizedFileRow,
+    OversizedFunctionRow, PerSourceSet, RatchetFailure, UnusedDependencyRow,
 };
 
 pub struct BaseCommit {
@@ -171,10 +171,18 @@ pub(super) struct SourceSetChanges {
     pub(super) file_size: Option<MetricChanges<OversizedFileRow>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) function_size: Option<MetricChanges<OversizedFunctionRow>>,
+    #[serde(flatten)]
+    pub(super) extra_boundaries: ExtraBoundaryChanges,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) hazards: Option<MetricChanges<HazardLineRow>>,
     #[serde(default, flatten)]
     pub(super) external_metrics: BTreeMap<String, ExternalMetricChanges>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub(super) struct ExtraBoundaryChanges {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) client_server_boundaries: Option<MetricChanges<ClientServerBoundaryFindingRow>>,
 }
 
 #[derive(Debug)]
@@ -282,6 +290,12 @@ impl SourceSetChanges {
             file_size: Metric::FileSize, "File size",
             function_size: Metric::FunctionSize, "Function size",
             hazards: Metric::Hazards, "Hazards",
+        }
+        if let Some(item) = &self.extra_boundaries.client_server_boundaries {
+            summaries.push(item.summary(
+                Metric::ClientServerBoundaries.key(),
+                "Client-server boundaries",
+            ));
         }
         for (key, external) in &self.external_metrics {
             summaries.push(

@@ -6,10 +6,10 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::baseline::{Baselined, BudgetedRatio};
 use crate::dependencies::{ImportedDependencyRow, UnusedDependencyRow};
 use crate::findings::{
-    BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
-    ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
-    ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, TestGapFindingRow,
-    ThresholdOverrideRow, UnresolvedImportRow,
+    BoundaryFindingRow, ClientServerBoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding,
+    CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
+    HazardLineRow, ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
+    TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow,
 };
 use crate::render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,
@@ -20,6 +20,21 @@ pub(crate) type PackageFunctionSize = PackageFileSize;
 
 pub(crate) fn default_metric_version() -> u32 {
     1
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub(crate) struct PackageFunctionSizeMetric {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) function_size: Option<PackageFunctionSize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) client_server_boundaries: Option<PackageClientServerBoundaries>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct PackageClientServerBoundaries {
+    pub(crate) ratio: Decimal,
+    pub(crate) violating_files: usize,
+    pub(crate) files: usize,
 }
 
 crate_structs! {
@@ -121,6 +136,8 @@ crate_structs! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         function_size: Option<FunctionSizeSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        client_server_boundaries: Option<ClientServerBoundariesSection>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         hazards: Option<HazardsSection>,
         #[serde(default, flatten)]
         external_metrics: BTreeMap<String, ExternalMetricSection>,
@@ -169,6 +186,16 @@ crate_structs! {
         max_source_lines: u32,
         #[serde(flatten)]
         findings: Findings<OversizedFunctionRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct ClientServerBoundariesSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        violating_files: usize,
+        files: usize,
+        #[serde(flatten)]
+        findings: Findings<ClientServerBoundaryFindingRow>,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -262,12 +289,6 @@ crate_structs! {
         function_size_metric: PackageFunctionSizeMetric,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         hazards: Option<PackageHazards>,
-    }
-
-    #[derive(Debug, Default, Serialize, Deserialize)]
-    struct PackageFunctionSizeMetric {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        function_size: Option<PackageFunctionSize>,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -477,6 +498,11 @@ impl SourceSetSection {
         push_opt!(self.test_gap, Metric::TestGap, "Test gap");
         push_opt!(self.file_size, Metric::FileSize, "File size");
         push_opt!(self.function_size, Metric::FunctionSize, "Function size");
+        push_opt!(
+            self.client_server_boundaries,
+            Metric::ClientServerBoundaries,
+            "Client-server boundaries"
+        );
         push_opt!(self.hazards, Metric::Hazards, "Hazards");
         for (key, item) in &self.external_metrics {
             summaries.push(summary_with_reference(

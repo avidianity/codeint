@@ -1,6 +1,52 @@
 {
   "schema_version": 1,
   "suites": {
+    "client_server_boundaries": {
+      "input_hash": "20ede55b1dc6f90a",
+      "metrics": {
+        "dependencies.dev_in_production_dependencies": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "dependencies.unlisted_dependencies": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "dependencies.unused_dependencies": {
+          "finding_ids": [
+            "df9d10784d2d0d1d"
+          ],
+          "metric_version": 3
+        },
+        "production.client_server_boundaries": {
+          "finding_ids": [
+            "558d6ea4b5f63e9c",
+            "c495001134e1d6f2"
+          ],
+          "metric_version": 1
+        },
+        "production.cognitive_complexity": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.duplication": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.erosion": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.import_cycles": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.verbosity": {
+          "finding_ids": [],
+          "metric_version": 5
+        }
+      }
+    },
     "csharp": {
       "input_hash": "48144fcc5771201b",
       "metrics": {

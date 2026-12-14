@@ -1,6 +1,6 @@
 # codeint
 
-codeint measures the Software entropy of a codebase (Erosion, Cognitive complexity, Test gap, Duplication, Verbosity, Import cycles, Import boundaries, Orphan files, File size, Function size, and Dependency hygiene) and reports Hazards next to Software entropy, in any language that has a Language plugin.
+codeint measures the Software entropy of a codebase (Erosion, Cognitive complexity, Test gap, Duplication, Verbosity, Import cycles, Import boundaries, Orphan files, File size, Function size, Client-server boundaries, and Dependency hygiene) and reports Hazards next to Software entropy, in any language that has a Language plugin.
 It is for developers whose code is increasingly written by coding agents, so they see Software entropy grow before it compounds.
 Built-in Language plugins cover TypeScript/JavaScript/Vue/Svelte, Rust, PHP, Dart, Python, Go, SQL, Shell, and C#.
 
@@ -120,6 +120,10 @@ _Avoid_: long function, large function, big function
 **Threshold override**:
 A configuration rule that sets a custom Function size limit, Erosion cyclomatic complexity ceiling, or Cognitive complexity ceiling for functions matching a repository-relative path glob and optional function name.
 _Avoid_: exception rule, inline suppression, custom threshold
+
+**Client-server boundaries**:
+The share of Production files that either reach a non-public environment variable from a `"use client"` file or re-export both `"use client"` and server-only modules from the same barrel.
+_Avoid_: client leak, env leak, server leak
 
 **Unresolved import**:
 A runtime import that the Language plugin could not match to a repository file or classify as external.

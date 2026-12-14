@@ -2,12 +2,12 @@ use codeint_model::Metric;
 
 use crate::ownership::OwnedFinding;
 use crate::sections::{
-    BoundariesSection, DependencyMetricSummary, FileSizeSection, FunctionSizeSection,
-    OrphanFilesSection, SourceSetMetricSummary, TestGapSection,
+    BoundariesSection, ClientServerBoundariesSection, DependencyMetricSummary, FileSizeSection,
+    FunctionSizeSection, OrphanFilesSection, SourceSetMetricSummary, TestGapSection,
 };
 use crate::{
-    BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
-    CognitiveComplexityFinding, DependenciesSection, DivergedCloneSiblingFinding,
+    BoundaryFindingRow, ClientServerBoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding,
+    CloneLocation, CognitiveComplexityFinding, DependenciesSection, DivergedCloneSiblingFinding,
     ErodedFunctionFinding, ExternalMetricFinding, FileDiagnosticEntry, Findings, FlaggedLineRow,
     HazardLineRow, HazardsSection, ImportCycleFinding, ImportCyclesSection, ImportedDependencyRow,
     MeasuredSection, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageSection,
@@ -586,6 +586,10 @@ fn optional_metric_behind_the_value(section: &SourceSetSection, metric: Metric) 
             .function_size
             .as_ref()
             .map_or_else(String::new, function_size_behind_the_value),
+        Metric::ClientServerBoundaries => section
+            .client_server_boundaries
+            .as_ref()
+            .map_or_else(String::new, client_server_boundaries_behind_the_value),
         Metric::Hazards => section
             .hazards
             .as_ref()
@@ -649,6 +653,13 @@ fn function_size_behind_the_value(function_size: &FunctionSizeSection) -> String
         EXCESS_LINE.counted(function_size.excess_lines),
         SOURCE_LINE.counted(function_size.source_lines),
         function_size.max_source_lines
+    )
+}
+
+fn client_server_boundaries_behind_the_value(boundaries: &ClientServerBoundariesSection) -> String {
+    format!(
+        "{} of {} files with boundary violations",
+        boundaries.violating_files, boundaries.files
     )
 }
 
@@ -794,6 +805,7 @@ fn findings_blocks(section: &SourceSetSection) -> Vec<String> {
         test_gap: "Test gap", UNTESTED_FUNCTION, TEST_GAP_COLUMNS => test_gap_row,
         file_size: "File size", OVERSIZED_FILE, OVERSIZED_FILE_COLUMNS => oversized_file_row,
         function_size: "Function size", OVERSIZED_FUNCTION, OVERSIZED_FUNCTION_COLUMNS => oversized_function_row,
+        client_server_boundaries: "Client-server boundaries", FINDING, CLIENT_SERVER_BOUNDARY_COLUMNS => client_server_boundary_row,
         hazards: "Hazards", HAZARD_LINE, HAZARD_LINE_COLUMNS => hazard_line_row,
     }
     for external in section.external_metrics.values() {
@@ -1109,6 +1121,12 @@ pub(crate) fn oversized_function_row(row: &OversizedFunctionRow) -> Vec<String> 
         row.max_source_lines.to_string(),
         row.excess_lines.to_string(),
     ]
+}
+
+pub(crate) const CLIENT_SERVER_BOUNDARY_COLUMNS: [&str; 3] = ["File", "Kind", "Details"];
+
+pub(crate) fn client_server_boundary_row(row: &ClientServerBoundaryFindingRow) -> Vec<String> {
+    vec![code(&row.path), code(&row.kind), prose(&row.message)]
 }
 
 pub(crate) fn orphan_file_row(row: &OrphanFileRow) -> Vec<String> {

@@ -362,6 +362,30 @@ export interface FunctionSizeSection {
   baselined_findings?: number;
 }
 
+export interface ClientServerBoundaryFinding {
+  id: string;
+  kind: 'server-env-leak' | 'mixed-client-server-barrel';
+  path: string;
+  reading_file?: string;
+  line?: number;
+  env_vars?: string[];
+  import_path?: string[];
+  client_exports?: string[];
+  server_exports?: string[];
+  message: string;
+  owners?: string[];
+}
+
+export interface ClientServerBoundariesSection {
+  ratio: number;
+  metric_version: number;
+  violating_files: number;
+  files: number;
+  findings: ClientServerBoundaryFinding[];
+  findings_left_out?: number;
+  baselined_findings?: number;
+}
+
 export interface ThresholdOverrideRow {
   path: string;
   function?: string;
@@ -477,6 +501,12 @@ export interface PackageFunctionSize {
   source_lines: number;
 }
 
+export interface PackageClientServerBoundaries {
+  ratio: number;
+  violating_files: number;
+  files: number;
+}
+
 export interface PackageHazards {
   ratio: number;
   hazard_lines: number;
@@ -496,6 +526,7 @@ export interface PackageSection {
   test_gap?: PackageTestGap;
   file_size?: PackageFileSize;
   function_size?: PackageFunctionSize;
+  client_server_boundaries?: PackageClientServerBoundaries;
   hazards?: PackageHazards;
 }
 
@@ -512,6 +543,7 @@ export interface SourceSetReport {
   test_gap?: TestGapSection;
   file_size?: FileSizeSection;
   function_size?: FunctionSizeSection;
+  client_server_boundaries?: ClientServerBoundariesSection;
   hazards?: HazardsSection;
   packages?: PackageSection[];
   [customMetric: string]:
@@ -526,6 +558,7 @@ export interface SourceSetReport {
     | TestGapSection
     | FileSizeSection
     | FunctionSizeSection
+    | ClientServerBoundariesSection
     | HazardsSection
     | PackageSection[]
     | ExternalMetricSection
@@ -689,6 +722,7 @@ export interface SourceSetChanges {
   orphan_files?: MetricChanges<OrphanFileFinding>;
   file_size?: MetricChanges<OversizedFileFinding>;
   function_size?: MetricChanges<OversizedFunctionFinding>;
+  client_server_boundaries?: MetricChanges<ClientServerBoundaryFinding>;
   hazards?: MetricChanges<HazardLineFinding>;
   [customMetric: string]:
     | MetricChanges<ErodedFunctionFinding>
@@ -700,6 +734,7 @@ export interface SourceSetChanges {
     | MetricChanges<OrphanFileFinding>
     | MetricChanges<OversizedFileFinding>
     | MetricChanges<OversizedFunctionFinding>
+    | MetricChanges<ClientServerBoundaryFinding>
     | MetricChanges<HazardLineFinding>
     | ExternalMetricChanges
     | undefined;
@@ -779,6 +814,7 @@ export interface TrendRow {
   import_cycles?: number;
   file_size?: number;
   function_size?: number;
+  client_server_boundaries?: number;
   hazards?: number;
   [customMetric: string]: string | number | undefined;
 }

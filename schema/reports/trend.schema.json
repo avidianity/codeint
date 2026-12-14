@@ -140,6 +140,11 @@
           "minimum": 0,
           "maximum": 1
         },
+        "client_server_boundaries": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
         "hazards": {
           "type": "number",
           "minimum": 0,
