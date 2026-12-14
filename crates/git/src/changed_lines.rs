@@ -121,7 +121,7 @@ pub(crate) fn base_file_edits(base_bytes: &[u8], head_bytes: &[u8]) -> BaseFileE
     }
 }
 
-pub(crate) fn changed_line_ranges(base_bytes: &[u8], head_bytes: &[u8]) -> Vec<LineRange> {
+pub fn changed_line_ranges(base_bytes: &[u8], head_bytes: &[u8]) -> Vec<LineRange> {
     let old_lines = split_lines(base_bytes);
     let new_lines = split_lines(head_bytes);
     let (prefix, old_mid, new_mid) = trim_common_edges(&old_lines, &new_lines);

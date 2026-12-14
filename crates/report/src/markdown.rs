@@ -3,17 +3,17 @@ use codeint_model::Metric;
 use crate::ownership::OwnedFinding;
 use crate::sections::{
     BoundariesSection, CrapSection, DependencyMetricSummary, FileSizeSection, FunctionSizeSection,
-    OrphanFilesSection, SourceSetMetricSummary, TestGapSection,
+    OrphanFilesSection, PackageCyclesSection, SourceSetMetricSummary, TestGapSection,
 };
 use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, CrapFindingRow, DependenciesSection, DivergedCloneSiblingFinding,
     ErodedFunctionFinding, ExternalMetricFinding, FileDiagnosticEntry, Findings, FlaggedLineRow,
     HazardLineRow, HazardsSection, ImportCycleFinding, ImportCyclesSection, ImportedDependencyRow,
-    MeasuredSection, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageSection,
-    ReferenceRangeEntry, Report, ReportSuppressions, ScopeSummaryEntry, SourceSetSection,
-    StaleSuppressionRow, SuppressionEntryRow, TestGapFindingRow, ThresholdOverrideRow,
-    UnresolvedImportRow, UnusedDependencyRow,
+    MeasuredSection, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding,
+    PackageSection, ReferenceRangeEntry, Report, ReportSuppressions, ScopeSummaryEntry,
+    SourceSetSection, StaleSuppressionRow, SuppressionEntryRow, TestGapFindingRow,
+    ThresholdOverrideRow, UnresolvedImportRow, UnusedDependencyRow,
 };
 
 #[cfg(test)]
@@ -126,6 +126,14 @@ const LOCATION: Noun = Noun {
 pub(crate) const IMPORT_CYCLE: Noun = Noun {
     one: "Import cycle",
     many: "Import cycles",
+};
+pub(crate) const PACKAGE_CYCLE: Noun = Noun {
+    one: "Package cycle",
+    many: "Package cycles",
+};
+const WORKSPACE_PACKAGE: Noun = Noun {
+    one: "Workspace package",
+    many: "Workspace packages",
 };
 pub(crate) const FINDING: Noun = Noun {
     one: "Finding",
@@ -612,6 +620,10 @@ fn optional_metric_behind_the_value(section: &SourceSetSection, metric: Metric) 
             .function_size
             .as_ref()
             .map_or_else(String::new, function_size_behind_the_value),
+        Metric::PackageCycles => section
+            .package_cycles
+            .as_ref()
+            .map_or_else(String::new, package_cycles_behind_the_value),
         Metric::Hazards => section
             .hazards
             .as_ref()
@@ -675,6 +687,14 @@ fn function_size_behind_the_value(function_size: &FunctionSizeSection) -> String
         EXCESS_LINE.counted(function_size.excess_lines),
         SOURCE_LINE.counted(function_size.source_lines),
         function_size.max_source_lines
+    )
+}
+
+fn package_cycles_behind_the_value(package_cycles: &PackageCyclesSection) -> String {
+    format!(
+        "{} of {} in a Package cycle",
+        package_cycles.packages_in_package_cycles,
+        WORKSPACE_PACKAGE.counted(package_cycles.packages as u64)
     )
 }
 
@@ -809,6 +829,15 @@ fn findings_blocks(section: &SourceSetSection) -> Vec<String> {
             &import_cycles.unresolved_imports.imports,
             &UNRESOLVED_IMPORT,
             |listed| findings_table(&UNRESOLVED_IMPORT_COLUMNS, listed, unresolved_import_row),
+        );
+    }
+    if let Some(package_cycles) = &section.package_cycles {
+        push_findings(
+            &mut blocks,
+            "Package cycles",
+            &package_cycles.findings,
+            &PACKAGE_CYCLE,
+            |listed| list(listed.iter().map(package_cycle_item)),
         );
     }
     macro_rules! push_metric_findings {
@@ -1020,6 +1049,26 @@ pub(crate) fn external_finding_row(finding: &ExternalMetricFinding) -> Vec<Strin
 pub(crate) fn import_cycle_item(cycle: &ImportCycleFinding) -> String {
     let modules: Vec<String> = cycle.modules.iter().map(|module| code(module)).collect();
     with_owners_suffix(modules.join(", "), &cycle.owners)
+}
+
+pub(crate) fn package_cycle_item(cycle: &PackageCycleFinding) -> String {
+    let packages: Vec<String> = cycle
+        .packages
+        .iter()
+        .map(String::as_str)
+        .map(code)
+        .collect();
+    let edges: Vec<String> = cycle
+        .edges
+        .iter()
+        .map(|edge| format!("{} -> {}", code(&edge.from_file), code(&edge.to_file)))
+        .collect();
+    let summary = if edges.is_empty() {
+        packages.join(", ")
+    } else {
+        format!("{} ({})", packages.join(", "), edges.join("; "))
+    };
+    with_owners_suffix(summary, &cycle.owners)
 }
 
 fn unresolved_import_row(row: &UnresolvedImportRow) -> Vec<String> {

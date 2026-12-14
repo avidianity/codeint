@@ -123,11 +123,14 @@ for declaration in &configuration.plugins {
 - A `url` that does not use `https://` fails with `ConfigurationFileError::NonHttpsPluginUrl` (exit code 2).
 - `plugins` is empty by default and omitted when serialized as empty, so `codeint init` leaves it out.
 
-## Configure Duplication near-clone detection
+## Configure Duplication detection
 
 - `configuration.duplication.near_clones` is `false` by default, keeping exact Clone groups as the default behavior.
 - `configuration.duplication.min_similarity` is a validated `MinSimilarity` in `(0.0, 1.0]`, defaulting to `0.85`.
 - Any `min_similarity` outside `(0.0, 1.0]` fails `read_configuration` with `ConfigurationFileError::OutOfExclusiveMinRange` (exit code 2).
+- `min_tokens` (`75` by default), `min_lines` (`1` by default), and `min_occurrences` (`2` by default) configure minimum Clone group size and repetition; `normalization` defaults to `DuplicationNormalization::Structural` (`preserve_literals` and `strict` are opt-in).
+- `ignore` holds repository-relative globs excluded from Duplication only (`configuration.duplication.is_ignored(&path)`), rejecting empty entries with `ConfigurationFileError::EmptyDuplicationIgnore`.
+- `accepted_clones` pairs a 16-character hexadecimal Clone group `id` with its reviewed `instances` count (>= 2) and optional `reason`, rejecting malformed or duplicate ids with `ConfigurationFileError::InvalidAcceptedCloneId` or `DuplicateAcceptedCloneId`.
 
 ## Read Coverage report paths
 

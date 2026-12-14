@@ -12,9 +12,12 @@ mod codeowners;
 mod command;
 mod config_error;
 mod config_file;
+mod config_loosening;
 mod coupling;
 mod dependencies;
 mod dialects;
+mod diff_checks;
+mod duplication;
 mod finding_anchor;
 mod framework_profiles;
 mod hazards;
@@ -63,24 +66,30 @@ pub use config_error::{
 };
 pub use config_file::{
     Budget, Budgets, CRAP_METRIC_KEY, Configuration, ConfigurationInspection,
-    DEPENDENCY_METRIC_KEYS, DetectedLanguage, DiscoveredConfigFile, DuplicationConfig, EntryPoints,
-    FileSizeConfig, HAZARDS_METRIC_KEY, LanguageBudgets, LanguageCoverage, Languages,
-    MAX_PLUGIN_MEMORY_MB, MAX_PLUGIN_TIMEOUT_MS, MIN_PLUGIN_MEMORY_MB, MIN_PLUGIN_TIMEOUT_MS,
-    MinSimilarity, OutputFormat, PluginDeclaration, PluginKind, PluginLimits, PluginSource,
-    RewrittenSchema, RewrittenSchemaForm, SchemaValueSpan, SchemaVersionStatus, Sha256Digest,
-    SourceSetOverrides, StarterBoundaries, StarterBoundaryZone, StarterConfigurationError,
-    TEST_GAP_METRIC_KEY, configuration_schema, discover_config_file, inspect_configuration,
-    is_broken_symlink, parse_configuration_files, published_schema_address, read_configuration,
+    DEPENDENCY_METRIC_KEYS, DetectedLanguage, DiscoveredConfigFile, EntryPoints, FileSizeConfig,
+    HAZARDS_METRIC_KEY, LanguageBudgets, LanguageCoverage, Languages, MAX_PLUGIN_MEMORY_MB,
+    MAX_PLUGIN_TIMEOUT_MS, MIN_PLUGIN_MEMORY_MB, MIN_PLUGIN_TIMEOUT_MS, OutputFormat,
+    PluginDeclaration, PluginKind, PluginLimits, PluginSource, RewrittenSchema,
+    RewrittenSchemaForm, SchemaValueSpan, SchemaVersionStatus, Sha256Digest, SourceSetOverrides,
+    StarterBoundaries, StarterBoundaryZone, StarterConfigurationError, TEST_GAP_METRIC_KEY,
+    configuration_schema, discover_config_file, inspect_configuration, is_broken_symlink,
+    parse_configuration_files, published_schema_address, read_configuration,
     read_resolved_configuration, rewrite_schema_tag, schema_value_span,
     write_adoption_starter_configuration, write_adoption_zero_budgets, write_starter_configuration,
     write_starter_configuration_in_format,
 };
+pub use config_loosening::{ConfigLoosening, compare_configuration_loosening};
 pub use coupling::{
     CouplingRatio, CouplingRatioError, CouplingSettings, DEFAULT_MAX_COMMIT_FILES,
     DEFAULT_MIN_CO_CHANGES, DEFAULT_MIN_COUPLING_RATIO,
 };
 pub use dependencies::{DependenciesConfig, LanguageDependenciesConfig};
 pub use dialects::{DialectConflict, DialectRules, validate_dialects};
+pub use diff_checks::{DiffCheckRule, DiffChecksConfig};
+pub use duplication::{
+    AcceptedClone, DEFAULT_MIN_LINES, DEFAULT_MIN_OCCURRENCES, DEFAULT_MIN_SIMILARITY,
+    DEFAULT_MIN_TOKENS, DuplicationConfig, DuplicationNormalization, MinSimilarity,
+};
 pub use finding_anchor::{
     AnchorMatch, CloneLineAnchor, FindingAnchor, match_anchors, match_anchors_with_aliases,
     match_anchors_with_renames, remap_anchor_paths,

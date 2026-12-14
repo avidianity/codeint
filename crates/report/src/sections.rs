@@ -8,8 +8,8 @@ use crate::dependencies::{ImportedDependencyRow, UnusedDependencyRow};
 use crate::findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
     CrapFindingRow, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
-    ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, TestGapFindingRow,
-    ThresholdOverrideRow, UnresolvedImportRow,
+    ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding,
+    TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow,
 };
 use crate::render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,
@@ -125,6 +125,8 @@ crate_structs! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         function_size: Option<FunctionSizeSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        package_cycles: Option<PackageCyclesSection>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         hazards: Option<HazardsSection>,
         #[serde(default, flatten)]
         external_metrics: BTreeMap<String, ExternalMetricSection>,
@@ -185,6 +187,16 @@ crate_structs! {
         max_source_lines: u32,
         #[serde(flatten)]
         findings: Findings<OversizedFunctionRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct PackageCyclesSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        packages_in_package_cycles: usize,
+        packages: usize,
+        #[serde(flatten)]
+        findings: Findings<PackageCycleFinding>,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -509,6 +521,7 @@ impl SourceSetSection {
         push_opt!(self.crap, Metric::Crap, "CRAP");
         push_opt!(self.file_size, Metric::FileSize, "File size");
         push_opt!(self.function_size, Metric::FunctionSize, "Function size");
+        push_opt!(self.package_cycles, Metric::PackageCycles, "Package cycles");
         push_opt!(self.hazards, Metric::Hazards, "Hazards");
         for (key, item) in &self.external_metrics {
             summaries.push(summary_with_reference(

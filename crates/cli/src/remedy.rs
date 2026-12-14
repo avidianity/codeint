@@ -568,6 +568,7 @@ fn workspace_remedy(error: &WorkspaceError) -> &'static str {
 
 pub(crate) fn configuration_file_remedy(error: &ConfigurationFileError) -> Cow<'static, str> {
     plugin_config_remedy(error)
+        .or_else(|| duplication_config_remedy(error))
         .or_else(|| test_gap_config_remedy(error))
         .or_else(|| dialects_hazards_and_ratchet_config_remedy(error))
         .or_else(|| boundary_config_remedy(error))
@@ -673,7 +674,7 @@ fn boundary_config_remedy(error: &ConfigurationFileError) -> Option<Cow<'static,
             "Set either allow_external or deny_external on each rule in boundaries.rules, not both.",
         )),
         MissingBoundaryRuleDirective { .. } => Some(Cow::Borrowed(
-            "Set at least one of allow, deny, allow_external, or deny_external on each rule in boundaries.rules.",
+            "Set at least one of allow, deny, allow_type_only, allow_external, or deny_external on each rule in boundaries.rules.",
         )),
         ConflictingBoundaryDirectives { .. } => Some(Cow::Borrowed(
             "Use either allow rules or deny rules for a given source zone in boundaries.rules, not both.",
@@ -717,6 +718,22 @@ fn plugin_config_remedy(error: &ConfigurationFileError) -> Option<Cow<'static, s
         )),
         _ => return None,
     })
+}
+
+fn duplication_config_remedy(error: &ConfigurationFileError) -> Option<Cow<'static, str>> {
+    let message = match error {
+        ConfigurationFileError::EmptyDuplicationIgnore { file, .. } => format!(
+            "Set non-empty glob patterns in duplication.ignore in {file}, or remove the empty entry."
+        ),
+        ConfigurationFileError::InvalidAcceptedCloneId { file, .. } => format!(
+            "Set id to the 16-character hexadecimal Clone group id from codeint check in {file}."
+        ),
+        ConfigurationFileError::DuplicateAcceptedCloneId { file, .. } => format!(
+            "Keep each Clone group id at most once in duplication.accepted_clones in {file}."
+        ),
+        _ => return None,
+    };
+    Some(Cow::Owned(message))
 }
 
 fn test_gap_config_remedy(error: &ConfigurationFileError) -> Option<Cow<'static, str>> {

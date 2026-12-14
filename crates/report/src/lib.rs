@@ -143,8 +143,9 @@ pub use codeint_metrics::TraceError;
 pub use config::ConfigReport;
 pub use coupling::{CouplingHistoryInput, CouplingReport};
 pub use diff::{
-    BaseCommit, BaseDiffEdits, BaseFileEdits, DiffReport, DiffReportOptions, EditedLineRange, Head,
-    HeadCommit, NewFileBudgetFailure,
+    BaseCommit, BaseDiffEdits, BaseFileEdits, DiffCheckFinding, DiffCheckRuleChanges,
+    DiffChecksSection, DiffReport, DiffReportOptions, EditedLineRange, Head, HeadCommit,
+    NewFileBudgetFailure,
 };
 pub use doctor::{DoctorCheck, DoctorReport, DoctorStatus, DoctorSummary};
 pub use findings::{FileDiagnosticEntry, HazardLineRow, ScopeSummaryEntry};
@@ -180,8 +181,9 @@ pub(crate) use findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, CrapFindingRow, DivergedCloneSiblingFinding, ErodedFunctionFinding,
     ExternalMetricFinding, FlaggedLineRow, ImportCycleFinding, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, SkippedEntry, TestGapFindingRow, ThresholdOverrideRow,
-    UnresolvedImportRow, clustered_clone_group_ids, unlisted_clone_family_group_ids,
+    OversizedFunctionRow, PackageCycleFinding, SkippedEntry, TestGapFindingRow,
+    ThresholdOverrideRow, UnresolvedImportRow, clustered_clone_group_ids,
+    unlisted_clone_family_group_ids,
 };
 pub(crate) use render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,
@@ -641,7 +643,7 @@ impl Report {
             findings: options.findings,
             metric_plugins: options.metric_plugins,
             boundaries: options.boundaries,
-            duplication: options.duplication,
+            duplication: &options.duplication,
             file_size: options.file_size,
             function_size: options.function_size,
             crap: options.crap,

@@ -362,6 +362,30 @@ export interface FunctionSizeSection {
   baselined_findings?: number;
 }
 
+export interface PackageCycleEdge {
+  from_package: string;
+  to_package: string;
+  from_file: string;
+  to_file: string;
+}
+
+export interface PackageCycleFinding {
+  id: string;
+  packages: string[];
+  edges: PackageCycleEdge[];
+  owners?: string[];
+}
+
+export interface PackageCyclesSection {
+  ratio: number;
+  metric_version: number;
+  packages_in_package_cycles: number;
+  packages: number;
+  findings: PackageCycleFinding[];
+  findings_left_out?: number;
+  baselined_findings?: number;
+}
+
 export interface ThresholdOverrideRow {
   path: string;
   function?: string;
@@ -546,6 +570,7 @@ export interface SourceSetReport {
   crap?: CrapSection;
   file_size?: FileSizeSection;
   function_size?: FunctionSizeSection;
+  package_cycles?: PackageCyclesSection;
   hazards?: HazardsSection;
   packages?: PackageSection[];
   [customMetric: string]:
@@ -561,6 +586,7 @@ export interface SourceSetReport {
     | CrapSection
     | FileSizeSection
     | FunctionSizeSection
+    | PackageCyclesSection
     | HazardsSection
     | PackageSection[]
     | ExternalMetricSection
@@ -725,6 +751,7 @@ export interface SourceSetChanges {
   orphan_files?: MetricChanges<OrphanFileFinding>;
   file_size?: MetricChanges<OversizedFileFinding>;
   function_size?: MetricChanges<OversizedFunctionFinding>;
+  package_cycles?: MetricChanges<PackageCycleFinding>;
   hazards?: MetricChanges<HazardLineFinding>;
   [customMetric: string]:
     | MetricChanges<ErodedFunctionFinding>
@@ -736,6 +763,7 @@ export interface SourceSetChanges {
     | MetricChanges<OrphanFileFinding>
     | MetricChanges<OversizedFileFinding>
     | MetricChanges<OversizedFunctionFinding>
+    | MetricChanges<PackageCycleFinding>
     | MetricChanges<HazardLineFinding>
     | ExternalMetricChanges
     | undefined;
@@ -785,6 +813,27 @@ export interface DiffManifestWarnings {
   head?: string[];
 }
 
+export interface DiffCheckFinding {
+  id: string;
+  path: string;
+  line: number;
+  kind: string;
+  detail: string;
+  owners?: string[];
+}
+
+export interface DiffCheckRuleChanges {
+  findings: DiffCheckFinding[];
+  left_out?: number;
+}
+
+export interface DiffChecksSection {
+  weakened_tests?: DiffCheckRuleChanges;
+  added_suppressions?: DiffCheckRuleChanges;
+  loosened_checks?: DiffCheckRuleChanges;
+  test_only_branches?: DiffCheckRuleChanges;
+}
+
 export interface DiffReport {
   base: DiffBaseEntry;
   head: DiffHeadEntry;
@@ -793,6 +842,7 @@ export interface DiffReport {
   manifest_warnings?: DiffManifestWarnings;
   source_sets: Partial<Record<SourceSetName, SourceSetChanges>>;
   dependencies?: DependenciesChanges;
+  diff_checks?: DiffChecksSection;
   over_budget?: BudgetFailure[];
   over_new_file_budget?: NewFileBudgetFailure[];
   over_ratchet?: RatchetFailure[];
@@ -815,6 +865,7 @@ export interface TrendRow {
   import_cycles?: number;
   file_size?: number;
   function_size?: number;
+  package_cycles?: number;
   hazards?: number;
   [customMetric: string]: string | number | undefined;
 }

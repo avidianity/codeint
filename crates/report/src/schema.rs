@@ -18,7 +18,7 @@ pub(crate) struct BuiltInMetricDescriptor {
     pub(crate) help: &'static str,
 }
 
-const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 15] = [
+const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 16] = [
     BuiltInMetricDescriptor {
         name: Metric::Erosion.display_name(),
         short_description: "A function with cyclomatic complexity over 10",
@@ -52,7 +52,7 @@ const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 15] = [
     BuiltInMetricDescriptor {
         name: "Boundaries",
         short_description: "An import or file that breaks configured architectural boundaries",
-        full_description: "Boundaries checks runtime imports against configured architectural zones, directional internal allow or deny rules, external-package allow_external or deny_external glob rules, public_files encapsulation, and optional strict_zones coverage.",
+        full_description: "Boundaries checks runtime and type-only imports against configured architectural zones, directional internal allow, deny, or allow_type_only rules, external-package allow_external or deny_external glob rules, public_files encapsulation, and optional strict_zones coverage.",
         help: "Import through an allowed zone, a target zone's public_files entry point, or an allowed external package, or assign the file to a configured zone.",
     },
     BuiltInMetricDescriptor {
@@ -86,6 +86,12 @@ const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 15] = [
         help: "Extract cohesive helper functions so each Production function stays at or below the Function size limit.",
     },
     BuiltInMetricDescriptor {
+        name: Metric::PackageCycles.display_name(),
+        short_description: "A Package cycle among Workspace packages through runtime imports",
+        full_description: "Package cycles is the share of active Production Workspace packages that belong to a strongly connected component of two or more Workspace packages through resolved runtime imports. Each Finding names the packages in the cycle and one representative file import edge for each package-to-package edge.",
+        help: "Break the Package cycle by moving shared contracts into a lower-level Workspace package that depends on neither package in the cycle.",
+    },
+    BuiltInMetricDescriptor {
         name: Metric::Hazards.display_name(),
         short_description: "A Hazard line: a parsed pattern likely to cause wrong results, slow execution, or a security exposure",
         full_description: "Hazards is the share of source lines that are Hazard lines in languages that have Hazard line rules. Each Hazard line Finding names its path, line, and rule, and never the source text.",
@@ -115,7 +121,7 @@ pub(crate) const fn built_in_metric_descriptor(metric: Metric) -> BuiltInMetricD
     BUILT_IN_METRIC_DESCRIPTORS[metric.index()]
 }
 
-const SCHEMA_METRIC_ORDER: [Metric; 14] = [
+const SCHEMA_METRIC_ORDER: [Metric; 15] = [
     Metric::Erosion,
     Metric::Duplication,
     Metric::Verbosity,
@@ -124,6 +130,7 @@ const SCHEMA_METRIC_ORDER: [Metric; 14] = [
     Metric::OrphanFiles,
     Metric::FileSize,
     Metric::FunctionSize,
+    Metric::PackageCycles,
     Metric::Hazards,
     Metric::UnusedDependencies,
     Metric::UnlistedDependencies,
