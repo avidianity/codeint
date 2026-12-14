@@ -208,6 +208,24 @@ fn boundary_preset_detect_picks_higher_zone_count_and_breaks_ties_deterministica
         ]),
         Some(BoundaryPreset::Layered)
     );
+    assert_eq!(
+        BoundaryPreset::detect(&[
+            path("src/pages/home.ts"),
+            path("src/widgets/header.ts"),
+            path("src/features/auth.ts"),
+            path("src/entities/user.ts"),
+            path("src/shared/api.ts"),
+        ]),
+        Some(BoundaryPreset::FeatureSliced)
+    );
+    assert_eq!(
+        BoundaryPreset::detect(&[
+            path("src/app/router.ts"),
+            path("src/features/auth/login.ts"),
+            path("src/components/button.ts"),
+        ]),
+        Some(BoundaryPreset::Bulletproof)
+    );
 }
 
 #[test]
@@ -237,6 +255,8 @@ fn starter_configuration_with_commented_boundaries_stays_valid_jsonc_and_activat
         workspace_boundaries,
         StarterBoundaries::Preset(BoundaryPreset::Layered),
         StarterBoundaries::Preset(BoundaryPreset::Hexagonal),
+        StarterBoundaries::Preset(BoundaryPreset::FeatureSliced),
+        StarterBoundaries::Preset(BoundaryPreset::Bulletproof),
     ] {
         let text = starter_configuration_text_with_boundaries(
             &detected,
@@ -346,6 +366,7 @@ fn zero_budget_keys_cover_every_recorded_metric_of_the_registry_except_test_gap(
             "unresolved_imports",
             "file_size",
             "function_size",
+            "package_cycles",
             "hazards"
         ]
     );

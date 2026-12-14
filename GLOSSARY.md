@@ -1,6 +1,6 @@
 # codeint
 
-codeint measures the Software entropy of a codebase (Erosion, Cognitive complexity, Test gap, Duplication, Verbosity, Import cycles, Import boundaries, Orphan files, Unresolved imports, File size, Function size, and Dependency hygiene) and reports Hazards next to Software entropy, in any language that has a Language plugin.
+codeint measures the Software entropy of a codebase (Erosion, Cognitive complexity, Test gap, Duplication, Verbosity, Import cycles, Package cycles, Import boundaries, Orphan files, Unresolved imports, File size, Function size, and Dependency hygiene) and reports Hazards next to Software entropy, in any language that has a Language plugin.
 It is for developers whose code is increasingly written by coding agents, so they see Software entropy grow before it compounds.
 Built-in Language plugins cover TypeScript/JavaScript/Vue/Svelte, Rust, PHP, Dart, Python, Go, SQL, Shell, and C#.
 
@@ -62,7 +62,7 @@ The share of source lines that belong to at least one Clone group.
 _Avoid_: copy-paste, redundancy
 
 **Clone group**:
-Two or more code fragments with the same token sequence once identifiers and literals are normalized.
+Two or more code fragments with the same token sequence under the active Duplication normalization mode (by default, identifiers and literals normalized).
 The fragments leave out import and export declarations, and use enough different tokens to be logic rather than a list of the same shape.
 _Avoid_: duplicate, copy
 
@@ -121,6 +121,14 @@ _Avoid_: long function, large function, big function
 A configuration rule that sets a custom Function size limit, Erosion cyclomatic complexity ceiling, or Cognitive complexity ceiling for functions matching a repository-relative path glob and optional function name.
 _Avoid_: exception rule, inline suppression, custom threshold
 
+**Package cycles**:
+The share of active Production Workspace packages that belong to a strongly connected component of two or more Workspace packages through resolved runtime imports.
+_Avoid_: workspace cycles, crate cycles, monorepo cycles
+
+**Package cycle**:
+A strongly connected component of two or more Workspace packages where each package can reach every other package through resolved Production runtime imports, reported with one representative file import edge per package-to-package edge.
+_Avoid_: circular package dependency, inter-package ring
+
 **Unresolved imports**:
 The share of runtime imports in a Source set that the Language plugin could not resolve to a repository file, an external package, or a built-in module, excluding specifiers matched by `unresolved_imports.ignore`.
 _Avoid_: broken imports ratio, missing imports metric
@@ -173,6 +181,10 @@ _Avoid_: pragma, lint ignore, mute comment
 An **Inline suppression** that matches no Finding or omits a required reason when `suppressions.require_reason` is `true`, reported as a Finding under `suppressions.stale`.
 _Avoid_: dead ignore, orphan comment
 
+**Diff checks**:
+The four integrity checks that `codeint diff` runs alongside Metric comparisons (`weakened_tests`, `added_suppressions`, `loosened_checks`, and `test_only_branches`), each configurable under `diff_checks` and `regression_limits`.
+_Avoid_: diff audit, anti-gaming checks
+
 ### Extension
 
 **Plugin**:
@@ -219,6 +231,7 @@ _Avoid_: analyzer, detector, rule
 - **Test gap** covers the Production **Source set** only.
 - **File size** covers the Production **Source set** only, and codeint measures it only when the user sets a **File size limit**.
 - **Function size** covers the Production **Source set** only, and codeint measures it only when `function_size` or a Production `function_size` gate is configured.
+- **Package cycles** covers the Production **Source set** only, and codeint omits it when fewer than two **Workspace** packages hold Production files.
 - A **Language plugin** may report **Hazard lines**; **Hazards** counts them without knowing the language.
 - A **Metric** may have one or more **Reference ranges**, each for one language family.
 - Everything that differs between languages belongs to a **Language plugin**: decision points, imports, workspaces, **Source set** rules, **Flagged line** rules, and **Hazard line** rules.

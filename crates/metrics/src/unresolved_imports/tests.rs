@@ -22,6 +22,7 @@ fn model_with_imports(imports: Vec<RuntimeImport>) -> SourceSetModel {
         ],
         workspace: Workspace::default(),
         runtime_imports: imports,
+        type_only_imports: Vec::new(),
         file_dependency_owners: Default::default(),
         languages: Default::default(),
         function_token_spans: Default::default(),

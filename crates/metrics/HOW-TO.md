@@ -92,6 +92,7 @@ let ratio = duplication.ratio();
 - `Duplication::measure_with_near_clones` adds opt-in shingle/Jaccard near-clone detection using MinHash/LSH candidate pruning when passed `Some(NearCloneConfig)`.
   Near-clone `CloneGroup`s set `similarity: Some(ratio)` and contribute to `clone_lines` (and `ratio()`), while `exact_clone_lines` holds only exact Clone group lines.
   Near-clone clustering checks every member against the cluster anchor (no transitive chaining), and oversized LSH buckets rank candidate pairs by estimated MinHash similarity ([ADR 0037](../../docs/adr/0037-metric-v2-duplication-and-boundaries.md)).
+- `Duplication::measure_with_options` accepts `DuplicationOptions` to configure `minimum_tokens`, `minimum_distinct`, `minimum_lines`, `minimum_occurrences`, `normalization` (`TokenNormalization::{Structural, PreserveLiterals, Strict}`), `near_clones`, an optional `is_ignored` path predicate (excluding matching files from both clone search and Duplication `source_lines`), and an optional `accepted_clones` map (`FindingId -> max_instances`) that suppresses accepted Clone groups until their instance count grows past the recorded count.
 - Use `Duplication::merge` to aggregate independent per-language Duplication measurements into a repository total without matching tokens across distinct Language plugins.
 - `MinimumCloneTokens::DEFAULT` is 75 tokens, and `MinimumDistinctTokens::DEFAULT` is 14 distinct normalized tokens, as [ADR 0007](../../docs/adr/0007-default-minimum-clone-size.md) decides.
 - `by_package(&model)` gives a `LineShare` for every package of `model.workspace`: its clone lines and its source lines.
@@ -162,6 +163,24 @@ for function in function_size.oversized_functions() {
 - `oversized_functions` lists the Oversized function Findings, largest excess first, then by source lines, path, and line.
 - `Erosion::measure_with_thresholds`, `CognitiveComplexity::measure_with_thresholds`, and `FunctionSize::measure_with_thresholds` accept a `ThresholdPolicy` to raise or tune per-path and per-function ceilings.
 - The report crate measures Function size only for the Production Source set, and only when `function_size` or a Production `function_size` gate is configured.
+
+## Measure Package cycles
+
+```rust
+use codeint_metrics::PackageCycles;
+
+if let Some(package_cycles) = PackageCycles::measure(&model) {
+    println!("{} of {}", package_cycles.packages_in_package_cycles(), package_cycles.packages());
+    println!("ratio {}", package_cycles.ratio());
+    for cycle in package_cycles.cycles() {
+        println!("{} packages: {:?}", cycle.id(), cycle.packages());
+    }
+}
+```
+
+- `PackageCycles::measure` returns `None` when `model.workspace` has no members or fewer than two Workspace packages hold files in `model`.
+- Edges within the same Workspace package are excluded so module-level cycles stay in `ImportCycles`.
+- Each `PackageCycle` names its sorted Workspace packages and one lexicographically smallest representative `PackageCycleEdge` (`from_package`, `to_package`, `from_file`, `to_file`) per directed package-to-package edge inside the strongly connected component.
 
 ## Split a Metric by workspace package
 

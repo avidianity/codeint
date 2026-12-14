@@ -198,6 +198,7 @@ fn schema_matches_live_cli_commands_flags_metrics_formats_mcp_tools_version_and_
             "unresolved_imports",
             "file_size",
             "function_size",
+            "package_cycles",
             "hazards",
             "unused_dependencies",
             "unlisted_dependencies",

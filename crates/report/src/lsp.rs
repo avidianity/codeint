@@ -41,7 +41,9 @@ impl Report {
             let severity = map_severity(entry.level);
             let include_related = matches!(
                 entry.category,
-                ResultCategory::Metric(Metric::Duplication | Metric::ImportCycles)
+                ResultCategory::Metric(
+                    Metric::Duplication | Metric::ImportCycles | Metric::PackageCycles
+                )
             );
             push_finding(&mut out, &entry.primary, severity, &entry, &metadata);
             if include_related {
@@ -137,23 +139,36 @@ fn finding_metadata(entry: &SarifLspEntry<'_>) -> FindingMetadata {
 }
 
 fn reference_anchor_for_metric(metric: Metric) -> &'static str {
-    match metric {
-        Metric::Erosion
-        | Metric::CognitiveComplexity
-        | Metric::Verbosity
-        | Metric::ImportCycles => "docs/reference.md#budgets",
-        Metric::Duplication => "docs/reference.md#duplication",
-        Metric::Boundaries => "docs/reference.md#boundaries",
-        Metric::OrphanFiles => "docs/reference.md#orphan-files",
-        Metric::UnresolvedImports => "docs/reference.md#unresolved-imports",
-        Metric::TestGap => "docs/reference.md#test-gap",
-        Metric::FileSize => "docs/reference.md#file-size",
-        Metric::FunctionSize => "docs/reference.md#function-size",
-        Metric::Hazards => "docs/reference.md#hazards",
-        Metric::UnusedDependencies
-        | Metric::UnlistedDependencies
-        | Metric::DevInProductionDependencies => "docs/reference.md#dependencies",
-    }
+    const ANCHORS: [(Metric, &str); Metric::ALL.len()] = [
+        (Metric::Erosion, "docs/reference.md#budgets"),
+        (Metric::CognitiveComplexity, "docs/reference.md#budgets"),
+        (Metric::Duplication, "docs/reference.md#duplication"),
+        (Metric::Verbosity, "docs/reference.md#budgets"),
+        (Metric::ImportCycles, "docs/reference.md#budgets"),
+        (Metric::Boundaries, "docs/reference.md#boundaries"),
+        (Metric::OrphanFiles, "docs/reference.md#orphan-files"),
+        (
+            Metric::UnresolvedImports,
+            "docs/reference.md#unresolved-imports",
+        ),
+        (Metric::TestGap, "docs/reference.md#test-gap"),
+        (Metric::FileSize, "docs/reference.md#file-size"),
+        (Metric::FunctionSize, "docs/reference.md#function-size"),
+        (Metric::PackageCycles, "docs/reference.md#package-cycles"),
+        (Metric::Hazards, "docs/reference.md#hazards"),
+        (Metric::UnusedDependencies, "docs/reference.md#dependencies"),
+        (
+            Metric::UnlistedDependencies,
+            "docs/reference.md#dependencies",
+        ),
+        (
+            Metric::DevInProductionDependencies,
+            "docs/reference.md#dependencies",
+        ),
+    ];
+    let (entry_metric, anchor) = ANCHORS[metric.index()];
+    debug_assert_eq!(entry_metric, metric);
+    anchor
 }
 
 fn suppression_for_metric(metric: Metric, message: &str) -> LspSuppressionTarget {
@@ -181,6 +196,7 @@ fn suppression_for_metric(metric: Metric, message: &str) -> LspSuppressionTarget
         | Metric::Boundaries
         | Metric::ImportCycles
         | Metric::UnresolvedImports
+        | Metric::PackageCycles
         | Metric::UnusedDependencies
         | Metric::UnlistedDependencies
         | Metric::DevInProductionDependencies => LspSuppressionTarget {

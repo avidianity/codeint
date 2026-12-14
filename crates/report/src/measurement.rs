@@ -8,9 +8,9 @@ use codeint_config::{
 use codeint_metrics::{
     BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, DependencyHygiene,
     DevInProductionDependencyFinding, Duplication, ErodedFunction, FlaggedLineFinding,
-    HazardLineFinding, ImportCycle, ImportCycles, MinimumCloneTokens, MinimumDistinctTokens,
-    OrphanFileFinding, OrphanFiles, OversizedFile, OversizedFunction, UnlistedDependencyFinding,
-    UnresolvedImportFinding, UnusedDependencyFinding,
+    HazardLineFinding, ImportCycle, ImportCycles, OrphanFileFinding, OrphanFiles, OversizedFile,
+    OversizedFunction, PackageCycle, UnlistedDependencyFinding, UnresolvedImportFinding,
+    UnusedDependencyFinding,
 };
 use codeint_model::{
     CodeModel, MetricPlugin, MetricPluginError, RepoPath, SourceSet, SourceSetModel, SourceSets,
@@ -25,8 +25,8 @@ use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
     ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
     ImportCycleFinding, ImportedDependencyRow, Measured, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, SectionModels, UnresolvedImportFindingRow, UnusedDependencyRow,
-    model_has_hazard_rules,
+    OversizedFunctionRow, PackageCycleFinding, SectionModels, UnresolvedImportFindingRow,
+    UnusedDependencyRow, model_has_hazard_rules,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -129,6 +129,8 @@ macro_rules! define_source_set_measurement {
                 #[serde(default, skip_serializing_if = "Option::is_none")]
                 pub(crate) $opt_field: Option<MetricMeasurement<$opt_ty>>,
             )*
+            #[serde(default, flatten)]
+            pub(crate) package_cycles: PackageCyclesMeasurementSlot,
             #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
             pub(crate) external_metrics: BTreeMap<String, ExternalMetricCommitMeasurement>,
         }
@@ -145,7 +147,13 @@ define_source_set_measurement! {
     hazards: HazardLineRow,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub(crate) struct PackageCyclesMeasurementSlot {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) package_cycles: Option<MetricMeasurement<PackageCycleFinding>>,
+}
+
+#[derive(Clone, Default)]
 pub struct CommitMeasurementOptions<'a> {
     pub metric_plugins: &'a [&'a dyn MetricPlugin],
     pub boundaries: Option<&'a BoundariesConfig>,
@@ -224,6 +232,10 @@ impl SourceSetMeasurement {
                 .as_ref()
                 .map(MetricMeasurement::has_missing_body_hashes),
             self.function_size
+                .as_ref()
+                .map(MetricMeasurement::has_missing_body_hashes),
+            self.package_cycles
+                .package_cycles
                 .as_ref()
                 .map(MetricMeasurement::has_missing_body_hashes),
             self.hazards
@@ -305,6 +317,12 @@ impl_metric_body_hash!(
 );
 
 impl MetricBodyHash for ImportCycle {
+    fn body_hash(&self) -> Option<u64> {
+        Some(self.context().body_hash)
+    }
+}
+
+impl MetricBodyHash for PackageCycle {
     fn body_hash(&self) -> Option<u64> {
         Some(self.context().body_hash)
     }
@@ -409,7 +427,7 @@ impl CommitMeasurement {
             .filter(|model| !model.files.is_empty())
             .collect();
         let only_language = single_measured_language_name(&measured);
-        let per_language_measurements = measure_selected_languages(&measured, options)?;
+        let per_language_measurements = measure_selected_languages(&measured, &options)?;
         let (any_has_imports, separate_import_source_sets) =
             split_capability_source_sets(&measured, &languages, model_has_imports, true);
         let (any_has_hazard_rules, separate_hazards_source_sets) =
@@ -421,7 +439,7 @@ impl CommitMeasurement {
         let (source_sets, mut precomputed_duplication) = resolve_source_sets_and_duplication(
             languages,
             multi_language,
-            options.duplication,
+            &options.duplication,
             options.precomputed_duplication.is_some(),
         );
         let mut measure = |source_set: SourceSet, set_orphans: Option<&OrphanFiles>| {
@@ -455,7 +473,7 @@ impl CommitMeasurement {
                     coverage_model: None,
                     hazards_model,
                 },
-                options,
+                &options,
                 set_orphans,
                 duplication,
                 import_cycles,
@@ -573,7 +591,7 @@ impl SourceSetMeasurement {
     fn of(
         models: SectionModels<'_>,
         boundaries: Option<&BoundariesConfig>,
-        options: CommitMeasurementOptions<'_>,
+        options: &CommitMeasurementOptions<'_>,
         orphan_files: Option<&OrphanFiles>,
         precomputed_duplication: Option<Duplication>,
         precomputed_import_cycles: Option<ImportCycles>,
@@ -586,7 +604,7 @@ impl SourceSetMeasurement {
             MeasureSettings {
                 boundaries,
                 unresolved_imports: options.unresolved_imports,
-                duplication: options.duplication,
+                duplication: &options.duplication,
                 file_size: options.file_size,
                 function_size: options.function_size,
                 threshold_overrides: options.threshold_overrides,
@@ -788,6 +806,23 @@ impl SourceSetMeasurement {
             file_size,
             function_size,
             hazards,
+            package_cycles: PackageCyclesMeasurementSlot {
+                package_cycles: measured.package_cycles.as_ref().map(|cycles| {
+                    MetricMeasurement::from_items(
+                        cycles.ratio(),
+                        cycles.packages_in_package_cycles() as f64,
+                        cycles.cycles(),
+                        PackageCycleFinding::from,
+                    )
+                    .with_file_numerators(presence_file_numerators(
+                        cycles
+                            .cycles()
+                            .iter()
+                            .flat_map(|cycle| cycle.edges().iter().map(|edge| &edge.from_file)),
+                    ))
+                    .apply_suppressions(&tracker, codeint_model::Metric::PackageCycles.key())
+                }),
+            },
             external_metrics,
         })
     }
@@ -917,7 +952,7 @@ fn model_language_name(model: &CodeModel) -> Option<&str> {
 
 fn measure_selected_languages(
     measured: &[&CodeModel],
-    options: CommitMeasurementOptions<'_>,
+    options: &CommitMeasurementOptions<'_>,
 ) -> Result<BTreeMap<String, LanguageCommitMeasurement>, MetricPluginError> {
     let Some(targets) = options.measure_languages else {
         return Ok(BTreeMap::new());
@@ -942,7 +977,7 @@ fn measure_selected_languages(
 fn measure_single_language_commit(
     language: &str,
     model: &CodeModel,
-    options: CommitMeasurementOptions<'_>,
+    options: &CommitMeasurementOptions<'_>,
 ) -> Result<LanguageCommitMeasurement, MetricPluginError> {
     let has_imports = model_has_imports(model);
     let has_hazard_rules = model_has_hazard_rules(model);
@@ -1071,7 +1106,7 @@ fn select_subset_model<'a>(
 fn resolve_source_sets_and_duplication(
     languages: Vec<CodeModel>,
     multi_language: bool,
-    duplication_config: DuplicationConfig,
+    duplication_config: &DuplicationConfig,
     has_precomputed_duplication: bool,
 ) -> (SourceSets, Option<BTreeMap<SourceSet, Duplication>>) {
     if has_precomputed_duplication {
@@ -1083,7 +1118,7 @@ fn resolve_source_sets_and_duplication(
 fn prepare_source_sets_and_duplication(
     languages: Vec<CodeModel>,
     multi_language: bool,
-    duplication_config: DuplicationConfig,
+    duplication_config: &DuplicationConfig,
 ) -> (SourceSets, Option<BTreeMap<SourceSet, Duplication>>) {
     if !multi_language {
         return (CodeModel::merge(languages).into_source_sets(), None);
@@ -1098,23 +1133,15 @@ fn prepare_source_sets_and_duplication(
 
 fn measure_per_language_duplication(
     lang_source_sets: &[SourceSets],
-    duplication_config: DuplicationConfig,
+    duplication_config: &DuplicationConfig,
 ) -> BTreeMap<SourceSet, Duplication> {
-    let near_clones = crate::summary::near_clone_config(duplication_config);
     let mut by_source_set = BTreeMap::new();
     for source_set in SourceSet::ALL {
         let parts: Vec<Duplication> = lang_source_sets
             .iter()
             .map(|sets| sets.get(source_set))
             .filter(|model| !model.files.is_empty())
-            .map(|model| {
-                Duplication::measure_with_near_clones(
-                    model,
-                    MinimumCloneTokens::DEFAULT,
-                    MinimumDistinctTokens::DEFAULT,
-                    near_clones,
-                )
-            })
+            .map(|model| crate::summary::measure_duplication(model, duplication_config))
             .collect();
         if !parts.is_empty() {
             by_source_set.insert(source_set, Duplication::merge(parts));
@@ -1125,7 +1152,7 @@ fn measure_per_language_duplication(
 
 pub fn measure_duplication_by_source_set(
     languages: &[CodeModel],
-    duplication_config: DuplicationConfig,
+    duplication_config: &DuplicationConfig,
 ) -> BTreeMap<SourceSet, Duplication> {
     let lang_source_sets: Vec<SourceSets> = languages
         .iter()
@@ -1153,7 +1180,7 @@ pub fn measure_import_cycles_by_source_set(
 fn measure_source_set(
     source_set: SourceSet,
     models: SectionModels<'_>,
-    options: CommitMeasurementOptions<'_>,
+    options: &CommitMeasurementOptions<'_>,
     orphan_files: Option<&OrphanFiles>,
     precomputed_duplication: Option<Duplication>,
     precomputed_import_cycles: Option<ImportCycles>,

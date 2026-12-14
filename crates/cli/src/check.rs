@@ -536,7 +536,7 @@ fn measure_check_report(
             unresolved_imports: Some(&configuration.unresolved_imports),
             dependency_hygiene: Some(&dependency_hygiene),
             dependency_hygiene_by_language: Some(&dependency_hygiene_by_language),
-            duplication: configuration.duplication,
+            duplication: configuration.duplication.clone(),
             file_size: configuration.file_size,
             function_size: configuration.function_size,
             threshold_overrides: Some(&configuration.threshold_overrides),

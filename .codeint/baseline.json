@@ -3,7 +3,7 @@
   "source_sets": {
     "production": {
       "boundaries": {
-        "metric_version": 5,
+        "metric_version": 6,
         "findings": []
       },
       "cognitive_complexity": {

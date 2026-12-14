@@ -1,6 +1,6 @@
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::num::NonZeroUsize;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::num::{NonZeroU32, NonZeroUsize};
 
 use codeint_model::{Metric, Package, RepoPath, SourceSetModel, StableHasher, Token, TokenKind};
 use rayon::prelude::*;
@@ -39,6 +39,40 @@ impl MinimumDistinctTokens {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TokenNormalization {
+    #[default]
+    Structural,
+    PreserveLiterals,
+    Strict,
+}
+
+pub struct DuplicationOptions<'a> {
+    pub minimum_tokens: MinimumCloneTokens,
+    pub minimum_distinct: MinimumDistinctTokens,
+    pub minimum_lines: NonZeroU32,
+    pub minimum_occurrences: usize,
+    pub normalization: TokenNormalization,
+    pub near_clones: Option<NearCloneConfig>,
+    pub is_ignored: Option<&'a (dyn Fn(&RepoPath) -> bool + Sync)>,
+    pub accepted_clones: Option<&'a BTreeMap<FindingId, usize>>,
+}
+
+impl Default for DuplicationOptions<'_> {
+    fn default() -> DuplicationOptions<'static> {
+        DuplicationOptions {
+            minimum_tokens: MinimumCloneTokens::DEFAULT,
+            minimum_distinct: MinimumDistinctTokens::DEFAULT,
+            minimum_lines: NonZeroU32::new(1).expect("1 is non-zero"),
+            minimum_occurrences: 2,
+            normalization: TokenNormalization::Structural,
+            near_clones: None,
+            is_ignored: None,
+            accepted_clones: None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Duplication {
     pub clone_lines: CloneLines,
@@ -46,6 +80,7 @@ pub struct Duplication {
     pub source_lines: u64,
     pub clone_groups: Vec<CloneGroup>,
     pub clone_families: Vec<CloneFamily>,
+    excluded_files: BTreeSet<RepoPath>,
 }
 
 impl Duplication {
@@ -63,107 +98,60 @@ impl Duplication {
         minimum_distinct: MinimumDistinctTokens,
         near_clones: Option<NearCloneConfig>,
     ) -> Duplication {
-        let window = minimum.0.get();
-        let runs = searched_runs(model);
-        let classes = equal_window_classes(model, &runs, window);
-        let mut unidentified_groups: Vec<UnidentifiedGroup> = maximal_runs(model, &classes, window)
-            .into_par_iter()
-            .filter_map(|(tokens, starts)| {
-                let first = starts[0];
-                let first_fragment =
-                    &model.files[first.file].model.tokens[first.token..first.token + tokens];
-                if distinct_normalized_tokens(first_fragment) < minimum_distinct.0 {
-                    return None;
-                }
-                let normalized_content: Vec<u64> = first_fragment
-                    .iter()
-                    .map(|token| normalized(token).hash_input())
-                    .collect();
-                let mut fragments = Vec::with_capacity(starts.len());
-                let mut spans = Vec::with_capacity(starts.len());
-                for Position { file, token } in starts {
-                    let covered = &model.files[file].model.tokens[token..token + tokens];
-                    fragments.push(fragment(&model.files[file].path, covered));
-                    spans.push(TokenSpan {
-                        file,
-                        start_token: token,
-                        end_token: token + tokens,
-                    });
-                }
-                fragments.sort();
-                Some(UnidentifiedGroup {
-                    tokens,
-                    fragments,
-                    spans,
-                    normalized_content,
-                })
-            })
+        Duplication::measure_with_options(
+            model,
+            &DuplicationOptions {
+                minimum_tokens: minimum,
+                minimum_distinct,
+                near_clones,
+                ..DuplicationOptions::default()
+            },
+        )
+    }
+
+    pub fn measure_with_options(
+        model: &SourceSetModel,
+        options: &DuplicationOptions<'_>,
+    ) -> Duplication {
+        let ignored_files: Vec<bool> = model
+            .files
+            .iter()
+            .map(|file| options.is_ignored.is_some_and(|pred| pred(&file.path)))
             .collect();
-        unidentified_groups.sort_by(|left, right| {
-            right
-                .tokens
-                .cmp(&left.tokens)
-                .then_with(|| left.fragments.cmp(&right.fragments))
-        });
-        let mut exact_lines_by_file: Vec<Vec<u32>> = vec![Vec::new(); model.files.len()];
-        for group in &unidentified_groups {
-            for span in &group.spans {
-                let covered =
-                    &model.files[span.file].model.tokens[span.start_token..span.end_token];
-                extend_lines_from_tokens(&mut exact_lines_by_file[span.file], covered);
-            }
-        }
-        compact_line_sets(&mut exact_lines_by_file);
-        let mut identifier = FragmentIdentifier::new(Metric::Duplication.key(), model);
-        let mut clone_groups = Vec::with_capacity(unidentified_groups.len());
-        let mut cluster_inputs = Vec::with_capacity(unidentified_groups.len());
-        for group in unidentified_groups {
-            let digest = content_digest(&group.normalized_content);
-            let (id, context) = identifier.identify(&group.fragments, group.normalized_content);
-            clone_groups.push(CloneGroup {
-                id,
-                context,
-                tokens: group.tokens,
-                similarity: None,
-                fragments: group.fragments,
-            });
-            cluster_inputs.push(GroupClusterInput {
-                id,
-                spans: group.spans,
-                content_digest: digest,
-            });
-        }
-        let mut total_lines_by_file = exact_lines_by_file.clone();
-        if let Some(config) = near_clones {
-            let near = near_clones::detect_near_clones(
-                model,
-                &runs,
-                window,
-                minimum_distinct.0,
-                &cluster_inputs,
-                config,
-            );
-            for span in near.spans {
-                let covered =
-                    &model.files[span.file].model.tokens[span.start_token..span.end_token];
-                extend_lines_from_tokens(&mut total_lines_by_file[span.file], covered);
-            }
-            compact_line_sets(&mut total_lines_by_file);
-            clone_groups.extend(near.groups);
-            cluster_inputs.extend(near.cluster_inputs);
-            sort_clone_groups(&mut clone_groups);
-        }
-        let clone_families = build_clone_families(model, &cluster_inputs);
+        let excluded_files: BTreeSet<RepoPath> = model
+            .files
+            .iter()
+            .enumerate()
+            .filter(|&(index, _)| ignored_files[index])
+            .map(|(_, file)| file.path.clone())
+            .collect();
+        let runs = searched_runs(model, &ignored_files);
+        let unidentified_groups = collect_unidentified_exact_groups(model, &runs, options);
+        let mut exact = collect_exact_groups(model, unidentified_groups, options);
+        let mut total_lines_by_file = exact.lines_by_file.clone();
+        append_near_clones(
+            model,
+            &runs,
+            options,
+            &exact.all_exact_for_near,
+            &mut total_lines_by_file,
+            &mut exact.clone_groups,
+            &mut exact.cluster_inputs,
+        );
+        let clone_families = build_clone_families(model, &exact.cluster_inputs);
         Duplication {
             clone_lines: CloneLines::of_files(model, total_lines_by_file),
-            exact_clone_lines: CloneLines::of_files(model, exact_lines_by_file),
+            exact_clone_lines: CloneLines::of_files(model, exact.lines_by_file),
             source_lines: model
                 .files
                 .iter()
-                .map(|file| u64::from(file.model.source_lines))
+                .enumerate()
+                .filter(|&(index, _)| !ignored_files[index])
+                .map(|(_, file)| u64::from(file.model.source_lines))
                 .sum(),
-            clone_groups,
+            clone_groups: exact.clone_groups,
             clone_families,
+            excluded_files,
         }
     }
 
@@ -173,12 +161,14 @@ impl Duplication {
         let mut source_lines = 0u64;
         let mut clone_groups = Vec::new();
         let mut clone_families = Vec::new();
+        let mut excluded_files = BTreeSet::new();
         for part in parts {
             clone_lines.extend_from(part.clone_lines);
             exact_clone_lines.extend_from(part.exact_clone_lines);
             source_lines += part.source_lines;
             clone_groups.extend(part.clone_groups);
             clone_families.extend(part.clone_families);
+            excluded_files.extend(part.excluded_files);
         }
         sort_clone_groups(&mut clone_groups);
         sort_clone_families(&mut clone_families);
@@ -188,6 +178,7 @@ impl Duplication {
             source_lines,
             clone_groups,
             clone_families,
+            excluded_files,
         }
     }
 
@@ -203,7 +194,27 @@ impl Duplication {
         &self,
         model: &'model SourceSetModel,
     ) -> BTreeMap<Package<'model>, LineShare> {
-        line_shares_by_package(model, self.clone_lines.count_by_file())
+        if self.excluded_files.is_empty() {
+            return line_shares_by_package(model, self.clone_lines.count_by_file());
+        }
+        let mut shares: BTreeMap<Package<'model>, LineShare> = model
+            .workspace
+            .packages()
+            .map(|package| (package, LineShare::default()))
+            .collect();
+        for file in &model.files {
+            if self.excluded_files.contains(&file.path) {
+                continue;
+            }
+            shares
+                .entry(model.package_of_file(&file.path))
+                .or_default()
+                .source_lines += u64::from(file.model.source_lines);
+        }
+        for (path, lines) in self.clone_lines.count_by_file() {
+            shares.entry(model.package_of_file(path)).or_default().lines += lines;
+        }
+        shares
     }
 
     pub fn for_subset(
@@ -235,14 +246,203 @@ impl Duplication {
             })
             .cloned()
             .collect();
+        let excluded_files = self
+            .excluded_files
+            .iter()
+            .filter(|&path| include(path))
+            .cloned()
+            .collect();
         Duplication {
             clone_lines,
             exact_clone_lines,
             source_lines,
             clone_groups,
             clone_families,
+            excluded_files,
         }
     }
+}
+
+struct ExactGroupsResult {
+    lines_by_file: Vec<Vec<u32>>,
+    clone_groups: Vec<CloneGroup>,
+    cluster_inputs: Vec<GroupClusterInput>,
+    all_exact_for_near: Vec<GroupClusterInput>,
+}
+
+fn collect_unidentified_exact_groups(
+    model: &SourceSetModel,
+    runs: &[SearchedRun<'_>],
+    options: &DuplicationOptions<'_>,
+) -> Vec<UnidentifiedGroup> {
+    let window = options.minimum_tokens.0.get();
+    let normalization = options.normalization;
+    let classes = equal_window_classes(model, runs, window, normalization);
+    let mut unidentified_groups: Vec<UnidentifiedGroup> =
+        maximal_runs(model, &classes, window, normalization)
+            .into_par_iter()
+            .filter_map(|(tokens, starts)| build_unidentified_group(model, tokens, starts, options))
+            .collect();
+    unidentified_groups.sort_by(|left, right| {
+        right
+            .tokens
+            .cmp(&left.tokens)
+            .then_with(|| left.fragments.cmp(&right.fragments))
+    });
+    unidentified_groups
+}
+
+fn build_unidentified_group(
+    model: &SourceSetModel,
+    tokens: usize,
+    starts: Vec<Position>,
+    options: &DuplicationOptions<'_>,
+) -> Option<UnidentifiedGroup> {
+    let first = starts[0];
+    let first_fragment = &model.files[first.file].model.tokens[first.token..first.token + tokens];
+    if distinct_normalized_tokens(first_fragment) < options.minimum_distinct.0 {
+        return None;
+    }
+    let min_lines = options.minimum_lines.get();
+    let min_occurrences = options.minimum_occurrences.max(2);
+    let mut fragments = Vec::with_capacity(starts.len());
+    let mut spans = Vec::with_capacity(starts.len());
+    for Position { file, token } in starts {
+        let covered = &model.files[file].model.tokens[token..token + tokens];
+        let frag = fragment(&model.files[file].path, covered);
+        if fragment_line_span(&frag) < min_lines {
+            continue;
+        }
+        fragments.push(frag);
+        spans.push(TokenSpan {
+            file,
+            start_token: token,
+            end_token: token + tokens,
+        });
+    }
+    if fragments.len() < min_occurrences {
+        return None;
+    }
+    let normalized_content: Vec<u64> = first_fragment
+        .iter()
+        .map(|token| normalized_for(token, options.normalization).hash_input())
+        .collect();
+    fragments.sort();
+    Some(UnidentifiedGroup {
+        tokens,
+        fragments,
+        spans,
+        normalized_content,
+    })
+}
+
+fn collect_exact_groups(
+    model: &SourceSetModel,
+    unidentified_groups: Vec<UnidentifiedGroup>,
+    options: &DuplicationOptions<'_>,
+) -> ExactGroupsResult {
+    let mut lines_by_file: Vec<Vec<u32>> = vec![Vec::new(); model.files.len()];
+    let mut identifier = FragmentIdentifier::new(Metric::Duplication.key(), model);
+    let mut clone_groups = Vec::with_capacity(unidentified_groups.len());
+    let mut cluster_inputs = Vec::with_capacity(unidentified_groups.len());
+    let mut all_exact_for_near = Vec::with_capacity(unidentified_groups.len());
+    for group in unidentified_groups {
+        let digest = content_digest(&group.normalized_content);
+        let (id, context) = identifier.identify(&group.fragments, group.normalized_content);
+        let accepted = is_accepted_clone(options.accepted_clones, id, group.fragments.len());
+        if options.near_clones.is_some() {
+            all_exact_for_near.push(GroupClusterInput {
+                id,
+                spans: group.spans.clone(),
+                content_digest: digest,
+            });
+        }
+        if accepted {
+            continue;
+        }
+        extend_lines_for_spans(model, &group.spans, &mut lines_by_file);
+        clone_groups.push(CloneGroup {
+            id,
+            context,
+            tokens: group.tokens,
+            similarity: None,
+            fragments: group.fragments,
+        });
+        cluster_inputs.push(GroupClusterInput {
+            id,
+            spans: group.spans,
+            content_digest: digest,
+        });
+    }
+    compact_line_sets(&mut lines_by_file);
+    ExactGroupsResult {
+        lines_by_file,
+        clone_groups,
+        cluster_inputs,
+        all_exact_for_near,
+    }
+}
+
+fn append_near_clones(
+    model: &SourceSetModel,
+    runs: &[SearchedRun<'_>],
+    options: &DuplicationOptions<'_>,
+    all_exact_for_near: &[GroupClusterInput],
+    total_lines_by_file: &mut [Vec<u32>],
+    clone_groups: &mut Vec<CloneGroup>,
+    cluster_inputs: &mut Vec<GroupClusterInput>,
+) {
+    let Some(config) = options.near_clones else {
+        return;
+    };
+    let near = near_clones::detect_near_clones(
+        model,
+        runs,
+        near_clones::NearCloneSearchParams {
+            window: options.minimum_tokens.0.get(),
+            minimum_distinct: options.minimum_distinct.0,
+            min_lines: options.minimum_lines.get(),
+            min_occurrences: options.minimum_occurrences.max(2),
+            normalization: options.normalization,
+            min_similarity: config.min_similarity(),
+        },
+        all_exact_for_near,
+    );
+    for (group, cluster) in near.groups.into_iter().zip(near.cluster_inputs) {
+        if is_accepted_clone(options.accepted_clones, group.id, group.fragments.len()) {
+            continue;
+        }
+        extend_lines_for_spans(model, &cluster.spans, total_lines_by_file);
+        clone_groups.push(group);
+        cluster_inputs.push(cluster);
+    }
+    compact_line_sets(total_lines_by_file);
+    sort_clone_groups(clone_groups);
+}
+
+fn extend_lines_for_spans(
+    model: &SourceSetModel,
+    spans: &[TokenSpan],
+    lines_by_file: &mut [Vec<u32>],
+) {
+    for span in spans {
+        let covered = &model.files[span.file].model.tokens[span.start_token..span.end_token];
+        extend_lines_from_tokens(&mut lines_by_file[span.file], covered);
+    }
+}
+
+fn is_accepted_clone(
+    accepted_clones: Option<&BTreeMap<FindingId, usize>>,
+    id: FindingId,
+    instances: usize,
+) -> bool {
+    accepted_clones
+        .and_then(|map| map.get(&id))
+        .is_some_and(|&max_instances| instances <= max_instances)
+}
+
+pub(super) fn fragment_line_span(fragment: &Fragment) -> u32 {
+    fragment.end_line.saturating_sub(fragment.start_line) + 1
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -675,27 +875,46 @@ struct WindowClasses {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum NormalizedToken {
+pub(super) enum NormalizedToken {
     Identifier,
     Literal,
+    IdentifierValue { text_hash: u64 },
+    LiteralValue { text_hash: u64 },
     Other { text_hash: u64 },
 }
 
 fn normalized(token: &Token) -> NormalizedToken {
-    match token.kind {
-        TokenKind::Identifier => NormalizedToken::Identifier,
-        TokenKind::Literal => NormalizedToken::Literal,
-        TokenKind::Other | TokenKind::ImportOrExport => NormalizedToken::Other {
+    normalized_for(token, TokenNormalization::Structural)
+}
+
+pub(super) fn normalized_for(token: &Token, mode: TokenNormalization) -> NormalizedToken {
+    match (mode, token.kind) {
+        (TokenNormalization::Structural, TokenKind::Identifier)
+        | (TokenNormalization::PreserveLiterals, TokenKind::Identifier) => {
+            NormalizedToken::Identifier
+        }
+        (TokenNormalization::Strict, TokenKind::Identifier) => NormalizedToken::IdentifierValue {
+            text_hash: token.text_hash,
+        },
+        (TokenNormalization::Structural, TokenKind::Literal) => NormalizedToken::Literal,
+        (TokenNormalization::PreserveLiterals | TokenNormalization::Strict, TokenKind::Literal) => {
+            NormalizedToken::LiteralValue {
+                text_hash: token.text_hash,
+            }
+        }
+        (_, TokenKind::Other | TokenKind::ImportOrExport) => NormalizedToken::Other {
             text_hash: token.text_hash,
         },
     }
 }
 
 impl NormalizedToken {
-    fn hash_input(self) -> u64 {
+    pub(super) fn hash_input(self) -> u64 {
         match self {
             NormalizedToken::Identifier => 0,
             NormalizedToken::Literal => 1,
+            NormalizedToken::IdentifierValue { text_hash } => text_hash,
+            NormalizedToken::LiteralValue { text_hash } => text_hash,
             NormalizedToken::Other { text_hash } => text_hash,
         }
     }
@@ -707,9 +926,15 @@ struct SearchedRun<'model> {
     tokens: &'model [Token],
 }
 
-fn searched_runs(model: &SourceSetModel) -> Vec<SearchedRun<'_>> {
+fn searched_runs<'model>(
+    model: &'model SourceSetModel,
+    ignored_files: &[bool],
+) -> Vec<SearchedRun<'model>> {
     let mut runs = Vec::new();
     for (file, source_file) in model.files.iter().enumerate() {
+        if ignored_files[file] {
+            continue;
+        }
         let mut first_token = 0;
         for searched in source_file
             .model
@@ -761,13 +986,14 @@ fn equal_window_classes(
     model: &SourceSetModel,
     runs: &[SearchedRun<'_>],
     window: usize,
+    normalization: TokenNormalization,
 ) -> WindowClasses {
     let first_token_indexes = FirstTokenIndexes::new(runs);
     let mut windows: Vec<(u64, usize)> = runs
         .par_iter()
         .zip(first_token_indexes.0.par_iter())
         .flat_map_iter(|(run, &first_token_index)| {
-            rolling_window_hashes(run.tokens, window)
+            rolling_window_hashes(run.tokens, window, normalization)
                 .enumerate()
                 .map(move |(token, hash)| (hash, first_token_index + token))
         })
@@ -783,7 +1009,7 @@ fn equal_window_classes(
             let normalized_window = |position: Position| {
                 model.files[position.file].model.tokens[position.token..position.token + window]
                     .iter()
-                    .map(normalized)
+                    .map(|token| normalized_for(token, normalization))
             };
             let mut equal_text: Vec<Vec<Position>> = Vec::new();
             for position in same_hash
@@ -818,10 +1044,15 @@ fn equal_window_classes(
     classes
 }
 
-fn rolling_window_hashes(stream: &[Token], window: usize) -> impl Iterator<Item = u64> + '_ {
+fn rolling_window_hashes(
+    stream: &[Token],
+    window: usize,
+    normalization: TokenNormalization,
+) -> impl Iterator<Item = u64> + '_ {
     const BASE: u64 = 0x100_0000_01b3;
     let leading_weight = (1..window).fold(1u64, |weight, _| weight.wrapping_mul(BASE));
-    let mixed_at = |index: usize| mixed(normalized(&stream[index]).hash_input());
+    let mixed_at =
+        move |index: usize| mixed(normalized_for(&stream[index], normalization).hash_input());
     let first = (0..window.min(stream.len())).fold(0u64, |hash, index| {
         hash.wrapping_mul(BASE).wrapping_add(mixed_at(index))
     });
@@ -848,31 +1079,37 @@ fn mixed(id: u64) -> u64 {
 fn previous_normalized_token(
     model: &SourceSetModel,
     position: Position,
+    normalization: TokenNormalization,
 ) -> Option<NormalizedToken> {
     let previous_index = position.token.checked_sub(1)?;
     let token = &model.files[position.file].model.tokens[previous_index];
-    (token.kind != TokenKind::ImportOrExport).then(|| normalized(token))
+    (token.kind != TokenKind::ImportOrExport).then(|| normalized_for(token, normalization))
 }
 
 fn next_normalized_token(
     model: &SourceSetModel,
     position: Position,
     offset: usize,
+    normalization: TokenNormalization,
 ) -> Option<NormalizedToken> {
     let token = model.files[position.file]
         .model
         .tokens
         .get(position.token + offset)?;
-    (token.kind != TokenKind::ImportOrExport).then(|| normalized(token))
+    (token.kind != TokenKind::ImportOrExport).then(|| normalized_for(token, normalization))
 }
 
-fn is_left_maximal(model: &SourceSetModel, starts: &[Position]) -> bool {
-    let Some(first_previous) = previous_normalized_token(model, starts[0]) else {
+fn is_left_maximal(
+    model: &SourceSetModel,
+    starts: &[Position],
+    normalization: TokenNormalization,
+) -> bool {
+    let Some(first_previous) = previous_normalized_token(model, starts[0], normalization) else {
         return true;
     };
-    starts[1..]
-        .iter()
-        .any(|&position| previous_normalized_token(model, position) != Some(first_previous))
+    starts[1..].iter().any(|&position| {
+        previous_normalized_token(model, position, normalization) != Some(first_previous)
+    })
 }
 
 fn has_two_non_overlapping(starts: &[Position], tokens: usize) -> bool {
@@ -906,14 +1143,15 @@ fn advance_common_next_token(
     model: &SourceSetModel,
     starts: &[Position],
     mut tokens: usize,
+    normalization: TokenNormalization,
 ) -> usize {
     loop {
-        let Some(expected) = next_normalized_token(model, starts[0], tokens) else {
+        let Some(expected) = next_normalized_token(model, starts[0], tokens, normalization) else {
             return tokens;
         };
-        let all_match = starts[1..]
-            .iter()
-            .all(|&position| next_normalized_token(model, position, tokens) == Some(expected));
+        let all_match = starts[1..].iter().all(|&position| {
+            next_normalized_token(model, position, tokens, normalization) == Some(expected)
+        });
         if !all_match {
             return tokens;
         }
@@ -925,10 +1163,11 @@ fn group_by_next_token(
     model: &SourceSetModel,
     starts: Vec<Position>,
     tokens: usize,
+    normalization: TokenNormalization,
 ) -> HashMap<NormalizedToken, Vec<Position>> {
     let mut groups: HashMap<NormalizedToken, Vec<Position>> = HashMap::new();
     for position in starts {
-        if let Some(next_token) = next_normalized_token(model, position, tokens) {
+        if let Some(next_token) = next_normalized_token(model, position, tokens, normalization) {
             groups.entry(next_token).or_default().push(position);
         }
     }
@@ -939,6 +1178,7 @@ fn normalize_extended_subset(
     model: &SourceSetModel,
     mut subset: Vec<Position>,
     next_tokens: usize,
+    normalization: TokenNormalization,
 ) -> Option<Vec<Position>> {
     if subset.len() < 2 {
         return None;
@@ -948,7 +1188,7 @@ fn normalize_extended_subset(
     }
     if subset.len() < 2
         || !has_two_non_overlapping(&subset, next_tokens)
-        || !is_left_maximal(model, &subset)
+        || !is_left_maximal(model, &subset, normalization)
     {
         return None;
     }
@@ -959,17 +1199,22 @@ fn extend_right_subsets(
     model: &SourceSetModel,
     initial_tokens: usize,
     initial_starts: Vec<Position>,
+    normalization: TokenNormalization,
     output: &mut Vec<(usize, Vec<Position>)>,
 ) {
     let mut stack = vec![(initial_tokens, initial_starts)];
     while let Some((tokens, starts)) = stack.pop() {
-        let extended_tokens = advance_common_next_token(model, &starts, tokens);
+        let extended_tokens = advance_common_next_token(model, &starts, tokens, normalization);
         if has_two_non_overlapping(&starts, extended_tokens) {
             output.push((extended_tokens, starts.clone()));
         }
         let next_tokens = extended_tokens + 1;
-        for subset in group_by_next_token(model, starts, extended_tokens).into_values() {
-            if let Some(valid) = normalize_extended_subset(model, subset, next_tokens) {
+        for subset in
+            group_by_next_token(model, starts, extended_tokens, normalization).into_values()
+        {
+            if let Some(valid) =
+                normalize_extended_subset(model, subset, next_tokens, normalization)
+            {
                 stack.push((next_tokens, valid));
             }
         }
@@ -980,8 +1225,9 @@ fn expand_left_to_maximal(
     model: &SourceSetModel,
     mut shifted: Vec<Position>,
     mut tokens: usize,
+    normalization: TokenNormalization,
 ) -> (usize, Vec<Position>) {
-    while !is_left_maximal(model, &shifted) {
+    while !is_left_maximal(model, &shifted, normalization) {
         for position in &mut shifted {
             position.token -= 1;
         }
@@ -995,17 +1241,18 @@ fn maximal_runs_for_class(
     classes: &WindowClasses,
     starts: &[Position],
     window: usize,
+    normalization: TokenNormalization,
 ) -> Vec<(usize, Vec<Position>)> {
-    let (tokens, candidate) = if is_left_maximal(model, starts) {
+    let (tokens, candidate) = if is_left_maximal(model, starts, normalization) {
         (window, starts.to_vec())
     } else if previous_class_is_larger(classes, starts) {
-        expand_left_to_maximal(model, starts.to_vec(), window)
+        expand_left_to_maximal(model, starts.to_vec(), window, normalization)
     } else {
         return Vec::new();
     };
     let mut local = Vec::new();
     if has_two_non_overlapping(&candidate, tokens) {
-        extend_right_subsets(model, tokens, candidate, &mut local);
+        extend_right_subsets(model, tokens, candidate, normalization, &mut local);
     }
     local
 }
@@ -1014,11 +1261,14 @@ fn maximal_runs(
     model: &SourceSetModel,
     classes: &WindowClasses,
     window: usize,
+    normalization: TokenNormalization,
 ) -> Vec<(usize, Vec<Position>)> {
     let mut runs: Vec<(usize, Vec<Position>)> = classes
         .starts
         .par_iter()
-        .flat_map_iter(|starts| maximal_runs_for_class(model, classes, starts, window))
+        .flat_map_iter(|starts| {
+            maximal_runs_for_class(model, classes, starts, window, normalization)
+        })
         .collect();
     for (tokens, starts) in &mut runs {
         *starts = without_overlaps(std::mem::take(starts), *tokens);
