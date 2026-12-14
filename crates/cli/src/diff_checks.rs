@@ -55,6 +55,7 @@ impl LanguageKind {
 struct BranchPattern {
     any_primary: &'static [&'static str],
     any_secondary: &'static [&'static str],
+    primary_outside_strings: bool,
     kind: &'static str,
     snippet: Option<&'static str>,
 }
@@ -125,6 +126,7 @@ const LANGUAGE_RULES: [LanguageRules; 9] = [
             BranchPattern {
                 any_primary: &["NODE_ENV"],
                 any_secondary: &["'test'", "\"test\"", "`test`"],
+                primary_outside_strings: false,
                 kind: "node_env_test",
                 snippet: Some("NODE_ENV === 'test'"),
             },
@@ -138,12 +140,14 @@ const LANGUAGE_RULES: [LanguageRules; 9] = [
                     "__VITEST__",
                 ],
                 any_secondary: &[],
+                primary_outside_strings: false,
                 kind: "test_env_branch",
                 snippet: None,
             },
             BranchPattern {
                 any_primary: &["import.meta.env.MODE"],
                 any_secondary: &["'test'", "\"test\""],
+                primary_outside_strings: false,
                 kind: "test_env_branch",
                 snippet: Some("import.meta.env.MODE === 'test'"),
             },
@@ -177,12 +181,14 @@ const LANGUAGE_RULES: [LanguageRules; 9] = [
             BranchPattern {
                 any_primary: &["cfg!(test)"],
                 any_secondary: &[],
+                primary_outside_strings: true,
                 kind: "cfg_test_branch",
                 snippet: Some("cfg!(test)"),
             },
             BranchPattern {
                 any_primary: &["CARGO_CFG_TEST"],
-                any_secondary: &[],
+                any_secondary: &["env::var", "option_env!", "env!"],
+                primary_outside_strings: false,
                 kind: "test_env_branch",
                 snippet: Some("CARGO_CFG_TEST"),
             },
@@ -210,18 +216,21 @@ const LANGUAGE_RULES: [LanguageRules; 9] = [
             BranchPattern {
                 any_primary: &["PYTEST_CURRENT_TEST", "PYTEST_VERSION"],
                 any_secondary: &[],
+                primary_outside_strings: false,
                 kind: "test_env_branch",
                 snippet: None,
             },
             BranchPattern {
                 any_primary: &["\"pytest\"", "'pytest'"],
                 any_secondary: &["sys.modules"],
+                primary_outside_strings: false,
                 kind: "test_env_branch",
                 snippet: Some("'pytest' in sys.modules"),
             },
             BranchPattern {
                 any_primary: &["FLASK_ENV", "DJANGO_ENV"],
                 any_secondary: &["'test'", "\"test\""],
+                primary_outside_strings: false,
                 kind: "test_env_branch",
                 snippet: Some("ENV == 'test'"),
             },
@@ -249,6 +258,7 @@ const LANGUAGE_RULES: [LanguageRules; 9] = [
         branch_patterns: &[BranchPattern {
             any_primary: &["testing.Testing()", "flag.Lookup(\"test.v\")"],
             any_secondary: &[],
+            primary_outside_strings: false,
             kind: "test_env_branch",
             snippet: None,
         }],
@@ -262,6 +272,7 @@ const LANGUAGE_RULES: [LanguageRules; 9] = [
         branch_patterns: &[BranchPattern {
             any_primary: &["FLUTTER_TEST"],
             any_secondary: &[],
+            primary_outside_strings: false,
             kind: "test_env_branch",
             snippet: Some("FLUTTER_TEST"),
         }],
@@ -282,12 +293,14 @@ const LANGUAGE_RULES: [LanguageRules; 9] = [
             BranchPattern {
                 any_primary: &["IsEnvironment(\"Testing\")", "IsEnvironment(\"Test\")"],
                 any_secondary: &[],
+                primary_outside_strings: false,
                 kind: "test_env_branch",
                 snippet: Some("IsEnvironment(\"Testing\")"),
             },
             BranchPattern {
                 any_primary: &["ASPNETCORE_ENVIRONMENT", "DOTNET_ENVIRONMENT"],
                 any_secondary: &["\"Testing\"", "\"Test\""],
+                primary_outside_strings: false,
                 kind: "test_env_branch",
                 snippet: Some("DOTNET_ENVIRONMENT == \"Testing\""),
             },
@@ -315,12 +328,14 @@ const LANGUAGE_RULES: [LanguageRules; 9] = [
             BranchPattern {
                 any_primary: &["runningUnitTests()", "PHPUNIT_COMPOSER_INSTALL"],
                 any_secondary: &[],
+                primary_outside_strings: false,
                 kind: "test_env_branch",
                 snippet: None,
             },
             BranchPattern {
                 any_primary: &["APP_ENV"],
                 any_secondary: &["'testing'", "\"testing\"", "'test'", "\"test\""],
+                primary_outside_strings: false,
                 kind: "test_env_branch",
                 snippet: Some("APP_ENV === 'testing'"),
             },
@@ -337,12 +352,14 @@ const LANGUAGE_RULES: [LanguageRules; 9] = [
             BranchPattern {
                 any_primary: &["BATS_TEST_FILENAME", "BATS_TMPDIR"],
                 any_secondary: &[],
+                primary_outside_strings: false,
                 kind: "test_env_branch",
                 snippet: Some("BATS_TEST_FILENAME"),
             },
             BranchPattern {
                 any_primary: &["NODE_ENV"],
                 any_secondary: &["\"test\"", "'test'"],
+                primary_outside_strings: false,
                 kind: "node_env_test",
                 snippet: Some("NODE_ENV == test"),
             },
@@ -657,8 +674,8 @@ fn scan_weakened_test_file(
     findings: &mut Vec<DiffCheckFinding>,
 ) {
     for_each_added_line(head_text, added_ranges, |line_no, raw_line| {
-        let code = strip_line_comment(raw_line, language);
-        if let Some((kind, marker)) = detect_skip_or_focus_marker(code, language) {
+        let code = strip_string_literals(strip_line_comment(raw_line, language), language);
+        if let Some((kind, marker)) = detect_skip_or_focus_marker(&code, language) {
             let label = if kind == "focus_marker" {
                 "focus"
             } else {
@@ -778,9 +795,9 @@ fn detect_special_marker(
 
 fn sum_code_lines(text: &str, language: LanguageKind, count_line: impl Fn(&str) -> usize) -> usize {
     text.lines()
-        .map(|raw_line| strip_line_comment(raw_line, language).trim())
-        .filter(|code| !code.is_empty())
-        .map(count_line)
+        .map(|raw_line| strip_string_literals(strip_line_comment(raw_line, language), language))
+        .filter(|code| !code.trim().is_empty())
+        .map(|code| count_line(code.trim()))
         .sum()
 }
 
@@ -887,7 +904,7 @@ fn scan_code_suppressions_on_line(
     language: LanguageKind,
     findings: &mut Vec<DiffCheckFinding>,
 ) {
-    let code_part = strip_line_comment(raw_line, language);
+    let code_part = strip_string_literals(strip_line_comment(raw_line, language), language);
     if language == LanguageKind::Rust
         && (code_part.contains("#[allow(") || code_part.contains("#![allow("))
     {
@@ -1047,12 +1064,18 @@ fn detect_test_only_branch(
     code: &str,
     language: LanguageKind,
 ) -> Option<(&'static str, &'static str)> {
+    let code_only = strip_string_literals(code, language);
     for pattern in rules_for(language).branch_patterns {
+        let primary_haystack = if pattern.primary_outside_strings {
+            code_only.as_str()
+        } else {
+            code
+        };
         let Some(matched_primary) = pattern
             .any_primary
             .iter()
             .copied()
-            .find(|needle| code.contains(needle))
+            .find(|needle| primary_haystack.contains(needle))
         else {
             continue;
         };
@@ -1148,37 +1171,96 @@ fn extract_comment_text(line: &str, language: LanguageKind) -> Option<&str> {
     Some(body.trim())
 }
 
+fn strip_string_literals(code: &str, language: LanguageKind) -> String {
+    let bytes = code.as_bytes();
+    let mut out = String::with_capacity(code.len());
+    let mut index = 0usize;
+    while index < bytes.len() {
+        if let Some(end) = match_string_literal_end(bytes, index, language) {
+            out.push(' ');
+            index = end;
+            continue;
+        }
+        let ch = code[index..].chars().next().unwrap_or(' ');
+        out.push(ch);
+        index += ch.len_utf8();
+    }
+    out
+}
+
 fn find_comment_start(line: &str, language: LanguageKind) -> Option<(usize, usize)> {
     let bytes = line.as_bytes();
-    let mut quote: Option<u8> = None;
-    let mut escaped = false;
-    for (index, &byte) in bytes.iter().enumerate() {
-        if advance_quote_state(byte, &mut quote, &mut escaped) {
+    let mut index = 0usize;
+    while index < bytes.len() {
+        if let Some(end) = match_string_literal_end(bytes, index, language) {
+            index = end;
             continue;
         }
         if let Some(marker_len) = comment_marker_len(bytes, index, language) {
             return Some((index, index + marker_len));
         }
+        index += 1;
     }
     None
 }
 
-fn advance_quote_state(byte: u8, quote: &mut Option<u8>, escaped: &mut bool) -> bool {
-    if let Some(delim) = *quote {
-        if *escaped {
-            *escaped = false;
-        } else if byte == b'\\' {
-            *escaped = true;
-        } else if byte == delim {
-            *quote = None;
+fn match_string_literal_end(bytes: &[u8], start: usize, language: LanguageKind) -> Option<usize> {
+    if language == LanguageKind::Rust
+        && let Some(end) = match_rust_raw_string_end(bytes, start)
+    {
+        return Some(end);
+    }
+    let delim = bytes[start];
+    if !is_string_quote(delim, language) {
+        return None;
+    }
+    let allow_escape = !(language == LanguageKind::Go && delim == b'`');
+    let mut pos = start + 1;
+    while pos < bytes.len() {
+        if allow_escape && bytes[pos] == b'\\' {
+            pos = (pos + 2).min(bytes.len());
+            continue;
         }
-        return true;
+        if bytes[pos] == delim {
+            return Some(pos + 1);
+        }
+        pos += 1;
     }
-    if matches!(byte, b'"' | b'\'' | b'`') {
-        *quote = Some(byte);
-        return true;
+    Some(bytes.len())
+}
+
+fn match_rust_raw_string_end(bytes: &[u8], start: usize) -> Option<usize> {
+    if bytes[start] != b'r' || (start > 0 && is_ident_byte(bytes[start - 1])) {
+        return None;
     }
-    false
+    let rest = &bytes[start + 1..];
+    let hashes = rest.iter().take_while(|&&b| b == b'#').count();
+    if rest.get(hashes) != Some(&b'"') {
+        return None;
+    }
+    let body_start = start + 1 + hashes + 1;
+    let close_offset = (body_start..bytes.len())
+        .find(|&pos| bytes[pos] == b'"' && has_following_hashes(bytes, pos + 1, hashes));
+    Some(close_offset.map_or(bytes.len(), |pos| pos + 1 + hashes))
+}
+
+fn has_following_hashes(bytes: &[u8], start: usize, count: usize) -> bool {
+    start + count <= bytes.len() && bytes[start..start + count].iter().all(|&b| b == b'#')
+}
+
+fn is_string_quote(byte: u8, language: LanguageKind) -> bool {
+    match byte {
+        b'"' => language != LanguageKind::Sql,
+        b'\'' => !matches!(
+            language,
+            LanguageKind::Rust | LanguageKind::Go | LanguageKind::CSharp
+        ),
+        b'`' => matches!(
+            language,
+            LanguageKind::Ts | LanguageKind::Go | LanguageKind::Shell
+        ),
+        _ => false,
+    }
 }
 
 fn comment_marker_len(bytes: &[u8], index: usize, language: LanguageKind) -> Option<usize> {

@@ -411,3 +411,49 @@ fn reports_test_only_branches_in_production_files_and_supports_toggles_and_limit
     let disabled = diff_json(repo.path(), 0);
     assert!(disabled.get("diff_checks").is_none(), "{disabled:?}");
 }
+
+#[test]
+fn ignores_markers_inside_string_literals_and_flags_real_rust_env_test_branches() {
+    let repo = init_git_repo(&[
+        (
+            "src/lib.rs",
+            "pub fn describe() -> &'static str {\n    \"ok\"\n}\n",
+        ),
+        (
+            "tests/sample_test.rs",
+            "#[test]\nfn keeps_working() {\n    assert_eq!(1, 1);\n}\n",
+        ),
+    ]);
+
+    apply_edits(
+        repo.path(),
+        &[
+            (
+                "src/lib.rs",
+                "pub fn describe() -> &'static str {\n    let _a = \"#[allow(dead_code)]\";\n    let _b = r#\"cfg!(test)\"#;\n    let _c = \"CARGO_CFG_TEST\";\n    if std::env::var(\"CARGO_CFG_TEST\").is_ok() {\n        return \"test\";\n    }\n    \"ok\"\n}\n",
+            ),
+            (
+                "tests/sample_test.rs",
+                "#[test]\nfn keeps_working() {\n    let fixture = \"#[ignore]\";\n    assert_eq!(fixture.len(), 9);\n}\n",
+            ),
+        ],
+    );
+
+    let report = diff_json(repo.path(), 1);
+    let diff_checks = &report["diff_checks"];
+    assert!(
+        diff_checks.get("weakened_tests").is_none(),
+        "string literal must not trigger weakened_tests: {diff_checks:?}"
+    );
+    assert!(
+        diff_checks.get("added_suppressions").is_none(),
+        "string literal must not trigger added_suppressions: {diff_checks:?}"
+    );
+    let branches = diff_checks["test_only_branches"]["findings"]
+        .as_array()
+        .expect("test_only_branches findings");
+    assert_eq!(branches.len(), 1, "{branches:?}");
+    assert_eq!(branches[0]["path"], "src/lib.rs");
+    assert_eq!(branches[0]["line"], 5);
+    assert_eq!(branches[0]["kind"], "test_env_branch");
+}
