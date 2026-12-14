@@ -2,9 +2,10 @@ use std::collections::{BTreeMap, HashSet};
 
 use codeint_config::{Codeowners, FindingAnchor};
 use codeint_metrics::{
-    BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, ErodedFunction, FlaggedLineFinding,
-    Fragment, HazardLineFinding, ImportCycle, OrphanFileFinding, OversizedFile, OversizedFunction,
-    PackageCycle, PolicyFinding, TestGapFinding, UnresolvedImport, UnusedExportFinding,
+    BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, ErodedFunction,
+    ExportHygieneFinding, FlaggedLineFinding, Fragment, HazardLineFinding, ImportCycle,
+    OrphanFileFinding, OversizedFile, OversizedFunction, PackageCycle, PolicyFinding,
+    TestGapFinding, UnresolvedImport, UnusedExportFinding,
 };
 use codeint_model::{ExternalFinding, Metric, RepoPath, SkippedFile};
 use serde::{Deserialize, Serialize};
@@ -165,6 +166,23 @@ crate_structs! {
         kind: String,
         message: String,
     }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct ExportHygieneRow {
+        path: String,
+        line: u32,
+        name: String,
+        kind: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        related_paths: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        aliases: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        leaked_type: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        test_importers: Vec<String>,
+        message: String,
+    }
 }
 
 crate_structs! {
@@ -281,6 +299,7 @@ impl_finding_kind!(
     ImportedDependencyRow,
     OrphanFileRow,
     UnusedExportRow,
+    ExportHygieneRow,
     OversizedFileRow,
     OversizedFunctionRow,
     TestGapFindingRow,
@@ -344,6 +363,7 @@ impl_single_path_owner!(OversizedFunctionRow, path);
 impl_single_path_owner!(TestGapFindingRow, path);
 impl_single_path_owner!(HazardLineRow, path);
 impl_single_path_owner!(PolicyFindingRow, path);
+impl_single_path_owner!(ExportHygieneRow, path);
 
 impl_multi_path_owner!(CloneGroupFinding, |self| {
     self.locations.iter().map(|loc| loc.path.as_str())
@@ -642,6 +662,30 @@ impl From<&UnusedExportFinding> for UnusedExportRow {
             kind: finding.kind.key().to_owned(),
             message: finding.message.clone(),
         })
+    }
+}
+
+impl From<&ExportHygieneFinding> for ExportHygieneRow {
+    fn from(finding: &ExportHygieneFinding) -> ExportHygieneRow {
+        let (id, path, anchor) =
+            single_path_id_and_anchor(finding.id, finding.context, &finding.path);
+        let (actions, auto_fixable) = metric_remediation(Metric::ExportHygiene).to_fields();
+        ExportHygieneRow {
+            id,
+            path,
+            line: finding.line,
+            name: finding.name.clone(),
+            kind: finding.kind.key().to_owned(),
+            related_paths: repo_path_strings(&finding.related_paths),
+            aliases: finding.aliases.clone(),
+            leaked_type: finding.leaked_type.clone(),
+            test_importers: repo_path_strings(&finding.test_importers),
+            message: finding.message.clone(),
+            owners: Vec::new(),
+            actions,
+            auto_fixable,
+            anchor,
+        }
     }
 }
 

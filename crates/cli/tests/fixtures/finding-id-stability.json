@@ -186,6 +186,17 @@
         "src/index.ts": "import { used } from \"./helpers\";\nexport const value = used();\n",
         "src/helpers.ts": "export function used(): number {\n  return 1;\n}\n\nexport function unusedValue(): number {\n  return 2;\n}\n\nexport type UnusedType = string;\n"
       }
+    },
+    "export_hygiene": {
+      "coverage_report": null,
+      "files": {
+        "package.json": "{\n  \"name\": \"stability-export-hygiene\",\n  \"version\": \"1.0.0\",\n  \"main\": \"src/index.ts\"\n}\n",
+        "codeint.json": "{\n  \"export_hygiene\": {\n    \"private_type_leaks\": true,\n    \"test_only_exports\": true\n  }\n}\n",
+        "src/index.ts": "import { dup } from \"./a\";\nimport { alpha, beta } from \"./b\";\nexport const value = dup() + alpha() + beta();\n",
+        "src/a.ts": "type Secret = { ok: boolean };\nexport function dup(): number { return 1; }\nexport function leaky(s: Secret): boolean { return s.ok; }\nexport function onlyTest(): number { return 3; }\n",
+        "src/b.ts": "export function dup(): number { return 2; }\nexport function alpha(): number { return 4; }\nexport { alpha as beta };\n",
+        "src/a.test.ts": "import { onlyTest } from \"./a\";\nexport const tested = onlyTest();\n"
+      }
     }
   }
 }

@@ -206,6 +206,81 @@
         }
       }
     },
+    "export_hygiene": {
+      "input_hash": "6349b2b395072e94",
+      "metrics": {
+        "production.cognitive_complexity": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.duplication": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.erosion": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.export_hygiene": {
+          "finding_ids": [
+            "28d009afb2f13438",
+            "2a0f7695a6f7c80d",
+            "8e1f838dcc34b660",
+            "b650ff7a73d27521",
+            "d06eca14532aaee8"
+          ],
+          "metric_version": 1
+        },
+        "production.hazards": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.import_cycles": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.orphan_files": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.unused_exports": {
+          "finding_ids": [
+            "48604c305832b52b",
+            "b91816ebe564a6e5",
+            "f73979ae3880eab2"
+          ],
+          "metric_version": 1
+        },
+        "production.verbosity": {
+          "finding_ids": [],
+          "metric_version": 5
+        },
+        "test.cognitive_complexity": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "test.duplication": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "test.erosion": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "test.hazards": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "test.import_cycles": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "test.verbosity": {
+          "finding_ids": [],
+          "metric_version": 5
+        }
+      }
+    },
     "function_size": {
       "input_hash": "9dd4270b40344ed6",
       "metrics": {
@@ -656,6 +731,10 @@
           "finding_ids": [],
           "metric_version": 3
         },
+        "production.export_hygiene": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
         "production.hazards": {
           "finding_ids": [],
           "metric_version": 4
@@ -795,6 +874,10 @@
           "finding_ids": [],
           "metric_version": 3
         },
+        "production.export_hygiene": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
         "production.hazards": {
           "finding_ids": [],
           "metric_version": 4
@@ -834,6 +917,10 @@
         "production.erosion": {
           "finding_ids": [],
           "metric_version": 3
+        },
+        "production.export_hygiene": {
+          "finding_ids": [],
+          "metric_version": 1
         },
         "production.hazards": {
           "finding_ids": [],

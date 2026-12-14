@@ -368,7 +368,8 @@ fn zero_budget_keys_cover_every_recorded_metric_of_the_registry_except_test_gap(
             "package_cycles",
             "hazards",
             "unused_exports",
-            "policies"
+            "policies",
+            "export_hygiene"
         ]
     );
     assert_eq!(

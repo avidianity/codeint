@@ -9,7 +9,8 @@ use codeint_config::{
     ThresholdOverrides, UnusedExportsConfig,
 };
 use codeint_metrics::{
-    DependencyHygiene, Duplication, OrphanFiles, Policies, UnusedExports, UnusedExportsPolicy,
+    DependencyHygiene, Duplication, ExportHygiene, OrphanFiles, Policies, UnusedExports,
+    UnusedExportsPolicy,
 };
 use codeint_model::{
     CodeModel, Metric, MetricPlugin, MetricPluginError, ReferenceRanges, RepoPath, SourceSet,
@@ -239,10 +240,10 @@ pub(crate) use dependencies::{ImportedDependencyRow, UnusedDependencyRow};
 pub(crate) use findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, DivergedCloneSiblingFinding, ErodedFunctionFinding,
-    ExternalMetricFinding, FlaggedLineRow, ImportCycleFinding, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow, SkippedEntry, TestGapFindingRow,
-    ThresholdOverrideRow, UnresolvedImportRow, UnusedExportRow, clustered_clone_group_ids,
-    unlisted_clone_family_group_ids,
+    ExportHygieneRow, ExternalMetricFinding, FlaggedLineRow, ImportCycleFinding, OrphanFileRow,
+    OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow, SkippedEntry,
+    TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow, UnusedExportRow,
+    clustered_clone_group_ids, unlisted_clone_family_group_ids,
 };
 pub(crate) use render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,
@@ -586,6 +587,8 @@ pub struct ReportOptions<'a> {
     pub policies_by_language: Option<&'a BTreeMap<String, BTreeMap<SourceSet, Policies>>>,
     pub unused_exports: Option<&'a UnusedExports>,
     pub unused_exports_by_language: Option<&'a BTreeMap<String, UnusedExports>>,
+    pub export_hygiene: Option<&'a ExportHygiene>,
+    pub export_hygiene_by_language: Option<&'a BTreeMap<String, ExportHygiene>>,
     pub ownership: OwnershipOptions<'a>,
     pub coverage_reports_named: bool,
     pub unmatched_coverage_paths: &'a [String],
@@ -613,6 +616,8 @@ impl<'a> ReportOptions<'a> {
             policies_by_language: None,
             unused_exports: None,
             unused_exports_by_language: None,
+            export_hygiene: None,
+            export_hygiene_by_language: None,
             ownership: OwnershipOptions::default(),
             coverage_reports_named: false,
             unmatched_coverage_paths: &[],
@@ -737,6 +742,7 @@ impl Report {
             orphan_files: options.orphan_files,
             policies: options.policies,
             unused_exports: options.unused_exports,
+            export_hygiene: options.export_hygiene,
             ownership: options.ownership,
             has_imports: top_has_imports,
             has_hazard_rules: top_has_hazard_rules,
@@ -752,10 +758,13 @@ impl Report {
         let (total_ranges, sections_per_language, precomputed_duplication) =
             build_per_language_sections(
                 &measured,
-                options.dependency_hygiene_by_language,
-                options.orphan_files_by_language,
-                options.policies_by_language,
-                options.unused_exports_by_language,
+                PerLanguagePrecomputed {
+                    dependency_hygiene: options.dependency_hygiene_by_language,
+                    orphan_files: options.orphan_files_by_language,
+                    policies: options.policies_by_language,
+                    unused_exports: options.unused_exports_by_language,
+                    export_hygiene: options.export_hygiene_by_language,
+                },
                 options.dependencies,
                 section_options,
             )?;
@@ -1072,12 +1081,18 @@ type PerLanguageSections = (
     Option<BTreeMap<SourceSet, Duplication>>,
 );
 
+#[derive(Clone, Copy)]
+struct PerLanguagePrecomputed<'a> {
+    dependency_hygiene: Option<&'a BTreeMap<String, DependencyHygiene>>,
+    orphan_files: Option<&'a BTreeMap<String, OrphanFiles>>,
+    policies: Option<&'a BTreeMap<String, BTreeMap<SourceSet, Policies>>>,
+    unused_exports: Option<&'a BTreeMap<String, UnusedExports>>,
+    export_hygiene: Option<&'a BTreeMap<String, ExportHygiene>>,
+}
+
 fn build_per_language_sections(
     measured: &[MeasuredLanguage],
-    dependency_hygiene_by_language: Option<&BTreeMap<String, DependencyHygiene>>,
-    orphan_files_by_language: Option<&BTreeMap<String, OrphanFiles>>,
-    policies_by_language: Option<&BTreeMap<String, BTreeMap<SourceSet, Policies>>>,
-    unused_exports_by_language: Option<&BTreeMap<String, UnusedExports>>,
+    precomputed: PerLanguagePrecomputed<'_>,
     dependencies: Option<&DependenciesConfig>,
     section_options: SectionOptions<'_>,
 ) -> Result<PerLanguageSections, MetricPluginError> {
@@ -1098,10 +1113,7 @@ fn build_per_language_sections(
             for language in measured {
                 let (section, lang_duplication) = build_single_language_section(
                     language,
-                    dependency_hygiene_by_language,
-                    orphan_files_by_language,
-                    policies_by_language,
-                    unused_exports_by_language,
+                    precomputed,
                     dependencies,
                     section_options,
                 )?;
@@ -1125,10 +1137,7 @@ fn build_per_language_sections(
 
 fn build_single_language_section(
     language: &MeasuredLanguage,
-    dependency_hygiene_by_language: Option<&BTreeMap<String, DependencyHygiene>>,
-    orphan_files_by_language: Option<&BTreeMap<String, OrphanFiles>>,
-    policies_by_language: Option<&BTreeMap<String, BTreeMap<SourceSet, Policies>>>,
-    unused_exports_by_language: Option<&BTreeMap<String, UnusedExports>>,
+    precomputed: PerLanguagePrecomputed<'_>,
     dependencies: Option<&DependenciesConfig>,
     section_options: SectionOptions<'_>,
 ) -> Result<(MeasuredSection, BTreeMap<SourceSet, Duplication>), MetricPluginError> {
@@ -1136,8 +1145,11 @@ fn build_single_language_section(
     let enabled = language.has_imports
         && dependencies.is_none_or(|deps| deps.is_enabled_for_language(&language.plugin));
     let language_hygiene = if enabled {
-        match dependency_hygiene_by_language.and_then(|map| map.get(&language.plugin)) {
-            Some(precomputed) => precomputed,
+        match precomputed
+            .dependency_hygiene
+            .and_then(|map| map.get(&language.plugin))
+        {
+            Some(precomputed_item) => precomputed_item,
             None => {
                 let ignored = dependencies
                     .map(|deps| deps.ignored_for_language(&language.plugin))
@@ -1152,12 +1164,30 @@ fn build_single_language_section(
     };
     let language_orphans = language
         .has_imports
-        .then(|| orphan_files_by_language.and_then(|map| map.get(&language.plugin)))
+        .then(|| {
+            precomputed
+                .orphan_files
+                .and_then(|map| map.get(&language.plugin))
+        })
         .flatten();
-    let language_policies = policies_by_language.and_then(|map| map.get(&language.plugin));
+    let language_policies = precomputed
+        .policies
+        .and_then(|map| map.get(&language.plugin));
     let language_unused_exports = language
         .has_imports
-        .then(|| unused_exports_by_language.and_then(|map| map.get(&language.plugin)))
+        .then(|| {
+            precomputed
+                .unused_exports
+                .and_then(|map| map.get(&language.plugin))
+        })
+        .flatten();
+    let language_export_hygiene = language
+        .has_imports
+        .then(|| {
+            precomputed
+                .export_hygiene
+                .and_then(|map| map.get(&language.plugin))
+        })
         .flatten();
     let language_has_hazard_rules = model_has_hazard_rules(&language.model);
     let (section, duplication, _) = MeasuredSection::new(
@@ -1173,6 +1203,7 @@ fn build_single_language_section(
             orphan_files: language_orphans,
             policies: language_policies,
             unused_exports: language_unused_exports,
+            export_hygiene: language_export_hygiene,
             has_imports: language.has_imports,
             has_hazard_rules: language_has_hazard_rules,
             per_language_section: true,

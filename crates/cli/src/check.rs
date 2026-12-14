@@ -4,11 +4,11 @@ use std::path::{Path, PathBuf};
 
 use codeint_config::{
     Baseline, Codeowners, ConfigFileKind, Configuration, DependenciesConfig, EntryPoints,
-    FindingsShown, LanguageCoverage, OwnerFilter, PluginHostConfig, PluginKind,
-    UnusedExportsConfig, read_configuration,
+    ExportHygieneConfig, FindingsShown, LanguageCoverage, OwnerFilter, PluginHostConfig,
+    PluginKind, UnusedExportsConfig, read_configuration,
 };
 use codeint_git::{CommitId, Repository, Snapshot, SymlinkDiagnostic, SymlinkIssueKind};
-use codeint_metrics::{DependencyHygiene, OrphanFiles, UnusedExports};
+use codeint_metrics::{DependencyHygiene, ExportHygiene, OrphanFiles, UnusedExports};
 use codeint_model::{
     CodeModel, LanguagePlugin, Manifest, MetricPlugin, RepoPath, SourceFile, SourceSet, Workspace,
 };
@@ -398,6 +398,32 @@ pub(crate) fn compute_unused_exports_for_subset(
     compute_unused_exports_inner(snapshot, config, selected, Some(subset))
 }
 
+pub(crate) fn compute_export_hygiene(
+    snapshot: &MeasuredSnapshot,
+    unused_config: &UnusedExportsConfig,
+    hygiene_config: ExportHygieneConfig,
+    selected: Option<&SelectedPackage>,
+    subset: Option<&HashSet<RepoPath>>,
+) -> (Option<ExportHygiene>, BTreeMap<String, ExportHygiene>) {
+    let policy = ConfigUnusedExportsPolicy(unused_config);
+    compute_export_metric(
+        snapshot,
+        selected,
+        subset,
+        |model, entry_points, explicit_entry_points, filter| {
+            ExportHygiene::measure_filtered(
+                model,
+                entry_points,
+                explicit_entry_points,
+                &policy,
+                hygiene_config,
+                filter,
+            )
+        },
+        ExportHygiene::merge,
+    )
+}
+
 fn compute_unused_exports_inner(
     snapshot: &MeasuredSnapshot,
     config: &UnusedExportsConfig,
@@ -405,14 +431,15 @@ fn compute_unused_exports_inner(
     subset: Option<&HashSet<RepoPath>>,
 ) -> (Option<UnusedExports>, BTreeMap<String, UnusedExports>) {
     let policy = ConfigUnusedExportsPolicy(config);
-    compute_per_language_entry_metric(
+    compute_export_metric(
         snapshot,
-        |language, path| matches_package_and_subset(language, path, selected, subset),
-        |language, entry_points, explicit_entry_points, filter| {
-            (!language.model.file_exports.is_empty())
+        selected,
+        subset,
+        |model, entry_points, explicit_entry_points, filter| {
+            (!model.file_exports.is_empty())
                 .then(|| {
                     UnusedExports::measure_filtered(
-                        &language.model,
+                        model,
                         entry_points,
                         explicit_entry_points,
                         &policy,
@@ -422,6 +449,23 @@ fn compute_unused_exports_inner(
                 .flatten()
         },
         UnusedExports::merge,
+    )
+}
+
+fn compute_export_metric<T: Clone>(
+    snapshot: &MeasuredSnapshot,
+    selected: Option<&SelectedPackage>,
+    subset: Option<&HashSet<RepoPath>>,
+    measure: impl Fn(&CodeModel, &[RepoPath], &[RepoPath], &dyn Fn(&RepoPath) -> bool) -> Option<T>,
+    merge: fn(Vec<T>) -> Option<T>,
+) -> (Option<T>, BTreeMap<String, T>) {
+    compute_per_language_entry_metric(
+        snapshot,
+        |language, path| matches_package_and_subset(language, path, selected, subset),
+        |language, entry_points, explicit_entry_points, filter| {
+            measure(&language.model, entry_points, explicit_entry_points, filter)
+        },
+        merge,
     )
 }
 
@@ -602,6 +646,13 @@ fn measure_check_report(
         compute_policies(&snapshot, &configuration.policies, selected_ref);
     let (unused_exports, unused_exports_by_language) =
         compute_unused_exports(&snapshot, &configuration.unused_exports, selected_ref);
+    let (export_hygiene, export_hygiene_by_language) = compute_export_hygiene(
+        &snapshot,
+        &configuration.unused_exports,
+        configuration.export_hygiene,
+        selected_ref,
+        None,
+    );
     let (dependency_hygiene, dependency_hygiene_by_language) =
         compute_dependency_hygiene(&snapshot, &configuration.dependencies, selected_ref);
     apply_selected_package(
@@ -632,6 +683,8 @@ fn measure_check_report(
                 .then_some(&policies_by_language),
             unused_exports: unused_exports.as_ref(),
             unused_exports_by_language: Some(&unused_exports_by_language),
+            export_hygiene: export_hygiene.as_ref(),
+            export_hygiene_by_language: Some(&export_hygiene_by_language),
             ownership: request.ownership,
             coverage_reports_named,
             unmatched_coverage_paths: &coverage_outcome.unmatched_paths,

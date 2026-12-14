@@ -17,6 +17,7 @@ use crate::dependencies::DependenciesConfig;
 use crate::dialects::DialectRules;
 use crate::diff_checks::DiffChecksConfig;
 use crate::duplication::DuplicationConfig;
+use crate::export_hygiene::ExportHygieneConfig;
 use crate::framework_profiles::FrameworkProfilesConfig;
 use crate::hazards::HazardsConfig;
 use crate::policies::PoliciesConfig;
@@ -80,6 +81,7 @@ pub struct Configuration {
     pub boundaries: Option<Boundaries>,
     pub dependencies: DependenciesConfig,
     pub unused_exports: UnusedExportsConfig,
+    pub export_hygiene: ExportHygieneConfig,
     pub duplication: DuplicationConfig,
     pub file_size: FileSizeConfig,
     pub function_size: FunctionSizeConfig,

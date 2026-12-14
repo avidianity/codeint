@@ -2,20 +2,20 @@ use codeint_model::Metric;
 
 use crate::ownership::OwnedFinding;
 use crate::sections::{
-    BoundariesSection, DependencyMetricSummary, FileSizeSection, FunctionSizeSection,
-    OrphanFilesSection, PackageCyclesSection, PoliciesSection, SourceSetMetricSummary,
-    TestGapSection, UnusedExportsSection,
+    BoundariesSection, DependencyMetricSummary, ExportHygieneSection, FileSizeSection,
+    FunctionSizeSection, OrphanFilesSection, PackageCyclesSection, PoliciesSection,
+    SourceSetMetricSummary, TestGapSection, UnusedExportsSection,
 };
 use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, DependenciesSection, DivergedCloneSiblingFinding,
-    ErodedFunctionFinding, ExternalMetricFinding, FileDiagnosticEntry, Findings, FlaggedLineRow,
-    HazardLineRow, HazardsSection, ImportCycleFinding, ImportCyclesSection, ImportedDependencyRow,
-    MeasuredSection, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding,
-    PackageSection, PolicyFindingRow, ReferenceRangeEntry, Report, ReportSuppressions,
-    ScopeSummaryEntry, SourceSetSection, StaleSuppressionRow, SuppressionEntryRow,
-    TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow, UnusedDependencyRow,
-    UnusedExportRow,
+    ErodedFunctionFinding, ExportHygieneRow, ExternalMetricFinding, FileDiagnosticEntry, Findings,
+    FlaggedLineRow, HazardLineRow, HazardsSection, ImportCycleFinding, ImportCyclesSection,
+    ImportedDependencyRow, MeasuredSection, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
+    PackageCycleFinding, PackageSection, PolicyFindingRow, ReferenceRangeEntry, Report,
+    ReportSuppressions, ScopeSummaryEntry, SourceSetSection, StaleSuppressionRow,
+    SuppressionEntryRow, TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow,
+    UnusedDependencyRow, UnusedExportRow,
 };
 
 #[cfg(test)]
@@ -150,6 +150,11 @@ pub(crate) const UNUSED_EXPORT: Noun = Noun {
     many: "unused exports",
 };
 pub(crate) const UNUSED_EXPORT_COLUMNS: [&str; 4] = ["Location", "Export", "Kind", "Details"];
+pub(crate) const EXPORT_HYGIENE_FINDING: Noun = Noun {
+    one: "export hygiene finding",
+    many: "export hygiene findings",
+};
+pub(crate) const EXPORT_HYGIENE_COLUMNS: [&str; 4] = ["Location", "Symbol", "Kind", "Details"];
 pub(crate) const OVERSIZED_FILE: Noun = Noun {
     one: "Oversized file",
     many: "Oversized files",
@@ -599,6 +604,12 @@ const OPTIONAL_BEHIND_THE_VALUE: &[(Metric, BehindTheValueFormatter)] = &[
             .as_ref()
             .map(unused_exports_behind_the_value)
     }),
+    (Metric::ExportHygiene, |section| {
+        section
+            .export_hygiene
+            .as_ref()
+            .map(export_hygiene_behind_the_value)
+    }),
     (Metric::TestGap, |section| {
         section.test_gap.as_ref().map(test_gap_behind_the_value)
     }),
@@ -680,6 +691,18 @@ fn unused_exports_behind_the_value(unused_exports: &UnusedExportsSection) -> Str
         unused_exports.evaluated_exports,
         unused_exports.values,
         unused_exports.types
+    )
+}
+
+fn export_hygiene_behind_the_value(export_hygiene: &ExportHygieneSection) -> String {
+    format!(
+        "{} of {} evaluated exports ({} duplicate, {} alias, {} private leak, {} test-only)",
+        export_hygiene.export_hygiene_findings,
+        export_hygiene.evaluated_exports,
+        export_hygiene.duplicate_exports,
+        export_hygiene.duplicate_export_aliases,
+        export_hygiene.private_type_leaks,
+        export_hygiene.test_only_exports
     )
 }
 
@@ -866,6 +889,7 @@ fn findings_blocks(section: &SourceSetSection) -> Vec<String> {
         boundaries: "Boundaries", FINDING, BOUNDARY_FINDING_COLUMNS => boundary_finding_row,
         orphan_files: "Orphan files", ORPHAN_FILE, ORPHAN_FILE_COLUMNS => orphan_file_row,
         unused_exports: "Unused exports", UNUSED_EXPORT, UNUSED_EXPORT_COLUMNS => unused_export_row,
+        export_hygiene: "Export hygiene", EXPORT_HYGIENE_FINDING, EXPORT_HYGIENE_COLUMNS => export_hygiene_row,
         test_gap: "Test gap", UNTESTED_FUNCTION, TEST_GAP_COLUMNS => test_gap_row,
         file_size: "File size", OVERSIZED_FILE, OVERSIZED_FILE_COLUMNS => oversized_file_row,
         function_size: "Function size", OVERSIZED_FUNCTION, OVERSIZED_FUNCTION_COLUMNS => oversized_function_row,
@@ -1242,6 +1266,15 @@ pub(crate) fn orphan_file_row(row: &OrphanFileRow) -> Vec<String> {
 }
 
 pub(crate) fn unused_export_row(row: &UnusedExportRow) -> Vec<String> {
+    vec![
+        code(&format!("{}:{}", row.path, row.line)),
+        code(&row.name),
+        prose(&row.kind),
+        prose(&row.message),
+    ]
+}
+
+pub(crate) fn export_hygiene_row(row: &ExportHygieneRow) -> Vec<String> {
     vec![
         code(&format!("{}:{}", row.path, row.line)),
         code(&row.name),
