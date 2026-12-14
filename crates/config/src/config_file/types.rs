@@ -18,6 +18,7 @@ use crate::dialects::DialectRules;
 use crate::framework_profiles::FrameworkProfilesConfig;
 use crate::hazards::HazardsConfig;
 use crate::ratchet::RatchetConfig;
+use crate::suppressions::SuppressionsConfig;
 use crate::thresholds::{FunctionSizeConfig, ThresholdOverrides};
 
 pub const DEPENDENCY_METRIC_KEYS: [&str; 3] = [
@@ -61,6 +62,7 @@ impl Default for MinSimilarity {
 pub struct DuplicationConfig {
     pub near_clones: bool,
     pub min_similarity: MinSimilarity,
+    pub diverged_clone_siblings: bool,
 }
 
 impl Default for DuplicationConfig {
@@ -68,6 +70,7 @@ impl Default for DuplicationConfig {
         DuplicationConfig {
             near_clones: false,
             min_similarity: MinSimilarity::DEFAULT,
+            diverged_clone_siblings: false,
         }
     }
 }
@@ -120,6 +123,7 @@ pub struct Configuration {
     pub hazards: HazardsConfig,
     pub framework_profiles: FrameworkProfilesConfig,
     pub ratchet: RatchetConfig,
+    pub suppressions: SuppressionsConfig,
     pub(super) config_file: ConfigFileKind,
     pub(super) effective: ConfigurationFile,
 }

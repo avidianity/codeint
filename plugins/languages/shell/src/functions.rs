@@ -19,6 +19,7 @@ pub(crate) struct FunctionSpan {
 
 pub(crate) struct ExtractedFunctions {
     pub(crate) functions: Vec<Function>,
+    pub(crate) raw_token_spans: Vec<Option<(usize, usize)>>,
     pub(crate) spans: Vec<FunctionSpan>,
     pub(crate) index: SpanIndex,
 }
@@ -168,21 +169,26 @@ pub(crate) fn extract(
     }
     let counter = LineCounter::new(code_lines);
     let children = child_line_ranges(&spans);
-    let mut functions: Vec<Function> = spans
+    let mut paired: Vec<(Function, Option<(usize, usize)>)> = spans
         .iter()
         .zip(children)
         .map(|(span, child_ranges)| {
-            build_named_function(tokens, &counter, &index, span, child_ranges)
+            (
+                build_named_function(tokens, &counter, &index, span, child_ranges),
+                Some((span.decl_start, span.body_end + 1)),
+            )
         })
         .collect();
     if let Some(script_fn) =
         build_top_level_script_function(tokens, &counter, &spans, &index, &heredocs)
     {
-        functions.push(script_fn);
+        paired.push((script_fn, None));
     }
-    functions.sort_by_key(|f| (f.line, f.end_line));
+    paired.sort_by_key(|(f, _)| (f.line, f.end_line));
+    let (functions, raw_token_spans): (Vec<_>, Vec<_>) = paired.into_iter().unzip();
     ExtractedFunctions {
         functions,
+        raw_token_spans,
         spans,
         index,
     }

@@ -61,7 +61,8 @@ impl CognitiveComplexity {
         let mut totals_by_file = BTreeMap::new();
         let mut totals = CognitiveComplexityTotals::default();
         for file in &model.files {
-            let file_totals = measure_file(file, thresholds, &mut ids, &mut complex_functions);
+            let file_totals =
+                measure_file(model, file, thresholds, &mut ids, &mut complex_functions);
             merge_totals(&mut totals, file_totals);
             merge_totals(
                 totals_by_file.entry(file.path.clone()).or_default(),
@@ -120,13 +121,14 @@ impl CognitiveComplexity {
 }
 
 fn measure_file(
+    model: &SourceSetModel,
     file: &SourceFile,
     thresholds: &dyn ThresholdPolicy,
     ids: &mut FindingIds,
     findings: &mut Vec<ComplexFunction>,
 ) -> CognitiveComplexityTotals {
     let mut totals = CognitiveComplexityTotals::default();
-    for function in &file.model.functions {
+    for (function_index, function) in file.model.functions.iter().enumerate() {
         let cognitive = u64::from(function.cognitive_complexity);
         totals.total += cognitive;
         let limit = thresholds
@@ -136,8 +138,14 @@ fn measure_file(
             continue;
         }
         totals.complex += cognitive;
-        let (id, context) =
-            function_finding_identity(ids, &file.path, function, &file.model.tokens);
+        let (id, context) = function_finding_identity(
+            ids,
+            &file.path,
+            &file.model.functions,
+            function_index,
+            &file.model.tokens,
+            model.function_token_span(&file.path, function_index),
+        );
         findings.push(ComplexFunction {
             id,
             context,

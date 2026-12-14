@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use codeint_model::{ImportResolution, Metric, Package, RepoPath, SourceSetModel};
 
@@ -62,9 +62,13 @@ impl ImportCycle {
 
 impl ImportCycles {
     pub fn measure(model: &SourceSetModel) -> ImportCycles {
-        let mut modules: Vec<&RepoPath> = model.files.iter().map(|file| &file.path).collect();
-        modules.sort();
-        modules.dedup();
+        let modules: Vec<&RepoPath> = model
+            .files
+            .iter()
+            .map(|file| &file.path)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
         let index_of: HashMap<&RepoPath, usize> = modules
             .iter()
             .enumerate()

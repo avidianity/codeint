@@ -13,19 +13,23 @@ pub use parser::{CSS_FLAGGED_RULES, flagged_line_rules};
 
 pub struct Css;
 
-fn lower_css(
+fn lower_css_with_spans(
     _plugin: &Css,
     path: &RepoPath,
     text: &str,
     _dialect: Option<&str>,
-) -> Result<FileModel, codeint_model::LowerError> {
-    lower_file(path.as_str(), text).map_err(codeint_model::LowerError::from)
+) -> Result<codeint_model::LoweredFileModel, codeint_model::LowerError> {
+    let model = lower_file(path.as_str(), text).map_err(codeint_model::LowerError::from)?;
+    Ok(codeint_model::LoweredFileModel {
+        model,
+        function_token_spans: Vec::new(),
+    })
 }
 
 codeint_model::impl_builtin_language_plugin!(
     Css,
     ["css", "scss", "less"],
-    lower_css,
+    lower_spans(lower_css_with_spans),
     Vec::new(),
     flagged_lines(CSS_FLAGGED_RULES.iter()),
     imports(
@@ -79,61 +83,84 @@ fn lower_file(path: &str, text: &str) -> Result<FileModel, LowerError> {
     })
 }
 
-fn lower_sfc_styles(path: &str, text: &str) -> Result<FileModel, LowerError> {
-    let extracted = sfc::extract_styles(path, text)?;
-    let mut header_comments = extracted.header_comments;
-    let mut functions = Vec::new();
-    let mut tokens = Vec::new();
-    let mut flagged_lines = Vec::new();
-    let mut runtime_imports = Vec::new();
-    let mut total_source_lines = 0u32;
+#[derive(Default)]
+struct SfcStyleAccumulator {
+    header_comments: Vec<String>,
+    functions: Vec<codeint_model::language::Function>,
+    tokens: Vec<codeint_model::Token>,
+    flagged_lines: Vec<codeint_model::language::FlaggedLine>,
+    runtime_imports: Vec<ImportEdge>,
+    total_source_lines: u32,
+}
 
-    for block in extracted.blocks {
-        if let Some(src) = block.src
-            && !src.trim().is_empty()
+impl SfcStyleAccumulator {
+    fn absorb_block(&mut self, block: sfc::StyleBlock<'_>) -> Result<(), LowerError> {
+        if let Some(src) = block
+            .src
+            .as_deref()
+            .map(str::trim)
+            .filter(|src| !src.is_empty())
         {
-            runtime_imports.push(ImportEdge {
-                specifier: src.trim().to_owned(),
+            self.runtime_imports.push(ImportEdge {
+                specifier: src.to_owned(),
                 kind: ImportKind::Unknown,
                 scope: ImportScope::File,
             });
         }
-        let allow_line_comments = match block.lang {
-            sfc::StyleLang::Css => false,
-            sfc::StyleLang::Scss | sfc::StyleLang::Less => true,
-            sfc::StyleLang::Unsupported => continue,
+        let Some(allow_line_comments) = style_lang_line_comments(block.lang) else {
+            return Ok(());
         };
         if block.body.trim().is_empty() {
-            continue;
+            return Ok(());
         }
         let line_offset = block.start_line.saturating_sub(1);
         let lexed = lexer::scan(block.body, line_offset, allow_line_comments)?;
-        header_comments.extend(lexed.header_comments);
+        self.header_comments.extend(lexed.header_comments);
         let block_lines =
             u32::try_from(lexed.code_lines.len()).map_err(|_| LowerError::TooLarge)?;
-        total_source_lines = total_source_lines
+        self.total_source_lines = self
+            .total_source_lines
             .checked_add(block_lines)
             .ok_or(LowerError::TooLarge)?;
         let parsed = parser::parse(&lexed.tokens, &lexed.code_lines);
-        functions.extend(parsed.functions);
-        tokens.extend(parsed.tokens);
-        flagged_lines.extend(parsed.flagged_lines);
-        runtime_imports.extend(parsed.runtime_imports);
+        self.functions.extend(parsed.functions);
+        self.tokens.extend(parsed.tokens);
+        self.flagged_lines.extend(parsed.flagged_lines);
+        self.runtime_imports.extend(parsed.runtime_imports);
+        Ok(())
     }
+}
 
-    functions.sort_by_key(|f| (f.line, f.end_line));
-    tokens.sort_by_key(|t| t.line);
-    flagged_lines
+fn style_lang_line_comments(lang: sfc::StyleLang) -> Option<bool> {
+    match lang {
+        sfc::StyleLang::Css => Some(false),
+        sfc::StyleLang::Scss | sfc::StyleLang::Less => Some(true),
+        sfc::StyleLang::Unsupported => None,
+    }
+}
+
+fn lower_sfc_styles(path: &str, text: &str) -> Result<FileModel, LowerError> {
+    let extracted = sfc::extract_styles(path, text)?;
+    let mut acc = SfcStyleAccumulator {
+        header_comments: extracted.header_comments,
+        ..SfcStyleAccumulator::default()
+    };
+    for block in extracted.blocks {
+        acc.absorb_block(block)?;
+    }
+    acc.functions.sort_by_key(|f| (f.line, f.end_line));
+    acc.tokens.sort_by_key(|t| t.line);
+    acc.flagged_lines
         .sort_by(|left, right| left.line.cmp(&right.line).then(left.rule.cmp(&right.rule)));
-    flagged_lines.dedup();
-    let source_set = source_set::classify(path, &header_comments);
-    let has_content = total_source_lines > 0 || !runtime_imports.is_empty();
+    acc.flagged_lines.dedup();
+    let source_set = source_set::classify(path, &acc.header_comments);
+    let has_content = acc.total_source_lines > 0 || !acc.runtime_imports.is_empty();
     Ok(FileModel {
-        flagged_lines,
-        tokens,
-        functions,
-        runtime_imports,
-        source_lines: total_source_lines,
+        flagged_lines: acc.flagged_lines,
+        tokens: acc.tokens,
+        functions: acc.functions,
+        runtime_imports: acc.runtime_imports,
+        source_lines: acc.total_source_lines,
         program_start: has_content,
         ..codeint_model::empty_file_model(source_set)
     })

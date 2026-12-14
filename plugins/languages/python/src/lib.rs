@@ -23,26 +23,29 @@ pub use rules::flagged_line_rules;
 
 pub struct Python;
 
-pub fn lower_with_type_only_imports(
+pub fn lower_with_spans_and_type_only_imports(
     path: &codeint_model::RepoPath,
     text: &str,
-) -> Result<(FileModel, Vec<ImportEdge>), codeint_model::LowerError> {
+) -> Result<(codeint_model::LoweredFileModel, Vec<ImportEdge>), codeint_model::LowerError> {
     if !path.as_str().ends_with(".py") {
         return Err(codeint_model::LowerError::UnsupportedFile {
             message: format!("{} is not a Python file", path.as_str()),
         });
     }
-    lower_python_with_type_only_imports(path.as_str(), text)
+    lower_python_with_spans_and_type_only_imports(path.as_str(), text)
 }
 
-fn lower_python(path: &str, text: &str) -> Result<FileModel, codeint_model::LowerError> {
-    lower_python_with_type_only_imports(path, text).map(|(model, _)| model)
-}
-
-fn lower_python_with_type_only_imports(
+fn lower_python_with_spans(
     path: &str,
     text: &str,
-) -> Result<(FileModel, Vec<ImportEdge>), codeint_model::LowerError> {
+) -> Result<codeint_model::LoweredFileModel, codeint_model::LowerError> {
+    lower_python_with_spans_and_type_only_imports(path, text).map(|(lowered, _)| lowered)
+}
+
+fn lower_python_with_spans_and_type_only_imports(
+    path: &str,
+    text: &str,
+) -> Result<(codeint_model::LoweredFileModel, Vec<ImportEdge>), codeint_model::LowerError> {
     let lexed = lexer::scan(text).map_err(codeint_model::LowerError::from)?;
     let scanned = imports::scan_imports(&lexed.tokens, &lexed.logical_lines);
     let tokens = lexed
@@ -62,15 +65,27 @@ fn lower_python_with_type_only_imports(
     let source_lines =
         u32::try_from(lexed.code_lines.len()).map_err(|_| codeint_model::LowerError::TooLarge)?;
     let is_tooling_file = source_set::is_tooling_file(path, &scanned.runtime);
+    let (functions, function_token_spans) =
+        functions::extract_with_spans(&lexed.tokens, &lexed.logical_lines, &lexed.code_lines);
     Ok((
-        FileModel {
-            functions: functions::extract(&lexed.tokens, &lexed.logical_lines, &lexed.code_lines),
-            flagged_lines: rules::evaluate(&lexed.tokens, &lexed.logical_lines, &lexed.code_lines),
-            runtime_imports: scanned.runtime.into_iter().map(Into::into).collect(),
-            tokens,
-            source_lines,
-            is_tooling_file,
-            ..codeint_model::empty_file_model(source_set::classify(path, &lexed.header_comments))
+        codeint_model::LoweredFileModel {
+            model: FileModel {
+                functions,
+                flagged_lines: rules::evaluate(
+                    &lexed.tokens,
+                    &lexed.logical_lines,
+                    &lexed.code_lines,
+                ),
+                runtime_imports: scanned.runtime.into_iter().map(Into::into).collect(),
+                tokens,
+                source_lines,
+                is_tooling_file,
+                ..codeint_model::empty_file_model(source_set::classify(
+                    path,
+                    &lexed.header_comments,
+                ))
+            },
+            function_token_spans,
         },
         scanned.type_only.into_iter().map(Into::into).collect(),
     ))
@@ -87,7 +102,7 @@ const PYTHON_RANGES: CoreReferenceRanges = CoreReferenceRanges::new(
 codeint_model::impl_builtin_language_plugin!(
     Python,
     ["py"],
-    lower_ext(lower_python, ".py", "Python"),
+    lower_ext_spans(lower_python_with_spans, ".py", "Python"),
     PYTHON_RANGES.build_calibrated("100 Python repositories"),
     flagged_lines(flagged_line_rules()),
     imports(

@@ -73,67 +73,86 @@ impl<'a> Scanner<'a> {
 
     fn run(&mut self) -> Result<(), LowerError> {
         while self.pos < self.bytes.len() {
-            let b = self.bytes[self.pos];
-            if b.is_ascii_whitespace() {
-                self.consume_whitespace();
-                self.saw_space = true;
-                continue;
-            }
-            if b == b'/' && self.peek(1) == Some(b'*') {
-                self.consume_block_comment()?;
-                self.saw_space = true;
-                continue;
-            }
-            if self.allow_line_comments && b == b'/' && self.peek(1) == Some(b'/') {
-                self.consume_line_comment();
-                self.saw_space = true;
-                continue;
-            }
-            if b == b'"' || b == b'\'' {
-                self.consume_string(b)?;
-                continue;
-            }
-            if b == b'@' {
-                self.consume_at_keyword();
-                continue;
-            }
-            if b == b'$' {
-                self.consume_scss_variable();
-                continue;
-            }
-            if b == b'#' {
-                self.consume_hash();
-                continue;
-            }
-            if b.is_ascii_digit()
-                || (b == b'.' && self.peek(1).is_some_and(|next| next.is_ascii_digit()))
-            {
-                self.consume_number();
-                continue;
-            }
-            if is_ident_start(b) || (b == b'-' && self.starts_ident_after_dash()) {
-                self.consume_ident_or_url()?;
-                continue;
-            }
-            let line = self.line;
-            if b == b'{' {
-                self.brace_depth += 1;
-            } else if b == b'}' {
-                if self.brace_depth == 0 {
-                    return Err(LowerError::Unparsable(format!(
-                        "unexpected closing brace '}}' at line {line}"
-                    )));
-                }
-                self.brace_depth -= 1;
-            }
-            let text = self.consume_punct();
-            self.push_token(CssTokenKind::Punct, text, line);
+            self.step()?;
         }
         if self.brace_depth > 0 {
             return Err(LowerError::Unparsable(format!(
                 "unclosed '{{' block ({} remaining at end of file)",
                 self.brace_depth
             )));
+        }
+        Ok(())
+    }
+
+    fn step(&mut self) -> Result<(), LowerError> {
+        let b = self.bytes[self.pos];
+        if self.try_consume_trivia(b)? {
+            return Ok(());
+        }
+        match b {
+            b'"' | b'\'' => self.consume_string(b),
+            b'@' => {
+                self.consume_prefixed_ident(CssTokenKind::AtKeyword);
+                Ok(())
+            }
+            b'$' => {
+                self.consume_prefixed_ident(CssTokenKind::Variable);
+                Ok(())
+            }
+            b'#' => {
+                self.consume_hash();
+                Ok(())
+            }
+            _ => self.consume_value_or_punct(b),
+        }
+    }
+
+    fn try_consume_trivia(&mut self, b: u8) -> Result<bool, LowerError> {
+        if b.is_ascii_whitespace() {
+            self.consume_whitespace();
+            self.saw_space = true;
+            return Ok(true);
+        }
+        if b == b'/' && self.peek(1) == Some(b'*') {
+            self.consume_block_comment()?;
+            self.saw_space = true;
+            return Ok(true);
+        }
+        if self.allow_line_comments && b == b'/' && self.peek(1) == Some(b'/') {
+            self.consume_line_comment();
+            self.saw_space = true;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn consume_value_or_punct(&mut self, b: u8) -> Result<(), LowerError> {
+        if b.is_ascii_digit()
+            || (b == b'.' && self.peek(1).is_some_and(|next| next.is_ascii_digit()))
+        {
+            self.consume_number();
+            return Ok(());
+        }
+        if is_ident_start(b) || (b == b'-' && self.starts_ident_after_dash()) {
+            return self.consume_ident_or_url();
+        }
+        let line = self.line;
+        self.track_brace_balance(b, line)?;
+        let text = self.consume_punct();
+        self.push_token(CssTokenKind::Punct, text, line);
+        Ok(())
+    }
+
+    fn track_brace_balance(&mut self, b: u8, line: u32) -> Result<(), LowerError> {
+        if b == b'{' {
+            self.brace_depth += 1;
+        } else if b == b'}' {
+            if self.brace_depth == 0 {
+                return Err(LowerError::Unparsable(format!(
+                    "unexpected closing brace '}}' at line {line}"
+                )));
+            }
+            self.brace_depth -= 1;
         }
         Ok(())
     }
@@ -198,6 +217,17 @@ impl<'a> Scanner<'a> {
     fn consume_string(&mut self, quote: u8) -> Result<(), LowerError> {
         let start = self.pos;
         let start_line = self.line;
+        if self.scan_quoted_literal(quote, false) {
+            let text = self.text[start..self.pos].to_owned();
+            self.push_token(CssTokenKind::String, text, start_line);
+            return Ok(());
+        }
+        Err(LowerError::Unparsable(format!(
+            "unclosed string literal at line {start_line}"
+        )))
+    }
+
+    fn scan_quoted_literal(&mut self, quote: u8, allow_newlines: bool) -> bool {
         self.pos += 1;
         while self.pos < self.bytes.len() {
             let b = self.bytes[self.pos];
@@ -210,23 +240,17 @@ impl<'a> Scanner<'a> {
             }
             if b == quote {
                 self.pos += 1;
-                let text = self.text[start..self.pos].to_owned();
-                self.push_token(CssTokenKind::String, text, start_line);
-                return Ok(());
+                return true;
             }
-            if b == b'\n' || b == b'\r' {
-                return Err(LowerError::Unparsable(format!(
-                    "unclosed string literal at line {start_line}"
-                )));
+            if !allow_newlines && (b == b'\n' || b == b'\r') {
+                return false;
             }
-            self.pos += 1;
+            self.advance_byte_tracking_lines();
         }
-        Err(LowerError::Unparsable(format!(
-            "unclosed string literal at line {start_line}"
-        )))
+        false
     }
 
-    fn consume_at_keyword(&mut self) {
+    fn consume_prefixed_ident(&mut self, kind: CssTokenKind) {
         let start = self.pos;
         let line = self.line;
         self.pos += 1;
@@ -234,35 +258,18 @@ impl<'a> Scanner<'a> {
             self.pos += 1;
         }
         let text = self.text[start..self.pos].to_owned();
-        self.push_token(CssTokenKind::AtKeyword, text, line);
-    }
-
-    fn consume_scss_variable(&mut self) {
-        let start = self.pos;
-        let line = self.line;
-        self.pos += 1;
-        while self.pos < self.bytes.len() && is_ident_continue(self.bytes[self.pos]) {
-            self.pos += 1;
-        }
-        let text = self.text[start..self.pos].to_owned();
-        self.push_token(CssTokenKind::Variable, text, line);
+        self.push_token(kind, text, line);
     }
 
     fn consume_hash(&mut self) {
-        let start = self.pos;
-        let line = self.line;
-        self.pos += 1;
-        if self.pos < self.bytes.len() && self.bytes[self.pos] == b'{' {
-            self.pos += 1;
+        if self.peek(1) == Some(b'{') {
+            let line = self.line;
+            self.pos += 2;
             self.brace_depth += 1;
             self.push_token(CssTokenKind::Punct, "#{".to_owned(), line);
             return;
         }
-        while self.pos < self.bytes.len() && is_ident_continue(self.bytes[self.pos]) {
-            self.pos += 1;
-        }
-        let text = self.text[start..self.pos].to_owned();
-        self.push_token(CssTokenKind::Hash, text, line);
+        self.consume_prefixed_ident(CssTokenKind::Hash);
     }
 
     fn consume_number(&mut self) {
@@ -315,26 +322,9 @@ impl<'a> Scanner<'a> {
 
     fn consume_url_token(&mut self, start: usize, start_line: u32) -> Result<(), LowerError> {
         self.pos += 1;
-        while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_whitespace() {
-            self.advance_byte_tracking_lines();
-        }
+        self.consume_whitespace();
         if let Some(quote @ (b'"' | b'\'')) = self.peek(0) {
-            self.pos += 1;
-            while self.pos < self.bytes.len() {
-                let b = self.bytes[self.pos];
-                if b == b'\\' {
-                    self.pos += 1;
-                    if self.pos < self.bytes.len() {
-                        self.advance_byte_tracking_lines();
-                    }
-                    continue;
-                }
-                if b == quote {
-                    self.pos += 1;
-                    break;
-                }
-                self.advance_byte_tracking_lines();
-            }
+            self.scan_quoted_literal(quote, true);
         }
         while self.pos < self.bytes.len() && self.bytes[self.pos] != b')' {
             self.advance_byte_tracking_lines();

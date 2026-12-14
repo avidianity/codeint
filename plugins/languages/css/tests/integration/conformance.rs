@@ -88,17 +88,27 @@ fn complex_selector_scores_higher_than_simple_selector() {
     assert!(model.functions[1].cognitive_complexity >= 10);
 }
 
-#[test]
-fn sfc_vue_and_svelte_style_blocks_preserve_line_numbers_and_program_start() {
-    let vue_path = RepoPath::new("src/components/Card.vue").unwrap();
-    let vue_src = "<template>\n  <div class=\"card\">Hello</div>\n</template>\n<script setup lang=\"ts\">\nexport const count = 1;\n</script>\n<style scoped lang=\"scss\">\n@use \"../styles/tokens\";\n.card > .title {\n  color: #222 !important;\n}\n</style>\n";
-    let model = lower_embedded_styles(&vue_path, vue_src)
+fn assert_sfc_style_block(
+    raw_path: &str,
+    src: &str,
+    expected_line: u32,
+    expected_end_line: u32,
+) -> codeint_model::FileModel {
+    let path = RepoPath::new(raw_path).unwrap();
+    let model = lower_embedded_styles(&path, src)
         .unwrap()
-        .expect("vue file with style block lowers");
+        .expect("sfc file with style block lowers");
     assert!(model.program_start);
     assert_eq!(model.functions.len(), 1);
-    assert_eq!(model.functions[0].line, 9);
-    assert_eq!(model.functions[0].end_line, 11);
+    assert_eq!(model.functions[0].line, expected_line);
+    assert_eq!(model.functions[0].end_line, expected_end_line);
+    model
+}
+
+#[test]
+fn sfc_vue_and_svelte_style_blocks_preserve_line_numbers_and_program_start() {
+    let vue_src = "<template>\n  <div class=\"card\">Hello</div>\n</template>\n<script setup lang=\"ts\">\nexport const count = 1;\n</script>\n<style scoped lang=\"scss\">\n@use \"../styles/tokens\";\n.card > .title {\n  color: #222 !important;\n}\n</style>\n";
+    let model = assert_sfc_style_block("src/components/Card.vue", vue_src, 9, 11);
     assert_eq!(
         model.runtime_import_specifiers().collect::<Vec<_>>(),
         vec!["../styles/tokens"]
@@ -110,16 +120,10 @@ fn sfc_vue_and_svelte_style_blocks_preserve_line_numbers_and_program_start() {
             .any(|flag| flag.rule == "important-override" && flag.line == 10)
     );
 
-    let svelte_path = RepoPath::new("src/Widget.svelte").unwrap();
     let svelte_src = "<script>\n  let x = 1;\n</script>\n<div>{x}</div>\n<style>\n  .widget {\n    padding: 8px;\n  }\n</style>\n";
-    let svelte_model = lower_embedded_styles(&svelte_path, svelte_src)
-        .unwrap()
-        .expect("svelte file with style block lowers");
-    assert!(svelte_model.program_start);
-    assert_eq!(svelte_model.functions.len(), 1);
-    assert_eq!(svelte_model.functions[0].line, 6);
-    assert_eq!(svelte_model.functions[0].end_line, 8);
+    assert_sfc_style_block("src/Widget.svelte", svelte_src, 6, 8);
 
+    let vue_path = RepoPath::new("src/components/Card.vue").unwrap();
     let no_style_vue =
         "<template><div>Plain</div></template>\n<script>export default {};</script>\n";
     assert!(

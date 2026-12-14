@@ -58,7 +58,11 @@ pub(crate) fn manifest_paths<P: AsRef<str>>(repository_paths: &[P]) -> Vec<Strin
     repository_paths
         .iter()
         .map(AsRef::as_ref)
-        .filter(|path| *path == PNPM_WORKSPACE_MANIFEST || is_manifest(file_name(path)))
+        .filter(|path| {
+            *path == PNPM_WORKSPACE_MANIFEST
+                || is_manifest(file_name(path))
+                || crate::tool_configs::is_tool_config_path(path)
+        })
         .map(str::to_owned)
         .collect()
 }

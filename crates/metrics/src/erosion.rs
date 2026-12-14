@@ -72,7 +72,7 @@ impl Erosion {
         let mut ids = FindingIds::new(Metric::Erosion);
         for file in &model.files {
             let mut file_masses = FunctionMasses::default();
-            for function in &file.model.functions {
+            for (function_index, function) in file.model.functions.iter().enumerate() {
                 let cyclomatic_complexity = function.decision_points.saturating_add(1);
                 let function_mass = function_mass(function);
                 file_masses.total += function_mass;
@@ -84,8 +84,10 @@ impl Erosion {
                     let (id, context) = function_finding_identity(
                         &mut ids,
                         &file.path,
-                        function,
+                        &file.model.functions,
+                        function_index,
                         &file.model.tokens,
+                        model.function_token_span(&file.path, function_index),
                     );
                     eroded_functions.push(ErodedFunction {
                         id,

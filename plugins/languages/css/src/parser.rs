@@ -68,58 +68,63 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_at_rule(&mut self, start: usize, end: usize, nesting: u32) -> usize {
-        let keyword = self.tokens[start].text.to_ascii_lowercase();
-        let (stmt_end, brace_open) = self.find_statement_end(start, end);
+        let (keyword, open, close) = match self.prepare_at_rule(start, end) {
+            AtRuleTarget::Done(next) => return next,
+            AtRuleTarget::Block {
+                keyword,
+                open,
+                close,
+            } => (keyword, open, close),
+        };
         match keyword.as_str() {
-            "@import" | "@use" | "@forward" => {
-                let header_end = brace_open.unwrap_or(stmt_end);
-                self.extract_at_import(&self.tokens[start..header_end], keyword == "@import");
-                if let Some(open) = brace_open {
-                    if let Some(close) = find_matching_brace(self.tokens, open, end) {
-                        return close + 1;
-                    }
-                    return end;
-                }
-                (stmt_end + 1).min(end)
-            }
             "@media" | "@supports" | "@container" | "@layer" | "@scope" | "@document"
             | "@starting-style" => {
-                if let Some(open) = brace_open
-                    && let Some(close) = find_matching_brace(self.tokens, open, end)
-                {
-                    self.parse_block(open + 1, close, nesting + 1);
-                    return close + 1;
-                }
-                (stmt_end + 1).min(end)
+                self.parse_block(open + 1, close, nesting + 1);
             }
-            "@mixin" | "@function" => {
-                if let Some(open) = brace_open
-                    && let Some(close) = find_matching_brace(self.tokens, open, end)
-                {
-                    self.record_rule_or_mixin(start, open, close, nesting, false);
-                    return close + 1;
-                }
-                (stmt_end + 1).min(end)
-            }
-            "@keyframes" | "@-webkit-keyframes" | "@-moz-keyframes" => {
-                if let Some(open) = brace_open
-                    && let Some(close) = find_matching_brace(self.tokens, open, end)
-                {
-                    self.record_rule_or_mixin(start, open, close, nesting, false);
-                    return close + 1;
-                }
-                (stmt_end + 1).min(end)
+            "@mixin" | "@function" | "@keyframes" | "@-webkit-keyframes" | "@-moz-keyframes" => {
+                self.record_rule_or_mixin(start, open, close, nesting, false);
             }
             _ => {
-                if let Some(open) = brace_open
-                    && let Some(close) = find_matching_brace(self.tokens, open, end)
-                {
-                    self.scan_declaration_body(open + 1, close, nesting + 1);
-                    return close + 1;
-                }
-                (stmt_end + 1).min(end)
+                self.scan_declaration_body(open + 1, close, nesting + 1);
             }
         }
+        close + 1
+    }
+
+    fn prepare_at_rule(&mut self, start: usize, end: usize) -> AtRuleTarget {
+        let keyword = self.tokens[start].text.to_ascii_lowercase();
+        let (stmt_end, brace_open) = self.find_statement_end(start, end);
+        if matches!(keyword.as_str(), "@import" | "@use" | "@forward") {
+            let header_end = brace_open.unwrap_or(stmt_end);
+            self.extract_at_import(&self.tokens[start..header_end], keyword == "@import");
+            return AtRuleTarget::Done(self.skip_optional_brace_block(brace_open, stmt_end, end));
+        }
+        let Some((open, close)) = self.matched_brace_pair(brace_open, end) else {
+            return AtRuleTarget::Done((stmt_end + 1).min(end));
+        };
+        AtRuleTarget::Block {
+            keyword,
+            open,
+            close,
+        }
+    }
+
+    fn matched_brace_pair(&self, brace_open: Option<usize>, end: usize) -> Option<(usize, usize)> {
+        let open = brace_open?;
+        let close = find_matching_brace(self.tokens, open, end)?;
+        Some((open, close))
+    }
+
+    fn skip_optional_brace_block(
+        &self,
+        brace_open: Option<usize>,
+        stmt_end: usize,
+        end: usize,
+    ) -> usize {
+        let Some(open) = brace_open else {
+            return (stmt_end + 1).min(end);
+        };
+        find_matching_brace(self.tokens, open, end).map_or(end, |close| close + 1)
     }
 
     fn parse_statement_or_ruleset(&mut self, start: usize, end: usize, nesting: u32) -> usize {
@@ -180,60 +185,68 @@ impl<'a> Parser<'a> {
                 continue;
             }
             if self.tokens[idx].kind == CssTokenKind::AtKeyword {
-                let kw = self.tokens[idx].text.to_ascii_lowercase();
-                let (stmt_end, brace_open) = self.find_statement_end(idx, end);
-                if matches!(kw.as_str(), "@import" | "@use" | "@forward") {
-                    let header_end = brace_open.unwrap_or(stmt_end);
-                    self.extract_at_import(&self.tokens[idx..header_end], kw == "@import");
-                    idx = match brace_open.and_then(|o| find_matching_brace(self.tokens, o, end)) {
-                        Some(close) => close + 1,
-                        None => (stmt_end + 1).min(end),
-                    };
-                    continue;
-                }
-                if let Some(open) = brace_open
-                    && let Some(close) = find_matching_brace(self.tokens, open, end)
-                {
-                    if is_control_or_group_at_rule(&kw) {
-                        totals.decision_points = totals.decision_points.saturating_add(1);
-                        totals.cognitive_complexity =
-                            totals.cognitive_complexity.saturating_add(depth);
-                    }
-                    let nested = self.scan_declaration_body(open + 1, close, depth + 1);
-                    totals.add(nested);
-                    idx = close + 1;
-                    continue;
-                }
-                idx = (stmt_end + 1).min(end);
+                idx = self.scan_body_at_rule(idx, end, depth, &mut totals);
                 continue;
             }
-            let (stmt_end, brace_open) = self.find_statement_end(idx, end);
-            if let Some(open) = brace_open
-                && let Some(close) = find_matching_brace(self.tokens, open, end)
-            {
-                let nested_header = &self.tokens[idx..open];
-                if open + 1 == close {
-                    self.flagged
-                        .insert((self.tokens[idx].line, "empty-ruleset"));
-                }
-                let nested_selector = selector_complexity(nested_header);
-                totals.decision_points = totals
-                    .decision_points
-                    .saturating_add(1)
-                    .saturating_add(nested_selector);
-                totals.cognitive_complexity = totals
-                    .cognitive_complexity
-                    .saturating_add(depth)
-                    .saturating_add(nested_selector);
-                let nested = self.scan_declaration_body(open + 1, close, depth + 1);
-                totals.add(nested);
-                idx = close + 1;
-                continue;
-            }
-            self.scan_single_declaration(&self.tokens[idx..stmt_end]);
-            idx = (stmt_end + 1).min(end);
+            idx = self.scan_body_statement(idx, end, depth, &mut totals);
         }
         totals
+    }
+
+    fn scan_body_at_rule(
+        &mut self,
+        idx: usize,
+        end: usize,
+        depth: u32,
+        totals: &mut BodyComplexity,
+    ) -> usize {
+        match self.prepare_at_rule(idx, end) {
+            AtRuleTarget::Done(next) => next,
+            AtRuleTarget::Block {
+                keyword,
+                open,
+                close,
+            } => {
+                if is_control_or_group_at_rule(&keyword) {
+                    totals.decision_points = totals.decision_points.saturating_add(1);
+                    totals.cognitive_complexity = totals.cognitive_complexity.saturating_add(depth);
+                }
+                let nested = self.scan_declaration_body(open + 1, close, depth + 1);
+                totals.add(nested);
+                close + 1
+            }
+        }
+    }
+
+    fn scan_body_statement(
+        &mut self,
+        idx: usize,
+        end: usize,
+        depth: u32,
+        totals: &mut BodyComplexity,
+    ) -> usize {
+        let (stmt_end, brace_open) = self.find_statement_end(idx, end);
+        let Some((open, close)) = self.matched_brace_pair(brace_open, end) else {
+            self.scan_single_declaration(&self.tokens[idx..stmt_end]);
+            return (stmt_end + 1).min(end);
+        };
+        let nested_header = &self.tokens[idx..open];
+        if open + 1 == close {
+            self.flagged
+                .insert((self.tokens[idx].line, "empty-ruleset"));
+        }
+        let nested_selector = selector_complexity(nested_header);
+        totals.decision_points = totals
+            .decision_points
+            .saturating_add(1)
+            .saturating_add(nested_selector);
+        totals.cognitive_complexity = totals
+            .cognitive_complexity
+            .saturating_add(depth)
+            .saturating_add(nested_selector);
+        let nested = self.scan_declaration_body(open + 1, close, depth + 1);
+        totals.add(nested);
+        close + 1
     }
 
     fn scan_single_declaration(&mut self, slice: &[CssToken]) {
@@ -287,29 +300,57 @@ impl<'a> Parser<'a> {
     }
 
     fn find_statement_end(&self, start: usize, end: usize) -> (usize, Option<usize>) {
-        let mut paren_depth = 0usize;
-        let mut bracket_depth = 0usize;
-        let mut interp_depth = 0usize;
-        let mut idx = start;
-        while idx < end {
-            match self.tokens[idx].text.as_str() {
-                "(" => paren_depth += 1,
-                ")" => paren_depth = paren_depth.saturating_sub(1),
-                "[" => bracket_depth += 1,
-                "]" => bracket_depth = bracket_depth.saturating_sub(1),
-                "#{" => interp_depth += 1,
-                "}" if interp_depth > 0 => interp_depth -= 1,
-                "{" if paren_depth == 0 && bracket_depth == 0 && interp_depth == 0 => {
+        let mut depth = DelimiterDepth::default();
+        for idx in start..end {
+            let text = self.tokens[idx].text.as_str();
+            if depth.step(text) {
+                continue;
+            }
+            if depth.is_top_level() {
+                if text == "{" {
                     return (idx, Some(idx));
                 }
-                ";" if paren_depth == 0 && bracket_depth == 0 && interp_depth == 0 => {
+                if text == ";" {
                     return (idx, None);
                 }
-                _ => {}
             }
-            idx += 1;
         }
         (end, None)
+    }
+}
+
+enum AtRuleTarget {
+    Done(usize),
+    Block {
+        keyword: String,
+        open: usize,
+        close: usize,
+    },
+}
+
+#[derive(Default)]
+struct DelimiterDepth {
+    paren: usize,
+    bracket: usize,
+    interp: usize,
+}
+
+impl DelimiterDepth {
+    fn is_top_level(&self) -> bool {
+        self.paren == 0 && self.bracket == 0 && self.interp == 0
+    }
+
+    fn step(&mut self, text: &str) -> bool {
+        match text {
+            "(" => self.paren += 1,
+            ")" => self.paren = self.paren.saturating_sub(1),
+            "[" => self.bracket += 1,
+            "]" => self.bracket = self.bracket.saturating_sub(1),
+            "#{" => self.interp += 1,
+            "}" if self.interp > 0 => self.interp -= 1,
+            _ => return false,
+        }
+        true
     }
 }
 
@@ -359,78 +400,94 @@ fn is_control_or_group_at_rule(kw: &str) -> bool {
 }
 
 fn selector_complexity(header: &[CssToken]) -> u32 {
-    let mut score = 0u32;
-    let mut paren_depth = 0usize;
-    let mut bracket_depth = 0usize;
-    let mut prev_was_compound_part = false;
-    for (idx, tok) in header.iter().enumerate() {
+    let mut scorer = SelectorScorer::default();
+    for idx in 0..header.len() {
+        scorer.visit(header, idx);
+    }
+    scorer.score
+}
+
+#[derive(Default)]
+struct SelectorScorer {
+    score: u32,
+    paren_depth: usize,
+    bracket_depth: usize,
+    prev_was_compound_part: bool,
+}
+
+impl SelectorScorer {
+    fn visit(&mut self, header: &[CssToken], idx: usize) {
+        let tok = &header[idx];
         let text = tok.text.as_str();
-        if text == "(" {
-            paren_depth += 1;
-            continue;
+        if self.visit_delimiters(tok, text) || self.bracket_depth > 0 {
+            return;
         }
-        if text == ")" {
-            paren_depth = paren_depth.saturating_sub(1);
-            prev_was_compound_part = true;
-            continue;
+        if matches!(text, "," | ">" | "+" | "~") {
+            self.score = self.score.saturating_add(1);
+            self.prev_was_compound_part = false;
+            return;
         }
-        if text == "[" {
-            if bracket_depth == 0 {
-                if paren_depth == 0 && prev_was_compound_part && tok.preceded_by_space {
-                    score = score.saturating_add(1);
+        self.visit_simple_selector(header, idx, tok, text);
+    }
+
+    fn visit_delimiters(&mut self, tok: &CssToken, text: &str) -> bool {
+        match text {
+            "(" => self.paren_depth += 1,
+            ")" => {
+                self.paren_depth = self.paren_depth.saturating_sub(1);
+                self.prev_was_compound_part = true;
+            }
+            "[" => {
+                if self.bracket_depth == 0 {
+                    self.count_descendant_combinator(tok);
+                    self.score = self.score.saturating_add(1);
                 }
-                score = score.saturating_add(1);
+                self.bracket_depth += 1;
             }
-            bracket_depth += 1;
-            continue;
+            "]" => {
+                self.bracket_depth = self.bracket_depth.saturating_sub(1);
+                self.prev_was_compound_part = true;
+            }
+            _ => return false,
         }
-        if text == "]" {
-            bracket_depth = bracket_depth.saturating_sub(1);
-            prev_was_compound_part = true;
-            continue;
-        }
-        if bracket_depth > 0 {
-            continue;
-        }
-        if text == "," {
-            score = score.saturating_add(1);
-            prev_was_compound_part = false;
-            continue;
-        }
-        if matches!(text, ">" | "+" | "~") {
-            score = score.saturating_add(1);
-            prev_was_compound_part = false;
-            continue;
-        }
+        true
+    }
+
+    fn visit_simple_selector(
+        &mut self,
+        header: &[CssToken],
+        idx: usize,
+        tok: &CssToken,
+        text: &str,
+    ) {
         if text == ":" {
-            if paren_depth == 0 && prev_was_compound_part && tok.preceded_by_space {
-                score = score.saturating_add(1);
-            }
+            self.count_descendant_combinator(tok);
             if header
                 .get(idx + 1)
                 .is_some_and(|next| next.kind == CssTokenKind::Ident)
             {
-                score = score.saturating_add(1);
+                self.score = self.score.saturating_add(1);
             }
-            prev_was_compound_part = true;
-            continue;
+            self.prev_was_compound_part = true;
+            return;
         }
         if tok.kind == CssTokenKind::Hash {
-            if paren_depth == 0 && prev_was_compound_part && tok.preceded_by_space {
-                score = score.saturating_add(1);
-            }
-            score = score.saturating_add(1);
-            prev_was_compound_part = true;
-            continue;
+            self.count_descendant_combinator(tok);
+            self.score = self.score.saturating_add(1);
+            self.prev_was_compound_part = true;
+            return;
         }
         if matches!(tok.kind, CssTokenKind::Ident) || matches!(text, "." | "*" | "&" | "::") {
-            if paren_depth == 0 && prev_was_compound_part && tok.preceded_by_space {
-                score = score.saturating_add(1);
-            }
-            prev_was_compound_part = true;
+            self.count_descendant_combinator(tok);
+            self.prev_was_compound_part = true;
         }
     }
-    score
+
+    fn count_descendant_combinator(&mut self, tok: &CssToken) {
+        if self.paren_depth == 0 && self.prev_was_compound_part && tok.preceded_by_space {
+            self.score = self.score.saturating_add(1);
+        }
+    }
 }
 
 fn summarize_header(header: &[CssToken]) -> Option<String> {

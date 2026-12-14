@@ -105,33 +105,19 @@ pub(crate) fn entry_points(repository_paths: &[RepoPath], manifests: &[Manifest]
 
 fn resolve_single(importer: &str, raw_specifier: &str, repo_set: &HashSet<&str>) -> Resolution {
     let specifier = raw_specifier.trim();
-    if specifier.is_empty() {
-        return Resolution::Unresolved("empty stylesheet import specifier".to_owned());
-    }
-    if specifier.starts_with("sass:") {
-        return Resolution::Builtin;
-    }
-    if is_remote_url(specifier) {
-        return Resolution::External(specifier.to_owned());
-    }
-    if let Some(tilde_rest) = specifier.strip_prefix('~') {
-        let pkg = extract_package_name(tilde_rest);
-        return Resolution::External(pkg);
+    if let Some(resolution) = classify_non_local(specifier) {
+        return resolution;
     }
     let clean = strip_query_and_fragment(specifier);
-    let base_dir = parent_dir(importer);
     if clean.starts_with('/') {
-        let rooted = clean.trim_start_matches('/');
-        if let Some(found) = resolve_local_candidates("", rooted, repo_set) {
-            return Resolution::Resolved(vec![found]);
-        }
-        return Resolution::Unresolved(format!("cannot resolve stylesheet import {specifier:?}"));
+        return resolve_rooted(clean, specifier, repo_set);
     }
+    let base_dir = parent_dir(importer);
     if let Some(found) = resolve_local_candidates(base_dir, clean, repo_set) {
         return Resolution::Resolved(vec![found]);
     }
     if clean.starts_with("./") || clean.starts_with("../") {
-        return Resolution::Unresolved(format!("cannot resolve stylesheet import {specifier:?}"));
+        return unresolved_stylesheet(specifier);
     }
     if let Some(found) = resolve_local_candidates("", clean, repo_set) {
         return Resolution::Resolved(vec![found]);
@@ -139,6 +125,35 @@ fn resolve_single(importer: &str, raw_specifier: &str, repo_set: &HashSet<&str>)
     if looks_like_external_package(clean) {
         return Resolution::External(extract_package_name(clean));
     }
+    unresolved_stylesheet(specifier)
+}
+
+fn classify_non_local(specifier: &str) -> Option<Resolution> {
+    if specifier.is_empty() {
+        return Some(Resolution::Unresolved(
+            "empty stylesheet import specifier".to_owned(),
+        ));
+    }
+    if specifier.starts_with("sass:") {
+        return Some(Resolution::Builtin);
+    }
+    if is_remote_url(specifier) {
+        return Some(Resolution::External(specifier.to_owned()));
+    }
+    specifier
+        .strip_prefix('~')
+        .map(|rest| Resolution::External(extract_package_name(rest)))
+}
+
+fn resolve_rooted(clean: &str, specifier: &str, repo_set: &HashSet<&str>) -> Resolution {
+    let rooted = clean.trim_start_matches('/');
+    match resolve_local_candidates("", rooted, repo_set) {
+        Some(found) => Resolution::Resolved(vec![found]),
+        None => unresolved_stylesheet(specifier),
+    }
+}
+
+fn unresolved_stylesheet(specifier: &str) -> Resolution {
     Resolution::Unresolved(format!("cannot resolve stylesheet import {specifier:?}"))
 }
 
@@ -151,31 +166,51 @@ fn resolve_local_candidates(base_dir: &str, rel: &str, repo_set: &HashSet<&str>)
         return Some(normalized);
     }
     let (dir, leaf) = split_dir_leaf(&normalized);
-    if !leaf.starts_with('_') {
-        let partial = join_dir_leaf(dir, &format!("_{leaf}"));
-        if repo_set.contains(partial.as_str()) {
-            return Some(partial);
-        }
+    try_partial_match(dir, leaf, repo_set)
+        .or_else(|| try_extension_candidates(&normalized, dir, leaf, repo_set))
+        .or_else(|| try_index_candidates(&normalized, repo_set))
+}
+
+fn try_partial_match(dir: &str, leaf: &str, repo_set: &HashSet<&str>) -> Option<String> {
+    if leaf.starts_with('_') {
+        return None;
     }
+    let partial = join_dir_leaf(dir, &format!("_{leaf}"));
+    repo_set.contains(partial.as_str()).then_some(partial)
+}
+
+fn try_extension_candidates(
+    normalized: &str,
+    dir: &str,
+    leaf: &str,
+    repo_set: &HashSet<&str>,
+) -> Option<String> {
+    let allow_partial = !leaf.starts_with('_');
     for ext in STYLE_EXTENSIONS {
         let with_ext = format!("{normalized}.{ext}");
         if repo_set.contains(with_ext.as_str()) {
             return Some(with_ext);
         }
-        if !leaf.starts_with('_') {
+        if allow_partial {
             let partial_ext = join_dir_leaf(dir, &format!("_{leaf}.{ext}"));
             if repo_set.contains(partial_ext.as_str()) {
                 return Some(partial_ext);
             }
         }
     }
-    for index_name in [
-        "_index.scss",
-        "index.scss",
-        "index.css",
-        "_index.less",
-        "index.less",
-    ] {
+    None
+}
+
+const INDEX_CANDIDATES: &[&str] = &[
+    "_index.scss",
+    "index.scss",
+    "index.css",
+    "_index.less",
+    "index.less",
+];
+
+fn try_index_candidates(normalized: &str, repo_set: &HashSet<&str>) -> Option<String> {
+    for index_name in INDEX_CANDIDATES {
         let index_path = format!("{normalized}/{index_name}");
         if repo_set.contains(index_path.as_str()) {
             return Some(index_path);
