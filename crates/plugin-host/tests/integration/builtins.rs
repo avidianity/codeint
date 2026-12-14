@@ -9,7 +9,7 @@ use codeint_plugin_host::{
 };
 
 #[test]
-fn built_in_language_plugins_register_all_nine_languages_with_descriptors_and_hazard_rules() {
+fn built_in_language_plugins_register_all_ten_languages_with_descriptors_and_hazard_rules() {
     let expected_names = [
         "typescript-javascript",
         "rust",
@@ -20,19 +20,21 @@ fn built_in_language_plugins_register_all_nine_languages_with_descriptors_and_ha
         "sql",
         "shell",
         "csharp",
+        "css",
     ];
     let names = built_in_language_names();
     assert_eq!(names, expected_names);
 
     let plugins = built_in_language_plugins();
-    assert_eq!(plugins.len(), 9);
+    assert_eq!(plugins.len(), 10);
     assert!(built_in_language_plugin(TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME).is_some());
     assert!(built_in_language_plugin("sql").is_some());
     assert!(built_in_language_plugin("csharp").is_some());
+    assert!(built_in_language_plugin("css").is_some());
     assert!(built_in_language_plugin("unknown-language").is_none());
 
     let descriptors = built_in_language_descriptors();
-    assert_eq!(descriptors.len(), 9);
+    assert_eq!(descriptors.len(), 10);
     for (plugin, descriptor) in plugins.iter().zip(&descriptors) {
         assert_eq!(plugin.name, descriptor.name);
         assert_eq!(plugin.plugin.extensions(), descriptor.extensions);
@@ -63,11 +65,16 @@ fn built_in_language_plugins_register_all_nine_languages_with_descriptors_and_ha
             .iter()
             .any(|descriptor| descriptor.name == "csharp" && descriptor.extensions == ["cs"])
     );
+    assert!(
+        descriptors.iter().any(|descriptor| descriptor.name == "css"
+            && descriptor.extensions == ["css", "scss", "less"])
+    );
     let ts_rules = hazard_rules
         .get(TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME)
         .expect("typescript-javascript built-in plugin exposes hazard rules");
     assert!(ts_rules.iter().any(|rule| rule == "ssrf-request-url"));
     assert!(!hazard_rules.contains_key("csharp"));
+    assert!(!hazard_rules.contains_key("css"));
 }
 
 #[test]

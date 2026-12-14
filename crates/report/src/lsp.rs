@@ -138,11 +138,12 @@ fn finding_metadata(entry: &SarifLspEntry<'_>) -> FindingMetadata {
     }
 }
 
-const METRIC_REFERENCE_ANCHORS: [(Metric, &str); 12] = [
+const METRIC_REFERENCE_ANCHORS: &[(Metric, &str)] = &[
     (Metric::PackageCycles, "docs/reference.md#package-cycles"),
     (Metric::Duplication, "docs/reference.md#duplication"),
     (Metric::Boundaries, "docs/reference.md#boundaries"),
     (Metric::OrphanFiles, "docs/reference.md#orphan-files"),
+    (Metric::UnusedExports, "docs/reference.md#unused-exports"),
     (Metric::TestGap, "docs/reference.md#test-gap"),
     (Metric::Crap, "docs/reference.md#crap"),
     (Metric::FileSize, "docs/reference.md#file-size"),
@@ -183,6 +184,7 @@ fn suppression_for_metric(metric: Metric, message: &str) -> LspSuppressionTarget
         | Metric::FunctionSize
         | Metric::TestGap
         | Metric::Crap
+        | Metric::UnusedExports
         | Metric::Hazards => LspSuppressionTarget {
             kind: SuppressionKind::NextLine,
             target: metric.key().to_owned(),

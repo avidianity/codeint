@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "codeint explain JSON report",
+  "description": "The JSON output of `codeint explain <topic> --format json`.",
+  "type": "object",
+  "required": [
+    "topic",
+    "kind",
+    "name",
+    "meaning",
+    "default_limit",
+    "actions",
+    "auto_fixable",
+    "fix_steps"
+  ],
+  "properties": {
+    "topic": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "metric",
+        "boundary_rule",
+        "hazard_rule",
+        "verbosity_rule"
+      ]
+    },
+    "name": {
+      "type": "string"
+    },
+    "meaning": {
+      "type": "string"
+    },
+    "default_limit": {
+      "type": "string"
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "auto_fixable": {
+      "type": "boolean"
+    },
+    "fix_steps": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "languages": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "config_keys": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": false
+}

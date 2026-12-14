@@ -18,6 +18,7 @@ codeint-config = { path = "crates/config", version = "=0.12.1" }
 codeint-eval = { path = "eval" }
 codeint-git = { path = "crates/git", version = "=0.12.1" }
 codeint-lang-csharp = { path = "plugins/languages/csharp", version = "=0.12.1" }
+codeint-lang-css = { path = "plugins/languages/css", version = "=0.12.1" }
 codeint-lang-dart = { path = "plugins/languages/dart", version = "=0.12.1" }
 codeint-lang-go = { path = "plugins/languages/go", version = "=0.12.1" }
 codeint-lang-php = { path = "plugins/languages/php", version = "=0.12.1" }
