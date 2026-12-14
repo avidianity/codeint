@@ -1251,6 +1251,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `budgets.production.file_size` | number from 0 to 1 | The highest File size ratio in the Production Source set; setting `file_size` under any other Source set stops the run with exit code 2; see [File size](#file-size) |
 | `budgets.production.function_size` | number from 0 to 1 | The highest Function size ratio in the Production Source set; setting `function_size` under any other Source set stops the run with exit code 2; see [Function size](#function-size) |
 | `budgets.{dependency_metric}` | number from 0 to 1 | The highest ratio of this Dependency hygiene Metric across workspace packages |
+| `budgets.languages` | object | Per-Language-plugin Budgets keyed by Language plugin name; each entry accepts the same Source set and Dependency hygiene keys as top-level `budgets`; empty by default; see [Budgets](#budgets) |
 | `new_file_budgets` | object | The Budgets enforced across newly added files in `codeint diff`, per Source set; see [New-file Budgets](#new-file-budgets) |
 | `new_file_budgets.{source_set}` | object | The new-file Budgets of this Source set; empty by default |
 | `new_file_budgets.{source_set}.{metric}` | number from 0 to 1 | The highest ratio of this Metric across newly added files in this Source set |
@@ -1260,6 +1261,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `new_file_budgets.production.test_gap` | number from 0 to 1 | The highest Test gap ratio across newly added Production files; setting `test_gap` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.production.file_size` | number from 0 to 1 | The highest File size ratio across newly added Production files; setting `file_size` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.production.function_size` | number from 0 to 1 | The highest Function size ratio across newly added Production files; setting `function_size` under any other Source set stops the run with exit code 2 |
+| `new_file_budgets.languages` | object | Per-Language-plugin new-file Budgets keyed by Language plugin name; each entry accepts the same Source set keys as top-level `new_file_budgets`; empty by default; see [New-file Budgets](#new-file-budgets) |
 | `regression_limits` | object | How much each Metric may get worse in `codeint diff`; see [Regression limits](#regression-limits) |
 | `regression_limits.per_file` | boolean | When `true`, `codeint diff` compares file-level Metric numerators and Findings for every modified file and fails if any modified file worsens; `false` by default |
 | `regression_limits.{metric}` | object | The Regression limit of this Metric in every Source set |
@@ -1302,6 +1304,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `regression_limits.{source_set}.hazards` | object | The Regression limit of Hazards in this Source set; see [Hazards](#hazards) |
 | `regression_limits.{source_set}.hazards.ratio_rise` | number from 0 to 1 | The highest Hazards ratio rise that passes in this Source set |
 | `regression_limits.{source_set}.hazards.new_findings` | string | When new Hazards Findings or a numerator rise are a Regression in this Source set: `any_new_finding` (default), `numerator_rise`, or `never` |
+| `regression_limits.languages` | object | Per-Language-plugin Regression limits keyed by Language plugin name; each entry accepts the same Metric, Source set, and Dependency hygiene keys as top-level `regression_limits`; empty by default; see [Regression limits](#regression-limits) |
 | `languages` | list of objects | Which Language plugin measures which folders; see [Languages](#languages) |
 | `languages[].plugin` | string | The name of the Language plugin, such as `typescript-javascript` |
 | `languages[].include` | list of strings | Globs of repository-relative folders or files that the Language plugin measures; a folder covers every file below it |
@@ -1329,6 +1332,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `boundaries.source_sets` | list of strings | Source sets evaluated by boundary rules; defaults to `["production"]` when omitted or empty |
 | `dependencies` | object | Dependency hygiene settings; see [Dependencies](#dependencies) |
 | `dependencies.ignore` | list of strings | Canonical external package names excluded from unused, unlisted, and dev-in-production dependency Findings; empty by default |
+| `dependencies.languages` | object | Per-Language-plugin Dependency hygiene settings keyed by Language plugin name (`enabled` boolean, `true` by default, and `ignore` list of canonical external package names); empty by default; see [Dependencies](#dependencies) |
 | `duplication` | object | Settings for Duplication detection, including opt-in shingle-based near-clone detection and opt-in diverged clone sibling detection in `codeint diff`; see [Duplication](#duplication) |
 | `duplication.near_clones` | boolean | When `true`, detect near-duplicate code blocks using shingle similarity in addition to exact Clone groups; `false` by default |
 | `duplication.min_similarity` | number in (0, 1] | Minimum Jaccard shingle similarity required for two blocks to match as a near-clone; `0.85` by default |
@@ -1490,7 +1494,10 @@ codeint check --format json
 A Budget is the highest ratio a Metric may reach in one Source set.
 Each Budget is a number from 0 to 1.
 A Budget applies only to its own Source set, and a Metric without a Budget never fails.
-A Budget applies to the total of every language, never to the section of one Language plugin under `languages`.
+An unscoped Budget applies to the total of every language across the repository.
+To gate one Language plugin independently, place Source set or Dependency hygiene Budgets under `budgets.languages.<plugin>` ([ADR 0052](./adr/0052-language-scoped-budgets-and-dependencies.md)).
+Each scoped Budget is compared with that Language plugin's own ratio under `languages.<plugin>` (or at the top level in a single-language repository), and any failure names the Language plugin in `over_budget` and on standard error.
+An unknown Language plugin name under `budgets.languages` stops the run with exit code 2.
 For Import cycles, Orphan files, Import boundaries, and Dependency hygiene, repository totals and Budgets count only languages with imports.
 When no measured language has imports, those repository totals are absent and Budgets on them do not fail.
 For Hazards, repository totals and Budgets count only languages whose Language plugin defines Hazard line rules; when Hazards is absent, a Hazards Budget passes.
@@ -1520,9 +1527,32 @@ codeint check
 codeint: the production erosion ratio 0.7986 is over its Budget 0.2
 ```
 
+To gate one Language plugin independently, place its Budgets under `budgets.languages.<plugin>`:
+
+```json codeint.json
+{
+  "budgets": {
+    "languages": {
+      "typescript-javascript": {
+        "production": { "erosion": 0.2 }
+      }
+    }
+  }
+}
+```
+
+```sh exit=1
+codeint check
+```
+
+```text stderr
+codeint: the typescript-javascript production erosion ratio 0.7986 is over its Budget 0.2
+```
+
 ### New-file Budgets
 
 `new_file_budgets` sets stricter per-Source-set Budgets that `codeint diff` enforces solely across files present in the head snapshot and absent at the merge-base.
+Use `new_file_budgets.languages.<plugin>` to scope new-file Budgets to newly added files of one Language plugin ([ADR 0052](./adr/0052-language-scoped-budgets-and-dependencies.md)).
 When a change adds no new files, `new_file_budgets` stays silent and adds no failures.
 Repository-wide Dependency hygiene keys are not allowed under `new_file_budgets`, and `orphan_files` and `test_gap` are accepted under `new_file_budgets.production` only; setting them under another Source set stops the run with exit code 2.
 
@@ -1551,6 +1581,11 @@ When a Metric across the newly added files exceeds its new-file Budget, `codeint
       "orphan_files": 0,
       "hazards": 0,
       "test_gap": 0.2
+    },
+    "languages": {
+      "typescript-javascript": {
+        "production": { "erosion": 0 }
+      }
     }
   }
 }
@@ -1563,7 +1598,8 @@ codeint diff main
 ### Regression limits
 
 A key of `regression_limits` named after a Metric sets its limit in every Source set.
-A key named after a Source set holds limits for that Source set only:
+A key named after a Source set holds limits for that Source set only.
+Use `regression_limits.languages.<plugin>` to gate one Language plugin's own diff for specific Metrics, Source sets, or Dependency hygiene Metrics ([ADR 0052](./adr/0052-language-scoped-budgets-and-dependencies.md)):
 
 ```json codeint.json
 {
@@ -1571,7 +1607,12 @@ A key named after a Source set holds limits for that Source set only:
     "erosion": { "ratio_rise": 0.02 },
     "import_cycles": { "new_findings": "numerator_rise" },
     "generated": { "duplication": { "ratio_rise": 1 } },
-    "production": { "erosion": { "new_findings": "any_new_finding" } }
+    "production": { "erosion": { "new_findings": "any_new_finding" } },
+    "languages": {
+      "typescript-javascript": {
+        "production": { "erosion": { "ratio_rise": 0.02 } }
+      }
+    }
   }
 }
 ```
@@ -1848,13 +1889,20 @@ codeint compares declared manifest dependencies against imported external packag
 For JavaScript and TypeScript, codeint excludes declarations for the same local package names that import resolution links.
 A nested manifest outside the declared workspaces leaves a matching external dependency declaration eligible for all three Metrics.
 
-List canonical external package names under `dependencies.ignore` to exclude them from all three dependency Metrics.
-Set independent Budgets under `budgets.unused_dependencies`, `budgets.unlisted_dependencies`, and `budgets.dev_in_production_dependencies`, and adjust `codeint diff` Regression limits under `regression_limits` (all three default to `new_findings: "any_new_finding"`):
+List canonical external package names under `dependencies.ignore` to exclude them from all three dependency Metrics across every Language plugin.
+Use `dependencies.languages.<plugin>` to scope Dependency hygiene to one Language plugin ([ADR 0052](./adr/0052-language-scoped-budgets-and-dependencies.md)): set `enabled: false` to turn off Dependency hygiene for that Language plugin completely (omitting it from both repository totals and `languages.<plugin>.dependencies`), or list package names under `dependencies.languages.<plugin>.ignore` to ignore them for that Language plugin only.
+Set independent Budgets under `budgets.unused_dependencies`, `budgets.unlisted_dependencies`, and `budgets.dev_in_production_dependencies` (or per Language plugin under `budgets.languages.<plugin>`), and adjust `codeint diff` Regression limits under `regression_limits` (or `regression_limits.languages.<plugin>`; all three default to `new_findings: "any_new_finding"`):
 
 ```json codeint.json
 {
   "dependencies": {
-    "ignore": ["tailwindcss"]
+    "ignore": ["tailwindcss"],
+    "languages": {
+      "typescript-javascript": {
+        "enabled": true,
+        "ignore": ["eslint"]
+      }
+    }
   },
   "budgets": {
     "unused_dependencies": 0,
