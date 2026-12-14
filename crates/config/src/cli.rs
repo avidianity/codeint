@@ -170,8 +170,16 @@ fn build_tooling_command(
         CommandArguments::Doctor { path, format } => {
             build_doctor_command(current_folder, path, format)
         }
+        CommandArguments::Lsp => build_lsp_command(current_folder),
         other => build_management_command(current_folder, other),
     }
+}
+
+fn build_lsp_command(current_folder: &Path) -> Result<Command, ConfigError> {
+    Ok(Command::Lsp {
+        plugin_host: plugin_host_config_of_this_process(current_folder)?,
+        folder: current_folder.to_path_buf(),
+    })
 }
 
 fn build_management_command(
@@ -192,6 +200,7 @@ fn build_management_command(
         | CommandArguments::Init { .. }
         | CommandArguments::Update { .. }
         | CommandArguments::Mcp
+        | CommandArguments::Lsp
         | CommandArguments::Guard { .. }
         | CommandArguments::Churn { .. }
         | CommandArguments::Coupling { .. }
@@ -288,17 +297,40 @@ fn build_agent_command(
             format,
         })),
         AgentSubcommandArguments::Install {
-            dry_run,
             client,
-            format,
+            base,
             config_root,
+            repo,
         } => Ok(Command::Agent(AgentCommand::Install {
             config_root: agent_home_of_this_process(current_folder, config_root.as_deref())?,
+            folder: existing_folder(current_folder, repo.path)?,
             client,
-            dry_run,
-            format,
+            hooks: deduplicate_hooks(repo.hook),
+            base_ref: base,
+            instructions: repo.instructions,
+            dry_run: repo.dry_run,
+            format: repo.format,
         })),
+        AgentSubcommandArguments::Uninstall { repo } => {
+            Ok(Command::Agent(AgentCommand::Uninstall {
+                folder: existing_folder(current_folder, repo.path)?,
+                hooks: deduplicate_hooks(repo.hook),
+                instructions: repo.instructions,
+                dry_run: repo.dry_run,
+                format: repo.format,
+            }))
+        }
     }
+}
+
+fn deduplicate_hooks(hooks: Vec<crate::AgentHook>) -> Vec<crate::AgentHook> {
+    let mut unique = Vec::with_capacity(hooks.len());
+    for hook in hooks {
+        if !unique.contains(&hook) {
+            unique.push(hook);
+        }
+    }
+    unique
 }
 
 fn build_plugin_command(

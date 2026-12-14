@@ -30,7 +30,10 @@ fn check_without_policies_config_omits_policies_section() {
 
 #[test]
 fn banned_calls_respect_files_exclude_source_sets_and_ignore_comments_and_strings() {
-    let config = r#"
+    let repo = init_git_repo(&[
+        (
+            "codeint.yaml",
+            r#"
 policies:
   banned_calls:
     - callee: "eval"
@@ -47,8 +50,11 @@ policies:
 budgets:
   production:
     policies: 0
-"#;
-    let app_ts = r#"import * as child_process from "child_process";
+"#,
+        ),
+        (
+            "src/app.ts",
+            r#"import * as child_process from "child_process";
 
 export function safe(): string {
   const note = "eval('1') console.log('x')";
@@ -60,14 +66,16 @@ export function unsafe(input: string): unknown {
   child_process.exec(input);
   return eval(input);
 }
-"#;
-    let cli_ts = "export function printHelp(): void {\n  console.log('help');\n}\n";
-    let test_ts = "export function testHelper(): void {\n  console.log('debug');\n}\n";
-    let repo = init_git_repo(&[
-        ("codeint.yaml", config),
-        ("src/app.ts", app_ts),
-        ("src/cli/help.ts", cli_ts),
-        ("tests/app.test.ts", test_ts),
+"#,
+        ),
+        (
+            "src/cli/help.ts",
+            "export function printHelp(): void {\n  console.log('help');\n}\n",
+        ),
+        (
+            "tests/app.test.ts",
+            "export function testHelper(): void {\n  console.log('debug');\n}\n",
+        ),
     ]);
 
     let report = run_codeint_json(repo.path(), &["check", "--all"], 1);

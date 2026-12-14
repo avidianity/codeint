@@ -40,6 +40,7 @@ It also holds a `plugins` folder with four Wasm Plugin files built from the test
 | `init` | Write a starter `codeint.jsonc`, and with `--adopt` the initial Ratchet and Baseline; see [`codeint init`](#codeint-init) |
 | `update` | Update a standalone codeint binary in place from GitHub Releases; see [`codeint update`](#codeint-update) |
 | `mcp` | Run a local stdio Model Context Protocol (MCP) server exposing `check`, `diff`, `trend`, `guard`, `impact`, `trace`, `churn`, and `coupling` tools; see [`codeint mcp`](#codeint-mcp) |
+| `lsp` | Run a local stdio Language Server Protocol (LSP) server publishing editor diagnostics, hover explanations, and inline suppression quickfixes; see [`codeint lsp`](#codeint-lsp) |
 | `guard` | Show the architectural boundary zone, allowed and denied target zones, `public_files` constraints, allowed importers, and external-package rules for a file path; see [`codeint guard`](#codeint-guard) |
 | `schema` | Print a machine-readable capability manifest of CLI commands, flags, built-in Metrics, output formats, MCP tools, and exit codes; see [`codeint schema`](#codeint-schema) |
 | `config` | Inspect the effective active configuration and where each setting came from; see [`codeint config`](#codeint-config) |
@@ -791,6 +792,23 @@ When standard input closes, the server exits with code 0:
 codeint mcp
 ```
 
+### `codeint lsp`
+
+| Option | Meaning |
+| ------ | ------- |
+| `-h, --help` | Print the help of `codeint lsp` |
+
+`codeint lsp` runs a local Language Server Protocol (LSP) server over standard input and standard output using JSON-RPC 2.0 `Content-Length` framing with no open network port.
+It publishes diagnostics (`textDocument/publishDiagnostics`) for Findings in open files on `textDocument/didOpen` and `textDocument/didSave`, and clears diagnostics on `textDocument/didClose`.
+The server keeps loaded configuration, plugins, and per-file lowering outputs in memory so saving a file re-lowers only changed files.
+`textDocument/hover` explains the Metric at the cursor and links the matching section of `docs/reference.md`.
+`textDocument/codeAction` offers a `quickfix` action that inserts an inline suppression comment (`codeint-ignore-next-line` or `codeint-ignore-file`) using the file language's comment syntax.
+When standard input closes or the client sends `exit`, the server exits with code 0:
+
+```sh exit=0
+codeint lsp
+```
+
 ### `codeint guard`
 
 | Argument | Meaning |
@@ -929,7 +947,8 @@ codeint doctor --format toon
 | Command | Meaning |
 | ------- | ------- |
 | `status` | Report detected local coding agents and whether `codeint mcp` is registered for each |
-| `install` | Register `codeint mcp` in supported local coding agent configuration files |
+| `install` | Register `codeint mcp`, optional managed Git hooks, and agent instructions |
+| `uninstall` | Remove codeint-managed Git hooks and agent instructions sections |
 | `help` | Print the help of `codeint agent`, or of the subcommand that follows it |
 
 | Option | Meaning |
@@ -938,14 +957,27 @@ codeint doctor --format toon
 
 `codeint agent` manages local `codeint mcp` registration for Claude Code (`claude-code`, `.claude.json`), Cursor (`cursor`, `.cursor/mcp.json`), and Codex (`codex`, `.codex/config.toml`).
 Both `status` and `install` accept `--client <claude-code|cursor|codex>`, `--format <text|toon|json>`, and `--config-root <DIR>` (or the `CODEINT_AGENT_HOME` environment variable) to override the home folder.
-`codeint agent install` also accepts `--dry-run` to preview the exact resulting configuration without modifying any file on disk.
+`codeint agent install` also accepts `--dry-run` to preview the exact resulting configuration, hook, and instruction changes without modifying any file on disk.
 When writing a configuration file, `codeint agent install` preserves unrelated keys and existing MCP servers, writes atomically via a temporary file rename, and leaves already-registered configurations untouched on repeated runs.
+
+`codeint agent install` can also install managed Git hooks and repository agent instructions:
+
+- `--hook <pre-commit|pre-push>` (repeatable) writes an executable hook delimited by `# codeint:start` and `# codeint:end` that runs `codeint diff <base>`.
+  If a hook already exists without codeint's managed markers, `codeint agent install` refuses with exit code 2 without modifying it.
+- `--base <REF>` sets the Git base ref used in managed hooks and instructions (defaults to `origin/main`).
+- `--instructions [FILE]` writes or updates a marker-delimited section (`<!-- codeint:start -->` ... `<!-- codeint:end -->`) in the target file (defaults to `AGENTS.md`) while preserving all surrounding content.
+- `--path <DIR>` selects the repository folder for `--hook` and `--instructions` (defaults to the current folder).
+
+`codeint agent uninstall` accepts `--hook <pre-commit|pre-push>`, `--instructions [FILE]`, `--path <DIR>`, `--dry-run`, and `--format <text|toon|json>`.
+It removes only codeint-managed hooks and marker-delimited instruction sections, leaving user content and unmanaged hooks untouched.
 
 ```sh exit=0
 CODEINT_AGENT_HOME=.agent-home codeint agent status
 CODEINT_AGENT_HOME=.agent-home codeint agent status --format json
 CODEINT_AGENT_HOME=.agent-home codeint agent status --format toon
 CODEINT_AGENT_HOME=.agent-home codeint agent install --dry-run --client claude-code
+CODEINT_AGENT_HOME=.agent-home codeint agent install --dry-run --hook pre-commit --instructions AGENTS.md
+CODEINT_AGENT_HOME=.agent-home codeint agent uninstall --dry-run
 codeint agent help
 ```
 
@@ -1238,6 +1270,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `budgets.production.file_size` | number from 0 to 1 | The highest File size ratio in the Production Source set; setting `file_size` under any other Source set stops the run with exit code 2; see [File size](#file-size) |
 | `budgets.production.function_size` | number from 0 to 1 | The highest Function size ratio in the Production Source set; setting `function_size` under any other Source set stops the run with exit code 2; see [Function size](#function-size) |
 | `budgets.{dependency_metric}` | number from 0 to 1 | The highest ratio of this Dependency hygiene Metric across workspace packages |
+| `budgets.languages` | object | Per-Language-plugin Budgets keyed by Language plugin name; each entry accepts the same Source set and Dependency hygiene keys as top-level `budgets`; empty by default; see [Budgets](#budgets) |
 | `new_file_budgets` | object | The Budgets enforced across newly added files in `codeint diff`, per Source set; see [New-file Budgets](#new-file-budgets) |
 | `new_file_budgets.{source_set}` | object | The new-file Budgets of this Source set; empty by default |
 | `new_file_budgets.{source_set}.{metric}` | number from 0 to 1 | The highest ratio of this Metric across newly added files in this Source set |
@@ -1248,6 +1281,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `new_file_budgets.production.test_gap` | number from 0 to 1 | The highest Test gap ratio across newly added Production files; setting `test_gap` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.production.file_size` | number from 0 to 1 | The highest File size ratio across newly added Production files; setting `file_size` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.production.function_size` | number from 0 to 1 | The highest Function size ratio across newly added Production files; setting `function_size` under any other Source set stops the run with exit code 2 |
+| `new_file_budgets.languages` | object | Per-Language-plugin new-file Budgets keyed by Language plugin name; each entry accepts the same Source set keys as top-level `new_file_budgets`; empty by default; see [New-file Budgets](#new-file-budgets) |
 | `regression_limits` | object | How much each Metric may get worse in `codeint diff`; see [Regression limits](#regression-limits) |
 | `regression_limits.per_file` | boolean | When `true`, `codeint diff` compares file-level Metric numerators and Findings for every modified file and fails if any modified file worsens; `false` by default |
 | `regression_limits.{metric}` | object | The Regression limit of this Metric in every Source set |
@@ -1296,6 +1330,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `regression_limits.{source_set}.policies` | object | The Regression limit of Policies in this Source set; see [Policies](#policies) |
 | `regression_limits.{source_set}.policies.ratio_rise` | number from 0 to 1 | The highest Policies ratio rise that passes in this Source set |
 | `regression_limits.{source_set}.policies.new_findings` | string | When new Policies Findings or a numerator rise are a Regression in this Source set: `any_new_finding` (default), `numerator_rise`, or `never` |
+| `regression_limits.languages` | object | Per-Language-plugin Regression limits keyed by Language plugin name; each entry accepts the same Metric, Source set, and Dependency hygiene keys as top-level `regression_limits`; empty by default; see [Regression limits](#regression-limits) |
 | `languages` | list of objects | Which Language plugin measures which folders; see [Languages](#languages) |
 | `languages[].plugin` | string | The name of the Language plugin, such as `typescript-javascript` |
 | `languages[].include` | list of strings | Globs of repository-relative folders or files that the Language plugin measures; a folder covers every file below it |
@@ -1323,9 +1358,11 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `boundaries.source_sets` | list of strings | Source sets evaluated by boundary rules; defaults to `["production"]` when omitted or empty |
 | `dependencies` | object | Dependency hygiene settings; see [Dependencies](#dependencies) |
 | `dependencies.ignore` | list of strings | Canonical external package names excluded from unused, unlisted, and dev-in-production dependency Findings; empty by default |
-| `duplication` | object | Settings for Duplication detection, including opt-in shingle-based near-clone detection; see [Duplication](#duplication) |
+| `dependencies.languages` | object | Per-Language-plugin Dependency hygiene settings keyed by Language plugin name (`enabled` boolean, `true` by default, and `ignore` list of canonical external package names); empty by default; see [Dependencies](#dependencies) |
+| `duplication` | object | Settings for Duplication detection, including opt-in shingle-based near-clone detection and opt-in diverged clone sibling detection in `codeint diff`; see [Duplication](#duplication) |
 | `duplication.near_clones` | boolean | When `true`, detect near-duplicate code blocks using shingle similarity in addition to exact Clone groups; `false` by default |
 | `duplication.min_similarity` | number in (0, 1] | Minimum Jaccard shingle similarity required for two blocks to match as a near-clone; `0.85` by default |
+| `duplication.diverged_clone_siblings` | boolean | When `true`, `codeint diff` reports a Finding for each base Clone group where a change edits at least one copy and leaves at least one other copy unchanged; `false` by default |
 | `file_size` | object | Settings for the File size Metric; File size is measured only when `max_source_lines` is set; see [File size](#file-size) |
 | `file_size.max_source_lines` | integer from 1 to 1000000 | The File size limit: the most source lines one Production file may hold before its further lines count toward File size; unset by default |
 | `function_size` | object | Settings for the Function size Metric; measured when this section is present (defaulting `max_source_lines` to 60) or when a Production `function_size` gate is configured; see [Function size](#function-size) |
@@ -1369,6 +1406,8 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `packages` | object | Per-Workspace-package configuration overrides keyed by repository-relative package root (or `"."` for the repository root), such as `packages.<path>.framework_profiles`; empty by default; see [Framework profiles](#framework-profiles) |
 | `ratchet` | object | Ratchet settings; see [Ratchet](#ratchet) |
 | `ratchet.path` | string | Path relative to the repository root of the Ratchet file; `.codeint/ratchet.json` by default |
+| `suppressions` | object | Inline suppression comment settings; see [Inline suppressions](#inline-suppressions) |
+| `suppressions.require_reason` | boolean | When `true`, every inline suppression comment must include a reason after `--`; a suppression without a reason is not applied and is reported as a stale suppression Finding; `false` by default |
 
 A key that the schema does not have, or a value of the wrong type, stops the run with exit code 2 and names the key.
 With this `codeint.json`:
@@ -1384,8 +1423,31 @@ codeint check
 ```
 
 ```text stderr
-codeint: codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, duplication, file_size, function_size, threshold_overrides, entry_points, coverage_reports, dialects, hazards, policies, framework_profiles, packages, ratchet
+codeint: codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, duplication, file_size, function_size, threshold_overrides, entry_points, coverage_reports, dialects, hazards, policies, framework_profiles, packages, ratchet, suppressions
 Remove the key, or correct its spelling to one of the allowed keys.
+```
+
+### Inline suppressions
+
+Inline suppression comments silence a specific Finding or file-level Metric without hiding the rest of the repository:
+
+- `codeint-ignore-next-line <metric-or-rule> -- <reason>` silences matching Findings on the next code line (consecutive `codeint-ignore-next-line` lines stack onto the same target line).
+- `codeint-ignore-file <metric-or-rule> -- <reason>` silences matching Findings anywhere in the file.
+
+`<metric-or-rule>` may be a Metric key (such as `erosion`, `cognitive_complexity`, `verbosity`, `hazards`, `file_size`, `function_size`, `duplication`, `orphan_files`, `import_cycles`, `boundaries`, or `test_gap`) or a line-rule name (such as `else-after-return` or `select-star`).
+Codeint recognizes inline suppression comments in `//`, `/* ... */`, `#`, `--`, and `<!-- ... -->` comment syntax across every Language plugin, while ignoring directives inside string literals.
+
+A suppressed Finding is left out of Metric ratios and Budgets, and the report records `suppressed_findings` on each affected Metric plus a top-level `suppressions` section listing active entries and stale suppressions.
+When `suppressions.require_reason` is `true`, a suppression comment without `-- <reason>` is not applied and is reported under `suppressions.stale` with status `missing_reason`.
+Any suppression comment that matches no Finding is reported under `suppressions.stale` with status `unused`.
+Reports show the suppression reason only and never include matched Hazard source text.
+
+```json codeint.json
+{
+  "suppressions": {
+    "require_reason": true
+  }
+}
 ```
 
 ### Default output format
@@ -1481,7 +1543,10 @@ codeint check --format json
 A Budget is the highest ratio a Metric may reach in one Source set.
 Each Budget is a number from 0 to 1.
 A Budget applies only to its own Source set, and a Metric without a Budget never fails.
-A Budget applies to the total of every language, never to the section of one Language plugin under `languages`.
+An unscoped Budget applies to the total of every language across the repository.
+To gate one Language plugin independently, place Source set or Dependency hygiene Budgets under `budgets.languages.<plugin>` ([ADR 0052](./adr/0052-language-scoped-budgets-and-dependencies.md)).
+Each scoped Budget is compared with that Language plugin's own ratio under `languages.<plugin>` (or at the top level in a single-language repository), and any failure names the Language plugin in `over_budget` and on standard error.
+An unknown Language plugin name under `budgets.languages` stops the run with exit code 2.
 For Import cycles, Orphan files, Import boundaries, and Dependency hygiene, repository totals and Budgets count only languages with imports.
 When no measured language has imports, those repository totals are absent and Budgets on them do not fail.
 For Hazards, repository totals and Budgets count only languages whose Language plugin defines Hazard line rules; when Hazards is absent, a Hazards Budget passes.
@@ -1511,9 +1576,32 @@ codeint check
 codeint: the production erosion ratio 0.7986 is over its Budget 0.2
 ```
 
+To gate one Language plugin independently, place its Budgets under `budgets.languages.<plugin>`:
+
+```json codeint.json
+{
+  "budgets": {
+    "languages": {
+      "typescript-javascript": {
+        "production": { "erosion": 0.2 }
+      }
+    }
+  }
+}
+```
+
+```sh exit=1
+codeint check
+```
+
+```text stderr
+codeint: the typescript-javascript production erosion ratio 0.7986 is over its Budget 0.2
+```
+
 ### New-file Budgets
 
 `new_file_budgets` sets stricter per-Source-set Budgets that `codeint diff` enforces solely across files present in the head snapshot and absent at the merge-base.
+Use `new_file_budgets.languages.<plugin>` to scope new-file Budgets to newly added files of one Language plugin ([ADR 0052](./adr/0052-language-scoped-budgets-and-dependencies.md)).
 When a change adds no new files, `new_file_budgets` stays silent and adds no failures.
 Repository-wide Dependency hygiene keys are not allowed under `new_file_budgets`, and `orphan_files` and `test_gap` are accepted under `new_file_budgets.production` only; setting them under another Source set stops the run with exit code 2.
 
@@ -1542,6 +1630,11 @@ When a Metric across the newly added files exceeds its new-file Budget, `codeint
       "orphan_files": 0,
       "hazards": 0,
       "test_gap": 0.2
+    },
+    "languages": {
+      "typescript-javascript": {
+        "production": { "erosion": 0 }
+      }
     }
   }
 }
@@ -1554,7 +1647,8 @@ codeint diff main
 ### Regression limits
 
 A key of `regression_limits` named after a Metric sets its limit in every Source set.
-A key named after a Source set holds limits for that Source set only:
+A key named after a Source set holds limits for that Source set only.
+Use `regression_limits.languages.<plugin>` to gate one Language plugin's own diff for specific Metrics, Source sets, or Dependency hygiene Metrics ([ADR 0052](./adr/0052-language-scoped-budgets-and-dependencies.md)):
 
 ```json codeint.json
 {
@@ -1562,7 +1656,12 @@ A key named after a Source set holds limits for that Source set only:
     "erosion": { "ratio_rise": 0.02 },
     "import_cycles": { "new_findings": "numerator_rise" },
     "generated": { "duplication": { "ratio_rise": 1 } },
-    "production": { "erosion": { "new_findings": "any_new_finding" } }
+    "production": { "erosion": { "new_findings": "any_new_finding" } },
+    "languages": {
+      "typescript-javascript": {
+        "production": { "erosion": { "ratio_rise": 0.02 } }
+      }
+    }
   }
 }
 ```
@@ -1630,7 +1729,7 @@ codeint ships nine built-in Language plugins:
 
 | Plugin name | Extensions | Workspace manifest |
 | ----------- | ---------- | ------------------ |
-| `typescript-javascript` | `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.vue`, `.svelte` | `package.json` / `pnpm-workspace.yaml` |
+| `typescript-javascript` | `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.vue`, `.svelte`, `.astro` | `package.json` / `pnpm-workspace.yaml` |
 | `rust` | `.rs` | `Cargo.toml` |
 | `php` | `.php` | `composer.json` |
 | `dart` | `.dart` | `pubspec.yaml` |
@@ -1902,6 +2001,8 @@ codeint compares declared manifest dependencies against imported external packag
   Optional declarations (such as `peerDependencies`, `optionalDependencies`, ambient `@types/*` packages, Cargo `optional = true`, Python `optional-dependencies`, Composer `suggest`, Go `require ... // indirect`, and NuGet `PrivateAssets="all"` or non-compile analyzer/build/test-runner references) satisfy imports without being flagged as unused.
   In Go, a module imported only by `_test.go` files stays a runtime dependency with no Finding, and a local `replace` pointing at a repository folder resolves imports to that folder's Go files.
   In JavaScript and TypeScript projects, `devDependencies` invoked in command position by `package.json` `scripts` (including workspace member scripts for root `devDependencies`) are credited as used while keeping their `dev` classification for `declared` counts and `dev_in_production_dependencies`.
+  JavaScript and TypeScript projects also credit declared dependencies referenced by tool configuration files (`tsconfig*.json` `extends`/`compilerOptions.types`/`compilerOptions.plugins` plus `typescript`, `postcss.config.*`/`.postcssrc*`, `tailwind.config.*`, CSS `@import`/`@plugin`/`@config`, `components.json` for `shadcn`, `playwright.config.*`, `vitest.config.*`/`vite.config.*`, `commitlint.config.*`/`.commitlintrc*`, and `eslint.config.*`/`.eslintrc*`) as well as `next` and `react-dom` when the `nextjs` Framework profile is active.
+  Dart projects credit declared dependencies referenced in `analysis_options.yaml` (`include: package:...` and `analyzer.plugins`), `build.yaml` (`build_runner` and declared builder packages), and code generators implied by `part '*.g.dart'` or `part '*.freezed.dart'` files (`build_runner`, `json_serializable`, `freezed`, `source_gen`, `source_helper`).
 - `unlisted_dependencies`: external packages imported by Production or Test files in a package that has a dependency manifest but does not declare them.
   Standard library and runtime built-ins are never flagged.
   In JavaScript and TypeScript workspaces, a workspace member may import dependencies hoisted in the root `package.json`, crediting the root as used while still enforcing `dev_in_production_dependencies` for root dev dependencies imported by runtime Production files.
@@ -1911,13 +2012,20 @@ codeint compares declared manifest dependencies against imported external packag
 For JavaScript and TypeScript, codeint excludes declarations for the same local package names that import resolution links.
 A nested manifest outside the declared workspaces leaves a matching external dependency declaration eligible for all three Metrics.
 
-List canonical external package names under `dependencies.ignore` to exclude them from all three dependency Metrics.
-Set independent Budgets under `budgets.unused_dependencies`, `budgets.unlisted_dependencies`, and `budgets.dev_in_production_dependencies`, and adjust `codeint diff` Regression limits under `regression_limits` (all three default to `new_findings: "any_new_finding"`):
+List canonical external package names under `dependencies.ignore` to exclude them from all three dependency Metrics across every Language plugin.
+Use `dependencies.languages.<plugin>` to scope Dependency hygiene to one Language plugin ([ADR 0052](./adr/0052-language-scoped-budgets-and-dependencies.md)): set `enabled: false` to turn off Dependency hygiene for that Language plugin completely (omitting it from both repository totals and `languages.<plugin>.dependencies`), or list package names under `dependencies.languages.<plugin>.ignore` to ignore them for that Language plugin only.
+Set independent Budgets under `budgets.unused_dependencies`, `budgets.unlisted_dependencies`, and `budgets.dev_in_production_dependencies` (or per Language plugin under `budgets.languages.<plugin>`), and adjust `codeint diff` Regression limits under `regression_limits` (or `regression_limits.languages.<plugin>`; all three default to `new_findings: "any_new_finding"`):
 
 ```json codeint.json
 {
   "dependencies": {
-    "ignore": ["tailwindcss"]
+    "ignore": ["tailwindcss"],
+    "languages": {
+      "typescript-javascript": {
+        "enabled": true,
+        "ignore": ["eslint"]
+      }
+    }
   },
   "budgets": {
     "unused_dependencies": 0,
@@ -1939,15 +2047,17 @@ codeint check
 ### Duplication
 
 By default, Duplication reports exact normalized Clone groups within each Language plugin and aggregates per-language measurements into the repository total so calibrated Reference ranges stay unchanged and unrelated languages never cross-match ([ADR 0037](./adr/0037-metric-v2-duplication-and-boundaries.md)).
-TypeScript, JavaScript, Vue, and Svelte share one Language plugin, so clones across those files still match.
+TypeScript, JavaScript, Vue, Svelte, and Astro share one Language plugin, so clones across those files still match.
 Set `duplication.near_clones` to `true` to also detect near-duplicate blocks that differ by small insertions, deletions, or edits using shingle Jaccard similarity at or above `duplication.min_similarity` (`0.85` by default, in `(0, 1]`), with anchor-checked clustering and similarity-ordered LSH bucket capping.
 Near-clone mode honors the same `import-or-export`, minimum token, and minimum distinct token rules as exact Clone groups, clusters overlapping exact and near-clone fragments across three or more locations into Clone families, and leaves Verbosity unaffected because Verbosity counts Flagged lines only ([ADR 0024](./adr/0024-verbosity-decoupling.md)).
+Set `duplication.diverged_clone_siblings` to `true` (`false` by default) to have `codeint diff` report an opt-in Finding (`diverged_clone_siblings` under each Source set's `duplication` section, plus text, Markdown, and SARIF output) whenever a change edits at least one copy of a base Clone group so it no longer matches while leaving at least one other copy unchanged, including across renamed files and near clones.
 
 ```json codeint.json
 {
   "duplication": {
     "near_clones": true,
-    "min_similarity": 0.85
+    "min_similarity": 0.85,
+    "diverged_clone_siblings": true
   }
 }
 ```
@@ -2394,10 +2504,10 @@ codeint check
 ### Framework profiles
 
 A **Framework profile** is a package-level rule set inside a Language plugin that adds framework detection, convention entry points, framework-generated Source set paths, fallback import hints, and optional Reference ranges while keeping per-file lowering framework-blind ([ADR 0025](./adr/0025-framework-profiles.md)).
-`typescript-javascript` ships built-in Framework profiles for `react`, `vue2`, `vue3`, `svelte`, `nextjs`, `nuxt`, `sveltekit`, `angular`, and `nestjs`, `php` ships `laravel`, `symfony`, `cakephp`, and `codeigniter`, `python` ships `django`, `fastapi`, and `flask`, `dart` ships `flutter`, `csharp` ships `aspnet-core` and `ef-core`, and external WebAssembly Language plugins may expose their own Framework profiles through `codeint:plugin@0.6.0`.
+`typescript-javascript` ships built-in Framework profiles for `react`, `vue2`, `vue3`, `svelte`, `nextjs`, `nuxt`, `sveltekit`, `angular`, `nestjs`, and `astro`, `php` ships `laravel`, `symfony`, `cakephp`, and `codeigniter`, `python` ships `django`, `fastapi`, and `flask`, `dart` ships `flutter`, `csharp` ships `aspnet-core` and `ef-core`, and external WebAssembly Language plugins may expose their own Framework profiles through `codeint:plugin@0.6.0`.
 Active Framework profile names appear under `framework_profiles` per language and per Workspace package in TOON, JSON, Markdown, and text reports (omitted when none are active).
 
-- **Automatic detection (default)**: each Workspace package resolves Framework profiles strictly from its own local manifest and files; a monorepo root manifest never activates a profile on a child package without a local signal, and `peerDependencies`-only UI libraries do not activate app-only conventions (`svelte`, `sveltekit`, and `nuxt` allow `devDependencies`).
+- **Automatic detection (default)**: each Workspace package resolves Framework profiles strictly from its own local manifest and files; a monorepo root manifest never activates a profile on a child package without a local signal, and `peerDependencies`-only UI libraries do not activate app-only conventions (`svelte`, `sveltekit`, `nuxt`, and `astro` allow `devDependencies`).
   For C# projects, MSBuild `Directory.Build.props` files in ancestor folders inherit into child `.csproj` packages.
 - **Global override (`framework_profiles`)**: set `false` to disable all profiles, `true` to use automatic detection, a list of profile names (or `{"only": [...]}`) to activate only those profiles, or `{"exclude": [...]}` to exclude named profiles.
 - **Per-package override (`packages.<path>.framework_profiles`)**: override `framework_profiles` for one Workspace package keyed by its repository-relative root (or `"."` for the repository root).
@@ -2761,7 +2871,7 @@ The content behind the `id` of each kind:
 Every `path` is relative to the root of the Git repository and uses `/` as the separator.
 Line numbers start at 1.
 
-An optional field is left out when it has no content: a Source set without files, an empty `skipped`, `file_diagnostics`, `scope_summaries`, `declaration_only`, or `over_budget` list, `hazards` when no measured language defines Hazard line rules, import Metrics for a language with no imports, `findings_left_out` when no Finding is left out, `baselined_findings` when the Baseline hides no Finding of the Metric, and `baseline` when `.codeint/baseline.json` is absent or `--ignore-baseline` is passed.
+An optional field is left out when it has no content: a Source set without files, an empty `skipped`, `file_diagnostics`, `scope_summaries`, `declaration_only`, or `over_budget` list, `hazards` when no measured language defines Hazard line rules, import Metrics for a language with no imports, `findings_left_out` when no Finding is left out, `baselined_findings` when the Baseline hides no Finding of the Metric, `suppressed_findings` when no inline suppression hides a Finding of the Metric, `suppressions` when the repository has no inline suppression comments, and `baseline` when `.codeint/baseline.json` is absent or `--ignore-baseline` is passed.
 
 #### Compatibility rule
 

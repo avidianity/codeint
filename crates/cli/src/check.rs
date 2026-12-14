@@ -93,6 +93,8 @@ impl LoadedPlugins {
             external_metrics,
         };
         let named = loaded.as_named();
+        let plugin_names: Vec<&str> = named.iter().map(|plugin| plugin.name).collect();
+        configuration.validate_scoped_languages(&plugin_names)?;
         scope::validate_configured_dialects(&named, configuration)?;
         scope::validate_disabled_hazard_rules(&named, configuration)?;
         frameworks::validate_configured_framework_profiles(&named, configuration)?;
@@ -239,6 +241,15 @@ pub(crate) fn check_with_workspace(
     scope: CheckScope<'_>,
     workspace: WorkspaceRef<'_>,
 ) -> Result<Report, CheckError> {
+    check_with_workspace_and_cache(folder, scope, workspace, None)
+}
+
+pub(crate) fn check_with_workspace_and_cache(
+    folder: &Path,
+    scope: CheckScope<'_>,
+    workspace: WorkspaceRef<'_>,
+    lowering_cache: Option<&LoweringCache>,
+) -> Result<Report, CheckError> {
     let ownership = PreparedOwnership::load(workspace.repository.root(), scope.owner)?;
     let plugins = workspace.plugins.as_named();
     let metric_plugins = workspace.plugins.metric_plugins();
@@ -259,6 +270,7 @@ pub(crate) fn check_with_workspace(
             cli_coverage_reports: scope.coverage_reports,
             ownership: ownership.options(),
             baseline: baseline.as_ref(),
+            lowering_cache,
         },
     )
 }
@@ -272,6 +284,8 @@ fn check_with(
     let repository = Repository::discover(folder)?;
     let configuration = read_configuration(repository.root())?;
     configuration.validate_metrics(&[])?;
+    let plugin_names: Vec<&str> = plugins.iter().map(|plugin| plugin.name).collect();
+    configuration.validate_scoped_languages(&plugin_names)?;
     scope::validate_configured_dialects(plugins, &configuration)?;
     scope::validate_disabled_hazard_rules(plugins, &configuration)?;
     frameworks::validate_configured_framework_profiles(plugins, &configuration)?;
@@ -287,6 +301,7 @@ fn check_with(
             cli_coverage_reports: None,
             ownership: OwnershipOptions::default(),
             baseline: None,
+            lowering_cache: None,
         },
     )
 }
@@ -298,6 +313,7 @@ struct CheckRequest<'a> {
     cli_coverage_reports: Option<&'a [PathBuf]>,
     ownership: OwnershipOptions<'a>,
     baseline: Option<&'a Baseline>,
+    lowering_cache: Option<&'a LoweringCache>,
 }
 
 pub(crate) struct MeasuredSnapshot {
@@ -326,12 +342,11 @@ pub(crate) fn compute_orphan_files_for_subset(
     snapshot: &MeasuredSnapshot,
     selected: Option<&SelectedPackage>,
     subset: &HashSet<RepoPath>,
-) -> Option<OrphanFiles> {
+) -> (Option<OrphanFiles>, BTreeMap<String, OrphanFiles>) {
     compute_orphan_files_matching(snapshot, |language, path| {
         subset.contains(path)
             && selected.is_none_or(|pkg| pkg.matches(language.model.package_of_file(path)))
     })
-    .0
 }
 
 fn compute_orphan_files_matching(
@@ -371,13 +386,13 @@ pub(crate) fn compute_dependency_hygiene(
     dependencies: &DependenciesConfig,
     selected: Option<&SelectedPackage>,
 ) -> (DependencyHygiene, BTreeMap<String, DependencyHygiene>) {
-    let ignored = dependencies.ignored();
     let mut by_language = BTreeMap::new();
     for language in &snapshot.languages {
-        if !language.has_imports {
+        if !language.has_imports || !dependencies.is_enabled_for_language(&language.plugin) {
             continue;
         }
-        let measured = DependencyHygiene::measure_filtered(&language.model, ignored, |root| {
+        let ignored = dependencies.ignored_for_language(&language.plugin);
+        let measured = DependencyHygiene::measure_filtered(&language.model, &ignored, |root| {
             selected.is_none_or(|pkg| {
                 package_filter::package_root_matches_selected(&language.model.workspace, pkg, root)
             })
@@ -407,6 +422,7 @@ pub(crate) fn measure_whole_repo(
             cli_coverage_reports: (!coverage_reports.is_empty()).then_some(coverage_reports),
             ownership: OwnershipOptions::default(),
             baseline: None,
+            lowering_cache: None,
         },
     )
 }
@@ -493,7 +509,8 @@ fn measure_check_report(
     let loaded_coverage =
         coverage::load_coverage_reports(repository.root(), &selected_coverage_paths)?;
     let tree = repository.working_tree()?;
-    let mut snapshot = measure_snapshot(&tree, plugins, configuration)?;
+    let mut snapshot =
+        measure_snapshot_with_cache(&tree, plugins, configuration, request.lowering_cache)?;
     let coverage_outcome = coverage::apply_loaded_coverage_reports(
         &loaded_coverage,
         &mut snapshot.languages,
@@ -540,7 +557,8 @@ fn measure_check_report(
                 .with_disabled_hazard_rules(configuration.hazards.disabled_rules_set())
                 .with_file_diagnostics(snapshot.file_diagnostics)
                 .with_scope_summaries(snapshot.scope_summaries)
-                .with_manifest_warnings(snapshot.manifest_warnings),
+                .with_manifest_warnings(snapshot.manifest_warnings)
+                .with_suppressions(configuration.suppressions),
         },
     )
     .map_err(|error| CheckError::metric_plugin(configuration.config_file(), error))
@@ -580,6 +598,13 @@ fn ensure_test_gap_budget_present(
         && !report.has_production_test_gap()
     {
         return Err(CheckError::TestGapBudgetWithoutCoverage { budget });
+    }
+    for language in configuration.budgets.language_names() {
+        if let Some(budget) = configuration.budgets.language_production_test_gap(language)
+            && report.has_language_production_test_gap(language) == Some(false)
+        {
+            return Err(CheckError::TestGapBudgetWithoutCoverage { budget });
+        }
     }
     Ok(())
 }

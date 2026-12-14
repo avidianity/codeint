@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
 mod agent;
+mod agent_fs;
+mod agent_repo;
 mod baseline;
 mod check;
 mod check_run;
@@ -13,6 +15,7 @@ mod doctor;
 mod guard;
 mod impact;
 mod init;
+mod lsp;
 mod mcp;
 mod plugin_test;
 mod ratchet;
@@ -22,6 +25,7 @@ mod state;
 mod trace;
 mod trend;
 mod update;
+mod workspace_cache;
 
 use std::error::Error;
 use std::fmt;
@@ -937,6 +941,10 @@ fn run_tooling_command(command: Command) -> Result<Outcome, CliError> {
             result_cache,
             plugin_host,
         } => run_mcp(&folder, result_cache, plugin_host),
+        Command::Lsp {
+            folder,
+            plugin_host,
+        } => run_lsp(&folder, plugin_host),
         Command::Guard {
             folder,
             target,
@@ -1051,11 +1059,32 @@ fn run_agent(command: AgentCommand) -> Result<Outcome, CliError> {
         }
         AgentCommand::Install {
             config_root,
+            folder,
             client,
+            hooks,
+            base_ref,
+            instructions,
             dry_run,
             format,
         } => {
-            let report = agent::install(&config_root, client, dry_run)?;
+            let options = agent::AgentInstallOptions {
+                repo_root: &folder,
+                hooks: &hooks,
+                base_ref: &base_ref,
+                instructions: instructions.as_deref(),
+            };
+            let report = agent::install_with_options(&config_root, client, &options, dry_run)?;
+            print_report(&format!("{}\n", report.render(format)?))?;
+            Ok(Outcome::Passed)
+        }
+        AgentCommand::Uninstall {
+            folder,
+            hooks,
+            instructions,
+            dry_run,
+            format,
+        } => {
+            let report = agent::uninstall(&folder, &hooks, instructions.as_deref(), dry_run)?;
             print_report(&format!("{}\n", report.render(format)?))?;
             Ok(Outcome::Passed)
         }
@@ -1276,6 +1305,11 @@ fn run_mcp(
     plugin_host: PluginHostConfig,
 ) -> Result<Outcome, CliError> {
     mcp::serve_stdio(folder, result_cache, plugin_host).map_err(CliError::Output)?;
+    Ok(Outcome::Passed)
+}
+
+fn run_lsp(folder: &Path, plugin_host: PluginHostConfig) -> Result<Outcome, CliError> {
+    lsp::serve_stdio(folder, plugin_host).map_err(CliError::Output)?;
     Ok(Outcome::Passed)
 }
 

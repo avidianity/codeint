@@ -138,8 +138,8 @@ pub(crate) fn compute_policies_for_subset(
     policies: &PoliciesConfig,
     selected: Option<&SelectedPackage>,
     subset: &HashSet<RepoPath>,
-) -> Option<PoliciesBySourceSet> {
-    compute_policies_matching(snapshot, policies, selected, Some(subset)).0
+) -> ComputedPolicies {
+    compute_policies_matching(snapshot, policies, selected, Some(subset))
 }
 
 fn compute_policies_matching(

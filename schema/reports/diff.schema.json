@@ -439,6 +439,54 @@
         },
         "clone_families": {
           "$ref": "#/$defs/CloneFamilyChanges"
+        },
+        "diverged_clone_siblings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DivergedCloneSiblingFinding"
+          }
+        },
+        "diverged_clone_siblings_left_out": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "DivergedCloneSiblingFinding": {
+      "type": "object",
+      "required": [
+        "id",
+        "base_clone_group_id",
+        "edited",
+        "unchanged"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "base_clone_group_id": {
+          "type": "string"
+        },
+        "edited": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/CloneLocation"
+          }
+        },
+        "unchanged": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/CloneLocation"
+          }
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false
@@ -1495,6 +1543,9 @@
         "budget"
       ],
       "properties": {
+        "language": {
+          "type": "string"
+        },
         "source_set": {
           "type": "string"
         },
@@ -1527,6 +1578,9 @@
         "files"
       ],
       "properties": {
+        "language": {
+          "type": "string"
+        },
         "source_set": {
           "type": "string"
         },
@@ -1588,6 +1642,9 @@
         "ratio_rise_limit"
       ],
       "properties": {
+        "language": {
+          "type": "string"
+        },
         "source_set": {
           "type": "string"
         },

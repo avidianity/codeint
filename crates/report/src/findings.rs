@@ -221,11 +221,21 @@ impl ThresholdOverrideRow {
 }
 
 crate_structs! {
-    #[derive(Debug, Clone, Serialize, Deserialize)]
+    #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
     struct CloneLocation {
         path: String,
         start_line: u32,
         end_line: u32,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+    struct DivergedCloneSiblingFinding {
+        id: String,
+        base_clone_group_id: String,
+        edited: Vec<CloneLocation>,
+        unchanged: Vec<CloneLocation>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        owners: Vec<String>,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -332,6 +342,12 @@ impl_multi_path_owner!(CloneGroupFinding, |self| {
 });
 impl_multi_path_owner!(CloneFamilyFinding, |self| {
     self.locations.iter().map(|loc| loc.path.as_str())
+});
+impl_multi_path_owner!(DivergedCloneSiblingFinding, |self| {
+    self.edited
+        .iter()
+        .chain(&self.unchanged)
+        .map(|loc| loc.path.as_str())
 });
 impl_multi_path_owner!(ImportCycleFinding, |self| {
     self.modules.iter().map(String::as_str)

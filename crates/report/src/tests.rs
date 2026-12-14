@@ -9,6 +9,7 @@ use super::{
 #[test]
 fn budget_failure_limits_only_the_displayed_finding_ids() {
     let failure = BudgetFailure {
+        language: None,
         source_set: Some("production".to_owned()),
         metric: "duplication".to_owned(),
         ratio: Decimal(0.0167),
@@ -77,6 +78,7 @@ fn tiny_positive_min_similarity_preserves_nonzero_json_toon_and_markdown_display
             duplication: DuplicationConfig {
                 near_clones: true,
                 min_similarity: MinSimilarity::new(0.00001).expect("positive min_similarity"),
+                ..DuplicationConfig::default()
             },
             ..ReportOptions::new(FindingsShown::default(), &budgets)
         },
