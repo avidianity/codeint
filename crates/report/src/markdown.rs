@@ -7,13 +7,13 @@ use crate::sections::{
 };
 use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
-    CognitiveComplexityFinding, DependenciesSection, ErodedFunctionFinding, ExternalMetricFinding,
-    FileDiagnosticEntry, Findings, FlaggedLineRow, HazardLineRow, HazardsSection,
-    ImportCycleFinding, ImportCyclesSection, ImportedDependencyRow, MeasuredSection, OrphanFileRow,
-    OversizedFileRow, OversizedFunctionRow, PackageSection, ReferenceRangeEntry, Report,
-    ReportSuppressions, ScopeSummaryEntry, SourceSetSection, StaleSuppressionRow,
-    SuppressionEntryRow, TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow,
-    UnusedDependencyRow,
+    CognitiveComplexityFinding, DependenciesSection, DivergedCloneSiblingFinding,
+    ErodedFunctionFinding, ExternalMetricFinding, FileDiagnosticEntry, Findings, FlaggedLineRow,
+    HazardLineRow, HazardsSection, ImportCycleFinding, ImportCyclesSection, ImportedDependencyRow,
+    MeasuredSection, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageSection,
+    ReferenceRangeEntry, Report, ReportSuppressions, ScopeSummaryEntry, SourceSetSection,
+    StaleSuppressionRow, SuppressionEntryRow, TestGapFindingRow, ThresholdOverrideRow,
+    UnresolvedImportRow, UnusedDependencyRow,
 };
 
 #[cfg(test)]
@@ -106,6 +106,10 @@ pub(crate) const COMPLEX_FUNCTION: Noun = Noun {
 pub(crate) const CLONE_GROUP: Noun = Noun {
     one: "Clone group",
     many: "Clone groups",
+};
+pub(crate) const DIVERGED_CLONE_SIBLING: Noun = Noun {
+    one: "diverged clone sibling",
+    many: "diverged clone siblings",
 };
 pub(crate) const CLONE_FAMILY: Noun = Noun {
     one: "Clone family",
@@ -908,6 +912,18 @@ pub(crate) fn clone_group_item(group: &CloneGroupFinding) -> String {
         None => format!("{} tokens: {}", group.tokens, locations.join(", ")),
     };
     with_owners_suffix(summary, &group.owners)
+}
+
+pub(crate) fn diverged_clone_sibling_item(finding: &DivergedCloneSiblingFinding) -> String {
+    let edited: Vec<String> = finding.edited.iter().map(clone_location).collect();
+    let unchanged: Vec<String> = finding.unchanged.iter().map(clone_location).collect();
+    let summary = format!(
+        "base clone group {}: edited {}; unchanged {}",
+        code(&finding.base_clone_group_id),
+        edited.join(", "),
+        unchanged.join(", "),
+    );
+    with_owners_suffix(summary, &finding.owners)
 }
 
 pub(crate) fn format_similarity_percent(ratio: f64) -> String {
