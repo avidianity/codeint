@@ -220,4 +220,5 @@ class DiffReport extends JsonModel {
       optList('over_ratchet', parseRatchetFailure);
   List<RegressionEntry> get regressions =>
       optList('regressions', parseRegressionEntry);
+  List<String> get nextSteps => optStrs('next_steps');
 }

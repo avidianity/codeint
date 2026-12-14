@@ -46,6 +46,8 @@ fn every_sarif_result_carries_its_finding_id_in_partial_fingerprints() {
         source_lines: 20,
         function_mass: Decimal(53.6656),
         owners: Vec::new(),
+        actions: Vec::new(),
+        auto_fixable: false,
         anchor: None,
     }];
     let complex = [CognitiveComplexityFinding {
@@ -58,6 +60,8 @@ fn every_sarif_result_carries_its_finding_id_in_partial_fingerprints() {
         cyclomatic_complexity: 7,
         source_lines: 25,
         owners: Vec::new(),
+        actions: Vec::new(),
+        auto_fixable: false,
         anchor: None,
     }];
     let clones = [CloneGroupFinding {
@@ -77,6 +81,8 @@ fn every_sarif_result_carries_its_finding_id_in_partial_fingerprints() {
             },
         ],
         owners: Vec::new(),
+        actions: Vec::new(),
+        auto_fixable: false,
         anchor: None,
     }];
     let flagged = [FlaggedLineRow {
@@ -85,12 +91,16 @@ fn every_sarif_result_carries_its_finding_id_in_partial_fingerprints() {
         line: 4,
         rule: "else-after-return".to_owned(),
         owners: Vec::new(),
+        actions: Vec::new(),
+        auto_fixable: false,
         anchor: None,
     }];
     let cycles = [ImportCycleFinding {
         id: "4444444444444444".to_owned(),
         modules: vec!["src/x.ts".to_owned(), "src/y.ts".to_owned()],
         owners: Vec::new(),
+        actions: Vec::new(),
+        auto_fixable: false,
         anchor: None,
     }];
     let listed = ListedFindings {
@@ -158,6 +168,8 @@ fn clone_family_sarif_result_replaces_its_member_clone_groups_and_keeps_standalo
                 },
             ],
             owners: Vec::new(),
+            actions: Vec::new(),
+            auto_fixable: false,
             anchor: None,
         },
         CloneGroupFinding {
@@ -177,6 +189,8 @@ fn clone_family_sarif_result_replaces_its_member_clone_groups_and_keeps_standalo
                 },
             ],
             owners: Vec::new(),
+            actions: Vec::new(),
+            auto_fixable: false,
             anchor: None,
         },
     ];
@@ -202,6 +216,8 @@ fn clone_family_sarif_result_replaces_its_member_clone_groups_and_keeps_standalo
             },
         ],
         owners: Vec::new(),
+        actions: Vec::new(),
+        auto_fixable: false,
         anchor: None,
     }];
     let listed = ListedFindings {
@@ -449,6 +465,8 @@ fn sarif_emits_hazard_rules_by_rule_name_and_never_includes_source_text() {
             line: 7,
             rule: "select-star".to_owned(),
             owners: Vec::new(),
+            actions: Vec::new(),
+            auto_fixable: false,
             anchor: None,
         },
         HazardLineRow {
@@ -457,6 +475,8 @@ fn sarif_emits_hazard_rules_by_rule_name_and_never_includes_source_text() {
             line: 12,
             rule: "plain-text-secret".to_owned(),
             owners: Vec::new(),
+            actions: Vec::new(),
+            auto_fixable: false,
             anchor: None,
         },
     ];

@@ -115,6 +115,7 @@ fn build_auxiliary_command(
             target: path,
             format,
         }),
+        CommandArguments::Explain { topic, format } => Ok(Command::Explain { topic, format }),
         CommandArguments::Churn { history } => build_churn_command(current_folder, history),
         CommandArguments::Coupling {
             history,
@@ -202,6 +203,7 @@ fn build_management_command(
         | CommandArguments::Mcp
         | CommandArguments::Lsp
         | CommandArguments::Guard { .. }
+        | CommandArguments::Explain { .. }
         | CommandArguments::Churn { .. }
         | CommandArguments::Coupling { .. }
         | CommandArguments::Schema { .. }
