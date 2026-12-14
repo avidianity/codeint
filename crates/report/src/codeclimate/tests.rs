@@ -168,7 +168,7 @@ fn sarif_conversion_preserves_literal_paths_hazards_and_dependencies() {
             description: "Custom",
             findings: &external,
         }],
-        ..Default::default()
+        ..ListedFindings::default()
     };
     let deps = ListedDependencies {
         unused: &unused,

@@ -9,6 +9,7 @@ use crate::RegressionLimits;
 use crate::boundaries::BoundariesFile;
 use crate::dependencies::DependenciesFile;
 use crate::dialects::DialectEntryFile;
+use crate::diff_checks::{DiffCheckRule, DiffChecksConfigFile};
 use crate::duplication::DuplicationConfigFile;
 use crate::framework_profiles::{FrameworkProfileRuleFile, PackageConfigFile};
 use crate::hazards::HazardsConfigFile;
@@ -143,7 +144,7 @@ pub(super) struct ConfigurationFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(
         with = "BoundariesFile",
-        description = "Architectural import boundaries defining named zones, optional public_files entry points, directional internal allow or deny rules, external package allow_external or deny_external glob rules, and optional strict_zones mode."
+        description = "Architectural import boundaries defining named zones, optional public_files entry points, directional internal allow, deny, or allow_type_only rules, external package allow_external or deny_external glob rules, and optional strict_zones mode."
     )]
     boundaries: Option<BoundariesFile>,
     #[serde(default, skip_serializing_if = "DependenciesFile::is_unset")]
@@ -221,6 +222,14 @@ pub(super) struct ConfigurationFile {
         description = "Inline suppression comment settings, including whether a reason after -- is required."
     )]
     suppressions: SuppressionsConfigFile,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::diff_checks::is_diff_checks_unset"
+    )]
+    #[schemars(
+        description = "Per-rule toggles for codeint diff integrity checks: weakened_tests, added_suppressions, loosened_checks, and test_only_branches. Each rule is true by default."
+    )]
+    diff_checks: DiffChecksConfigFile,
 }
 
 pub(super) struct ConfigurationFileSections {
@@ -241,6 +250,7 @@ pub(super) struct ConfigurationFileSections {
     pub(super) packages: BTreeMap<String, PackageConfigFile>,
     pub(super) ratchet: RatchetConfigFile,
     pub(super) suppressions: SuppressionsConfigFile,
+    pub(super) diff_checks: DiffChecksConfigFile,
 }
 
 impl ConfigurationFile {
@@ -278,6 +288,7 @@ impl ConfigurationFile {
             duplication: self.duplication.clone().normalized(),
             dialects,
             suppressions: self.suppressions.normalized(),
+            diff_checks: self.diff_checks.normalized(),
             ..self.clone()
         }
     }
@@ -305,6 +316,7 @@ impl ConfigurationFile {
             packages: self.packages,
             ratchet: self.ratchet,
             suppressions: self.suppressions,
+            diff_checks: self.diff_checks,
         }
     }
 
@@ -346,6 +358,32 @@ impl ConfigurationFile {
 
     pub(super) fn coverage_reports(&self) -> &[String] {
         &self.coverage_reports
+    }
+
+    pub(super) fn source_set_globs_for(&self, source_set: SourceSet) -> &[String] {
+        match source_set {
+            SourceSet::Production => &self.source_sets.production,
+            SourceSet::Test => &self.source_sets.test,
+            SourceSet::Generated => &self.source_sets.generated,
+            SourceSet::Vendored => &self.source_sets.vendored,
+        }
+    }
+
+    pub(super) fn language_exclude_globs(
+        &self,
+    ) -> BTreeMap<String, std::collections::BTreeSet<String>> {
+        let mut by_plugin: BTreeMap<String, std::collections::BTreeSet<String>> = BTreeMap::new();
+        if let Some(entries) = &self.languages {
+            for entry in entries {
+                if !entry.exclude.is_empty() {
+                    by_plugin
+                        .entry(entry.plugin.clone())
+                        .or_default()
+                        .extend(entry.exclude.iter().cloned());
+                }
+            }
+        }
+        by_plugin
     }
 }
 
@@ -478,6 +516,11 @@ pub(super) struct RegressionLimitsFile {
     )]
     function_size: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of Package cycles in the Production Source set."
+    )]
+    package_cycles: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(description = "The Regression limit of Hazards in every Source set.")]
     hazards: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
@@ -492,6 +535,22 @@ pub(super) struct RegressionLimitsFile {
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(description = "The Regression limit of dev dependencies imported in production.")]
     dev_in_production_dependencies: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(description = "The Regression limit of weakened tests reported by codeint diff.")]
+    weakened_tests: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of added suppression comments reported by codeint diff."
+    )]
+    added_suppressions: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(description = "The Regression limit of loosened checks reported by codeint diff.")]
+    loosened_checks: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of added test-only branches reported by codeint diff."
+    )]
+    test_only_branches: RegressionLimitSetting,
     #[serde(
         default,
         skip_serializing_if = "ProductionMetricRegressionLimits::is_unset"
@@ -565,6 +624,11 @@ struct LanguageRegressionLimitsFile {
     function_size: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(
+        description = "The Regression limit of Package cycles in the Production Source set for this Language plugin."
+    )]
+    package_cycles: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
         description = "The Regression limit of Hazards in every Source set for this Language plugin."
     )]
     hazards: RegressionLimitSetting,
@@ -634,6 +698,11 @@ struct ProductionMetricRegressionLimits {
         description = "The Regression limit of Function size. Applies to the Production Source set only."
     )]
     function_size: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of Package cycles. Applies to the Production Source set only."
+    )]
+    package_cycles: RegressionLimitSetting,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
@@ -672,6 +741,7 @@ impl ProductionMetricRegressionLimits {
             && self.orphan_files.is_unset()
             && self.file_size.is_unset()
             && self.function_size.is_unset()
+            && self.package_cycles.is_unset()
     }
 
     fn by_metric(self) -> impl Iterator<Item = (String, RegressionLimitSetting)> {
@@ -680,12 +750,14 @@ impl ProductionMetricRegressionLimits {
             orphan_files,
             file_size,
             function_size,
+            package_cycles,
         } = self;
         shared.by_metric().chain(
             [
                 (Metric::OrphanFiles.key().to_owned(), orphan_files),
                 (Metric::FileSize.key().to_owned(), file_size),
                 (Metric::FunctionSize.key().to_owned(), function_size),
+                (Metric::PackageCycles.key().to_owned(), package_cycles),
             ]
             .into_iter()
             .filter(|(_, setting)| !setting.is_unset()),
@@ -768,6 +840,7 @@ impl LanguageRegressionLimitsFile {
             orphan_files,
             file_size,
             function_size,
+            package_cycles,
             hazards,
             policies,
             unused_dependencies,
@@ -800,6 +873,7 @@ impl LanguageRegressionLimitsFile {
             orphan_files,
             file_size,
             function_size,
+            package_cycles,
         }
         .by_metric()
         .chain(dependency_limits)
@@ -843,11 +917,16 @@ impl RegressionLimitsFile {
             orphan_files,
             file_size,
             function_size,
+            package_cycles,
             hazards,
             policies,
             unused_dependencies,
             unlisted_dependencies,
             dev_in_production_dependencies,
+            weakened_tests,
+            added_suppressions,
+            loosened_checks,
+            test_only_branches,
             production,
             test,
             generated,
@@ -855,7 +934,7 @@ impl RegressionLimitsFile {
             languages,
             external,
         } = self;
-        let top = LanguageRegressionLimitsFile {
+        let mut top = LanguageRegressionLimitsFile {
             erosion,
             cognitive_complexity,
             duplication,
@@ -865,6 +944,7 @@ impl RegressionLimitsFile {
             orphan_files,
             file_size,
             function_size,
+            package_cycles,
             hazards,
             policies,
             unused_dependencies,
@@ -877,6 +957,28 @@ impl RegressionLimitsFile {
             external,
         }
         .into_parts();
+        top.every_source_set.extend(
+            [
+                (
+                    DiffCheckRule::WeakenedTests.key().to_owned(),
+                    weakened_tests,
+                ),
+                (
+                    DiffCheckRule::AddedSuppressions.key().to_owned(),
+                    added_suppressions,
+                ),
+                (
+                    DiffCheckRule::LoosenedChecks.key().to_owned(),
+                    loosened_checks,
+                ),
+                (
+                    DiffCheckRule::TestOnlyBranches.key().to_owned(),
+                    test_only_branches,
+                ),
+            ]
+            .into_iter()
+            .filter(|(_, setting)| !setting.is_unset()),
+        );
         let language_limits = languages
             .into_iter()
             .map(|(language, file)| {
@@ -1060,6 +1162,13 @@ struct ProductionMetricBudgets {
         description = "The highest Function size ratio, from 0 to 1. Applies to the Production Source set only."
     )]
     function_size: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest Package cycles ratio, from 0 to 1. Applies to the Production Source set only."
+    )]
+    package_cycles: Option<Budget>,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     external: BTreeMap<String, Budget>,
 }
@@ -1224,6 +1333,11 @@ fn source_set_budget_entries(
                 .function_size
                 .map(|ratio| (Metric::FunctionSize.key().to_owned(), ratio)),
         )
+        .chain(
+            production
+                .package_cycles
+                .map(|ratio| (Metric::PackageCycles.key().to_owned(), ratio)),
+        )
         .chain(production.external)
         .map(|(metric, ratio)| (SourceSet::Production, metric, ratio));
     let other_entries = [
@@ -1355,6 +1469,7 @@ impl ProductionMetricBudgets {
             && self.test_gap.is_none()
             && self.file_size.is_none()
             && self.function_size.is_none()
+            && self.package_cycles.is_none()
             && self.external.is_empty()
     }
 
@@ -1367,6 +1482,7 @@ impl ProductionMetricBudgets {
             Some(Metric::TestGap) => self.test_gap = Some(budget),
             Some(Metric::FileSize) => self.file_size = Some(budget),
             Some(Metric::FunctionSize) => self.function_size = Some(budget),
+            Some(Metric::PackageCycles) => self.package_cycles = Some(budget),
             _ => {
                 self.external.insert(metric.to_owned(), budget);
             }

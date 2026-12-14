@@ -14,6 +14,7 @@ mod impact;
 mod import_cycles;
 mod line_share;
 mod orphan_files;
+mod package_cycles;
 mod policies;
 mod test_gap;
 mod thresholds;
@@ -49,6 +50,7 @@ pub use hazards::{HAZARDS_METRIC_KEY, HazardLineFinding, HazardLines, Hazards};
 pub use impact::{ImpactAnalysis, ImpactDependent, ImpactError, ImpactSummary, ImpactTarget};
 pub use import_cycles::{ImportCycle, ImportCycles, ModuleShare, UnresolvedImport};
 pub use line_share::LineShare;
+pub use package_cycles::{PackageCycle, PackageCycleEdge, PackageCycles};
 pub use policies::{
     BannedCallSpec, Policies, PolicyFinding, PolicyKind, PolicyRuleMatch, PolicyRules,
 };
