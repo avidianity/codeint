@@ -95,6 +95,7 @@ mod baseline_rows;
 mod check_run;
 mod churn;
 mod clone_line_anchors;
+mod codeclimate;
 mod config;
 mod coupling;
 mod dependencies;
@@ -125,7 +126,8 @@ mod trace;
 mod trend;
 
 pub use agent::{
-    AgentInstallAction, AgentInstallEntry, AgentInstallReport, AgentStatusEntry, AgentStatusReport,
+    AgentHookEntry, AgentInstallAction, AgentInstallEntry, AgentInstallReport,
+    AgentInstructionsEntry, AgentStatusEntry, AgentStatusReport, AgentUninstallReport,
 };
 pub use baseline_listing::render_baseline_update;
 pub use check_run::{
@@ -779,6 +781,7 @@ impl Report {
             ReportFormat::Sarif => serde_json::to_string_pretty(&sarif::SarifLog::new(self))
                 .map_err(ReportError::Sarif),
             ReportFormat::Markdown => Ok(markdown::render(self)),
+            ReportFormat::Codeclimate => codeclimate::render_check(self),
         }
     }
 }

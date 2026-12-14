@@ -12,6 +12,7 @@ mod cache_isolation;
 mod check;
 mod check_run;
 mod churn;
+mod codeclimate;
 mod codeowners;
 mod config;
 mod config_formats;

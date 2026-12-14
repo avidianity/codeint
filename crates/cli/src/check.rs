@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -5,7 +6,7 @@ use codeint_config::{
     Baseline, Codeowners, ConfigFileKind, Configuration, DependenciesConfig, EntryPoints,
     FindingsShown, LanguageCoverage, OwnerFilter, PluginHostConfig, PluginKind, read_configuration,
 };
-use codeint_git::{CommitId, Repository, Snapshot};
+use codeint_git::{CommitId, Repository, Snapshot, SymlinkDiagnostic, SymlinkIssueKind};
 use codeint_metrics::{DependencyHygiene, OrphanFiles};
 use codeint_model::{
     CodeModel, LanguagePlugin, Manifest, MetricPlugin, RepoPath, SourceFile, SourceSet, Workspace,
@@ -708,6 +709,7 @@ fn measure(
         tree,
         plugins: &named_plugins,
         models: collected.models,
+        type_only_imports_by_plugin: collected.type_only_imports,
         manifest_facts_by_plugin,
         profiles_by_plugin,
         configured_entry_points: &configuration.entry_points,
@@ -715,6 +717,7 @@ fn measure(
     })?;
     snapshot.file_line_counts = collected.file_line_counts;
     snapshot.file_diagnostics = collected.file_diagnostics;
+    append_symlink_diagnostics(&mut snapshot.file_diagnostics, tree.symlink_diagnostics());
     snapshot.scope_summaries = scope_summaries;
     snapshot.manifest_warnings = manifest_warnings;
     Ok(snapshot)
@@ -724,6 +727,7 @@ struct SnapshotInputs<'a> {
     tree: &'a Snapshot,
     plugins: &'a [NamedLanguagePlugin<'a>],
     models: Vec<CodeModel>,
+    type_only_imports_by_plugin: Vec<Vec<(RepoPath, codeint_model::language::ImportEdge)>>,
     manifest_facts_by_plugin: Vec<manifests::PluginManifestFacts>,
     profiles_by_plugin: Vec<frameworks::ResolvedLanguageProfiles>,
     configured_entry_points: &'a EntryPoints,
@@ -735,26 +739,32 @@ fn resolve_measured_snapshot(inputs: SnapshotInputs<'_>) -> Result<MeasuredSnaps
         tree,
         plugins,
         models,
+        type_only_imports_by_plugin,
         manifest_facts_by_plugin,
         profiles_by_plugin,
         configured_entry_points,
         config_file,
     } = inputs;
+    let resolution_paths = import_resolution_paths(tree);
     let mut languages = Vec::with_capacity(plugins.len());
     let mut entry_points_by_language = BTreeMap::new();
     let mut explicit_entry_points_by_language = BTreeMap::new();
     let mut framework_profiles_by_language = BTreeMap::new();
-    for (((named, model), manifest_facts), profiles) in plugins
+    for ((((named, model), type_only_imports), manifest_facts), profiles) in plugins
         .iter()
         .zip(models)
+        .zip(type_only_imports_by_plugin)
         .zip(manifest_facts_by_plugin)
         .zip(profiles_by_plugin)
     {
         let manifest_entries = if named.plugin.has_imports() {
             named
                 .plugin
-                .entry_points(tree.files(), manifest_facts.valid_manifests.clone())
+                .entry_points(&resolution_paths, manifest_facts.valid_manifests.clone())
                 .map_err(|error| CheckError::language_plugin(config_file, error))?
+                .into_iter()
+                .map(|path| tree.symlinks().get(&path).cloned().unwrap_or(path))
+                .collect()
         } else {
             Vec::new()
         };
@@ -773,9 +783,11 @@ fn resolve_measured_snapshot(inputs: SnapshotInputs<'_>) -> Result<MeasuredSnaps
         let measured = manifests::finalize_language_model(manifests::FinalizeLanguageInputs {
             named,
             model,
+            type_only_imports,
             manifest_facts,
             profiles: &profiles,
-            repository_paths: tree.files(),
+            repository_paths: &resolution_paths,
+            symlinks: tree.symlinks(),
             config_file,
         })?;
         entry_points_by_language.insert(named.name.to_owned(), discovered_entries);
@@ -793,6 +805,50 @@ fn resolve_measured_snapshot(inputs: SnapshotInputs<'_>) -> Result<MeasuredSnaps
         scope_summaries: Vec::new(),
         manifest_warnings: Vec::new(),
     })
+}
+
+fn import_resolution_paths(tree: &Snapshot) -> Cow<'_, [RepoPath]> {
+    if tree.symlinks().is_empty() {
+        return Cow::Borrowed(tree.files());
+    }
+    let mut paths = Vec::with_capacity(tree.files().len() + tree.symlinks().len());
+    paths.extend(tree.files().iter().cloned());
+    paths.extend(tree.symlinks().keys().cloned());
+    paths.sort();
+    paths.dedup();
+    Cow::Owned(paths)
+}
+
+fn append_symlink_diagnostics(
+    file_diagnostics: &mut Vec<FileDiagnosticEntry>,
+    symlink_diagnostics: &[SymlinkDiagnostic],
+) {
+    if symlink_diagnostics.is_empty() {
+        return;
+    }
+    for entry in symlink_diagnostics {
+        let (kind, message) = match entry.kind {
+            SymlinkIssueKind::OutsideRepository => (
+                "symlink-escaped",
+                "symbolic link escapes the repository and was not followed",
+            ),
+            SymlinkIssueKind::Broken => (
+                "symlink-broken",
+                "symbolic link target does not exist and was not followed",
+            ),
+            SymlinkIssueKind::Loop => (
+                "symlink-loop",
+                "symbolic link forms a cycle and was not followed",
+            ),
+        };
+        file_diagnostics.push(FileDiagnosticEntry {
+            path: entry.path.to_string(),
+            line: 1,
+            kind: kind.to_owned(),
+            message: message.to_owned(),
+        });
+    }
+    lowering::sort_and_dedup_file_diagnostics(file_diagnostics);
 }
 
 fn combine_discovered_entry_points(

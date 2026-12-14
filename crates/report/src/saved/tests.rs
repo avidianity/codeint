@@ -82,17 +82,8 @@ fn saved_check_and_diff_reports_preserve_metric_versions_across_json_and_toon_ro
     model.files.push(SourceFile {
         path: RepoPath::new("src/app.ts").expect("path"),
         model: FileModel {
-            source_set: SourceSet::Production,
             source_lines: 4,
-            functions: Vec::new(),
-            tokens: Vec::new(),
-            flagged_lines: Vec::new(),
-            hazard_lines: Vec::new(),
-            runtime_imports: Vec::new(),
-            program_start: false,
-            is_tooling_file: false,
-            diagnostics: Vec::new(),
-            scope_artifact: None,
+            ..codeint_model::empty_file_model(SourceSet::Production)
         },
     });
     let plugin = VersionFourMetric;

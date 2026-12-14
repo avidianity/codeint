@@ -833,3 +833,86 @@ fn rejects_non_production_orphan_files_budgets_and_regression_limits_while_allow
         &["test.orphan_files", "Orphan files", "Production"],
     );
 }
+
+fn assert_type_only_orphan_and_cycle_result(
+    files: &[(&str, &str)],
+    expected_evaluated: usize,
+    expected_orphans: &[&str],
+) {
+    let repo = init_git_repo(files);
+    let report = check_json(repo.path(), 0);
+    let prod = &report["source_sets"]["production"];
+    let orphan = &prod["orphan_files"];
+    assert_eq!(orphan["evaluated_files"], expected_evaluated);
+    assert_eq!(orphan_finding_paths(orphan), expected_orphans);
+    assert_eq!(orphan["orphan_files"], expected_orphans.len());
+    assert_eq!(orphan["metric_version"], 4);
+    assert_eq!(prod["import_cycles"]["modules_in_import_cycles"], 0);
+    assert_eq!(
+        prod["import_cycles"]["findings"]
+            .as_array()
+            .expect("cycle findings")
+            .len(),
+        0
+    );
+}
+
+#[test]
+fn type_only_imports_make_modules_reachable_without_forming_import_cycles() {
+    let ts_files: &[(&str, &str)] = &[
+        (
+            "package.json",
+            r#"{ "name": "type-only-orphans", "main": "src/index.ts" }"#,
+        ),
+        (
+            "src/index.ts",
+            "import type { User } from './types';\nexport type { Config } from './config-types';\nimport { type Token } from './inline-types';\nexport type * from './star-types';\nimport { helper } from './cycle-a';\nexport function run(u: User, t: Token): string { return helper() + u.id + t.raw; }\n",
+        ),
+        (
+            "src/types.ts",
+            "import type { BaseId } from './base-types';\nexport interface User { id: BaseId; }\n",
+        ),
+        ("src/base-types.ts", "export type BaseId = string;\n"),
+        (
+            "src/config-types.ts",
+            "export interface Config { enabled: boolean; }\n",
+        ),
+        (
+            "src/inline-types.ts",
+            "export interface Token { raw: string; }\n",
+        ),
+        (
+            "src/star-types.ts",
+            "export interface StarMeta { tag: string; }\n",
+        ),
+        (
+            "src/cycle-a.ts",
+            "import type { CycleB } from './cycle-b';\nexport interface CycleA { next?: CycleB; }\nexport function helper(): string { return 'ok'; }\n",
+        ),
+        (
+            "src/cycle-b.ts",
+            "import type { CycleA } from './cycle-a';\nexport interface CycleB { prev?: CycleA; }\n",
+        ),
+        ("src/dead.ts", "export interface Unused { x: number; }\n"),
+    ];
+    let py_files: &[(&str, &str)] = &[
+        ("codeint.yaml", "entry_points:\n  - app/main.py\n"),
+        ("pyproject.toml", "[project]\nname = 'type-checking-demo'\n"),
+        (
+            "app/main.py",
+            "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from app.schemas import UserSchema\n\ndef run() -> int:\n    return 1\n",
+        ),
+        (
+            "app/schemas.py",
+            "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from app.main import run\n\nclass UserSchema:\n    pass\n",
+        ),
+        ("app/dead.py", "class Unused:\n    pass\n"),
+    ];
+
+    for (files, expected_evaluated, expected_orphans) in [
+        (ts_files, 9, ["src/dead.ts"].as_slice()),
+        (py_files, 3, ["app/dead.py"].as_slice()),
+    ] {
+        assert_type_only_orphan_and_cycle_result(files, expected_evaluated, expected_orphans);
+    }
+}
