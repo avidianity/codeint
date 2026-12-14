@@ -419,6 +419,17 @@ fn append_duplication_settings(
         json!(duplication.min_similarity.ratio()),
         min_similarity_source,
     );
+    let diverged_source = if has_json_path(raw, &["duplication", "diverged_clone_siblings"]) {
+        ConfigProvenance::File
+    } else {
+        ConfigProvenance::Default
+    };
+    push_setting(
+        settings,
+        "duplication.diverged_clone_siblings",
+        json!(duplication.diverged_clone_siblings),
+        diverged_source,
+    );
 }
 
 fn file_size_config(file: FileSizeConfigFile) -> FileSizeConfig {

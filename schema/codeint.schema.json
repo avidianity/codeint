@@ -78,7 +78,7 @@
     },
     "duplication": {
       "$ref": "#/$defs/DuplicationConfigFile",
-      "description": "Settings for Duplication detection, including opt-in shingle-based near-clone detection. Exact Clone groups remain the default when omitted."
+      "description": "Settings for Duplication detection, including opt-in shingle-based near-clone detection and opt-in diverged clone sibling detection in codeint diff. Exact Clone groups remain the default when omitted."
     },
     "file_size": {
       "$ref": "#/$defs/FileSizeConfigFile",
@@ -892,6 +892,10 @@
           "description": "Minimum Jaccard shingle similarity in (0, 1] required for two blocks to match as a near-clone; 0.85 by default.",
           "maximum": 1,
           "exclusiveMinimum": 0
+        },
+        "diverged_clone_siblings": {
+          "type": "boolean",
+          "description": "When true, codeint diff reports a Finding for each base Clone group where a change edits at least one copy and leaves at least one other copy unchanged; false by default."
         }
       }
     },

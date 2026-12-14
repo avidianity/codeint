@@ -10,10 +10,10 @@ use crate::measurement::CommitMeasurement;
 use crate::ownership::OwnershipOptions;
 use crate::{
     BoundaryFindingRow, BudgetFailure, CloneFamilyFinding, CloneGroupFinding,
-    CognitiveComplexityFinding, Decimal, ErodedFunctionFinding, ExternalMetricFinding, Findings,
-    FlaggedLineRow, HazardLineRow, ImportCycleFinding, ImportedDependencyRow, OrphanFileRow,
-    OversizedFileRow, OversizedFunctionRow, PerSourceSet, RatchetFailure, UnusedDependencyRow,
-    UnusedExportRow,
+    CognitiveComplexityFinding, Decimal, DivergedCloneSiblingFinding, ErodedFunctionFinding,
+    ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
+    ImportedDependencyRow, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PerSourceSet,
+    RatchetFailure, UnusedDependencyRow, UnusedExportRow,
 };
 
 pub struct BaseCommit {
@@ -174,6 +174,7 @@ pub(super) struct SourceSetChanges {
 pub(super) struct DuplicationChanges {
     pub(super) groups: MetricChanges<CloneGroupFinding>,
     pub(super) clone_families: Option<CloneFamilyChanges>,
+    pub(super) diverged_clone_siblings: Findings<DivergedCloneSiblingFinding>,
 }
 
 #[derive(Debug)]
@@ -304,6 +305,36 @@ impl DependenciesChanges {
 
 impl_ratchet_metrics_source!(SourceSetChanges => head_ratio, DependenciesChanges => head_ratio);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EditedLineRange {
+    pub start: u32,
+    pub end: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BaseFileEdits {
+    pub changed_lines: Vec<EditedLineRange>,
+    pub insertions_after: Vec<u32>,
+}
+
+impl BaseFileEdits {
+    pub fn overlaps(&self, start_line: u32, end_line: u32) -> bool {
+        self.changed_lines
+            .iter()
+            .any(|range| range.start <= end_line && range.end >= start_line)
+            || self
+                .insertions_after
+                .iter()
+                .any(|&line| line >= start_line && line < end_line)
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BaseDiffEdits {
+    pub edited_files: BTreeMap<String, BaseFileEdits>,
+    pub deleted_files: BTreeSet<String>,
+}
+
 pub struct DiffReportOptions<'a> {
     pub findings: FindingsShown,
     pub budgets: &'a Budgets,
@@ -315,6 +346,8 @@ pub struct DiffReportOptions<'a> {
     pub ownership: OwnershipOptions<'a>,
     pub baseline: Option<&'a Baseline>,
     pub include_test_gap_note: bool,
+    pub diverged_clone_siblings: bool,
+    pub base_edits: BaseDiffEdits,
 }
 
 impl<'a> DiffReportOptions<'a> {
@@ -334,6 +367,8 @@ impl<'a> DiffReportOptions<'a> {
             ownership: OwnershipOptions::default(),
             baseline: None,
             include_test_gap_note: false,
+            diverged_clone_siblings: false,
+            base_edits: BaseDiffEdits::default(),
         }
     }
 }
@@ -352,6 +387,18 @@ impl Serialize for DuplicationChanges {
         serialize_metric_changes_fields(&mut map, &self.groups)?;
         if let Some(clone_families) = &self.clone_families {
             map.serialize_entry("clone_families", clone_families)?;
+        }
+        if !self.diverged_clone_siblings.listed.is_empty() {
+            map.serialize_entry(
+                "diverged_clone_siblings",
+                &self.diverged_clone_siblings.listed,
+            )?;
+            if self.diverged_clone_siblings.left_out > 0 {
+                map.serialize_entry(
+                    "diverged_clone_siblings_left_out",
+                    &self.diverged_clone_siblings.left_out,
+                )?;
+            }
         }
         map.end()
     }
@@ -481,6 +528,10 @@ impl<'de> Deserialize<'de> for DuplicationChanges {
             head_ratio: Decimal,
             #[serde(default)]
             clone_families: Option<CloneFamilyChanges>,
+            #[serde(default)]
+            diverged_clone_siblings: Vec<DivergedCloneSiblingFinding>,
+            #[serde(default)]
+            diverged_clone_siblings_left_out: usize,
             #[serde(flatten)]
             findings: RawDiffFindings<CloneGroupFinding>,
         }
@@ -503,6 +554,10 @@ impl<'de> Deserialize<'de> for DuplicationChanges {
                 unchanged,
             },
             clone_families: raw.clone_families,
+            diverged_clone_siblings: Findings::listing(
+                raw.diverged_clone_siblings,
+                raw.diverged_clone_siblings_left_out,
+            ),
         })
     }
 }

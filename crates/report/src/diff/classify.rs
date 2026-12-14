@@ -7,8 +7,8 @@ use codeint_config::{
 use codeint_model::{Metric, SourceSet, StableHasher};
 
 use super::types::{
-    CloneFamilyChanges, DependenciesChanges, DuplicationChanges, ExternalMetricChanges,
-    MetricChanges, SourceSetChanges,
+    BaseDiffEdits, CloneFamilyChanges, DependenciesChanges, DiffReportOptions, DuplicationChanges,
+    ExternalMetricChanges, MetricChanges, SourceSetChanges,
 };
 use crate::baseline::{BaselineScope, BaselineWeight, BudgetedRatio, Identified};
 use crate::measurement::{
@@ -16,10 +16,11 @@ use crate::measurement::{
 };
 use crate::ownership::{OwnedFinding, OwnershipOptions};
 use crate::{
-    BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding, Decimal,
-    ErodedFunctionFinding, ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow,
-    ImportCycleFinding, ImportedDependencyRow, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, UnusedDependencyRow, UnusedExportRow, clustered_clone_group_ids,
+    BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
+    CognitiveComplexityFinding, Decimal, DivergedCloneSiblingFinding, ErodedFunctionFinding,
+    ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
+    ImportedDependencyRow, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
+    UnusedDependencyRow, UnusedExportRow, clustered_clone_group_ids,
     unlisted_clone_family_group_ids,
 };
 
@@ -86,15 +87,15 @@ pub(super) fn source_set_changes(
     source_set: SourceSet,
     mut base: SourceSetMeasurement,
     mut head: SourceSetMeasurement,
-    shown: FindingsShown,
-    ownership: OwnershipOptions<'_>,
-    baseline: Option<&Baseline>,
-    renames: &BTreeMap<String, String>,
+    options: &DiffReportOptions<'_>,
 ) -> SourceSetChanges {
+    let shown = options.findings;
+    let ownership = options.ownership;
+    let renames = &options.renames;
     let context = ClassifyContext {
         shown,
         ownership,
-        baseline: baseline.map(|baseline| BaselineScope {
+        baseline: options.baseline.map(|baseline| BaselineScope {
             baseline,
             source_set: Some(source_set),
         }),
@@ -187,12 +188,12 @@ pub(super) fn source_set_changes(
         head.hazards,
         context,
     );
-    let duplication_groups = classify(
-        Metric::Duplication.key(),
-        Metric::Duplication.version(),
+    let (duplication_groups, diverged_clone_siblings) = classify_duplication(
         base.duplication,
         head.duplication,
         context,
+        options.diverged_clone_siblings,
+        &options.base_edits,
     );
     let base_families = ownership.apply(attach_body_hashes(
         base.clone_families,
@@ -246,6 +247,7 @@ pub(super) fn source_set_changes(
         duplication: DuplicationChanges {
             groups: duplication_groups,
             clone_families,
+            diverged_clone_siblings,
         },
         verbosity: classify(
             Metric::Verbosity.key(),
@@ -312,13 +314,28 @@ pub(super) fn dependencies_changes(
     })
 }
 
-fn classify<T: Identified + OwnedFinding + FileAttributed + RenamePaths + BaselineWeight>(
+struct MetricChangesSummary {
+    metric_version: u32,
+    base_ratio: Decimal,
+    head_ratio: Decimal,
+    head_budgeted_ratio: BudgetedRatio,
+    base_numerator: Decimal,
+    head_numerator: Decimal,
+    base_file_numerators: BTreeMap<String, Decimal>,
+    head_file_numerators: BTreeMap<String, Decimal>,
+    new_findings_by_file: BTreeMap<String, usize>,
+    unchanged: usize,
+}
+
+fn classify_unbounded<
+    T: Identified + OwnedFinding + FileAttributed + RenamePaths + BaselineWeight,
+>(
     metric_key: &str,
     metric_version: u32,
     base: MetricMeasurement<T>,
     head: MetricMeasurement<T>,
     context: ClassifyContext<'_>,
-) -> MetricChanges<T> {
+) -> (MetricChangesSummary, Vec<T>, Vec<T>) {
     let base_ratio = Decimal::rounded(base.ratio);
     let head_ratio = Decimal::rounded(head.ratio);
     let base_numerator = Decimal::rounded(base.numerator);
@@ -351,7 +368,7 @@ fn classify<T: Identified + OwnedFinding + FileAttributed + RenamePaths + Baseli
     let (new_items, resolved_items, unchanged) =
         partition_diff(metric_key, base_findings, head_findings, context.renames);
     let new_findings_by_file = count_findings_by_file(&new_items);
-    MetricChanges {
+    let summary = MetricChangesSummary {
         metric_version,
         base_ratio,
         head_ratio,
@@ -362,9 +379,156 @@ fn classify<T: Identified + OwnedFinding + FileAttributed + RenamePaths + Baseli
         head_file_numerators,
         new_findings_by_file,
         unchanged,
-        new: Findings::worst_first(new_items.into_iter(), context.shown),
-        resolved: Findings::worst_first(resolved_items.into_iter(), context.shown),
+    };
+    (summary, new_items, resolved_items)
+}
+
+fn finish_metric_changes<T>(
+    summary: MetricChangesSummary,
+    new_items: Vec<T>,
+    resolved_items: Vec<T>,
+    shown: FindingsShown,
+) -> MetricChanges<T> {
+    MetricChanges {
+        metric_version: summary.metric_version,
+        base_ratio: summary.base_ratio,
+        head_ratio: summary.head_ratio,
+        head_budgeted_ratio: summary.head_budgeted_ratio,
+        base_numerator: summary.base_numerator,
+        head_numerator: summary.head_numerator,
+        base_file_numerators: summary.base_file_numerators,
+        head_file_numerators: summary.head_file_numerators,
+        new_findings_by_file: summary.new_findings_by_file,
+        unchanged: summary.unchanged,
+        new: Findings::worst_first(new_items.into_iter(), shown),
+        resolved: Findings::worst_first(resolved_items.into_iter(), shown),
     }
+}
+
+fn classify<T: Identified + OwnedFinding + FileAttributed + RenamePaths + BaselineWeight>(
+    metric_key: &str,
+    metric_version: u32,
+    base: MetricMeasurement<T>,
+    head: MetricMeasurement<T>,
+    context: ClassifyContext<'_>,
+) -> MetricChanges<T> {
+    let (summary, new_items, resolved_items) =
+        classify_unbounded(metric_key, metric_version, base, head, context);
+    finish_metric_changes(summary, new_items, resolved_items, context.shown)
+}
+
+fn classify_duplication(
+    base: MetricMeasurement<CloneGroupFinding>,
+    head: MetricMeasurement<CloneGroupFinding>,
+    context: ClassifyContext<'_>,
+    detect_diverged: bool,
+    base_edits: &BaseDiffEdits,
+) -> (
+    MetricChanges<CloneGroupFinding>,
+    Findings<DivergedCloneSiblingFinding>,
+) {
+    let (summary, new_items, resolved_items) = classify_unbounded(
+        Metric::Duplication.key(),
+        Metric::Duplication.version(),
+        base,
+        head,
+        context,
+    );
+    let diverged = if detect_diverged {
+        detect_diverged_clone_siblings(&resolved_items, context, base_edits)
+    } else {
+        Findings::listing(Vec::new(), 0)
+    };
+    (
+        finish_metric_changes(summary, new_items, resolved_items, context.shown),
+        diverged,
+    )
+}
+
+fn detect_diverged_clone_siblings(
+    resolved_groups: &[CloneGroupFinding],
+    context: ClassifyContext<'_>,
+    base_edits: &BaseDiffEdits,
+) -> Findings<DivergedCloneSiblingFinding> {
+    let items: Vec<DivergedCloneSiblingFinding> = resolved_groups
+        .iter()
+        .filter_map(|group| diverged_finding_for_group(group, context.renames, base_edits))
+        .collect();
+    let owned = context.ownership.apply(items);
+    Findings::worst_first(owned.into_iter(), context.shown)
+}
+
+fn diverged_finding_for_group(
+    group: &CloneGroupFinding,
+    renames: &BTreeMap<String, String>,
+    base_edits: &BaseDiffEdits,
+) -> Option<DivergedCloneSiblingFinding> {
+    let mut edited = Vec::new();
+    let mut unchanged = Vec::new();
+    for loc in &group.locations {
+        if base_edits.deleted_files.contains(&loc.path) {
+            continue;
+        }
+        let head_path = renames
+            .get(&loc.path)
+            .cloned()
+            .unwrap_or_else(|| loc.path.clone());
+        let head_location = CloneLocation {
+            path: head_path,
+            start_line: loc.start_line,
+            end_line: loc.end_line,
+        };
+        let is_edited = base_edits
+            .edited_files
+            .get(&loc.path)
+            .is_some_and(|edits| edits.overlaps(loc.start_line, loc.end_line));
+        if is_edited {
+            edited.push(head_location);
+        } else {
+            unchanged.push(head_location);
+        }
+    }
+    if edited.is_empty() || unchanged.is_empty() {
+        return None;
+    }
+    edited.sort();
+    unchanged.sort();
+    let id = diverged_clone_sibling_id(&group.id, &edited, &unchanged);
+    Some(DivergedCloneSiblingFinding {
+        id,
+        base_clone_group_id: group.id.clone(),
+        edited,
+        unchanged,
+        owners: Vec::new(),
+    })
+}
+
+fn diverged_clone_sibling_id(
+    base_clone_group_id: &str,
+    edited: &[CloneLocation],
+    unchanged: &[CloneLocation],
+) -> String {
+    let mut hasher = StableHasher::new()
+        .write_bytes(b"codeint.diverged-clone-sibling.v1")
+        .write_u64(base_clone_group_id.len() as u64)
+        .write_bytes(base_clone_group_id.as_bytes())
+        .write_u64(edited.len() as u64);
+    for loc in edited {
+        hasher = hash_clone_location(hasher, loc);
+    }
+    hasher = hasher.write_u64(unchanged.len() as u64);
+    for loc in unchanged {
+        hasher = hash_clone_location(hasher, loc);
+    }
+    format!("{:016x}", hasher.finish())
+}
+
+fn hash_clone_location(hasher: StableHasher, loc: &CloneLocation) -> StableHasher {
+    hasher
+        .write_u64(loc.path.len() as u64)
+        .write_bytes(loc.path.as_bytes())
+        .write_u64(u64::from(loc.start_line))
+        .write_u64(u64::from(loc.end_line))
 }
 
 impl<T: Identified> Identified for FindingWithBody<T> {

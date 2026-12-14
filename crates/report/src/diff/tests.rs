@@ -303,3 +303,178 @@ fn diff_report_evaluates_new_file_budgets_and_round_trips_saved_report() {
         diff.render(ReportFormat::Sarif).expect("direct sarif")
     );
 }
+
+fn clone_file_model(path: &str, seed: u64) -> codeint_model::SourceFile {
+    use codeint_model::{FileModel, RepoPath, SourceFile, SourceSet, Token, TokenKind};
+
+    let tokens: Vec<Token> = (0..100)
+        .map(|index| {
+            let line = (index / 10) as u32 + 1;
+            let text_hash = seed.wrapping_add(index as u64 + 1);
+            Token {
+                kind: TokenKind::Other,
+                text_hash,
+                line,
+            }
+        })
+        .collect();
+    SourceFile {
+        path: RepoPath::new(path).expect("path"),
+        model: FileModel {
+            source_set: SourceSet::Production,
+            source_lines: 10,
+            functions: Vec::new(),
+            tokens,
+            flagged_lines: Vec::new(),
+            hazard_lines: Vec::new(),
+            runtime_imports: Vec::new(),
+            program_start: false,
+            is_tooling_file: false,
+            diagnostics: Vec::new(),
+            scope_artifact: None,
+        },
+    }
+}
+
+fn clone_code_model(files: Vec<codeint_model::SourceFile>) -> codeint_model::CodeModel {
+    use codeint_model::{CodeModel, LanguageFacts};
+
+    CodeModel {
+        files,
+        languages: vec![LanguageFacts {
+            language: "typescript-javascript".to_owned(),
+            has_coverage: false,
+            has_hazard_rules: false,
+            has_imports: false,
+        }],
+        ..CodeModel::default()
+    }
+}
+
+#[test]
+fn diverged_clone_siblings_tracks_three_copy_split_renames_deletes_and_saved_round_trip() {
+    use std::collections::BTreeSet;
+
+    use codeint_config::{
+        Budgets, FindingsShown, RegressionLimits, ReportFormat, ReportRenderFormat,
+    };
+
+    use crate::{
+        BaseCommit, BaseDiffEdits, BaseFileEdits, CommitMeasurement, DiffReport, DiffReportOptions,
+        EditedLineRange, Head, ReportSchemaKind, SavedReport, schema_for,
+        validate_json_against_schema,
+    };
+
+    let base_model = clone_code_model(vec![
+        clone_file_model("src/a.ts", 100),
+        clone_file_model("src/b.ts", 100),
+        clone_file_model("src/c.ts", 100),
+    ]);
+    let head_model = clone_code_model(vec![
+        clone_file_model("src/a.ts", 900),
+        clone_file_model("src/b_moved.ts", 100),
+        clone_file_model("src/c.ts", 100),
+    ]);
+
+    let budgets = Budgets::default();
+    let limits = RegressionLimits::default();
+    let mut renames = BTreeMap::new();
+    renames.insert("src/b.ts".to_owned(), "src/b_moved.ts".to_owned());
+    let mut edited_files = BTreeMap::new();
+    edited_files.insert(
+        "src/a.ts".to_owned(),
+        BaseFileEdits {
+            changed_lines: vec![EditedLineRange { start: 3, end: 4 }],
+            insertions_after: Vec::new(),
+        },
+    );
+
+    let diff = DiffReport::compare_with_options(
+        BaseCommit {
+            git_ref: "main".to_owned(),
+            merge_base: "abc".to_owned(),
+        },
+        Head::WorkingTree,
+        CommitMeasurement::of(base_model.clone()),
+        CommitMeasurement::of(head_model.clone()),
+        DiffReportOptions {
+            renames: renames.clone(),
+            diverged_clone_siblings: true,
+            base_edits: BaseDiffEdits {
+                edited_files,
+                deleted_files: BTreeSet::new(),
+            },
+            ..DiffReportOptions::new(FindingsShown::default(), &budgets, &limits)
+        },
+    );
+
+    let json_text = diff.render(ReportFormat::Json).expect("json");
+    let diff_schema: serde_json::Value =
+        serde_json::from_str(&schema_for(ReportSchemaKind::Diff)).expect("diff schema");
+    let json_value: serde_json::Value = serde_json::from_str(&json_text).expect("diff json");
+    validate_json_against_schema(&diff_schema, &json_value)
+        .expect("diff json with diverged_clone_siblings conforms to diff schema");
+
+    let diverged =
+        json_value["source_sets"]["production"]["duplication"]["diverged_clone_siblings"]
+            .as_array()
+            .expect("diverged_clone_siblings");
+    assert_eq!(diverged.len(), 1);
+    assert_eq!(
+        diverged[0]["edited"],
+        serde_json::json!([{ "path": "src/a.ts", "start_line": 1, "end_line": 10 }])
+    );
+    assert_eq!(
+        diverged[0]["unchanged"],
+        serde_json::json!([
+            { "path": "src/b_moved.ts", "start_line": 1, "end_line": 10 },
+            { "path": "src/c.ts", "start_line": 1, "end_line": 10 },
+        ])
+    );
+
+    let saved = SavedReport::from_json(&json_text).expect("saved diff");
+    for (render_fmt, direct_fmt) in [
+        (ReportRenderFormat::Json, ReportFormat::Json),
+        (ReportRenderFormat::Toon, ReportFormat::Toon),
+        (ReportRenderFormat::Text, ReportFormat::Text),
+        (ReportRenderFormat::Markdown, ReportFormat::Markdown),
+        (ReportRenderFormat::Sarif, ReportFormat::Sarif),
+    ] {
+        assert_eq!(
+            saved.render(render_fmt).expect("saved render"),
+            diff.render(direct_fmt).expect("direct render")
+        );
+    }
+
+    let mut deleted_files = BTreeSet::new();
+    deleted_files.insert("src/a.ts".to_owned());
+    let deleted_only = DiffReport::compare_with_options(
+        BaseCommit {
+            git_ref: "main".to_owned(),
+            merge_base: "abc".to_owned(),
+        },
+        Head::WorkingTree,
+        CommitMeasurement::of(base_model),
+        CommitMeasurement::of(clone_code_model(vec![
+            clone_file_model("src/b_moved.ts", 100),
+            clone_file_model("src/c.ts", 100),
+        ])),
+        DiffReportOptions {
+            renames,
+            diverged_clone_siblings: true,
+            base_edits: BaseDiffEdits {
+                edited_files: BTreeMap::new(),
+                deleted_files,
+            },
+            ..DiffReportOptions::new(FindingsShown::default(), &budgets, &limits)
+        },
+    );
+    let deleted_json: serde_json::Value =
+        serde_json::from_str(&deleted_only.render(ReportFormat::Json).expect("json"))
+            .expect("json");
+    assert!(
+        deleted_json["source_sets"]["production"]["duplication"]
+            .get("diverged_clone_siblings")
+            .is_none()
+    );
+}

@@ -158,7 +158,7 @@ pub(super) struct ConfigurationFile {
     unused_exports: UnusedExportsFile,
     #[serde(default, skip_serializing_if = "DuplicationConfigFile::is_unset")]
     #[schemars(
-        description = "Settings for Duplication detection, including opt-in shingle-based near-clone detection. Exact Clone groups remain the default when omitted."
+        description = "Settings for Duplication detection, including opt-in shingle-based near-clone detection and opt-in diverged clone sibling detection in codeint diff. Exact Clone groups remain the default when omitted."
     )]
     duplication: DuplicationConfigFile,
     #[serde(default, skip_serializing_if = "FileSizeConfigFile::is_unset")]
@@ -389,11 +389,19 @@ pub(super) struct DuplicationConfigFile {
         description = "Minimum Jaccard shingle similarity in (0, 1] required for two blocks to match as a near-clone; 0.85 by default."
     )]
     min_similarity: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "bool",
+        description = "When true, codeint diff reports a Finding for each base Clone group where a change edits at least one copy and leaves at least one other copy unchanged; false by default."
+    )]
+    diverged_clone_siblings: Option<bool>,
 }
 
 impl DuplicationConfigFile {
     fn is_unset(&self) -> bool {
-        self.near_clones.is_none() && self.min_similarity.is_none()
+        self.near_clones.is_none()
+            && self.min_similarity.is_none()
+            && self.diverged_clone_siblings.is_none()
     }
 
     fn normalized(self) -> DuplicationConfigFile {
@@ -402,11 +410,16 @@ impl DuplicationConfigFile {
             min_similarity: self
                 .min_similarity
                 .filter(|&ratio| ratio != DEFAULT_MIN_SIMILARITY),
+            diverged_clone_siblings: self.diverged_clone_siblings.filter(|&enabled| enabled),
         }
     }
 
-    pub(super) fn into_parts(self) -> (Option<bool>, Option<f64>) {
-        (self.near_clones, self.min_similarity)
+    pub(super) fn into_parts(self) -> (Option<bool>, Option<f64>, Option<bool>) {
+        (
+            self.near_clones,
+            self.min_similarity,
+            self.diverged_clone_siblings,
+        )
     }
 }
 
