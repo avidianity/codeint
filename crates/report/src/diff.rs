@@ -324,6 +324,11 @@ impl DiffReport {
                             .package_cycles
                             .as_ref()
                             .map_or(&[], |package_cycles| package_cycles.new.listed.as_slice()),
+                        client_server_boundaries: changes
+                            .extra_boundaries
+                            .client_server_boundaries
+                            .as_ref()
+                            .map_or(&[], |boundaries| boundaries.new.listed.as_slice()),
                         test_gap: &[],
                         crap: &[],
                         hazards: changes

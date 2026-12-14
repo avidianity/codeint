@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod boundary_facts;
 mod catalogs_overrides;
 mod dependencies;
 mod entry_points;
@@ -247,6 +248,8 @@ fn lower_script(
         })
         .collect();
     let imports = split_imports(&parsed.program);
+    let boundary_facts = boundary_facts::extract_boundary_facts(&parsed.program, text);
+    let scope_artifact = (!boundary_facts.is_empty()).then(|| boundary_facts.encode());
     Ok((
         LoweredFileModel {
             model: FileModel {
@@ -258,6 +261,7 @@ fn lower_script(
                 hazard_lines: hazards::evaluate(&parsed.program, &code_lines)?,
                 runtime_imports: imports.runtime,
                 is_tooling_file: source_set::is_tooling_file(path),
+                scope_artifact,
                 ..codeint_model::empty_file_model(source_set(path, header_comments))
             },
             function_token_spans,
@@ -268,7 +272,7 @@ fn lower_script(
 
 fn lower_sfc(path: &str, text: &str) -> Result<(LoweredFileModel, Vec<ImportEdge>), LowerError> {
     let extracted = sfc::extract(path, text)?;
-    let mut base_source_set = source_set(path, extracted.header_comments.into_iter());
+    let base_source_set = source_set(path, extracted.header_comments.into_iter());
     let is_tooling_file = source_set::is_tooling_file(path);
     let sfc_hazards = hazards::evaluate_sfc_markup(path, text);
     if extracted.scripts.is_empty() {
@@ -284,23 +288,60 @@ fn lower_sfc(path: &str, text: &str) -> Result<(LoweredFileModel, Vec<ImportEdge
             Vec::new(),
         ));
     }
-    let mut total_lines = 0u32;
-    let mut all_functions = Vec::new();
-    let mut all_tokens = Vec::new();
-    let mut all_flagged = Vec::new();
-    let mut all_hazards = sfc_hazards;
-    let mut seen_imports = BTreeSet::new();
-    let mut all_imports = Vec::new();
-    let mut seen_type_only = BTreeSet::new();
-    let mut all_type_only = Vec::new();
+    let mut state = SfcAccumulator::new(base_source_set, sfc_hazards);
     for block in extracted.scripts {
         let padded = pad_lines(block.start_line, block.body);
         let (lowered, type_only) = lower_script(path, &padded, block.source_type)?;
-        let token_offset = all_tokens.len();
-        if lowered.model.source_set == codeint_model::language::SourceSet::Generated {
-            base_source_set = codeint_model::language::SourceSet::Generated;
+        state.merge(lowered, type_only)?;
+    }
+    Ok(state.finish(is_tooling_file))
+}
+
+struct SfcAccumulator {
+    source_set: codeint_model::language::SourceSet,
+    total_lines: u32,
+    functions: Vec<(codeint_model::language::Function, Option<TokenRange>)>,
+    tokens: Vec<codeint_model::Token>,
+    flagged: Vec<codeint_model::language::FlaggedLine>,
+    hazards: Vec<codeint_model::language::HazardLine>,
+    seen_imports: BTreeSet<(u8, String)>,
+    imports: Vec<ImportEdge>,
+    seen_type_only: BTreeSet<(u8, String)>,
+    type_only: Vec<ImportEdge>,
+    facts: codeint_model::FileBoundaryFacts,
+}
+
+impl SfcAccumulator {
+    fn new(
+        source_set: codeint_model::language::SourceSet,
+        hazards: Vec<codeint_model::language::HazardLine>,
+    ) -> Self {
+        Self {
+            source_set,
+            total_lines: 0,
+            functions: Vec::new(),
+            tokens: Vec::new(),
+            flagged: Vec::new(),
+            hazards,
+            seen_imports: BTreeSet::new(),
+            imports: Vec::new(),
+            seen_type_only: BTreeSet::new(),
+            type_only: Vec::new(),
+            facts: codeint_model::FileBoundaryFacts::default(),
         }
-        total_lines = total_lines
+    }
+
+    fn merge(
+        &mut self,
+        lowered: LoweredFileModel,
+        type_only: Vec<ImportEdge>,
+    ) -> Result<(), LowerError> {
+        let token_offset = self.tokens.len();
+        if lowered.model.source_set == codeint_model::language::SourceSet::Generated {
+            self.source_set = codeint_model::language::SourceSet::Generated;
+        }
+        self.total_lines = self
+            .total_lines
             .checked_add(lowered.model.source_lines)
             .ok_or(LowerError::TooLarge)?;
         for (function, span) in lowered
@@ -313,39 +354,52 @@ fn lower_sfc(path: &str, text: &str) -> Result<(LoweredFileModel, Vec<ImportEdge
                 start: range.start + token_offset,
                 end: range.end + token_offset,
             });
-            all_functions.push((function, shifted));
+            self.functions.push((function, shifted));
         }
-        all_tokens.extend(lowered.model.tokens);
-        all_flagged.extend(lowered.model.flagged_lines);
-        all_hazards.extend(lowered.model.hazard_lines);
+        self.tokens.extend(lowered.model.tokens);
+        self.flagged.extend(lowered.model.flagged_lines);
+        self.hazards.extend(lowered.model.hazard_lines);
         extend_unique_edges(
-            &mut seen_imports,
-            &mut all_imports,
+            &mut self.seen_imports,
+            &mut self.imports,
             lowered.model.runtime_imports,
         );
-        extend_unique_edges(&mut seen_type_only, &mut all_type_only, type_only);
+        extend_unique_edges(&mut self.seen_type_only, &mut self.type_only, type_only);
+        if let Some(bytes) = lowered.model.scope_artifact.as_deref()
+            && let Some(facts) = codeint_model::FileBoundaryFacts::decode(bytes)
+        {
+            boundary_facts::merge_boundary_facts(&mut self.facts, facts);
+        }
+        Ok(())
     }
-    all_functions.sort_by_key(|(f, _)| (f.line, f.end_line));
-    let (functions, function_token_spans): (Vec<_>, Vec<_>) = all_functions.into_iter().unzip();
-    all_flagged.sort_by(|a, b| a.line.cmp(&b.line).then_with(|| a.rule.cmp(&b.rule)));
-    all_hazards.sort_by(|a, b| a.line.cmp(&b.line).then_with(|| a.rule.cmp(&b.rule)));
-    all_hazards.dedup();
-    Ok((
-        LoweredFileModel {
-            model: FileModel {
-                source_lines: total_lines,
-                functions,
-                tokens: all_tokens,
-                flagged_lines: all_flagged,
-                hazard_lines: all_hazards,
-                runtime_imports: all_imports,
-                is_tooling_file,
-                ..codeint_model::empty_file_model(base_source_set)
+    fn finish(mut self, is_tooling_file: bool) -> (LoweredFileModel, Vec<ImportEdge>) {
+        self.functions.sort_by_key(|(f, _)| (f.line, f.end_line));
+        let (functions, function_token_spans): (Vec<_>, Vec<_>) =
+            self.functions.into_iter().unzip();
+        self.flagged
+            .sort_by(|a, b| a.line.cmp(&b.line).then_with(|| a.rule.cmp(&b.rule)));
+        self.hazards
+            .sort_by(|a, b| a.line.cmp(&b.line).then_with(|| a.rule.cmp(&b.rule)));
+        self.hazards.dedup();
+        let scope_artifact = (!self.facts.is_empty()).then(|| self.facts.encode());
+        (
+            LoweredFileModel {
+                model: FileModel {
+                    source_lines: self.total_lines,
+                    functions,
+                    tokens: self.tokens,
+                    flagged_lines: self.flagged,
+                    hazard_lines: self.hazards,
+                    runtime_imports: self.imports,
+                    is_tooling_file,
+                    scope_artifact,
+                    ..codeint_model::empty_file_model(self.source_set)
+                },
+                function_token_spans,
             },
-            function_token_spans,
-        },
-        all_type_only,
-    ))
+            self.type_only,
+        )
+    }
 }
 
 fn extend_unique_edges(

@@ -371,7 +371,8 @@ fn zero_budget_keys_cover_every_recorded_metric_of_the_registry_except_test_gap(
             "policies",
             "export_hygiene",
             "unused_members",
-            "unresolved_imports"
+            "unresolved_imports",
+            "client_server_boundaries"
         ]
     );
     assert_eq!(

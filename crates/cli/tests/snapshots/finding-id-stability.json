@@ -71,6 +71,80 @@
         }
       }
     },
+    "client_server_boundaries": {
+      "input_hash": "20ede55b1dc6f90a",
+      "metrics": {
+        "dependencies.dependency_catalogs_and_overrides": {
+          "metric_version": 1,
+          "finding_ids": []
+        },
+        "dependencies.dev_in_production_dependencies": {
+          "metric_version": 3,
+          "finding_ids": []
+        },
+        "dependencies.test_only_dependencies": {
+          "metric_version": 1,
+          "finding_ids": []
+        },
+        "dependencies.type_only_dependencies": {
+          "metric_version": 1,
+          "finding_ids": []
+        },
+        "dependencies.unlisted_binaries": {
+          "metric_version": 1,
+          "finding_ids": []
+        },
+        "dependencies.unlisted_dependencies": {
+          "metric_version": 3,
+          "finding_ids": []
+        },
+        "dependencies.unused_dependencies": {
+          "metric_version": 3,
+          "finding_ids": [
+            "df9d10784d2d0d1d"
+          ]
+        },
+        "dependencies.unused_optional_dependencies": {
+          "metric_version": 1,
+          "finding_ids": []
+        },
+        "production.client_server_boundaries": {
+          "metric_version": 1,
+          "finding_ids": [
+            "558d6ea4b5f63e9c",
+            "c495001134e1d6f2"
+          ]
+        },
+        "production.cognitive_complexity": {
+          "metric_version": 3,
+          "finding_ids": []
+        },
+        "production.duplication": {
+          "metric_version": 3,
+          "finding_ids": []
+        },
+        "production.erosion": {
+          "metric_version": 3,
+          "finding_ids": []
+        },
+        "production.hazards": {
+          "metric_version": 4,
+          "finding_ids": []
+        },
+        "production.import_cycles": {
+          "metric_version": 4,
+          "finding_ids": []
+        },
+        "production.unresolved_imports": {
+          "metric_version": 1,
+          "finding_ids": []
+        },
+        "production.verbosity": {
+          "metric_version": 5,
+          "finding_ids": []
+        }
+      }
+    },
     "csharp": {
       "input_hash": "48144fcc5771201b",
       "metrics": {

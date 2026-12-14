@@ -119,10 +119,11 @@ pub enum Metric {
     UnlistedBinaries = 23,
     Crap = 24,
     UnresolvedImports = 25,
+    ClientServerBoundaries = 26,
 }
 
 impl Metric {
-    pub const DESCRIPTORS: [(Metric, MetricDescriptor); 26] = [
+    pub const DESCRIPTORS: [(Metric, MetricDescriptor); 27] = [
         (
             Metric::Erosion,
             MetricDescriptor {
@@ -487,9 +488,23 @@ impl Metric {
                 numerator_field: "unresolved_imports",
             },
         ),
+        (
+            Metric::ClientServerBoundaries,
+            MetricDescriptor {
+                key: "client_server_boundaries",
+                display_name: "Client-server boundaries",
+                version: 1,
+                kind: MetricKind::SoftwareEntropy,
+                scope: MetricScope::ProductionOnly,
+                supports_diff_regression: true,
+                default_new_findings_rule: NewFindingsRule::AnyNewFinding,
+                required_capability: MetricCapability::Imports,
+                numerator_field: "violating_files",
+            },
+        ),
     ];
 
-    pub const ALL: [Metric; 26] = [
+    pub const ALL: [Metric; 27] = [
         Metric::DESCRIPTORS[0].0,
         Metric::DESCRIPTORS[1].0,
         Metric::DESCRIPTORS[2].0,
@@ -516,9 +531,10 @@ impl Metric {
         Metric::DESCRIPTORS[23].0,
         Metric::DESCRIPTORS[24].0,
         Metric::DESCRIPTORS[25].0,
+        Metric::DESCRIPTORS[26].0,
     ];
 
-    pub const BUILT_IN_KEYS: [&'static str; 26] = [
+    pub const BUILT_IN_KEYS: [&'static str; 27] = [
         Metric::DESCRIPTORS[0].1.key,
         Metric::DESCRIPTORS[1].1.key,
         Metric::DESCRIPTORS[2].1.key,
@@ -545,6 +561,7 @@ impl Metric {
         Metric::DESCRIPTORS[23].1.key,
         Metric::DESCRIPTORS[24].1.key,
         Metric::DESCRIPTORS[25].1.key,
+        Metric::DESCRIPTORS[26].1.key,
     ];
 
     pub const fn descriptor(self) -> &'static MetricDescriptor {

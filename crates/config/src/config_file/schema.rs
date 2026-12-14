@@ -193,6 +193,12 @@ pub(super) struct ConfigurationFile {
         description = "Settings for the Function size Metric. Codeint measures Function size when this section is present (defaulting max_source_lines to 60) or when a Production function_size Budget or Regression limit is configured."
     )]
     function_size: Option<FunctionSizeConfigFile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "ClientServerBoundariesConfigFile",
+        description = "Settings for the Client-server boundaries Metric. Codeint measures Client-server boundaries automatically for Next.js and Vite-based Framework profiles with \"use client\" files, or whenever this section or a Production client_server_boundaries Budget or Regression limit is configured."
+    )]
+    client_server_boundaries: Option<ClientServerBoundariesConfigFile>,
     #[serde(default, skip_serializing_if = "CrapConfigFile::is_unset")]
     #[schemars(
         description = "Settings for the CRAP Metric (Change Risk Anti-Patterns), including the per-function CRAP ceiling (30.0 by default)."
@@ -276,6 +282,7 @@ pub(super) struct ConfigurationFileSections {
     pub(super) duplication: DuplicationConfigFile,
     pub(super) file_size: FileSizeConfigFile,
     pub(super) function_size: Option<FunctionSizeConfigFile>,
+    pub(super) client_server_boundaries: Option<ClientServerBoundariesConfigFile>,
     pub(super) crap: CrapConfigFile,
     pub(super) threshold_overrides: Vec<ThresholdOverrideFile>,
     pub(super) dialects: BTreeMap<String, Vec<DialectEntryFile>>,
@@ -348,6 +355,7 @@ impl ConfigurationFile {
             duplication: self.duplication,
             file_size: self.file_size,
             function_size: self.function_size,
+            client_server_boundaries: self.client_server_boundaries,
             crap: self.crap,
             threshold_overrides: self.threshold_overrides,
             dialects: self.dialects,
@@ -489,6 +497,17 @@ impl CrapConfigFile {
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub(super) struct ClientServerBoundariesConfigFile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "Vec<String>",
+        description = "Environment variable prefixes treated as public in client bundles. Overrides the Framework profile defaults (NEXT_PUBLIC_ for nextjs, VITE_ for Vite-based profiles)."
+    )]
+    pub(super) public_env_prefixes: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct PluginLimitsFile {
     #[schemars(
         with = "u64",
@@ -604,6 +623,11 @@ pub(super) struct RegressionLimitsFile {
         description = "The Regression limit of Package cycles in the Production Source set."
     )]
     package_cycles: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of Client-server boundaries in the Production Source set."
+    )]
+    client_server_boundaries: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(description = "The Regression limit of Hazards in every Source set.")]
     hazards: RegressionLimitSetting,
@@ -752,6 +776,11 @@ struct LanguageRegressionLimitsFile {
     package_cycles: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(
+        description = "The Regression limit of Client-server boundaries in the Production Source set for this Language plugin."
+    )]
+    client_server_boundaries: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
         description = "The Regression limit of Hazards in every Source set for this Language plugin."
     )]
     hazards: RegressionLimitSetting,
@@ -866,6 +895,11 @@ struct ProductionMetricRegressionLimits {
         description = "The Regression limit of Package cycles. Applies to the Production Source set only."
     )]
     package_cycles: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of Client-server boundaries. Applies to the Production Source set only."
+    )]
+    client_server_boundaries: RegressionLimitSetting,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
@@ -911,6 +945,7 @@ impl ProductionMetricRegressionLimits {
             && self.file_size.is_unset()
             && self.function_size.is_unset()
             && self.package_cycles.is_unset()
+            && self.client_server_boundaries.is_unset()
     }
 
     fn by_metric(self) -> impl Iterator<Item = (String, RegressionLimitSetting)> {
@@ -923,6 +958,7 @@ impl ProductionMetricRegressionLimits {
             file_size,
             function_size,
             package_cycles,
+            client_server_boundaries,
         } = self;
         shared.by_metric().chain(
             [
@@ -933,6 +969,10 @@ impl ProductionMetricRegressionLimits {
                 (Metric::FileSize.key().to_owned(), file_size),
                 (Metric::FunctionSize.key().to_owned(), function_size),
                 (Metric::PackageCycles.key().to_owned(), package_cycles),
+                (
+                    Metric::ClientServerBoundaries.key().to_owned(),
+                    client_server_boundaries,
+                ),
             ]
             .into_iter()
             .filter(|(_, setting)| !setting.is_unset()),
@@ -1046,6 +1086,7 @@ impl LanguageRegressionLimitsFile {
             file_size,
             function_size,
             package_cycles,
+            client_server_boundaries,
             hazards,
             policies,
             unused_dependencies,
@@ -1093,6 +1134,7 @@ impl LanguageRegressionLimitsFile {
             file_size,
             function_size,
             package_cycles,
+            client_server_boundaries,
         }
         .by_metric()
         .chain(dependency_limits)
@@ -1141,6 +1183,7 @@ impl RegressionLimitsFile {
             file_size,
             function_size,
             package_cycles,
+            client_server_boundaries,
             hazards,
             policies,
             unused_dependencies,
@@ -1177,6 +1220,7 @@ impl RegressionLimitsFile {
             file_size,
             function_size,
             package_cycles,
+            client_server_boundaries,
             hazards,
             policies,
             unused_dependencies,
@@ -1492,6 +1536,13 @@ struct ProductionMetricBudgets {
         description = "The highest Package cycles ratio, from 0 to 1. Applies to the Production Source set only."
     )]
     package_cycles: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest Client-server boundaries ratio, from 0 to 1. Applies to the Production Source set only."
+    )]
+    client_server_boundaries: Option<Budget>,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     external: BTreeMap<String, Budget>,
 }
@@ -1688,6 +1739,11 @@ fn source_set_budget_entries(
                 .package_cycles
                 .map(|ratio| (Metric::PackageCycles.key().to_owned(), ratio)),
         )
+        .chain(
+            production
+                .client_server_boundaries
+                .map(|ratio| (Metric::ClientServerBoundaries.key().to_owned(), ratio)),
+        )
         .chain(production.external)
         .map(|(metric, ratio)| (SourceSet::Production, metric, ratio));
     let other_entries = [
@@ -1842,6 +1898,7 @@ impl ProductionMetricBudgets {
             self.file_size,
             self.function_size,
             self.package_cycles,
+            self.client_server_boundaries,
         ];
         self.common.is_unset() && self.external.is_empty() && slots.iter().all(Option::is_none)
     }
@@ -1857,6 +1914,10 @@ impl ProductionMetricBudgets {
             (Metric::FileSize, &mut self.file_size),
             (Metric::FunctionSize, &mut self.function_size),
             (Metric::PackageCycles, &mut self.package_cycles),
+            (
+                Metric::ClientServerBoundaries,
+                &mut self.client_server_boundaries,
+            ),
         ]
         .into_iter()
         .find_map(|(candidate, slot)| (candidate == metric).then_some(slot))

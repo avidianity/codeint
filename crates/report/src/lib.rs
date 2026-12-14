@@ -3,10 +3,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use codeint_config::{
-    Baseline, Boundaries as BoundariesConfig, Budgets, DependenciesConfig, DuplicationConfig,
-    FileSizeConfig, FindingsShown, FunctionSizeConfig, LanguageBudgets, MeasuredBaselineMetric,
-    MeasuredRatchetMetric, Ratchet, RatchetVersionMismatch, ReportFormat, SuppressionsConfig,
-    ThresholdOverrides, UnresolvedImportsConfig, UnusedExportsConfig, UnusedMembersConfig,
+    Baseline, Boundaries as BoundariesConfig, Budgets, ClientServerBoundariesConfig,
+    DependenciesConfig, DuplicationConfig, FileSizeConfig, FindingsShown, FunctionSizeConfig,
+    LanguageBudgets, MeasuredBaselineMetric, MeasuredRatchetMetric, Ratchet,
+    RatchetVersionMismatch, ReportFormat, SuppressionsConfig, ThresholdOverrides,
+    UnresolvedImportsConfig, UnusedExportsConfig, UnusedMembersConfig,
 };
 use codeint_metrics::{
     DependencyHygiene, Duplication, ExportHygiene, OrphanFiles, Policies, UnusedExports,
@@ -279,12 +280,13 @@ pub(crate) use dependencies::{
     UnusedOptionalDependencyRow,
 };
 pub(crate) use findings::{
-    BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
-    CognitiveComplexityFinding, CrapFindingRow, DivergedCloneSiblingFinding, ErodedFunctionFinding,
-    ExportHygieneRow, ExternalMetricFinding, FlaggedLineRow, ImportCycleFinding, OrphanFileRow,
-    OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow, SkippedEntry,
-    TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportFindingRow, UnresolvedImportRow,
-    UnusedExportRow, UnusedMemberRow, clustered_clone_group_ids, unlisted_clone_family_group_ids,
+    BoundaryFindingRow, ClientServerBoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding,
+    CloneLocation, CognitiveComplexityFinding, CrapFindingRow, DivergedCloneSiblingFinding,
+    ErodedFunctionFinding, ExportHygieneRow, ExternalMetricFinding, FlaggedLineRow,
+    ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding,
+    PolicyFindingRow, SkippedEntry, TestGapFindingRow, ThresholdOverrideRow,
+    UnresolvedImportFindingRow, UnresolvedImportRow, UnusedExportRow, UnusedMemberRow,
+    clustered_clone_group_ids, unlisted_clone_family_group_ids,
 };
 pub(crate) use render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,
@@ -616,6 +618,7 @@ pub struct ReportOptions<'a> {
     pub duplication: DuplicationConfig,
     pub file_size: FileSizeConfig,
     pub function_size: FunctionSizeConfig,
+    pub client_server_boundaries: Option<&'a ClientServerBoundariesConfig>,
     pub crap: codeint_config::CrapConfig,
     pub threshold_overrides: Option<&'a ThresholdOverrides>,
     pub orphan_files: Option<&'a OrphanFiles>,
@@ -649,6 +652,7 @@ impl<'a> ReportOptions<'a> {
             duplication: DuplicationConfig::default(),
             file_size: FileSizeConfig::default(),
             function_size: FunctionSizeConfig::default(),
+            client_server_boundaries: None,
             crap: codeint_config::CrapConfig::default(),
             threshold_overrides: None,
             orphan_files: None,
@@ -820,6 +824,7 @@ impl Report {
             duplication: &options.duplication,
             file_size: options.file_size,
             function_size: options.function_size,
+            client_server_boundaries: options.client_server_boundaries,
             crap: options.crap,
             threshold_overrides: options.threshold_overrides,
             orphan_files: options.orphan_files,

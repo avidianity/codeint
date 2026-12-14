@@ -16,13 +16,14 @@ use crate::measurement::{
 };
 use crate::ownership::{OwnedFinding, OwnershipOptions};
 use crate::{
-    BoundaryFindingRow, CatalogOverrideRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
-    CognitiveComplexityFinding, Decimal, DivergedCloneSiblingFinding, ErodedFunctionFinding,
-    ExportHygieneRow, ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow,
-    ImportCycleFinding, ImportedDependencyRow, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow, UnlistedBinaryRow,
-    UnresolvedImportFindingRow, UnusedDependencyRow, UnusedExportRow, UnusedMemberRow,
-    UnusedOptionalDependencyRow, clustered_clone_group_ids, unlisted_clone_family_group_ids,
+    BoundaryFindingRow, CatalogOverrideRow, ClientServerBoundaryFindingRow, CloneFamilyFinding,
+    CloneGroupFinding, CloneLocation, CognitiveComplexityFinding, Decimal,
+    DivergedCloneSiblingFinding, ErodedFunctionFinding, ExportHygieneRow, ExternalMetricFinding,
+    Findings, FlaggedLineRow, HazardLineRow, ImportCycleFinding, ImportedDependencyRow,
+    OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow,
+    UnlistedBinaryRow, UnresolvedImportFindingRow, UnusedDependencyRow, UnusedExportRow,
+    UnusedMemberRow, UnusedOptionalDependencyRow, clustered_clone_group_ids,
+    unlisted_clone_family_group_ids,
 };
 
 trait FileAttributed {
@@ -210,6 +211,13 @@ pub(super) fn source_set_changes(
         head.package_cycles.package_cycles,
         context,
     );
+    let client_server_boundaries = classify_optional(
+        Metric::ClientServerBoundaries.key(),
+        Metric::ClientServerBoundaries.version(),
+        base.extra_boundaries.client_server_boundaries,
+        head.extra_boundaries.client_server_boundaries,
+        context,
+    );
     let hazards = classify_optional(
         Metric::Hazards.key(),
         Metric::Hazards.version(),
@@ -301,6 +309,9 @@ pub(super) fn source_set_changes(
         export_hygiene,
         file_size,
         function_size,
+        extra_boundaries: super::types::ExtraBoundaryChanges {
+            client_server_boundaries,
+        },
         hazards,
         policies,
         package_cycles: super::types::PackageCyclesChangesSlot { package_cycles },
@@ -897,6 +908,7 @@ impl_single_file_attributed!(UnusedMemberRow, path);
 impl_single_file_attributed!(ExportHygieneRow, path);
 impl_single_file_attributed!(OversizedFileRow, path);
 impl_single_file_attributed!(OversizedFunctionRow, path);
+impl_single_file_attributed!(ClientServerBoundaryFindingRow, path);
 impl_single_file_attributed!(HazardLineRow, path);
 impl_single_file_attributed!(PolicyFindingRow, path);
 
@@ -968,6 +980,7 @@ impl_single_rename_path!(UnusedMemberRow, path);
 impl_single_rename_path!(ExportHygieneRow, path);
 impl_single_rename_path!(OversizedFileRow, path);
 impl_single_rename_path!(OversizedFunctionRow, path);
+impl_single_rename_path!(ClientServerBoundaryFindingRow, path);
 impl_single_rename_path!(HazardLineRow, path);
 impl_single_rename_path!(PolicyFindingRow, path);
 

@@ -992,6 +992,7 @@ const METRIC_PKG_A_TWO: &str = r#"export function a2(): number {
 const METRIC_CODEINT_JSON: &str = r#"{
   "file_size": { "max_source_lines": 40 },
   "function_size": { "max_source_lines": 25 },
+  "client_server_boundaries": {},
   "boundaries": {
     "zones": {
       "ui": { "patterns": ["src/ui/**"] },
@@ -1023,6 +1024,7 @@ import { sum } from "./sum";
 import { covered, untested } from "./covered";
 import { size0 } from "./oversized";
 import { longFunction } from "./long_fn";
+import { clientSecret } from "./client_leak";
 import { missingImport } from "./missing_module";
 
 export type PlantedValue = JsonValue;
@@ -1042,6 +1044,7 @@ export const results = [
   untested(4),
   size0,
   longFunction(5),
+  clientSecret,
   missingImport,
 ];
 "#;
@@ -1279,6 +1282,9 @@ const METRIC_LONG_FN: &str = "export function longFunction(seed: number): number
 }
 ";
 
+const METRIC_CLIENT_LEAK: &str =
+    "\"use client\";\nexport const clientSecret = process.env.DATABASE_URL;\n";
+
 const METRIC_INDEX_TEST: &str = r#"import { http } from "msw";
 
 export const mockHandler = http;
@@ -1307,6 +1313,7 @@ const METRIC_FILES: &[(&str, &str)] = &[
     ("packages/pkg-a/src/a1.ts", METRIC_PKG_A_ONE),
     ("packages/pkg-b/src/b1.ts", METRIC_PKG_B_ONE),
     ("packages/pkg-a/src/a2.ts", METRIC_PKG_A_TWO),
+    ("src/client_leak.ts", METRIC_CLIENT_LEAK),
 ];
 
 const UNTESTED_LINES: (&str, u32, u32) = ("src/covered.ts", 5, 12);
@@ -1328,6 +1335,7 @@ const METRIC_PLANTS: &[(&str, &str)] = &[
     ),
     ("file_size", "src/oversized.ts"),
     ("function_size", "src/long_fn.ts:1"),
+    ("client_server_boundaries", "src/client_leak.ts:2"),
     ("test_gap", "src/covered.ts:5"),
     ("crap", "src/covered.ts:5"),
     ("unused_dependencies", "left-pad"),
@@ -1338,7 +1346,7 @@ const METRIC_PLANTS: &[(&str, &str)] = &[
     ("unused_optional_dependencies", "fsevents"),
     ("dependency_catalogs_and_overrides", "stale-override"),
     ("unlisted_binaries", "eslint"),
-    ("policies", "src/index.ts:17"),
+    ("policies", "src/index.ts:18"),
 ];
 
 const LINE_RULE_METRICS: [&str; 2] = ["verbosity", "hazards"];

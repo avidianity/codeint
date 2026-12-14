@@ -14,6 +14,7 @@ const Set<String> _knownTrendRowKeys = <String>{
   'file_size',
   'function_size',
   'package_cycles',
+  'client_server_boundaries',
   'hazards',
   'policies',
 };
@@ -119,6 +120,7 @@ class TrendRow extends JsonModel {
   double? get fileSize => optDbl('file_size');
   double? get functionSize => optDbl('function_size');
   double? get packageCycles => optDbl('package_cycles');
+  double? get clientServerBoundaries => optDbl('client_server_boundaries');
   double? get hazards => optDbl('hazards');
   double? get policies => optDbl('policies');
 

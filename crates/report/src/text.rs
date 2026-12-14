@@ -3,16 +3,16 @@ use std::fmt::Write as _;
 use codeint_model::{Metric, SourceSet};
 
 use crate::{
-    BoundaryFindingRow, BudgetFailure, CatalogOverrideRow, CloneFamilyFinding, CloneGroupFinding,
-    CloneLocation, CognitiveComplexityFinding, CrapFindingRow, DependenciesSection,
-    DivergedCloneSiblingFinding, ErodedFunctionFinding, ExportHygieneRow, ExternalMetricFinding,
-    FileDiagnosticEntry, Findings, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
-    ImportedDependencyRow, MeasuredSection, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
-    PackageCycleFinding, PackageSection, PolicyFindingRow, RatchetFailure, ReferenceRangeEntry,
-    Report, ReportSuppressions, ScopeSummaryEntry, SkippedEntry, SourceSetSection,
-    StaleSuppressionRow, SuppressionEntryRow, TestGapFindingRow, ThresholdOverrideRow,
-    UnlistedBinaryRow, UnresolvedImportFindingRow, UnusedDependencyRow, UnusedExportRow,
-    UnusedMemberRow, UnusedOptionalDependencyRow,
+    BoundaryFindingRow, BudgetFailure, CatalogOverrideRow, ClientServerBoundaryFindingRow,
+    CloneFamilyFinding, CloneGroupFinding, CloneLocation, CognitiveComplexityFinding,
+    CrapFindingRow, DependenciesSection, DivergedCloneSiblingFinding, ErodedFunctionFinding,
+    ExportHygieneRow, ExternalMetricFinding, FileDiagnosticEntry, Findings, FlaggedLineRow,
+    HazardLineRow, ImportCycleFinding, ImportedDependencyRow, MeasuredSection, OrphanFileRow,
+    OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PackageSection, PolicyFindingRow,
+    RatchetFailure, ReferenceRangeEntry, Report, ReportSuppressions, ScopeSummaryEntry,
+    SkippedEntry, SourceSetSection, StaleSuppressionRow, SuppressionEntryRow, TestGapFindingRow,
+    ThresholdOverrideRow, UnlistedBinaryRow, UnresolvedImportFindingRow, UnusedDependencyRow,
+    UnusedExportRow, UnusedMemberRow, UnusedOptionalDependencyRow,
 };
 
 #[cfg(test)]
@@ -257,6 +257,12 @@ pub(crate) fn format_oversized_function(finding: &OversizedFunctionRow) -> Strin
         finding.max_source_lines,
         finding.excess_lines
     )
+}
+
+pub(crate) fn format_client_server_boundary_finding(
+    finding: &ClientServerBoundaryFindingRow,
+) -> String {
+    format!("{}  [{}]  {}", finding.path, finding.kind, finding.message)
 }
 
 pub(crate) fn format_policy_finding(finding: &PolicyFindingRow) -> String {
@@ -960,6 +966,7 @@ fn push_optional_source_set_findings(
         file_size: "File size" => format_oversized_file,
         function_size: "Function size" => format_oversized_function,
         package_cycles: "Package cycles" => format_package_cycle,
+        client_server_boundaries: "Client-server boundaries" => format_client_server_boundary_finding,
         hazards: "Hazards" => format_hazard_line,
         policies: "Policies" => format_policy_finding,
     }

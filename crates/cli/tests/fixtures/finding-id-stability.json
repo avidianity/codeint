@@ -188,6 +188,17 @@
         "packages/b/src/z.ts": "import { w } from '../../a/src/w';\nexport const z = w + 1;\n"
       }
     },
+    "client_server_boundaries": {
+      "coverage_report": null,
+      "files": {
+        "package.json": "{\n  \"name\": \"next-probe\",\n  \"dependencies\": {\n    \"next\": \"^15.0.0\",\n    \"react\": \"^19.0.0\"\n  }\n}\n",
+        "next.config.mjs": "export default {};\n",
+        "src/Widget.tsx": "'use client';\nimport { dbUrl } from './env';\nexport function Widget() { return <div>{dbUrl}</div>; }\n",
+        "src/env.ts": "export const dbUrl = process.env.DATABASE_URL;\n",
+        "src/actions.ts": "'use server';\nexport async function save() { return process.env.ADMIN_SECRET; }\n",
+        "src/index.ts": "export { Widget } from './Widget';\nexport { save } from './actions';\n"
+      }
+    },
     "unresolved_imports": {
       "coverage_report": null,
       "files": {

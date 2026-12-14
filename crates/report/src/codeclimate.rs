@@ -80,6 +80,7 @@ fn severity_for(category: ResultCategory) -> &'static str {
         ResultCategory::Hazard => "critical",
         ResultCategory::Metric(
             Metric::Boundaries
+            | Metric::ClientServerBoundaries
             | Metric::ImportCycles
             | Metric::UnresolvedImports
             | Metric::PackageCycles

@@ -186,6 +186,10 @@ const METRIC_REFERENCE_ANCHORS: [(Metric, &str); Metric::ALL.len()] = [
         Metric::UnresolvedImports,
         "docs/reference.md#unresolved-imports",
     ),
+    (
+        Metric::ClientServerBoundaries,
+        "docs/reference.md#client-server-boundaries",
+    ),
 ];
 
 fn reference_anchor_for_metric(metric: Metric) -> &'static str {
@@ -222,6 +226,7 @@ fn suppression_for_metric(metric: Metric, message: &str) -> LspSuppressionTarget
         Metric::FileSize
         | Metric::OrphanFiles
         | Metric::Boundaries
+        | Metric::ClientServerBoundaries
         | Metric::ImportCycles
         | Metric::UnresolvedImports
         | Metric::PackageCycles

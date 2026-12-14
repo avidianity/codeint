@@ -100,6 +100,10 @@
       "$ref": "#/$defs/FunctionSizeConfigFile",
       "description": "Settings for the Function size Metric. Codeint measures Function size when this section is present (defaulting max_source_lines to 60) or when a Production function_size Budget or Regression limit is configured."
     },
+    "client_server_boundaries": {
+      "$ref": "#/$defs/ClientServerBoundariesConfigFile",
+      "description": "Settings for the Client-server boundaries Metric. Codeint measures Client-server boundaries automatically for Next.js and Vite-based Framework profiles with \"use client\" files, or whenever this section or a Production client_server_boundaries Budget or Regression limit is configured."
+    },
     "crap": {
       "$ref": "#/$defs/CrapConfigFile",
       "description": "Settings for the CRAP Metric (Change Risk Anti-Patterns), including the per-function CRAP ceiling (30.0 by default)."
@@ -437,6 +441,13 @@
           "description": "The highest Package cycles ratio, from 0 to 1. Applies to the Production Source set only.",
           "minimum": 0,
           "maximum": 1
+        },
+        "client_server_boundaries": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest Client-server boundaries ratio, from 0 to 1. Applies to the Production Source set only.",
+          "minimum": 0,
+          "maximum": 1
         }
       },
       "additionalProperties": {
@@ -724,6 +735,10 @@
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Package cycles in the Production Source set."
         },
+        "client_server_boundaries": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Client-server boundaries in the Production Source set."
+        },
         "hazards": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Hazards in every Source set."
@@ -900,6 +915,10 @@
         "package_cycles": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Package cycles. Applies to the Production Source set only."
+        },
+        "client_server_boundaries": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Client-server boundaries. Applies to the Production Source set only."
         }
       },
       "additionalProperties": {
@@ -1008,6 +1027,10 @@
         "package_cycles": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Package cycles in the Production Source set for this Language plugin."
+        },
+        "client_server_boundaries": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Client-server boundaries in the Production Source set for this Language plugin."
         },
         "hazards": {
           "$ref": "#/$defs/RegressionLimitSetting",
@@ -1610,6 +1633,19 @@
           "minimum": 1,
           "description": "The Function size limit: the most source lines one Production function may hold before its further lines count toward Function size, from 1 to 1000000; 60 by default when Function size is enabled.",
           "maximum": 1000000
+        }
+      }
+    },
+    "ClientServerBoundariesConfigFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "public_env_prefixes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Environment variable prefixes treated as public in client bundles. Overrides the Framework profile defaults (NEXT_PUBLIC_ for nextjs, VITE_ for Vite-based profiles)."
         }
       }
     },

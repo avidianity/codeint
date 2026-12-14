@@ -1,6 +1,6 @@
 # codeint
 
-codeint measures the Software entropy of a codebase (Erosion, Cognitive complexity, Test gap, CRAP, Duplication, Verbosity, Import cycles, Package cycles, Import boundaries, Policies, Orphan files, Unresolved imports, Unused exports, Unused members, Export hygiene, File size, Function size, and Dependency hygiene) and reports Hazards next to Software entropy, in any language that has a Language plugin.
+codeint measures the Software entropy of a codebase (Erosion, Cognitive complexity, Test gap, CRAP, Duplication, Verbosity, Import cycles, Package cycles, Import boundaries, Policies, Orphan files, Unresolved imports, Unused exports, Unused members, Export hygiene, File size, Function size, Client-server boundaries, and Dependency hygiene) and reports Hazards next to Software entropy, in any language that has a Language plugin.
 It is for developers whose code is increasingly written by coding agents, so they see Software entropy grow before it compounds.
 Built-in Language plugins cover TypeScript/JavaScript/Vue/Svelte, Rust, PHP, Dart, Python, Go, SQL, Shell, C#, and CSS/SCSS/Less.
 
@@ -148,6 +148,10 @@ _Avoid_: workspace cycles, crate cycles, monorepo cycles
 **Package cycle**:
 A strongly connected component of two or more Workspace packages where each package can reach every other package through resolved Production runtime imports, reported with one representative file import edge per package-to-package edge.
 _Avoid_: circular package dependency, inter-package ring
+
+**Client-server boundaries**:
+The share of Production files that either reach a non-public environment variable from a `"use client"` file or re-export both `"use client"` and server-only modules from the same barrel.
+_Avoid_: client leak, env leak, server leak
 
 **Unresolved imports**:
 The share of runtime imports in a Source set that the Language plugin could not resolve to a repository file, an external package, or a built-in module, excluding specifiers matched by `unresolved_imports.ignore`.

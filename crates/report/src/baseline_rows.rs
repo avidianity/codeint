@@ -9,10 +9,10 @@ use crate::dependencies::{
     UnusedOptionalDependencyRow,
 };
 use crate::findings::{
-    BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
-    CognitiveComplexityFinding, CrapFindingRow, ErodedFunctionFinding, ExportHygieneRow,
-    ExternalMetricFinding, FlaggedLineRow, HazardLineRow, ImportCycleFinding, OrphanFileRow,
-    OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow,
+    BoundaryFindingRow, ClientServerBoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding,
+    CloneLocation, CognitiveComplexityFinding, CrapFindingRow, ErodedFunctionFinding,
+    ExportHygieneRow, ExternalMetricFinding, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
+    OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow,
     TestGapFindingRow, UnresolvedImportFindingRow, UnusedExportRow, UnusedMemberRow,
 };
 use crate::suppressions::{Suppressible, matches_path_and_line};
@@ -78,40 +78,52 @@ impl BaselineWeight for HazardLineRow {
     }
 }
 
+fn unique_count<T: Ord>(items: impl Iterator<Item = T>) -> f64 {
+    items.collect::<BTreeSet<_>>().len() as f64
+}
+
 impl BaselineWeight for ImportCycleFinding {
     fn weight(rows: &[&Self]) -> f64 {
-        rows.iter()
-            .flat_map(|row| row.modules.iter())
-            .collect::<BTreeSet<_>>()
-            .len() as f64
+        unique_count(rows.iter().flat_map(|row| row.modules.iter()))
     }
 }
 
 impl BaselineWeight for PackageCycleFinding {
     fn weight(rows: &[&Self]) -> f64 {
-        rows.iter()
-            .flat_map(|row| row.packages.iter())
-            .collect::<BTreeSet<_>>()
-            .len() as f64
+        unique_count(rows.iter().flat_map(|row| row.packages.iter()))
     }
 }
 
-impl BaselineWeight for BoundaryFindingRow {}
-impl BaselineWeight for OrphanFileRow {}
-impl BaselineWeight for UnresolvedImportFindingRow {}
-impl BaselineWeight for PolicyFindingRow {}
-impl BaselineWeight for UnusedExportRow {}
-impl BaselineWeight for UnusedMemberRow {}
-impl BaselineWeight for ExportHygieneRow {}
+impl BaselineWeight for ClientServerBoundaryFindingRow {
+    fn weight(rows: &[&Self]) -> f64 {
+        unique_count(rows.iter().map(|row| row.path.as_str()))
+    }
+}
+
+macro_rules! impl_default_baseline_weight {
+    ($($ty:ty),+ $(,)?) => {
+        $(impl BaselineWeight for $ty {})+
+    };
+}
+
+impl_default_baseline_weight!(
+    BoundaryFindingRow,
+    OrphanFileRow,
+    UnresolvedImportFindingRow,
+    PolicyFindingRow,
+    UnusedExportRow,
+    UnusedMemberRow,
+    ExportHygieneRow,
+    ExternalMetricFinding,
+    UnusedDependencyRow,
+    UnusedOptionalDependencyRow,
+    ImportedDependencyRow,
+    CatalogOverrideRow,
+    UnlistedBinaryRow,
+);
 
 impl_u32_baseline_weight!(OversizedFileRow, excess_lines);
 impl_u32_baseline_weight!(OversizedFunctionRow, excess_lines);
-impl BaselineWeight for ExternalMetricFinding {}
-impl BaselineWeight for UnusedDependencyRow {}
-impl BaselineWeight for UnusedOptionalDependencyRow {}
-impl BaselineWeight for ImportedDependencyRow {}
-impl BaselineWeight for CatalogOverrideRow {}
-impl BaselineWeight for UnlistedBinaryRow {}
 
 macro_rules! impl_identified {
     ($($ty:ty),+ $(,)?) => {
@@ -157,6 +169,7 @@ impl_identified!(
     ExportHygieneRow,
     OversizedFileRow,
     OversizedFunctionRow,
+    ClientServerBoundaryFindingRow,
     HazardLineRow,
     TestGapFindingRow,
     CrapFindingRow,
@@ -209,6 +222,7 @@ impl_suppressible!(
     UnusedMemberRow => (path, |row| Some(row.line), |_| None),
     ExportHygieneRow => (path, |row| Some(row.line), |_| None),
     BoundaryFindingRow => (importer, |_| None, |_| None),
+    ClientServerBoundaryFindingRow => (path, |_| None, |row| Some(row.kind.as_str())),
     UnresolvedImportFindingRow => (importer, |_| None, |_| None),
     UnusedDependencyRow => (manifest, |_| None, |_| None),
     UnusedOptionalDependencyRow => (manifest, |_| None, |_| None),

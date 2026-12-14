@@ -19,6 +19,7 @@ const Set<String> _knownSourceSetKeys = <String>{
   'file_size',
   'function_size',
   'package_cycles',
+  'client_server_boundaries',
   'hazards',
   'policies',
   'packages',
@@ -50,6 +51,11 @@ typedef PackageCrap = ({
 });
 typedef PackageFileSize = ({double ratio, int excessLines, int sourceLines});
 typedef PackageFunctionSize = ({double ratio, int excessLines, int sourceLines});
+typedef PackageClientServerBoundaries = ({
+  double ratio,
+  int violatingFiles,
+  int files,
+});
 typedef PackageHazards = ({double ratio, int hazardLines, int sourceLines});
 
 class MetricSection<F> extends JsonModel {
@@ -396,6 +402,14 @@ class PackageSection extends JsonModel {
           sourceLines: readInt(m, 'source_lines'),
         ),
       );
+  PackageClientServerBoundaries? get clientServerBoundaries => optObj(
+        'client_server_boundaries',
+        (m) => (
+          ratio: readDouble(m, 'ratio'),
+          violatingFiles: readInt(m, 'violating_files'),
+          files: readInt(m, 'files'),
+        ),
+      );
   PackageHazards? get hazards => optObj(
         'hazards',
         (m) => (
@@ -440,6 +454,8 @@ class SourceSetReport extends JsonModel {
       _optional('function_size', parseOversizedFunctionFinding);
   PackageCyclesSection? get packageCycles =>
       _optional('package_cycles', parsePackageCycleFinding);
+  MetricSection<ClientServerBoundaryFinding>? get clientServerBoundaries =>
+      _optional('client_server_boundaries', parseClientServerBoundaryFinding);
   HazardsSection? get hazards => optObj('hazards', HazardsSection.fromJson);
   List<PackageSection> get packages =>
       optList('packages', PackageSection.fromJson);

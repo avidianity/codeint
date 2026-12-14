@@ -18,7 +18,7 @@ pub(crate) struct BuiltInMetricDescriptor {
     pub(crate) help: &'static str,
 }
 
-const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 26] = [
+const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 27] = [
     BuiltInMetricDescriptor {
         name: Metric::Erosion.display_name(),
         short_description: "A function with cyclomatic complexity over 10",
@@ -175,13 +175,19 @@ const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 26] = [
         full_description: "Unresolved imports measures the share of runtime imports that the Language plugin could not resolve to a repository file, an external package, or a built-in module, excluding specifiers matched by unresolved_imports.ignore.",
         help: "Fix the broken import path, install or configure the missing module, or add intentional virtual or generated specifier globs to unresolved_imports.ignore.",
     },
+    BuiltInMetricDescriptor {
+        name: Metric::ClientServerBoundaries.display_name(),
+        short_description: "A client-server boundary violation: a \"use client\" file reaching a non-public environment variable or a barrel mixing client and server-only re-exports",
+        full_description: "Client-server boundaries is the share of Production files that either reach a non-public process.env or import.meta.env variable from a \"use client\" file or re-export both \"use client\" and server-only modules from the same barrel.",
+        help: "Move server-only environment reads behind a \"use server\" boundary or API route, use a public prefix (such as NEXT_PUBLIC_ or VITE_), and split mixed client/server barrel files.",
+    },
 ];
 
 pub(crate) const fn built_in_metric_descriptor(metric: Metric) -> BuiltInMetricDescriptor {
     BUILT_IN_METRIC_DESCRIPTORS[metric.index()]
 }
 
-const SCHEMA_METRIC_ORDER: [Metric; 25] = [
+const SCHEMA_METRIC_ORDER: [Metric; 26] = [
     Metric::Erosion,
     Metric::Duplication,
     Metric::Verbosity,
@@ -195,6 +201,7 @@ const SCHEMA_METRIC_ORDER: [Metric; 25] = [
     Metric::FileSize,
     Metric::FunctionSize,
     Metric::PackageCycles,
+    Metric::ClientServerBoundaries,
     Metric::Hazards,
     Metric::Policies,
     Metric::UnusedDependencies,

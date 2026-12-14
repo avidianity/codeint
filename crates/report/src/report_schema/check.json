@@ -972,6 +972,9 @@
         "package_cycles": {
           "$ref": "#/$defs/PackageCyclesSection"
         },
+        "client_server_boundaries": {
+          "$ref": "#/$defs/ClientServerBoundariesSection"
+        },
         "hazards": {
           "$ref": "#/$defs/HazardsSection"
         },
@@ -1031,6 +1034,7 @@
         "file_size": false,
         "function_size": false,
         "package_cycles": false,
+        "client_server_boundaries": false,
         "hazards": {
           "$ref": "#/$defs/HazardsSection"
         },
@@ -2597,6 +2601,126 @@
       },
       "additionalProperties": false
     },
+    "ClientServerBoundariesSection": {
+      "type": "object",
+      "required": [
+        "ratio",
+        "metric_version",
+        "violating_files",
+        "files",
+        "findings"
+      ],
+      "properties": {
+        "ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "metric_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "violating_files": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "files": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ClientServerBoundaryFinding"
+          }
+        },
+        "findings_left_out": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "ClientServerBoundaryFinding": {
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "path",
+        "message"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "server-env-leak",
+            "mixed-client-server-barrel"
+          ]
+        },
+        "path": {
+          "type": "string"
+        },
+        "reading_file": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "env_vars": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "import_path": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "client_exports": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "server_exports": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "message": {
+          "type": "string"
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "actions": {
+          "type": "array",
+          "description": "Machine-readable remediation action slugs for this Finding.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "auto_fixable": {
+          "type": "boolean",
+          "description": "Whether this Finding is generally safe for automated mechanical remediation."
+        }
+      },
+      "additionalProperties": false
+    },
     "ThresholdOverrideRow": {
       "type": "object",
       "required": [
@@ -3132,6 +3256,9 @@
         "function_size": {
           "$ref": "#/$defs/PackageFunctionSize"
         },
+        "client_server_boundaries": {
+          "$ref": "#/$defs/PackageClientServerBoundaries"
+        },
         "hazards": {
           "$ref": "#/$defs/PackageHazards"
         }
@@ -3526,6 +3653,30 @@
           "minimum": 0
         },
         "source_lines": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "PackageClientServerBoundaries": {
+      "type": "object",
+      "required": [
+        "ratio",
+        "violating_files",
+        "files"
+      ],
+      "properties": {
+        "ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "violating_files": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "files": {
           "type": "integer",
           "minimum": 0
         }

@@ -428,6 +428,8 @@ pub enum ConfigurationFileError {
     CliFileSizeBudgetWithoutLimit,
     #[error("{file}: {key} must not be empty")]
     EmptyThresholdOverrideField { file: ConfigFileKind, key: KeyPath },
+    #[error("{file}: {key} must not be empty")]
+    EmptyClientServerBoundaryPrefix { file: ConfigFileKind, key: KeyPath },
     #[error(
         "{file}: {key} must set at least one of max_source_lines, max_cyclomatic_complexity, max_cognitive_complexity, or max_crap"
     )]
@@ -578,6 +580,7 @@ impl ConfigurationFileError {
             | MetricRegressionLimitOutsideProduction { file, .. }
             | FileSizeGateWithoutLimit { file, .. }
             | EmptyThresholdOverrideField { file, .. }
+            | EmptyClientServerBoundaryPrefix { file, .. }
             | EmptyThresholdOverrideLimits { file, .. }
             | EmptyDialectLanguage { file, .. }
             | EmptyDialectName { file, .. }

@@ -202,6 +202,7 @@ fn schema_matches_live_cli_commands_flags_metrics_formats_mcp_tools_version_and_
             "file_size",
             "function_size",
             "package_cycles",
+            "client_server_boundaries",
             "hazards",
             "policies",
             "unused_dependencies",

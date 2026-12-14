@@ -8,14 +8,15 @@ use codeint_model::{Metric, SourceSet};
 use crate::diff::{DiffCheckFinding, DiffChecksSection, Regression};
 use crate::schema::built_in_metric_descriptor;
 use crate::{
-    BoundaryFindingRow, CatalogOverrideRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
-    CognitiveComplexityFinding, CrapFindingRow, DivergedCloneSiblingFinding, ErodedFunctionFinding,
-    ExportHygieneRow, ExternalMetricFinding, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
-    ImportedDependencyRow, NewFileBudgetFailure, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow, RatchetFailure, Report,
-    ReportBaseline, ReportSuppressions, SourceSetSection, StaleSuppressionRow, TestGapFindingRow,
-    ThresholdOverrideRow, UnlistedBinaryRow, UnresolvedImportFindingRow, UnusedDependencyRow,
-    UnusedExportRow, UnusedMemberRow, UnusedOptionalDependencyRow,
+    BoundaryFindingRow, CatalogOverrideRow, ClientServerBoundaryFindingRow, CloneFamilyFinding,
+    CloneGroupFinding, CloneLocation, CognitiveComplexityFinding, CrapFindingRow,
+    DivergedCloneSiblingFinding, ErodedFunctionFinding, ExportHygieneRow, ExternalMetricFinding,
+    FlaggedLineRow, HazardLineRow, ImportCycleFinding, ImportedDependencyRow, NewFileBudgetFailure,
+    OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow,
+    RatchetFailure, Report, ReportBaseline, ReportSuppressions, SourceSetSection,
+    StaleSuppressionRow, TestGapFindingRow, ThresholdOverrideRow, UnlistedBinaryRow,
+    UnresolvedImportFindingRow, UnusedDependencyRow, UnusedExportRow, UnusedMemberRow,
+    UnusedOptionalDependencyRow,
 };
 
 #[cfg(test)]
@@ -305,6 +306,7 @@ pub(crate) struct ListedFindings<'findings> {
     pub(crate) file_size: &'findings [OversizedFileRow],
     pub(crate) function_size: &'findings [OversizedFunctionRow],
     pub(crate) package_cycles: &'findings [PackageCycleFinding],
+    pub(crate) client_server_boundaries: &'findings [ClientServerBoundaryFindingRow],
     pub(crate) test_gap: &'findings [TestGapFindingRow],
     pub(crate) crap: &'findings [CrapFindingRow],
     pub(crate) hazards: &'findings [HazardLineRow],
@@ -422,6 +424,10 @@ impl SarifLog {
             .iter()
             .any(|(_, listed)| !listed.function_size.is_empty())
             .then(|| push_rule(&mut rules, descriptor(Metric::FunctionSize)));
+        let client_server_boundaries_rule_index = collected
+            .iter()
+            .any(|(_, listed)| !listed.client_server_boundaries.is_empty())
+            .then(|| push_rule(&mut rules, descriptor(Metric::ClientServerBoundaries)));
         let policies_rule_index = collected
             .iter()
             .any(|(_, listed)| !listed.policies.is_empty())
@@ -444,6 +450,7 @@ impl SarifLog {
             crap: crap_rule_index,
             file_size: file_size_rule_index,
             function_size: function_size_rule_index,
+            client_server_boundaries: client_server_boundaries_rule_index,
             policies: policies_rule_index,
             diverged_clone_siblings: diverged_clone_siblings_rule_index,
             hazards: &hazard_rule_indices,
@@ -711,6 +718,7 @@ struct OptionalRuleIndices<'a> {
     crap: Option<usize>,
     file_size: Option<usize>,
     function_size: Option<usize>,
+    client_server_boundaries: Option<usize>,
     policies: Option<usize>,
     diverged_clone_siblings: Option<usize>,
     hazards: &'a BTreeMap<String, usize>,
@@ -1119,6 +1127,10 @@ impl<'findings> ListedFindings<'findings> {
                 .map_or(&[], |package_cycles| {
                     package_cycles.findings.listed.as_slice()
                 }),
+            client_server_boundaries: section
+                .client_server_boundaries
+                .as_ref()
+                .map_or(&[], |boundaries| boundaries.findings.listed.as_slice()),
             test_gap: section
                 .test_gap
                 .as_ref()
@@ -1369,6 +1381,17 @@ fn results(
             finding.line,
         )
     });
+    let client_server_boundaries = listed.client_server_boundaries.iter().map(|finding| {
+        function_metric_result(
+            FunctionMetricRule::Metric(Metric::ClientServerBoundaries),
+            indices.client_server_boundaries.unwrap_or_default(),
+            source_set,
+            &finding.id,
+            finding.message.clone(),
+            &finding.path,
+            finding.line().unwrap_or(1),
+        )
+    });
     let hazards = listed.hazards.iter().map(|finding| {
         let rule_index = indices
             .hazards
@@ -1453,6 +1476,7 @@ fn results(
         .chain(file_size)
         .chain(function_size)
         .chain(package_cycles)
+        .chain(client_server_boundaries)
         .chain(hazards)
         .chain(policies)
         .chain(external_findings)

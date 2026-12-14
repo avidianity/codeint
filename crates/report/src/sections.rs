@@ -9,11 +9,12 @@ use crate::dependencies::{
     UnusedOptionalDependencyRow,
 };
 use crate::findings::{
-    BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
-    CrapFindingRow, ErodedFunctionFinding, ExportHygieneRow, ExternalMetricFinding, FlaggedLineRow,
-    HazardLineRow, ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
-    PackageCycleFinding, PolicyFindingRow, TestGapFindingRow, ThresholdOverrideRow,
-    UnresolvedImportFindingRow, UnresolvedImportRow, UnusedExportRow, UnusedMemberRow,
+    BoundaryFindingRow, ClientServerBoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding,
+    CognitiveComplexityFinding, CrapFindingRow, ErodedFunctionFinding, ExportHygieneRow,
+    ExternalMetricFinding, FlaggedLineRow, HazardLineRow, ImportCycleFinding, OrphanFileRow,
+    OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow,
+    TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportFindingRow, UnresolvedImportRow,
+    UnusedExportRow, UnusedMemberRow,
 };
 use crate::render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,
@@ -24,6 +25,21 @@ pub(crate) type PackageFunctionSize = PackageFileSize;
 
 pub(crate) fn default_metric_version() -> u32 {
     1
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub(crate) struct PackageFunctionSizeMetric {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) function_size: Option<PackageFunctionSize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) client_server_boundaries: Option<PackageClientServerBoundaries>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct PackageClientServerBoundaries {
+    pub(crate) ratio: Decimal,
+    pub(crate) violating_files: usize,
+    pub(crate) files: usize,
 }
 
 impl Default for MetricRatioHeader {
@@ -205,6 +221,8 @@ crate_structs! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         package_cycles: Option<PackageCyclesSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        client_server_boundaries: Option<ClientServerBoundariesSection>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         hazards: Option<HazardsSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         policies: Option<PoliciesSection>,
@@ -277,6 +295,16 @@ crate_structs! {
         packages: usize,
         #[serde(flatten)]
         findings: Findings<PackageCycleFinding>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct ClientServerBoundariesSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        violating_files: usize,
+        files: usize,
+        #[serde(flatten)]
+        findings: Findings<ClientServerBoundaryFindingRow>,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -437,13 +465,6 @@ crate_structs! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         crap: Option<PackageCrap>,
     }
-
-    #[derive(Debug, Default, Serialize, Deserialize)]
-    struct PackageFunctionSizeMetric {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        function_size: Option<PackageFunctionSize>,
-    }
-
     #[derive(Debug, Serialize, Deserialize)]
     struct PackageFileSize {
         ratio: Decimal,
@@ -668,6 +689,11 @@ impl SourceSetSection {
         push_opt!(self.file_size, Metric::FileSize, "File size");
         push_opt!(self.function_size, Metric::FunctionSize, "Function size");
         push_opt!(self.package_cycles, Metric::PackageCycles, "Package cycles");
+        push_opt!(
+            self.client_server_boundaries,
+            Metric::ClientServerBoundaries,
+            "Client-server boundaries"
+        );
         push_opt!(self.hazards, Metric::Hazards, "Hazards");
         push_opt!(self.policies, Metric::Policies, "Policies");
         for (key, item) in &self.external_metrics {

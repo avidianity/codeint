@@ -9,13 +9,13 @@ use crate::baseline::BudgetedRatio;
 use crate::measurement::CommitMeasurement;
 use crate::ownership::OwnershipOptions;
 use crate::{
-    BoundaryFindingRow, BudgetFailure, CatalogOverrideRow, CloneFamilyFinding, CloneGroupFinding,
-    CognitiveComplexityFinding, Decimal, DivergedCloneSiblingFinding, ErodedFunctionFinding,
-    ExportHygieneRow, ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow,
-    ImportCycleFinding, ImportedDependencyRow, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, PackageCycleFinding, PerSourceSet, PolicyFindingRow, RatchetFailure,
-    UnlistedBinaryRow, UnresolvedImportFindingRow, UnusedDependencyRow, UnusedExportRow,
-    UnusedMemberRow, UnusedOptionalDependencyRow,
+    BoundaryFindingRow, BudgetFailure, CatalogOverrideRow, ClientServerBoundaryFindingRow,
+    CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding, Decimal,
+    DivergedCloneSiblingFinding, ErodedFunctionFinding, ExportHygieneRow, ExternalMetricFinding,
+    Findings, FlaggedLineRow, HazardLineRow, ImportCycleFinding, ImportedDependencyRow,
+    OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PerSourceSet,
+    PolicyFindingRow, RatchetFailure, UnlistedBinaryRow, UnresolvedImportFindingRow,
+    UnusedDependencyRow, UnusedExportRow, UnusedMemberRow, UnusedOptionalDependencyRow,
 };
 
 pub struct BaseCommit {
@@ -174,6 +174,8 @@ macro_rules! define_source_set_changes {
                 pub(crate) $opt_field: Option<MetricChanges<$opt_ty>>,
             )*
             #[serde(default, flatten)]
+            pub(super) extra_boundaries: ExtraBoundaryChanges,
+            #[serde(default, flatten)]
             pub(super) package_cycles: PackageCyclesChangesSlot,
             #[serde(default, flatten)]
             pub(super) external_metrics: BTreeMap<String, ExternalMetricChanges>,
@@ -182,6 +184,12 @@ macro_rules! define_source_set_changes {
 }
 
 for_optional_source_set_metrics!(define_source_set_changes);
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub(super) struct ExtraBoundaryChanges {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) client_server_boundaries: Option<MetricChanges<ClientServerBoundaryFindingRow>>,
+}
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub(super) struct PackageCyclesChangesSlot {
@@ -408,6 +416,12 @@ impl SourceSetChanges {
         }
         if let Some(package_cycles) = &self.package_cycles.package_cycles {
             summaries.push(package_cycles.summary(Metric::PackageCycles.key(), "Package cycles"));
+        }
+        if let Some(item) = &self.extra_boundaries.client_server_boundaries {
+            summaries.push(item.summary(
+                Metric::ClientServerBoundaries.key(),
+                "Client-server boundaries",
+            ));
         }
         for (key, external) in &self.external_metrics {
             summaries.push(

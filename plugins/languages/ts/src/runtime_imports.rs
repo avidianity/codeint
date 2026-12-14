@@ -26,37 +26,43 @@ struct RuntimeImportCollector {
     type_only: Vec<ImportEdge>,
 }
 
+pub(crate) fn is_type_only_import(declaration: &ImportDeclaration<'_>) -> bool {
+    declaration.import_kind.is_type()
+        || declaration.specifiers.as_ref().is_some_and(|specifiers| {
+            !specifiers.is_empty()
+                && specifiers.iter().all(|specifier| {
+                    matches!(
+                        specifier,
+                        ImportDeclarationSpecifier::ImportSpecifier(named)
+                            if named.import_kind.is_type()
+                    )
+                })
+        })
+}
+
+pub(crate) fn is_type_only_export_from(declaration: &ExportFromDeclaration<'_>) -> bool {
+    declaration.export_kind.is_type()
+        || (!declaration.specifiers.is_empty()
+            && declaration
+                .specifiers
+                .iter()
+                .all(|specifier| specifier.export_kind.is_type()))
+}
+
 impl<'a> Visit<'a> for RuntimeImportCollector {
     fn visit_import_declaration(&mut self, declaration: &ImportDeclaration<'a>) {
-        let imports_only_types = declaration.import_kind.is_type()
-            || declaration.specifiers.as_ref().is_some_and(|specifiers| {
-                !specifiers.is_empty()
-                    && specifiers.iter().all(|specifier| {
-                        matches!(
-                            specifier,
-                            ImportDeclarationSpecifier::ImportSpecifier(named)
-                                if named.import_kind.is_type()
-                        )
-                    })
-            });
         self.push(
             declaration.source.value.as_str(),
             ImportKind::Import,
-            imports_only_types,
+            is_type_only_import(declaration),
         );
     }
 
     fn visit_export_from_declaration(&mut self, declaration: &ExportFromDeclaration<'a>) {
-        let exports_only_types = declaration.export_kind.is_type()
-            || (!declaration.specifiers.is_empty()
-                && declaration
-                    .specifiers
-                    .iter()
-                    .all(|specifier| specifier.export_kind.is_type()));
         self.push(
             declaration.source.value.as_str(),
             ImportKind::Import,
-            exports_only_types,
+            is_type_only_export_from(declaration),
         );
     }
 

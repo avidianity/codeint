@@ -2,22 +2,23 @@ use codeint_model::Metric;
 
 use crate::ownership::OwnedFinding;
 use crate::sections::{
-    BoundariesSection, CrapSection, DependencyMetricSummary, ExportHygieneSection, FileSizeSection,
-    FunctionSizeSection, OrphanFilesSection, PackageCyclesSection, PoliciesSection,
-    SourceSetMetricSummary, TestGapSection, UnresolvedImportsMetricSection, UnusedExportsSection,
-    UnusedMembersSection,
+    BoundariesSection, ClientServerBoundariesSection, CrapSection, DependencyMetricSummary,
+    ExportHygieneSection, FileSizeSection, FunctionSizeSection, OrphanFilesSection,
+    PackageCyclesSection, PoliciesSection, SourceSetMetricSummary, TestGapSection,
+    UnresolvedImportsMetricSection, UnusedExportsSection, UnusedMembersSection,
 };
 use crate::{
-    BoundaryFindingRow, CatalogOverrideRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
-    CognitiveComplexityFinding, CrapFindingRow, DependenciesSection, DivergedCloneSiblingFinding,
-    ErodedFunctionFinding, ExportHygieneRow, ExternalMetricFinding, FileDiagnosticEntry, Findings,
-    FlaggedLineRow, HazardLineRow, HazardsSection, ImportCycleFinding, ImportCyclesSection,
-    ImportedDependencyRow, MeasuredSection, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
-    PackageCycleFinding, PackageSection, PolicyFindingRow, ReferenceRangeEntry, Report,
-    ReportSuppressions, ScopeSummaryEntry, SourceSetSection, StaleSuppressionRow,
-    SuppressionEntryRow, TestGapFindingRow, ThresholdOverrideRow, UnlistedBinaryRow,
-    UnresolvedImportFindingRow, UnresolvedImportRow, UnusedDependencyRow, UnusedExportRow,
-    UnusedMemberRow, UnusedOptionalDependencyRow,
+    BoundaryFindingRow, CatalogOverrideRow, ClientServerBoundaryFindingRow, CloneFamilyFinding,
+    CloneGroupFinding, CloneLocation, CognitiveComplexityFinding, CrapFindingRow,
+    DependenciesSection, DivergedCloneSiblingFinding, ErodedFunctionFinding, ExportHygieneRow,
+    ExternalMetricFinding, FileDiagnosticEntry, Findings, FlaggedLineRow, HazardLineRow,
+    HazardsSection, ImportCycleFinding, ImportCyclesSection, ImportedDependencyRow,
+    MeasuredSection, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding,
+    PackageSection, PolicyFindingRow, ReferenceRangeEntry, Report, ReportSuppressions,
+    ScopeSummaryEntry, SourceSetSection, StaleSuppressionRow, SuppressionEntryRow,
+    TestGapFindingRow, ThresholdOverrideRow, UnlistedBinaryRow, UnresolvedImportFindingRow,
+    UnresolvedImportRow, UnusedDependencyRow, UnusedExportRow, UnusedMemberRow,
+    UnusedOptionalDependencyRow,
 };
 
 #[cfg(test)]
@@ -662,6 +663,12 @@ const OPTIONAL_BEHIND_THE_VALUE: &[(Metric, BehindTheValueFormatter)] = &[
             .as_ref()
             .map(package_cycles_behind_the_value)
     }),
+    (Metric::ClientServerBoundaries, |section| {
+        section
+            .client_server_boundaries
+            .as_ref()
+            .map(client_server_boundaries_behind_the_value)
+    }),
     (Metric::Hazards, |section| {
         section.hazards.as_ref().map(hazards_behind_the_value)
     }),
@@ -786,6 +793,13 @@ fn package_cycles_behind_the_value(package_cycles: &PackageCyclesSection) -> Str
         "{} of {} in a Package cycle",
         package_cycles.packages_in_package_cycles,
         WORKSPACE_PACKAGE.counted(package_cycles.packages as u64)
+    )
+}
+
+fn client_server_boundaries_behind_the_value(boundaries: &ClientServerBoundariesSection) -> String {
+    format!(
+        "{} of {} files with boundary violations",
+        boundaries.violating_files, boundaries.files
     )
 }
 
@@ -965,6 +979,7 @@ fn findings_blocks(section: &SourceSetSection) -> Vec<String> {
         crap: "CRAP", CRAP_FUNCTION, CRAP_COLUMNS => crap_row,
         file_size: "File size", OVERSIZED_FILE, OVERSIZED_FILE_COLUMNS => oversized_file_row,
         function_size: "Function size", OVERSIZED_FUNCTION, OVERSIZED_FUNCTION_COLUMNS => oversized_function_row,
+        client_server_boundaries: "Client-server boundaries", FINDING, CLIENT_SERVER_BOUNDARY_COLUMNS => client_server_boundary_row,
         hazards: "Hazards", HAZARD_LINE, HAZARD_LINE_COLUMNS => hazard_line_row,
         policies: "Policies", FINDING, POLICY_FINDING_COLUMNS => policy_finding_row,
     }
@@ -1410,6 +1425,12 @@ pub(crate) fn oversized_function_row(row: &OversizedFunctionRow) -> Vec<String> 
         row.max_source_lines.to_string(),
         row.excess_lines.to_string(),
     ]
+}
+
+pub(crate) const CLIENT_SERVER_BOUNDARY_COLUMNS: [&str; 3] = ["File", "Kind", "Details"];
+
+pub(crate) fn client_server_boundary_row(row: &ClientServerBoundaryFindingRow) -> Vec<String> {
+    vec![code(&row.path), code(&row.kind), prose(&row.message)]
 }
 
 pub(crate) fn orphan_file_row(row: &OrphanFileRow) -> Vec<String> {

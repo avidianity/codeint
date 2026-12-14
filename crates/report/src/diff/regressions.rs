@@ -231,6 +231,14 @@ fn source_set_measurement_ratios(measurement: &SourceSetMeasurement) -> Vec<(&st
                 .as_ref()
                 .map(|metric| metric.ratio),
         ),
+        (
+            Metric::ClientServerBoundaries,
+            measurement
+                .extra_boundaries
+                .client_server_boundaries
+                .as_ref()
+                .map(|metric| metric.ratio),
+        ),
     ];
     let mut ratios = vec![
         (Metric::Erosion.key(), measurement.erosion.ratio),
@@ -396,6 +404,12 @@ impl SourceSetChanges {
             &mut found,
             self.package_cycles.package_cycles.as_ref(),
             Metric::PackageCycles.key(),
+            ctx,
+        );
+        push_opt_metric(
+            &mut found,
+            self.extra_boundaries.client_server_boundaries.as_ref(),
+            Metric::ClientServerBoundaries.key(),
             ctx,
         );
         push_opt_metric(

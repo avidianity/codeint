@@ -234,6 +234,19 @@ typedef PackageCycleFinding = ({
   List<PackageCycleEdge> edges,
   List<String> owners,
 });
+typedef ClientServerBoundaryFinding = ({
+  String id,
+  String kind,
+  String path,
+  String? readingFile,
+  int? line,
+  List<String> envVars,
+  List<String> importPath,
+  List<String> clientExports,
+  List<String> serverExports,
+  String message,
+  List<String> owners,
+});
 typedef ThresholdOverrideRow = ({
   String path,
   String? function,
@@ -593,6 +606,23 @@ PackageCycleFinding parsePackageCycleFinding(Map<String, Object?> j) => (
       id: readString(j, 'id'),
       packages: readStringList(j, 'packages'),
       edges: readObjectList(j, 'edges', parsePackageCycleEdge),
+      owners: readOptionalStringList(j, 'owners'),
+    );
+
+ClientServerBoundaryFinding parseClientServerBoundaryFinding(
+  Map<String, Object?> j,
+) =>
+    (
+      id: readString(j, 'id'),
+      kind: readString(j, 'kind'),
+      path: readString(j, 'path'),
+      readingFile: readOptionalString(j, 'reading_file'),
+      line: readOptionalInt(j, 'line'),
+      envVars: readOptionalStringList(j, 'env_vars'),
+      importPath: readOptionalStringList(j, 'import_path'),
+      clientExports: readOptionalStringList(j, 'client_exports'),
+      serverExports: readOptionalStringList(j, 'server_exports'),
+      message: readString(j, 'message'),
       owners: readOptionalStringList(j, 'owners'),
     );
 

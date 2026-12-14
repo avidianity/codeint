@@ -18,15 +18,7 @@ pub(super) fn arg_expr<'a>(arg: &'a Argument<'a>) -> Option<&'a Expression<'a>> 
 }
 
 pub(super) fn string_literal_value<'a>(expr: &'a Expression<'a>) -> Option<&'a str> {
-    match unwrap_expr(expr) {
-        Expression::StringLiteral(literal) => literal.value.as_str(),
-        Expression::TemplateLiteral(template) if template.expressions.is_empty() => template
-            .quasis
-            .first()
-            .and_then(|quasi| quasi.value.cooked)
-            .and_then(|cooked| cooked.as_str()),
-        _ => None,
-    }
+    crate::functions::static_string_literal(unwrap_expr(expr))
 }
 
 pub(super) fn is_string_literal_like(expr: &Expression<'_>) -> bool {

@@ -1416,6 +1416,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `budgets.production.file_size` | number from 0 to 1 | The highest File size ratio in the Production Source set; setting `file_size` under any other Source set stops the run with exit code 2; see [File size](#file-size) |
 | `budgets.production.function_size` | number from 0 to 1 | The highest Function size ratio in the Production Source set; setting `function_size` under any other Source set stops the run with exit code 2; see [Function size](#function-size) |
 | `budgets.production.package_cycles` | number from 0 to 1 | The highest Package cycles ratio in the Production Source set; setting `package_cycles` under any other Source set stops the run with exit code 2; see [Package cycles](#package-cycles) |
+| `budgets.production.client_server_boundaries` | number from 0 to 1 | The highest Client-server boundaries ratio in the Production Source set; setting `client_server_boundaries` under any other Source set stops the run with exit code 2; see [Client-server boundaries](#client-server-boundaries) |
 | `budgets.{dependency_metric}` | number from 0 to 1 | The highest ratio of this Dependency hygiene Metric across workspace packages |
 | `budgets.languages` | object | Per-Language-plugin Budgets keyed by Language plugin name; each entry accepts the same Source set and Dependency hygiene keys as top-level `budgets`; empty by default; see [Budgets](#budgets) |
 | `new_file_budgets` | object | The Budgets enforced across newly added files in `codeint diff`, per Source set; see [New-file Budgets](#new-file-budgets) |
@@ -1434,6 +1435,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `new_file_budgets.production.file_size` | number from 0 to 1 | The highest File size ratio across newly added Production files; setting `file_size` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.production.function_size` | number from 0 to 1 | The highest Function size ratio across newly added Production files; setting `function_size` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.production.package_cycles` | number from 0 to 1 | The highest Package cycles ratio across newly added Production files; setting `package_cycles` under any other Source set stops the run with exit code 2 |
+| `new_file_budgets.production.client_server_boundaries` | number from 0 to 1 | The highest Client-server boundaries ratio across newly added Production files; setting `client_server_boundaries` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.languages` | object | Per-Language-plugin new-file Budgets keyed by Language plugin name; each entry accepts the same Source set keys as top-level `new_file_budgets`; empty by default; see [New-file Budgets](#new-file-budgets) |
 | `regression_limits` | object | How much each Metric may get worse in `codeint diff`; see [Regression limits](#regression-limits) |
 | `regression_limits.per_file` | boolean | When `true`, `codeint diff` compares file-level Metric numerators and Findings for every modified file and fails if any modified file worsens; `false` by default |
@@ -1519,6 +1521,12 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `regression_limits.production.package_cycles` | object | The Regression limit of Package cycles in the Production Source set; setting `package_cycles` under any other Source set stops the run with exit code 2 |
 | `regression_limits.production.package_cycles.ratio_rise` | number from 0 to 1 | The highest Package cycles ratio rise that passes |
 | `regression_limits.production.package_cycles.new_findings` | string | When new Package cycles or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
+| `regression_limits.client_server_boundaries` | object | The Regression limit of Client-server boundaries in the Production Source set; see [Client-server boundaries](#client-server-boundaries) |
+| `regression_limits.client_server_boundaries.ratio_rise` | number from 0 to 1 | The highest Client-server boundaries ratio rise that passes; `0.01` by default |
+| `regression_limits.client_server_boundaries.new_findings` | string | When new Client-server boundary Findings or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
+| `regression_limits.production.client_server_boundaries` | object | The Regression limit of Client-server boundaries in the Production Source set; setting `client_server_boundaries` under any other Source set stops the run with exit code 2 |
+| `regression_limits.production.client_server_boundaries.ratio_rise` | number from 0 to 1 | The highest Client-server boundaries ratio rise that passes |
+| `regression_limits.production.client_server_boundaries.new_findings` | string | When new Client-server boundary Findings or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
 | `regression_limits.{source_set}.hazards` | object | The Regression limit of Hazards in this Source set; see [Hazards](#hazards) |
 | `regression_limits.{source_set}.hazards.ratio_rise` | number from 0 to 1 | The highest Hazards ratio rise that passes in this Source set |
 | `regression_limits.{source_set}.hazards.new_findings` | string | When new Hazards Findings or a numerator rise are a Regression in this Source set: `any_new_finding` (default), `numerator_rise`, or `never` |
@@ -1590,6 +1598,8 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `file_size.max_source_lines` | integer from 1 to 1000000 | The File size limit: the most source lines one Production file may hold before its further lines count toward File size; unset by default |
 | `function_size` | object | Settings for the Function size Metric; measured when this section is present (defaulting `max_source_lines` to 60) or when a Production `function_size` gate is configured; see [Function size](#function-size) |
 | `function_size.max_source_lines` | integer from 1 to 1000000 | The Function size limit: the most source lines one Production function may hold before its further lines count toward Function size; `60` by default when Function size is enabled |
+| `client_server_boundaries` | object | Settings for the Client-server boundaries Metric; measured automatically for Next.js and Vite-based Framework profiles with `"use client"` files, or whenever this section or a Production `client_server_boundaries` gate is configured; see [Client-server boundaries](#client-server-boundaries) |
+| `client_server_boundaries.public_env_prefixes` | list of strings | Environment variable prefixes treated as public in client bundles, overriding Framework profile defaults (`NEXT_PUBLIC_` for `nextjs`, `VITE_` for Vite-based profiles) |
 | `crap` | object | Settings for the CRAP (Change Risk Anti-Patterns) Metric, measured whenever a Coverage report applies; see [CRAP](#crap) |
 | `crap.max_crap` | number in (0, 1000000] | The CRAP limit: the highest CRAP score (`cc^2 * (1 - cov)^3 + cc`) one Production function may reach before its Function mass counts toward CRAP; `30.0` by default |
 | `threshold_overrides` | list of objects | Per-path and optional per-function ceiling overrides for Function size, Erosion, Cognitive complexity, and CRAP; empty by default; see [Threshold overrides](#threshold-overrides) |
@@ -1654,7 +1664,7 @@ codeint check
 ```
 
 ```text stderr
-codeint: codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, unresolved_imports, unused_exports, unused_members, export_hygiene, duplication, file_size, function_size, crap, threshold_overrides, entry_points, coverage_reports, dialects, hazards, policies, framework_profiles, packages, ratchet, suppressions, diff_checks
+codeint: codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, unresolved_imports, unused_exports, unused_members, export_hygiene, duplication, file_size, function_size, client_server_boundaries, crap, threshold_overrides, entry_points, coverage_reports, dialects, hazards, policies, framework_profiles, packages, ratchet, suppressions, diff_checks
 Remove the key, or correct its spelling to one of the allowed keys.
 ```
 
@@ -2546,6 +2556,47 @@ Configure `budgets.production.package_cycles` or `regression_limits.package_cycl
     "production": {
       "package_cycles": {
         "ratio_rise": 0.01,
+        "new_findings": "any_new_finding"
+      }
+    }
+  }
+}
+```
+
+```sh exit=0
+codeint check
+```
+
+### Client-server boundaries
+
+**Client-server boundaries** (`client_server_boundaries`) measures the share of Production files that either reach a non-public environment variable from a `"use client"` file (`server-env-leak`) or re-export both `"use client"` and server-only modules from the same barrel (`mixed-client-server-barrel`) ([ADR 0054](./adr/0054-client-server-boundary-metric.md)).
+It activates automatically when a Next.js (`nextjs`) or Vite-based (`react`, `vue3`, `svelte`, `sveltekit`, `nuxt`) Framework profile is active and at least one Production file declares `"use client"`, or whenever `client_server_boundaries` or a Production `client_server_boundaries` Budget, new-file Budget, or Regression limit is configured.
+Use `client_server_boundaries.public_env_prefixes` to override the default public prefixes (`NEXT_PUBLIC_` for `nextjs`, `VITE_` for Vite-based profiles).
+Built-in bundler-inlined variables (`NODE_ENV` for `process.env`, and `MODE`, `BASE_URL`, `PROD`, `DEV`, `SSR` for `import.meta.env`) are always treated as public, and client import traversal stops at `"use server"` modules.
+
+```json codeint.json
+{
+  "client_server_boundaries": {
+    "public_env_prefixes": ["NEXT_PUBLIC_", "PUBLIC_"]
+  },
+  "budgets": {
+    "production": {
+      "client_server_boundaries": 0
+    }
+  },
+  "new_file_budgets": {
+    "production": {
+      "client_server_boundaries": 0
+    }
+  },
+  "regression_limits": {
+    "client_server_boundaries": {
+      "ratio_rise": 0,
+      "new_findings": "any_new_finding"
+    },
+    "production": {
+      "client_server_boundaries": {
+        "ratio_rise": 0,
         "new_findings": "any_new_finding"
       }
     }

@@ -265,6 +265,9 @@
         "package_cycles": {
           "$ref": "#/$defs/PackageCyclesChanges"
         },
+        "client_server_boundaries": {
+          "$ref": "#/$defs/ClientServerBoundariesChanges"
+        },
         "hazards": {
           "$ref": "#/$defs/HazardsChanges"
         },
@@ -1918,6 +1921,134 @@
           "items": {
             "$ref": "#/$defs/PackageCycleEdge"
           }
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "actions": {
+          "type": "array",
+          "description": "Machine-readable remediation action slugs for this Finding.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "auto_fixable": {
+          "type": "boolean",
+          "description": "Whether this Finding is generally safe for automated mechanical remediation."
+        }
+      },
+      "additionalProperties": false
+    },
+    "ClientServerBoundariesChanges": {
+      "type": "object",
+      "required": [
+        "base_ratio",
+        "head_ratio",
+        "metric_version",
+        "new",
+        "resolved",
+        "unchanged"
+      ],
+      "properties": {
+        "base_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "head_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "metric_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "new": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ClientServerBoundaryFinding"
+          }
+        },
+        "new_left_out": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "resolved": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ClientServerBoundaryFinding"
+          }
+        },
+        "resolved_left_out": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "unchanged": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "ClientServerBoundaryFinding": {
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "path",
+        "message"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "server-env-leak",
+            "mixed-client-server-barrel"
+          ]
+        },
+        "path": {
+          "type": "string"
+        },
+        "reading_file": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "env_vars": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "import_path": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "client_exports": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "server_exports": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "message": {
+          "type": "string"
         },
         "owners": {
           "type": "array",

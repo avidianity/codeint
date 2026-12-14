@@ -2,11 +2,11 @@ use std::collections::{BTreeMap, HashSet};
 
 use codeint_config::{Codeowners, FindingAnchor};
 use codeint_metrics::{
-    BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, CrapFinding, ErodedFunction,
-    ExportHygieneFinding, FlaggedLineFinding, Fragment, HazardLineFinding, ImportCycle,
-    OrphanFileFinding, OversizedFile, OversizedFunction, PackageCycle, PolicyFinding,
-    TestGapFinding, UnresolvedImport, UnresolvedImportFinding, UnusedExportFinding,
-    UnusedMemberFinding,
+    BoundaryFinding, ClientServerBoundaryDetails, ClientServerBoundaryFinding, CloneFamily,
+    CloneGroup, ComplexFunction, CrapFinding, ErodedFunction, ExportHygieneFinding,
+    FlaggedLineFinding, Fragment, HazardLineFinding, ImportCycle, OrphanFileFinding, OversizedFile,
+    OversizedFunction, PackageCycle, PolicyFinding, TestGapFinding, UnresolvedImport,
+    UnresolvedImportFinding, UnusedExportFinding, UnusedMemberFinding,
 };
 use codeint_model::{ExternalFinding, Metric, RepoPath, SkippedFile};
 use serde::{Deserialize, Serialize};
@@ -159,6 +159,15 @@ crate_structs! {
     }
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct ClientServerBoundaryFindingRow {
+        kind: String,
+        path: String,
+        #[serde(flatten)]
+        details: ClientServerBoundaryRowDetails,
+        message: String,
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
     struct PolicyFindingRow {
         path: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -230,6 +239,31 @@ crate_structs! {
             source_zone,
             target_zone,
             reason,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum ClientServerBoundaryRowDetails {
+    EnvLeak {
+        reading_file: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line: Option<u32>,
+        env_vars: Vec<String>,
+        import_path: Vec<String>,
+    },
+    MixedBarrel {
+        client_exports: Vec<String>,
+        server_exports: Vec<String>,
+    },
+}
+
+impl ClientServerBoundaryFindingRow {
+    pub(crate) fn line(&self) -> Option<u32> {
+        match &self.details {
+            ClientServerBoundaryRowDetails::EnvLeak { line, .. } => *line,
+            ClientServerBoundaryRowDetails::MixedBarrel { .. } => None,
         }
     }
 }
@@ -341,6 +375,7 @@ impl_finding_kind!(
     ExportHygieneRow,
     OversizedFileRow,
     OversizedFunctionRow,
+    ClientServerBoundaryFindingRow,
     TestGapFindingRow,
     CrapFindingRow,
     HazardLineRow,
@@ -402,6 +437,7 @@ impl_single_path_owner!(UnusedExportRow, path);
 impl_single_path_owner!(UnusedMemberRow, path);
 impl_single_path_owner!(OversizedFileRow, path);
 impl_single_path_owner!(OversizedFunctionRow, path);
+impl_single_path_owner!(ClientServerBoundaryFindingRow, path);
 impl_single_path_owner!(TestGapFindingRow, path);
 impl_single_path_owner!(CrapFindingRow, path);
 impl_single_path_owner!(HazardLineRow, path);
@@ -796,6 +832,46 @@ impl_single_path_finding!(OversizedFunction, OversizedFunctionRow, Metric::Funct
     excess_lines: finding.excess_lines,
     max_source_lines: finding.max_source_lines,
 });
+
+impl From<&ClientServerBoundaryFinding> for ClientServerBoundaryFindingRow {
+    fn from(finding: &ClientServerBoundaryFinding) -> ClientServerBoundaryFindingRow {
+        let (id, path, anchor) =
+            single_path_id_and_anchor(finding.id, finding.context, &finding.path);
+        let details = match &finding.details {
+            ClientServerBoundaryDetails::ServerEnvLeak {
+                reading_file,
+                line,
+                env_vars,
+                import_path,
+            } => ClientServerBoundaryRowDetails::EnvLeak {
+                reading_file: reading_file.to_string(),
+                line: *line,
+                env_vars: env_vars.clone(),
+                import_path: import_path.iter().map(ToString::to_string).collect(),
+            },
+            ClientServerBoundaryDetails::MixedClientServerBarrel {
+                client_exports,
+                server_exports,
+            } => ClientServerBoundaryRowDetails::MixedBarrel {
+                client_exports: client_exports.iter().map(ToString::to_string).collect(),
+                server_exports: server_exports.iter().map(ToString::to_string).collect(),
+            },
+        };
+        let (actions, auto_fixable) =
+            metric_remediation(Metric::ClientServerBoundaries).to_fields();
+        ClientServerBoundaryFindingRow {
+            id,
+            kind: finding.kind.key().to_owned(),
+            path,
+            details,
+            message: finding.message.clone(),
+            owners: Vec::new(),
+            actions,
+            auto_fixable,
+            anchor,
+        }
+    }
+}
 
 impl From<&ExternalFinding> for ExternalMetricFinding {
     fn from(finding: &ExternalFinding) -> ExternalMetricFinding {

@@ -2,14 +2,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU32, NonZeroUsize};
 
 use codeint_config::{
-    Baseline, Boundaries as BoundariesConfig, BoundaryDirective, BoundaryRuleDecision, CrapConfig,
-    DuplicationConfig, DuplicationNormalization, FileSizeConfig, FindingsShown, FunctionSizeConfig,
-    SuppressionsConfig, ThresholdOverrides, UnresolvedImportsConfig,
+    Baseline, Boundaries as BoundariesConfig, BoundaryDirective, BoundaryRuleDecision,
+    ClientServerBoundariesConfig, CrapConfig, DuplicationConfig, DuplicationNormalization,
+    FileSizeConfig, FindingsShown, FunctionSizeConfig, SuppressionsConfig, ThresholdOverrides,
+    UnresolvedImportsConfig,
 };
 use codeint_metrics::{
-    Boundaries, BoundaryEdgeCheck, BoundaryPolicy, CognitiveComplexity, Crap, DependencyHygiene,
-    Duplication, DuplicationOptions, Erosion, ExportHygiene, ExportHygieneKind, FileSize,
-    FindingId, FunctionSize, Hazards, ImportCycles, MinimumCloneTokens, MinimumDistinctTokens,
+    Boundaries, BoundaryEdgeCheck, BoundaryPolicy, ClientServerBoundaries,
+    ClientServerBoundariesOptions, CognitiveComplexity, Crap, DependencyHygiene, Duplication,
+    DuplicationOptions, Erosion, ExportHygiene, ExportHygieneKind, FileSize, FindingId,
+    FunctionSize, Hazards, ImportCycles, MinimumCloneTokens, MinimumDistinctTokens,
     NearCloneConfig, NoThresholdOverrides, OrphanFiles, PackageCycles, Policies, TestGap,
     ThresholdPolicy, TokenNormalization, UnresolvedImports, UnusedExports, UnusedMembers,
     Verbosity,
@@ -33,13 +35,13 @@ use crate::render::{
     TEST_GAP_NO_REPORT_NOTE,
 };
 use crate::sections::{
-    BoundariesSection, CognitiveComplexityTotals, CrapSection, DependenciesSection,
-    DependencyCatalogsAndOverridesSection, DevInProductionDependenciesSection, DuplicationSection,
-    ErosionTotals, ExportHygieneSection, ExternalMetricSection, FileSizeSection,
-    FunctionSizeSection, HazardsSection, ImportCyclesSection, MeasuredSection, MetricHeader,
-    MetricRatioHeader, MetricSection, NearClonesSummary, OrphanFilesSection,
-    PackageCognitiveComplexity, PackageCrap, PackageCrapMetric, PackageCyclesSection,
-    PackageDuplication, PackageErosion, PackageFileSize, PackageFunctionSize,
+    BoundariesSection, ClientServerBoundariesSection, CognitiveComplexityTotals, CrapSection,
+    DependenciesSection, DependencyCatalogsAndOverridesSection, DevInProductionDependenciesSection,
+    DuplicationSection, ErosionTotals, ExportHygieneSection, ExternalMetricSection,
+    FileSizeSection, FunctionSizeSection, HazardsSection, ImportCyclesSection, MeasuredSection,
+    MetricHeader, MetricRatioHeader, MetricSection, NearClonesSummary, OrphanFilesSection,
+    PackageClientServerBoundaries, PackageCognitiveComplexity, PackageCrap, PackageCrapMetric,
+    PackageCyclesSection, PackageDuplication, PackageErosion, PackageFileSize, PackageFunctionSize,
     PackageFunctionSizeMetric, PackageHazards, PackageImportCycles, PackageSection, PackageTestGap,
     PackageVerbosity, PoliciesSection, SourceSetSection, SourceSetSections, TestGapSection,
     TestOnlyDependenciesSection, TypeOnlyDependenciesSection, UnlistedBinariesSection,
@@ -136,6 +138,7 @@ pub(crate) struct SectionOptions<'a> {
     pub(crate) duplication: &'a DuplicationConfig,
     pub(crate) file_size: FileSizeConfig,
     pub(crate) function_size: FunctionSizeConfig,
+    pub(crate) client_server_boundaries: Option<&'a ClientServerBoundariesConfig>,
     pub(crate) crap: CrapConfig,
     pub(crate) threshold_overrides: Option<&'a ThresholdOverrides>,
     pub(crate) orphan_files: Option<&'a OrphanFiles>,
@@ -202,6 +205,7 @@ pub(crate) struct Measured {
     pub(crate) file_size: Option<FileSize>,
     pub(crate) function_size: Option<FunctionSize>,
     pub(crate) package_cycles: Option<PackageCycles>,
+    pub(crate) client_server_boundaries: Option<ClientServerBoundaries>,
     pub(crate) hazards: Option<Hazards>,
 }
 
@@ -211,6 +215,8 @@ pub(crate) struct MeasureSettings<'a> {
     pub(crate) duplication: &'a DuplicationConfig,
     pub(crate) file_size: FileSizeConfig,
     pub(crate) function_size: FunctionSizeConfig,
+    pub(crate) client_server_boundaries: Option<&'a ClientServerBoundariesConfig>,
+    pub(crate) framework_profiles_by_package: &'a BTreeMap<String, Vec<String>>,
     pub(crate) crap: CrapConfig,
     pub(crate) threshold_overrides: Option<&'a ThresholdOverrides>,
     pub(crate) disabled_hazard_rules: &'a BTreeSet<String>,
@@ -292,6 +298,29 @@ impl Measured {
             .applies_to_source_set(model.source_set)
             .then(|| models.import_model.and_then(PackageCycles::measure))
             .flatten();
+        let client_server_boundaries = models
+            .import_model
+            .filter(|_| {
+                Metric::ClientServerBoundaries
+                    .scope()
+                    .applies_to_source_set(model.source_set)
+            })
+            .and_then(|imports| {
+                let explicitly_enabled = settings
+                    .client_server_boundaries
+                    .is_some_and(|config| config.enabled);
+                let public_env_prefixes = settings
+                    .client_server_boundaries
+                    .and_then(|config| config.public_env_prefixes.as_deref());
+                ClientServerBoundaries::measure(
+                    imports,
+                    ClientServerBoundariesOptions {
+                        explicitly_enabled,
+                        public_env_prefixes,
+                        framework_profiles_by_package: settings.framework_profiles_by_package,
+                    },
+                )
+            });
         let duplication_config = settings.duplication;
         let (
             duplication,
@@ -396,6 +425,7 @@ impl Measured {
             file_size,
             function_size,
             package_cycles,
+            client_server_boundaries,
             hazards,
         }
     }
@@ -831,6 +861,8 @@ impl SourceSetSection {
                 duplication: options.duplication,
                 file_size: options.file_size,
                 function_size: options.function_size,
+                client_server_boundaries: options.client_server_boundaries,
+                framework_profiles_by_package: options.framework_profiles_by_package,
                 crap: options.crap,
                 threshold_overrides: options.threshold_overrides,
                 disabled_hazard_rules: options.disabled_hazard_rules,
@@ -977,6 +1009,21 @@ impl SourceSetSection {
                 findings: rows,
             }
         });
+        let client_server_boundaries =
+            measured.client_server_boundaries.as_ref().map(|evaluated| {
+                let (rows, share) =
+                    view.map_findings(Metric::ClientServerBoundaries.key(), evaluated.findings());
+                let ratio_header = MetricRatioHeader::new(
+                    apply_retained_share(evaluated.ratio(), share),
+                    Metric::ClientServerBoundaries,
+                );
+                ClientServerBoundariesSection {
+                    header: ratio_header,
+                    violating_files: evaluated.violating_files(),
+                    files: evaluated.evaluated_files(),
+                    findings: rows,
+                }
+            });
         let mut external_metrics = BTreeMap::new();
         let external_model = (!options.metric_plugins.is_empty()).then(|| model.to_code_model());
         for plugin in options.metric_plugins {
@@ -1098,6 +1145,7 @@ impl SourceSetSection {
                     findings,
                 }
             }),
+            client_server_boundaries,
             hazards,
             policies,
             external_metrics,
@@ -1168,6 +1216,10 @@ fn package_sections<'a>(
         .function_size
         .as_ref()
         .map(|function_size| function_size.by_package(model));
+    let mut client_server_boundaries = models
+        .import_model
+        .zip(measured.client_server_boundaries.as_ref())
+        .map(|(imports, measured)| measured.by_package(imports));
     measured
         .erosion
         .by_package(model)
@@ -1223,6 +1275,15 @@ fn package_sections<'a>(
                     ratio: Decimal::rounded(share.ratio()),
                 }
             });
+            let package_client_server_boundaries =
+                client_server_boundaries.as_mut().and_then(|by_package| {
+                    let (violating_files, files) = by_package.remove(&package).unwrap_or_default();
+                    (files > 0).then(|| PackageClientServerBoundaries {
+                        ratio: Decimal::rounded(violating_files as f64 / files as f64),
+                        violating_files,
+                        files,
+                    })
+                });
             let package_path = package.to_string();
             let package_framework_profiles = framework_profiles_by_package
                 .get(&package_path)
@@ -1258,6 +1319,7 @@ fn package_sections<'a>(
                 file_size: package_file_size,
                 function_size_metric: PackageFunctionSizeMetric {
                     function_size: package_function_size,
+                    client_server_boundaries: package_client_server_boundaries,
                 },
                 hazards: package_hazards,
             }

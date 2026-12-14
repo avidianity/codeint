@@ -142,35 +142,54 @@ fn format_diff_regression_clause(metric: Metric) -> String {
     )
 }
 
+const METRIC_THRESHOLD_PREFIXES: &[(Metric, &str)] = &[
+    (
+        Metric::Erosion,
+        "Flags functions with cyclomatic complexity > 10.",
+    ),
+    (
+        Metric::CognitiveComplexity,
+        "Flags functions with cognitive complexity > 15.",
+    ),
+    (
+        Metric::Duplication,
+        "Flags token sequences of at least 50 tokens with at least 10 distinct tokens.",
+    ),
+    (
+        Metric::FileSize,
+        "Disabled by default until file_size.max_source_lines is configured.",
+    ),
+    (
+        Metric::Boundaries,
+        "Active when boundaries.zones and boundaries.rules are configured.",
+    ),
+    (
+        Metric::ClientServerBoundaries,
+        "Active when client_server_boundaries is enabled or framework client/server signals are detected.",
+    ),
+    (
+        Metric::TestGap,
+        "Active when coverage_reports or --coverage-report supplies LCOV or Cobertura XML reports.",
+    ),
+    (
+        Metric::Crap,
+        "Flags Production functions with CRAP score above 30.0 (overridable via crap.max_crap or threshold_overrides) when coverage_reports or --coverage-report supplies LCOV or Cobertura XML reports.",
+    ),
+    (
+        Metric::Policies,
+        "Active when policies.banned_calls, policies.banned_dependencies, or policies.banned_exports are configured.",
+    ),
+];
+
 fn metric_threshold_prefix(metric: Metric) -> Option<String> {
-    match metric {
-        Metric::Erosion => Some("Flags functions with cyclomatic complexity > 10.".to_owned()),
-        Metric::CognitiveComplexity => {
-            Some("Flags functions with cognitive complexity > 15.".to_owned())
-        }
-        Metric::Duplication => {
-            Some("Flags token sequences of at least 50 tokens with at least 10 distinct tokens.".to_owned())
-        }
-        Metric::FileSize => {
-            Some("Disabled by default until file_size.max_source_lines is configured.".to_owned())
-        }
-        Metric::FunctionSize => Some(format!(
+    if metric == Metric::FunctionSize {
+        return Some(format!(
             "Flags Production functions with more than {DEFAULT_FUNCTION_SIZE_MAX_SOURCE_LINES} source lines (overridable via function_size.max_source_lines or threshold_overrides)."
-        )),
-        Metric::Boundaries => {
-            Some("Active when boundaries.zones and boundaries.rules are configured.".to_owned())
-        }
-        Metric::TestGap => {
-            Some("Active when coverage_reports or --coverage-report supplies LCOV or Cobertura XML reports.".to_owned())
-        }
-        Metric::Crap => {
-            Some("Flags Production functions with CRAP score above 30.0 (overridable via crap.max_crap or threshold_overrides) when coverage_reports or --coverage-report supplies LCOV or Cobertura XML reports.".to_owned())
-        }
-        Metric::Policies => {
-            Some("Active when policies.banned_calls, policies.banned_dependencies, or policies.banned_exports are configured.".to_owned())
-        }
-        _ => None,
+        ));
     }
+    METRIC_THRESHOLD_PREFIXES
+        .iter()
+        .find_map(|(candidate, prefix)| (*candidate == metric).then(|| (*prefix).to_owned()))
 }
 
 fn metric_default_limit(metric: Metric) -> String {
@@ -208,6 +227,10 @@ const METRIC_EXTRA_CONFIG_KEYS: &[(Metric, &[&str])] = &[
         ],
     ),
     (Metric::UnresolvedImports, &["unresolved_imports.ignore"]),
+    (
+        Metric::ClientServerBoundaries,
+        &["client_server_boundaries"],
+    ),
 ];
 
 fn metric_extra_config_keys(metric: Metric) -> &'static [&'static str] {
@@ -265,7 +288,7 @@ fn metric_config_keys(metric: Metric) -> Vec<String> {
     keys
 }
 
-const METRIC_FIX_STEPS: [(Metric, &[&str]); 26] = [
+const METRIC_FIX_STEPS: [(Metric, &[&str]); 27] = [
     (
         Metric::Erosion,
         &[
@@ -472,6 +495,14 @@ const METRIC_FIX_STEPS: [(Metric, &[&str]); 26] = [
             "Inspect the policy finding target, reason, and suggested replacement.",
             "Replace or remove the banned call, dependency, or export in the flagged file.",
             "Re-run codeint check to confirm no policy violations remain.",
+        ],
+    ),
+    (
+        Metric::ClientServerBoundaries,
+        &[
+            "For server_env_leak findings, trace the import_path from the client module to the file reading server-only env_vars and move that read behind a server boundary or API.",
+            "For mixed_client_server_barrel findings, split the barrel file into separate client and server entry points so client code does not pull in server modules.",
+            "Re-run codeint check to confirm the client-server boundary violation is resolved.",
         ],
     ),
 ];

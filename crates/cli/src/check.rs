@@ -759,6 +759,7 @@ fn measure_check_report(
             duplication: configuration.duplication.clone(),
             file_size: configuration.file_size,
             function_size: configuration.function_size,
+            client_server_boundaries: Some(&configuration.client_server_boundaries),
             crap: configuration.crap,
             threshold_overrides: Some(&configuration.threshold_overrides),
             orphan_files: orphan_files.as_ref(),

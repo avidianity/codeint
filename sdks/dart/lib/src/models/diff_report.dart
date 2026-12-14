@@ -16,6 +16,7 @@ const Set<String> _knownDiffMetricKeys = <String>{
   'file_size',
   'function_size',
   'package_cycles',
+  'client_server_boundaries',
   'hazards',
   'policies',
 };
@@ -111,6 +112,8 @@ class SourceSetChanges extends JsonModel {
       _optional('function_size', parseOversizedFunctionFinding);
   MetricChanges<PackageCycleFinding>? get packageCycles =>
       _optional('package_cycles', parsePackageCycleFinding);
+  MetricChanges<ClientServerBoundaryFinding>? get clientServerBoundaries =>
+      _optional('client_server_boundaries', parseClientServerBoundaryFinding);
   MetricChanges<HazardLineFinding>? get hazards =>
       _optional('hazards', parseLineRuleFinding);
 

@@ -5,14 +5,15 @@ use super::types::{
     RegressionRule, SourceSetChanges,
 };
 use crate::text::{
-    align_table, format_boundary_finding, format_catalog_override, format_clone_family,
-    format_clone_group, format_complex_function, format_diverged_clone_sibling,
-    format_eroded_function, format_export_hygiene, format_external_finding, format_flagged_line,
-    format_hazard_line, format_import_cycle, format_imported_dependency, format_orphan_file,
-    format_oversized_file, format_oversized_function, format_package_cycle, format_policy_finding,
-    format_unlisted_binary, format_unresolved_import, format_unused_dependency,
-    format_unused_export, format_unused_member, format_unused_optional_dependency, plural,
-    push_bullet_block, push_findings_lines, push_notes_section, short_hash, source_set_heading,
+    align_table, format_boundary_finding, format_catalog_override,
+    format_client_server_boundary_finding, format_clone_family, format_clone_group,
+    format_complex_function, format_diverged_clone_sibling, format_eroded_function,
+    format_export_hygiene, format_external_finding, format_flagged_line, format_hazard_line,
+    format_import_cycle, format_imported_dependency, format_orphan_file, format_oversized_file,
+    format_oversized_function, format_package_cycle, format_policy_finding, format_unlisted_binary,
+    format_unresolved_import, format_unused_dependency, format_unused_export, format_unused_member,
+    format_unused_optional_dependency, plural, push_bullet_block, push_findings_lines,
+    push_notes_section, short_hash, source_set_heading,
 };
 
 pub(super) fn render(report: &DiffReport) -> String {
@@ -428,6 +429,15 @@ fn push_optional_diff_findings(
             package_cycles,
             show_all,
             format_package_cycle,
+        );
+    }
+    if let Some(boundaries) = &changes.extra_boundaries.client_server_boundaries {
+        push_findings_lines(
+            blocks,
+            &format!("{name} Client-server boundaries new findings"),
+            &boundaries.new,
+            show_all,
+            format_client_server_boundary_finding,
         );
     }
     for external in changes.external_metrics.values() {

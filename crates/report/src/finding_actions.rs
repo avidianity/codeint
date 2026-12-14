@@ -26,7 +26,7 @@ impl FindingRemediation {
     }
 }
 
-const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 26] = [
+const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 27] = [
     (
         Metric::Erosion,
         FindingRemediation {
@@ -246,6 +246,17 @@ const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 26] = [
                 "replace-banned-call",
                 "remove-banned-dependency",
                 "remove-banned-export",
+            ],
+            auto_fixable: false,
+        },
+    ),
+    (
+        Metric::ClientServerBoundaries,
+        FindingRemediation {
+            actions: &[
+                "remove-server-env-from-client",
+                "split-mixed-barrel",
+                "move-code-to-server",
             ],
             auto_fixable: false,
         },

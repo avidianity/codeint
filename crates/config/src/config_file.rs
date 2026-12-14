@@ -44,10 +44,11 @@ pub use starter::{
     write_starter_configuration, write_starter_configuration_in_format,
 };
 pub use types::{
-    Budgets, CRAP_METRIC_KEY, Configuration, DEPENDENCY_METRIC_KEYS, EntryPoints, FileSizeConfig,
-    HAZARDS_METRIC_KEY, LanguageBudgets, LanguageCoverage, Languages, MAX_PLUGIN_MEMORY_MB,
-    MAX_PLUGIN_TIMEOUT_MS, MIN_PLUGIN_MEMORY_MB, MIN_PLUGIN_TIMEOUT_MS, PluginDeclaration,
-    PluginLimits, PluginSource, Sha256Digest, SourceSetOverrides, TEST_GAP_METRIC_KEY,
+    Budgets, CRAP_METRIC_KEY, ClientServerBoundariesConfig, Configuration, DEPENDENCY_METRIC_KEYS,
+    EntryPoints, FileSizeConfig, HAZARDS_METRIC_KEY, LanguageBudgets, LanguageCoverage, Languages,
+    MAX_PLUGIN_MEMORY_MB, MAX_PLUGIN_TIMEOUT_MS, MIN_PLUGIN_MEMORY_MB, MIN_PLUGIN_TIMEOUT_MS,
+    PluginDeclaration, PluginLimits, PluginSource, Sha256Digest, SourceSetOverrides,
+    TEST_GAP_METRIC_KEY,
 };
 
 #[cfg(test)]

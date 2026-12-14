@@ -66,6 +66,8 @@ struct TrendRow {
     #[serde(skip_serializing_if = "Option::is_none")]
     package_cycles: Option<Decimal>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    client_server_boundaries: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     hazards: Option<Decimal>,
     #[serde(skip_serializing_if = "Option::is_none")]
     policies: Option<Decimal>,
@@ -79,6 +81,7 @@ pub(crate) struct TrendColumns {
     pub(crate) file_size: bool,
     pub(crate) function_size: bool,
     pub(crate) package_cycles: bool,
+    pub(crate) client_server_boundaries: bool,
     pub(crate) hazards: bool,
     pub(crate) policies: bool,
     pub(crate) external_keys: Vec<String>,
@@ -95,6 +98,10 @@ impl TrendColumns {
             (self.file_size, ("File size", "File size")),
             (self.function_size, ("Function size", "Function size")),
             (self.package_cycles, ("Package cycles", "Package cycles")),
+            (
+                self.client_server_boundaries,
+                ("Client-server", "Client-server boundaries"),
+            ),
             (self.hazards, ("Hazards", "Hazards")),
             (self.policies, ("Policies", "Policies")),
         ]
@@ -160,6 +167,9 @@ impl TrendReport {
             file_size: rows.iter().any(|row| row.file_size.is_some()),
             function_size: rows.iter().any(|row| row.function_size.is_some()),
             package_cycles: rows.iter().any(|row| row.package_cycles.is_some()),
+            client_server_boundaries: rows
+                .iter()
+                .any(|row| row.client_server_boundaries.is_some()),
             hazards: rows.iter().any(|row| row.hazards.is_some()),
             policies: rows.iter().any(|row| row.policies.is_some()),
             external_keys,
@@ -234,7 +244,7 @@ fn trend_metric_versions(
         versions.insert(metric.key().to_owned(), metric.version());
     }
     type TrendRowPredicate = fn(&TrendRow) -> bool;
-    const OPTIONAL_TREND_METRICS: [(Metric, TrendRowPredicate); 7] = [
+    const OPTIONAL_TREND_METRICS: [(Metric, TrendRowPredicate); 8] = [
         (Metric::ImportCycles, |row| row.import_cycles.is_some()),
         (Metric::UnresolvedImports, |row| {
             row.unresolved_imports.is_some()
@@ -242,6 +252,9 @@ fn trend_metric_versions(
         (Metric::FileSize, |row| row.file_size.is_some()),
         (Metric::FunctionSize, |row| row.function_size.is_some()),
         (Metric::PackageCycles, |row| row.package_cycles.is_some()),
+        (Metric::ClientServerBoundaries, |row| {
+            row.client_server_boundaries.is_some()
+        }),
         (Metric::Hazards, |row| row.hazards.is_some()),
         (Metric::Policies, |row| row.policies.is_some()),
     ];
@@ -291,6 +304,11 @@ impl TrendRow {
                 .package_cycles
                 .as_ref()
                 .map(|package_cycles| Decimal::rounded(package_cycles.ratio)),
+            client_server_boundaries: measured
+                .extra_boundaries
+                .client_server_boundaries
+                .as_ref()
+                .map(|boundaries| Decimal::rounded(boundaries.ratio)),
             hazards: measured
                 .hazards
                 .as_ref()
@@ -323,6 +341,10 @@ impl TrendRow {
             (columns.file_size, self.file_size),
             (columns.function_size, self.function_size),
             (columns.package_cycles, self.package_cycles),
+            (
+                columns.client_server_boundaries,
+                self.client_server_boundaries,
+            ),
             (columns.hazards, self.hazards),
             (columns.policies, self.policies),
         ] {
