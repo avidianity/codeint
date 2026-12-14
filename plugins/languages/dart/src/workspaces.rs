@@ -16,7 +16,7 @@ struct PubspecWorkspace {
 }
 
 pub(crate) fn analyze_manifests(manifests: &[Manifest]) -> ManifestAnalysis {
-    analyze_parsed_manifests(
+    let mut analysis = analyze_parsed_manifests(
         manifests,
         PUBSPEC_MANIFEST,
         |manifest| {
@@ -39,7 +39,13 @@ pub(crate) fn analyze_manifests(manifests: &[Manifest]) -> ManifestAnalysis {
         |all, _| discover(all),
         |_| true,
         crate::dependencies::extract_declared_from_parsed,
-    )
+    );
+    analysis.manifest_used_dependencies = crate::tool_configs::extract_manifest_used_dependencies(
+        manifests,
+        &analysis.dependency_manifests,
+        &analysis.declared_dependencies,
+    );
+    analysis
 }
 
 #[cfg(test)]

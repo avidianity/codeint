@@ -1,4 +1,5 @@
 mod angular;
+mod astro;
 mod nestjs;
 mod nextjs;
 mod nuxt;
@@ -23,7 +24,7 @@ use serde_json::Value;
 
 const IGNORED_DIRS: [&str; 1] = ["node_modules"];
 
-pub(crate) const KNOWN_PROFILES: [&str; 9] = [
+pub(crate) const KNOWN_PROFILES: [&str; 10] = [
     "react",
     "vue2",
     "vue3",
@@ -33,9 +34,10 @@ pub(crate) const KNOWN_PROFILES: [&str; 9] = [
     "sveltekit",
     "angular",
     "nestjs",
+    "astro",
 ];
 
-const PROFILES: [&ProfileDefinition; 9] = [
+const PROFILES: [&ProfileDefinition; 10] = [
     &react::PROFILE,
     &vue2::PROFILE,
     &vue3::PROFILE,
@@ -45,6 +47,7 @@ const PROFILES: [&ProfileDefinition; 9] = [
     &sveltekit::PROFILE,
     &angular::PROFILE,
     &nestjs::PROFILE,
+    &astro::PROFILE,
 ];
 
 pub(crate) struct ProfileDefinition {

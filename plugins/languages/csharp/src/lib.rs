@@ -192,7 +192,10 @@ impl ProjectPolicy for CSharp {
     }
 }
 
-fn lower_csharp(path: &str, text: &str) -> Result<FileModel, codeint_model::LowerError> {
+fn lower_csharp_with_spans(
+    path: &str,
+    text: &str,
+) -> Result<codeint_model::LoweredFileModel, codeint_model::LowerError> {
     let lexed = lexer::scan(text).map_err(codeint_model::LowerError::from)?;
     let source_lines =
         u32::try_from(lexed.code_lines.len()).map_err(|_| codeint_model::LowerError::TooLarge)?;
@@ -236,7 +239,10 @@ fn lower_csharp(path: &str, text: &str) -> Result<FileModel, codeint_model::Lowe
             }
         })
         .collect();
-    Ok(model)
+    Ok(codeint_model::LoweredFileModel {
+        model,
+        function_token_spans: extracted.function_token_spans,
+    })
 }
 
 const CSHARP_CALIBRATION_SOURCE: &str = "codeint stratified panel of 100 C# repositories, ADR 0048, eval/panels.json, 2026-12-12, commit c40e7759ba6c";
@@ -252,7 +258,7 @@ const CSHARP_RANGES: CoreReferenceRanges = CoreReferenceRanges::new(
 codeint_model::impl_builtin_language_plugin!(
     CSharp,
     ["cs"],
-    lower_ext(lower_csharp, ".cs", "C#"),
+    lower_ext_spans(lower_csharp_with_spans, ".cs", "C#"),
     CSHARP_RANGES.build(CSHARP_CALIBRATION_SOURCE),
     flagged_lines(flagged_line_rules()),
     imports(

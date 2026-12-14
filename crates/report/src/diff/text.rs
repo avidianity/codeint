@@ -5,11 +5,11 @@ use super::types::{
 };
 use crate::text::{
     align_table, format_boundary_finding, format_catalog_override, format_clone_family,
-    format_clone_group, format_complex_function, format_eroded_function, format_external_finding,
-    format_flagged_line, format_hazard_line, format_import_cycle, format_imported_dependency,
-    format_orphan_file, format_oversized_file, format_oversized_function, format_unused_dependency,
-    plural, push_bullet_block, push_findings_lines, push_notes_section, short_hash,
-    source_set_heading,
+    format_clone_group, format_complex_function, format_diverged_clone_sibling,
+    format_eroded_function, format_external_finding, format_flagged_line, format_hazard_line,
+    format_import_cycle, format_imported_dependency, format_orphan_file, format_oversized_file,
+    format_oversized_function, format_unused_dependency, plural, push_bullet_block,
+    push_findings_lines, push_notes_section, short_hash, source_set_heading,
 };
 
 pub(super) fn render(report: &DiffReport) -> String {
@@ -103,10 +103,11 @@ fn push_regression_reasons(
     metric_key: &str,
     report: &DiffReport,
 ) {
-    let matching = report
-        .regressions
-        .iter()
-        .filter(|item| item.source_set.as_deref() == source_set && item.metric == metric_key);
+    let matching = report.regressions.iter().filter(|item| {
+        item.language.is_none()
+            && item.source_set.as_deref() == source_set
+            && item.metric == metric_key
+    });
     let (mut repo, mut per_file) = (false, false);
     for item in matching {
         if is_per_file_rule(item.rule) {
@@ -129,18 +130,17 @@ fn push_limit_reasons(
     metric_key: &str,
     report: &DiffReport,
 ) {
-    if report
-        .over_budget
-        .iter()
-        .any(|item| item.source_set.as_deref() == source_set && item.metric == metric_key)
-    {
+    if report.over_budget.iter().any(|item| {
+        item.language.is_none()
+            && item.source_set.as_deref() == source_set
+            && item.metric == metric_key
+    }) {
         reasons.push("budget");
     }
     if source_set.is_some_and(|ss| {
-        report
-            .over_new_file_budget
-            .iter()
-            .any(|item| item.source_set == ss && item.metric == metric_key)
+        report.over_new_file_budget.iter().any(|item| {
+            item.language.is_none() && item.source_set == ss && item.metric == metric_key
+        })
     }) {
         reasons.push("new-file budget");
     }
@@ -279,6 +279,13 @@ fn push_diff_findings(blocks: &mut Vec<String>, report: &DiffReport) {
             &changes.duplication.groups,
             report.show_all,
             format_clone_group,
+        );
+        push_findings_lines(
+            blocks,
+            &format!("{name} Diverged clone siblings"),
+            &changes.duplication.diverged_clone_siblings,
+            report.show_all,
+            format_diverged_clone_sibling,
         );
         push_change_findings(
             blocks,

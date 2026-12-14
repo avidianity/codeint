@@ -113,6 +113,10 @@ boundaries:
       patterns:
         - plugins/languages/ts/src/frameworks/angular.rs
         - plugins/languages/ts/src/frameworks/angular/**
+    ts_framework_astro:
+      patterns:
+        - plugins/languages/ts/src/frameworks/astro.rs
+        - plugins/languages/ts/src/frameworks/astro/**
     ts_framework_nestjs:
       patterns:
         - plugins/languages/ts/src/frameworks/nestjs.rs
@@ -268,6 +272,7 @@ boundaries:
       allow:
         - model
         - ts_framework_angular
+        - ts_framework_astro
         - ts_framework_nestjs
         - ts_framework_nextjs
         - ts_framework_nuxt
@@ -278,6 +283,9 @@ boundaries:
         - ts_framework_vue3
       reason: codeint-lang-ts depends only on codeint-model and registers its own Framework profiles.
     - from: ts_framework_angular
+      allow: [model, lang_ts]
+      reason: TypeScript/JavaScript Framework profiles are isolated from sibling Framework profiles and depend only on codeint-model and shared lang_ts modules.
+    - from: ts_framework_astro
       allow: [model, lang_ts]
       reason: TypeScript/JavaScript Framework profiles are isolated from sibling Framework profiles and depend only on codeint-model and shared lang_ts modules.
     - from: ts_framework_nestjs

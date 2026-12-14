@@ -4,11 +4,12 @@ use codeint_model::{Metric, SourceSet};
 
 use crate::{
     BoundaryFindingRow, BudgetFailure, CatalogOverrideRow, CloneFamilyFinding, CloneGroupFinding,
-    CloneLocation, CognitiveComplexityFinding, DependenciesSection, ErodedFunctionFinding,
-    ExternalMetricFinding, FileDiagnosticEntry, Findings, FlaggedLineRow, HazardLineRow,
-    ImportCycleFinding, ImportedDependencyRow, MeasuredSection, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, PackageSection, RatchetFailure, ReferenceRangeEntry, Report,
-    ScopeSummaryEntry, SkippedEntry, SourceSetSection, TestGapFindingRow, ThresholdOverrideRow,
+    CloneLocation, CognitiveComplexityFinding, DependenciesSection, DivergedCloneSiblingFinding,
+    ErodedFunctionFinding, ExternalMetricFinding, FileDiagnosticEntry, Findings, FlaggedLineRow,
+    HazardLineRow, ImportCycleFinding, ImportedDependencyRow, MeasuredSection, OrphanFileRow,
+    OversizedFileRow, OversizedFunctionRow, PackageSection, RatchetFailure, ReferenceRangeEntry,
+    Report, ReportSuppressions, ScopeSummaryEntry, SkippedEntry, SourceSetSection,
+    StaleSuppressionRow, SuppressionEntryRow, TestGapFindingRow, ThresholdOverrideRow,
     UnusedDependencyRow,
 };
 
@@ -140,6 +141,15 @@ pub(crate) fn format_clone_family(finding: &CloneFamilyFinding) -> String {
         "{} locations ({} duplicated lines): {locations}",
         finding.locations.len(),
         finding.duplicated_lines
+    )
+}
+
+pub(crate) fn format_diverged_clone_sibling(finding: &DivergedCloneSiblingFinding) -> String {
+    let edited = format_clone_locations(&finding.edited);
+    let unchanged = format_clone_locations(&finding.unchanged);
+    format!(
+        "base clone group {} (edited: {edited}; unchanged: {unchanged})",
+        finding.base_clone_group_id
     )
 }
 
@@ -344,6 +354,9 @@ pub(crate) fn render_check(report: &Report) -> String {
             .collect();
         push_bullet_block(&mut blocks, "Threshold overrides", &formatted);
     }
+    if let Some(suppressions) = &report.suppressions {
+        push_suppressions_blocks(&mut blocks, suppressions);
+    }
     if !report.languages.is_empty() {
         blocks.push(languages_summary_block(report));
     }
@@ -368,6 +381,7 @@ fn check_header_block(report: &Report) -> String {
     if let Some(baseline) = &report.baseline {
         details.push(format!("{} hidden by Baseline", baseline.hidden_findings));
     }
+    append_suppression_header_details(&mut details, report.suppressions.as_ref());
     let files = report.measured.files;
     let lines = report.measured.source_lines;
     let summary = format!(
@@ -419,14 +433,16 @@ fn metric_status(
     source_set: Option<&str>,
     metric_key: &str,
     baselined_hidden: usize,
+    suppressed_count: usize,
     over_budget: &[BudgetFailure],
     over_ratchet: &[RatchetFailure],
 ) -> String {
     let mut reasons = Vec::new();
-    if let Some(failure) = over_budget
-        .iter()
-        .find(|item| item.source_set.as_deref() == source_set && item.metric == metric_key)
-    {
+    if let Some(failure) = over_budget.iter().find(|item| {
+        item.language.is_none()
+            && item.source_set.as_deref() == source_set
+            && item.metric == metric_key
+    }) {
         reasons.push(format!("budget {}", failure.budget));
     }
     if let Some(failure) = over_ratchet
@@ -438,8 +454,15 @@ fn metric_status(
     if !reasons.is_empty() {
         return format!("FAIL ({})", reasons.join(", "));
     }
+    let mut notes = Vec::new();
     if baselined_hidden > 0 {
-        return format!("ok ({baselined_hidden} baselined)");
+        notes.push(format!("{baselined_hidden} baselined"));
+    }
+    if suppressed_count > 0 {
+        notes.push(format!("{suppressed_count} suppressed"));
+    }
+    if !notes.is_empty() {
+        return format!("ok ({})", notes.join(", "));
     }
     "ok".to_owned()
 }
@@ -455,6 +478,7 @@ fn build_source_set_row(
         Some(source_set_key),
         summary.key,
         summary.baselined_hidden,
+        summary.suppressed_count,
         over_budget,
         over_ratchet,
     );
@@ -532,6 +556,7 @@ fn dependencies_table_block(
                     None,
                     summary.key,
                     summary.baselined_hidden,
+                    summary.suppressed_count,
                     over_budget,
                     over_ratchet,
                 ),
@@ -643,7 +668,8 @@ fn package_metric_fails_limit(
 ) -> bool {
     let key = source_set.key();
     over_budget.iter().any(|failure| {
-        failure.source_set.as_deref() == Some(key)
+        failure.language.is_none()
+            && failure.source_set.as_deref() == Some(key)
             && failure.metric == metric_key
             && ratio > failure.budget
     }) || over_ratchet.iter().any(|failure| {
@@ -928,4 +954,87 @@ fn push_scope_summary_notes(lines: &mut Vec<String>, summaries: &[ScopeSummaryEn
         .collect::<Vec<_>>()
         .join(", ");
     lines.push(format!("scope summaries: {listed}"));
+}
+
+fn push_suppressions_blocks(blocks: &mut Vec<String>, suppressions: &ReportSuppressions) {
+    if !suppressions.entries.is_empty() {
+        let formatted: Vec<String> = suppressions
+            .entries
+            .iter()
+            .map(format_suppression_entry)
+            .collect();
+        push_bullet_block(blocks, "Suppressions", &formatted);
+    }
+    if !suppressions.stale.is_empty() {
+        let formatted: Vec<String> = suppressions
+            .stale
+            .iter()
+            .map(format_stale_suppression)
+            .collect();
+        push_bullet_block(blocks, "Stale suppressions", &formatted);
+    }
+}
+
+fn format_suppression_entry(entry: &SuppressionEntryRow) -> String {
+    let matched = format!(
+        "{} {}",
+        entry.matched_findings,
+        plural(entry.matched_findings, "Finding", "Findings")
+    );
+    match entry.reason.as_deref() {
+        Some(reason) => format!(
+            "{}:{}  {} ({}, {matched}) -- {reason}",
+            entry.path,
+            entry.line,
+            entry.target,
+            entry.kind.key()
+        ),
+        None => format!(
+            "{}:{}  {} ({}, {matched})",
+            entry.path,
+            entry.line,
+            entry.target,
+            entry.kind.key()
+        ),
+    }
+}
+
+fn format_stale_suppression(row: &StaleSuppressionRow) -> String {
+    match row.reason.as_deref() {
+        Some(reason) => format!(
+            "{}:{}  {} [{}] -- {reason}: {}",
+            row.path,
+            row.line,
+            row.target,
+            row.status.key(),
+            row.message
+        ),
+        None => format!(
+            "{}:{}  {} [{}]: {}",
+            row.path,
+            row.line,
+            row.target,
+            row.status.key(),
+            row.message
+        ),
+    }
+}
+
+fn append_suppression_header_details(
+    details: &mut Vec<String>,
+    suppressions: Option<&ReportSuppressions>,
+) {
+    let Some(suppressions) = suppressions else {
+        return;
+    };
+    if suppressions.suppressed_findings > 0 {
+        details.push(format!("{} suppressed", suppressions.suppressed_findings));
+    }
+    if !suppressions.stale.is_empty() {
+        let count = suppressions.stale.len();
+        details.push(format!(
+            "{count} stale {}",
+            plural(count, "suppression", "suppressions")
+        ));
+    }
 }

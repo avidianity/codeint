@@ -1,6 +1,9 @@
 use std::collections::BTreeMap;
 
-use crate::{CatalogOverrideFacts, LanguagePlugin, Manifest, SourceFile};
+use crate::{
+    CatalogOverrideFacts, CodeModel, LanguagePlugin, Manifest, ManifestUsedDep,
+    PackageFrameworkProfiles, SourceFile,
+};
 
 #[cfg(test)]
 mod tests;
@@ -32,5 +35,13 @@ pub trait ProjectPolicy: Sync {
 
     fn catalog_override_facts(&self, _manifests: &[Manifest]) -> CatalogOverrideFacts {
         CatalogOverrideFacts::default()
+    }
+
+    fn extra_used_dependencies(
+        &self,
+        _model: &CodeModel,
+        _package_profiles: &[PackageFrameworkProfiles],
+    ) -> Vec<ManifestUsedDep> {
+        Vec::new()
     }
 }

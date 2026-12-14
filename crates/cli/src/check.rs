@@ -91,6 +91,8 @@ impl LoadedPlugins {
             external_metrics,
         };
         let named = loaded.as_named();
+        let plugin_names: Vec<&str> = named.iter().map(|plugin| plugin.name).collect();
+        configuration.validate_scoped_languages(&plugin_names)?;
         scope::validate_configured_dialects(&named, configuration)?;
         scope::validate_disabled_hazard_rules(&named, configuration)?;
         frameworks::validate_configured_framework_profiles(&named, configuration)?;
@@ -270,6 +272,8 @@ fn check_with(
     let repository = Repository::discover(folder)?;
     let configuration = read_configuration(repository.root())?;
     configuration.validate_metrics(&[])?;
+    let plugin_names: Vec<&str> = plugins.iter().map(|plugin| plugin.name).collect();
+    configuration.validate_scoped_languages(&plugin_names)?;
     scope::validate_configured_dialects(plugins, &configuration)?;
     scope::validate_disabled_hazard_rules(plugins, &configuration)?;
     frameworks::validate_configured_framework_profiles(plugins, &configuration)?;
@@ -323,12 +327,11 @@ pub(crate) fn compute_orphan_files_for_subset(
     snapshot: &MeasuredSnapshot,
     selected: Option<&SelectedPackage>,
     subset: &HashSet<RepoPath>,
-) -> Option<OrphanFiles> {
+) -> (Option<OrphanFiles>, BTreeMap<String, OrphanFiles>) {
     compute_orphan_files_matching(snapshot, |language, path| {
         subset.contains(path)
             && selected.is_none_or(|pkg| pkg.matches(language.model.package_of_file(path)))
     })
-    .0
 }
 
 fn compute_orphan_files_matching(
@@ -368,13 +371,13 @@ pub(crate) fn compute_dependency_hygiene(
     dependencies: &DependenciesConfig,
     selected: Option<&SelectedPackage>,
 ) -> (DependencyHygiene, BTreeMap<String, DependencyHygiene>) {
-    let ignored = dependencies.ignored();
     let mut by_language = BTreeMap::new();
     for language in &snapshot.languages {
-        if !language.has_imports {
+        if !language.has_imports || !dependencies.is_enabled_for_language(&language.plugin) {
             continue;
         }
-        let measured = DependencyHygiene::measure_filtered(&language.model, ignored, |root| {
+        let ignored = dependencies.ignored_for_language(&language.plugin);
+        let measured = DependencyHygiene::measure_filtered(&language.model, &ignored, |root| {
             selected.is_none_or(|pkg| {
                 package_filter::package_root_matches_selected(&language.model.workspace, pkg, root)
             })
@@ -532,7 +535,8 @@ fn measure_check_report(
                 .with_disabled_hazard_rules(configuration.hazards.disabled_rules_set())
                 .with_file_diagnostics(snapshot.file_diagnostics)
                 .with_scope_summaries(snapshot.scope_summaries)
-                .with_manifest_warnings(snapshot.manifest_warnings),
+                .with_manifest_warnings(snapshot.manifest_warnings)
+                .with_suppressions(configuration.suppressions),
         },
     )
     .map_err(|error| CheckError::metric_plugin(configuration.config_file(), error))
@@ -572,6 +576,13 @@ fn ensure_test_gap_budget_present(
         && !report.has_production_test_gap()
     {
         return Err(CheckError::TestGapBudgetWithoutCoverage { budget });
+    }
+    for language in configuration.budgets.language_names() {
+        if let Some(budget) = configuration.budgets.language_production_test_gap(language)
+            && report.has_language_production_test_gap(language) == Some(false)
+        {
+            return Err(CheckError::TestGapBudgetWithoutCoverage { budget });
+        }
     }
     Ok(())
 }
