@@ -1728,7 +1728,7 @@ fn stale_cache_version_9_misses_and_re_measures_with_body_hashes_and_anchor_fiel
                 .expect("settings string in cache entry"),
         )
         .expect("parse settings");
-        if settings["cache_version"] == json!(11) {
+        if settings["cache_version"] == json!(12) {
             fresh_entries.push(parsed["result"].clone());
         }
     }
