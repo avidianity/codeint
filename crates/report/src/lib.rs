@@ -6,9 +6,11 @@ use codeint_config::{
     Baseline, Boundaries as BoundariesConfig, Budgets, DependenciesConfig, DuplicationConfig,
     FileSizeConfig, FindingsShown, FunctionSizeConfig, LanguageBudgets, MeasuredBaselineMetric,
     MeasuredRatchetMetric, Ratchet, RatchetVersionMismatch, ReportFormat, SuppressionsConfig,
-    ThresholdOverrides,
+    ThresholdOverrides, UnusedExportsConfig,
 };
-use codeint_metrics::{DependencyHygiene, Duplication, OrphanFiles};
+use codeint_metrics::{
+    DependencyHygiene, Duplication, OrphanFiles, Policies, UnusedExports, UnusedExportsPolicy,
+};
 use codeint_model::{
     CodeModel, Metric, MetricPlugin, MetricPluginError, ReferenceRanges, RepoPath, SourceSet,
 };
@@ -195,7 +197,7 @@ pub use check_run::{
     CreateCheckRunBody, UpdateCheckRunBody,
 };
 pub use churn::{ChurnHistoryInput, ChurnReport};
-pub use codeint_metrics::TraceError;
+pub use codeint_metrics::{ExportTraceError, TraceError};
 pub use config::ConfigReport;
 pub use coupling::{CouplingHistoryInput, CouplingReport};
 pub use diff::{
@@ -229,7 +231,7 @@ pub use state_check::{
 pub use suppressions::{
     ReportSuppressions, StaleSuppressionRow, StaleSuppressionStatus, SuppressionEntryRow,
 };
-pub use trace::{TraceMultiFileImport, TraceReport};
+pub use trace::{ExportTraceReport, TraceMultiFileImport, TraceReport};
 pub use trend::{TrendPoint, TrendReport};
 
 pub(crate) use baseline::{BudgetedRatio, ReportBaseline};
@@ -240,8 +242,8 @@ pub(crate) use findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, DivergedCloneSiblingFinding, ErodedFunctionFinding,
     ExternalMetricFinding, FlaggedLineRow, ImportCycleFinding, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, PackageCycleFinding, SkippedEntry, TestGapFindingRow,
-    ThresholdOverrideRow, UnresolvedImportRow, clustered_clone_group_ids,
+    OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow, SkippedEntry, TestGapFindingRow,
+    ThresholdOverrideRow, UnresolvedImportRow, UnusedExportRow, clustered_clone_group_ids,
     unlisted_clone_family_group_ids,
 };
 pub(crate) use render::{
@@ -569,6 +571,10 @@ pub struct ReportOptions<'a> {
     pub threshold_overrides: Option<&'a ThresholdOverrides>,
     pub orphan_files: Option<&'a OrphanFiles>,
     pub orphan_files_by_language: Option<&'a BTreeMap<String, OrphanFiles>>,
+    pub policies: Option<&'a BTreeMap<SourceSet, Policies>>,
+    pub policies_by_language: Option<&'a BTreeMap<String, BTreeMap<SourceSet, Policies>>>,
+    pub unused_exports: Option<&'a UnusedExports>,
+    pub unused_exports_by_language: Option<&'a BTreeMap<String, UnusedExports>>,
     pub ownership: OwnershipOptions<'a>,
     pub coverage_reports_named: bool,
     pub unmatched_coverage_paths: &'a [String],
@@ -592,12 +598,36 @@ impl<'a> ReportOptions<'a> {
             threshold_overrides: None,
             orphan_files: None,
             orphan_files_by_language: None,
+            policies: None,
+            policies_by_language: None,
+            unused_exports: None,
+            unused_exports_by_language: None,
             ownership: OwnershipOptions::default(),
             coverage_reports_named: false,
             unmatched_coverage_paths: &[],
             baseline: None,
             extras: ReportExtras::default(),
         }
+    }
+}
+
+pub struct ConfigUnusedExportsPolicy<'a>(pub &'a UnusedExportsConfig);
+
+impl UnusedExportsPolicy for ConfigUnusedExportsPolicy<'_> {
+    fn keep_tag(&self, tags: &[String]) -> Option<String> {
+        self.0.has_keep_tag(tags)
+    }
+
+    fn is_ignored(&self, path: &RepoPath, export_name: &str) -> bool {
+        self.0.is_ignored(path.as_str(), export_name)
+    }
+
+    fn ignore_exports_used_in_file(&self) -> bool {
+        self.0.ignore_exports_used_in_file()
+    }
+
+    fn is_public_package(&self, package_root: &str) -> bool {
+        self.0.is_public_package(package_root)
     }
 }
 
@@ -694,6 +724,8 @@ impl Report {
             function_size: options.function_size,
             threshold_overrides: options.threshold_overrides,
             orphan_files: options.orphan_files,
+            policies: options.policies,
+            unused_exports: options.unused_exports,
             ownership: options.ownership,
             has_imports: top_has_imports,
             has_hazard_rules: top_has_hazard_rules,
@@ -711,6 +743,8 @@ impl Report {
                 &measured,
                 options.dependency_hygiene_by_language,
                 options.orphan_files_by_language,
+                options.policies_by_language,
+                options.unused_exports_by_language,
                 options.dependencies,
                 section_options,
             )?;
@@ -1031,6 +1065,8 @@ fn build_per_language_sections(
     measured: &[MeasuredLanguage],
     dependency_hygiene_by_language: Option<&BTreeMap<String, DependencyHygiene>>,
     orphan_files_by_language: Option<&BTreeMap<String, OrphanFiles>>,
+    policies_by_language: Option<&BTreeMap<String, BTreeMap<SourceSet, Policies>>>,
+    unused_exports_by_language: Option<&BTreeMap<String, UnusedExports>>,
     dependencies: Option<&DependenciesConfig>,
     section_options: SectionOptions<'_>,
 ) -> Result<PerLanguageSections, MetricPluginError> {
@@ -1053,6 +1089,8 @@ fn build_per_language_sections(
                     language,
                     dependency_hygiene_by_language,
                     orphan_files_by_language,
+                    policies_by_language,
+                    unused_exports_by_language,
                     dependencies,
                     section_options,
                 )?;
@@ -1078,6 +1116,8 @@ fn build_single_language_section(
     language: &MeasuredLanguage,
     dependency_hygiene_by_language: Option<&BTreeMap<String, DependencyHygiene>>,
     orphan_files_by_language: Option<&BTreeMap<String, OrphanFiles>>,
+    policies_by_language: Option<&BTreeMap<String, BTreeMap<SourceSet, Policies>>>,
+    unused_exports_by_language: Option<&BTreeMap<String, UnusedExports>>,
     dependencies: Option<&DependenciesConfig>,
     section_options: SectionOptions<'_>,
 ) -> Result<(MeasuredSection, BTreeMap<SourceSet, Duplication>), MetricPluginError> {
@@ -1103,6 +1143,11 @@ fn build_single_language_section(
         .has_imports
         .then(|| orphan_files_by_language.and_then(|map| map.get(&language.plugin)))
         .flatten();
+    let language_policies = policies_by_language.and_then(|map| map.get(&language.plugin));
+    let language_unused_exports = language
+        .has_imports
+        .then(|| unused_exports_by_language.and_then(|map| map.get(&language.plugin)))
+        .flatten();
     let language_has_hazard_rules = model_has_hazard_rules(&language.model);
     let (section, duplication, _) = MeasuredSection::new(
         MeasuredSectionModels {
@@ -1115,6 +1160,8 @@ fn build_single_language_section(
         &ReferenceRangeScope::OneLanguage(language.reference_ranges.clone()),
         SectionOptions {
             orphan_files: language_orphans,
+            policies: language_policies,
+            unused_exports: language_unused_exports,
             has_imports: language.has_imports,
             has_hazard_rules: language_has_hazard_rules,
             per_language_section: true,

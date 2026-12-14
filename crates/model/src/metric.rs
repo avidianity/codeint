@@ -108,13 +108,15 @@ pub enum Metric {
     UnusedDependencies = 12,
     UnlistedDependencies = 13,
     DevInProductionDependencies = 14,
-    TypeOnlyDependencies = 15,
-    TestOnlyDependencies = 16,
-    UnusedOptionalDependencies = 17,
+    UnusedExports = 15,
+    Policies = 16,
+    TypeOnlyDependencies = 17,
+    TestOnlyDependencies = 18,
+    UnusedOptionalDependencies = 19,
 }
 
 impl Metric {
-    pub const DESCRIPTORS: [(Metric, MetricDescriptor); 18] = [
+    pub const DESCRIPTORS: [(Metric, MetricDescriptor); 20] = [
         (
             Metric::Erosion,
             MetricDescriptor {
@@ -326,6 +328,34 @@ impl Metric {
             },
         ),
         (
+            Metric::UnusedExports,
+            MetricDescriptor {
+                key: "unused_exports",
+                display_name: "Unused exports",
+                version: 1,
+                kind: MetricKind::SoftwareEntropy,
+                scope: MetricScope::ProductionOnly,
+                supports_diff_regression: true,
+                default_new_findings_rule: NewFindingsRule::AnyNewFinding,
+                required_capability: MetricCapability::Imports,
+                numerator_field: "unused_exports",
+            },
+        ),
+        (
+            Metric::Policies,
+            MetricDescriptor {
+                key: "policies",
+                display_name: "Policies",
+                version: 1,
+                kind: MetricKind::SoftwareEntropy,
+                scope: MetricScope::AllSourceSets,
+                supports_diff_regression: true,
+                default_new_findings_rule: NewFindingsRule::AnyNewFinding,
+                required_capability: MetricCapability::None,
+                numerator_field: "policy_violations",
+            },
+        ),
+        (
             Metric::TypeOnlyDependencies,
             MetricDescriptor {
                 key: "type_only_dependencies",
@@ -369,7 +399,7 @@ impl Metric {
         ),
     ];
 
-    pub const ALL: [Metric; 18] = [
+    pub const ALL: [Metric; 20] = [
         Metric::DESCRIPTORS[0].0,
         Metric::DESCRIPTORS[1].0,
         Metric::DESCRIPTORS[2].0,
@@ -388,9 +418,11 @@ impl Metric {
         Metric::DESCRIPTORS[15].0,
         Metric::DESCRIPTORS[16].0,
         Metric::DESCRIPTORS[17].0,
+        Metric::DESCRIPTORS[18].0,
+        Metric::DESCRIPTORS[19].0,
     ];
 
-    pub const BUILT_IN_KEYS: [&'static str; 18] = [
+    pub const BUILT_IN_KEYS: [&'static str; 20] = [
         Metric::DESCRIPTORS[0].1.key,
         Metric::DESCRIPTORS[1].1.key,
         Metric::DESCRIPTORS[2].1.key,
@@ -409,6 +441,8 @@ impl Metric {
         Metric::DESCRIPTORS[15].1.key,
         Metric::DESCRIPTORS[16].1.key,
         Metric::DESCRIPTORS[17].1.key,
+        Metric::DESCRIPTORS[18].1.key,
+        Metric::DESCRIPTORS[19].1.key,
     ];
 
     pub const fn descriptor(self) -> &'static MetricDescriptor {

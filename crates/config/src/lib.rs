@@ -21,6 +21,7 @@ mod duplication;
 mod finding_anchor;
 mod framework_profiles;
 mod hazards;
+mod policies;
 mod ratchet;
 mod regression_limits;
 mod repo_state;
@@ -29,6 +30,7 @@ mod result_cache_folder;
 mod state_check;
 mod suppressions;
 mod thresholds;
+mod unused_exports;
 
 pub use baseline::{
     BASELINE_PATH, BASELINE_SCHEMA_VERSION, Baseline, BaselineEntry, BaselineFileError,
@@ -56,10 +58,10 @@ pub use command::{
     DEFAULT_MAX_TRACE_PATHS, DEFAULT_PLUGIN_MAX_DOWNLOAD_BYTES, DEFAULT_RENAME_THRESHOLD,
     DEFAULT_UPDATE_CONNECT_TIMEOUT_SECONDS, DEFAULT_UPDATE_DOWNLOAD_MAX_TIME_SECONDS,
     DEFAULT_UPDATE_METADATA_MAX_TIME_SECONDS, DoctorFormat, ExplainFormat, FindingsShown,
-    GuardFormat, ImpactFormat, InitFormat, Invocation, MAX_RENAME_THRESHOLD, PluginCommand,
-    PluginHostConfig, PluginTestFormat, RatchetCommand, RatchetFormat, ReportDestination,
-    ReportFormat, ReportInput, ReportMode, ReportRenderFormat, SchemaFormat, StateCheckFormat,
-    StateCommand, StateUpdateCommand, TraceFormat, TrendFormat, TrendRange,
+    FixMetric, GuardFormat, ImpactFormat, InitFormat, Invocation, MAX_RENAME_THRESHOLD,
+    PluginCommand, PluginHostConfig, PluginTestFormat, RatchetCommand, RatchetFormat,
+    ReportDestination, ReportFormat, ReportInput, ReportMode, ReportRenderFormat, SchemaFormat,
+    StateCheckFormat, StateCommand, StateUpdateCommand, TraceFormat, TrendFormat, TrendRange,
 };
 pub use config_error::{
     ConfigFileKind, ConfigSyntax, ConfigurationFileError, JsonType, JsoncError, KeyPath, KeySegment,
@@ -95,6 +97,7 @@ pub use finding_anchor::{
 };
 pub use framework_profiles::{FrameworkProfilesConfig, display_package_key};
 pub use hazards::HazardsConfig;
+pub use policies::{BannedCallRule, BannedDependencyRule, BannedExportRule, PoliciesConfig};
 pub use ratchet::{
     DEFAULT_RATCHET_PATH, MeasuredRatchetMetric, RATCHET_SCHEMA_VERSION, Ratchet, RatchetConfig,
     RatchetEntry, RatchetFileError, RatchetSourceSets, RatchetUpdateSummary,
@@ -116,3 +119,4 @@ pub use thresholds::{
     DEFAULT_FUNCTION_SIZE_MAX_SOURCE_LINES, FunctionSizeConfig, ThresholdOverride,
     ThresholdOverrides,
 };
+pub use unused_exports::{DEFAULT_KEEP_EXPORT_TAGS, UnusedExportsConfig};

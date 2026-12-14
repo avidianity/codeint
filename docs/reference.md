@@ -43,6 +43,7 @@ It also holds a `plugins` folder with four Wasm Plugin files built from the test
 | `lsp` | Run a local stdio Language Server Protocol (LSP) server publishing editor diagnostics, hover explanations, and inline suppression quickfixes; see [`codeint lsp`](#codeint-lsp) |
 | `guard` | Show the architectural boundary zone, allowed and denied target zones, `public_files` constraints, allowed importers, and external-package rules for a file path; see [`codeint guard`](#codeint-guard) |
 | `explain` | Explain a Metric, boundary rule, Hazard line rule, or Flagged line rule, including its default limits and remediation steps; see [`codeint explain`](#codeint-explain) |
+| `fix` | Apply safe fixes for auto-fixable Findings such as unused and dev-in-production dependencies; see [`codeint fix`](#codeint-fix) |
 | `schema` | Print a machine-readable capability manifest of CLI commands, flags, built-in Metrics, output formats, MCP tools, and exit codes; see [`codeint schema`](#codeint-schema) |
 | `config` | Inspect the effective active configuration and where each setting came from; see [`codeint config`](#codeint-config) |
 | `report` | Re-render a saved `check` or `diff` JSON report into another format or publish a GitHub Checks API check run without re-running analysis; see [`codeint report`](#codeint-report) |
@@ -621,11 +622,11 @@ codeint diff main --owner @team
 A Regression is a Metric that got worse from the merge-base to the head side by more than its limit.
 `codeint diff` checks each Metric of each Source set against three default rules:
 
-- Any new Finding on Import cycles, Boundaries, Orphan files, Hazards, or Dependency hygiene is a Regression (`any_new_finding`, plus numerator rise).
+- Any new Finding on Import cycles, Boundaries, Orphan files, Unused exports, Hazards, or Dependency hygiene is a Regression (`any_new_finding`, plus numerator rise).
 - A ratio rise over 0.01 is a Regression.
   codeint compares the ratios as the report shows them, rounded to four decimal places, so a rise of exactly 0.01 passes when the numerator does not rise.
 - Any numerator rise (rounded to four decimal places) is a Regression (`numerator_rise`), even when no new Finding identifier appeared.
-  The numerator is `eroded_function_mass`, `complex_cognitive_complexity`, `clone_lines`, `verbose_lines`, `modules_in_import_cycles`, `boundary_findings`, `orphan_files`, `excess_lines`, `hazard_lines`, `unused`, `unlisted`, or `dev_in_production`.
+  The numerator is `eroded_function_mass`, `complex_cognitive_complexity`, `clone_lines`, `verbose_lines`, `modules_in_import_cycles`, `boundary_findings`, `orphan_files`, `unused_exports`, `excess_lines`, `hazard_lines`, `unused`, `unlisted`, or `dev_in_production`.
   A Finding that only moves to another file, so the numerator stays the same, is not a Regression under `numerator_rise`.
 - When `regression_limits.per_file` is `true` (`false` by default), `codeint diff` also compares file-level Metric numerators and Findings for every modified file.
   If any individual modified file worsens, `codeint diff` reports a per-file Regression naming that file, Metric, base value, and head value even when another file shrank enough to keep the repository total flat or lower.
@@ -775,11 +776,12 @@ Literal `require()` calls and TypeScript import assignments with `require()` mat
 
 | Argument | Meaning |
 | -------- | ------- |
-| `<FROM>` | Repository-relative path of the starting module |
-| `<TO>` | Repository-relative path of the target module |
+| `<FROM>` | Repository-relative path of the starting module, or `PATH:EXPORT` to trace an exported symbol |
+| `[TO]` | Repository-relative path of the target module (omit when tracing an export) |
 
 | Option | Meaning |
 | ------ | ------- |
+| `--export <NAME>` | Trace why an exported symbol in `<FROM>` is used or unused |
 | `--all` | List all shortest runtime import paths up to `--max-paths` |
 | `--max-paths <COUNT>` | Maximum number of shortest paths to list when `--all` is set |
 | `--package <PATH>` | Scope the query to this Workspace package |
@@ -813,6 +815,7 @@ These commands exercise `--all`, `--max-paths`, `--output`, and each output form
 codeint trace src/sign.ts src/parse.ts --format toon
 codeint trace src/sign.ts src/parse.ts --format text
 codeint trace src/sign.ts src/parse.ts --all --max-paths 5 --format json --output trace.json
+codeint trace src/parse.ts --export parse --format text
 ```
 
 Passing `--package <PATH>` for a Workspace package that does not exist stops the run with exit code 2:
@@ -917,6 +920,31 @@ codeint explain erosion
 codeint explain erosion --format text
 codeint explain erosion --format toon
 codeint explain erosion --format json
+```
+
+### `codeint fix`
+
+| Argument | Meaning |
+| -------- | ------- |
+| `[PATH]` | A folder inside the Git repository to fix; the current folder by default |
+
+| Option | Meaning |
+| ------ | ------- |
+| `--dry-run` | Print a unified diff of every planned fix without modifying any file |
+| `--only <METRIC>` | Limit fixes to the given Metric: `unused_dependencies` or `dev_in_production_dependencies`; may repeat or use commas |
+| `-h, --help` | Print the help of `codeint fix` |
+
+`codeint fix` applies safe manifest edits for auto-fixable dependency Findings while preserving formatting and comments.
+It removes unused dependencies from `package.json`, `pubspec.yaml`, `Cargo.toml`, `pyproject.toml`, `composer.json`, `go.mod`, and `.csproj`.
+It moves dev-in-production dependencies to the runtime section in `package.json`, `pubspec.yaml`, `Cargo.toml`, `pyproject.toml`, and `composer.json`.
+Pass `--dry-run` to preview every change as a unified diff without writing to disk.
+
+```sh exit=0
+codeint fix --dry-run
+codeint fix --dry-run --only unused_dependencies
+codeint fix --dry-run --only dev_in_production_dependencies
+codeint fix --dry-run --only unused_dependencies,dev_in_production_dependencies
+codeint fix . --dry-run
 ```
 
 ### `codeint schema`
@@ -1354,7 +1382,9 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `budgets.{source_set}.{metric}` | number from 0 to 1 | The highest ratio of this Metric in this Source set |
 | `budgets.{source_set}.boundaries` | number from 0 to 1 | The highest Boundaries ratio in this Source set |
 | `budgets.production.orphan_files` | number from 0 to 1 | The highest Orphan files ratio in the Production Source set; setting `orphan_files` under any other Source set stops the run with exit code 2 |
+| `budgets.production.unused_exports` | number from 0 to 1 | The highest Unused exports ratio in the Production Source set; setting `unused_exports` under any other Source set stops the run with exit code 2; see [Unused exports](#unused-exports) |
 | `budgets.{source_set}.hazards` | number from 0 to 1 | The highest Hazards ratio in this Source set; passes when Hazards is absent; see [Hazards](#hazards) |
+| `budgets.{source_set}.policies` | number from 0 to 1 | The highest Policies ratio in this Source set; see [Policies](#policies) |
 | `budgets.production.test_gap` | number from 0 to 1 | The highest Test gap ratio in the Production Source set; setting `test_gap` under any other Source set stops the run with exit code 2 |
 | `budgets.production.file_size` | number from 0 to 1 | The highest File size ratio in the Production Source set; setting `file_size` under any other Source set stops the run with exit code 2; see [File size](#file-size) |
 | `budgets.production.function_size` | number from 0 to 1 | The highest Function size ratio in the Production Source set; setting `function_size` under any other Source set stops the run with exit code 2; see [Function size](#function-size) |
@@ -1366,7 +1396,9 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `new_file_budgets.{source_set}.{metric}` | number from 0 to 1 | The highest ratio of this Metric across newly added files in this Source set |
 | `new_file_budgets.{source_set}.boundaries` | number from 0 to 1 | The highest Boundaries ratio across newly added files in this Source set |
 | `new_file_budgets.production.orphan_files` | number from 0 to 1 | The highest Orphan files ratio across newly added Production files; setting `orphan_files` under any other Source set stops the run with exit code 2 |
+| `new_file_budgets.production.unused_exports` | number from 0 to 1 | The highest Unused exports ratio across newly added Production files; setting `unused_exports` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.{source_set}.hazards` | number from 0 to 1 | The highest Hazards ratio across newly added files in this Source set; passes when Hazards is absent; see [Hazards](#hazards) |
+| `new_file_budgets.{source_set}.policies` | number from 0 to 1 | The highest Policies ratio across newly added files in this Source set; see [Policies](#policies) |
 | `new_file_budgets.production.test_gap` | number from 0 to 1 | The highest Test gap ratio across newly added Production files; setting `test_gap` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.production.file_size` | number from 0 to 1 | The highest File size ratio across newly added Production files; setting `file_size` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.production.function_size` | number from 0 to 1 | The highest Function size ratio across newly added Production files; setting `function_size` under any other Source set stops the run with exit code 2 |
@@ -1383,9 +1415,15 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `regression_limits.orphan_files` | object | The Regression limit of Orphan files in the Production Source set |
 | `regression_limits.orphan_files.ratio_rise` | number from 0 to 1 | The highest Orphan files ratio rise that passes |
 | `regression_limits.orphan_files.new_findings` | string | When new Orphan files Findings or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
+| `regression_limits.unused_exports` | object | The Regression limit of Unused exports in the Production Source set |
+| `regression_limits.unused_exports.ratio_rise` | number from 0 to 1 | The highest Unused exports ratio rise that passes |
+| `regression_limits.unused_exports.new_findings` | string | When new Unused exports Findings or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
 | `regression_limits.hazards` | object | The Regression limit of Hazards in every Source set; see [Hazards](#hazards) |
 | `regression_limits.hazards.ratio_rise` | number from 0 to 1 | The highest Hazards ratio rise that passes; `0.01` by default |
 | `regression_limits.hazards.new_findings` | string | When new Hazards Findings or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
+| `regression_limits.policies` | object | The Regression limit of Policies in every Source set; see [Policies](#policies) |
+| `regression_limits.policies.ratio_rise` | number from 0 to 1 | The highest Policies ratio rise that passes; `0.01` by default |
+| `regression_limits.policies.new_findings` | string | When new Policies Findings or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
 | `regression_limits.{dependency_metric}` | object | The Regression limit of this Dependency hygiene Metric |
 | `regression_limits.{dependency_metric}.ratio_rise` | number from 0 to 1 | The highest ratio rise that passes |
 | `regression_limits.{dependency_metric}.new_findings` | string | When new Dependency hygiene Findings or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
@@ -1411,6 +1449,9 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `regression_limits.production.orphan_files` | object | The Regression limit of Orphan files in the Production Source set; setting `orphan_files` under any other Source set stops the run with exit code 2 |
 | `regression_limits.production.orphan_files.ratio_rise` | number from 0 to 1 | The highest Orphan files ratio rise that passes |
 | `regression_limits.production.orphan_files.new_findings` | string | When new Orphan files Findings or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
+| `regression_limits.production.unused_exports` | object | The Regression limit of Unused exports in the Production Source set; setting `unused_exports` under any other Source set stops the run with exit code 2 |
+| `regression_limits.production.unused_exports.ratio_rise` | number from 0 to 1 | The highest Unused exports ratio rise that passes |
+| `regression_limits.production.unused_exports.new_findings` | string | When new Unused exports Findings or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
 | `regression_limits.file_size` | object | The Regression limit of File size in the Production Source set; see [File size](#file-size) |
 | `regression_limits.file_size.ratio_rise` | number from 0 to 1 | The highest File size ratio rise that passes; `0.01` by default |
 | `regression_limits.file_size.new_findings` | string | When new Oversized files or a numerator rise are a Regression: `any_new_finding`, `numerator_rise` (default), or `never` |
@@ -1432,6 +1473,9 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `regression_limits.{source_set}.hazards` | object | The Regression limit of Hazards in this Source set; see [Hazards](#hazards) |
 | `regression_limits.{source_set}.hazards.ratio_rise` | number from 0 to 1 | The highest Hazards ratio rise that passes in this Source set |
 | `regression_limits.{source_set}.hazards.new_findings` | string | When new Hazards Findings or a numerator rise are a Regression in this Source set: `any_new_finding` (default), `numerator_rise`, or `never` |
+| `regression_limits.{source_set}.policies` | object | The Regression limit of Policies in this Source set; see [Policies](#policies) |
+| `regression_limits.{source_set}.policies.ratio_rise` | number from 0 to 1 | The highest Policies ratio rise that passes in this Source set |
+| `regression_limits.{source_set}.policies.new_findings` | string | When new Policies Findings or a numerator rise are a Regression in this Source set: `any_new_finding` (default), `numerator_rise`, or `never` |
 | `regression_limits.languages` | object | Per-Language-plugin Regression limits keyed by Language plugin name; each entry accepts the same Metric, Source set, and Dependency hygiene keys as top-level `regression_limits`; empty by default; see [Regression limits](#regression-limits) |
 | `languages` | list of objects | Which Language plugin measures which folders; see [Languages](#languages) |
 | `languages[].plugin` | string | The name of the Language plugin, such as `typescript-javascript` |
@@ -1462,6 +1506,11 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `dependencies` | object | Dependency hygiene settings; see [Dependencies](#dependencies) |
 | `dependencies.ignore` | list of strings | Canonical external package names excluded from unused, unlisted, and dev-in-production dependency Findings; empty by default |
 | `dependencies.languages` | object | Per-Language-plugin Dependency hygiene settings keyed by Language plugin name (`enabled` boolean, `true` by default, and `ignore` list of canonical external package names); empty by default; see [Dependencies](#dependencies) |
+| `unused_exports` | object | Settings for the Unused exports Metric; see [Unused exports](#unused-exports) |
+| `unused_exports.keep_export_tags` | list of strings | JSDoc tags that keep an export from being reported as unused; defaults to `["@public", "@internal", "@alpha", "@beta"]` |
+| `unused_exports.ignore` | list of strings | Patterns for exports to ignore (`path:exportName`, path glob, or export name); empty by default |
+| `unused_exports.ignore_exports_used_in_file` | boolean | When `true`, exports referenced inside their own declaring file are not reported as unused; `false` by default |
+| `unused_exports.public_packages` | list of strings | Workspace package roots or globs whose exports are treated as public API and kept; empty by default |
 | `duplication` | object | Settings for Duplication detection, including thresholds, file ignore globs, reviewed accepted Clone groups, token normalization, opt-in near-clone detection, and opt-in diverged clone sibling detection in `codeint diff`; see [Duplication](#duplication) |
 | `duplication.near_clones` | boolean | When `true`, detect near-duplicate code blocks using shingle similarity in addition to exact Clone groups; `false` by default |
 | `duplication.min_similarity` | number in (0, 1] | Minimum Jaccard shingle similarity required for two blocks to match as a near-clone; `0.85` by default |
@@ -1491,6 +1540,29 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `dialects` | object | Per-language Dialect mappings keyed by Language plugin name (such as `dialects.sql`), where each entry lists a `dialect` accepted by that plugin's `known-dialects` export (for `sql`: `postgresql`, `mysql`, `sqlite`, `duckdb`, or `mssql`; unconfigured SQL files use generic SQL) and `include` globs of repository-relative folders or files; empty by default; see [SQL](#sql) |
 | `hazards` | object | Hazards Metric settings; see [Hazards](#hazards) |
 | `hazards.disabled_rules` | list of strings | Names of Hazard line rules turned off across the repository; empty by default |
+| `policies` | object | Declarative policy rules forbidding specific calls, dependencies, and export patterns; see [Policies](#policies) |
+| `policies.banned_calls` | list of objects | Banned function or method call rules checked across measured files |
+| `policies.banned_calls[].callee` | string | Callee identifier or member path to forbid, such as `eval`, `console.log`, or `child_process.exec` |
+| `policies.banned_calls[].files` | list of strings | Optional repository-relative file globs limiting where this rule applies; applies to all files when omitted |
+| `policies.banned_calls[].exclude` | list of strings | Optional repository-relative file globs excluded from this rule |
+| `policies.banned_calls[].source_sets` | list of strings | Source sets evaluated by this rule; defaults to `["production"]` when omitted or empty |
+| `policies.banned_calls[].reason` | string | Human-readable explanation shown in Policy Findings |
+| `policies.banned_calls[].replacement` | string | Optional recommended replacement shown in Policy Findings |
+| `policies.banned_dependencies` | list of objects | Banned external package names or globs checked against both manifest declarations and source imports |
+| `policies.banned_dependencies[].package` | string | External package name or glob pattern to forbid, such as `moment` or `lodash*` |
+| `policies.banned_dependencies[].files` | list of strings | Optional repository-relative file globs limiting which manifests or source files this rule checks; checks all when omitted |
+| `policies.banned_dependencies[].exclude` | list of strings | Optional repository-relative file globs excluded from this rule |
+| `policies.banned_dependencies[].source_sets` | list of strings | Source sets evaluated for source-file imports by this rule; defaults to `["production"]` when omitted or empty |
+| `policies.banned_dependencies[].ignore_type_only` | boolean | When `true`, ignore type-only imports of this package while still checking runtime imports and manifest declarations; `false` by default |
+| `policies.banned_dependencies[].reason` | string | Human-readable explanation shown in Policy Findings |
+| `policies.banned_dependencies[].replacement` | string | Optional recommended replacement package shown in Policy Findings |
+| `policies.banned_exports` | list of objects | Banned export names or glob patterns checked across measured files |
+| `policies.banned_exports[].pattern` | string | Export name or glob pattern to forbid, such as `default`, `legacy*`, or `*_internal` |
+| `policies.banned_exports[].files` | list of strings | Optional repository-relative file globs limiting where this rule applies; applies to all files when omitted |
+| `policies.banned_exports[].exclude` | list of strings | Optional repository-relative file globs excluded from this rule |
+| `policies.banned_exports[].source_sets` | list of strings | Source sets evaluated by this rule; defaults to `["production"]` when omitted or empty |
+| `policies.banned_exports[].reason` | string | Human-readable explanation shown in Policy Findings |
+| `policies.banned_exports[].replacement` | string | Optional recommended replacement shown in Policy Findings |
 | `framework_profiles` | boolean, list of strings, or object | Global Framework profile selection (`false` to disable all, `true` for auto-detection, a list of profile names or `{"only": [...]}` to allow-list, or `{"exclude": [...]}` to exclude named profiles); auto-detected by default; see [Framework profiles](#framework-profiles) |
 | `packages` | object | Per-Workspace-package configuration overrides keyed by repository-relative package root (or `"."` for the repository root), such as `packages.<path>.framework_profiles`; empty by default; see [Framework profiles](#framework-profiles) |
 | `ratchet` | object | Ratchet settings; see [Ratchet](#ratchet) |
@@ -1517,7 +1589,7 @@ codeint check
 ```
 
 ```text stderr
-codeint: codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, duplication, file_size, function_size, threshold_overrides, entry_points, coverage_reports, dialects, hazards, framework_profiles, packages, ratchet, suppressions, diff_checks
+codeint: codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, unused_exports, duplication, file_size, function_size, threshold_overrides, entry_points, coverage_reports, dialects, hazards, policies, framework_profiles, packages, ratchet, suppressions, diff_checks
 Remove the key, or correct its spelling to one of the allowed keys.
 ```
 
@@ -2054,6 +2126,80 @@ See [docs/guide/import-boundaries.md](./guide/import-boundaries.md) for walkthro
 codeint check
 ```
 
+### Policies
+
+`policies` enforces declarative rules across measured files and manifests for banned calls (`banned_calls`), banned dependencies (`banned_dependencies`), and banned exports (`banned_exports`).
+When `policies` is omitted or empty, policy evaluation is completely inactive.
+Each rule requires a non-empty `reason`, accepts an optional `replacement`, optional repository-relative `files` and `exclude` globs, and optional `source_sets` (defaulting to `["production"]`).
+`banned_calls` matches callee identifiers or member paths (such as `eval`, `console.log`, or `child_process.exec`) against normalized tokens while ignoring comments, strings, and declarations.
+`banned_dependencies` matches external package names or globs (such as `moment` or `lodash*`) against both manifest declarations and source imports, with optional `ignore_type_only: true` to allow type-only imports.
+`banned_exports` matches exported symbol names or globs (such as `default`, `legacy*`, or `*_internal`) across supported languages.
+Findings carry stable content-based identifiers and integrate with Budgets, new-file Budgets, Baseline, Ratchet, `codeint diff` (defaulting to `new_findings: "any_new_finding"`), SARIF, and CodeClimate output.
+
+```json codeint.json
+{
+  "budgets": {
+    "production": {
+      "policies": 0
+    }
+  },
+  "new_file_budgets": {
+    "production": {
+      "policies": 0
+    }
+  },
+  "regression_limits": {
+    "policies": {
+      "ratio_rise": 0.01,
+      "new_findings": "any_new_finding"
+    },
+    "production": {
+      "policies": {
+        "ratio_rise": 0,
+        "new_findings": "any_new_finding"
+      }
+    }
+  },
+  "policies": {
+    "banned_calls": [
+      {
+        "callee": "eval",
+        "files": ["src/**"],
+        "exclude": ["src/legacy/**"],
+        "source_sets": ["production"],
+        "reason": "Dynamic evaluation is unsafe.",
+        "replacement": "JSON.parse"
+      }
+    ],
+    "banned_dependencies": [
+      {
+        "package": "moment",
+        "files": ["package.json", "src/**"],
+        "exclude": ["src/legacy/**"],
+        "source_sets": ["production"],
+        "ignore_type_only": true,
+        "reason": "moment is deprecated.",
+        "replacement": "date-fns"
+      }
+    ],
+    "banned_exports": [
+      {
+        "pattern": "legacy*",
+        "files": ["src/**"],
+        "exclude": ["src/legacy/**"],
+        "source_sets": ["production"],
+        "reason": "Do not add legacy exports.",
+        "replacement": "export function"
+      }
+    ]
+  }
+}
+```
+
+```sh exit=0
+codeint check
+```
+
 ### Dependencies
 
 codeint compares declared manifest dependencies against imported external packages for every Workspace package that has a dependency manifest (`package.json`, `Cargo.toml`, `pyproject.toml`, `composer.json`, `pubspec.yaml`, `go.mod`, or `.csproj` with optional `Directory.Build.props` and `Directory.Packages.props`), reporting six independent Metrics:
@@ -2368,6 +2514,51 @@ In `codeint diff`, each Orphan files Finding carries a stable `id` so pre-existi
     },
     "production": {
       "orphan_files": {
+        "ratio_rise": 0,
+        "new_findings": "any_new_finding"
+      }
+    }
+  }
+}
+```
+
+```sh exit=0
+codeint check
+```
+
+### Unused exports
+
+**Unused exports** (`unused_exports`, a reserved built-in Production-only Metric key) reports each Production exported value or exported type (`kind`: `"value"` or `"type"`) in a reachable file that no other reachable Production file imports.
+It currently runs for the `typescript-javascript` Language plugin, following barrel re-exports (`export { x } from`, `export * from`, `export * as ns from`), namespace imports (`import * as ns from`, tracking member access and escaping namespaces), type-only imports, and dynamic `import('./mod')` with literal specifiers.
+Entry-point files' exports (`package.json` `main`/`exports`/`bin`, Framework profile entry points, `entry_points`), exports of packages matching `unused_exports.public_packages`, exports carrying a JSDoc tag in `unused_exports.keep_export_tags` (`@public`, `@internal`, `@alpha`, `@beta` by default), exports matching `unused_exports.ignore`, and same-file-used exports when `unused_exports.ignore_exports_used_in_file` is `true` are kept.
+Use `codeint trace path/to/file.ts:exportName` or `codeint trace path/to/file.ts --export exportName` to inspect why a specific export is used, kept, or unused.
+The same language-neutral `FileExports` model can be implemented by other Language plugins with import resolution (Dart, Python, Go, PHP, C#, and Rust) in follow-up work.
+
+```json codeint.json
+{
+  "unused_exports": {
+    "keep_export_tags": ["@public", "@internal", "@alpha", "@beta"],
+    "ignore": ["src/generated.ts:*"],
+    "ignore_exports_used_in_file": false,
+    "public_packages": ["packages/sdk"]
+  },
+  "budgets": {
+    "production": {
+      "unused_exports": 0
+    }
+  },
+  "new_file_budgets": {
+    "production": {
+      "unused_exports": 0
+    }
+  },
+  "regression_limits": {
+    "unused_exports": {
+      "ratio_rise": 0.01,
+      "new_findings": "any_new_finding"
+    },
+    "production": {
+      "unused_exports": {
         "ratio_rise": 0,
         "new_findings": "any_new_finding"
       }

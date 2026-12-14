@@ -163,6 +163,9 @@ fn metric_threshold_prefix(metric: Metric) -> Option<String> {
         Metric::TestGap => {
             Some("Active when coverage_reports or --coverage-report supplies LCOV or Cobertura XML reports.".to_owned())
         }
+        Metric::Policies => {
+            Some("Active when policies.banned_calls, policies.banned_dependencies, or policies.banned_exports are configured.".to_owned())
+        }
         _ => None,
     }
 }
@@ -181,9 +184,15 @@ fn metric_extra_config_keys(metric: Metric) -> &'static [&'static str] {
         Metric::Duplication => &["duplication"],
         Metric::Boundaries => &["boundaries"],
         Metric::OrphanFiles => &["entry_points"],
+        Metric::UnusedExports => &["unused_exports", "entry_points"],
         Metric::FileSize => &["file_size.max_source_lines"],
         Metric::FunctionSize => &["function_size.max_source_lines", "threshold_overrides"],
         Metric::Hazards => &["hazards.disabled_rules"],
+        Metric::Policies => &[
+            "policies.banned_calls",
+            "policies.banned_dependencies",
+            "policies.banned_exports",
+        ],
         _ => &[],
     }
 }
@@ -220,7 +229,7 @@ fn metric_config_keys(metric: Metric) -> Vec<String> {
     keys
 }
 
-const METRIC_FIX_STEPS: [(Metric, &[&str]); 18] = [
+const METRIC_FIX_STEPS: [(Metric, &[&str]); 20] = [
     (
         Metric::Erosion,
         &[
@@ -283,6 +292,14 @@ const METRIC_FIX_STEPS: [(Metric, &[&str]); 18] = [
             "Confirm whether the Production file is genuinely unused or only imported by tests.",
             "Delete unused files (and stale tests), wire active files into an entry point, or add intentional entry-point globs to entry_points.",
             "Re-run codeint check to verify reachability.",
+        ],
+    ),
+    (
+        Metric::UnusedExports,
+        &[
+            "Run codeint trace --export <path>:<name> to confirm no internal module or entry point references the export.",
+            "Remove the export keyword (or delete the symbol if unused inside the file), or keep intentional public APIs via entry_points, JSDoc keep_export_tags, or unused_exports.ignore.",
+            "Re-run codeint check to confirm the unused export is resolved.",
         ],
     ),
     (
@@ -363,6 +380,14 @@ const METRIC_FIX_STEPS: [(Metric, &[&str]); 18] = [
             "Verify the declared optional dependency is not loaded dynamically or required by a platform-specific plugin.",
             "Remove the unused optional dependency from the package manifest, or add it to dependencies.ignore if used outside source imports.",
             "Re-run codeint check to verify optional dependencies are clean.",
+        ],
+    ),
+    (
+        Metric::Policies,
+        &[
+            "Inspect the policy finding target, reason, and suggested replacement.",
+            "Replace or remove the banned call, dependency, or export in the flagged file.",
+            "Re-run codeint check to confirm no policy violations remain.",
         ],
     ),
 ];

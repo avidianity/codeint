@@ -11,7 +11,8 @@ use crate::findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
     ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
     ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding,
-    TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow,
+    PolicyFindingRow, TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow,
+    UnusedExportRow,
 };
 use crate::render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,
@@ -150,6 +151,8 @@ crate_structs! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         orphan_files: Option<OrphanFilesSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        unused_exports: Option<UnusedExportsSection>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         test_gap: Option<TestGapSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         file_size: Option<FileSizeSection>,
@@ -159,6 +162,8 @@ crate_structs! {
         package_cycles: Option<PackageCyclesSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         hazards: Option<HazardsSection>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        policies: Option<PoliciesSection>,
         #[serde(default, flatten)]
         external_metrics: BTreeMap<String, ExternalMetricSection>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -232,12 +237,34 @@ crate_structs! {
     }
 
     #[derive(Debug, Serialize, Deserialize)]
+    struct UnusedExportsSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        unused_exports: usize,
+        evaluated_exports: usize,
+        values: usize,
+        types: usize,
+        #[serde(flatten)]
+        findings: Findings<UnusedExportRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
     struct BoundariesSection {
         #[serde(flatten)]
         header: MetricRatioHeader,
         resolved_imports: usize,
         #[serde(flatten)]
         findings: Findings<BoundaryFindingRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct PoliciesSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        policy_violations: usize,
+        evaluated_files: usize,
+        #[serde(flatten)]
+        findings: Findings<PolicyFindingRow>,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -521,11 +548,13 @@ impl SourceSetSection {
         );
         push_opt!(self.boundaries, Metric::Boundaries, "Boundaries");
         push_opt!(self.orphan_files, Metric::OrphanFiles, "Orphan files");
+        push_opt!(self.unused_exports, Metric::UnusedExports, "Unused exports");
         push_opt!(self.test_gap, Metric::TestGap, "Test gap");
         push_opt!(self.file_size, Metric::FileSize, "File size");
         push_opt!(self.function_size, Metric::FunctionSize, "Function size");
         push_opt!(self.package_cycles, Metric::PackageCycles, "Package cycles");
         push_opt!(self.hazards, Metric::Hazards, "Hazards");
+        push_opt!(self.policies, Metric::Policies, "Policies");
         for (key, item) in &self.external_metrics {
             summaries.push(summary_with_reference(
                 key.as_str(),

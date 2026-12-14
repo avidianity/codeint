@@ -12,9 +12,9 @@ use crate::{
     CognitiveComplexityFinding, DivergedCloneSiblingFinding, ErodedFunctionFinding,
     ExternalMetricFinding, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
     ImportedDependencyRow, NewFileBudgetFailure, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, PackageCycleFinding, RatchetFailure, Report, ReportBaseline,
-    ReportSuppressions, SourceSetSection, StaleSuppressionRow, TestGapFindingRow,
-    ThresholdOverrideRow, UnusedDependencyRow, UnusedOptionalDependencyRow,
+    OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow, RatchetFailure, Report,
+    ReportBaseline, ReportSuppressions, SourceSetSection, StaleSuppressionRow, TestGapFindingRow,
+    ThresholdOverrideRow, UnusedDependencyRow, UnusedExportRow, UnusedOptionalDependencyRow,
 };
 
 #[cfg(test)]
@@ -297,11 +297,13 @@ pub(crate) struct ListedFindings<'findings> {
     pub(crate) import_cycles: &'findings [ImportCycleFinding],
     pub(crate) boundaries: &'findings [BoundaryFindingRow],
     pub(crate) orphan_files: &'findings [OrphanFileRow],
+    pub(crate) unused_exports: &'findings [UnusedExportRow],
     pub(crate) file_size: &'findings [OversizedFileRow],
     pub(crate) function_size: &'findings [OversizedFunctionRow],
     pub(crate) package_cycles: &'findings [PackageCycleFinding],
     pub(crate) test_gap: &'findings [TestGapFindingRow],
     pub(crate) hazards: &'findings [HazardLineRow],
+    pub(crate) policies: &'findings [PolicyFindingRow],
     pub(crate) external_metrics: Vec<ListedExternalMetric<'findings>>,
 }
 
@@ -387,6 +389,10 @@ impl SarifLog {
             .iter()
             .any(|(_, listed)| !listed.orphan_files.is_empty())
             .then(|| push_rule(&mut rules, descriptor(Metric::OrphanFiles)));
+        let unused_exports_rule_index = collected
+            .iter()
+            .any(|(_, listed)| !listed.unused_exports.is_empty())
+            .then(|| push_rule(&mut rules, descriptor(Metric::UnusedExports)));
         let test_gap_rule_index = collected
             .iter()
             .any(|(_, listed)| !listed.test_gap.is_empty())
@@ -399,6 +405,10 @@ impl SarifLog {
             .iter()
             .any(|(_, listed)| !listed.function_size.is_empty())
             .then(|| push_rule(&mut rules, descriptor(Metric::FunctionSize)));
+        let policies_rule_index = collected
+            .iter()
+            .any(|(_, listed)| !listed.policies.is_empty())
+            .then(|| push_rule(&mut rules, descriptor(Metric::Policies)));
         let diverged_clone_siblings_rule_index = collected
             .iter()
             .any(|(_, listed)| !listed.diverged_clone_siblings.is_empty())
@@ -409,9 +419,11 @@ impl SarifLog {
         let optional_rules = OptionalRuleIndices {
             boundaries: boundaries_rule_index,
             orphan_files: orphan_files_rule_index,
+            unused_exports: unused_exports_rule_index,
             test_gap: test_gap_rule_index,
             file_size: file_size_rule_index,
             function_size: function_size_rule_index,
+            policies: policies_rule_index,
             diverged_clone_siblings: diverged_clone_siblings_rule_index,
             hazards: &hazard_rule_indices,
             external: &external_rule_indices,
@@ -670,9 +682,11 @@ fn push_rule(rules: &mut Vec<Rule>, rule: Rule) -> usize {
 struct OptionalRuleIndices<'a> {
     boundaries: Option<usize>,
     orphan_files: Option<usize>,
+    unused_exports: Option<usize>,
     test_gap: Option<usize>,
     file_size: Option<usize>,
     function_size: Option<usize>,
+    policies: Option<usize>,
     diverged_clone_siblings: Option<usize>,
     hazards: &'a BTreeMap<String, usize>,
     external: &'a BTreeMap<String, usize>,
@@ -980,6 +994,10 @@ impl<'findings> ListedFindings<'findings> {
                 .orphan_files
                 .as_ref()
                 .map_or(&[], |orphans| orphans.findings.listed.as_slice()),
+            unused_exports: section
+                .unused_exports
+                .as_ref()
+                .map_or(&[], |unused| unused.findings.listed.as_slice()),
             file_size: section
                 .file_size
                 .as_ref()
@@ -1001,6 +1019,10 @@ impl<'findings> ListedFindings<'findings> {
                 .hazards
                 .as_ref()
                 .map_or(&[], |hazards| hazards.findings.listed.as_slice()),
+            policies: section
+                .policies
+                .as_ref()
+                .map_or(&[], |policies| policies.findings.listed.as_slice()),
             external_metrics: section
                 .external_metrics
                 .iter()
@@ -1128,6 +1150,17 @@ fn results(
         },
         category: ResultCategory::Metric(Metric::OrphanFiles),
     });
+    let unused_exports = listed.unused_exports.iter().map(|finding| {
+        function_metric_result(
+            FunctionMetricRule::Metric(Metric::UnusedExports),
+            indices.unused_exports.unwrap_or_default(),
+            source_set,
+            &finding.id,
+            finding.message.clone(),
+            &finding.path,
+            finding.line,
+        )
+    });
     let test_gap = listed.test_gap.iter().map(|finding| {
         function_metric_result(
             FunctionMetricRule::Metric(Metric::TestGap),
@@ -1186,6 +1219,27 @@ fn results(
             finding.line,
         )
     });
+    let policies = listed.policies.iter().map(|finding| {
+        let message = match finding.replacement.as_deref() {
+            Some(replacement) => format!(
+                "Policy violation ({}) {}: {} (use {}).",
+                finding.kind, finding.target, finding.reason, replacement
+            ),
+            None => format!(
+                "Policy violation ({}) {}: {}.",
+                finding.kind, finding.target, finding.reason
+            ),
+        };
+        function_metric_result(
+            FunctionMetricRule::Metric(Metric::Policies),
+            indices.policies.unwrap_or_default(),
+            source_set,
+            &finding.id,
+            message,
+            &finding.path,
+            finding.line.unwrap_or(1),
+        )
+    });
     let external_findings = listed.external_metrics.iter().flat_map(|external| {
         let rule_index = indices
             .external
@@ -1224,11 +1278,13 @@ fn results(
         .chain(import_cycles)
         .chain(boundaries)
         .chain(orphan_files)
+        .chain(unused_exports)
         .chain(test_gap)
         .chain(file_size)
         .chain(function_size)
         .chain(package_cycles)
         .chain(hazards)
+        .chain(policies)
         .chain(external_findings)
         .collect()
 }

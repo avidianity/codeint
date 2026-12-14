@@ -4,7 +4,7 @@ use codeint_config::{Codeowners, FindingAnchor};
 use codeint_metrics::{
     BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, ErodedFunction, FlaggedLineFinding,
     Fragment, HazardLineFinding, ImportCycle, OrphanFileFinding, OversizedFile, OversizedFunction,
-    PackageCycle, TestGapFinding, UnresolvedImport,
+    PackageCycle, PolicyFinding, TestGapFinding, UnresolvedImport, UnusedExportFinding,
 };
 use codeint_model::{ExternalFinding, Metric, RepoPath, SkippedFile};
 use serde::{Deserialize, Serialize};
@@ -15,7 +15,7 @@ use crate::dependencies::{
 };
 use crate::finding_actions::{
     boundary_remediation, clone_family_remediation, external_metric_remediation,
-    metric_remediation, orphan_file_remediation,
+    metric_remediation, orphan_file_remediation, policy_remediation,
 };
 use crate::ownership::OwnedFinding;
 use crate::render::{Decimal, FindingKind};
@@ -146,6 +146,27 @@ crate_structs! {
         source_lines: u32,
         excess_lines: u32,
     }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct PolicyFindingRow {
+        path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line: Option<u32>,
+        kind: String,
+        target: String,
+        reason: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        replacement: Option<String>,
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct UnusedExportRow {
+        path: String,
+        line: u32,
+        name: String,
+        kind: String,
+        message: String,
+    }
 }
 
 crate_structs! {
@@ -262,10 +283,12 @@ impl_finding_kind!(
     UnusedOptionalDependencyRow,
     ImportedDependencyRow,
     OrphanFileRow,
+    UnusedExportRow,
     OversizedFileRow,
     OversizedFunctionRow,
     TestGapFindingRow,
     HazardLineRow,
+    PolicyFindingRow,
 );
 
 impl FindingKind for CloneGroupFinding {
@@ -318,10 +341,12 @@ impl_single_path_owner!(UnresolvedImportRow, importer);
 impl_single_path_owner!(ExternalMetricFinding, path);
 impl_single_path_owner!(BoundaryFindingRow, importer);
 impl_single_path_owner!(OrphanFileRow, path);
+impl_single_path_owner!(UnusedExportRow, path);
 impl_single_path_owner!(OversizedFileRow, path);
 impl_single_path_owner!(OversizedFunctionRow, path);
 impl_single_path_owner!(TestGapFindingRow, path);
 impl_single_path_owner!(HazardLineRow, path);
+impl_single_path_owner!(PolicyFindingRow, path);
 
 impl_multi_path_owner!(CloneGroupFinding, |self| {
     self.locations.iter().map(|loc| loc.path.as_str())
@@ -612,6 +637,17 @@ impl From<&OrphanFileFinding> for OrphanFileRow {
     }
 }
 
+impl From<&UnusedExportFinding> for UnusedExportRow {
+    fn from(finding: &UnusedExportFinding) -> UnusedExportRow {
+        finding_row!(@single_path UnusedExportRow, finding, Metric::UnusedExports, {
+            line: finding.line,
+            name: finding.name.clone(),
+            kind: finding.kind.key().to_owned(),
+            message: finding.message.clone(),
+        })
+    }
+}
+
 impl From<&OversizedFile> for OversizedFileRow {
     fn from(finding: &OversizedFile) -> OversizedFileRow {
         finding_row!(@single_path OversizedFileRow, finding, Metric::FileSize, {
@@ -695,5 +731,20 @@ impl From<&UnresolvedImport> for UnresolvedImportRow {
             reason: import.reason.clone(),
             owners: Vec::new(),
         }
+    }
+}
+
+impl From<&PolicyFinding> for PolicyFindingRow {
+    fn from(finding: &PolicyFinding) -> PolicyFindingRow {
+        let (id, path, anchor) =
+            single_path_id_and_anchor(finding.id, finding.context, &finding.path);
+        finding_row!(PolicyFindingRow, id, anchor, policy_remediation(finding.kind), {
+            path,
+            line: finding.line,
+            kind: finding.kind.key().to_owned(),
+            target: finding.target.clone(),
+            reason: finding.reason.clone(),
+            replacement: finding.replacement.clone(),
+        })
     }
 }

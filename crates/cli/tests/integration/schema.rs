@@ -195,10 +195,12 @@ fn schema_matches_live_cli_commands_flags_metrics_formats_mcp_tools_version_and_
             "import_cycles",
             "cognitive_complexity",
             "orphan_files",
+            "unused_exports",
             "file_size",
             "function_size",
             "package_cycles",
             "hazards",
+            "policies",
             "unused_dependencies",
             "unlisted_dependencies",
             "dev_in_production_dependencies",
@@ -219,6 +221,7 @@ fn schema_matches_live_cli_commands_flags_metrics_formats_mcp_tools_version_and_
     assert!(config_keys.contains("budgets"));
     assert!(config_keys.contains("dialects"));
     assert!(config_keys.contains("hazards"));
+    assert!(config_keys.contains("policies"));
     let sql_lang = manifest["languages"]
         .as_array()
         .expect("languages array")

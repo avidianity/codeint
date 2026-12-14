@@ -15,6 +15,7 @@ use crate::agent::AgentError;
 use crate::check::CheckError;
 use crate::check_run::CheckRunError;
 use crate::config::ConfigCommandError;
+use crate::fix::FixError;
 use crate::guard::GuardError;
 use crate::impact::ImpactCommandError;
 use crate::init::InitError;
@@ -31,6 +32,7 @@ pub(crate) fn remedy(error: &CliError) -> Cow<'static, str> {
         Config(error) => Cow::Borrowed(config_remedy(error)),
         ConfigCommand(error) => config_command_remedy(error),
         Check(error) => check_remedy(error),
+        Fix(error) => fix_remedy(error),
         Guard(error) => guard_remedy(error),
         State(error) => state_check_remedy(error),
         Impact(error) => impact_remedy(error),
@@ -132,12 +134,25 @@ fn tooling_remedy(error: &CliError) -> Cow<'static, str> {
         Config(_)
         | ConfigCommand(_)
         | Check(_)
+        | Fix(_)
         | Guard(_)
         | State(_)
         | Impact(_)
         | Trace(_)
         | UnsupportedConfiguredFormat { .. } => {
             unreachable!("handled by remedy")
+        }
+    }
+}
+
+fn fix_remedy(error: &FixError) -> Cow<'static, str> {
+    match error {
+        FixError::Check(error) => check_remedy(error),
+        FixError::ReadManifest { .. } => Cow::Borrowed(
+            "Ensure the manifest file exists and is readable, then run codeint fix again.",
+        ),
+        FixError::WriteManifest { .. } => {
+            Cow::Borrowed("Ensure the manifest file is writable, then run codeint fix again.")
         }
     }
 }
@@ -206,6 +221,12 @@ fn trace_remedy(error: &TraceCommandError) -> Cow<'static, str> {
         TraceCommandError::Trace(TraceError::InvalidMaxPaths) => {
             Cow::Borrowed("Pass a positive integer (at least 1) for --max-paths.")
         }
+        TraceCommandError::MissingTargetOrExport => Cow::Borrowed(
+            "Pass a second module path <TO>, use <FILE>:<EXPORT>, or pass --export <NAME>.",
+        ),
+        TraceCommandError::ExportTrace(_) => Cow::Borrowed(
+            "Check that the file is supported by export analysis and exports the named symbol.",
+        ),
     }
 }
 

@@ -9,10 +9,12 @@ const Set<String> _knownDiffMetricKeys = <String>{
   'import_cycles',
   'boundaries',
   'orphan_files',
+  'unused_exports',
   'file_size',
   'function_size',
   'package_cycles',
   'hazards',
+  'policies',
 };
 
 typedef DiffBase = ({String ref, String mergeBase});
@@ -92,6 +94,8 @@ class SourceSetChanges extends JsonModel {
       _optional('boundaries', parseBoundaryFinding);
   MetricChanges<OrphanFileFinding>? get orphanFiles =>
       _optional('orphan_files', parseOrphanFileFinding);
+  MetricChanges<UnusedExportFinding>? get unusedExports =>
+      _optional('unused_exports', parseUnusedExportFinding);
   MetricChanges<OversizedFileFinding>? get fileSize =>
       _optional('file_size', parseOversizedFileFinding);
   MetricChanges<OversizedFunctionFinding>? get functionSize =>

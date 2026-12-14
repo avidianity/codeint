@@ -8,8 +8,9 @@ use codeint_metrics::{
     BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, DependencyHygiene,
     DevInProductionDependencyFinding, Duplication, ErodedFunction, FlaggedLineFinding,
     HazardLineFinding, ImportCycle, ImportCycles, OrphanFileFinding, OrphanFiles, OversizedFile,
-    OversizedFunction, PackageCycle, TestOnlyDependencyFinding, TypeOnlyDependencyFinding,
-    UnlistedDependencyFinding, UnusedDependencyFinding, UnusedOptionalDependencyFinding,
+    OversizedFunction, PackageCycle, Policies, PolicyFinding, TestOnlyDependencyFinding,
+    TypeOnlyDependencyFinding, UnlistedDependencyFinding, UnusedDependencyFinding,
+    UnusedExportFinding, UnusedExports, UnusedOptionalDependencyFinding,
 };
 use codeint_model::{
     CodeModel, MetricPlugin, MetricPluginError, RepoPath, SourceSet, SourceSetModel, SourceSets,
@@ -24,8 +25,8 @@ use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
     ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
     ImportCycleFinding, ImportedDependencyRow, Measured, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, PackageCycleFinding, SectionModels, UnusedDependencyRow,
-    UnusedOptionalDependencyRow, model_has_hazard_rules,
+    OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow, SectionModels,
+    UnusedDependencyRow, UnusedExportRow, UnusedOptionalDependencyRow, model_has_hazard_rules,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -115,36 +116,43 @@ pub(crate) struct DependenciesMeasurement {
     pub(crate) unused_optional_dependencies: MetricMeasurement<UnusedOptionalDependencyRow>,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
-pub(crate) struct SourceSetMeasurement {
-    pub(crate) files: usize,
-    pub(crate) erosion: MetricMeasurement<ErodedFunctionFinding>,
-    #[serde(default)]
-    pub(crate) cognitive_complexity: MetricMeasurement<CognitiveComplexityFinding>,
-    pub(crate) duplication: MetricMeasurement<CloneGroupFinding>,
-    pub(crate) clone_families: Vec<CloneFamilyFinding>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) clone_family_anchors: Vec<FindingAnchor>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) clone_family_body_hashes: Vec<Option<u64>>,
-    pub(crate) verbosity: MetricMeasurement<FlaggedLineRow>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) import_cycles: Option<MetricMeasurement<ImportCycleFinding>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) boundaries: Option<MetricMeasurement<BoundaryFindingRow>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) orphan_files: Option<MetricMeasurement<OrphanFileRow>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) file_size: Option<MetricMeasurement<OversizedFileRow>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) function_size: Option<MetricMeasurement<OversizedFunctionRow>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) hazards: Option<MetricMeasurement<HazardLineRow>>,
-    #[serde(default, flatten)]
-    pub(crate) package_cycles: PackageCyclesMeasurementSlot,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) external_metrics: BTreeMap<String, ExternalMetricCommitMeasurement>,
+macro_rules! define_source_set_measurement {
+    ($($opt_field:ident: $opt_ty:ty,)*) => {
+        #[derive(Debug, Default, Serialize, Deserialize)]
+        pub(crate) struct SourceSetMeasurement {
+            pub(crate) files: usize,
+            pub(crate) erosion: MetricMeasurement<ErodedFunctionFinding>,
+            #[serde(default)]
+            pub(crate) cognitive_complexity: MetricMeasurement<CognitiveComplexityFinding>,
+            pub(crate) duplication: MetricMeasurement<CloneGroupFinding>,
+            pub(crate) clone_families: Vec<CloneFamilyFinding>,
+            #[serde(default, skip_serializing_if = "Vec::is_empty")]
+            pub(crate) clone_family_anchors: Vec<FindingAnchor>,
+            #[serde(default, skip_serializing_if = "Vec::is_empty")]
+            pub(crate) clone_family_body_hashes: Vec<Option<u64>>,
+            pub(crate) verbosity: MetricMeasurement<FlaggedLineRow>,
+            $(
+                #[serde(default, skip_serializing_if = "Option::is_none")]
+                pub(crate) $opt_field: Option<MetricMeasurement<$opt_ty>>,
+            )*
+            #[serde(default, flatten)]
+            pub(crate) package_cycles: PackageCyclesMeasurementSlot,
+            #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+            pub(crate) external_metrics: BTreeMap<String, ExternalMetricCommitMeasurement>,
+        }
+    };
 }
+
+define_source_set_measurement!(
+    import_cycles: ImportCycleFinding,
+    boundaries: BoundaryFindingRow,
+    orphan_files: OrphanFileRow,
+    unused_exports: UnusedExportRow,
+    file_size: OversizedFileRow,
+    function_size: OversizedFunctionRow,
+    hazards: HazardLineRow,
+    policies: PolicyFindingRow,
+);
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub(crate) struct PackageCyclesMeasurementSlot {
@@ -163,6 +171,10 @@ pub struct CommitMeasurementOptions<'a> {
     pub threshold_overrides: Option<&'a ThresholdOverrides>,
     pub orphan_files: Option<&'a OrphanFiles>,
     pub orphan_files_by_language: Option<&'a BTreeMap<String, OrphanFiles>>,
+    pub policies: Option<&'a BTreeMap<SourceSet, Policies>>,
+    pub policies_by_language: Option<&'a BTreeMap<String, BTreeMap<SourceSet, Policies>>>,
+    pub unused_exports: Option<&'a UnusedExports>,
+    pub unused_exports_by_language: Option<&'a BTreeMap<String, UnusedExports>>,
     pub dependency_hygiene: Option<&'a DependencyHygiene>,
     pub dependency_hygiene_by_language: Option<&'a BTreeMap<String, DependencyHygiene>>,
     pub disabled_hazard_rules: Option<&'a BTreeSet<String>>,
@@ -223,6 +235,9 @@ impl SourceSetMeasurement {
             self.orphan_files
                 .as_ref()
                 .map(MetricMeasurement::has_missing_body_hashes),
+            self.unused_exports
+                .as_ref()
+                .map(MetricMeasurement::has_missing_body_hashes),
             self.file_size
                 .as_ref()
                 .map(MetricMeasurement::has_missing_body_hashes),
@@ -234,6 +249,9 @@ impl SourceSetMeasurement {
                 .as_ref()
                 .map(MetricMeasurement::has_missing_body_hashes),
             self.hazards
+                .as_ref()
+                .map(MetricMeasurement::has_missing_body_hashes),
+            self.policies
                 .as_ref()
                 .map(MetricMeasurement::has_missing_body_hashes),
         ]
@@ -305,9 +323,11 @@ impl_metric_body_hash!(
     FlaggedLineFinding,
     BoundaryFinding,
     OrphanFileFinding,
+    UnusedExportFinding,
     OversizedFile,
     OversizedFunction,
     HazardLineFinding,
+    PolicyFinding,
     UnusedDependencyFinding,
     UnlistedDependencyFinding,
     DevInProductionDependencyFinding,
@@ -442,7 +462,9 @@ impl CommitMeasurement {
             &options.duplication,
             options.precomputed_duplication.is_some(),
         );
-        let mut measure = |source_set: SourceSet, set_orphans: Option<&OrphanFiles>| {
+        let mut measure = |source_set: SourceSet,
+                           set_orphans: Option<&OrphanFiles>,
+                           set_unused_exports: Option<&UnusedExports>| {
             let import_model = select_subset_model(
                 source_set,
                 any_has_imports,
@@ -475,15 +497,20 @@ impl CommitMeasurement {
                 },
                 &options,
                 set_orphans,
+                set_unused_exports,
                 duplication,
                 import_cycles,
             )
         };
         Ok(CommitMeasurement {
-            production: measure(SourceSet::Production, options.orphan_files)?,
-            test: measure(SourceSet::Test, None)?,
-            generated: measure(SourceSet::Generated, None)?,
-            vendored: measure(SourceSet::Vendored, None)?,
+            production: measure(
+                SourceSet::Production,
+                options.orphan_files,
+                options.unused_exports,
+            )?,
+            test: measure(SourceSet::Test, None, None)?,
+            generated: measure(SourceSet::Generated, None, None)?,
+            vendored: measure(SourceSet::Vendored, None, None)?,
             dependencies,
             only_language,
             languages: per_language_measurements,
@@ -629,6 +656,7 @@ impl SourceSetMeasurement {
         boundaries: Option<&BoundariesConfig>,
         options: &CommitMeasurementOptions<'_>,
         orphan_files: Option<&OrphanFiles>,
+        unused_exports: Option<&UnusedExports>,
         precomputed_duplication: Option<Duplication>,
         precomputed_import_cycles: Option<ImportCycles>,
     ) -> Result<SourceSetMeasurement, MetricPluginError> {
@@ -664,44 +692,55 @@ impl SourceSetMeasurement {
                 ))
                 .apply_suppressions(&tracker, codeint_model::Metric::OrphanFiles.key())
         });
+        let policies = options
+            .policies
+            .and_then(|map| map.get(&model.source_set))
+            .map(|evaluated| {
+                finding_measurement(evaluated.ratio(), evaluated.findings())
+                    .with_file_numerators(count_file_numerators(
+                        evaluated.findings().iter().map(|finding| &finding.path),
+                    ))
+                    .apply_suppressions(&tracker, codeint_model::Metric::Policies.key())
+            });
+        let unused_exports = unused_exports.map(|evaluated| {
+            finding_measurement(evaluated.ratio(), evaluated.findings()).with_file_numerators(
+                count_file_numerators(evaluated.findings().iter().map(|finding| &finding.path)),
+            )
+        });
         let hazards = measured.hazards.as_ref().map(|evaluated| {
-            suppressed_metric_measurement(
+            suppressed_line_metric(
                 &tracker,
-                codeint_model::Metric::Hazards.key(),
+                codeint_model::Metric::Hazards,
                 evaluated.ratio(),
-                evaluated.hazard_lines() as f64,
+                evaluated.hazard_lines(),
                 evaluated.findings(),
                 HazardLineRow::from,
                 evaluated
                     .lines_by_file()
                     .iter()
-                    .map(|(path, lines)| (path, lines.hazard_lines as f64)),
+                    .map(|(path, lines)| (path, lines.hazard_lines)),
             )
         });
         let file_size = measured.file_size.as_ref().map(|evaluated| {
-            suppressed_metric_measurement(
+            suppressed_line_metric(
                 &tracker,
-                codeint_model::Metric::FileSize.key(),
+                codeint_model::Metric::FileSize,
                 evaluated.ratio(),
-                evaluated.excess_lines() as f64,
+                evaluated.excess_lines(),
                 evaluated.oversized_files(),
                 OversizedFileRow::from,
-                evaluated
-                    .excess_lines_by_file()
-                    .map(|(path, lines)| (path, lines as f64)),
+                evaluated.excess_lines_by_file(),
             )
         });
         let function_size = measured.function_size.as_ref().map(|evaluated| {
-            suppressed_metric_measurement(
+            suppressed_line_metric(
                 &tracker,
-                codeint_model::Metric::FunctionSize.key(),
+                codeint_model::Metric::FunctionSize,
                 evaluated.ratio(),
-                evaluated.excess_lines() as f64,
+                evaluated.excess_lines(),
                 evaluated.oversized_functions(),
                 OversizedFunctionRow::from,
-                evaluated
-                    .excess_lines_by_file()
-                    .map(|(path, lines)| (path, lines as f64)),
+                evaluated.excess_lines_by_file(),
             )
         });
         let mut external_metrics = BTreeMap::new();
@@ -830,9 +869,11 @@ impl SourceSetMeasurement {
             }),
             boundaries,
             orphan_files,
+            unused_exports,
             file_size,
             function_size,
             hazards,
+            policies,
             package_cycles: PackageCyclesMeasurementSlot {
                 package_cycles: measured.package_cycles.as_ref().map(|cycles| {
                     MetricMeasurement::from_items(
@@ -952,6 +993,26 @@ fn suppressed_metric_measurement<
         .apply_suppressions(tracker, metric)
 }
 
+fn suppressed_line_metric<'a, T: MetricBodyHash, F: Identified + Suppressible + BaselineWeight>(
+    tracker: &SuppressionTracker,
+    metric: codeint_model::Metric,
+    ratio: f64,
+    lines: u64,
+    items: &'a [T],
+    convert: impl Fn(&'a T) -> F,
+    file_entries: impl Iterator<Item = (&'a RepoPath, u64)>,
+) -> MetricMeasurement<F> {
+    suppressed_metric_measurement(
+        tracker,
+        metric.key(),
+        ratio,
+        lines as f64,
+        items,
+        convert,
+        file_entries.map(|(path, count)| (path, count as f64)),
+    )
+}
+
 fn count_file_numerators<'a>(paths: impl Iterator<Item = &'a RepoPath>) -> BTreeMap<String, f64> {
     let mut counts: BTreeMap<String, f64> = BTreeMap::new();
     for path in paths {
@@ -1042,8 +1103,23 @@ fn measure_single_language_commit(
                 .and_then(|map| map.get(language))
         })
         .flatten();
+    let language_options = CommitMeasurementOptions {
+        policies: options
+            .policies_by_language
+            .and_then(|map| map.get(language)),
+        ..options.clone()
+    };
+    let unused_exports = has_imports
+        .then(|| {
+            options
+                .unused_exports_by_language
+                .and_then(|map| map.get(language))
+        })
+        .flatten();
     let source_sets = model.clone().into_source_sets();
-    let measure = |source_set: SourceSet, set_orphans: Option<&OrphanFiles>| {
+    let measure = |source_set: SourceSet,
+                   set_orphans: Option<&OrphanFiles>,
+                   set_unused_exports: Option<&UnusedExports>| {
         let set_model = source_sets.get(source_set);
         let import_model = has_imports.then_some(set_model);
         let hazards_model = (has_hazard_rules && !set_model.files.is_empty()).then_some(set_model);
@@ -1055,17 +1131,18 @@ fn measure_single_language_commit(
                 coverage_model: None,
                 hazards_model,
             },
-            options,
+            &language_options,
             set_orphans,
+            set_unused_exports,
             None,
             None,
         )
     };
     Ok(LanguageCommitMeasurement {
-        production: measure(SourceSet::Production, orphans)?,
-        test: measure(SourceSet::Test, None)?,
-        generated: measure(SourceSet::Generated, None)?,
-        vendored: measure(SourceSet::Vendored, None)?,
+        production: measure(SourceSet::Production, orphans, unused_exports)?,
+        test: measure(SourceSet::Test, None, None)?,
+        generated: measure(SourceSet::Generated, None, None)?,
+        vendored: measure(SourceSet::Vendored, None, None)?,
         dependencies,
     })
 }
@@ -1209,6 +1286,7 @@ fn measure_source_set(
     models: SectionModels<'_>,
     options: &CommitMeasurementOptions<'_>,
     orphan_files: Option<&OrphanFiles>,
+    unused_exports: Option<&UnusedExports>,
     precomputed_duplication: Option<Duplication>,
     precomputed_import_cycles: Option<ImportCycles>,
 ) -> Result<SourceSetMeasurement, MetricPluginError> {
@@ -1216,11 +1294,13 @@ fn measure_source_set(
         .boundaries
         .filter(|config| models.import_model.is_some() && config.applies_to_source_set(source_set));
     let applicable_orphans = orphan_files.filter(|_| models.import_model.is_some());
+    let applicable_unused_exports = unused_exports.filter(|_| models.import_model.is_some());
     SourceSetMeasurement::of(
         models,
         applicable_boundaries,
         options,
         applicable_orphans,
+        applicable_unused_exports,
         precomputed_duplication,
         precomputed_import_cycles,
     )

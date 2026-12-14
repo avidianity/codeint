@@ -14,6 +14,7 @@ mod diff;
 mod diff_checks;
 mod diff_refs;
 mod doctor;
+mod fix;
 mod guard;
 mod impact;
 mod init;
@@ -49,11 +50,11 @@ pub use crate::init::AdoptedFiles;
 pub use codeint_config::{
     AgentClient, AgentFormat, BaselineFormat, BaselineUpdateSummary, BudgetOverride, CalendarDay,
     ChurnFormat, ChurnSince, ChurnWindow, ConfigFormat, ConfigOverrides, CouplingRatio,
-    CouplingRatioError, CouplingSettings, DoctorFormat, ExplainFormat, FindingsShown, GuardFormat,
-    ImpactFormat, InitFormat, PluginHostConfig, PluginKind, PluginLimits, PluginTestFormat,
-    RatchetFormat, ReportFormat, ReportRenderFormat, SchemaFormat, SourceSetOverride,
-    StateCheckComparison, StateCheckFormat, StateCheckViolation, TraceFormat, TrendFormat,
-    TrendRange,
+    CouplingRatioError, CouplingSettings, DoctorFormat, ExplainFormat, FindingsShown, FixMetric,
+    GuardFormat, ImpactFormat, InitFormat, PluginHostConfig, PluginKind, PluginLimits,
+    PluginTestFormat, RatchetFormat, ReportFormat, ReportRenderFormat, SchemaFormat,
+    SourceSetOverride, StateCheckComparison, StateCheckFormat, StateCheckViolation, TraceFormat,
+    TrendFormat, TrendRange,
 };
 pub use codeint_report::{
     AgentInstallAction, AgentInstallEntry, AgentInstallReport, AgentStatusEntry, AgentStatusReport,
@@ -727,6 +728,8 @@ pub(crate) enum CliError {
     #[error(transparent)]
     Check(#[from] check::CheckError),
     #[error(transparent)]
+    Fix(#[from] fix::FixError),
+    #[error(transparent)]
     Guard(#[from] guard::GuardError),
     #[error(transparent)]
     State(#[from] state::StateCheckError),
@@ -917,6 +920,7 @@ fn run_command(command: Command) -> Result<Outcome, CliError> {
             folder,
             from,
             to,
+            export,
             all,
             max_paths,
             package,
@@ -930,7 +934,15 @@ fn run_command(command: Command) -> Result<Outcome, CliError> {
                 package,
                 plugin_host,
             };
-            run_trace(&folder, &from, &to, &destination, format, &options)
+            run_trace(
+                &folder,
+                &from,
+                to.as_deref(),
+                export.as_deref(),
+                &destination,
+                format,
+                &options,
+            )
         }
         other => run_auxiliary_command(other),
     }
@@ -970,6 +982,12 @@ fn run_tooling_command(command: Command) -> Result<Outcome, CliError> {
             format,
         } => run_guard(&folder, &target, format),
         Command::Explain { topic, format } => run_explain(&topic, format),
+        Command::Fix {
+            folder,
+            dry_run,
+            only,
+            plugin_host,
+        } => run_fix(&folder, dry_run, &only, &plugin_host),
         Command::Schema {
             destination,
             format,
@@ -1166,6 +1184,17 @@ fn run_state(command: StateCommand) -> Result<Outcome, CliError> {
 fn run_schema(destination: &ReportDestination, format: SchemaFormat) -> Result<Outcome, CliError> {
     let report = schema();
     write_report(&report.render(format)?, destination)?;
+    Ok(Outcome::Passed)
+}
+
+fn run_fix(
+    folder: &Path,
+    dry_run: bool,
+    only: &[FixMetric],
+    plugin_host: &PluginHostConfig,
+) -> Result<Outcome, CliError> {
+    let outcome = fix::fix(folder, dry_run, only, plugin_host)?;
+    print_report(&outcome.render())?;
     Ok(Outcome::Passed)
 }
 
@@ -1412,7 +1441,8 @@ fn run_impact(
 fn run_trace(
     folder: &Path,
     from: &str,
-    to: &str,
+    to: Option<&str>,
+    export: Option<&str>,
     destination: &ReportDestination,
     format: Option<TraceFormat>,
     options: &TraceOptions,
@@ -1424,17 +1454,43 @@ fn run_trace(
         TraceFormat::SUPPORTED,
         TraceFormat::try_from_output_format,
     )?;
-    let report = trace::trace(
-        folder,
-        from,
-        to,
-        options.all,
-        options.max_paths,
-        options.package.as_deref(),
-        &options.plugin_host,
-    )?;
-    write_report(&report.render(format)?, destination)?;
+    let rendered = render_trace_report(folder, from, to, export, format, options)?;
+    write_report(&rendered, destination)?;
     Ok(Outcome::Passed)
+}
+
+fn render_trace_report(
+    folder: &Path,
+    from: &str,
+    to: Option<&str>,
+    export: Option<&str>,
+    format: TraceFormat,
+    options: &TraceOptions,
+) -> Result<String, CliError> {
+    if let Some(export_name) = export {
+        return Ok(
+            trace::trace_export(folder, from, export_name, &options.plugin_host)?.render(format)?,
+        );
+    }
+    if let Some(to_path) = to {
+        return Ok(trace::trace(
+            folder,
+            from,
+            to_path,
+            options.all,
+            options.max_paths,
+            options.package.as_deref(),
+            &options.plugin_host,
+        )?
+        .render(format)?);
+    }
+    let Some((file_part, export_name)) = trace::split_export_specifier(from) else {
+        return Err(trace::TraceCommandError::MissingTargetOrExport.into());
+    };
+    Ok(
+        trace::trace_export(folder, file_part, export_name, &options.plugin_host)?
+            .render(format)?,
+    )
 }
 
 fn write_report(report: &str, destination: &ReportDestination) -> Result<(), CliError> {

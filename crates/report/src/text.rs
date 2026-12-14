@@ -7,10 +7,10 @@ use crate::{
     CognitiveComplexityFinding, DependenciesSection, DivergedCloneSiblingFinding,
     ErodedFunctionFinding, ExternalMetricFinding, FileDiagnosticEntry, Findings, FlaggedLineRow,
     HazardLineRow, ImportCycleFinding, ImportedDependencyRow, MeasuredSection, OrphanFileRow,
-    OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PackageSection, RatchetFailure,
-    ReferenceRangeEntry, Report, ReportSuppressions, ScopeSummaryEntry, SkippedEntry,
-    SourceSetSection, StaleSuppressionRow, SuppressionEntryRow, TestGapFindingRow,
-    ThresholdOverrideRow, UnusedDependencyRow, UnusedOptionalDependencyRow,
+    OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PackageSection, PolicyFindingRow,
+    RatchetFailure, ReferenceRangeEntry, Report, ReportSuppressions, ScopeSummaryEntry,
+    SkippedEntry, SourceSetSection, StaleSuppressionRow, SuppressionEntryRow, TestGapFindingRow,
+    ThresholdOverrideRow, UnusedDependencyRow, UnusedExportRow, UnusedOptionalDependencyRow,
 };
 
 #[cfg(test)]
@@ -210,6 +210,13 @@ pub(crate) fn format_orphan_file(finding: &OrphanFileRow) -> String {
     format!("{}  ({})", finding.path, finding.kind)
 }
 
+pub(crate) fn format_unused_export(finding: &UnusedExportRow) -> String {
+    format!(
+        "{}:{}  {} ({})",
+        finding.path, finding.line, finding.name, finding.kind
+    )
+}
+
 pub(crate) fn format_oversized_file(finding: &OversizedFileRow) -> String {
     format!(
         "{}  source_lines={}  excess={}",
@@ -227,6 +234,23 @@ pub(crate) fn format_oversized_function(finding: &OversizedFunctionRow) -> Strin
         finding.max_source_lines,
         finding.excess_lines
     )
+}
+
+pub(crate) fn format_policy_finding(finding: &PolicyFindingRow) -> String {
+    let location = match finding.line {
+        Some(line) => format!("{}:{line}", finding.path),
+        None => finding.path.clone(),
+    };
+    match finding.replacement.as_deref() {
+        Some(replacement) => format!(
+            "{location}  {}  {}  ({}; use {replacement})",
+            finding.kind, finding.target, finding.reason
+        ),
+        None => format!(
+            "{location}  {}  {}  ({})",
+            finding.kind, finding.target, finding.reason
+        ),
+    }
 }
 
 fn format_threshold_override(row: &ThresholdOverrideRow) -> String {
@@ -856,11 +880,13 @@ fn push_optional_source_set_findings(
     push_metric_findings! {
         boundaries: "Boundaries" => format_boundary_finding,
         orphan_files: "Orphan files" => format_orphan_file,
+        unused_exports: "Unused exports" => format_unused_export,
         test_gap: "Test gap" => format_test_gap,
         file_size: "File size" => format_oversized_file,
         function_size: "Function size" => format_oversized_function,
         package_cycles: "Package cycles" => format_package_cycle,
         hazards: "Hazards" => format_hazard_line,
+        policies: "Policies" => format_policy_finding,
     }
     for external in section.external_metrics.values() {
         push_findings_lines(

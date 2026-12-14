@@ -13,8 +13,8 @@ use crate::{
     CognitiveComplexityFinding, Decimal, DivergedCloneSiblingFinding, ErodedFunctionFinding,
     ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
     ImportedDependencyRow, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
-    PackageCycleFinding, PerSourceSet, RatchetFailure, UnusedDependencyRow,
-    UnusedOptionalDependencyRow,
+    PackageCycleFinding, PerSourceSet, PolicyFindingRow, RatchetFailure, UnusedDependencyRow,
+    UnusedExportRow, UnusedOptionalDependencyRow,
 };
 
 pub struct BaseCommit {
@@ -160,29 +160,36 @@ pub(super) enum HeadEntry {
 
 pub(crate) type SourceSetChangesSections = PerSourceSet<SourceSetChanges>;
 
-#[derive(Debug, Serialize, Deserialize)]
-pub(crate) struct SourceSetChanges {
-    pub(super) erosion: MetricChanges<ErodedFunctionFinding>,
-    pub(super) cognitive_complexity: MetricChanges<CognitiveComplexityFinding>,
-    pub(super) duplication: DuplicationChanges,
-    pub(super) verbosity: MetricChanges<FlaggedLineRow>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) import_cycles: Option<MetricChanges<ImportCycleFinding>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) boundaries: Option<MetricChanges<BoundaryFindingRow>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) orphan_files: Option<MetricChanges<OrphanFileRow>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) file_size: Option<MetricChanges<OversizedFileRow>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) function_size: Option<MetricChanges<OversizedFunctionRow>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) hazards: Option<MetricChanges<HazardLineRow>>,
-    #[serde(default, flatten)]
-    pub(super) package_cycles: PackageCyclesChangesSlot,
-    #[serde(default, flatten)]
-    pub(super) external_metrics: BTreeMap<String, ExternalMetricChanges>,
+macro_rules! define_source_set_changes {
+    ($($opt_field:ident: $opt_ty:ty,)*) => {
+        #[derive(Debug, Serialize, Deserialize)]
+        pub(crate) struct SourceSetChanges {
+            pub(super) erosion: MetricChanges<ErodedFunctionFinding>,
+            pub(super) cognitive_complexity: MetricChanges<CognitiveComplexityFinding>,
+            pub(super) duplication: DuplicationChanges,
+            pub(super) verbosity: MetricChanges<FlaggedLineRow>,
+            $(
+                #[serde(default, skip_serializing_if = "Option::is_none")]
+                pub(crate) $opt_field: Option<MetricChanges<$opt_ty>>,
+            )*
+            #[serde(default, flatten)]
+            pub(super) package_cycles: PackageCyclesChangesSlot,
+            #[serde(default, flatten)]
+            pub(super) external_metrics: BTreeMap<String, ExternalMetricChanges>,
+        }
+    };
 }
+
+define_source_set_changes!(
+    import_cycles: ImportCycleFinding,
+    boundaries: BoundaryFindingRow,
+    orphan_files: OrphanFileRow,
+    unused_exports: UnusedExportRow,
+    file_size: OversizedFileRow,
+    function_size: OversizedFunctionRow,
+    hazards: HazardLineRow,
+    policies: PolicyFindingRow,
+);
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub(super) struct PackageCyclesChangesSlot {
@@ -375,9 +382,11 @@ impl SourceSetChanges {
             import_cycles: Metric::ImportCycles, "Import cycles",
             boundaries: Metric::Boundaries, "Boundaries",
             orphan_files: Metric::OrphanFiles, "Orphan files",
+            unused_exports: Metric::UnusedExports, "Unused exports",
             file_size: Metric::FileSize, "File size",
             function_size: Metric::FunctionSize, "Function size",
             hazards: Metric::Hazards, "Hazards",
+            policies: Metric::Policies, "Policies",
         }
         if let Some(package_cycles) = &self.package_cycles.package_cycles {
             summaries.push(package_cycles.summary(Metric::PackageCycles.key(), "Package cycles"));

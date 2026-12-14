@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use codeint_config::{ConfigFileKind, LanguageCoverage};
 use codeint_git::{BlobId, Snapshot};
 use codeint_model::{
-    CodeModel, InlineSuppression, LowerError, LoweredFileModel, RepoPath, SkippedFile, SourceFile,
-    TokenRange, Workspace, language, scan_suppressions, settle_source_set,
+    CodeModel, FileExports, InlineSuppression, LowerError, LoweredFileModel, RepoPath, SkippedFile,
+    SourceFile, TokenRange, Workspace, language, scan_suppressions, settle_source_set,
     validate_file_diagnostics, validate_hazard_lines,
 };
 use codeint_plugin_host::{
@@ -100,6 +100,7 @@ pub(super) struct CollectedPluginModels {
 #[derive(Clone)]
 pub(super) struct LoweredOutcome {
     file: LoweredFile,
+    exports: Option<FileExports>,
     line_count: Option<(RepoPath, usize)>,
     dialect: Option<String>,
     suppressions: Vec<InlineSuppression>,
@@ -321,11 +322,14 @@ pub(super) fn collect_plugin_models(
                 record_measured_file(
                     &mut collected,
                     index,
-                    file,
-                    function_token_spans,
-                    type_only_imports,
-                    outcome.dialect,
-                    outcome.suppressions,
+                    MeasuredFileInput {
+                        file,
+                        function_token_spans,
+                        type_only_imports,
+                        dialect: outcome.dialect,
+                        exports: outcome.exports,
+                        suppressions: outcome.suppressions,
+                    },
                 );
             }
             LoweredFile::DeclarationOnly(path) => {
@@ -339,15 +343,28 @@ pub(super) fn collect_plugin_models(
     collected
 }
 
+struct MeasuredFileInput {
+    file: SourceFile,
+    function_token_spans: Vec<Option<TokenRange>>,
+    type_only_imports: Vec<language::ImportEdge>,
+    dialect: Option<String>,
+    exports: Option<FileExports>,
+    suppressions: Vec<InlineSuppression>,
+}
+
 fn record_measured_file(
     collected: &mut CollectedPluginModels,
     index: usize,
-    file: SourceFile,
-    function_token_spans: Vec<Option<TokenRange>>,
-    file_type_only_imports: Vec<language::ImportEdge>,
-    dialect: Option<String>,
-    suppressions: Vec<InlineSuppression>,
+    input: MeasuredFileInput,
 ) {
+    let MeasuredFileInput {
+        file,
+        function_token_spans,
+        type_only_imports: file_type_only_imports,
+        dialect,
+        exports,
+        suppressions,
+    } = input;
     let model = &mut collected.models[index];
     for diagnostic in &file.model.diagnostics {
         collected.file_diagnostics.push(FileDiagnosticEntry {
@@ -358,6 +375,9 @@ fn record_measured_file(
         });
     }
     collected.file_dialects.insert(file.path.clone(), dialect);
+    if let Some(exports) = exports {
+        model.file_exports.insert(file.path.clone(), exports);
+    }
     if !suppressions.is_empty() {
         model.suppressions.insert(file.path.clone(), suppressions);
     }
@@ -403,6 +423,7 @@ fn lower_bytes(
         Err(error) => {
             return Ok(LoweredOutcome {
                 file: LoweredFile::Skipped(not_utf8(path.clone(), &error)),
+                exports: None,
                 line_count: None,
                 dialect: dialect.map(str::to_owned),
                 suppressions: Vec::new(),
@@ -414,6 +435,7 @@ fn lower_bytes(
     let Some(lowered_result) = lower_text_for_plugin(named, path, &text, dialect) else {
         return Ok(LoweredOutcome {
             file: LoweredFile::Omitted,
+            exports: None,
             line_count: None,
             dialect: dialect.map(str::to_owned),
             suppressions: Vec::new(),
@@ -435,6 +457,7 @@ fn lower_bytes(
         ),
         Err(LowerError::DeclarationOnly) => Ok(LoweredOutcome {
             file: LoweredFile::DeclarationOnly(path.clone()),
+            exports: None,
             line_count: recorded_lines,
             dialect: dialect.map(str::to_owned),
             suppressions: Vec::new(),
@@ -445,6 +468,7 @@ fn lower_bytes(
                 path: path.clone(),
                 reason: reason.to_string(),
             }),
+            exports: None,
             line_count: recorded_lines,
             dialect: dialect.map(str::to_owned),
             suppressions: Vec::new(),
@@ -516,6 +540,12 @@ fn finalize_measured_file(
         file.program_start = false;
     }
     file.source_set = settle_source_set(context.path, context.text, file.source_set);
+    let exports = context.named.project_policy.and_then(|policy| {
+        policy
+            .extract_exports(context.path, context.text)
+            .ok()
+            .flatten()
+    });
     Ok(LoweredOutcome {
         file: LoweredFile::Measured {
             file: SourceFile {
@@ -525,6 +555,7 @@ fn finalize_measured_file(
             function_token_spans: lowered.function_token_spans,
             type_only_imports,
         },
+        exports,
         line_count: Some((context.path.clone(), context.line_count)),
         dialect: context.dialect.map(str::to_owned),
         suppressions: scan_suppressions(context.text),

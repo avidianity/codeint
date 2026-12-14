@@ -7,10 +7,10 @@ use super::{
 use crate::SourceSet;
 
 #[test]
-fn metric_registry_covers_all_eighteen_built_in_metrics_in_order() {
-    assert_eq!(Metric::ALL.len(), 18);
-    assert_eq!(Metric::DESCRIPTORS.len(), 18);
-    assert_eq!(Metric::BUILT_IN_KEYS.len(), 18);
+fn metric_registry_covers_all_twenty_built_in_metrics_in_order() {
+    assert_eq!(Metric::ALL.len(), 20);
+    assert_eq!(Metric::DESCRIPTORS.len(), 20);
+    assert_eq!(Metric::BUILT_IN_KEYS.len(), 20);
     assert_eq!(
         Metric::BUILT_IN_KEYS,
         [
@@ -29,6 +29,8 @@ fn metric_registry_covers_all_eighteen_built_in_metrics_in_order() {
             "unused_dependencies",
             "unlisted_dependencies",
             "dev_in_production_dependencies",
+            "unused_exports",
+            "policies",
             "type_only_dependencies",
             "test_only_dependencies",
             "unused_optional_dependencies",
@@ -235,6 +237,30 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             NewFindingsRule::AnyNewFinding,
             MetricCapability::Imports,
             "dev_in_production",
+        ),
+        (
+            Metric::UnusedExports,
+            "unused_exports",
+            "Unused exports",
+            1,
+            MetricKind::SoftwareEntropy,
+            MetricScope::ProductionOnly,
+            true,
+            NewFindingsRule::AnyNewFinding,
+            MetricCapability::Imports,
+            "unused_exports",
+        ),
+        (
+            Metric::Policies,
+            "policies",
+            "Policies",
+            1,
+            MetricKind::SoftwareEntropy,
+            MetricScope::AllSourceSets,
+            true,
+            NewFindingsRule::AnyNewFinding,
+            MetricCapability::None,
+            "policy_violations",
         ),
         (
             Metric::TypeOnlyDependencies,

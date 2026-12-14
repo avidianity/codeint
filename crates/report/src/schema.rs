@@ -18,7 +18,7 @@ pub(crate) struct BuiltInMetricDescriptor {
     pub(crate) help: &'static str,
 }
 
-const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 18] = [
+const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 20] = [
     BuiltInMetricDescriptor {
         name: Metric::Erosion.display_name(),
         short_description: "A function with cyclomatic complexity over 10",
@@ -110,6 +110,18 @@ const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 18] = [
         help: "Move the dependency to runtime dependencies in the package manifest, or stop importing it from Production files.",
     },
     BuiltInMetricDescriptor {
+        name: Metric::UnusedExports.display_name(),
+        short_description: "A Production export that no other reachable Production file imports",
+        full_description: "Unused exports is the share of evaluated Production exports in reachable files that no other reachable Production file imports directly, through barrel re-exports, namespace imports, or dynamic imports.",
+        help: "Remove the unused export keyword or delete the dead symbol, or keep intentional public API exports with a JSDoc tag such as @public, unused_exports.public_packages, or unused_exports.ignore.",
+    },
+    BuiltInMetricDescriptor {
+        name: Metric::Policies.display_name(),
+        short_description: "A call, dependency, or export forbidden by configured policies",
+        full_description: "Policies checks source files and package manifests against configured banned_calls, banned_dependencies, and banned_exports rules.",
+        help: "Remove the forbidden call, dependency, or export, or migrate to the configured replacement.",
+    },
+    BuiltInMetricDescriptor {
         name: Metric::TypeOnlyDependencies.display_name(),
         short_description: "A runtime dependency imported only through type-only imports",
         full_description: "Type-only dependencies is the share of declared runtime dependencies in package manifests that are imported only through type-only imports.",
@@ -133,17 +145,19 @@ pub(crate) const fn built_in_metric_descriptor(metric: Metric) -> BuiltInMetricD
     BUILT_IN_METRIC_DESCRIPTORS[metric.index()]
 }
 
-const SCHEMA_METRIC_ORDER: [Metric; 17] = [
+const SCHEMA_METRIC_ORDER: [Metric; 19] = [
     Metric::Erosion,
     Metric::Duplication,
     Metric::Verbosity,
     Metric::ImportCycles,
     Metric::CognitiveComplexity,
     Metric::OrphanFiles,
+    Metric::UnusedExports,
     Metric::FileSize,
     Metric::FunctionSize,
     Metric::PackageCycles,
     Metric::Hazards,
+    Metric::Policies,
     Metric::UnusedDependencies,
     Metric::UnlistedDependencies,
     Metric::DevInProductionDependencies,

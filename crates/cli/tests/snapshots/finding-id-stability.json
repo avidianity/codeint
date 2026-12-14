@@ -287,6 +287,10 @@
           "finding_ids": [],
           "metric_version": 4
         },
+        "production.unused_exports": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
         "production.verbosity": {
           "finding_ids": [],
           "metric_version": 5
@@ -799,6 +803,10 @@
           ],
           "metric_version": 1
         },
+        "production.unused_exports": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
         "production.verbosity": {
           "finding_ids": [],
           "metric_version": 5
@@ -911,6 +919,46 @@
         }
       }
     },
+    "unused_exports": {
+      "input_hash": "9117c59a2bae7ae3",
+      "metrics": {
+        "production.cognitive_complexity": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.duplication": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.erosion": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.hazards": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.import_cycles": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.orphan_files": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.unused_exports": {
+          "finding_ids": [
+            "363525604fa51d80",
+            "6714151189cb9e34"
+          ],
+          "metric_version": 1
+        },
+        "production.verbosity": {
+          "finding_ids": [],
+          "metric_version": 5
+        }
+      }
+    },
     "package_cycles": {
       "input_hash": "d52c7bc5bb35f30d",
       "metrics": {
@@ -944,6 +992,72 @@
         "production.package_cycles": {
           "finding_ids": [
             "d56d1deba16e38b8"
+          ],
+          "metric_version": 1
+        },
+        "production.unused_exports": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "production.verbosity": {
+          "finding_ids": [],
+          "metric_version": 5
+        }
+      }
+    },
+    "policies": {
+      "input_hash": "26f2631b0b1ed0df",
+      "metrics": {
+        "dependencies.dev_in_production_dependencies": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "dependencies.test_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.type_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.unlisted_dependencies": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "dependencies.unused_dependencies": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "dependencies.unused_optional_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "production.cognitive_complexity": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.duplication": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.erosion": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.hazards": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.import_cycles": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.policies": {
+          "finding_ids": [
+            "43a06520bfbe5726",
+            "a1d465f7544386bb",
+            "c0a415317196ad72",
+            "ffe24b8053bada50"
           ],
           "metric_version": 1
         },

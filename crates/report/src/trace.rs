@@ -1,5 +1,8 @@
 use codeint_config::TraceFormat;
-use codeint_metrics::{TraceError, TraceResult, trace_imports};
+use codeint_metrics::{
+    ExportTraceError, ExportTraceResult, TraceError, TraceResult, UnusedExportsPolicy,
+    trace_export, trace_imports,
+};
 use codeint_model::{CodeModel, RepoPath, SourceSet};
 use serde::Serialize;
 
@@ -122,6 +125,73 @@ fn render_text(report: &TraceReport) -> String {
     }
     if report.truncated {
         lines.push(format!("(truncated at {} paths)", report.paths.len()));
+    }
+    lines.join("\n")
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ExportTraceReport {
+    pub path: String,
+    pub export: String,
+    pub kind: String,
+    pub line: u32,
+    pub status: String,
+    pub reasons: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub importers: Vec<String>,
+}
+
+impl ExportTraceReport {
+    pub fn trace(
+        model: &CodeModel,
+        entry_points: &[RepoPath],
+        explicit_entry_points: &[RepoPath],
+        policy: &dyn UnusedExportsPolicy,
+        path: &RepoPath,
+        export_name: &str,
+    ) -> Result<ExportTraceReport, ExportTraceError> {
+        trace_export(
+            model,
+            entry_points,
+            explicit_entry_points,
+            policy,
+            path,
+            export_name,
+        )
+        .map(ExportTraceReport::of)
+    }
+
+    pub fn of(result: ExportTraceResult) -> ExportTraceReport {
+        ExportTraceReport {
+            path: result.path.to_string(),
+            export: result.export,
+            kind: result.kind.key().to_owned(),
+            line: result.line,
+            status: result.status.key().to_owned(),
+            reasons: result.reasons,
+            importers: result
+                .importers
+                .into_iter()
+                .map(|path| path.to_string())
+                .collect(),
+        }
+    }
+
+    pub fn render(&self, format: TraceFormat) -> Result<String, ReportError> {
+        crate::render_text_report(self, format.into(), render_export_text)
+    }
+}
+
+fn render_export_text(report: &ExportTraceReport) -> String {
+    let mut lines = vec![format!(
+        "{}:{}  {} ({})  status={}",
+        report.path, report.line, report.export, report.kind, report.status
+    )];
+    for reason in &report.reasons {
+        lines.push(format!("  - {reason}"));
+    }
+    if !report.importers.is_empty() {
+        lines.push(format!("  importers: {}", report.importers.join(", ")));
     }
     lines.join("\n")
 }
