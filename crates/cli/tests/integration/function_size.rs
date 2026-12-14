@@ -4,15 +4,19 @@ use serde_json::Value;
 
 use crate::common::{init_git_repo, run_codeint_json, run_codeint_text};
 
-fn ts_straight_function(name: &str, body_lines: usize) -> String {
+fn ts_straight_function_with_op(name: &str, body_lines: usize, operator: &str) -> String {
     let mut lines = vec![format!("export function {name}(x: number): number {{")];
     lines.push("  let total = x;".to_owned());
     for index in 0..body_lines {
-        lines.push(format!("  total += {index};"));
+        lines.push(format!("  total {operator} {index};"));
     }
     lines.push("  return total;".to_owned());
     lines.push("}".to_owned());
     format!("{}\n", lines.join("\n"))
+}
+
+fn ts_straight_function(name: &str, body_lines: usize) -> String {
+    ts_straight_function_with_op(name, body_lines, "+=")
 }
 
 fn ts_complex_function(name: &str, branches: usize) -> String {
@@ -212,8 +216,8 @@ fn diff_reports_function_size_regression_on_growth_and_passes_when_split() {
 
     let split = format!(
         "{}\n{}",
-        ts_straight_function("partOne", 35),
-        ts_straight_function("partTwo", 35),
+        ts_straight_function_with_op("partOne", 35, "+="),
+        ts_straight_function_with_op("partTwo", 35, "-="),
     );
     fs::write(repo.path().join("src/app.ts"), split).expect("split function");
     run_codeint_json(repo.path(), &["diff", "HEAD"], 0);

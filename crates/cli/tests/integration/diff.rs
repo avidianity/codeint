@@ -1784,6 +1784,7 @@ fn fixture_with_new_file_budgets(files: &[(&str, &str)], new_file_budgets: Value
             "regression_limits": {
                 "erosion": permissive,
                 "cognitive_complexity": permissive,
+                "duplication": permissive,
                 "verbosity": permissive,
                 "import_cycles": permissive,
                 "orphan_files": permissive
