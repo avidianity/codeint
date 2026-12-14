@@ -24,28 +24,26 @@ fn cached_base_hazards_ratio(root: &Path, options: &DiffOptions, config_json: &s
 }
 
 #[test]
-fn hazards_absent_for_non_sql_and_isolated_in_multi_language_repos_across_formats_and_mcp() {
-    let ts_only = init_git_repo(&[
+fn hazards_absent_for_non_hazard_languages_and_isolated_in_multi_language_repos_across_formats_and_mcp()
+ {
+    let py_only = init_git_repo(&[
         (
             "codeint.json",
             r#"{"budgets":{"production":{"hazards":0}}}"#,
         ),
-        ("src/app.ts", "export const value = 1;\n"),
+        ("src/app.py", "value = 1\n"),
     ]);
-    let ts_report = check_json(ts_only.path());
+    let py_report = check_json(py_only.path());
     assert!(
-        ts_report["source_sets"]["production"]
+        py_report["source_sets"]["production"]
             .get("hazards")
             .is_none(),
-        "ts_report: {ts_report}"
+        "py_report: {py_report}"
     );
-    assert!(ts_report.get("over_budget").is_none());
+    assert!(py_report.get("over_budget").is_none());
 
     let mixed = init_git_repo(&[
-        (
-            "src/app.ts",
-            "export const a = 1;\nexport const b = 2;\nexport const c = 3;\nexport const d = 4;\n",
-        ),
+        ("src/app.py", "a = 1\nb = 2\nc = 3\nd = 4\n"),
         (
             "queries/users.sql",
             "SELECT * FROM users WHERE id = 1;\nSELECT id FROM users WHERE id = 2;\n",
@@ -61,7 +59,7 @@ fn hazards_absent_for_non_sql_and_isolated_in_multi_language_repos_across_format
     assert_eq!(prod_hazards["findings"][0]["rule"], "select-star");
 
     assert!(
-        report["languages"]["typescript-javascript"]["source_sets"]["production"]
+        report["languages"]["python"]["source_sets"]["production"]
             .get("hazards")
             .is_none()
     );
@@ -180,8 +178,8 @@ fn hazards_budgets_generated_vs_production_and_disabled_rules_errors() {
 fn hazards_diff_regression_limits_diff_sarif_trend_and_result_cache_invalidation() {
     let fixture = HistoryFixture::init();
     fixture.save_and_commit(
-        &[("src/app.ts", "export const x = 1;\n".to_owned())],
-        "ts only",
+        &[("src/app.py", "x = 1\n".to_owned())],
+        "py only",
         "2026-05-01T10:00:00Z",
     );
     fixture.save_and_commit(
@@ -372,7 +370,55 @@ fn hazards_default_any_new_finding_fails_even_when_removing_larger_old_hazards()
     assert_eq!(hazards["resolved"].as_array().map(Vec::len), Some(2));
     let regressions = report["regressions"].as_array().expect("regressions");
     assert_eq!(regressions.len(), 1, "regressions: {regressions:?}");
-    assert_eq!(regressions[0]["metric"], "hazards");
-    assert_eq!(regressions[0]["rule"], "new_findings");
-    assert_eq!(regressions[0]["new_findings"], 1);
+    let first = &regressions[0];
+    assert_eq!(
+        (&first["metric"], &first["rule"], &first["new_findings"]),
+        (&json!("hazards"), &json!("new_findings"), &json!(1))
+    );
+}
+
+#[test]
+fn typescript_hazards_support_disabled_rules_and_keep_non_leakage() {
+    let sentinel = "s3cr3t_ts_sentinel_998877";
+    let app = format!(
+        "export async function run(req: any, el: HTMLElement) {{\n  const token = '{sentinel}';\n  logger.info({{ token }});\n  el.innerHTML = req.query.html;\n  return fetch(req.query.url);\n}}\n"
+    );
+    let repo = init_git_repo(&[("src/app.ts", app.as_str())]);
+    let rules_of = |section: &Value| -> Vec<String> {
+        section["findings"]
+            .as_array()
+            .expect("ts hazard findings")
+            .iter()
+            .map(|entry| entry["rule"].as_str().expect("rule name").to_owned())
+            .collect()
+    };
+    let report = check_json(repo.path());
+    let prod = &report["source_sets"]["production"]["hazards"];
+    assert_eq!(prod["hazard_lines"], 3, "report: {report}");
+    assert_eq!(
+        rules_of(prod),
+        [
+            "sensitive-data-in-log",
+            "dangerous-html",
+            "ssrf-request-url"
+        ]
+    );
+    let outputs: Vec<String> = ["json", "toon", "markdown", "sarif"]
+        .into_iter()
+        .map(|fmt| run_stdout(repo.path(), &["check", "--format", fmt], 0))
+        .collect();
+    assert!(
+        outputs.iter().all(|rendered| !rendered.contains(sentinel)),
+        "sentinel leaked into report output"
+    );
+    fs::write(
+        repo.path().join("codeint.json"),
+        r#"{"hazards":{"disabled_rules":["sensitive-data-in-log","dangerous-html"]}}"#,
+    )
+    .expect("write config");
+    let filtered = check_json(repo.path());
+    assert_eq!(
+        rules_of(&filtered["source_sets"]["production"]["hazards"]),
+        ["ssrf-request-url"]
+    );
 }
