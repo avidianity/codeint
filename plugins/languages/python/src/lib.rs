@@ -35,14 +35,6 @@ pub fn lower_with_spans_and_type_only_imports(
     lower_python_with_spans_and_type_only_imports(path.as_str(), text)
 }
 
-pub fn lower_with_type_only_imports(
-    path: &codeint_model::RepoPath,
-    text: &str,
-) -> Result<(FileModel, Vec<ImportEdge>), codeint_model::LowerError> {
-    lower_with_spans_and_type_only_imports(path, text)
-        .map(|(lowered, type_only)| (lowered.model, type_only))
-}
-
 fn lower_python_with_spans(
     path: &str,
     text: &str,

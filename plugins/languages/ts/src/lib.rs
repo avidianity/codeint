@@ -64,14 +64,6 @@ pub fn lower_with_spans_and_type_only_imports(
     lower_script(path, text, source_type).map_err(codeint_model::LowerError::from)
 }
 
-pub fn lower_with_type_only_imports(
-    path: &codeint_model::RepoPath,
-    text: &str,
-) -> Result<(FileModel, Vec<ImportEdge>), codeint_model::LowerError> {
-    lower_with_spans_and_type_only_imports(path, text)
-        .map(|(lowered, type_only)| (lowered.model, type_only))
-}
-
 fn lower_ts_with_spans(
     _plugin: &TypeScriptAndJavaScript,
     path: &codeint_model::RepoPath,
