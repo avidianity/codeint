@@ -57,10 +57,10 @@ pub use command::{
     DEFAULT_MAX_TRACE_PATHS, DEFAULT_PLUGIN_MAX_DOWNLOAD_BYTES, DEFAULT_RENAME_THRESHOLD,
     DEFAULT_UPDATE_CONNECT_TIMEOUT_SECONDS, DEFAULT_UPDATE_DOWNLOAD_MAX_TIME_SECONDS,
     DEFAULT_UPDATE_METADATA_MAX_TIME_SECONDS, DoctorFormat, ExplainFormat, FindingsShown,
-    GuardFormat, ImpactFormat, InitFormat, Invocation, MAX_RENAME_THRESHOLD, PluginCommand,
-    PluginHostConfig, PluginTestFormat, RatchetCommand, RatchetFormat, ReportDestination,
-    ReportFormat, ReportInput, ReportMode, ReportRenderFormat, SchemaFormat, StateCheckFormat,
-    StateCommand, StateUpdateCommand, TraceFormat, TrendFormat, TrendRange,
+    FixMetric, GuardFormat, ImpactFormat, InitFormat, Invocation, MAX_RENAME_THRESHOLD,
+    PluginCommand, PluginHostConfig, PluginTestFormat, RatchetCommand, RatchetFormat,
+    ReportDestination, ReportFormat, ReportInput, ReportMode, ReportRenderFormat, SchemaFormat,
+    StateCheckFormat, StateCommand, StateUpdateCommand, TraceFormat, TrendFormat, TrendRange,
 };
 pub use config_error::{
     ConfigFileKind, ConfigSyntax, ConfigurationFileError, JsonType, JsoncError, KeyPath, KeySegment,
