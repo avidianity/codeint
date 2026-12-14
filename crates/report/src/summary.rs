@@ -32,16 +32,17 @@ use crate::render::{
 };
 use crate::sections::{
     BoundariesSection, CognitiveComplexityTotals, DependenciesSection,
-    DevInProductionDependenciesSection, DuplicationSection, ErosionTotals, ExportHygieneSection,
-    ExternalMetricSection, FileSizeSection, FunctionSizeSection, HazardsSection,
-    ImportCyclesSection, MeasuredSection, MetricHeader, MetricRatioHeader, MetricSection,
-    NearClonesSummary, OrphanFilesSection, PackageCognitiveComplexity, PackageCyclesSection,
-    PackageDuplication, PackageErosion, PackageFileSize, PackageFunctionSize,
-    PackageFunctionSizeMetric, PackageHazards, PackageImportCycles, PackageSection, PackageTestGap,
-    PackageVerbosity, PoliciesSection, SourceSetSection, SourceSetSections, TestGapSection,
-    TestOnlyDependenciesSection, TypeOnlyDependenciesSection, UnlistedDependenciesSection,
-    UnresolvedImportsSection, UnusedDependenciesSection, UnusedExportsSection,
-    UnusedMembersSection, UnusedOptionalDependenciesSection, VerbosityTotals,
+    DependencyCatalogsAndOverridesSection, DevInProductionDependenciesSection, DuplicationSection,
+    ErosionTotals, ExportHygieneSection, ExternalMetricSection, FileSizeSection,
+    FunctionSizeSection, HazardsSection, ImportCyclesSection, MeasuredSection, MetricHeader,
+    MetricRatioHeader, MetricSection, NearClonesSummary, OrphanFilesSection,
+    PackageCognitiveComplexity, PackageCyclesSection, PackageDuplication, PackageErosion,
+    PackageFileSize, PackageFunctionSize, PackageFunctionSizeMetric, PackageHazards,
+    PackageImportCycles, PackageSection, PackageTestGap, PackageVerbosity, PoliciesSection,
+    SourceSetSection, SourceSetSections, TestGapSection, TestOnlyDependenciesSection,
+    TypeOnlyDependenciesSection, UnlistedDependenciesSection, UnresolvedImportsSection,
+    UnusedDependenciesSection, UnusedExportsSection, UnusedMembersSection,
+    UnusedOptionalDependenciesSection, VerbosityTotals,
 };
 use crate::suppressions::{ReportSuppressions, SuppressionTracker, apply_retained_share};
 
@@ -383,6 +384,10 @@ impl DependenciesSection {
             Metric::UnusedOptionalDependencies.key(),
             hygiene.unused_optional(),
         );
+        let (catalog_override_findings, catalog_override_share) = view.map_findings(
+            Metric::DependencyCatalogsAndOverrides.key(),
+            hygiene.catalog_overrides(),
+        );
         Some(DependenciesSection {
             unused_dependencies: UnusedDependenciesSection {
                 header: MetricRatioHeader::new(
@@ -437,6 +442,15 @@ impl DependenciesSection {
                 unused_optional: hygiene.unused_optional().len(),
                 optional_declared: hygiene.optional_declared_count(),
                 findings: unused_optional_findings,
+            },
+            dependency_catalogs_and_overrides: DependencyCatalogsAndOverridesSection {
+                header: MetricRatioHeader::new(
+                    apply_retained_share(hygiene.catalog_overrides_ratio(), catalog_override_share),
+                    Metric::DependencyCatalogsAndOverrides,
+                ),
+                issues: hygiene.catalog_overrides().len(),
+                entries: hygiene.catalog_override_entries(),
+                findings: catalog_override_findings,
             },
         })
     }

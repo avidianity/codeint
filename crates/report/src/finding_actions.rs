@@ -26,7 +26,7 @@ impl FindingRemediation {
     }
 }
 
-const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 22] = [
+const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 23] = [
     (
         Metric::Erosion,
         FindingRemediation {
@@ -201,6 +201,17 @@ const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 22] = [
         FindingRemediation {
             actions: &["remove-dependency", "ignore-dependency"],
             auto_fixable: true,
+        },
+    ),
+    (
+        Metric::DependencyCatalogsAndOverrides,
+        FindingRemediation {
+            actions: &[
+                "remove-unused-catalog-or-override",
+                "declare-missing-catalog-entry",
+                "fix-override-key",
+            ],
+            auto_fixable: false,
         },
     ),
     (

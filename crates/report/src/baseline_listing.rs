@@ -103,6 +103,11 @@ impl DependenciesSection {
             Metric::UnusedOptionalDependencies,
             self.unused_optional_dependencies
         );
+        visit_findings!(
+            visit,
+            Metric::DependencyCatalogsAndOverrides,
+            self.dependency_catalogs_and_overrides
+        );
     }
 }
 

@@ -78,6 +78,8 @@ typedef ExternalMetricSummary = MetricSection<ExternalMetricFinding>;
 typedef UnusedDependenciesSection = MetricSection<UnusedDependencyFinding>;
 typedef UnusedOptionalDependenciesSection
     = MetricSection<UnusedOptionalDependencyFinding>;
+typedef DependencyCatalogsAndOverridesSection
+    = MetricSection<CatalogOverrideFinding>;
 
 class VerbositySection extends MetricSection<FlaggedLineFinding> {
   const VerbositySection.fromJson(Map<String, Object?> json)
@@ -180,6 +182,12 @@ extension UnusedDependenciesSectionFields on UnusedDependenciesSection {
   int get declared => intOf('declared');
 }
 
+extension DependencyCatalogsAndOverridesSectionFields
+    on DependencyCatalogsAndOverridesSection {
+  int get issues => intOf('issues');
+  int get entries => intOf('entries');
+}
+
 class DuplicationSection extends JsonModel {
   const DuplicationSection.fromJson(super.json);
 
@@ -271,6 +279,14 @@ class DependenciesSection extends JsonModel {
           'unused_optional_dependencies',
         ),
         parseUnusedOptionalDependencyFinding,
+      );
+  DependencyCatalogsAndOverridesSection get dependencyCatalogsAndOverrides =>
+      MetricSection.fromJson(
+        requireJsonMap(
+          json['dependency_catalogs_and_overrides'],
+          'dependency_catalogs_and_overrides',
+        ),
+        parseCatalogOverrideFinding,
       );
 }
 

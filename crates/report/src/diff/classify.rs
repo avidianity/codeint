@@ -16,7 +16,7 @@ use crate::measurement::{
 };
 use crate::ownership::{OwnedFinding, OwnershipOptions};
 use crate::{
-    BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
+    BoundaryFindingRow, CatalogOverrideRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, Decimal, DivergedCloneSiblingFinding, ErodedFunctionFinding,
     ExportHygieneRow, ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow,
     ImportCycleFinding, ImportedDependencyRow, OrphanFileRow, OversizedFileRow,
@@ -363,6 +363,13 @@ pub(super) fn dependencies_changes(
             Metric::UnusedOptionalDependencies.version(),
             base.unused_optional_dependencies,
             head.unused_optional_dependencies,
+            context,
+        ),
+        dependency_catalogs_and_overrides: classify(
+            Metric::DependencyCatalogsAndOverrides.key(),
+            Metric::DependencyCatalogsAndOverrides.version(),
+            base.dependency_catalogs_and_overrides,
+            head.dependency_catalogs_and_overrides,
             context,
         ),
     })
@@ -867,6 +874,7 @@ impl_single_file_attributed!(ExternalMetricFinding, path);
 impl_single_file_attributed!(BoundaryFindingRow, importer);
 impl_single_file_attributed!(UnusedDependencyRow, manifest);
 impl_single_file_attributed!(UnusedOptionalDependencyRow, manifest);
+impl_single_file_attributed!(CatalogOverrideRow, manifest);
 impl_single_file_attributed!(OrphanFileRow, path);
 impl_single_file_attributed!(UnusedExportRow, path);
 impl_single_file_attributed!(UnusedMemberRow, path);
@@ -922,6 +930,7 @@ impl_single_rename_path!(FlaggedLineRow, path);
 impl_single_rename_path!(ExternalMetricFinding, path);
 impl_single_rename_path!(UnusedDependencyRow, manifest);
 impl_single_rename_path!(UnusedOptionalDependencyRow, manifest);
+impl_single_rename_path!(CatalogOverrideRow, manifest);
 impl_single_rename_path!(ImportedDependencyRow, manifest);
 impl_single_rename_path!(OrphanFileRow, path);
 impl_single_rename_path!(UnusedExportRow, path);

@@ -5,7 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::baseline::{Baselined, BudgetedRatio};
 use crate::dependencies::{
-    ImportedDependencyRow, UnusedDependencyRow, UnusedOptionalDependencyRow,
+    CatalogOverrideRow, ImportedDependencyRow, UnusedDependencyRow, UnusedOptionalDependencyRow,
 };
 use crate::findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
@@ -23,6 +23,15 @@ pub(crate) type PackageFunctionSize = PackageFileSize;
 
 pub(crate) fn default_metric_version() -> u32 {
     1
+}
+
+impl Default for MetricRatioHeader {
+    fn default() -> MetricRatioHeader {
+        MetricRatioHeader {
+            ratio: Decimal(0.0),
+            metric_version: default_metric_version(),
+        }
+    }
 }
 
 crate_structs! {
@@ -67,6 +76,8 @@ crate_structs! {
         type_only_dependencies: TypeOnlyDependenciesSection,
         test_only_dependencies: TestOnlyDependenciesSection,
         unused_optional_dependencies: UnusedOptionalDependenciesSection,
+        #[serde(default)]
+        dependency_catalogs_and_overrides: DependencyCatalogsAndOverridesSection,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -104,6 +115,16 @@ crate_structs! {
         production_imported: usize,
         #[serde(flatten)]
         findings: Findings<ImportedDependencyRow>,
+    }
+
+    #[derive(Debug, Default, Serialize, Deserialize)]
+    struct DependencyCatalogsAndOverridesSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        issues: usize,
+        entries: usize,
+        #[serde(flatten)]
+        findings: Findings<CatalogOverrideRow>,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -652,7 +673,7 @@ fn summary_without_reference<'a, T>(
 }
 
 impl DependenciesSection {
-    pub(crate) fn metric_summaries(&self) -> [DependencyMetricSummary; 6] {
+    pub(crate) fn metric_summaries(&self) -> [DependencyMetricSummary; 7] {
         [
             DependencyMetricSummary {
                 key: Metric::UnusedDependencies.key(),
@@ -741,6 +762,24 @@ impl DependenciesSection {
                     .budgeted(self.unused_optional_dependencies.header.ratio),
                 baselined_hidden: self.unused_optional_dependencies.findings.baselined.hidden,
                 suppressed_count: self.unused_optional_dependencies.findings.suppressed,
+            },
+            DependencyMetricSummary {
+                key: Metric::DependencyCatalogsAndOverrides.key(),
+                label: "Dependency catalogs and overrides",
+                ratio: self.dependency_catalogs_and_overrides.header.ratio,
+                metric_version: self.dependency_catalogs_and_overrides.header.metric_version,
+                numerator: self.dependency_catalogs_and_overrides.issues,
+                denominator: self.dependency_catalogs_and_overrides.entries,
+                budgeted_ratio: self
+                    .dependency_catalogs_and_overrides
+                    .findings
+                    .budgeted(self.dependency_catalogs_and_overrides.header.ratio),
+                baselined_hidden: self
+                    .dependency_catalogs_and_overrides
+                    .findings
+                    .baselined
+                    .hidden,
+                suppressed_count: self.dependency_catalogs_and_overrides.findings.suppressed,
             },
         ]
     }

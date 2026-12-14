@@ -3,20 +3,20 @@ use super::types::{
     Regression, SourceSetChanges,
 };
 use crate::markdown::{
-    BOUNDARY_FINDING_COLUMNS, CLONE_FAMILY, CLONE_GROUP, COMPLEX_FUNCTION,
-    COMPLEX_FUNCTION_COLUMNS, DIVERGED_CLONE_SIBLING, ERODED_FUNCTION, ERODED_FUNCTION_COLUMNS,
-    EXPORT_HYGIENE_COLUMNS, EXPORT_HYGIENE_FINDING, EXTERNAL_FINDING_COLUMNS, FINDING,
-    FLAGGED_LINE, FLAGGED_LINE_COLUMNS, HAZARD_LINE, HAZARD_LINE_COLUMNS, IMPORT_CYCLE,
-    IMPORTED_DEPENDENCY_COLUMNS, Noun, ORPHAN_FILE, ORPHAN_FILE_COLUMNS, OVERSIZED_FILE,
-    OVERSIZED_FILE_COLUMNS, OVERSIZED_FUNCTION, OVERSIZED_FUNCTION_COLUMNS, PACKAGE_CYCLE,
-    POLICY_FINDING_COLUMNS, UNUSED_DEPENDENCY_COLUMNS, UNUSED_EXPORT, UNUSED_EXPORT_COLUMNS,
-    UNUSED_MEMBER, UNUSED_MEMBER_COLUMNS, boundary_finding_row, clone_family_item,
-    clone_group_item, code, complex_function_row, diverged_clone_sibling_item, eroded_function_row,
-    export_hygiene_row, external_finding_row, findings_table, flagged_line_row, hazard_line_row,
-    import_cycle_item, imported_dependency_row, list, orphan_file_row, oversized_file_row,
-    oversized_function_row, package_cycle_item, policy_finding_row, prose, push_findings,
-    sentence_item, table, unused_dependency_row, unused_export_row, unused_member_row,
-    unused_optional_dependency_row,
+    BOUNDARY_FINDING_COLUMNS, CATALOG_OVERRIDE_COLUMNS, CLONE_FAMILY, CLONE_GROUP,
+    COMPLEX_FUNCTION, COMPLEX_FUNCTION_COLUMNS, DIVERGED_CLONE_SIBLING, ERODED_FUNCTION,
+    ERODED_FUNCTION_COLUMNS, EXPORT_HYGIENE_COLUMNS, EXPORT_HYGIENE_FINDING,
+    EXTERNAL_FINDING_COLUMNS, FINDING, FLAGGED_LINE, FLAGGED_LINE_COLUMNS, HAZARD_LINE,
+    HAZARD_LINE_COLUMNS, IMPORT_CYCLE, IMPORTED_DEPENDENCY_COLUMNS, Noun, ORPHAN_FILE,
+    ORPHAN_FILE_COLUMNS, OVERSIZED_FILE, OVERSIZED_FILE_COLUMNS, OVERSIZED_FUNCTION,
+    OVERSIZED_FUNCTION_COLUMNS, PACKAGE_CYCLE, POLICY_FINDING_COLUMNS, UNUSED_DEPENDENCY_COLUMNS,
+    UNUSED_EXPORT, UNUSED_EXPORT_COLUMNS, UNUSED_MEMBER, UNUSED_MEMBER_COLUMNS,
+    boundary_finding_row, catalog_override_row, clone_family_item, clone_group_item, code,
+    complex_function_row, diverged_clone_sibling_item, eroded_function_row, export_hygiene_row,
+    external_finding_row, findings_table, flagged_line_row, hazard_line_row, import_cycle_item,
+    imported_dependency_row, list, orphan_file_row, oversized_file_row, oversized_function_row,
+    package_cycle_item, policy_finding_row, prose, push_findings, sentence_item, table,
+    unused_dependency_row, unused_export_row, unused_member_row, unused_optional_dependency_row,
 };
 
 const TITLE: &str = "# codeint diff";
@@ -370,6 +370,13 @@ fn dependency_findings_blocks(changes: &DependenciesChanges) -> Vec<String> {
         &changes.unused_optional_dependencies,
         &UNUSED_DEPENDENCY_COLUMNS[..3],
         unused_optional_dependency_row,
+    );
+    push_dependency_table(
+        &mut blocks,
+        "Dependency catalogs and overrides",
+        &changes.dependency_catalogs_and_overrides,
+        &CATALOG_OVERRIDE_COLUMNS,
+        catalog_override_row,
     );
     blocks
 }

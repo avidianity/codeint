@@ -223,6 +223,7 @@ fn metric_config_keys(metric: Metric) -> Vec<String> {
             | Metric::TypeOnlyDependencies
             | Metric::TestOnlyDependencies
             | Metric::UnusedOptionalDependencies
+            | Metric::DependencyCatalogsAndOverrides
     ) {
         return vec![
             "dependencies.ignore".to_owned(),
@@ -245,7 +246,7 @@ fn metric_config_keys(metric: Metric) -> Vec<String> {
     keys
 }
 
-const METRIC_FIX_STEPS: [(Metric, &[&str]); 22] = [
+const METRIC_FIX_STEPS: [(Metric, &[&str]); 23] = [
     (
         Metric::Erosion,
         &[
@@ -412,6 +413,14 @@ const METRIC_FIX_STEPS: [(Metric, &[&str]); 22] = [
             "Verify the declared optional dependency is not loaded dynamically or required by a platform-specific plugin.",
             "Remove the unused optional dependency from the package manifest, or add it to dependencies.ignore if used outside source imports.",
             "Re-run codeint check to verify optional dependencies are clean.",
+        ],
+    ),
+    (
+        Metric::DependencyCatalogsAndOverrides,
+        &[
+            "Inspect each catalog or override finding to see whether it is unused, missing, or misconfigured.",
+            "Remove unused catalog entries and overrides, declare missing catalog entries in the workspace manifest, or fix misconfigured override keys.",
+            "Re-run codeint check to confirm catalog and override definitions are clean.",
         ],
     ),
     (

@@ -8,7 +8,7 @@ use codeint_model::{Metric, SourceSet};
 use crate::diff::{DiffCheckFinding, DiffChecksSection, Regression};
 use crate::schema::built_in_metric_descriptor;
 use crate::{
-    BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
+    BoundaryFindingRow, CatalogOverrideRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, DivergedCloneSiblingFinding, ErodedFunctionFinding,
     ExportHygieneRow, ExternalMetricFinding, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
     ImportedDependencyRow, NewFileBudgetFailure, OrphanFileRow, OversizedFileRow,
@@ -314,6 +314,7 @@ pub(crate) struct ListedDependencies<'findings> {
     pub(crate) unused: &'findings [UnusedDependencyRow],
     pub(crate) imported: [(Metric, &'findings [ImportedDependencyRow]); 4],
     pub(crate) unused_optional: &'findings [UnusedOptionalDependencyRow],
+    pub(crate) catalogs_and_overrides: &'findings [CatalogOverrideRow],
 }
 
 impl ListedDependencies<'static> {
@@ -326,6 +327,7 @@ impl ListedDependencies<'static> {
             (Metric::TestOnlyDependencies, &[]),
         ],
         unused_optional: &[],
+        catalogs_and_overrides: &[],
     };
 }
 
@@ -337,6 +339,7 @@ impl<'findings> ListedDependencies<'findings> {
         type_only: &'findings [ImportedDependencyRow],
         test_only: &'findings [ImportedDependencyRow],
         unused_optional: &'findings [UnusedOptionalDependencyRow],
+        catalogs_and_overrides: &'findings [CatalogOverrideRow],
     ) -> ListedDependencies<'findings> {
         ListedDependencies {
             unused,
@@ -347,6 +350,7 @@ impl<'findings> ListedDependencies<'findings> {
                 (Metric::TestOnlyDependencies, test_only),
             ],
             unused_optional,
+            catalogs_and_overrides,
         }
     }
 }
@@ -361,6 +365,7 @@ impl SarifLog {
                 &deps.type_only_dependencies.findings.listed,
                 &deps.test_only_dependencies.findings.listed,
                 &deps.unused_optional_dependencies.findings.listed,
+                &deps.dependency_catalogs_and_overrides.findings.listed,
             ),
             None => ListedDependencies::EMPTY,
         };
@@ -782,6 +787,7 @@ struct DependencyRuleIndices {
     unused: Option<usize>,
     imported: [Option<usize>; 4],
     unused_optional: Option<usize>,
+    catalogs_and_overrides: Option<usize>,
 }
 
 fn register_dependency_rules(
@@ -796,6 +802,38 @@ fn register_dependency_rules(
             .map(|(metric, rows)| (!rows.is_empty()).then(|| push_rule(rules, descriptor(metric)))),
         unused_optional: (!dependencies.unused_optional.is_empty())
             .then(|| push_rule(rules, descriptor(Metric::UnusedOptionalDependencies))),
+        catalogs_and_overrides: (!dependencies.catalogs_and_overrides.is_empty())
+            .then(|| push_rule(rules, descriptor(Metric::DependencyCatalogsAndOverrides))),
+    }
+}
+
+fn catalog_override_sarif_message(finding: &CatalogOverrideRow) -> String {
+    match finding.kind.as_str() {
+        "unused_catalog_entry" => format!(
+            "Unused catalog entry {} in catalog {} declared in {} (package {}).",
+            finding.dependency,
+            finding.catalog.as_deref().unwrap_or("default"),
+            finding.manifest,
+            finding.package
+        ),
+        "missing_catalog_entry" => format!(
+            "Catalog reference {} points to a missing entry in catalog {} from {} (package {}).",
+            finding.dependency,
+            finding.catalog.as_deref().unwrap_or("default"),
+            finding.manifest,
+            finding.package
+        ),
+        "misconfigured_override" => format!(
+            "Misconfigured override key {} in {} (package {}): {}.",
+            finding.dependency,
+            finding.manifest,
+            finding.package,
+            finding.reason.as_deref().unwrap_or("invalid override key")
+        ),
+        _ => format!(
+            "Unused dependency override {} declared in {} (package {}).",
+            finding.dependency, finding.manifest, finding.package
+        ),
     }
 }
 
@@ -902,6 +940,24 @@ fn dependency_results(
                 finding.dependency, finding.manifest, finding.package
             ),
         ));
+    }
+    for finding in dependencies.catalogs_and_overrides {
+        let mut result = dependency_sarif_result(
+            Metric::DependencyCatalogsAndOverrides,
+            indices.catalogs_and_overrides.unwrap_or_default(),
+            &finding.id,
+            &finding.package,
+            &finding.manifest,
+            &[],
+            catalog_override_sarif_message(finding),
+        );
+        if matches!(
+            finding.kind.as_str(),
+            "missing_catalog_entry" | "misconfigured_override"
+        ) {
+            result.level = "warning";
+        }
+        results.push(result);
     }
     results
 }

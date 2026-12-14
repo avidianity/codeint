@@ -7,8 +7,11 @@ use codeint_model::{
 
 use crate::finding_id::{FindingContext, FindingId, FindingIds};
 
+mod catalog_overrides;
 #[cfg(test)]
 mod tests;
+
+pub use catalog_overrides::{CatalogOverrideFinding, CatalogOverrideIssueKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum UnusedDependencyKind {
@@ -78,6 +81,8 @@ pub const DEV_IN_PRODUCTION_DEPENDENCIES_METRIC_KEY: &str =
 pub const TYPE_ONLY_DEPENDENCIES_METRIC_KEY: &str = Metric::TypeOnlyDependencies.key();
 pub const TEST_ONLY_DEPENDENCIES_METRIC_KEY: &str = Metric::TestOnlyDependencies.key();
 pub const UNUSED_OPTIONAL_DEPENDENCIES_METRIC_KEY: &str = Metric::UnusedOptionalDependencies.key();
+pub const DEPENDENCY_CATALOGS_AND_OVERRIDES_METRIC_KEY: &str =
+    Metric::DependencyCatalogsAndOverrides.key();
 
 impl UnusedDependencyKind {
     pub fn key(self) -> &'static str {
@@ -96,12 +101,14 @@ pub struct DependencyHygiene {
     production_imported_count: usize,
     runtime_declared_count: usize,
     optional_declared_count: usize,
+    catalog_override_entries: usize,
     unused: Vec<UnusedDependencyFinding>,
     unlisted: Vec<UnlistedDependencyFinding>,
     dev_in_production: Vec<DevInProductionDependencyFinding>,
     type_only: Vec<TypeOnlyDependencyFinding>,
     test_only: Vec<TestOnlyDependencyFinding>,
     unused_optional: Vec<UnusedOptionalDependencyFinding>,
+    catalog_overrides: Vec<CatalogOverrideFinding>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -170,7 +177,9 @@ impl DependencyHygiene {
         include_package: impl Fn(&str) -> bool,
     ) -> DependencyHygiene {
         let manifests = manifest_map(model);
-        if !manifests.keys().map(String::as_str).any(&include_package) {
+        let has_catalog_or_override =
+            catalog_overrides::has_included_catalog_or_override(model, &include_package);
+        if !manifests.keys().map(String::as_str).any(&include_package) && !has_catalog_or_override {
             return DependencyHygiene::default();
         }
         let declared = collect_declared(&model.declared_dependencies, ignored);
@@ -200,6 +209,14 @@ impl DependencyHygiene {
             tables.build_type_only_and_test_only(&include_package);
         let (optional_declared_count, unused_optional) =
             tables.build_unused_optional(&include_package);
+        let (catalog_override_entries, catalog_overrides) =
+            catalog_overrides::build_catalog_override_findings(
+                model,
+                &declared,
+                &imports,
+                ignored,
+                &include_package,
+            );
         DependencyHygiene {
             has_manifests: true,
             declared_count,
@@ -207,12 +224,14 @@ impl DependencyHygiene {
             production_imported_count,
             runtime_declared_count,
             optional_declared_count,
+            catalog_override_entries,
             unused,
             unlisted: unlisted_raw.into_iter().map(Into::into).collect(),
             dev_in_production: dev_raw.into_iter().map(Into::into).collect(),
             type_only,
             test_only,
             unused_optional,
+            catalog_overrides,
         }
     }
 
@@ -225,12 +244,14 @@ impl DependencyHygiene {
             merged.production_imported_count += item.production_imported_count;
             merged.runtime_declared_count += item.runtime_declared_count;
             merged.optional_declared_count += item.optional_declared_count;
+            merged.catalog_override_entries += item.catalog_override_entries;
             merged.unused.extend(item.unused);
             merged.unlisted.extend(item.unlisted);
             merged.dev_in_production.extend(item.dev_in_production);
             merged.type_only.extend(item.type_only);
             merged.test_only.extend(item.test_only);
             merged.unused_optional.extend(item.unused_optional);
+            merged.catalog_overrides.extend(item.catalog_overrides);
         }
         sort_by_key_triple(&mut merged.unused, |item| {
             (&item.package_root, &item.manifest, &item.dependency)
@@ -250,6 +271,7 @@ impl DependencyHygiene {
         sort_by_key_triple(&mut merged.unused_optional, |item| {
             (&item.package_root, &item.manifest, &item.dependency)
         });
+        catalog_overrides::sort_catalog_override_findings(&mut merged.catalog_overrides);
         merged
     }
 
@@ -258,16 +280,32 @@ impl DependencyHygiene {
     }
 
     pub fn has_activity(&self) -> bool {
-        self.has_manifests
-            && (self.declared_count > 0
-                || self.imported_count > 0
-                || self.optional_declared_count > 0
-                || !self.unused.is_empty()
-                || !self.unlisted.is_empty()
-                || !self.dev_in_production.is_empty()
-                || !self.type_only.is_empty()
-                || !self.test_only.is_empty()
-                || !self.unused_optional.is_empty())
+        self.has_manifests && (self.has_counts() || self.has_findings())
+    }
+
+    fn has_counts(&self) -> bool {
+        [
+            self.declared_count,
+            self.imported_count,
+            self.optional_declared_count,
+            self.catalog_override_entries,
+        ]
+        .into_iter()
+        .any(|count| count > 0)
+    }
+
+    fn has_findings(&self) -> bool {
+        [
+            self.unused.len(),
+            self.unlisted.len(),
+            self.dev_in_production.len(),
+            self.type_only.len(),
+            self.test_only.len(),
+            self.unused_optional.len(),
+            self.catalog_overrides.len(),
+        ]
+        .into_iter()
+        .any(|count| count > 0)
     }
 
     pub fn declared_count(&self) -> usize {
@@ -288,6 +326,10 @@ impl DependencyHygiene {
 
     pub fn optional_declared_count(&self) -> usize {
         self.optional_declared_count
+    }
+
+    pub fn catalog_override_entries(&self) -> usize {
+        self.catalog_override_entries
     }
 
     pub fn unused(&self) -> &[UnusedDependencyFinding] {
@@ -314,6 +356,10 @@ impl DependencyHygiene {
         &self.unused_optional
     }
 
+    pub fn catalog_overrides(&self) -> &[CatalogOverrideFinding] {
+        &self.catalog_overrides
+    }
+
     pub fn unused_ratio(&self) -> f64 {
         ratio(self.unused.len(), self.declared_count)
     }
@@ -336,6 +382,10 @@ impl DependencyHygiene {
 
     pub fn unused_optional_ratio(&self) -> f64 {
         ratio(self.unused_optional.len(), self.optional_declared_count)
+    }
+
+    pub fn catalog_overrides_ratio(&self) -> f64 {
+        ratio(self.catalog_overrides.len(), self.catalog_override_entries)
     }
 }
 

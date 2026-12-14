@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    CodeModel, FileExports, LanguagePlugin, LowerError, Manifest, ManifestUsedDep,
-    PackageFrameworkProfiles, RepoPath, SourceFile,
+    CatalogOverrideFacts, CodeModel, FileExports, LanguagePlugin, LowerError, Manifest,
+    ManifestUsedDep, PackageFrameworkProfiles, RepoPath, SourceFile,
 };
 
 #[cfg(test)]
@@ -31,6 +31,10 @@ pub trait ProjectPolicy: Sync {
 
     fn import_resolver_for_files(&self, _files: &[SourceFile]) -> Option<Box<dyn LanguagePlugin>> {
         None
+    }
+
+    fn catalog_override_facts(&self, _manifests: &[Manifest]) -> CatalogOverrideFacts {
+        CatalogOverrideFacts::default()
     }
 
     fn extra_used_dependencies(

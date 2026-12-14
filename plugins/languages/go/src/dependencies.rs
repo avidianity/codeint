@@ -1,9 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use codeint_model::language::{DeclaredDep, DepKind};
+use codeint_model::language::{DeclaredDep, DepKind, Manifest};
 use codeint_model::scan::normalize_relative_path;
+use codeint_model::{CatalogOverrideFacts, DependencyOverride, OverrideCheckMode, RepoPath};
 
-use crate::go_mod::GoMod;
+use crate::go_mod::{self, GoMod};
 use crate::resolution::strip_module_prefix;
 
 pub(crate) fn extract_declared_from_parsed(parsed: &[(String, GoMod)]) -> Vec<DeclaredDep> {
@@ -111,4 +112,40 @@ fn collect_local_replaces(root: &str, go_mod: &GoMod) -> HashSet<String> {
             Some(rep.old_path.clone())
         })
         .collect()
+}
+
+pub(crate) fn extract_catalog_override_facts(manifests: &[Manifest]) -> CatalogOverrideFacts {
+    let mut facts = CatalogOverrideFacts::default();
+    for manifest in manifests {
+        if !go_mod::is_go_mod_path(&manifest.path) {
+            continue;
+        }
+        let Ok(parsed) = go_mod::parse(&manifest.path, &manifest.text) else {
+            continue;
+        };
+        let Ok(manifest_path) = RepoPath::new(&manifest.path) else {
+            continue;
+        };
+        let package_root = go_mod::manifest_dir(&manifest.path).to_owned();
+        let required: HashSet<&str> = parsed
+            .requires
+            .iter()
+            .map(|req| req.module_path.as_str())
+            .collect();
+        for replace in &parsed.replaces {
+            let used = required.contains(replace.old_path.as_str());
+            facts.overrides.push(DependencyOverride {
+                package_root: package_root.clone(),
+                manifest: manifest_path.clone(),
+                key: replace.old_path.clone(),
+                targets: vec![replace.old_path.clone()],
+                scope_roots: vec![package_root.clone()],
+                check_mode: OverrideCheckMode::ScopeDeclaredOrImported,
+                used,
+                invalid_reason: None,
+            });
+        }
+    }
+    facts.normalize();
+    facts
 }

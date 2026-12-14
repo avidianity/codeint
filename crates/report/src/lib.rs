@@ -237,7 +237,7 @@ pub use trend::{TrendPoint, TrendReport};
 
 pub(crate) use baseline::{BudgetedRatio, ReportBaseline};
 pub(crate) use dependencies::{
-    ImportedDependencyRow, UnusedDependencyRow, UnusedOptionalDependencyRow,
+    CatalogOverrideRow, ImportedDependencyRow, UnusedDependencyRow, UnusedOptionalDependencyRow,
 };
 pub(crate) use findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
@@ -407,7 +407,7 @@ pub(crate) fn over_language_budget<'a, R: Into<BudgetedRatio>>(
 
 pub(crate) fn dependency_over_budget(
     budgets: &Budgets,
-    ratios: [(Metric, BudgetedRatio); 6],
+    ratios: [(Metric, BudgetedRatio); 7],
 ) -> Vec<BudgetFailure> {
     dependency_over_budget_with(None, |key| budgets.dependency_budget(key), ratios)
 }
@@ -415,7 +415,7 @@ pub(crate) fn dependency_over_budget(
 pub(crate) fn language_dependency_over_budget(
     language: &str,
     budgets: &LanguageBudgets,
-    ratios: [(Metric, BudgetedRatio); 6],
+    ratios: [(Metric, BudgetedRatio); 7],
 ) -> Vec<BudgetFailure> {
     dependency_over_budget_with(Some(language), |key| budgets.dependency_budget(key), ratios)
 }
@@ -423,7 +423,7 @@ pub(crate) fn language_dependency_over_budget(
 fn dependency_over_budget_with(
     language: Option<&str>,
     lookup: impl Fn(&str) -> Option<codeint_config::Budget>,
-    ratios: [(Metric, BudgetedRatio); 6],
+    ratios: [(Metric, BudgetedRatio); 7],
 ) -> Vec<BudgetFailure> {
     ratios
         .into_iter()
@@ -435,7 +435,7 @@ fn dependency_over_budget_with(
 }
 
 impl DependenciesSection {
-    fn budgeted_ratios(&self) -> [(Metric, BudgetedRatio); 6] {
+    fn budgeted_ratios(&self) -> [(Metric, BudgetedRatio); 7] {
         let [
             unused,
             unlisted,
@@ -443,6 +443,7 @@ impl DependenciesSection {
             type_only,
             test_only,
             unused_optional,
+            catalogs_and_overrides,
         ] = self.metric_summaries();
         [
             (Metric::UnusedDependencies, unused.budgeted_ratio),
@@ -456,6 +457,10 @@ impl DependenciesSection {
             (
                 Metric::UnusedOptionalDependencies,
                 unused_optional.budgeted_ratio,
+            ),
+            (
+                Metric::DependencyCatalogsAndOverrides,
+                catalogs_and_overrides.budgeted_ratio,
             ),
         ]
     }

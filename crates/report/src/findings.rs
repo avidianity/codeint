@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::baseline::{id_and_anchor, single_path_id_and_anchor};
 use crate::dependencies::{
-    ImportedDependencyRow, UnusedDependencyRow, UnusedOptionalDependencyRow,
+    CatalogOverrideRow, ImportedDependencyRow, UnusedDependencyRow, UnusedOptionalDependencyRow,
 };
 use crate::finding_actions::{
     boundary_remediation, clone_family_remediation, external_metric_remediation,
@@ -310,6 +310,7 @@ impl_finding_kind!(
     UnusedDependencyRow,
     UnusedOptionalDependencyRow,
     ImportedDependencyRow,
+    CatalogOverrideRow,
     OrphanFileRow,
     UnusedExportRow,
     UnusedMemberRow,

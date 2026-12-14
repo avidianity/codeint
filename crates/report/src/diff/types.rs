@@ -9,7 +9,7 @@ use crate::baseline::BudgetedRatio;
 use crate::measurement::CommitMeasurement;
 use crate::ownership::OwnershipOptions;
 use crate::{
-    BoundaryFindingRow, BudgetFailure, CloneFamilyFinding, CloneGroupFinding,
+    BoundaryFindingRow, BudgetFailure, CatalogOverrideRow, CloneFamilyFinding, CloneGroupFinding,
     CognitiveComplexityFinding, Decimal, DivergedCloneSiblingFinding, ErodedFunctionFinding,
     ExportHygieneRow, ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow,
     ImportCycleFinding, ImportedDependencyRow, OrphanFileRow, OversizedFileRow,
@@ -240,6 +240,25 @@ pub(crate) struct MetricChanges<T> {
     pub(super) unchanged: usize,
 }
 
+impl<T> Default for MetricChanges<T> {
+    fn default() -> MetricChanges<T> {
+        MetricChanges {
+            metric_version: 1,
+            base_ratio: Decimal(0.0),
+            head_ratio: Decimal(0.0),
+            head_budgeted_ratio: BudgetedRatio::from(0.0),
+            base_numerator: Decimal(0.0),
+            head_numerator: Decimal(0.0),
+            base_file_numerators: BTreeMap::new(),
+            head_file_numerators: BTreeMap::new(),
+            new_findings_by_file: BTreeMap::new(),
+            new: Findings::default(),
+            resolved: Findings::default(),
+            unchanged: 0,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiffCheckFinding {
     pub id: String,
@@ -328,6 +347,8 @@ pub(super) struct DependenciesChanges {
     pub(super) type_only_dependencies: MetricChanges<ImportedDependencyRow>,
     pub(super) test_only_dependencies: MetricChanges<ImportedDependencyRow>,
     pub(super) unused_optional_dependencies: MetricChanges<UnusedOptionalDependencyRow>,
+    #[serde(default)]
+    pub(super) dependency_catalogs_and_overrides: MetricChanges<CatalogOverrideRow>,
 }
 
 pub(super) struct DiffMetricSummary<'a> {
@@ -407,7 +428,7 @@ impl SourceSetChanges {
 }
 
 impl DependenciesChanges {
-    pub(super) fn metric_summaries(&self) -> [DiffMetricSummary<'_>; 6] {
+    pub(super) fn metric_summaries(&self) -> [DiffMetricSummary<'_>; 7] {
         [
             self.unused_dependencies
                 .summary(Metric::UnusedDependencies.key(), "Unused dependencies"),
@@ -424,6 +445,10 @@ impl DependenciesChanges {
             self.unused_optional_dependencies.summary(
                 Metric::UnusedOptionalDependencies.key(),
                 "Unused optional dependencies",
+            ),
+            self.dependency_catalogs_and_overrides.summary(
+                Metric::DependencyCatalogsAndOverrides.key(),
+                "Dependency catalogs and overrides",
             ),
         ]
     }

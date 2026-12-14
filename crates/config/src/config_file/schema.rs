@@ -588,6 +588,9 @@ pub(super) struct RegressionLimitsFile {
     #[schemars(description = "The Regression limit of unused optional dependencies.")]
     unused_optional_dependencies: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(description = "The Regression limit of dependency catalog and override issues.")]
+    dependency_catalogs_and_overrides: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(description = "The Regression limit of weakened tests reported by codeint diff.")]
     weakened_tests: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
@@ -734,6 +737,11 @@ struct LanguageRegressionLimitsFile {
         description = "The Regression limit of unused optional dependencies for this Language plugin."
     )]
     unused_optional_dependencies: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of dependency catalog and override issues for this Language plugin."
+    )]
+    dependency_catalogs_and_overrides: RegressionLimitSetting,
     #[serde(
         default,
         skip_serializing_if = "ProductionMetricRegressionLimits::is_unset"
@@ -922,6 +930,7 @@ fn dependency_metric_pairs<T>(
     type_only: T,
     test_only: T,
     unused_optional: T,
+    catalogs_and_overrides: T,
 ) -> impl Iterator<Item = (String, T)> {
     [
         (Metric::UnusedDependencies.key(), unused),
@@ -930,6 +939,10 @@ fn dependency_metric_pairs<T>(
         (Metric::TypeOnlyDependencies.key(), type_only),
         (Metric::TestOnlyDependencies.key(), test_only),
         (Metric::UnusedOptionalDependencies.key(), unused_optional),
+        (
+            Metric::DependencyCatalogsAndOverrides.key(),
+            catalogs_and_overrides,
+        ),
     ]
     .into_iter()
     .map(|(key, value)| (key.to_owned(), value))
@@ -964,6 +977,7 @@ impl LanguageRegressionLimitsFile {
             type_only_dependencies,
             test_only_dependencies,
             unused_optional_dependencies,
+            dependency_catalogs_and_overrides,
             production,
             test,
             generated,
@@ -977,6 +991,7 @@ impl LanguageRegressionLimitsFile {
             type_only_dependencies,
             test_only_dependencies,
             unused_optional_dependencies,
+            dependency_catalogs_and_overrides,
         )
         .filter(|(_, setting)| !setting.is_unset());
         let every_source_set = ProductionMetricRegressionLimits {
@@ -1053,6 +1068,7 @@ impl RegressionLimitsFile {
             type_only_dependencies,
             test_only_dependencies,
             unused_optional_dependencies,
+            dependency_catalogs_and_overrides,
             weakened_tests,
             added_suppressions,
             loosened_checks,
@@ -1086,6 +1102,7 @@ impl RegressionLimitsFile {
             type_only_dependencies,
             test_only_dependencies,
             unused_optional_dependencies,
+            dependency_catalogs_and_overrides,
             production,
             test,
             generated,
@@ -1230,6 +1247,13 @@ source_set_budgets_struct!(
         description = "The highest share of declared optional dependencies that may be unused, from 0 to 1."
     )]
     unused_optional_dependencies: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest share of catalog and override entries that may be unused, missing, or misconfigured, from 0 to 1."
+    )]
+    dependency_catalogs_and_overrides: Option<Budget>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[schemars(
         description = "Per-Language-plugin Budgets keyed by Language plugin name. Each entry holds Source set Budgets and Dependency hygiene Budgets compared with that Language plugin's own ratios."
@@ -1285,6 +1309,13 @@ source_set_budgets_struct!(
         description = "The highest share of declared optional dependencies that may be unused for this Language plugin, from 0 to 1."
     )]
     unused_optional_dependencies: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest share of catalog and override entries that may be unused, missing, or misconfigured for this Language plugin, from 0 to 1."
+    )]
+    dependency_catalogs_and_overrides: Option<Budget>,
 );
 
 source_set_budgets_struct!(
@@ -1592,6 +1623,7 @@ impl SourceSetBudgets {
             type_only_dependencies,
             test_only_dependencies,
             unused_optional_dependencies,
+            dependency_catalogs_and_overrides,
             languages,
         } = self;
         let dependency_set = dependency_metric_pairs(
@@ -1601,6 +1633,7 @@ impl SourceSetBudgets {
             type_only_dependencies,
             test_only_dependencies,
             unused_optional_dependencies,
+            dependency_catalogs_and_overrides,
         )
         .filter_map(|(metric, ratio)| Some((metric, ratio?)))
         .collect();
@@ -1614,6 +1647,7 @@ impl SourceSetBudgets {
                     entry.type_only_dependencies,
                     entry.test_only_dependencies,
                     entry.unused_optional_dependencies,
+                    entry.dependency_catalogs_and_overrides,
                 )
                 .filter_map(|(metric, ratio)| Some((metric, ratio?)))
                 .collect();

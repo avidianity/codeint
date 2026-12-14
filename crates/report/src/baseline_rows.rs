@@ -5,7 +5,7 @@ use codeint_model::InlineSuppression;
 
 use crate::baseline::{BaselineWeight, Identified};
 use crate::dependencies::{
-    ImportedDependencyRow, UnusedDependencyRow, UnusedOptionalDependencyRow,
+    CatalogOverrideRow, ImportedDependencyRow, UnusedDependencyRow, UnusedOptionalDependencyRow,
 };
 use crate::findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
@@ -102,6 +102,7 @@ impl BaselineWeight for ExternalMetricFinding {}
 impl BaselineWeight for UnusedDependencyRow {}
 impl BaselineWeight for UnusedOptionalDependencyRow {}
 impl BaselineWeight for ImportedDependencyRow {}
+impl BaselineWeight for CatalogOverrideRow {}
 
 macro_rules! impl_identified {
     ($($ty:ty),+ $(,)?) => {
@@ -138,6 +139,7 @@ impl_identified!(
     UnusedDependencyRow,
     UnusedOptionalDependencyRow,
     ImportedDependencyRow,
+    CatalogOverrideRow,
     OrphanFileRow,
     UnusedExportRow,
     UnusedMemberRow,
@@ -196,6 +198,7 @@ impl_suppressible!(
     BoundaryFindingRow => (importer, |_| None, |_| None),
     UnusedDependencyRow => (manifest, |_| None, |_| None),
     UnusedOptionalDependencyRow => (manifest, |_| None, |_| None),
+    CatalogOverrideRow => (manifest, |_| None, |_| None),
 );
 
 impl Suppressible for CloneGroupFinding {

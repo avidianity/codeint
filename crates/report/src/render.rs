@@ -192,6 +192,17 @@ pub(crate) struct Findings<T> {
     pub(crate) suppressed: usize,
 }
 
+impl<T> Default for Findings<T> {
+    fn default() -> Findings<T> {
+        Findings {
+            listed: Vec::new(),
+            left_out: 0,
+            baselined: Baselined::default(),
+            suppressed: 0,
+        }
+    }
+}
+
 impl<T> Findings<T> {
     pub(crate) fn worst_first(
         worst_first: impl ExactSizeIterator<Item = T>,

@@ -242,17 +242,16 @@ pub(super) fn finalize_language_model(
         let package_profiles = collect_package_profiles(&model, profiles);
         let mut manifest_used = manifest_facts.manifest_used_dependencies;
         if let Some(policy) = named.project_policy {
+            model.catalog_override_facts =
+                policy.catalog_override_facts(&manifest_facts.valid_manifests);
             manifest_used.extend(policy.extra_used_dependencies(&model, &package_profiles));
+            if let Some(ownership) = policy.project_ownership(&manifest_facts.valid_manifests) {
+                set_dependency_owners(&mut model, ownership.as_ref());
+            }
         }
         manifest_used.sort();
         manifest_used.dedup();
         model.manifest_used_dependencies = manifest_used;
-        if let Some(ownership) = named
-            .project_policy
-            .and_then(|policy| policy.project_ownership(&manifest_facts.valid_manifests))
-        {
-            set_dependency_owners(&mut model, ownership.as_ref());
-        }
         let mut resolved = resolve_imports_with_profiles(
             named,
             &model,

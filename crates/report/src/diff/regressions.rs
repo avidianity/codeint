@@ -413,7 +413,7 @@ fn push_opt_metric<T, F: Fn(&str) -> Option<RegressionLimit>>(
 }
 
 impl DependenciesChanges {
-    fn head_budgeted_ratios(&self) -> [(Metric, crate::baseline::BudgetedRatio); 6] {
+    fn head_budgeted_ratios(&self) -> [(Metric, crate::baseline::BudgetedRatio); 7] {
         [
             (
                 Metric::UnusedDependencies,
@@ -438,6 +438,10 @@ impl DependenciesChanges {
             (
                 Metric::UnusedOptionalDependencies,
                 self.unused_optional_dependencies.head_budgeted_ratio,
+            ),
+            (
+                Metric::DependencyCatalogsAndOverrides,
+                self.dependency_catalogs_and_overrides.head_budgeted_ratio,
             ),
         ]
     }
@@ -502,6 +506,16 @@ impl DependenciesChanges {
             limits.limit_for_dependency(Metric::UnusedOptionalDependencies.key()),
             changed_files,
         ));
+        found.extend(
+            self.dependency_catalogs_and_overrides
+                .regressions_with_limit(
+                    None,
+                    None,
+                    Metric::DependencyCatalogsAndOverrides.key(),
+                    limits.limit_for_dependency(Metric::DependencyCatalogsAndOverrides.key()),
+                    changed_files,
+                ),
+        );
         found
     }
 
@@ -566,6 +580,20 @@ impl DependenciesChanges {
                 limit,
                 changed_files,
             ));
+        }
+        if let Some(limit) =
+            limits.limit_for_dependency(Metric::DependencyCatalogsAndOverrides.key())
+        {
+            found.extend(
+                self.dependency_catalogs_and_overrides
+                    .regressions_with_limit(
+                        Some(language),
+                        None,
+                        Metric::DependencyCatalogsAndOverrides.key(),
+                        limit,
+                        changed_files,
+                    ),
+            );
         }
         found
     }

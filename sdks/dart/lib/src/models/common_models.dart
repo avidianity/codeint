@@ -75,6 +75,16 @@ typedef ImportedDependencyFinding = ({
   List<String> importers,
   List<String> owners,
 });
+typedef CatalogOverrideFinding = ({
+  String id,
+  String package,
+  String manifest,
+  String dependency,
+  String kind,
+  String? catalog,
+  String? reason,
+  List<String> owners,
+});
 typedef ErodedFunctionFinding = ({
   String id,
   String path,
@@ -370,6 +380,17 @@ ImportedDependencyFinding parseImportedDependencyFinding(
       manifest: readString(j, 'manifest'),
       dependency: readString(j, 'dependency'),
       importers: readStringList(j, 'importers'),
+      owners: readOptionalStringList(j, 'owners'),
+    );
+
+CatalogOverrideFinding parseCatalogOverrideFinding(Map<String, Object?> j) => (
+      id: readString(j, 'id'),
+      package: readString(j, 'package'),
+      manifest: readString(j, 'manifest'),
+      dependency: readString(j, 'dependency'),
+      kind: readString(j, 'kind'),
+      catalog: readOptionalString(j, 'catalog'),
+      reason: readOptionalString(j, 'reason'),
       owners: readOptionalStringList(j, 'owners'),
     );
 

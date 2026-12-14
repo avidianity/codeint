@@ -5,13 +5,13 @@ use codeint_config::{
     FindingAnchor, FunctionSizeConfig, SuppressionsConfig, ThresholdOverrides,
 };
 use codeint_metrics::{
-    BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, DependencyHygiene,
-    DevInProductionDependencyFinding, Duplication, ErodedFunction, ExportHygiene,
-    ExportHygieneFinding, FlaggedLineFinding, HazardLineFinding, ImportCycle, ImportCycles,
-    OrphanFileFinding, OrphanFiles, OversizedFile, OversizedFunction, PackageCycle, Policies,
-    PolicyFinding, TestOnlyDependencyFinding, TypeOnlyDependencyFinding, UnlistedDependencyFinding,
-    UnusedDependencyFinding, UnusedExportFinding, UnusedExports, UnusedMemberFinding,
-    UnusedMembers, UnusedOptionalDependencyFinding,
+    BoundaryFinding, CatalogOverrideFinding, CloneFamily, CloneGroup, ComplexFunction,
+    DependencyHygiene, DevInProductionDependencyFinding, Duplication, ErodedFunction,
+    ExportHygiene, ExportHygieneFinding, FlaggedLineFinding, HazardLineFinding, ImportCycle,
+    ImportCycles, OrphanFileFinding, OrphanFiles, OversizedFile, OversizedFunction, PackageCycle,
+    Policies, PolicyFinding, TestOnlyDependencyFinding, TypeOnlyDependencyFinding,
+    UnlistedDependencyFinding, UnusedDependencyFinding, UnusedExportFinding, UnusedExports,
+    UnusedMemberFinding, UnusedMembers, UnusedOptionalDependencyFinding,
 };
 use codeint_model::{
     CodeModel, MetricPlugin, MetricPluginError, RepoPath, SourceSet, SourceSetModel, SourceSets,
@@ -23,12 +23,12 @@ use crate::clone_line_anchors::CloneLineAnchors;
 use crate::summary::MeasureSettings;
 use crate::suppressions::{Suppressible, SuppressionTracker, apply_retained_share};
 use crate::{
-    BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
-    ErodedFunctionFinding, ExportHygieneRow, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
-    ImportCycleFinding, ImportedDependencyRow, Measured, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow, SectionModels,
-    UnusedDependencyRow, UnusedExportRow, UnusedMemberRow, UnusedOptionalDependencyRow,
-    model_has_hazard_rules,
+    BoundaryFindingRow, CatalogOverrideRow, CloneFamilyFinding, CloneGroupFinding,
+    CognitiveComplexityFinding, ErodedFunctionFinding, ExportHygieneRow, ExternalMetricFinding,
+    FlaggedLineRow, HazardLineRow, ImportCycleFinding, ImportedDependencyRow, Measured,
+    OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow,
+    SectionModels, UnusedDependencyRow, UnusedExportRow, UnusedMemberRow,
+    UnusedOptionalDependencyRow, model_has_hazard_rules,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -116,6 +116,8 @@ pub(crate) struct DependenciesMeasurement {
     pub(crate) test_only_dependencies: MetricMeasurement<ImportedDependencyRow>,
     #[serde(default)]
     pub(crate) unused_optional_dependencies: MetricMeasurement<UnusedOptionalDependencyRow>,
+    #[serde(default)]
+    pub(crate) dependency_catalogs_and_overrides: MetricMeasurement<CatalogOverrideRow>,
 }
 
 macro_rules! define_source_set_measurement {
@@ -285,6 +287,9 @@ impl DependenciesMeasurement {
             || self.type_only_dependencies.has_missing_body_hashes()
             || self.test_only_dependencies.has_missing_body_hashes()
             || self.unused_optional_dependencies.has_missing_body_hashes()
+            || self
+                .dependency_catalogs_and_overrides
+                .has_missing_body_hashes()
     }
 }
 
@@ -350,6 +355,7 @@ impl_metric_body_hash!(
     TypeOnlyDependencyFinding,
     TestOnlyDependencyFinding,
     UnusedOptionalDependencyFinding,
+    CatalogOverrideFinding,
 );
 
 impl MetricBodyHash for ImportCycle {
@@ -659,6 +665,18 @@ impl DependenciesMeasurement {
             .with_file_numerators(count_file_numerators(
                 hygiene
                     .unused_optional()
+                    .iter()
+                    .map(|finding| &finding.manifest),
+            )),
+            dependency_catalogs_and_overrides: MetricMeasurement::from_items(
+                hygiene.catalog_overrides_ratio(),
+                hygiene.catalog_overrides().len() as f64,
+                hygiene.catalog_overrides(),
+                CatalogOverrideRow::from,
+            )
+            .with_file_numerators(count_file_numerators(
+                hygiene
+                    .catalog_overrides()
                     .iter()
                     .map(|finding| &finding.manifest),
             )),

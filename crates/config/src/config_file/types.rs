@@ -27,14 +27,7 @@ use crate::thresholds::{FunctionSizeConfig, ThresholdOverrides};
 use crate::unused_exports::UnusedExportsConfig;
 use crate::unused_members::UnusedMembersConfig;
 
-pub const DEPENDENCY_METRIC_KEYS: [&str; 6] = [
-    Metric::UnusedDependencies.key(),
-    Metric::UnlistedDependencies.key(),
-    Metric::DevInProductionDependencies.key(),
-    Metric::TypeOnlyDependencies.key(),
-    Metric::TestOnlyDependencies.key(),
-    Metric::UnusedOptionalDependencies.key(),
-];
+pub use crate::repo_state::DEPENDENCY_METRIC_KEYS;
 
 pub const TEST_GAP_METRIC_KEY: &str = Metric::TestGap.key();
 pub const HAZARDS_METRIC_KEY: &str = Metric::Hazards.key();

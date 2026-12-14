@@ -104,7 +104,7 @@ The set of Production export API hygiene checks reporting duplicate export names
 _Avoid_: export lint, API smell
 
 **Dependency hygiene**:
-The set of six independent Metrics comparing package manifests against imported external packages: unused dependencies, unlisted dependencies, dev dependencies imported in Production, type-only runtime dependencies, test-only runtime dependencies, and unused optional dependencies.
+The set of seven independent Metrics checking package manifests against imported external packages, catalogs, and overrides: unused dependencies, unlisted dependencies, dev dependencies imported in Production, type-only runtime dependencies, test-only runtime dependencies, unused optional dependencies, and dependency catalogs and overrides.
 _Avoid_: package audit, dependency audit
 
 **File size**:

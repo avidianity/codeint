@@ -949,6 +949,9 @@ const METRIC_PACKAGE_JSON: &str = r#"{
   },
   "optionalDependencies": {
     "fsevents": "2.3.0"
+  },
+  "overrides": {
+    "stale-override": "1.0.0"
   }
 }
 "#;
@@ -1321,6 +1324,7 @@ const METRIC_PLANTS: &[(&str, &str)] = &[
     ("type_only_dependencies", "type-fest"),
     ("test_only_dependencies", "msw"),
     ("unused_optional_dependencies", "fsevents"),
+    ("dependency_catalogs_and_overrides", "stale-override"),
     ("policies", "src/index.ts:16"),
 ];
 
@@ -1394,7 +1398,8 @@ fn metric_finding_identity(metric: &str, finding: &Value) -> String {
         | "dev_in_production_dependencies"
         | "type_only_dependencies"
         | "test_only_dependencies"
-        | "unused_optional_dependencies" => finding["dependency"]
+        | "unused_optional_dependencies"
+        | "dependency_catalogs_and_overrides" => finding["dependency"]
             .as_str()
             .unwrap_or_default()
             .to_owned(),

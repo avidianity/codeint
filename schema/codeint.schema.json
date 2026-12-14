@@ -278,6 +278,13 @@
           "minimum": 0,
           "maximum": 1
         },
+        "dependency_catalogs_and_overrides": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest share of catalog and override entries that may be unused, missing, or misconfigured, from 0 to 1.",
+          "minimum": 0,
+          "maximum": 1
+        },
         "languages": {
           "type": "object",
           "additionalProperties": {
@@ -542,6 +549,13 @@
           "description": "The highest share of declared optional dependencies that may be unused for this Language plugin, from 0 to 1.",
           "minimum": 0,
           "maximum": 1
+        },
+        "dependency_catalogs_and_overrides": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest share of catalog and override entries that may be unused, missing, or misconfigured for this Language plugin, from 0 to 1.",
+          "minimum": 0,
+          "maximum": 1
         }
       }
     },
@@ -694,6 +708,10 @@
         "unused_optional_dependencies": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of unused optional dependencies."
+        },
+        "dependency_catalogs_and_overrides": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of dependency catalog and override issues."
         },
         "weakened_tests": {
           "$ref": "#/$defs/RegressionLimitSetting",
@@ -959,6 +977,10 @@
         "unused_optional_dependencies": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of unused optional dependencies for this Language plugin."
+        },
+        "dependency_catalogs_and_overrides": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of dependency catalog and override issues for this Language plugin."
         },
         "production": {
           "$ref": "#/$defs/ProductionMetricRegressionLimits",

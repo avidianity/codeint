@@ -209,6 +209,7 @@ fn schema_matches_live_cli_commands_flags_metrics_formats_mcp_tools_version_and_
             "type_only_dependencies",
             "test_only_dependencies",
             "unused_optional_dependencies",
+            "dependency_catalogs_and_overrides",
             "test_gap",
         ]
     );

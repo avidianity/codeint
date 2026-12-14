@@ -159,6 +159,15 @@
         "src/long.ts": "export function longStraight(x: number): number {\n  let total = x;\n  total += 1;\n  total += 2;\n  total += 3;\n  total += 4;\n  return total;\n}\n"
       }
     },
+    "catalogs_and_overrides": {
+      "coverage_report": null,
+      "files": {
+        "pnpm-workspace.yaml": "packages:\n  - 'packages/*'\ncatalog:\n  zod: '^3.23.0'\n  unused-cat: '^1.0.0'\noverrides:\n  'stale-override': '1.0.0'\n  'bad>>key': '1.0.0'\n",
+        "package.json": "{\"name\": \"root\", \"private\": true}\n",
+        "packages/app/package.json": "{\"name\": \"@acme/app\", \"dependencies\": {\"zod\": \"catalog:\", \"missing-cat\": \"catalog:\"}}\n",
+        "packages/app/src/index.ts": "import { z } from 'zod';\nimport m from 'missing-cat';\nexport const out = [z, m];\n"
+      }
+    },
     "dependency_categories": {
       "coverage_report": null,
       "files": {

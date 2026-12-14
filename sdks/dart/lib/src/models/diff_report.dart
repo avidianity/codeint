@@ -176,6 +176,14 @@ class DependenciesChanges extends JsonModel {
             ),
             parseUnusedOptionalDependencyFinding,
           );
+  MetricChanges<CatalogOverrideFinding> get dependencyCatalogsAndOverrides =>
+      MetricChanges.fromJson(
+        requireJsonMap(
+          json['dependency_catalogs_and_overrides'],
+          'dependency_catalogs_and_overrides',
+        ),
+        parseCatalogOverrideFinding,
+      );
 }
 
 typedef DiffCheckFinding = ({

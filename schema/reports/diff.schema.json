@@ -2043,7 +2043,8 @@
         "dev_in_production_dependencies",
         "type_only_dependencies",
         "test_only_dependencies",
-        "unused_optional_dependencies"
+        "unused_optional_dependencies",
+        "dependency_catalogs_and_overrides"
       ],
       "properties": {
         "unused_dependencies": {
@@ -2063,6 +2064,122 @@
         },
         "unused_optional_dependencies": {
           "$ref": "#/$defs/UnusedOptionalDependenciesChanges"
+        },
+        "dependency_catalogs_and_overrides": {
+          "$ref": "#/$defs/CatalogOverrideChanges"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CatalogOverrideChanges": {
+      "type": "object",
+      "required": [
+        "base_ratio",
+        "head_ratio",
+        "metric_version",
+        "new",
+        "resolved",
+        "unchanged"
+      ],
+      "properties": {
+        "base_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "head_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "metric_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "new": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CatalogOverrideFinding"
+          }
+        },
+        "new_left_out": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "resolved": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CatalogOverrideFinding"
+          }
+        },
+        "resolved_left_out": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "unchanged": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "CatalogOverrideFinding": {
+      "type": "object",
+      "required": [
+        "id",
+        "package",
+        "manifest",
+        "dependency",
+        "kind"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "package": {
+          "type": "string"
+        },
+        "manifest": {
+          "type": "string"
+        },
+        "dependency": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "unused_catalog_entry",
+            "missing_catalog_entry",
+            "unused_override",
+            "misconfigured_override"
+          ]
+        },
+        "catalog": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "actions": {
+          "type": "array",
+          "description": "Machine-readable remediation action slugs for this Finding.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "auto_fixable": {
+          "type": "boolean",
+          "description": "Whether this Finding is generally safe for automated mechanical remediation."
         }
       },
       "additionalProperties": false

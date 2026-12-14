@@ -794,6 +794,33 @@ export interface UnusedOptionalDependenciesSection {
   baselined_findings?: number;
 }
 
+export interface CatalogOverrideFinding {
+  id: string;
+  package: string;
+  manifest: string;
+  dependency: string;
+  kind:
+    | "unused_catalog_entry"
+    | "missing_catalog_entry"
+    | "unused_override"
+    | "misconfigured_override";
+  catalog?: string;
+  reason?: string;
+  owners?: string[];
+  actions?: string[];
+  auto_fixable?: boolean;
+}
+
+export interface DependencyCatalogsAndOverridesSection {
+  ratio: number;
+  metric_version: number;
+  issues: number;
+  entries: number;
+  findings: CatalogOverrideFinding[];
+  findings_left_out?: number;
+  baselined_findings?: number;
+}
+
 export interface DependenciesSection {
   unused_dependencies: UnusedDependenciesSection;
   unlisted_dependencies: UnlistedDependenciesSection;
@@ -801,6 +828,7 @@ export interface DependenciesSection {
   type_only_dependencies: TypeOnlyDependenciesSection;
   test_only_dependencies: TestOnlyDependenciesSection;
   unused_optional_dependencies: UnusedOptionalDependenciesSection;
+  dependency_catalogs_and_overrides: DependencyCatalogsAndOverridesSection;
 }
 
 export interface MeasuredSection {
@@ -940,6 +968,7 @@ export interface DependenciesChanges {
   type_only_dependencies: MetricChanges<ImportedDependencyFinding>;
   test_only_dependencies: MetricChanges<ImportedDependencyFinding>;
   unused_optional_dependencies: MetricChanges<UnusedOptionalDependencyFinding>;
+  dependency_catalogs_and_overrides: MetricChanges<CatalogOverrideFinding>;
 }
 
 export interface NewFileBudgetFailure {

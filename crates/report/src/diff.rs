@@ -260,6 +260,7 @@ impl DiffReport {
                 &deps.type_only_dependencies.new.listed,
                 &deps.test_only_dependencies.new.listed,
                 &deps.unused_optional_dependencies.new.listed,
+                &deps.dependency_catalogs_and_overrides.new.listed,
             ),
             None => ListedDependencies::EMPTY,
         };
