@@ -304,6 +304,10 @@ impl DiffReport {
                             .unused_exports
                             .as_ref()
                             .map_or(&[], |unused| unused.new.listed.as_slice()),
+                        export_hygiene: changes
+                            .export_hygiene
+                            .as_ref()
+                            .map_or(&[], |hygiene| hygiene.new.listed.as_slice()),
                         file_size: changes
                             .file_size
                             .as_ref()

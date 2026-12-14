@@ -110,13 +110,14 @@ pub enum Metric {
     DevInProductionDependencies = 14,
     UnusedExports = 15,
     Policies = 16,
-    TypeOnlyDependencies = 17,
-    TestOnlyDependencies = 18,
-    UnusedOptionalDependencies = 19,
+    ExportHygiene = 17,
+    TypeOnlyDependencies = 18,
+    TestOnlyDependencies = 19,
+    UnusedOptionalDependencies = 20,
 }
 
 impl Metric {
-    pub const DESCRIPTORS: [(Metric, MetricDescriptor); 20] = [
+    pub const DESCRIPTORS: [(Metric, MetricDescriptor); 21] = [
         (
             Metric::Erosion,
             MetricDescriptor {
@@ -356,6 +357,20 @@ impl Metric {
             },
         ),
         (
+            Metric::ExportHygiene,
+            MetricDescriptor {
+                key: "export_hygiene",
+                display_name: "Export hygiene",
+                version: 1,
+                kind: MetricKind::SoftwareEntropy,
+                scope: MetricScope::ProductionOnly,
+                supports_diff_regression: true,
+                default_new_findings_rule: NewFindingsRule::AnyNewFinding,
+                required_capability: MetricCapability::Imports,
+                numerator_field: "export_hygiene_findings",
+            },
+        ),
+        (
             Metric::TypeOnlyDependencies,
             MetricDescriptor {
                 key: "type_only_dependencies",
@@ -399,7 +414,7 @@ impl Metric {
         ),
     ];
 
-    pub const ALL: [Metric; 20] = [
+    pub const ALL: [Metric; 21] = [
         Metric::DESCRIPTORS[0].0,
         Metric::DESCRIPTORS[1].0,
         Metric::DESCRIPTORS[2].0,
@@ -420,9 +435,10 @@ impl Metric {
         Metric::DESCRIPTORS[17].0,
         Metric::DESCRIPTORS[18].0,
         Metric::DESCRIPTORS[19].0,
+        Metric::DESCRIPTORS[20].0,
     ];
 
-    pub const BUILT_IN_KEYS: [&'static str; 20] = [
+    pub const BUILT_IN_KEYS: [&'static str; 21] = [
         Metric::DESCRIPTORS[0].1.key,
         Metric::DESCRIPTORS[1].1.key,
         Metric::DESCRIPTORS[2].1.key,
@@ -443,6 +459,7 @@ impl Metric {
         Metric::DESCRIPTORS[17].1.key,
         Metric::DESCRIPTORS[18].1.key,
         Metric::DESCRIPTORS[19].1.key,
+        Metric::DESCRIPTORS[20].1.key,
     ];
 
     pub const fn descriptor(self) -> &'static MetricDescriptor {

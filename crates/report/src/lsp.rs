@@ -162,6 +162,7 @@ const METRIC_REFERENCE_ANCHORS: [(Metric, &str); Metric::ALL.len()] = [
     ),
     (Metric::UnusedExports, "docs/reference.md#unused-exports"),
     (Metric::Policies, "docs/reference.md#policies"),
+    (Metric::ExportHygiene, "docs/reference.md#export-hygiene"),
     (
         Metric::TypeOnlyDependencies,
         "docs/reference.md#dependencies",
@@ -200,7 +201,8 @@ fn suppression_for_metric(metric: Metric, message: &str) -> LspSuppressionTarget
         | Metric::TestGap
         | Metric::UnusedExports
         | Metric::Hazards
-        | Metric::Policies => LspSuppressionTarget {
+        | Metric::Policies
+        | Metric::ExportHygiene => LspSuppressionTarget {
             kind: SuppressionKind::NextLine,
             target: metric.key().to_owned(),
         },

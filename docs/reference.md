@@ -622,11 +622,11 @@ codeint diff main --owner @team
 A Regression is a Metric that got worse from the merge-base to the head side by more than its limit.
 `codeint diff` checks each Metric of each Source set against three default rules:
 
-- Any new Finding on Import cycles, Boundaries, Orphan files, Unused exports, Hazards, or Dependency hygiene is a Regression (`any_new_finding`, plus numerator rise).
+- Any new Finding on Import cycles, Boundaries, Orphan files, Unused exports, Export hygiene, Hazards, or Dependency hygiene is a Regression (`any_new_finding`, plus numerator rise).
 - A ratio rise over 0.01 is a Regression.
   codeint compares the ratios as the report shows them, rounded to four decimal places, so a rise of exactly 0.01 passes when the numerator does not rise.
 - Any numerator rise (rounded to four decimal places) is a Regression (`numerator_rise`), even when no new Finding identifier appeared.
-  The numerator is `eroded_function_mass`, `complex_cognitive_complexity`, `clone_lines`, `verbose_lines`, `modules_in_import_cycles`, `boundary_findings`, `orphan_files`, `unused_exports`, `excess_lines`, `hazard_lines`, `unused`, `unlisted`, or `dev_in_production`.
+  The numerator is `eroded_function_mass`, `complex_cognitive_complexity`, `clone_lines`, `verbose_lines`, `modules_in_import_cycles`, `boundary_findings`, `orphan_files`, `unused_exports`, `export_hygiene_findings`, `excess_lines`, `hazard_lines`, `unused`, `unlisted`, or `dev_in_production`.
   A Finding that only moves to another file, so the numerator stays the same, is not a Regression under `numerator_rise`.
 - When `regression_limits.per_file` is `true` (`false` by default), `codeint diff` also compares file-level Metric numerators and Findings for every modified file.
   If any individual modified file worsens, `codeint diff` reports a per-file Regression naming that file, Metric, base value, and head value even when another file shrank enough to keep the repository total flat or lower.
@@ -1383,6 +1383,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `budgets.{source_set}.boundaries` | number from 0 to 1 | The highest Boundaries ratio in this Source set |
 | `budgets.production.orphan_files` | number from 0 to 1 | The highest Orphan files ratio in the Production Source set; setting `orphan_files` under any other Source set stops the run with exit code 2 |
 | `budgets.production.unused_exports` | number from 0 to 1 | The highest Unused exports ratio in the Production Source set; setting `unused_exports` under any other Source set stops the run with exit code 2; see [Unused exports](#unused-exports) |
+| `budgets.production.export_hygiene` | number from 0 to 1 | The highest Export hygiene ratio in the Production Source set; setting `export_hygiene` under any other Source set stops the run with exit code 2; see [Export hygiene](#export-hygiene) |
 | `budgets.{source_set}.hazards` | number from 0 to 1 | The highest Hazards ratio in this Source set; passes when Hazards is absent; see [Hazards](#hazards) |
 | `budgets.{source_set}.policies` | number from 0 to 1 | The highest Policies ratio in this Source set; see [Policies](#policies) |
 | `budgets.production.test_gap` | number from 0 to 1 | The highest Test gap ratio in the Production Source set; setting `test_gap` under any other Source set stops the run with exit code 2 |
@@ -1397,6 +1398,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `new_file_budgets.{source_set}.boundaries` | number from 0 to 1 | The highest Boundaries ratio across newly added files in this Source set |
 | `new_file_budgets.production.orphan_files` | number from 0 to 1 | The highest Orphan files ratio across newly added Production files; setting `orphan_files` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.production.unused_exports` | number from 0 to 1 | The highest Unused exports ratio across newly added Production files; setting `unused_exports` under any other Source set stops the run with exit code 2 |
+| `new_file_budgets.production.export_hygiene` | number from 0 to 1 | The highest Export hygiene ratio across newly added Production files; setting `export_hygiene` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.{source_set}.hazards` | number from 0 to 1 | The highest Hazards ratio across newly added files in this Source set; passes when Hazards is absent; see [Hazards](#hazards) |
 | `new_file_budgets.{source_set}.policies` | number from 0 to 1 | The highest Policies ratio across newly added files in this Source set; see [Policies](#policies) |
 | `new_file_budgets.production.test_gap` | number from 0 to 1 | The highest Test gap ratio across newly added Production files; setting `test_gap` under any other Source set stops the run with exit code 2 |
@@ -1418,6 +1420,9 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `regression_limits.unused_exports` | object | The Regression limit of Unused exports in the Production Source set |
 | `regression_limits.unused_exports.ratio_rise` | number from 0 to 1 | The highest Unused exports ratio rise that passes |
 | `regression_limits.unused_exports.new_findings` | string | When new Unused exports Findings or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
+| `regression_limits.export_hygiene` | object | The Regression limit of Export hygiene in the Production Source set |
+| `regression_limits.export_hygiene.ratio_rise` | number from 0 to 1 | The highest Export hygiene ratio rise that passes |
+| `regression_limits.export_hygiene.new_findings` | string | When new Export hygiene Findings or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
 | `regression_limits.hazards` | object | The Regression limit of Hazards in every Source set; see [Hazards](#hazards) |
 | `regression_limits.hazards.ratio_rise` | number from 0 to 1 | The highest Hazards ratio rise that passes; `0.01` by default |
 | `regression_limits.hazards.new_findings` | string | When new Hazards Findings or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
@@ -1452,6 +1457,9 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `regression_limits.production.unused_exports` | object | The Regression limit of Unused exports in the Production Source set; setting `unused_exports` under any other Source set stops the run with exit code 2 |
 | `regression_limits.production.unused_exports.ratio_rise` | number from 0 to 1 | The highest Unused exports ratio rise that passes |
 | `regression_limits.production.unused_exports.new_findings` | string | When new Unused exports Findings or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
+| `regression_limits.production.export_hygiene` | object | The Regression limit of Export hygiene in the Production Source set; setting `export_hygiene` under any other Source set stops the run with exit code 2 |
+| `regression_limits.production.export_hygiene.ratio_rise` | number from 0 to 1 | The highest Export hygiene ratio rise that passes |
+| `regression_limits.production.export_hygiene.new_findings` | string | When new Export hygiene Findings or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
 | `regression_limits.file_size` | object | The Regression limit of File size in the Production Source set; see [File size](#file-size) |
 | `regression_limits.file_size.ratio_rise` | number from 0 to 1 | The highest File size ratio rise that passes; `0.01` by default |
 | `regression_limits.file_size.new_findings` | string | When new Oversized files or a numerator rise are a Regression: `any_new_finding`, `numerator_rise` (default), or `never` |
@@ -1511,6 +1519,11 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `unused_exports.ignore` | list of strings | Patterns for exports to ignore (`path:exportName`, path glob, or export name); empty by default |
 | `unused_exports.ignore_exports_used_in_file` | boolean | When `true`, exports referenced inside their own declaring file are not reported as unused; `false` by default |
 | `unused_exports.public_packages` | list of strings | Workspace package roots or globs whose exports are treated as public API and kept; empty by default |
+| `export_hygiene` | object | On/off switches for Export hygiene Finding kinds; see [Export hygiene](#export-hygiene) |
+| `export_hygiene.duplicate_exports` | boolean | Report export names defined in more than one Production module within the same package; `true` by default |
+| `export_hygiene.duplicate_export_aliases` | boolean | Report a module exporting the same binding under more than one name; `true` by default |
+| `export_hygiene.private_type_leaks` | boolean | Report an exported signature that references a type declared in the same module without exporting it; `false` by default |
+| `export_hygiene.test_only_exports` | boolean | Report a Production export that only Test Source set files import; `false` by default |
 | `duplication` | object | Settings for Duplication detection, including thresholds, file ignore globs, reviewed accepted Clone groups, token normalization, opt-in near-clone detection, and opt-in diverged clone sibling detection in `codeint diff`; see [Duplication](#duplication) |
 | `duplication.near_clones` | boolean | When `true`, detect near-duplicate code blocks using shingle similarity in addition to exact Clone groups; `false` by default |
 | `duplication.min_similarity` | number in (0, 1] | Minimum Jaccard shingle similarity required for two blocks to match as a near-clone; `0.85` by default |
@@ -1589,7 +1602,7 @@ codeint check
 ```
 
 ```text stderr
-codeint: codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, unused_exports, duplication, file_size, function_size, threshold_overrides, entry_points, coverage_reports, dialects, hazards, policies, framework_profiles, packages, ratchet, suppressions, diff_checks
+codeint: codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, unused_exports, export_hygiene, duplication, file_size, function_size, threshold_overrides, entry_points, coverage_reports, dialects, hazards, policies, framework_profiles, packages, ratchet, suppressions, diff_checks
 Remove the key, or correct its spelling to one of the allowed keys.
 ```
 
@@ -2559,6 +2572,53 @@ The same language-neutral `FileExports` model can be implemented by other Langua
     },
     "production": {
       "unused_exports": {
+        "ratio_rise": 0,
+        "new_findings": "any_new_finding"
+      }
+    }
+  }
+}
+```
+
+```sh exit=0
+codeint check
+```
+
+### Export hygiene
+
+**Export hygiene** (`export_hygiene`, a reserved built-in Production-only Metric key) reports export API hygiene problems for the `typescript-javascript` Language plugin.
+Each Finding kind has its own on/off switch under `export_hygiene`:
+
+- `duplicate_exports` (`true` by default): reports the same non-default export name defined in more than one Production module within the same package.
+- `duplicate_export_aliases` (`true` by default): reports a module exporting the same local binding or re-exported source symbol under more than one name.
+- `private_type_leaks` (`false` by default): reports an exported signature that names a type declared in the same module without exporting it.
+- `test_only_exports` (`false` by default): reports a Production export that no reachable Production file imports, while at least one Test Source set file imports it directly or through a barrel.
+
+```json codeint.json
+{
+  "export_hygiene": {
+    "duplicate_exports": true,
+    "duplicate_export_aliases": true,
+    "private_type_leaks": true,
+    "test_only_exports": true
+  },
+  "budgets": {
+    "production": {
+      "export_hygiene": 0
+    }
+  },
+  "new_file_budgets": {
+    "production": {
+      "export_hygiene": 0
+    }
+  },
+  "regression_limits": {
+    "export_hygiene": {
+      "ratio_rise": 0.01,
+      "new_findings": "any_new_finding"
+    },
+    "production": {
+      "export_hygiene": {
         "ratio_rise": 0,
         "new_findings": "any_new_finding"
       }

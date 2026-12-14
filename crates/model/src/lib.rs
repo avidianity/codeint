@@ -58,8 +58,9 @@ mod bindings {
 
 pub use bindings::exports::codeint::plugin::language;
 pub use exports::{
-    ExportKind, ExportSymbol, FileExports, ImportedNames, ReExportEdge, ReExportKind, SymbolImport,
-    merge_export_resolutions, resolve_export_imports,
+    DuplicateExportAlias, ExportHygieneRules, ExportKind, ExportSymbol, FileExports, ImportedNames,
+    PrivateTypeLeak, ReExportEdge, ReExportKind, SymbolImport, merge_export_resolutions,
+    resolve_export_imports,
 };
 pub use language::{
     DeclaredDep, DepKind, DependencyManifestOwner, FileDiagnostic, FileHazards, FileModel,

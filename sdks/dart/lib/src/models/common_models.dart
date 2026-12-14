@@ -156,6 +156,19 @@ typedef UnusedExportFinding = ({
   String message,
   List<String> owners,
 });
+typedef ExportHygieneFinding = ({
+  String id,
+  String path,
+  int line,
+  String name,
+  String kind,
+  List<String> relatedPaths,
+  List<String> aliases,
+  String? leakedType,
+  List<String> testImporters,
+  String message,
+  List<String> owners,
+});
 typedef OversizedFileFinding = ({
   String id,
   String path,
@@ -437,6 +450,20 @@ UnusedExportFinding parseUnusedExportFinding(Map<String, Object?> j) => (
       line: readInt(j, 'line'),
       name: readString(j, 'name'),
       kind: readString(j, 'kind'),
+      message: readString(j, 'message'),
+      owners: readOptionalStringList(j, 'owners'),
+    );
+
+ExportHygieneFinding parseExportHygieneFinding(Map<String, Object?> j) => (
+      id: readString(j, 'id'),
+      path: readString(j, 'path'),
+      line: readInt(j, 'line'),
+      name: readString(j, 'name'),
+      kind: readString(j, 'kind'),
+      relatedPaths: readOptionalStringList(j, 'related_paths'),
+      aliases: readOptionalStringList(j, 'aliases'),
+      leakedType: readOptionalString(j, 'leaked_type'),
+      testImporters: readOptionalStringList(j, 'test_importers'),
       message: readString(j, 'message'),
       owners: readOptionalStringList(j, 'owners'),
     );

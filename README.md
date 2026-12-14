@@ -12,7 +12,7 @@
 </p>
 
 codeint checks your codebase for changes that make it harder to maintain.
-Use it to spot duplicated code, complex functions, import cycles, package cycles, unused exports, and unused dependencies before you merge a pull request.
+Use it to spot duplicated code, complex functions, import cycles, package cycles, unused exports, export hygiene issues, and unused dependencies before you merge a pull request.
 
 ## Quick start
 

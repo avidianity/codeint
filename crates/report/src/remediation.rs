@@ -178,23 +178,38 @@ fn metric_default_limit(metric: Metric) -> String {
     }
 }
 
-fn metric_extra_config_keys(metric: Metric) -> &'static [&'static str] {
-    match metric {
-        Metric::Erosion | Metric::CognitiveComplexity => &["threshold_overrides"],
-        Metric::Duplication => &["duplication"],
-        Metric::Boundaries => &["boundaries"],
-        Metric::OrphanFiles => &["entry_points"],
-        Metric::UnusedExports => &["unused_exports", "entry_points"],
-        Metric::FileSize => &["file_size.max_source_lines"],
-        Metric::FunctionSize => &["function_size.max_source_lines", "threshold_overrides"],
-        Metric::Hazards => &["hazards.disabled_rules"],
-        Metric::Policies => &[
+const METRIC_EXTRA_CONFIG_KEYS: &[(Metric, &[&str])] = &[
+    (Metric::Erosion, &["threshold_overrides"]),
+    (Metric::CognitiveComplexity, &["threshold_overrides"]),
+    (Metric::Duplication, &["duplication"]),
+    (Metric::Boundaries, &["boundaries"]),
+    (Metric::OrphanFiles, &["entry_points"]),
+    (Metric::UnusedExports, &["unused_exports", "entry_points"]),
+    (
+        Metric::ExportHygiene,
+        &["export_hygiene", "unused_exports", "entry_points"],
+    ),
+    (Metric::FileSize, &["file_size.max_source_lines"]),
+    (
+        Metric::FunctionSize,
+        &["function_size.max_source_lines", "threshold_overrides"],
+    ),
+    (Metric::Hazards, &["hazards.disabled_rules"]),
+    (
+        Metric::Policies,
+        &[
             "policies.banned_calls",
             "policies.banned_dependencies",
             "policies.banned_exports",
         ],
-        _ => &[],
-    }
+    ),
+];
+
+fn metric_extra_config_keys(metric: Metric) -> &'static [&'static str] {
+    METRIC_EXTRA_CONFIG_KEYS
+        .iter()
+        .find_map(|(candidate, keys)| (*candidate == metric).then_some(*keys))
+        .unwrap_or(&[])
 }
 
 fn metric_config_keys(metric: Metric) -> Vec<String> {
@@ -229,7 +244,7 @@ fn metric_config_keys(metric: Metric) -> Vec<String> {
     keys
 }
 
-const METRIC_FIX_STEPS: [(Metric, &[&str]); 20] = [
+const METRIC_FIX_STEPS: [(Metric, &[&str]); 21] = [
     (
         Metric::Erosion,
         &[
@@ -300,6 +315,14 @@ const METRIC_FIX_STEPS: [(Metric, &[&str]); 20] = [
             "Run codeint trace --export <path>:<name> to confirm no internal module or entry point references the export.",
             "Remove the export keyword (or delete the symbol if unused inside the file), or keep intentional public APIs via entry_points, JSDoc keep_export_tags, or unused_exports.ignore.",
             "Re-run codeint check to confirm the unused export is resolved.",
+        ],
+    ),
+    (
+        Metric::ExportHygiene,
+        &[
+            "Inspect the finding kind (duplicate_exports, duplicate_export_aliases, private_type_leaks, or test_only_exports) and related paths.",
+            "Consolidate duplicate export names, remove redundant aliases, export referenced private types, or move test-only helpers into the Test Source set.",
+            "Re-run codeint check to confirm export hygiene findings are resolved.",
         ],
     ),
     (

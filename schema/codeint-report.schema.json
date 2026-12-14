@@ -736,6 +736,9 @@
         "unused_exports": {
           "$ref": "#/$defs/UnusedExportsSection"
         },
+        "export_hygiene": {
+          "$ref": "#/$defs/ExportHygieneSection"
+        },
         "test_gap": {
           "$ref": "#/$defs/TestGapSection"
         },
@@ -1684,6 +1687,147 @@
             "value",
             "type"
           ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "actions": {
+          "type": "array",
+          "description": "Machine-readable remediation action slugs for this Finding.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "auto_fixable": {
+          "type": "boolean",
+          "description": "Whether this Finding is generally safe for automated mechanical remediation."
+        }
+      },
+      "additionalProperties": false
+    },
+    "ExportHygieneSection": {
+      "type": "object",
+      "required": [
+        "ratio",
+        "metric_version",
+        "export_hygiene_findings",
+        "evaluated_exports",
+        "duplicate_exports",
+        "duplicate_export_aliases",
+        "private_type_leaks",
+        "test_only_exports",
+        "findings"
+      ],
+      "properties": {
+        "ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "metric_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "export_hygiene_findings": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "evaluated_exports": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "duplicate_exports": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "duplicate_export_aliases": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "private_type_leaks": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "test_only_exports": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExportHygieneFinding"
+          }
+        },
+        "findings_left_out": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "ExportHygieneFinding": {
+      "type": "object",
+      "required": [
+        "id",
+        "path",
+        "line",
+        "name",
+        "kind",
+        "message"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "duplicate_exports",
+            "duplicate_export_aliases",
+            "private_type_leaks",
+            "test_only_exports"
+          ]
+        },
+        "related_paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "leaked_type": {
+          "type": "string"
+        },
+        "test_importers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "message": {
           "type": "string"

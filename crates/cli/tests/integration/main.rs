@@ -30,6 +30,7 @@ mod doctor;
 #[cfg(unix)]
 mod evaluation_runner;
 mod explain_and_remediation;
+mod export_hygiene;
 mod file_size;
 mod file_size_diff;
 mod finding_id_stability;

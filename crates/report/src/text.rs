@@ -5,12 +5,13 @@ use codeint_model::{Metric, SourceSet};
 use crate::{
     BoundaryFindingRow, BudgetFailure, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, DependenciesSection, DivergedCloneSiblingFinding,
-    ErodedFunctionFinding, ExternalMetricFinding, FileDiagnosticEntry, Findings, FlaggedLineRow,
-    HazardLineRow, ImportCycleFinding, ImportedDependencyRow, MeasuredSection, OrphanFileRow,
-    OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PackageSection, PolicyFindingRow,
-    RatchetFailure, ReferenceRangeEntry, Report, ReportSuppressions, ScopeSummaryEntry,
-    SkippedEntry, SourceSetSection, StaleSuppressionRow, SuppressionEntryRow, TestGapFindingRow,
-    ThresholdOverrideRow, UnusedDependencyRow, UnusedExportRow, UnusedOptionalDependencyRow,
+    ErodedFunctionFinding, ExportHygieneRow, ExternalMetricFinding, FileDiagnosticEntry, Findings,
+    FlaggedLineRow, HazardLineRow, ImportCycleFinding, ImportedDependencyRow, MeasuredSection,
+    OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PackageSection,
+    PolicyFindingRow, RatchetFailure, ReferenceRangeEntry, Report, ReportSuppressions,
+    ScopeSummaryEntry, SkippedEntry, SourceSetSection, StaleSuppressionRow, SuppressionEntryRow,
+    TestGapFindingRow, ThresholdOverrideRow, UnusedDependencyRow, UnusedExportRow,
+    UnusedOptionalDependencyRow,
 };
 
 #[cfg(test)]
@@ -214,6 +215,13 @@ pub(crate) fn format_unused_export(finding: &UnusedExportRow) -> String {
     format!(
         "{}:{}  {} ({})",
         finding.path, finding.line, finding.name, finding.kind
+    )
+}
+
+pub(crate) fn format_export_hygiene(finding: &ExportHygieneRow) -> String {
+    format!(
+        "{}:{}  {} ({})  {}",
+        finding.path, finding.line, finding.name, finding.kind, finding.message
     )
 }
 
@@ -881,6 +889,7 @@ fn push_optional_source_set_findings(
         boundaries: "Boundaries" => format_boundary_finding,
         orphan_files: "Orphan files" => format_orphan_file,
         unused_exports: "Unused exports" => format_unused_export,
+        export_hygiene: "Export hygiene" => format_export_hygiene,
         test_gap: "Test gap" => format_test_gap,
         file_size: "File size" => format_oversized_file,
         function_size: "Function size" => format_oversized_function,

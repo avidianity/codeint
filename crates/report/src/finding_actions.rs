@@ -26,7 +26,7 @@ impl FindingRemediation {
     }
 }
 
-const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 20] = [
+const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 21] = [
     (
         Metric::Erosion,
         FindingRemediation {
@@ -102,6 +102,18 @@ const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 20] = [
                 "remove-export",
                 "delete-unused-symbol",
                 "ignore-unused-export",
+            ],
+            auto_fixable: false,
+        },
+    ),
+    (
+        Metric::ExportHygiene,
+        FindingRemediation {
+            actions: &[
+                "consolidate-duplicate-export",
+                "remove-duplicate-alias",
+                "export-referenced-type",
+                "move-test-only-export",
             ],
             auto_fixable: false,
         },

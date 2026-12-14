@@ -11,6 +11,7 @@ use crate::dependencies::DependenciesFile;
 use crate::dialects::DialectEntryFile;
 use crate::diff_checks::{DiffCheckRule, DiffChecksConfigFile};
 use crate::duplication::DuplicationConfigFile;
+use crate::export_hygiene::ExportHygieneFile;
 use crate::framework_profiles::{FrameworkProfileRuleFile, PackageConfigFile};
 use crate::hazards::HazardsConfigFile;
 use crate::policies::PoliciesConfigFile;
@@ -158,6 +159,11 @@ pub(super) struct ConfigurationFile {
         description = "Settings for the Unused exports Metric, including JSDoc keep tags, ignored exports, same-file usage handling, and public workspace packages."
     )]
     unused_exports: UnusedExportsFile,
+    #[serde(default, skip_serializing_if = "ExportHygieneFile::is_unset")]
+    #[schemars(
+        description = "On/off switches for Export hygiene Finding kinds: duplicate_exports, duplicate_export_aliases, private_type_leaks, and test_only_exports."
+    )]
+    export_hygiene: ExportHygieneFile,
     #[serde(default, skip_serializing_if = "DuplicationConfigFile::is_unset")]
     #[schemars(
         description = "Settings for Duplication detection, including minimum clone thresholds, file ignore globs, reviewed accepted Clone groups, token normalization mode, opt-in shingle-based near-clone detection, and opt-in diverged clone sibling detection in codeint diff. Exact Clone groups remain the default when omitted."
@@ -246,6 +252,7 @@ pub(super) struct ConfigurationFileSections {
     pub(super) boundaries: Option<BoundariesFile>,
     pub(super) dependencies: DependenciesFile,
     pub(super) unused_exports: UnusedExportsFile,
+    pub(super) export_hygiene: ExportHygieneFile,
     pub(super) duplication: DuplicationConfigFile,
     pub(super) file_size: FileSizeConfigFile,
     pub(super) function_size: Option<FunctionSizeConfigFile>,
@@ -313,6 +320,7 @@ impl ConfigurationFile {
             boundaries: self.boundaries,
             dependencies: self.dependencies,
             unused_exports: self.unused_exports,
+            export_hygiene: self.export_hygiene,
             duplication: self.duplication,
             file_size: self.file_size,
             function_size: self.function_size,
@@ -521,6 +529,11 @@ pub(super) struct RegressionLimitsFile {
     )]
     unused_exports: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of Export hygiene in the Production Source set."
+    )]
+    export_hygiene: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(description = "The Regression limit of File size in the Production Source set.")]
     file_size: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
@@ -645,6 +658,11 @@ struct LanguageRegressionLimitsFile {
     unused_exports: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(
+        description = "The Regression limit of Export hygiene in the Production Source set for this Language plugin."
+    )]
+    export_hygiene: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
         description = "The Regression limit of File size in the Production Source set for this Language plugin."
     )]
     file_size: RegressionLimitSetting,
@@ -741,6 +759,11 @@ struct ProductionMetricRegressionLimits {
     unused_exports: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(
+        description = "The Regression limit of Export hygiene. Applies to the Production Source set only."
+    )]
+    export_hygiene: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
         description = "The Regression limit of File size. Applies to the Production Source set only."
     )]
     file_size: RegressionLimitSetting,
@@ -791,6 +814,7 @@ impl ProductionMetricRegressionLimits {
         self.shared.is_unset()
             && self.orphan_files.is_unset()
             && self.unused_exports.is_unset()
+            && self.export_hygiene.is_unset()
             && self.file_size.is_unset()
             && self.function_size.is_unset()
             && self.package_cycles.is_unset()
@@ -801,6 +825,7 @@ impl ProductionMetricRegressionLimits {
             shared,
             orphan_files,
             unused_exports,
+            export_hygiene,
             file_size,
             function_size,
             package_cycles,
@@ -809,6 +834,7 @@ impl ProductionMetricRegressionLimits {
             [
                 (Metric::OrphanFiles.key().to_owned(), orphan_files),
                 (Metric::UnusedExports.key().to_owned(), unused_exports),
+                (Metric::ExportHygiene.key().to_owned(), export_hygiene),
                 (Metric::FileSize.key().to_owned(), file_size),
                 (Metric::FunctionSize.key().to_owned(), function_size),
                 (Metric::PackageCycles.key().to_owned(), package_cycles),
@@ -899,6 +925,7 @@ impl LanguageRegressionLimitsFile {
             boundaries,
             orphan_files,
             unused_exports,
+            export_hygiene,
             file_size,
             function_size,
             package_cycles,
@@ -939,6 +966,7 @@ impl LanguageRegressionLimitsFile {
             },
             orphan_files,
             unused_exports,
+            export_hygiene,
             file_size,
             function_size,
             package_cycles,
@@ -984,6 +1012,7 @@ impl RegressionLimitsFile {
             boundaries,
             orphan_files,
             unused_exports,
+            export_hygiene,
             file_size,
             function_size,
             package_cycles,
@@ -1015,6 +1044,7 @@ impl RegressionLimitsFile {
             boundaries,
             orphan_files,
             unused_exports,
+            export_hygiene,
             file_size,
             function_size,
             package_cycles,
@@ -1270,6 +1300,13 @@ struct ProductionMetricBudgets {
     #[schemars(
         with = "f64",
         range(min = 0, max = 1),
+        description = "The highest Export hygiene ratio, from 0 to 1. Applies to the Production Source set only."
+    )]
+    export_hygiene: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
         description = "The highest Test gap ratio, from 0 to 1. Applies to the Production Source set only."
     )]
     test_gap: Option<Budget>,
@@ -1450,6 +1487,11 @@ fn source_set_budget_entries(
         )
         .chain(
             production
+                .export_hygiene
+                .map(|ratio| (Metric::ExportHygiene.key().to_owned(), ratio)),
+        )
+        .chain(
+            production
                 .test_gap
                 .map(|ratio| (Metric::TestGap.key().to_owned(), ratio)),
         )
@@ -1606,6 +1648,7 @@ impl ProductionMetricBudgets {
         self.common.is_unset()
             && self.orphan_files.is_none()
             && self.unused_exports.is_none()
+            && self.export_hygiene.is_none()
             && self.test_gap.is_none()
             && self.file_size.is_none()
             && self.function_size.is_none()
@@ -1620,6 +1663,7 @@ impl ProductionMetricBudgets {
         match Metric::from_key(metric) {
             Some(Metric::OrphanFiles) => self.orphan_files = Some(budget),
             Some(Metric::UnusedExports) => self.unused_exports = Some(budget),
+            Some(Metric::ExportHygiene) => self.export_hygiene = Some(budget),
             Some(Metric::TestGap) => self.test_gap = Some(budget),
             Some(Metric::FileSize) => self.file_size = Some(budget),
             Some(Metric::FunctionSize) => self.function_size = Some(budget),

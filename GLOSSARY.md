@@ -1,6 +1,6 @@
 # codeint
 
-codeint measures the Software entropy of a codebase (Erosion, Cognitive complexity, Test gap, Duplication, Verbosity, Import cycles, Package cycles, Import boundaries, Policies, Orphan files, Unused exports, File size, Function size, and Dependency hygiene) and reports Hazards next to Software entropy, in any language that has a Language plugin.
+codeint measures the Software entropy of a codebase (Erosion, Cognitive complexity, Test gap, Duplication, Verbosity, Import cycles, Package cycles, Import boundaries, Policies, Orphan files, Unused exports, Export hygiene, File size, Function size, and Dependency hygiene) and reports Hazards next to Software entropy, in any language that has a Language plugin.
 It is for developers whose code is increasingly written by coding agents, so they see Software entropy grow before it compounds.
 Built-in Language plugins cover TypeScript/JavaScript/Vue/Svelte, Rust, PHP, Dart, Python, Go, SQL, Shell, C#, and CSS/SCSS/Less.
 
@@ -94,6 +94,10 @@ _Avoid_: dead file, unused file
 **Unused export**:
 A Production exported value or exported type in a reachable file that no other reachable Production file imports.
 _Avoid_: dead export, unused symbol
+
+**Export hygiene**:
+The set of Production export API hygiene checks reporting duplicate export names across modules (`duplicate_exports`), duplicate export aliases in one module (`duplicate_export_aliases`), exported signatures referencing unexported local types (`private_type_leaks`), and Production exports imported only by Test Source set files (`test_only_exports`).
+_Avoid_: export lint, API smell
 
 **Dependency hygiene**:
 The set of six independent Metrics comparing package manifests against imported external packages: unused dependencies, unlisted dependencies, dev dependencies imported in Production, type-only runtime dependencies, test-only runtime dependencies, and unused optional dependencies.

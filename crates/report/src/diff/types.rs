@@ -11,10 +11,10 @@ use crate::ownership::OwnershipOptions;
 use crate::{
     BoundaryFindingRow, BudgetFailure, CloneFamilyFinding, CloneGroupFinding,
     CognitiveComplexityFinding, Decimal, DivergedCloneSiblingFinding, ErodedFunctionFinding,
-    ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
-    ImportedDependencyRow, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
-    PackageCycleFinding, PerSourceSet, PolicyFindingRow, RatchetFailure, UnusedDependencyRow,
-    UnusedExportRow, UnusedOptionalDependencyRow,
+    ExportHygieneRow, ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow,
+    ImportCycleFinding, ImportedDependencyRow, OrphanFileRow, OversizedFileRow,
+    OversizedFunctionRow, PackageCycleFinding, PerSourceSet, PolicyFindingRow, RatchetFailure,
+    UnusedDependencyRow, UnusedExportRow, UnusedOptionalDependencyRow,
 };
 
 pub struct BaseCommit {
@@ -185,6 +185,7 @@ define_source_set_changes!(
     boundaries: BoundaryFindingRow,
     orphan_files: OrphanFileRow,
     unused_exports: UnusedExportRow,
+    export_hygiene: ExportHygieneRow,
     file_size: OversizedFileRow,
     function_size: OversizedFunctionRow,
     hazards: HazardLineRow,
@@ -383,6 +384,7 @@ impl SourceSetChanges {
             boundaries: Metric::Boundaries, "Boundaries",
             orphan_files: Metric::OrphanFiles, "Orphan files",
             unused_exports: Metric::UnusedExports, "Unused exports",
+            export_hygiene: Metric::ExportHygiene, "Export hygiene",
             file_size: Metric::FileSize, "File size",
             function_size: Metric::FunctionSize, "Function size",
             hazards: Metric::Hazards, "Hazards",

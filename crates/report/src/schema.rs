@@ -18,7 +18,7 @@ pub(crate) struct BuiltInMetricDescriptor {
     pub(crate) help: &'static str,
 }
 
-const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 20] = [
+const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 21] = [
     BuiltInMetricDescriptor {
         name: Metric::Erosion.display_name(),
         short_description: "A function with cyclomatic complexity over 10",
@@ -122,6 +122,12 @@ const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 20] = [
         help: "Remove the forbidden call, dependency, or export, or migrate to the configured replacement.",
     },
     BuiltInMetricDescriptor {
+        name: Metric::ExportHygiene.display_name(),
+        short_description: "An export API hygiene issue: duplicate export name, duplicate alias, private type leak, or test-only export",
+        full_description: "Export hygiene reports duplicate export names defined across modules in the same package, bindings exported under multiple names in one module, exported signatures referencing unexported local types, and Production exports imported only by Test Source set files.",
+        help: "Rename or consolidate duplicate exports, remove redundant export aliases, export types named in public signatures, or move test-only exports into Test Source set helpers.",
+    },
+    BuiltInMetricDescriptor {
         name: Metric::TypeOnlyDependencies.display_name(),
         short_description: "A runtime dependency imported only through type-only imports",
         full_description: "Type-only dependencies is the share of declared runtime dependencies in package manifests that are imported only through type-only imports.",
@@ -145,7 +151,7 @@ pub(crate) const fn built_in_metric_descriptor(metric: Metric) -> BuiltInMetricD
     BUILT_IN_METRIC_DESCRIPTORS[metric.index()]
 }
 
-const SCHEMA_METRIC_ORDER: [Metric; 19] = [
+const SCHEMA_METRIC_ORDER: [Metric; 20] = [
     Metric::Erosion,
     Metric::Duplication,
     Metric::Verbosity,
@@ -153,6 +159,7 @@ const SCHEMA_METRIC_ORDER: [Metric; 19] = [
     Metric::CognitiveComplexity,
     Metric::OrphanFiles,
     Metric::UnusedExports,
+    Metric::ExportHygiene,
     Metric::FileSize,
     Metric::FunctionSize,
     Metric::PackageCycles,

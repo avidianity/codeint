@@ -10,7 +10,7 @@ use crate::schema::built_in_metric_descriptor;
 use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, DivergedCloneSiblingFinding, ErodedFunctionFinding,
-    ExternalMetricFinding, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
+    ExportHygieneRow, ExternalMetricFinding, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
     ImportedDependencyRow, NewFileBudgetFailure, OrphanFileRow, OversizedFileRow,
     OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow, RatchetFailure, Report,
     ReportBaseline, ReportSuppressions, SourceSetSection, StaleSuppressionRow, TestGapFindingRow,
@@ -298,6 +298,7 @@ pub(crate) struct ListedFindings<'findings> {
     pub(crate) boundaries: &'findings [BoundaryFindingRow],
     pub(crate) orphan_files: &'findings [OrphanFileRow],
     pub(crate) unused_exports: &'findings [UnusedExportRow],
+    pub(crate) export_hygiene: &'findings [ExportHygieneRow],
     pub(crate) file_size: &'findings [OversizedFileRow],
     pub(crate) function_size: &'findings [OversizedFunctionRow],
     pub(crate) package_cycles: &'findings [PackageCycleFinding],
@@ -393,6 +394,10 @@ impl SarifLog {
             .iter()
             .any(|(_, listed)| !listed.unused_exports.is_empty())
             .then(|| push_rule(&mut rules, descriptor(Metric::UnusedExports)));
+        let export_hygiene_rule_index = collected
+            .iter()
+            .any(|(_, listed)| !listed.export_hygiene.is_empty())
+            .then(|| push_rule(&mut rules, descriptor(Metric::ExportHygiene)));
         let test_gap_rule_index = collected
             .iter()
             .any(|(_, listed)| !listed.test_gap.is_empty())
@@ -420,6 +425,7 @@ impl SarifLog {
             boundaries: boundaries_rule_index,
             orphan_files: orphan_files_rule_index,
             unused_exports: unused_exports_rule_index,
+            export_hygiene: export_hygiene_rule_index,
             test_gap: test_gap_rule_index,
             file_size: file_size_rule_index,
             function_size: function_size_rule_index,
@@ -683,6 +689,7 @@ struct OptionalRuleIndices<'a> {
     boundaries: Option<usize>,
     orphan_files: Option<usize>,
     unused_exports: Option<usize>,
+    export_hygiene: Option<usize>,
     test_gap: Option<usize>,
     file_size: Option<usize>,
     function_size: Option<usize>,
@@ -998,6 +1005,10 @@ impl<'findings> ListedFindings<'findings> {
                 .unused_exports
                 .as_ref()
                 .map_or(&[], |unused| unused.findings.listed.as_slice()),
+            export_hygiene: section
+                .export_hygiene
+                .as_ref()
+                .map_or(&[], |hygiene| hygiene.findings.listed.as_slice()),
             file_size: section
                 .file_size
                 .as_ref()
@@ -1161,6 +1172,17 @@ fn results(
             finding.line,
         )
     });
+    let export_hygiene = listed.export_hygiene.iter().map(|finding| {
+        function_metric_result(
+            FunctionMetricRule::Metric(Metric::ExportHygiene),
+            indices.export_hygiene.unwrap_or_default(),
+            source_set,
+            &finding.id,
+            finding.message.clone(),
+            &finding.path,
+            finding.line,
+        )
+    });
     let test_gap = listed.test_gap.iter().map(|finding| {
         function_metric_result(
             FunctionMetricRule::Metric(Metric::TestGap),
@@ -1279,6 +1301,7 @@ fn results(
         .chain(boundaries)
         .chain(orphan_files)
         .chain(unused_exports)
+        .chain(export_hygiene)
         .chain(test_gap)
         .chain(file_size)
         .chain(function_size)
