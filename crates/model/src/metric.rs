@@ -108,10 +108,11 @@ pub enum Metric {
     UnusedDependencies = 12,
     UnlistedDependencies = 13,
     DevInProductionDependencies = 14,
+    UnusedExports = 15,
 }
 
 impl Metric {
-    pub const DESCRIPTORS: [(Metric, MetricDescriptor); 15] = [
+    pub const DESCRIPTORS: [(Metric, MetricDescriptor); 16] = [
         (
             Metric::Erosion,
             MetricDescriptor {
@@ -322,9 +323,23 @@ impl Metric {
                 numerator_field: "dev_in_production",
             },
         ),
+        (
+            Metric::UnusedExports,
+            MetricDescriptor {
+                key: "unused_exports",
+                display_name: "Unused exports",
+                version: 1,
+                kind: MetricKind::SoftwareEntropy,
+                scope: MetricScope::ProductionOnly,
+                supports_diff_regression: true,
+                default_new_findings_rule: NewFindingsRule::AnyNewFinding,
+                required_capability: MetricCapability::Imports,
+                numerator_field: "unused_exports",
+            },
+        ),
     ];
 
-    pub const ALL: [Metric; 15] = [
+    pub const ALL: [Metric; 16] = [
         Metric::DESCRIPTORS[0].0,
         Metric::DESCRIPTORS[1].0,
         Metric::DESCRIPTORS[2].0,
@@ -340,9 +355,10 @@ impl Metric {
         Metric::DESCRIPTORS[12].0,
         Metric::DESCRIPTORS[13].0,
         Metric::DESCRIPTORS[14].0,
+        Metric::DESCRIPTORS[15].0,
     ];
 
-    pub const BUILT_IN_KEYS: [&'static str; 15] = [
+    pub const BUILT_IN_KEYS: [&'static str; 16] = [
         Metric::DESCRIPTORS[0].1.key,
         Metric::DESCRIPTORS[1].1.key,
         Metric::DESCRIPTORS[2].1.key,
@@ -358,6 +374,7 @@ impl Metric {
         Metric::DESCRIPTORS[12].1.key,
         Metric::DESCRIPTORS[13].1.key,
         Metric::DESCRIPTORS[14].1.key,
+        Metric::DESCRIPTORS[15].1.key,
     ];
 
     pub const fn descriptor(self) -> &'static MetricDescriptor {

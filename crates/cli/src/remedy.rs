@@ -221,6 +221,12 @@ fn trace_remedy(error: &TraceCommandError) -> Cow<'static, str> {
         TraceCommandError::Trace(TraceError::InvalidMaxPaths) => {
             Cow::Borrowed("Pass a positive integer (at least 1) for --max-paths.")
         }
+        TraceCommandError::MissingTargetOrExport => Cow::Borrowed(
+            "Pass a second module path <TO>, use <FILE>:<EXPORT>, or pass --export <NAME>.",
+        ),
+        TraceCommandError::ExportTrace(_) => Cow::Borrowed(
+            "Check that the file is supported by export analysis and exports the named symbol.",
+        ),
     }
 }
 
