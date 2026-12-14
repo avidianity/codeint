@@ -40,6 +40,7 @@ It also holds a `plugins` folder with four Wasm Plugin files built from the test
 | `init` | Write a starter `codeint.jsonc`, and with `--adopt` the initial Ratchet and Baseline; see [`codeint init`](#codeint-init) |
 | `update` | Update a standalone codeint binary in place from GitHub Releases; see [`codeint update`](#codeint-update) |
 | `mcp` | Run a local stdio Model Context Protocol (MCP) server exposing `check`, `diff`, `trend`, `guard`, `impact`, `trace`, `churn`, and `coupling` tools; see [`codeint mcp`](#codeint-mcp) |
+| `lsp` | Run a local stdio Language Server Protocol (LSP) server publishing editor diagnostics, hover explanations, and inline suppression quickfixes; see [`codeint lsp`](#codeint-lsp) |
 | `guard` | Show the architectural boundary zone, allowed and denied target zones, `public_files` constraints, allowed importers, and external-package rules for a file path; see [`codeint guard`](#codeint-guard) |
 | `schema` | Print a machine-readable capability manifest of CLI commands, flags, built-in Metrics, output formats, MCP tools, and exit codes; see [`codeint schema`](#codeint-schema) |
 | `config` | Inspect the effective active configuration and where each setting came from; see [`codeint config`](#codeint-config) |
@@ -789,6 +790,23 @@ When standard input closes, the server exits with code 0:
 
 ```sh exit=0
 codeint mcp
+```
+
+### `codeint lsp`
+
+| Option | Meaning |
+| ------ | ------- |
+| `-h, --help` | Print the help of `codeint lsp` |
+
+`codeint lsp` runs a local Language Server Protocol (LSP) server over standard input and standard output using JSON-RPC 2.0 `Content-Length` framing with no open network port.
+It publishes diagnostics (`textDocument/publishDiagnostics`) for Findings in open files on `textDocument/didOpen` and `textDocument/didSave`, and clears diagnostics on `textDocument/didClose`.
+The server keeps loaded configuration, plugins, and per-file lowering outputs in memory so saving a file re-lowers only changed files.
+`textDocument/hover` explains the Metric at the cursor and links the matching section of `docs/reference.md`.
+`textDocument/codeAction` offers a `quickfix` action that inserts an inline suppression comment (`codeint-ignore-next-line` or `codeint-ignore-file`) using the file language's comment syntax.
+When standard input closes or the client sends `exit`, the server exits with code 0:
+
+```sh exit=0
+codeint lsp
 ```
 
 ### `codeint guard`
