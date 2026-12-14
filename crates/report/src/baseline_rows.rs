@@ -1,6 +1,7 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use codeint_config::FindingAnchor;
+use codeint_model::InlineSuppression;
 
 use crate::baseline::{BaselineWeight, Identified};
 use crate::dependencies::{ImportedDependencyRow, UnusedDependencyRow};
@@ -10,6 +11,7 @@ use crate::findings::{
     HazardLineRow, ImportCycleFinding, MutationGapFindingRow, OrphanFileRow, OversizedFileRow,
     OversizedFunctionRow, TestGapFindingRow,
 };
+use crate::suppressions::{Suppressible, matches_path_and_line};
 
 fn unique_lines<'a>(lines: impl Iterator<Item = (&'a str, u32)>) -> f64 {
     lines.collect::<BTreeSet<_>>().len() as f64
@@ -125,3 +127,110 @@ impl_identified!(
     TestGapFindingRow,
     MutationGapFindingRow,
 );
+
+macro_rules! impl_suppressible {
+    ($($ty:ty => ($path_field:ident, $line_expr:expr, $rule_expr:expr)),+ $(,)?) => {
+        $(
+            impl Suppressible for $ty {
+                fn suppression_paths(&self) -> Vec<&str> {
+                    vec![self.$path_field.as_str()]
+                }
+
+                fn matches_suppression(
+                    &self,
+                    metric: &str,
+                    path: &str,
+                    suppression: &InlineSuppression,
+                ) -> bool {
+                    let line: fn(&Self) -> Option<u32> = $line_expr;
+                    let rule: fn(&Self) -> Option<&str> = $rule_expr;
+                    matches_path_and_line(
+                        &self.$path_field,
+                        line(self),
+                        metric,
+                        rule(self),
+                        path,
+                        suppression,
+                    )
+                }
+            }
+        )+
+    };
+}
+
+impl_suppressible!(
+    ErodedFunctionFinding => (path, |row| Some(row.line), |_| None),
+    CognitiveComplexityFinding => (path, |row| Some(row.line), |_| None),
+    OversizedFunctionRow => (path, |row| Some(row.line), |_| None),
+    TestGapFindingRow => (path, |row| Some(row.line), |_| None),
+    MutationGapFindingRow => (path, |row| Some(row.line), |_| None),
+    ExternalMetricFinding => (path, |row| Some(row.line), |_| None),
+    FlaggedLineRow => (path, |row| Some(row.line), |row| Some(row.rule.as_str())),
+    HazardLineRow => (path, |row| Some(row.line), |row| Some(row.rule.as_str())),
+    OversizedFileRow => (path, |_| None, |_| None),
+    OrphanFileRow => (path, |_| None, |_| None),
+    BoundaryFindingRow => (importer, |_| None, |_| None),
+    UnusedDependencyRow => (manifest, |_| None, |_| None),
+);
+
+impl Suppressible for CloneGroupFinding {
+    fn suppression_paths(&self) -> Vec<&str> {
+        let mut seen = HashSet::new();
+        self.locations
+            .iter()
+            .filter_map(|loc| seen.insert(loc.path.as_str()).then_some(loc.path.as_str()))
+            .collect()
+    }
+
+    fn matches_suppression(
+        &self,
+        metric: &str,
+        path: &str,
+        suppression: &InlineSuppression,
+    ) -> bool {
+        self.locations.iter().any(|loc| {
+            matches_path_and_line(
+                &loc.path,
+                Some(loc.start_line),
+                metric,
+                None,
+                path,
+                suppression,
+            )
+        })
+    }
+}
+
+impl Suppressible for ImportCycleFinding {
+    fn suppression_paths(&self) -> Vec<&str> {
+        self.modules.iter().map(String::as_str).collect()
+    }
+
+    fn matches_suppression(
+        &self,
+        metric: &str,
+        path: &str,
+        suppression: &InlineSuppression,
+    ) -> bool {
+        self.modules
+            .iter()
+            .any(|module| matches_path_and_line(module, None, metric, None, path, suppression))
+    }
+}
+
+impl Suppressible for ImportedDependencyRow {
+    fn suppression_paths(&self) -> Vec<&str> {
+        self.importers.iter().map(String::as_str).collect()
+    }
+
+    fn matches_suppression(
+        &self,
+        metric: &str,
+        path: &str,
+        suppression: &InlineSuppression,
+    ) -> bool {
+        self.importers
+            .iter()
+            .any(|imp| matches_path_and_line(imp, None, metric, None, path, suppression))
+    }
+}

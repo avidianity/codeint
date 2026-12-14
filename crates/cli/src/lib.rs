@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
 mod agent;
+mod agent_fs;
+mod agent_repo;
 mod baseline;
 mod check;
 mod check_run;
@@ -1065,11 +1067,32 @@ fn run_agent(command: AgentCommand) -> Result<Outcome, CliError> {
         }
         AgentCommand::Install {
             config_root,
+            folder,
             client,
+            hooks,
+            base_ref,
+            instructions,
             dry_run,
             format,
         } => {
-            let report = agent::install(&config_root, client, dry_run)?;
+            let options = agent::AgentInstallOptions {
+                repo_root: &folder,
+                hooks: &hooks,
+                base_ref: &base_ref,
+                instructions: instructions.as_deref(),
+            };
+            let report = agent::install_with_options(&config_root, client, &options, dry_run)?;
+            print_report(&format!("{}\n", report.render(format)?))?;
+            Ok(Outcome::Passed)
+        }
+        AgentCommand::Uninstall {
+            folder,
+            hooks,
+            instructions,
+            dry_run,
+            format,
+        } => {
+            let report = agent::uninstall(&folder, &hooks, instructions.as_deref(), dry_run)?;
             print_report(&format!("{}\n", report.render(format)?))?;
             Ok(Outcome::Passed)
         }
@@ -1294,7 +1317,7 @@ fn run_mcp(
     Ok(Outcome::Passed)
 }
 
-const REPORT_FORMATS: [&str; 5] = ["toon", "text", "json", "sarif", "markdown"];
+const REPORT_FORMATS: [&str; 6] = ["toon", "text", "json", "sarif", "markdown", "codeclimate"];
 
 fn run_check(
     folder: &Path,

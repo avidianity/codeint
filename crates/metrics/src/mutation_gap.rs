@@ -80,7 +80,8 @@ impl MutationGap {
             let Some(mutations) = model.function_mutations.get(&file.path) else {
                 continue;
             };
-            let file_totals = accumulate_file_mutations(file, mutations, &mut ids, &mut findings);
+            let file_totals =
+                accumulate_file_mutations(model, file, mutations, &mut ids, &mut findings);
             totals.merge_from(file_totals);
             totals_by_file.insert(file.path.clone(), file_totals);
         }
@@ -128,6 +129,7 @@ fn sort_mutation_findings(findings: &mut [MutationGapFinding]) {
 }
 
 fn accumulate_file_mutations(
+    model: &SourceSetModel,
     file: &SourceFile,
     mutations: &[FunctionMutation],
     ids: &mut FindingIds,
@@ -137,7 +139,9 @@ fn accumulate_file_mutations(
         files: 1,
         ..MutationGapTotals::default()
     };
-    for (function, &mutation) in file.model.functions.iter().zip(mutations) {
+    for (function_index, (function, &mutation)) in
+        file.model.functions.iter().zip(mutations).enumerate()
+    {
         let total_mutants = mutation.total_mutants();
         if total_mutants == 0 {
             continue;
@@ -154,8 +158,14 @@ fn accumulate_file_mutations(
         totals.measured_functions = totals.measured_functions.saturating_add(1);
         if mutation.surviving_mutants > 0 {
             let surviving_ratio = f64::from(mutation.surviving_mutants) / f64::from(total_mutants);
-            let (id, context) =
-                function_finding_identity(ids, &file.path, function, &file.model.tokens);
+            let (id, context) = function_finding_identity(
+                ids,
+                &file.path,
+                &file.model.functions,
+                function_index,
+                &file.model.tokens,
+                model.function_token_span(&file.path, function_index),
+            );
             findings.push(MutationGapFinding {
                 surviving_mutants: mutation.surviving_mutants,
                 killed_mutants: mutation.killed_mutants,

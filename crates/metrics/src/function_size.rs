@@ -52,6 +52,7 @@ impl FunctionSize {
         files.sort_by(|left, right| left.path.cmp(&right.path));
         for file in files {
             let file_lines = measure_file(
+                model,
                 file,
                 max_source_lines,
                 thresholds,
@@ -117,6 +118,7 @@ impl FunctionSize {
 }
 
 fn measure_file(
+    model: &SourceSetModel,
     file: &SourceFile,
     default_limit: NonZeroU32,
     thresholds: &dyn ThresholdPolicy,
@@ -124,7 +126,7 @@ fn measure_file(
     findings: &mut Vec<OversizedFunction>,
 ) -> LineShare {
     let mut file_lines = LineShare::default();
-    for function in &file.model.functions {
+    for (function_index, function) in file.model.functions.iter().enumerate() {
         file_lines.source_lines += u64::from(function.source_lines);
         let limit = thresholds
             .max_source_lines(&file.path, function.name.as_deref())
@@ -135,8 +137,14 @@ fn measure_file(
             continue;
         }
         file_lines.lines += u64::from(excess);
-        let (id, context) =
-            function_finding_identity(ids, &file.path, function, &file.model.tokens);
+        let (id, context) = function_finding_identity(
+            ids,
+            &file.path,
+            &file.model.functions,
+            function_index,
+            &file.model.tokens,
+            model.function_token_span(&file.path, function_index),
+        );
         findings.push(OversizedFunction {
             max_source_lines: limit,
             excess_lines: excess,

@@ -38,40 +38,22 @@ struct ChecksFolderIsTest;
 
 struct FlagsEveryLineInOnePackage;
 
-const ALPHA: NamedLanguagePlugin<'static> = NamedLanguagePlugin {
-    name: "alpha",
-    plugin: &Alpha,
-};
+const ALPHA: NamedLanguagePlugin<'static> = NamedLanguagePlugin::new("alpha", &Alpha);
 
-const ALPHA_TWO: NamedLanguagePlugin<'static> = NamedLanguagePlugin {
-    name: "alpha-two",
-    plugin: &AlphaTwo,
-};
+const ALPHA_TWO: NamedLanguagePlugin<'static> = NamedLanguagePlugin::new("alpha-two", &AlphaTwo);
 
-const BETA: NamedLanguagePlugin<'static> = NamedLanguagePlugin {
-    name: "beta",
-    plugin: &Beta,
-};
+const BETA: NamedLanguagePlugin<'static> = NamedLanguagePlugin::new("beta", &Beta);
 
-const DUPLICATE_EXTENSION: NamedLanguagePlugin<'static> = NamedLanguagePlugin {
-    name: "duplicate-extension",
-    plugin: &DuplicateExtension,
-};
+const DUPLICATE_EXTENSION: NamedLanguagePlugin<'static> =
+    NamedLanguagePlugin::new("duplicate-extension", &DuplicateExtension);
 
-const MALFORMED: NamedLanguagePlugin<'static> = NamedLanguagePlugin {
-    name: "malformed",
-    plugin: &Malformed,
-};
+const MALFORMED: NamedLanguagePlugin<'static> = NamedLanguagePlugin::new("malformed", &Malformed);
 
-const FLAGS_EVERY_LINE_IN_ONE_PACKAGE: NamedLanguagePlugin<'static> = NamedLanguagePlugin {
-    name: "flags-every-line",
-    plugin: &FlagsEveryLineInOnePackage,
-};
+const FLAGS_EVERY_LINE_IN_ONE_PACKAGE: NamedLanguagePlugin<'static> =
+    NamedLanguagePlugin::new("flags-every-line", &FlagsEveryLineInOnePackage);
 
-const CHECKS_FOLDER_IS_TEST: NamedLanguagePlugin<'static> = NamedLanguagePlugin {
-    name: "checks-folder-is-test",
-    plugin: &ChecksFolderIsTest,
-};
+const CHECKS_FOLDER_IS_TEST: NamedLanguagePlugin<'static> =
+    NamedLanguagePlugin::new("checks-folder-is-test", &ChecksFolderIsTest);
 
 fn lines_of(text: &str) -> Result<FileModel, LowerError> {
     lines_in(SourceSet::Production, text)
@@ -900,10 +882,7 @@ impl LanguagePlugin for ParallelProofPlugin {
 #[test]
 fn check_lowers_files_in_parallel_and_preserves_deterministic_order() {
     let plugin = ParallelProofPlugin::new(2);
-    let named = [NamedLanguagePlugin {
-        name: "parallel",
-        plugin: &plugin,
-    }];
+    let named = [NamedLanguagePlugin::new("parallel", &plugin)];
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(2)
         .build()
@@ -1103,10 +1082,7 @@ fn a_single_plugin_listing_one_extension_twice_does_not_conflict_with_itself() {
 fn an_invalid_entry_point_from_a_language_plugin_stops_the_check() {
     let folder = repository(&[("main.parallel", "one\n")]);
     let plugin = ParallelProofPlugin::failing_entry_points();
-    let named = NamedLanguagePlugin {
-        name: "bad-entry",
-        plugin: &plugin,
-    };
+    let named = NamedLanguagePlugin::new("bad-entry", &plugin);
 
     let result = check_with(folder.path(), &[named], FindingsShown::All);
 
@@ -1199,10 +1175,8 @@ fn measure_snapshot_populates_per_language_coverage_and_hazard_rule_statements()
         }
     }
 
-    const WITH_HAZARD_RULES: NamedLanguagePlugin<'static> = NamedLanguagePlugin {
-        name: "hazard-lang",
-        plugin: &WithHazardRules,
-    };
+    const WITH_HAZARD_RULES: NamedLanguagePlugin<'static> =
+        NamedLanguagePlugin::new("hazard-lang", &WithHazardRules);
 
     let snapshot = measure_test_snapshot(
         &[("main.alpha", "one\n"), ("query.haz", "two\n")],
@@ -1433,10 +1407,8 @@ fn no_imports_language_plugin_never_has_import_manifest_or_entry_point_functions
         }
     }
 
-    const NO_IMPORTS: NamedLanguagePlugin<'static> = NamedLanguagePlugin {
-        name: "no-imports",
-        plugin: &NoImports,
-    };
+    const NO_IMPORTS: NamedLanguagePlugin<'static> =
+        NamedLanguagePlugin::new("no-imports", &NoImports);
 
     let snapshot = measure_test_snapshot(
         &[("main.alpha", "one\n"), ("query.noimp", "two\n")],
@@ -1590,10 +1562,8 @@ fn lowering_clears_language_plugin_coverage_and_unmeasured_plugins_emit_no_langu
         }
     }
 
-    const SPOOF: NamedLanguagePlugin<'static> = NamedLanguagePlugin {
-        name: "spoof-cov",
-        plugin: &SpoofingCoveragePlugin,
-    };
+    const SPOOF: NamedLanguagePlugin<'static> =
+        NamedLanguagePlugin::new("spoof-cov", &SpoofingCoveragePlugin);
 
     let snapshot = measure_test_snapshot(&[("src/main.cov", "fn spoofed() {}\n")], &[ALPHA, SPOOF])
         .expect("measure snapshot");
@@ -1703,10 +1673,8 @@ fn fatal_picky_error(manifest_text: &str) -> codeint_model::WorkspaceError {
     }
 }
 
-const PICKY_MANIFESTS: NamedLanguagePlugin<'static> = NamedLanguagePlugin {
-    name: "picky",
-    plugin: &PickyManifests,
-};
+const PICKY_MANIFESTS: NamedLanguagePlugin<'static> =
+    NamedLanguagePlugin::new("picky", &PickyManifests);
 
 impl Guest for PickyManifests {
     fn extensions() -> Vec<String> {
@@ -1935,10 +1903,7 @@ fn lowering_cache_reuses_unchanged_blobs_across_commits_and_isolates_paths_and_v
         first_tree.blob_id(&test_path)
     );
 
-    let plugin = NamedLanguagePlugin {
-        name: "counting-alpha",
-        plugin: &CountingPathAwarePlugin,
-    };
+    let plugin = NamedLanguagePlugin::new("counting-alpha", &CountingPathAwarePlugin);
     let cache = LoweringCache::new();
     let config = Configuration::default();
     let measure_version = |tree: &codeint_git::Snapshot, version: &str| {
@@ -2041,4 +2006,226 @@ fn external_language_plugin_versions_ignores_metric_plugins_with_same_name() {
         Some(language_sha)
     );
     assert!(!versions.contains_key("metric-only"));
+}
+
+#[test]
+fn core_project_policy_drives_ownership_source_sets_manifests_and_contextual_imports() {
+    use codeint_model::{
+        FrameworkProfileResult, FrameworkProfileSelection, ImportResolution, LanguagePluginError,
+        LowerError, ManifestAnalysis, PackageFrameworkProfiles, ProjectOwnership, ProjectPolicy,
+        SourceFile,
+    };
+
+    struct SyntheticOwnership;
+
+    impl ProjectOwnership for SyntheticOwnership {
+        fn owning_package_root(&self, path: &str, _prefer_test: bool) -> Option<&str> {
+            if path.starts_with("tests/") {
+                Some("tests/suite")
+            } else if path.starts_with("app/") {
+                Some("app")
+            } else {
+                None
+            }
+        }
+
+        fn is_test_project_file(&self, path: &str) -> bool {
+            path.starts_with("tests/suite/")
+        }
+
+        fn inherited_dependency_sources(&self) -> BTreeMap<String, BTreeMap<String, String>> {
+            BTreeMap::from([(
+                "app".to_owned(),
+                BTreeMap::from([("shared-dep".to_owned(), "lib".to_owned())]),
+            )])
+        }
+    }
+
+    struct SyntheticPolicyPlugin {
+        resolved_external: &'static str,
+    }
+
+    impl LanguagePlugin for SyntheticPolicyPlugin {
+        fn extensions(&self) -> Vec<String> {
+            vec!["pol".to_owned()]
+        }
+
+        fn lower(
+            &self,
+            _path: &RepoPath,
+            text: &str,
+            _dialect: Option<&str>,
+        ) -> Result<FileModel, LowerError> {
+            let mut model = lines_of(text)?;
+            model.runtime_imports.push("dep".to_owned().into());
+            Ok(model)
+        }
+
+        fn has_imports(&self) -> bool {
+            true
+        }
+
+        fn manifest_paths(
+            &self,
+            repository_paths: &[RepoPath],
+        ) -> Result<Vec<String>, LanguagePluginError> {
+            Ok(repository_paths
+                .iter()
+                .map(RepoPath::as_str)
+                .filter(|path| path.ends_with(".polproj") || path.ends_with("Shared.props"))
+                .map(str::to_owned)
+                .collect())
+        }
+
+        fn analyze_manifests(
+            &self,
+            _manifests: Vec<Manifest>,
+        ) -> Result<ManifestAnalysis, LanguagePluginError> {
+            let mut analysis = codeint_model::empty_manifest_analysis();
+            analysis.workspace_packages = vec!["app".to_owned(), "tests/suite".to_owned()];
+            Ok(analysis)
+        }
+
+        fn resolve_imports(
+            &self,
+            _repository_paths: &[RepoPath],
+            _manifests: Vec<Manifest>,
+            requests: Vec<codeint_model::language::ImportRequest>,
+            _package_profiles: &[PackageFrameworkProfiles],
+        ) -> Result<Vec<codeint_model::language::Resolution>, LanguagePluginError> {
+            let resolution =
+                codeint_model::language::Resolution::External(self.resolved_external.to_owned());
+            Ok(vec![resolution; requests.len()])
+        }
+
+        fn known_framework_profiles(&self) -> Vec<String> {
+            vec!["ancestor-props".to_owned()]
+        }
+
+        fn resolve_framework_profiles(
+            &self,
+            _package_root: &str,
+            _files: &[RepoPath],
+            manifests: Vec<Manifest>,
+            _selection: FrameworkProfileSelection,
+        ) -> Result<FrameworkProfileResult, LanguagePluginError> {
+            let mut result = codeint_model::empty_framework_profile_result();
+            if manifests
+                .iter()
+                .any(|manifest| manifest.path == "Shared.props")
+            {
+                result.active_profiles.push("ancestor-props".to_owned());
+            }
+            Ok(result)
+        }
+
+        fn reference_ranges(&self) -> Result<ReferenceRanges, LanguagePluginError> {
+            Ok(ReferenceRanges::default())
+        }
+    }
+
+    impl ProjectPolicy for SyntheticPolicyPlugin {
+        fn project_ownership(&self, _manifests: &[Manifest]) -> Option<Box<dyn ProjectOwnership>> {
+            Some(Box::new(SyntheticOwnership))
+        }
+
+        fn manifest_applies_to_package(&self, package_root: &str, manifest_path: &str) -> bool {
+            !package_root.is_empty() && manifest_path == "Shared.props"
+        }
+
+        fn import_resolver_for_files(
+            &self,
+            files: &[SourceFile],
+        ) -> Option<Box<dyn LanguagePlugin>> {
+            let saw_promoted_test = files.iter().any(|file| {
+                file.path.as_str() == "tests/suite/Helper.pol"
+                    && file.model.source_set == SourceSet::Test
+            });
+            let resolved_external = if saw_promoted_test {
+                "promoted-ok"
+            } else {
+                "not-promoted"
+            };
+            Some(Box::new(SyntheticPolicyPlugin { resolved_external }))
+        }
+    }
+
+    let base_plugin = SyntheticPolicyPlugin {
+        resolved_external: "base",
+    };
+    let folder = repository(&[
+        ("Shared.props", "shared\n"),
+        ("app/App.polproj", "app\n"),
+        ("app/Main.pol", "main\n"),
+        ("tests/suite/Suite.polproj", "suite\n"),
+        ("tests/suite/Helper.pol", "helper\n"),
+    ]);
+    let plugin = NamedLanguagePlugin::new("synthetic-policy", &base_plugin)
+        .with_project_policy(&base_plugin);
+    let snapshot = measure_snapshot(
+        &Repository::discover(folder.path())
+            .expect("open repo")
+            .working_tree()
+            .expect("working tree"),
+        &[plugin],
+        &codeint_config::read_configuration(folder.path()).expect("read config"),
+    )
+    .expect("measure snapshot");
+    let measured = &snapshot.languages[0];
+
+    let helper = measured
+        .model
+        .files
+        .iter()
+        .find(|file| file.path.as_str() == "tests/suite/Helper.pol")
+        .expect("helper file");
+    assert_eq!(helper.model.source_set, SourceSet::Test);
+
+    let owners: BTreeMap<&str, &str> = measured
+        .model
+        .file_dependency_owners
+        .iter()
+        .map(|(path, root)| (path.as_str(), root.as_str()))
+        .collect();
+    assert_eq!(
+        owners,
+        BTreeMap::from([
+            ("app/Main.pol", "app"),
+            ("tests/suite/Helper.pol", "tests/suite"),
+        ])
+    );
+    assert_eq!(
+        measured
+            .model
+            .inherited_dependency_sources
+            .get("app")
+            .and_then(|deps| deps.get("shared-dep"))
+            .map(String::as_str),
+        Some("lib")
+    );
+    assert_eq!(measured.framework_profiles, vec!["ancestor-props"]);
+    assert!(measured.model.runtime_imports.iter().all(|import| {
+        import.resolution == ImportResolution::External("promoted-ok".to_owned())
+    }));
+}
+
+#[test]
+fn cli_check_core_has_no_csharp_plugin_name_or_msbuild_branch() {
+    let check_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/check");
+    for entry in fs::read_dir(&check_dir).expect("read src/check") {
+        let path = entry.expect("entry").path();
+        if path.extension().is_none_or(|ext| ext != "rs")
+            || path.file_name().is_some_and(|name| name == "tests.rs")
+        {
+            continue;
+        }
+        let source = fs::read_to_string(&path).expect("read check source");
+        for forbidden in ["CSHARP_PLUGIN_NAME", "\"csharp\"", "Directory.Build.props"] {
+            assert!(
+                !source.contains(forbidden),
+                "{} must stay language-neutral and not reference {forbidden}",
+                path.display()
+            );
+        }
+    }
 }

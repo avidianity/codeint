@@ -289,17 +289,40 @@ fn build_agent_command(
             format,
         })),
         AgentSubcommandArguments::Install {
-            dry_run,
             client,
-            format,
+            base,
             config_root,
+            repo,
         } => Ok(Command::Agent(AgentCommand::Install {
             config_root: agent_home_of_this_process(current_folder, config_root.as_deref())?,
+            folder: existing_folder(current_folder, repo.path)?,
             client,
-            dry_run,
-            format,
+            hooks: deduplicate_hooks(repo.hook),
+            base_ref: base,
+            instructions: repo.instructions,
+            dry_run: repo.dry_run,
+            format: repo.format,
         })),
+        AgentSubcommandArguments::Uninstall { repo } => {
+            Ok(Command::Agent(AgentCommand::Uninstall {
+                folder: existing_folder(current_folder, repo.path)?,
+                hooks: deduplicate_hooks(repo.hook),
+                instructions: repo.instructions,
+                dry_run: repo.dry_run,
+                format: repo.format,
+            }))
+        }
     }
+}
+
+fn deduplicate_hooks(hooks: Vec<crate::AgentHook>) -> Vec<crate::AgentHook> {
+    let mut unique = Vec::with_capacity(hooks.len());
+    for hook in hooks {
+        if !unique.contains(&hook) {
+            unique.push(hook);
+        }
+    }
+    unique
 }
 
 fn build_plugin_command(

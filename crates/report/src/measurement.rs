@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use codeint_config::{
     Boundaries as BoundariesConfig, DependenciesConfig, DuplicationConfig, FileSizeConfig,
-    FindingAnchor, FunctionSizeConfig, ThresholdOverrides,
+    FindingAnchor, FunctionSizeConfig, SuppressionsConfig, ThresholdOverrides,
 };
 use codeint_metrics::{
     BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, DependencyHygiene,
@@ -16,9 +16,10 @@ use codeint_model::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::baseline::Identified;
+use crate::baseline::{BaselineWeight, Identified};
 use crate::clone_line_anchors::CloneLineAnchors;
 use crate::summary::MeasureSettings;
+use crate::suppressions::{Suppressible, SuppressionTracker, apply_retained_share};
 use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
     ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
@@ -34,12 +35,66 @@ pub struct CommitMeasurement {
     vendored: SourceSetMeasurement,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     dependencies: Option<DependenciesMeasurement>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) only_language: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) languages: BTreeMap<String, LanguageCommitMeasurement>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     manifest_warnings: Vec<String>,
     #[serde(skip)]
     pub(crate) new_file_test_gap: Option<NewFileTestGap>,
     #[serde(skip)]
     pub(crate) new_file_mutation_gap: Option<NewFileMutationGap>,
+    #[serde(skip)]
+    pub(crate) new_file_test_gap_by_language: BTreeMap<String, f64>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub(crate) struct LanguageCommitMeasurement {
+    pub(crate) production: SourceSetMeasurement,
+    pub(crate) test: SourceSetMeasurement,
+    pub(crate) generated: SourceSetMeasurement,
+    pub(crate) vendored: SourceSetMeasurement,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) dependencies: Option<DependenciesMeasurement>,
+}
+
+impl LanguageCommitMeasurement {
+    pub(crate) fn into_source_sets(self) -> [(SourceSet, SourceSetMeasurement); 4] {
+        [
+            (SourceSet::Production, self.production),
+            (SourceSet::Test, self.test),
+            (SourceSet::Generated, self.generated),
+            (SourceSet::Vendored, self.vendored),
+        ]
+    }
+
+    pub(crate) fn into_parts(
+        self,
+    ) -> (
+        [(SourceSet, SourceSetMeasurement); 4],
+        Option<DependenciesMeasurement>,
+    ) {
+        let dependencies = self.dependencies;
+        (
+            source_set_array(self.production, self.test, self.generated, self.vendored),
+            dependencies,
+        )
+    }
+}
+
+fn source_set_array(
+    production: SourceSetMeasurement,
+    test: SourceSetMeasurement,
+    generated: SourceSetMeasurement,
+    vendored: SourceSetMeasurement,
+) -> [(SourceSet, SourceSetMeasurement); 4] {
+    [
+        (SourceSet::Production, production),
+        (SourceSet::Test, test),
+        (SourceSet::Generated, generated),
+        (SourceSet::Vendored, vendored),
+    ]
 }
 
 #[derive(Debug)]
@@ -61,7 +116,7 @@ pub(crate) struct DependenciesMeasurement {
     pub(crate) dev_in_production_dependencies: MetricMeasurement<ImportedDependencyRow>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub(crate) struct SourceSetMeasurement {
     pub(crate) files: usize,
     pub(crate) erosion: MetricMeasurement<ErodedFunctionFinding>,
@@ -100,10 +155,14 @@ pub struct CommitMeasurementOptions<'a> {
     pub function_size: FunctionSizeConfig,
     pub threshold_overrides: Option<&'a ThresholdOverrides>,
     pub orphan_files: Option<&'a OrphanFiles>,
+    pub orphan_files_by_language: Option<&'a BTreeMap<String, OrphanFiles>>,
     pub dependency_hygiene: Option<&'a DependencyHygiene>,
+    pub dependency_hygiene_by_language: Option<&'a BTreeMap<String, DependencyHygiene>>,
     pub disabled_hazard_rules: Option<&'a BTreeSet<String>>,
     pub precomputed_duplication: Option<&'a BTreeMap<SourceSet, Duplication>>,
     pub precomputed_import_cycles: Option<&'a BTreeMap<SourceSet, ImportCycles>>,
+    pub measure_languages: Option<&'a BTreeSet<String>>,
+    pub suppressions: SuppressionsConfig,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -246,6 +305,13 @@ impl MetricBodyHash for ImportCycle {
     }
 }
 
+pub(crate) struct CommitDiffParts {
+    pub(crate) source_sets: [(SourceSet, SourceSetMeasurement); 4],
+    pub(crate) dependencies: Option<DependenciesMeasurement>,
+    pub(crate) only_language: Option<String>,
+    pub(crate) languages: BTreeMap<String, LanguageCommitMeasurement>,
+}
+
 impl CommitMeasurement {
     pub fn clone_group_anchors(&self, source_set: SourceSet) -> &[FindingAnchor] {
         let measurement = match source_set {
@@ -270,7 +336,21 @@ impl CommitMeasurement {
             .dependencies
             .as_ref()
             .is_some_and(DependenciesMeasurement::has_missing_body_hashes);
-        sets_missing || deps_missing
+        let languages_missing = self.languages.values().any(|lang| {
+            [
+                &lang.production,
+                &lang.test,
+                &lang.generated,
+                &lang.vendored,
+            ]
+            .into_iter()
+            .any(SourceSetMeasurement::has_missing_body_hashes)
+                || lang
+                    .dependencies
+                    .as_ref()
+                    .is_some_and(DependenciesMeasurement::has_missing_body_hashes)
+        });
+        sets_missing || deps_missing || languages_missing
     }
 
     pub fn with_manifest_warnings(mut self, warnings: Vec<String>) -> CommitMeasurement {
@@ -302,6 +382,14 @@ impl CommitMeasurement {
         self
     }
 
+    pub fn with_new_file_test_gap_by_language(
+        mut self,
+        ratios: BTreeMap<String, f64>,
+    ) -> CommitMeasurement {
+        self.new_file_test_gap_by_language = ratios;
+        self
+    }
+
     pub(crate) fn manifest_warnings(&self) -> &[String] {
         &self.manifest_warnings
     }
@@ -315,15 +403,11 @@ impl CommitMeasurement {
         languages: Vec<CodeModel>,
         options: CommitMeasurementOptions<'_>,
     ) -> Result<CommitMeasurement, MetricPluginError> {
-        let empty_ignored = BTreeSet::new();
-        let ignored = options
-            .dependencies
-            .map_or(&empty_ignored, DependenciesConfig::ignored);
         let measured_hygiene;
         let hygiene = match options.dependency_hygiene {
             Some(precomputed) => precomputed,
             None => {
-                measured_hygiene = measure_commit_hygiene(&languages, ignored);
+                measured_hygiene = measure_commit_hygiene(&languages, options.dependencies);
                 &measured_hygiene
             }
         };
@@ -331,16 +415,12 @@ impl CommitMeasurement {
             .iter()
             .filter(|model| !model.files.is_empty())
             .collect();
-        let any_has_imports =
-            measured.is_empty() || measured.iter().copied().any(model_has_imports);
-        let all_have_imports = measured.iter().copied().all(model_has_imports);
-        let separate_import_source_sets = (any_has_imports && !all_have_imports)
-            .then(|| build_filtered_source_sets(&languages, model_has_imports));
-        let any_has_hazard_rules = measured.iter().copied().any(model_has_hazard_rules);
-        let all_have_hazard_rules =
-            !measured.is_empty() && measured.iter().copied().all(model_has_hazard_rules);
-        let separate_hazards_source_sets = (any_has_hazard_rules && !all_have_hazard_rules)
-            .then(|| build_filtered_source_sets(&languages, model_has_hazard_rules));
+        let only_language = single_measured_language_name(&measured);
+        let per_language_measurements = measure_selected_languages(&measured, options)?;
+        let (any_has_imports, separate_import_source_sets) =
+            split_capability_source_sets(&measured, &languages, model_has_imports, true);
+        let (any_has_hazard_rules, separate_hazards_source_sets) =
+            split_capability_source_sets(&measured, &languages, model_has_hazard_rules, false);
         let dependencies = any_has_imports
             .then(|| DependenciesMeasurement::from_hygiene(hygiene))
             .flatten();
@@ -366,14 +446,11 @@ impl CommitMeasurement {
                 separate_hazards_source_sets.as_ref(),
                 true,
             );
-            let duplication = options
-                .precomputed_duplication
-                .and_then(|map| map.get(&source_set).cloned())
-                .or_else(|| {
-                    precomputed_duplication
-                        .as_mut()
-                        .and_then(|map| map.remove(&source_set))
-                });
+            let duplication = take_precomputed_duplication(
+                source_set,
+                options.precomputed_duplication,
+                &mut precomputed_duplication,
+            );
             let import_cycles = options
                 .precomputed_import_cycles
                 .and_then(|map| map.get(&source_set).cloned());
@@ -398,37 +475,60 @@ impl CommitMeasurement {
             generated: measure(SourceSet::Generated, None)?,
             vendored: measure(SourceSet::Vendored, None)?,
             dependencies,
+            only_language,
+            languages: per_language_measurements,
             manifest_warnings: Vec::new(),
             new_file_test_gap: None,
             new_file_mutation_gap: None,
+            new_file_test_gap_by_language: BTreeMap::new(),
         })
     }
 
     pub(crate) fn into_source_sets(self) -> [(SourceSet, SourceSetMeasurement); 4] {
-        [
-            (SourceSet::Production, self.production),
-            (SourceSet::Test, self.test),
-            (SourceSet::Generated, self.generated),
-            (SourceSet::Vendored, self.vendored),
-        ]
+        source_set_array(self.production, self.test, self.generated, self.vendored)
     }
 
-    pub(crate) fn into_parts(
-        self,
-    ) -> (
-        [(SourceSet, SourceSetMeasurement); 4],
-        Option<DependenciesMeasurement>,
-    ) {
-        (
-            [
-                (SourceSet::Production, self.production),
-                (SourceSet::Test, self.test),
-                (SourceSet::Generated, self.generated),
-                (SourceSet::Vendored, self.vendored),
-            ],
-            self.dependencies,
-        )
+    pub(crate) fn into_diff_parts(self) -> CommitDiffParts {
+        CommitDiffParts {
+            source_sets: source_set_array(
+                self.production,
+                self.test,
+                self.generated,
+                self.vendored,
+            ),
+            dependencies: self.dependencies,
+            only_language: self.only_language,
+            languages: self.languages,
+        }
     }
+}
+
+fn single_measured_language_name(measured: &[&CodeModel]) -> Option<String> {
+    (measured.len() == 1)
+        .then(|| model_language_name(measured[0]).map(str::to_owned))
+        .flatten()
+}
+
+fn split_capability_source_sets(
+    measured: &[&CodeModel],
+    languages: &[CodeModel],
+    predicate: fn(&CodeModel) -> bool,
+    true_when_empty: bool,
+) -> (bool, Option<SourceSets>) {
+    let any = (true_when_empty && measured.is_empty()) || measured.iter().copied().any(predicate);
+    let all = (true_when_empty || !measured.is_empty()) && measured.iter().copied().all(predicate);
+    let separate = (any && !all).then(|| build_filtered_source_sets(languages, predicate));
+    (any, separate)
+}
+
+fn take_precomputed_duplication(
+    source_set: SourceSet,
+    provided: Option<&BTreeMap<SourceSet, Duplication>>,
+    computed: &mut Option<BTreeMap<SourceSet, Duplication>>,
+) -> Option<Duplication> {
+    provided
+        .and_then(|map| map.get(&source_set).cloned())
+        .or_else(|| computed.as_mut().and_then(|map| map.remove(&source_set)))
 }
 
 impl DependenciesMeasurement {
@@ -503,55 +603,61 @@ impl SourceSetMeasurement {
             precomputed_duplication,
             precomputed_import_cycles,
         );
+        let tracker =
+            SuppressionTracker::new(&model.suppressions, options.suppressions.require_reason);
         let boundaries = measured.boundaries.as_ref().map(|evaluated| {
-            finding_measurement(evaluated.ratio(), evaluated.findings()).with_file_numerators(
-                count_file_numerators(evaluated.findings().iter().map(|finding| &finding.importer)),
-            )
+            finding_measurement(evaluated.ratio(), evaluated.findings())
+                .with_file_numerators(count_file_numerators(
+                    evaluated.findings().iter().map(|finding| &finding.importer),
+                ))
+                .apply_suppressions(&tracker, codeint_model::Metric::Boundaries.key())
         });
         let orphan_files = orphan_files.map(|evaluated| {
-            finding_measurement(evaluated.ratio(), evaluated.findings()).with_file_numerators(
-                presence_file_numerators(evaluated.findings().iter().map(|finding| &finding.path)),
-            )
+            finding_measurement(evaluated.ratio(), evaluated.findings())
+                .with_file_numerators(presence_file_numerators(
+                    evaluated.findings().iter().map(|finding| &finding.path),
+                ))
+                .apply_suppressions(&tracker, codeint_model::Metric::OrphanFiles.key())
         });
         let hazards = measured.hazards.as_ref().map(|evaluated| {
-            MetricMeasurement::from_items(
+            suppressed_metric_measurement(
+                &tracker,
+                codeint_model::Metric::Hazards.key(),
                 evaluated.ratio(),
                 evaluated.hazard_lines() as f64,
                 evaluated.findings(),
                 HazardLineRow::from,
-            )
-            .with_file_numerators(map_file_numerators(
                 evaluated
                     .lines_by_file()
                     .iter()
                     .map(|(path, lines)| (path, lines.hazard_lines as f64)),
-            ))
+            )
         });
         let file_size = measured.file_size.as_ref().map(|evaluated| {
-            MetricMeasurement::from_items(
+            suppressed_metric_measurement(
+                &tracker,
+                codeint_model::Metric::FileSize.key(),
                 evaluated.ratio(),
                 evaluated.excess_lines() as f64,
                 evaluated.oversized_files(),
                 OversizedFileRow::from,
-            )
-            .with_file_numerators(map_file_numerators(
                 evaluated
                     .excess_lines_by_file()
                     .map(|(path, lines)| (path, lines as f64)),
-            ))
+            )
         });
         let function_size = measured.function_size.as_ref().map(|evaluated| {
-            MetricMeasurement::from_items(
+            suppressed_metric_measurement(
+                &tracker,
+                codeint_model::Metric::FunctionSize.key(),
                 evaluated.ratio(),
                 evaluated.excess_lines() as f64,
                 evaluated.oversized_functions(),
                 OversizedFunctionRow::from,
-            )
-            .with_file_numerators(map_file_numerators(
                 evaluated
                     .excess_lines_by_file()
                     .map(|(path, lines)| (path, lines as f64)),
-            ))
+            )
         });
         let mut external_metrics = BTreeMap::new();
         let external_model = (!options.metric_plugins.is_empty()).then(|| model.to_code_model());
@@ -615,7 +721,8 @@ impl SourceSetMeasurement {
                     .masses_by_file()
                     .iter()
                     .map(|(path, masses)| (path, masses.eroded)),
-            )),
+            ))
+            .apply_suppressions(&tracker, codeint_model::Metric::Erosion.key()),
             cognitive_complexity: MetricMeasurement::from_items(
                 measured.cognitive_complexity.ratio(),
                 measured.cognitive_complexity.complex_cognitive_complexity() as f64,
@@ -628,7 +735,8 @@ impl SourceSetMeasurement {
                     .totals_by_file()
                     .iter()
                     .map(|(path, totals)| (path, totals.complex as f64)),
-            )),
+            ))
+            .apply_suppressions(&tracker, codeint_model::Metric::CognitiveComplexity.key()),
             duplication: MetricMeasurement::from_items(
                 measured.duplication.ratio(),
                 measured.duplication.clone_lines.count() as f64,
@@ -641,7 +749,8 @@ impl SourceSetMeasurement {
                     .clone_lines
                     .count_by_file()
                     .map(|(path, lines)| (path, lines as f64)),
-            )),
+            ))
+            .apply_suppressions(&tracker, codeint_model::Metric::Duplication.key()),
             clone_families,
             clone_family_anchors,
             clone_family_body_hashes,
@@ -657,7 +766,8 @@ impl SourceSetMeasurement {
                     .verbose_lines_by_file()
                     .iter()
                     .map(|(path, &lines)| (path, lines as f64)),
-            )),
+            ))
+            .apply_suppressions(&tracker, codeint_model::Metric::Verbosity.key()),
             import_cycles: measured.import_cycles.as_ref().map(|cycles| {
                 MetricMeasurement::from_items(
                     cycles.ratio(),
@@ -671,6 +781,7 @@ impl SourceSetMeasurement {
                         .iter()
                         .flat_map(|cycle| cycle.modules().iter()),
                 ))
+                .apply_suppressions(&tracker, codeint_model::Metric::ImportCycles.key())
             }),
             boundaries,
             orphan_files,
@@ -712,6 +823,44 @@ impl<F: Identified> MetricMeasurement<F> {
         self.file_numerators = file_numerators;
         self
     }
+
+    fn apply_suppressions(
+        mut self,
+        tracker: &SuppressionTracker,
+        metric: &str,
+    ) -> MetricMeasurement<F>
+    where
+        F: Suppressible + BaselineWeight,
+    {
+        if tracker.is_empty() || self.findings_worst_first.is_empty() {
+            return self;
+        }
+        let outcome = tracker.apply(metric, self.findings_worst_first);
+        self.findings_worst_first = outcome.visible;
+        if outcome.suppressed_count == 0 {
+            return self;
+        }
+        let retained_ids = outcome.suppressed_ids;
+        self.ratio = apply_retained_share(self.ratio, outcome.retained_share);
+        self.numerator = apply_retained_share(self.numerator, outcome.retained_share);
+        if self.finding_anchors.len() == self.finding_body_hashes.len() {
+            let mut next_anchors = Vec::with_capacity(self.findings_worst_first.len());
+            let mut next_hashes = Vec::with_capacity(self.findings_worst_first.len());
+            for (anchor, hash) in self
+                .finding_anchors
+                .into_iter()
+                .zip(self.finding_body_hashes)
+            {
+                if !retained_ids.contains(&anchor.id) {
+                    next_anchors.push(anchor);
+                    next_hashes.push(hash);
+                }
+            }
+            self.finding_anchors = next_anchors;
+            self.finding_body_hashes = next_hashes;
+        }
+        self
+    }
 }
 
 fn map_file_numerators<'a>(
@@ -721,6 +870,24 @@ fn map_file_numerators<'a>(
         .filter(|(_, value)| *value > 0.0)
         .map(|(path, value)| (path.to_string(), value))
         .collect()
+}
+
+fn suppressed_metric_measurement<
+    'a,
+    T: MetricBodyHash,
+    F: Identified + Suppressible + BaselineWeight,
+>(
+    tracker: &SuppressionTracker,
+    metric: &str,
+    ratio: f64,
+    numerator: f64,
+    items: &'a [T],
+    convert: impl Fn(&'a T) -> F,
+    file_entries: impl Iterator<Item = (&'a RepoPath, f64)>,
+) -> MetricMeasurement<F> {
+    MetricMeasurement::from_items(ratio, numerator, items, convert)
+        .with_file_numerators(map_file_numerators(file_entries))
+        .apply_suppressions(tracker, metric)
 }
 
 fn count_file_numerators<'a>(paths: impl Iterator<Item = &'a RepoPath>) -> BTreeMap<String, f64> {
@@ -744,13 +911,123 @@ fn finding_measurement<'a, T: 'a + MetricBodyHash, R: From<&'a T> + Identified>(
     MetricMeasurement::from_items(ratio, findings.len() as f64, findings, R::from)
 }
 
+fn model_language_name(model: &CodeModel) -> Option<&str> {
+    (model.languages.len() == 1).then(|| model.languages[0].language.as_str())
+}
+
+fn measure_selected_languages(
+    measured: &[&CodeModel],
+    options: CommitMeasurementOptions<'_>,
+) -> Result<BTreeMap<String, LanguageCommitMeasurement>, MetricPluginError> {
+    let Some(targets) = options.measure_languages else {
+        return Ok(BTreeMap::new());
+    };
+    if targets.is_empty() || measured.len() < 2 {
+        return Ok(BTreeMap::new());
+    }
+    let mut results = BTreeMap::new();
+    for &model in measured {
+        let Some(language) = model_language_name(model) else {
+            continue;
+        };
+        if !targets.contains(language) {
+            continue;
+        }
+        let lang_measurement = measure_single_language_commit(language, model, options)?;
+        results.insert(language.to_owned(), lang_measurement);
+    }
+    Ok(results)
+}
+
+fn measure_single_language_commit(
+    language: &str,
+    model: &CodeModel,
+    options: CommitMeasurementOptions<'_>,
+) -> Result<LanguageCommitMeasurement, MetricPluginError> {
+    let has_imports = model_has_imports(model);
+    let has_hazard_rules = model_has_hazard_rules(model);
+    let enabled_deps = has_imports
+        && options
+            .dependencies
+            .is_none_or(|deps| deps.is_enabled_for_language(language));
+    let measured_hygiene;
+    let hygiene = if enabled_deps {
+        match options
+            .dependency_hygiene_by_language
+            .and_then(|map| map.get(language))
+        {
+            Some(precomputed) => precomputed,
+            None => {
+                let ignored = options
+                    .dependencies
+                    .map(|deps| deps.ignored_for_language(language))
+                    .unwrap_or_default();
+                measured_hygiene = DependencyHygiene::measure(model, &ignored);
+                &measured_hygiene
+            }
+        }
+    } else {
+        measured_hygiene = DependencyHygiene::default();
+        &measured_hygiene
+    };
+    let dependencies = enabled_deps
+        .then(|| DependenciesMeasurement::from_hygiene(hygiene))
+        .flatten();
+    let orphans = has_imports
+        .then(|| {
+            options
+                .orphan_files_by_language
+                .and_then(|map| map.get(language))
+        })
+        .flatten();
+    let source_sets = model.clone().into_source_sets();
+    let measure = |source_set: SourceSet, set_orphans: Option<&OrphanFiles>| {
+        let set_model = source_sets.get(source_set);
+        let import_model = has_imports.then_some(set_model);
+        let hazards_model = (has_hazard_rules && !set_model.files.is_empty()).then_some(set_model);
+        measure_source_set(
+            source_set,
+            SectionModels {
+                model: set_model,
+                import_model,
+                coverage_model: None,
+                mutation_model: None,
+                hazards_model,
+            },
+            options,
+            set_orphans,
+            None,
+            None,
+        )
+    };
+    Ok(LanguageCommitMeasurement {
+        production: measure(SourceSet::Production, orphans)?,
+        test: measure(SourceSet::Test, None)?,
+        generated: measure(SourceSet::Generated, None)?,
+        vendored: measure(SourceSet::Vendored, None)?,
+        dependencies,
+    })
+}
+
 fn measure_commit_hygiene(
     languages: &[CodeModel],
-    ignored: &BTreeSet<String>,
+    dependencies: Option<&DependenciesConfig>,
 ) -> DependencyHygiene {
+    let empty_ignored = BTreeSet::new();
     let mut measured = Vec::new();
     for model in languages {
-        if model_has_imports(model) {
+        if !model_has_imports(model) {
+            continue;
+        }
+        let language = model_language_name(model);
+        if let (Some(deps), Some(lang)) = (dependencies, language) {
+            if !deps.is_enabled_for_language(lang) {
+                continue;
+            }
+            let ignored = deps.ignored_for_language(lang);
+            measured.push(DependencyHygiene::measure(model, &ignored));
+        } else {
+            let ignored = dependencies.map_or(&empty_ignored, DependenciesConfig::ignored);
             measured.push(DependencyHygiene::measure(model, ignored));
         }
     }

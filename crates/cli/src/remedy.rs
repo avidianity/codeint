@@ -409,7 +409,7 @@ fn state_check_remedy(error: &StateCheckError) -> Cow<'static, str> {
 fn agent_remedy(error: &AgentError) -> &'static str {
     use AgentError as E;
     match error {
-        E::Read { .. } | E::CreateDir { .. } | E::Write { .. } => {
+        E::Io { .. } => {
             "Check file and folder permissions for the agent configuration path, then retry."
         }
         E::DanglingSymlink { .. } => {
@@ -421,6 +421,18 @@ fn agent_remedy(error: &AgentError) -> &'static str {
         | E::InvalidMcpSection { .. }
         | E::InvalidCodeintEntry { .. } => {
             "Fix the agent configuration file syntax and ensure its MCP servers section maps names to objects."
+        }
+        E::NotAGitRepository { .. } => {
+            "Run inside a Git repository or pass --path <DIR> pointing to a Git repository."
+        }
+        E::InvalidBaseRef { .. } => {
+            "Pass a non-empty single-line Git ref to --base (for example --base origin/main)."
+        }
+        E::UnmanagedHookExists { .. } => {
+            "Back up or remove the existing hook, or add `codeint diff <base>` to it manually."
+        }
+        E::MalformedMarkers { .. } => {
+            "Repair or remove the partial codeint marker comments in the file, then retry."
         }
         E::SerializeJson { .. } | E::SerializeToml { .. } => {
             "This is a defect in codeint; report it at https://github.com/avidianity/codeint/issues."

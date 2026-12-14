@@ -4,11 +4,10 @@ use codeint_config::{ConfigFileKind, Configuration, SourceSetOverrides, display_
 use codeint_git::Snapshot;
 use codeint_model::{
     CodeModel, FrameworkProfileResult, FrameworkProfileSelection, LanguagePluginError, Manifest,
-    Package, ReferenceRange, ReferenceRanges, RepoPath, SourceSet, Workspace,
+    Package, ProjectOwnership, ProjectPolicy, ReferenceRange, ReferenceRanges, RepoPath, SourceSet,
+    Workspace,
 };
-use codeint_plugin_host::{
-    CSHARP_PLUGIN_NAME, CSharpProjectOwnership, NamedLanguagePlugin, csharp_project_ownership,
-};
+use codeint_plugin_host::NamedLanguagePlugin;
 
 use super::errors::CheckError;
 
@@ -196,21 +195,23 @@ pub(crate) fn resolve_all_language_profiles(
             resolved.push(ResolvedLanguageProfiles::default());
             continue;
         }
-        let csharp_ownership =
-            (named.name == CSHARP_PLUGIN_NAME).then(|| csharp_project_ownership(manifests));
-        let active_packages = measured_packages(model, workspace, csharp_ownership.as_ref());
-        let csharp_files = csharp_ownership
-            .as_ref()
-            .map(|ownership| group_csharp_paths_by_package(tree.files(), workspace, ownership));
+        let ownership = named
+            .project_policy
+            .and_then(|policy| policy.project_ownership(manifests));
+        let active_packages = measured_packages(model, workspace, ownership.as_deref());
+        let owned_files = ownership
+            .as_deref()
+            .map(|ownership| group_owned_paths_by_package(tree.files(), workspace, ownership));
         let mut by_package = BTreeMap::new();
         for package_root in active_packages {
-            let package_files = csharp_files
+            let package_files = owned_files
                 .as_ref()
                 .unwrap_or(&files_by_package)
                 .get(&package_root)
                 .map(Vec::as_slice)
                 .unwrap_or(&[]);
-            let package_manifests = manifests_for_package(manifests, workspace, &package_root);
+            let package_manifests =
+                manifests_for_package(manifests, workspace, &package_root, named.project_policy);
             let selection = scope_selection_to_plugin(
                 configuration
                     .framework_profiles
@@ -246,16 +247,17 @@ pub(crate) fn apply_all_source_set_priorities(
         .zip(profiles_by_plugin)
         .zip(manifests_by_plugin)
     {
-        let csharp_ownership =
-            (named.name == CSHARP_PLUGIN_NAME).then(|| csharp_project_ownership(manifests));
-        apply_source_set_priority(model, profiles, csharp_ownership.as_ref(), overrides);
+        let ownership = named
+            .project_policy
+            .and_then(|policy| policy.project_ownership(manifests));
+        apply_source_set_priority(model, profiles, ownership.as_deref(), overrides);
     }
 }
 
 fn apply_source_set_priority(
     model: &mut CodeModel,
     profiles: &ResolvedLanguageProfiles,
-    csharp_ownership: Option<&CSharpProjectOwnership>,
+    ownership: Option<&dyn ProjectOwnership>,
     overrides: &SourceSetOverrides,
 ) {
     let generated_paths = profiles.generated_paths();
@@ -263,8 +265,7 @@ fn apply_source_set_priority(
         if generated_paths.contains(&file.path) && file.model.source_set != SourceSet::Vendored {
             file.model.source_set = SourceSet::Generated;
         } else if file.model.source_set == SourceSet::Production
-            && csharp_ownership
-                .is_some_and(|ownership| ownership.is_test_project_file(file.path.as_str()))
+            && ownership.is_some_and(|ownership| ownership.is_test_project_file(file.path.as_str()))
         {
             file.model.source_set = SourceSet::Test;
         }
@@ -293,10 +294,10 @@ fn group_paths_by_package(
     grouped
 }
 
-fn group_csharp_paths_by_package(
+fn group_owned_paths_by_package(
     paths: &[RepoPath],
     workspace: &Workspace,
-    ownership: &CSharpProjectOwnership,
+    ownership: &dyn ProjectOwnership,
 ) -> BTreeMap<String, Vec<RepoPath>> {
     let mut grouped: BTreeMap<String, Vec<RepoPath>> = BTreeMap::new();
     for path in paths {
@@ -314,13 +315,13 @@ fn group_csharp_paths_by_package(
 fn measured_packages(
     model: &CodeModel,
     workspace: &Workspace,
-    csharp_ownership: Option<&CSharpProjectOwnership>,
+    ownership: Option<&dyn ProjectOwnership>,
 ) -> BTreeSet<String> {
     model
         .files
         .iter()
         .map(|file| {
-            csharp_ownership
+            ownership
                 .and_then(|ownership| {
                     ownership.owning_package_root(
                         file.path.as_str(),
@@ -339,36 +340,18 @@ fn manifests_for_package(
     manifests: &[Manifest],
     workspace: &Workspace,
     package_root: &str,
+    project_policy: Option<&dyn ProjectPolicy>,
 ) -> Vec<Manifest> {
     manifests
         .iter()
         .filter(|manifest| {
             manifest_belongs_to_package(workspace, package_root, &manifest.path)
-                || is_msbuild_ancestor_props(package_root, &manifest.path)
+                || project_policy.is_some_and(|policy| {
+                    policy.manifest_applies_to_package(package_root, &manifest.path)
+                })
         })
         .cloned()
         .collect()
-}
-
-fn is_msbuild_ancestor_props(package_root: &str, manifest_path: &str) -> bool {
-    let file_name = codeint_model::path_file_name(manifest_path);
-    if !file_name.eq_ignore_ascii_case("Directory.Build.props") {
-        return false;
-    }
-    let manifest_dir = manifest_path.rsplit_once('/').map_or("", |(dir, _)| dir);
-    is_strict_ancestor_dir(manifest_dir, package_root)
-}
-
-fn is_strict_ancestor_dir(ancestor: &str, package_root: &str) -> bool {
-    if package_root.is_empty() {
-        return false;
-    }
-    if ancestor.is_empty() {
-        return true;
-    }
-    package_root.len() > ancestor.len()
-        && package_root.as_bytes()[ancestor.len()] == b'/'
-        && package_root[..ancestor.len()].eq_ignore_ascii_case(ancestor)
 }
 
 fn manifest_belongs_to_package(
