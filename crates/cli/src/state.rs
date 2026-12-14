@@ -268,11 +268,39 @@ impl RevisionFileKind<'_> {
     }
 }
 
-struct LoadedState {
-    snapshot: Option<Snapshot>,
-    ratchet_path: String,
-    ratchet: Option<Ratchet>,
-    baseline: Option<Baseline>,
+pub(crate) struct LoadedState {
+    pub(crate) snapshot: Option<Snapshot>,
+    pub(crate) has_config: bool,
+    pub(crate) config_path: Option<String>,
+    pub(crate) configuration: Configuration,
+    pub(crate) ratchet_path: String,
+    pub(crate) ratchet: Option<Ratchet>,
+    pub(crate) baseline: Option<Baseline>,
+}
+
+pub(crate) fn load_states_for_diff(
+    repository: &Repository,
+    base_snapshot: &Snapshot,
+    head_snapshot: Option<&Snapshot>,
+    head_commit: Option<codeint_git::CommitId>,
+) -> Result<(LoadedState, LoadedState), StateCheckError> {
+    let mut base_state = load_revision_state(RevisionSource::Commit(base_snapshot), "base commit")?;
+    let head_state = match (head_commit, head_snapshot) {
+        (Some(_), Some(snapshot)) => {
+            load_revision_state(RevisionSource::Commit(snapshot), "head commit")?
+        }
+        (Some(commit), None) => {
+            let snapshot = repository.commit(commit)?;
+            load_revision_state(RevisionSource::Commit(&snapshot), "head commit")?
+        }
+        (None, _) => load_revision_state(RevisionSource::WorkingTree(repository), "working tree")?,
+    };
+    verify_clone_anchor_upgrades(
+        base_snapshot,
+        base_state.baseline.as_mut(),
+        head_state.baseline.as_ref(),
+    )?;
+    Ok((base_state, head_state))
 }
 
 fn read_revision_text(
@@ -292,10 +320,10 @@ fn read_revision_text(
     Ok(Some(text))
 }
 
-fn load_revision_configuration(
+fn load_revision_configuration_with_meta(
     source: RevisionSource<'_>,
     side: &'static str,
-) -> Result<Configuration, StateCheckError> {
+) -> Result<(bool, Option<String>, Configuration), StateCheckError> {
     let mut owned = Vec::new();
     for kind in ConfigFileKind::ALL {
         let repo_path = RepoPath::new(kind.file_name())
@@ -307,19 +335,30 @@ fn load_revision_configuration(
         };
         owned.push((kind, text));
     }
+    let has_config = !owned.is_empty();
+    let config_path = owned.first().map(|(kind, _)| kind.file_name().to_owned());
     let entries: Vec<(ConfigFileKind, &str)> = owned
         .iter()
         .map(|(kind, text)| (*kind, text.as_str()))
         .collect();
-    Ok(parse_configuration_files(&entries)?)
+    let configuration = parse_configuration_files(&entries)?;
+    Ok((has_config, config_path, configuration))
+}
+
+fn load_revision_configuration(
+    source: RevisionSource<'_>,
+    side: &'static str,
+) -> Result<Configuration, StateCheckError> {
+    Ok(load_revision_configuration_with_meta(source, side)?.2)
 }
 
 fn load_revision_state(
     source: RevisionSource<'_>,
     side: &'static str,
 ) -> Result<LoadedState, StateCheckError> {
-    let configuration = load_revision_configuration(source, side)?;
-    let ratchet_path = configuration.ratchet.path;
+    let (has_config, config_path, configuration) =
+        load_revision_configuration_with_meta(source, side)?;
+    let ratchet_path = configuration.ratchet.path.clone();
     let ratchet = read_revision_state(source, RepoStateFile::Ratchet, &ratchet_path, side, |t| {
         Ratchet::parse(t, &ratchet_path)
     })?;
@@ -332,6 +371,9 @@ fn load_revision_state(
     )?;
     Ok(LoadedState {
         snapshot: None,
+        has_config,
+        config_path,
+        configuration,
         ratchet_path,
         ratchet,
         baseline,

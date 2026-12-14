@@ -1277,6 +1277,18 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `regression_limits.{dependency_metric}` | object | The Regression limit of this Dependency hygiene Metric |
 | `regression_limits.{dependency_metric}.ratio_rise` | number from 0 to 1 | The highest ratio rise that passes |
 | `regression_limits.{dependency_metric}.new_findings` | string | When new Dependency hygiene Findings or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
+| `regression_limits.weakened_tests` | object | The Regression limit of weakened tests reported by `codeint diff`; see [Diff checks](#diff-checks) |
+| `regression_limits.weakened_tests.ratio_rise` | number from 0 to 1 | The highest ratio rise that passes; `0.01` by default |
+| `regression_limits.weakened_tests.new_findings` | string | When weakened test Findings are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
+| `regression_limits.added_suppressions` | object | The Regression limit of added suppression comments reported by `codeint diff`; see [Diff checks](#diff-checks) |
+| `regression_limits.added_suppressions.ratio_rise` | number from 0 to 1 | The highest ratio rise that passes; `0.01` by default |
+| `regression_limits.added_suppressions.new_findings` | string | When added suppression Findings are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
+| `regression_limits.loosened_checks` | object | The Regression limit of loosened checks reported by `codeint diff`; see [Diff checks](#diff-checks) |
+| `regression_limits.loosened_checks.ratio_rise` | number from 0 to 1 | The highest ratio rise that passes; `0.01` by default |
+| `regression_limits.loosened_checks.new_findings` | string | When loosened check Findings are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
+| `regression_limits.test_only_branches` | object | The Regression limit of added test-only branches reported by `codeint diff`; see [Diff checks](#diff-checks) |
+| `regression_limits.test_only_branches.ratio_rise` | number from 0 to 1 | The highest ratio rise that passes; `0.01` by default |
+| `regression_limits.test_only_branches.new_findings` | string | When added test-only branch Findings are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
 | `regression_limits.{source_set}` | object | The Regression limits of this Source set only |
 | `regression_limits.{source_set}.{metric}` | object | The Regression limit of this Metric in this Source set |
 | `regression_limits.{source_set}.{metric}.ratio_rise` | number from 0 to 1 | The highest ratio rise that passes |
@@ -1355,6 +1367,11 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `ratchet.path` | string | Path relative to the repository root of the Ratchet file; `.codeint/ratchet.json` by default |
 | `suppressions` | object | Inline suppression comment settings; see [Inline suppressions](#inline-suppressions) |
 | `suppressions.require_reason` | boolean | When `true`, every inline suppression comment must include a reason after `--`; a suppression without a reason is not applied and is reported as a stale suppression Finding; `false` by default |
+| `diff_checks` | object | Per-rule toggles for `codeint diff` integrity checks; see [Diff checks](#diff-checks) |
+| `diff_checks.weakened_tests` | boolean | When `true`, `codeint diff` reports added skip or focus markers and removed test cases or assertions in Test files; `true` by default |
+| `diff_checks.added_suppressions` | boolean | When `true`, `codeint diff` reports newly added lint, type-check, compiler, and codeint inline suppression comments; `true` by default |
+| `diff_checks.loosened_checks` | boolean | When `true`, `codeint diff` reports loosened Budgets, Regression limits, ignore lists, Ratchet ceilings, and Baseline growth; `true` by default |
+| `diff_checks.test_only_branches` | boolean | When `true`, `codeint diff` reports added test-environment branches in Production files; `true` by default |
 
 A key that the schema does not have, or a value of the wrong type, stops the run with exit code 2 and names the key.
 With this `codeint.json`:
@@ -1370,8 +1387,41 @@ codeint check
 ```
 
 ```text stderr
-codeint: codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, duplication, file_size, function_size, threshold_overrides, entry_points, coverage_reports, dialects, hazards, framework_profiles, packages, ratchet, suppressions
+codeint: codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, duplication, file_size, function_size, threshold_overrides, entry_points, coverage_reports, dialects, hazards, framework_profiles, packages, ratchet, suppressions, diff_checks
 Remove the key, or correct its spelling to one of the allowed keys.
+```
+
+### Diff checks
+
+`codeint diff` runs four integrity checks alongside Metric comparisons and reports any triggered Findings under `diff_checks`:
+
+- `weakened_tests`: added skip or focus markers (`.skip`, `.only`, `xit`, `fit`, `#[ignore]`, `@pytest.mark.skip`, `t.Skip`, `[Fact(Skip=...)]`, `skip:`) and removed test cases or assertions in Test files.
+- `added_suppressions`: newly added suppression comments (`eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `# noqa`, `// ignore:` in Dart, `#[allow(...)]`, `// nolint`, `#pragma warning disable`, and `codeint-ignore`).
+- `loosened_checks`: loosened codeint Budgets, Regression limits, ignore lists, Ratchet ceilings, or Baseline growth (reusing `codeint state check`).
+- `test_only_branches`: added test-environment runtime branches (such as `process.env.NODE_ENV === 'test'` or `cfg!(test)`) in Production files.
+
+Each rule defaults to `true` under `diff_checks` and `new_findings: "any_new_finding"` under `regression_limits`.
+Set `diff_checks.<rule>` to `false` to turn a rule off, or set `regression_limits.<rule>.new_findings` to `"never"` to report Findings without failing `codeint diff`:
+
+```json codeint.json
+{
+  "diff_checks": {
+    "weakened_tests": true,
+    "added_suppressions": false,
+    "loosened_checks": true,
+    "test_only_branches": true
+  },
+  "regression_limits": {
+    "weakened_tests": { "ratio_rise": 0, "new_findings": "never" },
+    "added_suppressions": { "ratio_rise": 0, "new_findings": "any_new_finding" },
+    "loosened_checks": { "ratio_rise": 0, "new_findings": "any_new_finding" },
+    "test_only_branches": { "ratio_rise": 0, "new_findings": "any_new_finding" }
+  }
+}
+```
+
+```sh exit=0
+codeint check --format json
 ```
 
 ### Inline suppressions

@@ -15,6 +15,7 @@ mod config_file;
 mod coupling;
 mod dependencies;
 mod dialects;
+mod diff_checks;
 mod finding_anchor;
 mod framework_profiles;
 mod hazards;
@@ -80,6 +81,9 @@ pub use coupling::{
 };
 pub use dependencies::DependenciesConfig;
 pub use dialects::{DialectConflict, DialectRules, validate_dialects};
+pub use diff_checks::{
+    ConfigLoosening, DiffCheckRule, DiffChecksConfig, compare_configuration_loosening,
+};
 pub use finding_anchor::{
     AnchorMatch, CloneLineAnchor, FindingAnchor, match_anchors, match_anchors_with_aliases,
     match_anchors_with_renames, remap_anchor_paths,

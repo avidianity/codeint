@@ -4,8 +4,8 @@ use codeint_config::{Budgets, NewFindingsRule, RegressionLimit, RegressionLimits
 use codeint_model::{Metric, SourceSet};
 
 use super::types::{
-    DependenciesChanges, MetricChanges, NewFileBudgetFailure, Regression, RegressionRule,
-    SourceSetChanges, SourceSetChangesSections,
+    DependenciesChanges, DiffChecksSection, MetricChanges, NewFileBudgetFailure, Regression,
+    RegressionRule, SourceSetChanges, SourceSetChangesSections,
 };
 use crate::measurement::{CommitMeasurement, SourceSetMeasurement};
 use crate::{BudgetFailure, Decimal, dependency_over_budget};
@@ -114,6 +114,33 @@ pub(super) fn regressions(
         .iter()
         .flat_map(|(source_set, changes)| changes.regressions(source_set, limits, changed_files))
         .collect()
+}
+
+pub(super) fn diff_check_regressions(
+    diff_checks: &DiffChecksSection,
+    limits: &RegressionLimits,
+) -> Vec<Regression> {
+    let mut found = Vec::new();
+    for (rule, changes) in diff_checks.iter() {
+        let count = changes.total_count();
+        if count == 0 {
+            continue;
+        }
+        let limit = limits.limit_for_diff_check(rule);
+        if limit.new_findings != NewFindingsRule::Never {
+            found.push(Regression {
+                source_set: None,
+                file: None,
+                metric: rule.key().to_owned(),
+                rule: RegressionRule::NewFindings,
+                base: Decimal(0.0),
+                head: Decimal(count as f64),
+                new_findings: count,
+                ratio_rise_limit: limit.ratio_rise.ratio(),
+            });
+        }
+    }
+    found
 }
 
 impl SourceSetChanges {

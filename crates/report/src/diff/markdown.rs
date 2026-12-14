@@ -1,5 +1,6 @@
 use super::types::{
-    DependenciesChanges, DiffReport, HeadEntry, MetricChanges, Regression, SourceSetChanges,
+    DependenciesChanges, DiffCheckFinding, DiffChecksSection, DiffReport, HeadEntry, MetricChanges,
+    Regression, SourceSetChanges,
 };
 use crate::markdown::{
     BOUNDARY_FINDING_COLUMNS, CLONE_FAMILY, CLONE_GROUP, COMPLEX_FUNCTION,
@@ -75,6 +76,13 @@ pub(super) fn render(report: &DiffReport) -> String {
         let findings = dependency_findings_blocks(dependencies);
         if !findings.is_empty() {
             blocks.push("## Dependency changes".to_string());
+            blocks.extend(findings);
+        }
+    }
+    if let Some(diff_checks) = &report.diff_checks {
+        let findings = diff_checks_blocks(diff_checks);
+        if !findings.is_empty() {
+            blocks.push("## Diff checks".to_string());
             blocks.extend(findings);
         }
     }
@@ -291,6 +299,30 @@ fn dependency_findings_blocks(changes: &DependenciesChanges) -> Vec<String> {
         });
     }
     blocks
+}
+
+fn diff_checks_blocks(diff_checks: &DiffChecksSection) -> Vec<String> {
+    const COLUMNS: [&str; 4] = ["Path", "Line", "Kind", "Detail"];
+    let mut blocks = Vec::new();
+    for (rule, changes) in diff_checks.iter() {
+        push_findings(
+            &mut blocks,
+            rule.label(),
+            &changes.findings,
+            &FINDING,
+            |listed| findings_table(&COLUMNS, listed, diff_check_finding_row),
+        );
+    }
+    blocks
+}
+
+fn diff_check_finding_row(finding: &DiffCheckFinding) -> Vec<String> {
+    vec![
+        code(&finding.path),
+        finding.line.to_string(),
+        code(&finding.kind),
+        prose(&finding.detail),
+    ]
 }
 
 fn push_changes<T>(

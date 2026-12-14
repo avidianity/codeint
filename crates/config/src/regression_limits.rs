@@ -5,6 +5,8 @@ use codeint_model::{Metric, SourceSet};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::diff_checks::DiffCheckRule;
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(transparent)]
 pub struct RatioRise(f64);
@@ -78,10 +80,13 @@ impl RegressionLimit {
     }
 
     fn default_for_key(metric_key: &str) -> RegressionLimit {
-        match Metric::from_key(metric_key) {
-            Some(metric) => RegressionLimit::default_for(metric),
-            None => RegressionLimit::DEFAULT,
+        if let Some(metric) = Metric::from_key(metric_key) {
+            return RegressionLimit::default_for(metric);
         }
+        if DiffCheckRule::from_key(metric_key).is_some() {
+            return RegressionLimit::DEFAULT_FOR_IMPORT_CYCLES;
+        }
+        RegressionLimit::DEFAULT
     }
 }
 
@@ -156,11 +161,15 @@ impl RegressionLimits {
     pub(crate) fn extra_metric_keys(&self) -> Vec<String> {
         let mut keys = BTreeSet::new();
         for (_, key) in self.metric_keys() {
-            if Metric::from_key(key).is_none() {
+            if Metric::from_key(key).is_none() && DiffCheckRule::from_key(key).is_none() {
                 keys.insert(key.to_owned());
             }
         }
         keys.into_iter().collect()
+    }
+
+    pub fn limit_for_diff_check(&self, rule: DiffCheckRule) -> RegressionLimit {
+        self.resolved_limit_for_dependency(rule.key()).limit
     }
 
     pub fn limit_for_dependency(&self, metric_key: &str) -> RegressionLimit {

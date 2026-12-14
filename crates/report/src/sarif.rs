@@ -2,9 +2,10 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde::Serialize;
 
+use codeint_config::DiffCheckRule;
 use codeint_model::{Metric, SourceSet};
 
-use crate::diff::Regression;
+use crate::diff::{DiffCheckFinding, DiffChecksSection, Regression};
 use crate::schema::built_in_metric_descriptor;
 use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
@@ -507,6 +508,24 @@ impl SarifLog {
             .collect();
         if !per_file.is_empty() {
             self.run_properties_mut().per_file_regressions = per_file;
+        }
+        self
+    }
+
+    pub(crate) fn with_diff_checks(mut self, diff_checks: Option<&DiffChecksSection>) -> SarifLog {
+        let Some(diff_checks) = diff_checks else {
+            return self;
+        };
+        for (rule, changes) in diff_checks.iter() {
+            if changes.findings.listed.is_empty() {
+                continue;
+            }
+            let rule_index = push_rule(&mut self.runs[0].tool.driver.rules, diff_check_rule(rule));
+            for finding in &changes.findings.listed {
+                self.runs[0]
+                    .results
+                    .push(diff_check_result(rule, finding, rule_index));
+            }
         }
         self
     }
@@ -1324,6 +1343,52 @@ fn relative_uri(path: &str) -> String {
 
 fn is_kept_in_a_uri_path(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=@/".contains(&byte)
+}
+
+fn diff_check_rule(rule: DiffCheckRule) -> Rule {
+    Rule {
+        id: rule.key().to_owned(),
+        name: rule.label().to_owned(),
+        short_description: Text {
+            text: rule.description().to_owned(),
+        },
+        full_description: Text {
+            text: rule.description().to_owned(),
+        },
+        help: Text {
+            text: format!(
+                "Resolve the {} finding or adjust regression_limits.{} or diff_checks.{} in your codeint configuration.",
+                rule.label(),
+                rule.key(),
+                rule.key()
+            ),
+        },
+    }
+}
+
+fn diff_check_result(
+    rule: DiffCheckRule,
+    finding: &DiffCheckFinding,
+    rule_index: usize,
+) -> SarifResult {
+    SarifResult {
+        rule_id: rule.key().to_owned(),
+        rule_index,
+        level: "warning",
+        message: Text {
+            text: finding.detail.clone(),
+        },
+        locations: [Location::in_repository(&finding.path, finding.line, None)],
+        related_locations: Vec::new(),
+        partial_fingerprints: PartialFingerprints {
+            codeint_finding_id: finding.id.clone(),
+        },
+        properties: ResultProperties {
+            source_set: None,
+            package: None,
+        },
+        category: ResultCategory::External,
+    }
 }
 
 fn stale_suppression_rule() -> Rule {

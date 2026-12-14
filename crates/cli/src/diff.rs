@@ -17,6 +17,7 @@ use crate::commit_measurement::{
     CommitMeasurer, SnapshotRef, measure_all_languages_for_package,
     measure_all_languages_with_new_files,
 };
+use crate::diff_checks::{DiffChecksContext, collect_diff_checks};
 
 pub(crate) struct Refs<'a> {
     pub(crate) base: &'a str,
@@ -44,6 +45,7 @@ struct MeasuredHead {
     renames: BTreeMap<String, String>,
     base_edits: BaseDiffEdits,
     base_snapshot: Option<Snapshot>,
+    head_snapshot: Option<Snapshot>,
 }
 
 pub(crate) fn diff(
@@ -78,6 +80,7 @@ pub(crate) fn diff_with_workspace(
     let check_new_file_budgets = !workspace.configuration.new_file_budgets.is_empty();
     let check_per_file = workspace.configuration.regression_limits.per_file();
     let check_diverged_clone_siblings = workspace.configuration.duplication.diverged_clone_siblings;
+    let run_diff_checks = workspace.configuration.diff_checks.any_enabled();
     let lowering_cache = LoweringCache::new();
     let mut head = measure_head(
         workspace,
@@ -90,6 +93,7 @@ pub(crate) fn diff_with_workspace(
             check_new_file_budgets,
             check_per_file,
             check_diverged_clone_siblings,
+            run_diff_checks,
             rename_threshold,
         },
     )?;
@@ -103,6 +107,20 @@ pub(crate) fn diff_with_workspace(
         &lowering_cache,
         !head.renames.is_empty(),
     )?;
+    let diff_checks = match (head.base_snapshot.as_ref(), head.head_snapshot.as_ref()) {
+        (Some(base_snapshot), Some(head_snapshot)) if run_diff_checks => {
+            collect_diff_checks(&DiffChecksContext {
+                repository: workspace.repository,
+                configuration: workspace.configuration,
+                base_snapshot,
+                head_snapshot,
+                head_commit,
+                renames: &head.renames,
+                selected_package: head.selected.as_ref(),
+            })
+        }
+        _ => BTreeMap::new(),
+    };
     let baseline = Baseline::load_optional(workspace.repository.root())?;
     let mut report = DiffReport::compare_with_options(
         BaseCommit {
@@ -125,6 +143,7 @@ pub(crate) fn diff_with_workspace(
             include_test_gap_note: !workspace.configuration.coverage_reports.is_empty(),
             diverged_clone_siblings: check_diverged_clone_siblings,
             base_edits: head.base_edits,
+            diff_checks,
         },
     );
     check_baseline_version_mismatches(baseline.as_ref(), &report)?;
@@ -227,6 +246,7 @@ struct MeasureHeadRequest<'a> {
     check_new_file_budgets: bool,
     check_per_file: bool,
     check_diverged_clone_siblings: bool,
+    run_diff_checks: bool,
     rename_threshold: u8,
 }
 
@@ -237,6 +257,7 @@ fn measure_head(
     if !request.check_new_file_budgets
         && !request.check_per_file
         && !request.check_diverged_clone_siblings
+        && !request.run_diff_checks
         && request.rename_threshold == 0
     {
         let (selected, measurement) = measure_head_without_new_files(
@@ -255,6 +276,7 @@ fn measure_head(
             renames: BTreeMap::new(),
             base_edits: BaseDiffEdits::default(),
             base_snapshot: None,
+            head_snapshot: None,
         });
     }
     measure_head_with_snapshots(context, request)
@@ -291,6 +313,7 @@ fn measure_head_with_snapshots(
             renames,
             base_edits,
             base_snapshot: Some(base_snapshot),
+            head_snapshot: Some(head_snapshot),
         });
     }
     let (selected, measurement) = measure_head_without_new_files(
@@ -309,6 +332,7 @@ fn measure_head_with_snapshots(
         renames,
         base_edits,
         base_snapshot: Some(base_snapshot),
+        head_snapshot: Some(head_snapshot),
     })
 }
 

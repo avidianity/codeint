@@ -1,7 +1,8 @@
 use codeint_model::SourceSet;
 
 use super::types::{
-    DependenciesChanges, DiffReport, HeadEntry, MetricChanges, RegressionRule, SourceSetChanges,
+    DependenciesChanges, DiffCheckFinding, DiffChecksSection, DiffReport, HeadEntry, MetricChanges,
+    RegressionRule, SourceSetChanges,
 };
 use crate::text::{
     align_table, format_boundary_finding, format_clone_family, format_clone_group,
@@ -20,6 +21,9 @@ pub(super) fn render(report: &DiffReport) -> String {
     }
     if let Some(dependencies) = &report.dependencies {
         blocks.push(dependencies_diff_table(dependencies, report));
+    }
+    if let Some(diff_checks) = &report.diff_checks {
+        blocks.push(diff_checks_table(diff_checks, report));
     }
     push_diff_findings(&mut blocks, report);
     push_notes_section(&mut blocks, collect_diff_notes(report));
@@ -213,6 +217,30 @@ fn dependencies_diff_table(dependencies: &DependenciesChanges, report: &DiffRepo
     lines.join("\n")
 }
 
+fn diff_checks_table(diff_checks: &DiffChecksSection, report: &DiffReport) -> String {
+    let rows: Vec<Vec<String>> = diff_checks
+        .iter()
+        .map(|(rule, changes)| {
+            vec![
+                rule.label().to_owned(),
+                changes.total_count().to_string(),
+                diff_metric_status(None, rule.key(), report),
+            ]
+        })
+        .collect();
+    let mut lines = vec!["Diff checks".to_owned()];
+    lines.extend(align_table(
+        &["Rule", "Findings", "Status"],
+        &rows,
+        &[false, true, false],
+    ));
+    lines.join("\n")
+}
+
+fn format_diff_check_finding(finding: &DiffCheckFinding) -> String {
+    format!("{}:{}  {}", finding.path, finding.line, finding.detail)
+}
+
 fn push_change_findings<T>(
     blocks: &mut Vec<String>,
     label: &str,
@@ -318,6 +346,17 @@ fn push_diff_findings(blocks: &mut Vec<String>, report: &DiffReport) {
             report.show_all,
             format_imported_dependency,
         );
+    }
+    if let Some(diff_checks) = &report.diff_checks {
+        for (rule, changes) in diff_checks.iter() {
+            push_findings_lines(
+                blocks,
+                &format!("New {} findings", rule.label()),
+                &changes.findings,
+                report.show_all,
+                format_diff_check_finding,
+            );
+        }
     }
 }
 

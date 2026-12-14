@@ -9,6 +9,7 @@ use crate::RegressionLimits;
 use crate::boundaries::BoundariesFile;
 use crate::dependencies::DependenciesFile;
 use crate::dialects::DialectEntryFile;
+use crate::diff_checks::{DiffCheckRule, DiffChecksConfigFile};
 use crate::framework_profiles::{FrameworkProfileRuleFile, PackageConfigFile};
 use crate::hazards::HazardsConfigFile;
 use crate::ratchet::RatchetConfigFile;
@@ -216,6 +217,14 @@ pub(super) struct ConfigurationFile {
         description = "Inline suppression comment settings, including whether a reason after -- is required."
     )]
     suppressions: SuppressionsConfigFile,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::diff_checks::is_diff_checks_unset"
+    )]
+    #[schemars(
+        description = "Per-rule toggles for codeint diff integrity checks: weakened_tests, added_suppressions, loosened_checks, and test_only_branches. Each rule is true by default."
+    )]
+    diff_checks: DiffChecksConfigFile,
 }
 
 pub(super) struct ConfigurationFileSections {
@@ -235,6 +244,7 @@ pub(super) struct ConfigurationFileSections {
     pub(super) packages: BTreeMap<String, PackageConfigFile>,
     pub(super) ratchet: RatchetConfigFile,
     pub(super) suppressions: SuppressionsConfigFile,
+    pub(super) diff_checks: DiffChecksConfigFile,
 }
 
 impl ConfigurationFile {
@@ -272,6 +282,7 @@ impl ConfigurationFile {
             duplication: self.duplication.clone().normalized(),
             dialects,
             suppressions: self.suppressions.normalized(),
+            diff_checks: self.diff_checks.normalized(),
             ..self.clone()
         }
     }
@@ -298,6 +309,7 @@ impl ConfigurationFile {
             packages: self.packages,
             ratchet: self.ratchet,
             suppressions: self.suppressions,
+            diff_checks: self.diff_checks,
         }
     }
 
@@ -339,6 +351,32 @@ impl ConfigurationFile {
 
     pub(super) fn coverage_reports(&self) -> &[String] {
         &self.coverage_reports
+    }
+
+    pub(super) fn source_set_globs_for(&self, source_set: SourceSet) -> &[String] {
+        match source_set {
+            SourceSet::Production => &self.source_sets.production,
+            SourceSet::Test => &self.source_sets.test,
+            SourceSet::Generated => &self.source_sets.generated,
+            SourceSet::Vendored => &self.source_sets.vendored,
+        }
+    }
+
+    pub(super) fn language_exclude_globs(
+        &self,
+    ) -> BTreeMap<String, std::collections::BTreeSet<String>> {
+        let mut by_plugin: BTreeMap<String, std::collections::BTreeSet<String>> = BTreeMap::new();
+        if let Some(entries) = &self.languages {
+            for entry in entries {
+                if !entry.exclude.is_empty() {
+                    by_plugin
+                        .entry(entry.plugin.clone())
+                        .or_default()
+                        .extend(entry.exclude.iter().cloned());
+                }
+            }
+        }
+        by_plugin
     }
 }
 
@@ -533,6 +571,22 @@ pub(super) struct RegressionLimitsFile {
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(description = "The Regression limit of dev dependencies imported in production.")]
     dev_in_production_dependencies: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(description = "The Regression limit of weakened tests reported by codeint diff.")]
+    weakened_tests: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of added suppression comments reported by codeint diff."
+    )]
+    added_suppressions: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(description = "The Regression limit of loosened checks reported by codeint diff.")]
+    loosened_checks: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of added test-only branches reported by codeint diff."
+    )]
+    test_only_branches: RegressionLimitSetting,
     #[serde(
         default,
         skip_serializing_if = "ProductionMetricRegressionLimits::is_unset"
@@ -704,6 +758,10 @@ impl RegressionLimitsFile {
             unused_dependencies,
             unlisted_dependencies,
             dev_in_production_dependencies,
+            weakened_tests,
+            added_suppressions,
+            loosened_checks,
+            test_only_branches,
             production,
             test,
             generated,
@@ -715,6 +773,24 @@ impl RegressionLimitsFile {
             unlisted_dependencies,
             dev_in_production_dependencies,
         )
+        .chain([
+            (
+                DiffCheckRule::WeakenedTests.key().to_owned(),
+                weakened_tests,
+            ),
+            (
+                DiffCheckRule::AddedSuppressions.key().to_owned(),
+                added_suppressions,
+            ),
+            (
+                DiffCheckRule::LoosenedChecks.key().to_owned(),
+                loosened_checks,
+            ),
+            (
+                DiffCheckRule::TestOnlyBranches.key().to_owned(),
+                test_only_branches,
+            ),
+        ])
         .filter(|(_, setting)| !setting.is_unset());
         let every_source_set = ProductionMetricRegressionLimits {
             shared: MetricRegressionLimits {
