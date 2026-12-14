@@ -1704,7 +1704,7 @@ fn a_result_cached_under_plugin_interface_0_2_0_or_cache_version_7_is_not_reused
     }
 
     assert_eq!(current_settings["plugin_interface_version"], json!("0.7.0"));
-    assert_eq!(current_settings["cache_version"], json!(11));
+    assert_eq!(current_settings["cache_version"], json!(12));
 }
 
 #[test]
