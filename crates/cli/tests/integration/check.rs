@@ -2751,7 +2751,7 @@ fn an_unknown_key_in_codeint_json_is_named_with_the_allowed_keys_and_exits_2() {
 fn an_unknown_top_level_key_in_codeint_json_is_named_and_exits_2() {
     assert_codeint_json_is_rejected(
         r#"{ "budget": {} }"#,
-        "codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, duplication, file_size, function_size, client_server_boundaries, threshold_overrides, entry_points, coverage_reports, dialects, hazards, framework_profiles, packages, ratchet, suppressions",
+        "codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, duplication, file_size, function_size, client_server_boundaries, threshold_overrides, entry_points, coverage_reports, dialects, hazards, framework_profiles, packages, ratchet, suppressions, diff_checks",
         UNKNOWN_KEY_REMEDY,
     );
 }
@@ -4303,7 +4303,7 @@ fn a_budget_for_an_unknown_metric_names_the_metrics_and_exits_2() {
     assert_codeint_json_is_rejected(
         r#"{ "budgets": { "production": { "complexity": 0.1 } } }"#,
         "codeint.json has an unknown key budgets.production.complexity; \
-         the keys allowed there are erosion, duplication, verbosity, import_cycles, cognitive_complexity, boundaries, orphan_files, file_size, function_size, hazards, test_gap, client_server_boundaries",
+         the keys allowed there are erosion, duplication, verbosity, import_cycles, cognitive_complexity, boundaries, orphan_files, file_size, function_size, package_cycles, hazards, test_gap, client_server_boundaries",
         UNKNOWN_KEY_REMEDY,
     );
 }
@@ -4352,6 +4352,7 @@ fn format_markdown_lists_the_ratios_of_each_workspace_package_after_the_metric_t
     assert!(
         stdout(&output).contains(
             "| 0 to 0.182, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |\n\
+             | Production | Package cycles | 0 | 0 of 3 Workspace packages in a Package cycle | not applicable |\n\
              | Production | Hazards | 0 | 0 of 21 Hazard lines | not applicable |\n\
              \n\
              ## Workspace packages\n\

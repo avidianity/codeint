@@ -82,6 +82,7 @@ fn severity_for(category: ResultCategory) -> &'static str {
             Metric::Boundaries
             | Metric::ClientServerBoundaries
             | Metric::ImportCycles
+            | Metric::PackageCycles
             | Metric::UnlistedDependencies
             | Metric::DevInProductionDependencies,
         ) => "major",

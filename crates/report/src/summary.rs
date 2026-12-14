@@ -11,7 +11,7 @@ use codeint_metrics::{
     ClientServerBoundariesOptions, CognitiveComplexity, DependencyHygiene, Duplication,
     DuplicationOptions, Erosion, FileSize, FindingId, FunctionSize, Hazards, ImportCycles,
     MinimumCloneTokens, MinimumDistinctTokens, NearCloneConfig, NoThresholdOverrides, OrphanFiles,
-    TestGap, ThresholdPolicy, TokenNormalization, Verbosity,
+    PackageCycles, TestGap, ThresholdPolicy, TokenNormalization, Verbosity,
 };
 use codeint_model::{
     CodeModel, Metric, MetricPlugin, MetricPluginError, Package, RepoPath, SourceFile, SourceSet,
@@ -36,10 +36,10 @@ use crate::sections::{
     ExternalMetricSection, FileSizeSection, FunctionSizeSection, HazardsSection,
     ImportCyclesSection, MeasuredSection, MetricHeader, MetricRatioHeader, MetricSection,
     NearClonesSummary, OrphanFilesSection, PackageClientServerBoundaries,
-    PackageCognitiveComplexity, PackageDuplication, PackageErosion, PackageFileSize,
-    PackageFunctionSize, PackageFunctionSizeMetric, PackageHazards, PackageImportCycles,
-    PackageSection, PackageTestGap, PackageVerbosity, SourceSetSection, SourceSetSections,
-    TestGapSection, UnlistedDependenciesSection, UnresolvedImportsSection,
+    PackageCognitiveComplexity, PackageCyclesSection, PackageDuplication, PackageErosion,
+    PackageFileSize, PackageFunctionSize, PackageFunctionSizeMetric, PackageHazards,
+    PackageImportCycles, PackageSection, PackageTestGap, PackageVerbosity, SourceSetSection,
+    SourceSetSections, TestGapSection, UnlistedDependenciesSection, UnresolvedImportsSection,
     UnusedDependenciesSection, VerbosityTotals,
 };
 use crate::suppressions::{ReportSuppressions, SuppressionTracker, apply_retained_share};
@@ -185,6 +185,7 @@ pub(crate) struct Measured {
     pub(crate) test_gap: Option<TestGap>,
     pub(crate) file_size: Option<FileSize>,
     pub(crate) function_size: Option<FunctionSize>,
+    pub(crate) package_cycles: Option<PackageCycles>,
     pub(crate) client_server_boundaries: Option<ClientServerBoundaries>,
     pub(crate) hazards: Option<Hazards>,
 }
@@ -271,6 +272,11 @@ impl Measured {
                     .applies_to_source_set(model.source_set)
             })
             .map(|limit| FunctionSize::measure_with_thresholds(model, limit, thresholds));
+        let package_cycles = Metric::PackageCycles
+            .scope()
+            .applies_to_source_set(model.source_set)
+            .then(|| models.import_model.and_then(PackageCycles::measure))
+            .flatten();
         let client_server_boundaries = models
             .import_model
             .filter(|_| {
@@ -369,6 +375,7 @@ impl Measured {
             test_gap,
             file_size,
             function_size,
+            package_cycles,
             client_server_boundaries,
             hazards,
         }
@@ -898,6 +905,16 @@ impl SourceSetSection {
             test_gap,
             file_size,
             function_size,
+            package_cycles: measured.package_cycles.as_ref().map(|cycles| {
+                let (header, findings) =
+                    map_ratio_section(view, Metric::PackageCycles, cycles.ratio(), cycles.cycles());
+                PackageCyclesSection {
+                    header,
+                    packages_in_package_cycles: cycles.packages_in_package_cycles(),
+                    packages: cycles.packages(),
+                    findings,
+                }
+            }),
             client_server_boundaries,
             hazards,
             external_metrics,
