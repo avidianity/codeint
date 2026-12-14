@@ -1389,6 +1389,18 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `regression_limits.{dependency_metric}` | object | The Regression limit of this Dependency hygiene Metric |
 | `regression_limits.{dependency_metric}.ratio_rise` | number from 0 to 1 | The highest ratio rise that passes |
 | `regression_limits.{dependency_metric}.new_findings` | string | When new Dependency hygiene Findings or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
+| `regression_limits.weakened_tests` | object | The Regression limit of weakened tests reported by `codeint diff`; see [Diff checks](#diff-checks) |
+| `regression_limits.weakened_tests.ratio_rise` | number from 0 to 1 | The highest ratio rise that passes; `0.01` by default |
+| `regression_limits.weakened_tests.new_findings` | string | When weakened test Findings are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
+| `regression_limits.added_suppressions` | object | The Regression limit of added suppression comments reported by `codeint diff`; see [Diff checks](#diff-checks) |
+| `regression_limits.added_suppressions.ratio_rise` | number from 0 to 1 | The highest ratio rise that passes; `0.01` by default |
+| `regression_limits.added_suppressions.new_findings` | string | When added suppression Findings are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
+| `regression_limits.loosened_checks` | object | The Regression limit of loosened checks reported by `codeint diff`; see [Diff checks](#diff-checks) |
+| `regression_limits.loosened_checks.ratio_rise` | number from 0 to 1 | The highest ratio rise that passes; `0.01` by default |
+| `regression_limits.loosened_checks.new_findings` | string | When loosened check Findings are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
+| `regression_limits.test_only_branches` | object | The Regression limit of added test-only branches reported by `codeint diff`; see [Diff checks](#diff-checks) |
+| `regression_limits.test_only_branches.ratio_rise` | number from 0 to 1 | The highest ratio rise that passes; `0.01` by default |
+| `regression_limits.test_only_branches.new_findings` | string | When added test-only branch Findings are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
 | `regression_limits.{source_set}` | object | The Regression limits of this Source set only |
 | `regression_limits.{source_set}.{metric}` | object | The Regression limit of this Metric in this Source set |
 | `regression_limits.{source_set}.{metric}.ratio_rise` | number from 0 to 1 | The highest ratio rise that passes |
@@ -1485,6 +1497,11 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `ratchet.path` | string | Path relative to the repository root of the Ratchet file; `.codeint/ratchet.json` by default |
 | `suppressions` | object | Inline suppression comment settings; see [Inline suppressions](#inline-suppressions) |
 | `suppressions.require_reason` | boolean | When `true`, every inline suppression comment must include a reason after `--`; a suppression without a reason is not applied and is reported as a stale suppression Finding; `false` by default |
+| `diff_checks` | object | Per-rule toggles for `codeint diff` integrity checks; see [Diff checks](#diff-checks) |
+| `diff_checks.weakened_tests` | boolean | When `true`, `codeint diff` reports added skip or focus markers and removed test cases or assertions in Test files; `true` by default |
+| `diff_checks.added_suppressions` | boolean | When `true`, `codeint diff` reports newly added lint, type-check, compiler, and codeint inline suppression comments; `true` by default |
+| `diff_checks.loosened_checks` | boolean | When `true`, `codeint diff` reports loosened Budgets, Regression limits, ignore lists, Ratchet ceilings, and Baseline growth; `true` by default |
+| `diff_checks.test_only_branches` | boolean | When `true`, `codeint diff` reports added test-environment branches in Production files; `true` by default |
 
 A key that the schema does not have, or a value of the wrong type, stops the run with exit code 2 and names the key.
 With this `codeint.json`:
@@ -1500,8 +1517,41 @@ codeint check
 ```
 
 ```text stderr
-codeint: codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, duplication, file_size, function_size, threshold_overrides, entry_points, coverage_reports, dialects, hazards, framework_profiles, packages, ratchet, suppressions
+codeint: codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, duplication, file_size, function_size, threshold_overrides, entry_points, coverage_reports, dialects, hazards, framework_profiles, packages, ratchet, suppressions, diff_checks
 Remove the key, or correct its spelling to one of the allowed keys.
+```
+
+### Diff checks
+
+`codeint diff` runs four integrity checks alongside Metric comparisons and reports any triggered Findings under `diff_checks`:
+
+- `weakened_tests`: added skip or focus markers (`.skip`, `.only`, `xit`, `fit`, `#[ignore]`, `@pytest.mark.skip`, `t.Skip`, `[Fact(Skip=...)]`, `skip:`) and removed test cases or assertions in Test files.
+- `added_suppressions`: newly added suppression comments (`eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `# noqa`, `// ignore:` in Dart, `#[allow(...)]`, `// nolint`, `#pragma warning disable`, and `codeint-ignore`).
+- `loosened_checks`: loosened codeint Budgets, Regression limits, ignore lists, Ratchet ceilings, or Baseline growth (reusing `codeint state check`).
+- `test_only_branches`: added test-environment runtime branches (such as `process.env.NODE_ENV === 'test'` or `cfg!(test)`) in Production files.
+
+Each rule defaults to `true` under `diff_checks` and `new_findings: "any_new_finding"` under `regression_limits`.
+Set `diff_checks.<rule>` to `false` to turn a rule off, or set `regression_limits.<rule>.new_findings` to `"never"` to report Findings without failing `codeint diff`:
+
+```json codeint.json
+{
+  "diff_checks": {
+    "weakened_tests": true,
+    "added_suppressions": false,
+    "loosened_checks": true,
+    "test_only_branches": true
+  },
+  "regression_limits": {
+    "weakened_tests": { "ratio_rise": 0, "new_findings": "never" },
+    "added_suppressions": { "ratio_rise": 0, "new_findings": "any_new_finding" },
+    "loosened_checks": { "ratio_rise": 0, "new_findings": "any_new_finding" },
+    "test_only_branches": { "ratio_rise": 0, "new_findings": "any_new_finding" }
+  }
+}
+```
+
+```sh exit=0
+codeint check --format json
 ```
 
 ### Inline suppressions
@@ -1803,7 +1853,7 @@ Each entry of `languages` names a Language plugin, the globs of the folders or f
 Several entries may name one Language plugin; it measures what any of them includes.
 Without `languages`, every Language plugin measures the whole repository; with it, a Language plugin measures only what its entries include.
 When two Language plugins claim the same file extension for the same folder, codeint stops with exit code 2 until `languages` assigns separate folders to each plugin.
-codeint ships nine built-in Language plugins:
+codeint ships ten built-in Language plugins:
 
 | Plugin name | Extensions | Workspace manifest |
 | ----------- | ---------- | ------------------ |
@@ -1816,6 +1866,7 @@ codeint ships nine built-in Language plugins:
 | `sql` | `.sql` | none (no imports; belongs to enclosing Workspace package) |
 | `shell` | `.sh`, `.bash`, `.zsh` | none (no imports; belongs to enclosing Workspace package) |
 | `csharp` | `.cs` | `.csproj` / `.sln` / `.slnx` / `Directory.Build.props` / `Directory.Packages.props` |
+| `css` | `.css`, `.scss`, `.less` | `package.json` |
 
 For Go (`go`), each folder with a `go.mod` file below the repository root is one Workspace package (`go.work` is not read), an import of a repository Go package leads to every non-test `.go` file in that folder, standard library and cgo (`"C"`) imports count as built in, every named function and method (`ReceiverType.MethodName`) with a body is one function, function literals inside a function count toward the enclosing function one nesting level deeper (package-level function literals are not separate functions), and decision points are `if`, `for`, `case` except `default`, `&&`, and `||`.
 Go Verbosity applies five Flagged line rules (never flagging idiomatic `if err != nil` checks):
@@ -1837,6 +1888,10 @@ See [Shell](#shell) below and [docs/guide/shell.md](./guide/shell.md) for detail
 For C# (`csharp`), codeint reads every `.cs` file with a hand-written zero-`unsafe` lexer ([ADR 0047](./adr/0047-csharp-lexer-namespaces-and-nuget.md)), reads `.csproj`, `.sln`, `.slnx`, `Directory.Build.props`, and `Directory.Packages.props` manifests, treats each `.csproj` folder below the repository root as one Workspace package, resolves local `using` and `global using` namespaces by declaration across `<ProjectReference>` links, tries a `using` inside a namespace relative to its enclosing namespaces first, resolves `using static` against declared type names rather than file names, treats each file with a `global using` as an Orphan files entry point, credits eligible inherited NuGet packages to the declaring project for Dependency hygiene, classifies `bin/`, `obj/`, `*.g.cs`, `*.g.i.cs`, `*.generated.cs`, `*.Designer.cs`, `*ModelSnapshot.cs`, and `<auto-generated` headers as Generated, marks `GlobalUsings.cs` and `AssemblyInfo.cs` as Tooling files, ships `aspnet-core` and `ef-core` Framework profiles, defines 6 Flagged line rules (`else-after-return`, `if-else-returns-boolean`, `ternary-yields-boolean`, `catch-only-rethrows`, `trailing-bare-return`, and `constructor-only-forwards`), and leaves Hazards absent in v1.
 Calibrated C# Reference ranges come from a stratified panel of 100 current public C# repositories ([ADR 0048](./adr/0048-csharp-reference-ranges.md), source `codeint stratified panel of 100 C# repositories, ADR 0048, eval/panels.json, 2026-12-10, commit 81ed601f1889`): Erosion `12.2% to 70.4%`, Cognitive complexity `11.6% to 57.8%`, Duplication `3.3% to 27.6%`, Verbosity `0.1% to 1.2%`, and Import cycles `0.0% to 28.5%`.
 See [docs/guide/csharp.md](./guide/csharp.md) for the full C# guide, including Coverlet Cobertura XML Test gap setup (`dotnet test --collect:"XPlat Code Coverage"`).
+
+For CSS, SCSS, and Less (`css`), codeint reads every `.css`, `.scss`, and `.less` file with a hand-written zero-`unsafe` lexer and also measures `<style>` blocks inside `.vue` and `.svelte` files without claiming `.vue` or `.svelte` in `extensions()`.
+It models rule blocks, `@mixin`, `@function`, and `@keyframes` blocks as functions with selector and nesting complexity, emits declaration-block tokens for Duplication, resolves `@import`, `@use`, and `@forward` imports (including SCSS `_partial` files and `sass:*` built-in modules) for Import cycles and Orphan files, defines 2 Flagged line rules (`empty-ruleset` and `important-override`), leaves Hazards absent, and omits Reference ranges until panel calibration is published.
+See [docs/guide/css.md](./guide/css.md) for the full CSS, SCSS, and Less guide.
 
 ```json codeint.json
 {
@@ -2522,7 +2577,7 @@ All 10 built-in Shell Hazard line rules:
 **Hazards** (`hazards`, a reserved built-in Metric key) is the share of source lines that are Hazard lines (`hazard_lines / source_lines`), sitting next to Software entropy ([ADR 0016](./adr/0016-hazards-next-to-software-entropy.md)).
 See [docs/guide/hazards.md](./guide/hazards.md) for the full guide.
 
-- **Absent when no rules exist**: for languages whose Language plugin defines no Hazard line rules (`rust`, `php`, `dart`, `python`, `go`, and `csharp`), Hazards is absent (never `0`).
+- **Absent when no rules exist**: for languages whose Language plugin defines no Hazard line rules (`rust`, `php`, `dart`, `python`, `go`, `csharp`, and `css`), Hazards is absent (never `0`).
   Repository totals count only files of languages with Hazard line rules on both numerator and denominator.
 - **Built-in TypeScript and JavaScript rules**: `typescript-javascript` defines 6 AST-only security Hazard line rules (plus `.vue` `v-html` and `.svelte` `{@html}` template checks): `ssrf-request-url`, `raw-sql-interpolation`, `path-traversal-sink`, `open-redirect`, `dangerous-html`, and `sensitive-data-in-log`.
 - **Equal weight and AST-only**: every Hazard line carries equal weight with no severity levels, and every rule matches parsed statements rather than raw text.

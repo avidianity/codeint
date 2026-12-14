@@ -250,12 +250,11 @@ const SIGN_WITH_AN_ELSE_AFTER_RETURN: &str = "export function sign(value: number
 }
 ";
 
-fn assert_verbosity_report(
+fn verbosity_report(
     files: &[(&str, &str)],
-    expected_summary: &str,
     ratio: &str,
     findings: &[(&str, usize, &str)],
-) {
+) -> (String, String, String) {
     let repository = Repository::new();
     for (path, content) in files {
         repository.write(path, content);
@@ -263,7 +262,6 @@ fn assert_verbosity_report(
     repository.commit_all();
     let output = repository.codeint(&["check"]);
     assert_success(&output);
-    assert_eq!(summary(&output), expected_summary);
     let mut section = format!(
         "verbosity:\n  ratio: {ratio}\n  metric_version: 5\n  reference_range:\n    low: 0\n    high: 0.002\n    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n  verbose_lines: {count}\n  flagged_lines: {count}\n  findings[{count}]:\n",
         count = findings.len()
@@ -273,12 +271,16 @@ fn assert_verbosity_report(
             "    - id: <id>\n      path: {path}\n      line: {line}\n      rule: {rule}\n      actions[3]: collapse-verbose-line,delete-redundant-code,suppress-line\n      auto_fixable: false\n"
         ));
     }
-    assert_eq!(production_section(&output, "verbosity"), section);
+    (
+        summary(&output),
+        production_section(&output, "verbosity"),
+        section,
+    )
 }
 
 #[test]
 fn check_reports_verbosity_as_the_share_of_source_lines_that_are_flagged_and_names_each_rule() {
-    assert_verbosity_report(
+    let (actual_summary, actual_section, expected_section) = verbosity_report(
         &[
             ("src/sign.ts", SIGN_WITH_AN_ELSE_AFTER_RETURN),
             (
@@ -301,7 +303,6 @@ fn check_reports_verbosity_as_the_share_of_source_lines_that_are_flagged_and_nam
                 "import { sign } from './sign';\nconsole.log(sign(-1));\n",
             ),
         ],
-        "files: 3\nsource_lines: 20\n",
         "0.15",
         &[
             ("src/sign.ts", 4, "else-after-return"),
@@ -309,6 +310,8 @@ fn check_reports_verbosity_as_the_share_of_source_lines_that_are_flagged_and_nam
             ("src/size.ts", 7, "else-after-return"),
         ],
     );
+    assert_eq!(actual_summary, "files: 3\nsource_lines: 20\n");
+    assert_eq!(actual_section, expected_section);
 }
 
 const PLURAL_LABEL: &str = concat!(
@@ -334,9 +337,8 @@ const SIGN: &str = concat!(
 #[test]
 fn verbosity_counts_only_flagged_lines_even_when_lines_are_also_duplicated() {
     let text = format!("{PLURAL_LABEL}{SIGN}");
-    assert_verbosity_report(
+    let (actual_summary, actual_section, expected_section) = verbosity_report(
         &[("src/label.ts", PLURAL_LABEL), ("src/text.ts", &text)],
-        "files: 2\nsource_lines: 21\n",
         "0.1429",
         &[
             ("src/label.ts", 4, "else-after-return"),
@@ -344,6 +346,8 @@ fn verbosity_counts_only_flagged_lines_even_when_lines_are_also_duplicated() {
             ("src/text.ts", 11, "else-after-return"),
         ],
     );
+    assert_eq!(actual_summary, "files: 2\nsource_lines: 21\n");
+    assert_eq!(actual_section, expected_section);
 }
 
 #[test]
@@ -620,14 +624,15 @@ export function small(values: number[]): number {
 }
 "#,
     );
-    assert_erosion_findings(
+    let (actual_summary, actual_section, expected_section) = erosion_report(
         &repository,
-        "files: 1\nsource_lines: 25\n",
         "0.8889",
         "48",
         "54",
         &[("src/mixed.ts", 1, 16, Some("eroded"), 12, 11, 16, "48")],
     );
+    assert_eq!(actual_summary, "files: 1\nsource_lines: 25\n");
+    assert_eq!(actual_section, expected_section);
 }
 
 type ErosionFindingRow<'a> = (
@@ -665,22 +670,21 @@ fn expected_erosion_section(
     section
 }
 
-fn assert_erosion_findings(
+fn erosion_report(
     repository: &Repository,
-    expected_summary: &str,
     ratio: &str,
     eroded_mass: &str,
     total_mass: &str,
     findings: &[ErosionFindingRow<'_>],
-) {
+) -> (String, String, String) {
     repository.commit_all();
     let output = repository.codeint(&["check"]);
     assert_success(&output);
-    assert_eq!(summary(&output), expected_summary);
-    assert_eq!(
+    (
+        summary(&output),
         production_section(&output, "erosion"),
-        expected_erosion_section(ratio, eroded_mass, total_mass, findings)
-    );
+        expected_erosion_section(ratio, eroded_mass, total_mass, findings),
+    )
 }
 
 #[test]
@@ -689,9 +693,8 @@ fn a_function_with_10_if_statements_is_eroded_and_one_with_9_is_not() {
     repository.write("src/nine.ts", &function_with_if_statements("nine", 9));
     repository.write("src/ten.ts", &function_with_if_statements("ten", 10));
     repository.write("src/eleven.ts", &function_with_if_statements("eleven", 11));
-    assert_erosion_findings(
+    let (actual_summary, actual_section, expected_section) = erosion_report(
         &repository,
-        "files: 3\nsource_lines: 39\n",
         "0.7094",
         "84.561",
         "119.202",
@@ -709,6 +712,8 @@ fn a_function_with_10_if_statements_is_eroded_and_one_with_9_is_not() {
             ("src/ten.ts", 1, 13, Some("ten"), 11, 10, 13, "39.6611"),
         ],
     );
+    assert_eq!(actual_summary, "files: 3\nsource_lines: 39\n");
+    assert_eq!(actual_section, expected_section);
 }
 
 #[test]
@@ -782,14 +787,15 @@ fn a_callback_with_11_if_statements_is_the_finding_and_not_its_parent() {
             "export function outer(rows: number[]): void {{\n  rows.forEach((row) => {{\n{branches}  }});\n}}\n"
         ),
     );
-    assert_erosion_findings(
+    let (actual_summary, actual_section, expected_section) = erosion_report(
         &repository,
-        "files: 1\nsource_lines: 15\n",
         "0.9683",
         "43.2666",
         "44.6808",
         &[("src/outer.ts", 2, 14, None, 12, 11, 13, "43.2666")],
     );
+    assert_eq!(actual_summary, "files: 1\nsource_lines: 15\n");
+    assert_eq!(actual_section, expected_section);
 }
 
 fn write_eroded_functions_with_more_if_statements_in_later_files(
@@ -922,14 +928,15 @@ fn every_kind_of_decision_point_counts_toward_erosion() {
             "}\n",
         ),
     );
-    assert_erosion_findings(
+    let (actual_summary, actual_section, expected_section) = erosion_report(
         &repository,
-        "files: 1\nsource_lines: 18\n",
         "1",
         "46.669",
         "46.669",
         &[("src/route.ts", 1, 18, Some("route"), 11, 7, 18, "46.669")],
     );
+    assert_eq!(actual_summary, "files: 1\nsource_lines: 18\n");
+    assert_eq!(actual_section, expected_section);
 }
 
 #[test]
@@ -2721,7 +2728,7 @@ fn an_unknown_key_in_codeint_json_is_named_with_the_allowed_keys_and_exits_2() {
 fn an_unknown_top_level_key_in_codeint_json_is_named_and_exits_2() {
     assert_codeint_json_is_rejected(
         r#"{ "budget": {} }"#,
-        "codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, duplication, file_size, function_size, threshold_overrides, entry_points, coverage_reports, dialects, hazards, framework_profiles, packages, ratchet, suppressions",
+        "codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, duplication, file_size, function_size, threshold_overrides, entry_points, coverage_reports, dialects, hazards, framework_profiles, packages, ratchet, suppressions, diff_checks",
         UNKNOWN_KEY_REMEDY,
     );
 }
@@ -2865,7 +2872,7 @@ fn validation_errors_in_codeint_jsonc_name_codeint_jsonc() {
     assert_operational_error(
         &output,
         "codeint: codeint.jsonc names an unknown Language plugin cobol at languages[0].plugin; \
-         the Language plugins are typescript-javascript, rust, php, dart, python, go, sql, shell, csharp\n\
+         the Language plugins are typescript-javascript, rust, php, dart, python, go, sql, shell, csharp, css\n\
          Name one of the Language plugins listed, or remove the entry from languages.\n",
     );
 }
@@ -3037,7 +3044,7 @@ fn a_languages_entry_that_names_an_unknown_language_plugin_names_it_and_exits_2(
             { "plugin": "cobol", "include": ["scripts"] }
         ] }"#,
         "codeint.json names an unknown Language plugin cobol at languages[1].plugin; \
-         the Language plugins are typescript-javascript, rust, php, dart, python, go, sql, shell, csharp",
+         the Language plugins are typescript-javascript, rust, php, dart, python, go, sql, shell, csharp, css",
         "Name one of the Language plugins listed, or remove the entry from languages.",
     );
 }
@@ -3418,6 +3425,19 @@ fn format_json_prints_the_report_as_json_with_the_documented_shape() {
 }
 "#
     );
+    let parsed: serde_json::Value = serde_json::from_str(&stdout(&output)).expect("valid JSON");
+    let verbosity_finding = &parsed["source_sets"]["production"]["verbosity"]["findings"][0];
+    assert_eq!(verbosity_finding["rule"], "else-after-return");
+    assert_eq!(
+        verbosity_finding["actions"],
+        serde_json::json!([
+            "collapse-verbose-line",
+            "delete-redundant-code",
+            "suppress-line"
+        ])
+    );
+    assert_eq!(verbosity_finding["auto_fixable"], false);
+    assert!(parsed.get("next_steps").is_none());
 }
 
 fn with_every_number_as_f64(value: serde_json::Value) -> serde_json::Value {

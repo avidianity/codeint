@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use codeint_config::{Baseline, Budgets, FindingsShown, RegressionLimits};
+use codeint_config::{Baseline, Budgets, DiffCheckRule, FindingsShown, RegressionLimits};
 use codeint_model::Metric;
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -58,6 +58,8 @@ pub struct DiffReport {
     pub(super) source_sets: SourceSetChangesSections,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) dependencies: Option<DependenciesChanges>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) diff_checks: Option<DiffChecksSection>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) over_budget: Vec<BudgetFailure>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -228,6 +230,86 @@ pub(crate) struct MetricChanges<T> {
     pub(super) unchanged: usize,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiffCheckFinding {
+    pub id: String,
+    pub path: String,
+    pub line: u32,
+    pub kind: String,
+    pub detail: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub owners: Vec<String>,
+}
+
+impl crate::ownership::OwnedFinding for DiffCheckFinding {
+    fn assign_owners(&mut self, codeowners: &codeint_config::Codeowners) {
+        self.owners = codeowners.owners_for(&self.path);
+    }
+
+    fn owners(&self) -> &[String] {
+        &self.owners
+    }
+}
+
+#[derive(Debug)]
+pub struct DiffCheckRuleChanges {
+    pub(crate) findings: Findings<DiffCheckFinding>,
+}
+
+impl DiffCheckRuleChanges {
+    pub fn total_count(&self) -> usize {
+        self.findings
+            .listed
+            .len()
+            .saturating_add(self.findings.left_out)
+    }
+}
+
+impl Serialize for DiffCheckRuleChanges {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("findings", &self.findings.listed)?;
+        if self.findings.left_out > 0 {
+            map.serialize_entry("left_out", &self.findings.left_out)?;
+        }
+        map.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for DiffCheckRuleChanges {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct RawDiffCheckRuleChanges {
+            findings: Vec<DiffCheckFinding>,
+            #[serde(default)]
+            left_out: usize,
+        }
+
+        let raw = RawDiffCheckRuleChanges::deserialize(deserializer)?;
+        Ok(DiffCheckRuleChanges {
+            findings: Findings::listing(raw.findings, raw.left_out),
+        })
+    }
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct DiffChecksSection(BTreeMap<DiffCheckRule, DiffCheckRuleChanges>);
+
+impl DiffChecksSection {
+    pub fn insert(&mut self, rule: DiffCheckRule, changes: DiffCheckRuleChanges) {
+        self.0.insert(rule, changes);
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (DiffCheckRule, &DiffCheckRuleChanges)> {
+        self.0.iter().map(|(&rule, changes)| (rule, changes))
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) struct DependenciesChanges {
     pub(super) unused_dependencies: MetricChanges<UnusedDependencyRow>,
@@ -367,6 +449,7 @@ pub struct DiffReportOptions<'a> {
     pub include_test_gap_note: bool,
     pub diverged_clone_siblings: bool,
     pub base_edits: BaseDiffEdits,
+    pub diff_checks: BTreeMap<DiffCheckRule, Vec<DiffCheckFinding>>,
 }
 
 impl<'a> DiffReportOptions<'a> {
@@ -388,6 +471,7 @@ impl<'a> DiffReportOptions<'a> {
             include_test_gap_note: false,
             diverged_clone_siblings: false,
             base_edits: BaseDiffEdits::default(),
+            diff_checks: BTreeMap::new(),
         }
     }
 }

@@ -4,7 +4,7 @@ use crate::measurement::CommitMeasurement;
 use crate::sarif::{ListedDependencies, ListedExternalMetric, ListedFindings, SarifLog};
 use crate::{RatchetFailure, ReportError, TEST_GAP_DIFF_NOTE};
 use codeint_config::{
-    Budgets, FindingsShown, MeasuredBaselineMetric, MeasuredRatchetMetric, Ratchet,
+    Budgets, DiffCheckRule, FindingsShown, MeasuredBaselineMetric, MeasuredRatchetMetric, Ratchet,
     RatchetVersionMismatch, RegressionLimits, ReportFormat,
 };
 
@@ -17,8 +17,9 @@ mod text;
 mod types;
 
 pub use types::{
-    BaseCommit, BaseDiffEdits, BaseFileEdits, DiffReport, DiffReportOptions, EditedLineRange, Head,
-    HeadCommit, NewFileBudgetFailure,
+    BaseCommit, BaseDiffEdits, BaseFileEdits, DiffCheckFinding, DiffCheckRuleChanges,
+    DiffChecksSection, DiffReport, DiffReportOptions, EditedLineRange, Head, HeadCommit,
+    NewFileBudgetFailure,
 };
 pub(crate) use types::{Regression, SourceSetChangesSections};
 
@@ -80,6 +81,8 @@ impl DiffReport {
             options.baseline,
             &options.renames,
         );
+        let diff_checks =
+            build_diff_checks_section(options.diff_checks, options.findings, options.ownership);
         let mut over_budget_failures = regressions::over_budget(&source_sets, options.budgets);
         if let Some(deps) = &dependencies {
             over_budget_failures.extend(deps.over_budget(options.budgets));
@@ -109,6 +112,9 @@ impl DiffReport {
             regressions::regressions(&source_sets, options.limits, per_file_targets);
         if let Some(deps) = &dependencies {
             regression_failures.extend(deps.regressions(options.limits, per_file_targets));
+        }
+        if let Some(checks) = &diff_checks {
+            regression_failures.extend(regressions::diff_check_regressions(checks, options.limits));
         }
         collect_language_diff_gates(
             LanguageDiffGateInputs {
@@ -152,6 +158,7 @@ impl DiffReport {
             ratchet_note: None,
             manifest_warnings,
             dependencies,
+            diff_checks,
             show_all: options.findings == FindingsShown::All,
         }
     }
@@ -326,7 +333,32 @@ impl DiffReport {
         .with_new_file_budget_failures(&self.over_new_file_budget)
         .with_ratchet_failures(&self.over_ratchet)
         .with_per_file_regressions(&self.regressions)
+        .with_diff_checks(self.diff_checks.as_ref())
     }
+}
+
+fn build_diff_checks_section(
+    raw: std::collections::BTreeMap<DiffCheckRule, Vec<DiffCheckFinding>>,
+    findings_shown: FindingsShown,
+    ownership: crate::ownership::OwnershipOptions<'_>,
+) -> Option<DiffChecksSection> {
+    let mut section = DiffChecksSection::default();
+    for (rule, mut items) in raw {
+        items.sort_by(|left, right| {
+            left.path
+                .cmp(&right.path)
+                .then(left.line.cmp(&right.line))
+                .then(left.kind.cmp(&right.kind))
+                .then(left.detail.cmp(&right.detail))
+        });
+        let findings =
+            crate::Findings::worst_first_owned(items.into_iter(), ownership, findings_shown);
+        if findings.listed.is_empty() && findings.left_out == 0 {
+            continue;
+        }
+        section.insert(rule, DiffCheckRuleChanges { findings });
+    }
+    (!section.is_empty()).then_some(section)
 }
 
 fn head_entry(head: Head) -> HeadEntry {

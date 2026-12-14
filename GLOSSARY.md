@@ -2,7 +2,7 @@
 
 codeint measures the Software entropy of a codebase (Erosion, Cognitive complexity, Test gap, Duplication, Verbosity, Import cycles, Package cycles, Import boundaries, Orphan files, File size, Function size, and Dependency hygiene) and reports Hazards next to Software entropy, in any language that has a Language plugin.
 It is for developers whose code is increasingly written by coding agents, so they see Software entropy grow before it compounds.
-Built-in Language plugins cover TypeScript/JavaScript/Vue/Svelte, Rust, PHP, Dart, Python, Go, SQL, Shell, and C#.
+Built-in Language plugins cover TypeScript/JavaScript/Vue/Svelte, Rust, PHP, Dart, Python, Go, SQL, Shell, C#, and CSS/SCSS/Less.
 
 ## Language
 
@@ -176,6 +176,10 @@ _Avoid_: pragma, lint ignore, mute comment
 **Stale suppression**:
 An **Inline suppression** that matches no Finding or omits a required reason when `suppressions.require_reason` is `true`, reported as a Finding under `suppressions.stale`.
 _Avoid_: dead ignore, orphan comment
+
+**Diff checks**:
+The four integrity checks that `codeint diff` runs alongside Metric comparisons (`weakened_tests`, `added_suppressions`, `loosened_checks`, and `test_only_branches`), each configurable under `diff_checks` and `regression_limits`.
+_Avoid_: diff audit, anti-gaming checks
 
 ### Extension
 

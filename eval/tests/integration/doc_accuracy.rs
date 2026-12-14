@@ -249,14 +249,19 @@ fn assert_built_in_ranges_match_summary(
     binary_token: &str,
 ) {
     for entry in built_in_language_plugins() {
-        let panel = panel_by_key
-            .get(&(entry.name.to_owned(), None))
-            .unwrap_or_else(|| panic!("missing base panel for language `{}`", entry.name));
         let ranges = entry
             .plugin
             .reference_ranges()
             .unwrap_or_else(|error| panic!("load `{}` reference ranges: {error}", entry.name));
         let range_list: Vec<_> = ranges.iter().collect();
+        let Some(panel) = panel_by_key.get(&(entry.name.to_owned(), None)) else {
+            assert!(
+                range_list.is_empty(),
+                "built-in `{}` publishes Reference ranges without a calibrated base panel in docs/evaluation-summary.json",
+                entry.name
+            );
+            continue;
+        };
         assert_eq!(
             range_list.len(),
             panel.metrics.len(),

@@ -810,6 +810,27 @@ export interface DiffManifestWarnings {
   head?: string[];
 }
 
+export interface DiffCheckFinding {
+  id: string;
+  path: string;
+  line: number;
+  kind: string;
+  detail: string;
+  owners?: string[];
+}
+
+export interface DiffCheckRuleChanges {
+  findings: DiffCheckFinding[];
+  left_out?: number;
+}
+
+export interface DiffChecksSection {
+  weakened_tests?: DiffCheckRuleChanges;
+  added_suppressions?: DiffCheckRuleChanges;
+  loosened_checks?: DiffCheckRuleChanges;
+  test_only_branches?: DiffCheckRuleChanges;
+}
+
 export interface DiffReport {
   base: DiffBaseEntry;
   head: DiffHeadEntry;
@@ -818,6 +839,7 @@ export interface DiffReport {
   manifest_warnings?: DiffManifestWarnings;
   source_sets: Partial<Record<SourceSetName, SourceSetChanges>>;
   dependencies?: DependenciesChanges;
+  diff_checks?: DiffChecksSection;
   over_budget?: BudgetFailure[];
   over_new_file_budget?: NewFileBudgetFailure[];
   over_ratchet?: RatchetFailure[];
