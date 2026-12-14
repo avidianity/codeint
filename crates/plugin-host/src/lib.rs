@@ -26,7 +26,8 @@ pub use builtins::{
     TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME, built_in_language_descriptors, built_in_language_dialects,
     built_in_language_flagged_line_rules, built_in_language_framework_profiles,
     built_in_language_hazard_rules, built_in_language_names, built_in_language_plugin,
-    built_in_language_plugins, lower_with_type_only_imports,
+    built_in_language_plugins, lower_with_spans_and_type_only_imports,
+    lower_with_type_only_imports,
 };
 pub use conformance::{
     ConformanceCheck, ConformanceReport, ConformanceSource, ConformanceStatus, END_TO_END_CHECK,
