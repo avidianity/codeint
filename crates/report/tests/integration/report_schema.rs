@@ -428,10 +428,10 @@ fn sample_diff_with_external_metric() -> DiffReport {
         ..CommitMeasurementOptions::default()
     };
     let base_measurement =
-        CommitMeasurement::of_languages(vec![sample_model(false, true)], options)
+        CommitMeasurement::of_languages(vec![sample_model(false, true)], options.clone())
             .expect("base measurement");
     let head_measurement =
-        CommitMeasurement::of_languages(vec![sample_model(false, true)], options)
+        CommitMeasurement::of_languages(vec![sample_model(false, true)], options.clone())
             .expect("head measurement");
     DiffReport::compare(
         BaseCommit {
