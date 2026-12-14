@@ -74,6 +74,7 @@ fn collect_bucket_pairs(
         model,
         candidates,
         &bucket,
+        super::TokenNormalization::Structural,
         &mut seen_pairs,
         &mut partner_counts,
     );
