@@ -9,14 +9,15 @@ use oxc_ast_visit::Visit;
 use oxc_parser::Kind;
 use oxc_span::Span;
 
-pub(crate) fn tokens(
+pub(crate) fn tokens_with_starts(
     text: &str,
     lexed: &[oxc_parser::Token],
     program: &Program<'_>,
-) -> Result<Vec<Token>, LowerError> {
+) -> Result<(Vec<Token>, Vec<u32>), LowerError> {
     let identifier_starts = identifier_starts(program);
     let mut import_or_export_spans = import_or_export_spans(program).into_iter().peekable();
     let mut tokens = Vec::with_capacity(lexed.len());
+    let mut token_starts = Vec::with_capacity(lexed.len());
     let mut line: u32 = 1;
     let mut cursor = 0;
     for token in lexed.iter().filter(|token| is_code_token(token.kind())) {
@@ -38,13 +39,14 @@ pub(crate) fn tokens(
             .peek()
             .is_some_and(|span| span.start <= token.start());
         let names_an_identifier = identifier_starts.binary_search(&token.start()).is_ok();
+        token_starts.push(token.start());
         tokens.push(Token {
             kind: kind(token.kind(), names_an_identifier, in_import_or_export),
             text_hash: token_text_hash(&text[start..token.end() as usize]),
             line,
         });
     }
-    Ok(tokens)
+    Ok((tokens, token_starts))
 }
 
 pub(crate) fn is_code_token(kind: Kind) -> bool {

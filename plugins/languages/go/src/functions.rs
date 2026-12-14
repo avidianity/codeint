@@ -7,6 +7,7 @@ use crate::lexer::{GoKind, GoToken};
 
 #[derive(Debug, Clone)]
 pub(crate) struct GoFunctionSpan {
+    pub(crate) func_idx: usize,
     pub(crate) body_open: usize,
     pub(crate) body_close: usize,
     pub(crate) start_line: u32,
@@ -108,6 +109,7 @@ fn parse_top_level_func(tokens: &[GoToken], func_idx: usize) -> Option<GoFunctio
         None => (base_name, None),
     };
     Some(GoFunctionSpan {
+        func_idx,
         body_open: after_result,
         body_close,
         start_line: tokens[func_idx].line,

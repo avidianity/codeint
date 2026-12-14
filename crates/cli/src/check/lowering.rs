@@ -5,11 +5,11 @@ use std::sync::RwLock;
 use codeint_config::{ConfigFileKind, LanguageCoverage};
 use codeint_git::{BlobId, Snapshot};
 use codeint_model::{
-    CodeModel, InlineSuppression, LowerError, RepoPath, SkippedFile, SourceFile, Workspace,
-    language, scan_suppressions, settle_source_set, validate_file_diagnostics,
+    CodeModel, InlineSuppression, LowerError, RepoPath, SkippedFile, SourceFile, TokenRange,
+    Workspace, language, scan_suppressions, settle_source_set, validate_file_diagnostics,
     validate_hazard_lines,
 };
-use codeint_plugin_host::{NamedLanguagePlugin, lower_with_type_only_imports};
+use codeint_plugin_host::{NamedLanguagePlugin, lower_with_spans_and_type_only_imports};
 use codeint_report::FileDiagnosticEntry;
 use rayon::prelude::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
 
@@ -77,6 +77,7 @@ pub(super) struct LoweredOutcome {
 enum LoweredFile {
     Measured {
         file: SourceFile,
+        function_token_spans: Vec<Option<TokenRange>>,
         type_only_imports: Vec<language::ImportEdge>,
     },
     DeclarationOnly(RepoPath),
@@ -244,6 +245,7 @@ pub(super) fn collect_plugin_models(
         match outcome.file {
             LoweredFile::Measured {
                 file,
+                function_token_spans,
                 type_only_imports: file_type_only_imports,
             } => {
                 for diagnostic in &file.model.diagnostics {
@@ -259,6 +261,11 @@ pub(super) fn collect_plugin_models(
                     model
                         .suppressions
                         .insert(file.path.clone(), outcome.suppressions);
+                }
+                if !function_token_spans.is_empty() {
+                    model
+                        .function_token_spans
+                        .insert(file.path.clone(), function_token_spans);
                 }
                 for edge in file_type_only_imports {
                     type_only_imports[index].push((file.path.clone(), edge));
@@ -318,8 +325,10 @@ fn lower_bytes(
     };
     let line_count = text.lines().count();
     let recorded_lines = Some((path.clone(), line_count));
-    match lower_with_type_only_imports(named, path, &text, dialect) {
-        Ok((mut file, type_only_imports)) => {
+    match lower_with_spans_and_type_only_imports(named, path, &text, dialect) {
+        Ok((lowered, type_only_imports)) => {
+            let mut file = lowered.model;
+            let function_token_spans = lowered.function_token_spans;
             validate_hazard_lines(
                 named.name,
                 path,
@@ -344,6 +353,7 @@ fn lower_bytes(
                         path: path.clone(),
                         model: file,
                     },
+                    function_token_spans,
                     type_only_imports,
                 },
                 line_count: recorded_lines,

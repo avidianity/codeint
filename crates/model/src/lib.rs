@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 use std::borrow::Borrow;
+use std::cell::RefCell;
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
@@ -179,6 +180,53 @@ pub struct SourceFile {
     pub model: FileModel,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TokenRange {
+    pub start: usize,
+    pub end: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoweredFileModel {
+    pub model: FileModel,
+    pub function_token_spans: Vec<Option<TokenRange>>,
+}
+
+thread_local! {
+    static LAST_FUNCTION_TOKEN_SPANS: RefCell<Option<Vec<Option<TokenRange>>>> =
+        const { RefCell::new(None) };
+}
+
+pub fn record_function_token_spans(spans: Vec<Option<TokenRange>>) {
+    LAST_FUNCTION_TOKEN_SPANS.with(|cell| {
+        *cell.borrow_mut() = Some(spans);
+    });
+}
+
+pub fn unwrap_lowered_with_spans(lowered: LoweredFileModel) -> FileModel {
+    record_function_token_spans(lowered.function_token_spans);
+    lowered.model
+}
+
+pub fn lower_with_spans(
+    plugin: &dyn LanguagePlugin,
+    path: &RepoPath,
+    text: &str,
+    dialect: Option<&str>,
+) -> Result<LoweredFileModel, LowerError> {
+    LAST_FUNCTION_TOKEN_SPANS.with(|cell| {
+        *cell.borrow_mut() = None;
+    });
+    let model = plugin.lower(path, text, dialect)?;
+    let function_token_spans = LAST_FUNCTION_TOKEN_SPANS
+        .with(|cell| cell.borrow_mut().take())
+        .unwrap_or_default();
+    Ok(LoweredFileModel {
+        model,
+        function_token_spans,
+    })
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SkippedFile {
     pub path: RepoPath,
@@ -207,6 +255,7 @@ pub struct LanguageFacts {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CodeModel {
+    pub function_token_spans: BTreeMap<RepoPath, Vec<Option<TokenRange>>>,
     pub files: Vec<SourceFile>,
     pub skipped: Vec<SkippedFile>,
     pub declaration_only: Vec<RepoPath>,
@@ -232,6 +281,7 @@ pub struct SourceSetModel {
     pub file_dependency_owners: BTreeMap<RepoPath, String>,
     pub languages: Vec<LanguageFacts>,
     pub suppressions: BTreeMap<RepoPath, Vec<InlineSuppression>>,
+    pub function_token_spans: BTreeMap<RepoPath, Vec<Option<TokenRange>>>,
 }
 
 impl Default for SourceSetModel {
@@ -250,7 +300,18 @@ impl SourceSetModel {
             file_dependency_owners: BTreeMap::new(),
             languages: Vec::new(),
             suppressions: BTreeMap::new(),
+            function_token_spans: BTreeMap::new(),
         }
+    }
+
+    pub fn function_token_span(
+        &self,
+        path: &RepoPath,
+        function_index: usize,
+    ) -> Option<TokenRange> {
+        self.function_token_spans
+            .get(path)
+            .and_then(|spans| spans.get(function_index).copied().flatten())
     }
 
     pub fn package_of_file(&self, path: &RepoPath) -> Package<'_> {
@@ -283,6 +344,7 @@ impl SourceSetModel {
         self.file_dependency_owners
             .extend(model.file_dependency_owners);
         self.suppressions.extend(model.suppressions);
+        self.function_token_spans.extend(model.function_token_spans);
         merge_language_facts(languages, model.languages);
     }
 
@@ -294,6 +356,7 @@ impl SourceSetModel {
             file_dependency_owners: self.file_dependency_owners.clone(),
             languages: self.languages.clone(),
             suppressions: self.suppressions.clone(),
+            function_token_spans: self.function_token_spans.clone(),
             ..CodeModel::default()
         }
     }
@@ -371,6 +434,9 @@ impl CodeModel {
                 .root_dependency_inheritance
                 .extend(model.root_dependency_inheritance);
             merged.suppressions.extend(model.suppressions);
+            merged
+                .function_token_spans
+                .extend(model.function_token_spans);
             merge_language_facts(&mut languages, model.languages);
         }
         merged
@@ -428,6 +494,14 @@ impl CodeModel {
                     .get_mut(source_set)
                     .suppressions
                     .insert(path, entries);
+            }
+        }
+        for (path, spans) in self.function_token_spans {
+            if let Some(&source_set) = source_set_of_importer.get(&path) {
+                source_sets
+                    .get_mut(source_set)
+                    .function_token_spans
+                    .insert(path, spans);
             }
         }
         source_sets
@@ -1236,28 +1310,28 @@ macro_rules! impl_builtin_language_plugin {
     (
         $plugin:ty,
         $extensions:expr,
-        lower_ext($lower:path, $suffix:literal, $label:literal),
+        lower_ext_spans($lower:path, $suffix:literal, $label:literal),
         $($rest:tt)*
     ) => {
         $crate::impl_builtin_language_plugin!(
             @build
             $plugin,
             $extensions,
-            { lower_ext($lower, $suffix, $label) },
+            { lower_ext_spans($lower, $suffix, $label) },
             $($rest)*
         );
     };
     (
         $plugin:ty,
         $extensions:expr,
-        $lower:path,
+        lower_spans($lower:path),
         $($rest:tt)*
     ) => {
         $crate::impl_builtin_language_plugin!(
             @build
             $plugin,
             $extensions,
-            { direct($lower) },
+            { direct_spans($lower) },
             $($rest)*
         );
     };
@@ -1280,7 +1354,14 @@ macro_rules! impl_builtin_language_plugin {
                     .collect()
             }
 
-            $crate::impl_builtin_language_plugin!(@lower $($lower_spec)*);
+            fn lower(
+                &self,
+                path: &$crate::RepoPath,
+                text: &str,
+                dialect: ::core::option::Option<&str>,
+            ) -> ::std::result::Result<$crate::FileModel, $crate::LowerError> {
+                $crate::impl_builtin_language_plugin!(@lower_body self, path, text, dialect; $($lower_spec)*)
+            }
 
             fn flagged_line_rules(&self) -> ::std::vec::Vec<::std::string::String> {
                 $flagged.map(::std::string::ToString::to_string).collect()
@@ -1298,26 +1379,12 @@ macro_rules! impl_builtin_language_plugin {
             $crate::impl_builtin_language_plugin!(@hazards $($hazards)*);
         }
     };
-    (@lower lower_ext($lower:path, $suffix:literal, $label:literal)) => {
-        fn lower(
-            &self,
-            path: &$crate::RepoPath,
-            text: &str,
-            _dialect: ::core::option::Option<&str>,
-        ) -> ::std::result::Result<$crate::FileModel, $crate::LowerError> {
-            let raw = $crate::require_extension(path, $suffix, $label)?;
-            $lower(raw, text)
-        }
-    };
-    (@lower direct($lower:path)) => {
-        fn lower(
-            &self,
-            path: &$crate::RepoPath,
-            text: &str,
-            dialect: ::core::option::Option<&str>,
-        ) -> ::std::result::Result<$crate::FileModel, $crate::LowerError> {
-            $lower(self, path, text, dialect)
-        }
+    (@lower_body $_self:ident, $path:ident, $text:ident, $_dialect:ident; lower_ext_spans($lower:path, $suffix:literal, $label:literal)) => {{
+        let raw = $crate::require_extension($path, $suffix, $label)?;
+        $lower(raw, $text).map($crate::unwrap_lowered_with_spans)
+    }};
+    (@lower_body $self:ident, $path:ident, $text:ident, $dialect:ident; direct_spans($lower:path)) => {
+        $lower($self, $path, $text, $dialect).map($crate::unwrap_lowered_with_spans)
     };
     (@imports none) => {};
     (@imports $manifest_paths:path, $analyze_manifests:path, $resolve_imports:expr, $entry_points:path $(,)?) => {
