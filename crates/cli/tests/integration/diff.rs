@@ -1704,7 +1704,7 @@ fn a_result_cached_under_plugin_interface_0_2_0_or_cache_version_7_is_not_reused
     }
 
     assert_eq!(current_settings["plugin_interface_version"], json!("0.7.0"));
-    assert_eq!(current_settings["cache_version"], json!(11));
+    assert_eq!(current_settings["cache_version"], json!(12));
 }
 
 #[test]
@@ -1728,7 +1728,7 @@ fn stale_cache_version_9_misses_and_re_measures_with_body_hashes_and_anchor_fiel
                 .expect("settings string in cache entry"),
         )
         .expect("parse settings");
-        if settings["cache_version"] == json!(11) {
+        if settings["cache_version"] == json!(12) {
             fresh_entries.push(parsed["result"].clone());
         }
     }

@@ -11,8 +11,9 @@ use crate::{
     CognitiveComplexityFinding, DivergedCloneSiblingFinding, ErodedFunctionFinding,
     ExternalMetricFinding, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
     ImportedDependencyRow, NewFileBudgetFailure, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, RatchetFailure, Report, ReportBaseline, SourceSetSection,
-    TestGapFindingRow, ThresholdOverrideRow, UnusedDependencyRow,
+    OversizedFunctionRow, RatchetFailure, Report, ReportBaseline, ReportSuppressions,
+    SourceSetSection, StaleSuppressionRow, TestGapFindingRow, ThresholdOverrideRow,
+    UnusedDependencyRow,
 };
 
 #[cfg(test)]
@@ -54,6 +55,8 @@ struct RunProperties {
     per_file_regressions: Vec<SarifPerFileRegression>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     threshold_overrides: Vec<ThresholdOverrideRow>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    suppressed_findings: Option<usize>,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -322,6 +325,7 @@ impl SarifLog {
         .with_ratchet_failures(&report.over_ratchet)
         .with_baseline(report.baseline.as_ref())
         .with_threshold_overrides(&report.measured.threshold_overrides)
+        .with_suppressions(report.suppressions.as_ref())
     }
 
     pub(crate) fn listing<'findings>(
@@ -435,6 +439,27 @@ impl SarifLog {
         if let Some(baseline) = baseline {
             self.run_properties_mut().baseline.baseline_hidden_findings =
                 Some(baseline.hidden_findings);
+        }
+        self
+    }
+
+    fn with_suppressions(mut self, suppressions: Option<&ReportSuppressions>) -> SarifLog {
+        let Some(suppressions) = suppressions else {
+            return self;
+        };
+        if suppressions.suppressed_findings > 0 {
+            self.run_properties_mut().suppressed_findings = Some(suppressions.suppressed_findings);
+        }
+        if !suppressions.stale.is_empty() {
+            let rule_index = push_rule(
+                &mut self.runs[0].tool.driver.rules,
+                stale_suppression_rule(),
+            );
+            for row in &suppressions.stale {
+                self.runs[0]
+                    .results
+                    .push(stale_suppression_result(row, rule_index));
+            }
         }
         self
     }
@@ -1299,4 +1324,44 @@ fn relative_uri(path: &str) -> String {
 
 fn is_kept_in_a_uri_path(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=@/".contains(&byte)
+}
+
+fn stale_suppression_rule() -> Rule {
+    Rule {
+        id: "stale_suppression".to_owned(),
+        name: "Stale suppression".to_owned(),
+        short_description: Text {
+            text: "An inline suppression comment matched no Finding or missed a required reason."
+                .to_owned(),
+        },
+        full_description: Text {
+            text: "Inline suppression comments that match no Finding or omit a required reason when suppressions.require_reason is enabled are reported as stale suppressions."
+                .to_owned(),
+        },
+        help: Text {
+            text: "Remove unused inline suppression comments or add a reason after -- when suppressions.require_reason is true."
+                .to_owned(),
+        },
+    }
+}
+
+fn stale_suppression_result(row: &StaleSuppressionRow, rule_index: usize) -> SarifResult {
+    SarifResult {
+        rule_id: "stale_suppression".to_owned(),
+        rule_index,
+        level: "warning",
+        message: Text {
+            text: row.message.clone(),
+        },
+        locations: [Location::in_repository(&row.path, row.line, None)],
+        related_locations: Vec::new(),
+        partial_fingerprints: PartialFingerprints {
+            codeint_finding_id: row.id.clone(),
+        },
+        properties: ResultProperties {
+            source_set: None,
+            package: None,
+        },
+        category: ResultCategory::External,
+    }
 }

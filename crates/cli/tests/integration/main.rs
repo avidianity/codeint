@@ -68,6 +68,7 @@ mod sdk_diff_and_state_check;
 mod shell;
 mod sql;
 mod state_check;
+mod suppressions;
 mod test_gap;
 mod trace;
 mod trend;
