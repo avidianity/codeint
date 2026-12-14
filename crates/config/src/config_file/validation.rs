@@ -424,7 +424,7 @@ pub(super) fn coverage_reports(reports: &[String]) -> Result<Vec<String>, Config
 pub(super) fn duplication_config(
     file: DuplicationConfigFile,
 ) -> Result<DuplicationConfig, ConfigurationFileError> {
-    let (near_clones, min_similarity) = file.into_parts();
+    let (near_clones, min_similarity, diverged_clone_siblings) = file.into_parts();
     let min_similarity = match min_similarity {
         Some(value) => MinSimilarity::new(value).ok_or_else(|| {
             ConfigurationFileError::OutOfExclusiveMinRange {
@@ -442,6 +442,7 @@ pub(super) fn duplication_config(
     Ok(DuplicationConfig {
         near_clones: near_clones.unwrap_or(false),
         min_similarity,
+        diverged_clone_siblings: diverged_clone_siblings.unwrap_or(false),
     })
 }
 

@@ -5,7 +5,8 @@ use codeint_config::{Baseline, FindingsShown, PluginHostConfig};
 use codeint_git::{CommitId, GitError, RenameMap, Repository, ResultCache, Snapshot};
 use codeint_model::RepoPath;
 use codeint_report::{
-    BaseCommit, CommitMeasurement, DiffReport, DiffReportOptions, Head, HeadCommit,
+    BaseCommit, BaseDiffEdits, BaseFileEdits, CommitMeasurement, DiffReport, DiffReportOptions,
+    EditedLineRange, Head, HeadCommit,
 };
 
 use crate::check::coverage::NewFileCoverageSource;
@@ -41,6 +42,7 @@ struct MeasuredHead {
     new_files: Option<CommitMeasurement>,
     changed_files: BTreeSet<String>,
     renames: BTreeMap<String, String>,
+    base_edits: BaseDiffEdits,
     base_snapshot: Option<Snapshot>,
 }
 
@@ -75,6 +77,7 @@ pub(crate) fn diff_with_workspace(
     } = sides(workspace.repository, &refs)?;
     let check_new_file_budgets = !workspace.configuration.new_file_budgets.is_empty();
     let check_per_file = workspace.configuration.regression_limits.per_file();
+    let check_diverged_clone_siblings = workspace.configuration.duplication.diverged_clone_siblings;
     let lowering_cache = LoweringCache::new();
     let mut head = measure_head(
         workspace,
@@ -86,6 +89,7 @@ pub(crate) fn diff_with_workspace(
             lowering_cache: &lowering_cache,
             check_new_file_budgets,
             check_per_file,
+            check_diverged_clone_siblings,
             rename_threshold,
         },
     )?;
@@ -119,6 +123,8 @@ pub(crate) fn diff_with_workspace(
             ownership: ownership.options(),
             baseline: baseline.as_ref(),
             include_test_gap_note: !workspace.configuration.coverage_reports.is_empty(),
+            diverged_clone_siblings: check_diverged_clone_siblings,
+            base_edits: head.base_edits,
         },
     );
     check_baseline_version_mismatches(baseline.as_ref(), &report)?;
@@ -220,6 +226,7 @@ struct MeasureHeadRequest<'a> {
     lowering_cache: &'a LoweringCache,
     check_new_file_budgets: bool,
     check_per_file: bool,
+    check_diverged_clone_siblings: bool,
     rename_threshold: u8,
 }
 
@@ -227,7 +234,11 @@ fn measure_head(
     context: WorkspaceRef<'_>,
     request: MeasureHeadRequest<'_>,
 ) -> Result<MeasuredHead, CheckError> {
-    if !request.check_new_file_budgets && !request.check_per_file && request.rename_threshold == 0 {
+    if !request.check_new_file_budgets
+        && !request.check_per_file
+        && !request.check_diverged_clone_siblings
+        && request.rename_threshold == 0
+    {
         let (selected, measurement) = measure_head_without_new_files(
             context,
             request.head_commit,
@@ -242,6 +253,7 @@ fn measure_head(
             new_files: None,
             changed_files: BTreeSet::new(),
             renames: BTreeMap::new(),
+            base_edits: BaseDiffEdits::default(),
             base_snapshot: None,
         });
     }
@@ -258,6 +270,12 @@ fn measure_head_with_snapshots(
     let renames = rename_map.as_string_map();
     let changed_files =
         collect_changed_files(&base_snapshot, &head_snapshot, request.check_per_file)?;
+    let base_edits = collect_base_edits(
+        &base_snapshot,
+        &head_snapshot,
+        &rename_map,
+        request.check_diverged_clone_siblings,
+    )?;
     if let Some(measured) = measure_head_if_new_files(
         context,
         &base_snapshot,
@@ -271,6 +289,7 @@ fn measure_head_with_snapshots(
             new_files: measured.new_files,
             changed_files,
             renames,
+            base_edits,
             base_snapshot: Some(base_snapshot),
         });
     }
@@ -288,7 +307,43 @@ fn measure_head_with_snapshots(
         new_files: None,
         changed_files,
         renames,
+        base_edits,
         base_snapshot: Some(base_snapshot),
+    })
+}
+
+fn collect_base_edits(
+    base_snapshot: &Snapshot,
+    head_snapshot: &Snapshot,
+    renames: &RenameMap,
+    enabled: bool,
+) -> Result<BaseDiffEdits, GitError> {
+    if !enabled {
+        return Ok(BaseDiffEdits::default());
+    }
+    let git_edits = head_snapshot.base_diff_edits_from(base_snapshot, renames)?;
+    Ok(BaseDiffEdits {
+        edited_files: git_edits
+            .edited_files
+            .into_iter()
+            .map(|(path, edits)| {
+                (
+                    path,
+                    BaseFileEdits {
+                        changed_lines: edits
+                            .changed_lines
+                            .into_iter()
+                            .map(|range| EditedLineRange {
+                                start: range.start,
+                                end: range.end,
+                            })
+                            .collect(),
+                        insertions_after: edits.insertions_after,
+                    },
+                )
+            })
+            .collect(),
+        deleted_files: git_edits.deleted_files,
     })
 }
 
