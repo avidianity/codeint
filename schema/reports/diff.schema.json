@@ -1638,6 +1638,9 @@
         "budget"
       ],
       "properties": {
+        "language": {
+          "type": "string"
+        },
         "source_set": {
           "type": "string"
         },
@@ -1670,6 +1673,9 @@
         "files"
       ],
       "properties": {
+        "language": {
+          "type": "string"
+        },
         "source_set": {
           "type": "string"
         },
@@ -1731,6 +1737,9 @@
         "ratio_rise_limit"
       ],
       "properties": {
+        "language": {
+          "type": "string"
+        },
         "source_set": {
           "type": "string"
         },
