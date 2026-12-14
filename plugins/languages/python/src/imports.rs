@@ -24,74 +24,105 @@ pub(crate) fn split_from_specifier(specifier: &str) -> Option<(&str, &str)> {
     specifier.strip_prefix("from ")?.split_once(" import ")
 }
 
-pub(crate) fn scan_imports(
-    tokens: &[PyToken],
-    logical_lines: &[LogicalLine],
-) -> (Vec<String>, BTreeSet<usize>) {
-    let mut runtime_imports = RuntimeImports::default();
-    let mut marked_indices = BTreeSet::new();
-    let mut type_checking_indent: Option<usize> = None;
-    let mut inline_type_checking_line: Option<u32> = None;
+pub(crate) struct ScannedImports {
+    pub(crate) runtime: Vec<String>,
+    pub(crate) type_only: Vec<String>,
+    pub(crate) marked_indices: BTreeSet<usize>,
+}
 
-    for line in logical_lines {
-        if type_checking_indent.is_some_and(|tc| line.indent <= tc) {
-            type_checking_indent = None;
+struct ImportScanState {
+    runtime: RuntimeImports,
+    type_only: RuntimeImports,
+    marked_indices: BTreeSet<usize>,
+    type_checking_indent: Option<usize>,
+    inline_type_checking_line: Option<u32>,
+}
+
+impl ImportScanState {
+    fn visit_line(&mut self, tokens: &[PyToken], line: &LogicalLine) {
+        if self
+            .type_checking_indent
+            .is_some_and(|tc| line.indent <= tc)
+        {
+            self.type_checking_indent = None;
         }
-        if inline_type_checking_line.is_some_and(|tc_line| line.start_line != tc_line) {
-            inline_type_checking_line = None;
+        if self
+            .inline_type_checking_line
+            .is_some_and(|tc_line| line.start_line != tc_line)
+        {
+            self.inline_type_checking_line = None;
         }
         let slice = &tokens[line.tokens.clone()];
         if is_type_checking_guard(slice) {
-            type_checking_indent = Some(line.indent);
-            continue;
+            self.type_checking_indent = Some(line.indent);
+            return;
         }
-        let is_runtime = type_checking_indent.is_none() && inline_type_checking_line.is_none();
+        let in_runtime =
+            self.type_checking_indent.is_none() && self.inline_type_checking_line.is_none();
+        let (stmt_slice, offset, is_runtime) = self.split_inline_suite(slice, line, in_runtime);
+        let target = if is_runtime {
+            &mut self.runtime
+        } else {
+            &mut self.type_only
+        };
+        process_import_stmt(stmt_slice, offset, &mut self.marked_indices, target);
+    }
+
+    fn split_inline_suite<'a>(
+        &mut self,
+        slice: &'a [PyToken],
+        line: &LogicalLine,
+        in_runtime: bool,
+    ) -> (&'a [PyToken], usize, bool) {
         if let Some(colon_pos) = find_top_level_colon(slice)
             && colon_pos + 1 < slice.len()
         {
             let guard = is_type_checking_guard(&slice[..=colon_pos]);
             if guard {
-                inline_type_checking_line = Some(line.end_line);
+                self.inline_type_checking_line = Some(line.end_line);
             }
-            process_import_stmt(
+            return (
                 &slice[colon_pos + 1..],
                 line.tokens.start + colon_pos + 1,
-                is_runtime && !guard,
-                &mut marked_indices,
-                &mut runtime_imports,
+                in_runtime && !guard,
             );
-            continue;
         }
-        process_import_stmt(
-            slice,
-            line.tokens.start,
-            is_runtime,
-            &mut marked_indices,
-            &mut runtime_imports,
-        );
+        (slice, line.tokens.start, in_runtime)
     }
+}
 
-    (runtime_imports.into_specifiers(), marked_indices)
+pub(crate) fn scan_imports(tokens: &[PyToken], logical_lines: &[LogicalLine]) -> ScannedImports {
+    let mut state = ImportScanState {
+        runtime: RuntimeImports::default(),
+        type_only: RuntimeImports::default(),
+        marked_indices: BTreeSet::new(),
+        type_checking_indent: None,
+        inline_type_checking_line: None,
+    };
+    for line in logical_lines {
+        state.visit_line(tokens, line);
+    }
+    ScannedImports {
+        runtime: state.runtime.into_specifiers(),
+        type_only: state.type_only.into_specifiers(),
+        marked_indices: state.marked_indices,
+    }
 }
 
 fn process_import_stmt(
     slice: &[PyToken],
     token_offset: usize,
-    is_runtime: bool,
     marked_indices: &mut BTreeSet<usize>,
-    runtime_imports: &mut RuntimeImports,
+    imports: &mut RuntimeImports,
 ) {
     let Some((kw_pos, is_from)) = import_stmt_head(slice) else {
         return;
     };
     marked_indices.extend(token_offset..token_offset + slice.len());
-    if !is_runtime {
-        return;
-    }
     if is_from {
-        parse_from_import_stmt(&slice[kw_pos + 1..], runtime_imports);
+        parse_from_import_stmt(&slice[kw_pos + 1..], imports);
     } else {
-        parse_import_stmt(&slice[kw_pos + 1..], &mut runtime_imports.modules);
+        parse_import_stmt(&slice[kw_pos + 1..], &mut imports.modules);
     }
 }
 

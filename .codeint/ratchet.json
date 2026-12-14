@@ -7,15 +7,15 @@
         "metric_version": 5
       },
       "cognitive_complexity": {
-        "ceiling": 0.0311,
+        "ceiling": 0.0262,
         "metric_version": 3
       },
       "duplication": {
-        "ceiling": 0.01,
+        "ceiling": 0.0076,
         "metric_version": 3
       },
       "erosion": {
-        "ceiling": 0.0341,
+        "ceiling": 0.0291,
         "metric_version": 3
       },
       "hazards": {
@@ -28,7 +28,7 @@
       },
       "orphan_files": {
         "ceiling": 0.0,
-        "metric_version": 3
+        "metric_version": 4
       },
       "verbosity": {
         "ceiling": 0.0002,
@@ -37,15 +37,15 @@
     },
     "test": {
       "cognitive_complexity": {
-        "ceiling": 0.0099,
+        "ceiling": 0.0086,
         "metric_version": 3
       },
       "duplication": {
-        "ceiling": 0.0272,
+        "ceiling": 0.0209,
         "metric_version": 3
       },
       "erosion": {
-        "ceiling": 0.0028,
+        "ceiling": 0.0024,
         "metric_version": 3
       },
       "hazards": {
