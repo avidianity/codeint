@@ -13,10 +13,12 @@ mod tests;
 const WILDCARD_ZONE: &str = "*";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "kebab-case")]
 pub enum BoundaryPreset {
     Layered,
     Hexagonal,
+    FeatureSliced,
+    Bulletproof,
 }
 
 impl BoundaryPreset {
@@ -24,24 +26,29 @@ impl BoundaryPreset {
         match self {
             BoundaryPreset::Layered => "layered",
             BoundaryPreset::Hexagonal => "hexagonal",
+            BoundaryPreset::FeatureSliced => "feature-sliced",
+            BoundaryPreset::Bulletproof => "bulletproof",
         }
     }
 
     pub fn detect(paths: &[RepoPath]) -> Option<BoundaryPreset> {
-        let layered = preset_match_score(BoundaryPreset::Layered, paths);
-        let hexagonal = preset_match_score(BoundaryPreset::Hexagonal, paths);
-        match (layered.0 >= 2, hexagonal.0 >= 2) {
-            (false, false) => None,
-            (true, false) => Some(BoundaryPreset::Layered),
-            (false, true) => Some(BoundaryPreset::Hexagonal),
-            (true, true) => {
-                if hexagonal > layered {
-                    Some(BoundaryPreset::Hexagonal)
-                } else {
-                    Some(BoundaryPreset::Layered)
-                }
+        const ALL_PRESETS: [BoundaryPreset; 4] = [
+            BoundaryPreset::Layered,
+            BoundaryPreset::Hexagonal,
+            BoundaryPreset::FeatureSliced,
+            BoundaryPreset::Bulletproof,
+        ];
+        let mut best: Option<(BoundaryPreset, (usize, usize))> = None;
+        for preset in ALL_PRESETS {
+            let score = preset_match_score(preset, paths);
+            if score.0 < 2 {
+                continue;
+            }
+            if best.is_none_or(|(_, best_score)| score > best_score) {
+                best = Some((preset, score));
             }
         }
+        best.map(|(preset, _)| preset)
     }
 }
 
@@ -118,7 +125,7 @@ pub(crate) struct BoundariesFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(
         with = "BoundaryPreset",
-        description = "Optional built-in architecture preset (\"layered\" or \"hexagonal\") providing default zones and rules that can be overridden or extended by zones and rules."
+        description = "Optional built-in architecture preset (\"layered\", \"hexagonal\", \"feature-sliced\", or \"bulletproof\") providing default zones and rules that can be overridden or extended by zones and rules."
     )]
     preset: Option<BoundaryPreset>,
     #[serde(default)]
@@ -179,6 +186,12 @@ struct BoundaryRuleFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(
         with = "Vec<String>",
+        description = "Target zone names (or \"*\") that the source zone may import types from via type-only imports, while runtime imports remain governed by allow or deny."
+    )]
+    allow_type_only: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "Vec<String>",
         description = "External package name globs that the source zone is allowed to import (use [] to forbid all third-party packages while still permitting standard-library built-ins). Mutually exclusive with deny_external."
     )]
     allow_external: Option<Vec<String>>,
@@ -228,6 +241,19 @@ impl CompiledRule {
 }
 
 #[derive(Debug, Clone)]
+struct CompiledTypeOnlyAllow {
+    targets: HashSet<String>,
+    has_wildcard_target: bool,
+    reason: Option<String>,
+}
+
+impl CompiledTypeOnlyAllow {
+    fn matches_target(&self, target_zone: &str) -> bool {
+        self.has_wildcard_target || self.targets.contains(target_zone)
+    }
+}
+
+#[derive(Debug, Clone)]
 struct CompiledExternalRule {
     directive: BoundaryDirective,
     patterns: Vec<String>,
@@ -245,6 +271,8 @@ pub struct Boundaries {
     zone_patterns: Vec<CompiledZonePattern>,
     rules_by_from: HashMap<String, Vec<CompiledRule>>,
     wildcard_rules: Vec<CompiledRule>,
+    type_only_allow_by_from: HashMap<String, Vec<CompiledTypeOnlyAllow>>,
+    wildcard_type_only_allow: Vec<CompiledTypeOnlyAllow>,
     external_rules_by_from: HashMap<String, Vec<CompiledExternalRule>>,
     wildcard_external_rules: Vec<CompiledExternalRule>,
     strict_zones: bool,
@@ -259,8 +287,7 @@ impl Boundaries {
         let resolved_rules = merged_rules.clone();
         let boundaries_key = KeyPath::default().child(KeySegment::Key("boundaries".to_owned()));
         let compiled_zones = compile_zones(&boundaries_key, merged_zones)?;
-        let (rules_by_from, wildcard_rules, external_rules_by_from, wildcard_external_rules) =
-            compile_rules(&boundaries_key, &compiled_zones.zones, merged_rules)?;
+        let compiled_rules = compile_rules(&boundaries_key, &compiled_zones.zones, merged_rules)?;
         let source_sets = resolve_source_sets(file.source_sets);
         Ok(Boundaries {
             preset,
@@ -269,10 +296,12 @@ impl Boundaries {
             zones: compiled_zones.zones,
             zone_matcher: compiled_zones.matcher,
             zone_patterns: compiled_zones.patterns,
-            rules_by_from,
-            wildcard_rules,
-            external_rules_by_from,
-            wildcard_external_rules,
+            rules_by_from: compiled_rules.rules_by_from,
+            wildcard_rules: compiled_rules.wildcard_rules,
+            type_only_allow_by_from: compiled_rules.type_only_allow_by_from,
+            wildcard_type_only_allow: compiled_rules.wildcard_type_only_allow,
+            external_rules_by_from: compiled_rules.external_rules_by_from,
+            wildcard_external_rules: compiled_rules.wildcard_external_rules,
             strict_zones: file.strict_zones,
             source_sets,
         })
@@ -332,6 +361,23 @@ impl Boundaries {
             .get(source_zone)
             .map(Vec::as_slice)
             .unwrap_or(&self.wildcard_rules)
+    }
+
+    fn applicable_type_only_allows(&self, source_zone: &str) -> &[CompiledTypeOnlyAllow] {
+        self.type_only_allow_by_from
+            .get(source_zone)
+            .map(Vec::as_slice)
+            .unwrap_or(&self.wildcard_type_only_allow)
+    }
+
+    pub fn type_only_allow_reason(&self, source_zone: &str, target_zone: &str) -> Option<&str> {
+        if source_zone == target_zone {
+            return None;
+        }
+        self.applicable_type_only_allows(source_zone)
+            .iter()
+            .find(|rule| rule.matches_target(target_zone))
+            .and_then(|rule| rule.reason.as_deref())
     }
 
     pub fn zone_of(&self, path: &RepoPath) -> Option<&str> {
@@ -428,6 +474,24 @@ impl Boundaries {
             |rule| rule.reason.as_deref(),
             |rule| rule.matches_target(target_zone),
         )
+    }
+
+    pub fn check_type_only_import(
+        &self,
+        source_zone: &str,
+        target_zone: &str,
+    ) -> BoundaryRuleDecision {
+        if source_zone == target_zone {
+            return BoundaryRuleDecision::Allowed;
+        }
+        if self
+            .applicable_type_only_allows(source_zone)
+            .iter()
+            .any(|rule| rule.matches_target(target_zone))
+        {
+            return BoundaryRuleDecision::Allowed;
+        }
+        self.check_import(source_zone, target_zone)
     }
 }
 
@@ -551,12 +615,30 @@ fn compile_zone(
     ))
 }
 
-type CompiledRuleIndex = (
-    HashMap<String, Vec<CompiledRule>>,
-    Vec<CompiledRule>,
-    HashMap<String, Vec<CompiledExternalRule>>,
-    Vec<CompiledExternalRule>,
-);
+struct CompiledRuleIndex {
+    rules_by_from: HashMap<String, Vec<CompiledRule>>,
+    wildcard_rules: Vec<CompiledRule>,
+    type_only_allow_by_from: HashMap<String, Vec<CompiledTypeOnlyAllow>>,
+    wildcard_type_only_allow: Vec<CompiledTypeOnlyAllow>,
+    external_rules_by_from: HashMap<String, Vec<CompiledExternalRule>>,
+    wildcard_external_rules: Vec<CompiledExternalRule>,
+}
+
+fn push_rule_entry<T>(
+    from: &str,
+    by_from: &mut HashMap<String, Vec<T>>,
+    wildcard: &mut Vec<T>,
+    compiled: Option<T>,
+) {
+    let Some(compiled) = compiled else {
+        return;
+    };
+    if from == WILDCARD_ZONE {
+        wildcard.push(compiled);
+    } else {
+        by_from.entry(from.to_owned()).or_default().push(compiled);
+    }
+}
 
 fn compile_rules(
     boundaries_key: &KeyPath,
@@ -567,6 +649,8 @@ fn compile_rules(
     let rules_key = boundaries_key.child(KeySegment::Key("rules".to_owned()));
     let mut rules_by_from: HashMap<String, Vec<CompiledRule>> = HashMap::new();
     let mut wildcard_rules = Vec::new();
+    let mut type_only_allow_by_from: HashMap<String, Vec<CompiledTypeOnlyAllow>> = HashMap::new();
+    let mut wildcard_type_only_allow = Vec::new();
     let mut external_rules_by_from: HashMap<String, Vec<CompiledExternalRule>> = HashMap::new();
     let mut wildcard_external_rules = Vec::new();
     let mut internal_by_from: BTreeMap<String, BoundaryDirective> = BTreeMap::new();
@@ -574,7 +658,7 @@ fn compile_rules(
     for (index, rule) in merged_rules.into_iter().enumerate() {
         let rule_key = rules_key.child(KeySegment::Index(index));
         let from = rule.from.clone();
-        let (internal, external) = compile_rule(
+        let (internal, type_only, external) = compile_rule(
             &rule_key,
             rule,
             zones,
@@ -582,34 +666,35 @@ fn compile_rules(
             &mut internal_by_from,
             &mut external_by_from,
         )?;
-        if let Some(compiled) = internal {
-            if from == WILDCARD_ZONE {
-                wildcard_rules.push(compiled);
-            } else {
-                rules_by_from
-                    .entry(from.clone())
-                    .or_default()
-                    .push(compiled);
-            }
-        }
-        if let Some(compiled) = external {
-            if from == WILDCARD_ZONE {
-                wildcard_external_rules.push(compiled);
-            } else {
-                external_rules_by_from
-                    .entry(from)
-                    .or_default()
-                    .push(compiled);
-            }
-        }
+        push_rule_entry(&from, &mut rules_by_from, &mut wildcard_rules, internal);
+        push_rule_entry(
+            &from,
+            &mut type_only_allow_by_from,
+            &mut wildcard_type_only_allow,
+            type_only,
+        );
+        push_rule_entry(
+            &from,
+            &mut external_rules_by_from,
+            &mut wildcard_external_rules,
+            external,
+        );
     }
-    Ok((
+    Ok(CompiledRuleIndex {
         rules_by_from,
         wildcard_rules,
+        type_only_allow_by_from,
+        wildcard_type_only_allow,
         external_rules_by_from,
         wildcard_external_rules,
-    ))
+    })
 }
+
+type CompiledRuleParts = (
+    Option<CompiledRule>,
+    Option<CompiledTypeOnlyAllow>,
+    Option<CompiledExternalRule>,
+);
 
 fn compile_rule(
     rule_key: &KeyPath,
@@ -618,7 +703,7 @@ fn compile_rule(
     known_zones: &[String],
     internal_by_from: &mut BTreeMap<String, BoundaryDirective>,
     external_by_from: &mut BTreeMap<String, BoundaryDirective>,
-) -> Result<(Option<CompiledRule>, Option<CompiledExternalRule>), ConfigurationFileError> {
+) -> Result<CompiledRuleParts, ConfigurationFileError> {
     validate_source_zone(rule_key, &rule.from, zones, known_zones)?;
     let internal = extract_directive_pair(
         rule_key,
@@ -644,7 +729,7 @@ fn compile_rule(
             from,
         },
     )?;
-    if internal.is_none() && external.is_none() {
+    if internal.is_none() && rule.allow_type_only.is_none() && external.is_none() {
         return Err(ConfigurationFileError::MissingBoundaryRuleDirective {
             file: ConfigFileKind::Json,
             key: rule_key.clone(),
@@ -665,10 +750,37 @@ fn compile_rule(
             )
         })
         .transpose()?;
+    let compiled_type_only = rule
+        .allow_type_only
+        .map(|targets| {
+            compile_type_only_allow_rule(rule_key, targets, reason.clone(), zones, known_zones)
+        })
+        .transpose()?;
     let compiled_external = external
         .map(|entry| compile_external_rule(rule_key, &rule.from, entry, reason, external_by_from))
         .transpose()?;
-    Ok((compiled_internal, compiled_external))
+    Ok((compiled_internal, compiled_type_only, compiled_external))
+}
+
+fn compile_type_only_allow_rule(
+    rule_key: &KeyPath,
+    targets: Vec<String>,
+    reason: Option<String>,
+    zones: &BTreeMap<String, CompiledZone>,
+    known_zones: &[String],
+) -> Result<CompiledTypeOnlyAllow, ConfigurationFileError> {
+    let targets_key = rule_key.child(KeySegment::Key("allow_type_only".to_owned()));
+    validate_rule_targets(&targets_key, &targets, zones, known_zones)?;
+    let has_wildcard_target = targets.iter().any(|target| target == WILDCARD_ZONE);
+    let target_set = targets
+        .into_iter()
+        .filter(|target| target != WILDCARD_ZONE)
+        .collect();
+    Ok(CompiledTypeOnlyAllow {
+        targets: target_set,
+        has_wildcard_target,
+        reason,
+    })
 }
 
 fn validate_source_zone(
@@ -921,6 +1033,8 @@ fn preset_defaults(
     match preset {
         BoundaryPreset::Layered => layered_preset(),
         BoundaryPreset::Hexagonal => hexagonal_preset(),
+        BoundaryPreset::FeatureSliced => feature_sliced_preset(),
+        BoundaryPreset::Bulletproof => bulletproof_preset(),
     }
 }
 
@@ -939,131 +1053,233 @@ fn allow_rule(from: &str, allow: &[&str], reason: &str) -> BoundaryRuleFile {
         from: from.to_owned(),
         allow: Some(allow.iter().map(|target| (*target).to_owned()).collect()),
         deny: None,
+        allow_type_only: None,
         allow_external: None,
         deny_external: None,
         reason: Some(reason.to_owned()),
     }
 }
 
-fn layered_preset() -> (BTreeMap<String, BoundaryZoneFile>, Vec<BoundaryRuleFile>) {
-    let mut zones = BTreeMap::new();
-    zones.insert(
-        "presentation".to_owned(),
-        zone_patterns(&[
-            "**/presentation/**",
-            "**/ui/**",
-            "**/web/**",
-            "**/api/**",
-            "**/controllers/**",
-            "**/routes/**",
-        ]),
-    );
-    zones.insert(
-        "application".to_owned(),
-        zone_patterns(&[
-            "**/application/**",
-            "**/app/**",
-            "**/services/**",
-            "**/usecases/**",
-            "**/use-cases/**",
-            "**/use_cases/**",
-        ]),
-    );
-    zones.insert(
-        "domain".to_owned(),
-        zone_patterns(&[
-            "**/domain/**",
-            "**/core/**",
-            "**/entities/**",
-            "**/models/**",
-        ]),
-    );
-    zones.insert(
-        "infrastructure".to_owned(),
-        zone_patterns(&[
-            "**/infrastructure/**",
-            "**/infra/**",
-            "**/adapters/**",
-            "**/repositories/**",
-            "**/db/**",
-            "**/persistence/**",
-        ]),
-    );
-    let rules = vec![
-        allow_rule(
-            "domain",
-            &["domain"],
-            "Layered preset: domain layer must not depend on outer layers",
-        ),
-        allow_rule(
-            "application",
-            &["domain"],
-            "Layered preset: application layer may only depend on domain",
-        ),
-        allow_rule(
-            "infrastructure",
-            &["domain", "application"],
-            "Layered preset: infrastructure layer may only depend on domain and application",
-        ),
-        allow_rule(
-            "presentation",
-            &["application", "domain"],
-            "Layered preset: presentation layer must not depend directly on infrastructure",
-        ),
-    ];
+fn build_preset(
+    zone_defs: &[(&str, &[&str])],
+    rule_defs: &[(&str, &[&str], &str)],
+) -> (BTreeMap<String, BoundaryZoneFile>, Vec<BoundaryRuleFile>) {
+    let zones = zone_defs
+        .iter()
+        .map(|&(name, patterns)| (name.to_owned(), zone_patterns(patterns)))
+        .collect();
+    let rules = rule_defs
+        .iter()
+        .map(|&(from, allow, reason)| allow_rule(from, allow, reason))
+        .collect();
     (zones, rules)
 }
 
+fn layered_preset() -> (BTreeMap<String, BoundaryZoneFile>, Vec<BoundaryRuleFile>) {
+    build_preset(
+        &[
+            (
+                "presentation",
+                &[
+                    "**/presentation/**",
+                    "**/ui/**",
+                    "**/web/**",
+                    "**/api/**",
+                    "**/controllers/**",
+                    "**/routes/**",
+                ],
+            ),
+            (
+                "application",
+                &[
+                    "**/application/**",
+                    "**/app/**",
+                    "**/services/**",
+                    "**/usecases/**",
+                    "**/use-cases/**",
+                    "**/use_cases/**",
+                ],
+            ),
+            (
+                "domain",
+                &[
+                    "**/domain/**",
+                    "**/core/**",
+                    "**/entities/**",
+                    "**/models/**",
+                ],
+            ),
+            (
+                "infrastructure",
+                &[
+                    "**/infrastructure/**",
+                    "**/infra/**",
+                    "**/adapters/**",
+                    "**/repositories/**",
+                    "**/db/**",
+                    "**/persistence/**",
+                ],
+            ),
+        ],
+        &[
+            (
+                "domain",
+                &["domain"],
+                "Layered preset: domain layer must not depend on outer layers",
+            ),
+            (
+                "application",
+                &["domain"],
+                "Layered preset: application layer may only depend on domain",
+            ),
+            (
+                "infrastructure",
+                &["domain", "application"],
+                "Layered preset: infrastructure layer may only depend on domain and application",
+            ),
+            (
+                "presentation",
+                &["application", "domain"],
+                "Layered preset: presentation layer must not depend directly on infrastructure",
+            ),
+        ],
+    )
+}
+
 fn hexagonal_preset() -> (BTreeMap<String, BoundaryZoneFile>, Vec<BoundaryRuleFile>) {
-    let mut zones = BTreeMap::new();
-    zones.insert(
-        "domain".to_owned(),
-        zone_patterns(&["**/domain/**", "**/core/**", "**/entities/**"]),
-    );
-    zones.insert("ports".to_owned(), zone_patterns(&["**/ports/**"]));
-    zones.insert(
-        "application".to_owned(),
-        zone_patterns(&[
-            "**/application/**",
-            "**/app/**",
-            "**/usecases/**",
-            "**/use-cases/**",
-            "**/use_cases/**",
-        ]),
-    );
-    zones.insert(
-        "adapters".to_owned(),
-        zone_patterns(&[
-            "**/adapters/**",
-            "**/infrastructure/**",
-            "**/infra/**",
-            "**/driving/**",
-            "**/driven/**",
-            "**/inbound/**",
-            "**/outbound/**",
-        ]),
-    );
-    let rules = vec![
-        allow_rule(
-            "domain",
-            &["domain"],
-            "Hexagonal preset: domain must stay independent of ports, application, and adapters",
-        ),
-        allow_rule(
-            "ports",
-            &["domain"],
-            "Hexagonal preset: ports may only depend on domain",
-        ),
-        allow_rule(
-            "application",
-            &["domain", "ports"],
-            "Hexagonal preset: application may only depend on domain and ports, not adapters",
-        ),
-        allow_rule(
-            "adapters",
-            &["domain", "ports", "application"],
-            "Hexagonal preset: adapters may depend on domain, ports, and application",
-        ),
-    ];
-    (zones, rules)
+    build_preset(
+        &[
+            ("domain", &["**/domain/**", "**/core/**", "**/entities/**"]),
+            ("ports", &["**/ports/**"]),
+            (
+                "application",
+                &[
+                    "**/application/**",
+                    "**/app/**",
+                    "**/usecases/**",
+                    "**/use-cases/**",
+                    "**/use_cases/**",
+                ],
+            ),
+            (
+                "adapters",
+                &[
+                    "**/adapters/**",
+                    "**/infrastructure/**",
+                    "**/infra/**",
+                    "**/driving/**",
+                    "**/driven/**",
+                    "**/inbound/**",
+                    "**/outbound/**",
+                ],
+            ),
+        ],
+        &[
+            (
+                "domain",
+                &["domain"],
+                "Hexagonal preset: domain must stay independent of ports, application, and adapters",
+            ),
+            (
+                "ports",
+                &["domain"],
+                "Hexagonal preset: ports may only depend on domain",
+            ),
+            (
+                "application",
+                &["domain", "ports"],
+                "Hexagonal preset: application may only depend on domain and ports, not adapters",
+            ),
+            (
+                "adapters",
+                &["domain", "ports", "application"],
+                "Hexagonal preset: adapters may depend on domain, ports, and application",
+            ),
+        ],
+    )
+}
+
+fn feature_sliced_preset() -> (BTreeMap<String, BoundaryZoneFile>, Vec<BoundaryRuleFile>) {
+    build_preset(
+        &[
+            ("app", &["**/app/**"]),
+            ("pages", &["**/pages/**"]),
+            ("widgets", &["**/widgets/**"]),
+            ("features", &["**/features/**"]),
+            ("entities", &["**/entities/**"]),
+            ("shared", &["**/shared/**"]),
+        ],
+        &[
+            (
+                "shared",
+                &["shared"],
+                "Feature-sliced preset: shared layer must not depend on upper layers",
+            ),
+            (
+                "entities",
+                &["shared"],
+                "Feature-sliced preset: entities layer may only depend on shared",
+            ),
+            (
+                "features",
+                &["entities", "shared"],
+                "Feature-sliced preset: features layer may only depend on entities and shared",
+            ),
+            (
+                "widgets",
+                &["features", "entities", "shared"],
+                "Feature-sliced preset: widgets layer may only depend on features, entities, and shared",
+            ),
+            (
+                "pages",
+                &["widgets", "features", "entities", "shared"],
+                "Feature-sliced preset: pages layer may only depend on widgets, features, entities, and shared",
+            ),
+            (
+                "app",
+                &["pages", "widgets", "features", "entities", "shared"],
+                "Feature-sliced preset: app layer may depend on all lower layers",
+            ),
+        ],
+    )
+}
+
+fn bulletproof_preset() -> (BTreeMap<String, BoundaryZoneFile>, Vec<BoundaryRuleFile>) {
+    build_preset(
+        &[
+            ("app", &["**/app/**"]),
+            ("features", &["**/features/**"]),
+            (
+                "shared",
+                &[
+                    "**/shared/**",
+                    "**/components/**",
+                    "**/hooks/**",
+                    "**/lib/**",
+                    "**/types/**",
+                    "**/utils/**",
+                    "**/config/**",
+                    "**/assets/**",
+                    "**/stores/**",
+                ],
+            ),
+        ],
+        &[
+            (
+                "shared",
+                &["shared"],
+                "Bulletproof preset: shared modules must not depend on features or app",
+            ),
+            (
+                "features",
+                &["shared"],
+                "Bulletproof preset: features may only depend on shared modules, not app",
+            ),
+            (
+                "app",
+                &["features", "shared"],
+                "Bulletproof preset: app layer may depend on features and shared modules",
+            ),
+        ],
+    )
 }

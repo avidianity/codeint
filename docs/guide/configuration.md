@@ -11,7 +11,7 @@ Without any configuration file, codeint measures every supported language with d
 Run `codeint init` to generate a starter `codeint.jsonc` with a versioned `$schema` URL for editor autocomplete, or pass `--format json`, `--format toml`, or `--format yaml` to write `codeint.json` (strict comment-free JSON), `codeint.toml` (with a leading `#:schema` comment), or `codeint.yaml` (with a leading `# yaml-language-server: $schema=` comment).
 `codeint init` never replaces an existing configuration file at any of the ten supported paths.
 When built-in Language plugins discover two or more Workspace packages, `codeint init` appends commented-out starter `boundaries.zones` entries for each package (omitted for strict `--format json`).
-In a single-package repository whose Production source folders match at least two zones of the `layered` or `hexagonal` preset, `codeint init` appends a commented-out `boundaries.preset` suggestion (omitted for strict `--format json`).
+In a single-package repository whose Production source folders match at least two zones of the `layered`, `hexagonal`, `feature-sliced`, or `bulletproof` preset, `codeint init` appends a commented-out `boundaries.preset` suggestion (omitted for strict `--format json`).
 In flat or custom repositories without those signals, `codeint init` emits no guessed boundary zones.
 For TOML and YAML, codeint recognizes both the leading schema comment directive and a top-level `$schema` key; specifying both with different URLs stops the run with exit code `2`.
 When you upgrade via `codeint update`, codeint updates that schema tag automatically across JSON, JSONC, TOML, and YAML.
@@ -95,10 +95,22 @@ If your config file pins an official schema tag newer than the running binary, c
   "suppressions": {
     "require_reason": true,
   },
-  // Optional shingle-based near-clone detection
+  // Optional Duplication tuning, boilerplate filtering, accepted Clone groups, and near-clone detection
   "duplication": {
     "near_clones": true,
     "min_similarity": 0.85,
+    "min_tokens": 75,
+    "min_lines": 1,
+    "min_occurrences": 2,
+    "normalization": "structural",
+    "ignore": ["**/exceptions/*.ts"],
+    "accepted_clones": [
+      {
+        "id": "0123456789abcdef",
+        "instances": 2,
+        "reason": "Reviewed intentional split"
+      }
+    ]
   },
   // Opt-in File size limit: Production source lines beyond 800 per file count toward File size
   "file_size": {
@@ -184,9 +196,9 @@ If your config file pins an official schema tag newer than the running binary, c
   Suppressed Findings are excluded from ratios and Budgets, and unused or reasonless suppressions are reported under `suppressions.stale`.
 - **`coverage_reports`**: repository-relative paths to LCOV or Cobertura XML Coverage reports used to compute **Test gap**; overridden when `--coverage-report` is passed on `codeint check`.
   See [Test gap](./test-gap.md).
-- **`boundaries`**: architectural import zones, optional `preset` (`layered` or `hexagonal`), `public_files` encapsulation, directional internal `allow` or `deny` rules, external package `allow_external` or `deny_external` globs with optional `reason`, `strict_zones`, and `source_sets` (default `["production"]`).
+- **`boundaries`**: architectural import zones evaluated over runtime and type-only imports, optional `preset` (`layered`, `hexagonal`, `feature-sliced`, or `bulletproof`), `public_files` encapsulation, directional internal `allow`, `deny`, or `allow_type_only` rules, external package `allow_external` or `deny_external` globs with optional `reason`, `strict_zones`, and `source_sets` (default `["production"]`).
   See [Import boundaries](./import-boundaries.md).
-- **`duplication`**: set `near_clones: true` to enable shingle-based near-duplicate detection alongside exact Clone groups, tune `min_similarity` in `(0, 1]` (default `0.85`), and set `diverged_clone_siblings: true` (default `false`) to report in `codeint diff` when a change edits one copy of a base Clone group while leaving sibling copies unchanged.
+- **`duplication`**: tune `min_tokens` (default `75`), `min_lines` (default `1`), and `min_occurrences` (default `2`), exclude paths from Duplication only with `ignore` globs, accept reviewed Clone groups at a recorded instance count with `accepted_clones` (a new instance makes the group report again), set `normalization` (`structural`, `preserve_literals` to drop literal-varying boilerplate classes, or `strict`), set `near_clones: true` with `min_similarity` in `(0, 1]` (default `0.85`), and set `diverged_clone_siblings: true` (default `false`) to report in `codeint diff` when a change edits one copy of a base Clone group while leaving sibling copies unchanged.
 - **`file_size`**: set `max_source_lines` (an integer from 1 to 1000000) to measure **File size**, the share of Production source lines beyond that limit in their file; File size is not measured when the key is unset ([ADR 0041](../adr/0041-file-size-metric.md)).
 - **`function_size`**: set `max_source_lines` (an integer from 1 to 1000000, defaulting to `60`) to measure **Function size**, the share of Production function source lines beyond their Function size limit; measured when `function_size` or any Production `function_size` gate is configured ([ADR 0051](../adr/0051-function-size-metric-and-threshold-overrides.md)).
 - **`threshold_overrides`**: list of per-path and optional per-function ceiling overrides (`max_source_lines`, `max_cyclomatic_complexity`, `max_cognitive_complexity`, plus optional `reason`) shown in every report ([ADR 0051](../adr/0051-function-size-metric-and-threshold-overrides.md)).

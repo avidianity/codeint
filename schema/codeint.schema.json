@@ -66,7 +66,7 @@
     },
     "boundaries": {
       "$ref": "#/$defs/BoundariesFile",
-      "description": "Architectural import boundaries defining named zones, optional public_files entry points, directional internal allow or deny rules, external package allow_external or deny_external glob rules, and optional strict_zones mode."
+      "description": "Architectural import boundaries defining named zones, optional public_files entry points, directional internal allow, deny, or allow_type_only rules, external package allow_external or deny_external glob rules, and optional strict_zones mode."
     },
     "dependencies": {
       "$ref": "#/$defs/DependenciesFile",
@@ -74,7 +74,7 @@
     },
     "duplication": {
       "$ref": "#/$defs/DuplicationConfigFile",
-      "description": "Settings for Duplication detection, including opt-in shingle-based near-clone detection and opt-in diverged clone sibling detection in codeint diff. Exact Clone groups remain the default when omitted."
+      "description": "Settings for Duplication detection, including minimum clone thresholds, file ignore globs, reviewed accepted Clone groups, token normalization mode, opt-in shingle-based near-clone detection, and opt-in diverged clone sibling detection in codeint diff. Exact Clone groups remain the default when omitted."
     },
     "file_size": {
       "$ref": "#/$defs/FileSizeConfigFile",
@@ -872,7 +872,7 @@
       "properties": {
         "preset": {
           "$ref": "#/$defs/BoundaryPreset",
-          "description": "Optional built-in architecture preset (\"layered\" or \"hexagonal\") providing default zones and rules that can be overridden or extended by zones and rules."
+          "description": "Optional built-in architecture preset (\"layered\", \"hexagonal\", \"feature-sliced\", or \"bulletproof\") providing default zones and rules that can be overridden or extended by zones and rules."
         },
         "zones": {
           "type": "object",
@@ -906,7 +906,9 @@
       "type": "string",
       "enum": [
         "layered",
-        "hexagonal"
+        "hexagonal",
+        "feature-sliced",
+        "bulletproof"
       ]
     },
     "BoundaryZoneFile": {
@@ -953,6 +955,13 @@
             "type": "string"
           },
           "description": "Target zone names (or \"*\") that the source zone is forbidden to import. Mutually exclusive with allow."
+        },
+        "allow_type_only": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Target zone names (or \"*\") that the source zone may import types from via type-only imports, while runtime imports remain governed by allow or deny."
         },
         "allow_external": {
           "type": "array",
@@ -1027,10 +1036,6 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "near_clones": {
-          "type": "boolean",
-          "description": "When true, detect near-duplicate code blocks using shingle similarity in addition to exact Clone groups; false by default."
-        },
         "min_similarity": {
           "type": "number",
           "format": "double",
@@ -1038,11 +1043,90 @@
           "maximum": 1,
           "exclusiveMinimum": 0
         },
+        "near_clones": {
+          "type": "boolean",
+          "description": "When true, detect near-duplicate code blocks using shingle similarity in addition to exact Clone groups; false by default."
+        },
         "diverged_clone_siblings": {
           "type": "boolean",
           "description": "When true, codeint diff reports a Finding for each base Clone group where a change edits at least one copy and leaves at least one other copy unchanged; false by default."
+        },
+        "min_tokens": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1,
+          "description": "Minimum normalized tokens required for a Clone group, from 1 to 1000000; 75 by default.",
+          "maximum": 1000000
+        },
+        "min_lines": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1,
+          "description": "Minimum source lines spanned by each occurrence in a Clone group, from 1 to 1000000; 1 by default.",
+          "maximum": 1000000
+        },
+        "min_occurrences": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 2,
+          "description": "Minimum non-overlapping occurrences required for a Clone group, from 2 to 1000000; 2 by default.",
+          "maximum": 1000000
+        },
+        "normalization": {
+          "$ref": "#/$defs/DuplicationNormalization",
+          "description": "Token normalization mode for Clone detection: structural (default, normalizes identifiers and literals), preserve_literals (normalizes identifiers only so boilerplate classes differing only in literal values do not match), or strict (compares identifiers and literals verbatim)."
+        },
+        "ignore": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Globs of repository-relative file paths excluded from Duplication only while remaining measured by all other Metrics."
+        },
+        "accepted_clones": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AcceptedCloneFile"
+          },
+          "description": "Reviewed Clone groups accepted at a recorded instance count. Each entry pairs a 16-character Clone group id with its reviewed instance count; when a new instance appears, the group reports again."
         }
       }
+    },
+    "DuplicationNormalization": {
+      "type": "string",
+      "enum": [
+        "structural",
+        "preserve_literals",
+        "strict"
+      ]
+    },
+    "AcceptedCloneFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The 16-character hexadecimal Finding id of the accepted Clone group."
+        },
+        "instances": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 2,
+          "description": "The reviewed instance count of the Clone group, at least 2. When a new instance appears and the group grows past this count, codeint reports it again.",
+          "maximum": 1000000
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Optional explanation for why this Clone group is accepted."
+        }
+      },
+      "required": [
+        "id",
+        "instances"
+      ]
     },
     "FileSizeConfigFile": {
       "type": "object",

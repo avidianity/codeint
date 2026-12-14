@@ -314,7 +314,7 @@ pub enum ConfigurationFileError {
         from: String,
     },
     #[error(
-        "{file}: {key} for boundary zone {from:?} must set at least one of allow, deny, allow_external, or deny_external"
+        "{file}: {key} for boundary zone {from:?} must set at least one of allow, deny, allow_type_only, allow_external, or deny_external"
     )]
     MissingBoundaryRuleDirective {
         file: ConfigFileKind,
@@ -339,6 +339,20 @@ pub enum ConfigurationFileError {
     EmptyBoundaryExternalPattern { file: ConfigFileKind, key: KeyPath },
     #[error("{file}: {key} must not be empty")]
     EmptyDependencyIgnore { file: ConfigFileKind, key: KeyPath },
+    #[error("{file}: {key} must not be empty")]
+    EmptyDuplicationIgnore { file: ConfigFileKind, key: KeyPath },
+    #[error("{file}: {key} must be a 16-character hexadecimal Clone group id, not {found:?}")]
+    InvalidAcceptedCloneId {
+        file: ConfigFileKind,
+        key: KeyPath,
+        found: String,
+    },
+    #[error("{file}: {key} duplicates accepted Clone group id {id:?}")]
+    DuplicateAcceptedCloneId {
+        file: ConfigFileKind,
+        key: KeyPath,
+        id: String,
+    },
     #[error("{file}: {key} must not be empty")]
     EmptyCoverageReportPath { file: ConfigFileKind, key: KeyPath },
     #[error(
@@ -527,6 +541,9 @@ impl ConfigurationFileError {
             | ConflictingExternalBoundaryDirectives { file, .. }
             | EmptyBoundaryExternalPattern { file, .. }
             | EmptyDependencyIgnore { file, .. }
+            | EmptyDuplicationIgnore { file, .. }
+            | InvalidAcceptedCloneId { file, .. }
+            | DuplicateAcceptedCloneId { file, .. }
             | EmptyCoverageReportPath { file, .. }
             | AbsoluteCoverageReportPath { file, .. }
             | ParentTraversalCoverageReportPath { file, .. }

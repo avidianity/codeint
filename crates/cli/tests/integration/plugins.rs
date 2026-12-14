@@ -1823,8 +1823,8 @@ fn hazard_facts_metric_plugin_reads_per_language_hazard_rules_from_check() {
     let repo = init_hazard_rules_repo_with_metric();
     write_file(
         repo.path(),
-        "src/app.ts",
-        "export function greet(name: string): string { return name; }\n",
+        "src/app.py",
+        "def greet(name: str) -> str:\n    return name\n",
     );
     write_file(repo.path(), "queries/clean.haz", "SELECT id FROM users;\n");
 
@@ -1836,10 +1836,7 @@ fn hazard_facts_metric_plugin_reads_per_language_hazard_rules_from_check() {
                 "languages/hazard-lang",
                 "language=hazard-lang has_hazard_rules=true",
             ),
-            (
-                "languages/typescript-javascript",
-                "language=typescript-javascript has_hazard_rules=false",
-            ),
+            ("languages/python", "language=python has_hazard_rules=false"),
         ],
     );
 }
@@ -2059,11 +2056,7 @@ fn external_wasm_language_plugin_with_hazard_rules_populates_hazards_metric() {
         "hazard_rules_language_plugin.wasm",
         "",
     );
-    write_file(
-        repo.path(),
-        "src/app.ts",
-        "export const a = 1;\nexport const b = 2;\nexport const c = 3;\nexport const d = 4;\n",
-    );
+    write_file(repo.path(), "src/app.py", "a = 1\nb = 2\nc = 3\nd = 4\n");
     write_file(
         repo.path(),
         "queries/ops.haz",
@@ -2078,7 +2071,7 @@ fn external_wasm_language_plugin_with_hazard_rules_populates_hazards_metric() {
         &["delete-without-where", "leading-wildcard-like"],
     );
     assert!(
-        report["languages"]["typescript-javascript"]["source_sets"]["production"]
+        report["languages"]["python"]["source_sets"]["production"]
             .get("hazards")
             .is_none()
     );
