@@ -42,9 +42,10 @@ pub(crate) fn trend_with_workspace(
             })
         })
         .collect::<Result<Vec<_>, CheckError>>()?;
-    Ok(TrendReport::of_with_test_gap_note(
+    Ok(TrendReport::of_with_notes(
         points,
         !workspace.configuration.coverage_reports.is_empty(),
+        !workspace.configuration.mutation_reports.is_empty(),
     ))
 }
 

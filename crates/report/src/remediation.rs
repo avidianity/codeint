@@ -172,6 +172,10 @@ const METRIC_THRESHOLD_PREFIXES: &[(Metric, &str)] = &[
         "Active when coverage_reports or --coverage-report supplies LCOV or Cobertura XML reports.",
     ),
     (
+        Metric::MutationGap,
+        "Active when mutation_reports or --mutation-report supplies mutation-testing-report-schema JSON reports.",
+    ),
+    (
         Metric::Crap,
         "Flags Production functions with CRAP score above 30.0 (overridable via crap.max_crap or threshold_overrides) when coverage_reports or --coverage-report supplies LCOV or Cobertura XML reports.",
     ),
@@ -271,6 +275,12 @@ fn metric_config_keys(metric: Metric) -> Vec<String> {
             format!("budgets.production.{key}"),
         ];
     }
+    if metric == Metric::MutationGap {
+        return vec![
+            "mutation_reports".to_owned(),
+            format!("budgets.production.{key}"),
+        ];
+    }
     if metric == Metric::Crap {
         return vec![
             "coverage_reports".to_owned(),
@@ -288,7 +298,7 @@ fn metric_config_keys(metric: Metric) -> Vec<String> {
     keys
 }
 
-const METRIC_FIX_STEPS: [(Metric, &[&str]); 27] = [
+const METRIC_FIX_STEPS: [(Metric, &[&str]); 28] = [
     (
         Metric::Erosion,
         &[
@@ -391,6 +401,14 @@ const METRIC_FIX_STEPS: [(Metric, &[&str]); 27] = [
             "Start with the highest function_mass untested Production functions in the report.",
             "Add unit or integration tests covering the unexecuted branches and regenerate the LCOV or Cobertura XML report.",
             "Re-run codeint check with the refreshed Coverage report.",
+        ],
+    ),
+    (
+        Metric::MutationGap,
+        &[
+            "Start with the Production functions that have the most surviving mutants in the report.",
+            "Strengthen assertions in tests covering each function so every surviving mutant causes a test failure, then regenerate the mutation-testing-report-schema JSON report.",
+            "Re-run codeint check with the refreshed mutation report.",
         ],
     ),
     (

@@ -157,7 +157,7 @@ fn write_adopted_state(
     format: InitFormat,
     configuration: PathBuf,
 ) -> Result<AdoptedFiles, InitError> {
-    let (context, report) = load_and_measure_whole_repo(root, &[], plugin_host)?;
+    let (context, report) = load_and_measure_whole_repo(root, &[], &[], plugin_host)?;
     let ratchet = ratchet::update_from_report(&context, &report, false)?;
     let baseline = baseline::update_from_report(&context, &report, false)?;
     write_adoption_zero_budgets(

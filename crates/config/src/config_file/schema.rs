@@ -219,6 +219,11 @@ pub(super) struct ConfigurationFile {
         description = "Paths relative to the repository root of LCOV or Cobertura XML Coverage reports used to measure Test gap."
     )]
     coverage_reports: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(
+        description = "Paths relative to the repository root of mutation-testing-report-schema JSON reports used to measure Mutation gap."
+    )]
+    mutation_reports: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[schemars(
         description = "Per-language Dialect mappings keyed by Language plugin name (such as \"sql\"). Each language maps to a list of Dialect rules pairing a Dialect name with repository-relative include globs."
@@ -407,6 +412,10 @@ impl ConfigurationFile {
 
     pub(super) fn coverage_reports(&self) -> &[String] {
         &self.coverage_reports
+    }
+
+    pub(super) fn mutation_reports(&self) -> &[String] {
+        &self.mutation_reports
     }
 
     pub(super) fn source_set_globs_for(&self, source_set: SourceSet) -> &[String] {
@@ -1512,6 +1521,13 @@ struct ProductionMetricBudgets {
     #[schemars(
         with = "f64",
         range(min = 0, max = 1),
+        description = "The highest Mutation gap ratio, from 0 to 1. Applies to the Production Source set only."
+    )]
+    mutation_gap: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
         description = "The highest CRAP ratio, from 0 to 1. Applies to the Production Source set only."
     )]
     crap: Option<Budget>,
@@ -1721,6 +1737,11 @@ fn source_set_budget_entries(
         )
         .chain(
             production
+                .mutation_gap
+                .map(|ratio| (Metric::MutationGap.key().to_owned(), ratio)),
+        )
+        .chain(
+            production
                 .crap
                 .map(|ratio| (Metric::Crap.key().to_owned(), ratio)),
         )
@@ -1894,6 +1915,7 @@ impl ProductionMetricBudgets {
             self.unused_members,
             self.export_hygiene,
             self.test_gap,
+            self.mutation_gap,
             self.crap,
             self.file_size,
             self.function_size,
@@ -1910,6 +1932,7 @@ impl ProductionMetricBudgets {
             (Metric::UnusedMembers, &mut self.unused_members),
             (Metric::ExportHygiene, &mut self.export_hygiene),
             (Metric::TestGap, &mut self.test_gap),
+            (Metric::MutationGap, &mut self.mutation_gap),
             (Metric::Crap, &mut self.crap),
             (Metric::FileSize, &mut self.file_size),
             (Metric::FunctionSize, &mut self.function_size),

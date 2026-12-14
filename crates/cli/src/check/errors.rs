@@ -5,7 +5,9 @@ use codeint_config::{
     RatchetVersionMismatch, StateFileError,
 };
 use codeint_git::GitError;
-use codeint_metrics::{CoverageApplyError, CoverageParseError};
+use codeint_metrics::{
+    CoverageApplyError, CoverageParseError, MutationApplyError, MutationParseError,
+};
 use codeint_model::{
     InvalidReferenceRange, LanguagePluginError, MetricPluginError, RepoPath, ResolveError,
     WorkspaceError,
@@ -103,6 +105,34 @@ pub(crate) enum CheckError {
         "new_file_budgets.production.test_gap is set, but no Coverage report applies to the languages of newly added Production files"
     )]
     NewFileTestGapBudgetWithoutCoverage,
+    #[error("Mutation report {path:?} does not exist")]
+    MissingMutationReport { path: String },
+    #[error("Mutation report {path:?} does not exist at the selected --head ref")]
+    MissingHeadMutationReport { path: String },
+    #[error("Mutation report {path:?} is outside the Git repository")]
+    MutationReportOutsideRepository { path: String },
+    #[error("cannot read Mutation report {path:?}")]
+    UnreadableMutationReport {
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("cannot parse Mutation report {path:?}")]
+    InvalidMutationReport {
+        path: String,
+        #[source]
+        source: MutationParseError,
+    },
+    #[error(transparent)]
+    MutationApply(#[from] MutationApplyError),
+    #[error(
+        "budgets.production.mutation_gap ({budget}) is set, but Mutation gap is absent; the Mutation gap Budget needs a Mutation report"
+    )]
+    MutationGapBudgetWithoutReport { budget: f64 },
+    #[error(
+        "new_file_budgets.production.mutation_gap is set, but no Mutation report applies to the newly added Production files"
+    )]
+    NewFileMutationGapBudgetWithoutReport,
     #[error(
         "new_file_budgets.production.crap is set, but no Coverage report applies to the languages of newly added Production files"
     )]

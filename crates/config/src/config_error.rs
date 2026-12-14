@@ -373,6 +373,22 @@ pub enum ConfigurationFileError {
         key: KeyPath,
         path: String,
     },
+    #[error("{file}: {key} must not be empty")]
+    EmptyMutationReportPath { file: ConfigFileKind, key: KeyPath },
+    #[error(
+        "{file}: {key} must be a path relative to the repository root, not an absolute path ({path:?})"
+    )]
+    AbsoluteMutationReportPath {
+        file: ConfigFileKind,
+        key: KeyPath,
+        path: String,
+    },
+    #[error("{file}: {key} must stay inside the repository and must not contain \"..\" ({path:?})")]
+    ParentTraversalMutationReportPath {
+        file: ConfigFileKind,
+        key: KeyPath,
+        path: String,
+    },
     #[error("{file}: {key} is not supported; Test gap covers only the Production Source set")]
     TestGapBudgetOutsideProduction { file: ConfigFileKind, key: KeyPath },
     #[error(
@@ -572,6 +588,9 @@ impl ConfigurationFileError {
             | EmptyCoverageReportPath { file, .. }
             | AbsoluteCoverageReportPath { file, .. }
             | ParentTraversalCoverageReportPath { file, .. }
+            | EmptyMutationReportPath { file, .. }
+            | AbsoluteMutationReportPath { file, .. }
+            | ParentTraversalMutationReportPath { file, .. }
             | TestGapBudgetOutsideProduction { file, .. }
             | TestGapRegressionLimit { file, .. }
             | MetricRegressionLimitUnsupported { file, .. }

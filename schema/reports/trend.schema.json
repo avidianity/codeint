@@ -25,6 +25,9 @@
     "test_gap_note": {
       "type": "string"
     },
+    "mutation_gap_note": {
+      "type": "string"
+    },
     "manifest_warnings": {
       "type": "array",
       "items": {

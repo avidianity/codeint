@@ -24,6 +24,8 @@ pub struct TrendReport {
     source_sets: SourceSetTrends,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     test_gap_note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mutation_gap_note: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     manifest_warnings: Vec<CommitManifestWarnings>,
 }
@@ -113,12 +115,20 @@ impl TrendColumns {
 
 impl TrendReport {
     pub fn of(points_oldest_first: Vec<TrendPoint>) -> TrendReport {
-        TrendReport::of_with_test_gap_note(points_oldest_first, false)
+        TrendReport::of_with_notes(points_oldest_first, false, false)
     }
 
     pub fn of_with_test_gap_note(
         points_oldest_first: Vec<TrendPoint>,
         include_test_gap_note: bool,
+    ) -> TrendReport {
+        TrendReport::of_with_notes(points_oldest_first, include_test_gap_note, false)
+    }
+
+    pub fn of_with_notes(
+        points_oldest_first: Vec<TrendPoint>,
+        include_test_gap_note: bool,
+        include_mutation_gap_note: bool,
     ) -> TrendReport {
         let commits = points_oldest_first.len();
         let mut source_sets = SourceSetTrends::default();
@@ -150,6 +160,8 @@ impl TrendReport {
             metric_versions,
             source_sets,
             test_gap_note: include_test_gap_note.then(|| TEST_GAP_TREND_NOTE.to_owned()),
+            mutation_gap_note: include_mutation_gap_note
+                .then(|| crate::MUTATION_GAP_TREND_NOTE.to_owned()),
             manifest_warnings,
         }
     }

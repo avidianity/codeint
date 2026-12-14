@@ -295,6 +295,7 @@ impl LspServer {
             package: None,
             owner: None,
             coverage_reports: None,
+            mutation_reports: None,
             ignore_baseline: false,
         };
         let Ok(report) = check::check_with_workspace_and_cache(

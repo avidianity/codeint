@@ -112,6 +112,9 @@ pub(super) fn filter_model_to_package(model: &mut CodeModel, selected: &Selected
         .file_dependency_owners
         .retain(|path, _| retained_paths.contains(path));
     model
+        .function_mutations
+        .retain(|path, _| retained_paths.contains(path));
+    model
         .suppressions
         .retain(|path, _| retained_paths.contains(path));
     let retained_roots: HashSet<String> = model

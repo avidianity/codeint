@@ -4,9 +4,10 @@ use codeint_config::{Codeowners, FindingAnchor};
 use codeint_metrics::{
     BoundaryFinding, ClientServerBoundaryDetails, ClientServerBoundaryFinding, CloneFamily,
     CloneGroup, ComplexFunction, CrapFinding, ErodedFunction, ExportHygieneFinding,
-    FlaggedLineFinding, Fragment, HazardLineFinding, ImportCycle, OrphanFileFinding, OversizedFile,
-    OversizedFunction, PackageCycle, PolicyFinding, TestGapFinding, UnresolvedImport,
-    UnresolvedImportFinding, UnusedExportFinding, UnusedMemberFinding,
+    FlaggedLineFinding, Fragment, HazardLineFinding, ImportCycle, MutationGapFinding,
+    OrphanFileFinding, OversizedFile, OversizedFunction, PackageCycle, PolicyFinding,
+    TestGapFinding, UnresolvedImport, UnresolvedImportFinding, UnusedExportFinding,
+    UnusedMemberFinding,
 };
 use codeint_model::{ExternalFinding, Metric, RepoPath, SkippedFile};
 use serde::{Deserialize, Serialize};
@@ -95,6 +96,17 @@ crate_structs! {
         source_lines: u32,
         excess_lines: u32,
         max_source_lines: u32,
+    }
+}
+
+crate_structs! {
+    @function_finding
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct MutationGapFindingRow {
+        surviving_mutants: u32,
+        killed_mutants: u32,
+        total_mutants: u32,
+        surviving_ratio: Decimal,
     }
 }
 
@@ -377,6 +389,7 @@ impl_finding_kind!(
     OversizedFunctionRow,
     ClientServerBoundaryFindingRow,
     TestGapFindingRow,
+    MutationGapFindingRow,
     CrapFindingRow,
     HazardLineRow,
     PolicyFindingRow,
@@ -439,6 +452,7 @@ impl_single_path_owner!(OversizedFileRow, path);
 impl_single_path_owner!(OversizedFunctionRow, path);
 impl_single_path_owner!(ClientServerBoundaryFindingRow, path);
 impl_single_path_owner!(TestGapFindingRow, path);
+impl_single_path_owner!(MutationGapFindingRow, path);
 impl_single_path_owner!(CrapFindingRow, path);
 impl_single_path_owner!(HazardLineRow, path);
 impl_single_path_owner!(PolicyFindingRow, path);
@@ -490,7 +504,7 @@ macro_rules! impl_line_rule_row {
 impl_line_rule_row!(FlaggedLineFinding, FlaggedLineRow, Metric::Verbosity);
 impl_line_rule_row!(HazardLineFinding, HazardLineRow, Metric::Hazards);
 
-macro_rules! impl_function_finding {
+macro_rules! impl_span_finding {
     ($from:ty, $to:ident, $metric:expr, |$arg:ident| { $($extra_field:ident: $extra_expr:expr,)* }) => {
         impl From<&$from> for $to {
             fn from($arg: &$from) -> $to {
@@ -503,9 +517,6 @@ macro_rules! impl_function_finding {
                     line: $arg.line,
                     end_line: $arg.end_line,
                     name: $arg.name.clone(),
-                    cyclomatic_complexity: $arg.cyclomatic_complexity,
-                    cognitive_complexity: $arg.cognitive_complexity,
-                    source_lines: $arg.source_lines,
                     $($extra_field: $extra_expr,)*
                     owners: Vec::new(),
                     actions,
@@ -514,6 +525,17 @@ macro_rules! impl_function_finding {
                 }
             }
         }
+    };
+}
+
+macro_rules! impl_function_finding {
+    ($from:ty, $to:ident, $metric:expr, |$arg:ident| { $($extra_field:ident: $extra_expr:expr,)* }) => {
+        impl_span_finding!($from, $to, $metric, |$arg| {
+            cyclomatic_complexity: $arg.cyclomatic_complexity,
+            cognitive_complexity: $arg.cognitive_complexity,
+            source_lines: $arg.source_lines,
+            $($extra_field: $extra_expr,)*
+        });
     };
 }
 
@@ -631,26 +653,17 @@ pub(crate) fn unlisted_clone_family_group_ids(
         .collect()
 }
 
-impl From<&TestGapFinding> for TestGapFindingRow {
-    fn from(finding: &TestGapFinding) -> TestGapFindingRow {
-        let path = finding.path.to_string();
-        let (id, anchor) = id_and_anchor(finding.id, finding.context, vec![path.clone()]);
-        let (actions, auto_fixable) = metric_remediation(Metric::TestGap).to_fields();
-        TestGapFindingRow {
-            id,
-            path,
-            line: finding.line,
-            end_line: finding.end_line,
-            name: finding.name.clone(),
-            function_mass: Decimal::rounded(finding.function_mass),
-            untested_share: Decimal::rounded(finding.untested_share),
-            owners: Vec::new(),
-            actions,
-            auto_fixable,
-            anchor,
-        }
-    }
-}
+impl_span_finding!(TestGapFinding, TestGapFindingRow, Metric::TestGap, |finding| {
+    function_mass: Decimal::rounded(finding.function_mass),
+    untested_share: Decimal::rounded(finding.untested_share),
+});
+
+impl_span_finding!(MutationGapFinding, MutationGapFindingRow, Metric::MutationGap, |finding| {
+    surviving_mutants: finding.surviving_mutants,
+    killed_mutants: finding.killed_mutants,
+    total_mutants: finding.total_mutants,
+    surviving_ratio: Decimal::rounded(finding.surviving_ratio),
+});
 
 impl From<&CrapFinding> for CrapFindingRow {
     fn from(finding: &CrapFinding) -> CrapFindingRow {

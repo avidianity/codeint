@@ -49,6 +49,7 @@ class CodeintClient {
       args.add(options.path!);
     }
     _addRepeated(args, '--coverage-report', options.coverageReports);
+    _addRepeated(args, '--mutation-report', options.mutationReports);
     if (options.ignoreBaseline) {
       args.add('--ignore-baseline');
     }
@@ -389,6 +390,7 @@ List<String> _stateUpdateArgs(String command, StateUpdateOptions options) {
     args.add('--reset');
   }
   _addRepeated(args, '--coverage-report', options.coverageReports);
+  _addRepeated(args, '--mutation-report', options.mutationReports);
   args.addAll(const <String>['--format', 'json']);
   return args;
 }

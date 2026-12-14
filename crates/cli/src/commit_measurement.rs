@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use codeint_config::{Configuration, ThresholdOverrides};
 use codeint_git::{CommitId, Repository, ResultCache, Snapshot};
 use codeint_metrics::{
-    Crap, DependencyHygiene, Duplication, ImportCycles, TestGap, ThresholdPolicy,
-    apply_coverage_reports,
+    Crap, DependencyHygiene, Duplication, ImportCycles, MutationGap, TestGap, ThresholdPolicy,
+    apply_coverage_reports, apply_mutation_reports,
 };
 use codeint_model::{CodeModel, Metric, RepoPath, SourceSet};
 use codeint_plugin_host::{PLUGIN_INTERFACE_VERSION, built_in_language_names};
@@ -299,6 +299,14 @@ fn measure_new_files_subset(
         coverage_source,
         configuration,
     )?;
+    let mutation_gap = measure_optional_new_file_mutation_gap(
+        snapshot,
+        &models,
+        new_files,
+        selected,
+        coverage_source,
+        configuration,
+    )?;
     let metric_plugins = plugins.metric_plugins();
     let disabled_hazard_rules = configuration.hazards.disabled_rules_set();
     let empty_hygiene = DependencyHygiene::default();
@@ -333,11 +341,63 @@ fn measure_new_files_subset(
     let measurement = CommitMeasurement::of_languages(models, options)
         .map_err(|error| CheckError::metric_plugin(configuration.config_file(), error))?;
     let measurement = attach_new_file_coverage(measurement, coverage_metrics);
+    let measurement = attach_new_file_mutation_gap(measurement, mutation_gap);
     Ok((
         Some(measurement),
         Some(full_duplication),
         Some(full_import_cycles),
     ))
+}
+
+fn measure_optional_new_file_mutation_gap(
+    snapshot: &MeasuredSnapshot,
+    models: &[CodeModel],
+    new_files: &HashSet<RepoPath>,
+    selected: Option<&SelectedPackage>,
+    source: NewFileCoverageSource<'_>,
+    configuration: &Configuration,
+) -> Result<Option<NewFileMutationGapOutcome>, CheckError> {
+    if !configuration
+        .new_file_budgets
+        .has_any_production_mutation_gap()
+    {
+        return Ok(None);
+    }
+    let has_new_prod_functions = models.iter().flat_map(|model| &model.files).any(|file| {
+        file.model.source_set == SourceSet::Production && !file.model.functions.is_empty()
+    });
+    if !has_new_prod_functions {
+        return Ok(None);
+    }
+    let mut cloned = clone_models_for_report_apply(snapshot);
+    let reports = crate::check::mutation::load_new_file_mutation_reports(
+        source,
+        &configuration.mutation_reports,
+    )?;
+    let unmatched_paths =
+        apply_mutation_reports(&reports, &mut cloned, &snapshot.file_line_counts)?.unmatched_paths;
+    retain_new_production_files(&mut cloned, &snapshot.languages, new_files, selected);
+    let by_language =
+        measure_language_new_file_mutation_gap(&cloned, &snapshot.languages, configuration)?;
+    let total = measure_total_new_file_mutation_gap(cloned, configuration)?;
+    Ok(Some(NewFileMutationGapOutcome {
+        total,
+        by_language,
+        unmatched_paths,
+    }))
+}
+
+fn attach_new_file_mutation_gap(
+    mut measurement: CommitMeasurement,
+    mutation_gap: Option<NewFileMutationGapOutcome>,
+) -> CommitMeasurement {
+    let Some(gap) = mutation_gap else {
+        return measurement;
+    };
+    if let Some(total) = gap.total {
+        measurement = measurement.with_new_file_mutation_gap(total, gap.unmatched_paths);
+    }
+    measurement.with_new_file_mutation_gap_by_language(gap.by_language)
 }
 
 fn attribute_duplication_to_subset(
@@ -398,6 +458,18 @@ fn attribute_import_cycles_to_subset(
         }
     }
     by_source_set
+}
+
+fn clone_models_for_report_apply(snapshot: &MeasuredSnapshot) -> Vec<CodeModel> {
+    snapshot
+        .languages
+        .iter()
+        .map(|language| CodeModel {
+            files: language.model.files.clone(),
+            languages: language.model.languages.clone(),
+            ..CodeModel::default()
+        })
+        .collect()
 }
 
 struct NewFileCoverageRatios {
@@ -468,15 +540,7 @@ fn measure_new_file_coverage_metrics(
     configuration: &Configuration,
 ) -> Result<NewFileCoverageRatios, CheckError> {
     let coverage = coverage_source.load(&configuration.coverage_reports)?;
-    let mut models: Vec<_> = snapshot
-        .languages
-        .iter()
-        .map(|language| CodeModel {
-            files: language.model.files.clone(),
-            languages: language.model.languages.clone(),
-            ..CodeModel::default()
-        })
-        .collect();
+    let mut models = clone_models_for_report_apply(snapshot);
     let outcome = apply_coverage_reports(&coverage, &mut models, &snapshot.file_line_counts)?;
     retain_new_production_files(&mut models, &snapshot.languages, new_files, selected);
     let test_gap_by_language = measure_language_new_file_coverage_metric(
@@ -517,6 +581,67 @@ fn measure_new_file_coverage_metrics(
     })
 }
 
+struct NewFileMutationGapOutcome {
+    total: Option<f64>,
+    by_language: BTreeMap<String, f64>,
+    unmatched_paths: Vec<String>,
+}
+
+fn measure_language_new_file_mutation_gap(
+    models: &[CodeModel],
+    languages: &[codeint_report::MeasuredLanguage],
+    configuration: &Configuration,
+) -> Result<BTreeMap<String, f64>, CheckError> {
+    let mut by_language = BTreeMap::new();
+    for (model, measured) in models.iter().zip(languages) {
+        let needs_gap = configuration
+            .new_file_budgets
+            .language_production_mutation_gap(&measured.plugin)
+            .is_some()
+            && model
+                .files
+                .iter()
+                .any(|file| !file.model.functions.is_empty());
+        if !needs_gap {
+            continue;
+        }
+        if model.function_mutations.is_empty() {
+            return Err(CheckError::NewFileMutationGapBudgetWithoutReport);
+        }
+        let sets = model.clone().into_source_sets();
+        if let Some(ratio) =
+            MutationGap::measure(sets.get(SourceSet::Production)).map(|g| g.ratio())
+        {
+            by_language.insert(measured.plugin.clone(), ratio);
+        }
+    }
+    Ok(by_language)
+}
+
+fn measure_total_new_file_mutation_gap(
+    models: Vec<CodeModel>,
+    configuration: &Configuration,
+) -> Result<Option<f64>, CheckError> {
+    if configuration
+        .new_file_budgets
+        .production_mutation_gap()
+        .is_none()
+    {
+        return Ok(None);
+    }
+    let merged = CodeModel::merge(models.into_iter().filter(|model| {
+        model
+            .files
+            .iter()
+            .any(|file| !file.model.functions.is_empty())
+            && !model.function_mutations.is_empty()
+    }))
+    .into_source_sets();
+    MutationGap::measure(merged.get(SourceSet::Production))
+        .map(|gap| Some(gap.ratio()))
+        .ok_or(CheckError::NewFileMutationGapBudgetWithoutReport)
+}
+
 fn retain_new_production_files(
     models: &mut [CodeModel],
     languages: &[codeint_report::MeasuredLanguage],
@@ -530,6 +655,11 @@ fn retain_new_production_files(
                 && selected
                     .is_none_or(|pkg| pkg.matches(measured.model.package_of_file(&file.path)))
         });
+        let retained: HashSet<RepoPath> =
+            model.files.iter().map(|file| file.path.clone()).collect();
+        model
+            .function_mutations
+            .retain(|path, _| retained.contains(path));
     }
 }
 

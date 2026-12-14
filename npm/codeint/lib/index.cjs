@@ -38,12 +38,14 @@ const AGENT_SPECS = [
 const STATE_UPDATE_SPECS = [
   ["flag", "--reset", "reset"],
   ["rep", "--coverage-report", "coverageReports"],
+  ["rep", "--mutation-report", "mutationReports"],
   ["pos", "", "path"],
 ];
 
 const CHECK_SPECS = [
   ...REPORT_SCOPE_SPECS,
   ["rep", "--coverage-report", "coverageReports"],
+  ["rep", "--mutation-report", "mutationReports"],
   ["flag", "--ignore-baseline", "ignoreBaseline"],
   ["pos", "", "path"],
 ];

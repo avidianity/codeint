@@ -4,6 +4,8 @@ codeint measured 28 files with 516 source lines: Production has 27 files with 51
 
 Test gap is not measured because no Coverage report was named.
 
+Mutation gap is not measured because no Mutation report was named.
+
 CRAP is not measured because no Coverage report was named.
 
 | Source set | Metric | Value | Behind the value | Reference range |

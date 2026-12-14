@@ -55,6 +55,7 @@ class CheckOptions {
     this.package,
     this.owner,
     this.coverageReports = const <String>[],
+    this.mutationReports = const <String>[],
     this.ignoreBaseline = false,
   });
 
@@ -63,6 +64,7 @@ class CheckOptions {
   final String? package;
   final String? owner;
   final List<String> coverageReports;
+  final List<String> mutationReports;
   final bool ignoreBaseline;
 }
 
@@ -226,11 +228,13 @@ class StateUpdateOptions {
     this.path,
     this.reset = false,
     this.coverageReports = const <String>[],
+    this.mutationReports = const <String>[],
   });
 
   final String? path;
   final bool reset;
   final List<String> coverageReports;
+  final List<String> mutationReports;
 }
 
 typedef RatchetUpdateOptions = StateUpdateOptions;

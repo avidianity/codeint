@@ -1337,6 +1337,7 @@ const METRIC_PLANTS: &[(&str, &str)] = &[
     ("function_size", "src/long_fn.ts:1"),
     ("client_server_boundaries", "src/client_leak.ts:2"),
     ("test_gap", "src/covered.ts:5"),
+    ("mutation_gap", "src/covered.ts:1"),
     ("crap", "src/covered.ts:5"),
     ("unused_dependencies", "left-pad"),
     ("unlisted_dependencies", "lodash"),
@@ -1483,12 +1484,54 @@ fn reported_metric_findings(report: &Value) -> BTreeSet<(String, String)> {
     found
 }
 
+fn planted_mutation_report() -> String {
+    serde_json::json!({
+        "schemaVersion": "1",
+        "files": {
+            "src/covered.ts": {
+                "language": "typescript",
+                "mutants": [
+                    {
+                        "id": "1",
+                        "mutatorName": "ArithmeticOperator",
+                        "status": "Survived",
+                        "location": {
+                            "start": { "line": 2, "column": 16 },
+                            "end": { "line": 2, "column": 17 }
+                        }
+                    },
+                    {
+                        "id": "2",
+                        "mutatorName": "ArithmeticOperator",
+                        "status": "Killed",
+                        "location": {
+                            "start": { "line": 6, "column": 16 },
+                            "end": { "line": 6, "column": 17 }
+                        }
+                    }
+                ]
+            }
+        }
+    })
+    .to_string()
+}
+
 #[test]
 fn planted_metric_defects_are_all_found_without_false_positives() {
     let repo = init_git_repo(METRIC_FILES);
     let lcov = full_coverage_except_untested();
     std::fs::write(repo.path().join("lcov.info"), lcov).expect("write coverage report");
-    let report = check_all_json(repo.path(), &["--coverage-report", "lcov.info"]);
+    std::fs::write(repo.path().join("mutation.json"), planted_mutation_report())
+        .expect("write mutation report");
+    let report = check_all_json(
+        repo.path(),
+        &[
+            "--coverage-report",
+            "lcov.info",
+            "--mutation-report",
+            "mutation.json",
+        ],
+    );
     let expected: BTreeSet<(String, String)> = METRIC_PLANTS
         .iter()
         .map(|(metric, identity)| ((*metric).to_owned(), (*identity).to_owned()))

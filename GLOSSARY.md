@@ -1,6 +1,6 @@
 # codeint
 
-codeint measures the Software entropy of a codebase (Erosion, Cognitive complexity, Test gap, CRAP, Duplication, Verbosity, Import cycles, Package cycles, Import boundaries, Policies, Orphan files, Unresolved imports, Unused exports, Unused members, Export hygiene, File size, Function size, Client-server boundaries, and Dependency hygiene) and reports Hazards next to Software entropy, in any language that has a Language plugin.
+codeint measures the Software entropy of a codebase (Erosion, Cognitive complexity, Test gap, Mutation gap, CRAP, Duplication, Verbosity, Import cycles, Package cycles, Import boundaries, Policies, Orphan files, Unresolved imports, Unused exports, Unused members, Export hygiene, File size, Function size, Client-server boundaries, and Dependency hygiene) and reports Hazards next to Software entropy, in any language that has a Language plugin.
 It is for developers whose code is increasingly written by coding agents, so they see Software entropy grow before it compounds.
 Built-in Language plugins cover TypeScript/JavaScript/Vue/Svelte, Rust, PHP, Dart, Python, Go, SQL, Shell, C#, and CSS/SCSS/Less.
 
@@ -44,6 +44,14 @@ _Avoid_: CRAP, change risk, coverage score
 **Coverage report**:
 A file, written by the user's own test run, that records which source lines the tests executed.
 _Avoid_: coverage data, test report
+
+**Mutation gap**:
+The share of valid mutants in Production functions that survive testing, read from a Mutation report.
+_Avoid_: mutation score, mutant rate
+
+**Mutation report**:
+A JSON file in the open `mutation-testing-report-schema` format, written by the user's own mutation testing run, that records mutant statuses and source locations.
+_Avoid_: stryker log, mutant dump
 
 **Verbosity**:
 The share of source lines that are Flagged lines.
@@ -253,6 +261,8 @@ _Avoid_: analyzer, detector, rule
 - **Verbosity** counts **Flagged lines** only and is independent of **Duplication**.
 - **Test gap** reads test execution from a **Coverage report**; codeint never runs tests.
 - **Test gap** covers the Production **Source set** only.
+- **Mutation gap** reads mutant outcomes from a **Mutation report**; codeint never runs tests or mutates code.
+- **Mutation gap** covers the Production **Source set** only.
 - **CRAP** reads test execution from a **Coverage report** and covers the Production **Source set** only.
 - **File size** covers the Production **Source set** only, and codeint measures it only when the user sets a **File size limit**.
 - **Function size** covers the Production **Source set** only, and codeint measures it only when `function_size` or a Production `function_size` gate is configured.

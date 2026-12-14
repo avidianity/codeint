@@ -267,6 +267,18 @@ typedef TestGapFinding = ({
   double untestedShare,
   List<String> owners,
 });
+typedef MutationGapFinding = ({
+  String id,
+  String path,
+  int line,
+  int endLine,
+  String? name,
+  int survivingMutants,
+  int killedMutants,
+  int totalMutants,
+  double survivingRatio,
+  List<String> owners,
+});
 typedef CrapFinding = ({
   String id,
   String path,
@@ -645,6 +657,19 @@ TestGapFinding parseTestGapFinding(Map<String, Object?> j) => (
       name: readOptionalString(j, 'name'),
       functionMass: readDouble(j, 'function_mass'),
       untestedShare: readDouble(j, 'untested_share'),
+      owners: readOptionalStringList(j, 'owners'),
+    );
+
+MutationGapFinding parseMutationGapFinding(Map<String, Object?> j) => (
+      id: readString(j, 'id'),
+      path: readString(j, 'path'),
+      line: readInt(j, 'line'),
+      endLine: readInt(j, 'end_line'),
+      name: readOptionalString(j, 'name'),
+      survivingMutants: readInt(j, 'surviving_mutants'),
+      killedMutants: readInt(j, 'killed_mutants'),
+      totalMutants: readInt(j, 'total_mutants'),
+      survivingRatio: readDouble(j, 'surviving_ratio'),
       owners: readOptionalStringList(j, 'owners'),
     );
 

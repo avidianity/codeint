@@ -129,6 +129,13 @@
       },
       "description": "Paths relative to the repository root of LCOV or Cobertura XML Coverage reports used to measure Test gap."
     },
+    "mutation_reports": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Paths relative to the repository root of mutation-testing-report-schema JSON reports used to measure Mutation gap."
+    },
     "dialects": {
       "type": "object",
       "additionalProperties": {
@@ -411,6 +418,13 @@
           "type": "number",
           "format": "double",
           "description": "The highest Test gap ratio, from 0 to 1. Applies to the Production Source set only.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "mutation_gap": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest Mutation gap ratio, from 0 to 1. Applies to the Production Source set only.",
           "minimum": 0,
           "maximum": 1
         },

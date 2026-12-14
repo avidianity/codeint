@@ -241,6 +241,7 @@ Edit the existing codeint.json, or delete it and run codeint init again.
 | `--format <FORMAT>` | The format of the report: `toon`, the default, `text`, `json`, `sarif`, `markdown`, or `codeclimate`; overrides `format` in the configuration file; see [Report formats](#report-formats) |
 | `--owner <OWNER>` | Include only Findings whose `CODEOWNERS` owner matches this pattern |
 | `--coverage-report <PATH>` | Path to an LCOV or Cobertura XML Coverage report; may repeat; when present, replaces `coverage_reports` from the configuration file; see [Test gap](#test-gap) |
+| `--mutation-report <PATH>` | Path to a `mutation-testing-report-schema` JSON Mutation report; may repeat; when present, replaces `mutation_reports` from the configuration file; see [Mutation gap](#mutation-gap) |
 | `--ignore-baseline` | Show every Finding and evaluate Budgets on every Finding, as if `.codeint/baseline.json` did not exist; see [`codeint baseline`](#codeint-baseline) |
 | `-h, --help` | Print the help of `codeint check` |
 
@@ -339,6 +340,7 @@ source_sets:
       source_lines: 39
       findings: []
 test_gap_note: Test gap is not measured because no Coverage report was named.
+mutation_gap_note: Mutation gap is not measured because no Mutation report was named.
 crap_note: CRAP is not measured because no Coverage report was named.
 skipped[1]{path,reason}:
   src/broken.ts,"cannot parse: Unexpected token at line 1, column 23"
@@ -360,6 +362,7 @@ codeint check src
 codeint check --all
 codeint check --owner @team
 codeint check --coverage-report coverage/lcov.info
+codeint check --mutation-report reports/mutation.json
 codeint check --ignore-baseline
 codeint check --format markdown --output report.md
 ```
@@ -1223,7 +1226,7 @@ Without `--reset`, it preserves existing entries for Metrics not measured in the
 With `--reset`, it prunes unmeasured entries and reports them in `removed`.
 When any unchanged-version Metric has risen above its stored ceiling, `codeint ratchet update` stops with exit code 2 without modifying the file unless you pass `--reset`.
 When the existing Ratchet file is not valid JSON or fails validation, `codeint ratchet update --reset` replaces it with a regenerated file and says so; without `--reset` it stops with exit code 2.
-`codeint ratchet update` accepts an optional `[PATH]` folder inside the repository, `--reset`, `--coverage-report <PATH>` (repeatable), and `--format <text|toon|json>` (`text` by default).
+`codeint ratchet update` accepts an optional `[PATH]` folder inside the repository, `--reset`, `--coverage-report <PATH>` (repeatable), `--mutation-report <PATH>` (repeatable), and `--format <text|toon|json>` (`text` by default).
 
 ```sh exit=0
 codeint ratchet update
@@ -1261,7 +1264,7 @@ A repository without `.codeint/baseline.json` reports exactly as before.
 
 When the existing Baseline file is not valid JSON or fails validation, `codeint baseline update --reset` replaces it with a regenerated file and says so; without `--reset` it stops with exit code 2.
 The file is committed, so the old content is recoverable from Git.
-`codeint baseline update` accepts an optional `[PATH]` folder inside the repository, `--reset`, `--coverage-report <PATH>` (repeatable), and `--format <text|toon|json>` (`text` by default).
+`codeint baseline update` accepts an optional `[PATH]` folder inside the repository, `--reset`, `--coverage-report <PATH>` (repeatable), `--mutation-report <PATH>` (repeatable), and `--format <text|toon|json>` (`text` by default).
 
 ```sh exit=0
 codeint baseline update
@@ -1412,6 +1415,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `budgets.{source_set}.hazards` | number from 0 to 1 | The highest Hazards ratio in this Source set; passes when Hazards is absent; see [Hazards](#hazards) |
 | `budgets.{source_set}.policies` | number from 0 to 1 | The highest Policies ratio in this Source set; see [Policies](#policies) |
 | `budgets.production.test_gap` | number from 0 to 1 | The highest Test gap ratio in the Production Source set; setting `test_gap` under any other Source set stops the run with exit code 2 |
+| `budgets.production.mutation_gap` | number from 0 to 1 | The highest Mutation gap ratio in the Production Source set; setting `mutation_gap` under any other Source set stops the run with exit code 2 |
 | `budgets.production.crap` | number from 0 to 1 | The highest CRAP ratio in the Production Source set; setting `crap` under any other Source set stops the run with exit code 2; see [CRAP](#crap) |
 | `budgets.production.file_size` | number from 0 to 1 | The highest File size ratio in the Production Source set; setting `file_size` under any other Source set stops the run with exit code 2; see [File size](#file-size) |
 | `budgets.production.function_size` | number from 0 to 1 | The highest Function size ratio in the Production Source set; setting `function_size` under any other Source set stops the run with exit code 2; see [Function size](#function-size) |
@@ -1431,6 +1435,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `new_file_budgets.{source_set}.hazards` | number from 0 to 1 | The highest Hazards ratio across newly added files in this Source set; passes when Hazards is absent; see [Hazards](#hazards) |
 | `new_file_budgets.{source_set}.policies` | number from 0 to 1 | The highest Policies ratio across newly added files in this Source set; see [Policies](#policies) |
 | `new_file_budgets.production.test_gap` | number from 0 to 1 | The highest Test gap ratio across newly added Production files; setting `test_gap` under any other Source set stops the run with exit code 2 |
+| `new_file_budgets.production.mutation_gap` | number from 0 to 1 | The highest Mutation gap ratio across newly added Production files; setting `mutation_gap` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.production.crap` | number from 0 to 1 | The highest CRAP ratio across newly added Production files; setting `crap` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.production.file_size` | number from 0 to 1 | The highest File size ratio across newly added Production files; setting `file_size` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.production.function_size` | number from 0 to 1 | The highest Function size ratio across newly added Production files; setting `function_size` under any other Source set stops the run with exit code 2 |
@@ -1612,6 +1617,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `threshold_overrides[].reason` | string | Optional explanation for this override, shown in reports |
 | `entry_points` | list of strings | Globs of repository-relative paths treated as additional Production entry points for Orphan files detection, including overriding the Orphan files exclusion (not `dev_in_production_dependencies`) for matching Tooling files; empty by default |
 | `coverage_reports` | list of strings | Paths relative to the repository root of LCOV or Cobertura XML Coverage reports used to measure Test gap; empty by default; see [Test gap](#test-gap) |
+| `mutation_reports` | list of strings | Paths relative to the repository root of `mutation-testing-report-schema` JSON Mutation reports used to measure Mutation gap; empty by default; see [Mutation gap](#mutation-gap) |
 | `dialects` | object | Per-language Dialect mappings keyed by Language plugin name (such as `dialects.sql`), where each entry lists a `dialect` accepted by that plugin's `known-dialects` export (for `sql`: `postgresql`, `mysql`, `sqlite`, `duckdb`, or `mssql`; unconfigured SQL files use generic SQL) and `include` globs of repository-relative folders or files; empty by default; see [SQL](#sql) |
 | `hazards` | object | Hazards Metric settings; see [Hazards](#hazards) |
 | `hazards.disabled_rules` | list of strings | Names of Hazard line rules turned off across the repository; empty by default |
@@ -1664,7 +1670,7 @@ codeint check
 ```
 
 ```text stderr
-codeint: codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, unresolved_imports, unused_exports, unused_members, export_hygiene, duplication, file_size, function_size, client_server_boundaries, crap, threshold_overrides, entry_points, coverage_reports, dialects, hazards, policies, framework_profiles, packages, ratchet, suppressions, diff_checks
+codeint: codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, unresolved_imports, unused_exports, unused_members, export_hygiene, duplication, file_size, function_size, client_server_boundaries, crap, threshold_overrides, entry_points, coverage_reports, mutation_reports, dialects, hazards, policies, framework_profiles, packages, ratchet, suppressions, diff_checks
 Remove the key, or correct its spelling to one of the allowed keys.
 ```
 
@@ -1760,6 +1766,7 @@ Production Verbosity findings (1):
 
 Notes
   Test gap is not measured because no Coverage report was named.
+  Mutation gap is not measured because no Mutation report was named.
   CRAP is not measured because no Coverage report was named.
   skipped (1): src/broken.ts (cannot parse: Unexpected token at line 1, column 23)
   declaration-only: 1 file
@@ -1900,13 +1907,20 @@ When a Metric across the newly added files exceeds its new-file Budget, `codeint
 ```json codeint.json
 {
   "coverage_reports": ["coverage/lcov.info"],
+  "mutation_reports": ["reports/mutation.json"],
+  "budgets": {
+    "production": {
+      "mutation_gap": 1
+    }
+  },
   "new_file_budgets": {
     "production": {
       "erosion": 0,
       "boundaries": 0,
       "orphan_files": 0,
       "hazards": 0,
-      "test_gap": 0.2
+      "test_gap": 0.2,
+      "mutation_gap": 0.2
     },
     "languages": {
       "typescript-javascript": {
@@ -2893,6 +2907,19 @@ Pass reports on the command line to override `coverage_reports` for a single run
 codeint check --coverage-report coverage/lcov.info --coverage-report api/coverage.xml
 ```
 
+### Mutation gap
+
+**Mutation gap** (`mutation_gap`, a reserved built-in Metric key) is the share of valid mutants in Production functions that survive testing.
+Name one or more Mutation reports in the open `mutation-testing-report-schema` JSON format (written by Stryker and compatible tools) in `mutation_reports` (paths relative to the repository root) or with the repeatable `--mutation-report <PATH>` option on `codeint check`, `codeint ratchet update`, and `codeint baseline update`.
+When `--mutation-report` is present on the command line, `mutation_reports` from the configuration file is not used for that run.
+codeint never runs tests, never mutates code, and never guesses report paths.
+
+- `Killed` and `Timeout` mutants count as killed; `Survived` and `NoCoverage` mutants count as surviving; `CompileError`, `RuntimeError`, `Ignored`, and `Pending` mutants are excluded from the denominator.
+- Each mutant is attributed to the innermost Production function containing its `location.start.line`.
+- Mutation gap covers the Production Source set only (repository total, each covered language, and each Workspace package) and never appears for Test, Generated, or Vendored files.
+- With no Mutation report named, or for a language covered by no named report, Mutation gap is absent (never `0` or `1`) and the report states why in one line.
+- Enforce a Mutation gap Budget with `budgets.production.mutation_gap` in `codeint check` or `new_file_budgets.production.mutation_gap` in `codeint diff`.
+
 ### CRAP
 
 **CRAP** (`crap`, a reserved built-in Metric key) measures Change Risk Anti-Patterns for the Production Source set whenever a Coverage report applies.
@@ -3278,6 +3305,7 @@ Production Verbosity findings (1):
 
 Notes
   Test gap is not measured because no Coverage report was named.
+  Mutation gap is not measured because no Mutation report was named.
   CRAP is not measured because no Coverage report was named.
   skipped (1): src/broken.ts (cannot parse: Unexpected token at line 1, column 23)
   declaration-only: 1 file
@@ -3424,6 +3452,7 @@ codeint check --format json
     }
   },
   "test_gap_note": "Test gap is not measured because no Coverage report was named.",
+  "mutation_gap_note": "Mutation gap is not measured because no Mutation report was named.",
   "crap_note": "CRAP is not measured because no Coverage report was named.",
   "skipped": [
     {
@@ -3445,8 +3474,10 @@ The top-level object has these fields:
 | `source_lines` | integer | Source lines of the measured files; blank and comment-only lines do not count |
 | `import_metrics_note` | string, optional | One line explaining why import Metrics are absent when the measured language has no imports |
 | `test_gap_note` | string, optional | One line explaining why Test gap is absent when no Coverage report covers the measured code |
+| `mutation_gap_note` | string, optional | One line explaining why Mutation gap is absent when no Mutation report covers the measured code |
 | `crap_note` | string, optional | One line explaining why CRAP is absent when no Coverage report covers the measured code |
 | `coverage_unmatched_note` | string, optional | One note naming every Coverage report path that matched no repository file or matched several files equally well |
+| `mutation_unmatched_note` | string, optional | One note naming every Mutation report path that matched no repository file or matched several files equally well |
 | `manifest_warnings` | array of strings, optional | One warning for each invalid manifest that codeint skipped, naming the manifest path and the Language plugin's reason |
 | `source_sets` | object | One section per Source set, under the keys `production`, `test`, `generated`, and `vendored` |
 | `dependencies` | object, optional | Dependency hygiene Metrics (`unused_dependencies`, `unlisted_dependencies`, `dev_in_production_dependencies`, `type_only_dependencies`, `test_only_dependencies`, `unused_optional_dependencies`, `dependency_catalogs_and_overrides`, and `unlisted_binaries`) when manifests are present for a language with imports |
@@ -3696,6 +3727,7 @@ The tool lists one rule per Metric, and each result names its Metric in `ruleId`
 | `erosion` | An eroded function | The line where the function starts |
 | `cognitive_complexity` | A function with cognitive complexity over 15 | The line where the function starts |
 | `test_gap` | An untested or partly tested Production function | The line where the function starts; the message names the Function mass and the untested share (omitted when Test gap is absent) |
+| `mutation_gap` | A Production function with surviving mutants | The line where the function starts; the message names surviving, total, and killed mutants (omitted when Mutation gap is absent) |
 | `crap` | A Production function whose CRAP score exceeds the CRAP limit | The line where the function starts; the message names the CRAP score, cyclomatic complexity, coverage, and Function mass (omitted when CRAP is absent) |
 | `file_size` | An Oversized file | Line 1 of the file; the message names its source lines, its excess lines, and the File size limit (omitted when File size is absent) |
 | `duplication` | A Clone group or Clone family | The first fragment or canonical location, from its start line to its end line; the other fragments or locations are related locations |
@@ -3750,6 +3782,8 @@ codeint check --format markdown
 codeint measured 4 files with 39 source lines.
 
 Test gap is not measured because no Coverage report was named.
+
+Mutation gap is not measured because no Mutation report was named.
 
 CRAP is not measured because no Coverage report was named.
 

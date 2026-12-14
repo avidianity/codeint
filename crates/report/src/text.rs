@@ -7,12 +7,13 @@ use crate::{
     CloneFamilyFinding, CloneGroupFinding, CloneLocation, CognitiveComplexityFinding,
     CrapFindingRow, DependenciesSection, DivergedCloneSiblingFinding, ErodedFunctionFinding,
     ExportHygieneRow, ExternalMetricFinding, FileDiagnosticEntry, Findings, FlaggedLineRow,
-    HazardLineRow, ImportCycleFinding, ImportedDependencyRow, MeasuredSection, OrphanFileRow,
-    OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PackageSection, PolicyFindingRow,
-    RatchetFailure, ReferenceRangeEntry, Report, ReportSuppressions, ScopeSummaryEntry,
-    SkippedEntry, SourceSetSection, StaleSuppressionRow, SuppressionEntryRow, TestGapFindingRow,
-    ThresholdOverrideRow, UnlistedBinaryRow, UnresolvedImportFindingRow, UnusedDependencyRow,
-    UnusedExportRow, UnusedMemberRow, UnusedOptionalDependencyRow,
+    HazardLineRow, ImportCycleFinding, ImportedDependencyRow, MeasuredSection,
+    MutationGapFindingRow, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
+    PackageCycleFinding, PackageSection, PolicyFindingRow, RatchetFailure, ReferenceRangeEntry,
+    Report, ReportSuppressions, ScopeSummaryEntry, SkippedEntry, SourceSetSection,
+    StaleSuppressionRow, SuppressionEntryRow, TestGapFindingRow, ThresholdOverrideRow,
+    UnlistedBinaryRow, UnresolvedImportFindingRow, UnusedDependencyRow, UnusedExportRow,
+    UnusedMemberRow, UnusedOptionalDependencyRow,
 };
 
 #[cfg(test)]
@@ -305,6 +306,14 @@ pub(crate) fn format_test_gap(finding: &TestGapFindingRow) -> String {
     format!(
         "{}:{}  {label}  untested={pct}%  mass={}",
         finding.path, finding.line, finding.function_mass.0
+    )
+}
+
+pub(crate) fn format_mutation_gap(finding: &MutationGapFindingRow) -> String {
+    let label = finding.name.as_deref().unwrap_or("<anonymous>");
+    format!(
+        "{}:{}  {label}  surviving={}/{}",
+        finding.path, finding.line, finding.surviving_mutants, finding.total_mutants
     )
 }
 
@@ -809,6 +818,10 @@ fn failing_optional_package_metrics(
             pkg.test_gap.as_ref().map(|item| item.ratio.0),
         ),
         (
+            Metric::MutationGap.key(),
+            pkg.mutation_gap.as_ref().map(|item| item.ratio.0),
+        ),
+        (
             Metric::Crap.key(),
             pkg.crap_metric.crap.as_ref().map(|item| item.ratio.0),
         ),
@@ -962,6 +975,7 @@ fn push_optional_source_set_findings(
         unused_members: "Unused members" => format_unused_member,
         export_hygiene: "Export hygiene" => format_export_hygiene,
         test_gap: "Test gap" => format_test_gap,
+        mutation_gap: "Mutation gap" => format_mutation_gap,
         crap: "CRAP" => format_crap,
         file_size: "File size" => format_oversized_file,
         function_size: "Function size" => format_oversized_function,
@@ -986,8 +1000,10 @@ fn collect_check_notes(report: &Report) -> Vec<String> {
         report.measured.reference_range_note.as_deref(),
         report.measured.import_metrics_note.as_deref(),
         report.measured.test_gap_note.as_deref(),
+        report.measured.mutation_gap_note.as_deref(),
         report.measured.crap_note.as_deref(),
         report.coverage_unmatched_note.as_deref(),
+        report.mutation_unmatched_note.as_deref(),
         report.ratchet_note.as_deref(),
     ]
     .into_iter()

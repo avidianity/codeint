@@ -280,7 +280,9 @@ fn repository_state_or_coverage_remedy(error: &CheckError) -> Option<Cow<'static
         } => Some(Cow::Borrowed(
             "Run codeint baseline update to refresh the Baseline for the updated Metric versions.",
         )),
-        other => coverage_check_remedy(other).map(Cow::Borrowed),
+        other => coverage_check_remedy(other)
+            .or_else(|| mutation_check_remedy(other))
+            .map(Cow::Borrowed),
     }
 }
 
@@ -329,6 +331,36 @@ fn coverage_budget_remedy(error: &CheckError) -> Option<&'static str> {
     })
 }
 
+fn mutation_check_remedy(error: &CheckError) -> Option<&'static str> {
+    Some(match error {
+        CheckError::MissingMutationReport { .. } => {
+            "Check that the Mutation report path exists and generate it with your mutation testing tool before running codeint check."
+        }
+        CheckError::MissingHeadMutationReport { .. } => {
+            "Commit the Mutation report at the configured path in the selected head ref."
+        }
+        CheckError::MutationReportOutsideRepository { .. } => {
+            "Pass a Mutation report file inside the Git repository; codeint refuses paths and symbolic links outside the repository."
+        }
+        CheckError::UnreadableMutationReport { .. } => {
+            "Check that you have permission to read the Mutation report file, then run codeint check again."
+        }
+        CheckError::InvalidMutationReport { .. } => {
+            "Pass a valid mutation-testing-report-schema JSON report within the size limit."
+        }
+        CheckError::MutationApply(_) => {
+            "Regenerate the Mutation report from the current working tree so its line numbers match the repository files."
+        }
+        CheckError::MutationGapBudgetWithoutReport { .. } => {
+            "Name at least one mutation-testing-report-schema JSON report in mutation_reports or pass --mutation-report <PATH>, or remove budgets.production.mutation_gap."
+        }
+        CheckError::NewFileMutationGapBudgetWithoutReport => {
+            "Name a mutation-testing-report-schema JSON report for the measured head in mutation_reports, or remove new_file_budgets.production.mutation_gap."
+        }
+        _ => return None,
+    })
+}
+
 fn check_plugin_remedy(error: &CheckError) -> Cow<'static, str> {
     match error {
         CheckError::Resolve { .. } => Cow::Borrowed(
@@ -353,6 +385,14 @@ fn check_plugin_remedy(error: &CheckError) -> Cow<'static, str> {
         | CheckError::TestGapBudgetWithoutCoverage { .. }
         | CheckError::CrapBudgetWithoutCoverage { .. }
         | CheckError::NewFileTestGapBudgetWithoutCoverage
+        | CheckError::MissingMutationReport { .. }
+        | CheckError::MissingHeadMutationReport { .. }
+        | CheckError::MutationReportOutsideRepository { .. }
+        | CheckError::UnreadableMutationReport { .. }
+        | CheckError::InvalidMutationReport { .. }
+        | CheckError::MutationApply(_)
+        | CheckError::MutationGapBudgetWithoutReport { .. }
+        | CheckError::NewFileMutationGapBudgetWithoutReport
         | CheckError::NewFileCrapBudgetWithoutCoverage
         | CheckError::DialectConflict { .. }
         | CheckError::UnknownHazardRule { .. }
@@ -594,6 +634,7 @@ pub(crate) fn configuration_file_remedy(error: &ConfigurationFileError) -> Cow<'
     plugin_config_remedy(error)
         .or_else(|| duplication_config_remedy(error))
         .or_else(|| test_gap_config_remedy(error))
+        .or_else(|| mutation_gap_config_remedy(error))
         .or_else(|| dialects_hazards_and_ratchet_config_remedy(error))
         .or_else(|| boundary_config_remedy(error))
         .or_else(|| file_access_remedy(error))
@@ -790,6 +831,20 @@ fn test_gap_config_remedy(error: &ConfigurationFileError) -> Option<Cow<'static,
         ),
         MetricRegressionLimitOutsideProduction { file, .. } => Cow::Owned(format!(
             "Move this Regression limit to regression_limits.production or top-level regression_limits in {file}, or remove it."
+        )),
+        _ => return None,
+    })
+}
+
+fn mutation_gap_config_remedy(error: &ConfigurationFileError) -> Option<Cow<'static, str>> {
+    use ConfigurationFileError::*;
+    Some(match error {
+        EmptyMutationReportPath { file, .. } => Cow::Owned(format!(
+            "Set non-empty paths in mutation_reports in {file}, or remove the empty entry."
+        )),
+        AbsoluteMutationReportPath { file, .. }
+        | ParentTraversalMutationReportPath { file, .. } => Cow::Owned(format!(
+            "Use repository-relative paths without \"..\" in mutation_reports in {file}."
         )),
         _ => return None,
     })

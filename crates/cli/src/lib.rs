@@ -72,6 +72,7 @@ pub struct CheckOptions {
     pub package: Option<String>,
     pub owner: Option<String>,
     pub coverage_reports: Vec<PathBuf>,
+    pub mutation_reports: Vec<PathBuf>,
     pub ignore_baseline: bool,
     pub plugin_host: PluginHostConfig,
 }
@@ -84,6 +85,8 @@ impl CheckOptions {
             owner: self.owner.as_deref(),
             coverage_reports: (!self.coverage_reports.is_empty())
                 .then_some(self.coverage_reports.as_slice()),
+            mutation_reports: (!self.mutation_reports.is_empty())
+                .then_some(self.mutation_reports.as_slice()),
             ignore_baseline: self.ignore_baseline,
         }
     }
@@ -181,6 +184,7 @@ pub struct InitOutcome {
 pub struct StateUpdateOptions {
     pub reset: bool,
     pub coverage_reports: Vec<PathBuf>,
+    pub mutation_reports: Vec<PathBuf>,
     pub plugin_host: PluginHostConfig,
 }
 
@@ -666,9 +670,13 @@ pub fn ratchet_update(
     options: &RatchetUpdateOptions,
 ) -> Result<RatchetUpdateReport, CodeintError> {
     validate_plugin_host(&options.plugin_host)?;
-    let (context, measured) =
-        check::load_and_measure_whole_repo(folder, &options.coverage_reports, &options.plugin_host)
-            .map_err(|err| CodeintError::from_cli_error(CliError::Check(err)))?;
+    let (context, measured) = check::load_and_measure_whole_repo(
+        folder,
+        &options.coverage_reports,
+        &options.mutation_reports,
+        &options.plugin_host,
+    )
+    .map_err(|err| CodeintError::from_cli_error(CliError::Check(err)))?;
     ratchet::update_from_report(&context, &measured, options.reset)
         .map_err(|err| CodeintError::from_cli_error(CliError::Ratchet(err)))
 }
@@ -678,9 +686,13 @@ pub fn baseline_update(
     options: &BaselineUpdateOptions,
 ) -> Result<BaselineUpdateSummary, CodeintError> {
     validate_plugin_host(&options.plugin_host)?;
-    let (context, measured) =
-        check::load_and_measure_whole_repo(folder, &options.coverage_reports, &options.plugin_host)
-            .map_err(|err| CodeintError::from_cli_error(CliError::Check(err)))?;
+    let (context, measured) = check::load_and_measure_whole_repo(
+        folder,
+        &options.coverage_reports,
+        &options.mutation_reports,
+        &options.plugin_host,
+    )
+    .map_err(|err| CodeintError::from_cli_error(CliError::Check(err)))?;
     baseline::update_from_report(&context, &measured, options.reset)
         .map_err(|err| CodeintError::from_cli_error(CliError::Check(err)))
 }
@@ -844,6 +856,7 @@ fn run_command(command: Command) -> Result<Outcome, CliError> {
             package,
             owner,
             coverage_reports,
+            mutation_reports,
             ignore_baseline,
             plugin_host,
         } => {
@@ -852,6 +865,7 @@ fn run_command(command: Command) -> Result<Outcome, CliError> {
                 package,
                 owner,
                 coverage_reports,
+                mutation_reports,
                 ignore_baseline,
                 plugin_host,
             };
@@ -1141,6 +1155,7 @@ fn run_state_update<F>(
     let (context, measured) = check::load_and_measure_whole_repo(
         &update.folder,
         &update.coverage_reports,
+        &update.mutation_reports,
         &update.plugin_host,
     )?;
     let rendered = render(&context, &measured, update.reset, update.format)?;

@@ -12,8 +12,9 @@ use crate::findings::{
     BoundaryFindingRow, ClientServerBoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding,
     CloneLocation, CognitiveComplexityFinding, CrapFindingRow, ErodedFunctionFinding,
     ExportHygieneRow, ExternalMetricFinding, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
-    OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow,
-    TestGapFindingRow, UnresolvedImportFindingRow, UnusedExportRow, UnusedMemberRow,
+    MutationGapFindingRow, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
+    PackageCycleFinding, PolicyFindingRow, TestGapFindingRow, UnresolvedImportFindingRow,
+    UnusedExportRow, UnusedMemberRow,
 };
 use crate::suppressions::{Suppressible, matches_path_and_line};
 
@@ -124,6 +125,7 @@ impl_default_baseline_weight!(
 
 impl_u32_baseline_weight!(OversizedFileRow, excess_lines);
 impl_u32_baseline_weight!(OversizedFunctionRow, excess_lines);
+impl_u32_baseline_weight!(MutationGapFindingRow, surviving_mutants);
 
 macro_rules! impl_identified {
     ($($ty:ty),+ $(,)?) => {
@@ -172,6 +174,7 @@ impl_identified!(
     ClientServerBoundaryFindingRow,
     HazardLineRow,
     TestGapFindingRow,
+    MutationGapFindingRow,
     CrapFindingRow,
     PolicyFindingRow,
 );
@@ -211,6 +214,7 @@ impl_suppressible!(
     CognitiveComplexityFinding => (path, |row| Some(row.line), |_| None),
     OversizedFunctionRow => (path, |row| Some(row.line), |_| None),
     TestGapFindingRow => (path, |row| Some(row.line), |_| None),
+    MutationGapFindingRow => (path, |row| Some(row.line), |_| None),
     CrapFindingRow => (path, |row| Some(row.line), |_| None),
     ExternalMetricFinding => (path, |row| Some(row.line), |_| None),
     FlaggedLineRow => (path, |row| Some(row.line), |row| Some(row.rule.as_str())),

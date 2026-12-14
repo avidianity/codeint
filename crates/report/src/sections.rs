@@ -11,10 +11,10 @@ use crate::dependencies::{
 use crate::findings::{
     BoundaryFindingRow, ClientServerBoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding,
     CognitiveComplexityFinding, CrapFindingRow, ErodedFunctionFinding, ExportHygieneRow,
-    ExternalMetricFinding, FlaggedLineRow, HazardLineRow, ImportCycleFinding, OrphanFileRow,
-    OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow,
-    TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportFindingRow, UnresolvedImportRow,
-    UnusedExportRow, UnusedMemberRow,
+    ExternalMetricFinding, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
+    MutationGapFindingRow, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
+    PackageCycleFinding, PolicyFindingRow, TestGapFindingRow, ThresholdOverrideRow,
+    UnresolvedImportFindingRow, UnresolvedImportRow, UnusedExportRow, UnusedMemberRow,
 };
 use crate::render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,
@@ -65,6 +65,8 @@ crate_structs! {
         source_sets: SourceSetSections,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         test_gap_note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mutation_gap_note: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         crap_note: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -213,6 +215,8 @@ crate_structs! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         test_gap: Option<TestGapSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        mutation_gap: Option<MutationGapSection>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         crap: Option<CrapSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         file_size: Option<FileSizeSection>,
@@ -251,6 +255,18 @@ crate_structs! {
         measured_functions: usize,
         #[serde(flatten)]
         findings: Findings<TestGapFindingRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct MutationGapSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        surviving_mutants: u64,
+        killed_mutants: u64,
+        total_mutants: u64,
+        measured_functions: usize,
+        #[serde(flatten)]
+        findings: Findings<MutationGapFindingRow>,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -450,6 +466,8 @@ crate_structs! {
         import_cycles: Option<PackageImportCycles>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         test_gap: Option<PackageTestGap>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mutation_gap: Option<PackageMutationGap>,
         #[serde(flatten)]
         crap_metric: PackageCrapMetric,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -484,6 +502,14 @@ crate_structs! {
         ratio: Decimal,
         untested_function_mass: Decimal,
         total_function_mass: Decimal,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct PackageMutationGap {
+        ratio: Decimal,
+        surviving_mutants: u64,
+        killed_mutants: u64,
+        total_mutants: u64,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -685,6 +711,7 @@ impl SourceSetSection {
         push_opt!(self.unused_members, Metric::UnusedMembers, "Unused members");
         push_opt!(self.export_hygiene, Metric::ExportHygiene, "Export hygiene");
         push_opt!(self.test_gap, Metric::TestGap, "Test gap");
+        push_opt!(self.mutation_gap, Metric::MutationGap, "Mutation gap");
         push_opt!(self.crap, Metric::Crap, "CRAP");
         push_opt!(self.file_size, Metric::FileSize, "File size");
         push_opt!(self.function_size, Metric::FunctionSize, "Function size");

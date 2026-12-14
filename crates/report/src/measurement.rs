@@ -51,9 +51,13 @@ pub struct CommitMeasurement {
     #[serde(skip)]
     pub(crate) new_file_test_gap: Option<NewFileTestGap>,
     #[serde(skip)]
+    pub(crate) new_file_mutation_gap: Option<NewFileMutationGap>,
+    #[serde(skip)]
     pub(crate) new_file_crap: Option<NewFileTestGap>,
     #[serde(skip)]
     pub(crate) new_file_test_gap_by_language: BTreeMap<String, f64>,
+    #[serde(skip)]
+    pub(crate) new_file_mutation_gap_by_language: BTreeMap<String, f64>,
     #[serde(skip)]
     pub(crate) new_file_crap_by_language: BTreeMap<String, f64>,
 }
@@ -110,6 +114,12 @@ fn source_set_array(
 pub(crate) struct NewFileTestGap {
     pub(crate) ratio: f64,
     pub(crate) unmatched_coverage_paths: Vec<String>,
+}
+
+#[derive(Debug)]
+pub(crate) struct NewFileMutationGap {
+    pub(crate) ratio: f64,
+    pub(crate) unmatched_mutation_paths: Vec<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -456,6 +466,18 @@ impl CommitMeasurement {
         self
     }
 
+    pub fn with_new_file_mutation_gap(
+        mut self,
+        ratio: f64,
+        unmatched_mutation_paths: Vec<String>,
+    ) -> CommitMeasurement {
+        self.new_file_mutation_gap = Some(NewFileMutationGap {
+            ratio,
+            unmatched_mutation_paths,
+        });
+        self
+    }
+
     pub fn with_new_file_crap(
         mut self,
         ratio: f64,
@@ -473,6 +495,14 @@ impl CommitMeasurement {
         ratios: BTreeMap<String, f64>,
     ) -> CommitMeasurement {
         self.new_file_test_gap_by_language = ratios;
+        self
+    }
+
+    pub fn with_new_file_mutation_gap_by_language(
+        mut self,
+        ratios: BTreeMap<String, f64>,
+    ) -> CommitMeasurement {
+        self.new_file_mutation_gap_by_language = ratios;
         self
     }
 
@@ -554,6 +584,7 @@ impl CommitMeasurement {
                     model: source_sets.get(source_set),
                     import_model,
                     coverage_model: None,
+                    mutation_model: None,
                     hazards_model,
                 },
                 &options,
@@ -583,8 +614,10 @@ impl CommitMeasurement {
             languages: per_language_measurements,
             manifest_warnings: Vec::new(),
             new_file_test_gap: None,
+            new_file_mutation_gap: None,
             new_file_crap: None,
             new_file_test_gap_by_language: BTreeMap::new(),
+            new_file_mutation_gap_by_language: BTreeMap::new(),
             new_file_crap_by_language: BTreeMap::new(),
         })
     }
@@ -1309,6 +1342,7 @@ fn measure_single_language_commit(
                 model: set_model,
                 import_model,
                 coverage_model: None,
+                mutation_model: None,
                 hazards_model,
             },
             &language_options,

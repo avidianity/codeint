@@ -65,8 +65,14 @@ pub(super) fn over_new_file_budget(
         return Vec::new();
     }
     let test_gap = measurement.new_file_test_gap.as_ref().map(|gap| gap.ratio);
+    let mutation_gap = measurement
+        .new_file_mutation_gap
+        .as_ref()
+        .map(|gap| gap.ratio);
     let crap = measurement.new_file_crap.as_ref().map(|gap| gap.ratio);
     let test_gap_by_language = std::mem::take(&mut measurement.new_file_test_gap_by_language);
+    let mutation_gap_by_language =
+        std::mem::take(&mut measurement.new_file_mutation_gap_by_language);
     let crap_by_language = std::mem::take(&mut measurement.new_file_crap_by_language);
     let only_language = measurement.only_language.clone();
     let mut language_measurements = std::mem::take(&mut measurement.languages);
@@ -75,8 +81,11 @@ pub(super) fn over_new_file_budget(
     collect_new_file_budget_failures(
         None,
         &source_sets,
-        test_gap,
-        crap,
+        [
+            test_gap.map(|ratio| (Metric::TestGap.key(), ratio)),
+            mutation_gap.map(|ratio| (Metric::MutationGap.key(), ratio)),
+            crap.map(|ratio| (Metric::Crap.key(), ratio)),
+        ],
         |source_set, metric| budgets.budget_for_key(source_set, metric),
         &mut failures,
     );
@@ -85,14 +94,18 @@ pub(super) fn over_new_file_budget(
             continue;
         };
         let lang_test_gap = test_gap_by_language.get(language).copied();
+        let lang_mutation_gap = mutation_gap_by_language.get(language).copied();
         let lang_crap = crap_by_language.get(language).copied();
         if let Some(lang_measurement) = language_measurements.remove(language) {
             let lang_sets = lang_measurement.into_source_sets();
             collect_new_file_budget_failures(
                 Some(language),
                 &lang_sets,
-                lang_test_gap,
-                lang_crap,
+                [
+                    lang_test_gap.map(|ratio| (Metric::TestGap.key(), ratio)),
+                    lang_mutation_gap.map(|ratio| (Metric::MutationGap.key(), ratio)),
+                    lang_crap.map(|ratio| (Metric::Crap.key(), ratio)),
+                ],
                 |source_set, metric| lang_budgets.budget_for_key(source_set, metric),
                 &mut failures,
             );
@@ -100,8 +113,15 @@ pub(super) fn over_new_file_budget(
             collect_new_file_budget_failures(
                 Some(language),
                 &source_sets,
-                lang_test_gap.or(test_gap),
-                lang_crap.or(crap),
+                [
+                    lang_test_gap
+                        .or(test_gap)
+                        .map(|ratio| (Metric::TestGap.key(), ratio)),
+                    lang_mutation_gap
+                        .or(mutation_gap)
+                        .map(|ratio| (Metric::MutationGap.key(), ratio)),
+                    lang_crap.or(crap).map(|ratio| (Metric::Crap.key(), ratio)),
+                ],
                 |source_set, metric| lang_budgets.budget_for_key(source_set, metric),
                 &mut failures,
             );
@@ -113,8 +133,7 @@ pub(super) fn over_new_file_budget(
 fn collect_new_file_budget_failures(
     language: Option<&str>,
     source_sets: &[(SourceSet, SourceSetMeasurement); 4],
-    test_gap: Option<f64>,
-    crap: Option<f64>,
+    production_gaps: [Option<(&str, f64)>; 3],
     lookup: impl Fn(SourceSet, &str) -> Option<codeint_config::Budget>,
     failures: &mut Vec<NewFileBudgetFailure>,
 ) {
@@ -123,7 +142,9 @@ fn collect_new_file_budget_failures(
             continue;
         }
         let mut ratios = source_set_measurement_ratios(set_measurement);
-        append_production_coverage_ratios(*source_set, &mut ratios, test_gap, crap);
+        if *source_set == SourceSet::Production {
+            ratios.extend(production_gaps.into_iter().flatten());
+        }
         for (metric, ratio) in ratios {
             let rounded = Decimal::rounded(ratio);
             if let Some(budget) = lookup(*source_set, metric)
@@ -139,23 +160,6 @@ fn collect_new_file_budget_failures(
                 });
             }
         }
-    }
-}
-
-fn append_production_coverage_ratios(
-    source_set: SourceSet,
-    ratios: &mut Vec<(&str, f64)>,
-    test_gap: Option<f64>,
-    crap: Option<f64>,
-) {
-    if source_set != SourceSet::Production {
-        return;
-    }
-    if let Some(ratio) = test_gap {
-        ratios.push((Metric::TestGap.key(), ratio));
-    }
-    if let Some(ratio) = crap {
-        ratios.push((Metric::Crap.key(), ratio));
     }
 }
 

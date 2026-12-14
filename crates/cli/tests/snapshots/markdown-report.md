@@ -4,6 +4,8 @@ codeint measured 1 file with 7 source lines.
 
 Test gap is not measured because no Coverage report was named.
 
+Mutation gap is not measured because no Mutation report was named.
+
 CRAP is not measured because no Coverage report was named.
 
 | Source set | Metric | Value | Behind the value | Reference range |

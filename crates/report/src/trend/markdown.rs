@@ -17,6 +17,9 @@ pub(super) fn render(report: &TrendReport) -> String {
     if let Some(note) = &report.test_gap_note {
         blocks.push(prose(note));
     }
+    if let Some(note) = &report.mutation_gap_note {
+        blocks.push(prose(note));
+    }
     for entry in &report.manifest_warnings {
         for warning in &entry.warnings {
             blocks.push(prose(&format!("Commit {}: {warning}", entry.commit)));

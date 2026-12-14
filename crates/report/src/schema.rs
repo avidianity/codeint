@@ -18,7 +18,7 @@ pub(crate) struct BuiltInMetricDescriptor {
     pub(crate) help: &'static str,
 }
 
-const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 27] = [
+const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 28] = [
     BuiltInMetricDescriptor {
         name: Metric::Erosion.display_name(),
         short_description: "A function with cyclomatic complexity over 10",
@@ -181,13 +181,19 @@ const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 27] = [
         full_description: "Client-server boundaries is the share of Production files that either reach a non-public process.env or import.meta.env variable from a \"use client\" file or re-export both \"use client\" and server-only modules from the same barrel.",
         help: "Move server-only environment reads behind a \"use server\" boundary or API route, use a public prefix (such as NEXT_PUBLIC_ or VITE_), and split mixed client/server barrel files.",
     },
+    BuiltInMetricDescriptor {
+        name: Metric::MutationGap.display_name(),
+        short_description: "A Production function with surviving mutants in a mutation testing report",
+        full_description: "Mutation gap is the share of valid mutants in Production functions that survive testing, computed from mutation-testing-report-schema JSON reports.",
+        help: "Strengthen assertions in tests covering this function so each surviving mutant causes a test failure.",
+    },
 ];
 
 pub(crate) const fn built_in_metric_descriptor(metric: Metric) -> BuiltInMetricDescriptor {
     BUILT_IN_METRIC_DESCRIPTORS[metric.index()]
 }
 
-const SCHEMA_METRIC_ORDER: [Metric; 26] = [
+const SCHEMA_METRIC_ORDER: [Metric; 27] = [
     Metric::Erosion,
     Metric::Duplication,
     Metric::Verbosity,
@@ -213,6 +219,7 @@ const SCHEMA_METRIC_ORDER: [Metric; 26] = [
     Metric::DependencyCatalogsAndOverrides,
     Metric::UnlistedBinaries,
     Metric::TestGap,
+    Metric::MutationGap,
     Metric::Crap,
 ];
 

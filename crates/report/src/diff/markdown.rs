@@ -62,6 +62,9 @@ fn push_notes(blocks: &mut Vec<String>, report: &DiffReport) {
     if let Some(note) = &report.test_gap_note {
         blocks.push(prose(note));
     }
+    if let Some(note) = &report.mutation_gap_note {
+        blocks.push(prose(note));
+    }
     if let Some(note) = &report.ratchet_note {
         blocks.push(prose(note));
     }

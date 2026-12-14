@@ -626,6 +626,9 @@
       "test_gap_note": {
         "type": "string"
       },
+      "mutation_gap_note": {
+        "type": "string"
+      },
       "ratchet_note": {
         "type": "string"
       },
@@ -4654,6 +4657,9 @@
         "$ref": "#/$defs/SourceSetTrends"
       },
       "test_gap_note": {
+        "type": "string"
+      },
+      "mutation_gap_note": {
         "type": "string"
       },
       "manifest_warnings": {

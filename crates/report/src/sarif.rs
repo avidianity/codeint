@@ -11,12 +11,12 @@ use crate::{
     BoundaryFindingRow, CatalogOverrideRow, ClientServerBoundaryFindingRow, CloneFamilyFinding,
     CloneGroupFinding, CloneLocation, CognitiveComplexityFinding, CrapFindingRow,
     DivergedCloneSiblingFinding, ErodedFunctionFinding, ExportHygieneRow, ExternalMetricFinding,
-    FlaggedLineRow, HazardLineRow, ImportCycleFinding, ImportedDependencyRow, NewFileBudgetFailure,
-    OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow,
-    RatchetFailure, Report, ReportBaseline, ReportSuppressions, SourceSetSection,
-    StaleSuppressionRow, TestGapFindingRow, ThresholdOverrideRow, UnlistedBinaryRow,
-    UnresolvedImportFindingRow, UnusedDependencyRow, UnusedExportRow, UnusedMemberRow,
-    UnusedOptionalDependencyRow,
+    FlaggedLineRow, HazardLineRow, ImportCycleFinding, ImportedDependencyRow,
+    MutationGapFindingRow, NewFileBudgetFailure, OrphanFileRow, OversizedFileRow,
+    OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow, RatchetFailure, Report,
+    ReportBaseline, ReportSuppressions, SourceSetSection, StaleSuppressionRow, TestGapFindingRow,
+    ThresholdOverrideRow, UnlistedBinaryRow, UnresolvedImportFindingRow, UnusedDependencyRow,
+    UnusedExportRow, UnusedMemberRow, UnusedOptionalDependencyRow,
 };
 
 #[cfg(test)]
@@ -308,6 +308,7 @@ pub(crate) struct ListedFindings<'findings> {
     pub(crate) package_cycles: &'findings [PackageCycleFinding],
     pub(crate) client_server_boundaries: &'findings [ClientServerBoundaryFindingRow],
     pub(crate) test_gap: &'findings [TestGapFindingRow],
+    pub(crate) mutation_gap: &'findings [MutationGapFindingRow],
     pub(crate) crap: &'findings [CrapFindingRow],
     pub(crate) hazards: &'findings [HazardLineRow],
     pub(crate) policies: &'findings [PolicyFindingRow],
@@ -412,6 +413,10 @@ impl SarifLog {
             .iter()
             .any(|(_, listed)| !listed.test_gap.is_empty())
             .then(|| push_rule(&mut rules, descriptor(Metric::TestGap)));
+        let mutation_gap_rule_index = collected
+            .iter()
+            .any(|(_, listed)| !listed.mutation_gap.is_empty())
+            .then(|| push_rule(&mut rules, descriptor(Metric::MutationGap)));
         let crap_rule_index = collected
             .iter()
             .any(|(_, listed)| !listed.crap.is_empty())
@@ -447,6 +452,7 @@ impl SarifLog {
             unused_members: unused_members_rule_index,
             export_hygiene: export_hygiene_rule_index,
             test_gap: test_gap_rule_index,
+            mutation_gap: mutation_gap_rule_index,
             crap: crap_rule_index,
             file_size: file_size_rule_index,
             function_size: function_size_rule_index,
@@ -715,6 +721,7 @@ struct OptionalRuleIndices<'a> {
     unused_members: Option<usize>,
     export_hygiene: Option<usize>,
     test_gap: Option<usize>,
+    mutation_gap: Option<usize>,
     crap: Option<usize>,
     file_size: Option<usize>,
     function_size: Option<usize>,
@@ -1135,6 +1142,10 @@ impl<'findings> ListedFindings<'findings> {
                 .test_gap
                 .as_ref()
                 .map_or(&[], |test_gap| test_gap.findings.listed.as_slice()),
+            mutation_gap: section
+                .mutation_gap
+                .as_ref()
+                .map_or(&[], |mutation_gap| mutation_gap.findings.listed.as_slice()),
             crap: section
                 .crap
                 .as_ref()
@@ -1339,6 +1350,17 @@ fn results(
             finding.line,
         )
     });
+    let mutation_gap = listed.mutation_gap.iter().map(|finding| {
+        function_metric_result(
+            FunctionMetricRule::Metric(Metric::MutationGap),
+            indices.mutation_gap.unwrap_or_default(),
+            source_set,
+            &finding.id,
+            mutation_gap_finding_message(finding),
+            &finding.path,
+            finding.line,
+        )
+    });
     let crap = listed.crap.iter().map(|finding| {
         function_metric_result(
             FunctionMetricRule::Metric(Metric::Crap),
@@ -1472,6 +1494,7 @@ fn results(
         .chain(unused_members)
         .chain(export_hygiene)
         .chain(test_gap)
+        .chain(mutation_gap)
         .chain(crap)
         .chain(file_size)
         .chain(function_size)
@@ -1519,6 +1542,19 @@ fn test_gap_finding_message(finding: &TestGapFindingRow) -> String {
         None => format!(
             "Untested function: Function mass {}; untested share {}.",
             finding.function_mass.0, finding.untested_share.0
+        ),
+    }
+}
+
+fn mutation_gap_finding_message(finding: &MutationGapFindingRow) -> String {
+    match finding.name.as_deref() {
+        Some(name) => format!(
+            "Function {name} has {} surviving of {} mutants ({} killed).",
+            finding.surviving_mutants, finding.total_mutants, finding.killed_mutants
+        ),
+        None => format!(
+            "Function has {} surviving of {} mutants ({} killed).",
+            finding.surviving_mutants, finding.total_mutants, finding.killed_mutants
         ),
     }
 }

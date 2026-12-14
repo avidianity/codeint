@@ -147,6 +147,7 @@ const METRIC_REFERENCE_ANCHORS: [(Metric, &str); Metric::ALL.len()] = [
     (Metric::Boundaries, "docs/reference.md#boundaries"),
     (Metric::OrphanFiles, "docs/reference.md#orphan-files"),
     (Metric::TestGap, "docs/reference.md#test-gap"),
+    (Metric::MutationGap, "docs/reference.md#mutation-gap"),
     (Metric::FileSize, "docs/reference.md#file-size"),
     (Metric::FunctionSize, "docs/reference.md#function-size"),
     (Metric::PackageCycles, "docs/reference.md#package-cycles"),
@@ -214,6 +215,7 @@ fn suppression_for_metric(metric: Metric, message: &str) -> LspSuppressionTarget
         | Metric::Duplication
         | Metric::FunctionSize
         | Metric::TestGap
+        | Metric::MutationGap
         | Metric::Crap
         | Metric::UnusedExports
         | Metric::UnusedMembers

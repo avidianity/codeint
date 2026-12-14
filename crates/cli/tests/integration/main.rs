@@ -57,6 +57,7 @@ mod invalid_manifest;
 mod lsp;
 mod mcp;
 mod mcp_cache;
+mod mutation_gap;
 mod npm_packages;
 mod orphan_files;
 mod package_cycles;

@@ -31,6 +31,7 @@ use crate::unused_members::UnusedMembersConfig;
 pub use crate::repo_state::DEPENDENCY_METRIC_KEYS;
 
 pub const TEST_GAP_METRIC_KEY: &str = Metric::TestGap.key();
+pub const MUTATION_GAP_METRIC_KEY: &str = Metric::MutationGap.key();
 pub const CRAP_METRIC_KEY: &str = Metric::Crap.key();
 pub const HAZARDS_METRIC_KEY: &str = Metric::Hazards.key();
 
@@ -97,6 +98,7 @@ pub struct Configuration {
     pub threshold_overrides: ThresholdOverrides,
     pub entry_points: EntryPoints,
     pub coverage_reports: Vec<String>,
+    pub mutation_reports: Vec<String>,
     pub dialects: BTreeMap<String, DialectRules>,
     pub hazards: HazardsConfig,
     pub policies: PoliciesConfig,
@@ -285,6 +287,13 @@ impl Budgets {
             .map(Budget::ratio)
     }
 
+    pub fn language_production_mutation_gap(&self, language: &str) -> Option<f64> {
+        self.languages
+            .get(language)?
+            .budget_for_key(SourceSet::Production, MUTATION_GAP_METRIC_KEY)
+            .map(Budget::ratio)
+    }
+
     pub fn language_production_crap(&self, language: &str) -> Option<f64> {
         self.languages
             .get(language)?
@@ -297,6 +306,15 @@ impl Budgets {
             || self.languages.values().any(|entry| {
                 entry
                     .budget_for_key(SourceSet::Production, TEST_GAP_METRIC_KEY)
+                    .is_some()
+            })
+    }
+
+    pub fn has_any_production_mutation_gap(&self) -> bool {
+        self.production_mutation_gap().is_some()
+            || self.languages.values().any(|entry| {
+                entry
+                    .budget_for_key(SourceSet::Production, MUTATION_GAP_METRIC_KEY)
                     .is_some()
             })
     }
@@ -336,6 +354,12 @@ impl Budgets {
     pub fn production_test_gap(&self) -> Option<f64> {
         self.top
             .budget_for_key(SourceSet::Production, TEST_GAP_METRIC_KEY)
+            .map(Budget::ratio)
+    }
+
+    pub fn production_mutation_gap(&self) -> Option<f64> {
+        self.top
+            .budget_for_key(SourceSet::Production, MUTATION_GAP_METRIC_KEY)
             .map(Budget::ratio)
     }
 

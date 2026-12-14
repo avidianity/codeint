@@ -378,6 +378,7 @@ fn ordered_built_in_metrics(predicate: impl Fn(Metric) -> bool) -> Vec<Metric> {
     );
     move_metric_after(&mut built_in, Metric::TestGap, Metric::Hazards);
     move_metric_after(&mut built_in, Metric::Crap, Metric::TestGap);
+    move_metric_after(&mut built_in, Metric::MutationGap, Metric::TestGap);
     built_in
 }
 
@@ -580,29 +581,66 @@ fn unsupported_regression_limit_error(
 }
 
 pub(super) fn coverage_reports(reports: &[String]) -> Result<Vec<String>, ConfigurationFileError> {
-    let reports_key = KeyPath::default().child(KeySegment::Key("coverage_reports".to_owned()));
+    validate_report_paths(
+        "coverage_reports",
+        reports,
+        |key| ConfigurationFileError::EmptyCoverageReportPath {
+            file: ConfigFileKind::Json,
+            key,
+        },
+        |key, path| ConfigurationFileError::AbsoluteCoverageReportPath {
+            file: ConfigFileKind::Json,
+            key,
+            path,
+        },
+        |key, path| ConfigurationFileError::ParentTraversalCoverageReportPath {
+            file: ConfigFileKind::Json,
+            key,
+            path,
+        },
+    )
+}
+
+pub(super) fn mutation_reports(reports: &[String]) -> Result<Vec<String>, ConfigurationFileError> {
+    validate_report_paths(
+        "mutation_reports",
+        reports,
+        |key| ConfigurationFileError::EmptyMutationReportPath {
+            file: ConfigFileKind::Json,
+            key,
+        },
+        |key, path| ConfigurationFileError::AbsoluteMutationReportPath {
+            file: ConfigFileKind::Json,
+            key,
+            path,
+        },
+        |key, path| ConfigurationFileError::ParentTraversalMutationReportPath {
+            file: ConfigFileKind::Json,
+            key,
+            path,
+        },
+    )
+}
+
+fn validate_report_paths(
+    field: &str,
+    reports: &[String],
+    on_empty: impl Fn(KeyPath) -> ConfigurationFileError,
+    on_absolute: impl Fn(KeyPath, String) -> ConfigurationFileError,
+    on_traversal: impl Fn(KeyPath, String) -> ConfigurationFileError,
+) -> Result<Vec<String>, ConfigurationFileError> {
+    let reports_key = KeyPath::default().child(KeySegment::Key(field.to_owned()));
     let mut validated = Vec::with_capacity(reports.len());
     for (index, entry) in reports.iter().enumerate() {
         let entry_key = reports_key.child(KeySegment::Index(index));
         if entry.trim().is_empty() {
-            return Err(ConfigurationFileError::EmptyCoverageReportPath {
-                file: ConfigFileKind::Json,
-                key: entry_key,
-            });
+            return Err(on_empty(entry_key));
         }
         if is_absolute_repo_path(entry) {
-            return Err(ConfigurationFileError::AbsoluteCoverageReportPath {
-                file: ConfigFileKind::Json,
-                key: entry_key,
-                path: entry.clone(),
-            });
+            return Err(on_absolute(entry_key, entry.clone()));
         }
         if contains_parent_traversal(entry) {
-            return Err(ConfigurationFileError::ParentTraversalCoverageReportPath {
-                file: ConfigFileKind::Json,
-                key: entry_key,
-                path: entry.clone(),
-            });
+            return Err(on_traversal(entry_key, entry.clone()));
         }
         validated.push(entry.clone());
     }

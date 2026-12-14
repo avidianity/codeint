@@ -11,7 +11,7 @@ use codeint_metrics::{
     Boundaries, BoundaryEdgeCheck, BoundaryPolicy, ClientServerBoundaries,
     ClientServerBoundariesOptions, CognitiveComplexity, Crap, DependencyHygiene, Duplication,
     DuplicationOptions, Erosion, ExportHygiene, ExportHygieneKind, FileSize, FindingId,
-    FunctionSize, Hazards, ImportCycles, MinimumCloneTokens, MinimumDistinctTokens,
+    FunctionSize, Hazards, ImportCycles, MinimumCloneTokens, MinimumDistinctTokens, MutationGap,
     NearCloneConfig, NoThresholdOverrides, OrphanFiles, PackageCycles, Policies, TestGap,
     ThresholdPolicy, TokenNormalization, UnresolvedImports, UnusedExports, UnusedMembers,
     Verbosity,
@@ -30,24 +30,25 @@ use crate::findings::{
 use crate::ownership::OwnershipOptions;
 use crate::render::{
     CRAP_NO_LANGUAGE_COVERAGE_NOTE, CRAP_NO_REPO_COVERAGE_NOTE, CRAP_NO_REPORT_NOTE, Decimal,
-    Findings, FindingsView, NO_IMPORTS_METRIC_NOTE, NOT_SHOWN_FOR_NEAR_CLONES, ReferenceRangeEntry,
-    ReferenceRangeScope, TEST_GAP_NO_LANGUAGE_COVERAGE_NOTE, TEST_GAP_NO_REPO_COVERAGE_NOTE,
-    TEST_GAP_NO_REPORT_NOTE,
+    Findings, FindingsView, MUTATION_GAP_NO_LANGUAGE_REPORT_NOTE, MUTATION_GAP_NO_REPO_REPORT_NOTE,
+    MUTATION_GAP_NO_REPORT_NOTE, NO_IMPORTS_METRIC_NOTE, NOT_SHOWN_FOR_NEAR_CLONES,
+    ReferenceRangeEntry, ReferenceRangeScope, TEST_GAP_NO_LANGUAGE_COVERAGE_NOTE,
+    TEST_GAP_NO_REPO_COVERAGE_NOTE, TEST_GAP_NO_REPORT_NOTE,
 };
 use crate::sections::{
     BoundariesSection, ClientServerBoundariesSection, CognitiveComplexityTotals, CrapSection,
     DependenciesSection, DependencyCatalogsAndOverridesSection, DevInProductionDependenciesSection,
     DuplicationSection, ErosionTotals, ExportHygieneSection, ExternalMetricSection,
     FileSizeSection, FunctionSizeSection, HazardsSection, ImportCyclesSection, MeasuredSection,
-    MetricHeader, MetricRatioHeader, MetricSection, NearClonesSummary, OrphanFilesSection,
-    PackageClientServerBoundaries, PackageCognitiveComplexity, PackageCrap, PackageCrapMetric,
-    PackageCyclesSection, PackageDuplication, PackageErosion, PackageFileSize, PackageFunctionSize,
-    PackageFunctionSizeMetric, PackageHazards, PackageImportCycles, PackageSection, PackageTestGap,
-    PackageVerbosity, PoliciesSection, SourceSetSection, SourceSetSections, TestGapSection,
-    TestOnlyDependenciesSection, TypeOnlyDependenciesSection, UnlistedBinariesSection,
-    UnlistedDependenciesSection, UnresolvedImportsMetricSection, UnresolvedImportsSection,
-    UnusedDependenciesSection, UnusedExportsSection, UnusedMembersSection,
-    UnusedOptionalDependenciesSection, VerbosityTotals,
+    MetricHeader, MetricRatioHeader, MetricSection, MutationGapSection, NearClonesSummary,
+    OrphanFilesSection, PackageClientServerBoundaries, PackageCognitiveComplexity, PackageCrap,
+    PackageCrapMetric, PackageCyclesSection, PackageDuplication, PackageErosion, PackageFileSize,
+    PackageFunctionSize, PackageFunctionSizeMetric, PackageHazards, PackageImportCycles,
+    PackageMutationGap, PackageSection, PackageTestGap, PackageVerbosity, PoliciesSection,
+    SourceSetSection, SourceSetSections, TestGapSection, TestOnlyDependenciesSection,
+    TypeOnlyDependenciesSection, UnlistedBinariesSection, UnlistedDependenciesSection,
+    UnresolvedImportsMetricSection, UnresolvedImportsSection, UnusedDependenciesSection,
+    UnusedExportsSection, UnusedMembersSection, UnusedOptionalDependenciesSection, VerbosityTotals,
 };
 use crate::suppressions::{ReportSuppressions, SuppressionTracker, apply_retained_share};
 
@@ -151,6 +152,7 @@ pub(crate) struct SectionOptions<'a> {
     pub(crate) has_hazard_rules: bool,
     pub(crate) disabled_hazard_rules: &'a BTreeSet<String>,
     pub(crate) coverage_reports_named: bool,
+    pub(crate) mutation_reports_named: bool,
     pub(crate) per_language_section: bool,
     pub(crate) framework_profiles: &'a [String],
     pub(crate) framework_profiles_by_package: &'a BTreeMap<String, Vec<String>>,
@@ -182,6 +184,7 @@ pub(crate) struct SectionModels<'a> {
     pub(crate) model: &'a SourceSetModel,
     pub(crate) import_model: Option<&'a SourceSetModel>,
     pub(crate) coverage_model: Option<&'a SourceSetModel>,
+    pub(crate) mutation_model: Option<&'a SourceSetModel>,
     pub(crate) hazards_model: Option<&'a SourceSetModel>,
 }
 
@@ -189,6 +192,7 @@ pub(crate) struct MeasuredSectionModels {
     pub(crate) model: CodeModel,
     pub(crate) import_model: Option<CodeModel>,
     pub(crate) coverage_model: Option<CodeModel>,
+    pub(crate) mutation_model: Option<CodeModel>,
     pub(crate) hazards_model: Option<CodeModel>,
 }
 
@@ -201,6 +205,7 @@ pub(crate) struct Measured {
     pub(crate) boundaries: Option<Boundaries>,
     pub(crate) unresolved_imports: Option<UnresolvedImports>,
     pub(crate) test_gap: Option<TestGap>,
+    pub(crate) mutation_gap: Option<MutationGap>,
     pub(crate) crap: Option<Crap>,
     pub(crate) file_size: Option<FileSize>,
     pub(crate) function_size: Option<FunctionSize>,
@@ -293,6 +298,7 @@ impl Measured {
                     .applies_to_source_set(model.source_set)
             })
             .map(|limit| FunctionSize::measure_with_thresholds(model, limit, thresholds));
+        let mutation_gap = models.mutation_model.and_then(MutationGap::measure);
         let package_cycles = Metric::PackageCycles
             .scope()
             .applies_to_source_set(model.source_set)
@@ -421,6 +427,7 @@ impl Measured {
             boundaries,
             unresolved_imports,
             test_gap,
+            mutation_gap,
             crap,
             file_size,
             function_size,
@@ -747,6 +754,7 @@ struct SourceSetInputs<'a> {
     source_sets: &'a SourceSets,
     import_source_sets: Option<&'a SourceSets>,
     coverage_source_sets: Option<&'a SourceSets>,
+    mutation_source_sets: Option<&'a SourceSets>,
     hazards_source_sets: Option<&'a SourceSets>,
 }
 
@@ -765,6 +773,8 @@ impl SourceSetSections {
                 let import_model = select_non_empty(inputs.import_source_sets, source_set);
                 let coverage_model =
                     select_coverage_model(source_set, model, inputs.coverage_source_sets);
+                let mutation_model =
+                    select_coverage_model(source_set, model, inputs.mutation_source_sets);
                 let hazards_model = select_non_empty(inputs.hazards_source_sets, source_set);
                 let source_set_options = SectionOptions {
                     boundaries: options.boundaries.filter(|config| {
@@ -793,6 +803,7 @@ impl SourceSetSections {
                         model,
                         import_model,
                         coverage_model,
+                        mutation_model,
                         hazards_model,
                     },
                     ranges,
@@ -853,6 +864,7 @@ impl SourceSetSection {
                 model,
                 import_model: effective_import_model,
                 coverage_model: models.coverage_model,
+                mutation_model: models.mutation_model,
                 hazards_model: effective_hazards_model,
             },
             MeasureSettings {
@@ -956,6 +968,23 @@ impl SourceSetSection {
             .test_gap
             .as_ref()
             .map(|evaluated| TestGapSection::new(evaluated, view));
+        let mutation_gap = measured.mutation_gap.as_ref().map(|evaluated| {
+            let totals = evaluated.totals();
+            let (header, findings) = map_ratio_section(
+                view,
+                Metric::MutationGap,
+                totals.ratio(),
+                evaluated.findings(),
+            );
+            MutationGapSection {
+                surviving_mutants: totals.surviving_mutants,
+                killed_mutants: totals.killed_mutants,
+                total_mutants: totals.total_mutants,
+                measured_functions: totals.measured_functions,
+                header,
+                findings,
+            }
+        });
         let crap = measured.crap.as_ref().map(|evaluated| {
             let totals = evaluated.totals();
             let (header, findings) =
@@ -1132,6 +1161,7 @@ impl SourceSetSection {
             unused_members,
             export_hygiene,
             test_gap,
+            mutation_gap,
             crap,
             file_size,
             function_size,
@@ -1154,6 +1184,7 @@ impl SourceSetSection {
                     model,
                     import_model: effective_import_model,
                     coverage_model: models.coverage_model,
+                    mutation_model: models.mutation_model,
                     hazards_model: effective_hazards_model,
                 },
                 &measured,
@@ -1200,6 +1231,10 @@ fn package_sections<'a>(
         .coverage_model
         .zip(measured.test_gap.as_ref())
         .map(|(coverage, gap)| gap.by_package(coverage));
+    let mut mutation_gap = models
+        .mutation_model
+        .zip(measured.mutation_gap.as_ref())
+        .map(|(mutation, gap)| gap.by_package(mutation));
     let mut crap = models
         .coverage_model
         .zip(measured.crap.as_ref())
@@ -1236,22 +1271,11 @@ fn package_sections<'a>(
                     modules_in_import_cycles: modules.modules_in_import_cycles,
                 })
             });
-            let package_test_gap = test_gap.as_mut().and_then(|by_package| {
-                let gap = by_package.remove(&package).unwrap_or_default();
-                (gap.files > 0).then(|| PackageTestGap {
-                    ratio: Decimal::rounded(gap.ratio()),
-                    untested_function_mass: Decimal::rounded(gap.untested),
-                    total_function_mass: Decimal::rounded(gap.total),
-                })
-            });
-            let package_crap = crap.as_mut().and_then(|by_package| {
-                let masses = by_package.remove(&package).unwrap_or_default();
-                (masses.files > 0).then(|| PackageCrap {
-                    ratio: Decimal::rounded(masses.ratio()),
-                    crap_function_mass: Decimal::rounded(masses.over_limit),
-                    total_function_mass: Decimal::rounded(masses.total),
-                })
-            });
+            let package_test_gap =
+                package_metric_if_present(&mut test_gap, &package, build_package_test_gap);
+            let package_mutation_gap =
+                package_metric_if_present(&mut mutation_gap, &package, build_package_mutation_gap);
+            let package_crap = package_metric_if_present(&mut crap, &package, build_package_crap);
             let package_hazards = hazards.as_mut().and_then(|by_package| {
                 by_package.remove(&package).map(|lines| PackageHazards {
                     ratio: Decimal::rounded(lines.ratio()),
@@ -1315,6 +1339,7 @@ fn package_sections<'a>(
                 },
                 import_cycles: package_import_cycles,
                 test_gap: package_test_gap,
+                mutation_gap: package_mutation_gap,
                 crap_metric: PackageCrapMetric { crap: package_crap },
                 file_size: package_file_size,
                 function_size_metric: PackageFunctionSizeMetric {
@@ -1366,6 +1391,7 @@ impl MeasuredSection {
             None
         };
         let separate_coverage_source_sets = models.coverage_model.map(CodeModel::into_source_sets);
+        let separate_mutation_source_sets = models.mutation_model.map(CodeModel::into_source_sets);
         let separate_hazards_source_sets = models.hazards_model.map(CodeModel::into_source_sets);
         let hazards_source_sets = if options.has_hazard_rules {
             Some(
@@ -1381,6 +1407,7 @@ impl MeasuredSection {
                 source_sets: &source_sets,
                 import_source_sets,
                 coverage_source_sets: separate_coverage_source_sets.as_ref(),
+                mutation_source_sets: separate_mutation_source_sets.as_ref(),
                 hazards_source_sets,
             },
             ranges,
@@ -1389,30 +1416,36 @@ impl MeasuredSection {
             precomputed_duplication,
         )?;
         let suppressions = tracker.into_report(options.ownership);
-        let test_gap_note = source_sets
-            .production()
-            .filter(|prod| prod.test_gap.is_none())
-            .map(|_| {
-                if !options.coverage_reports_named {
-                    TEST_GAP_NO_REPORT_NOTE.to_owned()
-                } else if options.per_language_section {
-                    TEST_GAP_NO_LANGUAGE_COVERAGE_NOTE.to_owned()
-                } else {
-                    TEST_GAP_NO_REPO_COVERAGE_NOTE.to_owned()
-                }
-            });
-        let crap_note = source_sets
-            .production()
-            .filter(|prod| prod.crap.is_none())
-            .map(|_| {
-                if !options.coverage_reports_named {
-                    CRAP_NO_REPORT_NOTE.to_owned()
-                } else if options.per_language_section {
-                    CRAP_NO_LANGUAGE_COVERAGE_NOTE.to_owned()
-                } else {
-                    CRAP_NO_REPO_COVERAGE_NOTE.to_owned()
-                }
-            });
+        let test_gap_note = absent_report_note(
+            source_sets
+                .production()
+                .is_some_and(|prod| prod.test_gap.is_none()),
+            options.coverage_reports_named,
+            options.per_language_section,
+            TEST_GAP_NO_REPORT_NOTE,
+            TEST_GAP_NO_LANGUAGE_COVERAGE_NOTE,
+            TEST_GAP_NO_REPO_COVERAGE_NOTE,
+        );
+        let mutation_gap_note = absent_report_note(
+            source_sets
+                .production()
+                .is_some_and(|prod| prod.mutation_gap.is_none()),
+            options.mutation_reports_named,
+            options.per_language_section,
+            MUTATION_GAP_NO_REPORT_NOTE,
+            MUTATION_GAP_NO_LANGUAGE_REPORT_NOTE,
+            MUTATION_GAP_NO_REPO_REPORT_NOTE,
+        );
+        let crap_note = absent_report_note(
+            source_sets
+                .production()
+                .is_some_and(|prod| prod.crap.is_none()),
+            options.coverage_reports_named,
+            options.per_language_section,
+            CRAP_NO_REPORT_NOTE,
+            CRAP_NO_LANGUAGE_COVERAGE_NOTE,
+            CRAP_NO_REPO_COVERAGE_NOTE,
+        );
         Ok((
             MeasuredSection {
                 files,
@@ -1422,6 +1455,7 @@ impl MeasuredSection {
                 import_metrics_note,
                 source_sets,
                 test_gap_note,
+                mutation_gap_note,
                 crap_note,
                 dependencies,
                 threshold_overrides,
@@ -1430,6 +1464,87 @@ impl MeasuredSection {
             suppressions,
         ))
     }
+}
+
+fn package_metric_if_present<'a, T: Default, R>(
+    by_package: &mut Option<BTreeMap<Package<'a>, T>>,
+    package: &Package<'a>,
+    build: impl FnOnce(T) -> Option<R>,
+) -> Option<R> {
+    by_package
+        .as_mut()
+        .and_then(|map| build(map.remove(package).unwrap_or_default()))
+}
+
+fn rounded_package_mass_ratio(
+    files: usize,
+    ratio: f64,
+    numerator: f64,
+    total: f64,
+) -> Option<(Decimal, Decimal, Decimal)> {
+    (files > 0).then(|| {
+        (
+            Decimal::rounded(ratio),
+            Decimal::rounded(numerator),
+            Decimal::rounded(total),
+        )
+    })
+}
+
+fn build_package_test_gap(gap: codeint_metrics::TestGapMasses) -> Option<PackageTestGap> {
+    let (ratio, untested_function_mass, total_function_mass) =
+        rounded_package_mass_ratio(gap.files, gap.ratio(), gap.untested, gap.total)?;
+    Some(PackageTestGap {
+        ratio,
+        untested_function_mass,
+        total_function_mass,
+    })
+}
+
+fn build_package_mutation_gap(
+    gap: codeint_metrics::MutationGapTotals,
+) -> Option<PackageMutationGap> {
+    (gap.files > 0).then(|| PackageMutationGap {
+        ratio: Decimal::rounded(gap.ratio()),
+        surviving_mutants: gap.surviving_mutants,
+        killed_mutants: gap.killed_mutants,
+        total_mutants: gap.total_mutants,
+    })
+}
+
+fn build_package_crap(masses: codeint_metrics::CrapMasses) -> Option<PackageCrap> {
+    let (ratio, crap_function_mass, total_function_mass) = rounded_package_mass_ratio(
+        masses.files,
+        masses.ratio(),
+        masses.over_limit,
+        masses.total,
+    )?;
+    Some(PackageCrap {
+        ratio,
+        crap_function_mass,
+        total_function_mass,
+    })
+}
+
+fn absent_report_note(
+    is_absent: bool,
+    reports_named: bool,
+    per_language_section: bool,
+    no_report: &str,
+    no_language: &str,
+    no_repo: &str,
+) -> Option<String> {
+    if !is_absent {
+        return None;
+    }
+    let note = if !reports_named {
+        no_report
+    } else if per_language_section {
+        no_language
+    } else {
+        no_repo
+    };
+    Some(note.to_owned())
 }
 
 fn threshold_override_rows(

@@ -120,6 +120,7 @@ pub(crate) fn diff_with_workspace(
             ownership: ownership.options(),
             baseline: baseline.as_ref(),
             include_test_gap_note: !workspace.configuration.coverage_reports.is_empty(),
+            include_mutation_gap_note: !workspace.configuration.mutation_reports.is_empty(),
             diverged_clone_siblings: check_diverged_clone_siblings,
             base_edits: head.base_edits,
             diff_checks,

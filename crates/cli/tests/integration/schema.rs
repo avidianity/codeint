@@ -143,6 +143,7 @@ fn schema_matches_live_cli_commands_flags_metrics_formats_mcp_tools_version_and_
             "--coverage-report".to_owned(),
             "--format".to_owned(),
             "--ignore-baseline".to_owned(),
+            "--mutation-report".to_owned(),
             "--output".to_owned(),
             "--owner".to_owned(),
             "--package".to_owned(),
@@ -214,6 +215,7 @@ fn schema_matches_live_cli_commands_flags_metrics_formats_mcp_tools_version_and_
             "dependency_catalogs_and_overrides",
             "unlisted_binaries",
             "test_gap",
+            "mutation_gap",
             "crap",
         ]
     );
@@ -225,6 +227,7 @@ fn schema_matches_live_cli_commands_flags_metrics_formats_mcp_tools_version_and_
         .collect();
     assert!(config_keys.contains("format"));
     assert!(config_keys.contains("coverage_reports"));
+    assert!(config_keys.contains("mutation_reports"));
     assert!(config_keys.contains("budgets"));
     assert!(config_keys.contains("dialects"));
     assert!(config_keys.contains("hazards"));

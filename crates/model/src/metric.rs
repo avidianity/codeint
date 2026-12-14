@@ -75,6 +75,7 @@ pub enum MetricCapability {
     Imports,
     HazardLines,
     CoverageReport,
+    MutationReport,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,10 +121,11 @@ pub enum Metric {
     Crap = 24,
     UnresolvedImports = 25,
     ClientServerBoundaries = 26,
+    MutationGap = 27,
 }
 
 impl Metric {
-    pub const DESCRIPTORS: [(Metric, MetricDescriptor); 27] = [
+    pub const DESCRIPTORS: [(Metric, MetricDescriptor); 28] = [
         (
             Metric::Erosion,
             MetricDescriptor {
@@ -502,9 +504,23 @@ impl Metric {
                 numerator_field: "violating_files",
             },
         ),
+        (
+            Metric::MutationGap,
+            MetricDescriptor {
+                key: "mutation_gap",
+                display_name: "Mutation gap",
+                version: 1,
+                kind: MetricKind::SoftwareEntropy,
+                scope: MetricScope::ProductionOnly,
+                supports_diff_regression: false,
+                default_new_findings_rule: NewFindingsRule::NumeratorRise,
+                required_capability: MetricCapability::MutationReport,
+                numerator_field: "surviving_mutants",
+            },
+        ),
     ];
 
-    pub const ALL: [Metric; 27] = [
+    pub const ALL: [Metric; 28] = [
         Metric::DESCRIPTORS[0].0,
         Metric::DESCRIPTORS[1].0,
         Metric::DESCRIPTORS[2].0,
@@ -532,9 +548,10 @@ impl Metric {
         Metric::DESCRIPTORS[24].0,
         Metric::DESCRIPTORS[25].0,
         Metric::DESCRIPTORS[26].0,
+        Metric::DESCRIPTORS[27].0,
     ];
 
-    pub const BUILT_IN_KEYS: [&'static str; 27] = [
+    pub const BUILT_IN_KEYS: [&'static str; 28] = [
         Metric::DESCRIPTORS[0].1.key,
         Metric::DESCRIPTORS[1].1.key,
         Metric::DESCRIPTORS[2].1.key,
@@ -562,6 +579,7 @@ impl Metric {
         Metric::DESCRIPTORS[24].1.key,
         Metric::DESCRIPTORS[25].1.key,
         Metric::DESCRIPTORS[26].1.key,
+        Metric::DESCRIPTORS[27].1.key,
     ];
 
     pub const fn descriptor(self) -> &'static MetricDescriptor {

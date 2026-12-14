@@ -159,6 +159,14 @@
         "src/long.ts": "export function longStraight(x: number): number {\n  let total = x;\n  total += 1;\n  total += 2;\n  total += 3;\n  total += 4;\n  return total;\n}\n"
       }
     },
+    "mutation_gap": {
+      "coverage_report": null,
+      "files": {
+        "codeint.json": "{\n  \"mutation_reports\": [\"mutation.json\"]\n}\n",
+        "mutation.json": "{\"schemaVersion\":\"1\",\"files\":{\"src/calc.ts\":{\"mutants\":[{\"id\":\"1\",\"status\":\"Survived\",\"location\":{\"start\":{\"line\":2}}},{\"id\":\"2\",\"status\":\"Killed\",\"location\":{\"start\":{\"line\":5}}}]}}}\n",
+        "src/calc.ts": "export function weak(x: number): number {\n  return x + 1;\n}\nexport function strong(x: number): number {\n  return x * 2;\n}\n"
+      }
+    },
     "catalogs_and_overrides": {
       "coverage_report": null,
       "files": {

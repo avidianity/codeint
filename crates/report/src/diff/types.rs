@@ -59,6 +59,8 @@ pub struct DiffReport {
     pub(super) manifest_warnings: ManifestWarnings,
     pub(super) source_sets: SourceSetChangesSections,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) mutation_gap_note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) dependencies: Option<DependenciesChanges>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) diff_checks: Option<DiffChecksSection>,
@@ -506,6 +508,7 @@ pub struct DiffReportOptions<'a> {
     pub ownership: OwnershipOptions<'a>,
     pub baseline: Option<&'a Baseline>,
     pub include_test_gap_note: bool,
+    pub include_mutation_gap_note: bool,
     pub diverged_clone_siblings: bool,
     pub base_edits: BaseDiffEdits,
     pub diff_checks: BTreeMap<DiffCheckRule, Vec<DiffCheckFinding>>,
@@ -528,6 +531,7 @@ impl<'a> DiffReportOptions<'a> {
             ownership: OwnershipOptions::default(),
             baseline: None,
             include_test_gap_note: false,
+            include_mutation_gap_note: false,
             diverged_clone_siblings: false,
             base_edits: BaseDiffEdits::default(),
             diff_checks: BTreeMap::new(),

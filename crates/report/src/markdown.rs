@@ -3,9 +3,9 @@ use codeint_model::Metric;
 use crate::ownership::OwnedFinding;
 use crate::sections::{
     BoundariesSection, ClientServerBoundariesSection, CrapSection, DependencyMetricSummary,
-    ExportHygieneSection, FileSizeSection, FunctionSizeSection, OrphanFilesSection,
-    PackageCyclesSection, PoliciesSection, SourceSetMetricSummary, TestGapSection,
-    UnresolvedImportsMetricSection, UnusedExportsSection, UnusedMembersSection,
+    ExportHygieneSection, FileSizeSection, FunctionSizeSection, MutationGapSection,
+    OrphanFilesSection, PackageCyclesSection, PoliciesSection, SourceSetMetricSummary,
+    TestGapSection, UnresolvedImportsMetricSection, UnusedExportsSection, UnusedMembersSection,
 };
 use crate::{
     BoundaryFindingRow, CatalogOverrideRow, ClientServerBoundaryFindingRow, CloneFamilyFinding,
@@ -13,12 +13,12 @@ use crate::{
     DependenciesSection, DivergedCloneSiblingFinding, ErodedFunctionFinding, ExportHygieneRow,
     ExternalMetricFinding, FileDiagnosticEntry, Findings, FlaggedLineRow, HazardLineRow,
     HazardsSection, ImportCycleFinding, ImportCyclesSection, ImportedDependencyRow,
-    MeasuredSection, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding,
-    PackageSection, PolicyFindingRow, ReferenceRangeEntry, Report, ReportSuppressions,
-    ScopeSummaryEntry, SourceSetSection, StaleSuppressionRow, SuppressionEntryRow,
-    TestGapFindingRow, ThresholdOverrideRow, UnlistedBinaryRow, UnresolvedImportFindingRow,
-    UnresolvedImportRow, UnusedDependencyRow, UnusedExportRow, UnusedMemberRow,
-    UnusedOptionalDependencyRow,
+    MeasuredSection, MutationGapFindingRow, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
+    PackageCycleFinding, PackageSection, PolicyFindingRow, ReferenceRangeEntry, Report,
+    ReportSuppressions, ScopeSummaryEntry, SourceSetSection, StaleSuppressionRow,
+    SuppressionEntryRow, TestGapFindingRow, ThresholdOverrideRow, UnlistedBinaryRow,
+    UnresolvedImportFindingRow, UnresolvedImportRow, UnusedDependencyRow, UnusedExportRow,
+    UnusedMemberRow, UnusedOptionalDependencyRow,
 };
 
 #[cfg(test)]
@@ -65,6 +65,11 @@ pub(crate) const BOUNDARY_FINDING_COLUMNS: [&str; 6] = [
 const DEPENDENCY_SUMMARY_COLUMNS: [&str; 3] = ["Metric", "Value", "Behind the value"];
 pub(crate) const ORPHAN_FILE_COLUMNS: [&str; 3] = ["File", "Kind", "Details"];
 const TEST_GAP_COLUMNS: [&str; 3] = ["Function", "Function mass", "Untested share"];
+const MUTATION_GAP_COLUMNS: [&str; 4] = ["Function", "Surviving", "Killed", "Total"];
+const MUTATION_GAP_FUNCTION: Noun = Noun {
+    one: "function with surviving mutants",
+    many: "functions with surviving mutants",
+};
 pub(crate) const UNRESOLVED_IMPORT_COLUMNS: [&str; 3] = ["Importer", "Specifier", "Reason"];
 
 pub(crate) struct Noun {
@@ -232,8 +237,10 @@ fn push_header_notes(blocks: &mut Vec<String>, report: &Report) {
         report.measured.reference_range_note.as_deref(),
         report.measured.import_metrics_note.as_deref(),
         report.measured.test_gap_note.as_deref(),
+        report.measured.mutation_gap_note.as_deref(),
         report.measured.crap_note.as_deref(),
         report.coverage_unmatched_note.as_deref(),
+        report.mutation_unmatched_note.as_deref(),
         report.ratchet_note.as_deref(),
     ]
     .into_iter()
@@ -330,6 +337,9 @@ fn push_language_sections(
         if let Some(note) = &language.test_gap_note {
             blocks.push(prose(note));
         }
+        if let Some(note) = &language.mutation_gap_note {
+            blocks.push(prose(note));
+        }
         if let Some(note) = &language.crap_note {
             blocks.push(prose(note));
         }
@@ -378,6 +388,7 @@ struct OptionalPackageColumns {
     framework_profiles: bool,
     import_cycles: bool,
     test_gap: bool,
+    mutation_gap: bool,
     crap: bool,
     hazards: bool,
 }
@@ -401,6 +412,12 @@ fn package_table(sections: &[(&str, &SourceSetSection)]) -> Option<String> {
                 .packages
                 .iter()
                 .any(|package| package.test_gap.is_some())
+        }),
+        mutation_gap: sections.iter().any(|(_, section)| {
+            section
+                .packages
+                .iter()
+                .any(|package| package.mutation_gap.is_some())
         }),
         crap: sections.iter().any(|(_, section)| {
             section
@@ -436,6 +453,9 @@ fn package_table(sections: &[(&str, &SourceSetSection)]) -> Option<String> {
     }
     if optional.test_gap {
         columns.push("Test gap");
+    }
+    if optional.mutation_gap {
+        columns.push("Mutation gap");
     }
     if optional.crap {
         columns.push("CRAP");
@@ -505,6 +525,14 @@ fn package_row(
                 .map_or_else(|| "not measured".to_string(), |gap| gap.ratio.0.to_string()),
         );
     }
+    if optional.mutation_gap {
+        cells.push(
+            package
+                .mutation_gap
+                .as_ref()
+                .map_or_else(|| "not measured".to_string(), |gap| gap.ratio.0.to_string()),
+        );
+    }
     if optional.crap {
         cells.push(package.crap_metric.crap.as_ref().map_or_else(
             || "not measured".to_string(),
@@ -565,7 +593,10 @@ fn metric_rows(source_set: &str, section: &SourceSetSection) -> Vec<Vec<String>>
 fn metric_reference_range(summary: &SourceSetMetricSummary<'_>) -> String {
     match summary.reference_range {
         Some(range) => reference_range(range),
-        None if summary.key == Metric::TestGap.key() || summary.key == Metric::Crap.key() => {
+        None if summary.key == Metric::TestGap.key()
+            || summary.key == Metric::MutationGap.key()
+            || summary.key == Metric::Crap.key() =>
+        {
             "no published Reference range".to_string()
         }
         None => "not applicable".to_string(),
@@ -644,6 +675,12 @@ const OPTIONAL_BEHIND_THE_VALUE: &[(Metric, BehindTheValueFormatter)] = &[
     }),
     (Metric::TestGap, |section| {
         section.test_gap.as_ref().map(test_gap_behind_the_value)
+    }),
+    (Metric::MutationGap, |section| {
+        section
+            .mutation_gap
+            .as_ref()
+            .map(mutation_gap_behind_the_value)
     }),
     (Metric::Crap, |section| {
         section.crap.as_ref().map(crap_behind_the_value)
@@ -849,6 +886,15 @@ fn test_gap_behind_the_value(test_gap: &TestGapSection) -> String {
     )
 }
 
+fn mutation_gap_behind_the_value(mutation_gap: &MutationGapSection) -> String {
+    format!(
+        "{} of {} mutants survived across {}",
+        mutation_gap.surviving_mutants,
+        mutation_gap.total_mutants,
+        MEASURED_FUNCTION.counted(mutation_gap.measured_functions as u64)
+    )
+}
+
 fn crap_behind_the_value(crap: &CrapSection) -> String {
     format!(
         "{} of {} Function mass over CRAP limit {} across {}",
@@ -976,6 +1022,7 @@ fn findings_blocks(section: &SourceSetSection) -> Vec<String> {
         unused_members: "Unused members", UNUSED_MEMBER, UNUSED_MEMBER_COLUMNS => unused_member_row,
         export_hygiene: "Export hygiene", EXPORT_HYGIENE_FINDING, EXPORT_HYGIENE_COLUMNS => export_hygiene_row,
         test_gap: "Test gap", UNTESTED_FUNCTION, TEST_GAP_COLUMNS => test_gap_row,
+        mutation_gap: "Mutation gap", MUTATION_GAP_FUNCTION, MUTATION_GAP_COLUMNS => mutation_gap_row,
         crap: "CRAP", CRAP_FUNCTION, CRAP_COLUMNS => crap_row,
         file_size: "File size", OVERSIZED_FILE, OVERSIZED_FILE_COLUMNS => oversized_file_row,
         function_size: "Function size", OVERSIZED_FUNCTION, OVERSIZED_FUNCTION_COLUMNS => oversized_function_row,
@@ -1489,6 +1536,15 @@ fn test_gap_row(row: &TestGapFindingRow) -> Vec<String> {
         function_label(row.name.as_deref(), &row.path, row.line),
         row.function_mass.0.to_string(),
         row.untested_share.0.to_string(),
+    ]
+}
+
+fn mutation_gap_row(row: &MutationGapFindingRow) -> Vec<String> {
+    vec![
+        function_label(row.name.as_deref(), &row.path, row.line),
+        row.surviving_mutants.to_string(),
+        row.killed_mutants.to_string(),
+        row.total_mutants.to_string(),
     ]
 }
 

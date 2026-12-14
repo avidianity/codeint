@@ -16,6 +16,7 @@ const Set<String> _knownSourceSetKeys = <String>{
   'unused_members',
   'export_hygiene',
   'test_gap',
+  'mutation_gap',
   'file_size',
   'function_size',
   'package_cycles',
@@ -43,6 +44,12 @@ typedef PackageTestGap = ({
   double ratio,
   double untestedFunctionMass,
   double totalFunctionMass,
+});
+typedef PackageMutationGap = ({
+  double ratio,
+  int survivingMutants,
+  int killedMutants,
+  int totalMutants,
 });
 typedef PackageCrap = ({
   double ratio,
@@ -84,6 +91,7 @@ typedef UnusedExportsSection = MetricSection<UnusedExportFinding>;
 typedef UnusedMembersSection = MetricSection<UnusedMemberFinding>;
 typedef ExportHygieneSection = MetricSection<ExportHygieneFinding>;
 typedef TestGapSection = MetricSection<TestGapFinding>;
+typedef MutationGapSection = MetricSection<MutationGapFinding>;
 typedef CrapSection = MetricSection<CrapFinding>;
 typedef FileSizeSection = MetricSection<OversizedFileFinding>;
 typedef FunctionSizeSection = MetricSection<OversizedFunctionFinding>;
@@ -194,6 +202,13 @@ extension PackageCyclesSectionFields on PackageCyclesSection {
 extension TestGapSectionFields on TestGapSection {
   double get untestedFunctionMass => dbl('untested_function_mass');
   double get totalFunctionMass => dbl('total_function_mass');
+  int get measuredFunctions => intOf('measured_functions');
+}
+
+extension MutationGapSectionFields on MutationGapSection {
+  int get survivingMutants => intOf('surviving_mutants');
+  int get killedMutants => intOf('killed_mutants');
+  int get totalMutants => intOf('total_mutants');
   int get measuredFunctions => intOf('measured_functions');
 }
 
@@ -378,6 +393,15 @@ class PackageSection extends JsonModel {
           totalFunctionMass: readDouble(m, 'total_function_mass'),
         ),
       );
+  PackageMutationGap? get mutationGap => optObj(
+        'mutation_gap',
+        (m) => (
+          ratio: readDouble(m, 'ratio'),
+          survivingMutants: readInt(m, 'surviving_mutants'),
+          killedMutants: readInt(m, 'killed_mutants'),
+          totalMutants: readInt(m, 'total_mutants'),
+        ),
+      );
   PackageCrap? get crap => optObj(
         'crap',
         (m) => (
@@ -447,6 +471,8 @@ class SourceSetReport extends JsonModel {
   ExportHygieneSection? get exportHygiene =>
       _optional('export_hygiene', parseExportHygieneFinding);
   TestGapSection? get testGap => _optional('test_gap', parseTestGapFinding);
+  MutationGapSection? get mutationGap =>
+      _optional('mutation_gap', parseMutationGapFinding);
   CrapSection? get crap => _optional('crap', parseCrapFinding);
   FileSizeSection? get fileSize =>
       _optional('file_size', parseOversizedFileFinding);
@@ -490,6 +516,7 @@ class MeasuredSection extends JsonModel {
   Map<String, SourceSetReport> get sourceSets =>
       readObjectMap(json, 'source_sets', SourceSetReport.fromJson);
   String? get testGapNote => optStr('test_gap_note');
+  String? get mutationGapNote => optStr('mutation_gap_note');
   String? get crapNote => optStr('crap_note');
   DependenciesSection? get dependencies =>
       optObj('dependencies', DependenciesSection.fromJson);

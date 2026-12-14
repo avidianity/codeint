@@ -26,7 +26,7 @@ impl FindingRemediation {
     }
 }
 
-const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 27] = [
+const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 28] = [
     (
         Metric::Erosion,
         FindingRemediation {
@@ -144,6 +144,13 @@ const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 27] = [
         Metric::TestGap,
         FindingRemediation {
             actions: &["add-unit-tests", "cover-untested-branches"],
+            auto_fixable: false,
+        },
+    ),
+    (
+        Metric::MutationGap,
+        FindingRemediation {
+            actions: &["strengthen-test-assertions", "kill-surviving-mutants"],
             auto_fixable: false,
         },
     ),

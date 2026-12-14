@@ -283,14 +283,15 @@ pub(crate) use findings::{
     BoundaryFindingRow, ClientServerBoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding,
     CloneLocation, CognitiveComplexityFinding, CrapFindingRow, DivergedCloneSiblingFinding,
     ErodedFunctionFinding, ExportHygieneRow, ExternalMetricFinding, FlaggedLineRow,
-    ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding,
-    PolicyFindingRow, SkippedEntry, TestGapFindingRow, ThresholdOverrideRow,
-    UnresolvedImportFindingRow, UnresolvedImportRow, UnusedExportRow, UnusedMemberRow,
-    clustered_clone_group_ids, unlisted_clone_family_group_ids,
+    ImportCycleFinding, MutationGapFindingRow, OrphanFileRow, OversizedFileRow,
+    OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow, SkippedEntry, TestGapFindingRow,
+    ThresholdOverrideRow, UnresolvedImportFindingRow, UnresolvedImportRow, UnusedExportRow,
+    UnusedMemberRow, clustered_clone_group_ids, unlisted_clone_family_group_ids,
 };
 pub(crate) use render::{
-    Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,
-    TEST_GAP_DIFF_NOTE, TEST_GAP_TREND_NOTE, format_unmatched_coverage_note, render_json,
+    Decimal, FindingKind, Findings, MUTATION_GAP_DIFF_NOTE, MUTATION_GAP_TREND_NOTE, PerSourceSet,
+    ReferenceRangeEntry, ReferenceRangeScope, TEST_GAP_DIFF_NOTE, TEST_GAP_TREND_NOTE,
+    format_unmatched_coverage_note, format_unmatched_mutation_note, render_json,
     render_text_report,
 };
 pub(crate) use sections::{
@@ -307,6 +308,8 @@ pub struct Report {
     coverage_unmatched_note: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ratchet_note: Option<String>,
+    #[serde(skip)]
+    show_all: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     manifest_warnings: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -317,6 +320,8 @@ pub struct Report {
     languages: BTreeMap<String, MeasuredSection>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     skipped: Vec<SkippedEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mutation_unmatched_note: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     file_diagnostics: Vec<FileDiagnosticEntry>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -331,8 +336,6 @@ pub struct Report {
     over_ratchet: Vec<RatchetFailure>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     next_steps: Vec<String>,
-    #[serde(skip)]
-    show_all: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -632,6 +635,8 @@ pub struct ReportOptions<'a> {
     pub ownership: OwnershipOptions<'a>,
     pub coverage_reports_named: bool,
     pub unmatched_coverage_paths: &'a [String],
+    pub mutation_reports_named: bool,
+    pub unmatched_mutation_paths: &'a [String],
     pub baseline: Option<&'a Baseline>,
     pub unused_members: Option<&'a UnusedMembers>,
     pub unused_members_by_language: Option<&'a BTreeMap<String, UnusedMembers>>,
@@ -668,6 +673,8 @@ impl<'a> ReportOptions<'a> {
             ownership: OwnershipOptions::default(),
             coverage_reports_named: false,
             unmatched_coverage_paths: &[],
+            mutation_reports_named: false,
+            unmatched_mutation_paths: &[],
             baseline: None,
             extras: ReportExtras::default(),
         }
@@ -837,6 +844,7 @@ impl Report {
             has_hazard_rules: top_has_hazard_rules,
             disabled_hazard_rules: &extras.disabled_hazard_rules,
             coverage_reports_named: options.coverage_reports_named,
+            mutation_reports_named: options.mutation_reports_named,
             per_language_section: false,
             framework_profiles: &top_framework_profiles,
             framework_profiles_by_package: &top_framework_profiles_by_package,
@@ -860,6 +868,7 @@ impl Report {
             )?;
         let import_bearing_model = collect_import_bearing_model(&measured, top_has_imports);
         let coverage_bearing_model = collect_coverage_bearing_model(&measured);
+        let mutation_bearing_model = collect_mutation_bearing_model(&measured);
         let hazards_bearing_model = collect_hazards_bearing_model(&measured, top_has_hazard_rules);
         let model = CodeModel::merge(
             measured
@@ -878,6 +887,7 @@ impl Report {
                 model,
                 import_model: import_bearing_model,
                 coverage_model: coverage_bearing_model,
+                mutation_model: mutation_bearing_model,
                 hazards_model: hazards_bearing_model,
             },
             total_hygiene,
@@ -915,6 +925,9 @@ impl Report {
             coverage_unmatched_note: format_unmatched_coverage_note(
                 options.unmatched_coverage_paths,
             ),
+            mutation_unmatched_note: format_unmatched_mutation_note(
+                options.unmatched_mutation_paths,
+            ),
             ratchet_note: None,
             manifest_warnings: extras.manifest_warnings,
             languages: sections_per_language,
@@ -929,6 +942,13 @@ impl Report {
             .is_some_and(|section| section.test_gap.is_some())
     }
 
+    pub fn has_production_mutation_gap(&self) -> bool {
+        self.measured
+            .source_sets
+            .production()
+            .is_some_and(|section| section.mutation_gap.is_some())
+    }
+
     pub fn has_production_crap(&self) -> bool {
         self.measured
             .source_sets
@@ -936,38 +956,30 @@ impl Report {
             .is_some_and(|section| section.crap.is_some())
     }
 
-    pub fn has_language_production_test_gap(&self, language: &str) -> Option<bool> {
+    fn has_language_production_metric(
+        &self,
+        language: &str,
+        present: impl Fn(&SourceSetSection) -> bool,
+    ) -> Option<bool> {
         if let Some(section) = self.languages.get(language) {
-            return section
-                .source_sets
-                .production()
-                .map(|production| production.test_gap.is_some());
+            return section.source_sets.production().map(present);
         }
         if self.languages.is_empty() {
-            return self
-                .measured
-                .source_sets
-                .production()
-                .map(|production| production.test_gap.is_some());
+            return self.measured.source_sets.production().map(present);
         }
         None
     }
 
+    pub fn has_language_production_test_gap(&self, language: &str) -> Option<bool> {
+        self.has_language_production_metric(language, |prod| prod.test_gap.is_some())
+    }
+
+    pub fn has_language_production_mutation_gap(&self, language: &str) -> Option<bool> {
+        self.has_language_production_metric(language, |prod| prod.mutation_gap.is_some())
+    }
+
     pub fn has_language_production_crap(&self, language: &str) -> Option<bool> {
-        if let Some(section) = self.languages.get(language) {
-            return section
-                .source_sets
-                .production()
-                .map(|production| production.crap.is_some());
-        }
-        if self.languages.is_empty() {
-            return self
-                .measured
-                .source_sets
-                .production()
-                .map(|production| production.crap.is_some());
-        }
-        None
+        self.has_language_production_metric(language, |prod| prod.crap.is_some())
     }
 
     pub(crate) fn populate_external_metric_names(&mut self) {
@@ -1110,24 +1122,38 @@ fn measure_combined_hygiene(
     )
 }
 
-fn collect_coverage_bearing_model(measured: &[MeasuredLanguage]) -> Option<CodeModel> {
-    let mut covered = Vec::new();
+fn collect_filtered_model(
+    measured: &[MeasuredLanguage],
+    predicate: impl Fn(&MeasuredLanguage) -> bool,
+) -> Option<CodeModel> {
+    let mut selected = Vec::new();
     for language in measured {
-        if language
+        if predicate(language) {
+            selected.push(language);
+        }
+    }
+    if selected.is_empty() || selected.len() == measured.len() {
+        return None;
+    }
+    Some(CodeModel::merge(
+        selected.into_iter().map(|language| language.model.clone()),
+    ))
+}
+
+fn collect_coverage_bearing_model(measured: &[MeasuredLanguage]) -> Option<CodeModel> {
+    collect_filtered_model(measured, |language| {
+        language
             .model
             .languages
             .iter()
             .any(|facts| facts.has_coverage)
-        {
-            covered.push(language);
-        }
-    }
-    if covered.is_empty() || covered.len() == measured.len() {
-        return None;
-    }
-    Some(CodeModel::merge(
-        covered.into_iter().map(|language| language.model.clone()),
-    ))
+    })
+}
+
+fn collect_mutation_bearing_model(measured: &[MeasuredLanguage]) -> Option<CodeModel> {
+    collect_filtered_model(measured, |language| {
+        !language.model.function_mutations.is_empty()
+    })
 }
 
 pub(crate) fn model_has_hazard_rules(model: &CodeModel) -> bool {
@@ -1337,6 +1363,7 @@ fn build_single_language_section(
             model: language.model.clone(),
             import_model: None,
             coverage_model: None,
+            mutation_model: None,
             hazards_model: None,
         },
         language_hygiene,

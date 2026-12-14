@@ -65,6 +65,7 @@ impl SourceSetSection {
         visit_optional_findings!(visit, Metric::UnusedMembers, self.unused_members);
         visit_optional_findings!(visit, Metric::ExportHygiene, self.export_hygiene);
         visit_optional_findings!(visit, Metric::TestGap, self.test_gap);
+        visit_optional_findings!(visit, Metric::MutationGap, self.mutation_gap);
         visit_optional_findings!(visit, Metric::Crap, self.crap);
         visit_optional_findings!(visit, Metric::FileSize, self.file_size);
         visit_optional_findings!(visit, Metric::FunctionSize, self.function_size);
