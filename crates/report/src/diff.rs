@@ -192,6 +192,7 @@ impl DiffReport {
             ReportFormat::Sarif => serde_json::to_string_pretty(&self.new_findings_as_sarif())
                 .map_err(ReportError::Sarif),
             ReportFormat::Markdown => Ok(markdown::render(self)),
+            ReportFormat::Codeclimate => crate::codeclimate::render_diff(self),
         }
     }
 

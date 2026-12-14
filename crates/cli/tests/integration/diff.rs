@@ -1784,7 +1784,9 @@ fn fixture_with_new_file_budgets(files: &[(&str, &str)], new_file_budgets: Value
             "regression_limits": {
                 "erosion": permissive,
                 "cognitive_complexity": permissive,
+                "duplication": permissive,
                 "verbosity": permissive,
+                "import_cycles": permissive,
                 "orphan_files": permissive
             },
             "new_file_budgets": new_file_budgets
@@ -1811,6 +1813,24 @@ fn assert_new_file_budget_failure(
     assert_eq!(list[0]["ratio"].as_f64(), Some(ratio));
     assert_eq!(list[0]["budget"].as_f64(), Some(budget));
     assert_eq!(list[0]["files"].as_u64(), Some(files));
+}
+
+fn assert_new_file_budget_rejected(
+    fixture: &Fixture,
+    base_ref: &str,
+    metric: &str,
+    ratio: f64,
+    files: u64,
+) -> Value {
+    let output = fixture.codeint_diff(&[base_ref, "--format", "json"]);
+    let stderr = String::from_utf8(output.stderr).expect("utf8 stderr");
+    assert_eq!(output.status.code(), Some(1), "stderr: {stderr}");
+    let expected =
+        format!("new-file production {metric} ratio {ratio} is over its new-file Budget 0");
+    assert!(stderr.contains(&expected), "unexpected stderr: {stderr}");
+    let report: Value = serde_json::from_slice(&output.stdout).expect("valid json");
+    assert_new_file_budget_failure(&report, metric, ratio, 0.0, files);
+    report
 }
 
 fn diff_failing_stdout(fixture: &Fixture, format: &str) -> String {
@@ -1943,13 +1963,78 @@ fn diff_new_file_budgets_checks_orphan_files_with_full_head_reachability() {
     assert_eq!(wired.get("over_new_file_budget"), None);
 
     fixture.put("src/orphan_new.ts", "export const unused = 7;\n");
-    let (code, report, stderr) = fixture.diff_outcome();
-    assert_eq!(code, Some(1), "stderr: {stderr}");
-    assert!(
-        stderr.contains("new-file production orphan_files ratio 0.5 is over its new-file Budget 0"),
-        "unexpected stderr: {stderr}"
+    assert_new_file_budget_rejected(&fixture, "main", "orphan_files", 0.5, 2);
+}
+
+fn duplicated_js_module() -> &'static str {
+    concat!(
+        "export function computeInvoiceSummary(order, discountRate, taxRate) {\n",
+        "  let subtotal = 0;\n",
+        "  let taxable = 0;\n",
+        "  for (const item of order.items) {\n",
+        "    if (item.quantity > 0 && item.unitPrice >= 0) {\n",
+        "      const lineTotal = item.quantity * item.unitPrice - (item.rebate ?? 0);\n",
+        "      subtotal += lineTotal;\n",
+        "      if (item.taxable) {\n",
+        "        taxable += lineTotal;\n",
+        "      }\n",
+        "    }\n",
+        "  }\n",
+        "  const discounted = Math.max(0, subtotal * (1 - discountRate));\n",
+        "  return { subtotal, discounted, total: Math.round((discounted + taxable * taxRate) * 100) / 100 };\n",
+        "}\n",
+    )
+}
+
+#[test]
+fn diff_new_file_budgets_checks_duplication_against_existing_code() {
+    let body = duplicated_js_module();
+    let fixture = Fixture::on_main();
+    fixture.put(
+        "codeint.json",
+        r#"{"new_file_budgets":{"production":{"duplication":0}}}"#,
     );
-    assert_new_file_budget_failure(&report, "orphan_files", 0.5, 0.0, 2);
+    fixture.put("src/old.js", body);
+    fixture.put("src/legacycopy.js", body);
+    fixture.commit("base");
+
+    fixture.put("src/legacycopy.js", "export const legacy = 1;\n");
+    fixture.put("src/copy.js", body);
+    assert_new_file_budget_rejected(&fixture, "HEAD", "duplication", 1.0, 1);
+
+    let clean_fifteen_lines = (1..=15)
+        .map(|n| format!("export const uniqueValue{n} = {n};"))
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    fixture.put("src/clean.js", &clean_fifteen_lines);
+    assert_new_file_budget_rejected(&fixture, "HEAD", "duplication", 0.5, 2);
+
+    fixture.put("src/legacycopy.js", body);
+    fixture.remove("src/copy.js");
+    let clean_only_report = fixture.diff_passing();
+    assert_eq!(clean_only_report.get("over_new_file_budget"), None);
+}
+
+#[test]
+fn diff_new_file_budgets_checks_import_cycles_against_existing_code() {
+    let fixture = fixture_with_new_file_budgets(
+        &[("src/existing.js", "export const existing = 1;\n")],
+        json!({ "production": { "import_cycles": 0 } }),
+    );
+
+    fixture.put(
+        "src/existing.js",
+        "import { added } from './cycle_new.js';\nexport const existing = added + 1;\n",
+    );
+    fixture.put(
+        "src/cycle_new.js",
+        "import { existing } from './existing.js';\nexport const added = existing + 1;\n",
+    );
+    assert_new_file_budget_rejected(&fixture, "main", "import_cycles", 1.0, 1);
+
+    fixture.put("src/clean_new.js", "export const clean = 2;\n");
+    assert_new_file_budget_rejected(&fixture, "main", "import_cycles", 0.5, 2);
 }
 
 fn assert_cached_diff_matches(fixture: &Fixture, cache: &Path, expected: &Value, entries: usize) {

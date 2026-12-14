@@ -1,39 +1,27 @@
 use oxc_ast::ast::{
     Argument, BindingPattern, CallExpression, Class, ClassElement, Expression, FormalParameterRest,
-    FormalParameters, Function, MethodDefinition, MethodDefinitionKind, Program, Statement,
+    FormalParameters, Function, MethodDefinition, MethodDefinitionKind, Statement,
 };
-use oxc_ast_visit::{Visit, walk};
-use oxc_span::Span;
+use oxc_ast_visit::walk;
 
-use super::Rule;
-
-pub(super) const RULE: Rule = Rule {
-    id: "constructor-only-forwards",
-    find: find_forwarding_constructors,
-};
-
-fn find_forwarding_constructors(program: &Program<'_>, _code: &str) -> Vec<Span> {
-    let mut finder = ForwardingConstructorFinder { spans: Vec::new() };
-    finder.visit_program(program);
-    finder.spans
-}
-
-struct ForwardingConstructorFinder {
-    spans: Vec<Span>,
-}
-
-impl<'a> Visit<'a> for ForwardingConstructorFinder {
-    fn visit_class(&mut self, class: &Class<'a>) {
+ast_visit_rule!(
+    "constructor-only-forwards",
+    ForwardingConstructorFinder,
+    visit_class,
+    Class,
+    walk::walk_class,
+    |class: &Class<'_>| {
         if class.heritage.is_some()
             && class.decorators.is_empty()
             && let [constructor] = constructors(class).as_slice()
             && only_forwards_to_super(constructor)
         {
-            self.spans.push(constructor.span);
+            Some(constructor.span)
+        } else {
+            None
         }
-        walk::walk_class(self, class);
     }
-}
+);
 
 fn constructors<'c, 'a>(class: &'c Class<'a>) -> Vec<&'c MethodDefinition<'a>> {
     class

@@ -22,12 +22,83 @@
           "$ref": "#/$defs/AgentInstallEntry"
         }
       },
+      "hooks": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/AgentHookEntry"
+        }
+      },
+      "instructions": {
+        "$ref": "#/$defs/AgentInstructionsEntry"
+      },
       "note": {
         "type": "string"
       }
     },
     "additionalProperties": false,
     "$defs": {
+      "AgentHookEntry": {
+        "type": "object",
+        "required": [
+          "hook",
+          "path",
+          "action",
+          "written"
+        ],
+        "properties": {
+          "hook": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "create",
+              "update",
+              "remove",
+              "unchanged"
+            ]
+          },
+          "written": {
+            "type": "boolean"
+          },
+          "preview": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AgentInstructionsEntry": {
+        "type": "object",
+        "required": [
+          "path",
+          "action",
+          "written"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "create",
+              "update",
+              "remove",
+              "unchanged"
+            ]
+          },
+          "written": {
+            "type": "boolean"
+          },
+          "preview": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "AgentInstallEntry": {
         "type": "object",
         "required": [

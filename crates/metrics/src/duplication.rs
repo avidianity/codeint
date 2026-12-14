@@ -66,13 +66,9 @@ impl Duplication {
         let window = minimum.0.get();
         let runs = searched_runs(model);
         let classes = equal_window_classes(model, &runs, window);
-        let mut unidentified_groups: Vec<UnidentifiedGroup> = maximal_runs(&classes, window)
+        let mut unidentified_groups: Vec<UnidentifiedGroup> = maximal_runs(model, &classes, window)
             .into_par_iter()
             .filter_map(|(tokens, starts)| {
-                let starts = without_overlaps(starts, tokens);
-                if starts.len() < 2 {
-                    return None;
-                }
                 let first = starts[0];
                 let first_fragment =
                     &model.files[first.file].model.tokens[first.token..first.token + tokens];
@@ -209,6 +205,44 @@ impl Duplication {
     ) -> BTreeMap<Package<'model>, LineShare> {
         line_shares_by_package(model, self.clone_lines.count_by_file())
     }
+
+    pub fn for_subset(
+        &self,
+        source_lines: u64,
+        include: impl Fn(&RepoPath) -> bool,
+    ) -> Duplication {
+        let clone_lines = self.clone_lines.filter(&include);
+        let exact_clone_lines = self.exact_clone_lines.filter(&include);
+        let clone_groups = self
+            .clone_groups
+            .iter()
+            .filter(|group| {
+                group
+                    .fragments
+                    .iter()
+                    .any(|fragment| include(&fragment.path))
+            })
+            .cloned()
+            .collect();
+        let clone_families = self
+            .clone_families
+            .iter()
+            .filter(|family| {
+                family
+                    .fragments
+                    .iter()
+                    .any(|fragment| include(&fragment.path))
+            })
+            .cloned()
+            .collect();
+        Duplication {
+            clone_lines,
+            exact_clone_lines,
+            source_lines,
+            clone_groups,
+            clone_families,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -222,6 +256,16 @@ impl CloneLines {
                 .enumerate()
                 .filter(|(_, lines)| !lines.is_empty())
                 .map(|(file, lines)| (model.files[file].path.clone(), lines))
+                .collect(),
+        )
+    }
+
+    fn filter(&self, include: impl Fn(&RepoPath) -> bool) -> CloneLines {
+        CloneLines(
+            self.0
+                .iter()
+                .filter(|(path, _)| include(path))
+                .map(|(path, lines)| (path.clone(), lines.clone()))
                 .collect(),
         )
     }
@@ -625,15 +669,6 @@ struct Position {
     token: usize,
 }
 
-impl Position {
-    fn next(self) -> Position {
-        Position {
-            file: self.file,
-            token: self.token + 1,
-        }
-    }
-}
-
 struct WindowClasses {
     starts: Vec<Vec<Position>>,
     class_at: HashMap<Position, usize>,
@@ -810,37 +845,188 @@ fn mixed(id: u64) -> u64 {
     value ^ (value >> 31)
 }
 
-fn maximal_runs(classes: &WindowClasses, window: usize) -> Vec<(usize, Vec<Position>)> {
-    let successor: Vec<Option<usize>> = classes
+fn previous_normalized_token(
+    model: &SourceSetModel,
+    position: Position,
+) -> Option<NormalizedToken> {
+    let previous_index = position.token.checked_sub(1)?;
+    let token = &model.files[position.file].model.tokens[previous_index];
+    (token.kind != TokenKind::ImportOrExport).then(|| normalized(token))
+}
+
+fn next_normalized_token(
+    model: &SourceSetModel,
+    position: Position,
+    offset: usize,
+) -> Option<NormalizedToken> {
+    let token = model.files[position.file]
+        .model
+        .tokens
+        .get(position.token + offset)?;
+    (token.kind != TokenKind::ImportOrExport).then(|| normalized(token))
+}
+
+fn is_left_maximal(model: &SourceSetModel, starts: &[Position]) -> bool {
+    let Some(first_previous) = previous_normalized_token(model, starts[0]) else {
+        return true;
+    };
+    starts[1..]
+        .iter()
+        .any(|&position| previous_normalized_token(model, position) != Some(first_previous))
+}
+
+fn has_two_non_overlapping(starts: &[Position], tokens: usize) -> bool {
+    let (Some(first), Some(last)) = (starts.first(), starts.last()) else {
+        return false;
+    };
+    first.file != last.file || last.token >= first.token + tokens
+}
+
+fn has_self_overlap(starts: &[Position], tokens: usize) -> bool {
+    starts
+        .windows(2)
+        .any(|pair| pair[0].file == pair[1].file && pair[1].token < pair[0].token + tokens)
+}
+
+fn previous_class_is_larger(classes: &WindowClasses, starts: &[Position]) -> bool {
+    let Some(previous_token) = starts[0].token.checked_sub(1) else {
+        return false;
+    };
+    let previous = Position {
+        file: starts[0].file,
+        token: previous_token,
+    };
+    classes
+        .class_at
+        .get(&previous)
+        .is_some_and(|&previous_class| classes.starts[previous_class].len() > starts.len())
+}
+
+fn advance_common_next_token(
+    model: &SourceSetModel,
+    starts: &[Position],
+    mut tokens: usize,
+) -> usize {
+    loop {
+        let Some(expected) = next_normalized_token(model, starts[0], tokens) else {
+            return tokens;
+        };
+        let all_match = starts[1..]
+            .iter()
+            .all(|&position| next_normalized_token(model, position, tokens) == Some(expected));
+        if !all_match {
+            return tokens;
+        }
+        tokens += 1;
+    }
+}
+
+fn group_by_next_token(
+    model: &SourceSetModel,
+    starts: Vec<Position>,
+    tokens: usize,
+) -> HashMap<NormalizedToken, Vec<Position>> {
+    let mut groups: HashMap<NormalizedToken, Vec<Position>> = HashMap::new();
+    for position in starts {
+        if let Some(next_token) = next_normalized_token(model, position, tokens) {
+            groups.entry(next_token).or_default().push(position);
+        }
+    }
+    groups
+}
+
+fn normalize_extended_subset(
+    model: &SourceSetModel,
+    mut subset: Vec<Position>,
+    next_tokens: usize,
+) -> Option<Vec<Position>> {
+    if subset.len() < 2 {
+        return None;
+    }
+    if has_self_overlap(&subset, next_tokens) {
+        subset = without_overlaps(subset, next_tokens);
+    }
+    if subset.len() < 2
+        || !has_two_non_overlapping(&subset, next_tokens)
+        || !is_left_maximal(model, &subset)
+    {
+        return None;
+    }
+    Some(subset)
+}
+
+fn extend_right_subsets(
+    model: &SourceSetModel,
+    initial_tokens: usize,
+    initial_starts: Vec<Position>,
+    output: &mut Vec<(usize, Vec<Position>)>,
+) {
+    let mut stack = vec![(initial_tokens, initial_starts)];
+    while let Some((tokens, starts)) = stack.pop() {
+        let extended_tokens = advance_common_next_token(model, &starts, tokens);
+        if has_two_non_overlapping(&starts, extended_tokens) {
+            output.push((extended_tokens, starts.clone()));
+        }
+        let next_tokens = extended_tokens + 1;
+        for subset in group_by_next_token(model, starts, extended_tokens).into_values() {
+            if let Some(valid) = normalize_extended_subset(model, subset, next_tokens) {
+                stack.push((next_tokens, valid));
+            }
+        }
+    }
+}
+
+fn expand_left_to_maximal(
+    model: &SourceSetModel,
+    mut shifted: Vec<Position>,
+    mut tokens: usize,
+) -> (usize, Vec<Position>) {
+    while !is_left_maximal(model, &shifted) {
+        for position in &mut shifted {
+            position.token -= 1;
+        }
+        tokens += 1;
+    }
+    (tokens, shifted)
+}
+
+fn maximal_runs_for_class(
+    model: &SourceSetModel,
+    classes: &WindowClasses,
+    starts: &[Position],
+    window: usize,
+) -> Vec<(usize, Vec<Position>)> {
+    let (tokens, candidate) = if is_left_maximal(model, starts) {
+        (window, starts.to_vec())
+    } else if previous_class_is_larger(classes, starts) {
+        expand_left_to_maximal(model, starts.to_vec(), window)
+    } else {
+        return Vec::new();
+    };
+    let mut local = Vec::new();
+    if has_two_non_overlapping(&candidate, tokens) {
+        extend_right_subsets(model, tokens, candidate, &mut local);
+    }
+    local
+}
+
+fn maximal_runs(
+    model: &SourceSetModel,
+    classes: &WindowClasses,
+    window: usize,
+) -> Vec<(usize, Vec<Position>)> {
+    let mut runs: Vec<(usize, Vec<Position>)> = classes
         .starts
         .par_iter()
-        .map(|starts| {
-            let next = *classes.class_at.get(&starts[0].next())?;
-            let next_starts = &classes.starts[next];
-            let shifted_by_one = next_starts.len() == starts.len()
-                && starts
-                    .iter()
-                    .zip(next_starts)
-                    .all(|(start, next_start)| start.next() == *next_start);
-            shifted_by_one.then_some(next)
-        })
+        .flat_map_iter(|starts| maximal_runs_for_class(model, classes, starts, window))
         .collect();
-    let mut has_predecessor = vec![false; classes.starts.len()];
-    for next in successor.iter().flatten() {
-        has_predecessor[*next] = true;
+    for (tokens, starts) in &mut runs {
+        *starts = without_overlaps(std::mem::take(starts), *tokens);
     }
-    (0..classes.starts.len())
-        .filter(|class| !has_predecessor[*class])
-        .map(|first| {
-            let mut tokens = window;
-            let mut class = first;
-            while let Some(next) = successor[class] {
-                tokens += 1;
-                class = next;
-            }
-            (tokens, classes.starts[first].clone())
-        })
-        .collect()
+    runs.retain(|(_, starts)| starts.len() >= 2);
+    runs.sort_unstable();
+    runs.dedup();
+    runs
 }
 
 fn without_overlaps(starts: Vec<Position>, tokens: usize) -> Vec<Position> {

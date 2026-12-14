@@ -95,6 +95,7 @@ mod baseline_rows;
 mod check_run;
 mod churn;
 mod clone_line_anchors;
+mod codeclimate;
 mod config;
 mod coupling;
 mod dependencies;
@@ -125,7 +126,8 @@ mod trace;
 mod trend;
 
 pub use agent::{
-    AgentInstallAction, AgentInstallEntry, AgentInstallReport, AgentStatusEntry, AgentStatusReport,
+    AgentHookEntry, AgentInstallAction, AgentInstallEntry, AgentInstallReport,
+    AgentInstructionsEntry, AgentStatusEntry, AgentStatusReport, AgentUninstallReport,
 };
 pub use baseline_listing::render_baseline_update;
 pub use check_run::{
@@ -145,7 +147,10 @@ pub use doctor::{DoctorCheck, DoctorReport, DoctorStatus, DoctorSummary};
 pub use findings::{FileDiagnosticEntry, HazardLineRow, ScopeSummaryEntry};
 pub use guard::{GuardAllowedTarget, GuardDeniedTarget, GuardExternalImports, GuardReport};
 pub use impact::{ChangedBase, ImpactReport};
-pub use measurement::{CommitMeasurement, CommitMeasurementOptions};
+pub use measurement::{
+    CommitMeasurement, CommitMeasurementOptions, measure_duplication_by_source_set,
+    measure_import_cycles_by_source_set,
+};
 pub use ownership::OwnershipOptions;
 pub use plugin_test::{PluginTestCheck, PluginTestReport, PluginTestStatus, PluginTestSummary};
 pub use ratchet::{RATCHET_PACKAGE_SKIPPED_NOTE, RatchetFailure, RatchetUpdateReport};
@@ -656,6 +661,7 @@ impl Report {
             ReportFormat::Sarif => serde_json::to_string_pretty(&sarif::SarifLog::new(self))
                 .map_err(ReportError::Sarif),
             ReportFormat::Markdown => Ok(markdown::render(self)),
+            ReportFormat::Codeclimate => codeclimate::render_check(self),
         }
     }
 }
