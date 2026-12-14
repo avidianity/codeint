@@ -59,7 +59,9 @@ mod bindings {
 
 pub use bindings::exports::codeint::plugin::language;
 pub use exports::{
-    ExportKind, ExportSymbol, FileExports, ImportedNames, ReExportEdge, ReExportKind, SymbolImport,
+    ClassDecl, ClassMemberDecl, DuplicateExportAlias, EnumDecl, EnumMemberDecl, ExportHygieneRules,
+    ExportKind, ExportSymbol, FileExports, ImportedNames, ImportedSymbolUsage, MemberKind,
+    MemberVisibility, PrivateTypeLeak, ReExportEdge, ReExportKind, SymbolImport, SymbolMemberUsage,
     merge_export_resolutions, resolve_export_imports,
 };
 pub use language::{
@@ -255,6 +257,71 @@ pub struct ManifestUsedDep {
     pub name: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct CatalogEntry {
+    pub package_root: String,
+    pub manifest: RepoPath,
+    pub catalog: String,
+    pub dependency: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct CatalogReference {
+    pub package_root: String,
+    pub manifest: RepoPath,
+    pub catalog: String,
+    pub dependency: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum OverrideCheckMode {
+    WorkspaceDeclaredOrImported,
+    ScopeDeclaredOrImported,
+    ManifestOnly,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct DependencyOverride {
+    pub package_root: String,
+    pub manifest: RepoPath,
+    pub key: String,
+    pub targets: Vec<String>,
+    pub scope_roots: Vec<String>,
+    pub check_mode: OverrideCheckMode,
+    pub used: bool,
+    pub invalid_reason: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CatalogOverrideFacts {
+    pub catalog_entries: Vec<CatalogEntry>,
+    pub catalog_references: Vec<CatalogReference>,
+    pub overrides: Vec<DependencyOverride>,
+}
+
+impl CatalogOverrideFacts {
+    pub fn is_empty(&self) -> bool {
+        self.catalog_entries.is_empty()
+            && self.catalog_references.is_empty()
+            && self.overrides.is_empty()
+    }
+
+    pub fn extend(&mut self, other: CatalogOverrideFacts) {
+        self.catalog_entries.extend(other.catalog_entries);
+        self.catalog_references.extend(other.catalog_references);
+        self.overrides.extend(other.overrides);
+    }
+
+    pub fn normalize(&mut self) {
+        self.catalog_entries.sort();
+        self.catalog_entries.dedup();
+        self.catalog_references.sort();
+        self.catalog_references.dedup();
+        self.overrides.sort();
+        self.overrides.dedup();
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LanguageFacts {
     pub language: String,
@@ -280,6 +347,7 @@ pub struct CodeModel {
     pub script_binaries: Vec<ScriptBinaryInvocation>,
     pub provided_binaries: Vec<ManifestUsedDep>,
     pub root_dependency_inheritance: Vec<String>,
+    pub catalog_override_facts: CatalogOverrideFacts,
     pub languages: Vec<LanguageFacts>,
     pub file_exports: BTreeMap<RepoPath, FileExports>,
     pub type_imports: Vec<RuntimeImport>,
@@ -466,6 +534,9 @@ impl CodeModel {
             merged
                 .root_dependency_inheritance
                 .extend(model.root_dependency_inheritance);
+            merged
+                .catalog_override_facts
+                .extend(model.catalog_override_facts);
             merged.file_exports.extend(model.file_exports);
             merged.type_imports.extend(model.type_imports);
             merged.suppressions.extend(model.suppressions);
@@ -491,6 +562,7 @@ impl CodeModel {
         merged.provided_binaries.dedup();
         merged.root_dependency_inheritance.sort();
         merged.root_dependency_inheritance.dedup();
+        merged.catalog_override_facts.normalize();
         merged.languages = languages.into_values().collect();
         merged
     }

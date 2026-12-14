@@ -138,15 +138,18 @@ fn finding_metadata(entry: &SarifLspEntry<'_>) -> FindingMetadata {
     }
 }
 
-const METRIC_REFERENCE_ANCHORS: &[(Metric, &str)] = &[
-    (Metric::PackageCycles, "docs/reference.md#package-cycles"),
+const METRIC_REFERENCE_ANCHORS: [(Metric, &str); Metric::ALL.len()] = [
+    (Metric::Erosion, "docs/reference.md#budgets"),
+    (Metric::CognitiveComplexity, "docs/reference.md#budgets"),
     (Metric::Duplication, "docs/reference.md#duplication"),
+    (Metric::Verbosity, "docs/reference.md#budgets"),
+    (Metric::ImportCycles, "docs/reference.md#budgets"),
     (Metric::Boundaries, "docs/reference.md#boundaries"),
     (Metric::OrphanFiles, "docs/reference.md#orphan-files"),
-    (Metric::UnusedExports, "docs/reference.md#unused-exports"),
     (Metric::TestGap, "docs/reference.md#test-gap"),
     (Metric::FileSize, "docs/reference.md#file-size"),
     (Metric::FunctionSize, "docs/reference.md#function-size"),
+    (Metric::PackageCycles, "docs/reference.md#package-cycles"),
     (Metric::Hazards, "docs/reference.md#hazards"),
     (Metric::UnusedDependencies, "docs/reference.md#dependencies"),
     (
@@ -157,14 +160,33 @@ const METRIC_REFERENCE_ANCHORS: &[(Metric, &str)] = &[
         Metric::DevInProductionDependencies,
         "docs/reference.md#dependencies",
     ),
+    (Metric::UnusedExports, "docs/reference.md#unused-exports"),
+    (Metric::Policies, "docs/reference.md#policies"),
+    (Metric::ExportHygiene, "docs/reference.md#export-hygiene"),
+    (
+        Metric::TypeOnlyDependencies,
+        "docs/reference.md#dependencies",
+    ),
+    (
+        Metric::TestOnlyDependencies,
+        "docs/reference.md#dependencies",
+    ),
+    (
+        Metric::UnusedOptionalDependencies,
+        "docs/reference.md#dependencies",
+    ),
+    (Metric::UnusedMembers, "docs/reference.md#unused-members"),
+    (
+        Metric::DependencyCatalogsAndOverrides,
+        "docs/reference.md#dependencies",
+    ),
     (Metric::UnlistedBinaries, "docs/reference.md#dependencies"),
 ];
 
 fn reference_anchor_for_metric(metric: Metric) -> &'static str {
-    METRIC_REFERENCE_ANCHORS
-        .iter()
-        .find_map(|(entry, anchor)| (*entry == metric).then_some(*anchor))
-        .unwrap_or("docs/reference.md#budgets")
+    let (expected_metric, anchor) = METRIC_REFERENCE_ANCHORS[metric.index()];
+    debug_assert_eq!(expected_metric, metric);
+    anchor
 }
 
 fn suppression_for_metric(metric: Metric, message: &str) -> LspSuppressionTarget {
@@ -184,7 +206,10 @@ fn suppression_for_metric(metric: Metric, message: &str) -> LspSuppressionTarget
         | Metric::FunctionSize
         | Metric::TestGap
         | Metric::UnusedExports
-        | Metric::Hazards => LspSuppressionTarget {
+        | Metric::UnusedMembers
+        | Metric::Hazards
+        | Metric::Policies
+        | Metric::ExportHygiene => LspSuppressionTarget {
             kind: SuppressionKind::NextLine,
             target: metric.key().to_owned(),
         },
@@ -196,6 +221,10 @@ fn suppression_for_metric(metric: Metric, message: &str) -> LspSuppressionTarget
         | Metric::UnusedDependencies
         | Metric::UnlistedDependencies
         | Metric::DevInProductionDependencies
+        | Metric::TypeOnlyDependencies
+        | Metric::TestOnlyDependencies
+        | Metric::UnusedOptionalDependencies
+        | Metric::DependencyCatalogsAndOverrides
         | Metric::UnlistedBinaries => LspSuppressionTarget {
             kind: SuppressionKind::File,
             target: metric.key().to_owned(),

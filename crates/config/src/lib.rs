@@ -18,9 +18,11 @@ mod dependencies;
 mod dialects;
 mod diff_checks;
 mod duplication;
+mod export_hygiene;
 mod finding_anchor;
 mod framework_profiles;
 mod hazards;
+mod policies;
 mod ratchet;
 mod regression_limits;
 mod repo_state;
@@ -30,6 +32,7 @@ mod state_check;
 mod suppressions;
 mod thresholds;
 mod unused_exports;
+mod unused_members;
 
 pub use baseline::{
     BASELINE_PATH, BASELINE_SCHEMA_VERSION, Baseline, BaselineEntry, BaselineFileError,
@@ -90,12 +93,14 @@ pub use duplication::{
     AcceptedClone, DEFAULT_MIN_LINES, DEFAULT_MIN_OCCURRENCES, DEFAULT_MIN_SIMILARITY,
     DEFAULT_MIN_TOKENS, DuplicationConfig, DuplicationNormalization, MinSimilarity,
 };
+pub use export_hygiene::ExportHygieneConfig;
 pub use finding_anchor::{
     AnchorMatch, CloneLineAnchor, FindingAnchor, match_anchors, match_anchors_with_aliases,
     match_anchors_with_renames, remap_anchor_paths,
 };
 pub use framework_profiles::{FrameworkProfilesConfig, display_package_key};
 pub use hazards::HazardsConfig;
+pub use policies::{BannedCallRule, BannedDependencyRule, BannedExportRule, PoliciesConfig};
 pub use ratchet::{
     DEFAULT_RATCHET_PATH, MeasuredRatchetMetric, RATCHET_SCHEMA_VERSION, Ratchet, RatchetConfig,
     RatchetEntry, RatchetFileError, RatchetSourceSets, RatchetUpdateSummary,
@@ -118,3 +123,4 @@ pub use thresholds::{
     ThresholdOverrides,
 };
 pub use unused_exports::{DEFAULT_KEEP_EXPORT_TAGS, UnusedExportsConfig};
+pub use unused_members::{ScopedUsedClassMembers, UnusedMembersConfig, UsedClassMemberEntry};

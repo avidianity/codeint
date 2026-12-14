@@ -943,10 +943,18 @@ const METRIC_PACKAGE_JSON: &str = r#"{
   "workspaces": ["packages/*"],
   "dependencies": {
     "left-pad": "1.3.0",
-    "zod": "3.23.8"
+    "zod": "3.23.8",
+    "type-fest": "4.0.0",
+    "msw": "2.0.0"
   },
   "devDependencies": {
     "chalk": "5.3.0"
+  },
+  "optionalDependencies": {
+    "fsevents": "2.3.0"
+  },
+  "overrides": {
+    "stale-override": "1.0.0"
   }
 }
 "#;
@@ -993,11 +1001,17 @@ const METRIC_CODEINT_JSON: &str = r#"{
     "rules": [
       { "from": "ui", "allow": ["services"], "reason": "Views reach storage through services." }
     ]
+  },
+  "policies": {
+    "banned_exports": [
+      { "pattern": "schema", "reason": "Keep validation schemas internal." }
+    ]
   }
 }
 "#;
 
 const METRIC_INDEX: &str = r#"import { z } from "zod";
+import type { JsonValue } from "type-fest";
 import chalk from "chalk";
 import { merge } from "lodash";
 import { first } from "./cycle/first";
@@ -1010,6 +1024,7 @@ import { covered, untested } from "./covered";
 import { size0 } from "./oversized";
 import { longFunction } from "./long_fn";
 
+export type PlantedValue = JsonValue;
 export const schema = z.string();
 export const banner = chalk.bold(merge({}, { title: "planted" }).title);
 export const results = [
@@ -1055,16 +1070,23 @@ export function renderClean(): string {
 }
 "#;
 
-const METRIC_SERVICE: &str = r#"import { load } from "../db/store";
+const METRIC_SERVICE: &str = r#"import { loadRow } from "../db/store";
 
 export function fetchRow(): string {
-  return load().trim();
+  return loadRow().trim();
 }
 "#;
 
-const METRIC_STORE: &str = r#"export function load(): string {
-  return "row";
+const METRIC_STORE: &str = r#"enum StoreMode {
+  Read = "read",
+  UnusedMode = "unused",
 }
+
+export function load(): string {
+  return StoreMode.Read;
+}
+
+export { load as loadRow };
 
 export type UnusedMetricType = string;
 "#;
@@ -1250,10 +1272,16 @@ const METRIC_LONG_FN: &str = "export function longFunction(seed: number): number
 }
 ";
 
+const METRIC_INDEX_TEST: &str = r#"import { http } from "msw";
+
+export const mockHandler = http;
+"#;
+
 const METRIC_FILES: &[(&str, &str)] = &[
     ("package.json", METRIC_PACKAGE_JSON),
     ("codeint.json", METRIC_CODEINT_JSON),
     ("src/index.ts", METRIC_INDEX),
+    ("src/index.test.ts", METRIC_INDEX_TEST),
     ("src/cycle/first.ts", METRIC_CYCLE_FIRST),
     ("src/cycle/second.ts", METRIC_CYCLE_SECOND),
     ("src/ui/view.ts", METRIC_VIEW),
@@ -1285,13 +1313,23 @@ const METRIC_PLANTS: &[(&str, &str)] = &[
     ("boundaries", "src/ui/view.ts -> src/db/store.ts"),
     ("orphan_files", "src/orphan.ts"),
     ("unused_exports", "src/db/store.ts:UnusedMetricType"),
+    ("unused_members", "src/db/store.ts:StoreMode.UnusedMode"),
+    (
+        "export_hygiene",
+        "src/db/store.ts:load:duplicate_export_aliases",
+    ),
     ("file_size", "src/oversized.ts"),
     ("function_size", "src/long_fn.ts:1"),
     ("test_gap", "src/covered.ts:5"),
     ("unused_dependencies", "left-pad"),
     ("unlisted_dependencies", "lodash"),
     ("dev_in_production_dependencies", "chalk"),
+    ("type_only_dependencies", "type-fest"),
+    ("test_only_dependencies", "msw"),
+    ("unused_optional_dependencies", "fsevents"),
+    ("dependency_catalogs_and_overrides", "stale-override"),
     ("unlisted_binaries", "eslint"),
+    ("policies", "src/index.ts:16"),
 ];
 
 const LINE_RULE_METRICS: [&str; 2] = ["verbosity", "hazards"];
@@ -1331,7 +1369,29 @@ fn joined(values: &Value, field: Option<&str>) -> String {
     parts.join(" ")
 }
 
+fn dependency_finding_identity(metric: &str, finding: &Value) -> Option<String> {
+    match metric {
+        "unused_dependencies"
+        | "unlisted_dependencies"
+        | "dev_in_production_dependencies"
+        | "type_only_dependencies"
+        | "test_only_dependencies"
+        | "unused_optional_dependencies"
+        | "dependency_catalogs_and_overrides" => Some(
+            finding["dependency"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+        ),
+        "unlisted_binaries" => Some(finding["binary"].as_str().unwrap_or_default().to_owned()),
+        _ => None,
+    }
+}
+
 fn metric_finding_identity(metric: &str, finding: &Value) -> String {
+    if let Some(identity) = dependency_finding_identity(metric, finding) {
+        return identity;
+    }
     match metric {
         "duplication" => joined(&finding["locations"], Some("path")),
         "import_cycles" => joined(&finding["modules"], None),
@@ -1347,13 +1407,18 @@ fn metric_finding_identity(metric: &str, finding: &Value) -> String {
             finding["path"].as_str().unwrap_or_default(),
             finding["name"].as_str().unwrap_or_default()
         ),
-        "unused_dependencies" | "unlisted_dependencies" | "dev_in_production_dependencies" => {
-            finding["dependency"]
-                .as_str()
-                .unwrap_or_default()
-                .to_owned()
-        }
-        "unlisted_binaries" => finding["binary"].as_str().unwrap_or_default().to_owned(),
+        "unused_members" => format!(
+            "{}:{}.{}",
+            finding["path"].as_str().unwrap_or_default(),
+            finding["owner"].as_str().unwrap_or_default(),
+            finding["member"].as_str().unwrap_or_default()
+        ),
+        "export_hygiene" => format!(
+            "{}:{}:{}",
+            finding["path"].as_str().unwrap_or_default(),
+            finding["name"].as_str().unwrap_or_default(),
+            finding["kind"].as_str().unwrap_or_default()
+        ),
         _ => format!(
             "{}:{}",
             finding["path"].as_str().unwrap_or_default(),

@@ -6,6 +6,7 @@ mod coverage;
 mod dependencies;
 mod duplication;
 mod erosion;
+mod export_hygiene;
 mod file_size;
 mod finding_id;
 mod function_size;
@@ -15,10 +16,12 @@ mod import_cycles;
 mod line_share;
 mod orphan_files;
 mod package_cycles;
+mod policies;
 mod test_gap;
 mod thresholds;
 mod trace;
 mod unused_exports;
+mod unused_members;
 mod verbosity;
 
 pub use crate::orphan_files::{OrphanFileFinding, OrphanFileKind, OrphanFiles};
@@ -34,16 +37,22 @@ pub use coverage::{
     parse_coverage_report_with_limits, parse_lcov, parse_lcov_with_limits,
 };
 pub use dependencies::{
+    CatalogOverrideFinding, CatalogOverrideIssueKind, DEPENDENCY_CATALOGS_AND_OVERRIDES_METRIC_KEY,
     DEV_IN_PRODUCTION_DEPENDENCIES_METRIC_KEY, DependencyHygiene, DevInProductionDependencyFinding,
-    UNLISTED_BINARIES_METRIC_KEY, UNLISTED_DEPENDENCIES_METRIC_KEY, UNUSED_DEPENDENCIES_METRIC_KEY,
-    UnlistedBinaryFinding, UnlistedDependencyFinding, UnusedDependencyFinding,
-    UnusedDependencyKind,
+    TEST_ONLY_DEPENDENCIES_METRIC_KEY, TYPE_ONLY_DEPENDENCIES_METRIC_KEY,
+    TestOnlyDependencyFinding, TypeOnlyDependencyFinding, UNLISTED_BINARIES_METRIC_KEY,
+    UNLISTED_DEPENDENCIES_METRIC_KEY, UNUSED_DEPENDENCIES_METRIC_KEY,
+    UNUSED_OPTIONAL_DEPENDENCIES_METRIC_KEY, UnlistedBinaryFinding, UnlistedDependencyFinding,
+    UnusedDependencyFinding, UnusedDependencyKind, UnusedOptionalDependencyFinding,
 };
 pub use duplication::{
     CloneFamily, CloneGroup, CloneLines, Duplication, DuplicationOptions, Fragment,
     MinimumCloneTokens, MinimumDistinctTokens, NearCloneConfig, TokenNormalization,
 };
 pub use erosion::{ErodedFunction, Erosion, FunctionMasses};
+pub use export_hygiene::{
+    ExportHygiene, ExportHygieneFinding, ExportHygieneKind, ExportHygieneRules,
+};
 pub use file_size::{FileSize, OversizedFile};
 pub use finding_id::{FindingContext, FindingId};
 pub use function_size::{FunctionSize, OversizedFunction};
@@ -52,6 +61,9 @@ pub use impact::{ImpactAnalysis, ImpactDependent, ImpactError, ImpactSummary, Im
 pub use import_cycles::{ImportCycle, ImportCycles, ModuleShare, UnresolvedImport};
 pub use line_share::LineShare;
 pub use package_cycles::{PackageCycle, PackageCycleEdge, PackageCycles};
+pub use policies::{
+    BannedCallSpec, Policies, PolicyFinding, PolicyKind, PolicyRuleMatch, PolicyRules,
+};
 pub use test_gap::{TEST_GAP_METRIC_KEY, TestGap, TestGapFinding, TestGapMasses};
 pub use thresholds::{
     DEFAULT_MAX_COGNITIVE_COMPLEXITY, DEFAULT_MAX_CYCLOMATIC_COMPLEXITY,
@@ -61,6 +73,9 @@ pub use trace::{DEFAULT_MAX_TRACE_PATHS, MultiFileImport, TraceError, TraceResul
 pub use unused_exports::{
     DefaultUnusedExportsPolicy, ExportTraceError, ExportTraceResult, ExportTraceStatus,
     UnusedExportFinding, UnusedExports, UnusedExportsPolicy, trace_export,
+};
+pub use unused_members::{
+    DefaultUnusedMembersPolicy, UnusedMemberFinding, UnusedMembers, UnusedMembersPolicy,
 };
 pub use verbosity::{FlaggedLineFinding, Verbosity};
 
