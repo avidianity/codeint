@@ -370,16 +370,18 @@ fn collect_language_diff_gates(
         let (base_sets, base_deps) = base_entry.unwrap_or_default().into_parts();
         let (head_sets, head_deps) = head_entry.unwrap_or_default().into_parts();
         let mut lang_source_sets = SourceSetChangesSections::default();
+        let mut lang_options =
+            DiffReportOptions::new(inputs.findings, inputs.budgets, inputs.limits);
+        lang_options.ownership = inputs.ownership;
+        lang_options.baseline = inputs.baseline;
+        lang_options.renames = inputs.renames.clone();
         for ((source_set, base), (_, head)) in base_sets.into_iter().zip(head_sets) {
             if base.files > 0 || head.files > 0 {
                 *lang_source_sets.slot(source_set) = Some(classify::source_set_changes(
                     source_set,
                     base,
                     head,
-                    inputs.findings,
-                    inputs.ownership,
-                    inputs.baseline,
-                    inputs.renames,
+                    &lang_options,
                 ));
             }
         }
