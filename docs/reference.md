@@ -150,7 +150,7 @@ When no file belongs to a Language plugin, the file leaves `languages` out, so e
 When a detected Language plugin declares Dialects (such as `sql`), `codeint init` adds a commented `dialects.<language>` hint to the starter file.
 `codeint init` also adds a commented-out Import boundary starter block only when high-confidence signals exist:
 when built-in Language plugins discover two or more Workspace packages, it suggests commented-out `boundaries.zones` entries for each Workspace package;
-in a single-package repository whose Production source files match at least two zones of the `layered` or `hexagonal` preset, it suggests the matching commented-out `boundaries.preset`;
+in a single-package repository whose Production source files match at least two zones of the `layered`, `hexagonal`, `feature-sliced`, or `bulletproof` preset, it suggests the matching commented-out `boundaries.preset`;
 in a flat or custom layout without those signals, it emits no boundary suggestions.
 Because the suggested block stays commented out, `codeint check` and `codeint config` pass cleanly immediately after `codeint init`.
 `codeint init --adopt` onboards an existing codebase in one step ([Adopting codeint on an existing codebase](./guide/adopting-on-an-existing-codebase.md)).
@@ -1290,6 +1290,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `budgets.production.test_gap` | number from 0 to 1 | The highest Test gap ratio in the Production Source set; setting `test_gap` under any other Source set stops the run with exit code 2 |
 | `budgets.production.file_size` | number from 0 to 1 | The highest File size ratio in the Production Source set; setting `file_size` under any other Source set stops the run with exit code 2; see [File size](#file-size) |
 | `budgets.production.function_size` | number from 0 to 1 | The highest Function size ratio in the Production Source set; setting `function_size` under any other Source set stops the run with exit code 2; see [Function size](#function-size) |
+| `budgets.production.package_cycles` | number from 0 to 1 | The highest Package cycles ratio in the Production Source set; setting `package_cycles` under any other Source set stops the run with exit code 2; see [Package cycles](#package-cycles) |
 | `budgets.{dependency_metric}` | number from 0 to 1 | The highest ratio of this Dependency hygiene Metric across workspace packages |
 | `budgets.languages` | object | Per-Language-plugin Budgets keyed by Language plugin name; each entry accepts the same Source set and Dependency hygiene keys as top-level `budgets`; empty by default; see [Budgets](#budgets) |
 | `new_file_budgets` | object | The Budgets enforced across newly added files in `codeint diff`, per Source set; see [New-file Budgets](#new-file-budgets) |
@@ -1301,6 +1302,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `new_file_budgets.production.test_gap` | number from 0 to 1 | The highest Test gap ratio across newly added Production files; setting `test_gap` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.production.file_size` | number from 0 to 1 | The highest File size ratio across newly added Production files; setting `file_size` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.production.function_size` | number from 0 to 1 | The highest Function size ratio across newly added Production files; setting `function_size` under any other Source set stops the run with exit code 2 |
+| `new_file_budgets.production.package_cycles` | number from 0 to 1 | The highest Package cycles ratio across newly added Production files; setting `package_cycles` under any other Source set stops the run with exit code 2 |
 | `new_file_budgets.languages` | object | Per-Language-plugin new-file Budgets keyed by Language plugin name; each entry accepts the same Source set keys as top-level `new_file_budgets`; empty by default; see [New-file Budgets](#new-file-budgets) |
 | `regression_limits` | object | How much each Metric may get worse in `codeint diff`; see [Regression limits](#regression-limits) |
 | `regression_limits.per_file` | boolean | When `true`, `codeint diff` compares file-level Metric numerators and Findings for every modified file and fails if any modified file worsens; `false` by default |
@@ -1341,6 +1343,12 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `regression_limits.production.function_size` | object | The Regression limit of Function size in the Production Source set; setting `function_size` under any other Source set stops the run with exit code 2 |
 | `regression_limits.production.function_size.ratio_rise` | number from 0 to 1 | The highest Function size ratio rise that passes |
 | `regression_limits.production.function_size.new_findings` | string | When new Oversized functions or a numerator rise are a Regression: `any_new_finding`, `numerator_rise` (default), or `never` |
+| `regression_limits.package_cycles` | object | The Regression limit of Package cycles in the Production Source set; see [Package cycles](#package-cycles) |
+| `regression_limits.package_cycles.ratio_rise` | number from 0 to 1 | The highest Package cycles ratio rise that passes; `0.01` by default |
+| `regression_limits.package_cycles.new_findings` | string | When new Package cycles or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
+| `regression_limits.production.package_cycles` | object | The Regression limit of Package cycles in the Production Source set; setting `package_cycles` under any other Source set stops the run with exit code 2 |
+| `regression_limits.production.package_cycles.ratio_rise` | number from 0 to 1 | The highest Package cycles ratio rise that passes |
+| `regression_limits.production.package_cycles.new_findings` | string | When new Package cycles or a numerator rise are a Regression: `any_new_finding` (default), `numerator_rise`, or `never` |
 | `regression_limits.{source_set}.hazards` | object | The Regression limit of Hazards in this Source set; see [Hazards](#hazards) |
 | `regression_limits.{source_set}.hazards.ratio_rise` | number from 0 to 1 | The highest Hazards ratio rise that passes in this Source set |
 | `regression_limits.{source_set}.hazards.new_findings` | string | When new Hazards Findings or a numerator rise are a Regression in this Source set: `any_new_finding` (default), `numerator_rise`, or `never` |
@@ -1358,13 +1366,14 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `plugin_limits` | object | Memory cap and time limit enforced on each WebAssembly Plugin; see [Plugins](#plugins) |
 | `plugin_limits.memory_mb` | integer from 1 to 4096 | Maximum linear memory in MiB that a WebAssembly Plugin may allocate; `64` by default |
 | `plugin_limits.timeout_ms` | integer from 1 to 300000 | Maximum wall-clock time in milliseconds for each WebAssembly Plugin call; `5000` by default |
-| `boundaries` | object | Architectural import boundaries defining named zones, optional `public_files` entry points, directional internal `allow` or `deny` rules, external-package `allow_external` or `deny_external` glob rules, and optional `strict_zones` mode |
-| `boundaries.preset` | string | Optional built-in architecture preset (`layered` or `hexagonal`) providing default zones and internal rules that can be overridden or extended |
+| `boundaries` | object | Architectural import boundaries defining named zones, optional `public_files` entry points, directional internal `allow`, `deny`, or `allow_type_only` rules, external-package `allow_external` or `deny_external` glob rules, and optional `strict_zones` mode |
+| `boundaries.preset` | string | Optional built-in architecture preset (`layered`, `hexagonal`, `feature-sliced`, or `bulletproof`) providing default zones and internal rules that can be overridden or extended |
 | `boundaries.zones` | object | Map of zone name to zone definition (`patterns` globs and optional `public_files` globs) |
 | `boundaries.rules` | list of objects | Directional import rules between architectural zones and for external packages |
 | `boundaries.rules[].from` | string | Source zone name, or `*` to match any zone without a specific rule |
 | `boundaries.rules[].allow` | list of strings | Target zone names (or `*`) that the source zone is allowed to import; mutually exclusive with `deny` |
 | `boundaries.rules[].deny` | list of strings | Target zone names (or `*`) that the source zone is forbidden to import; mutually exclusive with `allow` |
+| `boundaries.rules[].allow_type_only` | list of strings | Target zone names (or `*`) that the source zone may import types from via type-only imports while runtime imports remain governed by `allow` or `deny` |
 | `boundaries.rules[].allow_external` | list of strings | External package name globs that the source zone is allowed to import (use `[]` to forbid all third-party packages while still permitting standard-library built-ins); mutually exclusive with `deny_external` |
 | `boundaries.rules[].deny_external` | list of strings | External package name globs that the source zone is forbidden to import; mutually exclusive with `allow_external` |
 | `boundaries.rules[].reason` | string | Optional human-readable explanation shown in boundary Findings |
@@ -1856,13 +1865,14 @@ codeint check
 
 ### Boundaries
 
-`boundaries` enforces directional internal zone rules, `public_files` encapsulation, and optional external-package rules (`allow_external` and `deny_external`) over runtime imports across every supported Language plugin.
+`boundaries` enforces directional internal zone rules, `public_files` encapsulation, and optional external-package rules (`allow_external` and `deny_external`) over both runtime imports and type-only imports across every supported Language plugin ([ADR 0053](./adr/0053-boundaries-type-only-imports.md)).
 When `boundaries` is omitted, boundary evaluation is completely inactive.
-Set `boundaries.preset` to `layered` (`presentation`, `application`, `domain`, `infrastructure`) or `hexagonal` (`domain`, `ports`, `application`, `adapters`) to start from built-in zone globs and directional internal rules; built-in presets never include guessed third-party package rules.
-Entries in `boundaries.zones` override matching preset zones or add new ones; rules in `boundaries.rules` with `allow` or `deny` replace preset rules for matching `from` zones, while rules setting only `allow_external` or `deny_external` keep the preset's internal rules intact.
+Set `boundaries.preset` to `layered` (`presentation`, `application`, `domain`, `infrastructure`), `hexagonal` (`domain`, `ports`, `application`, `adapters`), `feature-sliced` (`app`, `pages`, `widgets`, `features`, `entities`, `shared`), or `bulletproof` (`app`, `features`, `shared`) to start from built-in zone globs and directional internal rules; built-in presets never include guessed third-party package rules.
+Entries in `boundaries.zones` override matching preset zones or add new ones; rules in `boundaries.rules` with `allow` or `deny` replace preset rules for matching `from` zones, while rules setting only `allow_type_only`, `allow_external`, or `deny_external` keep the preset's internal rules intact.
 Each zone in `boundaries.zones` declares repository-relative `patterns` globs and optional `public_files` globs naming the only files external zones may import.
 When a file matches patterns in multiple zones, the most specific pattern (most literal characters, then longest pattern, then zone name alphabetically) wins.
-Each rule in `boundaries.rules` sets `from` (a zone name or `*`), at least one of internal (`allow` or `deny`, mutually exclusive) or external (`allow_external` or `deny_external`, mutually exclusive), and an optional `reason`.
+Each rule in `boundaries.rules` sets `from` (a zone name or `*`), at least one of internal (`allow` or `deny`, mutually exclusive), `allow_type_only`, or external (`allow_external` or `deny_external`, mutually exclusive), and an optional `reason`.
+`allow_type_only` permits type-only imports (such as TypeScript `import type` and Python `if TYPE_CHECKING:` imports) from the listed target zones while keeping runtime imports governed by `allow` or `deny`; `public_files` encapsulation still applies to allowed type-only imports.
 Internal and external directives are independent and may be combined on the same `from` zone; mixing `allow` and `deny` or mixing `allow_external` and `deny_external` for the same `from` zone stops the run with exit code `2`.
 `allow_external` and `deny_external` match third-party package names with globs (such as `prisma` or `@aws-sdk/*`) while always permitting standard-library built-ins, so `allow_external: []` allows pure standard-library code.
 When no rule sets `allow_external` or `deny_external`, `resolved_imports` counts resolved internal imports only; when at least one external-package rule exists, checked external imports are included in `resolved_imports`.
@@ -1905,8 +1915,9 @@ See [docs/guide/import-boundaries.md](./guide/import-boundaries.md) for walkthro
       {
         "from": "app",
         "allow": ["app"],
+        "allow_type_only": ["infra"],
         "allow_external": [],
-        "reason": "App layer stays independent of infrastructure and third-party packages"
+        "reason": "App layer may import infra types only and stays independent of third-party packages"
       },
       {
         "from": "infra",
@@ -2153,6 +2164,45 @@ A function that passes its overridden ceiling is still reported as a Finding, an
       "reason": "Known pricing table"
     }
   ]
+}
+```
+
+```sh exit=0
+codeint check
+```
+
+### Package cycles
+
+**Package cycles** (`package_cycles`) measures the share of active Production Workspace packages that belong to a strongly connected component of two or more Workspace packages through resolved runtime imports.
+Two packages that import each other through non-overlapping files form a Package cycle even when no module-level Import cycle exists.
+Codeint measures Package cycles on the Production Source set whenever a repository has at least two active Workspace packages in languages that resolve imports, and omits the section on single-package repositories.
+Each Finding has a stable `id`, lists the Workspace packages in the cycle, and includes one deterministic representative import edge (`from_package`, `to_package`, `from_file`, `to_file`) for each package-to-package edge in the cycle.
+Configure `budgets.production.package_cycles` or `regression_limits.package_cycles` to gate Package cycles in `codeint check` and `codeint diff`.
+
+```json codeint.json
+{
+  "budgets": {
+    "production": {
+      "package_cycles": 0
+    }
+  },
+  "new_file_budgets": {
+    "production": {
+      "package_cycles": 0
+    }
+  },
+  "regression_limits": {
+    "package_cycles": {
+      "ratio_rise": 0.01,
+      "new_findings": "any_new_finding"
+    },
+    "production": {
+      "package_cycles": {
+        "ratio_rise": 0.01,
+        "new_findings": "any_new_finding"
+      }
+    }
+  }
 }
 ```
 

@@ -66,7 +66,7 @@
     },
     "boundaries": {
       "$ref": "#/$defs/BoundariesFile",
-      "description": "Architectural import boundaries defining named zones, optional public_files entry points, directional internal allow or deny rules, external package allow_external or deny_external glob rules, and optional strict_zones mode."
+      "description": "Architectural import boundaries defining named zones, optional public_files entry points, directional internal allow, deny, or allow_type_only rules, external package allow_external or deny_external glob rules, and optional strict_zones mode."
     },
     "dependencies": {
       "$ref": "#/$defs/DependenciesFile",
@@ -325,6 +325,13 @@
           "description": "The highest Function size ratio, from 0 to 1. Applies to the Production Source set only.",
           "minimum": 0,
           "maximum": 1
+        },
+        "package_cycles": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest Package cycles ratio, from 0 to 1. Applies to the Production Source set only.",
+          "minimum": 0,
+          "maximum": 1
         }
       },
       "additionalProperties": {
@@ -543,6 +550,10 @@
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Function size in the Production Source set."
         },
+        "package_cycles": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Package cycles in the Production Source set."
+        },
         "hazards": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Hazards in every Source set."
@@ -655,6 +666,10 @@
         "function_size": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Function size. Applies to the Production Source set only."
+        },
+        "package_cycles": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Package cycles. Applies to the Production Source set only."
         }
       },
       "additionalProperties": {
@@ -735,6 +750,10 @@
         "function_size": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Function size in the Production Source set for this Language plugin."
+        },
+        "package_cycles": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Package cycles in the Production Source set for this Language plugin."
         },
         "hazards": {
           "$ref": "#/$defs/RegressionLimitSetting",
@@ -872,7 +891,7 @@
       "properties": {
         "preset": {
           "$ref": "#/$defs/BoundaryPreset",
-          "description": "Optional built-in architecture preset (\"layered\" or \"hexagonal\") providing default zones and rules that can be overridden or extended by zones and rules."
+          "description": "Optional built-in architecture preset (\"layered\", \"hexagonal\", \"feature-sliced\", or \"bulletproof\") providing default zones and rules that can be overridden or extended by zones and rules."
         },
         "zones": {
           "type": "object",
@@ -906,7 +925,9 @@
       "type": "string",
       "enum": [
         "layered",
-        "hexagonal"
+        "hexagonal",
+        "feature-sliced",
+        "bulletproof"
       ]
     },
     "BoundaryZoneFile": {
@@ -953,6 +974,13 @@
             "type": "string"
           },
           "description": "Target zone names (or \"*\") that the source zone is forbidden to import. Mutually exclusive with allow."
+        },
+        "allow_type_only": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Target zone names (or \"*\") that the source zone may import types from via type-only imports, while runtime imports remain governed by allow or deny."
         },
         "allow_external": {
           "type": "array",

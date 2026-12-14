@@ -228,7 +228,7 @@ struct Tarjan<'graph> {
     components: Vec<Vec<usize>>,
 }
 
-fn strongly_connected_components(imports: &[Vec<usize>]) -> Vec<Vec<usize>> {
+pub(crate) fn strongly_connected_components(imports: &[Vec<usize>]) -> Vec<Vec<usize>> {
     let mut tarjan = Tarjan {
         imports,
         order: vec![None; imports.len()],
