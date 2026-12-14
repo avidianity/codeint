@@ -209,6 +209,7 @@ impl DependenciesChanges {
             self.unused_dependencies.head_budgeted_ratio,
             self.unlisted_dependencies.head_budgeted_ratio,
             self.dev_in_production_dependencies.head_budgeted_ratio,
+            self.unlisted_binaries.head_budgeted_ratio,
         )
     }
 
@@ -234,6 +235,12 @@ impl DependenciesChanges {
             None,
             Metric::DevInProductionDependencies.key(),
             limits.limit_for_dependency(Metric::DevInProductionDependencies.key()),
+            changed_files,
+        ));
+        found.extend(self.unlisted_binaries.regressions_with_limit(
+            None,
+            Metric::UnlistedBinaries.key(),
+            limits.limit_for_dependency(Metric::UnlistedBinaries.key()),
             changed_files,
         ));
         found

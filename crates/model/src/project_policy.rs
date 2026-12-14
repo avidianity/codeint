@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
-use crate::{LanguagePlugin, Manifest, SourceFile};
+use crate::{
+    LanguagePlugin, Manifest, ManifestUsedDep, RepoPath, ScriptBinaryInvocation, SourceFile,
+};
 
 #[cfg(test)]
 mod tests;
@@ -28,5 +30,17 @@ pub trait ProjectPolicy: Sync {
 
     fn import_resolver_for_files(&self, _files: &[SourceFile]) -> Option<Box<dyn LanguagePlugin>> {
         None
+    }
+
+    fn manifest_script_binaries(&self, _manifests: &[Manifest]) -> Vec<ScriptBinaryInvocation> {
+        Vec::new()
+    }
+
+    fn manifest_provided_binaries(&self, _manifests: &[Manifest]) -> Vec<ManifestUsedDep> {
+        Vec::new()
+    }
+
+    fn file_script_binaries(&self, _path: &RepoPath, _text: &str) -> Vec<ScriptBinaryInvocation> {
+        Vec::new()
     }
 }

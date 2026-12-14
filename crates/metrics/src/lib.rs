@@ -33,8 +33,9 @@ pub use coverage::{
 };
 pub use dependencies::{
     DEV_IN_PRODUCTION_DEPENDENCIES_METRIC_KEY, DependencyHygiene, DevInProductionDependencyFinding,
-    UNLISTED_DEPENDENCIES_METRIC_KEY, UNUSED_DEPENDENCIES_METRIC_KEY, UnlistedDependencyFinding,
-    UnusedDependencyFinding, UnusedDependencyKind,
+    UNLISTED_BINARIES_METRIC_KEY, UNLISTED_DEPENDENCIES_METRIC_KEY, UNUSED_DEPENDENCIES_METRIC_KEY,
+    UnlistedBinaryFinding, UnlistedDependencyFinding, UnusedDependencyFinding,
+    UnusedDependencyKind,
 };
 pub use duplication::{
     CloneFamily, CloneGroup, CloneLines, Duplication, Fragment, MinimumCloneTokens,

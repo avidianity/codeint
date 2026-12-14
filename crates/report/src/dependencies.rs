@@ -1,12 +1,12 @@
 use codeint_config::{Codeowners, FindingAnchor};
 use codeint_metrics::{
-    DevInProductionDependencyFinding, FindingContext, FindingId, UnlistedDependencyFinding,
-    UnusedDependencyFinding,
+    DevInProductionDependencyFinding, FindingContext, FindingId, UnlistedBinaryFinding,
+    UnlistedDependencyFinding, UnusedDependencyFinding,
 };
 use codeint_model::RepoPath;
 use serde::{Deserialize, Serialize};
 
-use crate::baseline::{id_and_anchor, single_path_id_and_anchor};
+use crate::baseline::single_path_id_and_anchor;
 use crate::ownership::OwnedFinding;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -35,6 +35,19 @@ pub(crate) struct ImportedDependencyRow {
     pub(crate) anchor: Option<FindingAnchor>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct UnlistedBinaryRow {
+    pub(crate) id: String,
+    pub(crate) package: String,
+    pub(crate) manifest: String,
+    pub(crate) binary: String,
+    pub(crate) scripts: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) owners: Vec<String>,
+    #[serde(skip)]
+    pub(crate) anchor: Option<FindingAnchor>,
+}
+
 impl OwnedFinding for UnusedDependencyRow {
     fn owners(&self) -> &[String] {
         &self.owners
@@ -56,12 +69,51 @@ impl OwnedFinding for ImportedDependencyRow {
     }
 }
 
+impl OwnedFinding for UnlistedBinaryRow {
+    fn owners(&self) -> &[String] {
+        &self.owners
+    }
+
+    fn assign_owners(&mut self, codeowners: &Codeowners) {
+        let paths = self.scripts.iter().map(|entry| {
+            entry
+                .split_once('#')
+                .map_or(entry.as_str(), |(path, _)| path)
+        });
+        self.owners = codeowners.owners_for_many(paths);
+    }
+}
+
 fn package_label(package_root: &str) -> String {
     if package_root.is_empty() {
         ".".to_owned()
     } else {
         package_root.to_owned()
     }
+}
+
+trait DependencyMeta {
+    fn meta(&self) -> (FindingId, FindingContext, &str, &RepoPath);
+}
+
+impl DependencyMeta for UnusedDependencyFinding {
+    fn meta(&self) -> (FindingId, FindingContext, &str, &RepoPath) {
+        (self.id, self.context, &self.package_root, &self.manifest)
+    }
+}
+
+impl DependencyMeta for UnlistedBinaryFinding {
+    fn meta(&self) -> (FindingId, FindingContext, &str, &RepoPath) {
+        (self.id, self.context, &self.package_root, &self.manifest)
+    }
+}
+
+fn dependency_meta_fields(
+    finding: &impl DependencyMeta,
+) -> (String, String, String, Option<FindingAnchor>) {
+    let (id, context, package_root, manifest) = finding.meta();
+    let (id, manifest_path, anchor) = single_path_id_and_anchor(id, context, manifest);
+    (id, package_label(package_root), manifest_path, anchor)
 }
 
 fn imported_row(
@@ -72,8 +124,7 @@ fn imported_row(
     dependency: &str,
     importers: &[RepoPath],
 ) -> ImportedDependencyRow {
-    let manifest_path = manifest.to_string();
-    let (id, anchor) = id_and_anchor(id, context, vec![manifest_path.clone()]);
+    let (id, manifest_path, anchor) = single_path_id_and_anchor(id, context, manifest);
     ImportedDependencyRow {
         id,
         package: package_label(package_root),
@@ -87,11 +138,10 @@ fn imported_row(
 
 impl From<&UnusedDependencyFinding> for UnusedDependencyRow {
     fn from(finding: &UnusedDependencyFinding) -> UnusedDependencyRow {
-        let (id, manifest, anchor) =
-            single_path_id_and_anchor(finding.id, finding.context, &finding.manifest);
+        let (id, package, manifest, anchor) = dependency_meta_fields(finding);
         UnusedDependencyRow {
             id,
-            package: package_label(&finding.package_root),
+            package,
             manifest,
             dependency: finding.dependency.clone(),
             kind: finding.kind.key().to_owned(),
@@ -124,5 +174,20 @@ impl From<&DevInProductionDependencyFinding> for ImportedDependencyRow {
             &finding.dependency,
             &finding.importers,
         )
+    }
+}
+
+impl From<&UnlistedBinaryFinding> for UnlistedBinaryRow {
+    fn from(finding: &UnlistedBinaryFinding) -> UnlistedBinaryRow {
+        let (id, package, manifest, anchor) = dependency_meta_fields(finding);
+        UnlistedBinaryRow {
+            id,
+            package,
+            manifest,
+            binary: finding.binary.clone(),
+            scripts: finding.scripts.clone(),
+            owners: Vec::new(),
+            anchor,
+        }
     }
 }

@@ -19,7 +19,7 @@ use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding, Decimal,
     ErodedFunctionFinding, ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow,
     ImportCycleFinding, ImportedDependencyRow, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, UnusedDependencyRow, clustered_clone_group_ids,
+    OversizedFunctionRow, UnlistedBinaryRow, UnusedDependencyRow, clustered_clone_group_ids,
     unlisted_clone_family_group_ids,
 };
 
@@ -299,6 +299,13 @@ pub(super) fn dependencies_changes(
             Metric::DevInProductionDependencies.version(),
             base.dev_in_production_dependencies,
             head.dev_in_production_dependencies,
+            context,
+        ),
+        unlisted_binaries: classify(
+            Metric::UnlistedBinaries.key(),
+            Metric::UnlistedBinaries.version(),
+            base.unlisted_binaries,
+            head.unlisted_binaries,
             context,
         ),
     })
@@ -669,6 +676,18 @@ impl FileAttributed for ImportedDependencyRow {
     }
 }
 
+impl FileAttributed for UnlistedBinaryRow {
+    fn visit_files(&self, visit: &mut dyn FnMut(&str)) {
+        visit(self.manifest.as_str());
+        for script in &self.scripts {
+            let path = script
+                .split_once('#')
+                .map_or(script.as_str(), |(path, _)| path);
+            visit(path);
+        }
+    }
+}
+
 macro_rules! impl_single_rename_path {
     ($ty:ty, $field:ident) => {
         impl RenamePaths for $ty {
@@ -685,6 +704,7 @@ impl_single_rename_path!(FlaggedLineRow, path);
 impl_single_rename_path!(ExternalMetricFinding, path);
 impl_single_rename_path!(UnusedDependencyRow, manifest);
 impl_single_rename_path!(ImportedDependencyRow, manifest);
+impl_single_rename_path!(UnlistedBinaryRow, manifest);
 impl_single_rename_path!(OrphanFileRow, path);
 impl_single_rename_path!(OversizedFileRow, path);
 impl_single_rename_path!(OversizedFunctionRow, path);

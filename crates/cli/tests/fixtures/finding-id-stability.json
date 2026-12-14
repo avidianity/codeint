@@ -158,6 +158,14 @@
         "codeint.json": "{\n  \"function_size\": {\n    \"max_source_lines\": 5\n  }\n}\n",
         "src/long.ts": "export function longStraight(x: number): number {\n  let total = x;\n  total += 1;\n  total += 2;\n  total += 3;\n  total += 4;\n  return total;\n}\n"
       }
+    },
+    "unlisted_binaries": {
+      "coverage_report": null,
+      "files": {
+        "package.json": "{\n  \"name\": \"unlisted-binaries-probe\",\n  \"private\": true,\n  \"scripts\": {\n    \"lint\": \"eslint src\"\n  }\n}\n",
+        "scripts/ci.sh": "#!/usr/bin/env bash\nset -euo pipefail\nnpx vitest run\n",
+        "src/index.ts": "export const answer = 42;\n"
+      }
     }
   }
 }

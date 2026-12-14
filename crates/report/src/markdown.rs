@@ -12,7 +12,7 @@ use crate::{
     ImportCycleFinding, ImportCyclesSection, ImportedDependencyRow, MeasuredSection, OrphanFileRow,
     OversizedFileRow, OversizedFunctionRow, PackageSection, ReferenceRangeEntry, Report,
     ScopeSummaryEntry, SourceSetSection, TestGapFindingRow, ThresholdOverrideRow,
-    UnresolvedImportRow, UnusedDependencyRow,
+    UnlistedBinaryRow, UnresolvedImportRow, UnusedDependencyRow,
 };
 
 #[cfg(test)]
@@ -57,10 +57,6 @@ pub(crate) const BOUNDARY_FINDING_COLUMNS: [&str; 6] = [
     "Reason",
 ];
 const DEPENDENCY_SUMMARY_COLUMNS: [&str; 3] = ["Metric", "Value", "Behind the value"];
-pub(crate) const UNUSED_DEPENDENCY_COLUMNS: [&str; 4] =
-    ["Package", "Manifest", "Dependency", "Kind"];
-pub(crate) const IMPORTED_DEPENDENCY_COLUMNS: [&str; 4] =
-    ["Package", "Manifest", "Dependency", "Importers"];
 pub(crate) const ORPHAN_FILE_COLUMNS: [&str; 3] = ["File", "Kind", "Details"];
 const TEST_GAP_COLUMNS: [&str; 3] = ["Function", "Function mass", "Untested share"];
 const UNRESOLVED_IMPORT_COLUMNS: [&str; 3] = ["Importer", "Specifier", "Reason"];
@@ -1012,39 +1008,92 @@ fn dependency_behind_the_value(summary: &DependencyMetricSummary) -> String {
     let suffix = match Metric::from_key(summary.key) {
         Some(Metric::UnusedDependencies) => "declared dependencies unused",
         Some(Metric::UnlistedDependencies) => "imported external packages unlisted",
+        Some(Metric::UnlistedBinaries) => "checked script binaries unlisted",
         _ => "production-imported external packages dev-only",
     };
     format!("{} of {} {suffix}", summary.numerator, summary.denominator)
 }
 
-fn dependency_findings_blocks(dependencies: &DependenciesSection) -> Vec<String> {
+pub(crate) fn render_dependency_blocks<U, I, B>(
+    unused: U,
+    unlisted: I,
+    dev_in_production: I,
+    unlisted_binaries: B,
+    mut push_unused: impl FnMut(&mut Vec<String>, &str, U, fn(&[UnusedDependencyRow]) -> String),
+    mut push_imported: impl FnMut(&mut Vec<String>, &str, I, fn(&[ImportedDependencyRow]) -> String),
+    mut push_binary: impl FnMut(&mut Vec<String>, &str, B, fn(&[UnlistedBinaryRow]) -> String),
+) -> Vec<String> {
     let mut blocks = Vec::new();
-    push_findings(
+    push_unused(
         &mut blocks,
         "Unused dependencies",
-        &dependencies.unused_dependencies.findings,
-        &FINDING,
-        |listed| findings_table(&UNUSED_DEPENDENCY_COLUMNS, listed, unused_dependency_row),
+        unused,
+        unused_dependency_table,
     );
-    for (heading, findings) in [
-        (
-            "Unlisted dependencies",
-            &dependencies.unlisted_dependencies.findings,
-        ),
-        (
-            "Dev dependencies in production",
-            &dependencies.dev_in_production_dependencies.findings,
-        ),
-    ] {
-        push_findings(&mut blocks, heading, findings, &FINDING, |listed| {
-            findings_table(
-                &IMPORTED_DEPENDENCY_COLUMNS,
-                listed,
-                imported_dependency_row,
-            )
-        });
-    }
+    push_imported(
+        &mut blocks,
+        "Unlisted dependencies",
+        unlisted,
+        imported_dependency_table,
+    );
+    push_imported(
+        &mut blocks,
+        "Dev dependencies in production",
+        dev_in_production,
+        imported_dependency_table,
+    );
+    push_binary(
+        &mut blocks,
+        "Unlisted binaries",
+        unlisted_binaries,
+        unlisted_binary_table,
+    );
     blocks
+}
+
+fn push_finding_rows<T>(
+    blocks: &mut Vec<String>,
+    heading: &str,
+    rows: &Findings<T>,
+    render: fn(&[T]) -> String,
+) {
+    push_findings(blocks, heading, rows, &FINDING, render);
+}
+
+fn dependency_findings_blocks(dependencies: &DependenciesSection) -> Vec<String> {
+    render_dependency_blocks(
+        &dependencies.unused_dependencies.findings,
+        &dependencies.unlisted_dependencies.findings,
+        &dependencies.dev_in_production_dependencies.findings,
+        &dependencies.unlisted_binaries.findings,
+        push_finding_rows,
+        push_finding_rows,
+        push_finding_rows,
+    )
+}
+
+pub(crate) fn unused_dependency_table(rows: &[UnusedDependencyRow]) -> String {
+    findings_table(
+        &["Package", "Manifest", "Dependency", "Kind"],
+        rows,
+        unused_dependency_row,
+    )
+}
+
+pub(crate) fn imported_dependency_table(rows: &[ImportedDependencyRow]) -> String {
+    findings_table(
+        &["Package", "Manifest", "Dependency", "Importers"],
+        rows,
+        imported_dependency_row,
+    )
+}
+
+pub(crate) fn unlisted_binary_table(rows: &[UnlistedBinaryRow]) -> String {
+    findings_table(
+        &["Package", "Manifest", "Binary", "Scripts"],
+        rows,
+        unlisted_binary_row,
+    )
 }
 
 pub(crate) fn unused_dependency_row(row: &UnusedDependencyRow) -> Vec<String> {
@@ -1063,6 +1112,16 @@ pub(crate) fn imported_dependency_row(row: &ImportedDependencyRow) -> Vec<String
         code(&row.manifest),
         code(&row.dependency),
         importers.join(", "),
+    ]
+}
+
+pub(crate) fn unlisted_binary_row(row: &UnlistedBinaryRow) -> Vec<String> {
+    let scripts: Vec<String> = row.scripts.iter().map(String::as_str).map(code).collect();
+    vec![
+        code(&row.package),
+        code(&row.manifest),
+        code(&row.binary),
+        scripts.join(", "),
     ]
 }
 

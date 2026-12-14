@@ -201,6 +201,7 @@ fn schema_matches_live_cli_commands_flags_metrics_formats_mcp_tools_version_and_
             "unused_dependencies",
             "unlisted_dependencies",
             "dev_in_production_dependencies",
+            "unlisted_binaries",
             "test_gap",
         ]
     );

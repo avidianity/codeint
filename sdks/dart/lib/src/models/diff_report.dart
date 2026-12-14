@@ -139,6 +139,11 @@ class DependenciesChanges extends JsonModel {
         ),
         parseImportedDependencyFinding,
       );
+  MetricChanges<UnlistedBinaryFinding> get unlistedBinaries =>
+      MetricChanges.fromJson(
+        requireJsonMap(json['unlisted_binaries'], 'unlisted_binaries'),
+        parseUnlistedBinaryFinding,
+      );
 }
 
 class DiffReport extends JsonModel {

@@ -164,7 +164,7 @@ pub use trace::{TraceMultiFileImport, TraceReport};
 pub use trend::{TrendPoint, TrendReport};
 
 pub(crate) use baseline::{BudgetedRatio, ReportBaseline};
-pub(crate) use dependencies::{ImportedDependencyRow, UnusedDependencyRow};
+pub(crate) use dependencies::{ImportedDependencyRow, UnlistedBinaryRow, UnusedDependencyRow};
 pub(crate) use findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
@@ -298,6 +298,7 @@ pub(crate) fn dependency_over_budget(
     unused: impl Into<BudgetedRatio>,
     unlisted: impl Into<BudgetedRatio>,
     dev_in_production: impl Into<BudgetedRatio>,
+    unlisted_binaries: impl Into<BudgetedRatio>,
 ) -> Vec<BudgetFailure> {
     [
         (Metric::UnusedDependencies, unused.into()),
@@ -306,6 +307,7 @@ pub(crate) fn dependency_over_budget(
             Metric::DevInProductionDependencies,
             dev_in_production.into(),
         ),
+        (Metric::UnlistedBinaries, unlisted_binaries.into()),
     ]
     .into_iter()
     .filter_map(|(metric, ratio)| {
@@ -317,12 +319,13 @@ pub(crate) fn dependency_over_budget(
 
 impl DependenciesSection {
     fn over_budget(&self, budgets: &Budgets) -> Vec<BudgetFailure> {
-        let [unused, unlisted, dev_in_production] = self.metric_summaries();
+        let [unused, unlisted, dev_in_production, unlisted_binaries] = self.metric_summaries();
         dependency_over_budget(
             budgets,
             unused.budgeted_ratio,
             unlisted.budgeted_ratio,
             dev_in_production.budgeted_ratio,
+            unlisted_binaries.budgeted_ratio,
         )
     }
 }
@@ -493,12 +496,16 @@ impl Report {
         let ignored = options
             .dependencies
             .map_or(&empty_ignored, DependenciesConfig::ignored);
+        let ignored_binaries = options
+            .dependencies
+            .map_or(&empty_ignored, DependenciesConfig::ignored_binaries);
         let extras = options.extras;
         let measured_total_hygiene;
         let total_hygiene = match options.dependency_hygiene {
             Some(precomputed) => precomputed,
             None => {
-                measured_total_hygiene = measure_combined_hygiene(&languages, ignored);
+                measured_total_hygiene =
+                    measure_combined_hygiene(&languages, ignored, ignored_binaries);
                 &measured_total_hygiene
             }
         };
@@ -539,6 +546,7 @@ impl Report {
                 options.dependency_hygiene_by_language,
                 options.orphan_files_by_language,
                 ignored,
+                ignored_binaries,
                 section_options,
             )?;
         let import_bearing_model = collect_import_bearing_model(&measured, top_has_imports);
@@ -665,12 +673,19 @@ impl Report {
 fn measure_combined_hygiene(
     languages: &[MeasuredLanguage],
     ignored: &BTreeSet<String>,
+    ignored_binaries: &BTreeSet<String>,
 ) -> DependencyHygiene {
     DependencyHygiene::merge(
         languages
             .iter()
             .filter(|language| language.has_imports)
-            .map(|language| DependencyHygiene::measure(&language.model, ignored)),
+            .map(|language| {
+                DependencyHygiene::measure_with_ignored_binaries(
+                    &language.model,
+                    ignored,
+                    ignored_binaries,
+                )
+            }),
     )
 }
 
@@ -776,6 +791,7 @@ fn build_per_language_sections(
     dependency_hygiene_by_language: Option<&BTreeMap<String, DependencyHygiene>>,
     orphan_files_by_language: Option<&BTreeMap<String, OrphanFiles>>,
     ignored: &BTreeSet<String>,
+    ignored_binaries: &BTreeSet<String>,
     section_options: SectionOptions<'_>,
 ) -> Result<PerLanguageSections, MetricPluginError> {
     match measured {
@@ -798,6 +814,7 @@ fn build_per_language_sections(
                     dependency_hygiene_by_language,
                     orphan_files_by_language,
                     ignored,
+                    ignored_binaries,
                     section_options,
                 )?;
                 per_language.insert(language.plugin.clone(), section);
@@ -823,6 +840,7 @@ fn build_single_language_section(
     dependency_hygiene_by_language: Option<&BTreeMap<String, DependencyHygiene>>,
     orphan_files_by_language: Option<&BTreeMap<String, OrphanFiles>>,
     ignored: &BTreeSet<String>,
+    ignored_binaries: &BTreeSet<String>,
     section_options: SectionOptions<'_>,
 ) -> Result<(MeasuredSection, BTreeMap<SourceSet, Duplication>), MetricPluginError> {
     let measured_language_hygiene;
@@ -830,7 +848,11 @@ fn build_single_language_section(
         match dependency_hygiene_by_language.and_then(|map| map.get(&language.plugin)) {
             Some(precomputed) => precomputed,
             None => {
-                measured_language_hygiene = DependencyHygiene::measure(&language.model, ignored);
+                measured_language_hygiene = DependencyHygiene::measure_with_ignored_binaries(
+                    &language.model,
+                    ignored,
+                    ignored_binaries,
+                );
                 &measured_language_hygiene
             }
         }

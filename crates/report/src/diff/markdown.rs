@@ -5,13 +5,12 @@ use crate::markdown::{
     BOUNDARY_FINDING_COLUMNS, CLONE_FAMILY, CLONE_GROUP, COMPLEX_FUNCTION,
     COMPLEX_FUNCTION_COLUMNS, ERODED_FUNCTION, ERODED_FUNCTION_COLUMNS, EXTERNAL_FINDING_COLUMNS,
     FINDING, FLAGGED_LINE, FLAGGED_LINE_COLUMNS, HAZARD_LINE, HAZARD_LINE_COLUMNS, IMPORT_CYCLE,
-    IMPORTED_DEPENDENCY_COLUMNS, Noun, ORPHAN_FILE, ORPHAN_FILE_COLUMNS, OVERSIZED_FILE,
-    OVERSIZED_FILE_COLUMNS, OVERSIZED_FUNCTION, OVERSIZED_FUNCTION_COLUMNS,
-    UNUSED_DEPENDENCY_COLUMNS, boundary_finding_row, clone_family_item, clone_group_item, code,
-    complex_function_row, eroded_function_row, external_finding_row, findings_table,
-    flagged_line_row, hazard_line_row, import_cycle_item, imported_dependency_row, list,
-    orphan_file_row, oversized_file_row, oversized_function_row, prose, push_findings,
-    sentence_item, table, unused_dependency_row,
+    Noun, ORPHAN_FILE, ORPHAN_FILE_COLUMNS, OVERSIZED_FILE, OVERSIZED_FILE_COLUMNS,
+    OVERSIZED_FUNCTION, OVERSIZED_FUNCTION_COLUMNS, boundary_finding_row, clone_family_item,
+    clone_group_item, code, complex_function_row, eroded_function_row, external_finding_row,
+    findings_table, flagged_line_row, hazard_line_row, import_cycle_item, list, orphan_file_row,
+    oversized_file_row, oversized_function_row, prose, push_findings, render_dependency_blocks,
+    sentence_item, table,
 };
 
 const TITLE: &str = "# codeint diff";
@@ -72,7 +71,15 @@ pub(super) fn render(report: &DiffReport) -> String {
         }
     }
     if let Some(dependencies) = &report.dependencies {
-        let findings = dependency_findings_blocks(dependencies);
+        let findings = render_dependency_blocks(
+            &dependencies.unused_dependencies,
+            &dependencies.unlisted_dependencies,
+            &dependencies.dev_in_production_dependencies,
+            &dependencies.unlisted_binaries,
+            push_change_rows,
+            push_change_rows,
+            push_change_rows,
+        );
         if !findings.is_empty() {
             blocks.push("## Dependency changes".to_string());
             blocks.extend(findings);
@@ -259,31 +266,13 @@ fn dependency_table(changes: &DependenciesChanges) -> String {
     )
 }
 
-fn dependency_findings_blocks(changes: &DependenciesChanges) -> Vec<String> {
-    let mut blocks = Vec::new();
-    push_changes(
-        &mut blocks,
-        "Unused dependencies",
-        &changes.unused_dependencies,
-        &FINDING,
-        |listed| findings_table(&UNUSED_DEPENDENCY_COLUMNS, listed, unused_dependency_row),
-    );
-    for (heading, metric_changes) in [
-        ("Unlisted dependencies", &changes.unlisted_dependencies),
-        (
-            "Dev dependencies in production",
-            &changes.dev_in_production_dependencies,
-        ),
-    ] {
-        push_changes(&mut blocks, heading, metric_changes, &FINDING, |listed| {
-            findings_table(
-                &IMPORTED_DEPENDENCY_COLUMNS,
-                listed,
-                imported_dependency_row,
-            )
-        });
-    }
-    blocks
+fn push_change_rows<T>(
+    blocks: &mut Vec<String>,
+    heading: &str,
+    changes: &MetricChanges<T>,
+    render: fn(&[T]) -> String,
+) {
+    push_changes(blocks, heading, changes, &FINDING, render);
 }
 
 fn push_changes<T>(

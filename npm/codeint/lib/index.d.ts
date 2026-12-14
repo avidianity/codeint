@@ -580,10 +580,30 @@ export interface DevInProductionDependenciesSection {
   baselined_findings?: number;
 }
 
+export interface UnlistedBinaryFinding {
+  id: string;
+  package: string;
+  manifest: string;
+  binary: string;
+  scripts: string[];
+  owners?: string[];
+}
+
+export interface UnlistedBinariesSection {
+  ratio: number;
+  metric_version: number;
+  unlisted: number;
+  checked: number;
+  findings: UnlistedBinaryFinding[];
+  findings_left_out?: number;
+  baselined_findings?: number;
+}
+
 export interface DependenciesSection {
   unused_dependencies: UnusedDependenciesSection;
   unlisted_dependencies: UnlistedDependenciesSection;
   dev_in_production_dependencies: DevInProductionDependenciesSection;
+  unlisted_binaries: UnlistedBinariesSection;
 }
 
 export interface MeasuredSection {
@@ -709,6 +729,7 @@ export interface DependenciesChanges {
   unused_dependencies: MetricChanges<UnusedDependencyFinding>;
   unlisted_dependencies: MetricChanges<ImportedDependencyFinding>;
   dev_in_production_dependencies: MetricChanges<ImportedDependencyFinding>;
+  unlisted_binaries: MetricChanges<UnlistedBinaryFinding>;
 }
 
 export interface NewFileBudgetFailure {

@@ -217,6 +217,7 @@ impl DiffReport {
                 unused: &deps.unused_dependencies.new.listed,
                 unlisted: &deps.unlisted_dependencies.new.listed,
                 dev_in_production: &deps.dev_in_production_dependencies.new.listed,
+                unlisted_binaries: &deps.unlisted_binaries.new.listed,
             },
             None => ListedDependencies::EMPTY,
         };

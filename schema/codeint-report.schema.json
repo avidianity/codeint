@@ -228,7 +228,8 @@
       "required": [
         "unused_dependencies",
         "unlisted_dependencies",
-        "dev_in_production_dependencies"
+        "dev_in_production_dependencies",
+        "unlisted_binaries"
       ],
       "properties": {
         "unused_dependencies": {
@@ -239,6 +240,9 @@
         },
         "dev_in_production_dependencies": {
           "$ref": "#/$defs/DevInProductionDependenciesSection"
+        },
+        "unlisted_binaries": {
+          "$ref": "#/$defs/UnlistedBinariesSection"
         }
       },
       "additionalProperties": false
@@ -405,6 +409,87 @@
         "baselined_findings": {
           "type": "integer",
           "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "UnlistedBinariesSection": {
+      "type": "object",
+      "required": [
+        "ratio",
+        "metric_version",
+        "unlisted",
+        "checked",
+        "findings"
+      ],
+      "properties": {
+        "ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "metric_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "unlisted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "checked": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UnlistedBinaryFinding"
+          }
+        },
+        "findings_left_out": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "UnlistedBinaryFinding": {
+      "type": "object",
+      "required": [
+        "id",
+        "package",
+        "manifest",
+        "binary",
+        "scripts"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "package": {
+          "type": "string"
+        },
+        "manifest": {
+          "type": "string"
+        },
+        "binary": {
+          "type": "string"
+        },
+        "scripts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false

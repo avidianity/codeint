@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use codeint_model::{
     CodeModel, DeclaredDep, DepKind, ImportResolution, Metric, RepoPath, SourceSet,
-    UniversalToolingPaths, token_text_hash,
+    UniversalToolingPaths, is_builtin_or_os_binary, package_provides_binary, token_text_hash,
 };
 
 use crate::finding_id::{FindingContext, FindingId, FindingIds};
@@ -46,10 +46,21 @@ pub struct DevInProductionDependencyFinding {
     pub importers: Vec<RepoPath>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnlistedBinaryFinding {
+    pub id: FindingId,
+    pub context: FindingContext,
+    pub package_root: String,
+    pub manifest: RepoPath,
+    pub binary: String,
+    pub scripts: Vec<String>,
+}
+
 pub const UNUSED_DEPENDENCIES_METRIC_KEY: &str = Metric::UnusedDependencies.key();
 pub const UNLISTED_DEPENDENCIES_METRIC_KEY: &str = Metric::UnlistedDependencies.key();
 pub const DEV_IN_PRODUCTION_DEPENDENCIES_METRIC_KEY: &str =
     Metric::DevInProductionDependencies.key();
+pub const UNLISTED_BINARIES_METRIC_KEY: &str = Metric::UnlistedBinaries.key();
 
 impl UnusedDependencyKind {
     pub fn key(self) -> &'static str {
@@ -66,9 +77,11 @@ pub struct DependencyHygiene {
     declared_count: usize,
     imported_count: usize,
     production_imported_count: usize,
+    checked_binary_count: usize,
     unused: Vec<UnusedDependencyFinding>,
     unlisted: Vec<UnlistedDependencyFinding>,
     dev_in_production: Vec<DevInProductionDependencyFinding>,
+    unlisted_binaries: Vec<UnlistedBinaryFinding>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -120,12 +133,39 @@ struct MatchedImportFinding {
 
 impl DependencyHygiene {
     pub fn measure(model: &CodeModel, ignored: &BTreeSet<String>) -> DependencyHygiene {
-        DependencyHygiene::measure_filtered(model, ignored, |_| true)
+        DependencyHygiene::measure_with_ignored_binaries(model, ignored, &BTreeSet::new())
+    }
+
+    pub fn measure_with_ignored_binaries(
+        model: &CodeModel,
+        ignored: &BTreeSet<String>,
+        ignored_binaries: &BTreeSet<String>,
+    ) -> DependencyHygiene {
+        DependencyHygiene::measure_filtered_with_ignored_binaries(
+            model,
+            ignored,
+            ignored_binaries,
+            |_| true,
+        )
     }
 
     pub fn measure_filtered(
         model: &CodeModel,
         ignored: &BTreeSet<String>,
+        include_package: impl Fn(&str) -> bool,
+    ) -> DependencyHygiene {
+        DependencyHygiene::measure_filtered_with_ignored_binaries(
+            model,
+            ignored,
+            &BTreeSet::new(),
+            include_package,
+        )
+    }
+
+    pub fn measure_filtered_with_ignored_binaries(
+        model: &CodeModel,
+        ignored: &BTreeSet<String>,
+        ignored_binaries: &BTreeSet<String>,
         include_package: impl Fn(&str) -> bool,
     ) -> DependencyHygiene {
         let manifests = manifest_map(model);
@@ -155,11 +195,19 @@ impl DependencyHygiene {
             |pkg| &pkg.production,
             |declared_kinds| declared_kinds.is_some_and(DeclaredKinds::is_dev_only),
         );
+        let (checked_binary_count, unlisted_binaries) = build_unlisted_binaries(
+            model,
+            &manifests,
+            &inherited_members,
+            ignored_binaries,
+            &include_package,
+        );
         DependencyHygiene {
             has_manifests: true,
             declared_count,
             imported_count,
             production_imported_count,
+            checked_binary_count,
             unused,
             unlisted: unlisted_raw
                 .into_iter()
@@ -183,6 +231,7 @@ impl DependencyHygiene {
                     importers: item.importers,
                 })
                 .collect(),
+            unlisted_binaries,
         }
     }
 
@@ -193,9 +242,11 @@ impl DependencyHygiene {
             merged.declared_count += item.declared_count;
             merged.imported_count += item.imported_count;
             merged.production_imported_count += item.production_imported_count;
+            merged.checked_binary_count += item.checked_binary_count;
             merged.unused.extend(item.unused);
             merged.unlisted.extend(item.unlisted);
             merged.dev_in_production.extend(item.dev_in_production);
+            merged.unlisted_binaries.extend(item.unlisted_binaries);
         }
         sort_by_key_triple(&mut merged.unused, |item| {
             (&item.package_root, &item.manifest, &item.dependency)
@@ -205,6 +256,9 @@ impl DependencyHygiene {
         });
         sort_by_key_triple(&mut merged.dev_in_production, |item| {
             (&item.package_root, &item.manifest, &item.dependency)
+        });
+        sort_by_key_triple(&mut merged.unlisted_binaries, |item| {
+            (&item.package_root, &item.manifest, &item.binary)
         });
         merged
     }
@@ -217,9 +271,11 @@ impl DependencyHygiene {
         self.has_manifests
             && (self.declared_count > 0
                 || self.imported_count > 0
+                || self.checked_binary_count > 0
                 || !self.unused.is_empty()
                 || !self.unlisted.is_empty()
-                || !self.dev_in_production.is_empty())
+                || !self.dev_in_production.is_empty()
+                || !self.unlisted_binaries.is_empty())
     }
 
     pub fn declared_count(&self) -> usize {
@@ -234,6 +290,10 @@ impl DependencyHygiene {
         self.production_imported_count
     }
 
+    pub fn checked_binary_count(&self) -> usize {
+        self.checked_binary_count
+    }
+
     pub fn unused(&self) -> &[UnusedDependencyFinding] {
         &self.unused
     }
@@ -246,6 +306,10 @@ impl DependencyHygiene {
         &self.dev_in_production
     }
 
+    pub fn unlisted_binaries(&self) -> &[UnlistedBinaryFinding] {
+        &self.unlisted_binaries
+    }
+
     pub fn unused_ratio(&self) -> f64 {
         ratio(self.unused.len(), self.declared_count)
     }
@@ -256,6 +320,10 @@ impl DependencyHygiene {
 
     pub fn dev_in_production_ratio(&self) -> f64 {
         ratio(self.dev_in_production.len(), self.production_imported_count)
+    }
+
+    pub fn unlisted_binaries_ratio(&self) -> f64 {
+        ratio(self.unlisted_binaries.len(), self.checked_binary_count)
     }
 }
 
@@ -595,6 +663,122 @@ impl DependencyTables<'_> {
         }
         (total, findings)
     }
+}
+
+fn build_unlisted_binaries(
+    model: &CodeModel,
+    manifests: &BTreeMap<String, RepoPath>,
+    inherited_members: &BTreeSet<String>,
+    ignored_binaries: &BTreeSet<String>,
+    include_package: impl Fn(&str) -> bool,
+) -> (usize, Vec<UnlistedBinaryFinding>) {
+    if model.script_binaries.is_empty() {
+        return (0, Vec::new());
+    }
+    let all_declared = group_package_names(&model.declared_dependencies, |dep| {
+        (&dep.package_root, &dep.name)
+    });
+    let provided = group_package_names(&model.provided_binaries, |entry| {
+        (&entry.package_root, &entry.name)
+    });
+    let invocations = collect_script_binary_invocations(model, manifests, ignored_binaries);
+    let mut ids = FindingIds::new(Metric::UnlistedBinaries);
+    let mut checked = 0usize;
+    let mut findings = Vec::new();
+    for (package_root, binaries) in invocations {
+        if !include_package(&package_root) {
+            continue;
+        }
+        let manifest = &manifests[&package_root];
+        for (binary, scripts) in binaries {
+            checked += 1;
+            if is_binary_provided(
+                &package_root,
+                &binary,
+                &all_declared,
+                &provided,
+                inherited_members,
+            ) {
+                continue;
+            }
+            let (id, context) =
+                dependency_finding_identity(&mut ids, manifest, &package_root, &binary);
+            findings.push(UnlistedBinaryFinding {
+                id,
+                context,
+                package_root: package_root.clone(),
+                manifest: manifest.clone(),
+                binary,
+                scripts: scripts.into_iter().collect(),
+            });
+        }
+    }
+    (checked, findings)
+}
+
+fn group_package_names<T>(
+    items: &[T],
+    extract: impl Fn(&T) -> (&str, &str),
+) -> BTreeMap<String, BTreeSet<String>> {
+    items.iter().fold(BTreeMap::new(), |mut by_package, item| {
+        let (root, name) = extract(item);
+        by_package
+            .entry(root.to_owned())
+            .or_default()
+            .insert(name.to_owned());
+        by_package
+    })
+}
+
+fn collect_script_binary_invocations(
+    model: &CodeModel,
+    manifests: &BTreeMap<String, RepoPath>,
+    ignored_binaries: &BTreeSet<String>,
+) -> BTreeMap<String, BTreeMap<String, BTreeSet<String>>> {
+    let mut by_package: BTreeMap<String, BTreeMap<String, BTreeSet<String>>> = BTreeMap::new();
+    for invocation in &model.script_binaries {
+        if ignored_binaries.contains(&invocation.binary)
+            || is_builtin_or_os_binary(&invocation.binary)
+        {
+            continue;
+        }
+        let owner = match &invocation.package_root {
+            Some(root) => manifests
+                .get_key_value(root.as_str())
+                .map(|(key, _)| key.as_str()),
+            None => package_root_of(&invocation.source, manifests),
+        };
+        let Some(owner) = owner else {
+            continue;
+        };
+        let caller = match &invocation.script_name {
+            Some(name) => format!("{}#{name}", invocation.source),
+            None => invocation.source.to_string(),
+        };
+        by_package
+            .entry(owner.to_owned())
+            .or_default()
+            .entry(invocation.binary.clone())
+            .or_default()
+            .insert(caller);
+    }
+    by_package
+}
+
+fn is_binary_provided(
+    package_root: &str,
+    binary: &str,
+    all_declared: &BTreeMap<String, BTreeSet<String>>,
+    provided: &BTreeMap<String, BTreeSet<String>>,
+    inherited_members: &BTreeSet<String>,
+) -> bool {
+    let provides_in = |root: &str| {
+        provided.get(root).is_some_and(|bins| bins.contains(binary))
+            || all_declared
+                .get(root)
+                .is_some_and(|deps| deps.iter().any(|dep| package_provides_binary(dep, binary)))
+    };
+    provides_in(package_root) || (inherited_members.contains(package_root) && provides_in(""))
 }
 
 fn ratio(numerator: usize, denominator: usize) -> f64 {

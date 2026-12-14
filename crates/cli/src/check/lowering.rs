@@ -5,8 +5,8 @@ use std::sync::RwLock;
 use codeint_config::{ConfigFileKind, LanguageCoverage};
 use codeint_git::{BlobId, Snapshot};
 use codeint_model::{
-    CodeModel, LowerError, RepoPath, SkippedFile, SourceFile, Workspace, language,
-    settle_source_set, validate_file_diagnostics, validate_hazard_lines,
+    CodeModel, LowerError, RepoPath, ScriptBinaryInvocation, SkippedFile, SourceFile, Workspace,
+    language, settle_source_set, validate_file_diagnostics, validate_hazard_lines,
 };
 use codeint_plugin_host::{NamedLanguagePlugin, lower_with_type_only_imports};
 use codeint_report::FileDiagnosticEntry;
@@ -76,6 +76,7 @@ enum LoweredFile {
     Measured {
         file: SourceFile,
         type_only_imports: Vec<language::ImportEdge>,
+        script_binaries: Vec<ScriptBinaryInvocation>,
     },
     DeclarationOnly(RepoPath),
     Skipped(SkippedFile),
@@ -243,6 +244,7 @@ pub(super) fn collect_plugin_models(
             LoweredFile::Measured {
                 file,
                 type_only_imports: file_type_only_imports,
+                script_binaries,
             } => {
                 for diagnostic in &file.model.diagnostics {
                     file_diagnostics.push(FileDiagnosticEntry {
@@ -256,6 +258,7 @@ pub(super) fn collect_plugin_models(
                 for edge in file_type_only_imports {
                     type_only_imports[index].push((file.path.clone(), edge));
                 }
+                model.script_binaries.extend(script_binaries);
                 model.files.push(file);
             }
             LoweredFile::DeclarationOnly(path) => model.declaration_only.push(path),
@@ -329,6 +332,10 @@ fn lower_bytes(
                 file.program_start = false;
             }
             file.source_set = settle_source_set(path, &text, file.source_set);
+            let script_binaries = named
+                .project_policy
+                .map(|policy| policy.file_script_binaries(path, &text))
+                .unwrap_or_default();
             Ok(LoweredOutcome {
                 file: LoweredFile::Measured {
                     file: SourceFile {
@@ -336,6 +343,7 @@ fn lower_bytes(
                         model: file,
                     },
                     type_only_imports,
+                    script_binaries,
                 },
                 line_count: recorded_lines,
                 dialect: dialect.map(str::to_owned),

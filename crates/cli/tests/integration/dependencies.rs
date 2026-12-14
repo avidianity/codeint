@@ -931,3 +931,91 @@ fn script_dev_dependencies_workspace_hoisting_and_ambient_types_work_end_to_end(
         0
     );
 }
+
+fn unlisted_binary_names(deps: &Value) -> Vec<&str> {
+    deps["unlisted_binaries"]["findings"]
+        .as_array()
+        .expect("unlisted_binaries findings list")
+        .iter()
+        .filter_map(|entry| entry["binary"].as_str())
+        .collect()
+}
+
+#[test]
+fn unlisted_binaries_reports_undeclared_package_script_and_shell_binaries() {
+    let repo = init_git_repo(&[
+        (
+            "package.json",
+            r#"{
+                "name": "app",
+                "scripts": {
+                    "typecheck": "tsc --noEmit",
+                    "lint": "eslint src && echo done && rm -rf dist && cargo --version",
+                    "format": "prettier --check ."
+                },
+                "devDependencies": {
+                    "typescript": "5.6.0"
+                }
+            }"#,
+        ),
+        ("src/index.ts", "export const answer = 42;\n"),
+        (
+            "scripts/ci.sh",
+            "#!/usr/bin/env bash\nset -euo pipefail\nnpx vitest run\nbunx tsc --noEmit\npnpm exec biome check .\n",
+        ),
+    ]);
+    let root = repo.path();
+    let report = expect_json(root, None, &["check", "--format", "json"], 0);
+    let deps = &report["dependencies"];
+    assert_eq!(
+        unlisted_binary_names(deps),
+        ["biome", "eslint", "prettier", "vitest"]
+    );
+    assert_eq!(deps["unlisted_binaries"]["unlisted"], 4);
+    assert_eq!(deps["unlisted_binaries"]["checked"], 5);
+
+    write_config(
+        root,
+        r#"{
+            "dependencies": {
+                "ignore_binaries": ["prettier", "biome"]
+            }
+        }"#,
+    );
+    let ignored_report = expect_json(root, None, &["check", "--format", "json"], 0);
+    assert_eq!(
+        unlisted_binary_names(&ignored_report["dependencies"]),
+        ["eslint", "vitest"]
+    );
+}
+
+#[test]
+fn unlisted_binaries_credits_workspace_root_dependencies_for_member_scripts() {
+    let repo = init_git_repo(&[
+        (
+            "package.json",
+            r#"{
+                "private": true,
+                "workspaces": ["packages/*"],
+                "devDependencies": {
+                    "typescript": "5.6.0",
+                    "vitest": "2.0.0"
+                }
+            }"#,
+        ),
+        (
+            "packages/app/package.json",
+            r#"{
+                "name": "@demo/app",
+                "scripts": {
+                    "build": "tsc --noEmit",
+                    "test": "vitest run",
+                    "lint": "oxlint ."
+                }
+            }"#,
+        ),
+        ("packages/app/src/index.ts", "export const ok = true;\n"),
+    ]);
+    let report = expect_json(repo.path(), None, &["check", "--format", "json"], 0);
+    assert_eq!(unlisted_binary_names(&report["dependencies"]), ["oxlint"]);
+}

@@ -232,6 +232,13 @@
           "description": "The highest share of production-imported external packages that may be dev-only, from 0 to 1.",
           "minimum": 0,
           "maximum": 1
+        },
+        "unlisted_binaries": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest share of checked script binaries that may be unlisted, from 0 to 1.",
+          "minimum": 0,
+          "maximum": 1
         }
       }
     },
@@ -467,6 +474,10 @@
         "dev_in_production_dependencies": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of dev dependencies imported in production."
+        },
+        "unlisted_binaries": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of unlisted script binaries."
         },
         "production": {
           "$ref": "#/$defs/ProductionMetricRegressionLimits",
@@ -822,6 +833,13 @@
             "type": "string"
           },
           "description": "Canonical external package names excluded from unused, unlisted, and dev-in-production dependency Findings."
+        },
+        "ignore_binaries": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Script binary names excluded from unlisted binary Findings in addition to shell builtins and common OS tools."
         }
       }
     },

@@ -10,6 +10,10 @@
           ],
           "metric_version": 3
         },
+        "dependencies.unlisted_binaries": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
         "dependencies.unlisted_dependencies": {
           "finding_ids": [
             "016e75059cecbe2d"
@@ -97,6 +101,10 @@
             "c6348edb4a5b5795"
           ],
           "metric_version": 3
+        },
+        "dependencies.unlisted_binaries": {
+          "finding_ids": [],
+          "metric_version": 1
         },
         "dependencies.unlisted_dependencies": {
           "finding_ids": [
@@ -290,6 +298,10 @@
             "2e4796ad3fe5f2c5"
           ],
           "metric_version": 3
+        },
+        "dependencies.unlisted_binaries": {
+          "finding_ids": [],
+          "metric_version": 1
         },
         "dependencies.unlisted_dependencies": {
           "finding_ids": [],
@@ -638,6 +650,10 @@
           "finding_ids": [],
           "metric_version": 3
         },
+        "dependencies.unlisted_binaries": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
         "dependencies.unlisted_dependencies": {
           "finding_ids": [],
           "metric_version": 3
@@ -737,6 +753,54 @@
             "d658c5f9eec85f63"
           ],
           "metric_version": 1
+        },
+        "production.import_cycles": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.verbosity": {
+          "finding_ids": [],
+          "metric_version": 5
+        }
+      }
+    },
+    "unlisted_binaries": {
+      "input_hash": "5a2764e806b1dea1",
+      "metrics": {
+        "dependencies.dev_in_production_dependencies": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "dependencies.unlisted_binaries": {
+          "finding_ids": [
+            "4502fabe88a561c9",
+            "9244c03c829ae245"
+          ],
+          "metric_version": 1
+        },
+        "dependencies.unlisted_dependencies": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "dependencies.unused_dependencies": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.cognitive_complexity": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.duplication": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.erosion": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "production.hazards": {
+          "finding_ids": [],
+          "metric_version": 3
         },
         "production.import_cycles": {
           "finding_ids": [],

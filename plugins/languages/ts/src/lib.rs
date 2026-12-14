@@ -48,6 +48,22 @@ const TS_RANGES: CoreReferenceRanges = CoreReferenceRanges::new(
 
 pub struct TypeScriptAndJavaScript;
 
+impl codeint_model::ProjectPolicy for TypeScriptAndJavaScript {
+    fn manifest_script_binaries(
+        &self,
+        manifests: &[codeint_model::Manifest],
+    ) -> Vec<codeint_model::ScriptBinaryInvocation> {
+        package_scripts::extract_script_binary_invocations(manifests)
+    }
+
+    fn manifest_provided_binaries(
+        &self,
+        manifests: &[codeint_model::Manifest],
+    ) -> Vec<codeint_model::ManifestUsedDep> {
+        package_scripts::extract_provided_binaries(manifests)
+    }
+}
+
 pub fn lower_with_type_only_imports(
     path: &codeint_model::RepoPath,
     text: &str,

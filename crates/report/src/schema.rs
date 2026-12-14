@@ -18,7 +18,7 @@ pub(crate) struct BuiltInMetricDescriptor {
     pub(crate) help: &'static str,
 }
 
-const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 14] = [
+const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 15] = [
     BuiltInMetricDescriptor {
         name: Metric::Erosion.display_name(),
         short_description: "A function with cyclomatic complexity over 10",
@@ -103,13 +103,19 @@ const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 14] = [
         full_description: "Dev dependencies in production is the share of production-imported external packages that are declared only as dev dependencies in the package manifest.",
         help: "Move the dependency to runtime dependencies in the package manifest, or stop importing it from Production files.",
     },
+    BuiltInMetricDescriptor {
+        name: Metric::UnlistedBinaries.display_name(),
+        short_description: "A script binary called without a declared package providing it",
+        full_description: "Unlisted binaries is the share of checked script binaries invoked in package.json scripts or scripts/ shell scripts that no declared dependency in the package or workspace root provides.",
+        help: "Declare the package that provides the binary in package.json, or add the binary to dependencies.ignore_binaries in the configuration file.",
+    },
 ];
 
 pub(crate) const fn built_in_metric_descriptor(metric: Metric) -> BuiltInMetricDescriptor {
     BUILT_IN_METRIC_DESCRIPTORS[metric.index()]
 }
 
-const SCHEMA_METRIC_ORDER: [Metric; 13] = [
+const SCHEMA_METRIC_ORDER: [Metric; 14] = [
     Metric::Erosion,
     Metric::Duplication,
     Metric::Verbosity,
@@ -122,6 +128,7 @@ const SCHEMA_METRIC_ORDER: [Metric; 13] = [
     Metric::UnusedDependencies,
     Metric::UnlistedDependencies,
     Metric::DevInProductionDependencies,
+    Metric::UnlistedBinaries,
     Metric::TestGap,
 ];
 

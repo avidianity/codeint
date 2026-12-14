@@ -36,7 +36,7 @@ use crate::sections::{
     PackageCognitiveComplexity, PackageDuplication, PackageErosion, PackageFileSize,
     PackageFunctionSize, PackageFunctionSizeMetric, PackageHazards, PackageImportCycles,
     PackageSection, PackageTestGap, PackageVerbosity, SourceSetSection, SourceSetSections,
-    TestGapSection, UnlistedDependenciesSection, UnresolvedImportsSection,
+    TestGapSection, UnlistedBinariesSection, UnlistedDependenciesSection, UnresolvedImportsSection,
     UnusedDependenciesSection, VerbosityTotals,
 };
 
@@ -341,6 +341,16 @@ impl DependenciesSection {
                     Metric::DevInProductionDependencies.key(),
                     hygiene.dev_in_production(),
                 ),
+            },
+            unlisted_binaries: UnlistedBinariesSection {
+                header: MetricRatioHeader::new(
+                    hygiene.unlisted_binaries_ratio(),
+                    Metric::UnlistedBinaries,
+                ),
+                unlisted: hygiene.unlisted_binaries().len(),
+                checked: hygiene.checked_binary_count(),
+                findings: view
+                    .map_baselined(Metric::UnlistedBinaries.key(), hygiene.unlisted_binaries()),
             },
         })
     }

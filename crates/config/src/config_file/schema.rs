@@ -508,6 +508,9 @@ pub(super) struct RegressionLimitsFile {
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(description = "The Regression limit of dev dependencies imported in production.")]
     dev_in_production_dependencies: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(description = "The Regression limit of unlisted script binaries.")]
+    unlisted_binaries: RegressionLimitSetting,
     #[serde(
         default,
         skip_serializing_if = "ProductionMetricRegressionLimits::is_unset"
@@ -647,11 +650,13 @@ fn dependency_metric_pairs<T>(
     unused: T,
     unlisted: T,
     dev_in_production: T,
+    unlisted_binaries: T,
 ) -> impl Iterator<Item = (String, T)> {
     [
         (Metric::UnusedDependencies.key(), unused),
         (Metric::UnlistedDependencies.key(), unlisted),
         (Metric::DevInProductionDependencies.key(), dev_in_production),
+        (Metric::UnlistedBinaries.key(), unlisted_binaries),
     ]
     .into_iter()
     .map(|(key, value)| (key.to_owned(), value))
@@ -679,6 +684,7 @@ impl RegressionLimitsFile {
             unused_dependencies,
             unlisted_dependencies,
             dev_in_production_dependencies,
+            unlisted_binaries,
             production,
             test,
             generated,
@@ -689,6 +695,7 @@ impl RegressionLimitsFile {
             unused_dependencies,
             unlisted_dependencies,
             dev_in_production_dependencies,
+            unlisted_binaries,
         )
         .filter(|(_, setting)| !setting.is_unset());
         let every_source_set = ProductionMetricRegressionLimits {
@@ -805,6 +812,13 @@ source_set_budgets_struct!(
         description = "The highest share of production-imported external packages that may be dev-only, from 0 to 1."
     )]
     dev_in_production_dependencies: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest share of checked script binaries that may be unlisted, from 0 to 1."
+    )]
+    unlisted_binaries: Option<Budget>,
 );
 
 source_set_budgets_struct!(
@@ -996,11 +1010,13 @@ impl SourceSetBudgets {
             unused_dependencies,
             unlisted_dependencies,
             dev_in_production_dependencies,
+            unlisted_binaries,
         } = self;
         let dependency_set = dependency_metric_pairs(
             unused_dependencies,
             unlisted_dependencies,
             dev_in_production_dependencies,
+            unlisted_binaries,
         )
         .filter_map(|(metric, ratio)| Some((metric, ratio?)))
         .collect();

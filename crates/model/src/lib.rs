@@ -10,6 +10,7 @@ mod metric;
 mod project_policy;
 mod runtime_imports;
 pub mod scan;
+mod script_binaries;
 mod source_set;
 #[cfg(test)]
 mod tests;
@@ -69,6 +70,10 @@ pub use project_policy::{ProjectOwnership, ProjectPolicy};
 pub use runtime_imports::{
     ImportResolution, ResolveError, RuntimeImport, choose_manifests,
     is_valid_external_package_name, resolve_import_edges, resolve_runtime_imports,
+};
+pub use script_binaries::{
+    ScriptBinaryInvocation, is_builtin_or_os_binary, is_checkable_binary_name,
+    normalize_script_command_token, package_matches_script_tokens, package_provides_binary,
 };
 pub use source_set::{
     STANDARD_GENERATED_MARKERS, contains_ascii_ignore_case, has_any_ascii_marker, has_folder_named,
@@ -216,6 +221,8 @@ pub struct CodeModel {
     pub file_dependency_owners: BTreeMap<RepoPath, String>,
     pub inherited_dependency_sources: BTreeMap<String, BTreeMap<String, String>>,
     pub manifest_used_dependencies: Vec<ManifestUsedDep>,
+    pub script_binaries: Vec<ScriptBinaryInvocation>,
+    pub provided_binaries: Vec<ManifestUsedDep>,
     pub root_dependency_inheritance: Vec<String>,
     pub languages: Vec<LanguageFacts>,
 }
@@ -357,6 +364,8 @@ impl CodeModel {
             merged
                 .manifest_used_dependencies
                 .extend(model.manifest_used_dependencies);
+            merged.script_binaries.extend(model.script_binaries);
+            merged.provided_binaries.extend(model.provided_binaries);
             merged
                 .root_dependency_inheritance
                 .extend(model.root_dependency_inheritance);
@@ -373,6 +382,10 @@ impl CodeModel {
         merged.dependency_manifests.dedup();
         merged.manifest_used_dependencies.sort();
         merged.manifest_used_dependencies.dedup();
+        merged.script_binaries.sort();
+        merged.script_binaries.dedup();
+        merged.provided_binaries.sort();
+        merged.provided_binaries.dedup();
         merged.root_dependency_inheritance.sort();
         merged.root_dependency_inheritance.dedup();
         merged.languages = languages.into_values().collect();

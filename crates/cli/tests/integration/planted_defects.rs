@@ -901,6 +901,9 @@ const METRIC_PACKAGE_JSON: &str = r#"{
   "name": "planted-metrics",
   "version": "1.0.0",
   "main": "src/index.ts",
+  "scripts": {
+    "lint": "eslint src"
+  },
   "dependencies": {
     "left-pad": "1.3.0",
     "zod": "3.23.8"
@@ -1212,6 +1215,7 @@ const METRIC_PLANTS: &[(&str, &str)] = &[
     ("unused_dependencies", "left-pad"),
     ("unlisted_dependencies", "lodash"),
     ("dev_in_production_dependencies", "chalk"),
+    ("unlisted_binaries", "eslint"),
 ];
 
 const LINE_RULE_METRICS: [&str; 2] = ["verbosity", "hazards"];
@@ -1267,6 +1271,7 @@ fn metric_finding_identity(metric: &str, finding: &Value) -> String {
                 .unwrap_or_default()
                 .to_owned()
         }
+        "unlisted_binaries" => finding["binary"].as_str().unwrap_or_default().to_owned(),
         _ => format!(
             "{}:{}",
             finding["path"].as_str().unwrap_or_default(),

@@ -8,8 +8,8 @@ use codeint_metrics::{
     BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, DependencyHygiene,
     DevInProductionDependencyFinding, Duplication, ErodedFunction, FlaggedLineFinding,
     HazardLineFinding, ImportCycle, ImportCycles, MinimumCloneTokens, MinimumDistinctTokens,
-    OrphanFileFinding, OrphanFiles, OversizedFile, OversizedFunction, UnlistedDependencyFinding,
-    UnusedDependencyFinding,
+    OrphanFileFinding, OrphanFiles, OversizedFile, OversizedFunction, UnlistedBinaryFinding,
+    UnlistedDependencyFinding, UnusedDependencyFinding,
 };
 use codeint_model::{
     CodeModel, MetricPlugin, MetricPluginError, RepoPath, SourceSet, SourceSetModel, SourceSets,
@@ -23,7 +23,8 @@ use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
     ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
     ImportCycleFinding, ImportedDependencyRow, Measured, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, SectionModels, UnusedDependencyRow, model_has_hazard_rules,
+    OversizedFunctionRow, SectionModels, UnlistedBinaryRow, UnusedDependencyRow,
+    model_has_hazard_rules,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -51,6 +52,8 @@ pub(crate) struct DependenciesMeasurement {
     pub(crate) unused_dependencies: MetricMeasurement<UnusedDependencyRow>,
     pub(crate) unlisted_dependencies: MetricMeasurement<ImportedDependencyRow>,
     pub(crate) dev_in_production_dependencies: MetricMeasurement<ImportedDependencyRow>,
+    #[serde(default)]
+    pub(crate) unlisted_binaries: MetricMeasurement<UnlistedBinaryRow>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -172,6 +175,7 @@ impl DependenciesMeasurement {
             || self
                 .dev_in_production_dependencies
                 .has_missing_body_hashes()
+            || self.unlisted_binaries.has_missing_body_hashes()
     }
 }
 
@@ -230,6 +234,7 @@ impl_metric_body_hash!(
     UnusedDependencyFinding,
     UnlistedDependencyFinding,
     DevInProductionDependencyFinding,
+    UnlistedBinaryFinding,
 );
 
 impl MetricBodyHash for ImportCycle {
@@ -299,11 +304,14 @@ impl CommitMeasurement {
         let ignored = options
             .dependencies
             .map_or(&empty_ignored, DependenciesConfig::ignored);
+        let ignored_binaries = options
+            .dependencies
+            .map_or(&empty_ignored, DependenciesConfig::ignored_binaries);
         let measured_hygiene;
         let hygiene = match options.dependency_hygiene {
             Some(precomputed) => precomputed,
             None => {
-                measured_hygiene = measure_commit_hygiene(&languages, ignored);
+                measured_hygiene = measure_commit_hygiene(&languages, ignored, ignored_binaries);
                 &measured_hygiene
             }
         };
@@ -447,6 +455,18 @@ impl DependenciesMeasurement {
                     .dev_in_production()
                     .iter()
                     .flat_map(|finding| finding.importers.iter()),
+            )),
+            unlisted_binaries: MetricMeasurement::from_items(
+                hygiene.unlisted_binaries_ratio(),
+                hygiene.unlisted_binaries().len() as f64,
+                hygiene.unlisted_binaries(),
+                UnlistedBinaryRow::from,
+            )
+            .with_file_numerators(count_file_numerators(
+                hygiene
+                    .unlisted_binaries()
+                    .iter()
+                    .map(|finding| &finding.manifest),
             )),
         })
     }
@@ -725,11 +745,16 @@ fn finding_measurement<'a, T: 'a + MetricBodyHash, R: From<&'a T> + Identified>(
 fn measure_commit_hygiene(
     languages: &[CodeModel],
     ignored: &BTreeSet<String>,
+    ignored_binaries: &BTreeSet<String>,
 ) -> DependencyHygiene {
     let mut measured = Vec::new();
     for model in languages {
         if model_has_imports(model) {
-            measured.push(DependencyHygiene::measure(model, ignored));
+            measured.push(DependencyHygiene::measure_with_ignored_binaries(
+                model,
+                ignored,
+                ignored_binaries,
+            ));
         }
     }
     DependencyHygiene::merge(measured)

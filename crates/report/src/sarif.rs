@@ -11,7 +11,8 @@ use crate::{
     CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
     HazardLineRow, ImportCycleFinding, ImportedDependencyRow, NewFileBudgetFailure, OrphanFileRow,
     OversizedFileRow, OversizedFunctionRow, RatchetFailure, Report, ReportBaseline,
-    SourceSetSection, TestGapFindingRow, ThresholdOverrideRow, UnusedDependencyRow,
+    SourceSetSection, TestGapFindingRow, ThresholdOverrideRow, UnlistedBinaryRow,
+    UnusedDependencyRow,
 };
 
 #[cfg(test)]
@@ -289,6 +290,7 @@ pub(crate) struct ListedDependencies<'findings> {
     pub(crate) unused: &'findings [UnusedDependencyRow],
     pub(crate) unlisted: &'findings [ImportedDependencyRow],
     pub(crate) dev_in_production: &'findings [ImportedDependencyRow],
+    pub(crate) unlisted_binaries: &'findings [UnlistedBinaryRow],
 }
 
 impl ListedDependencies<'static> {
@@ -296,6 +298,7 @@ impl ListedDependencies<'static> {
         unused: &[],
         unlisted: &[],
         dev_in_production: &[],
+        unlisted_binaries: &[],
     };
 }
 
@@ -306,6 +309,7 @@ impl SarifLog {
                 unused: &deps.unused_dependencies.findings.listed,
                 unlisted: &deps.unlisted_dependencies.findings.listed,
                 dev_in_production: &deps.dev_in_production_dependencies.findings.listed,
+                unlisted_binaries: &deps.unlisted_binaries.findings.listed,
             },
             None => ListedDependencies::EMPTY,
         };
@@ -611,6 +615,7 @@ struct DependencyRuleIndices {
     unused: Option<usize>,
     unlisted: Option<usize>,
     dev_in_production: Option<usize>,
+    unlisted_binaries: Option<usize>,
 }
 
 fn register_dependency_rules(
@@ -624,6 +629,8 @@ fn register_dependency_rules(
             .then(|| push_rule(rules, descriptor(Metric::UnlistedDependencies))),
         dev_in_production: (!dependencies.dev_in_production.is_empty())
             .then(|| push_rule(rules, descriptor(Metric::DevInProductionDependencies))),
+        unlisted_binaries: (!dependencies.unlisted_binaries.is_empty())
+            .then(|| push_rule(rules, descriptor(Metric::UnlistedBinaries))),
     }
 }
 
@@ -680,7 +687,35 @@ fn dependency_results(
             ),
         )
     });
-    unused.chain(unlisted).chain(dev_in_production).collect()
+    let unlisted_binaries = dependencies.unlisted_binaries.iter().map(|finding| SarifResult {
+        rule_id: Metric::UnlistedBinaries.key().to_owned(),
+        rule_index: indices.unlisted_binaries.unwrap_or_default(),
+        level: "note",
+        message: Text {
+            text: format!(
+                "Unlisted binary {} called by {} (no declared dependency in {} for package {} provides it).",
+                finding.binary,
+                finding.scripts.join(", "),
+                finding.manifest,
+                finding.package
+            ),
+        },
+        locations: [Location::in_repository(&finding.manifest, 1, None)],
+        related_locations: Vec::new(),
+        partial_fingerprints: PartialFingerprints {
+            codeint_finding_id: finding.id.clone(),
+        },
+        properties: ResultProperties {
+            source_set: None,
+            package: Some(finding.package.clone()),
+        },
+        category: ResultCategory::Metric(Metric::UnlistedBinaries),
+    });
+    unused
+        .chain(unlisted)
+        .chain(dev_in_production)
+        .chain(unlisted_binaries)
+        .collect()
 }
 
 fn imported_dependency_sarif_result(

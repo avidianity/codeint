@@ -184,6 +184,16 @@ extension type const DevInProductionDependenciesSection._(
   int get productionImported => _section.intOf('production_imported');
 }
 
+extension type const UnlistedBinariesSection._(
+  MetricSection<UnlistedBinaryFinding> _section
+) implements MetricSection<UnlistedBinaryFinding> {
+  UnlistedBinariesSection.fromJson(Map<String, Object?> json)
+      : _section = MetricSection.fromJson(json, parseUnlistedBinaryFinding);
+
+  int get unlisted => _section.intOf('unlisted');
+  int get checked => _section.intOf('checked');
+}
+
 class DependenciesSection extends JsonModel {
   const DependenciesSection.fromJson(super.json);
 
@@ -197,6 +207,8 @@ class DependenciesSection extends JsonModel {
         'dev_in_production_dependencies',
         DevInProductionDependenciesSection.fromJson,
       );
+  UnlistedBinariesSection get unlistedBinaries =>
+      obj('unlisted_binaries', UnlistedBinariesSection.fromJson);
 }
 
 class PackageSection extends JsonModel {

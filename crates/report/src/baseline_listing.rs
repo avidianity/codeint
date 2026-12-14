@@ -83,6 +83,7 @@ impl DependenciesSection {
             Metric::DevInProductionDependencies,
             self.dev_in_production_dependencies
         );
+        visit_findings!(visit, Metric::UnlistedBinaries, self.unlisted_binaries);
     }
 }
 

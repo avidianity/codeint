@@ -68,6 +68,14 @@ typedef ImportedDependencyFinding = ({
   List<String> importers,
   List<String> owners,
 });
+typedef UnlistedBinaryFinding = ({
+  String id,
+  String package,
+  String manifest,
+  String binary,
+  List<String> scripts,
+  List<String> owners,
+});
 typedef ErodedFunctionFinding = ({
   String id,
   String path,
@@ -308,6 +316,18 @@ ImportedDependencyFinding parseImportedDependencyFinding(
       manifest: readString(j, 'manifest'),
       dependency: readString(j, 'dependency'),
       importers: readStringList(j, 'importers'),
+      owners: readOptionalStringList(j, 'owners'),
+    );
+
+UnlistedBinaryFinding parseUnlistedBinaryFinding(
+  Map<String, Object?> j,
+) =>
+    (
+      id: readString(j, 'id'),
+      package: readString(j, 'package'),
+      manifest: readString(j, 'manifest'),
+      binary: readString(j, 'binary'),
+      scripts: readStringList(j, 'scripts'),
       owners: readOptionalStringList(j, 'owners'),
     );
 
