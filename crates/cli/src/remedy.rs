@@ -695,6 +695,15 @@ fn plugin_config_remedy(error: &ConfigurationFileError) -> Option<Cow<'static, s
         EmptyDependencyIgnore { file, .. } => Cow::Owned(format!(
             "Set non-empty package names in dependencies.ignore in {file}, or remove the empty entry."
         )),
+        EmptyDuplicationIgnore { file, .. } => Cow::Owned(format!(
+            "Set non-empty glob patterns in duplication.ignore in {file}, or remove the empty entry."
+        )),
+        InvalidAcceptedCloneId { file, .. } => Cow::Owned(format!(
+            "Set id to the 16-character hexadecimal Clone group id from codeint check in {file}."
+        )),
+        DuplicateAcceptedCloneId { file, .. } => Cow::Owned(format!(
+            "Keep each Clone group id at most once in duplication.accepted_clones in {file}."
+        )),
         _ => return None,
     })
 }

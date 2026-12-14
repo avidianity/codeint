@@ -1428,3 +1428,133 @@ fn for_subset_attributes_clone_lines_and_groups_only_to_selected_files() {
     assert_eq!(clean_only.ratio(), 0.0);
     assert!(clean_only.clone_groups.is_empty());
 }
+
+#[test]
+fn duplication_options_filter_by_ignore_min_lines_min_occurrences_normalization_and_accepted_clones()
+ {
+    let a = [
+        "fn $alpha ( $x ) {",
+        "let $r = $x + \"one\" ;",
+        "return $r ;",
+        "}",
+    ];
+    let b = [
+        "fn $beta ( $y ) {",
+        "let $s = $y + \"two\" ;",
+        "return $s ;",
+        "}",
+    ];
+    let c = [
+        "fn $gamma ( $z ) {",
+        "let $t = $z + \"one\" ;",
+        "return $t ;",
+        "}",
+    ];
+    let source = model(vec![
+        file("src/a.ts", &a),
+        file("src/b.ts", &b),
+        file("src/c.ts", &c),
+    ]);
+
+    let structural = Duplication::measure_with_options(
+        &source,
+        &crate::DuplicationOptions {
+            minimum_tokens: minimum(12),
+            minimum_distinct: MinimumDistinctTokens::new(0),
+            ..Default::default()
+        },
+    );
+    assert_eq!(structural.clone_groups.len(), 1);
+    assert_eq!(structural.clone_groups[0].fragments.len(), 3);
+
+    let preserve_literals = Duplication::measure_with_options(
+        &source,
+        &crate::DuplicationOptions {
+            minimum_tokens: minimum(12),
+            minimum_distinct: MinimumDistinctTokens::new(0),
+            normalization: crate::TokenNormalization::PreserveLiterals,
+            ..Default::default()
+        },
+    );
+    assert_eq!(preserve_literals.clone_groups.len(), 1);
+    assert_eq!(preserve_literals.clone_groups[0].fragments.len(), 2);
+    assert!(
+        preserve_literals.clone_groups[0]
+            .fragments
+            .iter()
+            .all(|fragment| fragment.path.as_str() != "src/b.ts")
+    );
+
+    let strict = Duplication::measure_with_options(
+        &source,
+        &crate::DuplicationOptions {
+            minimum_tokens: minimum(12),
+            minimum_distinct: MinimumDistinctTokens::new(0),
+            normalization: crate::TokenNormalization::Strict,
+            ..Default::default()
+        },
+    );
+    assert!(strict.clone_groups.is_empty());
+
+    let min_lines = Duplication::measure_with_options(
+        &source,
+        &crate::DuplicationOptions {
+            minimum_tokens: minimum(12),
+            minimum_distinct: MinimumDistinctTokens::new(0),
+            minimum_lines: std::num::NonZeroU32::new(5).expect("non-zero"),
+            ..Default::default()
+        },
+    );
+    assert!(min_lines.clone_groups.is_empty());
+
+    let min_occurrences = Duplication::measure_with_options(
+        &source,
+        &crate::DuplicationOptions {
+            minimum_tokens: minimum(12),
+            minimum_distinct: MinimumDistinctTokens::new(0),
+            minimum_occurrences: 4,
+            ..Default::default()
+        },
+    );
+    assert!(min_occurrences.clone_groups.is_empty());
+
+    let ignore_b = |path: &RepoPath| path.as_str() == "src/b.ts";
+    let ignored = Duplication::measure_with_options(
+        &source,
+        &crate::DuplicationOptions {
+            minimum_tokens: minimum(12),
+            minimum_distinct: MinimumDistinctTokens::new(0),
+            is_ignored: Some(&ignore_b),
+            ..Default::default()
+        },
+    );
+    assert_eq!(ignored.source_lines, 8);
+    assert_eq!(ignored.clone_groups.len(), 1);
+    assert_eq!(ignored.clone_groups[0].fragments.len(), 2);
+
+    let accepted_id = structural.clone_groups[0].id;
+    let accepted_three = std::collections::BTreeMap::from([(accepted_id, 3usize)]);
+    let suppressed = Duplication::measure_with_options(
+        &source,
+        &crate::DuplicationOptions {
+            minimum_tokens: minimum(12),
+            minimum_distinct: MinimumDistinctTokens::new(0),
+            accepted_clones: Some(&accepted_three),
+            ..Default::default()
+        },
+    );
+    assert!(suppressed.clone_groups.is_empty());
+    assert_eq!(suppressed.clone_lines.count(), 0);
+
+    let accepted_two = std::collections::BTreeMap::from([(accepted_id, 2usize)]);
+    let re_reported = Duplication::measure_with_options(
+        &source,
+        &crate::DuplicationOptions {
+            minimum_tokens: minimum(12),
+            minimum_distinct: MinimumDistinctTokens::new(0),
+            accepted_clones: Some(&accepted_two),
+            ..Default::default()
+        },
+    );
+    assert_eq!(re_reported.clone_groups.len(), 1);
+}
