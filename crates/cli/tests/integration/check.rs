@@ -5572,7 +5572,7 @@ fn invalid_near_clone_min_similarity_stops_check_with_exit_code_2() {
     );
 }
 
-const SISBE_OPERATOR_EXCEPTIONS: &str = include_str!("../fixtures/sisbe_operator_exceptions.ts");
+const SISBE_OPERATOR_EXCEPTIONS: &str = include_str!("../fixtures/sisbe_operator_exceptions.txt");
 
 const ORDER_TOTAL_IDENTIFIERS_RENAMED: &str = concat!(
     "export function amount(lines: { cost: number; rebate: number; count: number }[]): number {\n",

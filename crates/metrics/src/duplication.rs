@@ -113,10 +113,6 @@ impl Duplication {
         model: &SourceSetModel,
         options: &DuplicationOptions<'_>,
     ) -> Duplication {
-        let window = options.minimum_tokens.0.get();
-        let min_lines = options.minimum_lines.get();
-        let min_occurrences = options.minimum_occurrences.max(2);
-        let normalization = options.normalization;
         let ignored_files: Vec<bool> = model
             .files
             .iter()
@@ -130,126 +126,22 @@ impl Duplication {
             .map(|(_, file)| file.path.clone())
             .collect();
         let runs = searched_runs(model, &ignored_files);
-        let classes = equal_window_classes(model, &runs, window, normalization);
-        let mut unidentified_groups: Vec<UnidentifiedGroup> =
-            maximal_runs(model, &classes, window, normalization)
-                .into_par_iter()
-                .filter_map(|(tokens, starts)| {
-                    let first = starts[0];
-                    let first_fragment =
-                        &model.files[first.file].model.tokens[first.token..first.token + tokens];
-                    if distinct_normalized_tokens(first_fragment) < options.minimum_distinct.0 {
-                        return None;
-                    }
-                    let mut fragments = Vec::with_capacity(starts.len());
-                    let mut spans = Vec::with_capacity(starts.len());
-                    for Position { file, token } in starts {
-                        let covered = &model.files[file].model.tokens[token..token + tokens];
-                        let frag = fragment(&model.files[file].path, covered);
-                        if fragment_line_span(&frag) < min_lines {
-                            continue;
-                        }
-                        fragments.push(frag);
-                        spans.push(TokenSpan {
-                            file,
-                            start_token: token,
-                            end_token: token + tokens,
-                        });
-                    }
-                    if fragments.len() < min_occurrences {
-                        return None;
-                    }
-                    let normalized_content: Vec<u64> = first_fragment
-                        .iter()
-                        .map(|token| normalized_for(token, normalization).hash_input())
-                        .collect();
-                    fragments.sort();
-                    Some(UnidentifiedGroup {
-                        tokens,
-                        fragments,
-                        spans,
-                        normalized_content,
-                    })
-                })
-                .collect();
-        unidentified_groups.sort_by(|left, right| {
-            right
-                .tokens
-                .cmp(&left.tokens)
-                .then_with(|| left.fragments.cmp(&right.fragments))
-        });
-        let mut exact_lines_by_file: Vec<Vec<u32>> = vec![Vec::new(); model.files.len()];
-        let mut identifier = FragmentIdentifier::new(Metric::Duplication.key(), model);
-        let mut clone_groups = Vec::with_capacity(unidentified_groups.len());
-        let mut cluster_inputs = Vec::with_capacity(unidentified_groups.len());
-        let mut all_exact_for_near = Vec::with_capacity(unidentified_groups.len());
-        for group in unidentified_groups {
-            let digest = content_digest(&group.normalized_content);
-            let (id, context) = identifier.identify(&group.fragments, group.normalized_content);
-            let accepted = is_accepted_clone(options.accepted_clones, id, group.fragments.len());
-            if options.near_clones.is_some() {
-                all_exact_for_near.push(GroupClusterInput {
-                    id,
-                    spans: group.spans.clone(),
-                    content_digest: digest,
-                });
-            }
-            if accepted {
-                continue;
-            }
-            for span in &group.spans {
-                let covered =
-                    &model.files[span.file].model.tokens[span.start_token..span.end_token];
-                extend_lines_from_tokens(&mut exact_lines_by_file[span.file], covered);
-            }
-            clone_groups.push(CloneGroup {
-                id,
-                context,
-                tokens: group.tokens,
-                similarity: None,
-                fragments: group.fragments,
-            });
-            cluster_inputs.push(GroupClusterInput {
-                id,
-                spans: group.spans,
-                content_digest: digest,
-            });
-        }
-        compact_line_sets(&mut exact_lines_by_file);
-        let mut total_lines_by_file = exact_lines_by_file.clone();
-        if let Some(config) = options.near_clones {
-            let near = near_clones::detect_near_clones(
-                model,
-                &runs,
-                near_clones::NearCloneSearchParams {
-                    window,
-                    minimum_distinct: options.minimum_distinct.0,
-                    min_lines,
-                    min_occurrences,
-                    normalization,
-                    min_similarity: config.min_similarity(),
-                },
-                &all_exact_for_near,
-            );
-            for (group, cluster) in near.groups.into_iter().zip(near.cluster_inputs) {
-                if is_accepted_clone(options.accepted_clones, group.id, group.fragments.len()) {
-                    continue;
-                }
-                for span in &cluster.spans {
-                    let covered =
-                        &model.files[span.file].model.tokens[span.start_token..span.end_token];
-                    extend_lines_from_tokens(&mut total_lines_by_file[span.file], covered);
-                }
-                clone_groups.push(group);
-                cluster_inputs.push(cluster);
-            }
-            compact_line_sets(&mut total_lines_by_file);
-            sort_clone_groups(&mut clone_groups);
-        }
-        let clone_families = build_clone_families(model, &cluster_inputs);
+        let unidentified_groups = collect_unidentified_exact_groups(model, &runs, options);
+        let mut exact = collect_exact_groups(model, unidentified_groups, options);
+        let mut total_lines_by_file = exact.lines_by_file.clone();
+        append_near_clones(
+            model,
+            &runs,
+            options,
+            &exact.all_exact_for_near,
+            &mut total_lines_by_file,
+            &mut exact.clone_groups,
+            &mut exact.cluster_inputs,
+        );
+        let clone_families = build_clone_families(model, &exact.cluster_inputs);
         Duplication {
             clone_lines: CloneLines::of_files(model, total_lines_by_file),
-            exact_clone_lines: CloneLines::of_files(model, exact_lines_by_file),
+            exact_clone_lines: CloneLines::of_files(model, exact.lines_by_file),
             source_lines: model
                 .files
                 .iter()
@@ -257,7 +149,7 @@ impl Duplication {
                 .filter(|&(index, _)| !ignored_files[index])
                 .map(|(_, file)| u64::from(file.model.source_lines))
                 .sum(),
-            clone_groups,
+            clone_groups: exact.clone_groups,
             clone_families,
             excluded_files,
         }
@@ -357,7 +249,7 @@ impl Duplication {
         let excluded_files = self
             .excluded_files
             .iter()
-            .filter(|path| include(path))
+            .filter(|&path| include(path))
             .cloned()
             .collect();
         Duplication {
@@ -368,6 +260,174 @@ impl Duplication {
             clone_families,
             excluded_files,
         }
+    }
+}
+
+struct ExactGroupsResult {
+    lines_by_file: Vec<Vec<u32>>,
+    clone_groups: Vec<CloneGroup>,
+    cluster_inputs: Vec<GroupClusterInput>,
+    all_exact_for_near: Vec<GroupClusterInput>,
+}
+
+fn collect_unidentified_exact_groups(
+    model: &SourceSetModel,
+    runs: &[SearchedRun<'_>],
+    options: &DuplicationOptions<'_>,
+) -> Vec<UnidentifiedGroup> {
+    let window = options.minimum_tokens.0.get();
+    let normalization = options.normalization;
+    let classes = equal_window_classes(model, runs, window, normalization);
+    let mut unidentified_groups: Vec<UnidentifiedGroup> =
+        maximal_runs(model, &classes, window, normalization)
+            .into_par_iter()
+            .filter_map(|(tokens, starts)| build_unidentified_group(model, tokens, starts, options))
+            .collect();
+    unidentified_groups.sort_by(|left, right| {
+        right
+            .tokens
+            .cmp(&left.tokens)
+            .then_with(|| left.fragments.cmp(&right.fragments))
+    });
+    unidentified_groups
+}
+
+fn build_unidentified_group(
+    model: &SourceSetModel,
+    tokens: usize,
+    starts: Vec<Position>,
+    options: &DuplicationOptions<'_>,
+) -> Option<UnidentifiedGroup> {
+    let first = starts[0];
+    let first_fragment = &model.files[first.file].model.tokens[first.token..first.token + tokens];
+    if distinct_normalized_tokens(first_fragment) < options.minimum_distinct.0 {
+        return None;
+    }
+    let min_lines = options.minimum_lines.get();
+    let min_occurrences = options.minimum_occurrences.max(2);
+    let mut fragments = Vec::with_capacity(starts.len());
+    let mut spans = Vec::with_capacity(starts.len());
+    for Position { file, token } in starts {
+        let covered = &model.files[file].model.tokens[token..token + tokens];
+        let frag = fragment(&model.files[file].path, covered);
+        if fragment_line_span(&frag) < min_lines {
+            continue;
+        }
+        fragments.push(frag);
+        spans.push(TokenSpan {
+            file,
+            start_token: token,
+            end_token: token + tokens,
+        });
+    }
+    if fragments.len() < min_occurrences {
+        return None;
+    }
+    let normalized_content: Vec<u64> = first_fragment
+        .iter()
+        .map(|token| normalized_for(token, options.normalization).hash_input())
+        .collect();
+    fragments.sort();
+    Some(UnidentifiedGroup {
+        tokens,
+        fragments,
+        spans,
+        normalized_content,
+    })
+}
+
+fn collect_exact_groups(
+    model: &SourceSetModel,
+    unidentified_groups: Vec<UnidentifiedGroup>,
+    options: &DuplicationOptions<'_>,
+) -> ExactGroupsResult {
+    let mut lines_by_file: Vec<Vec<u32>> = vec![Vec::new(); model.files.len()];
+    let mut identifier = FragmentIdentifier::new(Metric::Duplication.key(), model);
+    let mut clone_groups = Vec::with_capacity(unidentified_groups.len());
+    let mut cluster_inputs = Vec::with_capacity(unidentified_groups.len());
+    let mut all_exact_for_near = Vec::with_capacity(unidentified_groups.len());
+    for group in unidentified_groups {
+        let digest = content_digest(&group.normalized_content);
+        let (id, context) = identifier.identify(&group.fragments, group.normalized_content);
+        let accepted = is_accepted_clone(options.accepted_clones, id, group.fragments.len());
+        if options.near_clones.is_some() {
+            all_exact_for_near.push(GroupClusterInput {
+                id,
+                spans: group.spans.clone(),
+                content_digest: digest,
+            });
+        }
+        if accepted {
+            continue;
+        }
+        extend_lines_for_spans(model, &group.spans, &mut lines_by_file);
+        clone_groups.push(CloneGroup {
+            id,
+            context,
+            tokens: group.tokens,
+            similarity: None,
+            fragments: group.fragments,
+        });
+        cluster_inputs.push(GroupClusterInput {
+            id,
+            spans: group.spans,
+            content_digest: digest,
+        });
+    }
+    compact_line_sets(&mut lines_by_file);
+    ExactGroupsResult {
+        lines_by_file,
+        clone_groups,
+        cluster_inputs,
+        all_exact_for_near,
+    }
+}
+
+fn append_near_clones(
+    model: &SourceSetModel,
+    runs: &[SearchedRun<'_>],
+    options: &DuplicationOptions<'_>,
+    all_exact_for_near: &[GroupClusterInput],
+    total_lines_by_file: &mut [Vec<u32>],
+    clone_groups: &mut Vec<CloneGroup>,
+    cluster_inputs: &mut Vec<GroupClusterInput>,
+) {
+    let Some(config) = options.near_clones else {
+        return;
+    };
+    let near = near_clones::detect_near_clones(
+        model,
+        runs,
+        near_clones::NearCloneSearchParams {
+            window: options.minimum_tokens.0.get(),
+            minimum_distinct: options.minimum_distinct.0,
+            min_lines: options.minimum_lines.get(),
+            min_occurrences: options.minimum_occurrences.max(2),
+            normalization: options.normalization,
+            min_similarity: config.min_similarity(),
+        },
+        all_exact_for_near,
+    );
+    for (group, cluster) in near.groups.into_iter().zip(near.cluster_inputs) {
+        if is_accepted_clone(options.accepted_clones, group.id, group.fragments.len()) {
+            continue;
+        }
+        extend_lines_for_spans(model, &cluster.spans, total_lines_by_file);
+        clone_groups.push(group);
+        cluster_inputs.push(cluster);
+    }
+    compact_line_sets(total_lines_by_file);
+    sort_clone_groups(clone_groups);
+}
+
+fn extend_lines_for_spans(
+    model: &SourceSetModel,
+    spans: &[TokenSpan],
+    lines_by_file: &mut [Vec<u32>],
+) {
+    for span in spans {
+        let covered = &model.files[span.file].model.tokens[span.start_token..span.end_token];
+        extend_lines_from_tokens(&mut lines_by_file[span.file], covered);
     }
 }
 

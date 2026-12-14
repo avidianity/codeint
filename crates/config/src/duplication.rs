@@ -237,84 +237,16 @@ impl DuplicationConfig {
     pub(crate) fn from_file(
         file: DuplicationConfigFile,
     ) -> Result<DuplicationConfig, ConfigurationFileError> {
-        let min_similarity = match file.min_similarity {
-            Some(value) => MinSimilarity::new(value).ok_or_else(|| {
-                ConfigurationFileError::OutOfExclusiveMinRange {
-                    file: ConfigFileKind::Json,
-                    key: KeyPath::nested("duplication", "min_similarity"),
-                    exclusive_minimum: 0.0,
-                    maximum: 1.0,
-                    found: value,
-                }
-            })?,
-            None => MinSimilarity::DEFAULT,
-        };
+        let min_similarity = parse_min_similarity(file.min_similarity)?;
         let min_tokens = file
             .min_tokens
             .unwrap_or_else(|| NonZeroU32::new(DEFAULT_MIN_TOKENS).expect("75 is non-zero"));
         let min_lines = file
             .min_lines
             .unwrap_or_else(|| NonZeroU32::new(DEFAULT_MIN_LINES).expect("1 is non-zero"));
-        let min_occurrences = file.min_occurrences.unwrap_or(DEFAULT_MIN_OCCURRENCES);
-        if min_occurrences < 2 {
-            return Err(ConfigurationFileError::OutOfRange {
-                file: ConfigFileKind::Json,
-                key: KeyPath::nested("duplication", "min_occurrences"),
-                minimum: 2.0,
-                maximum: 1_000_000.0,
-                found: f64::from(min_occurrences),
-            });
-        }
-        let ignore_key = KeyPath::nested("duplication", "ignore");
-        for (index, glob) in file.ignore.iter().enumerate() {
-            if glob.trim().is_empty() {
-                return Err(ConfigurationFileError::EmptyDuplicationIgnore {
-                    file: ConfigFileKind::Json,
-                    key: ignore_key.child(KeySegment::Index(index)),
-                });
-            }
-        }
-        let ignore = if file.ignore.is_empty() {
-            None
-        } else {
-            Some(glob_set(&ignore_key, &file.ignore)?)
-        };
-        let accepted_key = KeyPath::nested("duplication", "accepted_clones");
-        let mut seen_ids = BTreeSet::new();
-        let mut accepted_clones = Vec::with_capacity(file.accepted_clones.len());
-        for (index, entry) in file.accepted_clones.into_iter().enumerate() {
-            let entry_key = accepted_key.child(KeySegment::Index(index));
-            let trimmed_id = entry.id.trim();
-            if !is_valid_finding_id_hex(trimmed_id) {
-                return Err(ConfigurationFileError::InvalidAcceptedCloneId {
-                    file: ConfigFileKind::Json,
-                    key: entry_key.child(KeySegment::Key("id".to_owned())),
-                    found: entry.id,
-                });
-            }
-            let normalized_id = trimmed_id.to_ascii_lowercase();
-            if !seen_ids.insert(normalized_id.clone()) {
-                return Err(ConfigurationFileError::DuplicateAcceptedCloneId {
-                    file: ConfigFileKind::Json,
-                    key: entry_key.child(KeySegment::Key("id".to_owned())),
-                    id: normalized_id,
-                });
-            }
-            if entry.instances < 2 {
-                return Err(ConfigurationFileError::OutOfRange {
-                    file: ConfigFileKind::Json,
-                    key: entry_key.child(KeySegment::Key("instances".to_owned())),
-                    minimum: 2.0,
-                    maximum: 1_000_000.0,
-                    found: f64::from(entry.instances),
-                });
-            }
-            accepted_clones.push(AcceptedClone {
-                id: normalized_id,
-                instances: entry.instances,
-                reason: entry.reason,
-            });
-        }
+        let min_occurrences = parse_min_occurrences(file.min_occurrences)?;
+        let ignore = parse_ignore_globs(&file.ignore)?;
+        let accepted_clones = parse_accepted_clones(file.accepted_clones)?;
         Ok(DuplicationConfig {
             near_clones: file.near_clones.unwrap_or(false),
             min_similarity,
@@ -346,6 +278,93 @@ impl DuplicationConfig {
     pub fn accepted_clones(&self) -> &[AcceptedClone] {
         &self.accepted_clones
     }
+}
+
+fn parse_min_similarity(value: Option<f64>) -> Result<MinSimilarity, ConfigurationFileError> {
+    match value {
+        Some(ratio) => MinSimilarity::new(ratio).ok_or_else(|| {
+            ConfigurationFileError::OutOfExclusiveMinRange {
+                file: ConfigFileKind::Json,
+                key: KeyPath::nested("duplication", "min_similarity"),
+                exclusive_minimum: 0.0,
+                maximum: 1.0,
+                found: ratio,
+            }
+        }),
+        None => Ok(MinSimilarity::DEFAULT),
+    }
+}
+
+fn parse_min_occurrences(value: Option<u32>) -> Result<u32, ConfigurationFileError> {
+    let min_occurrences = value.unwrap_or(DEFAULT_MIN_OCCURRENCES);
+    if min_occurrences < 2 {
+        return Err(ConfigurationFileError::OutOfRange {
+            file: ConfigFileKind::Json,
+            key: KeyPath::nested("duplication", "min_occurrences"),
+            minimum: 2.0,
+            maximum: 1_000_000.0,
+            found: f64::from(min_occurrences),
+        });
+    }
+    Ok(min_occurrences)
+}
+
+fn parse_ignore_globs(globs: &[String]) -> Result<Option<GlobSet>, ConfigurationFileError> {
+    if globs.is_empty() {
+        return Ok(None);
+    }
+    let ignore_key = KeyPath::nested("duplication", "ignore");
+    for (index, glob) in globs.iter().enumerate() {
+        if glob.trim().is_empty() {
+            return Err(ConfigurationFileError::EmptyDuplicationIgnore {
+                file: ConfigFileKind::Json,
+                key: ignore_key.child(KeySegment::Index(index)),
+            });
+        }
+    }
+    glob_set(&ignore_key, globs).map(Some)
+}
+
+fn parse_accepted_clones(
+    entries: Vec<AcceptedCloneFile>,
+) -> Result<Vec<AcceptedClone>, ConfigurationFileError> {
+    let accepted_key = KeyPath::nested("duplication", "accepted_clones");
+    let mut seen_ids = BTreeSet::new();
+    let mut accepted_clones = Vec::with_capacity(entries.len());
+    for (index, entry) in entries.into_iter().enumerate() {
+        let entry_key = accepted_key.child(KeySegment::Index(index));
+        let trimmed_id = entry.id.trim();
+        if !is_valid_finding_id_hex(trimmed_id) {
+            return Err(ConfigurationFileError::InvalidAcceptedCloneId {
+                file: ConfigFileKind::Json,
+                key: entry_key.child(KeySegment::Key("id".to_owned())),
+                found: entry.id,
+            });
+        }
+        let normalized_id = trimmed_id.to_ascii_lowercase();
+        if !seen_ids.insert(normalized_id.clone()) {
+            return Err(ConfigurationFileError::DuplicateAcceptedCloneId {
+                file: ConfigFileKind::Json,
+                key: entry_key.child(KeySegment::Key("id".to_owned())),
+                id: normalized_id,
+            });
+        }
+        if entry.instances < 2 {
+            return Err(ConfigurationFileError::OutOfRange {
+                file: ConfigFileKind::Json,
+                key: entry_key.child(KeySegment::Key("instances".to_owned())),
+                minimum: 2.0,
+                maximum: 1_000_000.0,
+                found: f64::from(entry.instances),
+            });
+        }
+        accepted_clones.push(AcceptedClone {
+            id: normalized_id,
+            instances: entry.instances,
+            reason: entry.reason,
+        });
+    }
+    Ok(accepted_clones)
 }
 
 fn is_valid_finding_id_hex(id: &str) -> bool {

@@ -1533,28 +1533,22 @@ fn duplication_options_filter_by_ignore_min_lines_min_occurrences_normalization_
     assert_eq!(ignored.clone_groups[0].fragments.len(), 2);
 
     let accepted_id = structural.clone_groups[0].id;
-    let accepted_three = std::collections::BTreeMap::from([(accepted_id, 3usize)]);
-    let suppressed = Duplication::measure_with_options(
-        &source,
-        &crate::DuplicationOptions {
-            minimum_tokens: minimum(12),
-            minimum_distinct: MinimumDistinctTokens::new(0),
-            accepted_clones: Some(&accepted_three),
-            ..Default::default()
-        },
-    );
+    let measure_accepted = |max_instances: usize| {
+        let accepted = std::collections::BTreeMap::from([(accepted_id, max_instances)]);
+        Duplication::measure_with_options(
+            &source,
+            &crate::DuplicationOptions {
+                minimum_tokens: minimum(12),
+                minimum_distinct: MinimumDistinctTokens::new(0),
+                accepted_clones: Some(&accepted),
+                ..Default::default()
+            },
+        )
+    };
+    let suppressed = measure_accepted(3);
     assert!(suppressed.clone_groups.is_empty());
     assert_eq!(suppressed.clone_lines.count(), 0);
 
-    let accepted_two = std::collections::BTreeMap::from([(accepted_id, 2usize)]);
-    let re_reported = Duplication::measure_with_options(
-        &source,
-        &crate::DuplicationOptions {
-            minimum_tokens: minimum(12),
-            minimum_distinct: MinimumDistinctTokens::new(0),
-            accepted_clones: Some(&accepted_two),
-            ..Default::default()
-        },
-    );
+    let re_reported = measure_accepted(2);
     assert_eq!(re_reported.clone_groups.len(), 1);
 }
