@@ -24,7 +24,7 @@ use codeint_model::{
 use crate::baseline::{BaselineScope, Identified};
 use crate::clone_line_anchors::CloneLineAnchors;
 use crate::findings::{
-    CloneFamilyFinding, ThresholdOverrideRow, clustered_clone_group_ids,
+    CloneFamilyFinding, CloneGroupFinding, ThresholdOverrideRow, clustered_clone_group_ids,
     unlisted_clone_family_group_ids,
 };
 use crate::ownership::OwnershipOptions;
@@ -158,6 +158,7 @@ pub(crate) struct SectionOptions<'a> {
     pub(crate) framework_profiles_by_package: &'a BTreeMap<String, Vec<String>>,
     pub(crate) reference_range_note: Option<&'a str>,
     pub(crate) baseline: Option<&'a Baseline>,
+    pub(crate) retain_clone_line_anchors: bool,
     pub(crate) suppressions: SuppressionsConfig,
 }
 
@@ -656,6 +657,7 @@ impl DuplicationSection {
         ranges: &ReferenceRangeScope,
         view: FindingsView<'_>,
         config: &DuplicationConfig,
+        retain_clone_line_anchors: bool,
     ) -> DuplicationSection {
         let (reference_range, near_clones) = if config.near_clones {
             (
@@ -670,16 +672,31 @@ impl DuplicationSection {
                 None,
             )
         };
-        let anchors = CloneLineAnchors::new(model, duplication);
-        let rows = duplication
-            .clone_groups
-            .iter()
-            .map(|group| anchors.finding(group))
-            .collect();
+        let rows = if view.baseline.is_some() || retain_clone_line_anchors {
+            let anchors = CloneLineAnchors::new(model, duplication);
+            duplication
+                .clone_groups
+                .iter()
+                .map(|group| anchors.finding(group))
+                .collect()
+        } else {
+            duplication
+                .clone_groups
+                .iter()
+                .map(CloneGroupFinding::from)
+                .collect()
+        };
         let (unsuppressed, suppressed, suppressed_share, suppressed_group_ids) =
             view.split_suppressed(Metric::Duplication.key(), rows);
-        let (visible, baselined, mut hidden_group_ids) =
+        let (mut visible, baselined, mut hidden_group_ids) =
             view.split_baselined(Metric::Duplication.key(), unsuppressed);
+        if !retain_clone_line_anchors {
+            for finding in &mut visible {
+                if let Some(anchor) = &mut finding.anchor {
+                    anchor.clone_lines = Vec::new();
+                }
+            }
+        }
         hidden_group_ids.extend(suppressed_group_ids);
         let non_baselined_finding_ids = if view.baseline.is_some() {
             visible
@@ -1124,6 +1141,7 @@ impl SourceSetSection {
                 ranges,
                 view,
                 options.duplication,
+                options.retain_clone_line_anchors,
             ),
             verbosity: MetricSection {
                 header: MetricHeader::new(
