@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use codeint_config::{
     Boundaries as BoundariesConfig, DependenciesConfig, DuplicationConfig, FileSizeConfig,
-    FindingAnchor, FunctionSizeConfig, ThresholdOverrides,
+    FindingAnchor, FunctionSizeConfig, SuppressionsConfig, ThresholdOverrides,
 };
 use codeint_metrics::{
     BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, DependencyHygiene,
@@ -15,9 +15,10 @@ use codeint_model::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::baseline::Identified;
+use crate::baseline::{BaselineWeight, Identified};
 use crate::clone_line_anchors::CloneLineAnchors;
 use crate::summary::MeasureSettings;
+use crate::suppressions::{Suppressible, SuppressionTracker, apply_retained_share};
 use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
     ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
@@ -95,6 +96,7 @@ pub struct CommitMeasurementOptions<'a> {
     pub disabled_hazard_rules: Option<&'a BTreeSet<String>>,
     pub precomputed_duplication: Option<&'a BTreeMap<SourceSet, Duplication>>,
     pub precomputed_import_cycles: Option<&'a BTreeMap<SourceSet, ImportCycles>>,
+    pub suppressions: SuppressionsConfig,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -480,55 +482,61 @@ impl SourceSetMeasurement {
             precomputed_duplication,
             precomputed_import_cycles,
         );
+        let tracker =
+            SuppressionTracker::new(&model.suppressions, options.suppressions.require_reason);
         let boundaries = measured.boundaries.as_ref().map(|evaluated| {
-            finding_measurement(evaluated.ratio(), evaluated.findings()).with_file_numerators(
-                count_file_numerators(evaluated.findings().iter().map(|finding| &finding.importer)),
-            )
+            finding_measurement(evaluated.ratio(), evaluated.findings())
+                .with_file_numerators(count_file_numerators(
+                    evaluated.findings().iter().map(|finding| &finding.importer),
+                ))
+                .apply_suppressions(&tracker, codeint_model::Metric::Boundaries.key())
         });
         let orphan_files = orphan_files.map(|evaluated| {
-            finding_measurement(evaluated.ratio(), evaluated.findings()).with_file_numerators(
-                presence_file_numerators(evaluated.findings().iter().map(|finding| &finding.path)),
-            )
+            finding_measurement(evaluated.ratio(), evaluated.findings())
+                .with_file_numerators(presence_file_numerators(
+                    evaluated.findings().iter().map(|finding| &finding.path),
+                ))
+                .apply_suppressions(&tracker, codeint_model::Metric::OrphanFiles.key())
         });
         let hazards = measured.hazards.as_ref().map(|evaluated| {
-            MetricMeasurement::from_items(
+            suppressed_metric_measurement(
+                &tracker,
+                codeint_model::Metric::Hazards.key(),
                 evaluated.ratio(),
                 evaluated.hazard_lines() as f64,
                 evaluated.findings(),
                 HazardLineRow::from,
-            )
-            .with_file_numerators(map_file_numerators(
                 evaluated
                     .lines_by_file()
                     .iter()
                     .map(|(path, lines)| (path, lines.hazard_lines as f64)),
-            ))
+            )
         });
         let file_size = measured.file_size.as_ref().map(|evaluated| {
-            MetricMeasurement::from_items(
+            suppressed_metric_measurement(
+                &tracker,
+                codeint_model::Metric::FileSize.key(),
                 evaluated.ratio(),
                 evaluated.excess_lines() as f64,
                 evaluated.oversized_files(),
                 OversizedFileRow::from,
-            )
-            .with_file_numerators(map_file_numerators(
                 evaluated
                     .excess_lines_by_file()
                     .map(|(path, lines)| (path, lines as f64)),
-            ))
+            )
         });
         let function_size = measured.function_size.as_ref().map(|evaluated| {
-            MetricMeasurement::from_items(
+            suppressed_metric_measurement(
+                &tracker,
+                codeint_model::Metric::FunctionSize.key(),
                 evaluated.ratio(),
                 evaluated.excess_lines() as f64,
                 evaluated.oversized_functions(),
                 OversizedFunctionRow::from,
-            )
-            .with_file_numerators(map_file_numerators(
                 evaluated
                     .excess_lines_by_file()
                     .map(|(path, lines)| (path, lines as f64)),
-            ))
+            )
         });
         let mut external_metrics = BTreeMap::new();
         let external_model = (!options.metric_plugins.is_empty()).then(|| model.to_code_model());
@@ -592,7 +600,8 @@ impl SourceSetMeasurement {
                     .masses_by_file()
                     .iter()
                     .map(|(path, masses)| (path, masses.eroded)),
-            )),
+            ))
+            .apply_suppressions(&tracker, codeint_model::Metric::Erosion.key()),
             cognitive_complexity: MetricMeasurement::from_items(
                 measured.cognitive_complexity.ratio(),
                 measured.cognitive_complexity.complex_cognitive_complexity() as f64,
@@ -605,7 +614,8 @@ impl SourceSetMeasurement {
                     .totals_by_file()
                     .iter()
                     .map(|(path, totals)| (path, totals.complex as f64)),
-            )),
+            ))
+            .apply_suppressions(&tracker, codeint_model::Metric::CognitiveComplexity.key()),
             duplication: MetricMeasurement::from_items(
                 measured.duplication.ratio(),
                 measured.duplication.clone_lines.count() as f64,
@@ -618,7 +628,8 @@ impl SourceSetMeasurement {
                     .clone_lines
                     .count_by_file()
                     .map(|(path, lines)| (path, lines as f64)),
-            )),
+            ))
+            .apply_suppressions(&tracker, codeint_model::Metric::Duplication.key()),
             clone_families,
             clone_family_anchors,
             clone_family_body_hashes,
@@ -634,7 +645,8 @@ impl SourceSetMeasurement {
                     .verbose_lines_by_file()
                     .iter()
                     .map(|(path, &lines)| (path, lines as f64)),
-            )),
+            ))
+            .apply_suppressions(&tracker, codeint_model::Metric::Verbosity.key()),
             import_cycles: measured.import_cycles.as_ref().map(|cycles| {
                 MetricMeasurement::from_items(
                     cycles.ratio(),
@@ -648,6 +660,7 @@ impl SourceSetMeasurement {
                         .iter()
                         .flat_map(|cycle| cycle.modules().iter()),
                 ))
+                .apply_suppressions(&tracker, codeint_model::Metric::ImportCycles.key())
             }),
             boundaries,
             orphan_files,
@@ -689,6 +702,44 @@ impl<F: Identified> MetricMeasurement<F> {
         self.file_numerators = file_numerators;
         self
     }
+
+    fn apply_suppressions(
+        mut self,
+        tracker: &SuppressionTracker,
+        metric: &str,
+    ) -> MetricMeasurement<F>
+    where
+        F: Suppressible + BaselineWeight,
+    {
+        if tracker.is_empty() || self.findings_worst_first.is_empty() {
+            return self;
+        }
+        let outcome = tracker.apply(metric, self.findings_worst_first);
+        self.findings_worst_first = outcome.visible;
+        if outcome.suppressed_count == 0 {
+            return self;
+        }
+        let retained_ids = outcome.suppressed_ids;
+        self.ratio = apply_retained_share(self.ratio, outcome.retained_share);
+        self.numerator = apply_retained_share(self.numerator, outcome.retained_share);
+        if self.finding_anchors.len() == self.finding_body_hashes.len() {
+            let mut next_anchors = Vec::with_capacity(self.findings_worst_first.len());
+            let mut next_hashes = Vec::with_capacity(self.findings_worst_first.len());
+            for (anchor, hash) in self
+                .finding_anchors
+                .into_iter()
+                .zip(self.finding_body_hashes)
+            {
+                if !retained_ids.contains(&anchor.id) {
+                    next_anchors.push(anchor);
+                    next_hashes.push(hash);
+                }
+            }
+            self.finding_anchors = next_anchors;
+            self.finding_body_hashes = next_hashes;
+        }
+        self
+    }
 }
 
 fn map_file_numerators<'a>(
@@ -698,6 +749,24 @@ fn map_file_numerators<'a>(
         .filter(|(_, value)| *value > 0.0)
         .map(|(path, value)| (path.to_string(), value))
         .collect()
+}
+
+fn suppressed_metric_measurement<
+    'a,
+    T: MetricBodyHash,
+    F: Identified + Suppressible + BaselineWeight,
+>(
+    tracker: &SuppressionTracker,
+    metric: &str,
+    ratio: f64,
+    numerator: f64,
+    items: &'a [T],
+    convert: impl Fn(&'a T) -> F,
+    file_entries: impl Iterator<Item = (&'a RepoPath, f64)>,
+) -> MetricMeasurement<F> {
+    MetricMeasurement::from_items(ratio, numerator, items, convert)
+        .with_file_numerators(map_file_numerators(file_entries))
+        .apply_suppressions(tracker, metric)
 }
 
 fn count_file_numerators<'a>(paths: impl Iterator<Item = &'a RepoPath>) -> BTreeMap<String, f64> {

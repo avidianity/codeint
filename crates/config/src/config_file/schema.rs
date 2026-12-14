@@ -14,6 +14,7 @@ use crate::framework_profiles::{FrameworkProfileRuleFile, PackageConfigFile};
 use crate::hazards::HazardsConfigFile;
 use crate::ratchet::RatchetConfigFile;
 use crate::regression_limits::RegressionLimitSetting;
+use crate::suppressions::SuppressionsConfigFile;
 use crate::thresholds::ThresholdOverrideFile;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
@@ -151,7 +152,7 @@ pub(super) struct ConfigurationFile {
     dependencies: DependenciesFile,
     #[serde(default, skip_serializing_if = "DuplicationConfigFile::is_unset")]
     #[schemars(
-        description = "Settings for Duplication detection, including minimum clone thresholds, file ignore globs, reviewed accepted Clone groups, token normalization mode, and opt-in shingle-based near-clone detection. Exact Clone groups remain the default when omitted."
+        description = "Settings for Duplication detection, including minimum clone thresholds, file ignore globs, reviewed accepted Clone groups, token normalization mode, opt-in shingle-based near-clone detection, and opt-in diverged clone sibling detection in codeint diff. Exact Clone groups remain the default when omitted."
     )]
     duplication: DuplicationConfigFile,
     #[serde(default, skip_serializing_if = "FileSizeConfigFile::is_unset")]
@@ -206,6 +207,14 @@ pub(super) struct ConfigurationFile {
         description = "Ratchet settings, including an optional repository-relative path for the Ratchet file (.codeint/ratchet.json by default)."
     )]
     ratchet: RatchetConfigFile,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::suppressions::is_suppressions_unset"
+    )]
+    #[schemars(
+        description = "Inline suppression comment settings, including whether a reason after -- is required."
+    )]
+    suppressions: SuppressionsConfigFile,
 }
 
 pub(super) struct ConfigurationFileSections {
@@ -224,6 +233,7 @@ pub(super) struct ConfigurationFileSections {
     pub(super) framework_profiles: Option<FrameworkProfileRuleFile>,
     pub(super) packages: BTreeMap<String, PackageConfigFile>,
     pub(super) ratchet: RatchetConfigFile,
+    pub(super) suppressions: SuppressionsConfigFile,
 }
 
 impl ConfigurationFile {
@@ -260,6 +270,7 @@ impl ConfigurationFile {
             regression_limits: self.regression_limits.clone().normalized(),
             duplication: self.duplication.clone().normalized(),
             dialects,
+            suppressions: self.suppressions.normalized(),
             ..self.clone()
         }
     }
@@ -285,6 +296,7 @@ impl ConfigurationFile {
             framework_profiles: self.framework_profiles,
             packages: self.packages,
             ratchet: self.ratchet,
+            suppressions: self.suppressions,
         }
     }
 

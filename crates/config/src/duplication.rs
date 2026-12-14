@@ -99,6 +99,12 @@ pub(crate) struct DuplicationConfigFile {
     min_similarity: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(
+        with = "bool",
+        description = "When true, codeint diff reports a Finding for each base Clone group where a change edits at least one copy and leaves at least one other copy unchanged; false by default."
+    )]
+    diverged_clone_siblings: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
         with = "u32",
         range(min = 1, max = 1000000),
         description = "Minimum normalized tokens required for a Clone group, from 1 to 1000000; 75 by default."
@@ -140,6 +146,7 @@ impl DuplicationConfigFile {
     pub(crate) fn is_unset(&self) -> bool {
         self.near_clones.is_none()
             && self.min_similarity.is_none()
+            && self.diverged_clone_siblings.is_none()
             && self.min_tokens.is_none()
             && self.min_lines.is_none()
             && self.min_occurrences.is_none()
@@ -154,6 +161,7 @@ impl DuplicationConfigFile {
             min_similarity: self
                 .min_similarity
                 .filter(|&ratio| ratio != DEFAULT_MIN_SIMILARITY),
+            diverged_clone_siblings: self.diverged_clone_siblings.filter(|&enabled| enabled),
             min_tokens: self
                 .min_tokens
                 .filter(|tokens| tokens.get() != DEFAULT_MIN_TOKENS),
@@ -184,6 +192,7 @@ impl DuplicationConfigFile {
 pub struct DuplicationConfig {
     pub near_clones: bool,
     pub min_similarity: MinSimilarity,
+    pub diverged_clone_siblings: bool,
     pub min_tokens: NonZeroU32,
     pub min_lines: NonZeroU32,
     pub min_occurrences: u32,
@@ -197,6 +206,7 @@ impl PartialEq for DuplicationConfig {
     fn eq(&self, other: &Self) -> bool {
         self.near_clones == other.near_clones
             && self.min_similarity == other.min_similarity
+            && self.diverged_clone_siblings == other.diverged_clone_siblings
             && self.min_tokens == other.min_tokens
             && self.min_lines == other.min_lines
             && self.min_occurrences == other.min_occurrences
@@ -211,6 +221,7 @@ impl Default for DuplicationConfig {
         DuplicationConfig {
             near_clones: false,
             min_similarity: MinSimilarity::DEFAULT,
+            diverged_clone_siblings: false,
             min_tokens: NonZeroU32::new(DEFAULT_MIN_TOKENS).expect("75 is non-zero"),
             min_lines: NonZeroU32::new(DEFAULT_MIN_LINES).expect("1 is non-zero"),
             min_occurrences: DEFAULT_MIN_OCCURRENCES,
@@ -307,6 +318,7 @@ impl DuplicationConfig {
         Ok(DuplicationConfig {
             near_clones: file.near_clones.unwrap_or(false),
             min_similarity,
+            diverged_clone_siblings: file.diverged_clone_siblings.unwrap_or(false),
             min_tokens,
             min_lines,
             min_occurrences,

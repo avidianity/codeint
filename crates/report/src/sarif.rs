@@ -8,10 +8,12 @@ use crate::diff::Regression;
 use crate::schema::built_in_metric_descriptor;
 use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
-    CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
-    HazardLineRow, ImportCycleFinding, ImportedDependencyRow, NewFileBudgetFailure, OrphanFileRow,
-    OversizedFileRow, OversizedFunctionRow, RatchetFailure, Report, ReportBaseline,
-    SourceSetSection, TestGapFindingRow, ThresholdOverrideRow, UnusedDependencyRow,
+    CognitiveComplexityFinding, DivergedCloneSiblingFinding, ErodedFunctionFinding,
+    ExternalMetricFinding, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
+    ImportedDependencyRow, NewFileBudgetFailure, OrphanFileRow, OversizedFileRow,
+    OversizedFunctionRow, RatchetFailure, Report, ReportBaseline, ReportSuppressions,
+    SourceSetSection, StaleSuppressionRow, TestGapFindingRow, ThresholdOverrideRow,
+    UnusedDependencyRow,
 };
 
 #[cfg(test)]
@@ -53,6 +55,8 @@ struct RunProperties {
     per_file_regressions: Vec<SarifPerFileRegression>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     threshold_overrides: Vec<ThresholdOverrideRow>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    suppressed_findings: Option<usize>,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -274,6 +278,7 @@ pub(crate) struct ListedFindings<'findings> {
     pub(crate) clone_groups: &'findings [CloneGroupFinding],
     pub(crate) clone_families: &'findings [CloneFamilyFinding],
     pub(crate) clustered_clone_group_ids: &'findings [String],
+    pub(crate) diverged_clone_siblings: &'findings [DivergedCloneSiblingFinding],
     pub(crate) flagged_lines: &'findings [FlaggedLineRow],
     pub(crate) import_cycles: &'findings [ImportCycleFinding],
     pub(crate) boundaries: &'findings [BoundaryFindingRow],
@@ -320,6 +325,7 @@ impl SarifLog {
         .with_ratchet_failures(&report.over_ratchet)
         .with_baseline(report.baseline.as_ref())
         .with_threshold_overrides(&report.measured.threshold_overrides)
+        .with_suppressions(report.suppressions.as_ref())
     }
 
     pub(crate) fn listing<'findings>(
@@ -348,6 +354,10 @@ impl SarifLog {
             .iter()
             .any(|(_, listed)| !listed.function_size.is_empty())
             .then(|| push_rule(&mut rules, descriptor(Metric::FunctionSize)));
+        let diverged_clone_siblings_rule_index = collected
+            .iter()
+            .any(|(_, listed)| !listed.diverged_clone_siblings.is_empty())
+            .then(|| push_rule(&mut rules, diverged_clone_siblings_rule()));
         let dependency_rules = register_dependency_rules(&mut rules, &dependencies);
         let hazard_rule_indices = register_hazard_rules(&mut rules, &collected);
         let external_rule_indices = register_external_rules(&mut rules, &collected);
@@ -357,6 +367,7 @@ impl SarifLog {
             test_gap: test_gap_rule_index,
             file_size: file_size_rule_index,
             function_size: function_size_rule_index,
+            diverged_clone_siblings: diverged_clone_siblings_rule_index,
             hazards: &hazard_rule_indices,
             external: &external_rule_indices,
         };
@@ -428,6 +439,27 @@ impl SarifLog {
         if let Some(baseline) = baseline {
             self.run_properties_mut().baseline.baseline_hidden_findings =
                 Some(baseline.hidden_findings);
+        }
+        self
+    }
+
+    fn with_suppressions(mut self, suppressions: Option<&ReportSuppressions>) -> SarifLog {
+        let Some(suppressions) = suppressions else {
+            return self;
+        };
+        if suppressions.suppressed_findings > 0 {
+            self.run_properties_mut().suppressed_findings = Some(suppressions.suppressed_findings);
+        }
+        if !suppressions.stale.is_empty() {
+            let rule_index = push_rule(
+                &mut self.runs[0].tool.driver.rules,
+                stale_suppression_rule(),
+            );
+            for row in &suppressions.stale {
+                self.runs[0]
+                    .results
+                    .push(stale_suppression_result(row, rule_index));
+            }
         }
         self
     }
@@ -548,8 +580,25 @@ struct OptionalRuleIndices<'a> {
     test_gap: Option<usize>,
     file_size: Option<usize>,
     function_size: Option<usize>,
+    diverged_clone_siblings: Option<usize>,
     hazards: &'a BTreeMap<String, usize>,
     external: &'a BTreeMap<String, usize>,
+}
+
+fn diverged_clone_siblings_rule() -> Rule {
+    Rule {
+        id: "diverged_clone_siblings".to_owned(),
+        name: "DivergedCloneSiblings".to_owned(),
+        short_description: Text::from(
+            "A base Clone group had one or more copies edited while sibling copies stayed unchanged.",
+        ),
+        full_description: Text::from(
+            "A change modified at least one copy of a base Clone group so it no longer matches its siblings, while leaving at least one other copy unchanged. Check whether the same change belongs in the unchanged copies.",
+        ),
+        help: Text::from(
+            "Inspect the unchanged sibling locations to decide whether the edit should also be applied there, or extract shared logic.",
+        ),
+    }
 }
 
 fn register_hazard_rules(
@@ -805,6 +854,7 @@ impl<'findings> ListedFindings<'findings> {
             clone_groups: &section.duplication.clone_groups.listed,
             clone_families: &section.duplication.clone_families.listed,
             clustered_clone_group_ids: &section.duplication.unlisted_clone_family_group_ids,
+            diverged_clone_siblings: &[],
             flagged_lines: &section.verbosity.findings.listed,
             import_cycles: section.import_cycles.as_ref().map_or(&[], |import_cycles| {
                 import_cycles.findings.listed.as_slice()
@@ -886,6 +936,13 @@ fn results(
         .iter()
         .filter(move |group| !clustered_group_ids.contains(group.id.as_str()))
         .filter_map(|group| clone_group_result(source_set, group));
+    let diverged_clone_siblings = listed.diverged_clone_siblings.iter().filter_map(|finding| {
+        diverged_clone_sibling_result(
+            source_set,
+            indices.diverged_clone_siblings.unwrap_or_default(),
+            finding,
+        )
+    });
     let flagged_lines = listed.flagged_lines.iter().map(|flagged| {
         metric_result(
             Metric::Verbosity,
@@ -1039,6 +1096,7 @@ fn results(
         .chain(cognitive_complexity)
         .chain(clone_families)
         .chain(clone_groups)
+        .chain(diverged_clone_siblings)
         .chain(flagged_lines)
         .chain(import_cycles)
         .chain(boundaries)
@@ -1115,6 +1173,55 @@ fn complex_function_message(function: &CognitiveComplexityFinding) -> String {
             function.cognitive_complexity, function.source_lines
         ),
     }
+}
+
+fn diverged_clone_sibling_result(
+    source_set: SourceSet,
+    rule_index: usize,
+    finding: &DivergedCloneSiblingFinding,
+) -> Option<SarifResult> {
+    let (primary, other_edited) = finding.edited.split_first()?;
+    let edited_text = format_sarif_clone_locations(&finding.edited);
+    let unchanged_text = format_sarif_clone_locations(&finding.unchanged);
+    let related_locations = related(
+        other_edited
+            .iter()
+            .chain(&finding.unchanged)
+            .map(clone_sarif_location),
+    );
+    Some(SarifResult {
+        rule_id: "diverged_clone_siblings".to_owned(),
+        rule_index,
+        level: "note",
+        message: Text {
+            text: format!(
+                "Base clone group {} diverged: edited {edited_text}; unchanged {unchanged_text}.",
+                finding.base_clone_group_id
+            ),
+        },
+        locations: [clone_sarif_location(primary)],
+        related_locations,
+        partial_fingerprints: PartialFingerprints {
+            codeint_finding_id: finding.id.clone(),
+        },
+        properties: ResultProperties {
+            source_set: Some(source_set.key()),
+            package: None,
+        },
+        category: ResultCategory::Metric(Metric::Duplication),
+    })
+}
+
+fn clone_sarif_location(loc: &CloneLocation) -> Location {
+    Location::in_repository(&loc.path, loc.start_line, Some(loc.end_line))
+}
+
+fn format_sarif_clone_locations(locations: &[CloneLocation]) -> String {
+    locations
+        .iter()
+        .map(|loc| format!("{}:{}-{}", loc.path, loc.start_line, loc.end_line))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn clone_family_result(source_set: SourceSet, family: &CloneFamilyFinding) -> Option<SarifResult> {
@@ -1217,4 +1324,44 @@ fn relative_uri(path: &str) -> String {
 
 fn is_kept_in_a_uri_path(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=@/".contains(&byte)
+}
+
+fn stale_suppression_rule() -> Rule {
+    Rule {
+        id: "stale_suppression".to_owned(),
+        name: "Stale suppression".to_owned(),
+        short_description: Text {
+            text: "An inline suppression comment matched no Finding or missed a required reason."
+                .to_owned(),
+        },
+        full_description: Text {
+            text: "Inline suppression comments that match no Finding or omit a required reason when suppressions.require_reason is enabled are reported as stale suppressions."
+                .to_owned(),
+        },
+        help: Text {
+            text: "Remove unused inline suppression comments or add a reason after -- when suppressions.require_reason is true."
+                .to_owned(),
+        },
+    }
+}
+
+fn stale_suppression_result(row: &StaleSuppressionRow, rule_index: usize) -> SarifResult {
+    SarifResult {
+        rule_id: "stale_suppression".to_owned(),
+        rule_index,
+        level: "warning",
+        message: Text {
+            text: row.message.clone(),
+        },
+        locations: [Location::in_repository(&row.path, row.line, None)],
+        related_locations: Vec::new(),
+        partial_fingerprints: PartialFingerprints {
+            codeint_finding_id: row.id.clone(),
+        },
+        properties: ResultProperties {
+            source_set: None,
+            package: None,
+        },
+        category: ResultCategory::External,
+    }
 }

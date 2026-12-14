@@ -1329,9 +1329,10 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `boundaries.source_sets` | list of strings | Source sets evaluated by boundary rules; defaults to `["production"]` when omitted or empty |
 | `dependencies` | object | Dependency hygiene settings; see [Dependencies](#dependencies) |
 | `dependencies.ignore` | list of strings | Canonical external package names excluded from unused, unlisted, and dev-in-production dependency Findings; empty by default |
-| `duplication` | object | Settings for Duplication detection, including thresholds, file ignore globs, reviewed accepted Clone groups, token normalization, and opt-in near-clone detection; see [Duplication](#duplication) |
+| `duplication` | object | Settings for Duplication detection, including thresholds, file ignore globs, reviewed accepted Clone groups, token normalization, opt-in near-clone detection, and opt-in diverged clone sibling detection in `codeint diff`; see [Duplication](#duplication) |
 | `duplication.near_clones` | boolean | When `true`, detect near-duplicate code blocks using shingle similarity in addition to exact Clone groups; `false` by default |
 | `duplication.min_similarity` | number in (0, 1] | Minimum Jaccard shingle similarity required for two blocks to match as a near-clone; `0.85` by default |
+| `duplication.diverged_clone_siblings` | boolean | When `true`, `codeint diff` reports a Finding for each base Clone group where a change edits at least one copy and leaves at least one other copy unchanged; `false` by default |
 | `duplication.min_tokens` | integer from 1 to 1000000 | Minimum normalized tokens required for a Clone group; `75` by default |
 | `duplication.min_lines` | integer from 1 to 1000000 | Minimum source lines spanned by each occurrence in a Clone group; `1` by default |
 | `duplication.min_occurrences` | integer from 2 to 1000000 | Minimum non-overlapping occurrences required for a Clone group; `2` by default |
@@ -1361,6 +1362,8 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `packages` | object | Per-Workspace-package configuration overrides keyed by repository-relative package root (or `"."` for the repository root), such as `packages.<path>.framework_profiles`; empty by default; see [Framework profiles](#framework-profiles) |
 | `ratchet` | object | Ratchet settings; see [Ratchet](#ratchet) |
 | `ratchet.path` | string | Path relative to the repository root of the Ratchet file; `.codeint/ratchet.json` by default |
+| `suppressions` | object | Inline suppression comment settings; see [Inline suppressions](#inline-suppressions) |
+| `suppressions.require_reason` | boolean | When `true`, every inline suppression comment must include a reason after `--`; a suppression without a reason is not applied and is reported as a stale suppression Finding; `false` by default |
 
 A key that the schema does not have, or a value of the wrong type, stops the run with exit code 2 and names the key.
 With this `codeint.json`:
@@ -1376,8 +1379,31 @@ codeint check
 ```
 
 ```text stderr
-codeint: codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, duplication, file_size, function_size, threshold_overrides, entry_points, coverage_reports, dialects, hazards, framework_profiles, packages, ratchet
+codeint: codeint.json has an unknown key budget; the keys allowed there are $schema, format, source_sets, budgets, new_file_budgets, regression_limits, languages, plugins, plugin_limits, boundaries, dependencies, duplication, file_size, function_size, threshold_overrides, entry_points, coverage_reports, dialects, hazards, framework_profiles, packages, ratchet, suppressions
 Remove the key, or correct its spelling to one of the allowed keys.
+```
+
+### Inline suppressions
+
+Inline suppression comments silence a specific Finding or file-level Metric without hiding the rest of the repository:
+
+- `codeint-ignore-next-line <metric-or-rule> -- <reason>` silences matching Findings on the next code line (consecutive `codeint-ignore-next-line` lines stack onto the same target line).
+- `codeint-ignore-file <metric-or-rule> -- <reason>` silences matching Findings anywhere in the file.
+
+`<metric-or-rule>` may be a Metric key (such as `erosion`, `cognitive_complexity`, `verbosity`, `hazards`, `file_size`, `function_size`, `duplication`, `orphan_files`, `import_cycles`, `boundaries`, or `test_gap`) or a line-rule name (such as `else-after-return` or `select-star`).
+Codeint recognizes inline suppression comments in `//`, `/* ... */`, `#`, `--`, and `<!-- ... -->` comment syntax across every Language plugin, while ignoring directives inside string literals.
+
+A suppressed Finding is left out of Metric ratios and Budgets, and the report records `suppressed_findings` on each affected Metric plus a top-level `suppressions` section listing active entries and stale suppressions.
+When `suppressions.require_reason` is `true`, a suppression comment without `-- <reason>` is not applied and is reported under `suppressions.stale` with status `missing_reason`.
+Any suppression comment that matches no Finding is reported under `suppressions.stale` with status `unused`.
+Reports show the suppression reason only and never include matched Hazard source text.
+
+```json codeint.json
+{
+  "suppressions": {
+    "require_reason": true
+  }
+}
 ```
 
 ### Default output format
@@ -1866,12 +1892,14 @@ Set `duplication.accepted_clones` to a list of `{ "id", "instances", "reason" }`
 Set `duplication.normalization` to `preserve_literals` to keep identifier normalization while comparing literals by their written text, which drops structural boilerplate such as error classes that differ only in names and string or status literals without ignoring renamed logic clones; set `strict` to compare both identifiers and literals verbatim.
 Set `duplication.near_clones` to `true` to also detect near-duplicate blocks that differ by small insertions, deletions, or edits using shingle Jaccard similarity at or above `duplication.min_similarity` (`0.85` by default, in `(0, 1]`), with anchor-checked clustering and similarity-ordered LSH bucket capping.
 Near-clone mode honors the same `import-or-export`, `min_tokens`, `min_lines`, `min_occurrences`, `normalization`, `ignore`, `accepted_clones`, and minimum distinct token rules as exact Clone groups, clusters overlapping exact and near-clone fragments across three or more locations into Clone families, and leaves Verbosity unaffected because Verbosity counts Flagged lines only ([ADR 0024](./adr/0024-verbosity-decoupling.md)).
+Set `duplication.diverged_clone_siblings` to `true` (`false` by default) to have `codeint diff` report an opt-in Finding (`diverged_clone_siblings` under each Source set's `duplication` section, plus text, Markdown, and SARIF output) whenever a change edits at least one copy of a base Clone group so it no longer matches while leaving at least one other copy unchanged, including across renamed files and near clones.
 
 ```json codeint.json
 {
   "duplication": {
     "near_clones": true,
     "min_similarity": 0.85,
+    "diverged_clone_siblings": true,
     "min_tokens": 75,
     "min_lines": 5,
     "min_occurrences": 2,
@@ -2697,7 +2725,7 @@ The content behind the `id` of each kind:
 Every `path` is relative to the root of the Git repository and uses `/` as the separator.
 Line numbers start at 1.
 
-An optional field is left out when it has no content: a Source set without files, an empty `skipped`, `file_diagnostics`, `scope_summaries`, `declaration_only`, or `over_budget` list, `hazards` when no measured language defines Hazard line rules, import Metrics for a language with no imports, `findings_left_out` when no Finding is left out, `baselined_findings` when the Baseline hides no Finding of the Metric, and `baseline` when `.codeint/baseline.json` is absent or `--ignore-baseline` is passed.
+An optional field is left out when it has no content: a Source set without files, an empty `skipped`, `file_diagnostics`, `scope_summaries`, `declaration_only`, or `over_budget` list, `hazards` when no measured language defines Hazard line rules, import Metrics for a language with no imports, `findings_left_out` when no Finding is left out, `baselined_findings` when the Baseline hides no Finding of the Metric, `suppressed_findings` when no inline suppression hides a Finding of the Metric, `suppressions` when the repository has no inline suppression comments, and `baseline` when `.codeint/baseline.json` is absent or `--ignore-baseline` is passed.
 
 #### Compatibility rule
 

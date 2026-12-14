@@ -25,6 +25,7 @@ mod repo_state;
 mod resolved;
 mod result_cache_folder;
 mod state_check;
+mod suppressions;
 mod thresholds;
 
 pub use baseline::{
@@ -104,6 +105,7 @@ pub use resolved::{
     SourceSetOverride,
 };
 pub use state_check::{StateCheckComparison, StateCheckViolation, compare_state};
+pub use suppressions::SuppressionsConfig;
 pub use thresholds::{
     DEFAULT_FUNCTION_SIZE_MAX_SOURCE_LINES, FunctionSizeConfig, ThresholdOverride,
     ThresholdOverrides,

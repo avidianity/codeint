@@ -74,7 +74,7 @@
     },
     "duplication": {
       "$ref": "#/$defs/DuplicationConfigFile",
-      "description": "Settings for Duplication detection, including minimum clone thresholds, file ignore globs, reviewed accepted Clone groups, token normalization mode, and opt-in shingle-based near-clone detection. Exact Clone groups remain the default when omitted."
+      "description": "Settings for Duplication detection, including minimum clone thresholds, file ignore globs, reviewed accepted Clone groups, token normalization mode, opt-in shingle-based near-clone detection, and opt-in diverged clone sibling detection in codeint diff. Exact Clone groups remain the default when omitted."
     },
     "file_size": {
       "$ref": "#/$defs/FileSizeConfigFile",
@@ -133,6 +133,10 @@
     "ratchet": {
       "$ref": "#/$defs/RatchetConfigFile",
       "description": "Ratchet settings, including an optional repository-relative path for the Ratchet file (.codeint/ratchet.json by default)."
+    },
+    "suppressions": {
+      "$ref": "#/$defs/SuppressionsConfigFile",
+      "description": "Inline suppression comment settings, including whether a reason after -- is required."
     }
   },
   "title": "codeint configuration",
@@ -840,6 +844,10 @@
           "maximum": 1,
           "exclusiveMinimum": 0
         },
+        "diverged_clone_siblings": {
+          "type": "boolean",
+          "description": "When true, codeint diff reports a Finding for each base Clone group where a change edits at least one copy and leaves at least one other copy unchanged; false by default."
+        },
         "min_tokens": {
           "type": "integer",
           "format": "uint32",
@@ -1091,6 +1099,16 @@
         "path": {
           "type": "string",
           "description": "Path relative to the repository root of the Ratchet file; .codeint/ratchet.json by default."
+        }
+      }
+    },
+    "SuppressionsConfigFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "require_reason": {
+          "type": "boolean",
+          "description": "When true, every inline suppression comment (codeint-ignore-next-line or codeint-ignore-file) must include a reason after --; a suppression without a reason is not applied and is reported as a stale suppression Finding. False by default."
         }
       }
     }

@@ -91,7 +91,11 @@ If your config file pins an official schema tag newer than the running binary, c
   "ratchet": {
     "path": ".codeint/ratchet.json",
   },
-  // Optional Duplication tuning, boilerplate filtering, and accepted Clone groups
+  // Optional requirement that inline suppression comments include -- <reason>
+  "suppressions": {
+    "require_reason": true,
+  },
+  // Optional Duplication tuning, boilerplate filtering, accepted Clone groups, and near-clone detection
   "duplication": {
     "near_clones": true,
     "min_similarity": 0.85,
@@ -188,11 +192,13 @@ If your config file pins an official schema tag newer than the running binary, c
   Unknown profile names fail fast with exit code `2`.
 - **`ratchet`**: configure `ratchet.path` (repository-relative, no `..`, defaults to `.codeint/ratchet.json`) for the Ratchet file managed by `codeint ratchet update` and enforced automatically in whole-repository `codeint check` and `codeint diff` runs ([ADR 0026](../adr/0026-regression-and-ratchet.md)).
   `--package` runs skip Ratchet enforcement with a `ratchet_note`, and Metric version mismatches fail with exit code `2` naming `codeint ratchet update`.
+- **`suppressions`**: set `suppressions.require_reason: true` to require `-- <reason>` on every `codeint-ignore-next-line` and `codeint-ignore-file` comment.
+  Suppressed Findings are excluded from ratios and Budgets, and unused or reasonless suppressions are reported under `suppressions.stale`.
 - **`coverage_reports`**: repository-relative paths to LCOV or Cobertura XML Coverage reports used to compute **Test gap**; overridden when `--coverage-report` is passed on `codeint check`.
   See [Test gap](./test-gap.md).
 - **`boundaries`**: architectural import zones, optional `preset` (`layered` or `hexagonal`), `public_files` encapsulation, directional internal `allow` or `deny` rules, external package `allow_external` or `deny_external` globs with optional `reason`, `strict_zones`, and `source_sets` (default `["production"]`).
   See [Import boundaries](./import-boundaries.md).
-- **`duplication`**: tune `min_tokens` (default `75`), `min_lines` (default `1`), and `min_occurrences` (default `2`), exclude paths from Duplication only with `ignore` globs, accept reviewed Clone groups at a recorded instance count with `accepted_clones` (a new instance makes the group report again), set `normalization` (`structural`, `preserve_literals` to drop literal-varying boilerplate classes, or `strict`), or set `near_clones: true` with `min_similarity` in `(0, 1]` (default `0.85`).
+- **`duplication`**: tune `min_tokens` (default `75`), `min_lines` (default `1`), and `min_occurrences` (default `2`), exclude paths from Duplication only with `ignore` globs, accept reviewed Clone groups at a recorded instance count with `accepted_clones` (a new instance makes the group report again), set `normalization` (`structural`, `preserve_literals` to drop literal-varying boilerplate classes, or `strict`), set `near_clones: true` with `min_similarity` in `(0, 1]` (default `0.85`), and set `diverged_clone_siblings: true` (default `false`) to report in `codeint diff` when a change edits one copy of a base Clone group while leaving sibling copies unchanged.
 - **`file_size`**: set `max_source_lines` (an integer from 1 to 1000000) to measure **File size**, the share of Production source lines beyond that limit in their file; File size is not measured when the key is unset ([ADR 0041](../adr/0041-file-size-metric.md)).
 - **`function_size`**: set `max_source_lines` (an integer from 1 to 1000000, defaulting to `60`) to measure **Function size**, the share of Production function source lines beyond their Function size limit; measured when `function_size` or any Production `function_size` gate is configured ([ADR 0051](../adr/0051-function-size-metric-and-threshold-overrides.md)).
 - **`threshold_overrides`**: list of per-path and optional per-function ceiling overrides (`max_source_lines`, `max_cyclomatic_complexity`, `max_cognitive_complexity`, plus optional `reason`) shown in every report ([ADR 0051](../adr/0051-function-size-metric-and-threshold-overrides.md)).
