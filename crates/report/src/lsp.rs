@@ -151,7 +151,10 @@ fn reference_anchor_for_metric(metric: Metric) -> &'static str {
         Metric::Hazards => "docs/reference.md#hazards",
         Metric::UnusedDependencies
         | Metric::UnlistedDependencies
-        | Metric::DevInProductionDependencies => "docs/reference.md#dependencies",
+        | Metric::DevInProductionDependencies
+        | Metric::TypeOnlyDependencies
+        | Metric::TestOnlyDependencies
+        | Metric::UnusedOptionalDependencies => "docs/reference.md#dependencies",
     }
 }
 
@@ -181,7 +184,10 @@ fn suppression_for_metric(metric: Metric, message: &str) -> LspSuppressionTarget
         | Metric::ImportCycles
         | Metric::UnusedDependencies
         | Metric::UnlistedDependencies
-        | Metric::DevInProductionDependencies => LspSuppressionTarget {
+        | Metric::DevInProductionDependencies
+        | Metric::TypeOnlyDependencies
+        | Metric::TestOnlyDependencies
+        | Metric::UnusedOptionalDependencies => LspSuppressionTarget {
             kind: SuppressionKind::File,
             target: metric.key().to_owned(),
         },
