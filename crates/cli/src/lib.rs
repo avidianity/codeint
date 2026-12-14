@@ -45,19 +45,20 @@ pub use crate::init::AdoptedFiles;
 pub use codeint_config::{
     AgentClient, AgentFormat, BaselineFormat, BaselineUpdateSummary, BudgetOverride, CalendarDay,
     ChurnFormat, ChurnSince, ChurnWindow, ConfigFormat, ConfigOverrides, CouplingRatio,
-    CouplingRatioError, CouplingSettings, DoctorFormat, FindingsShown, GuardFormat, ImpactFormat,
-    InitFormat, PluginHostConfig, PluginKind, PluginLimits, PluginTestFormat, RatchetFormat,
-    ReportFormat, ReportRenderFormat, SchemaFormat, SourceSetOverride, StateCheckComparison,
-    StateCheckFormat, StateCheckViolation, TraceFormat, TrendFormat, TrendRange,
+    CouplingRatioError, CouplingSettings, DoctorFormat, ExplainFormat, FindingsShown, GuardFormat,
+    ImpactFormat, InitFormat, PluginHostConfig, PluginKind, PluginLimits, PluginTestFormat,
+    RatchetFormat, ReportFormat, ReportRenderFormat, SchemaFormat, SourceSetOverride,
+    StateCheckComparison, StateCheckFormat, StateCheckViolation, TraceFormat, TrendFormat,
+    TrendRange,
 };
 pub use codeint_report::{
     AgentInstallAction, AgentInstallEntry, AgentInstallReport, AgentStatusEntry, AgentStatusReport,
     ChurnReport, ConfigReport, CouplingReport, DiffReport, DoctorCheck, DoctorReport, DoctorStatus,
-    DoctorSummary, GuardReport, ImpactReport, PluginTestCheck, PluginTestReport, PluginTestStatus,
-    PluginTestSummary, RatchetFailure, RatchetUpdateReport, Report, ReportSchemaKind,
-    STATE_CHECK_SCHEMA_VERSION, SavedReport, SchemaReport, StateCheckBase, StateCheckHead,
-    StateCheckReport, TraceReport, TrendReport, all_report_schemas, render_baseline_update,
-    report_schema, schema_for,
+    DoctorSummary, ExplainReport, GuardReport, ImpactReport, PluginTestCheck, PluginTestReport,
+    PluginTestStatus, PluginTestSummary, RatchetFailure, RatchetUpdateReport, Report,
+    ReportSchemaKind, STATE_CHECK_SCHEMA_VERSION, SavedReport, SchemaReport, StateCheckBase,
+    StateCheckHead, StateCheckReport, TraceReport, TrendReport, all_report_schemas,
+    render_baseline_update, report_schema, schema_for,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -425,6 +426,20 @@ pub fn guard(folder: &Path, target: &Path) -> Result<GuardReport, CodeintError> 
     guard::guard(folder, target).map_err(|err| CodeintError::from_cli_error(CliError::Guard(err)))
 }
 
+pub fn explain(topic: &str) -> Result<ExplainReport, CodeintError> {
+    resolve_explain_topic(topic).map_err(CodeintError::from_cli_error)
+}
+
+fn resolve_explain_topic(topic: &str) -> Result<ExplainReport, CliError> {
+    let hazard_rules = codeint_plugin_host::built_in_language_hazard_rules();
+    let flagged_line_rules = codeint_plugin_host::built_in_language_flagged_line_rules();
+    ExplainReport::resolve(topic, &hazard_rules, &flagged_line_rules).ok_or_else(|| {
+        CliError::UnknownExplainTopic {
+            topic: topic.to_owned(),
+        }
+    })
+}
+
 pub fn state_check(
     folder: &Path,
     base_ref: &str,
@@ -741,6 +756,8 @@ pub(crate) enum CliError {
         config_file: ConfigFileKind,
         supported: &'static [&'static str],
     },
+    #[error("unknown explain topic \"{topic}\"")]
+    UnknownExplainTopic { topic: String },
     #[error("cannot write the report to standard output")]
     Output(#[source] std::io::Error),
     #[error("cannot write the report to {}", path.display())]
@@ -944,6 +961,7 @@ fn run_tooling_command(command: Command) -> Result<Outcome, CliError> {
             target,
             format,
         } => run_guard(&folder, &target, format),
+        Command::Explain { topic, format } => run_explain(&topic, format),
         Command::Schema {
             destination,
             format,
@@ -1263,6 +1281,12 @@ fn run_coupling(
 
 fn run_guard(folder: &Path, target: &Path, format: GuardFormat) -> Result<Outcome, CliError> {
     let report = guard::guard(folder, target)?;
+    print_report(&format!("{}\n", report.render(format)?))?;
+    Ok(Outcome::Passed)
+}
+
+fn run_explain(topic: &str, format: ExplainFormat) -> Result<Outcome, CliError> {
+    let report = resolve_explain_topic(topic)?;
     print_report(&format!("{}\n", report.render(format)?))?;
     Ok(Outcome::Passed)
 }

@@ -202,15 +202,16 @@ fn mcp_explain_tool_returns_structured_guidance_and_errors_on_unknown_topic() {
         repo.path(),
         &[
             json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+            mcp_tool_call(2, "explain", json!({"topic": "file_size"})),
             mcp_tool_call(
-                2,
+                3,
                 "explain",
                 json!({"topic": "file_size", "format": "json"}),
             ),
-            mcp_tool_call(3, "explain", json!({"topic": "nonexistent_rule_abc"})),
+            mcp_tool_call(4, "explain", json!({"topic": "nonexistent_rule_abc"})),
         ],
     );
-    assert_eq!(responses.len(), 3);
+    assert_eq!(responses.len(), 4);
     let tools = responses[0]["result"]["tools"].as_array().expect("tools");
     assert!(tools.iter().any(|tool| tool["name"] == "explain"));
 
@@ -225,5 +226,19 @@ fn mcp_explain_tool_returns_structured_guidance_and_errors_on_unknown_topic() {
             .any(|action| action == "split-file")
     );
 
-    assert_eq!(responses[2]["result"]["isError"], true);
+    assert_eq!(responses[2]["result"]["isError"], false);
+    let json_text = responses[2]["result"]["content"][0]["text"]
+        .as_str()
+        .expect("json text");
+    let json_payload: Value = serde_json::from_str(json_text).expect("valid JSON MCP payload");
+    assert_eq!(json_payload["topic"], "file_size");
+    assert!(
+        json_payload["actions"]
+            .as_array()
+            .expect("actions")
+            .iter()
+            .any(|action| action == "split-file")
+    );
+
+    assert_eq!(responses[3]["result"]["isError"], true);
 }

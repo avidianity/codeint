@@ -58,6 +58,10 @@ macro_rules! crate_structs {
                     )*
                     #[serde(default, skip_serializing_if = "Vec::is_empty")]
                     owners: Vec<String>,
+                    #[serde(default)]
+                    actions: Vec<String>,
+                    #[serde(default)]
+                    auto_fixable: bool,
                     #[serde(skip)]
                     anchor: Option<codeint_config::FindingAnchor>,
                 }
@@ -111,6 +115,7 @@ mod measurement;
 mod ownership;
 mod plugin_test;
 mod ratchet;
+mod remediation;
 mod render;
 mod report_schema;
 mod sarif;
@@ -151,6 +156,7 @@ pub use measurement::{
 pub use ownership::OwnershipOptions;
 pub use plugin_test::{PluginTestCheck, PluginTestReport, PluginTestStatus, PluginTestSummary};
 pub use ratchet::{RATCHET_PACKAGE_SKIPPED_NOTE, RatchetFailure, RatchetUpdateReport};
+pub use remediation::ExplainReport;
 pub use render::{ReportError, render_toon};
 pub use report_schema::{
     ReportSchemaKind, all_report_schemas, report_schema, schema_for, validate_json_against_schema,
@@ -212,6 +218,8 @@ pub struct Report {
     over_budget: Vec<BudgetFailure>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     over_ratchet: Vec<RatchetFailure>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    next_steps: Vec<String>,
     #[serde(skip)]
     show_all: bool,
 }
@@ -576,10 +584,12 @@ impl Report {
         let baseline = options
             .baseline
             .map(|_| ReportBaseline::new(measured.hidden_by_baseline()));
+        let next_steps = remediation::build_check_next_steps(&measured, &failures, &[]);
         Ok(Report {
             baseline,
             over_budget: failures,
             over_ratchet: Vec::new(),
+            next_steps,
             skipped,
             file_diagnostics: extras.file_diagnostics,
             scope_summaries: extras.scope_summaries,
@@ -643,6 +653,11 @@ impl Report {
 
     pub fn apply_ratchet(&mut self, ratchet: &Ratchet) -> Result<(), Vec<RatchetVersionMismatch>> {
         self.over_ratchet = ratchet::evaluate_ratchet(ratchet, &self.ratchet_metrics())?;
+        self.next_steps = remediation::build_check_next_steps(
+            &self.measured,
+            &self.over_budget,
+            &self.over_ratchet,
+        );
         Ok(())
     }
 

@@ -147,6 +147,23 @@ pub(super) enum CommandArguments {
         format: GuardFormat,
     },
     #[command(
+        about = "Explain a Metric, boundary rule, Hazard line rule, or Flagged line rule, including its default limits and remediation steps"
+    )]
+    Explain {
+        #[arg(
+            value_name = "TOPIC",
+            help = "Metric key, boundary rule kind, Hazard line rule, or Flagged line rule to explain"
+        )]
+        topic: String,
+        #[arg(
+            long,
+            value_enum,
+            default_value_t = crate::command::ExplainFormat::Text,
+            help = "The format of the output"
+        )]
+        format: crate::command::ExplainFormat,
+    },
+    #[command(
         about = "Print a machine-readable capability manifest of CLI commands, flags, built-in Metrics, output formats, MCP tools, and exit codes"
     )]
     Schema {

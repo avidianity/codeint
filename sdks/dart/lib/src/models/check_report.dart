@@ -360,4 +360,5 @@ class CheckReport extends MeasuredSection {
       optList('over_budget', parseBudgetFailure);
   List<RatchetFailure> get overRatchet =>
       optList('over_ratchet', parseRatchetFailure);
+  List<String> get nextSteps => optStrs('next_steps');
 }

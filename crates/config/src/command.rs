@@ -272,6 +272,8 @@ pub enum GuardFormat {
     Json,
 }
 
+pub type ExplainFormat = GuardFormat;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum SchemaFormat {
     Json,
@@ -576,6 +578,10 @@ pub enum Command {
         folder: PathBuf,
         target: PathBuf,
         format: GuardFormat,
+    },
+    Explain {
+        topic: String,
+        format: ExplainFormat,
     },
     Schema {
         destination: ReportDestination,

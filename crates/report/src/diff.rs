@@ -16,12 +16,12 @@ mod tests;
 mod text;
 mod types;
 
-pub(crate) use types::Regression;
 pub use types::{
     BaseCommit, DiffReport, DiffReportOptions, Head, HeadCommit, NewFileBudgetFailure,
 };
+pub(crate) use types::{Regression, SourceSetChangesSections};
 
-use types::{BaseEntry, HeadEntry, ManifestWarnings, SourceSetChangesSections};
+use types::{BaseEntry, HeadEntry, ManifestWarnings};
 #[cfg(test)]
 use types::{MetricChanges, RegressionRule};
 
@@ -111,6 +111,13 @@ impl DiffReport {
         if let Some(deps) = &dependencies {
             regression_failures.extend(deps.regressions(options.limits, per_file_targets));
         }
+        let next_steps = crate::remediation::build_diff_next_steps(
+            &source_sets,
+            &over_budget_failures,
+            &over_new_file_budget_failures,
+            &[],
+            &regression_failures,
+        );
         DiffReport {
             base: BaseEntry {
                 git_ref: base.git_ref,
@@ -121,6 +128,7 @@ impl DiffReport {
             over_new_file_budget: over_new_file_budget_failures,
             over_ratchet: Vec::new(),
             regressions: regression_failures,
+            next_steps,
             source_sets,
             test_gap_note,
             ratchet_note: None,
@@ -172,6 +180,13 @@ impl DiffReport {
     pub fn apply_ratchet(&mut self, ratchet: &Ratchet) -> Result<(), Vec<RatchetVersionMismatch>> {
         self.over_ratchet =
             crate::ratchet::evaluate_ratchet(ratchet, &self.head_ratchet_metrics())?;
+        self.next_steps = crate::remediation::build_diff_next_steps(
+            &self.source_sets,
+            &self.over_budget,
+            &self.over_new_file_budget,
+            &self.over_ratchet,
+            &self.regressions,
+        );
         Ok(())
     }
 

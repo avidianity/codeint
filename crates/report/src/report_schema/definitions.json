@@ -661,6 +661,13 @@
         "items": {
           "$ref": "#/$defs/Regression"
         }
+      },
+      "next_steps": {
+        "type": "array",
+        "description": "Suggested follow-up codeint commands for the reported regressions, Findings, or failures.",
+        "items": {
+          "type": "string"
+        }
       }
     },
     "additionalProperties": false,
@@ -887,6 +894,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "actions": {
+            "type": "array",
+            "description": "Machine-readable remediation action slugs for this Finding.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "auto_fixable": {
+            "type": "boolean",
+            "description": "Whether this Finding is generally safe for automated mechanical remediation."
           }
         },
         "additionalProperties": false
@@ -989,6 +1007,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "actions": {
+            "type": "array",
+            "description": "Machine-readable remediation action slugs for this Finding.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "auto_fixable": {
+            "type": "boolean",
+            "description": "Whether this Finding is generally safe for automated mechanical remediation."
           }
         },
         "additionalProperties": false
@@ -1101,6 +1130,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "actions": {
+            "type": "array",
+            "description": "Machine-readable remediation action slugs for this Finding.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "auto_fixable": {
+            "type": "boolean",
+            "description": "Whether this Finding is generally safe for automated mechanical remediation."
           }
         },
         "additionalProperties": false
@@ -1179,6 +1219,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "actions": {
+            "type": "array",
+            "description": "Machine-readable remediation action slugs for this Finding.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "auto_fixable": {
+            "type": "boolean",
+            "description": "Whether this Finding is generally safe for automated mechanical remediation."
           }
         },
         "additionalProperties": false
@@ -1262,6 +1313,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "actions": {
+            "type": "array",
+            "description": "Machine-readable remediation action slugs for this Finding.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "auto_fixable": {
+            "type": "boolean",
+            "description": "Whether this Finding is generally safe for automated mechanical remediation."
           }
         },
         "additionalProperties": false
@@ -1339,6 +1401,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "actions": {
+            "type": "array",
+            "description": "Machine-readable remediation action slugs for this Finding.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "auto_fixable": {
+            "type": "boolean",
+            "description": "Whether this Finding is generally safe for automated mechanical remediation."
           }
         },
         "additionalProperties": false
@@ -1445,6 +1518,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "actions": {
+            "type": "array",
+            "description": "Machine-readable remediation action slugs for this Finding.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "auto_fixable": {
+            "type": "boolean",
+            "description": "Whether this Finding is generally safe for automated mechanical remediation."
           }
         },
         "additionalProperties": false
@@ -1537,6 +1621,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "actions": {
+            "type": "array",
+            "description": "Machine-readable remediation action slugs for this Finding.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "auto_fixable": {
+            "type": "boolean",
+            "description": "Whether this Finding is generally safe for automated mechanical remediation."
           }
         },
         "additionalProperties": false
@@ -1621,6 +1716,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "actions": {
+            "type": "array",
+            "description": "Machine-readable remediation action slugs for this Finding.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "auto_fixable": {
+            "type": "boolean",
+            "description": "Whether this Finding is generally safe for automated mechanical remediation."
           }
         },
         "additionalProperties": false
@@ -1723,6 +1829,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "actions": {
+            "type": "array",
+            "description": "Machine-readable remediation action slugs for this Finding.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "auto_fixable": {
+            "type": "boolean",
+            "description": "Whether this Finding is generally safe for automated mechanical remediation."
           }
         },
         "additionalProperties": false
@@ -1806,6 +1923,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "actions": {
+            "type": "array",
+            "description": "Machine-readable remediation action slugs for this Finding.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "auto_fixable": {
+            "type": "boolean",
+            "description": "Whether this Finding is generally safe for automated mechanical remediation."
           }
         },
         "additionalProperties": false
@@ -1893,6 +2021,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "actions": {
+            "type": "array",
+            "description": "Machine-readable remediation action slugs for this Finding.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "auto_fixable": {
+            "type": "boolean",
+            "description": "Whether this Finding is generally safe for automated mechanical remediation."
           }
         },
         "additionalProperties": false
@@ -1999,6 +2138,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "actions": {
+            "type": "array",
+            "description": "Machine-readable remediation action slugs for this Finding.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "auto_fixable": {
+            "type": "boolean",
+            "description": "Whether this Finding is generally safe for automated mechanical remediation."
           }
         },
         "additionalProperties": false
@@ -2088,6 +2238,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "actions": {
+            "type": "array",
+            "description": "Machine-readable remediation action slugs for this Finding.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "auto_fixable": {
+            "type": "boolean",
+            "description": "Whether this Finding is generally safe for automated mechanical remediation."
           }
         },
         "additionalProperties": false
@@ -3592,5 +3753,72 @@
         ]
       }
     }
+  },
+  "explain": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "codeint explain JSON report",
+    "description": "The JSON output of `codeint explain <topic> --format json`.",
+    "type": "object",
+    "required": [
+      "topic",
+      "kind",
+      "name",
+      "meaning",
+      "default_limit",
+      "actions",
+      "auto_fixable",
+      "fix_steps"
+    ],
+    "properties": {
+      "topic": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "metric",
+          "boundary_rule",
+          "hazard_rule",
+          "verbosity_rule"
+        ]
+      },
+      "name": {
+        "type": "string"
+      },
+      "meaning": {
+        "type": "string"
+      },
+      "default_limit": {
+        "type": "string"
+      },
+      "actions": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "auto_fixable": {
+        "type": "boolean"
+      },
+      "fix_steps": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "languages": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "config_keys": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "additionalProperties": false
   }
 }
