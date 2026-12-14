@@ -91,6 +91,10 @@ If your config file pins an official schema tag newer than the running binary, c
   "ratchet": {
     "path": ".codeint/ratchet.json",
   },
+  // Optional requirement that inline suppression comments include -- <reason>
+  "suppressions": {
+    "require_reason": true,
+  },
   // Optional shingle-based near-clone detection
   "duplication": {
     "near_clones": true,
@@ -176,6 +180,8 @@ If your config file pins an official schema tag newer than the running binary, c
   Unknown profile names fail fast with exit code `2`.
 - **`ratchet`**: configure `ratchet.path` (repository-relative, no `..`, defaults to `.codeint/ratchet.json`) for the Ratchet file managed by `codeint ratchet update` and enforced automatically in whole-repository `codeint check` and `codeint diff` runs ([ADR 0026](../adr/0026-regression-and-ratchet.md)).
   `--package` runs skip Ratchet enforcement with a `ratchet_note`, and Metric version mismatches fail with exit code `2` naming `codeint ratchet update`.
+- **`suppressions`**: set `suppressions.require_reason: true` to require `-- <reason>` on every `codeint-ignore-next-line` and `codeint-ignore-file` comment.
+  Suppressed Findings are excluded from ratios and Budgets, and unused or reasonless suppressions are reported under `suppressions.stale`.
 - **`coverage_reports`**: repository-relative paths to LCOV or Cobertura XML Coverage reports used to compute **Test gap**; overridden when `--coverage-report` is passed on `codeint check`.
   See [Test gap](./test-gap.md).
 - **`boundaries`**: architectural import zones, optional `preset` (`layered` or `hexagonal`), `public_files` encapsulation, directional internal `allow` or `deny` rules, external package `allow_external` or `deny_external` globs with optional `reason`, `strict_zones`, and `source_sets` (default `["production"]`).

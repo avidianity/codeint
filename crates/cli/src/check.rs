@@ -535,7 +535,8 @@ fn measure_check_report(
                 .with_disabled_hazard_rules(configuration.hazards.disabled_rules_set())
                 .with_file_diagnostics(snapshot.file_diagnostics)
                 .with_scope_summaries(snapshot.scope_summaries)
-                .with_manifest_warnings(snapshot.manifest_warnings),
+                .with_manifest_warnings(snapshot.manifest_warnings)
+                .with_suppressions(configuration.suppressions),
         },
     )
     .map_err(|error| CheckError::metric_plugin(configuration.config_file(), error))
