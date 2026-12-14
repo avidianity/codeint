@@ -35,6 +35,8 @@ pub enum ReportError {
     Json(#[source] serde_json::Error),
     #[error("cannot render the report as SARIF")]
     Sarif(#[source] serde_json::Error),
+    #[error("cannot render the report as CodeClimate JSON")]
+    Codeclimate(#[source] serde_json::Error),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

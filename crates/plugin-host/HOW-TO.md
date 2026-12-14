@@ -26,6 +26,7 @@ let ts_plugin = built_in_language_plugin("typescript-javascript");
 - `built_in_language_hazard_rules` returns the map of built-in Language plugins that expose Hazard line rules to their declared rule names.
 - `built_in_language_framework_profiles` returns the map of built-in Language plugins that expose Framework profiles to their declared profile names.
 - `NamedLanguagePlugin::new` constructs a plugin entry without a custom `ProjectPolicy`, and `NamedLanguagePlugin::with_project_policy` attaches an optional `codeint_model::ProjectPolicy` so `crates/cli` delegates project ownership, test-project Source set promotion, ancestor manifest inheritance, and contextual import resolution without branching on plugin names.
+- `lower_with_type_only_imports` lowers a file and also returns type-only import edges for built-in Language plugins that distinguish type-only imports (TypeScript/JavaScript and Python) without altering the WIT contract, so Orphan files can traverse them while Import cycles stays runtime-only.
 
 ## Dialects and cross-file scope analysis
 

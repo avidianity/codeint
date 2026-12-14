@@ -233,14 +233,24 @@ fn loads_sample_external_metric_plugin_with_zero_capabilities_and_measures_code_
     let measured = plugin
         .measure(&model)
         .expect("sample Metric plugin measures Code model");
-    assert!((measured.ratio - 0.5).abs() < 1e-9);
-    assert!((measured.numerator - 1.0).abs() < 1e-9);
-    assert!((measured.denominator - 2.0).abs() < 1e-9);
-    assert_eq!(measured.findings.len(), 1);
+    assert_measurement_numbers(&measured, 0.5, 1.0, 2.0, 1);
     assert_eq!(measured.findings[0].path.as_str(), "src/work.ts");
     assert_eq!(measured.findings[0].line, 5);
     assert_eq!(measured.findings[0].end_line, Some(18));
     assert_eq!(measured.findings[0].id.len(), 16);
+}
+
+fn assert_measurement_numbers(
+    measured: &codeint_model::ExternalMetricMeasurement,
+    ratio: f64,
+    numerator: f64,
+    denominator: f64,
+    findings: usize,
+) {
+    assert!((measured.ratio - ratio).abs() < 1e-9);
+    assert!((measured.numerator - numerator).abs() < 1e-9);
+    assert!((measured.denominator - denominator).abs() < 1e-9);
+    assert_eq!(measured.findings.len(), findings);
 }
 
 #[test]
@@ -1242,17 +1252,11 @@ fn metric_plugin_reads_per_function_coverage_and_distinguishes_absent_from_zero_
         .expect("measure absent coverage");
     let zero_measured = plugin.measure(&zero_only).expect("measure zero executed");
 
-    assert!((absent_measured.ratio - 0.0).abs() < 1e-9);
-    assert!((absent_measured.numerator - 0.0).abs() < 1e-9);
-    assert!((absent_measured.denominator - 0.0).abs() < 1e-9);
-    assert_eq!(absent_measured.findings.len(), 1);
+    assert_measurement_numbers(&absent_measured, 0.0, 0.0, 0.0, 1);
     assert_eq!(absent_measured.findings[0].id, "absent:unreported");
     assert_eq!(absent_measured.findings[0].message, "absent");
 
-    assert!((zero_measured.ratio - 1.0).abs() < 1e-9);
-    assert!((zero_measured.numerator - 5.0).abs() < 1e-9);
-    assert!((zero_measured.denominator - 5.0).abs() < 1e-9);
-    assert_eq!(zero_measured.findings.len(), 1);
+    assert_measurement_numbers(&zero_measured, 1.0, 5.0, 5.0, 1);
     assert_eq!(zero_measured.findings[0].id, "zero:unexecuted");
     assert_eq!(zero_measured.findings[0].message, "listed=5 executed=0");
 
@@ -1419,10 +1423,7 @@ fn language_plugin_sets_program_start_mark_and_metric_plugin_reads_it() {
         .measure(&code_model)
         .expect("Metric plugin reads program_start from Code model");
     assert_eq!(metric.key(), "program_starts");
-    assert!((measured.ratio - 0.5).abs() < 1e-9);
-    assert!((measured.numerator - 1.0).abs() < 1e-9);
-    assert!((measured.denominator - 2.0).abs() < 1e-9);
-    assert_eq!(measured.findings.len(), 1);
+    assert_measurement_numbers(&measured, 0.5, 1.0, 2.0, 1);
     assert_eq!(measured.findings[0].id, "program-start:cmd/app/main.prog");
     assert_eq!(measured.findings[0].path, main_path);
     assert_eq!(measured.findings[0].message, "program start");
