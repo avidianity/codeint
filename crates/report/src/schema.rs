@@ -18,7 +18,7 @@ pub(crate) struct BuiltInMetricDescriptor {
     pub(crate) help: &'static str,
 }
 
-const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 17] = [
+const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 22] = [
     BuiltInMetricDescriptor {
         name: Metric::Erosion.display_name(),
         short_description: "A function with cyclomatic complexity over 10",
@@ -116,6 +116,36 @@ const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 17] = [
         help: "Remove the unused export keyword or delete the dead symbol, or keep intentional public API exports with a JSDoc tag such as @public, unused_exports.public_packages, or unused_exports.ignore.",
     },
     BuiltInMetricDescriptor {
+        name: Metric::Policies.display_name(),
+        short_description: "A call, dependency, or export forbidden by configured policies",
+        full_description: "Policies checks source files and package manifests against configured banned_calls, banned_dependencies, and banned_exports rules.",
+        help: "Remove the forbidden call, dependency, or export, or migrate to the configured replacement.",
+    },
+    BuiltInMetricDescriptor {
+        name: Metric::ExportHygiene.display_name(),
+        short_description: "An export API hygiene issue: duplicate export name, duplicate alias, private type leak, or test-only export",
+        full_description: "Export hygiene reports duplicate export names defined across modules in the same package, bindings exported under multiple names in one module, exported signatures referencing unexported local types, and Production exports imported only by Test Source set files.",
+        help: "Rename or consolidate duplicate exports, remove redundant export aliases, export types named in public signatures, or move test-only exports into Test Source set helpers.",
+    },
+    BuiltInMetricDescriptor {
+        name: Metric::TypeOnlyDependencies.display_name(),
+        short_description: "A runtime dependency imported only through type-only imports",
+        full_description: "Type-only dependencies is the share of declared runtime dependencies in package manifests that are imported only through type-only imports.",
+        help: "Move the dependency to devDependencies in the package manifest, or import it at runtime when needed.",
+    },
+    BuiltInMetricDescriptor {
+        name: Metric::TestOnlyDependencies.display_name(),
+        short_description: "A runtime dependency imported only by Test files",
+        full_description: "Test-only dependencies is the share of declared runtime dependencies in package manifests that are imported only by Test source files.",
+        help: "Move the dependency to devDependencies in the package manifest, or remove the test-only runtime declaration.",
+    },
+    BuiltInMetricDescriptor {
+        name: Metric::UnusedOptionalDependencies.display_name(),
+        short_description: "An optional dependency that no file in the package imports",
+        full_description: "Unused optional dependencies is the share of declared optional dependencies in package manifests that are not imported by any source file in the owning package.",
+        help: "Remove the unused optional dependency from the package manifest, or add it to dependencies.ignore in the configuration file if it is used outside source imports.",
+    },
+    BuiltInMetricDescriptor {
         name: Metric::UnusedMembers.display_name(),
         short_description: "A Production enum or class member that no reachable Production code reads",
         full_description: "Unused members is the share of evaluated Production enum and class members in reachable files that no reachable Production code references.",
@@ -127,7 +157,7 @@ pub(crate) const fn built_in_metric_descriptor(metric: Metric) -> BuiltInMetricD
     BUILT_IN_METRIC_DESCRIPTORS[metric.index()]
 }
 
-const SCHEMA_METRIC_ORDER: [Metric; 16] = [
+const SCHEMA_METRIC_ORDER: [Metric; 21] = [
     Metric::Erosion,
     Metric::Duplication,
     Metric::Verbosity,
@@ -136,13 +166,18 @@ const SCHEMA_METRIC_ORDER: [Metric; 16] = [
     Metric::OrphanFiles,
     Metric::UnusedExports,
     Metric::UnusedMembers,
+    Metric::ExportHygiene,
     Metric::FileSize,
     Metric::FunctionSize,
     Metric::PackageCycles,
     Metric::Hazards,
+    Metric::Policies,
     Metric::UnusedDependencies,
     Metric::UnlistedDependencies,
     Metric::DevInProductionDependencies,
+    Metric::TypeOnlyDependencies,
+    Metric::TestOnlyDependencies,
+    Metric::UnusedOptionalDependencies,
     Metric::TestGap,
 ];
 

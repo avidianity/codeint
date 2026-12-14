@@ -21,6 +21,51 @@ pub struct ExportSymbol {
     pub line: u32,
     pub tags: Vec<String>,
     pub used_in_file: bool,
+    pub is_local_definition: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExportHygieneRules {
+    pub duplicate_exports: bool,
+    pub duplicate_export_aliases: bool,
+    pub private_type_leaks: bool,
+    pub test_only_exports: bool,
+}
+
+impl ExportHygieneRules {
+    pub const DEFAULT: ExportHygieneRules = ExportHygieneRules {
+        duplicate_exports: true,
+        duplicate_export_aliases: true,
+        private_type_leaks: false,
+        test_only_exports: false,
+    };
+
+    pub const fn any_enabled(self) -> bool {
+        self.duplicate_exports
+            || self.duplicate_export_aliases
+            || self.private_type_leaks
+            || self.test_only_exports
+    }
+}
+
+impl Default for ExportHygieneRules {
+    fn default() -> ExportHygieneRules {
+        ExportHygieneRules::DEFAULT
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DuplicateExportAlias {
+    pub binding: String,
+    pub aliases: Vec<String>,
+    pub line: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrivateTypeLeak {
+    pub export_name: String,
+    pub leaked_type: String,
+    pub line: u32,
 }
 
 impl ExportKind {
@@ -208,6 +253,8 @@ pub struct FileExports {
     pub local_symbol_usages: BTreeMap<String, SymbolMemberUsage>,
     pub imported_symbol_usages: Vec<ImportedSymbolUsage>,
     pub accessed_members: BTreeSet<String>,
+    pub duplicate_export_aliases: Vec<DuplicateExportAlias>,
+    pub private_type_leaks: Vec<PrivateTypeLeak>,
 }
 
 impl FileExports {

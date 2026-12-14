@@ -373,6 +373,28 @@ export interface UnusedMemberFinding {
   auto_fixable?: boolean;
 }
 
+export type ExportHygieneKind =
+  | "duplicate_exports"
+  | "duplicate_export_aliases"
+  | "private_type_leaks"
+  | "test_only_exports";
+
+export interface ExportHygieneFinding {
+  id: string;
+  path: string;
+  line: number;
+  name: string;
+  kind: ExportHygieneKind;
+  related_paths?: string[];
+  aliases?: string[];
+  leaked_type?: string;
+  test_importers?: string[];
+  message: string;
+  owners?: string[];
+  actions?: string[];
+  auto_fixable?: boolean;
+}
+
 export interface UnusedMembersSection {
   ratio: number;
   metric_version: number;
@@ -381,6 +403,20 @@ export interface UnusedMembersSection {
   enum_members: number;
   class_members: number;
   findings: UnusedMemberFinding[];
+  findings_left_out?: number;
+  baselined_findings?: number;
+}
+
+export interface ExportHygieneSection {
+  ratio: number;
+  metric_version: number;
+  export_hygiene_findings: number;
+  evaluated_exports: number;
+  duplicate_exports: number;
+  duplicate_export_aliases: number;
+  private_type_leaks: number;
+  test_only_exports: number;
+  findings: ExportHygieneFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
 }
@@ -612,11 +648,13 @@ export interface SourceSetReport {
   orphan_files?: OrphanFilesSection;
   unused_exports?: UnusedExportsSection;
   unused_members?: UnusedMembersSection;
+  export_hygiene?: ExportHygieneSection;
   test_gap?: TestGapSection;
   file_size?: FileSizeSection;
   function_size?: FunctionSizeSection;
   package_cycles?: PackageCyclesSection;
   hazards?: HazardsSection;
+  policies?: PoliciesSection;
   packages?: PackageSection[];
   [customMetric: string]:
     | number
@@ -629,14 +667,39 @@ export interface SourceSetReport {
     | OrphanFilesSection
     | UnusedExportsSection
     | UnusedMembersSection
+    | ExportHygieneSection
     | TestGapSection
     | FileSizeSection
     | FunctionSizeSection
     | PackageCyclesSection
     | HazardsSection
+    | PoliciesSection
     | PackageSection[]
     | ExternalMetricSection
     | undefined;
+}
+
+export interface PolicyFinding {
+  id: string;
+  path: string;
+  line?: number;
+  kind: "banned-call" | "banned-dependency" | "banned-export";
+  target: string;
+  reason: string;
+  replacement?: string;
+  owners?: string[];
+  actions?: string[];
+  auto_fixable?: boolean;
+}
+
+export interface PoliciesSection {
+  ratio: number;
+  metric_version: number;
+  policy_violations: number;
+  evaluated_files: number;
+  findings: PolicyFinding[];
+  findings_left_out?: number;
+  baselined_findings?: number;
 }
 
 export interface UnusedDependencyFinding {
@@ -645,6 +708,16 @@ export interface UnusedDependencyFinding {
   manifest: string;
   dependency: string;
   kind: string;
+  owners?: string[];
+  actions?: string[];
+  auto_fixable?: boolean;
+}
+
+export interface UnusedOptionalDependencyFinding {
+  id: string;
+  package: string;
+  manifest: string;
+  dependency: string;
   owners?: string[];
   actions?: string[];
   auto_fixable?: boolean;
@@ -691,10 +764,43 @@ export interface DevInProductionDependenciesSection {
   baselined_findings?: number;
 }
 
+export interface TypeOnlyDependenciesSection {
+  ratio: number;
+  metric_version: number;
+  type_only: number;
+  runtime_declared: number;
+  findings: ImportedDependencyFinding[];
+  findings_left_out?: number;
+  baselined_findings?: number;
+}
+
+export interface TestOnlyDependenciesSection {
+  ratio: number;
+  metric_version: number;
+  test_only: number;
+  runtime_declared: number;
+  findings: ImportedDependencyFinding[];
+  findings_left_out?: number;
+  baselined_findings?: number;
+}
+
+export interface UnusedOptionalDependenciesSection {
+  ratio: number;
+  metric_version: number;
+  unused_optional: number;
+  optional_declared: number;
+  findings: UnusedOptionalDependencyFinding[];
+  findings_left_out?: number;
+  baselined_findings?: number;
+}
+
 export interface DependenciesSection {
   unused_dependencies: UnusedDependenciesSection;
   unlisted_dependencies: UnlistedDependenciesSection;
   dev_in_production_dependencies: DevInProductionDependenciesSection;
+  type_only_dependencies: TypeOnlyDependenciesSection;
+  test_only_dependencies: TestOnlyDependenciesSection;
+  unused_optional_dependencies: UnusedOptionalDependenciesSection;
 }
 
 export interface MeasuredSection {
@@ -801,10 +907,12 @@ export interface SourceSetChanges {
   orphan_files?: MetricChanges<OrphanFileFinding>;
   unused_exports?: MetricChanges<UnusedExportFinding>;
   unused_members?: MetricChanges<UnusedMemberFinding>;
+  export_hygiene?: MetricChanges<ExportHygieneFinding>;
   file_size?: MetricChanges<OversizedFileFinding>;
   function_size?: MetricChanges<OversizedFunctionFinding>;
   package_cycles?: MetricChanges<PackageCycleFinding>;
   hazards?: MetricChanges<HazardLineFinding>;
+  policies?: MetricChanges<PolicyFinding>;
   [customMetric: string]:
     | MetricChanges<ErodedFunctionFinding>
     | MetricChanges<CognitiveComplexityFinding>
@@ -815,10 +923,12 @@ export interface SourceSetChanges {
     | MetricChanges<OrphanFileFinding>
     | MetricChanges<UnusedExportFinding>
     | MetricChanges<UnusedMemberFinding>
+    | MetricChanges<ExportHygieneFinding>
     | MetricChanges<OversizedFileFinding>
     | MetricChanges<OversizedFunctionFinding>
     | MetricChanges<PackageCycleFinding>
     | MetricChanges<HazardLineFinding>
+    | MetricChanges<PolicyFinding>
     | ExternalMetricChanges
     | undefined;
 }
@@ -827,6 +937,9 @@ export interface DependenciesChanges {
   unused_dependencies: MetricChanges<UnusedDependencyFinding>;
   unlisted_dependencies: MetricChanges<ImportedDependencyFinding>;
   dev_in_production_dependencies: MetricChanges<ImportedDependencyFinding>;
+  type_only_dependencies: MetricChanges<ImportedDependencyFinding>;
+  test_only_dependencies: MetricChanges<ImportedDependencyFinding>;
+  unused_optional_dependencies: MetricChanges<UnusedOptionalDependencyFinding>;
 }
 
 export interface NewFileBudgetFailure {
@@ -937,6 +1050,7 @@ export interface TrendRow {
   function_size?: number;
   package_cycles?: number;
   hazards?: number;
+  policies?: number;
   [customMetric: string]: string | number | undefined;
 }
 

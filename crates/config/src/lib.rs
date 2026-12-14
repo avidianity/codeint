@@ -18,9 +18,11 @@ mod dependencies;
 mod dialects;
 mod diff_checks;
 mod duplication;
+mod export_hygiene;
 mod finding_anchor;
 mod framework_profiles;
 mod hazards;
+mod policies;
 mod ratchet;
 mod regression_limits;
 mod repo_state;
@@ -58,10 +60,10 @@ pub use command::{
     DEFAULT_MAX_TRACE_PATHS, DEFAULT_PLUGIN_MAX_DOWNLOAD_BYTES, DEFAULT_RENAME_THRESHOLD,
     DEFAULT_UPDATE_CONNECT_TIMEOUT_SECONDS, DEFAULT_UPDATE_DOWNLOAD_MAX_TIME_SECONDS,
     DEFAULT_UPDATE_METADATA_MAX_TIME_SECONDS, DoctorFormat, ExplainFormat, FindingsShown,
-    GuardFormat, ImpactFormat, InitFormat, Invocation, MAX_RENAME_THRESHOLD, PluginCommand,
-    PluginHostConfig, PluginTestFormat, RatchetCommand, RatchetFormat, ReportDestination,
-    ReportFormat, ReportInput, ReportMode, ReportRenderFormat, SchemaFormat, StateCheckFormat,
-    StateCommand, StateUpdateCommand, TraceFormat, TrendFormat, TrendRange,
+    FixMetric, GuardFormat, ImpactFormat, InitFormat, Invocation, MAX_RENAME_THRESHOLD,
+    PluginCommand, PluginHostConfig, PluginTestFormat, RatchetCommand, RatchetFormat,
+    ReportDestination, ReportFormat, ReportInput, ReportMode, ReportRenderFormat, SchemaFormat,
+    StateCheckFormat, StateCommand, StateUpdateCommand, TraceFormat, TrendFormat, TrendRange,
 };
 pub use config_error::{
     ConfigFileKind, ConfigSyntax, ConfigurationFileError, JsonType, JsoncError, KeyPath, KeySegment,
@@ -91,12 +93,14 @@ pub use duplication::{
     AcceptedClone, DEFAULT_MIN_LINES, DEFAULT_MIN_OCCURRENCES, DEFAULT_MIN_SIMILARITY,
     DEFAULT_MIN_TOKENS, DuplicationConfig, DuplicationNormalization, MinSimilarity,
 };
+pub use export_hygiene::ExportHygieneConfig;
 pub use finding_anchor::{
     AnchorMatch, CloneLineAnchor, FindingAnchor, match_anchors, match_anchors_with_aliases,
     match_anchors_with_renames, remap_anchor_paths,
 };
 pub use framework_profiles::{FrameworkProfilesConfig, display_package_key};
 pub use hazards::HazardsConfig;
+pub use policies::{BannedCallRule, BannedDependencyRule, BannedExportRule, PoliciesConfig};
 pub use ratchet::{
     DEFAULT_RATCHET_PATH, MeasuredRatchetMetric, RATCHET_SCHEMA_VERSION, Ratchet, RatchetConfig,
     RatchetEntry, RatchetFileError, RatchetSourceSets, RatchetUpdateSummary,

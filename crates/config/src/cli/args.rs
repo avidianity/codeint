@@ -9,7 +9,7 @@ use crate::command::{
     AgentClient, AgentFormat, AgentHook, BaselineFormat, CheckRunConclusionMode, ConfigFormat,
     DEFAULT_AGENT_HOOK_BASE_REF, DEFAULT_AGENT_INSTRUCTIONS_FILE,
     DEFAULT_CHECK_RUN_MAX_ANNOTATIONS, DEFAULT_CHECK_RUN_NAME, DEFAULT_MAX_TRACE_PATHS,
-    DEFAULT_RENAME_THRESHOLD, DoctorFormat, GuardFormat, ImpactFormat, InitFormat,
+    DEFAULT_RENAME_THRESHOLD, DoctorFormat, FixMetric, GuardFormat, ImpactFormat, InitFormat,
     MAX_RENAME_THRESHOLD, PluginTestFormat, RatchetFormat, ReportFormat, ReportRenderFormat,
     SchemaFormat, StateCheckFormat, TraceFormat, TrendFormat,
 };
@@ -166,6 +166,26 @@ pub(super) enum CommandArguments {
             help = "The format of the output"
         )]
         format: crate::command::ExplainFormat,
+    },
+    #[command(
+        about = "Apply safe fixes for auto-fixable Findings such as unused and dev-in-production dependencies"
+    )]
+    Fix {
+        #[arg(help = "A folder inside the Git repository to fix; the current folder by default")]
+        path: Option<PathBuf>,
+        #[arg(
+            long = "dry-run",
+            help = "Print a unified diff of every planned fix without modifying any file"
+        )]
+        dry_run: bool,
+        #[arg(
+            long = "only",
+            value_name = "METRIC",
+            value_delimiter = ',',
+            value_enum,
+            help = "Limit fixes to the given Metric; may repeat or use commas"
+        )]
+        only: Vec<FixMetric>,
     },
     #[command(
         about = "Print a machine-readable capability manifest of CLI commands, flags, built-in Metrics, output formats, MCP tools, and exit codes"

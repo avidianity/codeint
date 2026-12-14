@@ -19,8 +19,12 @@ use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType};
 
+use crate::export_hygiene::{
+    AliasCandidate, collect_duplicate_export_aliases, collect_private_type_leaks,
+};
+pub(crate) use crate::members::LineIndex;
 use crate::members::{
-    LineIndex, collect_member_declarations, enum_member_name_set, leading_jsdoc_tags, merge_tags,
+    collect_member_declarations, enum_member_name_set, leading_jsdoc_tags, merge_tags,
 };
 use crate::runtime_imports::literal_text;
 use crate::{nesting, pad_lines, sfc, source_type};
@@ -71,6 +75,10 @@ fn extract_sfc_exports(path: &str, text: &str) -> Result<Option<FileExports>, Lo
             .imported_symbol_usages
             .extend(part.imported_symbol_usages);
         combined.accessed_members.extend(part.accessed_members);
+        combined
+            .duplicate_export_aliases
+            .extend(part.duplicate_export_aliases);
+        combined.private_type_leaks.extend(part.private_type_leaks);
     }
     Ok(Some(combined))
 }
@@ -88,9 +96,11 @@ fn extract_script_exports(text: &str, source_type: SourceType) -> Result<FileExp
 struct PendingExport {
     name: String,
     local_name: Option<String>,
+    alias_local_name: Option<String>,
     kind: ExportKind,
     line: u32,
     tags: Vec<String>,
+    is_local_definition: bool,
 }
 
 #[derive(Default)]
@@ -106,6 +116,7 @@ struct CollectedStatements {
     symbol_imports: Vec<SymbolImport>,
     namespace_imports: Vec<(String, String, bool)>,
     imported_bindings: Vec<(String, String, String)>,
+    imported_locals: HashSet<String>,
 }
 
 fn collect_file_exports(program: &Program<'_>, text: &str) -> FileExports {
@@ -168,9 +179,41 @@ fn collect_file_exports(program: &Program<'_>, text: &str) -> FileExports {
         &mut symbol_imports,
     );
     let local_symbol_usages = build_local_symbol_usages(analyzer.tracked_symbols);
+    let alias_candidates: Vec<AliasCandidate<'_>> = collected
+        .pending_exports
+        .iter()
+        .map(|item| AliasCandidate {
+            exported_name: item.name.as_str(),
+            local_name: item
+                .alias_local_name
+                .as_deref()
+                .or(item.local_name.as_deref()),
+            line: item.line,
+        })
+        .collect();
+    let duplicate_export_aliases =
+        collect_duplicate_export_aliases(&alias_candidates, &collected.re_exports);
+    let exported_local_names: HashSet<String> = collected
+        .pending_exports
+        .iter()
+        .filter_map(|item| {
+            item.alias_local_name
+                .clone()
+                .or_else(|| item.local_name.clone())
+        })
+        .collect();
+    let private_type_leaks = collect_private_type_leaks(
+        program,
+        &|offset| lines.line_of(offset),
+        &exported_local_names,
+    );
 
     FileExports {
-        exports: finalize_exports(collected.pending_exports, &analyzer.referenced_names),
+        exports: finalize_exports(
+            collected.pending_exports,
+            &analyzer.referenced_names,
+            &collected.imported_locals,
+        ),
         symbol_imports,
         re_exports: collected.re_exports,
         enums,
@@ -178,6 +221,8 @@ fn collect_file_exports(program: &Program<'_>, text: &str) -> FileExports {
         local_symbol_usages,
         imported_symbol_usages,
         accessed_members: analyzer.accessed_members,
+        duplicate_export_aliases,
+        private_type_leaks,
     }
 }
 
@@ -271,6 +316,7 @@ fn collect_local_metadata(
 fn finalize_exports(
     pending_exports: Vec<PendingExport>,
     referenced_names: &HashSet<String>,
+    imported_locals: &HashSet<String>,
 ) -> Vec<ExportSymbol> {
     let mut seen = HashSet::new();
     let mut exports = Vec::with_capacity(pending_exports.len());
@@ -282,12 +328,18 @@ fn finalize_exports(
             .local_name
             .as_deref()
             .is_some_and(|local| referenced_names.contains(local));
+        let is_local_definition = item.is_local_definition
+            && !item
+                .local_name
+                .as_deref()
+                .is_some_and(|local| imported_locals.contains(local));
         exports.push(ExportSymbol {
             name: item.name,
             kind: item.kind,
             line: item.line,
             tags: item.tags,
             used_in_file,
+            is_local_definition,
         });
     }
     exports
@@ -309,6 +361,7 @@ fn collect_statement(
                 &mut out.symbol_imports,
                 &mut out.namespace_imports,
                 &mut out.imported_bindings,
+                &mut out.imported_locals,
             );
         }
         Statement::ExportFromDeclaration(decl) => {
@@ -387,9 +440,11 @@ fn collect_named_exports(
         out.push(PendingExport {
             name: spec.exported.name().as_str().to_owned(),
             local_name: Some(local.to_owned()),
+            alias_local_name: None,
             kind,
             line: lines.line_of(spec.span.start),
             tags: merge_tags(tags, local_tags.get(local)),
+            is_local_definition: true,
         });
     }
 }
@@ -399,26 +454,35 @@ fn build_default_export(
     lines: &LineIndex,
     tags: Vec<String>,
 ) -> PendingExport {
-    let (kind, local_name) = match &decl.declaration {
-        ExportDefaultDeclarationKind::TSInterfaceDeclaration(iface) => {
-            (ExportKind::Type, Some(iface.id.name.as_str().to_owned()))
-        }
+    let (kind, local_name, alias_local_name) = match &decl.declaration {
+        ExportDefaultDeclarationKind::TSInterfaceDeclaration(iface) => (
+            ExportKind::Type,
+            Some(iface.id.name.as_str().to_owned()),
+            None,
+        ),
         ExportDefaultDeclarationKind::FunctionDeclaration(func) => (
             ExportKind::Value,
             func.id.as_ref().map(|id| id.name.as_str().to_owned()),
+            None,
         ),
         ExportDefaultDeclarationKind::ClassDeclaration(class) => (
             ExportKind::Value,
             class.id.as_ref().map(|id| id.name.as_str().to_owned()),
+            None,
         ),
-        _ => (ExportKind::Value, None),
+        ExportDefaultDeclarationKind::Identifier(id) => {
+            (ExportKind::Value, None, Some(id.name.as_str().to_owned()))
+        }
+        _ => (ExportKind::Value, None, None),
     };
     PendingExport {
         name: "default".to_owned(),
         local_name,
+        alias_local_name,
         kind,
         line: lines.line_of(decl.span.start),
         tags,
+        is_local_definition: true,
     }
 }
 
@@ -541,10 +605,12 @@ fn push_named_exports(
     for name in names {
         out.push(PendingExport {
             local_name: Some(name.clone()),
+            alias_local_name: None,
             name,
             kind,
             line,
             tags: tags.to_vec(),
+            is_local_definition: true,
         });
     }
 }
@@ -579,6 +645,7 @@ fn collect_import_declaration(
     symbol_imports: &mut Vec<SymbolImport>,
     namespace_imports: &mut Vec<(String, String, bool)>,
     imported_bindings: &mut Vec<(String, String, String)>,
+    imported_locals: &mut HashSet<String>,
 ) {
     let Some(specifiers) = &decl.specifiers else {
         return;
@@ -603,17 +670,17 @@ fn collect_import_declaration(
                 let imported_name = spec.imported.name().as_str().to_owned();
                 let local_name = spec.local.name.as_str().to_owned();
                 named.push(imported_name.clone());
+                imported_locals.insert(local_name.clone());
                 imported_bindings.push((local_name, specifier.clone(), imported_name));
             }
             ImportDeclarationSpecifier::ImportDefaultSpecifier(spec) => {
+                let local_name = spec.local.name.as_str().to_owned();
                 named.push("default".to_owned());
-                imported_bindings.push((
-                    spec.local.name.as_str().to_owned(),
-                    specifier.clone(),
-                    "default".to_owned(),
-                ));
+                imported_locals.insert(local_name.clone());
+                imported_bindings.push((local_name, specifier.clone(), "default".to_owned()));
             }
             ImportDeclarationSpecifier::ImportNamespaceSpecifier(ns) => {
+                imported_locals.insert(ns.local.name.as_str().to_owned());
                 namespace_imports.push((
                     ns.local.name.as_str().to_owned(),
                     specifier.clone(),

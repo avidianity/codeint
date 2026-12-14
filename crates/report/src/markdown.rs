@@ -2,20 +2,20 @@ use codeint_model::Metric;
 
 use crate::ownership::OwnedFinding;
 use crate::sections::{
-    BoundariesSection, DependencyMetricSummary, FileSizeSection, FunctionSizeSection,
-    OrphanFilesSection, PackageCyclesSection, SourceSetMetricSummary, TestGapSection,
-    UnusedExportsSection, UnusedMembersSection,
+    BoundariesSection, DependencyMetricSummary, ExportHygieneSection, FileSizeSection,
+    FunctionSizeSection, OrphanFilesSection, PackageCyclesSection, PoliciesSection,
+    SourceSetMetricSummary, TestGapSection, UnusedExportsSection, UnusedMembersSection,
 };
 use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, DependenciesSection, DivergedCloneSiblingFinding,
-    ErodedFunctionFinding, ExternalMetricFinding, FileDiagnosticEntry, Findings, FlaggedLineRow,
-    HazardLineRow, HazardsSection, ImportCycleFinding, ImportCyclesSection, ImportedDependencyRow,
-    MeasuredSection, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding,
-    PackageSection, ReferenceRangeEntry, Report, ReportSuppressions, ScopeSummaryEntry,
-    SourceSetSection, StaleSuppressionRow, SuppressionEntryRow, TestGapFindingRow,
-    ThresholdOverrideRow, UnresolvedImportRow, UnusedDependencyRow, UnusedExportRow,
-    UnusedMemberRow,
+    ErodedFunctionFinding, ExportHygieneRow, ExternalMetricFinding, FileDiagnosticEntry, Findings,
+    FlaggedLineRow, HazardLineRow, HazardsSection, ImportCycleFinding, ImportCyclesSection,
+    ImportedDependencyRow, MeasuredSection, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
+    PackageCycleFinding, PackageSection, PolicyFindingRow, ReferenceRangeEntry, Report,
+    ReportSuppressions, ScopeSummaryEntry, SourceSetSection, StaleSuppressionRow,
+    SuppressionEntryRow, TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow,
+    UnusedDependencyRow, UnusedExportRow, UnusedMemberRow, UnusedOptionalDependencyRow,
 };
 
 #[cfg(test)]
@@ -155,6 +155,11 @@ pub(crate) const UNUSED_MEMBER: Noun = Noun {
     many: "unused members",
 };
 pub(crate) const UNUSED_MEMBER_COLUMNS: [&str; 4] = ["Location", "Member", "Kind", "Details"];
+pub(crate) const EXPORT_HYGIENE_FINDING: Noun = Noun {
+    one: "export hygiene finding",
+    many: "export hygiene findings",
+};
+pub(crate) const EXPORT_HYGIENE_COLUMNS: [&str; 4] = ["Location", "Symbol", "Kind", "Details"];
 pub(crate) const OVERSIZED_FILE: Noun = Noun {
     one: "Oversized file",
     many: "Oversized files",
@@ -580,65 +585,73 @@ fn metric_behind_the_value(section: &SourceSetSection, key: &str) -> String {
     }
 }
 
-type OptionalBehindTheValue = fn(&SourceSetSection) -> String;
+type BehindTheValueFormatter = fn(&SourceSetSection) -> Option<String>;
 
-const OPTIONAL_BEHIND_THE_VALUE: &[(Metric, OptionalBehindTheValue)] = &[
-    (Metric::ImportCycles, |s| {
-        s.import_cycles
+const OPTIONAL_BEHIND_THE_VALUE: &[(Metric, BehindTheValueFormatter)] = &[
+    (Metric::ImportCycles, |section| {
+        section
+            .import_cycles
             .as_ref()
-            .map_or_else(String::new, import_cycles_behind_the_value)
+            .map(import_cycles_behind_the_value)
     }),
-    (Metric::Boundaries, |s| {
-        s.boundaries
-            .as_ref()
-            .map_or_else(String::new, boundaries_behind_the_value)
+    (Metric::Boundaries, |section| {
+        section.boundaries.as_ref().map(boundaries_behind_the_value)
     }),
-    (Metric::OrphanFiles, |s| {
-        s.orphan_files
+    (Metric::OrphanFiles, |section| {
+        section
+            .orphan_files
             .as_ref()
-            .map_or_else(String::new, orphan_files_behind_the_value)
+            .map(orphan_files_behind_the_value)
     }),
-    (Metric::UnusedExports, |s| {
-        s.unused_exports
+    (Metric::UnusedExports, |section| {
+        section
+            .unused_exports
             .as_ref()
-            .map_or_else(String::new, unused_exports_behind_the_value)
+            .map(unused_exports_behind_the_value)
     }),
-    (Metric::UnusedMembers, |s| {
-        s.unused_members
+    (Metric::UnusedMembers, |section| {
+        section
+            .unused_members
             .as_ref()
-            .map_or_else(String::new, unused_members_behind_the_value)
+            .map(unused_members_behind_the_value)
     }),
-    (Metric::TestGap, |s| {
-        s.test_gap
+    (Metric::ExportHygiene, |section| {
+        section
+            .export_hygiene
             .as_ref()
-            .map_or_else(String::new, test_gap_behind_the_value)
+            .map(export_hygiene_behind_the_value)
     }),
-    (Metric::FileSize, |s| {
-        s.file_size
-            .as_ref()
-            .map_or_else(String::new, file_size_behind_the_value)
+    (Metric::TestGap, |section| {
+        section.test_gap.as_ref().map(test_gap_behind_the_value)
     }),
-    (Metric::FunctionSize, |s| {
-        s.function_size
-            .as_ref()
-            .map_or_else(String::new, function_size_behind_the_value)
+    (Metric::FileSize, |section| {
+        section.file_size.as_ref().map(file_size_behind_the_value)
     }),
-    (Metric::PackageCycles, |s| {
-        s.package_cycles
+    (Metric::FunctionSize, |section| {
+        section
+            .function_size
             .as_ref()
-            .map_or_else(String::new, package_cycles_behind_the_value)
+            .map(function_size_behind_the_value)
     }),
-    (Metric::Hazards, |s| {
-        s.hazards
+    (Metric::PackageCycles, |section| {
+        section
+            .package_cycles
             .as_ref()
-            .map_or_else(String::new, hazards_behind_the_value)
+            .map(package_cycles_behind_the_value)
+    }),
+    (Metric::Hazards, |section| {
+        section.hazards.as_ref().map(hazards_behind_the_value)
+    }),
+    (Metric::Policies, |section| {
+        section.policies.as_ref().map(policies_behind_the_value)
     }),
 ];
 
 fn optional_metric_behind_the_value(section: &SourceSetSection, metric: Metric) -> String {
     OPTIONAL_BEHIND_THE_VALUE
         .iter()
-        .find_map(|(entry, render)| (*entry == metric).then(|| render(section)))
+        .find_map(|(candidate, format)| (*candidate == metric).then(|| format(section)))
+        .flatten()
         .unwrap_or_default()
 }
 
@@ -702,6 +715,18 @@ fn unused_members_behind_the_value(unused_members: &UnusedMembersSection) -> Str
     )
 }
 
+fn export_hygiene_behind_the_value(export_hygiene: &ExportHygieneSection) -> String {
+    format!(
+        "{} of {} evaluated exports ({} duplicate, {} alias, {} private leak, {} test-only)",
+        export_hygiene.export_hygiene_findings,
+        export_hygiene.evaluated_exports,
+        export_hygiene.duplicate_exports,
+        export_hygiene.duplicate_export_aliases,
+        export_hygiene.private_type_leaks,
+        export_hygiene.test_only_exports
+    )
+}
+
 fn file_size_behind_the_value(file_size: &FileSizeSection) -> String {
     format!(
         "{} of {} over {} per file",
@@ -725,6 +750,14 @@ fn package_cycles_behind_the_value(package_cycles: &PackageCyclesSection) -> Str
         "{} of {} in a Package cycle",
         package_cycles.packages_in_package_cycles,
         WORKSPACE_PACKAGE.counted(package_cycles.packages as u64)
+    )
+}
+
+fn policies_behind_the_value(policies: &PoliciesSection) -> String {
+    format!(
+        "{} across {} evaluated files",
+        FINDING.counted(policies.policy_violations as u64),
+        policies.evaluated_files
     )
 }
 
@@ -878,10 +911,12 @@ fn findings_blocks(section: &SourceSetSection) -> Vec<String> {
         orphan_files: "Orphan files", ORPHAN_FILE, ORPHAN_FILE_COLUMNS => orphan_file_row,
         unused_exports: "Unused exports", UNUSED_EXPORT, UNUSED_EXPORT_COLUMNS => unused_export_row,
         unused_members: "Unused members", UNUSED_MEMBER, UNUSED_MEMBER_COLUMNS => unused_member_row,
+        export_hygiene: "Export hygiene", EXPORT_HYGIENE_FINDING, EXPORT_HYGIENE_COLUMNS => export_hygiene_row,
         test_gap: "Test gap", UNTESTED_FUNCTION, TEST_GAP_COLUMNS => test_gap_row,
         file_size: "File size", OVERSIZED_FILE, OVERSIZED_FILE_COLUMNS => oversized_file_row,
         function_size: "Function size", OVERSIZED_FUNCTION, OVERSIZED_FUNCTION_COLUMNS => oversized_function_row,
         hazards: "Hazards", HAZARD_LINE, HAZARD_LINE_COLUMNS => hazard_line_row,
+        policies: "Policies", FINDING, POLICY_FINDING_COLUMNS => policy_finding_row,
     }
     for external in section.external_metrics.values() {
         push_findings(
@@ -1057,6 +1092,25 @@ pub(crate) fn hazard_line_row(row: &HazardLineRow) -> Vec<String> {
     vec![code(&row.path), row.line.to_string(), prose(&row.rule)]
 }
 
+pub(crate) const POLICY_FINDING_COLUMNS: [&str; 5] =
+    ["Location", "Kind", "Target", "Reason", "Replacement"];
+
+pub(crate) fn policy_finding_row(row: &PolicyFindingRow) -> Vec<String> {
+    let location = match row.line {
+        Some(line) => format!("{}:{line}", row.path),
+        None => row.path.clone(),
+    };
+    vec![
+        code(&location),
+        prose(&row.kind),
+        code(&row.target),
+        prose(&row.reason),
+        row.replacement
+            .as_deref()
+            .map_or_else(|| "-".to_owned(), code),
+    ]
+}
+
 pub(crate) fn external_finding_row(finding: &ExternalMetricFinding) -> Vec<String> {
     let location = match finding.end_line {
         Some(end_line) if end_line != finding.line => {
@@ -1137,7 +1191,16 @@ fn dependency_behind_the_value(summary: &DependencyMetricSummary) -> String {
     let suffix = match Metric::from_key(summary.key) {
         Some(Metric::UnusedDependencies) => "declared dependencies unused",
         Some(Metric::UnlistedDependencies) => "imported external packages unlisted",
-        _ => "production-imported external packages dev-only",
+        Some(Metric::DevInProductionDependencies) => {
+            "production-imported external packages dev-only"
+        }
+        Some(Metric::TypeOnlyDependencies) => {
+            "declared runtime dependencies imported only as types"
+        }
+        Some(Metric::TestOnlyDependencies) => {
+            "declared runtime dependencies imported only by tests"
+        }
+        _ => "declared optional dependencies unused",
     };
     format!("{} of {} {suffix}", summary.numerator, summary.denominator)
 }
@@ -1160,6 +1223,14 @@ fn dependency_findings_blocks(dependencies: &DependenciesSection) -> Vec<String>
             "Dev dependencies in production",
             &dependencies.dev_in_production_dependencies.findings,
         ),
+        (
+            "Type-only dependencies",
+            &dependencies.type_only_dependencies.findings,
+        ),
+        (
+            "Test-only dependencies",
+            &dependencies.test_only_dependencies.findings,
+        ),
     ] {
         push_findings(&mut blocks, heading, findings, &FINDING, |listed| {
             findings_table(
@@ -1169,6 +1240,19 @@ fn dependency_findings_blocks(dependencies: &DependenciesSection) -> Vec<String>
             )
         });
     }
+    push_findings(
+        &mut blocks,
+        "Unused optional dependencies",
+        &dependencies.unused_optional_dependencies.findings,
+        &FINDING,
+        |listed| {
+            findings_table(
+                &UNUSED_DEPENDENCY_COLUMNS[..3],
+                listed,
+                unused_optional_dependency_row,
+            )
+        },
+    );
     blocks
 }
 
@@ -1178,6 +1262,14 @@ pub(crate) fn unused_dependency_row(row: &UnusedDependencyRow) -> Vec<String> {
         code(&row.manifest),
         code(&row.dependency),
         prose(&row.kind),
+    ]
+}
+
+pub(crate) fn unused_optional_dependency_row(row: &UnusedOptionalDependencyRow) -> Vec<String> {
+    vec![
+        code(&row.package),
+        code(&row.manifest),
+        code(&row.dependency),
     ]
 }
 
@@ -1246,6 +1338,15 @@ pub(crate) fn unused_member_row(row: &UnusedMemberRow) -> Vec<String> {
     vec![
         code(&format!("{}:{}", row.path, row.line)),
         code(&format!("{}.{}", row.owner, row.member)),
+        prose(&row.kind),
+        prose(&row.message),
+    ]
+}
+
+pub(crate) fn export_hygiene_row(row: &ExportHygieneRow) -> Vec<String> {
+    vec![
+        code(&format!("{}:{}", row.path, row.line)),
+        code(&row.name),
         prose(&row.kind),
         prose(&row.message),
     ]

@@ -238,7 +238,10 @@
       "required": [
         "unused_dependencies",
         "unlisted_dependencies",
-        "dev_in_production_dependencies"
+        "dev_in_production_dependencies",
+        "type_only_dependencies",
+        "test_only_dependencies",
+        "unused_optional_dependencies"
       ],
       "properties": {
         "unused_dependencies": {
@@ -249,6 +252,15 @@
         },
         "dev_in_production_dependencies": {
           "$ref": "#/$defs/DevInProductionDependenciesSection"
+        },
+        "type_only_dependencies": {
+          "$ref": "#/$defs/TypeOnlyDependenciesSection"
+        },
+        "test_only_dependencies": {
+          "$ref": "#/$defs/TestOnlyDependenciesSection"
+        },
+        "unused_optional_dependencies": {
+          "$ref": "#/$defs/UnusedOptionalDependenciesSection"
         }
       },
       "additionalProperties": false
@@ -442,6 +454,179 @@
       },
       "additionalProperties": false
     },
+    "TypeOnlyDependenciesSection": {
+      "type": "object",
+      "required": [
+        "ratio",
+        "metric_version",
+        "type_only",
+        "runtime_declared",
+        "findings"
+      ],
+      "properties": {
+        "ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "metric_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "type_only": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "runtime_declared": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ImportedDependencyFinding"
+          }
+        },
+        "findings_left_out": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "TestOnlyDependenciesSection": {
+      "type": "object",
+      "required": [
+        "ratio",
+        "metric_version",
+        "test_only",
+        "runtime_declared",
+        "findings"
+      ],
+      "properties": {
+        "ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "metric_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "test_only": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "runtime_declared": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ImportedDependencyFinding"
+          }
+        },
+        "findings_left_out": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "UnusedOptionalDependenciesSection": {
+      "type": "object",
+      "required": [
+        "ratio",
+        "metric_version",
+        "unused_optional",
+        "optional_declared",
+        "findings"
+      ],
+      "properties": {
+        "ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "metric_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "unused_optional": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "optional_declared": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UnusedOptionalDependencyFinding"
+          }
+        },
+        "findings_left_out": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "UnusedOptionalDependencyFinding": {
+      "type": "object",
+      "required": [
+        "id",
+        "package",
+        "manifest",
+        "dependency"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "package": {
+          "type": "string"
+        },
+        "manifest": {
+          "type": "string"
+        },
+        "dependency": {
+          "type": "string"
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "actions": {
+          "type": "array",
+          "description": "Machine-readable remediation action slugs for this Finding.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "auto_fixable": {
+          "type": "boolean",
+          "description": "Whether this Finding is generally safe for automated mechanical remediation."
+        }
+      },
+      "additionalProperties": false
+    },
     "ImportedDependencyFinding": {
       "type": "object",
       "required": [
@@ -554,6 +739,9 @@
         "unused_members": {
           "$ref": "#/$defs/UnusedMembersSection"
         },
+        "export_hygiene": {
+          "$ref": "#/$defs/ExportHygieneSection"
+        },
         "test_gap": {
           "$ref": "#/$defs/TestGapSection"
         },
@@ -568,6 +756,9 @@
         },
         "hazards": {
           "$ref": "#/$defs/HazardsSection"
+        },
+        "policies": {
+          "$ref": "#/$defs/PoliciesSection"
         },
         "packages": {
           "type": "array",
@@ -623,6 +814,9 @@
         "package_cycles": false,
         "hazards": {
           "$ref": "#/$defs/HazardsSection"
+        },
+        "policies": {
+          "$ref": "#/$defs/PoliciesSection"
         },
         "packages": {
           "type": "array",
@@ -1635,6 +1829,147 @@
       },
       "additionalProperties": false
     },
+    "ExportHygieneSection": {
+      "type": "object",
+      "required": [
+        "ratio",
+        "metric_version",
+        "export_hygiene_findings",
+        "evaluated_exports",
+        "duplicate_exports",
+        "duplicate_export_aliases",
+        "private_type_leaks",
+        "test_only_exports",
+        "findings"
+      ],
+      "properties": {
+        "ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "metric_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "export_hygiene_findings": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "evaluated_exports": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "duplicate_exports": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "duplicate_export_aliases": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "private_type_leaks": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "test_only_exports": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExportHygieneFinding"
+          }
+        },
+        "findings_left_out": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "ExportHygieneFinding": {
+      "type": "object",
+      "required": [
+        "id",
+        "path",
+        "line",
+        "name",
+        "kind",
+        "message"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "duplicate_exports",
+            "duplicate_export_aliases",
+            "private_type_leaks",
+            "test_only_exports"
+          ]
+        },
+        "related_paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "leaked_type": {
+          "type": "string"
+        },
+        "test_importers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "message": {
+          "type": "string"
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "actions": {
+          "type": "array",
+          "description": "Machine-readable remediation action slugs for this Finding.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "auto_fixable": {
+          "type": "boolean",
+          "description": "Whether this Finding is generally safe for automated mechanical remediation."
+        }
+      },
+      "additionalProperties": false
+    },
     "FileSizeSection": {
       "type": "object",
       "required": [
@@ -2568,6 +2903,108 @@
           "minimum": 1
         },
         "rule": {
+          "type": "string"
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "actions": {
+          "type": "array",
+          "description": "Machine-readable remediation action slugs for this Finding.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "auto_fixable": {
+          "type": "boolean",
+          "description": "Whether this Finding is generally safe for automated mechanical remediation."
+        }
+      },
+      "additionalProperties": false
+    },
+    "PoliciesSection": {
+      "type": "object",
+      "description": "Declarative policy violations for this Source set; omitted when no policies rules apply.",
+      "required": [
+        "ratio",
+        "metric_version",
+        "policy_violations",
+        "evaluated_files",
+        "findings"
+      ],
+      "properties": {
+        "ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "metric_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "policy_violations": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "evaluated_files": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PolicyFinding"
+          }
+        },
+        "findings_left_out": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "PolicyFinding": {
+      "type": "object",
+      "required": [
+        "id",
+        "path",
+        "kind",
+        "target",
+        "reason"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "banned-call",
+            "banned-dependency",
+            "banned-export"
+          ]
+        },
+        "target": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "replacement": {
           "type": "string"
         },
         "owners": {

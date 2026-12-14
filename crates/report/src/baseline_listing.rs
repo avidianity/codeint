@@ -62,11 +62,13 @@ impl SourceSetSection {
         visit_optional_findings!(visit, Metric::OrphanFiles, self.orphan_files);
         visit_optional_findings!(visit, Metric::UnusedExports, self.unused_exports);
         visit_optional_findings!(visit, Metric::UnusedMembers, self.unused_members);
+        visit_optional_findings!(visit, Metric::ExportHygiene, self.export_hygiene);
         visit_optional_findings!(visit, Metric::TestGap, self.test_gap);
         visit_optional_findings!(visit, Metric::FileSize, self.file_size);
         visit_optional_findings!(visit, Metric::FunctionSize, self.function_size);
         visit_optional_findings!(visit, Metric::PackageCycles, self.package_cycles);
         visit_optional_findings!(visit, Metric::Hazards, self.hazards);
+        visit_optional_findings!(visit, Metric::Policies, self.policies);
         for (key, section) in &self.external_metrics {
             visit(key, section.header.metric_version, &section.findings);
         }
@@ -85,6 +87,21 @@ impl DependenciesSection {
             visit,
             Metric::DevInProductionDependencies,
             self.dev_in_production_dependencies
+        );
+        visit_findings!(
+            visit,
+            Metric::TypeOnlyDependencies,
+            self.type_only_dependencies
+        );
+        visit_findings!(
+            visit,
+            Metric::TestOnlyDependencies,
+            self.test_only_dependencies
+        );
+        visit_findings!(
+            visit,
+            Metric::UnusedOptionalDependencies,
+            self.unused_optional_dependencies
         );
     }
 }

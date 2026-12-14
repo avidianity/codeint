@@ -65,6 +65,8 @@ struct TrendRow {
     package_cycles: Option<Decimal>,
     #[serde(skip_serializing_if = "Option::is_none")]
     hazards: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    policies: Option<Decimal>,
     #[serde(flatten)]
     external_metrics: BTreeMap<String, Decimal>,
 }
@@ -75,6 +77,7 @@ pub(crate) struct TrendColumns {
     pub(crate) function_size: bool,
     pub(crate) package_cycles: bool,
     pub(crate) hazards: bool,
+    pub(crate) policies: bool,
     pub(crate) external_keys: Vec<String>,
 }
 
@@ -86,6 +89,7 @@ impl TrendColumns {
             (self.function_size, ("Function size", "Function size")),
             (self.package_cycles, ("Package cycles", "Package cycles")),
             (self.hazards, ("Hazards", "Hazards")),
+            (self.policies, ("Policies", "Policies")),
         ]
         .into_iter()
         .filter_map(|(shown, headers)| shown.then_some(headers))
@@ -149,6 +153,7 @@ impl TrendReport {
             function_size: rows.iter().any(|row| row.function_size.is_some()),
             package_cycles: rows.iter().any(|row| row.package_cycles.is_some()),
             hazards: rows.iter().any(|row| row.hazards.is_some()),
+            policies: rows.iter().any(|row| row.policies.is_some()),
             external_keys,
         }
     }
@@ -267,6 +272,16 @@ fn trend_metric_versions(
     if has_hazards {
         versions.insert(Metric::Hazards.key().to_owned(), Metric::Hazards.version());
     }
+    let has_policies = all_rows
+        .iter()
+        .flat_map(|(_, rows)| rows.iter())
+        .any(|row| row.policies.is_some());
+    if has_policies {
+        versions.insert(
+            Metric::Policies.key().to_owned(),
+            Metric::Policies.version(),
+        );
+    }
     for (key, version) in external_versions {
         versions.insert(key.clone(), *version);
     }
@@ -304,6 +319,10 @@ impl TrendRow {
                 .hazards
                 .as_ref()
                 .map(|hazards| Decimal::rounded(hazards.ratio)),
+            policies: measured
+                .policies
+                .as_ref()
+                .map(|policies| Decimal::rounded(policies.ratio)),
             external_metrics: measured
                 .external_metrics
                 .iter()
@@ -328,6 +347,7 @@ impl TrendRow {
             (columns.function_size, self.function_size),
             (columns.package_cycles, self.package_cycles),
             (columns.hazards, self.hazards),
+            (columns.policies, self.policies),
         ] {
             if shown {
                 cells.push(value.map_or_else(|| "-".to_owned(), |decimal| decimal.0.to_string()));

@@ -18,10 +18,11 @@ use crate::ownership::{OwnedFinding, OwnershipOptions};
 use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, Decimal, DivergedCloneSiblingFinding, ErodedFunctionFinding,
-    ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
-    ImportedDependencyRow, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
-    PackageCycleFinding, UnusedDependencyRow, UnusedExportRow, UnusedMemberRow,
-    clustered_clone_group_ids, unlisted_clone_family_group_ids,
+    ExportHygieneRow, ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow,
+    ImportCycleFinding, ImportedDependencyRow, OrphanFileRow, OversizedFileRow,
+    OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow, UnusedDependencyRow,
+    UnusedExportRow, UnusedMemberRow, UnusedOptionalDependencyRow, clustered_clone_group_ids,
+    unlisted_clone_family_group_ids,
 };
 
 trait FileAttributed {
@@ -174,6 +175,13 @@ pub(super) fn source_set_changes(
         head.unused_members,
         context,
     );
+    let export_hygiene = classify_optional(
+        Metric::ExportHygiene.key(),
+        Metric::ExportHygiene.version(),
+        base.export_hygiene,
+        head.export_hygiene,
+        context,
+    );
     let file_size = classify_optional(
         Metric::FileSize.key(),
         Metric::FileSize.version(),
@@ -200,6 +208,13 @@ pub(super) fn source_set_changes(
         Metric::Hazards.version(),
         base.hazards,
         head.hazards,
+        context,
+    );
+    let policies = classify_optional(
+        Metric::Policies.key(),
+        Metric::Policies.version(),
+        base.policies,
+        head.policies,
         context,
     );
     let (duplication_groups, diverged_clone_siblings) = classify_duplication(
@@ -275,9 +290,11 @@ pub(super) fn source_set_changes(
         orphan_files,
         unused_exports,
         unused_members,
+        export_hygiene,
         file_size,
         function_size,
         hazards,
+        policies,
         package_cycles: super::types::PackageCyclesChangesSlot { package_cycles },
         external_metrics,
     }
@@ -325,6 +342,27 @@ pub(super) fn dependencies_changes(
             Metric::DevInProductionDependencies.version(),
             base.dev_in_production_dependencies,
             head.dev_in_production_dependencies,
+            context,
+        ),
+        type_only_dependencies: classify(
+            Metric::TypeOnlyDependencies.key(),
+            Metric::TypeOnlyDependencies.version(),
+            base.type_only_dependencies,
+            head.type_only_dependencies,
+            context,
+        ),
+        test_only_dependencies: classify(
+            Metric::TestOnlyDependencies.key(),
+            Metric::TestOnlyDependencies.version(),
+            base.test_only_dependencies,
+            head.test_only_dependencies,
+            context,
+        ),
+        unused_optional_dependencies: classify(
+            Metric::UnusedOptionalDependencies.key(),
+            Metric::UnusedOptionalDependencies.version(),
+            base.unused_optional_dependencies,
+            head.unused_optional_dependencies,
             context,
         ),
     })
@@ -828,12 +866,15 @@ impl_single_file_attributed!(FlaggedLineRow, path);
 impl_single_file_attributed!(ExternalMetricFinding, path);
 impl_single_file_attributed!(BoundaryFindingRow, importer);
 impl_single_file_attributed!(UnusedDependencyRow, manifest);
+impl_single_file_attributed!(UnusedOptionalDependencyRow, manifest);
 impl_single_file_attributed!(OrphanFileRow, path);
 impl_single_file_attributed!(UnusedExportRow, path);
 impl_single_file_attributed!(UnusedMemberRow, path);
+impl_single_file_attributed!(ExportHygieneRow, path);
 impl_single_file_attributed!(OversizedFileRow, path);
 impl_single_file_attributed!(OversizedFunctionRow, path);
 impl_single_file_attributed!(HazardLineRow, path);
+impl_single_file_attributed!(PolicyFindingRow, path);
 
 impl FileAttributed for CloneGroupFinding {
     fn visit_files(&self, visit: &mut dyn FnMut(&str)) {
@@ -880,13 +921,16 @@ impl_single_rename_path!(CognitiveComplexityFinding, path);
 impl_single_rename_path!(FlaggedLineRow, path);
 impl_single_rename_path!(ExternalMetricFinding, path);
 impl_single_rename_path!(UnusedDependencyRow, manifest);
+impl_single_rename_path!(UnusedOptionalDependencyRow, manifest);
 impl_single_rename_path!(ImportedDependencyRow, manifest);
 impl_single_rename_path!(OrphanFileRow, path);
 impl_single_rename_path!(UnusedExportRow, path);
 impl_single_rename_path!(UnusedMemberRow, path);
+impl_single_rename_path!(ExportHygieneRow, path);
 impl_single_rename_path!(OversizedFileRow, path);
 impl_single_rename_path!(OversizedFunctionRow, path);
 impl_single_rename_path!(HazardLineRow, path);
+impl_single_rename_path!(PolicyFindingRow, path);
 
 impl RenamePaths for CloneGroupFinding {
     fn rename_paths(&self) -> Vec<&str> {

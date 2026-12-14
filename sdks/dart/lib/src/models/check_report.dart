@@ -13,11 +13,13 @@ const Set<String> _knownSourceSetKeys = <String>{
   'orphan_files',
   'unused_exports',
   'unused_members',
+  'export_hygiene',
   'test_gap',
   'file_size',
   'function_size',
   'package_cycles',
   'hazards',
+  'policies',
   'packages',
 };
 
@@ -67,12 +69,15 @@ typedef BoundariesSection = MetricSection<BoundaryFinding>;
 typedef OrphanFilesSection = MetricSection<OrphanFileFinding>;
 typedef UnusedExportsSection = MetricSection<UnusedExportFinding>;
 typedef UnusedMembersSection = MetricSection<UnusedMemberFinding>;
+typedef ExportHygieneSection = MetricSection<ExportHygieneFinding>;
 typedef TestGapSection = MetricSection<TestGapFinding>;
 typedef FileSizeSection = MetricSection<OversizedFileFinding>;
 typedef FunctionSizeSection = MetricSection<OversizedFunctionFinding>;
 typedef PackageCyclesSection = MetricSection<PackageCycleFinding>;
 typedef ExternalMetricSummary = MetricSection<ExternalMetricFinding>;
 typedef UnusedDependenciesSection = MetricSection<UnusedDependencyFinding>;
+typedef UnusedOptionalDependenciesSection
+    = MetricSection<UnusedOptionalDependencyFinding>;
 
 class VerbositySection extends MetricSection<FlaggedLineFinding> {
   const VerbositySection.fromJson(Map<String, Object?> json)
@@ -131,6 +136,15 @@ extension UnusedMembersSectionFields on UnusedMembersSection {
   int get evaluatedMembers => intOf('evaluated_members');
   int get enumMembers => intOf('enum_members');
   int get classMembers => intOf('class_members');
+}
+
+extension ExportHygieneSectionFields on ExportHygieneSection {
+  int get exportHygieneFindings => intOf('export_hygiene_findings');
+  int get evaluatedExports => intOf('evaluated_exports');
+  int get duplicateExports => intOf('duplicate_exports');
+  int get duplicateExportAliases => intOf('duplicate_export_aliases');
+  int get privateTypeLeaks => intOf('private_type_leaks');
+  int get testOnlyExports => intOf('test_only_exports');
 }
 
 extension FileSizeSectionFields on FileSizeSection {
@@ -209,6 +223,26 @@ extension type const DevInProductionDependenciesSection._(
   int get productionImported => _section.intOf('production_imported');
 }
 
+extension type const TypeOnlyDependenciesSection._(
+  MetricSection<ImportedDependencyFinding> _section
+) implements MetricSection<ImportedDependencyFinding> {
+  TypeOnlyDependenciesSection.fromJson(Map<String, Object?> json)
+      : _section = MetricSection.fromJson(json, parseImportedDependencyFinding);
+
+  int get typeOnly => _section.intOf('type_only');
+  int get runtimeDeclared => _section.intOf('runtime_declared');
+}
+
+extension type const TestOnlyDependenciesSection._(
+  MetricSection<ImportedDependencyFinding> _section
+) implements MetricSection<ImportedDependencyFinding> {
+  TestOnlyDependenciesSection.fromJson(Map<String, Object?> json)
+      : _section = MetricSection.fromJson(json, parseImportedDependencyFinding);
+
+  int get testOnly => _section.intOf('test_only');
+  int get runtimeDeclared => _section.intOf('runtime_declared');
+}
+
 class DependenciesSection extends JsonModel {
   const DependenciesSection.fromJson(super.json);
 
@@ -221,6 +255,22 @@ class DependenciesSection extends JsonModel {
   DevInProductionDependenciesSection get devInProductionDependencies => obj(
         'dev_in_production_dependencies',
         DevInProductionDependenciesSection.fromJson,
+      );
+  TypeOnlyDependenciesSection get typeOnlyDependencies => obj(
+        'type_only_dependencies',
+        TypeOnlyDependenciesSection.fromJson,
+      );
+  TestOnlyDependenciesSection get testOnlyDependencies => obj(
+        'test_only_dependencies',
+        TestOnlyDependenciesSection.fromJson,
+      );
+  UnusedOptionalDependenciesSection get unusedOptionalDependencies =>
+      MetricSection.fromJson(
+        requireJsonMap(
+          json['unused_optional_dependencies'],
+          'unused_optional_dependencies',
+        ),
+        parseUnusedOptionalDependencyFinding,
       );
 }
 
@@ -324,6 +374,8 @@ class SourceSetReport extends JsonModel {
       _optional('unused_exports', parseUnusedExportFinding);
   UnusedMembersSection? get unusedMembers =>
       _optional('unused_members', parseUnusedMemberFinding);
+  ExportHygieneSection? get exportHygiene =>
+      _optional('export_hygiene', parseExportHygieneFinding);
   TestGapSection? get testGap => _optional('test_gap', parseTestGapFinding);
   FileSizeSection? get fileSize =>
       _optional('file_size', parseOversizedFileFinding);

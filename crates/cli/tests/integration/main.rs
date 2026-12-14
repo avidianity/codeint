@@ -30,9 +30,11 @@ mod doctor;
 #[cfg(unix)]
 mod evaluation_runner;
 mod explain_and_remediation;
+mod export_hygiene;
 mod file_size;
 mod file_size_diff;
 mod finding_id_stability;
+mod fix;
 mod format_config_and_text;
 mod framework_profiles;
 mod framework_profiles_php;
@@ -60,6 +62,7 @@ mod package_filter;
 mod planted_defects;
 mod plugin_test;
 mod plugins;
+mod policies;
 mod ratchet;
 mod reference;
 #[cfg(unix)]

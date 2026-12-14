@@ -70,7 +70,7 @@
     },
     "dependencies": {
       "$ref": "#/$defs/DependenciesFile",
-      "description": "Dependency hygiene settings, including the allowlist of external package names excluded from unused, unlisted, and dev-in-production Findings."
+      "description": "Dependency hygiene settings, including the allowlist of external package names excluded from unused, unlisted, dev-in-production, type-only, test-only, and unused optional Findings."
     },
     "unused_exports": {
       "$ref": "#/$defs/UnusedExportsFile",
@@ -79,6 +79,10 @@
     "unused_members": {
       "$ref": "#/$defs/UnusedMembersFile",
       "description": "Settings for the Unused members Metric, including decorator handling, JSDoc keep tags, ignored members, and framework or interface-scoped used class members."
+    },
+    "export_hygiene": {
+      "$ref": "#/$defs/ExportHygieneFile",
+      "description": "On/off switches for Export hygiene Finding kinds: duplicate_exports, duplicate_export_aliases, private_type_leaks, and test_only_exports."
     },
     "duplication": {
       "$ref": "#/$defs/DuplicationConfigFile",
@@ -126,6 +130,10 @@
     "hazards": {
       "$ref": "#/$defs/HazardsConfigFile",
       "description": "Hazards Metric settings, including Hazard line rules turned off across the repository."
+    },
+    "policies": {
+      "$ref": "#/$defs/PoliciesConfigFile",
+      "description": "Declarative policy rules forbidding specific calls, dependencies, and export patterns."
     },
     "framework_profiles": {
       "$ref": "#/$defs/FrameworkProfileRuleFile",
@@ -249,6 +257,27 @@
           "minimum": 0,
           "maximum": 1
         },
+        "type_only_dependencies": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest share of declared runtime dependencies that may be imported only through type-only imports, from 0 to 1.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "test_only_dependencies": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest share of declared runtime dependencies that may be imported only by Test files, from 0 to 1.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "unused_optional_dependencies": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest share of declared optional dependencies that may be unused, from 0 to 1.",
+          "minimum": 0,
+          "maximum": 1
+        },
         "languages": {
           "type": "object",
           "additionalProperties": {
@@ -310,6 +339,13 @@
           "minimum": 0,
           "maximum": 1
         },
+        "policies": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest Policies ratio, from 0 to 1.",
+          "minimum": 0,
+          "maximum": 1
+        },
         "orphan_files": {
           "type": "number",
           "format": "double",
@@ -328,6 +364,13 @@
           "type": "number",
           "format": "double",
           "description": "The highest Unused members ratio, from 0 to 1. Applies to the Production Source set only.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "export_hygiene": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest Export hygiene ratio, from 0 to 1. Applies to the Production Source set only.",
           "minimum": 0,
           "maximum": 1
         },
@@ -421,6 +464,13 @@
           "description": "The highest Hazards ratio, from 0 to 1.",
           "minimum": 0,
           "maximum": 1
+        },
+        "policies": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest Policies ratio, from 0 to 1.",
+          "minimum": 0,
+          "maximum": 1
         }
       },
       "additionalProperties": {
@@ -469,6 +519,27 @@
           "type": "number",
           "format": "double",
           "description": "The highest share of production-imported external packages that may be dev-only for this Language plugin, from 0 to 1.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "type_only_dependencies": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest share of declared runtime dependencies that may be imported only through type-only imports for this Language plugin, from 0 to 1.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "test_only_dependencies": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest share of declared runtime dependencies that may be imported only by Test files for this Language plugin, from 0 to 1.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "unused_optional_dependencies": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest share of declared optional dependencies that may be unused for this Language plugin, from 0 to 1.",
           "minimum": 0,
           "maximum": 1
         }
@@ -576,6 +647,10 @@
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Unused members in the Production Source set."
         },
+        "export_hygiene": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Export hygiene in the Production Source set."
+        },
         "file_size": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of File size in the Production Source set."
@@ -592,6 +667,10 @@
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Hazards in every Source set."
         },
+        "policies": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Policies in every Source set."
+        },
         "unused_dependencies": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of unused declared dependencies."
@@ -603,6 +682,18 @@
         "dev_in_production_dependencies": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of dev dependencies imported in production."
+        },
+        "type_only_dependencies": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of runtime dependencies imported only through type-only imports."
+        },
+        "test_only_dependencies": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of runtime dependencies imported only by Test files."
+        },
+        "unused_optional_dependencies": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of unused optional dependencies."
         },
         "weakened_tests": {
           "$ref": "#/$defs/RegressionLimitSetting",
@@ -705,6 +796,10 @@
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Hazards in this Source set."
         },
+        "policies": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Policies in this Source set."
+        },
         "orphan_files": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Orphan files. Applies to the Production Source set only."
@@ -716,6 +811,10 @@
         "unused_members": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Unused members. Applies to the Production Source set only."
+        },
+        "export_hygiene": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Export hygiene. Applies to the Production Source set only."
         },
         "file_size": {
           "$ref": "#/$defs/RegressionLimitSetting",
@@ -764,6 +863,10 @@
         "hazards": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Hazards in this Source set."
+        },
+        "policies": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Policies in this Source set."
         }
       },
       "additionalProperties": {
@@ -809,6 +912,10 @@
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Unused members in the Production Source set for this Language plugin."
         },
+        "export_hygiene": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Export hygiene in the Production Source set for this Language plugin."
+        },
         "file_size": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of File size in the Production Source set for this Language plugin."
@@ -825,6 +932,10 @@
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Hazards in every Source set for this Language plugin."
         },
+        "policies": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Policies in every Source set for this Language plugin."
+        },
         "unused_dependencies": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of unused declared dependencies for this Language plugin."
@@ -836,6 +947,18 @@
         "dev_in_production_dependencies": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of dev dependencies imported in production for this Language plugin."
+        },
+        "type_only_dependencies": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of runtime dependencies imported only through type-only imports for this Language plugin."
+        },
+        "test_only_dependencies": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of runtime dependencies imported only by Test files for this Language plugin."
+        },
+        "unused_optional_dependencies": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of unused optional dependencies for this Language plugin."
         },
         "production": {
           "$ref": "#/$defs/ProductionMetricRegressionLimits",
@@ -1225,6 +1348,40 @@
         "members"
       ]
     },
+    "ExportHygieneFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "duplicate_exports": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Report export names defined in more than one Production module within the same package. Defaults to true."
+        },
+        "duplicate_export_aliases": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Report a module exporting the same binding under more than one name. Defaults to true."
+        },
+        "private_type_leaks": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Report an exported signature that references a type declared in the same module without exporting it. Defaults to false."
+        },
+        "test_only_exports": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Report a Production export that is only imported by Test Source set files. Defaults to false."
+        }
+      }
+    },
     "DuplicationConfigFile": {
       "type": "object",
       "additionalProperties": false,
@@ -1428,6 +1585,166 @@
           "description": "Names of Hazard line rules turned off across the repository. A turned-off rule adds no Hazard line and no Finding."
         }
       }
+    },
+    "PoliciesConfigFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "banned_calls": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BannedCallRuleFile"
+          },
+          "description": "Banned function or method calls (such as eval, console.log, or child_process.exec) checked across measured files."
+        },
+        "banned_dependencies": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BannedDependencyRuleFile"
+          },
+          "description": "Banned external package names or globs checked against both manifest declarations and source imports."
+        },
+        "banned_exports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BannedExportRuleFile"
+          },
+          "description": "Banned export names or glob patterns (such as default, legacy*, or *_internal) checked across measured files."
+        }
+      }
+    },
+    "BannedCallRuleFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "callee": {
+          "type": "string",
+          "description": "Callee identifier or member path to forbid, such as eval, console.log, or child_process.exec."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Optional repository-relative file globs limiting where this rule applies; applies to all files when omitted."
+        },
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Optional repository-relative file globs excluded from this rule."
+        },
+        "source_sets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BoundarySourceSet"
+          },
+          "description": "Source sets evaluated by this rule; defaults to [\"production\"] when omitted or empty."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Human-readable explanation shown in Policy Findings."
+        },
+        "replacement": {
+          "type": "string",
+          "description": "Optional recommended replacement shown in Policy Findings."
+        }
+      },
+      "required": [
+        "callee",
+        "reason"
+      ]
+    },
+    "BannedDependencyRuleFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "package": {
+          "type": "string",
+          "description": "External package name or glob pattern to forbid, such as moment or lodash*."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Optional repository-relative file globs limiting which manifests or source files this rule checks; checks all when omitted."
+        },
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Optional repository-relative file globs excluded from this rule."
+        },
+        "source_sets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BoundarySourceSet"
+          },
+          "description": "Source sets evaluated for source-file imports by this rule; defaults to [\"production\"] when omitted or empty."
+        },
+        "ignore_type_only": {
+          "type": "boolean",
+          "description": "When true, ignore type-only imports of this package while still checking runtime imports and manifest declarations; false by default."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Human-readable explanation shown in Policy Findings."
+        },
+        "replacement": {
+          "type": "string",
+          "description": "Optional recommended replacement package shown in Policy Findings."
+        }
+      },
+      "required": [
+        "package",
+        "reason"
+      ]
+    },
+    "BannedExportRuleFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pattern": {
+          "type": "string",
+          "description": "Export name or glob pattern to forbid, such as default, legacy*, or *_internal."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Optional repository-relative file globs limiting where this rule applies; applies to all files when omitted."
+        },
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Optional repository-relative file globs excluded from this rule."
+        },
+        "source_sets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BoundarySourceSet"
+          },
+          "description": "Source sets evaluated by this rule; defaults to [\"production\"] when omitted or empty."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Human-readable explanation shown in Policy Findings."
+        },
+        "replacement": {
+          "type": "string",
+          "description": "Optional recommended replacement shown in Policy Findings."
+        }
+      },
+      "required": [
+        "pattern",
+        "reason"
+      ]
     },
     "FrameworkProfileRuleFile": {
       "anyOf": [

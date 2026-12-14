@@ -224,32 +224,32 @@ pub struct ExportTraceResult {
 }
 
 #[derive(Clone, Default)]
-struct FlagBucket {
-    active: bool,
-    reasons: BTreeSet<String>,
-    importers: BTreeSet<usize>,
+pub(crate) struct FlagBucket {
+    pub(crate) active: bool,
+    pub(crate) reasons: BTreeSet<String>,
+    pub(crate) importers: BTreeSet<usize>,
 }
 
 impl FlagBucket {
-    fn mark(&mut self, reason: String, importer: Option<usize>) -> bool {
+    pub(crate) fn mark(&mut self, reason: String, importer: Option<usize>) -> bool {
         let mut changed = !self.active;
         self.active = true;
         changed |= self.reasons.insert(reason);
         if let Some(imp) = importer {
-            self.importers.insert(imp);
+            changed |= self.importers.insert(imp);
         }
         changed
     }
 }
 
-struct UsageState {
-    all: Vec<FlagBucket>,
-    non_default: Vec<FlagBucket>,
-    by_name: Vec<BTreeMap<String, FlagBucket>>,
+pub(crate) struct UsageState {
+    pub(crate) all: Vec<FlagBucket>,
+    pub(crate) non_default: Vec<FlagBucket>,
+    pub(crate) by_name: Vec<BTreeMap<String, FlagBucket>>,
 }
 
 impl UsageState {
-    fn new(count: usize) -> Self {
+    pub(crate) fn new(count: usize) -> Self {
         Self {
             all: (0..count).map(|_| FlagBucket::default()).collect(),
             non_default: (0..count).map(|_| FlagBucket::default()).collect(),
@@ -257,11 +257,16 @@ impl UsageState {
         }
     }
 
-    fn mark_all(&mut self, target: usize, reason: String, importer: Option<usize>) -> bool {
+    pub(crate) fn mark_all(
+        &mut self,
+        target: usize,
+        reason: String,
+        importer: Option<usize>,
+    ) -> bool {
         self.all[target].mark(reason, importer)
     }
 
-    fn mark_all_non_default(
+    pub(crate) fn mark_all_non_default(
         &mut self,
         target: usize,
         reason: String,
@@ -270,7 +275,7 @@ impl UsageState {
         self.non_default[target].mark(reason, importer)
     }
 
-    fn mark_name(
+    pub(crate) fn mark_name(
         &mut self,
         target: usize,
         name: &str,
@@ -283,23 +288,63 @@ impl UsageState {
             .mark(reason, importer)
     }
 
-    fn is_used(&self, target: usize, name: &str) -> bool {
+    pub(crate) fn is_used(&self, target: usize, name: &str) -> bool {
         self.all[target].active
             || (name != "default" && self.non_default[target].active)
             || self.by_name[target].contains_key(name)
     }
+
+    pub(crate) fn importers_of(&self, target: usize, name: &str) -> BTreeSet<usize> {
+        let mut out = BTreeSet::new();
+        if self.all[target].active {
+            out.extend(self.all[target].importers.iter().copied());
+        }
+        if name != "default" && self.non_default[target].active {
+            out.extend(self.non_default[target].importers.iter().copied());
+        }
+        if let Some(bucket) = self.by_name[target].get(name)
+            && bucket.active
+        {
+            out.extend(bucket.importers.iter().copied());
+        }
+        out
+    }
 }
 
-struct AnalyzedGraph<'a> {
-    index_of: HashMap<&'a RepoPath, usize>,
-    is_tooling: Vec<bool>,
-    explicit_roots: HashSet<usize>,
-    roots: BTreeSet<usize>,
-    live: Vec<bool>,
-    usage: UsageState,
+pub(crate) struct AnalyzedGraph<'a> {
+    pub(crate) index_of: HashMap<&'a RepoPath, usize>,
+    pub(crate) source_sets: Vec<SourceSet>,
+    pub(crate) is_tooling: Vec<bool>,
+    pub(crate) explicit_roots: HashSet<usize>,
+    pub(crate) roots: BTreeSet<usize>,
+    pub(crate) live: Vec<bool>,
+    pub(crate) resolutions: BTreeMap<(RepoPath, String), Vec<RepoPath>>,
+    pub(crate) usage: UsageState,
 }
 
-fn analyze_graph<'a>(
+impl AnalyzedGraph<'_> {
+    pub(crate) fn resolved_production_targets(
+        &self,
+        importer: &RepoPath,
+        specifier: &str,
+    ) -> Vec<usize> {
+        let Some(targets) = self
+            .resolutions
+            .get(&(importer.clone(), specifier.to_owned()))
+        else {
+            return Vec::new();
+        };
+        targets
+            .iter()
+            .filter_map(|target| {
+                let &idx = self.index_of.get(target)?;
+                (self.source_sets[idx] == SourceSet::Production).then_some(idx)
+            })
+            .collect()
+    }
+}
+
+pub(crate) fn analyze_graph<'a>(
     model: &'a CodeModel,
     entry_points: &[RepoPath],
     explicit_entry_points: &[RepoPath],
@@ -334,10 +379,12 @@ fn analyze_graph<'a>(
 
     AnalyzedGraph {
         index_of,
+        source_sets,
         is_tooling,
         explicit_roots,
         roots,
         live,
+        resolutions,
         usage,
     }
 }
@@ -715,7 +762,7 @@ fn seed_direct_imports(
     }
 }
 
-fn apply_imported_names(
+pub(crate) fn apply_imported_names(
     importer_idx: usize,
     importer_path: &RepoPath,
     target_idx: usize,
@@ -921,7 +968,6 @@ pub(crate) fn collect_local_export_names(model: &CodeModel) -> Vec<HashSet<&str>
         })
         .collect()
 }
-
 pub(crate) fn package_root_str(package: Package<'_>) -> &str {
     match package {
         Package::Root => "",
