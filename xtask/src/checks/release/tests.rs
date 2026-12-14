@@ -436,3 +436,25 @@ fn version_sync_detects_wit_copy_drift_when_root_wit_exists() {
     );
     assert_single_violation(&tree, "crates/model/wit/language.wit");
 }
+
+#[test]
+fn version_sync_rejects_publishable_crates_with_more_than_five_keywords() {
+    let tree = TempTree::new("0.8.0");
+    tree.seed_publish_workspace("0.8.0", "0.8.0");
+
+    tree.write(
+        "crates/model/Cargo.toml",
+        "[package]\nname = \"codeint-model\"\nversion.workspace = true\npublish = true\nkeywords = [\"one\", \"two\", \"three\", \"four\", \"five\", \"six\"]\n",
+    );
+    assert_single_violation(&tree, "exceeds the crates.io limit of 5");
+
+    tree.write(
+        "crates/model/Cargo.toml",
+        "[package]\nname = \"codeint-model\"\nversion.workspace = true\npublish = true\nkeywords = [\"one\", \"two\", \"three\", \"four\", \"five\"]\n",
+    );
+    tree.write(
+        "eval/Cargo.toml",
+        "[package]\nname = \"codeint-eval\"\nversion.workspace = true\npublish = false\nkeywords = [\"one\", \"two\", \"three\", \"four\", \"five\", \"six\"]\n",
+    );
+    assert_eq!(version_sync(tree.root(), Some("v0.8.0")), Ok(Vec::new()));
+}
