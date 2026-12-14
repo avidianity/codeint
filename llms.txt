@@ -12,7 +12,7 @@
 - [Import boundaries](docs/guide/import-boundaries.md): define architectural zones, `public_files` encapsulation, built-in `layered` and `hexagonal` presets, `allow_external` and `deny_external` third-party package glob rules, and pre-edit `codeint guard` checks.
 - [Test gap](docs/guide/test-gap.md): measure untested Production Function mass from LCOV and Cobertura XML Coverage reports, set up each test tool, and enforce a Test gap Budget in `check` or a new-file Budget in `diff`.
 - [Hazards](docs/guide/hazards.md): measure Hazard lines next to Software entropy with strict non-leakage, disable named rules, and enforce Budgets and Regression limits.
-- [Built-in Languages](docs/guide/languages.md): TypeScript/JavaScript/Vue/Svelte/Astro, Rust, PHP, Dart, Python, Go, SQL, Shell, and C# rules, function names, cognitive complexity, manifests, and calibrated Reference ranges.
+- [Built-in Languages](docs/guide/languages.md): TypeScript/JavaScript/Vue/Svelte/Astro (with 6 security Hazard line rules), Rust, PHP, Dart, Python, Go, SQL, Shell, and C# rules, function names, cognitive complexity, manifests, and calibrated Reference ranges.
 - [Go Guide](docs/guide/go.md): Go terminology mapping, Source sets, Flagged line rules, multi-file Go package imports, entry points, and `go.mod` Dependency hygiene.
 - [SQL Guide](docs/guide/sql.md): generic SQL measurement, PostgreSQL/MySQL/SQLite/DuckDB/MSSQL Dialects, Source sets, templated SQL and rejected statements, and automatic SQL Schema rules.
 - [Shell Guide](docs/guide/shell.md): `.sh`, `.bash`, and `.zsh` measurement, shebang flavor detection, named and top-level `<script>` functions, Source sets, Flagged line rules, 10 secret-free Hazard line rules, and calibrated Reference ranges.

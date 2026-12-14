@@ -1582,10 +1582,8 @@ fn built_in_language_plugins_have_no_hazard_rules() {
     use codeint_lang_php::Php;
     use codeint_lang_python::Python;
     use codeint_lang_rust::Rust;
-    use codeint_lang_ts::TypeScriptAndJavaScript;
 
-    let plugins: [(&str, &dyn LanguagePlugin); 5] = [
-        ("typescript-javascript", &TypeScriptAndJavaScript),
+    let plugins: [(&str, &dyn LanguagePlugin); 4] = [
         ("rust", &Rust),
         ("php", &Php),
         ("dart", &Dart),
