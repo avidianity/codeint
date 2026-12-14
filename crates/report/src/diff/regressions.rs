@@ -70,6 +70,8 @@ pub(super) fn over_new_file_budget(
         .as_ref()
         .map(|gap| gap.ratio);
     let test_gap_by_language = std::mem::take(&mut measurement.new_file_test_gap_by_language);
+    let mutation_gap_by_language =
+        std::mem::take(&mut measurement.new_file_mutation_gap_by_language);
     let only_language = measurement.only_language.clone();
     let mut language_measurements = std::mem::take(&mut measurement.languages);
     let source_sets = measurement.into_source_sets();
@@ -89,6 +91,7 @@ pub(super) fn over_new_file_budget(
             continue;
         };
         let lang_test_gap = test_gap_by_language.get(language).copied();
+        let lang_mutation_gap = mutation_gap_by_language.get(language).copied();
         if let Some(lang_measurement) = language_measurements.remove(language) {
             let lang_sets = lang_measurement.into_source_sets();
             collect_new_file_budget_failures(
@@ -96,7 +99,7 @@ pub(super) fn over_new_file_budget(
                 &lang_sets,
                 [
                     lang_test_gap.map(|ratio| (Metric::TestGap.key(), ratio)),
-                    None,
+                    lang_mutation_gap.map(|ratio| (Metric::MutationGap.key(), ratio)),
                 ],
                 |source_set, metric| lang_budgets.budget_for_key(source_set, metric),
                 &mut failures,
@@ -109,7 +112,9 @@ pub(super) fn over_new_file_budget(
                     lang_test_gap
                         .or(test_gap)
                         .map(|ratio| (Metric::TestGap.key(), ratio)),
-                    mutation_gap.map(|ratio| (Metric::MutationGap.key(), ratio)),
+                    lang_mutation_gap
+                        .or(mutation_gap)
+                        .map(|ratio| (Metric::MutationGap.key(), ratio)),
                 ],
                 |source_set, metric| lang_budgets.budget_for_key(source_set, metric),
                 &mut failures,

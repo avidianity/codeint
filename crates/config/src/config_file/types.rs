@@ -289,11 +289,27 @@ impl Budgets {
             .map(Budget::ratio)
     }
 
+    pub fn language_production_mutation_gap(&self, language: &str) -> Option<f64> {
+        self.languages
+            .get(language)?
+            .budget_for_key(SourceSet::Production, MUTATION_GAP_METRIC_KEY)
+            .map(Budget::ratio)
+    }
+
     pub fn has_any_production_test_gap(&self) -> bool {
         self.production_test_gap().is_some()
             || self.languages.values().any(|entry| {
                 entry
                     .budget_for_key(SourceSet::Production, TEST_GAP_METRIC_KEY)
+                    .is_some()
+            })
+    }
+
+    pub fn has_any_production_mutation_gap(&self) -> bool {
+        self.production_mutation_gap().is_some()
+            || self.languages.values().any(|entry| {
+                entry
+                    .budget_for_key(SourceSet::Production, MUTATION_GAP_METRIC_KEY)
                     .is_some()
             })
     }

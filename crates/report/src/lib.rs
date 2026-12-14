@@ -107,6 +107,7 @@ mod guard;
 #[cfg(test)]
 mod hazards_tests;
 mod impact;
+mod lsp;
 mod markdown;
 mod measurement;
 mod ownership;
@@ -149,6 +150,7 @@ pub use doctor::{DoctorCheck, DoctorReport, DoctorStatus, DoctorSummary};
 pub use findings::{FileDiagnosticEntry, HazardLineRow, ScopeSummaryEntry};
 pub use guard::{GuardAllowedTarget, GuardDeniedTarget, GuardExternalImports, GuardReport};
 pub use impact::{ChangedBase, ImpactReport};
+pub use lsp::{LspFinding, LspSeverity, LspSuppressionTarget};
 pub use measurement::{
     CommitMeasurement, CommitMeasurementOptions, measure_duplication_by_source_set,
     measure_import_cycles_by_source_set,
@@ -765,6 +767,23 @@ impl Report {
                 .source_sets
                 .production()
                 .map(|production| production.test_gap.is_some());
+        }
+        None
+    }
+
+    pub fn has_language_production_mutation_gap(&self, language: &str) -> Option<bool> {
+        if let Some(section) = self.languages.get(language) {
+            return section
+                .source_sets
+                .production()
+                .map(|production| production.mutation_gap.is_some());
+        }
+        if self.languages.is_empty() {
+            return self
+                .measured
+                .source_sets
+                .production()
+                .map(|production| production.mutation_gap.is_some());
         }
         None
     }

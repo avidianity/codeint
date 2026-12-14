@@ -272,7 +272,7 @@ impl Metric {
             MetricDescriptor {
                 key: "hazards",
                 display_name: "Hazards",
-                version: 3,
+                version: 4,
                 kind: MetricKind::Hazards,
                 scope: MetricScope::AllSourceSets,
                 supports_diff_regression: true,

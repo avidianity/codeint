@@ -47,6 +47,8 @@ pub struct CommitMeasurement {
     pub(crate) new_file_mutation_gap: Option<NewFileMutationGap>,
     #[serde(skip)]
     pub(crate) new_file_test_gap_by_language: BTreeMap<String, f64>,
+    #[serde(skip)]
+    pub(crate) new_file_mutation_gap_by_language: BTreeMap<String, f64>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -390,6 +392,14 @@ impl CommitMeasurement {
         self
     }
 
+    pub fn with_new_file_mutation_gap_by_language(
+        mut self,
+        ratios: BTreeMap<String, f64>,
+    ) -> CommitMeasurement {
+        self.new_file_mutation_gap_by_language = ratios;
+        self
+    }
+
     pub(crate) fn manifest_warnings(&self) -> &[String] {
         &self.manifest_warnings
     }
@@ -481,6 +491,7 @@ impl CommitMeasurement {
             new_file_test_gap: None,
             new_file_mutation_gap: None,
             new_file_test_gap_by_language: BTreeMap::new(),
+            new_file_mutation_gap_by_language: BTreeMap::new(),
         })
     }
 

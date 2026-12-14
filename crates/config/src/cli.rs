@@ -171,8 +171,16 @@ fn build_tooling_command(
         CommandArguments::Doctor { path, format } => {
             build_doctor_command(current_folder, path, format)
         }
+        CommandArguments::Lsp => build_lsp_command(current_folder),
         other => build_management_command(current_folder, other),
     }
+}
+
+fn build_lsp_command(current_folder: &Path) -> Result<Command, ConfigError> {
+    Ok(Command::Lsp {
+        plugin_host: plugin_host_config_of_this_process(current_folder)?,
+        folder: current_folder.to_path_buf(),
+    })
 }
 
 fn build_management_command(
@@ -193,6 +201,7 @@ fn build_management_command(
         | CommandArguments::Init { .. }
         | CommandArguments::Update { .. }
         | CommandArguments::Mcp
+        | CommandArguments::Lsp
         | CommandArguments::Guard { .. }
         | CommandArguments::Churn { .. }
         | CommandArguments::Coupling { .. }

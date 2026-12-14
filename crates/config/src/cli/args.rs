@@ -126,6 +126,10 @@ pub(super) enum CommandArguments {
     )]
     Mcp,
     #[command(
+        about = "Run a local stdio Language Server Protocol (LSP) server publishing editor diagnostics, hover explanations, and inline suppression quickfixes"
+    )]
+    Lsp,
+    #[command(
         about = "Show the architectural boundary zone, allowed and denied target zones, public_files constraints, and allowed importers for a file path"
     )]
     Guard {

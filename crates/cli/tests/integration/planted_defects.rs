@@ -223,6 +223,33 @@ export class ChildClean extends Base {
 }
 "#;
 
+const TYPESCRIPT_HAZARDS: &str = r#"import fs from "node:fs";
+
+export async function proxy(req: any) {
+  return fetch(req.query.url);
+}
+
+export function queryUser(db: any, id: string) {
+  return db.query(`SELECT id FROM users WHERE id = ${id}`);
+}
+
+export function readUpload(req: any) {
+  return fs.readFileSync(req.params.file, "utf8");
+}
+
+export function goNext(req: any, res: any) {
+  return res.redirect(req.query.next);
+}
+
+export function renderHtml(el: HTMLElement, body: string) {
+  el.innerHTML = body;
+}
+
+export function audit(user: { password: string }) {
+  logger.info(user.password);
+}
+"#;
+
 const TYPESCRIPT_PLANTS: &[Plant] = &[
     flagged("else-after-return", "src/rules.ts", (4, 4)),
     flagged("else-after-return", "src/rules.ts", (19, 19)),
@@ -231,6 +258,12 @@ const TYPESCRIPT_PLANTS: &[Plant] = &[
     flagged("trailing-bare-return", "src/rules.ts", (34, 34)),
     flagged("catch-only-rethrows", "src/rules.ts", (44, 46)),
     flagged("constructor-only-forwards", "src/rules.ts", (63, 65)),
+    hazard_in("ssrf-request-url", "src/hazards.ts", 4),
+    hazard_in("raw-sql-interpolation", "src/hazards.ts", 8),
+    hazard_in("path-traversal-sink", "src/hazards.ts", 12),
+    hazard_in("open-redirect", "src/hazards.ts", 16),
+    hazard_in("dangerous-html", "src/hazards.ts", 20),
+    hazard_in("sensitive-data-in-log", "src/hazards.ts", 24),
 ];
 
 const RUST_RULES: &str = r#"pub fn sign(value: i32) -> &'static str {
@@ -791,7 +824,10 @@ const RUST_MANIFEST: &str =
 const RULE_SUITES: [RuleSuite; 8] = [
     RuleSuite {
         plugin: "typescript-javascript",
-        files: &[("src/rules.ts", TYPESCRIPT_RULES)],
+        files: &[
+            ("src/rules.ts", TYPESCRIPT_RULES),
+            ("src/hazards.ts", TYPESCRIPT_HAZARDS),
+        ],
         plants: TYPESCRIPT_PLANTS,
     },
     RuleSuite {
