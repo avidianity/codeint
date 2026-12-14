@@ -503,6 +503,17 @@ impl Default for TrendRange {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, clap::ValueEnum)]
+pub enum FixMetric {
+    #[value(name = "unused_dependencies", alias = "unused-dependencies")]
+    UnusedDependencies,
+    #[value(
+        name = "dev_in_production_dependencies",
+        alias = "dev-in-production-dependencies"
+    )]
+    DevInProductionDependencies,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     Check {
@@ -587,6 +598,12 @@ pub enum Command {
     Explain {
         topic: String,
         format: ExplainFormat,
+    },
+    Fix {
+        folder: PathBuf,
+        dry_run: bool,
+        only: Vec<FixMetric>,
+        plugin_host: PluginHostConfig,
     },
     Schema {
         destination: ReportDestination,

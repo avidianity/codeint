@@ -33,6 +33,7 @@ mod explain_and_remediation;
 mod file_size;
 mod file_size_diff;
 mod finding_id_stability;
+mod fix;
 mod format_config_and_text;
 mod framework_profiles;
 mod framework_profiles_php;
