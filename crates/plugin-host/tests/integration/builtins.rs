@@ -69,7 +69,10 @@ fn built_in_language_plugins_register_all_ten_languages_with_descriptors_and_haz
         descriptors.iter().any(|descriptor| descriptor.name == "css"
             && descriptor.extensions == ["css", "scss", "less"])
     );
-    assert!(!hazard_rules.contains_key(TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME));
+    let ts_rules = hazard_rules
+        .get(TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME)
+        .expect("typescript-javascript built-in plugin exposes hazard rules");
+    assert!(ts_rules.iter().any(|rule| rule == "ssrf-request-url"));
     assert!(!hazard_rules.contains_key("csharp"));
     assert!(!hazard_rules.contains_key("css"));
 }

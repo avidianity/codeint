@@ -358,9 +358,10 @@ fn report_schema_validates_metric_versions_for_built_ins_dependencies_and_extern
     validate_against_schema(&report_json, &schema);
 
     let prod = &report_json["source_sets"]["production"];
-    for metric in ["erosion", "cognitive_complexity", "hazards"] {
+    for metric in ["erosion", "cognitive_complexity"] {
         assert_eq!(prod[metric]["metric_version"], 3, "{metric}");
     }
+    assert_eq!(prod["hazards"]["metric_version"], 4);
     assert_eq!(prod["test_gap"]["metric_version"], 2);
     assert_eq!(prod["duplication"]["metric_version"], 3);
     assert_eq!(prod["import_cycles"]["metric_version"], 4);
@@ -427,10 +428,10 @@ fn sample_diff_with_external_metric() -> DiffReport {
         ..CommitMeasurementOptions::default()
     };
     let base_measurement =
-        CommitMeasurement::of_languages(vec![sample_model(false, true)], options)
+        CommitMeasurement::of_languages(vec![sample_model(false, true)], options.clone())
             .expect("base measurement");
     let head_measurement =
-        CommitMeasurement::of_languages(vec![sample_model(false, true)], options)
+        CommitMeasurement::of_languages(vec![sample_model(false, true)], options.clone())
             .expect("head measurement");
     DiffReport::compare(
         BaseCommit {
