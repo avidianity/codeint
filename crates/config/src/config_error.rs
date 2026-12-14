@@ -314,7 +314,7 @@ pub enum ConfigurationFileError {
         from: String,
     },
     #[error(
-        "{file}: {key} for boundary zone {from:?} must set at least one of allow, deny, allow_external, or deny_external"
+        "{file}: {key} for boundary zone {from:?} must set at least one of allow, deny, allow_type_only, allow_external, or deny_external"
     )]
     MissingBoundaryRuleDirective {
         file: ConfigFileKind,

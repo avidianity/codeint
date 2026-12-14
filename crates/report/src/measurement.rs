@@ -8,7 +8,7 @@ use codeint_metrics::{
     BoundaryFinding, CatalogOverrideFinding, CloneFamily, CloneGroup, ComplexFunction,
     DependencyHygiene, DevInProductionDependencyFinding, Duplication, ErodedFunction,
     FlaggedLineFinding, HazardLineFinding, ImportCycle, ImportCycles, OrphanFileFinding,
-    OrphanFiles, OversizedFile, OversizedFunction, UnlistedDependencyFinding,
+    OrphanFiles, OversizedFile, OversizedFunction, PackageCycle, UnlistedDependencyFinding,
     UnusedDependencyFinding,
 };
 use codeint_model::{
@@ -24,8 +24,8 @@ use crate::{
     BoundaryFindingRow, CatalogOverrideRow, CloneFamilyFinding, CloneGroupFinding,
     CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
     HazardLineRow, ImportCycleFinding, ImportedDependencyRow, Measured, OrphanFileRow,
-    OversizedFileRow, OversizedFunctionRow, SectionModels, UnusedDependencyRow,
-    model_has_hazard_rules,
+    OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, SectionModels,
+    UnusedDependencyRow, model_has_hazard_rules,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -136,8 +136,16 @@ pub(crate) struct SourceSetMeasurement {
     pub(crate) function_size: Option<MetricMeasurement<OversizedFunctionRow>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) hazards: Option<MetricMeasurement<HazardLineRow>>,
+    #[serde(default, flatten)]
+    pub(crate) package_cycles: PackageCyclesMeasurementSlot,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) external_metrics: BTreeMap<String, ExternalMetricCommitMeasurement>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub(crate) struct PackageCyclesMeasurementSlot {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) package_cycles: Option<MetricMeasurement<PackageCycleFinding>>,
 }
 
 #[derive(Clone, Default)]
@@ -215,6 +223,10 @@ impl SourceSetMeasurement {
                 .as_ref()
                 .map(MetricMeasurement::has_missing_body_hashes),
             self.function_size
+                .as_ref()
+                .map(MetricMeasurement::has_missing_body_hashes),
+            self.package_cycles
+                .package_cycles
                 .as_ref()
                 .map(MetricMeasurement::has_missing_body_hashes),
             self.hazards
@@ -299,6 +311,12 @@ impl_metric_body_hash!(
 );
 
 impl MetricBodyHash for ImportCycle {
+    fn body_hash(&self) -> Option<u64> {
+        Some(self.context().body_hash)
+    }
+}
+
+impl MetricBodyHash for PackageCycle {
     fn body_hash(&self) -> Option<u64> {
         Some(self.context().body_hash)
     }
@@ -785,6 +803,23 @@ impl SourceSetMeasurement {
             file_size,
             function_size,
             hazards,
+            package_cycles: PackageCyclesMeasurementSlot {
+                package_cycles: measured.package_cycles.as_ref().map(|cycles| {
+                    MetricMeasurement::from_items(
+                        cycles.ratio(),
+                        cycles.packages_in_package_cycles() as f64,
+                        cycles.cycles(),
+                        PackageCycleFinding::from,
+                    )
+                    .with_file_numerators(presence_file_numerators(
+                        cycles
+                            .cycles()
+                            .iter()
+                            .flat_map(|cycle| cycle.edges().iter().map(|edge| &edge.from_file)),
+                    ))
+                    .apply_suppressions(&tracker, codeint_model::Metric::PackageCycles.key())
+                }),
+            },
             external_metrics,
         })
     }

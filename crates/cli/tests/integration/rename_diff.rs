@@ -254,8 +254,18 @@ fn diff_keeps_baselined_findings_hidden_across_rename_for_v2_and_v1_baselines() 
     let v1_json = format!(
         r#"{{"schema_version": 1, "source_sets": {{"production": {{"erosion": {{"metric_version": 3, "findings": ["{old_id}"]}}}}}}}}"#
     );
-    repo.write(".codeint/baseline.json", &v1_json);
-    repo.run(&["diff", "main", "--format", "json"], 0);
+    let v1_repo = TestRepo::new();
+    v1_repo.write(
+        "codeint.json",
+        r#"{ "budgets": { "production": { "erosion": 0.0 } } }"#,
+    );
+    v1_repo.write("src/legacy.ts", &legacy);
+    v1_repo.write("src/clean.ts", "export const ok = 1;\n");
+    v1_repo.write(".codeint/baseline.json", &v1_json);
+    v1_repo.commit("base with v1 baseline");
+    v1_repo.remove("src/legacy.ts");
+    v1_repo.write("src/relocated.ts", &legacy);
+    v1_repo.run(&["diff", "main", "--format", "json"], 0);
 }
 
 #[test]

@@ -937,6 +937,7 @@ const METRIC_PACKAGE_JSON: &str = r#"{
   "name": "planted-metrics",
   "version": "1.0.0",
   "main": "src/index.ts",
+  "workspaces": ["packages/*"],
   "dependencies": {
     "left-pad": "1.3.0",
     "zod": "3.23.8"
@@ -947,6 +948,36 @@ const METRIC_PACKAGE_JSON: &str = r#"{
   "overrides": {
     "stale-override": "1.0.0"
   }
+}
+"#;
+
+const METRIC_PKG_A_JSON: &str = r#"{
+  "name": "pkg-a",
+  "version": "1.0.0",
+  "main": "src/a1.ts"
+}
+"#;
+
+const METRIC_PKG_B_JSON: &str = r#"{
+  "name": "pkg-b",
+  "version": "1.0.0"
+}
+"#;
+
+const METRIC_PKG_A_ONE: &str = r#"import { b1 } from "../../pkg-b/src/b1";
+
+export const a1 = b1();
+"#;
+
+const METRIC_PKG_B_ONE: &str = r#"import { a2 } from "../../pkg-a/src/a2";
+
+export function b1(): number {
+  return a2();
+}
+"#;
+
+const METRIC_PKG_A_TWO: &str = r#"export function a2(): number {
+  return 1;
 }
 "#;
 
@@ -1234,6 +1265,11 @@ const METRIC_FILES: &[(&str, &str)] = &[
     ("src/covered.ts", METRIC_COVERED),
     ("src/oversized.ts", METRIC_OVERSIZED),
     ("src/long_fn.ts", METRIC_LONG_FN),
+    ("packages/pkg-a/package.json", METRIC_PKG_A_JSON),
+    ("packages/pkg-b/package.json", METRIC_PKG_B_JSON),
+    ("packages/pkg-a/src/a1.ts", METRIC_PKG_A_ONE),
+    ("packages/pkg-b/src/b1.ts", METRIC_PKG_B_ONE),
+    ("packages/pkg-a/src/a2.ts", METRIC_PKG_A_TWO),
 ];
 
 const UNTESTED_LINES: (&str, u32, u32) = ("src/covered.ts", 5, 7);
@@ -1243,6 +1279,7 @@ const METRIC_PLANTS: &[(&str, &str)] = &[
     ("cognitive_complexity", "src/nested.ts:1"),
     ("duplication", "src/sum.ts:1-13 src/total.ts:1-13"),
     ("import_cycles", "src/cycle/first.ts src/cycle/second.ts"),
+    ("package_cycles", "packages/pkg-a packages/pkg-b"),
     ("boundaries", "src/ui/view.ts -> src/db/store.ts"),
     ("orphan_files", "src/orphan.ts"),
     ("file_size", "src/oversized.ts"),
@@ -1295,6 +1332,7 @@ fn metric_finding_identity(metric: &str, finding: &Value) -> String {
     match metric {
         "duplication" => joined(&finding["locations"], Some("path")),
         "import_cycles" => joined(&finding["modules"], None),
+        "package_cycles" => joined(&finding["packages"], None),
         "boundaries" => format!(
             "{} -> {}",
             finding["importer"].as_str().unwrap_or_default(),

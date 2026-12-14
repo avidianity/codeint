@@ -167,6 +167,18 @@
         "packages/app/package.json": "{\"name\": \"@acme/app\", \"dependencies\": {\"zod\": \"catalog:\", \"missing-cat\": \"catalog:\"}}\n",
         "packages/app/src/index.ts": "import { z } from 'zod';\nimport m from 'missing-cat';\nexport const out = [z, m];\n"
       }
+    },
+    "package_cycles": {
+      "coverage_report": null,
+      "files": {
+        "package.json": "{\"name\":\"mono\",\"private\":true,\"workspaces\":[\"packages/*\"]}\n",
+        "packages/a/package.json": "{\"name\":\"@mono/a\",\"main\":\"src/x.ts\"}\n",
+        "packages/b/package.json": "{\"name\":\"@mono/b\",\"main\":\"src/y.ts\"}\n",
+        "packages/a/src/x.ts": "import { y } from '../../b/src/y';\nexport const x = y + 1;\n",
+        "packages/a/src/w.ts": "export const w = 1;\n",
+        "packages/b/src/y.ts": "export const y = 2;\n",
+        "packages/b/src/z.ts": "import { w } from '../../a/src/w';\nexport const z = w + 1;\n"
+      }
     }
   }
 }

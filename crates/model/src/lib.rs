@@ -344,6 +344,7 @@ pub struct SourceSetModel {
     pub files: Vec<SourceFile>,
     pub workspace: Workspace,
     pub runtime_imports: Vec<RuntimeImport>,
+    pub type_only_imports: Vec<RuntimeImport>,
     pub file_dependency_owners: BTreeMap<RepoPath, String>,
     pub languages: Vec<LanguageFacts>,
     pub suppressions: BTreeMap<RepoPath, Vec<InlineSuppression>>,
@@ -363,6 +364,7 @@ impl SourceSetModel {
             files: Vec::new(),
             workspace: Workspace::default(),
             runtime_imports: Vec::new(),
+            type_only_imports: Vec::new(),
             file_dependency_owners: BTreeMap::new(),
             languages: Vec::new(),
             suppressions: BTreeMap::new(),
@@ -406,6 +408,7 @@ impl SourceSetModel {
     fn absorb(&mut self, model: SourceSetModel, languages: &mut BTreeMap<String, LanguageFacts>) {
         self.files.extend(model.files);
         self.runtime_imports.extend(model.runtime_imports);
+        self.type_only_imports.extend(model.type_only_imports);
         self.workspace.join(model.workspace);
         self.file_dependency_owners
             .extend(model.file_dependency_owners);
@@ -419,6 +422,7 @@ impl SourceSetModel {
             files: self.files.clone(),
             workspace: self.workspace.clone(),
             runtime_imports: self.runtime_imports.clone(),
+            type_only_imports: self.type_only_imports.clone(),
             file_dependency_owners: self.file_dependency_owners.clone(),
             languages: self.languages.clone(),
             suppressions: self.suppressions.clone(),
@@ -561,6 +565,14 @@ impl CodeModel {
         for import in self.runtime_imports {
             if let Some(&source_set) = source_set_of_importer.get(&import.importer) {
                 source_sets.get_mut(source_set).runtime_imports.push(import);
+            }
+        }
+        for import in self.type_only_imports {
+            if let Some(&source_set) = source_set_of_importer.get(&import.importer) {
+                source_sets
+                    .get_mut(source_set)
+                    .type_only_imports
+                    .push(import);
             }
         }
         partition_map_by_source_set(

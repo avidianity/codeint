@@ -1,0 +1,461 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use codeint_model::{Metric, MetricScope, SourceSet};
+
+use crate::config_file::{Budget, Budgets, Configuration};
+use crate::diff_checks::DiffCheckRule;
+use crate::regression_limits::{NewFindingsRule, RegressionLimit};
+use crate::thresholds::ThresholdOverride;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigLoosening {
+    pub path: String,
+    pub kind: &'static str,
+    pub detail: String,
+}
+
+struct BudgetLabels {
+    removed_kind: &'static str,
+    raised_kind: &'static str,
+    label: &'static str,
+}
+
+pub fn compare_configuration_loosening(
+    config_path: &str,
+    base: &Configuration,
+    head: &Configuration,
+) -> Vec<ConfigLoosening> {
+    let mut found = Vec::new();
+    compare_budgets(config_path, &base.budgets, &head.budgets, false, &mut found);
+    compare_budgets(
+        config_path,
+        &base.new_file_budgets,
+        &head.new_file_budgets,
+        true,
+        &mut found,
+    );
+    compare_regression_limits(config_path, base, head, &mut found);
+    compare_ignore_lists(config_path, base, head, &mut found);
+    compare_check_toggles(config_path, base, head, &mut found);
+    compare_threshold_overrides(config_path, base, head, &mut found);
+    found
+}
+
+fn push_loosening(
+    found: &mut Vec<ConfigLoosening>,
+    config_path: &str,
+    kind: &'static str,
+    detail: String,
+) {
+    found.push(ConfigLoosening {
+        path: config_path.to_owned(),
+        kind,
+        detail,
+    });
+}
+
+fn compare_budgets(
+    config_path: &str,
+    base: &Budgets,
+    head: &Budgets,
+    new_file: bool,
+    found: &mut Vec<ConfigLoosening>,
+) {
+    let labels = if new_file {
+        BudgetLabels {
+            removed_kind: "new_file_budget_removed",
+            raised_kind: "new_file_budget_raised",
+            label: "New-file Budget",
+        }
+    } else {
+        BudgetLabels {
+            removed_kind: "budget_removed",
+            raised_kind: "budget_raised",
+            label: "Budget",
+        }
+    };
+    for &(source_set, ref metric, base_budget) in base.source_set_entries() {
+        let scope = format!("{}.{metric}", source_set.key());
+        check_budget_change(
+            config_path,
+            &scope,
+            base_budget,
+            head.budget_for_key(source_set, metric),
+            &labels,
+            found,
+        );
+    }
+    for &(ref metric, base_budget) in base.dependency_entries() {
+        check_budget_change(
+            config_path,
+            metric,
+            base_budget,
+            head.dependency_budget(metric),
+            &labels,
+            found,
+        );
+    }
+}
+
+fn check_budget_change(
+    config_path: &str,
+    scope: &str,
+    base_budget: Budget,
+    head_budget: Option<Budget>,
+    labels: &BudgetLabels,
+    found: &mut Vec<ConfigLoosening>,
+) {
+    match head_budget {
+        None => push_loosening(
+            found,
+            config_path,
+            labels.removed_kind,
+            format!(
+                "{} for {scope} ({}) was removed",
+                labels.label,
+                base_budget.ratio()
+            ),
+        ),
+        Some(head_budget) if head_budget.ratio() > base_budget.ratio() => push_loosening(
+            found,
+            config_path,
+            labels.raised_kind,
+            format!(
+                "{} for {scope} was raised from {} to {}",
+                labels.label,
+                base_budget.ratio(),
+                head_budget.ratio()
+            ),
+        ),
+        Some(_) => {}
+    }
+}
+
+fn compare_regression_limits(
+    config_path: &str,
+    base: &Configuration,
+    head: &Configuration,
+    found: &mut Vec<ConfigLoosening>,
+) {
+    if base.regression_limits.per_file() && !head.regression_limits.per_file() {
+        push_loosening(
+            found,
+            config_path,
+            "regression_limit_loosened",
+            "Regression limit per_file was turned off".to_owned(),
+        );
+    }
+    compare_source_set_regression_limits(config_path, base, head, found);
+    compare_repository_wide_regression_limits(config_path, base, head, found);
+    compare_diff_check_regression_limits(config_path, base, head, found);
+}
+
+fn compare_source_set_regression_limits(
+    config_path: &str,
+    base: &Configuration,
+    head: &Configuration,
+    found: &mut Vec<ConfigLoosening>,
+) {
+    for source_set in SourceSet::ALL {
+        for metric in Metric::ALL {
+            if !is_source_set_diff_metric(metric, source_set) {
+                continue;
+            }
+            let scope = format!("{}.{}", source_set.key(), metric.key());
+            compare_single_regression_limit(
+                config_path,
+                &scope,
+                base.regression_limits.limit(source_set, metric),
+                head.regression_limits.limit(source_set, metric),
+                found,
+            );
+        }
+    }
+}
+
+fn is_source_set_diff_metric(metric: Metric, source_set: SourceSet) -> bool {
+    metric.supports_diff_regression()
+        && metric.scope() != MetricScope::RepositoryWide
+        && metric.scope().applies_to_source_set(source_set)
+}
+
+fn compare_repository_wide_regression_limits(
+    config_path: &str,
+    base: &Configuration,
+    head: &Configuration,
+    found: &mut Vec<ConfigLoosening>,
+) {
+    for metric in Metric::ALL {
+        if metric.scope() == MetricScope::RepositoryWide && metric.supports_diff_regression() {
+            let key = metric.key();
+            compare_single_regression_limit(
+                config_path,
+                key,
+                base.regression_limits.limit_for_dependency(key),
+                head.regression_limits.limit_for_dependency(key),
+                found,
+            );
+        }
+    }
+}
+
+fn compare_diff_check_regression_limits(
+    config_path: &str,
+    base: &Configuration,
+    head: &Configuration,
+    found: &mut Vec<ConfigLoosening>,
+) {
+    for rule in DiffCheckRule::ALL {
+        compare_single_regression_limit(
+            config_path,
+            rule.key(),
+            base.regression_limits.limit_for_diff_check(rule),
+            head.regression_limits.limit_for_diff_check(rule),
+            found,
+        );
+    }
+}
+
+fn compare_single_regression_limit(
+    config_path: &str,
+    scope: &str,
+    base: RegressionLimit,
+    head: RegressionLimit,
+    found: &mut Vec<ConfigLoosening>,
+) {
+    if head.ratio_rise.ratio() > base.ratio_rise.ratio() {
+        push_loosening(
+            found,
+            config_path,
+            "regression_limit_loosened",
+            format!(
+                "Regression limit ratio_rise for {scope} was raised from {} to {}",
+                base.ratio_rise.ratio(),
+                head.ratio_rise.ratio()
+            ),
+        );
+    }
+    if new_findings_strictness(head.new_findings) < new_findings_strictness(base.new_findings) {
+        push_loosening(
+            found,
+            config_path,
+            "regression_limit_loosened",
+            format!(
+                "Regression limit new_findings for {scope} was loosened from {} to {}",
+                new_findings_name(base.new_findings),
+                new_findings_name(head.new_findings)
+            ),
+        );
+    }
+}
+
+fn new_findings_strictness(rule: NewFindingsRule) -> u8 {
+    match rule {
+        NewFindingsRule::AnyNewFinding => 2,
+        NewFindingsRule::NumeratorRise => 1,
+        NewFindingsRule::Never => 0,
+    }
+}
+
+fn new_findings_name(rule: NewFindingsRule) -> &'static str {
+    match rule {
+        NewFindingsRule::AnyNewFinding => "any_new_finding",
+        NewFindingsRule::NumeratorRise => "numerator_rise",
+        NewFindingsRule::Never => "never",
+    }
+}
+
+fn compare_ignore_lists(
+    config_path: &str,
+    base: &Configuration,
+    head: &Configuration,
+    found: &mut Vec<ConfigLoosening>,
+) {
+    compare_dependency_ignores(config_path, base, head, found);
+    compare_hazard_ignores(config_path, base, head, found);
+    compare_source_set_ignores(config_path, base, head, found);
+    compare_language_excludes(config_path, base, head, found);
+}
+
+fn compare_dependency_ignores(
+    config_path: &str,
+    base: &Configuration,
+    head: &Configuration,
+    found: &mut Vec<ConfigLoosening>,
+) {
+    for package in head.dependencies.ignored() {
+        if !base.dependencies.ignored().contains(package) {
+            push_loosening(
+                found,
+                config_path,
+                "ignore_list_broadened",
+                format!("Dependency ignore list added {package:?}"),
+            );
+        }
+    }
+}
+
+fn compare_hazard_ignores(
+    config_path: &str,
+    base: &Configuration,
+    head: &Configuration,
+    found: &mut Vec<ConfigLoosening>,
+) {
+    let base_hazards = base.hazards.disabled_rules_set();
+    for rule in &head.hazards.disabled_rules {
+        if !base_hazards.contains(rule) {
+            push_loosening(
+                found,
+                config_path,
+                "ignore_list_broadened",
+                format!("Hazards disabled_rules added {rule:?}"),
+            );
+        }
+    }
+}
+
+fn compare_source_set_ignores(
+    config_path: &str,
+    base: &Configuration,
+    head: &Configuration,
+    found: &mut Vec<ConfigLoosening>,
+) {
+    for (set_name, source_set) in [
+        ("generated", SourceSet::Generated),
+        ("vendored", SourceSet::Vendored),
+    ] {
+        let base_set: BTreeSet<&str> = base
+            .source_set_globs_for(source_set)
+            .iter()
+            .map(String::as_str)
+            .collect();
+        for glob in head.source_set_globs_for(source_set) {
+            if !base_set.contains(glob.as_str()) {
+                push_loosening(
+                    found,
+                    config_path,
+                    "ignore_list_broadened",
+                    format!("source_sets.{set_name} added glob {glob:?}"),
+                );
+            }
+        }
+    }
+}
+
+fn compare_language_excludes(
+    config_path: &str,
+    base: &Configuration,
+    head: &Configuration,
+    found: &mut Vec<ConfigLoosening>,
+) {
+    let base_excludes = base.language_exclude_globs();
+    for (plugin, globs) in head.language_exclude_globs() {
+        let base_set = base_excludes.get(&plugin);
+        for glob in globs {
+            if !base_set.is_some_and(|set| set.contains(&glob)) {
+                push_loosening(
+                    found,
+                    config_path,
+                    "ignore_list_broadened",
+                    format!("languages exclude for {plugin} added glob {glob:?}"),
+                );
+            }
+        }
+    }
+}
+
+fn compare_check_toggles(
+    config_path: &str,
+    base: &Configuration,
+    head: &Configuration,
+    found: &mut Vec<ConfigLoosening>,
+) {
+    if base.suppressions.require_reason && !head.suppressions.require_reason {
+        push_loosening(
+            found,
+            config_path,
+            "check_disabled",
+            "suppressions.require_reason was turned off".to_owned(),
+        );
+    }
+    for rule in DiffCheckRule::ALL {
+        if base.diff_checks.is_enabled(rule) && !head.diff_checks.is_enabled(rule) {
+            push_loosening(
+                found,
+                config_path,
+                "check_disabled",
+                format!("diff_checks.{} was turned off", rule.key()),
+            );
+        }
+    }
+}
+
+fn compare_threshold_overrides(
+    config_path: &str,
+    base: &Configuration,
+    head: &Configuration,
+    found: &mut Vec<ConfigLoosening>,
+) {
+    let base_map: BTreeMap<(&str, Option<&str>), &ThresholdOverride> = base
+        .threshold_overrides
+        .entries()
+        .iter()
+        .map(|entry| ((entry.path(), entry.function()), entry))
+        .collect();
+    for entry in head.threshold_overrides.entries() {
+        let key = (entry.path(), entry.function());
+        let label = match entry.function() {
+            Some(function) => format!("{} ({function})", entry.path()),
+            None => entry.path().to_owned(),
+        };
+        match base_map.get(&key) {
+            None => push_loosening(
+                found,
+                config_path,
+                "threshold_override_loosened",
+                format!("Added threshold_overrides entry for {label}"),
+            ),
+            Some(previous) => {
+                compare_override_limits(config_path, &label, previous, entry, found);
+            }
+        }
+    }
+}
+
+fn compare_override_limits(
+    config_path: &str,
+    label: &str,
+    previous: &ThresholdOverride,
+    entry: &ThresholdOverride,
+    found: &mut Vec<ConfigLoosening>,
+) {
+    let pairs = [
+        (
+            "max_source_lines",
+            previous.max_source_lines().map(|v| v.get()),
+            entry.max_source_lines().map(|v| v.get()),
+        ),
+        (
+            "max_cyclomatic_complexity",
+            previous.max_cyclomatic_complexity().map(|v| v.get()),
+            entry.max_cyclomatic_complexity().map(|v| v.get()),
+        ),
+        (
+            "max_cognitive_complexity",
+            previous.max_cognitive_complexity().map(|v| v.get()),
+            entry.max_cognitive_complexity().map(|v| v.get()),
+        ),
+    ];
+    for (name, old_val, new_val) in pairs {
+        if let Some(new_limit) = new_val
+            && old_val.is_none_or(|old_limit| new_limit > old_limit)
+        {
+            push_loosening(
+                found,
+                config_path,
+                "threshold_override_loosened",
+                format!("Threshold override {name} for {label} was raised to {new_limit}"),
+            );
+        }
+    }
+}
