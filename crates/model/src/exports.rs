@@ -14,15 +14,6 @@ pub enum ExportKind {
     Type,
 }
 
-impl ExportKind {
-    pub const fn key(self) -> &'static str {
-        match self {
-            ExportKind::Value => "value",
-            ExportKind::Type => "type",
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExportSymbol {
     pub name: String,
@@ -30,6 +21,16 @@ pub struct ExportSymbol {
     pub line: u32,
     pub tags: Vec<String>,
     pub used_in_file: bool,
+}
+
+impl ExportKind {
+    pub const fn key(self) -> &'static str {
+        if matches!(self, ExportKind::Value) {
+            "value"
+        } else {
+            "type"
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

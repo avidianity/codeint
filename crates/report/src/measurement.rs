@@ -521,43 +521,39 @@ impl SourceSetMeasurement {
             )
         });
         let hazards = measured.hazards.as_ref().map(|evaluated| {
-            suppressed_metric_measurement(
+            suppressed_line_metric(
                 &tracker,
-                codeint_model::Metric::Hazards.key(),
+                codeint_model::Metric::Hazards,
                 evaluated.ratio(),
-                evaluated.hazard_lines() as f64,
+                evaluated.hazard_lines(),
                 evaluated.findings(),
                 HazardLineRow::from,
                 evaluated
                     .lines_by_file()
                     .iter()
-                    .map(|(path, lines)| (path, lines.hazard_lines as f64)),
+                    .map(|(path, lines)| (path, lines.hazard_lines)),
             )
         });
         let file_size = measured.file_size.as_ref().map(|evaluated| {
-            suppressed_metric_measurement(
+            suppressed_line_metric(
                 &tracker,
-                codeint_model::Metric::FileSize.key(),
+                codeint_model::Metric::FileSize,
                 evaluated.ratio(),
-                evaluated.excess_lines() as f64,
+                evaluated.excess_lines(),
                 evaluated.oversized_files(),
                 OversizedFileRow::from,
-                evaluated
-                    .excess_lines_by_file()
-                    .map(|(path, lines)| (path, lines as f64)),
+                evaluated.excess_lines_by_file(),
             )
         });
         let function_size = measured.function_size.as_ref().map(|evaluated| {
-            suppressed_metric_measurement(
+            suppressed_line_metric(
                 &tracker,
-                codeint_model::Metric::FunctionSize.key(),
+                codeint_model::Metric::FunctionSize,
                 evaluated.ratio(),
-                evaluated.excess_lines() as f64,
+                evaluated.excess_lines(),
                 evaluated.oversized_functions(),
                 OversizedFunctionRow::from,
-                evaluated
-                    .excess_lines_by_file()
-                    .map(|(path, lines)| (path, lines as f64)),
+                evaluated.excess_lines_by_file(),
             )
         });
         let mut external_metrics = BTreeMap::new();
@@ -790,6 +786,26 @@ fn suppressed_metric_measurement<
     MetricMeasurement::from_items(ratio, numerator, items, convert)
         .with_file_numerators(map_file_numerators(file_entries))
         .apply_suppressions(tracker, metric)
+}
+
+fn suppressed_line_metric<'a, T: MetricBodyHash, F: Identified + Suppressible + BaselineWeight>(
+    tracker: &SuppressionTracker,
+    metric: codeint_model::Metric,
+    ratio: f64,
+    lines: u64,
+    items: &'a [T],
+    convert: impl Fn(&'a T) -> F,
+    file_entries: impl Iterator<Item = (&'a RepoPath, u64)>,
+) -> MetricMeasurement<F> {
+    suppressed_metric_measurement(
+        tracker,
+        metric.key(),
+        ratio,
+        lines as f64,
+        items,
+        convert,
+        file_entries.map(|(path, count)| (path, count as f64)),
+    )
 }
 
 fn count_file_numerators<'a>(paths: impl Iterator<Item = &'a RepoPath>) -> BTreeMap<String, f64> {
