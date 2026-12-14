@@ -74,9 +74,10 @@ let rules: Vec<&str> = flagged_line_rules().collect();
   Each `.csproj` folder below the repository root becomes one Workspace package.
   Project ownership respects `<EnableDefaultItems>`, `<EnableDefaultCompileItems>`, and `<Compile Include/Remove/Exclude>` patterns when multiple `.csproj` files share a folder.
   NuGet `<PackageReference>` entries classify as optional (`PrivateAssets="all"`, non-compile assets, or conditional references), dev (every non-optional package in a test project, plus unconditional test framework packages in non-test projects), or runtime (all other references in non-test projects).
-  `project_ownership` parses `.csproj` manifests into an opaque `CSharpProjectOwnership`.
+  `project_ownership` parses `.csproj` manifests into an opaque `CSharpProjectOwnership`, which implements `codeint_model::ProjectOwnership`, and `CSharp` implements `codeint_model::ProjectPolicy`.
   `CSharpProjectOwnership::is_test_project_file` resolves longest matching `.csproj` ownership (including `<Compile>` membership in shared folders) so the CLI promotes Production `.cs` files owned by test projects to `SourceSet::Test` before applying `source_sets` overrides.
   `CSharpProjectOwnership::owning_package_root` returns the compiling `.csproj` package root for a `.cs` file given its settled `Test` preference so Dependency hygiene credits excluded nested files to their enclosing compiling project.
+  `ProjectPolicy::manifest_applies_to_package` applies ancestor `Directory.Build.props` files to nested packages, and `ProjectPolicy::import_resolver_for_files` supplies settled `SourceSet::Test` paths and `scope_artifact` declarations to import resolution.
   Malformed manifests are recorded in `invalid_manifests`.
 - `src/resolution.rs` resolves `using` directives in strict priority order:
   1. For a relative directive inside a namespace, try each enclosing namespace as a prefix, innermost first, against steps 2 and its local fallbacks.
@@ -89,7 +90,7 @@ let rules: Vec<&str> = flagged_line_rules().collect();
   5. Direct one-segment child `<PackageReference>` packages, preferring non-optional packages over optional ones.
      Bare vendor roots such as `Microsoft` and deeper transitive sub-packages never match this fallback.
      Steps 3 and 5 see the same packages: the importer's own, plus packages that expose compile assets in reachable projects.
-     Step 5 ranks the importer's own packages first.
+     The companion match in step 3 and step 5 rank the importer's own packages first.
   6. Remaining unmatched namespaces as external packages.
 - Call `with_test_files(test_files).with_namespaces(&model.files)` to supply declarations from each lowered file’s `scope_artifact`.
   Path-only callers retain folder resolution for files without artifacts.

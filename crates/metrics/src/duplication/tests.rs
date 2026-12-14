@@ -199,28 +199,20 @@ fn copies_with_other_identifiers_and_literals_form_one_clone_group() {
     );
 }
 
-#[test]
-fn an_identifier_and_a_literal_in_the_same_place_are_not_a_clone() {
-    let model = model(vec![
-        file("one.ts", &["a $name = b ;"]),
-        file("two.ts", &["a \"name\" = b ;"]),
-    ]);
-
-    let duplication = measure(&model, minimum(5));
-
+fn assert_no_clones(one: &[&str], two: &[&str], min_tokens: usize) {
+    let model = model(vec![file("one.ts", one), file("two.ts", two)]);
+    let duplication = measure(&model, minimum(min_tokens));
     assert_eq!(groups(&duplication), []);
 }
 
 #[test]
+fn an_identifier_and_a_literal_in_the_same_place_are_not_a_clone() {
+    assert_no_clones(&["a $name = b ;"], &["a \"name\" = b ;"], 5);
+}
+
+#[test]
 fn copies_with_other_keywords_or_operators_are_not_a_clone() {
-    let model = model(vec![
-        file("one.ts", &["if $a < \"x\" ;"]),
-        file("two.ts", &["while $a > \"x\" ;"]),
-    ]);
-
-    let duplication = measure(&model, minimum(3));
-
-    assert_eq!(groups(&duplication), []);
+    assert_no_clones(&["if $a < \"x\" ;"], &["while $a > \"x\" ;"], 3);
 }
 
 #[test]
@@ -249,26 +241,16 @@ fn a_fragment_of_exactly_the_minimum_distinct_tokens_is_a_clone_and_one_fewer_is
 
 #[test]
 fn a_fragment_never_spans_an_import_or_export_token() {
-    let model = model(vec![
-        file("one.ts", &["a b c", "@import", "d e f"]),
-        file("two.ts", &["a b c", "@import", "d e f"]),
-    ]);
-
-    let duplication = measure(&model, minimum(4));
-
-    assert_eq!(groups(&duplication), []);
+    assert_no_clones(
+        &["a b c", "@import", "d e f"],
+        &["a b c", "@import", "d e f"],
+        4,
+    );
 }
 
 #[test]
 fn import_or_export_tokens_never_form_a_clone_group() {
-    let model = model(vec![
-        file("one.ts", &["@a @b @c @d @e"]),
-        file("two.ts", &["@a @b @c @d @e"]),
-    ]);
-
-    let duplication = measure(&model, minimum(4));
-
-    assert_eq!(groups(&duplication), []);
+    assert_no_clones(&["@a @b @c @d @e"], &["@a @b @c @d @e"], 4);
 }
 
 #[test]
@@ -1164,4 +1146,285 @@ fn near_clone_chain_clustering_is_rename_invariant_and_keeps_every_pair_above_mi
             );
         }
     }
+}
+
+fn periodic_function_lines(repeat_count: usize) -> Vec<String> {
+    let mut lines = Vec::with_capacity(repeat_count + 4);
+    lines.push("function $run ( $a ) {".to_owned());
+    lines.push("let $b = $a + \"1\" ;".to_owned());
+    for index in 0..repeat_count {
+        lines.push(format!("$b = $b + \"{index}\" ;"));
+    }
+    lines.push("return $b * \"2\" / \"3\" ;".to_owned());
+    lines.push("}".to_owned());
+    lines
+}
+
+#[test]
+fn periodic_interior_growth_preserves_full_function_clone_across_threshold() {
+    for repeat_count in [10, 15, 40] {
+        let owned = periodic_function_lines(repeat_count);
+        let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
+        let test_model = model(vec![file("one.js", &refs), file("two.js", &refs)]);
+
+        let duplication = Duplication::measure(
+            &test_model,
+            MinimumCloneTokens::DEFAULT,
+            MinimumDistinctTokens::DEFAULT,
+        );
+
+        let expected_tokens = 21 + 6 * repeat_count;
+        let expected_lines = u64::try_from(owned.len() * 2).expect("small line count");
+        assert_eq!(
+            groups(&duplication),
+            [(
+                expected_tokens,
+                vec![
+                    fragment("one.js", 1, owned.len() as u32),
+                    fragment("two.js", 1, owned.len() as u32),
+                ]
+            )],
+            "repeat_count={repeat_count}"
+        );
+        assert_eq!(
+            duplication.clone_lines.count(),
+            expected_lines,
+            "repeat_count={repeat_count}"
+        );
+        assert_eq!(duplication.ratio(), 1.0, "repeat_count={repeat_count}");
+    }
+}
+
+#[test]
+fn periodic_prefix_and_shifted_periodic_copies_keep_maximal_clones() {
+    let suffix = [
+        "if ( $b > \"0\" ) {",
+        "return $b * \"2\" / \"3\" - \"1\" ;",
+        "}",
+    ];
+    let build = |repeat_count: usize| -> Vec<String> {
+        let mut lines: Vec<String> = (0..repeat_count)
+            .map(|index| format!("$b = $b + \"{index}\" ;"))
+            .collect();
+        lines.extend(suffix.iter().map(|line| (*line).to_owned()));
+        lines
+    };
+
+    let same_lines = build(15);
+    let same_refs: Vec<&str> = same_lines.iter().map(String::as_str).collect();
+    let same_dup = Duplication::measure(
+        &model(vec![file("one.js", &same_refs), file("two.js", &same_refs)]),
+        MinimumCloneTokens::DEFAULT,
+        MinimumDistinctTokens::DEFAULT,
+    );
+    assert_eq!(same_dup.ratio(), 1.0);
+    assert_eq!(same_dup.clone_groups.len(), 1);
+    assert_eq!(same_dup.clone_groups[0].tokens, 15 * 6 + 17);
+
+    let longer = build(15);
+    let shorter = build(14);
+    let shifted_dup = measure_owned_files(&[("one.js", &longer), ("two.js", &shorter)]);
+    assert_eq!(
+        groups(&shifted_dup),
+        [(
+            14 * 6 + 17,
+            vec![fragment("one.js", 2, 18), fragment("two.js", 1, 17)]
+        )]
+    );
+}
+
+fn measure_owned_files(entries: &[(&str, &[String])]) -> Duplication {
+    let files = entries
+        .iter()
+        .map(|(path, lines)| {
+            let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+            file(path, &refs)
+        })
+        .collect();
+    Duplication::measure(
+        &model(files),
+        MinimumCloneTokens::DEFAULT,
+        MinimumDistinctTokens::DEFAULT,
+    )
+}
+
+#[test]
+fn shared_low_diversity_prefix_with_third_file_does_not_block_longer_pair_extension() {
+    let mut shared_prefix: Vec<String> = (0..14)
+        .map(|index| format!("$b = $b + \"{index}\" ;"))
+        .collect();
+    let mut pair_lines = shared_prefix.clone();
+    pair_lines.push("if ( $b > \"0\" ) {".to_owned());
+    pair_lines.push("return $b * \"2\" / \"3\" - \"1\" ;".to_owned());
+    pair_lines.push("}".to_owned());
+    shared_prefix.push("throw $b ;".to_owned());
+
+    let duplication = measure_owned_files(&[
+        ("one.js", &pair_lines),
+        ("two.js", &pair_lines),
+        ("three.js", &shared_prefix),
+    ]);
+
+    assert_eq!(
+        groups(&duplication),
+        [(
+            14 * 6 + 17,
+            vec![fragment("one.js", 1, 17), fragment("two.js", 1, 17)]
+        )]
+    );
+}
+
+fn build_extended_copy_lines(
+    base_prefix: &[&str],
+    base_middle: &[String],
+    base_suffix: &[&str],
+    pattern: &str,
+    placement: &str,
+    extra_repeats: usize,
+) -> Vec<String> {
+    let repeated = || std::iter::repeat_n(pattern.to_owned(), extra_repeats);
+    let mut lines: Vec<String> = Vec::new();
+    if placement == "start" {
+        lines.extend(repeated());
+    }
+    lines.extend(base_prefix.iter().map(|line| (*line).to_owned()));
+    lines.extend(base_middle.iter().cloned());
+    if placement == "middle" {
+        lines.extend(repeated());
+    }
+    lines.extend(base_suffix.iter().map(|line| (*line).to_owned()));
+    if placement == "end" {
+        lines.extend(repeated());
+    }
+    lines
+}
+
+#[test]
+fn property_extending_two_qualifying_identical_copies_never_erases_clones() {
+    let base_prefix = [
+        "function $run ( $a ) {",
+        "let $b = $a + \"1\" ;",
+        "if ( $b >= \"0\" ) {",
+        "$b = $b - \"2\" ;",
+        "}",
+    ];
+    let base_middle: Vec<String> = (0..8)
+        .map(|index| format!("$b = $b + \"{index}\" ;"))
+        .collect();
+    let base_suffix = [
+        "while ( $b > \"1\" ) {",
+        "$b = $b / \"2\" ;",
+        "}",
+        "return $b * \"2\" % \"3\" ;",
+        "}",
+    ];
+    let repeated_patterns = [
+        "$b ;",
+        "$b = \"0\" ;",
+        "$b = $b + \"1\" ;",
+        "$b = ( $b + \"1\" ) * \"2\" ;",
+    ];
+
+    for pattern in repeated_patterns {
+        for placement in ["start", "middle", "end"] {
+            for extra_repeats in [0usize, 1, 6, 15, 25] {
+                let lines = build_extended_copy_lines(
+                    &base_prefix,
+                    &base_middle,
+                    &base_suffix,
+                    pattern,
+                    placement,
+                    extra_repeats,
+                );
+                let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+                let duplication = Duplication::measure(
+                    &model(vec![file("one.js", &refs), file("two.js", &refs)]),
+                    MinimumCloneTokens::DEFAULT,
+                    MinimumDistinctTokens::DEFAULT,
+                );
+                let expected_lines = u64::try_from(lines.len() * 2).expect("small line count");
+                assert_eq!(
+                    duplication.clone_lines.count(),
+                    expected_lines,
+                    "pattern={pattern:?} placement={placement} extra_repeats={extra_repeats}"
+                );
+                assert_eq!(
+                    duplication.ratio(),
+                    1.0,
+                    "pattern={pattern:?} placement={placement} extra_repeats={extra_repeats}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn large_periodic_inputs_complete_without_quadratic_blowup() {
+    let repeated_fn = periodic_function_lines(500);
+    let pair_dup = measure_owned_files(&[("one.js", &repeated_fn), ("two.js", &repeated_fn)]);
+    assert_eq!(pair_dup.ratio(), 1.0);
+    assert_eq!(pair_dup.clone_groups.len(), 1);
+    assert_eq!(pair_dup.clone_groups[0].tokens, 21 + 6 * 500);
+
+    let zeros = vec!["0"; 4000];
+    let zeros_dup = Duplication::measure(
+        &model(vec![file("zeros.js", &zeros)]),
+        MinimumCloneTokens::DEFAULT,
+        MinimumDistinctTokens::DEFAULT,
+    );
+    assert!(zeros_dup.clone_groups.is_empty());
+    assert_eq!(zeros_dup.clone_lines.count(), 0);
+}
+
+#[test]
+fn for_subset_attributes_clone_lines_and_groups_only_to_selected_files() {
+    let copied = [
+        "fn $a ( $x ) {",
+        "let $r = $x + \"1\" ;",
+        "return $r ;",
+        "}",
+    ];
+    let other_legacy = [
+        "fn $b ( $y ) {",
+        "if ( $y > \"0\" ) {",
+        "return $y - \"1\" ;",
+        "}",
+        "}",
+    ];
+    let clean = ["const $only = \"9\" ;", "const $unique = \"10\" ;"];
+    let full = measure_files(
+        &[
+            ("old.ts", &copied),
+            ("copy.ts", &copied),
+            ("legacy1.ts", &other_legacy),
+            ("legacy2.ts", &other_legacy),
+            ("clean.ts", &clean),
+        ],
+        12,
+    );
+
+    let attributed = full.for_subset(6, |path| {
+        path.as_str() == "copy.ts" || path.as_str() == "clean.ts"
+    });
+
+    assert_eq!(attributed.clone_lines.count(), 4);
+    assert_eq!(attributed.source_lines, 6);
+    assert!((attributed.ratio() - (4.0 / 6.0)).abs() < 1e-12);
+    assert_eq!(attributed.clone_groups.len(), 1);
+    assert!(
+        attributed.clone_groups[0]
+            .fragments
+            .iter()
+            .any(|fragment| fragment.path.as_str() == "copy.ts")
+    );
+    assert!(
+        attributed.clone_groups[0]
+            .fragments
+            .iter()
+            .any(|fragment| fragment.path.as_str() == "old.ts")
+    );
+    let clean_only = full.for_subset(2, |path| path.as_str() == "clean.ts");
+    assert_eq!(clean_only.clone_lines.count(), 0);
+    assert_eq!(clean_only.ratio(), 0.0);
+    assert!(clean_only.clone_groups.is_empty());
 }

@@ -3,11 +3,15 @@ use crate::history_support::{
     assert_shallow_and_non_git, assert_unborn_repo_remedy,
 };
 
-fn eroded_ts(name: &str, variant: usize) -> String {
+fn eroded_ts_with_op(name: &str, variant: usize, operator: &str) -> String {
     let checks: String = (1..=12)
-        .map(|i| format!("  if (v === {i}) return {};\n", i + variant))
+        .map(|i| format!("  if (v {operator} {i}) return {};\n", i + variant))
         .collect();
     format!("export function {name}(v: number): number {{\n{checks}  return {variant};\n}}\n")
+}
+
+fn eroded_ts(name: &str, variant: usize) -> String {
+    eroded_ts_with_op(name, variant, "===")
 }
 
 fn duplicated_ts(prefix: &str, extra: &str) -> String {
@@ -36,8 +40,11 @@ fn churn_ranks_eroded_and_duplicated_files_independently_by_commit_count_with_no
     let repo = HistoryFixture::init();
     repo.save_and_commit(
         &[
-            ("src/cold_eroded.ts", eroded_ts("coldEroded", 0)),
-            ("src/hot_eroded.ts", eroded_ts("hotEroded", 1)),
+            (
+                "src/cold_eroded.ts",
+                eroded_ts_with_op("coldEroded", 0, "==="),
+            ),
+            ("src/hot_eroded.ts", eroded_ts_with_op("hotEroded", 1, "<")),
             ("src/cold_dup.ts", duplicated_ts("cold", "")),
             (
                 "src/hot_dup.ts",
@@ -50,7 +57,7 @@ fn churn_ranks_eroded_and_duplicated_files_independently_by_commit_count_with_no
     );
     repo.save_and_commit(
         &[
-            ("src/hot_eroded.ts", eroded_ts("hotEroded", 2)),
+            ("src/hot_eroded.ts", eroded_ts_with_op("hotEroded", 2, "<")),
             (
                 "src/hot_dup.ts",
                 duplicated_ts("hot", "export const v1 = 2;"),
@@ -62,7 +69,7 @@ fn churn_ranks_eroded_and_duplicated_files_independently_by_commit_count_with_no
     );
     repo.save_and_commit(
         &[
-            ("src/hot_eroded.ts", eroded_ts("hotEroded", 3)),
+            ("src/hot_eroded.ts", eroded_ts_with_op("hotEroded", 3, "<")),
             (
                 "src/hot_dup.ts",
                 duplicated_ts("hot", "export const v1 = 3;"),
@@ -74,7 +81,7 @@ fn churn_ranks_eroded_and_duplicated_files_independently_by_commit_count_with_no
     );
     repo.save_and_commit(
         &[
-            ("src/hot_eroded.ts", eroded_ts("hotEroded", 4)),
+            ("src/hot_eroded.ts", eroded_ts_with_op("hotEroded", 4, "<")),
             ("src/clean.ts", "export const clean = 4;\n".to_owned()),
         ],
         "touch hot eroded 4",

@@ -35,19 +35,19 @@ const SHELL_RANGES: CoreReferenceRanges = CoreReferenceRanges::new(
     None,
 );
 
-fn lower_shell(
+fn lower_shell_with_spans(
     _plugin: &Shell,
     path: &codeint_model::RepoPath,
     text: &str,
     _dialect: Option<&str>,
-) -> Result<FileModel, codeint_model::LowerError> {
-    lower_file(path.as_str(), text).map_err(codeint_model::LowerError::from)
+) -> Result<codeint_model::LoweredFileModel, codeint_model::LowerError> {
+    lower_file_with_spans(path.as_str(), text).map_err(codeint_model::LowerError::from)
 }
 
 codeint_model::impl_builtin_language_plugin!(
     Shell,
     ["sh", "bash", "zsh"],
-    lower_shell,
+    lower_spans(lower_shell_with_spans),
     SHELL_RANGES.build(&codeint_model::scan::calibrated_source(
         "100 Shell repositories",
     )),
@@ -57,7 +57,10 @@ codeint_model::impl_builtin_language_plugin!(
     hazards(SHELL_HAZARD_RULES),
 );
 
-fn lower_file(path: &str, text: &str) -> Result<FileModel, LowerError> {
+fn lower_file_with_spans(
+    path: &str,
+    text: &str,
+) -> Result<codeint_model::LoweredFileModel, LowerError> {
     if !is_supported_path(path) {
         return Err(LowerError::UnsupportedFile(format!(
             "{path} is not a Shell source file"
@@ -71,15 +74,33 @@ fn lower_file(path: &str, text: &str) -> Result<FileModel, LowerError> {
     let hazard_lines =
         hazards::evaluate(&lexed.tokens, &lexed.code_lines, &extracted, dialect, text);
     let mut tokens = Vec::new();
-    append_duplication_tokens(&lexed.tokens, &mut tokens);
+    let mut raw_to_model = Vec::with_capacity(lexed.tokens.len() + 1);
+    for tok in &lexed.tokens {
+        raw_to_model.push(tokens.len());
+        append_single_duplication_token(tok, &mut tokens);
+    }
+    raw_to_model.push(tokens.len());
+    let function_token_spans = extracted
+        .raw_token_spans
+        .into_iter()
+        .map(|span| {
+            span.map(|(start, end)| codeint_model::TokenRange {
+                start: raw_to_model[start],
+                end: raw_to_model[end],
+            })
+        })
+        .collect();
     let source_set = source_set::classify(path, &lexed.header_comments);
-    Ok(FileModel {
-        flagged_lines,
-        hazard_lines,
-        tokens,
-        functions: extracted.functions,
-        source_lines,
-        ..codeint_model::empty_file_model(source_set)
+    Ok(codeint_model::LoweredFileModel {
+        model: FileModel {
+            flagged_lines,
+            hazard_lines,
+            tokens,
+            functions: extracted.functions,
+            source_lines,
+            ..codeint_model::empty_file_model(source_set)
+        },
+        function_token_spans,
     })
 }
 
@@ -94,20 +115,24 @@ fn is_supported_path(path: &str) -> bool {
     )
 }
 
+fn append_single_duplication_token(tok: &ShellToken, out: &mut Vec<Token>) {
+    if tok.is_newline() {
+        return;
+    }
+    let kind = classify_duplication_kind(tok);
+    out.push(Token {
+        kind,
+        text_hash: token_text_hash(&tok.text),
+        line: tok.line,
+    });
+    for sub in &tok.sub_tokens {
+        append_duplication_tokens(sub, out);
+    }
+}
+
 fn append_duplication_tokens(raw: &[ShellToken], out: &mut Vec<Token>) {
     for tok in raw {
-        if tok.is_newline() {
-            continue;
-        }
-        let kind = classify_duplication_kind(tok);
-        out.push(Token {
-            kind,
-            text_hash: token_text_hash(&tok.text),
-            line: tok.line,
-        });
-        for sub in &tok.sub_tokens {
-            append_duplication_tokens(sub, out);
-        }
+        append_single_duplication_token(tok, out);
     }
 }
 

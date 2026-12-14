@@ -96,6 +96,7 @@ let ratio = duplication.ratio();
 - `MinimumCloneTokens::DEFAULT` is 75 tokens, and `MinimumDistinctTokens::DEFAULT` is 14 distinct normalized tokens, as [ADR 0007](../../docs/adr/0007-default-minimum-clone-size.md) decides.
 - `by_package(&model)` gives a `LineShare` for every package of `model.workspace`: its clone lines and its source lines.
   A Clone group that spans two packages adds each copy's lines to the package that holds it.
+- `for_subset(source_lines, include)` attributes a full-context `Duplication` measurement to a subset of files (such as newly added files in `codeint diff`), keeping only clone lines in selected files and Clone groups or Clone families that touch at least one selected file, divided by the subset's `source_lines`.
 
 ## Measure Verbosity
 
@@ -215,6 +216,7 @@ for cycle in import_cycles.cycles() {
 - `cycles` lists the Findings, largest cycle first, then by their sorted module lists, each with its modules sorted by path.
 - `by_package(&model)` gives a `ModuleShare` for every package of `model.workspace`: its modules in an Import cycle and all its modules.
   An Import cycle that spans two packages counts each module in the package that holds it.
+- `for_subset(modules, include)` attributes a full-context `ImportCycles` measurement to a subset of files, keeping cycles that touch at least one selected file and counting only selected modules in `modules_in_import_cycles` against the subset's `modules`.
 
 ## List unresolved imports
 

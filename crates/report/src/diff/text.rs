@@ -5,11 +5,11 @@ use super::types::{
 };
 use crate::text::{
     align_table, format_boundary_finding, format_clone_family, format_clone_group,
-    format_complex_function, format_eroded_function, format_external_finding, format_flagged_line,
-    format_hazard_line, format_import_cycle, format_imported_dependency, format_orphan_file,
-    format_oversized_file, format_oversized_function, format_package_cycle,
-    format_unused_dependency, plural, push_bullet_block, push_findings_lines, push_notes_section,
-    short_hash, source_set_heading,
+    format_complex_function, format_diverged_clone_sibling, format_eroded_function,
+    format_external_finding, format_flagged_line, format_hazard_line, format_import_cycle,
+    format_imported_dependency, format_orphan_file, format_oversized_file,
+    format_oversized_function, format_package_cycle, format_unused_dependency, plural,
+    push_bullet_block, push_findings_lines, push_notes_section, short_hash, source_set_heading,
 };
 
 pub(super) fn render(report: &DiffReport) -> String {
@@ -279,6 +279,13 @@ fn push_diff_findings(blocks: &mut Vec<String>, report: &DiffReport) {
             &changes.duplication.groups,
             report.show_all,
             format_clone_group,
+        );
+        push_findings_lines(
+            blocks,
+            &format!("{name} Diverged clone siblings"),
+            &changes.duplication.diverged_clone_siblings,
+            report.show_all,
+            format_diverged_clone_sibling,
         );
         push_change_findings(
             blocks,

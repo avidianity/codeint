@@ -169,6 +169,14 @@ _Avoid_: ignore list, suppression file, debt file
 An increase in a Metric, from the merge-base of a base Git ref to the code under measurement, that exceeds the allowed limit.
 _Avoid_: degradation, drift
 
+**Inline suppression**:
+A source-code comment (`codeint-ignore-next-line` or `codeint-ignore-file`) that excludes matching Findings from Metric ratios and Budgets, with an optional or required `-- <reason>`.
+_Avoid_: pragma, lint ignore, mute comment
+
+**Stale suppression**:
+An **Inline suppression** that matches no Finding or omits a required reason when `suppressions.require_reason` is `true`, reported as a Finding under `suppressions.stale`.
+_Avoid_: dead ignore, orphan comment
+
 ### Extension
 
 **Plugin**:

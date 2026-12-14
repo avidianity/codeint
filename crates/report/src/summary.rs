@@ -3,7 +3,8 @@ use std::num::NonZeroU32;
 
 use codeint_config::{
     Baseline, Boundaries as BoundariesConfig, BoundaryDirective, BoundaryRuleDecision,
-    DuplicationConfig, FileSizeConfig, FindingsShown, FunctionSizeConfig, ThresholdOverrides,
+    DuplicationConfig, FileSizeConfig, FindingsShown, FunctionSizeConfig, SuppressionsConfig,
+    ThresholdOverrides,
 };
 use codeint_metrics::{
     Boundaries, BoundaryEdgeCheck, BoundaryPolicy, CognitiveComplexity, DependencyHygiene,
@@ -39,6 +40,7 @@ use crate::sections::{
     SourceSetSections, TestGapSection, UnlistedDependenciesSection, UnresolvedImportsSection,
     UnusedDependenciesSection, VerbosityTotals,
 };
+use crate::suppressions::{ReportSuppressions, SuppressionTracker, apply_retained_share};
 
 struct ConfigThresholdPolicy<'config>(&'config ThresholdOverrides);
 
@@ -130,10 +132,15 @@ pub(crate) struct SectionOptions<'a> {
     pub(crate) framework_profiles_by_package: &'a BTreeMap<String, Vec<String>>,
     pub(crate) reference_range_note: Option<&'a str>,
     pub(crate) baseline: Option<&'a Baseline>,
+    pub(crate) suppressions: SuppressionsConfig,
 }
 
 impl<'a> SectionOptions<'a> {
-    fn findings_view(&self, source_set: Option<SourceSet>) -> FindingsView<'a> {
+    fn findings_view(
+        &self,
+        source_set: Option<SourceSet>,
+        suppressions: Option<&'a SuppressionTracker>,
+    ) -> FindingsView<'a> {
         FindingsView {
             shown: self.findings,
             ownership: self.ownership,
@@ -141,6 +148,7 @@ impl<'a> SectionOptions<'a> {
                 baseline,
                 source_set,
             }),
+            suppressions,
         }
     }
 }
@@ -195,6 +203,7 @@ impl Measured {
         models: SectionModels<'_>,
         settings: MeasureSettings<'_>,
         precomputed_duplication: Option<Duplication>,
+        precomputed_import_cycles: Option<ImportCycles>,
     ) -> Measured {
         let model = models.model;
         let policy_adapter = settings.threshold_overrides.map(ConfigThresholdPolicy);
@@ -255,7 +264,12 @@ impl Measured {
                             || {
                                 rayon::join(
                                     || Verbosity::measure(model),
-                                    || models.import_model.map(ImportCycles::measure),
+                                    || {
+                                        models.import_model.map(|imports| {
+                                            precomputed_import_cycles
+                                                .unwrap_or_else(|| ImportCycles::measure(imports))
+                                        })
+                                    },
                                 )
                             },
                             || {
@@ -314,45 +328,76 @@ impl DependenciesSection {
         if !hygiene.has_activity() {
             return None;
         }
+        let (unused_findings, unused_share) =
+            view.map_findings(Metric::UnusedDependencies.key(), hygiene.unused());
+        let (unlisted_findings, unlisted_share) =
+            view.map_findings(Metric::UnlistedDependencies.key(), hygiene.unlisted());
+        let (dev_findings, dev_share) = view.map_findings(
+            Metric::DevInProductionDependencies.key(),
+            hygiene.dev_in_production(),
+        );
         Some(DependenciesSection {
             unused_dependencies: UnusedDependenciesSection {
-                header: MetricRatioHeader::new(hygiene.unused_ratio(), Metric::UnusedDependencies),
+                header: MetricRatioHeader::new(
+                    apply_retained_share(hygiene.unused_ratio(), unused_share),
+                    Metric::UnusedDependencies,
+                ),
                 unused: hygiene.unused().len(),
                 declared: hygiene.declared_count(),
-                findings: view.map_baselined(Metric::UnusedDependencies.key(), hygiene.unused()),
+                findings: unused_findings,
             },
             unlisted_dependencies: UnlistedDependenciesSection {
                 header: MetricRatioHeader::new(
-                    hygiene.unlisted_ratio(),
+                    apply_retained_share(hygiene.unlisted_ratio(), unlisted_share),
                     Metric::UnlistedDependencies,
                 ),
                 unlisted: hygiene.unlisted().len(),
                 imported: hygiene.imported_count(),
-                findings: view
-                    .map_baselined(Metric::UnlistedDependencies.key(), hygiene.unlisted()),
+                findings: unlisted_findings,
             },
             dev_in_production_dependencies: DevInProductionDependenciesSection {
                 header: MetricRatioHeader::new(
-                    hygiene.dev_in_production_ratio(),
+                    apply_retained_share(hygiene.dev_in_production_ratio(), dev_share),
                     Metric::DevInProductionDependencies,
                 ),
                 dev_in_production: hygiene.dev_in_production().len(),
                 production_imported: hygiene.production_imported_count(),
-                findings: view.map_baselined(
-                    Metric::DevInProductionDependencies.key(),
-                    hygiene.dev_in_production(),
-                ),
+                findings: dev_findings,
             },
         })
     }
 }
 
+fn map_ratio_section<'a, T: 'a, R>(
+    view: FindingsView<'_>,
+    metric: Metric,
+    raw_ratio: f64,
+    items: &'a [T],
+) -> (MetricRatioHeader, Findings<R>)
+where
+    R: From<&'a T>
+        + crate::ownership::OwnedFinding
+        + Identified
+        + crate::baseline::BaselineWeight
+        + crate::suppressions::Suppressible,
+{
+    let (findings, share) = view.map_findings(metric.key(), items);
+    let header = MetricRatioHeader::new(apply_retained_share(raw_ratio, share), metric);
+    (header, findings)
+}
+
 impl BoundariesSection {
     fn new(boundaries: &Boundaries, view: FindingsView<'_>) -> BoundariesSection {
+        let (header, findings) = map_ratio_section(
+            view,
+            Metric::Boundaries,
+            boundaries.ratio(),
+            boundaries.findings(),
+        );
         BoundariesSection {
-            header: MetricRatioHeader::new(boundaries.ratio(), Metric::Boundaries),
+            header,
             resolved_imports: boundaries.resolved_imports(),
-            findings: view.map_baselined(Metric::Boundaries.key(), boundaries.findings()),
+            findings,
         }
     }
 }
@@ -360,9 +405,14 @@ impl BoundariesSection {
 impl OrphanFilesSection {
     fn new(orphan_files: &OrphanFiles, view: FindingsView<'_>) -> OrphanFilesSection {
         let all_findings = orphan_files.findings();
-        let findings = view.map_baselined(Metric::OrphanFiles.key(), all_findings);
+        let (header, findings) = map_ratio_section(
+            view,
+            Metric::OrphanFiles,
+            orphan_files.ratio(),
+            all_findings,
+        );
         OrphanFilesSection {
-            header: MetricRatioHeader::new(orphan_files.ratio(), Metric::OrphanFiles),
+            header,
             orphan_files: all_findings.len(),
             evaluated_files: orphan_files.evaluated_files(),
             entry_points: orphan_files.entry_points().len(),
@@ -376,9 +426,10 @@ impl OrphanFilesSection {
 impl TestGapSection {
     fn new(test_gap: &TestGap, view: FindingsView<'_>) -> TestGapSection {
         let totals = test_gap.totals();
-        let findings = view.map_baselined(Metric::TestGap.key(), test_gap.findings());
+        let (header, findings) =
+            map_ratio_section(view, Metric::TestGap, totals.ratio(), test_gap.findings());
         TestGapSection {
-            header: MetricRatioHeader::new(totals.ratio(), Metric::TestGap),
+            header,
             untested_function_mass: Decimal::rounded(totals.untested),
             total_function_mass: Decimal::rounded(totals.total),
             measured_functions: totals.measured_functions,
@@ -389,8 +440,12 @@ impl TestGapSection {
 
 impl FileSizeSection {
     fn new(file_size: &FileSize, view: FindingsView<'_>) -> FileSizeSection {
-        let findings = view.map_baselined(Metric::FileSize.key(), file_size.oversized_files());
-        let header = MetricRatioHeader::new(file_size.ratio(), Metric::FileSize);
+        let (header, findings) = map_ratio_section(
+            view,
+            Metric::FileSize,
+            file_size.ratio(),
+            file_size.oversized_files(),
+        );
         FileSizeSection {
             max_source_lines: file_size.max_source_lines().get(),
             excess_lines: file_size.excess_lines(),
@@ -403,11 +458,13 @@ impl FileSizeSection {
 
 impl HazardsSection {
     fn new(hazards: &Hazards, view: FindingsView<'_>) -> HazardsSection {
+        let (header, findings) =
+            map_ratio_section(view, Metric::Hazards, hazards.ratio(), hazards.findings());
         HazardsSection {
-            header: MetricRatioHeader::new(hazards.ratio(), Metric::Hazards),
+            header,
             hazard_lines: hazards.hazard_lines(),
             source_lines: hazards.source_lines(),
-            findings: view.map_baselined(Metric::Hazards.key(), hazards.findings()),
+            findings,
         }
     }
 }
@@ -439,8 +496,11 @@ impl DuplicationSection {
             .iter()
             .map(|group| anchors.finding(group))
             .collect();
-        let (visible, baselined, hidden_group_ids) =
-            view.split_baselined(Metric::Duplication.key(), rows);
+        let (unsuppressed, suppressed, suppressed_share, suppressed_group_ids) =
+            view.split_suppressed(Metric::Duplication.key(), rows);
+        let (visible, baselined, mut hidden_group_ids) =
+            view.split_baselined(Metric::Duplication.key(), unsuppressed);
+        hidden_group_ids.extend(suppressed_group_ids);
         let non_baselined_finding_ids = if view.baseline.is_some() {
             visible
                 .iter()
@@ -451,6 +511,7 @@ impl DuplicationSection {
         };
         let clone_groups = Findings {
             baselined,
+            suppressed,
             ..view.select(visible.into_iter())
         };
         let all_clone_families = view.ownership.apply(
@@ -476,7 +537,10 @@ impl DuplicationSection {
         );
         DuplicationSection {
             header: MetricHeader {
-                ratio: Decimal::rounded(duplication.ratio()),
+                ratio: Decimal::rounded(apply_retained_share(
+                    duplication.ratio(),
+                    suppressed_share,
+                )),
                 metric_version: Metric::Duplication.version(),
                 reference_range,
             },
@@ -500,23 +564,35 @@ impl UnresolvedImportsSection {
     }
 }
 
+pub(crate) type MeasuredSectionBuild = (
+    MeasuredSection,
+    BTreeMap<SourceSet, Duplication>,
+    Option<ReportSuppressions>,
+);
+
+struct SourceSetInputs<'a> {
+    source_sets: &'a SourceSets,
+    import_source_sets: Option<&'a SourceSets>,
+    coverage_source_sets: Option<&'a SourceSets>,
+    hazards_source_sets: Option<&'a SourceSets>,
+}
+
 impl SourceSetSections {
     fn new(
-        source_sets: &SourceSets,
-        import_source_sets: Option<&SourceSets>,
-        coverage_source_sets: Option<&SourceSets>,
-        hazards_source_sets: Option<&SourceSets>,
+        inputs: SourceSetInputs<'_>,
         ranges: &ReferenceRangeScope,
         options: SectionOptions<'_>,
+        suppressions: &SuppressionTracker,
         mut precomputed_duplication: Option<BTreeMap<SourceSet, Duplication>>,
     ) -> Result<(SourceSetSections, BTreeMap<SourceSet, Duplication>), MetricPluginError> {
         let mut sections = SourceSetSections::default();
         let mut measured_duplication = BTreeMap::new();
-        for (source_set, model) in source_sets.iter() {
+        for (source_set, model) in inputs.source_sets.iter() {
             if !model.files.is_empty() {
-                let import_model = select_non_empty(import_source_sets, source_set);
-                let coverage_model = select_coverage_model(source_set, model, coverage_source_sets);
-                let hazards_model = select_non_empty(hazards_source_sets, source_set);
+                let import_model = select_non_empty(inputs.import_source_sets, source_set);
+                let coverage_model =
+                    select_coverage_model(source_set, model, inputs.coverage_source_sets);
+                let hazards_model = select_non_empty(inputs.hazards_source_sets, source_set);
                 let source_set_options = SectionOptions {
                     boundaries: options.boundaries.filter(|config| {
                         import_model.is_some() && config.applies_to_source_set(source_set)
@@ -539,6 +615,7 @@ impl SourceSetSections {
                     },
                     ranges,
                     source_set_options,
+                    suppressions,
                     precomputed,
                 )?;
                 *sections.slot(source_set) = Some(section);
@@ -578,10 +655,11 @@ impl SourceSetSection {
         models: SectionModels<'_>,
         ranges: &ReferenceRangeScope,
         options: SectionOptions<'_>,
+        suppressions: &SuppressionTracker,
         precomputed_duplication: Option<Duplication>,
     ) -> Result<(SourceSetSection, Duplication), MetricPluginError> {
         let model = models.model;
-        let view = options.findings_view(Some(source_set));
+        let view = options.findings_view(Some(source_set), Some(suppressions));
         let effective_import_model = models.import_model.filter(|_| options.has_imports);
         let effective_hazards_model = models.hazards_model.filter(|_| options.has_hazard_rules);
         let boundaries_config = effective_import_model
@@ -604,6 +682,7 @@ impl SourceSetSection {
                 disabled_hazard_rules: options.disabled_hazard_rules,
             },
             precomputed_duplication,
+            None,
         );
         let boundaries = measured
             .boundaries
@@ -627,9 +706,12 @@ impl SourceSetSection {
             .as_ref()
             .map(|evaluated| FileSizeSection::new(evaluated, view));
         let function_size = measured.function_size.as_ref().map(|evaluated| {
-            let ratio_header = MetricRatioHeader::new(evaluated.ratio(), Metric::FunctionSize);
-            let rows =
-                view.map_baselined(Metric::FunctionSize.key(), evaluated.oversized_functions());
+            let (rows, share) =
+                view.map_findings(Metric::FunctionSize.key(), evaluated.oversized_functions());
+            let ratio_header = MetricRatioHeader::new(
+                apply_retained_share(evaluated.ratio(), share),
+                Metric::FunctionSize,
+            );
             FunctionSizeSection {
                 header: ratio_header,
                 source_lines: evaluated.source_lines(),
@@ -643,30 +725,39 @@ impl SourceSetSection {
         for plugin in options.metric_plugins {
             if let Some(plugin_model) = external_model.as_ref() {
                 let result = plugin.measure(plugin_model)?;
+                let (findings, share) = view.map_findings(plugin.key(), &result.findings);
                 external_metrics.insert(
                     plugin.key().to_owned(),
                     ExternalMetricSection {
                         name: plugin.name().to_owned(),
                         description: plugin.description().to_owned(),
                         header: MetricHeader::new(
-                            result.ratio,
+                            apply_retained_share(result.ratio, share),
                             ranges,
                             plugin.key(),
                             plugin.version(),
                         ),
                         numerator: Decimal::rounded(result.numerator),
                         denominator: Decimal::rounded(result.denominator),
-                        findings: view.map_baselined(plugin.key(), &result.findings),
+                        findings,
                     },
                 );
             }
         }
+        let (erosion_findings, erosion_share) =
+            view.map_findings(Metric::Erosion.key(), measured.erosion.eroded_functions());
+        let (cognitive_findings, cognitive_share) = view.map_findings(
+            Metric::CognitiveComplexity.key(),
+            measured.cognitive_complexity.complex_functions(),
+        );
+        let (verbosity_findings, verbosity_share) =
+            view.map_findings(Metric::Verbosity.key(), measured.verbosity.flagged_lines());
         let section = SourceSetSection {
             files: model.files.len(),
             source_lines: source_lines(&model.files),
             erosion: MetricSection {
                 header: MetricHeader::new(
-                    measured.erosion.ratio(),
+                    apply_retained_share(measured.erosion.ratio(), erosion_share),
                     ranges,
                     Metric::Erosion.key(),
                     Metric::Erosion.version(),
@@ -675,12 +766,11 @@ impl SourceSetSection {
                     eroded_function_mass: Decimal::rounded(measured.erosion.eroded_function_mass()),
                     total_function_mass: Decimal::rounded(measured.erosion.total_function_mass()),
                 },
-                findings: view
-                    .map_baselined(Metric::Erosion.key(), measured.erosion.eroded_functions()),
+                findings: erosion_findings,
             },
             cognitive_complexity: MetricSection {
                 header: MetricHeader::new(
-                    measured.cognitive_complexity.ratio(),
+                    apply_retained_share(measured.cognitive_complexity.ratio(), cognitive_share),
                     ranges,
                     Metric::CognitiveComplexity.key(),
                     Metric::CognitiveComplexity.version(),
@@ -693,10 +783,7 @@ impl SourceSetSection {
                         .cognitive_complexity
                         .total_cognitive_complexity(),
                 },
-                findings: view.map_baselined(
-                    Metric::CognitiveComplexity.key(),
-                    measured.cognitive_complexity.complex_functions(),
-                ),
+                findings: cognitive_findings,
             },
             duplication: DuplicationSection::new(
                 model,
@@ -707,7 +794,7 @@ impl SourceSetSection {
             ),
             verbosity: MetricSection {
                 header: MetricHeader::new(
-                    measured.verbosity.ratio(),
+                    apply_retained_share(measured.verbosity.ratio(), verbosity_share),
                     ranges,
                     Metric::Verbosity.key(),
                     Metric::Verbosity.version(),
@@ -716,38 +803,39 @@ impl SourceSetSection {
                     verbose_lines: measured.verbosity.verbose_lines(),
                     flagged_lines: measured.verbosity.flagged_line_count(),
                 },
-                findings: view
-                    .map_baselined(Metric::Verbosity.key(), measured.verbosity.flagged_lines()),
+                findings: verbosity_findings,
             },
-            import_cycles: measured
-                .import_cycles
-                .as_ref()
-                .map(|cycles| ImportCyclesSection {
+            import_cycles: measured.import_cycles.as_ref().map(|cycles| {
+                let (findings, share) =
+                    view.map_findings(Metric::ImportCycles.key(), cycles.cycles());
+                ImportCyclesSection {
                     header: MetricHeader::new(
-                        cycles.ratio(),
+                        apply_retained_share(cycles.ratio(), share),
                         ranges,
                         Metric::ImportCycles.key(),
                         Metric::ImportCycles.version(),
                     ),
                     modules_in_import_cycles: cycles.modules_in_import_cycles(),
                     modules: cycles.modules(),
-                    findings: view.map_baselined(Metric::ImportCycles.key(), cycles.cycles()),
+                    findings,
                     unresolved_imports: UnresolvedImportsSection::new(cycles, view),
-                }),
+                }
+            }),
             boundaries,
             orphan_files,
             test_gap,
             file_size,
             function_size,
-            package_cycles: measured
-                .package_cycles
-                .as_ref()
-                .map(|cycles| PackageCyclesSection {
-                    header: MetricRatioHeader::new(cycles.ratio(), Metric::PackageCycles),
+            package_cycles: measured.package_cycles.as_ref().map(|cycles| {
+                let (header, findings) =
+                    map_ratio_section(view, Metric::PackageCycles, cycles.ratio(), cycles.cycles());
+                PackageCyclesSection {
+                    header,
                     packages_in_package_cycles: cycles.packages_in_package_cycles(),
                     packages: cycles.packages(),
-                    findings: view.map_baselined(Metric::PackageCycles.key(), cycles.cycles()),
-                }),
+                    findings,
+                }
+            }),
             hazards,
             external_metrics,
             packages: package_sections(
@@ -908,12 +996,16 @@ impl MeasuredSection {
         ranges: &ReferenceRangeScope,
         options: SectionOptions<'_>,
         precomputed_duplication: Option<BTreeMap<SourceSet, Duplication>>,
-    ) -> Result<(MeasuredSection, BTreeMap<SourceSet, Duplication>), MetricPluginError> {
+    ) -> Result<MeasuredSectionBuild, MetricPluginError> {
         let files = models.model.files.len();
         let lines = source_lines(&models.model.files);
         let threshold_overrides =
             threshold_override_rows(options.threshold_overrides, &models.model.files);
-        let view = options.findings_view(None);
+        let tracker = SuppressionTracker::new(
+            &models.model.suppressions,
+            options.suppressions.require_reason,
+        );
+        let view = options.findings_view(None, Some(&tracker));
         let dependencies = options
             .has_imports
             .then(|| DependenciesSection::from_hygiene(hygiene, view))
@@ -947,14 +1039,18 @@ impl MeasuredSection {
             None
         };
         let (source_sets, measured_duplication) = SourceSetSections::new(
-            &source_sets,
-            import_source_sets,
-            separate_coverage_source_sets.as_ref(),
-            hazards_source_sets,
+            SourceSetInputs {
+                source_sets: &source_sets,
+                import_source_sets,
+                coverage_source_sets: separate_coverage_source_sets.as_ref(),
+                hazards_source_sets,
+            },
             ranges,
             section_options,
+            &tracker,
             precomputed_duplication,
         )?;
+        let suppressions = tracker.into_report(options.ownership);
         let test_gap_note = source_sets
             .production()
             .filter(|prod| prod.test_gap.is_none())
@@ -980,6 +1076,7 @@ impl MeasuredSection {
                 threshold_overrides,
             },
             measured_duplication,
+            suppressions,
         ))
     }
 }

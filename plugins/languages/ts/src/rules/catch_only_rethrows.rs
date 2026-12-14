@@ -1,35 +1,23 @@
-use oxc_ast::ast::{BindingPattern, CatchClause, Expression, Program, Statement, TryStatement};
-use oxc_ast_visit::{Visit, walk};
-use oxc_span::Span;
+use oxc_ast::ast::{BindingPattern, CatchClause, Expression, Statement, TryStatement};
+use oxc_ast_visit::walk;
 
-use super::Rule;
-
-pub(super) const RULE: Rule = Rule {
-    id: "catch-only-rethrows",
-    find: find_rethrowing_catch_clauses,
-};
-
-fn find_rethrowing_catch_clauses(program: &Program<'_>, _code: &str) -> Vec<Span> {
-    let mut finder = RethrowingCatchFinder { spans: Vec::new() };
-    finder.visit_program(program);
-    finder.spans
-}
-
-struct RethrowingCatchFinder {
-    spans: Vec<Span>,
-}
-
-impl<'a> Visit<'a> for RethrowingCatchFinder {
-    fn visit_try_statement(&mut self, statement: &TryStatement<'a>) {
+ast_visit_rule!(
+    "catch-only-rethrows",
+    RethrowingCatchFinder,
+    visit_try_statement,
+    TryStatement,
+    walk::walk_try_statement,
+    |statement: &TryStatement<'_>| {
         if statement.finalizer.is_none()
             && let Some(handler) = &statement.handler
             && only_rethrows(handler)
         {
-            self.spans.push(handler.span);
+            Some(handler.span)
+        } else {
+            None
         }
-        walk::walk_try_statement(self, statement);
     }
-}
+);
 
 fn only_rethrows(handler: &CatchClause<'_>) -> bool {
     let Some(BindingPattern::BindingIdentifier(caught)) =

@@ -18,7 +18,8 @@ mod types;
 
 pub(crate) use types::Regression;
 pub use types::{
-    BaseCommit, DiffReport, DiffReportOptions, Head, HeadCommit, NewFileBudgetFailure,
+    BaseCommit, BaseDiffEdits, BaseFileEdits, DiffReport, DiffReportOptions, EditedLineRange, Head,
+    HeadCommit, NewFileBudgetFailure,
 };
 
 use types::{BaseEntry, HeadEntry, ManifestWarnings, SourceSetChangesSections};
@@ -63,13 +64,7 @@ impl DiffReport {
         for ((source_set, base), (_, head)) in base_sets.into_iter().zip(head_sets) {
             if base.files > 0 || head.files > 0 {
                 *source_sets.slot(source_set) = Some(classify::source_set_changes(
-                    source_set,
-                    base,
-                    head,
-                    options.findings,
-                    options.ownership,
-                    options.baseline,
-                    &options.renames,
+                    source_set, base, head, &options,
                 ));
             }
         }
@@ -197,6 +192,7 @@ impl DiffReport {
             ReportFormat::Sarif => serde_json::to_string_pretty(&self.new_findings_as_sarif())
                 .map_err(ReportError::Sarif),
             ReportFormat::Markdown => Ok(markdown::render(self)),
+            ReportFormat::Codeclimate => crate::codeclimate::render_diff(self),
         }
     }
 
@@ -239,6 +235,10 @@ impl DiffReport {
                             .map_or(&[], |families| {
                                 families.unlisted_clone_family_group_ids.as_slice()
                             }),
+                        diverged_clone_siblings: &changes
+                            .duplication
+                            .diverged_clone_siblings
+                            .listed,
                         flagged_lines: &changes.verbosity.new.listed,
                         import_cycles: changes
                             .import_cycles
