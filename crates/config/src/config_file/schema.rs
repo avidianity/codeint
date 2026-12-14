@@ -13,6 +13,7 @@ use crate::framework_profiles::{FrameworkProfileRuleFile, PackageConfigFile};
 use crate::hazards::HazardsConfigFile;
 use crate::ratchet::RatchetConfigFile;
 use crate::regression_limits::RegressionLimitSetting;
+use crate::suppressions::SuppressionsConfigFile;
 use crate::thresholds::ThresholdOverrideFile;
 
 pub(super) const DEFAULT_MIN_SIMILARITY: f64 = 0.85;
@@ -152,7 +153,7 @@ pub(super) struct ConfigurationFile {
     dependencies: DependenciesFile,
     #[serde(default, skip_serializing_if = "DuplicationConfigFile::is_unset")]
     #[schemars(
-        description = "Settings for Duplication detection, including opt-in shingle-based near-clone detection. Exact Clone groups remain the default when omitted."
+        description = "Settings for Duplication detection, including opt-in shingle-based near-clone detection and opt-in diverged clone sibling detection in codeint diff. Exact Clone groups remain the default when omitted."
     )]
     duplication: DuplicationConfigFile,
     #[serde(default, skip_serializing_if = "FileSizeConfigFile::is_unset")]
@@ -207,6 +208,14 @@ pub(super) struct ConfigurationFile {
         description = "Ratchet settings, including an optional repository-relative path for the Ratchet file (.codeint/ratchet.json by default)."
     )]
     ratchet: RatchetConfigFile,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::suppressions::is_suppressions_unset"
+    )]
+    #[schemars(
+        description = "Inline suppression comment settings, including whether a reason after -- is required."
+    )]
+    suppressions: SuppressionsConfigFile,
 }
 
 pub(super) struct ConfigurationFileSections {
@@ -225,6 +234,7 @@ pub(super) struct ConfigurationFileSections {
     pub(super) framework_profiles: Option<FrameworkProfileRuleFile>,
     pub(super) packages: BTreeMap<String, PackageConfigFile>,
     pub(super) ratchet: RatchetConfigFile,
+    pub(super) suppressions: SuppressionsConfigFile,
 }
 
 impl ConfigurationFile {
@@ -261,6 +271,7 @@ impl ConfigurationFile {
             regression_limits: self.regression_limits.clone().normalized(),
             duplication: self.duplication.clone().normalized(),
             dialects,
+            suppressions: self.suppressions.normalized(),
             ..self.clone()
         }
     }
@@ -286,6 +297,7 @@ impl ConfigurationFile {
             framework_profiles: self.framework_profiles,
             packages: self.packages,
             ratchet: self.ratchet,
+            suppressions: self.suppressions,
         }
     }
 
@@ -381,11 +393,19 @@ pub(super) struct DuplicationConfigFile {
         description = "Minimum Jaccard shingle similarity in (0, 1] required for two blocks to match as a near-clone; 0.85 by default."
     )]
     min_similarity: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "bool",
+        description = "When true, codeint diff reports a Finding for each base Clone group where a change edits at least one copy and leaves at least one other copy unchanged; false by default."
+    )]
+    diverged_clone_siblings: Option<bool>,
 }
 
 impl DuplicationConfigFile {
     fn is_unset(&self) -> bool {
-        self.near_clones.is_none() && self.min_similarity.is_none()
+        self.near_clones.is_none()
+            && self.min_similarity.is_none()
+            && self.diverged_clone_siblings.is_none()
     }
 
     fn normalized(self) -> DuplicationConfigFile {
@@ -394,11 +414,16 @@ impl DuplicationConfigFile {
             min_similarity: self
                 .min_similarity
                 .filter(|&ratio| ratio != DEFAULT_MIN_SIMILARITY),
+            diverged_clone_siblings: self.diverged_clone_siblings.filter(|&enabled| enabled),
         }
     }
 
-    pub(super) fn into_parts(self) -> (Option<bool>, Option<f64>) {
-        (self.near_clones, self.min_similarity)
+    pub(super) fn into_parts(self) -> (Option<bool>, Option<f64>, Option<bool>) {
+        (
+            self.near_clones,
+            self.min_similarity,
+            self.diverged_clone_siblings,
+        )
     }
 }
 

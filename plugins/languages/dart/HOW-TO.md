@@ -20,6 +20,7 @@
 - `src/imports.rs` and `src/resolution.rs` extract `import`, `export` (including conditional `if (...)` URIs), and `part` URIs (ignoring `part of` back-references to avoid false cycles), resolving relative URIs and `package:<name>/...` URIs through `pubspec.yaml` `name` -> `lib/`, classifying `dart:*` URIs as `Builtin`, and classifying third-party `package:<name>/...` URIs as `External(<name>)`.
 - `src/entry_points.rs` registers public `lib/**/*.dart` libraries outside `lib/src/` (or top-level `lib/*.dart` for `lib/main*.dart` applications), `bin/*.dart`, declared `executables`, and native-asset hooks (`hook/build.dart`, `hook/link.dart`) per `pubspec.yaml`.
 - `src/dependencies.rs` parses `pubspec.yaml` `dependencies` (`Runtime`) and `dev_dependencies` (`Dev`) per Workspace package while excluding local workspace package names.
+- `src/tool_configs.rs` credits declared dependencies referenced by `analysis_options.yaml` (`include: package:...` and `analyzer.plugins`) and `build.yaml` (`build_runner` and declared builder packages), and `Dart`'s `ProjectPolicy::extra_used_dependencies` in `src/lib.rs` credits `build_runner`, `json_serializable`, `freezed`, `source_gen`, and `source_helper` when a package contains `*.g.dart` or `*.freezed.dart` files or `part` directives.
 
 ## Framework profiles
 

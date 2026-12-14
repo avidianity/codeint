@@ -13,6 +13,7 @@ fn empty_listed_findings<'a>() -> ListedFindings<'a> {
         clone_groups: &[],
         clone_families: &[],
         clustered_clone_group_ids: &[],
+        diverged_clone_siblings: &[],
         flagged_lines: &[],
         import_cycles: &[],
         boundaries: &[],

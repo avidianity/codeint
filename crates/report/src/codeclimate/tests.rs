@@ -174,6 +174,7 @@ fn sarif_conversion_preserves_literal_paths_hazards_and_dependencies() {
         clone_groups: &[],
         clone_families: &[],
         clustered_clone_group_ids: &[],
+        diverged_clone_siblings: &[],
         flagged_lines: &[],
         import_cycles: &[],
         boundaries: &[],

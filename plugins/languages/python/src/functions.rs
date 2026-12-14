@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use codeint_model::TokenRange;
 use codeint_model::language::Function;
 
 use crate::lexer::{LogicalLine, PyToken};
@@ -27,11 +28,11 @@ enum LineClause {
     Plain,
 }
 
-pub(crate) fn extract(
+pub(crate) fn extract_with_spans(
     tokens: &[PyToken],
     logical_lines: &[LogicalLine],
     code_lines: &BTreeSet<u32>,
-) -> Vec<Function> {
+) -> (Vec<Function>, Vec<Option<TokenRange>>) {
     let mut spans = Vec::new();
     let case_lines = collect_case_lines(tokens, logical_lines);
     let case_indices = collect_decision_case_indices(tokens, logical_lines, &case_lines);
@@ -41,27 +42,40 @@ pub(crate) fn extract(
         }
         collect_lambda_spans(tokens, line, &mut spans);
     }
-    let mut functions: Vec<Function> = spans
+    let mut paired: Vec<(Function, Option<TokenRange>)> = spans
         .iter()
         .enumerate()
-        .map(|(owner, span)| Function {
-            line: span.start_line,
-            end_line: span.end_line,
-            decision_points: count_decisions(tokens, &spans, owner, &case_indices),
-            source_lines: code_lines.range(span.start_line..=span.end_line).count() as u32,
-            name: span.name.clone(),
-            cognitive_complexity: compute_cognitive(
-                tokens,
-                logical_lines,
-                &spans,
-                owner,
-                &case_lines,
-            ),
-            coverage: None,
+        .map(|(owner, span)| {
+            let start = span
+                .def_lines
+                .map(|(line_idx, _)| logical_lines[line_idx].tokens.start)
+                .or(span.lambda_start)
+                .unwrap_or(span.body_start);
+            (
+                Function {
+                    line: span.start_line,
+                    end_line: span.end_line,
+                    decision_points: count_decisions(tokens, &spans, owner, &case_indices),
+                    source_lines: code_lines.range(span.start_line..=span.end_line).count() as u32,
+                    name: span.name.clone(),
+                    cognitive_complexity: compute_cognitive(
+                        tokens,
+                        logical_lines,
+                        &spans,
+                        owner,
+                        &case_lines,
+                    ),
+                    coverage: None,
+                },
+                Some(TokenRange {
+                    start,
+                    end: span.body_end + 1,
+                }),
+            )
         })
         .collect();
-    functions.sort_by_key(|f| (f.line, f.end_line));
-    functions
+    paired.sort_by_key(|(f, _)| (f.line, f.end_line));
+    paired.into_iter().unzip()
 }
 
 pub(crate) fn is_def_header(slice: &[PyToken]) -> bool {
