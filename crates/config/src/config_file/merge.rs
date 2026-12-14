@@ -42,6 +42,7 @@ use crate::thresholds::{
     ThresholdOverrides,
 };
 use crate::unused_exports::{UnusedExportsConfig, UnusedExportsFile};
+use crate::unused_members::{UnusedMembersConfig, UnusedMembersFile};
 
 fn parse_configuration_file(
     config_file_kind: ConfigFileKind,
@@ -63,6 +64,7 @@ struct ParsedFeatureSections {
     boundaries: Option<Boundaries>,
     dependencies: DependenciesConfig,
     unused_exports: UnusedExportsConfig,
+    unused_members: UnusedMembersConfig,
     duplication: DuplicationConfig,
     file_size: FileSizeConfig,
     function_size: FunctionSizeConfig,
@@ -75,6 +77,7 @@ struct FeatureSectionFiles {
     boundaries: Option<BoundariesFile>,
     dependencies: DependenciesFile,
     unused_exports: UnusedExportsFile,
+    unused_members: UnusedMembersFile,
     duplication: DuplicationConfigFile,
     file_size: FileSizeConfigFile,
     function_size: Option<FunctionSizeConfigFile>,
@@ -94,7 +97,8 @@ fn parse_feature_sections(
     let dependencies = DependenciesConfig::from_file(files.dependencies)?;
     append_dependencies_settings(raw, &dependencies, settings);
     let unused_exports = UnusedExportsConfig::from_file(files.unused_exports)?;
-    append_unused_exports_settings(raw, &unused_exports, settings);
+    let unused_members = UnusedMembersConfig::from_file(files.unused_members)?;
+    append_unused_analysis_settings(raw, &unused_exports, &unused_members, settings);
     let duplication = DuplicationConfig::from_file(files.duplication)?;
     append_duplication_settings(raw, &duplication, settings);
     let file_size = file_size_config(files.file_size);
@@ -111,6 +115,7 @@ fn parse_feature_sections(
         boundaries,
         dependencies,
         unused_exports,
+        unused_members,
         duplication,
         file_size,
         function_size,
@@ -159,6 +164,7 @@ pub(super) fn parse_value_with_overrides(
             boundaries: sections.boundaries,
             dependencies: sections.dependencies,
             unused_exports: sections.unused_exports,
+            unused_members: sections.unused_members,
             duplication: sections.duplication,
             file_size: sections.file_size,
             function_size: sections.function_size,
@@ -198,6 +204,7 @@ pub(super) fn parse_value_with_overrides(
         boundaries: features.boundaries,
         dependencies: features.dependencies,
         unused_exports: features.unused_exports,
+        unused_members: features.unused_members,
         duplication: features.duplication,
         file_size: features.file_size,
         function_size: features.function_size,
@@ -404,64 +411,66 @@ fn append_dependencies_settings(
     }
 }
 
-fn append_unused_exports_settings(
+fn format_jsdoc_tags(tags: &std::collections::BTreeSet<String>) -> Vec<String> {
+    tags.iter().map(|tag| format!("@{tag}")).collect()
+}
+
+fn append_unused_analysis_settings(
     raw: Option<&Value>,
     unused_exports: &UnusedExportsConfig,
+    unused_members: &UnusedMembersConfig,
     settings: &mut Vec<ResolvedSetting>,
 ) {
-    let tags_source = if has_json_path(raw, &["unused_exports", "keep_export_tags"]) {
-        ConfigProvenance::File
-    } else {
-        ConfigProvenance::Default
-    };
-    let tags: Vec<String> = unused_exports
-        .keep_export_tags()
-        .iter()
-        .map(|tag| format!("@{tag}"))
-        .collect();
-    push_setting(
-        settings,
-        "unused_exports.keep_export_tags",
-        json!(tags),
-        tags_source,
-    );
-
-    let ignore_source = if has_json_path(raw, &["unused_exports", "ignore"]) {
-        ConfigProvenance::File
-    } else {
-        ConfigProvenance::Default
-    };
-    push_setting(
-        settings,
-        "unused_exports.ignore",
-        json!(unused_exports.ignore_patterns()),
-        ignore_source,
-    );
-
-    let used_in_file_source =
-        if has_json_path(raw, &["unused_exports", "ignore_exports_used_in_file"]) {
+    let entries = [
+        (
+            "unused_exports",
+            "keep_export_tags",
+            json!(format_jsdoc_tags(unused_exports.keep_export_tags())),
+        ),
+        (
+            "unused_exports",
+            "ignore",
+            json!(unused_exports.ignore_patterns()),
+        ),
+        (
+            "unused_exports",
+            "ignore_exports_used_in_file",
+            json!(unused_exports.ignore_exports_used_in_file()),
+        ),
+        (
+            "unused_exports",
+            "public_packages",
+            json!(unused_exports.public_packages()),
+        ),
+        (
+            "unused_members",
+            "ignore_decorators",
+            json!(unused_members.ignore_decorators()),
+        ),
+        (
+            "unused_members",
+            "keep_tags",
+            json!(format_jsdoc_tags(unused_members.keep_tags())),
+        ),
+        (
+            "unused_members",
+            "ignore",
+            json!(unused_members.ignore_patterns()),
+        ),
+        (
+            "unused_members",
+            "used_class_members",
+            json!(unused_members.used_class_members()),
+        ),
+    ];
+    for (section, field, value) in entries {
+        let source = if has_json_path(raw, &[section, field]) {
             ConfigProvenance::File
         } else {
             ConfigProvenance::Default
         };
-    push_setting(
-        settings,
-        "unused_exports.ignore_exports_used_in_file",
-        json!(unused_exports.ignore_exports_used_in_file()),
-        used_in_file_source,
-    );
-
-    let public_source = if has_json_path(raw, &["unused_exports", "public_packages"]) {
-        ConfigProvenance::File
-    } else {
-        ConfigProvenance::Default
-    };
-    push_setting(
-        settings,
-        "unused_exports.public_packages",
-        json!(unused_exports.public_packages()),
-        public_source,
-    );
+        push_setting(settings, format!("{section}.{field}"), value, source);
+    }
 }
 
 fn append_string_list_setting(

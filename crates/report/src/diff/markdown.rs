@@ -9,11 +9,12 @@ use crate::markdown::{
     HAZARD_LINE_COLUMNS, IMPORT_CYCLE, IMPORTED_DEPENDENCY_COLUMNS, Noun, ORPHAN_FILE,
     ORPHAN_FILE_COLUMNS, OVERSIZED_FILE, OVERSIZED_FILE_COLUMNS, OVERSIZED_FUNCTION,
     OVERSIZED_FUNCTION_COLUMNS, PACKAGE_CYCLE, UNUSED_DEPENDENCY_COLUMNS, UNUSED_EXPORT,
-    UNUSED_EXPORT_COLUMNS, boundary_finding_row, clone_family_item, clone_group_item, code,
-    complex_function_row, diverged_clone_sibling_item, eroded_function_row, external_finding_row,
-    findings_table, flagged_line_row, hazard_line_row, import_cycle_item, imported_dependency_row,
-    list, orphan_file_row, oversized_file_row, oversized_function_row, package_cycle_item, prose,
-    push_findings, sentence_item, table, unused_dependency_row, unused_export_row,
+    UNUSED_EXPORT_COLUMNS, UNUSED_MEMBER, UNUSED_MEMBER_COLUMNS, boundary_finding_row,
+    clone_family_item, clone_group_item, code, complex_function_row, diverged_clone_sibling_item,
+    eroded_function_row, external_finding_row, findings_table, flagged_line_row, hazard_line_row,
+    import_cycle_item, imported_dependency_row, list, orphan_file_row, oversized_file_row,
+    oversized_function_row, package_cycle_item, prose, push_findings, sentence_item, table,
+    unused_dependency_row, unused_export_row, unused_member_row,
 };
 
 const TITLE: &str = "# codeint diff";
@@ -247,6 +248,14 @@ fn findings_blocks(changes: &SourceSetChanges) -> Vec<String> {
         &UNUSED_EXPORT,
         &UNUSED_EXPORT_COLUMNS,
         unused_export_row,
+    );
+    push_optional_table_changes(
+        &mut blocks,
+        "Unused members",
+        changes.unused_members.as_ref(),
+        &UNUSED_MEMBER,
+        &UNUSED_MEMBER_COLUMNS,
+        unused_member_row,
     );
     push_optional_table_changes(
         &mut blocks,

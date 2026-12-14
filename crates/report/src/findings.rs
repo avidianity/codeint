@@ -4,7 +4,7 @@ use codeint_config::{Codeowners, FindingAnchor};
 use codeint_metrics::{
     BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, ErodedFunction, FlaggedLineFinding,
     Fragment, HazardLineFinding, ImportCycle, OrphanFileFinding, OversizedFile, OversizedFunction,
-    PackageCycle, TestGapFinding, UnresolvedImport, UnusedExportFinding,
+    PackageCycle, TestGapFinding, UnresolvedImport, UnusedExportFinding, UnusedMemberFinding,
 };
 use codeint_model::{ExternalFinding, Metric, RepoPath, SkippedFile};
 use serde::{Deserialize, Serialize};
@@ -153,6 +153,16 @@ crate_structs! {
         kind: String,
         message: String,
     }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct UnusedMemberRow {
+        path: String,
+        line: u32,
+        owner: String,
+        member: String,
+        kind: String,
+        message: String,
+    }
 }
 
 crate_structs! {
@@ -269,6 +279,7 @@ impl_finding_kind!(
     ImportedDependencyRow,
     OrphanFileRow,
     UnusedExportRow,
+    UnusedMemberRow,
     OversizedFileRow,
     OversizedFunctionRow,
     TestGapFindingRow,
@@ -326,6 +337,7 @@ impl_single_path_owner!(ExternalMetricFinding, path);
 impl_single_path_owner!(BoundaryFindingRow, importer);
 impl_single_path_owner!(OrphanFileRow, path);
 impl_single_path_owner!(UnusedExportRow, path);
+impl_single_path_owner!(UnusedMemberRow, path);
 impl_single_path_owner!(OversizedFileRow, path);
 impl_single_path_owner!(OversizedFunctionRow, path);
 impl_single_path_owner!(TestGapFindingRow, path);
@@ -641,6 +653,27 @@ impl From<&UnusedExportFinding> for UnusedExportRow {
             name: name.clone(),
             kind: kind.key().to_owned(),
             message: message.clone(),
+            owners: Vec::new(),
+            actions,
+            auto_fixable,
+            anchor,
+        }
+    }
+}
+
+impl From<&UnusedMemberFinding> for UnusedMemberRow {
+    fn from(finding: &UnusedMemberFinding) -> UnusedMemberRow {
+        let (id, path, anchor) =
+            single_path_id_and_anchor(finding.id, finding.context, &finding.path);
+        let (actions, auto_fixable) = metric_remediation(Metric::UnusedMembers).to_fields();
+        UnusedMemberRow {
+            id,
+            path,
+            line: finding.line,
+            owner: finding.owner.clone(),
+            member: finding.member.clone(),
+            kind: finding.kind.key().to_owned(),
+            message: finding.message.clone(),
             owners: Vec::new(),
             actions,
             auto_fixable,

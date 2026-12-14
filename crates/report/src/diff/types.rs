@@ -14,6 +14,7 @@ use crate::{
     ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
     ImportedDependencyRow, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
     PackageCycleFinding, PerSourceSet, RatchetFailure, UnusedDependencyRow, UnusedExportRow,
+    UnusedMemberRow,
 };
 
 pub struct BaseCommit {
@@ -183,6 +184,8 @@ pub(crate) struct SourceSetChanges {
     pub(super) external_metrics: BTreeMap<String, ExternalMetricChanges>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) unused_exports: Option<MetricChanges<UnusedExportRow>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) unused_members: Option<MetricChanges<UnusedMemberRow>>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -374,6 +377,7 @@ impl SourceSetChanges {
             boundaries: Metric::Boundaries, "Boundaries",
             orphan_files: Metric::OrphanFiles, "Orphan files",
             unused_exports: Metric::UnusedExports, "Unused exports",
+            unused_members: Metric::UnusedMembers, "Unused members",
             file_size: Metric::FileSize, "File size",
             function_size: Metric::FunctionSize, "Function size",
             hazards: Metric::Hazards, "Hazards",

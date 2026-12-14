@@ -18,7 +18,7 @@ pub(crate) struct BuiltInMetricDescriptor {
     pub(crate) help: &'static str,
 }
 
-const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 16] = [
+const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 17] = [
     BuiltInMetricDescriptor {
         name: Metric::Erosion.display_name(),
         short_description: "A function with cyclomatic complexity over 10",
@@ -115,13 +115,19 @@ const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 16] = [
         full_description: "Unused exports is the share of evaluated Production exports in reachable files that no other reachable Production file imports directly, through barrel re-exports, namespace imports, or dynamic imports.",
         help: "Remove the unused export keyword or delete the dead symbol, or keep intentional public API exports with a JSDoc tag such as @public, unused_exports.public_packages, or unused_exports.ignore.",
     },
+    BuiltInMetricDescriptor {
+        name: Metric::UnusedMembers.display_name(),
+        short_description: "A Production enum or class member that no reachable Production code reads",
+        full_description: "Unused members is the share of evaluated Production enum and class members in reachable files that no reachable Production code references.",
+        help: "Remove the unused member, or mark framework-invoked members with a decorator, JSDoc tag, active Framework profile, unused_members.used_class_members, or unused_members.ignore.",
+    },
 ];
 
 pub(crate) const fn built_in_metric_descriptor(metric: Metric) -> BuiltInMetricDescriptor {
     BUILT_IN_METRIC_DESCRIPTORS[metric.index()]
 }
 
-const SCHEMA_METRIC_ORDER: [Metric; 15] = [
+const SCHEMA_METRIC_ORDER: [Metric; 16] = [
     Metric::Erosion,
     Metric::Duplication,
     Metric::Verbosity,
@@ -129,6 +135,7 @@ const SCHEMA_METRIC_ORDER: [Metric; 15] = [
     Metric::CognitiveComplexity,
     Metric::OrphanFiles,
     Metric::UnusedExports,
+    Metric::UnusedMembers,
     Metric::FileSize,
     Metric::FunctionSize,
     Metric::PackageCycles,

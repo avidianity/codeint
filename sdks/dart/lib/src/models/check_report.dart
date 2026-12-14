@@ -12,6 +12,7 @@ const Set<String> _knownSourceSetKeys = <String>{
   'boundaries',
   'orphan_files',
   'unused_exports',
+  'unused_members',
   'test_gap',
   'file_size',
   'function_size',
@@ -65,6 +66,7 @@ typedef ImportCyclesSection = MetricSection<ImportCycleFinding>;
 typedef BoundariesSection = MetricSection<BoundaryFinding>;
 typedef OrphanFilesSection = MetricSection<OrphanFileFinding>;
 typedef UnusedExportsSection = MetricSection<UnusedExportFinding>;
+typedef UnusedMembersSection = MetricSection<UnusedMemberFinding>;
 typedef TestGapSection = MetricSection<TestGapFinding>;
 typedef FileSizeSection = MetricSection<OversizedFileFinding>;
 typedef FunctionSizeSection = MetricSection<OversizedFunctionFinding>;
@@ -122,6 +124,13 @@ extension UnusedExportsSectionFields on UnusedExportsSection {
   int get evaluatedExports => intOf('evaluated_exports');
   int get values => intOf('values');
   int get types => intOf('types');
+}
+
+extension UnusedMembersSectionFields on UnusedMembersSection {
+  int get unusedMembers => intOf('unused_members');
+  int get evaluatedMembers => intOf('evaluated_members');
+  int get enumMembers => intOf('enum_members');
+  int get classMembers => intOf('class_members');
 }
 
 extension FileSizeSectionFields on FileSizeSection {
@@ -313,6 +322,8 @@ class SourceSetReport extends JsonModel {
       _optional('orphan_files', parseOrphanFileFinding);
   UnusedExportsSection? get unusedExports =>
       _optional('unused_exports', parseUnusedExportFinding);
+  UnusedMembersSection? get unusedMembers =>
+      _optional('unused_members', parseUnusedMemberFinding);
   TestGapSection? get testGap => _optional('test_gap', parseTestGapFinding);
   FileSizeSection? get fileSize =>
       _optional('file_size', parseOversizedFileFinding);

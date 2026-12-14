@@ -9,7 +9,7 @@ use codeint_metrics::{
     DevInProductionDependencyFinding, Duplication, ErodedFunction, FlaggedLineFinding,
     HazardLineFinding, ImportCycle, ImportCycles, OrphanFileFinding, OrphanFiles, OversizedFile,
     OversizedFunction, PackageCycle, UnlistedDependencyFinding, UnusedDependencyFinding,
-    UnusedExportFinding, UnusedExports,
+    UnusedExportFinding, UnusedExports, UnusedMemberFinding, UnusedMembers,
 };
 use codeint_model::{
     CodeModel, MetricPlugin, MetricPluginError, RepoPath, SourceSet, SourceSetModel, SourceSets,
@@ -25,7 +25,7 @@ use crate::{
     ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
     ImportCycleFinding, ImportedDependencyRow, Measured, OrphanFileRow, OversizedFileRow,
     OversizedFunctionRow, PackageCycleFinding, SectionModels, UnusedDependencyRow, UnusedExportRow,
-    model_has_hazard_rules,
+    UnusedMemberRow, model_has_hazard_rules,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -140,6 +140,8 @@ pub(crate) struct SourceSetMeasurement {
     pub(crate) external_metrics: BTreeMap<String, ExternalMetricCommitMeasurement>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) unused_exports: Option<MetricMeasurement<UnusedExportRow>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) unused_members: Option<MetricMeasurement<UnusedMemberRow>>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -161,6 +163,8 @@ pub struct CommitMeasurementOptions<'a> {
     pub orphan_files_by_language: Option<&'a BTreeMap<String, OrphanFiles>>,
     pub unused_exports: Option<&'a UnusedExports>,
     pub unused_exports_by_language: Option<&'a BTreeMap<String, UnusedExports>>,
+    pub unused_members: Option<&'a UnusedMembers>,
+    pub unused_members_by_language: Option<&'a BTreeMap<String, UnusedMembers>>,
     pub dependency_hygiene: Option<&'a DependencyHygiene>,
     pub dependency_hygiene_by_language: Option<&'a BTreeMap<String, DependencyHygiene>>,
     pub disabled_hazard_rules: Option<&'a BTreeSet<String>>,
@@ -222,6 +226,9 @@ impl SourceSetMeasurement {
                 .as_ref()
                 .map(MetricMeasurement::has_missing_body_hashes),
             self.unused_exports
+                .as_ref()
+                .map(MetricMeasurement::has_missing_body_hashes),
+            self.unused_members
                 .as_ref()
                 .map(MetricMeasurement::has_missing_body_hashes),
             self.file_size
@@ -304,6 +311,7 @@ impl_metric_body_hash!(
     BoundaryFinding,
     OrphanFileFinding,
     UnusedExportFinding,
+    UnusedMemberFinding,
     OversizedFile,
     OversizedFunction,
     HazardLineFinding,
@@ -438,9 +446,7 @@ impl CommitMeasurement {
             &options.duplication,
             options.precomputed_duplication.is_some(),
         );
-        let mut measure = |source_set: SourceSet,
-                           set_orphans: Option<&OrphanFiles>,
-                           set_unused_exports: Option<&UnusedExports>| {
+        let mut measure = |source_set: SourceSet, production_metrics: ProductionPrecomputed<'_>| {
             let import_model = select_subset_model(
                 source_set,
                 any_has_imports,
@@ -472,8 +478,7 @@ impl CommitMeasurement {
                     hazards_model,
                 },
                 &options,
-                set_orphans,
-                set_unused_exports,
+                production_metrics,
                 duplication,
                 import_cycles,
             )
@@ -481,12 +486,15 @@ impl CommitMeasurement {
         Ok(CommitMeasurement {
             production: measure(
                 SourceSet::Production,
-                options.orphan_files,
-                options.unused_exports,
+                ProductionPrecomputed {
+                    orphan_files: options.orphan_files,
+                    unused_exports: options.unused_exports,
+                    unused_members: options.unused_members,
+                },
             )?,
-            test: measure(SourceSet::Test, None, None)?,
-            generated: measure(SourceSet::Generated, None, None)?,
-            vendored: measure(SourceSet::Vendored, None, None)?,
+            test: measure(SourceSet::Test, ProductionPrecomputed::default())?,
+            generated: measure(SourceSet::Generated, ProductionPrecomputed::default())?,
+            vendored: measure(SourceSet::Vendored, ProductionPrecomputed::default())?,
             dependencies,
             only_language,
             languages: per_language_measurements,
@@ -595,8 +603,7 @@ impl SourceSetMeasurement {
         models: SectionModels<'_>,
         boundaries: Option<&BoundariesConfig>,
         options: &CommitMeasurementOptions<'_>,
-        orphan_files: Option<&OrphanFiles>,
-        unused_exports: Option<&UnusedExports>,
+        production_metrics: ProductionPrecomputed<'_>,
         precomputed_duplication: Option<Duplication>,
         precomputed_import_cycles: Option<ImportCycles>,
     ) -> Result<SourceSetMeasurement, MetricPluginError> {
@@ -625,17 +632,26 @@ impl SourceSetMeasurement {
                 ))
                 .apply_suppressions(&tracker, codeint_model::Metric::Boundaries.key())
         });
-        let orphan_files = orphan_files.map(|evaluated| {
+        let orphan_files = production_metrics.orphan_files.map(|evaluated| {
             finding_measurement(evaluated.ratio(), evaluated.findings())
                 .with_file_numerators(presence_file_numerators(
                     evaluated.findings().iter().map(|finding| &finding.path),
                 ))
                 .apply_suppressions(&tracker, codeint_model::Metric::OrphanFiles.key())
         });
-        let unused_exports = unused_exports.map(|evaluated| {
-            finding_measurement(evaluated.ratio(), evaluated.findings()).with_file_numerators(
-                count_file_numerators(evaluated.findings().iter().map(|finding| &finding.path)),
-            )
+        let unused_exports = production_metrics.unused_exports.map(|evaluated| {
+            finding_measurement(evaluated.ratio(), evaluated.findings())
+                .with_file_numerators(count_file_numerators(
+                    evaluated.findings().iter().map(|finding| &finding.path),
+                ))
+                .apply_suppressions(&tracker, codeint_model::Metric::UnusedExports.key())
+        });
+        let unused_members = production_metrics.unused_members.map(|evaluated| {
+            finding_measurement(evaluated.ratio(), evaluated.findings())
+                .with_file_numerators(count_file_numerators(
+                    evaluated.findings().iter().map(|finding| &finding.path),
+                ))
+                .apply_suppressions(&tracker, codeint_model::Metric::UnusedMembers.key())
         });
         let hazards = measured.hazards.as_ref().map(|evaluated| {
             suppressed_line_metric(
@@ -800,6 +816,7 @@ impl SourceSetMeasurement {
             boundaries,
             orphan_files,
             unused_exports,
+            unused_members,
             file_size,
             function_size,
             hazards,
@@ -1039,10 +1056,15 @@ fn measure_single_language_commit(
                 .and_then(|map| map.get(language))
         })
         .flatten();
+    let unused_members = has_imports
+        .then(|| {
+            options
+                .unused_members_by_language
+                .and_then(|map| map.get(language))
+        })
+        .flatten();
     let source_sets = model.clone().into_source_sets();
-    let measure = |source_set: SourceSet,
-                   set_orphans: Option<&OrphanFiles>,
-                   set_unused_exports: Option<&UnusedExports>| {
+    let measure = |source_set: SourceSet, production_metrics: ProductionPrecomputed<'_>| {
         let set_model = source_sets.get(source_set);
         let import_model = has_imports.then_some(set_model);
         let hazards_model = (has_hazard_rules && !set_model.files.is_empty()).then_some(set_model);
@@ -1055,17 +1077,23 @@ fn measure_single_language_commit(
                 hazards_model,
             },
             options,
-            set_orphans,
-            set_unused_exports,
+            production_metrics,
             None,
             None,
         )
     };
     Ok(LanguageCommitMeasurement {
-        production: measure(SourceSet::Production, orphans, unused_exports)?,
-        test: measure(SourceSet::Test, None, None)?,
-        generated: measure(SourceSet::Generated, None, None)?,
-        vendored: measure(SourceSet::Vendored, None, None)?,
+        production: measure(
+            SourceSet::Production,
+            ProductionPrecomputed {
+                orphan_files: orphans,
+                unused_exports,
+                unused_members,
+            },
+        )?,
+        test: measure(SourceSet::Test, ProductionPrecomputed::default())?,
+        generated: measure(SourceSet::Generated, ProductionPrecomputed::default())?,
+        vendored: measure(SourceSet::Vendored, ProductionPrecomputed::default())?,
         dependencies,
     })
 }
@@ -1204,26 +1232,35 @@ pub fn measure_import_cycles_by_source_set(
     by_source_set
 }
 
+#[derive(Clone, Copy, Default)]
+struct ProductionPrecomputed<'a> {
+    orphan_files: Option<&'a OrphanFiles>,
+    unused_exports: Option<&'a UnusedExports>,
+    unused_members: Option<&'a UnusedMembers>,
+}
+
 fn measure_source_set(
     source_set: SourceSet,
     models: SectionModels<'_>,
     options: &CommitMeasurementOptions<'_>,
-    orphan_files: Option<&OrphanFiles>,
-    unused_exports: Option<&UnusedExports>,
+    production_metrics: ProductionPrecomputed<'_>,
     precomputed_duplication: Option<Duplication>,
     precomputed_import_cycles: Option<ImportCycles>,
 ) -> Result<SourceSetMeasurement, MetricPluginError> {
     let applicable_boundaries = options
         .boundaries
         .filter(|config| models.import_model.is_some() && config.applies_to_source_set(source_set));
-    let applicable_orphans = orphan_files.filter(|_| models.import_model.is_some());
-    let applicable_unused_exports = unused_exports.filter(|_| models.import_model.is_some());
+    let has_imports = models.import_model.is_some();
+    let applicable_production = ProductionPrecomputed {
+        orphan_files: production_metrics.orphan_files.filter(|_| has_imports),
+        unused_exports: production_metrics.unused_exports.filter(|_| has_imports),
+        unused_members: production_metrics.unused_members.filter(|_| has_imports),
+    };
     SourceSetMeasurement::of(
         models,
         applicable_boundaries,
         options,
-        applicable_orphans,
-        applicable_unused_exports,
+        applicable_production,
         precomputed_duplication,
         precomputed_import_cycles,
     )

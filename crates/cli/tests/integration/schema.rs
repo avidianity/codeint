@@ -196,6 +196,7 @@ fn schema_matches_live_cli_commands_flags_metrics_formats_mcp_tools_version_and_
             "cognitive_complexity",
             "orphan_files",
             "unused_exports",
+            "unused_members",
             "file_size",
             "function_size",
             "package_cycles",

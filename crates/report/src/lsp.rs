@@ -144,6 +144,7 @@ const METRIC_REFERENCE_ANCHORS: &[(Metric, &str)] = &[
     (Metric::Boundaries, "docs/reference.md#boundaries"),
     (Metric::OrphanFiles, "docs/reference.md#orphan-files"),
     (Metric::UnusedExports, "docs/reference.md#unused-exports"),
+    (Metric::UnusedMembers, "docs/reference.md#unused-members"),
     (Metric::TestGap, "docs/reference.md#test-gap"),
     (Metric::FileSize, "docs/reference.md#file-size"),
     (Metric::FunctionSize, "docs/reference.md#function-size"),
@@ -183,6 +184,7 @@ fn suppression_for_metric(metric: Metric, message: &str) -> LspSuppressionTarget
         | Metric::FunctionSize
         | Metric::TestGap
         | Metric::UnusedExports
+        | Metric::UnusedMembers
         | Metric::Hazards => LspSuppressionTarget {
             kind: SuppressionKind::NextLine,
             target: metric.key().to_owned(),

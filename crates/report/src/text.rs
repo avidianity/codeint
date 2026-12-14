@@ -10,7 +10,7 @@ use crate::{
     OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PackageSection, RatchetFailure,
     ReferenceRangeEntry, Report, ReportSuppressions, ScopeSummaryEntry, SkippedEntry,
     SourceSetSection, StaleSuppressionRow, SuppressionEntryRow, TestGapFindingRow,
-    ThresholdOverrideRow, UnusedDependencyRow, UnusedExportRow,
+    ThresholdOverrideRow, UnusedDependencyRow, UnusedExportRow, UnusedMemberRow,
 };
 
 #[cfg(test)]
@@ -214,6 +214,13 @@ pub(crate) fn format_unused_export(finding: &UnusedExportRow) -> String {
     format!(
         "{}:{}  {} ({})",
         finding.path, finding.line, finding.name, finding.kind
+    )
+}
+
+pub(crate) fn format_unused_member(finding: &UnusedMemberRow) -> String {
+    format!(
+        "{}:{}  {}.{} ({})",
+        finding.path, finding.line, finding.owner, finding.member, finding.kind
     )
 }
 
@@ -839,6 +846,7 @@ fn push_optional_source_set_findings(
         boundaries: "Boundaries" => format_boundary_finding,
         orphan_files: "Orphan files" => format_orphan_file,
         unused_exports: "Unused exports" => format_unused_export,
+        unused_members: "Unused members" => format_unused_member,
         test_gap: "Test gap" => format_test_gap,
         file_size: "File size" => format_oversized_file,
         function_size: "Function size" => format_oversized_function,

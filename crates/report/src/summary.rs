@@ -11,7 +11,7 @@ use codeint_metrics::{
     Duplication, DuplicationOptions, Erosion, FileSize, FindingId, FunctionSize, Hazards,
     ImportCycles, MinimumCloneTokens, MinimumDistinctTokens, NearCloneConfig, NoThresholdOverrides,
     OrphanFiles, PackageCycles, TestGap, ThresholdPolicy, TokenNormalization, UnusedExports,
-    Verbosity,
+    UnusedMembers, Verbosity,
 };
 use codeint_model::{
     CodeModel, Metric, MetricPlugin, MetricPluginError, Package, RepoPath, SourceFile, SourceSet,
@@ -39,7 +39,7 @@ use crate::sections::{
     PackageFileSize, PackageFunctionSize, PackageFunctionSizeMetric, PackageHazards,
     PackageImportCycles, PackageSection, PackageTestGap, PackageVerbosity, SourceSetSection,
     SourceSetSections, TestGapSection, UnlistedDependenciesSection, UnresolvedImportsSection,
-    UnusedDependenciesSection, UnusedExportsSection, VerbosityTotals,
+    UnusedDependenciesSection, UnusedExportsSection, UnusedMembersSection, VerbosityTotals,
 };
 use crate::suppressions::{ReportSuppressions, SuppressionTracker, apply_retained_share};
 
@@ -128,6 +128,7 @@ pub(crate) struct SectionOptions<'a> {
     pub(crate) threshold_overrides: Option<&'a ThresholdOverrides>,
     pub(crate) orphan_files: Option<&'a OrphanFiles>,
     pub(crate) unused_exports: Option<&'a UnusedExports>,
+    pub(crate) unused_members: Option<&'a UnusedMembers>,
     pub(crate) ownership: OwnershipOptions<'a>,
     pub(crate) has_imports: bool,
     pub(crate) has_hazard_rules: bool,
@@ -637,6 +638,9 @@ impl SourceSetSections {
                     unused_exports: options
                         .unused_exports
                         .filter(|_| import_model.is_some() && source_set == SourceSet::Production),
+                    unused_members: options
+                        .unused_members
+                        .filter(|_| import_model.is_some() && source_set == SourceSet::Production),
                     ..options
                 };
                 let precomputed = precomputed_duplication
@@ -746,6 +750,25 @@ impl SourceSetSection {
                     evaluated_exports: measured.evaluated_exports(),
                     values: measured.value_count(),
                     types: measured.type_count(),
+                    findings,
+                }
+            });
+        let unused_members = effective_import_model
+            .is_some()
+            .then_some(options.unused_members)
+            .flatten()
+            .map(|measured| {
+                let (findings, share) =
+                    view.map_findings(Metric::UnusedMembers.key(), measured.findings());
+                UnusedMembersSection {
+                    header: MetricRatioHeader::new(
+                        apply_retained_share(measured.ratio(), share),
+                        Metric::UnusedMembers,
+                    ),
+                    unused_members: measured.findings().len(),
+                    evaluated_members: measured.evaluated_members(),
+                    enum_members: measured.enum_member_count(),
+                    class_members: measured.class_member_count(),
                     findings,
                 }
             });
@@ -880,6 +903,7 @@ impl SourceSetSection {
             boundaries,
             orphan_files,
             unused_exports,
+            unused_members,
             test_gap,
             file_size,
             function_size,

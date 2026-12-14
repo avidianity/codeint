@@ -17,14 +17,15 @@ use crate::check::coverage::NewFileCoverageSource;
 use crate::check::{
     CheckError, LoadedPlugins, LoweringCache, MeasuredSnapshot, SelectedPackage,
     compute_dependency_hygiene, compute_orphan_files, compute_orphan_files_for_subset,
-    compute_unused_exports, compute_unused_exports_for_subset, external_language_plugin_versions,
+    compute_unused_exports, compute_unused_exports_for_subset, compute_unused_members,
+    compute_unused_members_for_subset, external_language_plugin_versions,
     filter_languages_to_package, measure_snapshot_with_cache, select_workspace_package,
     workspace_of_languages,
 };
 use crate::describe;
 
 const CODEINT_VERSION: &str = env!("CARGO_PKG_VERSION");
-const MEASUREMENT_CACHE_VERSION: u32 = 12;
+const MEASUREMENT_CACHE_VERSION: u32 = 13;
 
 #[derive(Serialize)]
 struct MeasurementSettings<'configuration> {
@@ -260,6 +261,13 @@ fn measure_new_files_subset(
         selected,
         new_files,
     );
+    let (unused_members, unused_members_by_language) = compute_unused_members_for_subset(
+        snapshot,
+        &configuration.unused_members,
+        &configuration.unused_exports,
+        selected,
+        new_files,
+    );
     let full_models: Vec<CodeModel> = snapshot
         .languages
         .iter()
@@ -301,11 +309,13 @@ fn measure_new_files_subset(
         configuration,
         orphan_files.as_ref(),
         unused_exports.as_ref(),
+        unused_members.as_ref(),
         &empty_hygiene,
         &disabled_hazard_rules,
     );
     options.orphan_files_by_language = Some(&orphan_files_by_language);
     options.unused_exports_by_language = Some(&unused_exports_by_language);
+    options.unused_members_by_language = Some(&unused_members_by_language);
     options.measure_languages = (!scoped_languages.is_empty()).then_some(&scoped_languages);
     options.precomputed_duplication = Some(&new_file_duplication);
     options.precomputed_import_cycles = Some(&new_file_import_cycles);
@@ -581,6 +591,12 @@ fn measure_snapshot_to_commit_with_precomputed(
     let (orphan_files, orphan_files_by_language) = compute_orphan_files(&snapshot, selected);
     let (unused_exports, unused_exports_by_language) =
         compute_unused_exports(&snapshot, &configuration.unused_exports, selected);
+    let (unused_members, unused_members_by_language) = compute_unused_members(
+        &snapshot,
+        &configuration.unused_members,
+        &configuration.unused_exports,
+        selected,
+    );
     let (dependency_hygiene, dependency_hygiene_by_language) =
         compute_dependency_hygiene(&snapshot, &configuration.dependencies, selected);
     if let Some(selected) = selected {
@@ -603,11 +619,14 @@ fn measure_snapshot_to_commit_with_precomputed(
         configuration,
         orphan_files.as_ref(),
         unused_exports.as_ref(),
+        unused_members.as_ref(),
         &dependency_hygiene,
         &disabled_hazard_rules,
     );
     options.orphan_files_by_language = Some(&orphan_files_by_language);
     options.unused_exports_by_language = Some(&unused_exports_by_language);
+    options.unused_members_by_language = Some(&unused_members_by_language);
+    options.unused_members_by_language = Some(&unused_members_by_language);
     options.dependency_hygiene_by_language = Some(&dependency_hygiene_by_language);
     options.measure_languages = (!scoped_languages.is_empty()).then_some(&scoped_languages);
     options.precomputed_duplication = precomputed_duplication;
@@ -622,6 +641,7 @@ fn commit_measurement_options<'a>(
     configuration: &'a Configuration,
     orphan_files: Option<&'a codeint_metrics::OrphanFiles>,
     unused_exports: Option<&'a codeint_metrics::UnusedExports>,
+    unused_members: Option<&'a codeint_metrics::UnusedMembers>,
     dependency_hygiene: &'a DependencyHygiene,
     disabled_hazard_rules: &'a std::collections::BTreeSet<String>,
 ) -> CommitMeasurementOptions<'a> {
@@ -637,6 +657,8 @@ fn commit_measurement_options<'a>(
         orphan_files_by_language: None,
         unused_exports,
         unused_exports_by_language: None,
+        unused_members,
+        unused_members_by_language: None,
         dependency_hygiene: Some(dependency_hygiene),
         dependency_hygiene_by_language: None,
         disabled_hazard_rules: Some(disabled_hazard_rules),

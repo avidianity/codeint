@@ -6,10 +6,11 @@ use codeint_config::{
     Baseline, Boundaries as BoundariesConfig, Budgets, DependenciesConfig, DuplicationConfig,
     FileSizeConfig, FindingsShown, FunctionSizeConfig, LanguageBudgets, MeasuredBaselineMetric,
     MeasuredRatchetMetric, Ratchet, RatchetVersionMismatch, ReportFormat, SuppressionsConfig,
-    ThresholdOverrides, UnusedExportsConfig,
+    ThresholdOverrides, UnusedExportsConfig, UnusedMembersConfig,
 };
 use codeint_metrics::{
-    DependencyHygiene, Duplication, OrphanFiles, UnusedExports, UnusedExportsPolicy,
+    DependencyHygiene, Duplication, OrphanFiles, UnusedExports, UnusedExportsPolicy, UnusedMembers,
+    UnusedMembersPolicy,
 };
 use codeint_model::{
     CodeModel, Metric, MetricPlugin, MetricPluginError, ReferenceRanges, RepoPath, SourceSet,
@@ -241,8 +242,8 @@ pub(crate) use findings::{
     CognitiveComplexityFinding, DivergedCloneSiblingFinding, ErodedFunctionFinding,
     ExternalMetricFinding, FlaggedLineRow, ImportCycleFinding, OrphanFileRow, OversizedFileRow,
     OversizedFunctionRow, PackageCycleFinding, SkippedEntry, TestGapFindingRow,
-    ThresholdOverrideRow, UnresolvedImportRow, UnusedExportRow, clustered_clone_group_ids,
-    unlisted_clone_family_group_ids,
+    ThresholdOverrideRow, UnresolvedImportRow, UnusedExportRow, UnusedMemberRow,
+    clustered_clone_group_ids, unlisted_clone_family_group_ids,
 };
 pub(crate) use render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,
@@ -584,6 +585,8 @@ pub struct ReportOptions<'a> {
     pub orphan_files_by_language: Option<&'a BTreeMap<String, OrphanFiles>>,
     pub unused_exports: Option<&'a UnusedExports>,
     pub unused_exports_by_language: Option<&'a BTreeMap<String, UnusedExports>>,
+    pub unused_members: Option<&'a UnusedMembers>,
+    pub unused_members_by_language: Option<&'a BTreeMap<String, UnusedMembers>>,
     pub ownership: OwnershipOptions<'a>,
     pub coverage_reports_named: bool,
     pub unmatched_coverage_paths: &'a [String],
@@ -609,6 +612,8 @@ impl<'a> ReportOptions<'a> {
             orphan_files_by_language: None,
             unused_exports: None,
             unused_exports_by_language: None,
+            unused_members: None,
+            unused_members_by_language: None,
             ownership: OwnershipOptions::default(),
             coverage_reports_named: false,
             unmatched_coverage_paths: &[],
@@ -635,6 +640,44 @@ impl UnusedExportsPolicy for ConfigUnusedExportsPolicy<'_> {
 
     fn is_public_package(&self, package_root: &str) -> bool {
         self.0.is_public_package(package_root)
+    }
+}
+
+pub struct ConfigUnusedMembersPolicy<'a> {
+    pub members: &'a UnusedMembersConfig,
+    pub exports: &'a UnusedExportsConfig,
+    pub active_profiles: &'a dyn Fn(&str) -> Vec<String>,
+}
+
+impl UnusedMembersPolicy for ConfigUnusedMembersPolicy<'_> {
+    fn ignore_decorators(&self) -> bool {
+        self.members.ignore_decorators()
+    }
+
+    fn keep_tag(&self, tags: &[String]) -> Option<String> {
+        self.members.has_keep_tag(tags)
+    }
+
+    fn is_ignored(&self, path: &RepoPath, owner: &str, member: &str) -> bool {
+        self.members.is_ignored(path.as_str(), owner, member)
+    }
+
+    fn is_used_class_member(
+        &self,
+        extends: Option<&str>,
+        implements: &[String],
+        member: &str,
+    ) -> bool {
+        self.members
+            .is_used_class_member(extends, implements, member)
+    }
+
+    fn is_public_package(&self, package_root: &str) -> bool {
+        self.exports.is_public_package(package_root)
+    }
+
+    fn active_framework_profiles(&self, package_root: &str) -> Vec<String> {
+        (self.active_profiles)(package_root)
     }
 }
 
@@ -732,6 +775,7 @@ impl Report {
             threshold_overrides: options.threshold_overrides,
             orphan_files: options.orphan_files,
             unused_exports: options.unused_exports,
+            unused_members: options.unused_members,
             ownership: options.ownership,
             has_imports: top_has_imports,
             has_hazard_rules: top_has_hazard_rules,
@@ -747,9 +791,12 @@ impl Report {
         let (total_ranges, sections_per_language, precomputed_duplication) =
             build_per_language_sections(
                 &measured,
-                options.dependency_hygiene_by_language,
-                options.orphan_files_by_language,
-                options.unused_exports_by_language,
+                PerLanguagePrecomputed {
+                    dependency_hygiene: options.dependency_hygiene_by_language,
+                    orphan_files: options.orphan_files_by_language,
+                    unused_exports: options.unused_exports_by_language,
+                    unused_members: options.unused_members_by_language,
+                },
                 options.dependencies,
                 section_options,
             )?;
@@ -1066,11 +1113,17 @@ type PerLanguageSections = (
     Option<BTreeMap<SourceSet, Duplication>>,
 );
 
+#[derive(Clone, Copy)]
+struct PerLanguagePrecomputed<'a> {
+    dependency_hygiene: Option<&'a BTreeMap<String, DependencyHygiene>>,
+    orphan_files: Option<&'a BTreeMap<String, OrphanFiles>>,
+    unused_exports: Option<&'a BTreeMap<String, UnusedExports>>,
+    unused_members: Option<&'a BTreeMap<String, UnusedMembers>>,
+}
+
 fn build_per_language_sections(
     measured: &[MeasuredLanguage],
-    dependency_hygiene_by_language: Option<&BTreeMap<String, DependencyHygiene>>,
-    orphan_files_by_language: Option<&BTreeMap<String, OrphanFiles>>,
-    unused_exports_by_language: Option<&BTreeMap<String, UnusedExports>>,
+    precomputed: PerLanguagePrecomputed<'_>,
     dependencies: Option<&DependenciesConfig>,
     section_options: SectionOptions<'_>,
 ) -> Result<PerLanguageSections, MetricPluginError> {
@@ -1091,9 +1144,7 @@ fn build_per_language_sections(
             for language in measured {
                 let (section, lang_duplication) = build_single_language_section(
                     language,
-                    dependency_hygiene_by_language,
-                    orphan_files_by_language,
-                    unused_exports_by_language,
+                    precomputed,
                     dependencies,
                     section_options,
                 )?;
@@ -1117,9 +1168,7 @@ fn build_per_language_sections(
 
 fn build_single_language_section(
     language: &MeasuredLanguage,
-    dependency_hygiene_by_language: Option<&BTreeMap<String, DependencyHygiene>>,
-    orphan_files_by_language: Option<&BTreeMap<String, OrphanFiles>>,
-    unused_exports_by_language: Option<&BTreeMap<String, UnusedExports>>,
+    precomputed: PerLanguagePrecomputed<'_>,
     dependencies: Option<&DependenciesConfig>,
     section_options: SectionOptions<'_>,
 ) -> Result<(MeasuredSection, BTreeMap<SourceSet, Duplication>), MetricPluginError> {
@@ -1127,7 +1176,10 @@ fn build_single_language_section(
     let enabled = language.has_imports
         && dependencies.is_none_or(|deps| deps.is_enabled_for_language(&language.plugin));
     let language_hygiene = if enabled {
-        match dependency_hygiene_by_language.and_then(|map| map.get(&language.plugin)) {
+        match precomputed
+            .dependency_hygiene
+            .and_then(|map| map.get(&language.plugin))
+        {
             Some(precomputed) => precomputed,
             None => {
                 let ignored = dependencies
@@ -1143,11 +1195,27 @@ fn build_single_language_section(
     };
     let language_orphans = language
         .has_imports
-        .then(|| orphan_files_by_language.and_then(|map| map.get(&language.plugin)))
+        .then(|| {
+            precomputed
+                .orphan_files
+                .and_then(|map| map.get(&language.plugin))
+        })
         .flatten();
     let language_unused_exports = language
         .has_imports
-        .then(|| unused_exports_by_language.and_then(|map| map.get(&language.plugin)))
+        .then(|| {
+            precomputed
+                .unused_exports
+                .and_then(|map| map.get(&language.plugin))
+        })
+        .flatten();
+    let language_unused_members = language
+        .has_imports
+        .then(|| {
+            precomputed
+                .unused_members
+                .and_then(|map| map.get(&language.plugin))
+        })
         .flatten();
     let language_has_hazard_rules = model_has_hazard_rules(&language.model);
     let (section, duplication, _) = MeasuredSection::new(
@@ -1162,6 +1230,7 @@ fn build_single_language_section(
         SectionOptions {
             orphan_files: language_orphans,
             unused_exports: language_unused_exports,
+            unused_members: language_unused_members,
             has_imports: language.has_imports,
             has_hazard_rules: language_has_hazard_rules,
             per_language_section: true,

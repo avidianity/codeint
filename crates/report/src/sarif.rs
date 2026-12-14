@@ -14,7 +14,7 @@ use crate::{
     ImportedDependencyRow, NewFileBudgetFailure, OrphanFileRow, OversizedFileRow,
     OversizedFunctionRow, PackageCycleFinding, RatchetFailure, Report, ReportBaseline,
     ReportSuppressions, SourceSetSection, StaleSuppressionRow, TestGapFindingRow,
-    ThresholdOverrideRow, UnusedDependencyRow, UnusedExportRow,
+    ThresholdOverrideRow, UnusedDependencyRow, UnusedExportRow, UnusedMemberRow,
 };
 
 #[cfg(test)]
@@ -298,6 +298,7 @@ pub(crate) struct ListedFindings<'findings> {
     pub(crate) boundaries: &'findings [BoundaryFindingRow],
     pub(crate) orphan_files: &'findings [OrphanFileRow],
     pub(crate) unused_exports: &'findings [UnusedExportRow],
+    pub(crate) unused_members: &'findings [UnusedMemberRow],
     pub(crate) file_size: &'findings [OversizedFileRow],
     pub(crate) function_size: &'findings [OversizedFunctionRow],
     pub(crate) package_cycles: &'findings [PackageCycleFinding],
@@ -362,6 +363,10 @@ impl SarifLog {
             .iter()
             .any(|(_, listed)| !listed.unused_exports.is_empty())
             .then(|| push_rule(&mut rules, descriptor(Metric::UnusedExports)));
+        let unused_members_rule_index = collected
+            .iter()
+            .any(|(_, listed)| !listed.unused_members.is_empty())
+            .then(|| push_rule(&mut rules, descriptor(Metric::UnusedMembers)));
         let test_gap_rule_index = collected
             .iter()
             .any(|(_, listed)| !listed.test_gap.is_empty())
@@ -385,6 +390,7 @@ impl SarifLog {
             boundaries: boundaries_rule_index,
             orphan_files: orphan_files_rule_index,
             unused_exports: unused_exports_rule_index,
+            unused_members: unused_members_rule_index,
             test_gap: test_gap_rule_index,
             file_size: file_size_rule_index,
             function_size: function_size_rule_index,
@@ -647,6 +653,7 @@ struct OptionalRuleIndices<'a> {
     boundaries: Option<usize>,
     orphan_files: Option<usize>,
     unused_exports: Option<usize>,
+    unused_members: Option<usize>,
     test_gap: Option<usize>,
     file_size: Option<usize>,
     function_size: Option<usize>,
@@ -941,6 +948,10 @@ impl<'findings> ListedFindings<'findings> {
                 .unused_exports
                 .as_ref()
                 .map_or(&[], |unused| unused.findings.listed.as_slice()),
+            unused_members: section
+                .unused_members
+                .as_ref()
+                .map_or(&[], |unused| unused.findings.listed.as_slice()),
             file_size: section
                 .file_size
                 .as_ref()
@@ -1100,6 +1111,17 @@ fn results(
             finding.line,
         )
     });
+    let unused_members = listed.unused_members.iter().map(|finding| {
+        function_metric_result(
+            FunctionMetricRule::Metric(Metric::UnusedMembers),
+            indices.unused_members.unwrap_or_default(),
+            source_set,
+            &finding.id,
+            finding.message.clone(),
+            &finding.path,
+            finding.line,
+        )
+    });
     let test_gap = listed.test_gap.iter().map(|finding| {
         function_metric_result(
             FunctionMetricRule::Metric(Metric::TestGap),
@@ -1197,6 +1219,7 @@ fn results(
         .chain(boundaries)
         .chain(orphan_files)
         .chain(unused_exports)
+        .chain(unused_members)
         .chain(test_gap)
         .chain(file_size)
         .chain(function_size)

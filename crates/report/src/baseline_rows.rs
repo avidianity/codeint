@@ -9,7 +9,7 @@ use crate::findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
     HazardLineRow, ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
-    PackageCycleFinding, TestGapFindingRow, UnusedExportRow,
+    PackageCycleFinding, TestGapFindingRow, UnusedExportRow, UnusedMemberRow,
 };
 use crate::suppressions::{Suppressible, matches_path_and_line};
 
@@ -89,6 +89,7 @@ impl BaselineWeight for PackageCycleFinding {
 impl BaselineWeight for BoundaryFindingRow {}
 impl BaselineWeight for OrphanFileRow {}
 impl BaselineWeight for UnusedExportRow {}
+impl BaselineWeight for UnusedMemberRow {}
 
 impl_u32_baseline_weight!(OversizedFileRow, excess_lines);
 impl_u32_baseline_weight!(OversizedFunctionRow, excess_lines);
@@ -132,6 +133,7 @@ impl_identified!(
     ImportedDependencyRow,
     OrphanFileRow,
     UnusedExportRow,
+    UnusedMemberRow,
     OversizedFileRow,
     OversizedFunctionRow,
     HazardLineRow,
@@ -179,6 +181,7 @@ impl_suppressible!(
     OversizedFileRow => (path, |_| None, |_| None),
     OrphanFileRow => (path, |_| None, |_| None),
     UnusedExportRow => (path, |row| Some(row.line), |_| None),
+    UnusedMemberRow => (path, |row| Some(row.line), |_| None),
     BoundaryFindingRow => (importer, |_| None, |_| None),
     UnusedDependencyRow => (manifest, |_| None, |_| None),
 );

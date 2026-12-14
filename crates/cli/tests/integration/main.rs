@@ -79,4 +79,5 @@ mod test_gap;
 mod trace;
 mod trend;
 mod unused_exports;
+mod unused_members;
 mod update;

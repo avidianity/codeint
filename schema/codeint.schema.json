@@ -76,6 +76,10 @@
       "$ref": "#/$defs/UnusedExportsFile",
       "description": "Settings for the Unused exports Metric, including JSDoc keep tags, ignored exports, same-file usage handling, and public workspace packages."
     },
+    "unused_members": {
+      "$ref": "#/$defs/UnusedMembersFile",
+      "description": "Settings for the Unused members Metric, including decorator handling, JSDoc keep tags, ignored members, and framework or interface-scoped used class members."
+    },
     "duplication": {
       "$ref": "#/$defs/DuplicationConfigFile",
       "description": "Settings for Duplication detection, including minimum clone thresholds, file ignore globs, reviewed accepted Clone groups, token normalization mode, opt-in shingle-based near-clone detection, and opt-in diverged clone sibling detection in codeint diff. Exact Clone groups remain the default when omitted."
@@ -320,6 +324,13 @@
           "minimum": 0,
           "maximum": 1
         },
+        "unused_members": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest Unused members ratio, from 0 to 1. Applies to the Production Source set only.",
+          "minimum": 0,
+          "maximum": 1
+        },
         "test_gap": {
           "type": "number",
           "format": "double",
@@ -561,6 +572,10 @@
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Unused exports in the Production Source set."
         },
+        "unused_members": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Unused members in the Production Source set."
+        },
         "file_size": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of File size in the Production Source set."
@@ -698,6 +713,10 @@
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Unused exports. Applies to the Production Source set only."
         },
+        "unused_members": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Unused members. Applies to the Production Source set only."
+        },
         "file_size": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of File size. Applies to the Production Source set only."
@@ -785,6 +804,10 @@
         "unused_exports": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Unused exports in the Production Source set for this Language plugin."
+        },
+        "unused_members": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Unused members in the Production Source set for this Language plugin."
         },
         "file_size": {
           "$ref": "#/$defs/RegressionLimitSetting",
@@ -1127,6 +1150,80 @@
           "description": "Workspace package roots or globs whose exports are treated as public API and kept."
         }
       }
+    },
+    "UnusedMembersFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ignore_decorators": {
+          "type": "boolean",
+          "description": "When true (default), decorated class members are treated as used because frameworks invoke them reflectively."
+        },
+        "keep_tags": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "JSDoc tags that keep an enum, class, or member from being reported as unused. Defaults to [\"@public\", \"@internal\", \"@alpha\", \"@beta\"]."
+        },
+        "ignore": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Patterns for enum or class members to ignore: path:Owner.member, path:member, Owner.member, path glob, or member name."
+        },
+        "used_class_members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UsedClassMemberEntry"
+          },
+          "description": "Extra class member names or globs treated as used, optionally scoped by extends or implements."
+        }
+      }
+    },
+    "UsedClassMemberEntry": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/ScopedUsedClassMembers"
+        }
+      ]
+    },
+    "ScopedUsedClassMembers": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "extends": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Optional base class name or glob pattern matched against a class's extends clause."
+        },
+        "implements": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Optional interface name or glob pattern matched against a class's implements clause."
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Member names or glob patterns treated as used on matching classes."
+        }
+      },
+      "required": [
+        "members"
+      ]
     },
     "DuplicationConfigFile": {
       "type": "object",
