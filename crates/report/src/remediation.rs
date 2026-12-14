@@ -4,168 +4,13 @@ use std::fmt::Write;
 use codeint_config::{
     DEFAULT_FUNCTION_SIZE_MAX_SOURCE_LINES, ExplainFormat, NewFindingsRule, RegressionLimit,
 };
-use codeint_metrics::{BoundaryFindingKind, OrphanFileKind};
+use codeint_metrics::BoundaryFindingKind;
 use codeint_model::Metric;
 use serde::{Deserialize, Serialize};
 
-use crate::diff::{NewFileBudgetFailure, Regression, SourceSetChangesSections};
+use crate::ReportError;
+use crate::finding_actions::{boundary_remediation, metric_remediation};
 use crate::schema::built_in_metric_descriptor;
-use crate::{BudgetFailure, MeasuredSection, RatchetFailure, ReportError};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct FindingRemediation {
-    pub(crate) actions: &'static [&'static str],
-    pub(crate) auto_fixable: bool,
-}
-
-impl FindingRemediation {
-    pub(crate) fn to_fields(self) -> (Vec<String>, bool) {
-        (
-            self.actions
-                .iter()
-                .map(|action| (*action).to_owned())
-                .collect(),
-            self.auto_fixable,
-        )
-    }
-}
-
-pub(crate) const fn metric_remediation(metric: Metric) -> FindingRemediation {
-    match metric {
-        Metric::Erosion => FindingRemediation {
-            actions: &["extract-function", "simplify-branching"],
-            auto_fixable: false,
-        },
-        Metric::CognitiveComplexity => FindingRemediation {
-            actions: &["flatten-control-flow", "extract-function"],
-            auto_fixable: false,
-        },
-        Metric::Duplication => FindingRemediation {
-            actions: &["extract-shared-function", "deduplicate-code"],
-            auto_fixable: false,
-        },
-        Metric::Verbosity => FindingRemediation {
-            actions: &[
-                "collapse-verbose-line",
-                "delete-redundant-code",
-                "suppress-line",
-            ],
-            auto_fixable: false,
-        },
-        Metric::ImportCycles => FindingRemediation {
-            actions: &["break-import-cycle", "extract-shared-module"],
-            auto_fixable: false,
-        },
-        Metric::Boundaries => FindingRemediation {
-            actions: &[
-                "remove-disallowed-import",
-                "import-via-public-file",
-                "assign-file-to-zone",
-            ],
-            auto_fixable: false,
-        },
-        Metric::OrphanFiles => FindingRemediation {
-            actions: &[
-                "delete-orphan-file",
-                "wire-into-entry-point",
-                "add-entry-point",
-            ],
-            auto_fixable: false,
-        },
-        Metric::TestGap => FindingRemediation {
-            actions: &["add-unit-tests", "cover-untested-branches"],
-            auto_fixable: false,
-        },
-        Metric::FileSize => FindingRemediation {
-            actions: &["split-file", "extract-module"],
-            auto_fixable: false,
-        },
-        Metric::FunctionSize => FindingRemediation {
-            actions: &["extract-function", "split-function"],
-            auto_fixable: false,
-        },
-        Metric::Hazards => FindingRemediation {
-            actions: &[
-                "rewrite-hazardous-statement",
-                "disable-hazard-rule",
-                "suppress-line",
-            ],
-            auto_fixable: false,
-        },
-        Metric::UnusedDependencies => FindingRemediation {
-            actions: &["remove-dependency", "ignore-dependency"],
-            auto_fixable: true,
-        },
-        Metric::UnlistedDependencies => FindingRemediation {
-            actions: &["add-dependency", "remove-import"],
-            auto_fixable: true,
-        },
-        Metric::DevInProductionDependencies => FindingRemediation {
-            actions: &["move-to-dependencies", "remove-import"],
-            auto_fixable: true,
-        },
-    }
-}
-
-pub(crate) const fn clone_family_remediation() -> FindingRemediation {
-    FindingRemediation {
-        actions: &["extract-shared-module", "deduplicate-code"],
-        auto_fixable: false,
-    }
-}
-
-pub(crate) const fn boundary_remediation(kind: BoundaryFindingKind) -> FindingRemediation {
-    match kind {
-        BoundaryFindingKind::ZoneRule => FindingRemediation {
-            actions: &[
-                "remove-disallowed-import",
-                "move-file-to-allowed-zone",
-                "update-boundary-rules",
-            ],
-            auto_fixable: false,
-        },
-        BoundaryFindingKind::ExternalPackage => FindingRemediation {
-            actions: &["remove-disallowed-import", "update-boundary-rules"],
-            auto_fixable: false,
-        },
-        BoundaryFindingKind::PublicFiles => FindingRemediation {
-            actions: &["import-via-public-file", "remove-disallowed-import"],
-            auto_fixable: false,
-        },
-        BoundaryFindingKind::UnzonedFile => FindingRemediation {
-            actions: &["assign-file-to-zone", "update-boundary-zones"],
-            auto_fixable: false,
-        },
-    }
-}
-
-pub(crate) const fn orphan_file_remediation(kind: OrphanFileKind) -> FindingRemediation {
-    match kind {
-        OrphanFileKind::Unreferenced => FindingRemediation {
-            actions: &[
-                "delete-orphan-file",
-                "wire-into-entry-point",
-                "add-entry-point",
-            ],
-            auto_fixable: false,
-        },
-        OrphanFileKind::TestOnly => FindingRemediation {
-            actions: &[
-                "delete-orphan-file",
-                "move-to-test-source-set",
-                "add-entry-point",
-            ],
-            auto_fixable: false,
-        },
-    }
-}
-
-pub(crate) const fn external_metric_remediation() -> FindingRemediation {
-    FindingRemediation {
-        actions: &["review-plugin-finding"],
-        auto_fixable: false,
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExplainReport {
@@ -330,141 +175,168 @@ fn metric_default_limit(metric: Metric) -> String {
     }
 }
 
-fn metric_config_keys(metric: Metric) -> Vec<String> {
-    let key = metric.key();
+fn metric_extra_config_keys(metric: Metric) -> &'static [&'static str] {
     match metric {
-        Metric::Erosion => vec![
-            format!("budgets.production.{key}"),
-            format!("regression_limits.production.{key}"),
-            "threshold_overrides".to_owned(),
-        ],
-        Metric::CognitiveComplexity => vec![
-            format!("budgets.production.{key}"),
-            format!("regression_limits.production.{key}"),
-            "threshold_overrides".to_owned(),
-        ],
-        Metric::Duplication => vec![
-            format!("budgets.production.{key}"),
-            format!("regression_limits.production.{key}"),
-            "duplication".to_owned(),
-        ],
-        Metric::Verbosity | Metric::ImportCycles => vec![
-            format!("budgets.production.{key}"),
-            format!("regression_limits.production.{key}"),
-        ],
-        Metric::Boundaries => vec![
-            "boundaries".to_owned(),
-            format!("budgets.production.{key}"),
-            format!("regression_limits.production.{key}"),
-        ],
-        Metric::OrphanFiles => vec![
-            "entry_points".to_owned(),
-            format!("budgets.production.{key}"),
-            format!("regression_limits.production.{key}"),
-        ],
-        Metric::TestGap => vec![
-            "coverage_reports".to_owned(),
-            format!("budgets.production.{key}"),
-        ],
-        Metric::FileSize => vec![
-            "file_size.max_source_lines".to_owned(),
-            format!("budgets.production.{key}"),
-            format!("regression_limits.production.{key}"),
-        ],
-        Metric::FunctionSize => vec![
-            "function_size.max_source_lines".to_owned(),
-            "threshold_overrides".to_owned(),
-            format!("budgets.production.{key}"),
-            format!("regression_limits.production.{key}"),
-        ],
-        Metric::Hazards => vec![
-            "hazards.disabled_rules".to_owned(),
-            format!("budgets.production.{key}"),
-            format!("regression_limits.production.{key}"),
-        ],
-        Metric::UnusedDependencies
-        | Metric::UnlistedDependencies
-        | Metric::DevInProductionDependencies => vec![
-            "dependencies.ignore".to_owned(),
-            format!("budgets.{key}"),
-            format!("regression_limits.{key}"),
-        ],
+        Metric::Erosion | Metric::CognitiveComplexity => &["threshold_overrides"],
+        Metric::Duplication => &["duplication"],
+        Metric::Boundaries => &["boundaries"],
+        Metric::OrphanFiles => &["entry_points"],
+        Metric::FileSize => &["file_size.max_source_lines"],
+        Metric::FunctionSize => &["function_size.max_source_lines", "threshold_overrides"],
+        Metric::Hazards => &["hazards.disabled_rules"],
+        _ => &[],
     }
 }
 
-fn metric_fix_steps(metric: Metric) -> Vec<String> {
-    let steps: &[&str] = match metric {
-        Metric::Erosion => &[
+fn metric_config_keys(metric: Metric) -> Vec<String> {
+    let key = metric.key();
+    if matches!(
+        metric,
+        Metric::UnusedDependencies
+            | Metric::UnlistedDependencies
+            | Metric::DevInProductionDependencies
+    ) {
+        return vec![
+            "dependencies.ignore".to_owned(),
+            format!("budgets.{key}"),
+            format!("regression_limits.{key}"),
+        ];
+    }
+    if metric == Metric::TestGap {
+        return vec![
+            "coverage_reports".to_owned(),
+            format!("budgets.production.{key}"),
+        ];
+    }
+    let mut keys: Vec<String> = metric_extra_config_keys(metric)
+        .iter()
+        .map(|entry| (*entry).to_owned())
+        .collect();
+    keys.push(format!("budgets.production.{key}"));
+    keys.push(format!("regression_limits.production.{key}"));
+    keys
+}
+
+const METRIC_FIX_STEPS: [(Metric, &[&str]); 14] = [
+    (
+        Metric::Erosion,
+        &[
             "Inspect the listed functions with cyclomatic complexity above 10.",
             "Extract cohesive helper functions or replace deep branch chains with lookup tables or guard clauses.",
             "Re-run codeint check to confirm each extracted function stays at or below 10.",
         ],
-        Metric::CognitiveComplexity => &[
+    ),
+    (
+        Metric::CognitiveComplexity,
+        &[
             "Inspect the listed functions with cognitive complexity above 15.",
             "Flatten nested conditionals with early returns and extract inner loops or branches into named helpers.",
             "Re-run codeint check to confirm cognitive complexity stays at or below 15.",
         ],
-        Metric::Duplication => &[
+    ),
+    (
+        Metric::Duplication,
+        &[
             "Inspect the Clone group or Clone family locations listed in the report.",
             "Extract the shared logic into a single reusable function or module and parameterize the differences.",
             "Re-run codeint check to verify the duplicated lines are eliminated.",
         ],
-        Metric::Verbosity => &[
+    ),
+    (
+        Metric::Verbosity,
+        &[
             "Open each Flagged line and check its rule name (run codeint explain <rule> for rule details).",
             "Delete redundant code or collapse the verbose construct without changing behavior.",
             "Re-run codeint check to confirm the Flagged line is gone.",
         ],
-        Metric::ImportCycles => &[
+    ),
+    (
+        Metric::ImportCycles,
+        &[
             "Run codeint trace <from> <to> on two modules in the cycle to inspect the shortest import path.",
             "Move shared types or helpers into a leaf module that imports none of the cycle members, or invert the dependency.",
             "Re-run codeint check to confirm the cycle is broken.",
         ],
-        Metric::Boundaries => &[
+    ),
+    (
+        Metric::Boundaries,
+        &[
             "Run codeint guard <importer> to see allowed and denied target zones for the file.",
             "Remove the disallowed import, route it through a target zone public_files entry point, or move the file to the right zone.",
             "Update boundaries.zones or boundaries.rules only when the architectural boundary itself changed.",
         ],
-        Metric::OrphanFiles => &[
+    ),
+    (
+        Metric::OrphanFiles,
+        &[
             "Confirm whether the Production file is genuinely unused or only imported by tests.",
             "Delete unused files (and stale tests), wire active files into an entry point, or add intentional entry-point globs to entry_points.",
             "Re-run codeint check to verify reachability.",
         ],
-        Metric::TestGap => &[
+    ),
+    (
+        Metric::TestGap,
+        &[
             "Start with the highest function_mass untested Production functions in the report.",
             "Add unit or integration tests covering the unexecuted branches and regenerate the LCOV or Cobertura XML report.",
             "Re-run codeint check with the refreshed Coverage report.",
         ],
-        Metric::FileSize => &[
+    ),
+    (
+        Metric::FileSize,
+        &[
             "Identify cohesive groups of types and functions inside the oversized Production file.",
             "Split the file into smaller modules so each file stays at or below file_size.max_source_lines.",
             "Re-run codeint check to verify the file size ratio.",
         ],
-        Metric::FunctionSize => &[
+    ),
+    (
+        Metric::FunctionSize,
+        &[
             "Identify cohesive steps inside the oversized Production function.",
             "Extract helper functions so each function stays at or below function_size.max_source_lines.",
             "Use threshold_overrides only for documented exceptions that cannot be split cleanly.",
         ],
-        Metric::Hazards => &[
+    ),
+    (
+        Metric::Hazards,
+        &[
             "Inspect the path, line, and rule name of each Hazard line (run codeint explain <rule> for rule details).",
             "Rewrite the statement to eliminate the hazard without altering intended behavior.",
             "Disable a rule under hazards.disabled_rules only when it does not apply to your project.",
         ],
-        Metric::UnusedDependencies => &[
+    ),
+    (
+        Metric::UnusedDependencies,
+        &[
             "Verify the declared dependency is not used dynamically, via CLI scripts, or as a build plugin.",
             "Remove the unused dependency from the package manifest, or add it to dependencies.ignore if used outside source imports.",
             "Re-run codeint check to verify the manifest is clean.",
         ],
-        Metric::UnlistedDependencies => &[
+    ),
+    (
+        Metric::UnlistedDependencies,
+        &[
             "Confirm the imported external package is intended for this Workspace package.",
             "Declare the dependency in the owning package manifest, or remove the accidental import.",
             "Re-run codeint check to verify all external imports are declared.",
         ],
-        Metric::DevInProductionDependencies => &[
+    ),
+    (
+        Metric::DevInProductionDependencies,
+        &[
             "Check whether Production files truly need the imported package at runtime.",
             "Move the package from dev dependencies to runtime dependencies in the manifest, or remove the import from Production files.",
             "Re-run codeint check to confirm no Production file imports dev-only packages.",
         ],
-    };
+    ),
+];
+
+fn metric_fix_steps(metric: Metric) -> Vec<String> {
+    let steps = METRIC_FIX_STEPS
+        .iter()
+        .find_map(|(candidate, steps)| (*candidate == metric).then_some(*steps))
+        .expect("every Metric variant has fix steps");
     steps.iter().map(|step| (*step).to_owned()).collect()
 }
 
@@ -542,88 +414,101 @@ fn explain_boundary_rule(kind: BoundaryFindingKind) -> ExplainReport {
     }
 }
 
+const HAZARD_RULE_DETAILS: &[(&[&str], &str, &[&str])] = &[
+    (
+        &["select-star"],
+        "A SELECT * query reads every column, coupling callers to table layout changes and fetching unnecessary data.",
+        &[
+            "Replace * with the explicit list of columns the caller needs.",
+            "Verify downstream callers only rely on the selected columns.",
+        ],
+    ),
+    (
+        &["leading-wildcard-like"],
+        "A LIKE pattern starting with a wildcard (% or _) prevents standard B-tree index usage and forces a full scan.",
+        &[
+            "Use a prefix pattern, a full-text search index, or a trigram index instead of a leading wildcard LIKE.",
+        ],
+    ),
+    (
+        &["large-offset"],
+        "A large OFFSET forces the database to scan and discard many rows before returning the requested page.",
+        &[
+            "Replace OFFSET pagination with keyset (cursor) pagination ordered by an indexed column.",
+        ],
+    ),
+    (
+        &["update-without-filter"],
+        "An UPDATE statement without a WHERE clause modifies every row in the target table.",
+        &["Add a specific WHERE predicate to restrict which rows are updated."],
+    ),
+    (
+        &["delete-without-filter"],
+        "A DELETE statement without a WHERE clause removes every row in the target table.",
+        &["Add a specific WHERE predicate to restrict which rows are deleted."],
+    ),
+    (
+        &["sql-built-at-run-time"],
+        "Dynamic SQL assembled at run time risks SQL injection and bypasses static plan analysis.",
+        &["Replace dynamically concatenated SQL with parameterized queries or static statements."],
+    ),
+    (
+        &["plain-text-secret"],
+        "A SQL statement embeds a literal credential or secret value in source code.",
+        &[
+            "Remove the literal secret from SQL source and inject credentials through runtime configuration or a secret manager.",
+        ],
+    ),
+    (
+        &["unknown-column"],
+        "A query references a column that does not exist in the known table schema.",
+        &[
+            "Correct the column name or update the table schema definition so the query matches the schema.",
+        ],
+    ),
+    (
+        &["text-compared-to-number"],
+        "A predicate compares a text column to a numeric literal, causing implicit casts that can prevent index usage or fail at run time.",
+        &[
+            "Match the literal type to the column type instead of relying on implicit database coercion.",
+        ],
+    ),
+    (
+        &[
+            "filter-on-unindexed-column",
+            "order-by-unindexed-column",
+            "join-on-unindexed-column",
+        ],
+        "A query filters, orders, or joins on a column with no supporting index in the known schema.",
+        &[
+            "Add an index covering the referenced column, or rewrite the query to use an indexed key.",
+        ],
+    ),
+];
+
 fn hazard_rule_details(rule: &str) -> (String, Vec<String>) {
-    let pair: Option<(&str, &[&str])> = match rule {
-        "select-star" => Some((
-            "A SELECT * query reads every column, coupling callers to table layout changes and fetching unnecessary data.",
-            &[
-                "Replace * with the explicit list of columns the caller needs.",
-                "Verify downstream callers only rely on the selected columns.",
-            ],
-        )),
-        "leading-wildcard-like" => Some((
-            "A LIKE pattern starting with a wildcard (% or _) prevents standard B-tree index usage and forces a full scan.",
-            &[
-                "Use a prefix pattern, a full-text search index, or a trigram index instead of a leading wildcard LIKE.",
-            ],
-        )),
-        "large-offset" => Some((
-            "A large OFFSET forces the database to scan and discard many rows before returning the requested page.",
-            &[
-                "Replace OFFSET pagination with keyset (cursor) pagination ordered by an indexed column.",
-            ],
-        )),
-        "update-without-filter" => Some((
-            "An UPDATE statement without a WHERE clause modifies every row in the target table.",
-            &["Add a specific WHERE predicate to restrict which rows are updated."],
-        )),
-        "delete-without-filter" => Some((
-            "A DELETE statement without a WHERE clause removes every row in the target table.",
-            &["Add a specific WHERE predicate to restrict which rows are deleted."],
-        )),
-        "sql-built-at-run-time" => Some((
-            "Dynamic SQL assembled at run time risks SQL injection and bypasses static plan analysis.",
-            &[
-                "Replace dynamically concatenated SQL with parameterized queries or static statements.",
-            ],
-        )),
-        "plain-text-secret" => Some((
-            "A SQL statement embeds a literal credential or secret value in source code.",
-            &[
-                "Remove the literal secret from SQL source and inject credentials through runtime configuration or a secret manager.",
-            ],
-        )),
-        "unknown-column" => Some((
-            "A query references a column that does not exist in the known table schema.",
-            &[
-                "Correct the column name or update the table schema definition so the query matches the schema.",
-            ],
-        )),
-        "text-compared-to-number" => Some((
-            "A predicate compares a text column to a numeric literal, causing implicit casts that can prevent index usage or fail at run time.",
-            &[
-                "Match the literal type to the column type instead of relying on implicit database coercion.",
-            ],
-        )),
-        "filter-on-unindexed-column" | "order-by-unindexed-column" | "join-on-unindexed-column" => {
-            Some((
-                "A query filters, orders, or joins on a column with no supporting index in the known schema.",
-                &[
-                    "Add an index covering the referenced column, or rewrite the query to use an indexed key.",
-                ],
-            ))
-        }
-        _ => None,
-    };
-    match pair {
-        Some((meaning, steps)) => (
-            meaning.to_owned(),
+    if let Some((_, meaning, steps)) = HAZARD_RULE_DETAILS
+        .iter()
+        .find(|(rules, _, _)| rules.contains(&rule))
+    {
+        return (
+            (*meaning).to_owned(),
             steps.iter().map(|step| (*step).to_owned()).collect(),
-        ),
-        None => (
-            format!(
-                "Built-in Hazard line rule '{rule}' flags a parsed pattern likely to cause wrong results, slow execution, or a security exposure."
-            ),
-            vec![
-                format!(
-                    "Inspect the flagged line and rewrite the statement to remove the '{rule}' hazard."
-                ),
-                format!(
-                    "If '{rule}' does not apply to this project, add it to hazards.disabled_rules in codeint configuration."
-                ),
-            ],
-        ),
+        );
     }
+    (
+        format!(
+            "Built-in Hazard line rule '{rule}' flags a parsed pattern likely to cause wrong results, slow execution, or a security exposure."
+        ),
+        vec![
+            format!(
+                "Inspect the flagged line and rewrite the statement to remove the '{rule}' hazard."
+            ),
+            format!(
+                "If '{rule}' does not apply to this project, add it to hazards.disabled_rules in codeint configuration."
+            ),
+        ],
+    )
 }
 
 fn explain_hazard_rule(rule: &str, languages: Vec<String>) -> ExplainReport {
@@ -679,51 +564,15 @@ fn explain_verbosity_rule(rule: &str, languages: Vec<String>) -> ExplainReport {
     }
 }
 
-pub(crate) fn build_check_next_steps(
-    measured: &MeasuredSection,
-    over_budget: &[BudgetFailure],
-    over_ratchet: &[RatchetFailure],
-) -> Vec<String> {
-    let failing_metrics = over_budget
-        .iter()
-        .map(|failure| failure.metric.as_str())
-        .chain(over_ratchet.iter().map(|failure| failure.metric.as_str()));
-    assemble_next_steps(
-        failing_metrics,
-        first_check_import_cycle_pair(measured),
-        first_check_boundary_importer(measured),
-        !over_budget.is_empty() || !over_ratchet.is_empty(),
-        !over_ratchet.is_empty(),
-    )
+pub(crate) fn first_import_cycle_pair<'a>(
+    mut cycles: impl Iterator<Item = &'a [String]>,
+) -> Option<(&'a str, &'a str)> {
+    cycles
+        .find(|modules| modules.len() >= 2)
+        .map(|modules| (modules[0].as_str(), modules[1].as_str()))
 }
 
-pub(crate) fn build_diff_next_steps(
-    source_sets: &SourceSetChangesSections,
-    over_budget: &[BudgetFailure],
-    over_new_file_budget: &[NewFileBudgetFailure],
-    over_ratchet: &[RatchetFailure],
-    regressions: &[Regression],
-) -> Vec<String> {
-    let failing_metrics = regressions
-        .iter()
-        .map(|regression| regression.metric.as_str())
-        .chain(over_budget.iter().map(|failure| failure.metric.as_str()))
-        .chain(
-            over_new_file_budget
-                .iter()
-                .map(|failure| failure.metric.as_str()),
-        )
-        .chain(over_ratchet.iter().map(|failure| failure.metric.as_str()));
-    assemble_next_steps(
-        failing_metrics,
-        first_diff_import_cycle_pair(source_sets),
-        first_diff_boundary_importer(source_sets),
-        !over_budget.is_empty() || !over_ratchet.is_empty(),
-        !over_ratchet.is_empty(),
-    )
-}
-
-fn assemble_next_steps<'a>(
+pub(crate) fn assemble_next_steps<'a>(
     failing_metrics: impl Iterator<Item = &'a str>,
     cycle_pair: Option<(&str, &str)>,
     boundary_importer: Option<&str>,
@@ -759,50 +608,16 @@ fn assemble_next_steps<'a>(
     steps
 }
 
-fn first_check_import_cycle_pair(measured: &MeasuredSection) -> Option<(&str, &str)> {
-    for (_, section) in measured.source_sets.iter() {
-        if let Some(cycles) = &section.import_cycles {
-            for cycle in &cycles.findings.listed {
-                if cycle.modules.len() >= 2 {
-                    return Some((cycle.modules[0].as_str(), cycle.modules[1].as_str()));
-                }
-            }
-        }
-    }
-    None
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-fn first_check_boundary_importer(measured: &MeasuredSection) -> Option<&str> {
-    for (_, section) in measured.source_sets.iter() {
-        if let Some(boundaries) = &section.boundaries
-            && let Some(first) = boundaries.findings.listed.first()
-        {
-            return Some(first.importer.as_str());
+    #[test]
+    fn every_metric_has_fix_steps_and_explain_report() {
+        for metric in Metric::ALL {
+            let report = explain_metric(metric);
+            assert!(!report.fix_steps.is_empty());
+            assert!(!report.actions.is_empty());
         }
     }
-    None
-}
-
-fn first_diff_import_cycle_pair(source_sets: &SourceSetChangesSections) -> Option<(&str, &str)> {
-    for (_, section) in source_sets.iter() {
-        if let Some(cycles) = &section.import_cycles {
-            for cycle in &cycles.new.listed {
-                if cycle.modules.len() >= 2 {
-                    return Some((cycle.modules[0].as_str(), cycle.modules[1].as_str()));
-                }
-            }
-        }
-    }
-    None
-}
-
-fn first_diff_boundary_importer(source_sets: &SourceSetChangesSections) -> Option<&str> {
-    for (_, section) in source_sets.iter() {
-        if let Some(boundaries) = &section.boundaries
-            && let Some(first) = boundaries.new.listed.first()
-        {
-            return Some(first.importer.as_str());
-        }
-    }
-    None
 }

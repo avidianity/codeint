@@ -1,8 +1,38 @@
+use std::fs;
+use std::path::Path;
+
 use serde_json::{Value, json};
 
 use crate::common::{
     codeint_command, eroded_ts, init_git_repo, mcp_payload, mcp_tool_call, send_mcp_requests,
 };
+
+fn check_json(repo_path: &Path) -> Value {
+    let output = codeint_command()
+        .args(["check", "--format", "json"])
+        .current_dir(repo_path)
+        .output()
+        .expect("run codeint check --format json");
+    assert_eq!(output.status.code(), Some(1));
+    serde_json::from_slice(&output.stdout).expect("parse check JSON report")
+}
+
+fn explain_json(topic: &str) -> Value {
+    let output = codeint_command()
+        .args(["explain", topic, "--format", "json"])
+        .output()
+        .expect("run codeint explain --format json");
+    assert_eq!(output.status.code(), Some(0));
+    serde_json::from_slice(&output.stdout).expect("valid JSON")
+}
+
+fn assert_string_array_contains(value: &Value, field: &str, expected: &str) {
+    let items = value[field].as_array().expect("expected array field");
+    assert!(
+        items.iter().any(|item| item == expected),
+        "expected {expected:?} in {field}, got {items:?}"
+    );
+}
 
 #[test]
 fn json_and_toon_findings_include_actions_auto_fixable_and_report_next_steps() {
@@ -26,56 +56,26 @@ fn json_and_toon_findings_include_actions_auto_fixable_and_report_next_steps() {
         ("eroded.ts", &eroded_ts("complexWork", 12)),
     ]);
 
-    let json_output = codeint_command()
-        .args(["check", "--format", "json"])
-        .current_dir(repo.path())
-        .output()
-        .expect("run codeint check --format json");
-    assert_eq!(json_output.status.code(), Some(1));
-
-    let report: Value =
-        serde_json::from_slice(&json_output.stdout).expect("parse check JSON report");
+    let report = check_json(repo.path());
 
     let erosion_finding = &report["source_sets"]["production"]["erosion"]["findings"][0];
-    let erosion_actions = erosion_finding["actions"]
-        .as_array()
-        .expect("erosion finding actions array");
-    assert!(
-        erosion_actions
-            .iter()
-            .any(|action| action == "extract-function"),
-        "expected extract-function in erosion actions, got {erosion_actions:?}"
-    );
+    assert_string_array_contains(erosion_finding, "actions", "extract-function");
     assert_eq!(erosion_finding["auto_fixable"], false);
 
     let cycle_finding = &report["source_sets"]["production"]["import_cycles"]["findings"][0];
-    let cycle_actions = cycle_finding["actions"]
-        .as_array()
-        .expect("import cycle finding actions array");
-    assert!(
-        cycle_actions
-            .iter()
-            .any(|action| action == "break-import-cycle"),
-        "expected break-import-cycle in import_cycles actions, got {cycle_actions:?}"
-    );
+    assert_string_array_contains(cycle_finding, "actions", "break-import-cycle");
     assert_eq!(cycle_finding["auto_fixable"], false);
 
     let unused_dep_finding = &report["dependencies"]["unused_dependencies"]["findings"][0];
-    let unused_dep_actions = unused_dep_finding["actions"]
-        .as_array()
-        .expect("unused dependency finding actions array");
-    assert!(
-        unused_dep_actions
-            .iter()
-            .any(|action| action == "remove-dependency"),
-        "expected remove-dependency in unused_dependencies actions, got {unused_dep_actions:?}"
-    );
+    assert_string_array_contains(unused_dep_finding, "actions", "remove-dependency");
     assert_eq!(unused_dep_finding["auto_fixable"], true);
 
-    let next_steps = report["next_steps"]
+    let step_strings: Vec<&str> = report["next_steps"]
         .as_array()
-        .expect("report next_steps array");
-    let step_strings: Vec<&str> = next_steps.iter().filter_map(Value::as_str).collect();
+        .expect("report next_steps array")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
     assert!(
         step_strings
             .iter()
@@ -83,8 +83,8 @@ fn json_and_toon_findings_include_actions_auto_fixable_and_report_next_steps() {
         "expected codeint trace in next_steps, got {step_strings:?}"
     );
     assert!(
-        step_strings.contains(&"codeint baseline update"),
-        "expected codeint baseline update in next_steps, got {step_strings:?}"
+        !step_strings.contains(&"codeint baseline update"),
+        "did not expect codeint baseline update without baseline file, got {step_strings:?}"
     );
     assert!(
         step_strings.contains(&"codeint explain erosion"),
@@ -98,12 +98,39 @@ fn json_and_toon_findings_include_actions_auto_fixable_and_report_next_steps() {
         .expect("run codeint check --format toon");
     assert_eq!(toon_output.status.code(), Some(1));
     let toon_text = String::from_utf8(toon_output.stdout).expect("valid UTF-8 TOON");
-    assert!(toon_text.contains("actions"));
-    assert!(toon_text.contains("auto_fixable"));
-    assert!(toon_text.contains("extract-function"));
-    assert!(toon_text.contains("remove-dependency"));
-    assert!(toon_text.contains("next_steps"));
-    assert!(toon_text.contains("codeint baseline update"));
+    for needle in [
+        "actions",
+        "auto_fixable",
+        "extract-function",
+        "remove-dependency",
+        "next_steps",
+        "codeint explain erosion",
+    ] {
+        assert!(
+            toon_text.contains(needle),
+            "expected {needle:?} in TOON output"
+        );
+    }
+
+    let baseline_init = codeint_command()
+        .args(["baseline", "update"])
+        .current_dir(repo.path())
+        .output()
+        .expect("run codeint baseline update");
+    assert_eq!(baseline_init.status.code(), Some(0));
+
+    fs::write(
+        repo.path().join("eroded_extra.ts"),
+        eroded_ts("extraComplexWork", 12),
+    )
+    .expect("write extra eroded file");
+
+    let with_baseline_report = check_json(repo.path());
+    assert_string_array_contains(
+        &with_baseline_report,
+        "next_steps",
+        "codeint baseline update",
+    );
 }
 
 #[test]
@@ -119,27 +146,15 @@ fn explain_cli_prints_metric_and_rule_details_in_text_json_and_toon() {
         String::from_utf8_lossy(&text_out.stderr)
     );
     let text = String::from_utf8(text_out.stdout).expect("valid UTF-8");
-    assert!(text.contains("Erosion"));
-    assert!(text.contains("10"));
-    assert!(text.contains("extract-function"));
-    assert!(text.contains("Fix steps:"));
+    for needle in ["Erosion", "10", "extract-function", "Fix steps:"] {
+        assert!(text.contains(needle), "expected {needle:?} in explain text");
+    }
 
-    let dep_out = codeint_command()
-        .args(["explain", "unused_dependencies", "--format", "json"])
-        .output()
-        .expect("run codeint explain unused_dependencies --format json");
-    assert_eq!(dep_out.status.code(), Some(0));
-    let dep_json: Value = serde_json::from_slice(&dep_out.stdout).expect("valid JSON");
+    let dep_json = explain_json("unused_dependencies");
     assert_eq!(dep_json["topic"], "unused_dependencies");
     assert_eq!(dep_json["kind"], "metric");
     assert_eq!(dep_json["auto_fixable"], true);
-    assert!(
-        dep_json["actions"]
-            .as_array()
-            .expect("actions")
-            .iter()
-            .any(|action| action == "remove-dependency")
-    );
+    assert_string_array_contains(&dep_json, "actions", "remove-dependency");
     assert!(
         !dep_json["fix_steps"]
             .as_array()
@@ -147,35 +162,13 @@ fn explain_cli_prints_metric_and_rule_details_in_text_json_and_toon() {
             .is_empty()
     );
 
-    let boundary_out = codeint_command()
-        .args(["explain", "zone_rule", "--format", "json"])
-        .output()
-        .expect("run codeint explain zone_rule --format json");
-    assert_eq!(boundary_out.status.code(), Some(0));
-    let boundary_json: Value = serde_json::from_slice(&boundary_out.stdout).expect("valid JSON");
+    let boundary_json = explain_json("zone_rule");
     assert_eq!(boundary_json["kind"], "boundary_rule");
-    assert!(
-        boundary_json["actions"]
-            .as_array()
-            .expect("actions")
-            .iter()
-            .any(|action| action == "remove-disallowed-import")
-    );
+    assert_string_array_contains(&boundary_json, "actions", "remove-disallowed-import");
 
-    let hazard_out = codeint_command()
-        .args(["explain", "select-star", "--format", "json"])
-        .output()
-        .expect("run codeint explain select-star --format json");
-    assert_eq!(hazard_out.status.code(), Some(0));
-    let hazard_json: Value = serde_json::from_slice(&hazard_out.stdout).expect("valid JSON");
+    let hazard_json = explain_json("select-star");
     assert_eq!(hazard_json["kind"], "hazard_rule");
-    assert!(
-        hazard_json["languages"]
-            .as_array()
-            .expect("languages")
-            .iter()
-            .any(|lang| lang == "sql")
-    );
+    assert_string_array_contains(&hazard_json, "languages", "sql");
 
     let toon_out = codeint_command()
         .args(["explain", "file_size", "--format", "toon"])
@@ -183,8 +176,7 @@ fn explain_cli_prints_metric_and_rule_details_in_text_json_and_toon() {
         .expect("run codeint explain file_size --format toon");
     assert_eq!(toon_out.status.code(), Some(0));
     let toon = String::from_utf8(toon_out.stdout).expect("valid UTF-8");
-    assert!(toon.contains("file_size"));
-    assert!(toon.contains("split-file"));
+    assert!(toon.contains("file_size") && toon.contains("split-file"));
 
     let unknown_out = codeint_command()
         .args(["explain", "unknown_topic_xyz"])
@@ -218,13 +210,7 @@ fn mcp_explain_tool_returns_structured_guidance_and_errors_on_unknown_topic() {
     assert_eq!(responses[1]["result"]["isError"], false);
     let payload = mcp_payload(&responses[1]);
     assert_eq!(payload["topic"], "file_size");
-    assert!(
-        payload["actions"]
-            .as_array()
-            .expect("actions")
-            .iter()
-            .any(|action| action == "split-file")
-    );
+    assert_string_array_contains(&payload, "actions", "split-file");
 
     assert_eq!(responses[2]["result"]["isError"], false);
     let json_text = responses[2]["result"]["content"][0]["text"]
@@ -232,13 +218,7 @@ fn mcp_explain_tool_returns_structured_guidance_and_errors_on_unknown_topic() {
         .expect("json text");
     let json_payload: Value = serde_json::from_str(json_text).expect("valid JSON MCP payload");
     assert_eq!(json_payload["topic"], "file_size");
-    assert!(
-        json_payload["actions"]
-            .as_array()
-            .expect("actions")
-            .iter()
-            .any(|action| action == "split-file")
-    );
+    assert_string_array_contains(&json_payload, "actions", "split-file");
 
     assert_eq!(responses[3]["result"]["isError"], true);
 }

@@ -11,11 +11,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::baseline::{id_and_anchor, single_path_id_and_anchor};
 use crate::dependencies::{ImportedDependencyRow, UnusedDependencyRow};
-use crate::ownership::OwnedFinding;
-use crate::remediation::{
+use crate::finding_actions::{
     boundary_remediation, clone_family_remediation, external_metric_remediation,
     metric_remediation, orphan_file_remediation,
 };
+use crate::ownership::OwnedFinding;
 use crate::render::{Decimal, FindingKind};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,20 +55,38 @@ pub struct HazardLineRow {
 }
 
 crate_structs! {
-    @finding
+    @function_finding
     #[derive(Debug, Serialize, Deserialize)]
     struct ErodedFunctionFinding {
-        path: String,
-        line: u32,
-        end_line: u32,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        name: Option<String>,
         cyclomatic_complexity: u32,
         cognitive_complexity: u32,
         source_lines: u32,
         function_mass: Decimal,
     }
 
+    #[derive(Debug, Serialize, Deserialize)]
+    struct CognitiveComplexityFinding {
+        cognitive_complexity: u32,
+        cyclomatic_complexity: u32,
+        source_lines: u32,
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct TestGapFindingRow {
+        function_mass: Decimal,
+        untested_share: Decimal,
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct OversizedFunctionRow {
+        source_lines: u32,
+        excess_lines: u32,
+        max_source_lines: u32,
+    }
+}
+
+crate_structs! {
+    @finding
     #[derive(Debug, Serialize, Deserialize)]
     struct CloneGroupFinding {
         tokens: usize,
@@ -85,41 +103,10 @@ crate_structs! {
     }
 
     #[derive(Debug, Serialize, Deserialize)]
-    struct CognitiveComplexityFinding {
-        path: String,
-        line: u32,
-        end_line: u32,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        name: Option<String>,
-        cognitive_complexity: u32,
-        cyclomatic_complexity: u32,
-        source_lines: u32,
-    }
-
-    #[derive(Debug, Serialize, Deserialize)]
     struct FlaggedLineRow {
         path: String,
         line: u32,
         rule: String,
-    }
-
-    #[derive(Debug, Clone, Serialize, Deserialize)]
-    struct BoundaryFindingRow {
-        kind: String,
-        importer: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        target: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        external_package: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        specifier: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        source_zone: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        target_zone: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        reason: Option<String>,
-        message: String,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -134,17 +121,6 @@ crate_structs! {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         test_importers: Vec<String>,
         message: String,
-    }
-
-    #[derive(Debug, Clone, Serialize, Deserialize)]
-    struct TestGapFindingRow {
-        path: String,
-        line: u32,
-        end_line: u32,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        name: Option<String>,
-        function_mass: Decimal,
-        untested_share: Decimal,
     }
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -164,25 +140,24 @@ crate_structs! {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct OversizedFunctionRow {
-    #[serde(skip)]
-    pub(crate) anchor: Option<FindingAnchor>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) owners: Vec<String>,
-    #[serde(default)]
-    pub(crate) actions: Vec<String>,
-    #[serde(default)]
-    pub(crate) auto_fixable: bool,
-    pub(crate) id: String,
-    pub(crate) path: String,
-    pub(crate) line: u32,
-    pub(crate) end_line: u32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) name: Option<String>,
-    pub(crate) source_lines: u32,
-    pub(crate) excess_lines: u32,
-    pub(crate) max_source_lines: u32,
+crate_structs! {
+    @finding_opt_strings
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct BoundaryFindingRow {
+        required {
+            kind: String,
+            importer: String,
+            message: String,
+        }
+        optional {
+            target,
+            external_package,
+            specifier,
+            source_zone,
+            target_zone,
+            reason,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -427,21 +402,37 @@ fn repo_path_strings(paths: &[RepoPath]) -> Vec<String> {
     to_strings(paths)
 }
 
+macro_rules! finding_row {
+    (@single_path $ty:ident, $finding:expr, $metric:expr, { $($field:ident $(: $val:expr)?),* $(,)? }) => {{
+        let (id, path, anchor) =
+            single_path_id_and_anchor($finding.id, $finding.context, &$finding.path);
+        finding_row!($ty, id, anchor, metric_remediation($metric), {
+            path,
+            $($field $(: $val)?,)*
+        })
+    }};
+    ($ty:ident, $id:expr, $anchor:expr, $remediation:expr, { $($field:ident $(: $val:expr)?),* $(,)? }) => {{
+        let (actions, auto_fixable) = $remediation.to_fields();
+        $ty {
+            id: $id,
+            $($field $(: $val)?,)*
+            owners: Vec::new(),
+            actions,
+            auto_fixable,
+            anchor: $anchor,
+        }
+    }};
+}
+
 impl From<&CloneGroup> for CloneGroupFinding {
     fn from(group: &CloneGroup) -> CloneGroupFinding {
         let (id, locations, anchor) =
             clone_locations_and_anchor(group.id, group.context, &group.fragments);
-        let (actions, auto_fixable) = metric_remediation(Metric::Duplication).to_fields();
-        CloneGroupFinding {
-            id,
+        finding_row!(CloneGroupFinding, id, anchor, metric_remediation(Metric::Duplication), {
             tokens: group.tokens,
             similarity: group.similarity.map(Decimal::rounded),
             locations,
-            owners: Vec::new(),
-            actions,
-            auto_fixable,
-            anchor,
-        }
+        })
     }
 }
 
@@ -449,17 +440,11 @@ impl From<&CloneFamily> for CloneFamilyFinding {
     fn from(family: &CloneFamily) -> CloneFamilyFinding {
         let (id, locations, anchor) =
             clone_locations_and_anchor(family.id, family.context, &family.fragments);
-        let (actions, auto_fixable) = clone_family_remediation().to_fields();
-        CloneFamilyFinding {
-            id,
+        finding_row!(CloneFamilyFinding, id, anchor, clone_family_remediation(), {
             duplicated_lines: family.duplicated_lines,
             clone_group_ids: to_strings(&family.clone_group_ids),
             locations,
-            owners: Vec::new(),
-            actions,
-            auto_fixable,
-            anchor,
-        }
+        })
     }
 }
 
@@ -606,41 +591,23 @@ impl From<&OrphanFileFinding> for OrphanFileRow {
 
 impl From<&OversizedFile> for OversizedFileRow {
     fn from(finding: &OversizedFile) -> OversizedFileRow {
-        let (id, path, anchor) =
-            single_path_id_and_anchor(finding.id, finding.context, &finding.path);
-        let (actions, auto_fixable) = metric_remediation(Metric::FileSize).to_fields();
-        OversizedFileRow {
-            id,
-            path,
+        finding_row!(@single_path OversizedFileRow, finding, Metric::FileSize, {
             source_lines: finding.source_lines,
             excess_lines: finding.excess_lines,
-            owners: Vec::new(),
-            actions,
-            auto_fixable,
-            anchor,
-        }
+        })
     }
 }
 
 impl From<&OversizedFunction> for OversizedFunctionRow {
     fn from(finding: &OversizedFunction) -> OversizedFunctionRow {
-        let (id, path, anchor) =
-            single_path_id_and_anchor(finding.id, finding.context, &finding.path);
-        let (actions, auto_fixable) = metric_remediation(Metric::FunctionSize).to_fields();
-        OversizedFunctionRow {
-            id,
-            path,
+        finding_row!(@single_path OversizedFunctionRow, finding, Metric::FunctionSize, {
             line: finding.line,
             end_line: finding.end_line,
             name: finding.name.clone(),
             source_lines: finding.source_lines,
             excess_lines: finding.excess_lines,
             max_source_lines: finding.max_source_lines,
-            owners: Vec::new(),
-            actions,
-            auto_fixable,
-            anchor,
-        }
+        })
     }
 }
 

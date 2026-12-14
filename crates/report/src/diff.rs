@@ -106,7 +106,7 @@ impl DiffReport {
         if let Some(deps) = &dependencies {
             regression_failures.extend(deps.regressions(options.limits, per_file_targets));
         }
-        let next_steps = crate::remediation::build_diff_next_steps(
+        let next_steps = diff_next_steps(
             &source_sets,
             &over_budget_failures,
             &over_new_file_budget_failures,
@@ -175,7 +175,7 @@ impl DiffReport {
     pub fn apply_ratchet(&mut self, ratchet: &Ratchet) -> Result<(), Vec<RatchetVersionMismatch>> {
         self.over_ratchet =
             crate::ratchet::evaluate_ratchet(ratchet, &self.head_ratchet_metrics())?;
-        self.next_steps = crate::remediation::build_diff_next_steps(
+        self.next_steps = diff_next_steps(
             &self.source_sets,
             &self.over_budget,
             &self.over_new_file_budget,
@@ -306,4 +306,38 @@ fn head_entry(head: Head) -> HeadEntry {
         Head::WorkingTree => HeadEntry::WorkingTree(WORKING_TREE.to_owned()),
         Head::Commit(HeadCommit { git_ref, commit }) => HeadEntry::Commit { git_ref, commit },
     }
+}
+
+fn diff_next_steps(
+    source_sets: &SourceSetChangesSections,
+    over_budget: &[crate::BudgetFailure],
+    over_new_file_budget: &[NewFileBudgetFailure],
+    over_ratchet: &[RatchetFailure],
+    regressions: &[Regression],
+) -> Vec<String> {
+    let failing_metrics = regressions
+        .iter()
+        .map(|item| item.metric.as_str())
+        .chain(over_budget.iter().map(|item| item.metric.as_str()))
+        .chain(over_new_file_budget.iter().map(|item| item.metric.as_str()))
+        .chain(over_ratchet.iter().map(|item| item.metric.as_str()));
+    let cycle_pair = crate::remediation::first_import_cycle_pair(
+        source_sets
+            .iter()
+            .filter_map(|(_, section)| section.import_cycles.as_ref())
+            .flat_map(|cycles| cycles.new.listed.iter())
+            .map(|cycle| cycle.modules.as_slice()),
+    );
+    let boundary_importer = source_sets
+        .iter()
+        .filter_map(|(_, section)| section.boundaries.as_ref())
+        .find_map(|boundaries| boundaries.new.listed.first())
+        .map(|finding| finding.importer.as_str());
+    crate::remediation::assemble_next_steps(
+        failing_metrics,
+        cycle_pair,
+        boundary_importer,
+        false,
+        !over_ratchet.is_empty(),
+    )
 }

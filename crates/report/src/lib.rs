@@ -69,6 +69,56 @@ macro_rules! crate_structs {
             }
         )*
     };
+    (
+        @function_finding
+        $(
+            $(#[$meta:meta])*
+            struct $name:ident {
+                $(
+                    $(#[$field_meta:meta])*
+                    $field:ident: $ty:ty,
+                )*
+            }
+        )*
+    ) => {
+        $(
+            crate_structs! {
+                @finding
+                $(#[$meta])*
+                struct $name {
+                    path: String,
+                    line: u32,
+                    end_line: u32,
+                    #[serde(default, skip_serializing_if = "Option::is_none")]
+                    name: Option<String>,
+                    $(
+                        $(#[$field_meta])*
+                        $field: $ty,
+                    )*
+                }
+            }
+        )*
+    };
+    (
+        @finding_opt_strings
+        $(#[$meta:meta])*
+        struct $name:ident {
+            required { $($req:ident: $req_ty:ty,)* }
+            optional { $($opt:ident,)* }
+        }
+    ) => {
+        crate_structs! {
+            @finding
+            $(#[$meta])*
+            struct $name {
+                $($req: $req_ty,)*
+                $(
+                    #[serde(default, skip_serializing_if = "Option::is_none")]
+                    $opt: Option<String>,
+                )*
+            }
+        }
+    };
 }
 
 macro_rules! impl_ratchet_metrics_source {
@@ -106,6 +156,7 @@ mod coupling;
 mod dependencies;
 mod diff;
 mod doctor;
+mod finding_actions;
 mod findings;
 mod guard;
 #[cfg(test)]
@@ -605,7 +656,7 @@ impl Report {
         let baseline = options
             .baseline
             .map(|_| ReportBaseline::new(measured.hidden_by_baseline()));
-        let next_steps = remediation::build_check_next_steps(&measured, &failures, &[]);
+        let next_steps = check_next_steps(&measured, &failures, &[], baseline.is_some());
         Ok(Report {
             baseline,
             suppressions,
@@ -675,10 +726,11 @@ impl Report {
 
     pub fn apply_ratchet(&mut self, ratchet: &Ratchet) -> Result<(), Vec<RatchetVersionMismatch>> {
         self.over_ratchet = ratchet::evaluate_ratchet(ratchet, &self.ratchet_metrics())?;
-        self.next_steps = remediation::build_check_next_steps(
+        self.next_steps = check_next_steps(
             &self.measured,
             &self.over_budget,
             &self.over_ratchet,
+            self.baseline.is_some(),
         );
         Ok(())
     }
@@ -903,4 +955,37 @@ fn build_single_language_section(
         None,
     )?;
     Ok((section, duplication))
+}
+
+fn check_next_steps(
+    measured: &MeasuredSection,
+    over_budget: &[BudgetFailure],
+    over_ratchet: &[RatchetFailure],
+    has_baseline: bool,
+) -> Vec<String> {
+    let failing_metrics = over_budget
+        .iter()
+        .map(|failure| failure.metric.as_str())
+        .chain(over_ratchet.iter().map(|failure| failure.metric.as_str()));
+    let cycle_pair = remediation::first_import_cycle_pair(
+        measured
+            .source_sets
+            .iter()
+            .filter_map(|(_, section)| section.import_cycles.as_ref())
+            .flat_map(|cycles| cycles.findings.listed.iter())
+            .map(|cycle| cycle.modules.as_slice()),
+    );
+    let boundary_importer = measured
+        .source_sets
+        .iter()
+        .filter_map(|(_, section)| section.boundaries.as_ref())
+        .find_map(|boundaries| boundaries.findings.listed.first())
+        .map(|finding| finding.importer.as_str());
+    remediation::assemble_next_steps(
+        failing_metrics,
+        cycle_pair,
+        boundary_importer,
+        has_baseline && (!over_budget.is_empty() || !over_ratchet.is_empty()),
+        !over_ratchet.is_empty(),
+    )
 }

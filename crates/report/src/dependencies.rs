@@ -1,4 +1,4 @@
-use codeint_config::{Codeowners, FindingAnchor};
+use codeint_config::Codeowners;
 use codeint_metrics::{
     DevInProductionDependencyFinding, FindingContext, FindingId, UnlistedDependencyFinding,
     UnusedDependencyFinding,
@@ -7,41 +7,26 @@ use codeint_model::{Metric, RepoPath};
 use serde::{Deserialize, Serialize};
 
 use crate::baseline::{id_and_anchor, single_path_id_and_anchor};
+use crate::finding_actions::metric_remediation;
 use crate::ownership::OwnedFinding;
-use crate::remediation::metric_remediation;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct UnusedDependencyRow {
-    pub(crate) id: String,
-    pub(crate) package: String,
-    pub(crate) manifest: String,
-    pub(crate) dependency: String,
-    pub(crate) kind: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) owners: Vec<String>,
-    #[serde(default)]
-    pub(crate) actions: Vec<String>,
-    #[serde(default)]
-    pub(crate) auto_fixable: bool,
-    #[serde(skip)]
-    pub(crate) anchor: Option<FindingAnchor>,
-}
+crate_structs! {
+    @finding
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct UnusedDependencyRow {
+        package: String,
+        manifest: String,
+        dependency: String,
+        kind: String,
+    }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct ImportedDependencyRow {
-    pub(crate) id: String,
-    pub(crate) package: String,
-    pub(crate) manifest: String,
-    pub(crate) dependency: String,
-    pub(crate) importers: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) owners: Vec<String>,
-    #[serde(default)]
-    pub(crate) actions: Vec<String>,
-    #[serde(default)]
-    pub(crate) auto_fixable: bool,
-    #[serde(skip)]
-    pub(crate) anchor: Option<FindingAnchor>,
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct ImportedDependencyRow {
+        package: String,
+        manifest: String,
+        dependency: String,
+        importers: Vec<String>,
+    }
 }
 
 impl OwnedFinding for UnusedDependencyRow {
