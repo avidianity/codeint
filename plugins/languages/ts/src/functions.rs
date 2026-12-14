@@ -552,15 +552,7 @@ pub(crate) fn unwrap_expression<'a>(mut expression: &'a Expression<'a>) -> &'a E
 }
 
 pub(crate) fn static_string_literal<'a>(expression: &'a Expression<'a>) -> Option<&'a str> {
-    match expression {
-        Expression::StringLiteral(literal) => literal.value.as_str(),
-        Expression::TemplateLiteral(template) if template.expressions.is_empty() => template
-            .quasis
-            .first()
-            .and_then(|quasi| quasi.value.cooked.as_ref())
-            .and_then(|cooked| cooked.as_str()),
-        _ => None,
-    }
+    crate::runtime_imports::literal_text(expression)
 }
 
 fn property_key_name(key: &PropertyKey<'_>) -> Option<String> {

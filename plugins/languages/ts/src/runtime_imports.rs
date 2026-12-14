@@ -115,7 +115,7 @@ impl RuntimeImportCollector {
     }
 }
 
-fn literal_text<'a>(expression: &Expression<'a>) -> Option<&'a str> {
+pub(crate) fn literal_text<'a>(expression: &Expression<'a>) -> Option<&'a str> {
     match expression {
         Expression::StringLiteral(literal) => literal.value.as_str(),
         Expression::TemplateLiteral(template) if template.expressions.is_empty() => template

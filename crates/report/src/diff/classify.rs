@@ -20,8 +20,8 @@ use crate::{
     CloneLocation, CognitiveComplexityFinding, Decimal, DivergedCloneSiblingFinding,
     ErodedFunctionFinding, ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow,
     ImportCycleFinding, ImportedDependencyRow, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, PackageCycleFinding, UnusedDependencyRow, clustered_clone_group_ids,
-    unlisted_clone_family_group_ids,
+    OversizedFunctionRow, PackageCycleFinding, UnusedDependencyRow, UnusedExportRow,
+    clustered_clone_group_ids, unlisted_clone_family_group_ids,
 };
 
 trait FileAttributed {
@@ -160,6 +160,13 @@ pub(super) fn source_set_changes(
         head.orphan_files,
         context,
     );
+    let unused_exports = classify_optional(
+        Metric::UnusedExports.key(),
+        Metric::UnusedExports.version(),
+        base.unused_exports,
+        head.unused_exports,
+        context,
+    );
     let file_size = classify_optional(
         Metric::FileSize.key(),
         Metric::FileSize.version(),
@@ -266,6 +273,7 @@ pub(super) fn source_set_changes(
         import_cycles,
         boundaries,
         orphan_files,
+        unused_exports,
         file_size,
         function_size,
         extra_boundaries: super::types::ExtraBoundaryChanges {
@@ -823,6 +831,7 @@ impl_single_file_attributed!(ExternalMetricFinding, path);
 impl_single_file_attributed!(BoundaryFindingRow, importer);
 impl_single_file_attributed!(UnusedDependencyRow, manifest);
 impl_single_file_attributed!(OrphanFileRow, path);
+impl_single_file_attributed!(UnusedExportRow, path);
 impl_single_file_attributed!(OversizedFileRow, path);
 impl_single_file_attributed!(OversizedFunctionRow, path);
 impl_single_file_attributed!(ClientServerBoundaryFindingRow, path);
@@ -875,6 +884,7 @@ impl_single_rename_path!(ExternalMetricFinding, path);
 impl_single_rename_path!(UnusedDependencyRow, manifest);
 impl_single_rename_path!(ImportedDependencyRow, manifest);
 impl_single_rename_path!(OrphanFileRow, path);
+impl_single_rename_path!(UnusedExportRow, path);
 impl_single_rename_path!(OversizedFileRow, path);
 impl_single_rename_path!(OversizedFunctionRow, path);
 impl_single_rename_path!(ClientServerBoundaryFindingRow, path);

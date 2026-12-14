@@ -1,6 +1,5 @@
 use oxc_ast::ast::{
-    Argument, BindingPattern, CallExpression, ChainElement, Expression, ObjectPropertyKind,
-    PropertyKey,
+    Argument, CallExpression, ChainElement, Expression, ObjectPropertyKind, PropertyKey,
 };
 
 pub(super) fn unwrap_expr<'a>(mut expr: &'a Expression<'a>) -> &'a Expression<'a> {
@@ -117,30 +116,5 @@ fn is_sanitizer_callee(call: &CallExpression<'_>) -> bool {
                 && lower_name.contains("sanitiz")
         }
         _ => false,
-    }
-}
-
-pub(super) fn collect_binding_names(pattern: &BindingPattern<'_>, out: &mut Vec<String>) {
-    match pattern {
-        BindingPattern::BindingIdentifier(ident) => out.push(ident.name.as_str().to_owned()),
-        BindingPattern::ObjectPattern(obj) => {
-            for prop in &obj.properties {
-                collect_binding_names(&prop.value, out);
-            }
-            if let Some(rest) = &obj.rest {
-                collect_binding_names(&rest.argument, out);
-            }
-        }
-        BindingPattern::ArrayPattern(arr) => {
-            for elem in arr.elements.iter().flatten() {
-                collect_binding_names(elem, out);
-            }
-            if let Some(rest) = &arr.rest {
-                collect_binding_names(&rest.argument, out);
-            }
-        }
-        BindingPattern::AssignmentPattern(assign) => {
-            collect_binding_names(&assign.left, out);
-        }
     }
 }

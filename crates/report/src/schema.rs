@@ -18,7 +18,7 @@ pub(crate) struct BuiltInMetricDescriptor {
     pub(crate) help: &'static str,
 }
 
-const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 16] = [
+const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 17] = [
     BuiltInMetricDescriptor {
         name: Metric::Erosion.display_name(),
         short_description: "A function with cyclomatic complexity over 10",
@@ -110,6 +110,12 @@ const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 16] = [
         help: "Move the dependency to runtime dependencies in the package manifest, or stop importing it from Production files.",
     },
     BuiltInMetricDescriptor {
+        name: Metric::UnusedExports.display_name(),
+        short_description: "A Production export that no other reachable Production file imports",
+        full_description: "Unused exports is the share of evaluated Production exports in reachable files that no other reachable Production file imports directly, through barrel re-exports, namespace imports, or dynamic imports.",
+        help: "Remove the unused export keyword or delete the dead symbol, or keep intentional public API exports with a JSDoc tag such as @public, unused_exports.public_packages, or unused_exports.ignore.",
+    },
+    BuiltInMetricDescriptor {
         name: Metric::ClientServerBoundaries.display_name(),
         short_description: "A client-server boundary violation: a \"use client\" file reaching a non-public environment variable or a barrel mixing client and server-only re-exports",
         full_description: "Client-server boundaries is the share of Production files that either reach a non-public process.env or import.meta.env variable from a \"use client\" file or re-export both \"use client\" and server-only modules from the same barrel.",
@@ -121,13 +127,14 @@ pub(crate) const fn built_in_metric_descriptor(metric: Metric) -> BuiltInMetricD
     BUILT_IN_METRIC_DESCRIPTORS[metric.index()]
 }
 
-const SCHEMA_METRIC_ORDER: [Metric; 15] = [
+const SCHEMA_METRIC_ORDER: [Metric; 16] = [
     Metric::Erosion,
     Metric::Duplication,
     Metric::Verbosity,
     Metric::ImportCycles,
     Metric::CognitiveComplexity,
     Metric::OrphanFiles,
+    Metric::UnusedExports,
     Metric::FileSize,
     Metric::FunctionSize,
     Metric::PackageCycles,

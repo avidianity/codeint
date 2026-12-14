@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 
 pub mod client_server_boundary;
+pub mod exports;
 pub mod frameworks;
 mod metric;
 mod project_policy;
@@ -58,6 +59,10 @@ mod bindings {
 
 pub use bindings::exports::codeint::plugin::language;
 pub use client_server_boundary::{EnvRead, EnvSource, FileBoundaryFacts};
+pub use exports::{
+    ExportKind, ExportSymbol, FileExports, ImportedNames, ReExportEdge, ReExportKind, SymbolImport,
+    merge_export_resolutions, resolve_export_imports,
+};
 pub use language::{
     DeclaredDep, DepKind, DependencyManifestOwner, FileDiagnostic, FileHazards, FileModel,
     FileScopeArtifact, FrameworkProfileResult, FrameworkProfileSelection, FunctionCoverage,
@@ -271,6 +276,8 @@ pub struct CodeModel {
     pub manifest_used_dependencies: Vec<ManifestUsedDep>,
     pub root_dependency_inheritance: Vec<String>,
     pub languages: Vec<LanguageFacts>,
+    pub file_exports: BTreeMap<RepoPath, FileExports>,
+    pub type_imports: Vec<RuntimeImport>,
     pub suppressions: BTreeMap<RepoPath, Vec<InlineSuppression>>,
 }
 
@@ -452,6 +459,8 @@ impl CodeModel {
             merged
                 .root_dependency_inheritance
                 .extend(model.root_dependency_inheritance);
+            merged.file_exports.extend(model.file_exports);
+            merged.type_imports.extend(model.type_imports);
             merged.suppressions.extend(model.suppressions);
             merged
                 .function_token_spans

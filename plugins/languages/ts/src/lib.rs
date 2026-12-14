@@ -3,6 +3,7 @@
 mod boundary_facts;
 mod dependencies;
 mod entry_points;
+mod exports;
 mod frameworks;
 mod functions;
 mod hazards;
@@ -92,6 +93,14 @@ impl codeint_model::ProjectPolicy for TypeScriptAndJavaScript {
         used.into_iter()
             .map(|(package_root, name)| codeint_model::ManifestUsedDep { package_root, name })
             .collect()
+    }
+
+    fn extract_exports(
+        &self,
+        path: &codeint_model::RepoPath,
+        text: &str,
+    ) -> Result<Option<codeint_model::FileExports>, codeint_model::LowerError> {
+        exports::extract_exports(path, text)
     }
 }
 
