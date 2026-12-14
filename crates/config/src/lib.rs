@@ -18,6 +18,7 @@ mod dialects;
 mod finding_anchor;
 mod framework_profiles;
 mod hazards;
+mod policies;
 mod ratchet;
 mod regression_limits;
 mod repo_state;
@@ -84,6 +85,7 @@ pub use finding_anchor::{
 };
 pub use framework_profiles::{FrameworkProfilesConfig, display_package_key};
 pub use hazards::HazardsConfig;
+pub use policies::{BannedCallRule, BannedDependencyRule, BannedExportRule, PoliciesConfig};
 pub use ratchet::{
     DEFAULT_RATCHET_PATH, MeasuredRatchetMetric, RATCHET_SCHEMA_VERSION, Ratchet, RatchetConfig,
     RatchetEntry, RatchetFileError, RatchetSourceSets, RatchetUpdateSummary,

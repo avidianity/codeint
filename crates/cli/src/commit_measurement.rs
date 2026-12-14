@@ -17,13 +17,14 @@ use crate::check::coverage::NewFileCoverageSource;
 use crate::check::{
     CheckError, LoadedPlugins, LoweringCache, MeasuredSnapshot, SelectedPackage,
     compute_dependency_hygiene, compute_orphan_files, compute_orphan_files_for_subset,
-    external_language_plugin_versions, filter_languages_to_package, measure_snapshot_with_cache,
-    select_workspace_package, workspace_of_languages,
+    compute_policies, compute_policies_for_subset, external_language_plugin_versions,
+    filter_languages_to_package, measure_snapshot_with_cache, select_workspace_package,
+    workspace_of_languages,
 };
 use crate::describe;
 
 const CODEINT_VERSION: &str = env!("CARGO_PKG_VERSION");
-const MEASUREMENT_CACHE_VERSION: u32 = 11;
+const MEASUREMENT_CACHE_VERSION: u32 = 12;
 
 #[derive(Serialize)]
 struct MeasurementSettings<'configuration> {
@@ -252,6 +253,8 @@ fn measure_new_files_subset(
         return Ok((None, None, None));
     }
     let orphan_files = compute_orphan_files_for_subset(snapshot, selected, new_files);
+    let policies =
+        compute_policies_for_subset(snapshot, &configuration.policies, selected, new_files);
     let full_models: Vec<CodeModel> = snapshot
         .languages
         .iter()
@@ -287,6 +290,7 @@ fn measure_new_files_subset(
         &metric_plugins,
         configuration,
         orphan_files.as_ref(),
+        policies.as_ref(),
         &empty_hygiene,
         &disabled_hazard_rules,
     );
@@ -482,6 +486,7 @@ fn measure_snapshot_to_commit_with_precomputed(
     let metric_plugins = plugins.metric_plugins();
     let manifest_warnings = std::mem::take(&mut snapshot.manifest_warnings);
     let (orphan_files, _) = compute_orphan_files(&snapshot, selected);
+    let (policies, _) = compute_policies(&snapshot, &configuration.policies, selected);
     let (dependency_hygiene, _) =
         compute_dependency_hygiene(&snapshot, &configuration.dependencies, selected);
     if let Some(selected) = selected {
@@ -497,6 +502,7 @@ fn measure_snapshot_to_commit_with_precomputed(
         &metric_plugins,
         configuration,
         orphan_files.as_ref(),
+        policies.as_ref(),
         &dependency_hygiene,
         &disabled_hazard_rules,
     );
@@ -511,6 +517,7 @@ fn commit_measurement_options<'a>(
     metric_plugins: &'a [&'a dyn codeint_model::MetricPlugin],
     configuration: &'a Configuration,
     orphan_files: Option<&'a codeint_metrics::OrphanFiles>,
+    policies: Option<&'a BTreeMap<SourceSet, codeint_metrics::Policies>>,
     dependency_hygiene: &'a DependencyHygiene,
     disabled_hazard_rules: &'a std::collections::BTreeSet<String>,
 ) -> CommitMeasurementOptions<'a> {
@@ -523,6 +530,7 @@ fn commit_measurement_options<'a>(
         function_size: configuration.function_size,
         threshold_overrides: Some(&configuration.threshold_overrides),
         orphan_files,
+        policies,
         dependency_hygiene: Some(dependency_hygiene),
         disabled_hazard_rules: Some(disabled_hazard_rules),
         precomputed_duplication: None,

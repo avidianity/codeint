@@ -17,6 +17,7 @@ use crate::dependencies::DependenciesConfig;
 use crate::dialects::DialectRules;
 use crate::framework_profiles::FrameworkProfilesConfig;
 use crate::hazards::HazardsConfig;
+use crate::policies::PoliciesConfig;
 use crate::ratchet::RatchetConfig;
 use crate::thresholds::{FunctionSizeConfig, ThresholdOverrides};
 
@@ -118,6 +119,7 @@ pub struct Configuration {
     pub coverage_reports: Vec<String>,
     pub dialects: BTreeMap<String, DialectRules>,
     pub hazards: HazardsConfig,
+    pub policies: PoliciesConfig,
     pub framework_profiles: FrameworkProfilesConfig,
     pub ratchet: RatchetConfig,
     pub(super) config_file: ConfigFileKind,

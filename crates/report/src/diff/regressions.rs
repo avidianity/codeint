@@ -99,6 +99,9 @@ fn source_set_measurement_ratios(measurement: &SourceSetMeasurement) -> Vec<(&st
     if let Some(hazards) = &measurement.hazards {
         ratios.push((Metric::Hazards.key(), hazards.ratio));
     }
+    if let Some(policies) = &measurement.policies {
+        ratios.push((Metric::Policies.key(), policies.ratio));
+    }
     for (key, external) in &measurement.external_metrics {
         ratios.push((key.as_str(), external.measurement.ratio));
     }
@@ -173,6 +176,12 @@ impl SourceSetChanges {
             &mut found,
             self.hazards.as_ref(),
             Metric::Hazards.key(),
+            ctx,
+        );
+        push_opt_metric(
+            &mut found,
+            self.policies.as_ref(),
+            Metric::Policies.key(),
             ctx,
         );
         for (key, external) in &self.external_metrics {

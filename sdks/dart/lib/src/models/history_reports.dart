@@ -13,6 +13,7 @@ const Set<String> _knownTrendRowKeys = <String>{
   'file_size',
   'function_size',
   'hazards',
+  'policies',
 };
 
 typedef CommitManifestWarnings = ({String commit, List<String> warnings});
@@ -115,6 +116,7 @@ class TrendRow extends JsonModel {
   double? get fileSize => optDbl('file_size');
   double? get functionSize => optDbl('function_size');
   double? get hazards => optDbl('hazards');
+  double? get policies => optDbl('policies');
 
   Map<String, double> get externalMetrics {
     final external = <String, double>{};

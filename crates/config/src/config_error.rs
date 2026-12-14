@@ -340,6 +340,8 @@ pub enum ConfigurationFileError {
     #[error("{file}: {key} must not be empty")]
     EmptyDependencyIgnore { file: ConfigFileKind, key: KeyPath },
     #[error("{file}: {key} must not be empty")]
+    EmptyPolicyField { file: ConfigFileKind, key: KeyPath },
+    #[error("{file}: {key} must not be empty")]
     EmptyCoverageReportPath { file: ConfigFileKind, key: KeyPath },
     #[error(
         "{file}: {key} must be a path relative to the repository root, not an absolute path ({path:?})"
@@ -527,6 +529,7 @@ impl ConfigurationFileError {
             | ConflictingExternalBoundaryDirectives { file, .. }
             | EmptyBoundaryExternalPattern { file, .. }
             | EmptyDependencyIgnore { file, .. }
+            | EmptyPolicyField { file, .. }
             | EmptyCoverageReportPath { file, .. }
             | AbsoluteCoverageReportPath { file, .. }
             | ParentTraversalCoverageReportPath { file, .. }

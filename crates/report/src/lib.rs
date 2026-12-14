@@ -7,7 +7,7 @@ use codeint_config::{
     FileSizeConfig, FindingsShown, FunctionSizeConfig, MeasuredBaselineMetric,
     MeasuredRatchetMetric, Ratchet, RatchetVersionMismatch, ReportFormat, ThresholdOverrides,
 };
-use codeint_metrics::{DependencyHygiene, Duplication, OrphanFiles};
+use codeint_metrics::{DependencyHygiene, Duplication, OrphanFiles, Policies};
 use codeint_model::{
     CodeModel, Metric, MetricPlugin, MetricPluginError, ReferenceRanges, RepoPath, SourceSet,
 };
@@ -168,9 +168,9 @@ pub(crate) use dependencies::{ImportedDependencyRow, UnusedDependencyRow};
 pub(crate) use findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow,
-    ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, SkippedEntry,
-    TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow, clustered_clone_group_ids,
-    unlisted_clone_family_group_ids,
+    ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PolicyFindingRow,
+    SkippedEntry, TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow,
+    clustered_clone_group_ids, unlisted_clone_family_group_ids,
 };
 pub(crate) use render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,
@@ -404,6 +404,8 @@ pub struct ReportOptions<'a> {
     pub threshold_overrides: Option<&'a ThresholdOverrides>,
     pub orphan_files: Option<&'a OrphanFiles>,
     pub orphan_files_by_language: Option<&'a BTreeMap<String, OrphanFiles>>,
+    pub policies: Option<&'a BTreeMap<SourceSet, Policies>>,
+    pub policies_by_language: Option<&'a BTreeMap<String, BTreeMap<SourceSet, Policies>>>,
     pub ownership: OwnershipOptions<'a>,
     pub coverage_reports_named: bool,
     pub unmatched_coverage_paths: &'a [String],
@@ -427,6 +429,8 @@ impl<'a> ReportOptions<'a> {
             threshold_overrides: None,
             orphan_files: None,
             orphan_files_by_language: None,
+            policies: None,
+            policies_by_language: None,
             ownership: OwnershipOptions::default(),
             coverage_reports_named: false,
             unmatched_coverage_paths: &[],
@@ -522,6 +526,7 @@ impl Report {
             function_size: options.function_size,
             threshold_overrides: options.threshold_overrides,
             orphan_files: options.orphan_files,
+            policies: options.policies,
             ownership: options.ownership,
             has_imports: top_has_imports,
             has_hazard_rules: top_has_hazard_rules,
@@ -538,6 +543,7 @@ impl Report {
                 &measured,
                 options.dependency_hygiene_by_language,
                 options.orphan_files_by_language,
+                options.policies_by_language,
                 ignored,
                 section_options,
             )?;
@@ -775,6 +781,7 @@ fn build_per_language_sections(
     measured: &[MeasuredLanguage],
     dependency_hygiene_by_language: Option<&BTreeMap<String, DependencyHygiene>>,
     orphan_files_by_language: Option<&BTreeMap<String, OrphanFiles>>,
+    policies_by_language: Option<&BTreeMap<String, BTreeMap<SourceSet, Policies>>>,
     ignored: &BTreeSet<String>,
     section_options: SectionOptions<'_>,
 ) -> Result<PerLanguageSections, MetricPluginError> {
@@ -797,6 +804,7 @@ fn build_per_language_sections(
                     language,
                     dependency_hygiene_by_language,
                     orphan_files_by_language,
+                    policies_by_language,
                     ignored,
                     section_options,
                 )?;
@@ -822,6 +830,7 @@ fn build_single_language_section(
     language: &MeasuredLanguage,
     dependency_hygiene_by_language: Option<&BTreeMap<String, DependencyHygiene>>,
     orphan_files_by_language: Option<&BTreeMap<String, OrphanFiles>>,
+    policies_by_language: Option<&BTreeMap<String, BTreeMap<SourceSet, Policies>>>,
     ignored: &BTreeSet<String>,
     section_options: SectionOptions<'_>,
 ) -> Result<(MeasuredSection, BTreeMap<SourceSet, Duplication>), MetricPluginError> {
@@ -842,6 +851,7 @@ fn build_single_language_section(
         .has_imports
         .then(|| orphan_files_by_language.and_then(|map| map.get(&language.plugin)))
         .flatten();
+    let language_policies = policies_by_language.and_then(|map| map.get(&language.plugin));
     let language_has_hazard_rules = model_has_hazard_rules(&language.model);
     MeasuredSection::new(
         MeasuredSectionModels {
@@ -854,6 +864,7 @@ fn build_single_language_section(
         &ReferenceRangeScope::OneLanguage(language.reference_ranges.clone()),
         SectionOptions {
             orphan_files: language_orphans,
+            policies: language_policies,
             has_imports: language.has_imports,
             has_hazard_rules: language_has_hazard_rules,
             per_language_section: true,

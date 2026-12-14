@@ -3,15 +3,15 @@ use codeint_model::Metric;
 use crate::ownership::OwnedFinding;
 use crate::sections::{
     BoundariesSection, DependencyMetricSummary, FileSizeSection, FunctionSizeSection,
-    OrphanFilesSection, SourceSetMetricSummary, TestGapSection,
+    OrphanFilesSection, PoliciesSection, SourceSetMetricSummary, TestGapSection,
 };
 use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
     CognitiveComplexityFinding, DependenciesSection, ErodedFunctionFinding, ExternalMetricFinding,
     FileDiagnosticEntry, Findings, FlaggedLineRow, HazardLineRow, HazardsSection,
     ImportCycleFinding, ImportCyclesSection, ImportedDependencyRow, MeasuredSection, OrphanFileRow,
-    OversizedFileRow, OversizedFunctionRow, PackageSection, ReferenceRangeEntry, Report,
-    ScopeSummaryEntry, SourceSetSection, TestGapFindingRow, ThresholdOverrideRow,
+    OversizedFileRow, OversizedFunctionRow, PackageSection, PolicyFindingRow, ReferenceRangeEntry,
+    Report, ScopeSummaryEntry, SourceSetSection, TestGapFindingRow, ThresholdOverrideRow,
     UnresolvedImportRow, UnusedDependencyRow,
 };
 
@@ -584,6 +584,10 @@ fn optional_metric_behind_the_value(section: &SourceSetSection, metric: Metric) 
             .hazards
             .as_ref()
             .map_or_else(String::new, hazards_behind_the_value),
+        Metric::Policies => section
+            .policies
+            .as_ref()
+            .map_or_else(String::new, policies_behind_the_value),
         _ => String::new(),
     }
 }
@@ -643,6 +647,14 @@ fn function_size_behind_the_value(function_size: &FunctionSizeSection) -> String
         EXCESS_LINE.counted(function_size.excess_lines),
         SOURCE_LINE.counted(function_size.source_lines),
         function_size.max_source_lines
+    )
+}
+
+fn policies_behind_the_value(policies: &PoliciesSection) -> String {
+    format!(
+        "{} across {} evaluated files",
+        FINDING.counted(policies.policy_violations as u64),
+        policies.evaluated_files
     )
 }
 
@@ -789,6 +801,7 @@ fn findings_blocks(section: &SourceSetSection) -> Vec<String> {
         file_size: "File size", OVERSIZED_FILE, OVERSIZED_FILE_COLUMNS => oversized_file_row,
         function_size: "Function size", OVERSIZED_FUNCTION, OVERSIZED_FUNCTION_COLUMNS => oversized_function_row,
         hazards: "Hazards", HAZARD_LINE, HAZARD_LINE_COLUMNS => hazard_line_row,
+        policies: "Policies", FINDING, POLICY_FINDING_COLUMNS => policy_finding_row,
     }
     for external in section.external_metrics.values() {
         push_findings(
@@ -950,6 +963,25 @@ pub(crate) fn flagged_line_row(row: &FlaggedLineRow) -> Vec<String> {
 
 pub(crate) fn hazard_line_row(row: &HazardLineRow) -> Vec<String> {
     vec![code(&row.path), row.line.to_string(), prose(&row.rule)]
+}
+
+pub(crate) const POLICY_FINDING_COLUMNS: [&str; 5] =
+    ["Location", "Kind", "Target", "Reason", "Replacement"];
+
+pub(crate) fn policy_finding_row(row: &PolicyFindingRow) -> Vec<String> {
+    let location = match row.line {
+        Some(line) => format!("{}:{line}", row.path),
+        None => row.path.clone(),
+    };
+    vec![
+        code(&location),
+        prose(&row.kind),
+        code(&row.target),
+        prose(&row.reason),
+        row.replacement
+            .as_deref()
+            .map_or_else(|| "-".to_owned(), code),
+    ]
 }
 
 pub(crate) fn external_finding_row(finding: &ExternalMetricFinding) -> Vec<String> {

@@ -8,8 +8,8 @@ use codeint_metrics::{
     BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, DependencyHygiene,
     DevInProductionDependencyFinding, Duplication, ErodedFunction, FlaggedLineFinding,
     HazardLineFinding, ImportCycle, ImportCycles, MinimumCloneTokens, MinimumDistinctTokens,
-    OrphanFileFinding, OrphanFiles, OversizedFile, OversizedFunction, UnlistedDependencyFinding,
-    UnusedDependencyFinding,
+    OrphanFileFinding, OrphanFiles, OversizedFile, OversizedFunction, Policies, PolicyFinding,
+    UnlistedDependencyFinding, UnusedDependencyFinding,
 };
 use codeint_model::{
     CodeModel, MetricPlugin, MetricPluginError, RepoPath, SourceSet, SourceSetModel, SourceSets,
@@ -23,7 +23,8 @@ use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
     ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
     ImportCycleFinding, ImportedDependencyRow, Measured, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, SectionModels, UnusedDependencyRow, model_has_hazard_rules,
+    OversizedFunctionRow, PolicyFindingRow, SectionModels, UnusedDependencyRow,
+    model_has_hazard_rules,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -53,34 +54,40 @@ pub(crate) struct DependenciesMeasurement {
     pub(crate) dev_in_production_dependencies: MetricMeasurement<ImportedDependencyRow>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-pub(crate) struct SourceSetMeasurement {
-    pub(crate) files: usize,
-    pub(crate) erosion: MetricMeasurement<ErodedFunctionFinding>,
-    #[serde(default)]
-    pub(crate) cognitive_complexity: MetricMeasurement<CognitiveComplexityFinding>,
-    pub(crate) duplication: MetricMeasurement<CloneGroupFinding>,
-    pub(crate) clone_families: Vec<CloneFamilyFinding>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) clone_family_anchors: Vec<FindingAnchor>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) clone_family_body_hashes: Vec<Option<u64>>,
-    pub(crate) verbosity: MetricMeasurement<FlaggedLineRow>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) import_cycles: Option<MetricMeasurement<ImportCycleFinding>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) boundaries: Option<MetricMeasurement<BoundaryFindingRow>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) orphan_files: Option<MetricMeasurement<OrphanFileRow>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) file_size: Option<MetricMeasurement<OversizedFileRow>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) function_size: Option<MetricMeasurement<OversizedFunctionRow>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) hazards: Option<MetricMeasurement<HazardLineRow>>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) external_metrics: BTreeMap<String, ExternalMetricCommitMeasurement>,
+macro_rules! define_source_set_measurement {
+    ($($opt_field:ident: $opt_ty:ty,)*) => {
+        #[derive(Debug, Serialize, Deserialize)]
+        pub(crate) struct SourceSetMeasurement {
+            pub(crate) files: usize,
+            pub(crate) erosion: MetricMeasurement<ErodedFunctionFinding>,
+            #[serde(default)]
+            pub(crate) cognitive_complexity: MetricMeasurement<CognitiveComplexityFinding>,
+            pub(crate) duplication: MetricMeasurement<CloneGroupFinding>,
+            pub(crate) clone_families: Vec<CloneFamilyFinding>,
+            #[serde(default, skip_serializing_if = "Vec::is_empty")]
+            pub(crate) clone_family_anchors: Vec<FindingAnchor>,
+            #[serde(default, skip_serializing_if = "Vec::is_empty")]
+            pub(crate) clone_family_body_hashes: Vec<Option<u64>>,
+            pub(crate) verbosity: MetricMeasurement<FlaggedLineRow>,
+            $(
+                #[serde(default, skip_serializing_if = "Option::is_none")]
+                pub(crate) $opt_field: Option<MetricMeasurement<$opt_ty>>,
+            )*
+            #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+            pub(crate) external_metrics: BTreeMap<String, ExternalMetricCommitMeasurement>,
+        }
+    };
 }
+
+define_source_set_measurement!(
+    import_cycles: ImportCycleFinding,
+    boundaries: BoundaryFindingRow,
+    orphan_files: OrphanFileRow,
+    file_size: OversizedFileRow,
+    function_size: OversizedFunctionRow,
+    hazards: HazardLineRow,
+    policies: PolicyFindingRow,
+);
 
 #[derive(Clone, Copy, Default)]
 pub struct CommitMeasurementOptions<'a> {
@@ -92,6 +99,7 @@ pub struct CommitMeasurementOptions<'a> {
     pub function_size: FunctionSizeConfig,
     pub threshold_overrides: Option<&'a ThresholdOverrides>,
     pub orphan_files: Option<&'a OrphanFiles>,
+    pub policies: Option<&'a BTreeMap<SourceSet, Policies>>,
     pub dependency_hygiene: Option<&'a DependencyHygiene>,
     pub disabled_hazard_rules: Option<&'a BTreeSet<String>>,
     pub precomputed_duplication: Option<&'a BTreeMap<SourceSet, Duplication>>,
@@ -156,6 +164,9 @@ impl SourceSetMeasurement {
                 .as_ref()
                 .map(MetricMeasurement::has_missing_body_hashes),
             self.hazards
+                .as_ref()
+                .map(MetricMeasurement::has_missing_body_hashes),
+            self.policies
                 .as_ref()
                 .map(MetricMeasurement::has_missing_body_hashes),
         ]
@@ -227,6 +238,7 @@ impl_metric_body_hash!(
     OversizedFile,
     OversizedFunction,
     HazardLineFinding,
+    PolicyFinding,
     UnusedDependencyFinding,
     UnlistedDependencyFinding,
     DevInProductionDependencyFinding,
@@ -491,6 +503,14 @@ impl SourceSetMeasurement {
                 presence_file_numerators(evaluated.findings().iter().map(|finding| &finding.path)),
             )
         });
+        let policies = options
+            .policies
+            .and_then(|map| map.get(&model.source_set))
+            .map(|evaluated| {
+                finding_measurement(evaluated.ratio(), evaluated.findings()).with_file_numerators(
+                    count_file_numerators(evaluated.findings().iter().map(|finding| &finding.path)),
+                )
+            });
         let hazards = measured.hazards.as_ref().map(|evaluated| {
             MetricMeasurement::from_items(
                 evaluated.ratio(),
@@ -655,6 +675,7 @@ impl SourceSetMeasurement {
             file_size,
             function_size,
             hazards,
+            policies,
             external_metrics,
         })
     }

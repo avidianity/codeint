@@ -513,6 +513,7 @@ export interface SourceSetReport {
   file_size?: FileSizeSection;
   function_size?: FunctionSizeSection;
   hazards?: HazardsSection;
+  policies?: PoliciesSection;
   packages?: PackageSection[];
   [customMetric: string]:
     | number
@@ -527,9 +528,31 @@ export interface SourceSetReport {
     | FileSizeSection
     | FunctionSizeSection
     | HazardsSection
+    | PoliciesSection
     | PackageSection[]
     | ExternalMetricSection
     | undefined;
+}
+
+export interface PolicyFinding {
+  id: string;
+  path: string;
+  line?: number;
+  kind: "banned-call" | "banned-dependency" | "banned-export";
+  target: string;
+  reason: string;
+  replacement?: string;
+  owners?: string[];
+}
+
+export interface PoliciesSection {
+  ratio: number;
+  metric_version: number;
+  policy_violations: number;
+  evaluated_files: number;
+  findings: PolicyFinding[];
+  findings_left_out?: number;
+  baselined_findings?: number;
 }
 
 export interface UnusedDependencyFinding {
@@ -690,6 +713,7 @@ export interface SourceSetChanges {
   file_size?: MetricChanges<OversizedFileFinding>;
   function_size?: MetricChanges<OversizedFunctionFinding>;
   hazards?: MetricChanges<HazardLineFinding>;
+  policies?: MetricChanges<PolicyFinding>;
   [customMetric: string]:
     | MetricChanges<ErodedFunctionFinding>
     | MetricChanges<CognitiveComplexityFinding>
@@ -701,6 +725,7 @@ export interface SourceSetChanges {
     | MetricChanges<OversizedFileFinding>
     | MetricChanges<OversizedFunctionFinding>
     | MetricChanges<HazardLineFinding>
+    | MetricChanges<PolicyFinding>
     | ExternalMetricChanges
     | undefined;
 }
@@ -780,6 +805,7 @@ export interface TrendRow {
   file_size?: number;
   function_size?: number;
   hazards?: number;
+  policies?: number;
   [customMetric: string]: string | number | undefined;
 }
 

@@ -707,6 +707,9 @@
           },
           "hazards": {
             "$ref": "#/$defs/HazardsChanges"
+          },
+          "policies": {
+            "$ref": "#/$defs/PoliciesChanges"
           }
         },
         "additionalProperties": {
@@ -2159,6 +2162,104 @@
           }
         },
         "additionalProperties": false
+      },
+      "PoliciesChanges": {
+        "type": "object",
+        "required": [
+          "base_ratio",
+          "head_ratio",
+          "metric_version",
+          "new",
+          "resolved",
+          "unchanged"
+        ],
+        "properties": {
+          "base_ratio": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "head_ratio": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "metric_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "new": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/PolicyFinding"
+            }
+          },
+          "new_left_out": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "resolved": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/PolicyFinding"
+            }
+          },
+          "resolved_left_out": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "unchanged": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "PolicyFinding": {
+        "type": "object",
+        "required": [
+          "id",
+          "path",
+          "kind",
+          "target",
+          "reason"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "banned-call",
+              "banned-dependency",
+              "banned-export"
+            ]
+          },
+          "target": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "replacement": {
+            "type": "string"
+          },
+          "owners": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
       }
     }
   },
@@ -3262,6 +3363,11 @@
             "maximum": 1
           },
           "hazards": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "policies": {
             "type": "number",
             "minimum": 0,
             "maximum": 1

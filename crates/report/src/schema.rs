@@ -18,7 +18,7 @@ pub(crate) struct BuiltInMetricDescriptor {
     pub(crate) help: &'static str,
 }
 
-const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 14] = [
+const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 15] = [
     BuiltInMetricDescriptor {
         name: Metric::Erosion.display_name(),
         short_description: "A function with cyclomatic complexity over 10",
@@ -103,13 +103,19 @@ const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 14] = [
         full_description: "Dev dependencies in production is the share of production-imported external packages that are declared only as dev dependencies in the package manifest.",
         help: "Move the dependency to runtime dependencies in the package manifest, or stop importing it from Production files.",
     },
+    BuiltInMetricDescriptor {
+        name: Metric::Policies.display_name(),
+        short_description: "A call, dependency, or export forbidden by configured policies",
+        full_description: "Policies checks source files and package manifests against configured banned_calls, banned_dependencies, and banned_exports rules.",
+        help: "Remove the forbidden call, dependency, or export, or migrate to the configured replacement.",
+    },
 ];
 
 pub(crate) const fn built_in_metric_descriptor(metric: Metric) -> BuiltInMetricDescriptor {
     BUILT_IN_METRIC_DESCRIPTORS[metric.index()]
 }
 
-const SCHEMA_METRIC_ORDER: [Metric; 13] = [
+const SCHEMA_METRIC_ORDER: [Metric; 14] = [
     Metric::Erosion,
     Metric::Duplication,
     Metric::Verbosity,
@@ -119,6 +125,7 @@ const SCHEMA_METRIC_ORDER: [Metric; 13] = [
     Metric::FileSize,
     Metric::FunctionSize,
     Metric::Hazards,
+    Metric::Policies,
     Metric::UnusedDependencies,
     Metric::UnlistedDependencies,
     Metric::DevInProductionDependencies,

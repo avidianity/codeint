@@ -7,8 +7,9 @@ use crate::text::{
     align_table, format_boundary_finding, format_clone_family, format_clone_group,
     format_complex_function, format_eroded_function, format_external_finding, format_flagged_line,
     format_hazard_line, format_import_cycle, format_imported_dependency, format_orphan_file,
-    format_oversized_file, format_oversized_function, format_unused_dependency, plural,
-    push_bullet_block, push_findings_lines, push_notes_section, short_hash, source_set_heading,
+    format_oversized_file, format_oversized_function, format_policy_finding,
+    format_unused_dependency, plural, push_bullet_block, push_findings_lines, push_notes_section,
+    short_hash, source_set_heading,
 };
 
 pub(super) fn render(report: &DiffReport) -> String {
@@ -333,6 +334,7 @@ fn push_optional_diff_findings(
         file_size: "File size" => format_oversized_file,
         function_size: "Function size" => format_oversized_function,
         hazards: "Hazards" => format_hazard_line,
+        policies: "Policies" => format_policy_finding,
     }
     for external in changes.external_metrics.values() {
         let heading = format!("{name} {}", external.name);

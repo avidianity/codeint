@@ -19,7 +19,7 @@ use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding, Decimal,
     ErodedFunctionFinding, ExternalMetricFinding, Findings, FlaggedLineRow, HazardLineRow,
     ImportCycleFinding, ImportedDependencyRow, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, UnusedDependencyRow, clustered_clone_group_ids,
+    OversizedFunctionRow, PolicyFindingRow, UnusedDependencyRow, clustered_clone_group_ids,
     unlisted_clone_family_group_ids,
 };
 
@@ -180,6 +180,13 @@ pub(super) fn source_set_changes(
         head.hazards,
         context,
     );
+    let policies = classify_optional(
+        Metric::Policies.key(),
+        Metric::Policies.version(),
+        base.policies,
+        head.policies,
+        context,
+    );
     let duplication_groups = classify(
         Metric::Duplication.key(),
         Metric::Duplication.version(),
@@ -253,6 +260,7 @@ pub(super) fn source_set_changes(
         file_size,
         function_size,
         hazards,
+        policies,
         external_metrics,
     }
 }
@@ -644,6 +652,7 @@ impl_single_file_attributed!(OrphanFileRow, path);
 impl_single_file_attributed!(OversizedFileRow, path);
 impl_single_file_attributed!(OversizedFunctionRow, path);
 impl_single_file_attributed!(HazardLineRow, path);
+impl_single_file_attributed!(PolicyFindingRow, path);
 
 impl FileAttributed for CloneGroupFinding {
     fn visit_files(&self, visit: &mut dyn FnMut(&str)) {
@@ -689,6 +698,7 @@ impl_single_rename_path!(OrphanFileRow, path);
 impl_single_rename_path!(OversizedFileRow, path);
 impl_single_rename_path!(OversizedFunctionRow, path);
 impl_single_rename_path!(HazardLineRow, path);
+impl_single_rename_path!(PolicyFindingRow, path);
 
 impl RenamePaths for CloneGroupFinding {
     fn rename_paths(&self) -> Vec<&str> {

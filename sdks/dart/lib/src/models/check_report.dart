@@ -15,6 +15,7 @@ const Set<String> _knownSourceSetKeys = <String>{
   'file_size',
   'function_size',
   'hazards',
+  'policies',
   'packages',
 };
 

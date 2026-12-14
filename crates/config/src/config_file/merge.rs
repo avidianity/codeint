@@ -28,6 +28,7 @@ use crate::framework_profiles::{
     FrameworkProfileRuleFile, FrameworkProfilesConfig, PackageConfigFile,
 };
 use crate::hazards::{HazardsConfig, HazardsConfigFile};
+use crate::policies::{PoliciesConfig, PoliciesConfigFile};
 use crate::ratchet::{RatchetConfig, RatchetConfigFile};
 use crate::regression_limits::ResolvedRegressionLimit;
 use crate::resolved::{
@@ -142,15 +143,8 @@ pub(super) fn parse_value_with_overrides(
     append_plugins_setting(raw.as_ref(), effective.plugins(), &mut settings);
     let plugins = plugins(sections.plugins)?;
     let plugin_limits = merge_plugin_limits(&mut effective, overrides, &mut settings);
-    let function_size_gated = budgets
-        .budget(SourceSet::Production, Metric::FunctionSize)
-        .is_some()
-        || new_file_budgets
-            .budget(SourceSet::Production, Metric::FunctionSize)
-            .is_some()
-        || regression_limits
-            .metric_keys()
-            .any(|(_, metric_key)| metric_key == Metric::FunctionSize.key());
+    let function_size_gated =
+        is_function_size_gated(&budgets, &new_file_budgets, &regression_limits);
     let features = parse_feature_sections(
         raw.as_ref(),
         FeatureSectionFiles {
@@ -173,6 +167,7 @@ pub(super) fn parse_value_with_overrides(
         sections.ratchet,
         &mut settings,
     )?;
+    let policies = parse_policies_section(raw.as_ref(), sections.policies, &mut settings)?;
     let framework_profiles = parse_framework_profiles(
         raw.as_ref(),
         sections.framework_profiles,
@@ -200,6 +195,7 @@ pub(super) fn parse_value_with_overrides(
         coverage_reports: features.coverage_reports,
         dialects,
         hazards,
+        policies,
         framework_profiles,
         ratchet,
     };
@@ -209,6 +205,22 @@ pub(super) fn parse_value_with_overrides(
         configuration,
         settings,
     })
+}
+
+fn is_function_size_gated(
+    budgets: &Budgets,
+    new_file_budgets: &Budgets,
+    regression_limits: &RegressionLimits,
+) -> bool {
+    budgets
+        .budget(SourceSet::Production, Metric::FunctionSize)
+        .is_some()
+        || new_file_budgets
+            .budget(SourceSet::Production, Metric::FunctionSize)
+            .is_some()
+        || regression_limits
+            .metric_keys()
+            .any(|(_, metric_key)| metric_key == Metric::FunctionSize.key())
 }
 
 fn parse_dialects_hazards_and_ratchet(
@@ -265,6 +277,22 @@ fn parse_dialects_hazards_and_ratchet(
         ratchet_source,
     );
     Ok((dialects, hazards, ratchet))
+}
+
+fn parse_policies_section(
+    raw: Option<&Value>,
+    policies_file: PoliciesConfigFile,
+    settings: &mut Vec<ResolvedSetting>,
+) -> Result<PoliciesConfig, ConfigurationFileError> {
+    let snapshot = serde_json::to_value(&policies_file).unwrap_or_else(|_| json!({}));
+    let policies = PoliciesConfig::from_file(policies_file)?;
+    let source = if has_json_path(raw, &["policies"]) {
+        ConfigProvenance::File
+    } else {
+        ConfigProvenance::Default
+    };
+    push_setting(settings, "policies", snapshot, source);
+    Ok(policies)
 }
 
 fn parse_framework_profiles(

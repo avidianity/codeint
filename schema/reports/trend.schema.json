@@ -144,6 +144,11 @@
           "type": "number",
           "minimum": 0,
           "maximum": 1
+        },
+        "policies": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
         }
       },
       "additionalProperties": {

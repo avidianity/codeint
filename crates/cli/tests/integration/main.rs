@@ -55,6 +55,7 @@ mod package_filter;
 mod planted_defects;
 mod plugin_test;
 mod plugins;
+mod policies;
 mod ratchet;
 mod reference;
 #[cfg(unix)]

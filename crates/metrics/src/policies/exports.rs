@@ -1,0 +1,470 @@
+use codeint_model::RepoPath;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct ExportedSymbol {
+    pub(super) name: String,
+    pub(super) line: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ExportLanguage {
+    JsTs,
+    Rust,
+    Python,
+    Go,
+    Php,
+    Dart,
+    CSharp,
+}
+
+fn language_for_path(path: &RepoPath) -> Option<ExportLanguage> {
+    match path.extension()? {
+        "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" | "vue" | "svelte" => {
+            Some(ExportLanguage::JsTs)
+        }
+        "rs" => Some(ExportLanguage::Rust),
+        "py" | "pyi" => Some(ExportLanguage::Python),
+        "go" => Some(ExportLanguage::Go),
+        "php" => Some(ExportLanguage::Php),
+        "dart" => Some(ExportLanguage::Dart),
+        "cs" => Some(ExportLanguage::CSharp),
+        _ => None,
+    }
+}
+
+pub(super) fn extract_exports(path: &RepoPath, source: &str) -> Vec<ExportedSymbol> {
+    let Some(language) = language_for_path(path) else {
+        return Vec::new();
+    };
+    let hash_comments = matches!(language, ExportLanguage::Python | ExportLanguage::Php);
+    let cleaned = strip_comments_and_strings(source, hash_comments);
+    match language {
+        ExportLanguage::JsTs => extract_jsts_exports(&cleaned),
+        ExportLanguage::Rust => extract_rust_exports(&cleaned),
+        ExportLanguage::Python => extract_python_exports(source, &cleaned),
+        ExportLanguage::Go => extract_go_exports(&cleaned),
+        ExportLanguage::Php => extract_php_exports(&cleaned),
+        ExportLanguage::Dart => extract_dart_exports(&cleaned),
+        ExportLanguage::CSharp => extract_csharp_exports(&cleaned),
+    }
+}
+
+fn strip_comments_and_strings(source: &str, hash_comments: bool) -> String {
+    let bytes = source.as_bytes();
+    let mut out = String::with_capacity(source.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if byte == b'/' && bytes.get(index + 1) == Some(&b'/') {
+            index = skip_to_newline(bytes, index + 2, &mut out);
+        } else if byte == b'/' && bytes.get(index + 1) == Some(&b'*') {
+            index = skip_block_comment(bytes, index + 2, &mut out);
+        } else if hash_comments && byte == b'#' {
+            index = skip_to_newline(bytes, index + 1, &mut out);
+        } else if matches!(byte, b'"' | b'\'' | b'`') {
+            index = skip_string(bytes, index, byte, &mut out);
+        } else {
+            let ch = source[index..].chars().next().unwrap_or(' ');
+            out.push(ch);
+            index += ch.len_utf8();
+        }
+    }
+    out
+}
+
+fn skip_to_newline(bytes: &[u8], mut index: usize, out: &mut String) -> usize {
+    while index < bytes.len() && bytes[index] != b'\n' {
+        out.push(' ');
+        index += 1;
+    }
+    index
+}
+
+fn skip_block_comment(bytes: &[u8], mut index: usize, out: &mut String) -> usize {
+    out.push_str("  ");
+    while index < bytes.len() {
+        if bytes[index] == b'*' && bytes.get(index + 1) == Some(&b'/') {
+            out.push_str("  ");
+            return index + 2;
+        }
+        out.push(if bytes[index] == b'\n' { '\n' } else { ' ' });
+        index += 1;
+    }
+    index
+}
+
+fn skip_string(bytes: &[u8], start: usize, quote: u8, out: &mut String) -> usize {
+    out.push(' ');
+    let mut index = start + 1;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if byte == b'\\' && index + 1 < bytes.len() {
+            out.push(' ');
+            out.push(if bytes[index + 1] == b'\n' { '\n' } else { ' ' });
+            index += 2;
+            continue;
+        }
+        if byte == quote {
+            out.push(' ');
+            return index + 1;
+        }
+        out.push(if byte == b'\n' { '\n' } else { ' ' });
+        index += 1;
+    }
+    index
+}
+
+fn extract_jsts_exports(cleaned: &str) -> Vec<ExportedSymbol> {
+    let mut exports = Vec::new();
+    let lines: Vec<&str> = cleaned.lines().collect();
+    let mut index = 0;
+    while index < lines.len() {
+        let line_no = (index + 1) as u32;
+        let trimmed = lines[index].trim();
+        if let Some(rest) = strip_word(trimmed, "export") {
+            index = parse_jsts_export_statement(&lines, index, rest, line_no, &mut exports);
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("module.exports") {
+            parse_commonjs_module_exports(rest, line_no, &mut exports);
+        } else if let Some(rest) = trimmed.strip_prefix("exports.")
+            && let Some(ident) = leading_ident(rest)
+        {
+            exports.push(ExportedSymbol {
+                name: ident.to_owned(),
+                line: line_no,
+            });
+        }
+        index += 1;
+    }
+    exports
+}
+
+fn parse_jsts_export_statement(
+    lines: &[&str],
+    start: usize,
+    rest: &str,
+    line_no: u32,
+    exports: &mut Vec<ExportedSymbol>,
+) -> usize {
+    if rest.starts_with("default") && rest[7..].starts_with(|c: char| !is_ident_char(c)) {
+        exports.push(ExportedSymbol {
+            name: "default".to_owned(),
+            line: line_no,
+        });
+        return start + 1;
+    }
+    if rest.starts_with('{') || rest.starts_with("type {") {
+        return parse_jsts_export_braces(lines, start, exports);
+    }
+    if let Some(name) = parse_jsts_decl_export(rest) {
+        exports.push(ExportedSymbol {
+            name,
+            line: line_no,
+        });
+    }
+    start + 1
+}
+
+fn parse_jsts_decl_export(mut rest: &str) -> Option<String> {
+    while let Some(next) = strip_word(rest, "declare")
+        .or_else(|| strip_word(rest, "async"))
+        .or_else(|| strip_word(rest, "abstract"))
+    {
+        rest = next;
+    }
+    let after_kw = strip_word(rest, "function")
+        .or_else(|| strip_word(rest, "class"))
+        .or_else(|| strip_word(rest, "const"))
+        .or_else(|| strip_word(rest, "let"))
+        .or_else(|| strip_word(rest, "var"))
+        .or_else(|| strip_word(rest, "type"))
+        .or_else(|| strip_word(rest, "interface"))
+        .or_else(|| strip_word(rest, "enum"))?;
+    let after_star = after_kw.trim_start_matches('*').trim_start();
+    leading_ident(after_star).map(str::to_owned)
+}
+
+fn parse_jsts_export_braces(
+    lines: &[&str],
+    start: usize,
+    exports: &mut Vec<ExportedSymbol>,
+) -> usize {
+    let mut index = start;
+    while index < lines.len() {
+        let line_no = (index + 1) as u32;
+        let segment = lines[index];
+        let after_open = if index == start {
+            segment.split_once('{').map_or("", |(_, right)| right)
+        } else {
+            segment
+        };
+        let (inside, closed) = match after_open.split_once('}') {
+            Some((left, _)) => (left, true),
+            None => (after_open, false),
+        };
+        for item in inside.split(',') {
+            if let Some(name) = parse_export_specifier(item) {
+                exports.push(ExportedSymbol {
+                    name,
+                    line: line_no,
+                });
+            }
+        }
+        index += 1;
+        if closed {
+            break;
+        }
+    }
+    index
+}
+
+fn parse_export_specifier(raw: &str) -> Option<String> {
+    let trimmed = strip_word(raw.trim(), "type").unwrap_or_else(|| raw.trim());
+    if trimmed.is_empty() {
+        return None;
+    }
+    let parts: Vec<&str> = trimmed.split_whitespace().collect();
+    match parts.as_slice() {
+        [name] => leading_ident(name).map(str::to_owned),
+        [_, "as", alias] => leading_ident(alias).map(str::to_owned),
+        _ => None,
+    }
+}
+
+fn parse_commonjs_module_exports(rest: &str, line_no: u32, exports: &mut Vec<ExportedSymbol>) {
+    let trimmed = rest.trim_start();
+    if let Some(after_dot) = trimmed.strip_prefix('.') {
+        if let Some(ident) = leading_ident(after_dot) {
+            exports.push(ExportedSymbol {
+                name: ident.to_owned(),
+                line: line_no,
+            });
+        }
+    } else if trimmed.starts_with('=') {
+        exports.push(ExportedSymbol {
+            name: "default".to_owned(),
+            line: line_no,
+        });
+    }
+}
+
+struct KeywordExportSpec {
+    require_unindented: bool,
+    required_prefix: Option<&'static str>,
+    reject_paren_after_prefix: bool,
+    modifiers: &'static [&'static str],
+    keywords: &'static [&'static str],
+    accept_ident: fn(&str) -> bool,
+}
+
+fn accept_any_ident(_: &str) -> bool {
+    true
+}
+
+fn accept_uppercase_ident(ident: &str) -> bool {
+    ident.starts_with(|c: char| c.is_ascii_uppercase())
+}
+
+fn accept_public_dart_ident(ident: &str) -> bool {
+    !ident.starts_with('_')
+}
+
+fn strip_any_word<'a>(text: &'a str, words: &[&str]) -> Option<&'a str> {
+    words.iter().find_map(|word| strip_word(text, word))
+}
+
+fn strip_required_prefix<'a>(trimmed: &'a str, spec: &KeywordExportSpec) -> Option<&'a str> {
+    let Some(prefix) = spec.required_prefix else {
+        return Some(trimmed);
+    };
+    let after = strip_word(trimmed, prefix)?;
+    if spec.reject_paren_after_prefix && after.starts_with('(') {
+        return None;
+    }
+    Some(after)
+}
+
+fn extract_keyword_exports(cleaned: &str, spec: &KeywordExportSpec) -> Vec<ExportedSymbol> {
+    let mut exports = Vec::new();
+    for (index, line) in cleaned.lines().enumerate() {
+        if spec.require_unindented && line.starts_with([' ', '\t']) {
+            continue;
+        }
+        let Some(mut rest) = strip_required_prefix(line.trim(), spec) else {
+            continue;
+        };
+        while let Some(next) = strip_any_word(rest, spec.modifiers) {
+            rest = next;
+        }
+        if let Some(after_kw) = strip_any_word(rest, spec.keywords)
+            && let Some(ident) = leading_ident(after_kw)
+            && (spec.accept_ident)(ident)
+        {
+            exports.push(ExportedSymbol {
+                name: ident.to_owned(),
+                line: (index + 1) as u32,
+            });
+        }
+    }
+    exports
+}
+
+const RUST_EXPORTS: KeywordExportSpec = KeywordExportSpec {
+    require_unindented: false,
+    required_prefix: Some("pub"),
+    reject_paren_after_prefix: true,
+    modifiers: &["async", "unsafe", "const"],
+    keywords: &["fn", "struct", "enum", "trait", "type", "static", "mod"],
+    accept_ident: accept_any_ident,
+};
+
+const PYTHON_EXPORTS: KeywordExportSpec = KeywordExportSpec {
+    require_unindented: true,
+    required_prefix: None,
+    reject_paren_after_prefix: false,
+    modifiers: &["async"],
+    keywords: &["def", "class"],
+    accept_ident: accept_any_ident,
+};
+
+const GO_EXPORTS: KeywordExportSpec = KeywordExportSpec {
+    require_unindented: true,
+    required_prefix: None,
+    reject_paren_after_prefix: false,
+    modifiers: &[],
+    keywords: &["func", "type", "var", "const"],
+    accept_ident: accept_uppercase_ident,
+};
+
+const PHP_EXPORTS: KeywordExportSpec = KeywordExportSpec {
+    require_unindented: false,
+    required_prefix: None,
+    reject_paren_after_prefix: false,
+    modifiers: &["public", "final", "abstract", "readonly", "static"],
+    keywords: &["function", "class", "interface", "trait", "enum"],
+    accept_ident: accept_any_ident,
+};
+
+const DART_EXPORTS: KeywordExportSpec = KeywordExportSpec {
+    require_unindented: true,
+    required_prefix: None,
+    reject_paren_after_prefix: false,
+    modifiers: &["abstract", "sealed", "base", "final", "interface"],
+    keywords: &["class", "mixin", "enum", "extension", "typedef"],
+    accept_ident: accept_public_dart_ident,
+};
+
+const CSHARP_EXPORTS: KeywordExportSpec = KeywordExportSpec {
+    require_unindented: false,
+    required_prefix: Some("public"),
+    reject_paren_after_prefix: false,
+    modifiers: &[
+        "static", "abstract", "sealed", "partial", "readonly", "async",
+    ],
+    keywords: &["class", "struct", "interface", "enum", "record"],
+    accept_ident: accept_any_ident,
+};
+
+fn extract_rust_exports(cleaned: &str) -> Vec<ExportedSymbol> {
+    extract_keyword_exports(cleaned, &RUST_EXPORTS)
+}
+
+fn extract_python_exports(raw_source: &str, cleaned: &str) -> Vec<ExportedSymbol> {
+    let dunder_all = extract_python_dunder_all(raw_source);
+    if !dunder_all.is_empty() {
+        return dunder_all;
+    }
+    extract_keyword_exports(cleaned, &PYTHON_EXPORTS)
+}
+
+fn extract_python_dunder_all(source: &str) -> Vec<ExportedSymbol> {
+    let mut exports = Vec::new();
+    let lines: Vec<&str> = source.lines().collect();
+    let mut index = 0;
+    while index < lines.len() {
+        let trimmed = lines[index].trim();
+        if let Some(rest) = trimmed.strip_prefix("__all__")
+            && rest.trim_start().starts_with('=')
+        {
+            while index < lines.len() {
+                let line_no = (index + 1) as u32;
+                extract_quoted_names(lines[index], line_no, &mut exports);
+                if lines[index].contains(']') || lines[index].contains(')') {
+                    return exports;
+                }
+                index += 1;
+            }
+        }
+        index += 1;
+    }
+    exports
+}
+
+fn extract_quoted_names(line: &str, line_no: u32, out: &mut Vec<ExportedSymbol>) {
+    let bytes = line.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        if matches!(bytes[index], b'"' | b'\'') {
+            let quote = bytes[index];
+            let start = index + 1;
+            index = start;
+            while index < bytes.len() && bytes[index] != quote {
+                index += 1;
+            }
+            if index < bytes.len() {
+                let name = &line[start..index];
+                if !name.is_empty() {
+                    out.push(ExportedSymbol {
+                        name: name.to_owned(),
+                        line: line_no,
+                    });
+                }
+                index += 1;
+            }
+        } else {
+            index += 1;
+        }
+    }
+}
+
+fn extract_go_exports(cleaned: &str) -> Vec<ExportedSymbol> {
+    extract_keyword_exports(cleaned, &GO_EXPORTS)
+}
+
+fn extract_php_exports(cleaned: &str) -> Vec<ExportedSymbol> {
+    extract_keyword_exports(cleaned, &PHP_EXPORTS)
+}
+
+fn extract_dart_exports(cleaned: &str) -> Vec<ExportedSymbol> {
+    extract_keyword_exports(cleaned, &DART_EXPORTS)
+}
+
+fn extract_csharp_exports(cleaned: &str) -> Vec<ExportedSymbol> {
+    extract_keyword_exports(cleaned, &CSHARP_EXPORTS)
+}
+
+fn strip_word<'a>(text: &'a str, word: &str) -> Option<&'a str> {
+    let rest = text.strip_prefix(word)?;
+    if rest.starts_with(|c: char| is_ident_char(c)) {
+        return None;
+    }
+    Some(rest.trim_start())
+}
+
+fn leading_ident(text: &str) -> Option<&str> {
+    let trimmed = text.trim_start();
+    let first = trimmed.chars().next()?;
+    if !(first.is_ascii_alphabetic() || first == '_' || first == '$') {
+        return None;
+    }
+    let end = trimmed
+        .char_indices()
+        .find(|&(_, ch)| !is_ident_char(ch))
+        .map_or(trimmed.len(), |(idx, _)| idx);
+    Some(&trimmed[..end])
+}
+
+fn is_ident_char(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || ch == '_' || ch == '$'
+}

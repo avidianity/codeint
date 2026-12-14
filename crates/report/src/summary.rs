@@ -8,7 +8,7 @@ use codeint_config::{
 use codeint_metrics::{
     Boundaries, BoundaryEdgeCheck, BoundaryPolicy, CognitiveComplexity, DependencyHygiene,
     Duplication, Erosion, FileSize, FunctionSize, Hazards, ImportCycles, MinimumCloneTokens,
-    MinimumDistinctTokens, NearCloneConfig, NoThresholdOverrides, OrphanFiles, TestGap,
+    MinimumDistinctTokens, NearCloneConfig, NoThresholdOverrides, OrphanFiles, Policies, TestGap,
     ThresholdPolicy, Verbosity,
 };
 use codeint_model::{
@@ -35,8 +35,8 @@ use crate::sections::{
     MetricHeader, MetricRatioHeader, MetricSection, NearClonesSummary, OrphanFilesSection,
     PackageCognitiveComplexity, PackageDuplication, PackageErosion, PackageFileSize,
     PackageFunctionSize, PackageFunctionSizeMetric, PackageHazards, PackageImportCycles,
-    PackageSection, PackageTestGap, PackageVerbosity, SourceSetSection, SourceSetSections,
-    TestGapSection, UnlistedDependenciesSection, UnresolvedImportsSection,
+    PackageSection, PackageTestGap, PackageVerbosity, PoliciesSection, SourceSetSection,
+    SourceSetSections, TestGapSection, UnlistedDependenciesSection, UnresolvedImportsSection,
     UnusedDependenciesSection, VerbosityTotals,
 };
 
@@ -120,6 +120,7 @@ pub(crate) struct SectionOptions<'a> {
     pub(crate) function_size: FunctionSizeConfig,
     pub(crate) threshold_overrides: Option<&'a ThresholdOverrides>,
     pub(crate) orphan_files: Option<&'a OrphanFiles>,
+    pub(crate) policies: Option<&'a BTreeMap<SourceSet, Policies>>,
     pub(crate) ownership: OwnershipOptions<'a>,
     pub(crate) has_imports: bool,
     pub(crate) has_hazard_rules: bool,
@@ -622,6 +623,15 @@ impl SourceSetSection {
             .hazards
             .as_ref()
             .map(|evaluated| HazardsSection::new(evaluated, view));
+        let policies = options
+            .policies
+            .and_then(|map| map.get(&source_set))
+            .map(|evaluated| PoliciesSection {
+                header: MetricRatioHeader::new(evaluated.ratio(), Metric::Policies),
+                policy_violations: evaluated.policy_violations(),
+                evaluated_files: evaluated.evaluated_files(),
+                findings: view.map_baselined(Metric::Policies.key(), evaluated.findings()),
+            });
         let file_size = measured
             .file_size
             .as_ref()
@@ -740,6 +750,7 @@ impl SourceSetSection {
             file_size,
             function_size,
             hazards,
+            policies,
             external_metrics,
             packages: package_sections(
                 SectionModels {

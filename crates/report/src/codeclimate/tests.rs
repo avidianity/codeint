@@ -169,6 +169,7 @@ fn sarif_conversion_preserves_literal_paths_hazards_and_dependencies() {
         flagged_lines: &[],
         import_cycles: &[],
         boundaries: &[],
+        policies: &[],
         orphan_files: &[],
         file_size: &[],
         function_size: &[],

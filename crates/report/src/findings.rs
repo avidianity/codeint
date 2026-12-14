@@ -4,7 +4,7 @@ use codeint_config::{Codeowners, FindingAnchor};
 use codeint_metrics::{
     BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, ErodedFunction, FlaggedLineFinding,
     Fragment, HazardLineFinding, ImportCycle, OrphanFileFinding, OversizedFile, OversizedFunction,
-    TestGapFinding, UnresolvedImport,
+    PolicyFinding, TestGapFinding, UnresolvedImport,
 };
 use codeint_model::{ExternalFinding, RepoPath, SkippedFile};
 use serde::{Deserialize, Serialize};
@@ -157,6 +157,23 @@ crate_structs! {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct PolicyFindingRow {
+    pub(crate) id: String,
+    pub(crate) path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) line: Option<u32>,
+    pub(crate) kind: String,
+    pub(crate) target: String,
+    pub(crate) reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) replacement: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) owners: Vec<String>,
+    #[serde(skip)]
+    pub(crate) anchor: Option<FindingAnchor>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct OversizedFunctionRow {
     #[serde(skip)]
     pub(crate) anchor: Option<FindingAnchor>,
@@ -251,6 +268,7 @@ impl_finding_kind!(
     OversizedFunctionRow,
     TestGapFindingRow,
     HazardLineRow,
+    PolicyFindingRow,
 );
 
 impl FindingKind for CloneGroupFinding {
@@ -307,6 +325,7 @@ impl_single_path_owner!(OversizedFileRow, path);
 impl_single_path_owner!(OversizedFunctionRow, path);
 impl_single_path_owner!(TestGapFindingRow, path);
 impl_single_path_owner!(HazardLineRow, path);
+impl_single_path_owner!(PolicyFindingRow, path);
 
 impl_multi_path_owner!(CloneGroupFinding, |self| {
     self.locations.iter().map(|loc| loc.path.as_str())
@@ -612,6 +631,34 @@ impl From<&UnresolvedImport> for UnresolvedImportRow {
             specifier: import.specifier.clone(),
             reason: import.reason.clone(),
             owners: Vec::new(),
+        }
+    }
+}
+
+impl From<&PolicyFinding> for PolicyFindingRow {
+    fn from(
+        PolicyFinding {
+            id,
+            context,
+            path,
+            line,
+            kind,
+            target,
+            reason,
+            replacement,
+        }: &PolicyFinding,
+    ) -> PolicyFindingRow {
+        let (id, path, anchor) = single_path_id_and_anchor(*id, *context, path);
+        PolicyFindingRow {
+            id,
+            path,
+            line: *line,
+            kind: kind.key().to_owned(),
+            target: target.clone(),
+            reason: reason.clone(),
+            replacement: replacement.clone(),
+            owners: Vec::new(),
+            anchor,
         }
     }
 }
