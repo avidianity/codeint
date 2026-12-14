@@ -12,7 +12,7 @@
     },
     "format": {
       "$ref": "#/$defs/OutputFormat",
-      "description": "Default output format for check, diff, trend, report, impact, trace, churn, and coupling: toon, text, json, sarif, or markdown. Omitted defaults to toon. CLI --format always overrides this setting."
+      "description": "Default output format for check, diff, trend, report, impact, trace, churn, and coupling: toon, text, json, sarif, markdown, or codeclimate. Omitted defaults to toon. CLI --format always overrides this setting."
     },
     "source_sets": {
       "$ref": "#/$defs/SourceSetGlobs",
@@ -74,7 +74,7 @@
     },
     "duplication": {
       "$ref": "#/$defs/DuplicationConfigFile",
-      "description": "Settings for Duplication detection, including opt-in shingle-based near-clone detection. Exact Clone groups remain the default when omitted."
+      "description": "Settings for Duplication detection, including opt-in shingle-based near-clone detection and opt-in diverged clone sibling detection in codeint diff. Exact Clone groups remain the default when omitted."
     },
     "file_size": {
       "$ref": "#/$defs/FileSizeConfigFile",
@@ -133,6 +133,10 @@
     "ratchet": {
       "$ref": "#/$defs/RatchetConfigFile",
       "description": "Ratchet settings, including an optional repository-relative path for the Ratchet file (.codeint/ratchet.json by default)."
+    },
+    "suppressions": {
+      "$ref": "#/$defs/SuppressionsConfigFile",
+      "description": "Inline suppression comment settings, including whether a reason after -- is required."
     }
   },
   "title": "codeint configuration",
@@ -146,7 +150,8 @@
         "text",
         "json",
         "sarif",
-        "markdown"
+        "markdown",
+        "codeclimate"
       ]
     },
     "SourceSetGlobs": {
@@ -231,6 +236,13 @@
           "description": "The highest share of production-imported external packages that may be dev-only, from 0 to 1.",
           "minimum": 0,
           "maximum": 1
+        },
+        "languages": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/LanguageBudgetsFile"
+          },
+          "description": "Per-Language-plugin Budgets keyed by Language plugin name. Each entry holds Source set Budgets and Dependency hygiene Budgets compared with that Language plugin's own ratios."
         }
       }
     },
@@ -382,6 +394,53 @@
         "$ref": "#/$defs/Budget"
       }
     },
+    "LanguageBudgetsFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "production": {
+          "$ref": "#/$defs/ProductionMetricBudgets",
+          "description": "The Budgets of the Production Source set for this Language plugin.",
+          "default": {}
+        },
+        "test": {
+          "$ref": "#/$defs/MetricBudgets",
+          "description": "The Budgets of the Test Source set for this Language plugin.",
+          "default": {}
+        },
+        "generated": {
+          "$ref": "#/$defs/MetricBudgets",
+          "description": "The Budgets of the Generated Source set for this Language plugin.",
+          "default": {}
+        },
+        "vendored": {
+          "$ref": "#/$defs/MetricBudgets",
+          "description": "The Budgets of the Vendored Source set for this Language plugin.",
+          "default": {}
+        },
+        "unused_dependencies": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest share of declared dependencies that may be unused for this Language plugin, from 0 to 1.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "unlisted_dependencies": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest share of imported external packages that may be unlisted for this Language plugin, from 0 to 1.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "dev_in_production_dependencies": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest share of production-imported external packages that may be dev-only for this Language plugin, from 0 to 1.",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
     "NewFileBudgetsFile": {
       "type": "object",
       "additionalProperties": false,
@@ -404,6 +463,39 @@
         "vendored": {
           "$ref": "#/$defs/MetricBudgets",
           "description": "The new-file Budgets of the Vendored Source set.",
+          "default": {}
+        },
+        "languages": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/LanguageNewFileBudgetsFile"
+          },
+          "description": "Per-Language-plugin new-file Budgets keyed by Language plugin name. Each entry holds Source set new-file Budgets compared with newly added files of that Language plugin."
+        }
+      }
+    },
+    "LanguageNewFileBudgetsFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "production": {
+          "$ref": "#/$defs/ProductionMetricBudgets",
+          "description": "The new-file Budgets of the Production Source set for this Language plugin.",
+          "default": {}
+        },
+        "test": {
+          "$ref": "#/$defs/MetricBudgets",
+          "description": "The new-file Budgets of the Test Source set for this Language plugin.",
+          "default": {}
+        },
+        "generated": {
+          "$ref": "#/$defs/MetricBudgets",
+          "description": "The new-file Budgets of the Generated Source set for this Language plugin.",
+          "default": {}
+        },
+        "vendored": {
+          "$ref": "#/$defs/MetricBudgets",
+          "description": "The new-file Budgets of the Vendored Source set for this Language plugin.",
           "default": {}
         }
       }
@@ -482,6 +574,13 @@
         "vendored": {
           "$ref": "#/$defs/MetricRegressionLimits",
           "description": "The Regression limits of the Vendored Source set."
+        },
+        "languages": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/LanguageRegressionLimitsFile"
+          },
+          "description": "Per-Language-plugin Regression limits keyed by Language plugin name. Each entry holds Metric, Source set, and Dependency hygiene Regression limits enforced on that Language plugin's diff."
         }
       },
       "additionalProperties": {
@@ -592,6 +691,82 @@
         "hazards": {
           "$ref": "#/$defs/RegressionLimitSetting",
           "description": "The Regression limit of Hazards in this Source set."
+        }
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/RegressionLimitSetting"
+      }
+    },
+    "LanguageRegressionLimitsFile": {
+      "type": "object",
+      "properties": {
+        "erosion": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Erosion in every Source set for this Language plugin."
+        },
+        "cognitive_complexity": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Cognitive complexity in every Source set for this Language plugin."
+        },
+        "duplication": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Duplication in every Source set for this Language plugin."
+        },
+        "verbosity": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Verbosity in every Source set for this Language plugin."
+        },
+        "import_cycles": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Import cycles in every Source set for this Language plugin."
+        },
+        "boundaries": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Boundaries in every Source set for this Language plugin."
+        },
+        "orphan_files": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Orphan files in the Production Source set for this Language plugin."
+        },
+        "file_size": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of File size in the Production Source set for this Language plugin."
+        },
+        "function_size": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Function size in the Production Source set for this Language plugin."
+        },
+        "hazards": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of Hazards in every Source set for this Language plugin."
+        },
+        "unused_dependencies": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of unused declared dependencies for this Language plugin."
+        },
+        "unlisted_dependencies": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of unlisted external dependencies for this Language plugin."
+        },
+        "dev_in_production_dependencies": {
+          "$ref": "#/$defs/RegressionLimitSetting",
+          "description": "The Regression limit of dev dependencies imported in production for this Language plugin."
+        },
+        "production": {
+          "$ref": "#/$defs/ProductionMetricRegressionLimits",
+          "description": "The Regression limits of the Production Source set for this Language plugin."
+        },
+        "test": {
+          "$ref": "#/$defs/MetricRegressionLimits",
+          "description": "The Regression limits of the Test Source set for this Language plugin."
+        },
+        "generated": {
+          "$ref": "#/$defs/MetricRegressionLimits",
+          "description": "The Regression limits of the Generated Source set for this Language plugin."
+        },
+        "vendored": {
+          "$ref": "#/$defs/MetricRegressionLimits",
+          "description": "The Regression limits of the Vendored Source set for this Language plugin."
         }
       },
       "additionalProperties": {
@@ -830,6 +1005,30 @@
             "type": "string"
           },
           "description": "Canonical external package names excluded from unused, unlisted, and dev-in-production dependency Findings."
+        },
+        "languages": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/LanguageDependenciesFile"
+          },
+          "description": "Per-Language-plugin Dependency hygiene settings keyed by Language plugin name, allowing Dependency hygiene to be disabled or given extra ignored packages for one Language plugin."
+        }
+      }
+    },
+    "LanguageDependenciesFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "When false, Dependency hygiene is turned off for this Language plugin; true by default."
+        },
+        "ignore": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Canonical external package names excluded from Dependency hygiene Findings for this Language plugin, in addition to top-level dependencies.ignore."
         }
       }
     },
@@ -847,6 +1046,10 @@
           "description": "Minimum Jaccard shingle similarity in (0, 1] required for two blocks to match as a near-clone; 0.85 by default.",
           "maximum": 1,
           "exclusiveMinimum": 0
+        },
+        "diverged_clone_siblings": {
+          "type": "boolean",
+          "description": "When true, codeint diff reports a Finding for each base Clone group where a change edits at least one copy and leaves at least one other copy unchanged; false by default."
         }
       }
     },
@@ -1024,6 +1227,16 @@
         "path": {
           "type": "string",
           "description": "Path relative to the repository root of the Ratchet file; .codeint/ratchet.json by default."
+        }
+      }
+    },
+    "SuppressionsConfigFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "require_reason": {
+          "type": "boolean",
+          "description": "When true, every inline suppression comment (codeint-ignore-next-line or codeint-ignore-file) must include a reason after --; a suppression without a reason is not applied and is reported as a stale suppression Finding. False by default."
         }
       }
     }

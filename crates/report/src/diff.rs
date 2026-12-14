@@ -18,7 +18,8 @@ mod types;
 
 pub(crate) use types::Regression;
 pub use types::{
-    BaseCommit, DiffReport, DiffReportOptions, Head, HeadCommit, NewFileBudgetFailure,
+    BaseCommit, BaseDiffEdits, BaseFileEdits, DiffReport, DiffReportOptions, EditedLineRange, Head,
+    HeadCommit, NewFileBudgetFailure,
 };
 
 use types::{BaseEntry, HeadEntry, ManifestWarnings, SourceSetChangesSections};
@@ -58,24 +59,22 @@ impl DiffReport {
             base: base_measurement.manifest_warnings().to_vec(),
             head: head_measurement.manifest_warnings().to_vec(),
         };
-        let (base_sets, base_dependencies) = base_measurement.into_parts();
-        let (head_sets, head_dependencies) = head_measurement.into_parts();
-        for ((source_set, base), (_, head)) in base_sets.into_iter().zip(head_sets) {
+        let mut base_parts = base_measurement.into_diff_parts();
+        let mut head_parts = head_measurement.into_diff_parts();
+        for ((source_set, base), (_, head)) in base_parts
+            .source_sets
+            .into_iter()
+            .zip(head_parts.source_sets)
+        {
             if base.files > 0 || head.files > 0 {
                 *source_sets.slot(source_set) = Some(classify::source_set_changes(
-                    source_set,
-                    base,
-                    head,
-                    options.findings,
-                    options.ownership,
-                    options.baseline,
-                    &options.renames,
+                    source_set, base, head, &options,
                 ));
             }
         }
         let dependencies = classify::dependencies_changes(
-            base_dependencies,
-            head_dependencies,
+            base_parts.dependencies,
+            head_parts.dependencies,
             options.findings,
             options.ownership,
             options.baseline,
@@ -111,6 +110,25 @@ impl DiffReport {
         if let Some(deps) = &dependencies {
             regression_failures.extend(deps.regressions(options.limits, per_file_targets));
         }
+        collect_language_diff_gates(
+            LanguageDiffGateInputs {
+                top_source_sets: &source_sets,
+                top_dependencies: dependencies.as_ref(),
+                base_only_language: base_parts.only_language.as_deref(),
+                head_only_language: head_parts.only_language.as_deref(),
+                base_languages: &mut base_parts.languages,
+                head_languages: &mut head_parts.languages,
+                budgets: options.budgets,
+                limits: options.limits,
+                findings: options.findings,
+                ownership: options.ownership,
+                baseline: options.baseline,
+                renames: &options.renames,
+                per_file_targets,
+            },
+            &mut over_budget_failures,
+            &mut regression_failures,
+        );
         DiffReport {
             base: BaseEntry {
                 git_ref: base.git_ref,
@@ -197,6 +215,7 @@ impl DiffReport {
             ReportFormat::Sarif => serde_json::to_string_pretty(&self.new_findings_as_sarif())
                 .map_err(ReportError::Sarif),
             ReportFormat::Markdown => Ok(markdown::render(self)),
+            ReportFormat::Codeclimate => crate::codeclimate::render_diff(self),
         }
     }
 
@@ -239,6 +258,10 @@ impl DiffReport {
                             .map_or(&[], |families| {
                                 families.unlisted_clone_family_group_ids.as_slice()
                             }),
+                        diverged_clone_siblings: &changes
+                            .duplication
+                            .diverged_clone_siblings
+                            .listed,
                         flagged_lines: &changes.verbosity.new.listed,
                         import_cycles: changes
                             .import_cycles
@@ -290,5 +313,135 @@ fn head_entry(head: Head) -> HeadEntry {
     match head {
         Head::WorkingTree => HeadEntry::WorkingTree(WORKING_TREE.to_owned()),
         Head::Commit(HeadCommit { git_ref, commit }) => HeadEntry::Commit { git_ref, commit },
+    }
+}
+
+struct LanguageDiffGateInputs<'a> {
+    top_source_sets: &'a SourceSetChangesSections,
+    top_dependencies: Option<&'a types::DependenciesChanges>,
+    base_only_language: Option<&'a str>,
+    head_only_language: Option<&'a str>,
+    base_languages:
+        &'a mut std::collections::BTreeMap<String, crate::measurement::LanguageCommitMeasurement>,
+    head_languages:
+        &'a mut std::collections::BTreeMap<String, crate::measurement::LanguageCommitMeasurement>,
+    budgets: &'a Budgets,
+    limits: &'a RegressionLimits,
+    findings: FindingsShown,
+    ownership: crate::OwnershipOptions<'a>,
+    baseline: Option<&'a codeint_config::Baseline>,
+    renames: &'a std::collections::BTreeMap<String, String>,
+    per_file_targets: &'a BTreeSet<String>,
+}
+
+fn collect_language_diff_gates(
+    inputs: LanguageDiffGateInputs<'_>,
+    over_budget_failures: &mut Vec<crate::BudgetFailure>,
+    regression_failures: &mut Vec<Regression>,
+) {
+    let scoped_languages: BTreeSet<&str> = inputs
+        .budgets
+        .language_names()
+        .chain(inputs.limits.language_names())
+        .collect();
+    let gate_context = LanguageGateContext {
+        budgets: inputs.budgets,
+        limits: inputs.limits,
+        per_file_targets: inputs.per_file_targets,
+    };
+    for language in scoped_languages {
+        let base_entry = inputs.base_languages.remove(language);
+        let head_entry = inputs.head_languages.remove(language);
+        if base_entry.is_none() && head_entry.is_none() {
+            if inputs.base_only_language == Some(language)
+                && inputs.head_only_language == Some(language)
+            {
+                evaluate_language_gates_on_changes(
+                    language,
+                    inputs.top_source_sets,
+                    inputs.top_dependencies,
+                    gate_context,
+                    over_budget_failures,
+                    regression_failures,
+                );
+            }
+            continue;
+        }
+        let (base_sets, base_deps) = base_entry.unwrap_or_default().into_parts();
+        let (head_sets, head_deps) = head_entry.unwrap_or_default().into_parts();
+        let mut lang_source_sets = SourceSetChangesSections::default();
+        let mut lang_options =
+            DiffReportOptions::new(inputs.findings, inputs.budgets, inputs.limits);
+        lang_options.ownership = inputs.ownership;
+        lang_options.baseline = inputs.baseline;
+        lang_options.renames = inputs.renames.clone();
+        for ((source_set, base), (_, head)) in base_sets.into_iter().zip(head_sets) {
+            if base.files > 0 || head.files > 0 {
+                *lang_source_sets.slot(source_set) = Some(classify::source_set_changes(
+                    source_set,
+                    base,
+                    head,
+                    &lang_options,
+                ));
+            }
+        }
+        let lang_deps = classify::dependencies_changes(
+            base_deps,
+            head_deps,
+            inputs.findings,
+            inputs.ownership,
+            inputs.baseline,
+            inputs.renames,
+        );
+        evaluate_language_gates_on_changes(
+            language,
+            &lang_source_sets,
+            lang_deps.as_ref(),
+            gate_context,
+            over_budget_failures,
+            regression_failures,
+        );
+    }
+}
+
+#[derive(Clone, Copy)]
+struct LanguageGateContext<'a> {
+    budgets: &'a Budgets,
+    limits: &'a RegressionLimits,
+    per_file_targets: &'a BTreeSet<String>,
+}
+
+fn evaluate_language_gates_on_changes(
+    language: &str,
+    source_sets: &SourceSetChangesSections,
+    dependencies: Option<&types::DependenciesChanges>,
+    context: LanguageGateContext<'_>,
+    over_budget_failures: &mut Vec<crate::BudgetFailure>,
+    regression_failures: &mut Vec<Regression>,
+) {
+    if let Some(lang_budgets) = context.budgets.language_budgets(language) {
+        over_budget_failures.extend(regressions::over_language_budget(
+            language,
+            source_sets,
+            lang_budgets,
+        ));
+        if let Some(deps) = dependencies {
+            over_budget_failures.extend(deps.over_language_budget(language, lang_budgets));
+        }
+    }
+    if let Some(lang_limits) = context.limits.language_limits(language) {
+        regression_failures.extend(regressions::language_regressions(
+            language,
+            source_sets,
+            lang_limits,
+            context.per_file_targets,
+        ));
+        if let Some(deps) = dependencies {
+            regression_failures.extend(deps.language_regressions(
+                language,
+                lang_limits,
+                context.per_file_targets,
+            ));
+        }
     }
 }

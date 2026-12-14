@@ -127,6 +127,24 @@ jobs:
 
 Pass `--check-run-conclusion neutral` in the publish step if you want the check run itself to remain advisory (`neutral`) even when a Budget, Ratchet, or Regression gate fails.
 
+## GitLab CI (Code Quality)
+
+codeint emits GitLab Code Quality (CodeClimate) JSON with `--format codeclimate` on `codeint check`, `codeint diff`, and `codeint report`.
+Each Finding becomes a CodeClimate issue object with `description`, `check_name` (`codeint/<metric>` or `codeint/hazards/<rule>`), stable `fingerprint`, `severity` (`info`, `minor`, `major`, or `critical`), and repository-relative `location.path` and `location.lines.begin`.
+Hazard line Findings never include matched source text in any field.
+
+Include the repository's [ci/gitlab-ci.yml](../../ci/gitlab-ci.yml) template (or copy it into `.gitlab-ci.yml`) to run `codeint diff` on merge requests and `codeint check` on the default branch, uploading `gl-code-quality-report.json` as `artifacts.reports.codequality`:
+
+```yaml
+include:
+  - remote: "https://raw.githubusercontent.com/avidianity/codeint/v0.12.1/ci/gitlab-ci.yml"
+
+variables:
+  CODEINT_VERSION: "v0.12.1"
+```
+
+The template sets `GIT_DEPTH: "0"` so `codeint diff` can compute the merge-base against `origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME`, pins `CODEINT_VERSION` for reproducible installs, and uploads `gl-code-quality-report.json` with `artifacts.when: always` so GitLab renders merge request Code Quality annotations even when a gate fails.
+
 ## Scoping by `CODEOWNERS` and Workspace packages
 
 - Pass `--owner <pattern>` to `codeint check` or `codeint diff` to report only Findings owned by a specific team or person from your repository's `CODEOWNERS` file:

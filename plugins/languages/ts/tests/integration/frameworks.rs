@@ -76,7 +76,7 @@ fn assert_alias_honors_profile(
 }
 
 #[test]
-fn known_framework_profiles_lists_all_nine_typescript_javascript_profiles() {
+fn known_framework_profiles_lists_all_ten_typescript_javascript_profiles() {
     assert_eq!(
         TypeScriptAndJavaScript.known_framework_profiles(),
         vec![
@@ -89,6 +89,7 @@ fn known_framework_profiles_lists_all_nine_typescript_javascript_profiles() {
             "sveltekit",
             "angular",
             "nestjs",
+            "astro",
         ]
     );
 }
@@ -298,6 +299,7 @@ fn sibling_framework_modules_do_not_import_each_other() {
         "sveltekit",
         "angular",
         "nestjs",
+        "astro",
     ];
     for module in siblings {
         let path = frameworks_dir.join(format!("{module}.rs"));
@@ -653,4 +655,57 @@ fn framework_detection_ignores_node_modules_and_tolerates_invalid_package_json()
     );
     assert!(invalid_json.active_profiles.is_empty());
     assert!(invalid_json.reference_ranges.is_empty());
+}
+
+#[test]
+fn astro_profile_detects_conventions_virtual_modules_and_guards_peer_only_libraries() {
+    let files = path_list(
+        "package.json
+        astro.config.mjs
+        src/pages/index.astro
+        src/pages/blog/[slug].astro
+        src/pages/api/health.ts
+        src/middleware.ts
+        src/content.config.ts
+        src/content/config.ts
+        src/actions/index.ts
+        src/layouts/Layout.astro
+        src/components/Card.astro
+        src/lib/util.ts
+        .astro/types.d.ts
+        dist/index.mjs",
+    );
+    let app = resolve_root_pkg(&files, r#"{"dependencies":{"astro":"^5.0.0"}}"#);
+    assert_profile_layout(
+        &app,
+        &["astro"],
+        "astro.config.mjs
+        src/actions/index.ts
+        src/content.config.ts
+        src/content/config.ts
+        src/middleware.ts
+        src/pages/api/health.ts
+        src/pages/blog/[slug].astro
+        src/pages/index.astro",
+        &[".astro/types.d.ts", "dist/index.mjs"],
+    );
+    assert!(app.reference_ranges.is_empty());
+
+    for virtual_specifier in ["astro:content", "astro:assets", "astro:middleware"] {
+        assert_eq!(
+            resolve_single_import(
+                &["src/pages/index.astro"],
+                "src/pages/index.astro",
+                virtual_specifier,
+                &["astro"],
+            ),
+            Resolution::Builtin,
+            "{virtual_specifier}"
+        );
+    }
+
+    assert_no_profiles(
+        &["package.json", "src/pages/index.astro", "src/index.ts"],
+        r#"{"peerDependencies":{"astro":"^5.0.0"}}"#,
+    );
 }
