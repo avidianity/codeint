@@ -60,12 +60,37 @@ typedef UnusedDependencyFinding = ({
   String kind,
   List<String> owners,
 });
+typedef UnusedOptionalDependencyFinding = ({
+  String id,
+  String package,
+  String manifest,
+  String dependency,
+  List<String> owners,
+});
 typedef ImportedDependencyFinding = ({
   String id,
   String package,
   String manifest,
   String dependency,
   List<String> importers,
+  List<String> owners,
+});
+typedef CatalogOverrideFinding = ({
+  String id,
+  String package,
+  String manifest,
+  String dependency,
+  String kind,
+  String? catalog,
+  String? reason,
+  List<String> owners,
+});
+typedef UnlistedBinaryFinding = ({
+  String id,
+  String package,
+  String manifest,
+  String binary,
+  List<String> scripts,
   List<String> owners,
 });
 typedef ErodedFunctionFinding = ({
@@ -156,6 +181,29 @@ typedef UnusedExportFinding = ({
   String message,
   List<String> owners,
 });
+typedef UnusedMemberFinding = ({
+  String id,
+  String path,
+  int line,
+  String owner,
+  String member,
+  String kind,
+  String message,
+  List<String> owners,
+});
+typedef ExportHygieneFinding = ({
+  String id,
+  String path,
+  int line,
+  String name,
+  String kind,
+  List<String> relatedPaths,
+  List<String> aliases,
+  String? leakedType,
+  List<String> testImporters,
+  String message,
+  List<String> owners,
+});
 typedef OversizedFileFinding = ({
   String id,
   String path,
@@ -192,6 +240,7 @@ typedef ThresholdOverrideRow = ({
   int? maxSourceLines,
   int? maxCyclomaticComplexity,
   int? maxCognitiveComplexity,
+  double? maxCrap,
   String? reason,
   int matchedFunctions,
 });
@@ -203,6 +252,18 @@ typedef TestGapFinding = ({
   String? name,
   double functionMass,
   double untestedShare,
+  List<String> owners,
+});
+typedef CrapFinding = ({
+  String id,
+  String path,
+  int line,
+  int endLine,
+  String? name,
+  int cyclomaticComplexity,
+  double coverage,
+  double crap,
+  double functionMass,
   List<String> owners,
 });
 typedef ExternalMetricFinding = ({
@@ -327,6 +388,17 @@ UnusedDependencyFinding parseUnusedDependencyFinding(Map<String, Object?> j) =>
       owners: readOptionalStringList(j, 'owners'),
     );
 
+UnusedOptionalDependencyFinding parseUnusedOptionalDependencyFinding(
+  Map<String, Object?> j,
+) =>
+    (
+      id: readString(j, 'id'),
+      package: readString(j, 'package'),
+      manifest: readString(j, 'manifest'),
+      dependency: readString(j, 'dependency'),
+      owners: readOptionalStringList(j, 'owners'),
+    );
+
 ImportedDependencyFinding parseImportedDependencyFinding(
   Map<String, Object?> j,
 ) =>
@@ -336,6 +408,29 @@ ImportedDependencyFinding parseImportedDependencyFinding(
       manifest: readString(j, 'manifest'),
       dependency: readString(j, 'dependency'),
       importers: readStringList(j, 'importers'),
+      owners: readOptionalStringList(j, 'owners'),
+    );
+
+CatalogOverrideFinding parseCatalogOverrideFinding(Map<String, Object?> j) => (
+      id: readString(j, 'id'),
+      package: readString(j, 'package'),
+      manifest: readString(j, 'manifest'),
+      dependency: readString(j, 'dependency'),
+      kind: readString(j, 'kind'),
+      catalog: readOptionalString(j, 'catalog'),
+      reason: readOptionalString(j, 'reason'),
+      owners: readOptionalStringList(j, 'owners'),
+    );
+
+UnlistedBinaryFinding parseUnlistedBinaryFinding(
+  Map<String, Object?> j,
+) =>
+    (
+      id: readString(j, 'id'),
+      package: readString(j, 'package'),
+      manifest: readString(j, 'manifest'),
+      binary: readString(j, 'binary'),
+      scripts: readStringList(j, 'scripts'),
       owners: readOptionalStringList(j, 'owners'),
     );
 
@@ -439,6 +534,31 @@ UnusedExportFinding parseUnusedExportFinding(Map<String, Object?> j) => (
       owners: readOptionalStringList(j, 'owners'),
     );
 
+UnusedMemberFinding parseUnusedMemberFinding(Map<String, Object?> j) => (
+      id: readString(j, 'id'),
+      path: readString(j, 'path'),
+      line: readInt(j, 'line'),
+      owner: readString(j, 'owner'),
+      member: readString(j, 'member'),
+      kind: readString(j, 'kind'),
+      message: readString(j, 'message'),
+      owners: readOptionalStringList(j, 'owners'),
+    );
+
+ExportHygieneFinding parseExportHygieneFinding(Map<String, Object?> j) => (
+      id: readString(j, 'id'),
+      path: readString(j, 'path'),
+      line: readInt(j, 'line'),
+      name: readString(j, 'name'),
+      kind: readString(j, 'kind'),
+      relatedPaths: readOptionalStringList(j, 'related_paths'),
+      aliases: readOptionalStringList(j, 'aliases'),
+      leakedType: readOptionalString(j, 'leaked_type'),
+      testImporters: readOptionalStringList(j, 'test_importers'),
+      message: readString(j, 'message'),
+      owners: readOptionalStringList(j, 'owners'),
+    );
+
 OversizedFileFinding parseOversizedFileFinding(Map<String, Object?> j) => (
       id: readString(j, 'id'),
       path: readString(j, 'path'),
@@ -482,6 +602,7 @@ ThresholdOverrideRow parseThresholdOverrideRow(Map<String, Object?> j) => (
       maxSourceLines: readOptionalInt(j, 'max_source_lines'),
       maxCyclomaticComplexity: readOptionalInt(j, 'max_cyclomatic_complexity'),
       maxCognitiveComplexity: readOptionalInt(j, 'max_cognitive_complexity'),
+      maxCrap: readOptionalDouble(j, 'max_crap'),
       reason: readOptionalString(j, 'reason'),
       matchedFunctions: readInt(j, 'matched_functions'),
     );
@@ -494,6 +615,19 @@ TestGapFinding parseTestGapFinding(Map<String, Object?> j) => (
       name: readOptionalString(j, 'name'),
       functionMass: readDouble(j, 'function_mass'),
       untestedShare: readDouble(j, 'untested_share'),
+      owners: readOptionalStringList(j, 'owners'),
+    );
+
+CrapFinding parseCrapFinding(Map<String, Object?> j) => (
+      id: readString(j, 'id'),
+      path: readString(j, 'path'),
+      line: readInt(j, 'line'),
+      endLine: readInt(j, 'end_line'),
+      name: readOptionalString(j, 'name'),
+      cyclomaticComplexity: readInt(j, 'cyclomatic_complexity'),
+      coverage: readDouble(j, 'coverage'),
+      crap: readDouble(j, 'crap'),
+      functionMass: readDouble(j, 'function_mass'),
       owners: readOptionalStringList(j, 'owners'),
     );
 

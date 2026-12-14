@@ -18,9 +18,11 @@ mod dependencies;
 mod dialects;
 mod diff_checks;
 mod duplication;
+mod export_hygiene;
 mod finding_anchor;
 mod framework_profiles;
 mod hazards;
+mod policies;
 mod ratchet;
 mod regression_limits;
 mod repo_state;
@@ -31,6 +33,7 @@ mod suppressions;
 mod thresholds;
 mod unresolved_imports;
 mod unused_exports;
+mod unused_members;
 
 pub use baseline::{
     BASELINE_PATH, BASELINE_SCHEMA_VERSION, Baseline, BaselineEntry, BaselineFileError,
@@ -67,15 +70,16 @@ pub use config_error::{
     ConfigFileKind, ConfigSyntax, ConfigurationFileError, JsonType, JsoncError, KeyPath, KeySegment,
 };
 pub use config_file::{
-    Budget, Budgets, Configuration, ConfigurationInspection, DEPENDENCY_METRIC_KEYS,
-    DetectedLanguage, DiscoveredConfigFile, EntryPoints, FileSizeConfig, HAZARDS_METRIC_KEY,
-    LanguageBudgets, LanguageCoverage, Languages, MAX_PLUGIN_MEMORY_MB, MAX_PLUGIN_TIMEOUT_MS,
-    MIN_PLUGIN_MEMORY_MB, MIN_PLUGIN_TIMEOUT_MS, OutputFormat, PluginDeclaration, PluginKind,
-    PluginLimits, PluginSource, RewrittenSchema, RewrittenSchemaForm, SchemaValueSpan,
-    SchemaVersionStatus, Sha256Digest, SourceSetOverrides, StarterBoundaries, StarterBoundaryZone,
-    StarterConfigurationError, TEST_GAP_METRIC_KEY, configuration_schema, discover_config_file,
-    inspect_configuration, is_broken_symlink, parse_configuration_files, published_schema_address,
-    read_configuration, read_resolved_configuration, rewrite_schema_tag, schema_value_span,
+    Budget, Budgets, CRAP_METRIC_KEY, Configuration, ConfigurationInspection,
+    DEPENDENCY_METRIC_KEYS, DetectedLanguage, DiscoveredConfigFile, EntryPoints, FileSizeConfig,
+    HAZARDS_METRIC_KEY, LanguageBudgets, LanguageCoverage, Languages, MAX_PLUGIN_MEMORY_MB,
+    MAX_PLUGIN_TIMEOUT_MS, MIN_PLUGIN_MEMORY_MB, MIN_PLUGIN_TIMEOUT_MS, OutputFormat,
+    PluginDeclaration, PluginKind, PluginLimits, PluginSource, RewrittenSchema,
+    RewrittenSchemaForm, SchemaValueSpan, SchemaVersionStatus, Sha256Digest, SourceSetOverrides,
+    StarterBoundaries, StarterBoundaryZone, StarterConfigurationError, TEST_GAP_METRIC_KEY,
+    configuration_schema, discover_config_file, inspect_configuration, is_broken_symlink,
+    parse_configuration_files, published_schema_address, read_configuration,
+    read_resolved_configuration, rewrite_schema_tag, schema_value_span,
     write_adoption_starter_configuration, write_adoption_zero_budgets, write_starter_configuration,
     write_starter_configuration_in_format,
 };
@@ -91,12 +95,14 @@ pub use duplication::{
     AcceptedClone, DEFAULT_MIN_LINES, DEFAULT_MIN_OCCURRENCES, DEFAULT_MIN_SIMILARITY,
     DEFAULT_MIN_TOKENS, DuplicationConfig, DuplicationNormalization, MinSimilarity,
 };
+pub use export_hygiene::ExportHygieneConfig;
 pub use finding_anchor::{
     AnchorMatch, CloneLineAnchor, FindingAnchor, match_anchors, match_anchors_with_aliases,
     match_anchors_with_renames, remap_anchor_paths,
 };
 pub use framework_profiles::{FrameworkProfilesConfig, display_package_key};
 pub use hazards::HazardsConfig;
+pub use policies::{BannedCallRule, BannedDependencyRule, BannedExportRule, PoliciesConfig};
 pub use ratchet::{
     DEFAULT_RATCHET_PATH, MeasuredRatchetMetric, RATCHET_SCHEMA_VERSION, Ratchet, RatchetConfig,
     RatchetEntry, RatchetFileError, RatchetSourceSets, RatchetUpdateSummary,
@@ -115,8 +121,9 @@ pub use resolved::{
 pub use state_check::{StateCheckComparison, StateCheckViolation, compare_state};
 pub use suppressions::SuppressionsConfig;
 pub use thresholds::{
-    DEFAULT_FUNCTION_SIZE_MAX_SOURCE_LINES, FunctionSizeConfig, ThresholdOverride,
-    ThresholdOverrides,
+    CrapConfig, DEFAULT_FUNCTION_SIZE_MAX_SOURCE_LINES, DEFAULT_MAX_CRAP, FunctionSizeConfig,
+    ThresholdOverride, ThresholdOverrides,
 };
 pub use unresolved_imports::UnresolvedImportsConfig;
 pub use unused_exports::{DEFAULT_KEEP_EXPORT_TAGS, UnusedExportsConfig};
+pub use unused_members::{ScopedUsedClassMembers, UnusedMembersConfig, UsedClassMemberEntry};

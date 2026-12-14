@@ -159,6 +159,23 @@
         "src/long.ts": "export function longStraight(x: number): number {\n  let total = x;\n  total += 1;\n  total += 2;\n  total += 3;\n  total += 4;\n  return total;\n}\n"
       }
     },
+    "catalogs_and_overrides": {
+      "coverage_report": null,
+      "files": {
+        "pnpm-workspace.yaml": "packages:\n  - 'packages/*'\ncatalog:\n  zod: '^3.23.0'\n  unused-cat: '^1.0.0'\noverrides:\n  'stale-override': '1.0.0'\n  'bad>>key': '1.0.0'\n",
+        "package.json": "{\"name\": \"root\", \"private\": true}\n",
+        "packages/app/package.json": "{\"name\": \"@acme/app\", \"dependencies\": {\"zod\": \"catalog:\", \"missing-cat\": \"catalog:\"}}\n",
+        "packages/app/src/index.ts": "import { z } from 'zod';\nimport m from 'missing-cat';\nexport const out = [z, m];\n"
+      }
+    },
+    "dependency_categories": {
+      "coverage_report": null,
+      "files": {
+        "package.json": "{\n  \"name\": \"dep-categories-stability\",\n  \"main\": \"src/index.ts\",\n  \"dependencies\": {\n    \"zod\": \"^3.0.0\",\n    \"type-fest\": \"^4.0.0\",\n    \"msw\": \"^2.0.0\"\n  },\n  \"optionalDependencies\": {\n    \"fsevents\": \"^2.3.0\"\n  }\n}\n",
+        "src/index.ts": "import { z } from \"zod\";\nimport type { JsonValue } from \"type-fest\";\nexport type Value = JsonValue;\nexport const schema = z.string();\n",
+        "src/index.test.ts": "import { http } from \"msw\";\nexport const handler = http;\n"
+      }
+    },
     "package_cycles": {
       "coverage_report": null,
       "files": {
@@ -177,12 +194,47 @@
         "src/app.ts": "import { missing } from \"./does-not-exist\";\nexport const value = missing;\n"
       }
     },
+    "unlisted_binaries": {
+      "coverage_report": null,
+      "files": {
+        "package.json": "{\n  \"name\": \"unlisted-binaries-probe\",\n  \"private\": true,\n  \"scripts\": {\n    \"lint\": \"eslint src\"\n  }\n}\n",
+        "scripts/ci.sh": "#!/usr/bin/env bash\nset -euo pipefail\nnpx vitest run\n",
+        "src/index.ts": "export const answer = 42;\n"
+      }
+    },
+    "policies": {
+      "coverage_report": null,
+      "files": {
+        "codeint.json": "{\n  \"policies\": {\n    \"banned_calls\": [{\"callee\": \"eval\", \"reason\": \"Avoid dynamic evaluation.\"}],\n    \"banned_dependencies\": [{\"package\": \"moment\", \"reason\": \"Use date-fns.\"}],\n    \"banned_exports\": [{\"pattern\": \"legacy*\", \"reason\": \"Remove legacy exports.\"}]\n  }\n}\n",
+        "package.json": "{\n  \"name\": \"policies-stability\",\n  \"version\": \"1.0.0\",\n  \"dependencies\": {\n    \"moment\": \"2.30.1\"\n  }\n}\n",
+        "src/app.ts": "import moment from \"moment\";\nexport function legacyRun(code: string): string {\n  return String(eval(code)) + moment().toISOString();\n}\n"
+      }
+    },
     "unused_exports": {
       "coverage_report": null,
       "files": {
         "package.json": "{\n  \"name\": \"stability-unused-exports\",\n  \"version\": \"1.0.0\",\n  \"main\": \"src/index.ts\"\n}\n",
         "src/index.ts": "import { used } from \"./helpers\";\nexport const value = used();\n",
         "src/helpers.ts": "export function used(): number {\n  return 1;\n}\n\nexport function unusedValue(): number {\n  return 2;\n}\n\nexport type UnusedType = string;\n"
+      }
+    },
+    "unused_members": {
+      "coverage_report": null,
+      "files": {
+        "package.json": "{\n  \"name\": \"stability-unused-members\",\n  \"version\": \"1.0.0\",\n  \"main\": \"src/index.ts\"\n}\n",
+        "src/index.ts": "import { Mode, Worker } from \"./members\";\nexport const run = () => [Mode.Active, new Worker().run()];\n",
+        "src/members.ts": "export enum Mode {\n  Active = \"active\",\n  Deprecated = \"deprecated\",\n}\n\nexport class Worker {\n  run(): number {\n    return 1;\n  }\n  unusedMethod(): number {\n    return 2;\n  }\n}\n"
+      }
+    },
+    "export_hygiene": {
+      "coverage_report": null,
+      "files": {
+        "package.json": "{\n  \"name\": \"stability-export-hygiene\",\n  \"version\": \"1.0.0\",\n  \"main\": \"src/index.ts\"\n}\n",
+        "codeint.json": "{\n  \"export_hygiene\": {\n    \"private_type_leaks\": true,\n    \"test_only_exports\": true\n  }\n}\n",
+        "src/index.ts": "import { dup } from \"./a\";\nimport { alpha, beta } from \"./b\";\nexport const value = dup() + alpha() + beta();\n",
+        "src/a.ts": "type Secret = { ok: boolean };\nexport function dup(): number { return 1; }\nexport function leaky(s: Secret): boolean { return s.ok; }\nexport function onlyTest(): number { return 3; }\n",
+        "src/b.ts": "export function dup(): number { return 2; }\nexport function alpha(): number { return 4; }\nexport { alpha as beta };\n",
+        "src/a.test.ts": "import { onlyTest } from \"./a\";\nexport const tested = onlyTest();\n"
       }
     }
   }

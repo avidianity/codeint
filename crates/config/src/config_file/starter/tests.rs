@@ -363,12 +363,15 @@ fn zero_budget_keys_cover_every_recorded_metric_of_the_registry_except_test_gap(
             "import_cycles",
             "boundaries",
             "orphan_files",
-            "unresolved_imports",
             "file_size",
             "function_size",
             "package_cycles",
             "hazards",
-            "unused_exports"
+            "unused_exports",
+            "policies",
+            "export_hygiene",
+            "unused_members",
+            "unresolved_imports"
         ]
     );
     assert_eq!(
@@ -380,8 +383,9 @@ fn zero_budget_keys_cover_every_recorded_metric_of_the_registry_except_test_gap(
             "verbosity",
             "import_cycles",
             "boundaries",
-            "unresolved_imports",
-            "hazards"
+            "hazards",
+            "policies",
+            "unresolved_imports"
         ]
     );
     assert_eq!(
@@ -389,7 +393,12 @@ fn zero_budget_keys_cover_every_recorded_metric_of_the_registry_except_test_gap(
         vec![
             "unused_dependencies",
             "unlisted_dependencies",
-            "dev_in_production_dependencies"
+            "dev_in_production_dependencies",
+            "type_only_dependencies",
+            "test_only_dependencies",
+            "unused_optional_dependencies",
+            "dependency_catalogs_and_overrides",
+            "unlisted_binaries"
         ]
     );
 }

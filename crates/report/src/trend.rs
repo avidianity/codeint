@@ -67,6 +67,8 @@ struct TrendRow {
     package_cycles: Option<Decimal>,
     #[serde(skip_serializing_if = "Option::is_none")]
     hazards: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    policies: Option<Decimal>,
     #[serde(flatten)]
     external_metrics: BTreeMap<String, Decimal>,
 }
@@ -78,6 +80,7 @@ pub(crate) struct TrendColumns {
     pub(crate) function_size: bool,
     pub(crate) package_cycles: bool,
     pub(crate) hazards: bool,
+    pub(crate) policies: bool,
     pub(crate) external_keys: Vec<String>,
 }
 
@@ -93,6 +96,7 @@ impl TrendColumns {
             (self.function_size, ("Function size", "Function size")),
             (self.package_cycles, ("Package cycles", "Package cycles")),
             (self.hazards, ("Hazards", "Hazards")),
+            (self.policies, ("Policies", "Policies")),
         ]
         .into_iter()
         .filter_map(|(shown, headers)| shown.then_some(headers))
@@ -157,6 +161,7 @@ impl TrendReport {
             function_size: rows.iter().any(|row| row.function_size.is_some()),
             package_cycles: rows.iter().any(|row| row.package_cycles.is_some()),
             hazards: rows.iter().any(|row| row.hazards.is_some()),
+            policies: rows.iter().any(|row| row.policies.is_some()),
             external_keys,
         }
     }
@@ -228,62 +233,26 @@ fn trend_metric_versions(
     ] {
         versions.insert(metric.key().to_owned(), metric.version());
     }
-    let has_import_cycles = all_rows
-        .iter()
-        .flat_map(|(_, rows)| rows.iter())
-        .any(|row| row.import_cycles.is_some());
-    if has_import_cycles {
-        versions.insert(
-            Metric::ImportCycles.key().to_owned(),
-            Metric::ImportCycles.version(),
-        );
-    }
-    let has_unresolved_imports = all_rows
-        .iter()
-        .flat_map(|(_, rows)| rows.iter())
-        .any(|row| row.unresolved_imports.is_some());
-    if has_unresolved_imports {
-        versions.insert(
-            Metric::UnresolvedImports.key().to_owned(),
-            Metric::UnresolvedImports.version(),
-        );
-    }
-    let has_file_size = all_rows
-        .iter()
-        .flat_map(|(_, rows)| rows.iter())
-        .any(|row| row.file_size.is_some());
-    if has_file_size {
-        versions.insert(
-            Metric::FileSize.key().to_owned(),
-            Metric::FileSize.version(),
-        );
-    }
-    let has_function_size = all_rows
-        .iter()
-        .flat_map(|(_, rows)| rows.iter())
-        .any(|row| row.function_size.is_some());
-    if has_function_size {
-        versions.insert(
-            Metric::FunctionSize.key().to_owned(),
-            Metric::FunctionSize.version(),
-        );
-    }
-    let has_package_cycles = all_rows
-        .iter()
-        .flat_map(|(_, rows)| rows.iter())
-        .any(|row| row.package_cycles.is_some());
-    if has_package_cycles {
-        versions.insert(
-            Metric::PackageCycles.key().to_owned(),
-            Metric::PackageCycles.version(),
-        );
-    }
-    let has_hazards = all_rows
-        .iter()
-        .flat_map(|(_, rows)| rows.iter())
-        .any(|row| row.hazards.is_some());
-    if has_hazards {
-        versions.insert(Metric::Hazards.key().to_owned(), Metric::Hazards.version());
+    type TrendRowPredicate = fn(&TrendRow) -> bool;
+    const OPTIONAL_TREND_METRICS: [(Metric, TrendRowPredicate); 7] = [
+        (Metric::ImportCycles, |row| row.import_cycles.is_some()),
+        (Metric::UnresolvedImports, |row| {
+            row.unresolved_imports.is_some()
+        }),
+        (Metric::FileSize, |row| row.file_size.is_some()),
+        (Metric::FunctionSize, |row| row.function_size.is_some()),
+        (Metric::PackageCycles, |row| row.package_cycles.is_some()),
+        (Metric::Hazards, |row| row.hazards.is_some()),
+        (Metric::Policies, |row| row.policies.is_some()),
+    ];
+    for (metric, is_present) in OPTIONAL_TREND_METRICS {
+        if all_rows
+            .iter()
+            .flat_map(|(_, rows)| rows.iter())
+            .any(is_present)
+        {
+            versions.insert(metric.key().to_owned(), metric.version());
+        }
     }
     for (key, version) in external_versions {
         versions.insert(key.clone(), *version);
@@ -326,6 +295,10 @@ impl TrendRow {
                 .hazards
                 .as_ref()
                 .map(|hazards| Decimal::rounded(hazards.ratio)),
+            policies: measured
+                .policies
+                .as_ref()
+                .map(|policies| Decimal::rounded(policies.ratio)),
             external_metrics: measured
                 .external_metrics
                 .iter()
@@ -351,6 +324,7 @@ impl TrendRow {
             (columns.function_size, self.function_size),
             (columns.package_cycles, self.package_cycles),
             (columns.hazards, self.hazards),
+            (columns.policies, self.policies),
         ] {
             if shown {
                 cells.push(value.map_or_else(|| "-".to_owned(), |decimal| decimal.0.to_string()));

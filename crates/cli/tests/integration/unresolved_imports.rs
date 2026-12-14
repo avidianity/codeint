@@ -187,25 +187,22 @@ fn check_renders_unresolved_imports_in_text_markdown_and_sarif() {
         "import { broken } from './missing-render';\nexport const value = broken;\n",
     )]);
 
-    for format in ["text", "markdown"] {
-        let (rendered, _) = run_codeint_text(repo.path(), &["check", "--format", format], 0);
-        assert!(
-            rendered.contains("Unresolved imports"),
-            "{format}:\n{rendered}"
-        );
-        assert!(
-            rendered.contains("./missing-render"),
-            "{format}:\n{rendered}"
-        );
-    }
+    let (text_output, _) = run_codeint_text(repo.path(), &["check", "--format", "text"], 0);
+    assert!(text_output.contains("Unresolved imports"));
+    assert!(text_output.contains("./missing-render"));
 
-    let (sarif_text, _) = run_codeint_text(repo.path(), &["check", "--format", "sarif"], 0);
-    let sarif: Value = serde_json::from_str(&sarif_text).expect("parse sarif");
+    let (markdown_output, _) = run_codeint_text(repo.path(), &["check", "--format", "markdown"], 0);
+    assert!(markdown_output.contains("Unresolved imports"));
+    assert!(markdown_output.contains("./missing-render"));
+
+    let (sarif_output, _) = run_codeint_text(repo.path(), &["check", "--format", "sarif"], 0);
+    let sarif: Value = serde_json::from_str(&sarif_output).expect("parse sarif");
+    let results = sarif["runs"][0]["results"]
+        .as_array()
+        .expect("sarif results");
     assert!(
-        sarif["runs"][0]["results"]
-            .as_array()
-            .expect("sarif results")
+        results
             .iter()
-            .any(|result| result["ruleId"] == "unresolved_imports")
+            .any(|entry| entry["ruleId"] == "unresolved_imports")
     );
 }

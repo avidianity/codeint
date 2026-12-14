@@ -1,8 +1,7 @@
 use std::collections::{BTreeSet, HashSet};
 
-#[cfg(test)]
-use codeint_model::language::Manifest;
-use codeint_model::language::{DeclaredDep, DepKind};
+use codeint_model::language::{DeclaredDep, DepKind, Manifest};
+use codeint_model::{CatalogOverrideFacts, DependencyOverride, OverrideCheckMode, RepoPath};
 use toml::Value;
 
 #[cfg(test)]
@@ -192,4 +191,104 @@ fn is_local_dependency(raw_key: &str, spec: &Value, local_crates: &HashSet<Strin
         .and_then(|t| t.get("package"))
         .and_then(Value::as_str)
         .is_some_and(|pkg| local_crates.contains(&normalize_crate_name(pkg)))
+}
+
+pub(crate) fn extract_catalog_override_facts(manifests: &[Manifest]) -> CatalogOverrideFacts {
+    let mut facts = CatalogOverrideFacts::default();
+    let parsed: Vec<(String, &str, &str, Value)> = manifests
+        .iter()
+        .filter_map(|manifest| {
+            let root = crate::workspaces::cargo_manifest_root(&manifest.path)?;
+            let doc = toml::from_str::<Value>(&manifest.text).ok()?;
+            Some((
+                root.to_owned(),
+                manifest.path.as_str(),
+                manifest.text.as_str(),
+                doc,
+            ))
+        })
+        .collect();
+    let manifest_roots: Vec<String> = parsed.iter().map(|(root, _, _, _)| root.clone()).collect();
+
+    for (ws_root, ws_path, ws_text, ws_doc) in &parsed {
+        let Some(ws_deps) = ws_doc
+            .get("workspace")
+            .and_then(|ws| ws.get("dependencies"))
+            .and_then(Value::as_table)
+        else {
+            continue;
+        };
+        let Ok(manifest_repo_path) = RepoPath::new(*ws_path) else {
+            continue;
+        };
+        let mut member_roots =
+            crate::workspaces::workspace_members_under(ws_root, ws_text, &manifest_roots);
+        if ws_doc.get("package").is_some() {
+            member_roots.push(ws_root.clone());
+        }
+        let member_set: HashSet<&str> = member_roots.iter().map(String::as_str).collect();
+        let mut inherited = HashSet::new();
+        for (root, _, _, doc) in &parsed {
+            if member_set.contains(root.as_str()) {
+                collect_workspace_inherited_keys(doc, &mut inherited);
+            }
+        }
+        for dep_key in ws_deps.keys() {
+            let normalized = normalize_crate_name(dep_key);
+            let used = inherited.contains(dep_key) || inherited.contains(&normalized);
+            let mut targets = vec![dep_key.clone()];
+            if normalized != *dep_key {
+                targets.push(normalized);
+            }
+            facts.overrides.push(DependencyOverride {
+                package_root: ws_root.clone(),
+                manifest: manifest_repo_path.clone(),
+                key: dep_key.clone(),
+                targets,
+                scope_roots: member_roots.clone(),
+                check_mode: OverrideCheckMode::ManifestOnly,
+                used,
+                invalid_reason: None,
+            });
+        }
+    }
+
+    facts.normalize();
+    facts
+}
+
+fn collect_workspace_inherited_keys(doc: &Value, out: &mut HashSet<String>) {
+    for section in ["dependencies", "dev-dependencies", "build-dependencies"] {
+        collect_workspace_keys_from_table(doc.get(section), out);
+    }
+    if let Some(targets) = doc.get("target").and_then(Value::as_table) {
+        for cfg_table in targets.values() {
+            for section in ["dependencies", "dev-dependencies", "build-dependencies"] {
+                collect_workspace_keys_from_table(cfg_table.get(section), out);
+            }
+        }
+    }
+}
+
+fn collect_workspace_keys_from_table(section: Option<&Value>, out: &mut HashSet<String>) {
+    let Some(table) = section.and_then(Value::as_table) else {
+        return;
+    };
+    for (raw_key, spec) in table {
+        let Some(spec_table) = spec.as_table() else {
+            continue;
+        };
+        if spec_table
+            .get("workspace")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            out.insert(raw_key.clone());
+            out.insert(normalize_crate_name(raw_key));
+            if let Some(pkg) = spec_table.get("package").and_then(Value::as_str) {
+                out.insert(pkg.to_owned());
+                out.insert(normalize_crate_name(pkg));
+            }
+        }
+    }
 }

@@ -11,14 +11,17 @@ use crate::dependencies::DependenciesFile;
 use crate::dialects::DialectEntryFile;
 use crate::diff_checks::{DiffCheckRule, DiffChecksConfigFile};
 use crate::duplication::DuplicationConfigFile;
+use crate::export_hygiene::ExportHygieneFile;
 use crate::framework_profiles::{FrameworkProfileRuleFile, PackageConfigFile};
 use crate::hazards::HazardsConfigFile;
+use crate::policies::PoliciesConfigFile;
 use crate::ratchet::RatchetConfigFile;
 use crate::regression_limits::{LanguageRegressionLimits, RegressionLimitSetting};
 use crate::suppressions::SuppressionsConfigFile;
-use crate::thresholds::ThresholdOverrideFile;
+use crate::thresholds::{DEFAULT_MAX_CRAP, ThresholdOverrideFile};
 use crate::unresolved_imports::UnresolvedImportsFile;
 use crate::unused_exports::UnusedExportsFile;
+use crate::unused_members::UnusedMembersFile;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -150,7 +153,7 @@ pub(super) struct ConfigurationFile {
     boundaries: Option<BoundariesFile>,
     #[serde(default, skip_serializing_if = "DependenciesFile::is_unset")]
     #[schemars(
-        description = "Dependency hygiene settings, including the allowlist of external package names excluded from unused, unlisted, and dev-in-production Findings."
+        description = "Dependency hygiene settings, including the allowlist of external package names excluded from unused, unlisted, dev-in-production, type-only, test-only, and unused optional Findings."
     )]
     dependencies: DependenciesFile,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -164,6 +167,16 @@ pub(super) struct ConfigurationFile {
         description = "Settings for the Unused exports Metric, including JSDoc keep tags, ignored exports, same-file usage handling, and public workspace packages."
     )]
     unused_exports: UnusedExportsFile,
+    #[serde(default, skip_serializing_if = "UnusedMembersFile::is_unset")]
+    #[schemars(
+        description = "Settings for the Unused members Metric, including decorator handling, JSDoc keep tags, ignored members, and framework or interface-scoped used class members."
+    )]
+    unused_members: UnusedMembersFile,
+    #[serde(default, skip_serializing_if = "ExportHygieneFile::is_unset")]
+    #[schemars(
+        description = "On/off switches for Export hygiene Finding kinds: duplicate_exports, duplicate_export_aliases, private_type_leaks, and test_only_exports."
+    )]
+    export_hygiene: ExportHygieneFile,
     #[serde(default, skip_serializing_if = "DuplicationConfigFile::is_unset")]
     #[schemars(
         description = "Settings for Duplication detection, including minimum clone thresholds, file ignore globs, reviewed accepted Clone groups, token normalization mode, opt-in shingle-based near-clone detection, and opt-in diverged clone sibling detection in codeint diff. Exact Clone groups remain the default when omitted."
@@ -180,9 +193,14 @@ pub(super) struct ConfigurationFile {
         description = "Settings for the Function size Metric. Codeint measures Function size when this section is present (defaulting max_source_lines to 60) or when a Production function_size Budget or Regression limit is configured."
     )]
     function_size: Option<FunctionSizeConfigFile>,
+    #[serde(default, skip_serializing_if = "CrapConfigFile::is_unset")]
+    #[schemars(
+        description = "Settings for the CRAP Metric (Change Risk Anti-Patterns), including the per-function CRAP ceiling (30.0 by default)."
+    )]
+    crap: CrapConfigFile,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(
-        description = "Per-path and optional per-function threshold overrides for Function size (max_source_lines), Erosion (max_cyclomatic_complexity), and Cognitive complexity (max_cognitive_complexity)."
+        description = "Per-path and optional per-function threshold overrides for Function size (max_source_lines), Erosion (max_cyclomatic_complexity), Cognitive complexity (max_cognitive_complexity), and CRAP (max_crap)."
     )]
     threshold_overrides: Vec<ThresholdOverrideFile>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -205,6 +223,11 @@ pub(super) struct ConfigurationFile {
         description = "Hazards Metric settings, including Hazard line rules turned off across the repository."
     )]
     hazards: HazardsConfigFile,
+    #[serde(default, skip_serializing_if = "PoliciesConfigFile::is_unset")]
+    #[schemars(
+        description = "Declarative policy rules forbidding specific calls, dependencies, and export patterns."
+    )]
+    policies: PoliciesConfigFile,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(
         with = "FrameworkProfileRuleFile",
@@ -248,12 +271,16 @@ pub(super) struct ConfigurationFileSections {
     pub(super) dependencies: DependenciesFile,
     pub(super) unresolved_imports: Option<UnresolvedImportsFile>,
     pub(super) unused_exports: UnusedExportsFile,
+    pub(super) unused_members: UnusedMembersFile,
+    pub(super) export_hygiene: ExportHygieneFile,
     pub(super) duplication: DuplicationConfigFile,
     pub(super) file_size: FileSizeConfigFile,
     pub(super) function_size: Option<FunctionSizeConfigFile>,
+    pub(super) crap: CrapConfigFile,
     pub(super) threshold_overrides: Vec<ThresholdOverrideFile>,
     pub(super) dialects: BTreeMap<String, Vec<DialectEntryFile>>,
     pub(super) hazards: HazardsConfigFile,
+    pub(super) policies: PoliciesConfigFile,
     pub(super) framework_profiles: Option<FrameworkProfileRuleFile>,
     pub(super) packages: BTreeMap<String, PackageConfigFile>,
     pub(super) ratchet: RatchetConfigFile,
@@ -294,6 +321,7 @@ impl ConfigurationFile {
             format: None,
             regression_limits: self.regression_limits.clone().normalized(),
             duplication: self.duplication.clone().normalized(),
+            crap: self.crap.normalized(),
             dialects,
             suppressions: self.suppressions.normalized(),
             diff_checks: self.diff_checks.normalized(),
@@ -315,12 +343,16 @@ impl ConfigurationFile {
             dependencies: self.dependencies,
             unresolved_imports: self.unresolved_imports,
             unused_exports: self.unused_exports,
+            unused_members: self.unused_members,
+            export_hygiene: self.export_hygiene,
             duplication: self.duplication,
             file_size: self.file_size,
             function_size: self.function_size,
+            crap: self.crap,
             threshold_overrides: self.threshold_overrides,
             dialects: self.dialects,
             hazards: self.hazards,
+            policies: self.policies,
             framework_profiles: self.framework_profiles,
             packages: self.packages,
             ratchet: self.ratchet,
@@ -430,6 +462,31 @@ pub(super) struct FunctionSizeConfigFile {
     pub(super) max_source_lines: Option<NonZeroU32>,
 }
 
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct CrapConfigFile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(max = 1000000),
+        extend("exclusiveMinimum" = 0),
+        description = "The CRAP limit: the highest CRAP score a Production function may reach before its Function mass counts toward CRAP, greater than 0 and at most 1000000; 30.0 by default."
+    )]
+    pub(super) max_crap: Option<f64>,
+}
+
+impl CrapConfigFile {
+    fn is_unset(&self) -> bool {
+        self.max_crap.is_none()
+    }
+
+    fn normalized(self) -> CrapConfigFile {
+        CrapConfigFile {
+            max_crap: self.max_crap.filter(|&limit| limit != DEFAULT_MAX_CRAP),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct PluginLimitsFile {
@@ -525,6 +582,16 @@ pub(super) struct RegressionLimitsFile {
     )]
     unused_exports: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of Unused members in the Production Source set."
+    )]
+    unused_members: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of Export hygiene in the Production Source set."
+    )]
+    export_hygiene: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(description = "The Regression limit of File size in the Production Source set.")]
     file_size: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
@@ -541,6 +608,9 @@ pub(super) struct RegressionLimitsFile {
     #[schemars(description = "The Regression limit of Hazards in every Source set.")]
     hazards: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(description = "The Regression limit of Policies in every Source set.")]
+    policies: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(description = "The Regression limit of unused declared dependencies.")]
     unused_dependencies: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
@@ -549,6 +619,25 @@ pub(super) struct RegressionLimitsFile {
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(description = "The Regression limit of dev dependencies imported in production.")]
     dev_in_production_dependencies: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of runtime dependencies imported only through type-only imports."
+    )]
+    type_only_dependencies: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of runtime dependencies imported only by Test files."
+    )]
+    test_only_dependencies: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(description = "The Regression limit of unused optional dependencies.")]
+    unused_optional_dependencies: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(description = "The Regression limit of dependency catalog and override issues.")]
+    dependency_catalogs_and_overrides: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(description = "The Regression limit of unlisted script binaries.")]
+    unlisted_binaries: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(description = "The Regression limit of weakened tests reported by codeint diff.")]
     weakened_tests: RegressionLimitSetting,
@@ -638,6 +727,16 @@ struct LanguageRegressionLimitsFile {
     unused_exports: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(
+        description = "The Regression limit of Unused members in the Production Source set for this Language plugin."
+    )]
+    unused_members: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of Export hygiene in the Production Source set for this Language plugin."
+    )]
+    export_hygiene: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
         description = "The Regression limit of File size in the Production Source set for this Language plugin."
     )]
     file_size: RegressionLimitSetting,
@@ -658,6 +757,11 @@ struct LanguageRegressionLimitsFile {
     hazards: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(
+        description = "The Regression limit of Policies in every Source set for this Language plugin."
+    )]
+    policies: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
         description = "The Regression limit of unused declared dependencies for this Language plugin."
     )]
     unused_dependencies: RegressionLimitSetting,
@@ -671,6 +775,31 @@ struct LanguageRegressionLimitsFile {
         description = "The Regression limit of dev dependencies imported in production for this Language plugin."
     )]
     dev_in_production_dependencies: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of runtime dependencies imported only through type-only imports for this Language plugin."
+    )]
+    type_only_dependencies: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of runtime dependencies imported only by Test files for this Language plugin."
+    )]
+    test_only_dependencies: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of unused optional dependencies for this Language plugin."
+    )]
+    unused_optional_dependencies: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of dependency catalog and override issues for this Language plugin."
+    )]
+    dependency_catalogs_and_overrides: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of unlisted script binaries for this Language plugin."
+    )]
+    unlisted_binaries: RegressionLimitSetting,
     #[serde(
         default,
         skip_serializing_if = "ProductionMetricRegressionLimits::is_unset"
@@ -714,6 +843,16 @@ struct ProductionMetricRegressionLimits {
     unused_exports: RegressionLimitSetting,
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(
+        description = "The Regression limit of Unused members. Applies to the Production Source set only."
+    )]
+    unused_members: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
+        description = "The Regression limit of Export hygiene. Applies to the Production Source set only."
+    )]
+    export_hygiene: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(
         description = "The Regression limit of File size. Applies to the Production Source set only."
     )]
     file_size: RegressionLimitSetting,
@@ -755,6 +894,9 @@ struct MetricRegressionLimits {
     #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
     #[schemars(description = "The Regression limit of Hazards in this Source set.")]
     hazards: RegressionLimitSetting,
+    #[serde(default, skip_serializing_if = "RegressionLimitSetting::is_unset")]
+    #[schemars(description = "The Regression limit of Policies in this Source set.")]
+    policies: RegressionLimitSetting,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     external: BTreeMap<String, RegressionLimitSetting>,
 }
@@ -764,6 +906,8 @@ impl ProductionMetricRegressionLimits {
         self.shared.is_unset()
             && self.orphan_files.is_unset()
             && self.unused_exports.is_unset()
+            && self.unused_members.is_unset()
+            && self.export_hygiene.is_unset()
             && self.file_size.is_unset()
             && self.function_size.is_unset()
             && self.package_cycles.is_unset()
@@ -774,6 +918,8 @@ impl ProductionMetricRegressionLimits {
             shared,
             orphan_files,
             unused_exports,
+            unused_members,
+            export_hygiene,
             file_size,
             function_size,
             package_cycles,
@@ -782,6 +928,8 @@ impl ProductionMetricRegressionLimits {
             [
                 (Metric::OrphanFiles.key().to_owned(), orphan_files),
                 (Metric::UnusedExports.key().to_owned(), unused_exports),
+                (Metric::UnusedMembers.key().to_owned(), unused_members),
+                (Metric::ExportHygiene.key().to_owned(), export_hygiene),
                 (Metric::FileSize.key().to_owned(), file_size),
                 (Metric::FunctionSize.key().to_owned(), function_size),
                 (Metric::PackageCycles.key().to_owned(), package_cycles),
@@ -803,6 +951,7 @@ impl MetricRegressionLimits {
             &self.boundaries,
             &self.unresolved_imports,
             &self.hazards,
+            &self.policies,
         ]
         .into_iter()
         .chain(self.external.values())
@@ -819,6 +968,7 @@ impl MetricRegressionLimits {
             boundaries,
             unresolved_imports,
             hazards,
+            policies,
             external,
         } = self;
         all_source_set_metric_pairs([
@@ -830,24 +980,48 @@ impl MetricRegressionLimits {
             boundaries,
             unresolved_imports,
             hazards,
+            policies,
         ])
         .chain(external)
         .filter(|(_, setting)| !setting.is_unset())
     }
 }
 
-fn dependency_metric_pairs<T>(
-    unused: T,
-    unlisted: T,
-    dev_in_production: T,
+const DEPENDENCY_METRICS: [Metric; 8] = [
+    Metric::UnusedDependencies,
+    Metric::UnlistedDependencies,
+    Metric::DevInProductionDependencies,
+    Metric::TypeOnlyDependencies,
+    Metric::TestOnlyDependencies,
+    Metric::UnusedOptionalDependencies,
+    Metric::DependencyCatalogsAndOverrides,
+    Metric::UnlistedBinaries,
+];
+
+const ALL_SOURCE_SET_METRICS: [Metric; 9] = [
+    Metric::Erosion,
+    Metric::CognitiveComplexity,
+    Metric::Duplication,
+    Metric::Verbosity,
+    Metric::ImportCycles,
+    Metric::Boundaries,
+    Metric::UnresolvedImports,
+    Metric::Hazards,
+    Metric::Policies,
+];
+
+fn metric_pairs<T, const N: usize>(
+    metrics: [Metric; N],
+    values: [T; N],
 ) -> impl Iterator<Item = (String, T)> {
-    [
-        (Metric::UnusedDependencies.key(), unused),
-        (Metric::UnlistedDependencies.key(), unlisted),
-        (Metric::DevInProductionDependencies.key(), dev_in_production),
-    ]
-    .into_iter()
-    .map(|(key, value)| (key.to_owned(), value))
+    metrics
+        .into_iter()
+        .zip(values)
+        .map(|(metric, value)| (metric.key().to_owned(), value))
+}
+
+fn dependency_metric_pairs<T>(values: [T; 8]) -> impl Iterator<Item = (String, T)> {
+    metric_pairs(DEPENDENCY_METRICS, values)
 }
 
 struct RegressionLimitParts {
@@ -867,24 +1041,37 @@ impl LanguageRegressionLimitsFile {
             orphan_files,
             unresolved_imports,
             unused_exports,
+            unused_members,
+            export_hygiene,
             file_size,
             function_size,
             package_cycles,
             hazards,
+            policies,
             unused_dependencies,
             unlisted_dependencies,
             dev_in_production_dependencies,
+            type_only_dependencies,
+            test_only_dependencies,
+            unused_optional_dependencies,
+            dependency_catalogs_and_overrides,
+            unlisted_binaries,
             production,
             test,
             generated,
             vendored,
             external,
         } = self;
-        let dependency_limits = dependency_metric_pairs(
+        let dependency_limits = dependency_metric_pairs([
             unused_dependencies,
             unlisted_dependencies,
             dev_in_production_dependencies,
-        )
+            type_only_dependencies,
+            test_only_dependencies,
+            unused_optional_dependencies,
+            dependency_catalogs_and_overrides,
+            unlisted_binaries,
+        ])
         .filter(|(_, setting)| !setting.is_unset());
         let every_source_set = ProductionMetricRegressionLimits {
             shared: MetricRegressionLimits {
@@ -896,10 +1083,13 @@ impl LanguageRegressionLimitsFile {
                 boundaries,
                 unresolved_imports,
                 hazards,
+                policies,
                 external,
             },
             orphan_files,
             unused_exports,
+            unused_members,
+            export_hygiene,
             file_size,
             function_size,
             package_cycles,
@@ -946,13 +1136,21 @@ impl RegressionLimitsFile {
             orphan_files,
             unresolved_imports,
             unused_exports,
+            unused_members,
+            export_hygiene,
             file_size,
             function_size,
             package_cycles,
             hazards,
+            policies,
             unused_dependencies,
             unlisted_dependencies,
             dev_in_production_dependencies,
+            type_only_dependencies,
+            test_only_dependencies,
+            unused_optional_dependencies,
+            dependency_catalogs_and_overrides,
+            unlisted_binaries,
             weakened_tests,
             added_suppressions,
             loosened_checks,
@@ -974,13 +1172,21 @@ impl RegressionLimitsFile {
             orphan_files,
             unresolved_imports,
             unused_exports,
+            unused_members,
+            export_hygiene,
             file_size,
             function_size,
             package_cycles,
             hazards,
+            policies,
             unused_dependencies,
             unlisted_dependencies,
             dev_in_production_dependencies,
+            type_only_dependencies,
+            test_only_dependencies,
+            unused_optional_dependencies,
+            dependency_catalogs_and_overrides,
+            unlisted_binaries,
             production,
             test,
             generated,
@@ -1029,20 +1235,8 @@ impl RegressionLimitsFile {
     }
 }
 
-fn all_source_set_metric_pairs<T>(values: [T; 8]) -> impl Iterator<Item = (String, T)> {
-    [
-        Metric::Erosion.key(),
-        Metric::CognitiveComplexity.key(),
-        Metric::Duplication.key(),
-        Metric::Verbosity.key(),
-        Metric::ImportCycles.key(),
-        Metric::Boundaries.key(),
-        Metric::UnresolvedImports.key(),
-        Metric::Hazards.key(),
-    ]
-    .into_iter()
-    .zip(values)
-    .map(|(key, value)| (key.to_owned(), value))
+fn all_source_set_metric_pairs<T>(values: [T; 9]) -> impl Iterator<Item = (String, T)> {
+    metric_pairs(ALL_SOURCE_SET_METRICS, values)
 }
 
 macro_rules! source_set_budgets_struct {
@@ -1104,6 +1298,41 @@ source_set_budgets_struct!(
         description = "The highest share of production-imported external packages that may be dev-only, from 0 to 1."
     )]
     dev_in_production_dependencies: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest share of declared runtime dependencies that may be imported only through type-only imports, from 0 to 1."
+    )]
+    type_only_dependencies: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest share of declared runtime dependencies that may be imported only by Test files, from 0 to 1."
+    )]
+    test_only_dependencies: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest share of declared optional dependencies that may be unused, from 0 to 1."
+    )]
+    unused_optional_dependencies: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest share of catalog and override entries that may be unused, missing, or misconfigured, from 0 to 1."
+    )]
+    dependency_catalogs_and_overrides: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest share of checked script binaries that may be unlisted, from 0 to 1."
+    )]
+    unlisted_binaries: Option<Budget>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[schemars(
         description = "Per-Language-plugin Budgets keyed by Language plugin name. Each entry holds Source set Budgets and Dependency hygiene Budgets compared with that Language plugin's own ratios."
@@ -1138,6 +1367,41 @@ source_set_budgets_struct!(
         description = "The highest share of production-imported external packages that may be dev-only for this Language plugin, from 0 to 1."
     )]
     dev_in_production_dependencies: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest share of declared runtime dependencies that may be imported only through type-only imports for this Language plugin, from 0 to 1."
+    )]
+    type_only_dependencies: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest share of declared runtime dependencies that may be imported only by Test files for this Language plugin, from 0 to 1."
+    )]
+    test_only_dependencies: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest share of declared optional dependencies that may be unused for this Language plugin, from 0 to 1."
+    )]
+    unused_optional_dependencies: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest share of catalog and override entries that may be unused, missing, or misconfigured for this Language plugin, from 0 to 1."
+    )]
+    dependency_catalogs_and_overrides: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest share of checked script binaries that may be unlisted for this Language plugin, from 0 to 1."
+    )]
+    unlisted_binaries: Option<Budget>,
 );
 
 source_set_budgets_struct!(
@@ -1183,9 +1447,30 @@ struct ProductionMetricBudgets {
     #[schemars(
         with = "f64",
         range(min = 0, max = 1),
+        description = "The highest Unused members ratio, from 0 to 1. Applies to the Production Source set only."
+    )]
+    unused_members: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest Export hygiene ratio, from 0 to 1. Applies to the Production Source set only."
+    )]
+    export_hygiene: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
         description = "The highest Test gap ratio, from 0 to 1. Applies to the Production Source set only."
     )]
     test_gap: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest CRAP ratio, from 0 to 1. Applies to the Production Source set only."
+    )]
+    crap: Option<Budget>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(
         with = "f64",
@@ -1277,6 +1562,13 @@ struct SharedMetricBudgets {
         description = "The highest Hazards ratio, from 0 to 1."
     )]
     hazards: Option<Budget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(min = 0, max = 1),
+        description = "The highest Policies ratio, from 0 to 1."
+    )]
+    policies: Option<Budget>,
 }
 
 impl LanguageNewFileBudgetsFile {
@@ -1363,8 +1655,23 @@ fn source_set_budget_entries(
         )
         .chain(
             production
+                .unused_members
+                .map(|ratio| (Metric::UnusedMembers.key().to_owned(), ratio)),
+        )
+        .chain(
+            production
+                .export_hygiene
+                .map(|ratio| (Metric::ExportHygiene.key().to_owned(), ratio)),
+        )
+        .chain(
+            production
                 .test_gap
                 .map(|ratio| (Metric::TestGap.key().to_owned(), ratio)),
+        )
+        .chain(
+            production
+                .crap
+                .map(|ratio| (Metric::Crap.key().to_owned(), ratio)),
         )
         .chain(
             production
@@ -1418,23 +1725,38 @@ impl SourceSetBudgets {
             unused_dependencies,
             unlisted_dependencies,
             dev_in_production_dependencies,
+            type_only_dependencies,
+            test_only_dependencies,
+            unused_optional_dependencies,
+            dependency_catalogs_and_overrides,
+            unlisted_binaries,
             languages,
         } = self;
-        let dependency_set = dependency_metric_pairs(
+        let dependency_set = dependency_metric_pairs([
             unused_dependencies,
             unlisted_dependencies,
             dev_in_production_dependencies,
-        )
+            type_only_dependencies,
+            test_only_dependencies,
+            unused_optional_dependencies,
+            dependency_catalogs_and_overrides,
+            unlisted_binaries,
+        ])
         .filter_map(|(metric, ratio)| Some((metric, ratio?)))
         .collect();
         let languages = languages
             .into_iter()
             .map(|(language, entry)| {
-                let dep_set = dependency_metric_pairs(
+                let dep_set = dependency_metric_pairs([
                     entry.unused_dependencies,
                     entry.unlisted_dependencies,
                     entry.dev_in_production_dependencies,
-                )
+                    entry.type_only_dependencies,
+                    entry.test_only_dependencies,
+                    entry.unused_optional_dependencies,
+                    entry.dependency_catalogs_and_overrides,
+                    entry.unlisted_binaries,
+                ])
                 .filter_map(|(metric, ratio)| Some((metric, ratio?)))
                 .collect();
                 (
@@ -1470,6 +1792,7 @@ impl SharedMetricBudgets {
             self.boundaries,
             self.unresolved_imports,
             self.hazards,
+            self.policies,
         ]
         .into_iter()
         .all(|entry| entry.is_none())
@@ -1485,6 +1808,7 @@ impl SharedMetricBudgets {
             Some(Metric::Boundaries) => self.boundaries = Some(budget),
             Some(Metric::UnresolvedImports) => self.unresolved_imports = Some(budget),
             Some(Metric::Hazards) => self.hazards = Some(budget),
+            Some(Metric::Policies) => self.policies = Some(budget),
             _ => return false,
         }
         true
@@ -1500,6 +1824,7 @@ impl SharedMetricBudgets {
             self.boundaries,
             self.unresolved_imports,
             self.hazards,
+            self.policies,
         ])
         .filter_map(|(metric, ratio)| Some((metric, ratio?)))
     }
@@ -1507,30 +1832,44 @@ impl SharedMetricBudgets {
 
 impl ProductionMetricBudgets {
     fn is_unset(&self) -> bool {
-        self.common.is_unset()
-            && self.orphan_files.is_none()
-            && self.unused_exports.is_none()
-            && self.test_gap.is_none()
-            && self.file_size.is_none()
-            && self.function_size.is_none()
-            && self.package_cycles.is_none()
-            && self.external.is_empty()
+        let slots = [
+            self.orphan_files,
+            self.unused_exports,
+            self.unused_members,
+            self.export_hygiene,
+            self.test_gap,
+            self.crap,
+            self.file_size,
+            self.function_size,
+            self.package_cycles,
+        ];
+        self.common.is_unset() && self.external.is_empty() && slots.iter().all(Option::is_none)
+    }
+
+    fn production_slot_mut(&mut self, metric: Metric) -> Option<&mut Option<Budget>> {
+        [
+            (Metric::OrphanFiles, &mut self.orphan_files),
+            (Metric::UnusedExports, &mut self.unused_exports),
+            (Metric::UnusedMembers, &mut self.unused_members),
+            (Metric::ExportHygiene, &mut self.export_hygiene),
+            (Metric::TestGap, &mut self.test_gap),
+            (Metric::Crap, &mut self.crap),
+            (Metric::FileSize, &mut self.file_size),
+            (Metric::FunctionSize, &mut self.function_size),
+            (Metric::PackageCycles, &mut self.package_cycles),
+        ]
+        .into_iter()
+        .find_map(|(candidate, slot)| (candidate == metric).then_some(slot))
     }
 
     fn set(&mut self, metric: &str, budget: Budget) {
         if self.common.set_known(metric, budget) {
             return;
         }
-        match Metric::from_key(metric) {
-            Some(Metric::OrphanFiles) => self.orphan_files = Some(budget),
-            Some(Metric::UnusedExports) => self.unused_exports = Some(budget),
-            Some(Metric::TestGap) => self.test_gap = Some(budget),
-            Some(Metric::FileSize) => self.file_size = Some(budget),
-            Some(Metric::FunctionSize) => self.function_size = Some(budget),
-            Some(Metric::PackageCycles) => self.package_cycles = Some(budget),
-            _ => {
-                self.external.insert(metric.to_owned(), budget);
-            }
+        if let Some(slot) = Metric::from_key(metric).and_then(|m| self.production_slot_mut(m)) {
+            *slot = Some(budget);
+        } else {
+            self.external.insert(metric.to_owned(), budget);
         }
     }
 }

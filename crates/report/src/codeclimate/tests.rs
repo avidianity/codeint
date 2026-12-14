@@ -64,6 +64,24 @@ fn maps_every_category_to_expected_check_name_and_severity() {
             "info",
         ),
         (
+            ResultCategory::Metric(Metric::UnusedOptionalDependencies),
+            "unused_optional_dependencies",
+            "codeint/unused_optional_dependencies",
+            "info",
+        ),
+        (
+            ResultCategory::Metric(Metric::TypeOnlyDependencies),
+            "type_only_dependencies",
+            "codeint/type_only_dependencies",
+            "minor",
+        ),
+        (
+            ResultCategory::Metric(Metric::TestOnlyDependencies),
+            "test_only_dependencies",
+            "codeint/test_only_dependencies",
+            "minor",
+        ),
+        (
             ResultCategory::Metric(Metric::Erosion),
             "erosion",
             "codeint/erosion",
@@ -97,6 +115,12 @@ fn maps_every_category_to_expected_check_name_and_severity() {
             ResultCategory::Metric(Metric::TestGap),
             "test_gap",
             "codeint/test_gap",
+            "minor",
+        ),
+        (
+            ResultCategory::Metric(Metric::Crap),
+            "crap",
+            "codeint/crap",
             "minor",
         ),
         (
@@ -186,8 +210,15 @@ fn sarif_conversion_preserves_literal_paths_hazards_and_dependencies() {
     };
     let deps = ListedDependencies {
         unused: &unused,
-        unlisted: &unlisted,
-        dev_in_production: &[],
+        imported: [
+            (Metric::UnlistedDependencies, &unlisted),
+            (Metric::DevInProductionDependencies, &[]),
+            (Metric::TypeOnlyDependencies, &[]),
+            (Metric::TestOnlyDependencies, &[]),
+        ],
+        unused_optional: &[],
+        catalogs_and_overrides: &[],
+        unlisted_binaries: &[],
     };
 
     let log = SarifLog::listing(std::iter::once((SourceSet::Production, listed)), deps);

@@ -163,6 +163,12 @@ fn metric_threshold_prefix(metric: Metric) -> Option<String> {
         Metric::TestGap => {
             Some("Active when coverage_reports or --coverage-report supplies LCOV or Cobertura XML reports.".to_owned())
         }
+        Metric::Crap => {
+            Some("Flags Production functions with CRAP score above 30.0 (overridable via crap.max_crap or threshold_overrides) when coverage_reports or --coverage-report supplies LCOV or Cobertura XML reports.".to_owned())
+        }
+        Metric::Policies => {
+            Some("Active when policies.banned_calls, policies.banned_dependencies, or policies.banned_exports are configured.".to_owned())
+        }
         _ => None,
     }
 }
@@ -175,19 +181,40 @@ fn metric_default_limit(metric: Metric) -> String {
     }
 }
 
+const METRIC_EXTRA_CONFIG_KEYS: &[(Metric, &[&str])] = &[
+    (Metric::Erosion, &["threshold_overrides"]),
+    (Metric::CognitiveComplexity, &["threshold_overrides"]),
+    (Metric::Duplication, &["duplication"]),
+    (Metric::Boundaries, &["boundaries"]),
+    (Metric::OrphanFiles, &["entry_points"]),
+    (Metric::UnusedExports, &["unused_exports", "entry_points"]),
+    (Metric::UnusedMembers, &["unused_members", "entry_points"]),
+    (
+        Metric::ExportHygiene,
+        &["export_hygiene", "unused_exports", "entry_points"],
+    ),
+    (Metric::FileSize, &["file_size.max_source_lines"]),
+    (
+        Metric::FunctionSize,
+        &["function_size.max_source_lines", "threshold_overrides"],
+    ),
+    (Metric::Hazards, &["hazards.disabled_rules"]),
+    (
+        Metric::Policies,
+        &[
+            "policies.banned_calls",
+            "policies.banned_dependencies",
+            "policies.banned_exports",
+        ],
+    ),
+    (Metric::UnresolvedImports, &["unresolved_imports.ignore"]),
+];
+
 fn metric_extra_config_keys(metric: Metric) -> &'static [&'static str] {
-    match metric {
-        Metric::Erosion | Metric::CognitiveComplexity => &["threshold_overrides"],
-        Metric::Duplication => &["duplication"],
-        Metric::Boundaries => &["boundaries"],
-        Metric::OrphanFiles => &["entry_points"],
-        Metric::UnresolvedImports => &["unresolved_imports.ignore"],
-        Metric::UnusedExports => &["unused_exports", "entry_points"],
-        Metric::FileSize => &["file_size.max_source_lines"],
-        Metric::FunctionSize => &["function_size.max_source_lines", "threshold_overrides"],
-        Metric::Hazards => &["hazards.disabled_rules"],
-        _ => &[],
-    }
+    METRIC_EXTRA_CONFIG_KEYS
+        .iter()
+        .find_map(|(candidate, keys)| (*candidate == metric).then_some(*keys))
+        .unwrap_or(&[])
 }
 
 fn metric_config_keys(metric: Metric) -> Vec<String> {
@@ -197,6 +224,10 @@ fn metric_config_keys(metric: Metric) -> Vec<String> {
         Metric::UnusedDependencies
             | Metric::UnlistedDependencies
             | Metric::DevInProductionDependencies
+            | Metric::TypeOnlyDependencies
+            | Metric::TestOnlyDependencies
+            | Metric::UnusedOptionalDependencies
+            | Metric::DependencyCatalogsAndOverrides
     ) {
         return vec![
             "dependencies.ignore".to_owned(),
@@ -204,9 +235,24 @@ fn metric_config_keys(metric: Metric) -> Vec<String> {
             format!("regression_limits.{key}"),
         ];
     }
+    if metric == Metric::UnlistedBinaries {
+        return vec![
+            "dependencies.ignore_binaries".to_owned(),
+            format!("budgets.{key}"),
+            format!("regression_limits.{key}"),
+        ];
+    }
     if metric == Metric::TestGap {
         return vec![
             "coverage_reports".to_owned(),
+            format!("budgets.production.{key}"),
+        ];
+    }
+    if metric == Metric::Crap {
+        return vec![
+            "coverage_reports".to_owned(),
+            "crap.max_crap".to_owned(),
+            "threshold_overrides".to_owned(),
             format!("budgets.production.{key}"),
         ];
     }
@@ -219,7 +265,7 @@ fn metric_config_keys(metric: Metric) -> Vec<String> {
     keys
 }
 
-const METRIC_FIX_STEPS: [(Metric, &[&str]); 17] = [
+const METRIC_FIX_STEPS: [(Metric, &[&str]); 26] = [
     (
         Metric::Erosion,
         &[
@@ -301,11 +347,35 @@ const METRIC_FIX_STEPS: [(Metric, &[&str]); 17] = [
         ],
     ),
     (
+        Metric::UnusedMembers,
+        &[
+            "Confirm no reachable Production code reads the enum or class member.",
+            "Delete the unused member, or keep intentional framework or public API members via JSDoc keep_tags, unused_members.ignore, or unused_members.used_class_members.",
+            "Re-run codeint check to confirm the unused member is resolved.",
+        ],
+    ),
+    (
+        Metric::ExportHygiene,
+        &[
+            "Inspect the finding kind (duplicate_exports, duplicate_export_aliases, private_type_leaks, or test_only_exports) and related paths.",
+            "Consolidate duplicate export names, remove redundant aliases, export referenced private types, or move test-only helpers into the Test Source set.",
+            "Re-run codeint check to confirm export hygiene findings are resolved.",
+        ],
+    ),
+    (
         Metric::TestGap,
         &[
             "Start with the highest function_mass untested Production functions in the report.",
             "Add unit or integration tests covering the unexecuted branches and regenerate the LCOV or Cobertura XML report.",
             "Re-run codeint check with the refreshed Coverage report.",
+        ],
+    ),
+    (
+        Metric::Crap,
+        &[
+            "Start with the highest-CRAP Production functions in the report.",
+            "Add tests covering the unexecuted branches to raise coverage, or extract helper functions to lower cyclomatic complexity.",
+            "Regenerate the LCOV or Cobertura XML report and re-run codeint check.",
         ],
     ),
     (
@@ -354,6 +424,54 @@ const METRIC_FIX_STEPS: [(Metric, &[&str]); 17] = [
             "Check whether Production files truly need the imported package at runtime.",
             "Move the package from dev dependencies to runtime dependencies in the manifest, or remove the import from Production files.",
             "Re-run codeint check to confirm no Production file imports dev-only packages.",
+        ],
+    ),
+    (
+        Metric::TypeOnlyDependencies,
+        &[
+            "Confirm the package is only referenced via type-only imports and is not needed at runtime.",
+            "Move the dependency from runtime dependencies to devDependencies, or add it to dependencies.ignore if loaded dynamically at runtime.",
+            "Re-run codeint check to confirm no runtime dependency is type-only.",
+        ],
+    ),
+    (
+        Metric::TestOnlyDependencies,
+        &[
+            "Confirm the package is only imported from test files and is not required by Production code.",
+            "Move the dependency from runtime dependencies to dev dependencies in the package manifest, or add it to dependencies.ignore if used at runtime outside source imports.",
+            "Re-run codeint check to confirm runtime dependencies are used by Production code.",
+        ],
+    ),
+    (
+        Metric::UnusedOptionalDependencies,
+        &[
+            "Verify the declared optional dependency is not loaded dynamically or required by a platform-specific plugin.",
+            "Remove the unused optional dependency from the package manifest, or add it to dependencies.ignore if used outside source imports.",
+            "Re-run codeint check to verify optional dependencies are clean.",
+        ],
+    ),
+    (
+        Metric::DependencyCatalogsAndOverrides,
+        &[
+            "Inspect each catalog or override finding to see whether it is unused, missing, or misconfigured.",
+            "Remove unused catalog entries and overrides, declare missing catalog entries in the workspace manifest, or fix misconfigured override keys.",
+            "Re-run codeint check to confirm catalog and override definitions are clean.",
+        ],
+    ),
+    (
+        Metric::UnlistedBinaries,
+        &[
+            "Identify which package provides the invoked script binary.",
+            "Declare that package in the owning package.json (or workspace root package.json), or add the binary to dependencies.ignore_binaries if it is an intentional system tool.",
+            "Re-run codeint check to confirm all checked script binaries are backed by declared packages.",
+        ],
+    ),
+    (
+        Metric::Policies,
+        &[
+            "Inspect the policy finding target, reason, and suggested replacement.",
+            "Replace or remove the banned call, dependency, or export in the flagged file.",
+            "Re-run codeint check to confirm no policy violations remain.",
         ],
     ),
 ];

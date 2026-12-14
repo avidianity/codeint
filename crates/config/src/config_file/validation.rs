@@ -329,10 +329,11 @@ fn validate_regression_limit_key(
 ) -> Result<(), ConfigurationFileError> {
     if let Some(metric) = Metric::from_key(metric_key) {
         if !metric.supports_diff_regression() {
-            return Err(ConfigurationFileError::TestGapRegressionLimit {
-                file: config_file,
-                key: regression_limit_key_path(language, source_set, metric_key),
-            });
+            return Err(unsupported_regression_limit_error(
+                config_file,
+                regression_limit_key_path(language, source_set, metric_key),
+                metric,
+            ));
         }
         let Some(set) = source_set else {
             return Ok(());
@@ -376,6 +377,7 @@ fn ordered_built_in_metrics(predicate: impl Fn(Metric) -> bool) -> Vec<Metric> {
         Metric::ImportCycles,
     );
     move_metric_after(&mut built_in, Metric::TestGap, Metric::Hazards);
+    move_metric_after(&mut built_in, Metric::Crap, Metric::TestGap);
     built_in
 }
 
@@ -517,10 +519,11 @@ fn reject_unsupported_regression_limit_object(
 ) -> Result<(), ConfigurationFileError> {
     for metric in Metric::ALL {
         if !metric.supports_diff_regression() && limits.contains_key(metric.key()) {
-            return Err(ConfigurationFileError::TestGapRegressionLimit {
-                file: ConfigFileKind::Json,
-                key: regression_limit_key_path(language, None, metric.key()),
-            });
+            return Err(unsupported_regression_limit_error(
+                ConfigFileKind::Json,
+                regression_limit_key_path(language, None, metric.key()),
+                metric,
+            ));
         }
     }
     for source_set in SourceSet::ALL {
@@ -542,10 +545,11 @@ fn reject_unsupported_source_set_regression_limit_keys(
             continue;
         }
         if !metric.supports_diff_regression() {
-            return Err(ConfigurationFileError::TestGapRegressionLimit {
-                file: ConfigFileKind::Json,
-                key: regression_limit_key_path(language, Some(source_set), metric.key()),
-            });
+            return Err(unsupported_regression_limit_error(
+                ConfigFileKind::Json,
+                regression_limit_key_path(language, Some(source_set), metric.key()),
+                metric,
+            ));
         }
         if is_production_only_outside_production(metric, source_set) {
             return Err(
@@ -558,6 +562,21 @@ fn reject_unsupported_source_set_regression_limit_keys(
         }
     }
     Ok(())
+}
+
+fn unsupported_regression_limit_error(
+    file: ConfigFileKind,
+    key: KeyPath,
+    metric: Metric,
+) -> ConfigurationFileError {
+    match metric {
+        Metric::TestGap => ConfigurationFileError::TestGapRegressionLimit { file, key },
+        other => ConfigurationFileError::MetricRegressionLimitUnsupported {
+            file,
+            key,
+            metric: other,
+        },
+    }
 }
 
 pub(super) fn coverage_reports(reports: &[String]) -> Result<Vec<String>, ConfigurationFileError> {
