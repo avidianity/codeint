@@ -11,13 +11,18 @@ const Set<String> _knownSourceSetKeys = <String>{
   'import_cycles',
   'boundaries',
   'orphan_files',
+  'unresolved_imports',
   'unused_exports',
+  'unused_members',
+  'export_hygiene',
   'test_gap',
   'mutation_gap',
   'file_size',
   'function_size',
   'package_cycles',
+  'client_server_boundaries',
   'hazards',
+  'policies',
   'packages',
 };
 
@@ -46,8 +51,18 @@ typedef PackageMutationGap = ({
   int killedMutants,
   int totalMutants,
 });
+typedef PackageCrap = ({
+  double ratio,
+  double crapFunctionMass,
+  double totalFunctionMass,
+});
 typedef PackageFileSize = ({double ratio, int excessLines, int sourceLines});
 typedef PackageFunctionSize = ({double ratio, int excessLines, int sourceLines});
+typedef PackageClientServerBoundaries = ({
+  double ratio,
+  int violatingFiles,
+  int files,
+});
 typedef PackageHazards = ({double ratio, int hazardLines, int sourceLines});
 
 class MetricSection<F> extends JsonModel {
@@ -71,14 +86,23 @@ typedef CognitiveComplexitySection = MetricSection<CognitiveComplexityFinding>;
 typedef ImportCyclesSection = MetricSection<ImportCycleFinding>;
 typedef BoundariesSection = MetricSection<BoundaryFinding>;
 typedef OrphanFilesSection = MetricSection<OrphanFileFinding>;
+typedef UnresolvedImportsMetricSection = MetricSection<UnresolvedImportFinding>;
 typedef UnusedExportsSection = MetricSection<UnusedExportFinding>;
+typedef UnusedMembersSection = MetricSection<UnusedMemberFinding>;
+typedef ExportHygieneSection = MetricSection<ExportHygieneFinding>;
 typedef TestGapSection = MetricSection<TestGapFinding>;
 typedef MutationGapSection = MetricSection<MutationGapFinding>;
+typedef CrapSection = MetricSection<CrapFinding>;
 typedef FileSizeSection = MetricSection<OversizedFileFinding>;
 typedef FunctionSizeSection = MetricSection<OversizedFunctionFinding>;
 typedef PackageCyclesSection = MetricSection<PackageCycleFinding>;
 typedef ExternalMetricSummary = MetricSection<ExternalMetricFinding>;
 typedef UnusedDependenciesSection = MetricSection<UnusedDependencyFinding>;
+typedef UnusedOptionalDependenciesSection
+    = MetricSection<UnusedOptionalDependencyFinding>;
+typedef DependencyCatalogsAndOverridesSection
+    = MetricSection<CatalogOverrideFinding>;
+typedef UnlistedBinariesSection = MetricSection<UnlistedBinaryFinding>;
 
 class VerbositySection extends MetricSection<FlaggedLineFinding> {
   const VerbositySection.fromJson(Map<String, Object?> json)
@@ -132,10 +156,36 @@ extension UnusedExportsSectionFields on UnusedExportsSection {
   int get types => intOf('types');
 }
 
+extension UnusedMembersSectionFields on UnusedMembersSection {
+  int get unusedMembers => intOf('unused_members');
+  int get evaluatedMembers => intOf('evaluated_members');
+  int get enumMembers => intOf('enum_members');
+  int get classMembers => intOf('class_members');
+}
+
+extension ExportHygieneSectionFields on ExportHygieneSection {
+  int get exportHygieneFindings => intOf('export_hygiene_findings');
+  int get evaluatedExports => intOf('evaluated_exports');
+  int get duplicateExports => intOf('duplicate_exports');
+  int get duplicateExportAliases => intOf('duplicate_export_aliases');
+  int get privateTypeLeaks => intOf('private_type_leaks');
+  int get testOnlyExports => intOf('test_only_exports');
+}
+
+extension UnlistedBinariesSectionFields on UnlistedBinariesSection {
+  int get unlisted => intOf('unlisted');
+  int get checked => intOf('checked');
+}
+
 extension FileSizeSectionFields on FileSizeSection {
   int get maxSourceLines => intOf('max_source_lines');
   int get excessLines => intOf('excess_lines');
   int get sourceLines => intOf('source_lines');
+}
+
+extension UnresolvedImportsMetricSectionFields on UnresolvedImportsMetricSection {
+  int get unresolvedImports => intOf('unresolved_imports');
+  int get runtimeImports => intOf('runtime_imports');
 }
 
 extension FunctionSizeSectionFields on FunctionSizeSection {
@@ -162,6 +212,13 @@ extension MutationGapSectionFields on MutationGapSection {
   int get measuredFunctions => intOf('measured_functions');
 }
 
+extension CrapSectionFields on CrapSection {
+  double get maxCrap => dbl('max_crap');
+  double get crapFunctionMass => dbl('crap_function_mass');
+  double get totalFunctionMass => dbl('total_function_mass');
+  int get measuredFunctions => intOf('measured_functions');
+}
+
 extension ExternalMetricSummaryFields on ExternalMetricSummary {
   double get numerator => dbl('numerator');
   double get denominator => dbl('denominator');
@@ -170,6 +227,12 @@ extension ExternalMetricSummaryFields on ExternalMetricSummary {
 extension UnusedDependenciesSectionFields on UnusedDependenciesSection {
   int get unused => intOf('unused');
   int get declared => intOf('declared');
+}
+
+extension DependencyCatalogsAndOverridesSectionFields
+    on DependencyCatalogsAndOverridesSection {
+  int get issues => intOf('issues');
+  int get entries => intOf('entries');
 }
 
 class DuplicationSection extends JsonModel {
@@ -215,6 +278,26 @@ extension type const DevInProductionDependenciesSection._(
   int get productionImported => _section.intOf('production_imported');
 }
 
+extension type const TypeOnlyDependenciesSection._(
+  MetricSection<ImportedDependencyFinding> _section
+) implements MetricSection<ImportedDependencyFinding> {
+  TypeOnlyDependenciesSection.fromJson(Map<String, Object?> json)
+      : _section = MetricSection.fromJson(json, parseImportedDependencyFinding);
+
+  int get typeOnly => _section.intOf('type_only');
+  int get runtimeDeclared => _section.intOf('runtime_declared');
+}
+
+extension type const TestOnlyDependenciesSection._(
+  MetricSection<ImportedDependencyFinding> _section
+) implements MetricSection<ImportedDependencyFinding> {
+  TestOnlyDependenciesSection.fromJson(Map<String, Object?> json)
+      : _section = MetricSection.fromJson(json, parseImportedDependencyFinding);
+
+  int get testOnly => _section.intOf('test_only');
+  int get runtimeDeclared => _section.intOf('runtime_declared');
+}
+
 class DependenciesSection extends JsonModel {
   const DependenciesSection.fromJson(super.json);
 
@@ -227,6 +310,34 @@ class DependenciesSection extends JsonModel {
   DevInProductionDependenciesSection get devInProductionDependencies => obj(
         'dev_in_production_dependencies',
         DevInProductionDependenciesSection.fromJson,
+      );
+  TypeOnlyDependenciesSection get typeOnlyDependencies => obj(
+        'type_only_dependencies',
+        TypeOnlyDependenciesSection.fromJson,
+      );
+  TestOnlyDependenciesSection get testOnlyDependencies => obj(
+        'test_only_dependencies',
+        TestOnlyDependenciesSection.fromJson,
+      );
+  UnusedOptionalDependenciesSection get unusedOptionalDependencies =>
+      MetricSection.fromJson(
+        requireJsonMap(
+          json['unused_optional_dependencies'],
+          'unused_optional_dependencies',
+        ),
+        parseUnusedOptionalDependencyFinding,
+      );
+  DependencyCatalogsAndOverridesSection get dependencyCatalogsAndOverrides =>
+      MetricSection.fromJson(
+        requireJsonMap(
+          json['dependency_catalogs_and_overrides'],
+          'dependency_catalogs_and_overrides',
+        ),
+        parseCatalogOverrideFinding,
+      );
+  UnlistedBinariesSection get unlistedBinaries => MetricSection.fromJson(
+        requireJsonMap(json['unlisted_binaries'], 'unlisted_binaries'),
+        parseUnlistedBinaryFinding,
       );
 }
 
@@ -291,6 +402,14 @@ class PackageSection extends JsonModel {
           totalMutants: readInt(m, 'total_mutants'),
         ),
       );
+  PackageCrap? get crap => optObj(
+        'crap',
+        (m) => (
+          ratio: readDouble(m, 'ratio'),
+          crapFunctionMass: readDouble(m, 'crap_function_mass'),
+          totalFunctionMass: readDouble(m, 'total_function_mass'),
+        ),
+      );
   PackageFileSize? get fileSize => optObj(
         'file_size',
         (m) => (
@@ -305,6 +424,14 @@ class PackageSection extends JsonModel {
           ratio: readDouble(m, 'ratio'),
           excessLines: readInt(m, 'excess_lines'),
           sourceLines: readInt(m, 'source_lines'),
+        ),
+      );
+  PackageClientServerBoundaries? get clientServerBoundaries => optObj(
+        'client_server_boundaries',
+        (m) => (
+          ratio: readDouble(m, 'ratio'),
+          violatingFiles: readInt(m, 'violating_files'),
+          files: readInt(m, 'files'),
         ),
       );
   PackageHazards? get hazards => optObj(
@@ -335,17 +462,26 @@ class SourceSetReport extends JsonModel {
       _optional('boundaries', parseBoundaryFinding);
   OrphanFilesSection? get orphanFiles =>
       _optional('orphan_files', parseOrphanFileFinding);
+  UnresolvedImportsMetricSection? get unresolvedImports =>
+      _optional('unresolved_imports', parseUnresolvedImportFinding);
   UnusedExportsSection? get unusedExports =>
       _optional('unused_exports', parseUnusedExportFinding);
+  UnusedMembersSection? get unusedMembers =>
+      _optional('unused_members', parseUnusedMemberFinding);
+  ExportHygieneSection? get exportHygiene =>
+      _optional('export_hygiene', parseExportHygieneFinding);
   TestGapSection? get testGap => _optional('test_gap', parseTestGapFinding);
   MutationGapSection? get mutationGap =>
       _optional('mutation_gap', parseMutationGapFinding);
+  CrapSection? get crap => _optional('crap', parseCrapFinding);
   FileSizeSection? get fileSize =>
       _optional('file_size', parseOversizedFileFinding);
   FunctionSizeSection? get functionSize =>
       _optional('function_size', parseOversizedFunctionFinding);
   PackageCyclesSection? get packageCycles =>
       _optional('package_cycles', parsePackageCycleFinding);
+  MetricSection<ClientServerBoundaryFinding>? get clientServerBoundaries =>
+      _optional('client_server_boundaries', parseClientServerBoundaryFinding);
   HazardsSection? get hazards => optObj('hazards', HazardsSection.fromJson);
   List<PackageSection> get packages =>
       optList('packages', PackageSection.fromJson);
@@ -381,6 +517,7 @@ class MeasuredSection extends JsonModel {
       readObjectMap(json, 'source_sets', SourceSetReport.fromJson);
   String? get testGapNote => optStr('test_gap_note');
   String? get mutationGapNote => optStr('mutation_gap_note');
+  String? get crapNote => optStr('crap_note');
   DependenciesSection? get dependencies =>
       optObj('dependencies', DependenciesSection.fromJson);
   List<ThresholdOverrideRow> get thresholdOverrides =>

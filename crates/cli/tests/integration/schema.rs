@@ -196,16 +196,27 @@ fn schema_matches_live_cli_commands_flags_metrics_formats_mcp_tools_version_and_
             "import_cycles",
             "cognitive_complexity",
             "orphan_files",
+            "unresolved_imports",
             "unused_exports",
+            "unused_members",
+            "export_hygiene",
             "file_size",
             "function_size",
             "package_cycles",
+            "client_server_boundaries",
             "hazards",
+            "policies",
             "unused_dependencies",
             "unlisted_dependencies",
             "dev_in_production_dependencies",
+            "type_only_dependencies",
+            "test_only_dependencies",
+            "unused_optional_dependencies",
+            "dependency_catalogs_and_overrides",
+            "unlisted_binaries",
             "test_gap",
             "mutation_gap",
+            "crap",
         ]
     );
     let config_keys: BTreeSet<&str> = manifest["configuration_keys"]
@@ -220,6 +231,7 @@ fn schema_matches_live_cli_commands_flags_metrics_formats_mcp_tools_version_and_
     assert!(config_keys.contains("budgets"));
     assert!(config_keys.contains("dialects"));
     assert!(config_keys.contains("hazards"));
+    assert!(config_keys.contains("policies"));
     let sql_lang = manifest["languages"]
         .as_array()
         .expect("languages array")

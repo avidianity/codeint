@@ -614,14 +614,18 @@ fn ratchet_update_preserves_unmeasured_test_gap_unless_reset() {
 
     let reset_summary = ratchet_update_json(repo.path(), &["--reset"]);
     assert_eq!(reset_summary["reset"], true);
-    assert_eq!(reset_summary["removed"], 1);
-    assert_eq!(reset_summary["total_entries"], initial_total - 1);
+    assert_eq!(reset_summary["removed"], 2);
+    assert_eq!(reset_summary["total_entries"], initial_total - 2);
     let pruned = read_json_file(&ratchet_path);
     assert!(
         pruned["source_sets"]["production"]
             .get("test_gap")
             .is_none(),
         "expected test_gap removed on --reset, got: {pruned}"
+    );
+    assert!(
+        pruned["source_sets"]["production"].get("crap").is_none(),
+        "expected crap removed on --reset, got: {pruned}"
     );
 }
 

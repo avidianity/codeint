@@ -315,7 +315,7 @@ codeint_plugin_sdk::export_metric_plugin!(SampleLongFunctionsPlugin);
 The Plugin host enforces these rules at load and measurement time:
 
 - `key` must be non-empty, start with a lowercase ASCII letter, and contain only lowercase ASCII letters, digits, `_`, or `-`.
-- `key` must not collide with built-in Metric keys (`erosion`, `cognitive_complexity`, `duplication`, `verbosity`, `import_cycles`, `boundaries`, `orphan_files`, `unused_dependencies`, `unlisted_dependencies`, `dev_in_production_dependencies`, `test_gap`, `hazards`), reserved report or configuration keys (`files`, `source_lines`, `packages`, `commit`, `committed_on`, `production`, `test`, `generated`, `vendored`, `dependencies`), or another external Metric plugin's key.
+- `key` must not collide with built-in Metric keys (`erosion`, `cognitive_complexity`, `duplication`, `verbosity`, `import_cycles`, `boundaries`, `orphan_files`, `unused_dependencies`, `unlisted_dependencies`, `dev_in_production_dependencies`, `unlisted_binaries`, `test_gap`, `file_size`, `function_size`, `hazards`), reserved report or configuration keys (`files`, `source_lines`, `packages`, `commit`, `committed_on`, `production`, `test`, `generated`, `vendored`, `dependencies`), or another external Metric plugin's key.
 - `version` must be a positive integer (`>= 1`); returning `0` stops the run at load time with exit code 2.
 - If a Language plugin returns a Reference range whose `metric_version` does not match the current Metric's version (including `0`), codeint hides that stale Reference range from report comparison and shows a note explaining the version mismatch instead of failing the run.
 - `ratio` must be finite and between `0.0` and `1.0`.

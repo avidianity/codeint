@@ -98,6 +98,10 @@ pub(crate) enum CheckError {
     )]
     TestGapBudgetWithoutCoverage { budget: f64 },
     #[error(
+        "budgets.production.crap ({budget}) is set, but CRAP is absent; the CRAP Budget needs a Coverage report"
+    )]
+    CrapBudgetWithoutCoverage { budget: f64 },
+    #[error(
         "new_file_budgets.production.test_gap is set, but no Coverage report applies to the languages of newly added Production files"
     )]
     NewFileTestGapBudgetWithoutCoverage,
@@ -129,6 +133,10 @@ pub(crate) enum CheckError {
         "new_file_budgets.production.mutation_gap is set, but no Mutation report applies to the newly added Production files"
     )]
     NewFileMutationGapBudgetWithoutReport,
+    #[error(
+        "new_file_budgets.production.crap is set, but no Coverage report applies to the languages of newly added Production files"
+    )]
+    NewFileCrapBudgetWithoutCoverage,
     #[error("{config_file}: dialects.{} conflict: {conflict}", conflict.language)]
     DialectConflict {
         config_file: ConfigFileKind,

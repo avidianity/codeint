@@ -937,13 +937,24 @@ const METRIC_PACKAGE_JSON: &str = r#"{
   "name": "planted-metrics",
   "version": "1.0.0",
   "main": "src/index.ts",
+  "scripts": {
+    "lint": "eslint src"
+  },
   "workspaces": ["packages/*"],
   "dependencies": {
     "left-pad": "1.3.0",
-    "zod": "3.23.8"
+    "zod": "3.23.8",
+    "type-fest": "4.0.0",
+    "msw": "2.0.0"
   },
   "devDependencies": {
     "chalk": "5.3.0"
+  },
+  "optionalDependencies": {
+    "fsevents": "2.3.0"
+  },
+  "overrides": {
+    "stale-override": "1.0.0"
   }
 }
 "#;
@@ -981,6 +992,7 @@ const METRIC_PKG_A_TWO: &str = r#"export function a2(): number {
 const METRIC_CODEINT_JSON: &str = r#"{
   "file_size": { "max_source_lines": 40 },
   "function_size": { "max_source_lines": 25 },
+  "client_server_boundaries": {},
   "boundaries": {
     "zones": {
       "ui": { "patterns": ["src/ui/**"] },
@@ -990,11 +1002,17 @@ const METRIC_CODEINT_JSON: &str = r#"{
     "rules": [
       { "from": "ui", "allow": ["services"], "reason": "Views reach storage through services." }
     ]
+  },
+  "policies": {
+    "banned_exports": [
+      { "pattern": "schema", "reason": "Keep validation schemas internal." }
+    ]
   }
 }
 "#;
 
 const METRIC_INDEX: &str = r#"import { z } from "zod";
+import type { JsonValue } from "type-fest";
 import chalk from "chalk";
 import { merge } from "lodash";
 import { first } from "./cycle/first";
@@ -1006,7 +1024,10 @@ import { sum } from "./sum";
 import { covered, untested } from "./covered";
 import { size0 } from "./oversized";
 import { longFunction } from "./long_fn";
+import { clientSecret } from "./client_leak";
+import { missingImport } from "./missing_module";
 
+export type PlantedValue = JsonValue;
 export const schema = z.string();
 export const banner = chalk.bold(merge({}, { title: "planted" }).title);
 export const results = [
@@ -1023,6 +1044,8 @@ export const results = [
   untested(4),
   size0,
   longFunction(5),
+  clientSecret,
+  missingImport,
 ];
 "#;
 
@@ -1052,16 +1075,23 @@ export function renderClean(): string {
 }
 "#;
 
-const METRIC_SERVICE: &str = r#"import { load } from "../db/store";
+const METRIC_SERVICE: &str = r#"import { loadRow } from "../db/store";
 
 export function fetchRow(): string {
-  return load().trim();
+  return loadRow().trim();
 }
 "#;
 
-const METRIC_STORE: &str = r#"export function load(): string {
-  return "row";
+const METRIC_STORE: &str = r#"enum StoreMode {
+  Read = "read",
+  UnusedMode = "unused",
 }
+
+export function load(): string {
+  return StoreMode.Read;
+}
+
+export { load as loadRow };
 
 export type UnusedMetricType = string;
 "#;
@@ -1169,6 +1199,11 @@ const METRIC_COVERED: &str = r"export function covered(value: number): number {
 }
 
 export function untested(value: number): number {
+  if (value === 1) return 10;
+  if (value === 2) return 20;
+  if (value === 3) return 30;
+  if (value === 4) return 40;
+  if (value === 5) return 50;
   return value * 3;
 }
 ";
@@ -1247,10 +1282,19 @@ const METRIC_LONG_FN: &str = "export function longFunction(seed: number): number
 }
 ";
 
+const METRIC_CLIENT_LEAK: &str =
+    "\"use client\";\nexport const clientSecret = process.env.DATABASE_URL;\n";
+
+const METRIC_INDEX_TEST: &str = r#"import { http } from "msw";
+
+export const mockHandler = http;
+"#;
+
 const METRIC_FILES: &[(&str, &str)] = &[
     ("package.json", METRIC_PACKAGE_JSON),
     ("codeint.json", METRIC_CODEINT_JSON),
     ("src/index.ts", METRIC_INDEX),
+    ("src/index.test.ts", METRIC_INDEX_TEST),
     ("src/cycle/first.ts", METRIC_CYCLE_FIRST),
     ("src/cycle/second.ts", METRIC_CYCLE_SECOND),
     ("src/ui/view.ts", METRIC_VIEW),
@@ -1269,9 +1313,10 @@ const METRIC_FILES: &[(&str, &str)] = &[
     ("packages/pkg-a/src/a1.ts", METRIC_PKG_A_ONE),
     ("packages/pkg-b/src/b1.ts", METRIC_PKG_B_ONE),
     ("packages/pkg-a/src/a2.ts", METRIC_PKG_A_TWO),
+    ("src/client_leak.ts", METRIC_CLIENT_LEAK),
 ];
 
-const UNTESTED_LINES: (&str, u32, u32) = ("src/covered.ts", 5, 7);
+const UNTESTED_LINES: (&str, u32, u32) = ("src/covered.ts", 5, 12);
 
 const METRIC_PLANTS: &[(&str, &str)] = &[
     ("erosion", "src/grade.ts:1"),
@@ -1281,14 +1326,28 @@ const METRIC_PLANTS: &[(&str, &str)] = &[
     ("package_cycles", "packages/pkg-a packages/pkg-b"),
     ("boundaries", "src/ui/view.ts -> src/db/store.ts"),
     ("orphan_files", "src/orphan.ts"),
+    ("unresolved_imports", "src/index.ts -> ./missing_module"),
     ("unused_exports", "src/db/store.ts:UnusedMetricType"),
+    ("unused_members", "src/db/store.ts:StoreMode.UnusedMode"),
+    (
+        "export_hygiene",
+        "src/db/store.ts:load:duplicate_export_aliases",
+    ),
     ("file_size", "src/oversized.ts"),
     ("function_size", "src/long_fn.ts:1"),
+    ("client_server_boundaries", "src/client_leak.ts:2"),
     ("test_gap", "src/covered.ts:5"),
     ("mutation_gap", "src/covered.ts:1"),
+    ("crap", "src/covered.ts:5"),
     ("unused_dependencies", "left-pad"),
     ("unlisted_dependencies", "lodash"),
     ("dev_in_production_dependencies", "chalk"),
+    ("type_only_dependencies", "type-fest"),
+    ("test_only_dependencies", "msw"),
+    ("unused_optional_dependencies", "fsevents"),
+    ("dependency_catalogs_and_overrides", "stale-override"),
+    ("unlisted_binaries", "eslint"),
+    ("policies", "src/index.ts:18"),
 ];
 
 const LINE_RULE_METRICS: [&str; 2] = ["verbosity", "hazards"];
@@ -1328,7 +1387,52 @@ fn joined(values: &Value, field: Option<&str>) -> String {
     parts.join(" ")
 }
 
+fn dependency_finding_identity(metric: &str, finding: &Value) -> Option<String> {
+    match metric {
+        "unused_dependencies"
+        | "unlisted_dependencies"
+        | "dev_in_production_dependencies"
+        | "type_only_dependencies"
+        | "test_only_dependencies"
+        | "unused_optional_dependencies"
+        | "dependency_catalogs_and_overrides" => Some(
+            finding["dependency"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+        ),
+        "unlisted_binaries" => Some(finding["binary"].as_str().unwrap_or_default().to_owned()),
+        _ => None,
+    }
+}
+
+fn export_finding_identity(metric: &str, finding: &Value) -> Option<String> {
+    let path = finding["path"].as_str().unwrap_or_default();
+    match metric {
+        "unused_exports" => Some(format!(
+            "{path}:{}",
+            finding["name"].as_str().unwrap_or_default()
+        )),
+        "unused_members" => Some(format!(
+            "{path}:{}.{}",
+            finding["owner"].as_str().unwrap_or_default(),
+            finding["member"].as_str().unwrap_or_default()
+        )),
+        "export_hygiene" => Some(format!(
+            "{path}:{}:{}",
+            finding["name"].as_str().unwrap_or_default(),
+            finding["kind"].as_str().unwrap_or_default()
+        )),
+        _ => None,
+    }
+}
+
 fn metric_finding_identity(metric: &str, finding: &Value) -> String {
+    if let Some(identity) = dependency_finding_identity(metric, finding)
+        .or_else(|| export_finding_identity(metric, finding))
+    {
+        return identity;
+    }
     match metric {
         "duplication" => joined(&finding["locations"], Some("path")),
         "import_cycles" => joined(&finding["modules"], None),
@@ -1338,18 +1442,12 @@ fn metric_finding_identity(metric: &str, finding: &Value) -> String {
             finding["importer"].as_str().unwrap_or_default(),
             finding["target"].as_str().unwrap_or_default()
         ),
-        "orphan_files" | "file_size" => finding["path"].as_str().unwrap_or_default().to_owned(),
-        "unused_exports" => format!(
-            "{}:{}",
-            finding["path"].as_str().unwrap_or_default(),
-            finding["name"].as_str().unwrap_or_default()
+        "unresolved_imports" => format!(
+            "{} -> {}",
+            finding["importer"].as_str().unwrap_or_default(),
+            finding["specifier"].as_str().unwrap_or_default()
         ),
-        "unused_dependencies" | "unlisted_dependencies" | "dev_in_production_dependencies" => {
-            finding["dependency"]
-                .as_str()
-                .unwrap_or_default()
-                .to_owned()
-        }
+        "orphan_files" | "file_size" => finding["path"].as_str().unwrap_or_default().to_owned(),
         _ => format!(
             "{}:{}",
             finding["path"].as_str().unwrap_or_default(),

@@ -551,6 +551,10 @@ pub(crate) fn unwrap_expression<'a>(mut expression: &'a Expression<'a>) -> &'a E
     }
 }
 
+pub(crate) fn static_string_literal<'a>(expression: &'a Expression<'a>) -> Option<&'a str> {
+    crate::runtime_imports::literal_text(expression)
+}
+
 fn property_key_name(key: &PropertyKey<'_>) -> Option<String> {
     match key {
         PropertyKey::StaticIdentifier(ident) => Some(ident.name.to_string()),

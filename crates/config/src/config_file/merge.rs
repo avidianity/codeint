@@ -6,14 +6,15 @@ use codeint_model::{Metric, SourceSet};
 use serde_json::{Value, json};
 
 use super::schema::{
-    Budget, ConfigurationFile, FileSizeConfigFile, FunctionSizeConfigFile, LanguageGlobs,
-    OutputFormat, PluginEntry, SourceSetBudgets, SourceSetGlobs,
+    Budget, ClientServerBoundariesConfigFile, ConfigurationFile, CrapConfigFile,
+    FileSizeConfigFile, FunctionSizeConfigFile, LanguageGlobs, OutputFormat, PluginEntry,
+    SourceSetBudgets, SourceSetGlobs,
 };
 use super::shape;
 use super::types::{
-    Budgets, Configuration, DEFAULT_PLUGIN_MEMORY_MB, DEFAULT_PLUGIN_TIMEOUT_MS, EntryPoints,
-    FileSizeConfig, PluginLimits, SourceSetOverrides, budgets, entry_points, languages,
-    new_file_budgets, source_set_overrides,
+    Budgets, ClientServerBoundariesConfig, Configuration, DEFAULT_PLUGIN_MEMORY_MB,
+    DEFAULT_PLUGIN_TIMEOUT_MS, EntryPoints, FileSizeConfig, PluginLimits, SourceSetOverrides,
+    budgets, entry_points, languages, new_file_budgets, source_set_overrides,
 };
 use super::validation::{
     allowed_regression_limit_metric_keys, coverage_reports, is_repository_wide_diff_metric,
@@ -21,15 +22,19 @@ use super::validation::{
 };
 use crate::RegressionLimits;
 use crate::boundaries::{Boundaries, BoundariesFile};
-use crate::config_error::{ConfigFileKind, ConfigurationFileError, compile_glob};
+use crate::config_error::{
+    ConfigFileKind, ConfigurationFileError, KeyPath, KeySegment, compile_glob,
+};
 use crate::dependencies::{DependenciesConfig, DependenciesFile};
 use crate::dialects::{DialectEntryFile, DialectRules, parse_dialects_map};
 use crate::diff_checks::{DiffCheckRule, DiffChecksConfig, DiffChecksConfigFile};
 use crate::duplication::{DuplicationConfig, DuplicationConfigFile};
+use crate::export_hygiene::{ExportHygieneConfig, ExportHygieneFile};
 use crate::framework_profiles::{
     FrameworkProfileRuleFile, FrameworkProfilesConfig, PackageConfigFile,
 };
 use crate::hazards::{HazardsConfig, HazardsConfigFile};
+use crate::policies::{PoliciesConfig, PoliciesConfigFile};
 use crate::ratchet::{RatchetConfig, RatchetConfigFile};
 use crate::regression_limits::ResolvedRegressionLimit;
 use crate::resolved::{
@@ -38,10 +43,12 @@ use crate::resolved::{
 };
 use crate::suppressions::{SuppressionsConfig, SuppressionsConfigFile};
 use crate::thresholds::{
-    DEFAULT_FUNCTION_SIZE_MAX_SOURCE_LINES, FunctionSizeConfig, ThresholdOverrideFile,
-    ThresholdOverrides,
+    CrapConfig, DEFAULT_FUNCTION_SIZE_MAX_SOURCE_LINES, DEFAULT_MAX_CRAP, FunctionSizeConfig,
+    ThresholdOverrideFile, ThresholdOverrides, validate_crap_limit,
 };
+use crate::unresolved_imports::{UnresolvedImportsConfig, UnresolvedImportsFile};
 use crate::unused_exports::{UnusedExportsConfig, UnusedExportsFile};
+use crate::unused_members::{UnusedMembersConfig, UnusedMembersFile};
 
 fn parse_configuration_file(
     config_file_kind: ConfigFileKind,
@@ -62,10 +69,15 @@ fn parse_configuration_file(
 struct ParsedFeatureSections {
     boundaries: Option<Boundaries>,
     dependencies: DependenciesConfig,
+    unresolved_imports: UnresolvedImportsConfig,
     unused_exports: UnusedExportsConfig,
+    unused_members: UnusedMembersConfig,
+    export_hygiene: ExportHygieneConfig,
     duplication: DuplicationConfig,
     file_size: FileSizeConfig,
     function_size: FunctionSizeConfig,
+    client_server_boundaries: ClientServerBoundariesConfig,
+    crap: CrapConfig,
     threshold_overrides: ThresholdOverrides,
     entry_points: EntryPoints,
     coverage_reports: Vec<String>,
@@ -75,34 +87,84 @@ struct ParsedFeatureSections {
 struct FeatureSectionFiles {
     boundaries: Option<BoundariesFile>,
     dependencies: DependenciesFile,
+    unresolved_imports: Option<UnresolvedImportsFile>,
     unused_exports: UnusedExportsFile,
+    unused_members: UnusedMembersFile,
+    export_hygiene: ExportHygieneFile,
     duplication: DuplicationConfigFile,
     file_size: FileSizeConfigFile,
     function_size: Option<FunctionSizeConfigFile>,
     function_size_gated: bool,
+    client_server_boundaries: Option<ClientServerBoundariesConfigFile>,
+    client_server_boundaries_gated: bool,
+    crap: CrapConfigFile,
     threshold_overrides: Vec<ThresholdOverrideFile>,
 }
 
-fn parse_feature_sections(
+struct ParsedImportSections {
+    boundaries: Option<Boundaries>,
+    dependencies: DependenciesConfig,
+    unresolved_imports: UnresolvedImportsConfig,
+    unused_exports: UnusedExportsConfig,
+    unused_members: UnusedMembersConfig,
+    export_hygiene: ExportHygieneConfig,
+}
+
+fn parse_import_sections(
     raw: Option<&Value>,
-    files: FeatureSectionFiles,
+    files: &mut FeatureSectionFiles,
+    settings: &mut Vec<ResolvedSetting>,
+) -> Result<ParsedImportSections, ConfigurationFileError> {
+    let boundaries = files
+        .boundaries
+        .take()
+        .map(Boundaries::from_file)
+        .transpose()?;
+    append_boundaries_settings(raw, boundaries.as_ref(), settings);
+    let dependencies = DependenciesConfig::from_file(std::mem::take(&mut files.dependencies))?;
+    append_dependencies_settings(raw, &dependencies, settings);
+    let unresolved_imports =
+        UnresolvedImportsConfig::from_file(files.unresolved_imports.take().unwrap_or_default())?;
+    append_unresolved_imports_settings(raw, &unresolved_imports, settings);
+    let unused_exports = UnusedExportsConfig::from_file(std::mem::take(&mut files.unused_exports))?;
+    let unused_members = UnusedMembersConfig::from_file(std::mem::take(&mut files.unused_members))?;
+    append_unused_analysis_settings(raw, &unused_exports, &unused_members, settings);
+    let export_hygiene = std::mem::take(&mut files.export_hygiene).into_config();
+    append_export_hygiene_settings(raw, export_hygiene, settings);
+    Ok(ParsedImportSections {
+        boundaries,
+        dependencies,
+        unresolved_imports,
+        unused_exports,
+        unused_members,
+        export_hygiene,
+    })
+}
+
+fn parse_feature_sections(
+    config_file_kind: ConfigFileKind,
+    raw: Option<&Value>,
+    mut files: FeatureSectionFiles,
     entry_points_globs: &[String],
     coverage_report_paths: &[String],
     mutation_report_paths: &[String],
     settings: &mut Vec<ResolvedSetting>,
 ) -> Result<ParsedFeatureSections, ConfigurationFileError> {
-    let boundaries = files.boundaries.map(Boundaries::from_file).transpose()?;
-    append_boundaries_settings(raw, boundaries.as_ref(), settings);
-    let dependencies = DependenciesConfig::from_file(files.dependencies)?;
-    append_dependencies_settings(raw, &dependencies, settings);
-    let unused_exports = UnusedExportsConfig::from_file(files.unused_exports)?;
-    append_unused_exports_settings(raw, &unused_exports, settings);
+    let imports = parse_import_sections(raw, &mut files, settings)?;
     let duplication = DuplicationConfig::from_file(files.duplication)?;
     append_duplication_settings(raw, &duplication, settings);
     let file_size = file_size_config(files.file_size);
     append_file_size_settings(file_size, settings);
     let function_size = function_size_config(files.function_size, files.function_size_gated);
     append_function_size_settings(raw, function_size, settings);
+    let client_server_boundaries = client_server_boundaries_config(
+        config_file_kind,
+        files.client_server_boundaries,
+        files.client_server_boundaries_gated,
+    )?;
+    append_client_server_boundaries_settings(raw, &client_server_boundaries, settings);
+    let crap = crap_config(files.crap)?;
+    append_crap_settings(raw, crap, settings);
     let threshold_overrides = ThresholdOverrides::from_files(files.threshold_overrides)?;
     append_threshold_overrides_settings(raw, &threshold_overrides, settings);
     let entry_points = entry_points(entry_points_globs)?;
@@ -112,12 +174,17 @@ fn parse_feature_sections(
     let mutation_reports = mutation_reports(mutation_report_paths)?;
     append_string_list_setting(raw, "mutation_reports", &mutation_reports, settings);
     Ok(ParsedFeatureSections {
-        boundaries,
-        dependencies,
-        unused_exports,
+        boundaries: imports.boundaries,
+        dependencies: imports.dependencies,
+        unresolved_imports: imports.unresolved_imports,
+        unused_exports: imports.unused_exports,
+        unused_members: imports.unused_members,
+        export_hygiene: imports.export_hygiene,
         duplication,
         file_size,
         function_size,
+        client_server_boundaries,
+        crap,
         threshold_overrides,
         entry_points,
         coverage_reports,
@@ -156,18 +223,35 @@ pub(super) fn parse_value_with_overrides(
     append_plugins_setting(raw.as_ref(), effective.plugins(), &mut settings);
     let plugins = plugins(sections.plugins)?;
     let plugin_limits = merge_plugin_limits(&mut effective, overrides, &mut settings);
-    let function_size_gated =
-        is_function_size_gated(&budgets, &new_file_budgets, &regression_limits);
+    let function_size_gated = is_production_metric_gated(
+        &budgets,
+        &new_file_budgets,
+        &regression_limits,
+        Metric::FunctionSize,
+    );
+    let client_server_boundaries_gated = is_production_metric_gated(
+        &budgets,
+        &new_file_budgets,
+        &regression_limits,
+        Metric::ClientServerBoundaries,
+    );
     let features = parse_feature_sections(
+        config_file_kind,
         raw.as_ref(),
         FeatureSectionFiles {
             boundaries: sections.boundaries,
             dependencies: sections.dependencies,
+            unresolved_imports: sections.unresolved_imports,
             unused_exports: sections.unused_exports,
+            unused_members: sections.unused_members,
+            export_hygiene: sections.export_hygiene,
             duplication: sections.duplication,
             file_size: sections.file_size,
             function_size: sections.function_size,
             function_size_gated,
+            client_server_boundaries: sections.client_server_boundaries,
+            client_server_boundaries_gated,
+            crap: sections.crap,
             threshold_overrides: sections.threshold_overrides,
         },
         effective.entry_points(),
@@ -182,6 +266,7 @@ pub(super) fn parse_value_with_overrides(
         sections.ratchet,
         &mut settings,
     )?;
+    let policies = parse_policies_section(raw.as_ref(), sections.policies, &mut settings)?;
     let framework_profiles = parse_framework_profiles(
         raw.as_ref(),
         sections.framework_profiles,
@@ -203,16 +288,22 @@ pub(super) fn parse_value_with_overrides(
         plugin_limits,
         boundaries: features.boundaries,
         dependencies: features.dependencies,
+        unresolved_imports: features.unresolved_imports,
         unused_exports: features.unused_exports,
+        unused_members: features.unused_members,
+        export_hygiene: features.export_hygiene,
         duplication: features.duplication,
         file_size: features.file_size,
         function_size: features.function_size,
+        client_server_boundaries: features.client_server_boundaries,
+        crap: features.crap,
         threshold_overrides: features.threshold_overrides,
         entry_points: features.entry_points,
         coverage_reports: features.coverage_reports,
         mutation_reports: features.mutation_reports,
         dialects,
         hazards,
+        policies,
         framework_profiles,
         ratchet,
         suppressions,
@@ -224,22 +315,6 @@ pub(super) fn parse_value_with_overrides(
         configuration,
         settings,
     })
-}
-
-fn is_function_size_gated(
-    budgets: &Budgets,
-    new_file_budgets: &Budgets,
-    regression_limits: &RegressionLimits,
-) -> bool {
-    let key = Metric::FunctionSize.key();
-    budgets.has_any_production_function_size()
-        || new_file_budgets.has_any_production_function_size()
-        || regression_limits
-            .metric_keys()
-            .any(|(_, metric_key)| metric_key == key)
-        || regression_limits
-            .language_metric_keys()
-            .any(|(_, _, metric_key)| metric_key == key)
 }
 
 fn parse_dialects_hazards_and_ratchet(
@@ -296,6 +371,22 @@ fn parse_dialects_hazards_and_ratchet(
         ratchet_source,
     );
     Ok((dialects, hazards, ratchet))
+}
+
+fn parse_policies_section(
+    raw: Option<&Value>,
+    policies_file: PoliciesConfigFile,
+    settings: &mut Vec<ResolvedSetting>,
+) -> Result<PoliciesConfig, ConfigurationFileError> {
+    let snapshot = serde_json::to_value(&policies_file).unwrap_or_else(|_| json!({}));
+    let policies = PoliciesConfig::from_file(policies_file)?;
+    let source = if has_json_path(raw, &["policies"]) {
+        ConfigProvenance::File
+    } else {
+        ConfigProvenance::Default
+    };
+    push_setting(settings, "policies", snapshot, source);
+    Ok(policies)
 }
 
 fn parse_suppressions(
@@ -375,100 +466,141 @@ fn append_dependencies_settings(
     dependencies: &DependenciesConfig,
     settings: &mut Vec<ResolvedSetting>,
 ) {
-    let source = if has_json_path(raw, &["dependencies", "ignore"]) {
-        ConfigProvenance::File
-    } else {
-        ConfigProvenance::Default
-    };
     let ignored: Vec<&str> = dependencies.ignored().iter().map(String::as_str).collect();
-    push_setting(settings, "dependencies.ignore", json!(ignored), source);
+    append_nested_setting(raw, &["dependencies", "ignore"], json!(ignored), settings);
     for (language, lang_cfg) in dependencies.languages() {
-        let enabled_source =
-            if has_json_path(raw, &["dependencies", "languages", language, "enabled"]) {
-                ConfigProvenance::File
-            } else {
-                ConfigProvenance::Default
-            };
-        push_setting(
-            settings,
-            format!("dependencies.languages.{language}.enabled"),
+        append_nested_setting(
+            raw,
+            &["dependencies", "languages", language, "enabled"],
             json!(lang_cfg.enabled()),
-            enabled_source,
-        );
-        let ignore_source =
-            if has_json_path(raw, &["dependencies", "languages", language, "ignore"]) {
-                ConfigProvenance::File
-            } else {
-                ConfigProvenance::Default
-            };
-        let lang_ignored: Vec<&str> = lang_cfg.ignored().iter().map(String::as_str).collect();
-        push_setting(
             settings,
-            format!("dependencies.languages.{language}.ignore"),
+        );
+        let lang_ignored: Vec<&str> = lang_cfg.ignored().iter().map(String::as_str).collect();
+        append_nested_setting(
+            raw,
+            &["dependencies", "languages", language, "ignore"],
             json!(lang_ignored),
-            ignore_source,
+            settings,
         );
     }
 }
 
-fn append_unused_exports_settings(
+fn append_unresolved_imports_settings(
     raw: Option<&Value>,
-    unused_exports: &UnusedExportsConfig,
+    unresolved_imports: &UnresolvedImportsConfig,
     settings: &mut Vec<ResolvedSetting>,
 ) {
-    let tags_source = if has_json_path(raw, &["unused_exports", "keep_export_tags"]) {
+    append_nested_setting(
+        raw,
+        &["unresolved_imports", "ignore"],
+        json!(unresolved_imports.ignored()),
+        settings,
+    );
+}
+
+fn append_nested_setting(
+    raw: Option<&Value>,
+    path: &[&str],
+    value: Value,
+    settings: &mut Vec<ResolvedSetting>,
+) {
+    let source = if has_json_path(raw, path) {
         ConfigProvenance::File
     } else {
         ConfigProvenance::Default
     };
-    let tags: Vec<String> = unused_exports
-        .keep_export_tags()
-        .iter()
-        .map(|tag| format!("@{tag}"))
-        .collect();
-    push_setting(
-        settings,
-        "unused_exports.keep_export_tags",
-        json!(tags),
-        tags_source,
-    );
+    push_setting(settings, path.join("."), value, source);
+}
 
-    let ignore_source = if has_json_path(raw, &["unused_exports", "ignore"]) {
-        ConfigProvenance::File
-    } else {
-        ConfigProvenance::Default
-    };
-    push_setting(
-        settings,
-        "unused_exports.ignore",
-        json!(unused_exports.ignore_patterns()),
-        ignore_source,
-    );
+fn format_jsdoc_tags(tags: &std::collections::BTreeSet<String>) -> Vec<String> {
+    tags.iter().map(|tag| format!("@{tag}")).collect()
+}
 
-    let used_in_file_source =
-        if has_json_path(raw, &["unused_exports", "ignore_exports_used_in_file"]) {
+fn append_unused_analysis_settings(
+    raw: Option<&Value>,
+    unused_exports: &UnusedExportsConfig,
+    unused_members: &UnusedMembersConfig,
+    settings: &mut Vec<ResolvedSetting>,
+) {
+    let entries = [
+        (
+            "unused_exports",
+            "keep_export_tags",
+            json!(format_jsdoc_tags(unused_exports.keep_export_tags())),
+        ),
+        (
+            "unused_exports",
+            "ignore",
+            json!(unused_exports.ignore_patterns()),
+        ),
+        (
+            "unused_exports",
+            "ignore_exports_used_in_file",
+            json!(unused_exports.ignore_exports_used_in_file()),
+        ),
+        (
+            "unused_exports",
+            "public_packages",
+            json!(unused_exports.public_packages()),
+        ),
+        (
+            "unused_members",
+            "ignore_decorators",
+            json!(unused_members.ignore_decorators()),
+        ),
+        (
+            "unused_members",
+            "keep_tags",
+            json!(format_jsdoc_tags(unused_members.keep_tags())),
+        ),
+        (
+            "unused_members",
+            "ignore",
+            json!(unused_members.ignore_patterns()),
+        ),
+        (
+            "unused_members",
+            "used_class_members",
+            json!(unused_members.used_class_members()),
+        ),
+    ];
+    for (section, field, value) in entries {
+        let source = if has_json_path(raw, &[section, field]) {
             ConfigProvenance::File
         } else {
             ConfigProvenance::Default
         };
-    push_setting(
-        settings,
-        "unused_exports.ignore_exports_used_in_file",
-        json!(unused_exports.ignore_exports_used_in_file()),
-        used_in_file_source,
-    );
+        push_setting(settings, format!("{section}.{field}"), value, source);
+    }
+}
 
-    let public_source = if has_json_path(raw, &["unused_exports", "public_packages"]) {
-        ConfigProvenance::File
-    } else {
-        ConfigProvenance::Default
-    };
-    push_setting(
-        settings,
-        "unused_exports.public_packages",
-        json!(unused_exports.public_packages()),
-        public_source,
-    );
+fn append_export_hygiene_settings(
+    raw: Option<&Value>,
+    export_hygiene: ExportHygieneConfig,
+    settings: &mut Vec<ResolvedSetting>,
+) {
+    let entries = [
+        ("duplicate_exports", export_hygiene.duplicate_exports),
+        (
+            "duplicate_export_aliases",
+            export_hygiene.duplicate_export_aliases,
+        ),
+        ("private_type_leaks", export_hygiene.private_type_leaks),
+        ("test_only_exports", export_hygiene.test_only_exports),
+    ];
+    for (field, value) in entries {
+        let source = if has_json_path(raw, &["export_hygiene", field]) {
+            ConfigProvenance::File
+        } else {
+            ConfigProvenance::Default
+        };
+        push_setting(
+            settings,
+            format!("export_hygiene.{field}"),
+            json!(value),
+            source,
+        );
+    }
 }
 
 fn append_string_list_setting(
@@ -575,6 +707,23 @@ fn append_file_size_settings(file_size: FileSizeConfig, settings: &mut Vec<Resol
     }
 }
 
+fn is_production_metric_gated(
+    budgets: &Budgets,
+    new_file_budgets: &Budgets,
+    regression_limits: &RegressionLimits,
+    metric: Metric,
+) -> bool {
+    let key = metric.key();
+    budgets.has_any_production_metric(metric)
+        || new_file_budgets.has_any_production_metric(metric)
+        || regression_limits
+            .metric_keys()
+            .any(|(_, metric_key)| metric_key == key)
+        || regression_limits
+            .language_metric_keys()
+            .any(|(_, _, metric_key)| metric_key == key)
+}
+
 fn function_size_config(file: Option<FunctionSizeConfigFile>, gated: bool) -> FunctionSizeConfig {
     let default_limit = NonZeroU32::new(DEFAULT_FUNCTION_SIZE_MAX_SOURCE_LINES);
     let max_source_lines = match file {
@@ -601,6 +750,85 @@ fn append_function_size_settings(
             "function_size.max_source_lines",
             json!(limit.get()),
             provenance,
+        );
+    }
+}
+
+fn client_server_boundaries_config(
+    file: ConfigFileKind,
+    section: Option<ClientServerBoundariesConfigFile>,
+    gated: bool,
+) -> Result<ClientServerBoundariesConfig, ConfigurationFileError> {
+    let enabled = section.is_some() || gated;
+    let public_env_prefixes = match section.and_then(|value| value.public_env_prefixes) {
+        Some(prefixes) => {
+            for (index, prefix) in prefixes.iter().enumerate() {
+                if prefix.is_empty() {
+                    return Err(ConfigurationFileError::EmptyClientServerBoundaryPrefix {
+                        file,
+                        key: crate::config_error::KeyPath::nested(
+                            "client_server_boundaries",
+                            "public_env_prefixes",
+                        )
+                        .child(crate::config_error::KeySegment::Index(index)),
+                    });
+                }
+            }
+            Some(prefixes)
+        }
+        None => None,
+    };
+    Ok(ClientServerBoundariesConfig {
+        enabled,
+        public_env_prefixes,
+    })
+}
+
+fn append_client_server_boundaries_settings(
+    raw: Option<&Value>,
+    config: &ClientServerBoundariesConfig,
+    settings: &mut Vec<ResolvedSetting>,
+) {
+    if let Some(prefixes) = &config.public_env_prefixes {
+        let provenance = if has_json_path(raw, &["client_server_boundaries", "public_env_prefixes"])
+        {
+            ConfigProvenance::File
+        } else {
+            ConfigProvenance::Default
+        };
+        push_setting(
+            settings,
+            "client_server_boundaries.public_env_prefixes",
+            json!(prefixes),
+            provenance,
+        );
+    }
+}
+
+fn crap_config(file: CrapConfigFile) -> Result<CrapConfig, ConfigurationFileError> {
+    let max_crap = match file.max_crap {
+        Some(value) => {
+            let key = KeyPath::default()
+                .child(KeySegment::Key("crap".to_owned()))
+                .child(KeySegment::Key("max_crap".to_owned()));
+            validate_crap_limit(&key, value)?
+        }
+        None => DEFAULT_MAX_CRAP,
+    };
+    Ok(CrapConfig { max_crap })
+}
+
+fn append_crap_settings(
+    raw: Option<&Value>,
+    crap: CrapConfig,
+    settings: &mut Vec<ResolvedSetting>,
+) {
+    if has_json_path(raw, &["crap", "max_crap"]) {
+        push_setting(
+            settings,
+            "crap.max_crap",
+            json!(crap.max_crap),
+            ConfigProvenance::File,
         );
     }
 }
@@ -635,6 +863,9 @@ fn append_threshold_overrides_settings(
             }
             if let Some(limit) = entry.max_cognitive_complexity() {
                 map.insert("max_cognitive_complexity".to_owned(), json!(limit.get()));
+            }
+            if let Some(limit) = entry.max_crap() {
+                map.insert("max_crap".to_owned(), json!(limit));
             }
             if let Some(reason) = entry.reason() {
                 map.insert("reason".to_owned(), json!(reason));

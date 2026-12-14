@@ -377,6 +377,7 @@ fn ordered_built_in_metrics(predicate: impl Fn(Metric) -> bool) -> Vec<Metric> {
         Metric::ImportCycles,
     );
     move_metric_after(&mut built_in, Metric::TestGap, Metric::Hazards);
+    move_metric_after(&mut built_in, Metric::Crap, Metric::TestGap);
     move_metric_after(&mut built_in, Metric::MutationGap, Metric::TestGap);
     built_in
 }
@@ -571,7 +572,7 @@ fn unsupported_regression_limit_error(
 ) -> ConfigurationFileError {
     match metric {
         Metric::TestGap => ConfigurationFileError::TestGapRegressionLimit { file, key },
-        other => ConfigurationFileError::MetricRegressionLimitNotSupported {
+        other => ConfigurationFileError::MetricRegressionLimitUnsupported {
             file,
             key,
             metric: other,

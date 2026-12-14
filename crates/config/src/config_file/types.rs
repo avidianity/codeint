@@ -17,21 +17,22 @@ use crate::dependencies::DependenciesConfig;
 use crate::dialects::DialectRules;
 use crate::diff_checks::DiffChecksConfig;
 use crate::duplication::DuplicationConfig;
+use crate::export_hygiene::ExportHygieneConfig;
 use crate::framework_profiles::FrameworkProfilesConfig;
 use crate::hazards::HazardsConfig;
+use crate::policies::PoliciesConfig;
 use crate::ratchet::RatchetConfig;
 use crate::suppressions::SuppressionsConfig;
-use crate::thresholds::{FunctionSizeConfig, ThresholdOverrides};
+use crate::thresholds::{CrapConfig, FunctionSizeConfig, ThresholdOverrides};
+use crate::unresolved_imports::UnresolvedImportsConfig;
 use crate::unused_exports::UnusedExportsConfig;
+use crate::unused_members::UnusedMembersConfig;
 
-pub const DEPENDENCY_METRIC_KEYS: [&str; 3] = [
-    Metric::UnusedDependencies.key(),
-    Metric::UnlistedDependencies.key(),
-    Metric::DevInProductionDependencies.key(),
-];
+pub use crate::repo_state::DEPENDENCY_METRIC_KEYS;
 
 pub const TEST_GAP_METRIC_KEY: &str = Metric::TestGap.key();
 pub const MUTATION_GAP_METRIC_KEY: &str = Metric::MutationGap.key();
+pub const CRAP_METRIC_KEY: &str = Metric::Crap.key();
 pub const HAZARDS_METRIC_KEY: &str = Metric::Hazards.key();
 
 pub(super) const DEFAULT_PLUGIN_MEMORY_MB: u64 = 64;
@@ -67,6 +68,12 @@ impl PluginLimits {
     }
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct ClientServerBoundariesConfig {
+    pub enabled: bool,
+    pub public_env_prefixes: Option<Vec<String>>,
+}
+
 #[derive(Debug, Default)]
 pub struct Configuration {
     pub format: OutputFormat,
@@ -79,16 +86,22 @@ pub struct Configuration {
     pub plugin_limits: PluginLimits,
     pub boundaries: Option<Boundaries>,
     pub dependencies: DependenciesConfig,
+    pub unresolved_imports: UnresolvedImportsConfig,
     pub unused_exports: UnusedExportsConfig,
+    pub unused_members: UnusedMembersConfig,
+    pub export_hygiene: ExportHygieneConfig,
     pub duplication: DuplicationConfig,
     pub file_size: FileSizeConfig,
     pub function_size: FunctionSizeConfig,
+    pub client_server_boundaries: ClientServerBoundariesConfig,
+    pub crap: CrapConfig,
     pub threshold_overrides: ThresholdOverrides,
     pub entry_points: EntryPoints,
     pub coverage_reports: Vec<String>,
     pub mutation_reports: Vec<String>,
     pub dialects: BTreeMap<String, DialectRules>,
     pub hazards: HazardsConfig,
+    pub policies: PoliciesConfig,
     pub framework_profiles: FrameworkProfilesConfig,
     pub ratchet: RatchetConfig,
     pub suppressions: SuppressionsConfig,
@@ -281,6 +294,13 @@ impl Budgets {
             .map(Budget::ratio)
     }
 
+    pub fn language_production_crap(&self, language: &str) -> Option<f64> {
+        self.languages
+            .get(language)?
+            .budget_for_key(SourceSet::Production, CRAP_METRIC_KEY)
+            .map(Budget::ratio)
+    }
+
     pub fn has_any_production_test_gap(&self) -> bool {
         self.production_test_gap().is_some()
             || self.languages.values().any(|entry| {
@@ -299,8 +319,21 @@ impl Budgets {
             })
     }
 
+    pub fn has_any_production_crap(&self) -> bool {
+        self.production_crap().is_some()
+            || self.languages.values().any(|entry| {
+                entry
+                    .budget_for_key(SourceSet::Production, CRAP_METRIC_KEY)
+                    .is_some()
+            })
+    }
+
     pub fn has_any_production_function_size(&self) -> bool {
-        let key = Metric::FunctionSize.key();
+        self.has_any_production_metric(Metric::FunctionSize)
+    }
+
+    pub fn has_any_production_metric(&self, metric: Metric) -> bool {
+        let key = metric.key();
         self.top
             .budget_for_key(SourceSet::Production, key)
             .is_some()
@@ -327,6 +360,12 @@ impl Budgets {
     pub fn production_mutation_gap(&self) -> Option<f64> {
         self.top
             .budget_for_key(SourceSet::Production, MUTATION_GAP_METRIC_KEY)
+            .map(Budget::ratio)
+    }
+
+    pub fn production_crap(&self) -> Option<f64> {
+        self.top
+            .budget_for_key(SourceSet::Production, CRAP_METRIC_KEY)
             .map(Budget::ratio)
     }
 

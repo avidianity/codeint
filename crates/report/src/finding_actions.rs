@@ -1,4 +1,4 @@
-use codeint_metrics::{BoundaryFindingKind, OrphanFileKind};
+use codeint_metrics::{BoundaryFindingKind, OrphanFileKind, PolicyKind};
 use codeint_model::Metric;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -8,6 +8,13 @@ pub(crate) struct FindingRemediation {
 }
 
 impl FindingRemediation {
+    const fn manual(actions: &'static [&'static str]) -> Self {
+        Self {
+            actions,
+            auto_fixable: false,
+        }
+    }
+
     pub(crate) fn to_fields(self) -> (Vec<String>, bool) {
         (
             self.actions
@@ -19,7 +26,7 @@ impl FindingRemediation {
     }
 }
 
-const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 17] = [
+const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 28] = [
     (
         Metric::Erosion,
         FindingRemediation {
@@ -89,12 +96,46 @@ const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 17] = [
         },
     ),
     (
+        Metric::UnresolvedImports,
+        FindingRemediation {
+            actions: &[
+                "fix-import-path",
+                "remove-broken-import",
+                "ignore-unresolved-import",
+            ],
+            auto_fixable: false,
+        },
+    ),
+    (
         Metric::UnusedExports,
         FindingRemediation {
             actions: &[
                 "remove-export",
                 "delete-unused-symbol",
                 "ignore-unused-export",
+            ],
+            auto_fixable: false,
+        },
+    ),
+    (
+        Metric::UnusedMembers,
+        FindingRemediation {
+            actions: &[
+                "delete-unused-member",
+                "ignore-unused-member",
+                "mark-member-used",
+            ],
+            auto_fixable: false,
+        },
+    ),
+    (
+        Metric::ExportHygiene,
+        FindingRemediation {
+            actions: &[
+                "consolidate-duplicate-export",
+                "remove-duplicate-alias",
+                "export-referenced-type",
+                "move-test-only-export",
             ],
             auto_fixable: false,
         },
@@ -110,6 +151,13 @@ const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 17] = [
         Metric::MutationGap,
         FindingRemediation {
             actions: &["strengthen-test-assertions", "kill-surviving-mutants"],
+            auto_fixable: false,
+        },
+    ),
+    (
+        Metric::Crap,
+        FindingRemediation {
+            actions: &["add-unit-tests", "extract-function", "simplify-branching"],
             auto_fixable: false,
         },
     ),
@@ -157,6 +205,67 @@ const METRIC_REMEDIATIONS: [(Metric, FindingRemediation); 17] = [
         FindingRemediation {
             actions: &["move-to-dependencies", "remove-import"],
             auto_fixable: true,
+        },
+    ),
+    (
+        Metric::TypeOnlyDependencies,
+        FindingRemediation {
+            actions: &["move-to-dev-dependencies", "ignore-dependency"],
+            auto_fixable: true,
+        },
+    ),
+    (
+        Metric::TestOnlyDependencies,
+        FindingRemediation {
+            actions: &["move-to-dev-dependencies", "ignore-dependency"],
+            auto_fixable: true,
+        },
+    ),
+    (
+        Metric::UnusedOptionalDependencies,
+        FindingRemediation {
+            actions: &["remove-dependency", "ignore-dependency"],
+            auto_fixable: true,
+        },
+    ),
+    (
+        Metric::DependencyCatalogsAndOverrides,
+        FindingRemediation {
+            actions: &[
+                "remove-unused-catalog-or-override",
+                "declare-missing-catalog-entry",
+                "fix-override-key",
+            ],
+            auto_fixable: false,
+        },
+    ),
+    (
+        Metric::UnlistedBinaries,
+        FindingRemediation {
+            actions: &["add-dependency", "ignore-binary"],
+            auto_fixable: false,
+        },
+    ),
+    (
+        Metric::Policies,
+        FindingRemediation {
+            actions: &[
+                "replace-banned-call",
+                "remove-banned-dependency",
+                "remove-banned-export",
+            ],
+            auto_fixable: false,
+        },
+    ),
+    (
+        Metric::ClientServerBoundaries,
+        FindingRemediation {
+            actions: &[
+                "remove-server-env-from-client",
+                "split-mixed-barrel",
+                "move-code-to-server",
+            ],
+            auto_fixable: false,
         },
     ),
 ];
@@ -219,6 +328,15 @@ pub(crate) const fn orphan_file_remediation(kind: OrphanFileKind) -> FindingReme
             auto_fixable: false,
         },
     }
+}
+
+pub(crate) const fn policy_remediation(kind: PolicyKind) -> FindingRemediation {
+    let actions: &[&str] = match kind {
+        PolicyKind::BannedCall => &["replace-banned-call", "remove-banned-call"],
+        PolicyKind::BannedDependency => &["remove-banned-dependency", "replace-banned-dependency"],
+        PolicyKind::BannedExport => &["remove-banned-export", "rename-banned-export"],
+    };
+    FindingRemediation::manual(actions)
 }
 
 pub(crate) const fn external_metric_remediation() -> FindingRemediation {

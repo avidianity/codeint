@@ -60,23 +60,32 @@ struct TrendRow {
     #[serde(skip_serializing_if = "Option::is_none")]
     import_cycles: Option<Decimal>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    unresolved_imports: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     file_size: Option<Decimal>,
     #[serde(skip_serializing_if = "Option::is_none")]
     function_size: Option<Decimal>,
     #[serde(skip_serializing_if = "Option::is_none")]
     package_cycles: Option<Decimal>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    client_server_boundaries: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     hazards: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    policies: Option<Decimal>,
     #[serde(flatten)]
     external_metrics: BTreeMap<String, Decimal>,
 }
 
 pub(crate) struct TrendColumns {
     pub(crate) import_cycles: bool,
+    pub(crate) unresolved_imports: bool,
     pub(crate) file_size: bool,
     pub(crate) function_size: bool,
     pub(crate) package_cycles: bool,
+    pub(crate) client_server_boundaries: bool,
     pub(crate) hazards: bool,
+    pub(crate) policies: bool,
     pub(crate) external_keys: Vec<String>,
 }
 
@@ -84,10 +93,19 @@ impl TrendColumns {
     pub(crate) fn optional_headers(&self) -> Vec<(&'static str, &'static str)> {
         [
             (self.import_cycles, ("Cycles", "Import cycles")),
+            (
+                self.unresolved_imports,
+                ("Unresolved", "Unresolved imports"),
+            ),
             (self.file_size, ("File size", "File size")),
             (self.function_size, ("Function size", "Function size")),
             (self.package_cycles, ("Package cycles", "Package cycles")),
+            (
+                self.client_server_boundaries,
+                ("Client-server", "Client-server boundaries"),
+            ),
             (self.hazards, ("Hazards", "Hazards")),
+            (self.policies, ("Policies", "Policies")),
         ]
         .into_iter()
         .filter_map(|(shown, headers)| shown.then_some(headers))
@@ -157,10 +175,15 @@ impl TrendReport {
             .collect();
         TrendColumns {
             import_cycles: rows.iter().any(|row| row.import_cycles.is_some()),
+            unresolved_imports: rows.iter().any(|row| row.unresolved_imports.is_some()),
             file_size: rows.iter().any(|row| row.file_size.is_some()),
             function_size: rows.iter().any(|row| row.function_size.is_some()),
             package_cycles: rows.iter().any(|row| row.package_cycles.is_some()),
+            client_server_boundaries: rows
+                .iter()
+                .any(|row| row.client_server_boundaries.is_some()),
             hazards: rows.iter().any(|row| row.hazards.is_some()),
+            policies: rows.iter().any(|row| row.policies.is_some()),
             external_keys,
         }
     }
@@ -232,52 +255,29 @@ fn trend_metric_versions(
     ] {
         versions.insert(metric.key().to_owned(), metric.version());
     }
-    let has_import_cycles = all_rows
-        .iter()
-        .flat_map(|(_, rows)| rows.iter())
-        .any(|row| row.import_cycles.is_some());
-    if has_import_cycles {
-        versions.insert(
-            Metric::ImportCycles.key().to_owned(),
-            Metric::ImportCycles.version(),
-        );
-    }
-    let has_file_size = all_rows
-        .iter()
-        .flat_map(|(_, rows)| rows.iter())
-        .any(|row| row.file_size.is_some());
-    if has_file_size {
-        versions.insert(
-            Metric::FileSize.key().to_owned(),
-            Metric::FileSize.version(),
-        );
-    }
-    let has_function_size = all_rows
-        .iter()
-        .flat_map(|(_, rows)| rows.iter())
-        .any(|row| row.function_size.is_some());
-    if has_function_size {
-        versions.insert(
-            Metric::FunctionSize.key().to_owned(),
-            Metric::FunctionSize.version(),
-        );
-    }
-    let has_package_cycles = all_rows
-        .iter()
-        .flat_map(|(_, rows)| rows.iter())
-        .any(|row| row.package_cycles.is_some());
-    if has_package_cycles {
-        versions.insert(
-            Metric::PackageCycles.key().to_owned(),
-            Metric::PackageCycles.version(),
-        );
-    }
-    let has_hazards = all_rows
-        .iter()
-        .flat_map(|(_, rows)| rows.iter())
-        .any(|row| row.hazards.is_some());
-    if has_hazards {
-        versions.insert(Metric::Hazards.key().to_owned(), Metric::Hazards.version());
+    type TrendRowPredicate = fn(&TrendRow) -> bool;
+    const OPTIONAL_TREND_METRICS: [(Metric, TrendRowPredicate); 8] = [
+        (Metric::ImportCycles, |row| row.import_cycles.is_some()),
+        (Metric::UnresolvedImports, |row| {
+            row.unresolved_imports.is_some()
+        }),
+        (Metric::FileSize, |row| row.file_size.is_some()),
+        (Metric::FunctionSize, |row| row.function_size.is_some()),
+        (Metric::PackageCycles, |row| row.package_cycles.is_some()),
+        (Metric::ClientServerBoundaries, |row| {
+            row.client_server_boundaries.is_some()
+        }),
+        (Metric::Hazards, |row| row.hazards.is_some()),
+        (Metric::Policies, |row| row.policies.is_some()),
+    ];
+    for (metric, is_present) in OPTIONAL_TREND_METRICS {
+        if all_rows
+            .iter()
+            .flat_map(|(_, rows)| rows.iter())
+            .any(is_present)
+        {
+            versions.insert(metric.key().to_owned(), metric.version());
+        }
     }
     for (key, version) in external_versions {
         versions.insert(key.clone(), *version);
@@ -299,6 +299,10 @@ impl TrendRow {
                 .import_cycles
                 .as_ref()
                 .map(|cycles| Decimal::rounded(cycles.ratio)),
+            unresolved_imports: measured
+                .unresolved_imports
+                .as_ref()
+                .map(|unresolved| Decimal::rounded(unresolved.ratio)),
             file_size: measured
                 .file_size
                 .as_ref()
@@ -312,10 +316,19 @@ impl TrendRow {
                 .package_cycles
                 .as_ref()
                 .map(|package_cycles| Decimal::rounded(package_cycles.ratio)),
+            client_server_boundaries: measured
+                .extra_boundaries
+                .client_server_boundaries
+                .as_ref()
+                .map(|boundaries| Decimal::rounded(boundaries.ratio)),
             hazards: measured
                 .hazards
                 .as_ref()
                 .map(|hazards| Decimal::rounded(hazards.ratio)),
+            policies: measured
+                .policies
+                .as_ref()
+                .map(|policies| Decimal::rounded(policies.ratio)),
             external_metrics: measured
                 .external_metrics
                 .iter()
@@ -336,10 +349,16 @@ impl TrendRow {
         ];
         for (shown, value) in [
             (columns.import_cycles, self.import_cycles),
+            (columns.unresolved_imports, self.unresolved_imports),
             (columns.file_size, self.file_size),
             (columns.function_size, self.function_size),
             (columns.package_cycles, self.package_cycles),
+            (
+                columns.client_server_boundaries,
+                self.client_server_boundaries,
+            ),
             (columns.hazards, self.hazards),
+            (columns.policies, self.policies),
         ] {
             if shown {
                 cells.push(value.map_or_else(|| "-".to_owned(), |decimal| decimal.0.to_string()));

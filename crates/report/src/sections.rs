@@ -4,13 +4,17 @@ use codeint_model::Metric;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::baseline::{Baselined, BudgetedRatio};
-use crate::dependencies::{ImportedDependencyRow, UnusedDependencyRow};
+use crate::dependencies::{
+    CatalogOverrideRow, ImportedDependencyRow, UnlistedBinaryRow, UnusedDependencyRow,
+    UnusedOptionalDependencyRow,
+};
 use crate::findings::{
-    BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
-    ErodedFunctionFinding, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
-    ImportCycleFinding, MutationGapFindingRow, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, PackageCycleFinding, TestGapFindingRow, ThresholdOverrideRow,
-    UnresolvedImportRow, UnusedExportRow,
+    BoundaryFindingRow, ClientServerBoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding,
+    CognitiveComplexityFinding, CrapFindingRow, ErodedFunctionFinding, ExportHygieneRow,
+    ExternalMetricFinding, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
+    MutationGapFindingRow, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
+    PackageCycleFinding, PolicyFindingRow, TestGapFindingRow, ThresholdOverrideRow,
+    UnresolvedImportFindingRow, UnresolvedImportRow, UnusedExportRow, UnusedMemberRow,
 };
 use crate::render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,
@@ -23,34 +27,28 @@ pub(crate) fn default_metric_version() -> u32 {
     1
 }
 
-macro_rules! package_metric_structs {
-    (
-        $(
-            $name:ident {
-                $($field:ident: $ty:ty),+ $(,)?
-            }
-        )*
-    ) => {
-        $(
-            #[derive(Debug, Serialize, Deserialize)]
-            pub(crate) struct $name {
-                pub(crate) ratio: Decimal,
-                $(pub(crate) $field: $ty,)+
-            }
-        )*
-    };
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub(crate) struct PackageFunctionSizeMetric {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) function_size: Option<PackageFunctionSize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) client_server_boundaries: Option<PackageClientServerBoundaries>,
 }
 
-package_metric_structs! {
-    PackageFileSize { excess_lines: u64, source_lines: u64 }
-    PackageHazards { hazard_lines: u64, source_lines: u64 }
-    PackageTestGap { untested_function_mass: Decimal, total_function_mass: Decimal }
-    PackageMutationGap { surviving_mutants: u64, killed_mutants: u64, total_mutants: u64 }
-    PackageErosion { eroded_function_mass: Decimal, total_function_mass: Decimal }
-    PackageCognitiveComplexity { complex_cognitive_complexity: u64, total_cognitive_complexity: u64 }
-    PackageDuplication { clone_lines: u64 }
-    PackageVerbosity { verbose_lines: u64 }
-    PackageImportCycles { modules_in_import_cycles: usize }
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct PackageClientServerBoundaries {
+    pub(crate) ratio: Decimal,
+    pub(crate) violating_files: usize,
+    pub(crate) files: usize,
+}
+
+impl Default for MetricRatioHeader {
+    fn default() -> MetricRatioHeader {
+        MetricRatioHeader {
+            ratio: Decimal(0.0),
+            metric_version: default_metric_version(),
+        }
+    }
 }
 
 crate_structs! {
@@ -69,6 +67,8 @@ crate_structs! {
         test_gap_note: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mutation_gap_note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        crap_note: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         dependencies: Option<DependenciesSection>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -94,6 +94,13 @@ crate_structs! {
         unused_dependencies: UnusedDependenciesSection,
         unlisted_dependencies: UnlistedDependenciesSection,
         dev_in_production_dependencies: DevInProductionDependenciesSection,
+        type_only_dependencies: TypeOnlyDependenciesSection,
+        test_only_dependencies: TestOnlyDependenciesSection,
+        unused_optional_dependencies: UnusedOptionalDependenciesSection,
+        #[serde(default)]
+        dependency_catalogs_and_overrides: DependencyCatalogsAndOverridesSection,
+        #[serde(default)]
+        unlisted_binaries: UnlistedBinariesSection,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -133,6 +140,56 @@ crate_structs! {
         findings: Findings<ImportedDependencyRow>,
     }
 
+    #[derive(Debug, Default, Serialize, Deserialize)]
+    struct DependencyCatalogsAndOverridesSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        issues: usize,
+        entries: usize,
+        #[serde(flatten)]
+        findings: Findings<CatalogOverrideRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct TypeOnlyDependenciesSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        type_only: usize,
+        runtime_declared: usize,
+        #[serde(flatten)]
+        findings: Findings<ImportedDependencyRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct TestOnlyDependenciesSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        test_only: usize,
+        runtime_declared: usize,
+        #[serde(flatten)]
+        findings: Findings<ImportedDependencyRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct UnusedOptionalDependenciesSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        unused_optional: usize,
+        optional_declared: usize,
+        #[serde(flatten)]
+        findings: Findings<UnusedOptionalDependencyRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct UnlistedBinariesSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        unlisted: usize,
+        checked: usize,
+        #[serde(flatten)]
+        findings: Findings<UnlistedBinaryRow>,
+    }
+
     #[derive(Debug, Serialize, Deserialize)]
     struct SourceSetSection {
         files: usize,
@@ -148,11 +205,19 @@ crate_structs! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         orphan_files: Option<OrphanFilesSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        unresolved_imports: Option<UnresolvedImportsMetricSection>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         unused_exports: Option<UnusedExportsSection>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unused_members: Option<UnusedMembersSection>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        export_hygiene: Option<ExportHygieneSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         test_gap: Option<TestGapSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mutation_gap: Option<MutationGapSection>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        crap: Option<CrapSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         file_size: Option<FileSizeSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -160,7 +225,11 @@ crate_structs! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         package_cycles: Option<PackageCyclesSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        client_server_boundaries: Option<ClientServerBoundariesSection>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         hazards: Option<HazardsSection>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        policies: Option<PoliciesSection>,
         #[serde(default, flatten)]
         external_metrics: BTreeMap<String, ExternalMetricSection>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -201,6 +270,18 @@ crate_structs! {
     }
 
     #[derive(Debug, Serialize, Deserialize)]
+    struct CrapSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        max_crap: Decimal,
+        crap_function_mass: Decimal,
+        total_function_mass: Decimal,
+        measured_functions: usize,
+        #[serde(flatten)]
+        findings: Findings<CrapFindingRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
     struct FileSizeSection {
         #[serde(flatten)]
         header: MetricRatioHeader,
@@ -233,6 +314,16 @@ crate_structs! {
     }
 
     #[derive(Debug, Serialize, Deserialize)]
+    struct ClientServerBoundariesSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        violating_files: usize,
+        files: usize,
+        #[serde(flatten)]
+        findings: Findings<ClientServerBoundaryFindingRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
     struct OrphanFilesSection {
         #[serde(flatten)]
         header: MetricRatioHeader,
@@ -258,12 +349,58 @@ crate_structs! {
     }
 
     #[derive(Debug, Serialize, Deserialize)]
+    struct UnusedMembersSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        unused_members: usize,
+        evaluated_members: usize,
+        enum_members: usize,
+        class_members: usize,
+        #[serde(flatten)]
+        findings: Findings<UnusedMemberRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct ExportHygieneSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        export_hygiene_findings: usize,
+        evaluated_exports: usize,
+        duplicate_exports: usize,
+        duplicate_export_aliases: usize,
+        private_type_leaks: usize,
+        test_only_exports: usize,
+        #[serde(flatten)]
+        findings: Findings<ExportHygieneRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
     struct BoundariesSection {
         #[serde(flatten)]
         header: MetricRatioHeader,
         resolved_imports: usize,
         #[serde(flatten)]
         findings: Findings<BoundaryFindingRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct UnresolvedImportsMetricSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        unresolved_imports: usize,
+        runtime_imports: usize,
+        #[serde(flatten)]
+        findings: Findings<UnresolvedImportFindingRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct PoliciesSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        policy_violations: usize,
+        evaluated_files: usize,
+        #[serde(flatten)]
+        findings: Findings<PolicyFindingRow>,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -314,12 +451,6 @@ crate_structs! {
         findings: Findings<ExternalMetricFinding>,
     }
 
-    #[derive(Debug, Default, Serialize, Deserialize)]
-    struct PackageFunctionSizeMetric {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        function_size: Option<PackageFunctionSize>,
-    }
-
     #[derive(Debug, Serialize, Deserialize)]
     struct PackageSection {
         path: String,
@@ -335,14 +466,89 @@ crate_structs! {
         import_cycles: Option<PackageImportCycles>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         test_gap: Option<PackageTestGap>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mutation_gap: Option<PackageMutationGap>,
+        #[serde(flatten)]
+        crap_metric: PackageCrapMetric,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file_size: Option<PackageFileSize>,
         #[serde(flatten)]
         function_size_metric: PackageFunctionSizeMetric,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        mutation_gap: Option<PackageMutationGap>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        file_size: Option<PackageFileSize>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         hazards: Option<PackageHazards>,
+    }
+
+    #[derive(Debug, Default, Serialize, Deserialize)]
+    struct PackageCrapMetric {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        crap: Option<PackageCrap>,
+    }
+    #[derive(Debug, Serialize, Deserialize)]
+    struct PackageFileSize {
+        ratio: Decimal,
+        excess_lines: u64,
+        source_lines: u64,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct PackageHazards {
+        ratio: Decimal,
+        hazard_lines: u64,
+        source_lines: u64,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct PackageTestGap {
+        ratio: Decimal,
+        untested_function_mass: Decimal,
+        total_function_mass: Decimal,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct PackageMutationGap {
+        ratio: Decimal,
+        surviving_mutants: u64,
+        killed_mutants: u64,
+        total_mutants: u64,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct PackageCrap {
+        total_function_mass: Decimal,
+        crap_function_mass: Decimal,
+        ratio: Decimal,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct PackageErosion {
+        ratio: Decimal,
+        eroded_function_mass: Decimal,
+        total_function_mass: Decimal,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct PackageCognitiveComplexity {
+        ratio: Decimal,
+        complex_cognitive_complexity: u64,
+        total_cognitive_complexity: u64,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct PackageDuplication {
+        ratio: Decimal,
+        clone_lines: u64,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct PackageVerbosity {
+        ratio: Decimal,
+        verbose_lines: u64,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct PackageImportCycles {
+        ratio: Decimal,
+        modules_in_import_cycles: usize,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -496,13 +702,27 @@ impl SourceSetSection {
         );
         push_opt!(self.boundaries, Metric::Boundaries, "Boundaries");
         push_opt!(self.orphan_files, Metric::OrphanFiles, "Orphan files");
+        push_opt!(
+            self.unresolved_imports,
+            Metric::UnresolvedImports,
+            "Unresolved imports"
+        );
         push_opt!(self.unused_exports, Metric::UnusedExports, "Unused exports");
+        push_opt!(self.unused_members, Metric::UnusedMembers, "Unused members");
+        push_opt!(self.export_hygiene, Metric::ExportHygiene, "Export hygiene");
         push_opt!(self.test_gap, Metric::TestGap, "Test gap");
         push_opt!(self.mutation_gap, Metric::MutationGap, "Mutation gap");
+        push_opt!(self.crap, Metric::Crap, "CRAP");
         push_opt!(self.file_size, Metric::FileSize, "File size");
         push_opt!(self.function_size, Metric::FunctionSize, "Function size");
         push_opt!(self.package_cycles, Metric::PackageCycles, "Package cycles");
+        push_opt!(
+            self.client_server_boundaries,
+            Metric::ClientServerBoundaries,
+            "Client-server boundaries"
+        );
         push_opt!(self.hazards, Metric::Hazards, "Hazards");
+        push_opt!(self.policies, Metric::Policies, "Policies");
         for (key, item) in &self.external_metrics {
             summaries.push(summary_with_reference(
                 key.as_str(),
@@ -567,8 +787,19 @@ fn summary_without_reference<'a, T>(
     )
 }
 
+impl Default for UnlistedBinariesSection {
+    fn default() -> UnlistedBinariesSection {
+        UnlistedBinariesSection {
+            header: MetricRatioHeader::new(0.0, Metric::UnlistedBinaries),
+            unlisted: 0,
+            checked: 0,
+            findings: Findings::listing(Vec::new(), 0),
+        }
+    }
+}
+
 impl DependenciesSection {
-    pub(crate) fn metric_summaries(&self) -> [DependencyMetricSummary; 3] {
+    pub(crate) fn metric_summaries(&self) -> [DependencyMetricSummary; 8] {
         [
             DependencyMetricSummary {
                 key: Metric::UnusedDependencies.key(),
@@ -615,6 +846,80 @@ impl DependenciesSection {
                     .baselined
                     .hidden,
                 suppressed_count: self.dev_in_production_dependencies.findings.suppressed,
+            },
+            DependencyMetricSummary {
+                key: Metric::TypeOnlyDependencies.key(),
+                label: "Type-only dependencies",
+                ratio: self.type_only_dependencies.header.ratio,
+                metric_version: self.type_only_dependencies.header.metric_version,
+                numerator: self.type_only_dependencies.type_only,
+                denominator: self.type_only_dependencies.runtime_declared,
+                budgeted_ratio: self
+                    .type_only_dependencies
+                    .findings
+                    .budgeted(self.type_only_dependencies.header.ratio),
+                baselined_hidden: self.type_only_dependencies.findings.baselined.hidden,
+                suppressed_count: self.type_only_dependencies.findings.suppressed,
+            },
+            DependencyMetricSummary {
+                key: Metric::TestOnlyDependencies.key(),
+                label: "Test-only dependencies",
+                ratio: self.test_only_dependencies.header.ratio,
+                metric_version: self.test_only_dependencies.header.metric_version,
+                numerator: self.test_only_dependencies.test_only,
+                denominator: self.test_only_dependencies.runtime_declared,
+                budgeted_ratio: self
+                    .test_only_dependencies
+                    .findings
+                    .budgeted(self.test_only_dependencies.header.ratio),
+                baselined_hidden: self.test_only_dependencies.findings.baselined.hidden,
+                suppressed_count: self.test_only_dependencies.findings.suppressed,
+            },
+            DependencyMetricSummary {
+                key: Metric::UnusedOptionalDependencies.key(),
+                label: "Unused optional dependencies",
+                ratio: self.unused_optional_dependencies.header.ratio,
+                metric_version: self.unused_optional_dependencies.header.metric_version,
+                numerator: self.unused_optional_dependencies.unused_optional,
+                denominator: self.unused_optional_dependencies.optional_declared,
+                budgeted_ratio: self
+                    .unused_optional_dependencies
+                    .findings
+                    .budgeted(self.unused_optional_dependencies.header.ratio),
+                baselined_hidden: self.unused_optional_dependencies.findings.baselined.hidden,
+                suppressed_count: self.unused_optional_dependencies.findings.suppressed,
+            },
+            DependencyMetricSummary {
+                key: Metric::DependencyCatalogsAndOverrides.key(),
+                label: "Dependency catalogs and overrides",
+                ratio: self.dependency_catalogs_and_overrides.header.ratio,
+                metric_version: self.dependency_catalogs_and_overrides.header.metric_version,
+                numerator: self.dependency_catalogs_and_overrides.issues,
+                denominator: self.dependency_catalogs_and_overrides.entries,
+                budgeted_ratio: self
+                    .dependency_catalogs_and_overrides
+                    .findings
+                    .budgeted(self.dependency_catalogs_and_overrides.header.ratio),
+                baselined_hidden: self
+                    .dependency_catalogs_and_overrides
+                    .findings
+                    .baselined
+                    .hidden,
+                suppressed_count: self.dependency_catalogs_and_overrides.findings.suppressed,
+            },
+            DependencyMetricSummary {
+                key: Metric::UnlistedBinaries.key(),
+                label: "Unlisted binaries",
+                ratio: self.unlisted_binaries.header.ratio,
+                metric_version: self.unlisted_binaries.header.metric_version,
+                numerator: self.unlisted_binaries.unlisted,
+                denominator: self.unlisted_binaries.checked,
+                budgeted_ratio: self
+                    .unlisted_binaries
+                    .findings
+                    .budgeted(self.unlisted_binaries.header.ratio),
+                baselined_hidden: self.unlisted_binaries.findings.baselined.hidden,
+                suppressed_count: self.unlisted_binaries.findings.suppressed,
             },
         ]
     }

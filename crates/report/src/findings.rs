@@ -2,18 +2,24 @@ use std::collections::{BTreeMap, HashSet};
 
 use codeint_config::{Codeowners, FindingAnchor};
 use codeint_metrics::{
-    BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, ErodedFunction, FlaggedLineFinding,
-    Fragment, HazardLineFinding, ImportCycle, MutationGapFinding, OrphanFileFinding, OversizedFile,
-    OversizedFunction, PackageCycle, TestGapFinding, UnresolvedImport, UnusedExportFinding,
+    BoundaryFinding, ClientServerBoundaryDetails, ClientServerBoundaryFinding, CloneFamily,
+    CloneGroup, ComplexFunction, CrapFinding, ErodedFunction, ExportHygieneFinding,
+    FlaggedLineFinding, Fragment, HazardLineFinding, ImportCycle, MutationGapFinding,
+    OrphanFileFinding, OversizedFile, OversizedFunction, PackageCycle, PolicyFinding,
+    TestGapFinding, UnresolvedImport, UnresolvedImportFinding, UnusedExportFinding,
+    UnusedMemberFinding,
 };
 use codeint_model::{ExternalFinding, Metric, RepoPath, SkippedFile};
 use serde::{Deserialize, Serialize};
 
 use crate::baseline::{id_and_anchor, single_path_id_and_anchor};
-use crate::dependencies::{ImportedDependencyRow, UnusedDependencyRow};
+use crate::dependencies::{
+    CatalogOverrideRow, ImportedDependencyRow, UnlistedBinaryRow, UnusedDependencyRow,
+    UnusedOptionalDependencyRow,
+};
 use crate::finding_actions::{
     boundary_remediation, clone_family_remediation, external_metric_remediation,
-    metric_remediation, orphan_file_remediation,
+    metric_remediation, orphan_file_remediation, policy_remediation,
 };
 use crate::ownership::OwnedFinding;
 use crate::render::{Decimal, FindingKind};
@@ -78,11 +84,11 @@ crate_structs! {
     }
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
-    struct MutationGapFindingRow {
-        surviving_mutants: u32,
-        killed_mutants: u32,
-        total_mutants: u32,
-        surviving_ratio: Decimal,
+    struct CrapFindingRow {
+        cyclomatic_complexity: u32,
+        coverage: Decimal,
+        crap: Decimal,
+        function_mass: Decimal,
     }
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -90,6 +96,17 @@ crate_structs! {
         source_lines: u32,
         excess_lines: u32,
         max_source_lines: u32,
+    }
+}
+
+crate_structs! {
+    @function_finding
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct MutationGapFindingRow {
+        surviving_mutants: u32,
+        killed_mutants: u32,
+        total_mutants: u32,
+        surviving_ratio: Decimal,
     }
 }
 
@@ -154,11 +171,66 @@ crate_structs! {
     }
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct ClientServerBoundaryFindingRow {
+        kind: String,
+        path: String,
+        #[serde(flatten)]
+        details: ClientServerBoundaryRowDetails,
+        message: String,
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct PolicyFindingRow {
+        path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line: Option<u32>,
+        kind: String,
+        target: String,
+        reason: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        replacement: Option<String>,
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
     struct UnusedExportRow {
         path: String,
         line: u32,
         name: String,
         kind: String,
+        message: String,
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct UnresolvedImportFindingRow {
+        importer: String,
+        specifier: String,
+        reason: String,
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct UnusedMemberRow {
+        path: String,
+        line: u32,
+        owner: String,
+        member: String,
+        kind: String,
+        message: String,
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct ExportHygieneRow {
+        path: String,
+        line: u32,
+        name: String,
+        kind: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        related_paths: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        aliases: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        leaked_type: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        test_importers: Vec<String>,
         message: String,
     }
 }
@@ -183,7 +255,32 @@ crate_structs! {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum ClientServerBoundaryRowDetails {
+    EnvLeak {
+        reading_file: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line: Option<u32>,
+        env_vars: Vec<String>,
+        import_path: Vec<String>,
+    },
+    MixedBarrel {
+        client_exports: Vec<String>,
+        server_exports: Vec<String>,
+    },
+}
+
+impl ClientServerBoundaryFindingRow {
+    pub(crate) fn line(&self) -> Option<u32> {
+        match &self.details {
+            ClientServerBoundaryRowDetails::EnvLeak { line, .. } => *line,
+            ClientServerBoundaryRowDetails::MixedBarrel { .. } => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct ThresholdOverrideRow {
     pub(crate) path: String,
     pub(crate) matched_functions: usize,
@@ -197,19 +294,24 @@ pub(crate) struct ThresholdOverrideRow {
     pub(crate) max_cyclomatic_complexity: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) max_cognitive_complexity: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) max_crap: Option<f64>,
 }
 
 impl ThresholdOverrideRow {
     pub(crate) fn format_limits(&self) -> String {
-        [
+        let mut parts: Vec<String> = [
             ("max_source_lines", self.max_source_lines),
             ("max_cyclomatic_complexity", self.max_cyclomatic_complexity),
             ("max_cognitive_complexity", self.max_cognitive_complexity),
         ]
         .into_iter()
         .filter_map(|(key, value)| value.map(|limit| format!("{key}={limit}")))
-        .collect::<Vec<_>>()
-        .join(", ")
+        .collect();
+        if let Some(limit) = self.max_crap {
+            parts.push(format!("max_crap={limit}"));
+        }
+        parts.join(", ")
     }
 }
 
@@ -274,14 +376,23 @@ impl_finding_kind!(
     ExternalMetricFinding,
     BoundaryFindingRow,
     UnusedDependencyRow,
+    UnusedOptionalDependencyRow,
     ImportedDependencyRow,
+    CatalogOverrideRow,
+    UnlistedBinaryRow,
     OrphanFileRow,
+    UnresolvedImportFindingRow,
     UnusedExportRow,
+    UnusedMemberRow,
+    ExportHygieneRow,
     OversizedFileRow,
     OversizedFunctionRow,
+    ClientServerBoundaryFindingRow,
     TestGapFindingRow,
     MutationGapFindingRow,
+    CrapFindingRow,
     HazardLineRow,
+    PolicyFindingRow,
 );
 
 impl FindingKind for CloneGroupFinding {
@@ -334,12 +445,18 @@ impl_single_path_owner!(UnresolvedImportRow, importer);
 impl_single_path_owner!(ExternalMetricFinding, path);
 impl_single_path_owner!(BoundaryFindingRow, importer);
 impl_single_path_owner!(OrphanFileRow, path);
+impl_single_path_owner!(UnresolvedImportFindingRow, importer);
 impl_single_path_owner!(UnusedExportRow, path);
+impl_single_path_owner!(UnusedMemberRow, path);
 impl_single_path_owner!(OversizedFileRow, path);
 impl_single_path_owner!(OversizedFunctionRow, path);
+impl_single_path_owner!(ClientServerBoundaryFindingRow, path);
 impl_single_path_owner!(TestGapFindingRow, path);
 impl_single_path_owner!(MutationGapFindingRow, path);
+impl_single_path_owner!(CrapFindingRow, path);
 impl_single_path_owner!(HazardLineRow, path);
+impl_single_path_owner!(PolicyFindingRow, path);
+impl_single_path_owner!(ExportHygieneRow, path);
 
 impl_multi_path_owner!(CloneGroupFinding, |self| {
     self.locations.iter().map(|loc| loc.path.as_str())
@@ -548,6 +665,29 @@ impl_span_finding!(MutationGapFinding, MutationGapFindingRow, Metric::MutationGa
     surviving_ratio: Decimal::rounded(finding.surviving_ratio),
 });
 
+impl From<&CrapFinding> for CrapFindingRow {
+    fn from(finding: &CrapFinding) -> CrapFindingRow {
+        let (id, path, anchor) =
+            single_path_id_and_anchor(finding.id, finding.context, &finding.path);
+        let (actions, auto_fixable) = metric_remediation(Metric::Crap).to_fields();
+        CrapFindingRow {
+            crap: Decimal::rounded(finding.crap),
+            cyclomatic_complexity: finding.cyclomatic_complexity,
+            coverage: Decimal::rounded(finding.coverage),
+            function_mass: Decimal::rounded(finding.function_mass),
+            line: finding.line,
+            end_line: finding.end_line,
+            name: finding.name.clone(),
+            path,
+            id,
+            owners: Vec::new(),
+            actions,
+            auto_fixable,
+            anchor,
+        }
+    }
+}
+
 impl From<&ImportCycle> for ImportCycleFinding {
     fn from(cycle: &ImportCycle) -> ImportCycleFinding {
         let modules = repo_path_strings(cycle.modules());
@@ -629,27 +769,35 @@ impl From<&OrphanFileFinding> for OrphanFileRow {
     }
 }
 
-impl From<&UnusedExportFinding> for UnusedExportRow {
+macro_rules! impl_single_path_finding {
+    ($from:ty, $to:ident, $metric:expr, |$finding:ident| { $($field:ident: $expr:expr,)* }) => {
+        impl From<&$from> for $to {
+            fn from($finding: &$from) -> $to {
+                finding_row!(@single_path $to, $finding, $metric, {
+                    $($field: $expr,)*
+                })
+            }
+        }
+    };
+}
+
+impl From<&UnresolvedImportFinding> for UnresolvedImportFindingRow {
     fn from(
-        UnusedExportFinding {
+        UnresolvedImportFinding {
+            importer,
+            specifier,
+            reason,
             id,
             context,
-            path,
-            line,
-            name,
-            kind,
-            message,
-        }: &UnusedExportFinding,
-    ) -> UnusedExportRow {
-        let (id, path, anchor) = single_path_id_and_anchor(*id, *context, path);
-        let (actions, auto_fixable) = metric_remediation(Metric::UnusedExports).to_fields();
-        UnusedExportRow {
-            id,
-            path,
-            line: *line,
-            name: name.clone(),
-            kind: kind.key().to_owned(),
-            message: message.clone(),
+        }: &UnresolvedImportFinding,
+    ) -> UnresolvedImportFindingRow {
+        let (finding_id, path, anchor) = single_path_id_and_anchor(*id, *context, importer);
+        let (actions, auto_fixable) = metric_remediation(Metric::UnresolvedImports).to_fields();
+        UnresolvedImportFindingRow {
+            id: finding_id,
+            importer: path,
+            specifier: specifier.clone(),
+            reason: reason.clone(),
             owners: Vec::new(),
             actions,
             auto_fixable,
@@ -658,25 +806,83 @@ impl From<&UnusedExportFinding> for UnusedExportRow {
     }
 }
 
-impl From<&OversizedFile> for OversizedFileRow {
-    fn from(finding: &OversizedFile) -> OversizedFileRow {
-        finding_row!(@single_path OversizedFileRow, finding, Metric::FileSize, {
-            source_lines: finding.source_lines,
-            excess_lines: finding.excess_lines,
-        })
-    }
-}
+impl_single_path_finding!(UnusedExportFinding, UnusedExportRow, Metric::UnusedExports, |finding| {
+    line: finding.line,
+    name: finding.name.clone(),
+    kind: finding.kind.key().to_owned(),
+    message: finding.message.clone(),
+});
 
-impl From<&OversizedFunction> for OversizedFunctionRow {
-    fn from(finding: &OversizedFunction) -> OversizedFunctionRow {
-        finding_row!(@single_path OversizedFunctionRow, finding, Metric::FunctionSize, {
-            line: finding.line,
-            end_line: finding.end_line,
-            name: finding.name.clone(),
-            source_lines: finding.source_lines,
-            excess_lines: finding.excess_lines,
-            max_source_lines: finding.max_source_lines,
-        })
+impl_single_path_finding!(ExportHygieneFinding, ExportHygieneRow, Metric::ExportHygiene, |finding| {
+    line: finding.line,
+    name: finding.name.clone(),
+    kind: finding.kind.key().to_owned(),
+    related_paths: repo_path_strings(&finding.related_paths),
+    aliases: finding.aliases.clone(),
+    leaked_type: finding.leaked_type.clone(),
+    test_importers: repo_path_strings(&finding.test_importers),
+    message: finding.message.clone(),
+});
+
+impl_single_path_finding!(UnusedMemberFinding, UnusedMemberRow, Metric::UnusedMembers, |finding| {
+    line: finding.line,
+    owner: finding.owner.clone(),
+    member: finding.member.clone(),
+    kind: finding.kind.key().to_owned(),
+    message: finding.message.clone(),
+});
+
+impl_single_path_finding!(OversizedFile, OversizedFileRow, Metric::FileSize, |finding| {
+    source_lines: finding.source_lines,
+    excess_lines: finding.excess_lines,
+});
+
+impl_single_path_finding!(OversizedFunction, OversizedFunctionRow, Metric::FunctionSize, |finding| {
+    line: finding.line,
+    end_line: finding.end_line,
+    name: finding.name.clone(),
+    source_lines: finding.source_lines,
+    excess_lines: finding.excess_lines,
+    max_source_lines: finding.max_source_lines,
+});
+
+impl From<&ClientServerBoundaryFinding> for ClientServerBoundaryFindingRow {
+    fn from(finding: &ClientServerBoundaryFinding) -> ClientServerBoundaryFindingRow {
+        let (id, path, anchor) =
+            single_path_id_and_anchor(finding.id, finding.context, &finding.path);
+        let details = match &finding.details {
+            ClientServerBoundaryDetails::ServerEnvLeak {
+                reading_file,
+                line,
+                env_vars,
+                import_path,
+            } => ClientServerBoundaryRowDetails::EnvLeak {
+                reading_file: reading_file.to_string(),
+                line: *line,
+                env_vars: env_vars.clone(),
+                import_path: import_path.iter().map(ToString::to_string).collect(),
+            },
+            ClientServerBoundaryDetails::MixedClientServerBarrel {
+                client_exports,
+                server_exports,
+            } => ClientServerBoundaryRowDetails::MixedBarrel {
+                client_exports: client_exports.iter().map(ToString::to_string).collect(),
+                server_exports: server_exports.iter().map(ToString::to_string).collect(),
+            },
+        };
+        let (actions, auto_fixable) =
+            metric_remediation(Metric::ClientServerBoundaries).to_fields();
+        ClientServerBoundaryFindingRow {
+            id,
+            kind: finding.kind.key().to_owned(),
+            path,
+            details,
+            message: finding.message.clone(),
+            owners: Vec::new(),
+            actions,
+            auto_fixable,
+            anchor,
+        }
     }
 }
 
@@ -741,5 +947,20 @@ impl From<&UnresolvedImport> for UnresolvedImportRow {
             reason: import.reason.clone(),
             owners: Vec::new(),
         }
+    }
+}
+
+impl From<&PolicyFinding> for PolicyFindingRow {
+    fn from(finding: &PolicyFinding) -> PolicyFindingRow {
+        let (id, path, anchor) =
+            single_path_id_and_anchor(finding.id, finding.context, &finding.path);
+        finding_row!(PolicyFindingRow, id, anchor, policy_remediation(finding.kind), {
+            path,
+            line: finding.line,
+            kind: finding.kind.key().to_owned(),
+            target: finding.target.clone(),
+            reason: finding.reason.clone(),
+            replacement: finding.replacement.clone(),
+        })
     }
 }

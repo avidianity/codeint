@@ -150,6 +150,34 @@ void main() {
           'production_imported': 2,
           'findings': const <Object?>[],
         },
+        'type_only_dependencies': <String, Object?>{
+          'ratio': 0.0,
+          'metric_version': 1,
+          'type_only': 0,
+          'runtime_declared': 2,
+          'findings': const <Object?>[],
+        },
+        'test_only_dependencies': <String, Object?>{
+          'ratio': 0.0,
+          'metric_version': 1,
+          'test_only': 0,
+          'runtime_declared': 2,
+          'findings': const <Object?>[],
+        },
+        'unused_optional_dependencies': <String, Object?>{
+          'ratio': 0.0,
+          'metric_version': 1,
+          'unused_optional': 0,
+          'optional_declared': 1,
+          'findings': const <Object?>[],
+        },
+        'dependency_catalogs_and_overrides': <String, Object?>{
+          'ratio': 0.0,
+          'metric_version': 1,
+          'issues': 0,
+          'entries': 0,
+          'findings': const <Object?>[],
+        },
       },
     });
 

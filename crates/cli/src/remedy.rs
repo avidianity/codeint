@@ -95,6 +95,9 @@ fn mcp_check_remedy(error: &CheckError) -> Option<Cow<'static, str>> {
         CheckError::TestGapBudgetWithoutCoverage { .. } => Some(Cow::Borrowed(
             "Name at least one LCOV or Cobertura XML Coverage report in coverage_reports in the configuration file or pass coverage_reports, or remove budgets.production.test_gap.",
         )),
+        CheckError::CrapBudgetWithoutCoverage { .. } => Some(Cow::Borrowed(
+            "Name at least one LCOV or Cobertura XML Coverage report in coverage_reports in the configuration file or pass coverage_reports, or remove budgets.production.crap.",
+        )),
         CheckError::Git(error) => mcp_git_remedy(error),
         _ => None,
     }
@@ -284,6 +287,9 @@ fn repository_state_or_coverage_remedy(error: &CheckError) -> Option<Cow<'static
 }
 
 fn coverage_check_remedy(error: &CheckError) -> Option<&'static str> {
+    if let Some(remedy) = coverage_budget_remedy(error) {
+        return Some(remedy);
+    }
     Some(match error {
         CheckError::MissingCoverageReport { .. } => {
             "Check that the Coverage report path exists and generate it with your test runner before running codeint check."
@@ -303,11 +309,23 @@ fn coverage_check_remedy(error: &CheckError) -> Option<&'static str> {
         CheckError::CoverageApply(_) => {
             "Regenerate the Coverage report from the current working tree so its line numbers match the repository files."
         }
+        _ => return None,
+    })
+}
+
+fn coverage_budget_remedy(error: &CheckError) -> Option<&'static str> {
+    Some(match error {
         CheckError::TestGapBudgetWithoutCoverage { .. } => {
             "Name at least one LCOV or Cobertura XML Coverage report in coverage_reports or pass --coverage-report <PATH>, or remove budgets.production.test_gap."
         }
+        CheckError::CrapBudgetWithoutCoverage { .. } => {
+            "Name at least one LCOV or Cobertura XML Coverage report in coverage_reports or pass --coverage-report <PATH>, or remove budgets.production.crap."
+        }
         CheckError::NewFileTestGapBudgetWithoutCoverage => {
             "Name an LCOV or Cobertura XML report for the measured head in coverage_reports, or remove new_file_budgets.production.test_gap."
+        }
+        CheckError::NewFileCrapBudgetWithoutCoverage => {
+            "Name an LCOV or Cobertura XML report for the measured head in coverage_reports, or remove new_file_budgets.production.crap."
         }
         _ => return None,
     })
@@ -365,6 +383,7 @@ fn check_plugin_remedy(error: &CheckError) -> Cow<'static, str> {
         | CheckError::InvalidCoverageReport { .. }
         | CheckError::CoverageApply(_)
         | CheckError::TestGapBudgetWithoutCoverage { .. }
+        | CheckError::CrapBudgetWithoutCoverage { .. }
         | CheckError::NewFileTestGapBudgetWithoutCoverage
         | CheckError::MissingMutationReport { .. }
         | CheckError::MissingHeadMutationReport { .. }
@@ -374,6 +393,7 @@ fn check_plugin_remedy(error: &CheckError) -> Cow<'static, str> {
         | CheckError::MutationApply(_)
         | CheckError::MutationGapBudgetWithoutReport { .. }
         | CheckError::NewFileMutationGapBudgetWithoutReport
+        | CheckError::NewFileCrapBudgetWithoutCoverage
         | CheckError::DialectConflict { .. }
         | CheckError::UnknownHazardRule { .. }
         | CheckError::StateFile(_)
@@ -783,6 +803,9 @@ fn duplication_config_remedy(error: &ConfigurationFileError) -> Option<Cow<'stat
 
 fn test_gap_config_remedy(error: &ConfigurationFileError) -> Option<Cow<'static, str>> {
     use ConfigurationFileError::*;
+    if let Some(remedy) = crap_config_remedy(error) {
+        return Some(remedy);
+    }
     Some(match error {
         EmptyCoverageReportPath { file, .. } => Cow::Owned(format!(
             "Set non-empty paths in coverage_reports in {file}, or remove the empty entry."
@@ -823,11 +846,21 @@ fn mutation_gap_config_remedy(error: &ConfigurationFileError) -> Option<Cow<'sta
         | ParentTraversalMutationReportPath { file, .. } => Cow::Owned(format!(
             "Use repository-relative paths without \"..\" in mutation_reports in {file}."
         )),
-        MetricRegressionLimitNotSupported { file, metric, .. } => Cow::Owned(format!(
+        _ => return None,
+    })
+}
+
+fn crap_config_remedy(error: &ConfigurationFileError) -> Option<Cow<'static, str>> {
+    use ConfigurationFileError::*;
+    Some(match error {
+        MetricRegressionLimitUnsupported { file, metric, .. } => Cow::Owned(format!(
             "Remove {} from regression_limits in {file}; {} is checked with budgets.production.{} only.",
             metric.key(),
             metric.display_name(),
             metric.key()
+        )),
+        InvalidCrapLimit { file, key, .. } => Cow::Owned(format!(
+            "Set {key} in {file} to a finite number greater than 0 and at most 1000000 (for example 30.0)."
         )),
         _ => return None,
     })
