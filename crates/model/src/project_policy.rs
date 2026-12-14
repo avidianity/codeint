@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    CodeModel, LanguagePlugin, Manifest, ManifestUsedDep, PackageFrameworkProfiles, RepoPath,
-    ScriptBinaryInvocation, SourceFile,
+    CodeModel, FileExports, LanguagePlugin, LowerError, Manifest, ManifestUsedDep,
+    PackageFrameworkProfiles, RepoPath, ScriptBinaryInvocation, SourceFile,
 };
 
 #[cfg(test)]
@@ -51,5 +51,13 @@ pub trait ProjectPolicy: Sync {
         _package_profiles: &[PackageFrameworkProfiles],
     ) -> Vec<ManifestUsedDep> {
         Vec::new()
+    }
+
+    fn extract_exports(
+        &self,
+        _path: &RepoPath,
+        _text: &str,
+    ) -> Result<Option<FileExports>, LowerError> {
+        Ok(None)
     }
 }

@@ -42,10 +42,10 @@ If you run codeint through npm without a global binary install, set `"command": 
 
 ## Exposed MCP tools
 
-`codeint mcp` exposes eight read-only tools.
+`codeint mcp` exposes nine read-only tools.
 Every tool accepts an optional `format` argument (`"toon"` by default, or `"json"`) and ignores the repository-configured `format` key.
 Coding agents receive compact TOON output by default to save context tokens, and can pass `"format": "json"` when structured JSON is required.
-All eight tools return MCP-tailored error remedies naming MCP arguments instead of CLI flags, and validate arguments such as `format` and `max_paths` (`>= 1`) before running analysis.
+All nine tools return MCP-tailored error remedies naming MCP arguments instead of CLI flags, and validate arguments such as `format` and `max_paths` (`>= 1`) before running analysis.
 
 | Tool | Required arguments | Optional arguments | Purpose |
 | ---- | ------------------ | ------------------ | ------- |
@@ -57,6 +57,7 @@ All eight tools return MCP-tailored error remedies naming MCP arguments instead 
 | `trace` | `from`, `to` | `path`, `package`, `all`, `max_paths` (`>= 1`), `format` | Find the shortest runtime import path(s) connecting two repository files. |
 | `churn` | none | `path`, `since`, `commits`, `all`, `format` | Rank eroded and duplicated files alongside their Git commit churn independently per Metric. |
 | `coupling` | none | `path`, `since`, `commits`, `max_commit_files`, `min_co_changes`, `min_ratio`, `include_tests`, `all`, `format` | Detect pairs of files that repeatedly change together in the same commits and flag direct runtime imports. |
+| `explain` | `topic` | `format` | Explain a built-in Metric, boundary rule kind, Hazard line rule, or Flagged line rule, including its default limits, remediation actions, and fix steps. |
 
 ## Machine-readable capability discovery
 

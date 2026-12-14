@@ -4,6 +4,7 @@ use crate::ownership::OwnedFinding;
 use crate::sections::{
     BoundariesSection, DependencyMetricSummary, FileSizeSection, FunctionSizeSection,
     OrphanFilesSection, PackageCyclesSection, SourceSetMetricSummary, TestGapSection,
+    UnusedExportsSection,
 };
 use crate::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
@@ -14,6 +15,7 @@ use crate::{
     PackageSection, ReferenceRangeEntry, Report, ReportSuppressions, ScopeSummaryEntry,
     SourceSetSection, StaleSuppressionRow, SuppressionEntryRow, TestGapFindingRow,
     ThresholdOverrideRow, UnlistedBinaryRow, UnresolvedImportRow, UnusedDependencyRow,
+    UnusedExportRow,
 };
 
 #[cfg(test)]
@@ -139,6 +141,11 @@ pub(crate) const ORPHAN_FILE: Noun = Noun {
     one: "orphan file",
     many: "orphan files",
 };
+pub(crate) const UNUSED_EXPORT: Noun = Noun {
+    one: "unused export",
+    many: "unused exports",
+};
+pub(crate) const UNUSED_EXPORT_COLUMNS: [&str; 4] = ["Location", "Export", "Kind", "Details"];
 pub(crate) const OVERSIZED_FILE: Noun = Noun {
     one: "Oversized file",
     many: "Oversized files",
@@ -578,6 +585,10 @@ fn optional_metric_behind_the_value(section: &SourceSetSection, metric: Metric) 
             .orphan_files
             .as_ref()
             .map_or_else(String::new, orphan_files_behind_the_value),
+        Metric::UnusedExports => section
+            .unused_exports
+            .as_ref()
+            .map_or_else(String::new, unused_exports_behind_the_value),
         Metric::TestGap => section
             .test_gap
             .as_ref()
@@ -639,6 +650,16 @@ fn orphan_files_behind_the_value(orphan_files: &OrphanFilesSection) -> String {
         orphan_files.evaluated_files,
         orphan_files.unreferenced,
         orphan_files.test_only
+    )
+}
+
+fn unused_exports_behind_the_value(unused_exports: &UnusedExportsSection) -> String {
+    format!(
+        "{} of {} evaluated exports unused ({} value, {} type)",
+        unused_exports.unused_exports,
+        unused_exports.evaluated_exports,
+        unused_exports.values,
+        unused_exports.types
     )
 }
 
@@ -816,6 +837,7 @@ fn findings_blocks(section: &SourceSetSection) -> Vec<String> {
     push_metric_findings! {
         boundaries: "Boundaries", FINDING, BOUNDARY_FINDING_COLUMNS => boundary_finding_row,
         orphan_files: "Orphan files", ORPHAN_FILE, ORPHAN_FILE_COLUMNS => orphan_file_row,
+        unused_exports: "Unused exports", UNUSED_EXPORT, UNUSED_EXPORT_COLUMNS => unused_export_row,
         test_gap: "Test gap", UNTESTED_FUNCTION, TEST_GAP_COLUMNS => test_gap_row,
         file_size: "File size", OVERSIZED_FILE, OVERSIZED_FILE_COLUMNS => oversized_file_row,
         function_size: "Function size", OVERSIZED_FUNCTION, OVERSIZED_FUNCTION_COLUMNS => oversized_function_row,
@@ -1232,6 +1254,15 @@ pub(crate) fn orphan_file_row(row: &OrphanFileRow) -> Vec<String> {
         format!("only imported by tests: {}", importers.join(", "))
     };
     vec![code(&row.path), prose(&row.kind), details]
+}
+
+pub(crate) fn unused_export_row(row: &UnusedExportRow) -> Vec<String> {
+    vec![
+        code(&format!("{}:{}", row.path, row.line)),
+        code(&row.name),
+        prose(&row.kind),
+        prose(&row.message),
+    ]
 }
 
 fn test_gap_row(row: &TestGapFindingRow) -> Vec<String> {

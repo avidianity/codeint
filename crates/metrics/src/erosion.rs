@@ -67,7 +67,7 @@ impl Erosion {
         thresholds: &dyn ThresholdPolicy,
     ) -> Erosion {
         let mut masses = FunctionMasses::default();
-        let mut masses_by_file = BTreeMap::new();
+        let mut masses_by_file: BTreeMap<RepoPath, FunctionMasses> = BTreeMap::new();
         let mut eroded_functions = Vec::new();
         let mut ids = FindingIds::new(Metric::Erosion);
         for file in &model.files {
@@ -104,7 +104,10 @@ impl Erosion {
                 }
             }
             masses.add(file_masses);
-            masses_by_file.insert(file.path.clone(), file_masses);
+            masses_by_file
+                .entry(file.path.clone())
+                .or_default()
+                .add(file_masses);
         }
         eroded_functions.sort_by(|left, right| {
             right

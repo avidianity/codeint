@@ -94,6 +94,8 @@ boundaries:
       patterns: [eval/**]
     lang_csharp:
       patterns: [plugins/languages/csharp/**]
+    lang_css:
+      patterns: [plugins/languages/css/**]
     lang_dart:
       patterns: [plugins/languages/dart/**]
     lang_go:
@@ -215,6 +217,7 @@ boundaries:
         - model
         - config
         - lang_csharp
+        - lang_css
         - lang_dart
         - lang_go
         - lang_php
@@ -254,6 +257,9 @@ boundaries:
     - from: csharp_framework_ef_core
       allow: [model, lang_csharp]
       reason: C# Framework profiles are isolated from sibling Framework profiles and depend only on codeint-model and shared lang_csharp modules.
+    - from: lang_css
+      allow: [model]
+      reason: codeint-lang-css depends only on codeint-model.
     - from: lang_dart
       allow: [model]
       reason: Built-in Language plugins depend only on codeint-model.

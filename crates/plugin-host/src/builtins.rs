@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use codeint_lang_csharp::CSharp;
+use codeint_lang_css::Css;
 use codeint_lang_dart::Dart;
 use codeint_lang_go::Go;
 use codeint_lang_php::Php;
@@ -15,6 +16,7 @@ use codeint_model::{
 
 pub const TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME: &str = "typescript-javascript";
 pub const PYTHON_PLUGIN_NAME: &str = "python";
+pub const CSS_PLUGIN_NAME: &str = "css";
 
 const BUILT_IN_SQL: Sql = Sql::new();
 
@@ -46,7 +48,7 @@ pub struct BuiltInLanguageDescriptor {
     pub extensions: Vec<String>,
 }
 
-const BUILT_IN_LANGUAGE_PLUGINS: [NamedLanguagePlugin<'static>; 9] = [
+const BUILT_IN_LANGUAGE_PLUGINS: [NamedLanguagePlugin<'static>; 10] = [
     NamedLanguagePlugin::new(TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME, &TypeScriptAndJavaScript)
         .with_project_policy(&TypeScriptAndJavaScript),
     NamedLanguagePlugin::new("rust", &Rust),
@@ -57,7 +59,16 @@ const BUILT_IN_LANGUAGE_PLUGINS: [NamedLanguagePlugin<'static>; 9] = [
     NamedLanguagePlugin::new("sql", &BUILT_IN_SQL),
     NamedLanguagePlugin::new("shell", &Shell).with_project_policy(&Shell),
     NamedLanguagePlugin::new("csharp", &CSharp).with_project_policy(&CSharp),
+    NamedLanguagePlugin::new(CSS_PLUGIN_NAME, &Css),
 ];
+
+pub fn is_embedded_style_host(path: &RepoPath) -> bool {
+    codeint_lang_css::is_embedded_style_host(path)
+}
+
+pub fn lower_embedded_styles(path: &RepoPath, text: &str) -> Result<Option<FileModel>, LowerError> {
+    codeint_lang_css::lower_embedded_styles(path, text)
+}
 
 pub fn lower_with_spans_and_type_only_imports(
     named: &NamedLanguagePlugin<'_>,

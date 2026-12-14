@@ -7,11 +7,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use codeint_config::{ConfigFileKind, LanguageCoverage};
 use codeint_git::{BlobId, Snapshot};
 use codeint_model::{
-    CodeModel, InlineSuppression, LowerError, RepoPath, ScriptBinaryInvocation, SkippedFile,
-    SourceFile, TokenRange, Workspace, language, scan_suppressions, settle_source_set,
-    validate_file_diagnostics, validate_hazard_lines,
+    CodeModel, FileExports, InlineSuppression, LowerError, LoweredFileModel, RepoPath,
+    ScriptBinaryInvocation, SkippedFile, SourceFile, TokenRange, Workspace, language,
+    scan_suppressions, settle_source_set, validate_file_diagnostics, validate_hazard_lines,
 };
-use codeint_plugin_host::{NamedLanguagePlugin, lower_with_spans_and_type_only_imports, sha256};
+use codeint_plugin_host::{
+    CSS_PLUGIN_NAME, NamedLanguagePlugin, is_embedded_style_host, lower_embedded_styles,
+    lower_with_spans_and_type_only_imports, sha256,
+};
 use codeint_report::FileDiagnosticEntry;
 use rayon::prelude::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
 
@@ -97,6 +100,7 @@ pub(super) struct CollectedPluginModels {
 #[derive(Clone)]
 pub(super) struct LoweredOutcome {
     file: LoweredFile,
+    exports: Option<FileExports>,
     line_count: Option<(RepoPath, usize)>,
     dialect: Option<String>,
     suppressions: Vec<InlineSuppression>,
@@ -112,6 +116,7 @@ enum LoweredFile {
     },
     DeclarationOnly(RepoPath),
     Skipped(SkippedFile),
+    Omitted,
 }
 
 pub(super) fn assign_files_to_plugins<'tree>(
@@ -178,6 +183,26 @@ pub(super) fn assign_files_to_plugins<'tree>(
         }
     }
     Ok(covered_files)
+}
+
+pub(super) fn append_embedded_style_files<'tree>(
+    tree: &'tree Snapshot,
+    plugins: &[NamedLanguagePlugin<'_>],
+    coverage: &[LanguageCoverage<'_>],
+    mut covered_files: Vec<(&'tree RepoPath, usize)>,
+) -> Vec<(&'tree RepoPath, usize)> {
+    let Some(css_index) = plugins
+        .iter()
+        .position(|plugin| plugin.name == CSS_PLUGIN_NAME)
+    else {
+        return covered_files;
+    };
+    for path in tree.files() {
+        if is_embedded_style_host(path) && coverage[css_index].covers(path) {
+            covered_files.push((path, css_index));
+        }
+    }
+    covered_files
 }
 
 fn first_two_plugin_names(
@@ -302,32 +327,49 @@ pub(super) fn collect_plugin_models(
                 record_measured_file(
                     &mut collected,
                     index,
-                    *file,
-                    function_token_spans,
-                    type_only_imports,
-                    outcome.dialect,
-                    outcome.suppressions,
+                    MeasuredFileInput {
+                        file: *file,
+                        function_token_spans,
+                        type_only_imports,
+                        dialect: outcome.dialect,
+                        exports: outcome.exports,
+                        suppressions: outcome.suppressions,
+                    },
                 );
             }
             LoweredFile::DeclarationOnly(path) => {
                 collected.models[index].declaration_only.push(path);
             }
             LoweredFile::Skipped(skipped) => collected.models[index].skipped.push(skipped),
+            LoweredFile::Omitted => {}
         }
     }
     sort_and_dedup_file_diagnostics(&mut collected.file_diagnostics);
     collected
 }
 
+struct MeasuredFileInput {
+    file: SourceFile,
+    function_token_spans: Vec<Option<TokenRange>>,
+    type_only_imports: Vec<language::ImportEdge>,
+    dialect: Option<String>,
+    exports: Option<FileExports>,
+    suppressions: Vec<InlineSuppression>,
+}
+
 fn record_measured_file(
     collected: &mut CollectedPluginModels,
     index: usize,
-    file: SourceFile,
-    function_token_spans: Vec<Option<TokenRange>>,
-    file_type_only_imports: Vec<language::ImportEdge>,
-    dialect: Option<String>,
-    suppressions: Vec<InlineSuppression>,
+    input: MeasuredFileInput,
 ) {
+    let MeasuredFileInput {
+        file,
+        function_token_spans,
+        type_only_imports: file_type_only_imports,
+        dialect,
+        exports,
+        suppressions,
+    } = input;
     let model = &mut collected.models[index];
     for diagnostic in &file.model.diagnostics {
         collected.file_diagnostics.push(FileDiagnosticEntry {
@@ -338,6 +380,9 @@ fn record_measured_file(
         });
     }
     collected.file_dialects.insert(file.path.clone(), dialect);
+    if let Some(exports) = exports {
+        model.file_exports.insert(file.path.clone(), exports);
+    }
     if !suppressions.is_empty() {
         model.suppressions.insert(file.path.clone(), suppressions);
     }
@@ -383,6 +428,7 @@ fn lower_bytes(
         Err(error) => {
             return Ok(LoweredOutcome {
                 file: LoweredFile::Skipped(not_utf8(path.clone(), &error)),
+                exports: None,
                 line_count: None,
                 dialect: dialect.map(str::to_owned),
                 suppressions: Vec::new(),
@@ -391,49 +437,32 @@ fn lower_bytes(
     };
     let line_count = text.lines().count();
     let recorded_lines = Some((path.clone(), line_count));
-    match lower_with_spans_and_type_only_imports(named, path, &text, dialect) {
-        Ok((lowered, type_only_imports)) => {
-            let mut file = lowered.model;
-            let function_token_spans = lowered.function_token_spans;
-            validate_hazard_lines(
-                named.name,
+    let Some(lowered_result) = lower_text_for_plugin(named, path, &text, dialect) else {
+        return Ok(LoweredOutcome {
+            file: LoweredFile::Omitted,
+            exports: None,
+            line_count: None,
+            dialect: dialect.map(str::to_owned),
+            suppressions: Vec::new(),
+        });
+    };
+    match lowered_result {
+        Ok((lowered, type_only_imports)) => finalize_measured_file(
+            lowered,
+            type_only_imports,
+            MeasuredFileContext {
                 path,
+                text: &text,
                 line_count,
-                &file.hazard_lines,
+                named,
+                dialect,
                 listed_hazard_rules,
-            )
-            .map_err(|error| CheckError::language_plugin(config_file, error))?;
-            validate_file_diagnostics(named.name, path, line_count, &file.diagnostics)
-                .map_err(|error| CheckError::language_plugin(config_file, error))?;
-            for function in &mut file.functions {
-                function.coverage = None;
-            }
-            if !named.plugin.has_imports() {
-                file.program_start = false;
-            }
-            file.source_set = settle_source_set(path, &text, file.source_set);
-            let script_binaries = named
-                .project_policy
-                .map(|policy| policy.file_script_binaries(path, &text))
-                .unwrap_or_default();
-            let suppressions = scan_suppressions(&text);
-            Ok(LoweredOutcome {
-                file: LoweredFile::Measured {
-                    file: Box::new(SourceFile {
-                        path: path.clone(),
-                        model: file,
-                    }),
-                    function_token_spans,
-                    type_only_imports,
-                    script_binaries,
-                },
-                line_count: recorded_lines,
-                dialect: dialect.map(str::to_owned),
-                suppressions,
-            })
-        }
+                config_file,
+            },
+        ),
         Err(LowerError::DeclarationOnly) => Ok(LoweredOutcome {
             file: LoweredFile::DeclarationOnly(path.clone()),
+            exports: None,
             line_count: recorded_lines,
             dialect: dialect.map(str::to_owned),
             suppressions: Vec::new(),
@@ -444,11 +473,104 @@ fn lower_bytes(
                 path: path.clone(),
                 reason: reason.to_string(),
             }),
+            exports: None,
             line_count: recorded_lines,
             dialect: dialect.map(str::to_owned),
             suppressions: Vec::new(),
         }),
     }
+}
+
+struct MeasuredFileContext<'a> {
+    path: &'a RepoPath,
+    text: &'a str,
+    line_count: usize,
+    named: &'a NamedLanguagePlugin<'a>,
+    dialect: Option<&'a str>,
+    listed_hazard_rules: &'a HashSet<String>,
+    config_file: ConfigFileKind,
+}
+
+type LoweredPluginResult = Result<(LoweredFileModel, Vec<language::ImportEdge>), LowerError>;
+
+fn lower_text_for_plugin(
+    named: &NamedLanguagePlugin<'_>,
+    path: &RepoPath,
+    text: &str,
+    dialect: Option<&str>,
+) -> Option<LoweredPluginResult> {
+    if named.name == CSS_PLUGIN_NAME && is_embedded_style_host(path) {
+        return match lower_embedded_styles(path, text) {
+            Ok(Some(model)) => Some(Ok((
+                LoweredFileModel {
+                    model,
+                    function_token_spans: Vec::new(),
+                },
+                Vec::new(),
+            ))),
+            Ok(None) => None,
+            Err(error) => Some(Err(error)),
+        };
+    }
+    Some(lower_with_spans_and_type_only_imports(
+        named, path, text, dialect,
+    ))
+}
+
+fn finalize_measured_file(
+    lowered: LoweredFileModel,
+    type_only_imports: Vec<language::ImportEdge>,
+    context: MeasuredFileContext<'_>,
+) -> Result<LoweredOutcome, CheckError> {
+    let mut file = lowered.model;
+    validate_hazard_lines(
+        context.named.name,
+        context.path,
+        context.line_count,
+        &file.hazard_lines,
+        context.listed_hazard_rules,
+    )
+    .map_err(|error| CheckError::language_plugin(context.config_file, error))?;
+    validate_file_diagnostics(
+        context.named.name,
+        context.path,
+        context.line_count,
+        &file.diagnostics,
+    )
+    .map_err(|error| CheckError::language_plugin(context.config_file, error))?;
+    for function in &mut file.functions {
+        function.coverage = None;
+    }
+    if !context.named.plugin.has_imports() {
+        file.program_start = false;
+    }
+    file.source_set = settle_source_set(context.path, context.text, file.source_set);
+    let exports = context.named.project_policy.and_then(|policy| {
+        policy
+            .extract_exports(context.path, context.text)
+            .ok()
+            .flatten()
+    });
+    let script_binaries = context
+        .named
+        .project_policy
+        .map(|policy| policy.file_script_binaries(context.path, context.text))
+        .unwrap_or_default();
+    Ok(LoweredOutcome {
+        file: LoweredFile::Measured {
+            file: Box::new(SourceFile {
+                path: context.path.clone(),
+                model: file,
+            }),
+            function_token_spans: lowered.function_token_spans,
+            type_only_imports,
+            script_binaries,
+        },
+        exports,
+        line_count: Some((context.path.clone(), context.line_count)),
+        dialect: context.dialect.map(str::to_owned),
+        suppressions: scan_suppressions(context.text),
+    })
 }
 
 fn not_utf8(path: RepoPath, error: &FromUtf8Error) -> SkippedFile {
