@@ -18,7 +18,8 @@ mod types;
 
 pub(crate) use types::Regression;
 pub use types::{
-    BaseCommit, DiffReport, DiffReportOptions, Head, HeadCommit, NewFileBudgetFailure,
+    BaseCommit, BaseDiffEdits, BaseFileEdits, DiffReport, DiffReportOptions, EditedLineRange, Head,
+    HeadCommit, NewFileBudgetFailure,
 };
 
 use types::{BaseEntry, HeadEntry, ManifestWarnings, SourceSetChangesSections};
@@ -67,13 +68,7 @@ impl DiffReport {
         {
             if base.files > 0 || head.files > 0 {
                 *source_sets.slot(source_set) = Some(classify::source_set_changes(
-                    source_set,
-                    base,
-                    head,
-                    options.findings,
-                    options.ownership,
-                    options.baseline,
-                    &options.renames,
+                    source_set, base, head, &options,
                 ));
             }
         }
@@ -263,6 +258,10 @@ impl DiffReport {
                             .map_or(&[], |families| {
                                 families.unlisted_clone_family_group_ids.as_slice()
                             }),
+                        diverged_clone_siblings: &changes
+                            .duplication
+                            .diverged_clone_siblings
+                            .listed,
                         flagged_lines: &changes.verbosity.new.listed,
                         import_cycles: changes
                             .import_cycles

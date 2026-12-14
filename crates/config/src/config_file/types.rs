@@ -61,6 +61,7 @@ impl Default for MinSimilarity {
 pub struct DuplicationConfig {
     pub near_clones: bool,
     pub min_similarity: MinSimilarity,
+    pub diverged_clone_siblings: bool,
 }
 
 impl Default for DuplicationConfig {
@@ -68,6 +69,7 @@ impl Default for DuplicationConfig {
         DuplicationConfig {
             near_clones: false,
             min_similarity: MinSimilarity::DEFAULT,
+            diverged_clone_siblings: false,
         }
     }
 }
