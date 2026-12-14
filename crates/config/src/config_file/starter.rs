@@ -220,7 +220,7 @@ fn zero_budget_keys(recorded: &[MeasuredBaselineMetric]) -> ZeroBudgetKeys {
     let keys_in = |source_set: Option<SourceSet>| -> Vec<&'static str> {
         Metric::ALL
             .into_iter()
-            .filter(|metric| *metric != Metric::TestGap)
+            .filter(|metric| !matches!(metric, Metric::TestGap | Metric::Crap))
             .filter(|metric| match source_set {
                 Some(source_set) => metric.scope().applies_to_source_set(source_set),
                 None => metric.scope() == MetricScope::RepositoryWide,

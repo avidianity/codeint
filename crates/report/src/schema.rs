@@ -18,7 +18,7 @@ pub(crate) struct BuiltInMetricDescriptor {
     pub(crate) help: &'static str,
 }
 
-const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 24] = [
+const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 25] = [
     BuiltInMetricDescriptor {
         name: Metric::Erosion.display_name(),
         short_description: "A function with cyclomatic complexity over 10",
@@ -163,13 +163,19 @@ const BUILT_IN_METRIC_DESCRIPTORS: [BuiltInMetricDescriptor; 24] = [
         full_description: "Unlisted binaries is the share of checked script binaries invoked in package.json scripts or scripts/ shell scripts that no declared dependency in the package or workspace root provides.",
         help: "Declare the package that provides the binary in package.json, or add the binary to dependencies.ignore_binaries in the configuration file.",
     },
+    BuiltInMetricDescriptor {
+        name: Metric::Crap.display_name(),
+        short_description: "A Production function whose CRAP score exceeds the configured CRAP limit",
+        full_description: "CRAP (Change Risk Anti-Patterns) is the share of total Production Function mass held by functions whose CRAP score (cc^2 * (1 - cov)^3 + cc) exceeds the CRAP limit (30.0 by default), computed from cyclomatic complexity and LCOV or Cobertura XML Coverage reports.",
+        help: "Reduce the function's cyclomatic complexity or increase its test coverage so its CRAP score stays at or below the CRAP limit.",
+    },
 ];
 
 pub(crate) const fn built_in_metric_descriptor(metric: Metric) -> BuiltInMetricDescriptor {
     BUILT_IN_METRIC_DESCRIPTORS[metric.index()]
 }
 
-const SCHEMA_METRIC_ORDER: [Metric; 23] = [
+const SCHEMA_METRIC_ORDER: [Metric; 24] = [
     Metric::Erosion,
     Metric::Duplication,
     Metric::Verbosity,
@@ -193,6 +199,7 @@ const SCHEMA_METRIC_ORDER: [Metric; 23] = [
     Metric::DependencyCatalogsAndOverrides,
     Metric::UnlistedBinaries,
     Metric::TestGap,
+    Metric::Crap,
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

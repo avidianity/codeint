@@ -96,12 +96,16 @@
       "$ref": "#/$defs/FunctionSizeConfigFile",
       "description": "Settings for the Function size Metric. Codeint measures Function size when this section is present (defaulting max_source_lines to 60) or when a Production function_size Budget or Regression limit is configured."
     },
+    "crap": {
+      "$ref": "#/$defs/CrapConfigFile",
+      "description": "Settings for the CRAP Metric (Change Risk Anti-Patterns), including the per-function CRAP ceiling (30.0 by default)."
+    },
     "threshold_overrides": {
       "type": "array",
       "items": {
         "$ref": "#/$defs/ThresholdOverrideFile"
       },
-      "description": "Per-path and optional per-function threshold overrides for Function size (max_source_lines), Erosion (max_cyclomatic_complexity), and Cognitive complexity (max_cognitive_complexity)."
+      "description": "Per-path and optional per-function threshold overrides for Function size (max_source_lines), Erosion (max_cyclomatic_complexity), Cognitive complexity (max_cognitive_complexity), and CRAP (max_crap)."
     },
     "entry_points": {
       "type": "array",
@@ -392,6 +396,13 @@
           "type": "number",
           "format": "double",
           "description": "The highest Test gap ratio, from 0 to 1. Applies to the Production Source set only.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "crap": {
+          "type": "number",
+          "format": "double",
+          "description": "The highest CRAP ratio, from 0 to 1. Applies to the Production Source set only.",
           "minimum": 0,
           "maximum": 1
         },
@@ -1555,6 +1566,19 @@
         }
       }
     },
+    "CrapConfigFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_crap": {
+          "type": "number",
+          "format": "double",
+          "description": "The CRAP limit: the highest CRAP score a Production function may reach before its Function mass counts toward CRAP, greater than 0 and at most 1000000; 30.0 by default.",
+          "maximum": 1000000,
+          "exclusiveMinimum": 0
+        }
+      }
+    },
     "ThresholdOverrideFile": {
       "type": "object",
       "additionalProperties": false,
@@ -1569,6 +1593,13 @@
             "null"
           ],
           "description": "Optional exact function name; when omitted, applies to every function in matching files."
+        },
+        "max_crap": {
+          "type": "number",
+          "format": "double",
+          "description": "Custom CRAP ceiling for matching functions, in (0, 1000000].",
+          "maximum": 1000000,
+          "exclusiveMinimum": 0
         },
         "reason": {
           "type": [

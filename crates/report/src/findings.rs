@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use codeint_config::{Codeowners, FindingAnchor};
 use codeint_metrics::{
-    BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, ErodedFunction,
+    BoundaryFinding, CloneFamily, CloneGroup, ComplexFunction, CrapFinding, ErodedFunction,
     ExportHygieneFinding, FlaggedLineFinding, Fragment, HazardLineFinding, ImportCycle,
     OrphanFileFinding, OversizedFile, OversizedFunction, PackageCycle, PolicyFinding,
     TestGapFinding, UnresolvedImport, UnusedExportFinding, UnusedMemberFinding,
@@ -79,6 +79,14 @@ crate_structs! {
     struct TestGapFindingRow {
         function_mass: Decimal,
         untested_share: Decimal,
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    struct CrapFindingRow {
+        cyclomatic_complexity: u32,
+        coverage: Decimal,
+        crap: Decimal,
+        function_mass: Decimal,
     }
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -218,7 +226,7 @@ crate_structs! {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct ThresholdOverrideRow {
     pub(crate) path: String,
     pub(crate) matched_functions: usize,
@@ -232,19 +240,24 @@ pub(crate) struct ThresholdOverrideRow {
     pub(crate) max_cyclomatic_complexity: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) max_cognitive_complexity: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) max_crap: Option<f64>,
 }
 
 impl ThresholdOverrideRow {
     pub(crate) fn format_limits(&self) -> String {
-        [
+        let mut parts: Vec<String> = [
             ("max_source_lines", self.max_source_lines),
             ("max_cyclomatic_complexity", self.max_cyclomatic_complexity),
             ("max_cognitive_complexity", self.max_cognitive_complexity),
         ]
         .into_iter()
         .filter_map(|(key, value)| value.map(|limit| format!("{key}={limit}")))
-        .collect::<Vec<_>>()
-        .join(", ")
+        .collect();
+        if let Some(limit) = self.max_crap {
+            parts.push(format!("max_crap={limit}"));
+        }
+        parts.join(", ")
     }
 }
 
@@ -320,6 +333,7 @@ impl_finding_kind!(
     OversizedFileRow,
     OversizedFunctionRow,
     TestGapFindingRow,
+    CrapFindingRow,
     HazardLineRow,
     PolicyFindingRow,
 );
@@ -379,6 +393,7 @@ impl_single_path_owner!(UnusedMemberRow, path);
 impl_single_path_owner!(OversizedFileRow, path);
 impl_single_path_owner!(OversizedFunctionRow, path);
 impl_single_path_owner!(TestGapFindingRow, path);
+impl_single_path_owner!(CrapFindingRow, path);
 impl_single_path_owner!(HazardLineRow, path);
 impl_single_path_owner!(PolicyFindingRow, path);
 impl_single_path_owner!(ExportHygieneRow, path);
@@ -583,6 +598,29 @@ impl From<&TestGapFinding> for TestGapFindingRow {
             name: finding.name.clone(),
             function_mass: Decimal::rounded(finding.function_mass),
             untested_share: Decimal::rounded(finding.untested_share),
+            owners: Vec::new(),
+            actions,
+            auto_fixable,
+            anchor,
+        }
+    }
+}
+
+impl From<&CrapFinding> for CrapFindingRow {
+    fn from(finding: &CrapFinding) -> CrapFindingRow {
+        let (id, path, anchor) =
+            single_path_id_and_anchor(finding.id, finding.context, &finding.path);
+        let (actions, auto_fixable) = metric_remediation(Metric::Crap).to_fields();
+        CrapFindingRow {
+            crap: Decimal::rounded(finding.crap),
+            cyclomatic_complexity: finding.cyclomatic_complexity,
+            coverage: Decimal::rounded(finding.coverage),
+            function_mass: Decimal::rounded(finding.function_mass),
+            line: finding.line,
+            end_line: finding.end_line,
+            name: finding.name.clone(),
+            path,
+            id,
             owners: Vec::new(),
             actions,
             auto_fixable,

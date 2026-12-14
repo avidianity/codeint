@@ -10,10 +10,10 @@ use crate::dependencies::{
 };
 use crate::findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CognitiveComplexityFinding,
-    ErodedFunctionFinding, ExportHygieneRow, ExternalMetricFinding, FlaggedLineRow, HazardLineRow,
-    ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow, PackageCycleFinding,
-    PolicyFindingRow, TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow,
-    UnusedExportRow, UnusedMemberRow,
+    CrapFindingRow, ErodedFunctionFinding, ExportHygieneRow, ExternalMetricFinding, FlaggedLineRow,
+    HazardLineRow, ImportCycleFinding, OrphanFileRow, OversizedFileRow, OversizedFunctionRow,
+    PackageCycleFinding, PolicyFindingRow, TestGapFindingRow, ThresholdOverrideRow,
+    UnresolvedImportRow, UnusedExportRow, UnusedMemberRow,
 };
 use crate::render::{
     Decimal, FindingKind, Findings, PerSourceSet, ReferenceRangeEntry, ReferenceRangeScope,
@@ -49,6 +49,8 @@ crate_structs! {
         source_sets: SourceSetSections,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         test_gap_note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        crap_note: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         dependencies: Option<DependenciesSection>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -193,6 +195,8 @@ crate_structs! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         test_gap: Option<TestGapSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        crap: Option<CrapSection>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         file_size: Option<FileSizeSection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         function_size: Option<FunctionSizeSection>,
@@ -227,6 +231,18 @@ crate_structs! {
         measured_functions: usize,
         #[serde(flatten)]
         findings: Findings<TestGapFindingRow>,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct CrapSection {
+        #[serde(flatten)]
+        header: MetricRatioHeader,
+        max_crap: Decimal,
+        crap_function_mass: Decimal,
+        total_function_mass: Decimal,
+        measured_functions: usize,
+        #[serde(flatten)]
+        findings: Findings<CrapFindingRow>,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -394,12 +410,20 @@ crate_structs! {
         import_cycles: Option<PackageImportCycles>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         test_gap: Option<PackageTestGap>,
+        #[serde(flatten)]
+        crap_metric: PackageCrapMetric,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         file_size: Option<PackageFileSize>,
         #[serde(flatten)]
         function_size_metric: PackageFunctionSizeMetric,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         hazards: Option<PackageHazards>,
+    }
+
+    #[derive(Debug, Default, Serialize, Deserialize)]
+    struct PackageCrapMetric {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        crap: Option<PackageCrap>,
     }
 
     #[derive(Debug, Default, Serialize, Deserialize)]
@@ -427,6 +451,13 @@ crate_structs! {
         ratio: Decimal,
         untested_function_mass: Decimal,
         total_function_mass: Decimal,
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    struct PackageCrap {
+        total_function_mass: Decimal,
+        crap_function_mass: Decimal,
+        ratio: Decimal,
     }
 
     #[derive(Debug, Serialize, Deserialize)]
@@ -616,6 +647,7 @@ impl SourceSetSection {
         push_opt!(self.unused_members, Metric::UnusedMembers, "Unused members");
         push_opt!(self.export_hygiene, Metric::ExportHygiene, "Export hygiene");
         push_opt!(self.test_gap, Metric::TestGap, "Test gap");
+        push_opt!(self.crap, Metric::Crap, "CRAP");
         push_opt!(self.file_size, Metric::FileSize, "File size");
         push_opt!(self.function_size, Metric::FunctionSize, "Function size");
         push_opt!(self.package_cycles, Metric::PackageCycles, "Package cycles");

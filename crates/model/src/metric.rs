@@ -117,10 +117,11 @@ pub enum Metric {
     UnusedMembers = 21,
     DependencyCatalogsAndOverrides = 22,
     UnlistedBinaries = 23,
+    Crap = 24,
 }
 
 impl Metric {
-    pub const DESCRIPTORS: [(Metric, MetricDescriptor); 24] = [
+    pub const DESCRIPTORS: [(Metric, MetricDescriptor); 25] = [
         (
             Metric::Erosion,
             MetricDescriptor {
@@ -457,9 +458,23 @@ impl Metric {
                 numerator_field: "unlisted",
             },
         ),
+        (
+            Metric::Crap,
+            MetricDescriptor {
+                key: "crap",
+                display_name: "CRAP",
+                version: 1,
+                kind: MetricKind::SoftwareEntropy,
+                scope: MetricScope::ProductionOnly,
+                supports_diff_regression: false,
+                default_new_findings_rule: NewFindingsRule::NumeratorRise,
+                required_capability: MetricCapability::CoverageReport,
+                numerator_field: "crap_function_mass",
+            },
+        ),
     ];
 
-    pub const ALL: [Metric; 24] = [
+    pub const ALL: [Metric; 25] = [
         Metric::DESCRIPTORS[0].0,
         Metric::DESCRIPTORS[1].0,
         Metric::DESCRIPTORS[2].0,
@@ -484,9 +499,10 @@ impl Metric {
         Metric::DESCRIPTORS[21].0,
         Metric::DESCRIPTORS[22].0,
         Metric::DESCRIPTORS[23].0,
+        Metric::DESCRIPTORS[24].0,
     ];
 
-    pub const BUILT_IN_KEYS: [&'static str; 24] = [
+    pub const BUILT_IN_KEYS: [&'static str; 25] = [
         Metric::DESCRIPTORS[0].1.key,
         Metric::DESCRIPTORS[1].1.key,
         Metric::DESCRIPTORS[2].1.key,
@@ -511,6 +527,7 @@ impl Metric {
         Metric::DESCRIPTORS[21].1.key,
         Metric::DESCRIPTORS[22].1.key,
         Metric::DESCRIPTORS[23].1.key,
+        Metric::DESCRIPTORS[24].1.key,
     ];
 
     pub const fn descriptor(self) -> &'static MetricDescriptor {

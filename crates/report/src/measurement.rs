@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use codeint_config::{
-    Boundaries as BoundariesConfig, DependenciesConfig, DuplicationConfig, FileSizeConfig,
-    FindingAnchor, FunctionSizeConfig, SuppressionsConfig, ThresholdOverrides,
+    Boundaries as BoundariesConfig, CrapConfig, DependenciesConfig, DuplicationConfig,
+    FileSizeConfig, FindingAnchor, FunctionSizeConfig, SuppressionsConfig, ThresholdOverrides,
 };
 use codeint_metrics::{
     BoundaryFinding, CatalogOverrideFinding, CloneFamily, CloneGroup, ComplexFunction,
@@ -48,7 +48,11 @@ pub struct CommitMeasurement {
     #[serde(skip)]
     pub(crate) new_file_test_gap: Option<NewFileTestGap>,
     #[serde(skip)]
+    pub(crate) new_file_crap: Option<NewFileTestGap>,
+    #[serde(skip)]
     pub(crate) new_file_test_gap_by_language: BTreeMap<String, f64>,
+    #[serde(skip)]
+    pub(crate) new_file_crap_by_language: BTreeMap<String, f64>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -176,6 +180,7 @@ pub struct CommitMeasurementOptions<'a> {
     pub duplication: DuplicationConfig,
     pub file_size: FileSizeConfig,
     pub function_size: FunctionSizeConfig,
+    pub crap: CrapConfig,
     pub threshold_overrides: Option<&'a ThresholdOverrides>,
     pub orphan_files: Option<&'a OrphanFiles>,
     pub orphan_files_by_language: Option<&'a BTreeMap<String, OrphanFiles>>,
@@ -439,11 +444,31 @@ impl CommitMeasurement {
         self
     }
 
+    pub fn with_new_file_crap(
+        mut self,
+        ratio: f64,
+        unmatched_coverage_paths: Vec<String>,
+    ) -> CommitMeasurement {
+        self.new_file_crap = Some(NewFileTestGap {
+            ratio,
+            unmatched_coverage_paths,
+        });
+        self
+    }
+
     pub fn with_new_file_test_gap_by_language(
         mut self,
         ratios: BTreeMap<String, f64>,
     ) -> CommitMeasurement {
         self.new_file_test_gap_by_language = ratios;
+        self
+    }
+
+    pub fn with_new_file_crap_by_language(
+        mut self,
+        ratios: BTreeMap<String, f64>,
+    ) -> CommitMeasurement {
+        self.new_file_crap_by_language = ratios;
         self
     }
 
@@ -546,7 +571,9 @@ impl CommitMeasurement {
             languages: per_language_measurements,
             manifest_warnings: Vec::new(),
             new_file_test_gap: None,
+            new_file_crap: None,
             new_file_test_gap_by_language: BTreeMap::new(),
+            new_file_crap_by_language: BTreeMap::new(),
         })
     }
 
@@ -738,6 +765,7 @@ impl SourceSetMeasurement {
                 duplication: &options.duplication,
                 file_size: options.file_size,
                 function_size: options.function_size,
+                crap: options.crap,
                 threshold_overrides: options.threshold_overrides,
                 disabled_hazard_rules,
             },

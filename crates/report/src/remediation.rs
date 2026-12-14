@@ -163,6 +163,9 @@ fn metric_threshold_prefix(metric: Metric) -> Option<String> {
         Metric::TestGap => {
             Some("Active when coverage_reports or --coverage-report supplies LCOV or Cobertura XML reports.".to_owned())
         }
+        Metric::Crap => {
+            Some("Flags Production functions with CRAP score above 30.0 (overridable via crap.max_crap or threshold_overrides) when coverage_reports or --coverage-report supplies LCOV or Cobertura XML reports.".to_owned())
+        }
         Metric::Policies => {
             Some("Active when policies.banned_calls, policies.banned_dependencies, or policies.banned_exports are configured.".to_owned())
         }
@@ -244,6 +247,14 @@ fn metric_config_keys(metric: Metric) -> Vec<String> {
             format!("budgets.production.{key}"),
         ];
     }
+    if metric == Metric::Crap {
+        return vec![
+            "coverage_reports".to_owned(),
+            "crap.max_crap".to_owned(),
+            "threshold_overrides".to_owned(),
+            format!("budgets.production.{key}"),
+        ];
+    }
     let mut keys: Vec<String> = metric_extra_config_keys(metric)
         .iter()
         .map(|entry| (*entry).to_owned())
@@ -253,7 +264,7 @@ fn metric_config_keys(metric: Metric) -> Vec<String> {
     keys
 }
 
-const METRIC_FIX_STEPS: [(Metric, &[&str]); 24] = [
+const METRIC_FIX_STEPS: [(Metric, &[&str]); 25] = [
     (
         Metric::Erosion,
         &[
@@ -348,6 +359,14 @@ const METRIC_FIX_STEPS: [(Metric, &[&str]); 24] = [
             "Start with the highest function_mass untested Production functions in the report.",
             "Add unit or integration tests covering the unexecuted branches and regenerate the LCOV or Cobertura XML report.",
             "Re-run codeint check with the refreshed Coverage report.",
+        ],
+    ),
+    (
+        Metric::Crap,
+        &[
+            "Start with the highest-CRAP Production functions in the report.",
+            "Add tests covering the unexecuted branches to raise coverage, or extract helper functions to lower cyclomatic complexity.",
+            "Regenerate the LCOV or Cobertura XML report and re-run codeint check.",
         ],
     ),
     (

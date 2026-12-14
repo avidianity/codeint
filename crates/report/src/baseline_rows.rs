@@ -10,10 +10,10 @@ use crate::dependencies::{
 };
 use crate::findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
-    CognitiveComplexityFinding, ErodedFunctionFinding, ExportHygieneRow, ExternalMetricFinding,
-    FlaggedLineRow, HazardLineRow, ImportCycleFinding, OrphanFileRow, OversizedFileRow,
-    OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow, TestGapFindingRow,
-    UnusedExportRow, UnusedMemberRow,
+    CognitiveComplexityFinding, CrapFindingRow, ErodedFunctionFinding, ExportHygieneRow,
+    ExternalMetricFinding, FlaggedLineRow, HazardLineRow, ImportCycleFinding, OrphanFileRow,
+    OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow,
+    TestGapFindingRow, UnusedExportRow, UnusedMemberRow,
 };
 use crate::suppressions::{Suppressible, matches_path_and_line};
 
@@ -48,6 +48,12 @@ impl BaselineWeight for TestGapFindingRow {
         rows.iter()
             .map(|row| row.function_mass.0 * row.untested_share.0)
             .sum()
+    }
+}
+
+impl BaselineWeight for CrapFindingRow {
+    fn weight(rows: &[&Self]) -> f64 {
+        rows.iter().map(|row| row.function_mass.0).sum()
     }
 }
 
@@ -151,6 +157,7 @@ impl_identified!(
     OversizedFunctionRow,
     HazardLineRow,
     TestGapFindingRow,
+    CrapFindingRow,
     PolicyFindingRow,
 );
 
@@ -189,6 +196,7 @@ impl_suppressible!(
     CognitiveComplexityFinding => (path, |row| Some(row.line), |_| None),
     OversizedFunctionRow => (path, |row| Some(row.line), |_| None),
     TestGapFindingRow => (path, |row| Some(row.line), |_| None),
+    CrapFindingRow => (path, |row| Some(row.line), |_| None),
     ExternalMetricFinding => (path, |row| Some(row.line), |_| None),
     FlaggedLineRow => (path, |row| Some(row.line), |row| Some(row.rule.as_str())),
     HazardLineRow => (path, |row| Some(row.line), |row| Some(row.rule.as_str())),

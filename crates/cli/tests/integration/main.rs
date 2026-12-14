@@ -17,6 +17,7 @@ mod codeowners;
 mod config;
 mod config_formats;
 mod coupling;
+mod crap;
 mod csharp;
 mod csharp_coverage;
 mod csharp_frameworks;

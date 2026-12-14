@@ -262,7 +262,7 @@ pub(crate) use dependencies::{
 };
 pub(crate) use findings::{
     BoundaryFindingRow, CloneFamilyFinding, CloneGroupFinding, CloneLocation,
-    CognitiveComplexityFinding, DivergedCloneSiblingFinding, ErodedFunctionFinding,
+    CognitiveComplexityFinding, CrapFindingRow, DivergedCloneSiblingFinding, ErodedFunctionFinding,
     ExportHygieneRow, ExternalMetricFinding, FlaggedLineRow, ImportCycleFinding, OrphanFileRow,
     OversizedFileRow, OversizedFunctionRow, PackageCycleFinding, PolicyFindingRow, SkippedEntry,
     TestGapFindingRow, ThresholdOverrideRow, UnresolvedImportRow, UnusedExportRow, UnusedMemberRow,
@@ -597,6 +597,7 @@ pub struct ReportOptions<'a> {
     pub duplication: DuplicationConfig,
     pub file_size: FileSizeConfig,
     pub function_size: FunctionSizeConfig,
+    pub crap: codeint_config::CrapConfig,
     pub threshold_overrides: Option<&'a ThresholdOverrides>,
     pub orphan_files: Option<&'a OrphanFiles>,
     pub orphan_files_by_language: Option<&'a BTreeMap<String, OrphanFiles>>,
@@ -628,6 +629,7 @@ impl<'a> ReportOptions<'a> {
             duplication: DuplicationConfig::default(),
             file_size: FileSizeConfig::default(),
             function_size: FunctionSizeConfig::default(),
+            crap: codeint_config::CrapConfig::default(),
             threshold_overrides: None,
             orphan_files: None,
             orphan_files_by_language: None,
@@ -797,6 +799,7 @@ impl Report {
             duplication: &options.duplication,
             file_size: options.file_size,
             function_size: options.function_size,
+            crap: options.crap,
             threshold_overrides: options.threshold_overrides,
             orphan_files: options.orphan_files,
             policies: options.policies,
@@ -900,6 +903,13 @@ impl Report {
             .is_some_and(|section| section.test_gap.is_some())
     }
 
+    pub fn has_production_crap(&self) -> bool {
+        self.measured
+            .source_sets
+            .production()
+            .is_some_and(|section| section.crap.is_some())
+    }
+
     pub fn has_language_production_test_gap(&self, language: &str) -> Option<bool> {
         if let Some(section) = self.languages.get(language) {
             return section
@@ -913,6 +923,23 @@ impl Report {
                 .source_sets
                 .production()
                 .map(|production| production.test_gap.is_some());
+        }
+        None
+    }
+
+    pub fn has_language_production_crap(&self, language: &str) -> Option<bool> {
+        if let Some(section) = self.languages.get(language) {
+            return section
+                .source_sets
+                .production()
+                .map(|production| production.crap.is_some());
+        }
+        if self.languages.is_empty() {
+            return self
+                .measured
+                .source_sets
+                .production()
+                .map(|production| production.crap.is_some());
         }
         None
     }

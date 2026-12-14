@@ -212,6 +212,7 @@ fn schema_matches_live_cli_commands_flags_metrics_formats_mcp_tools_version_and_
             "dependency_catalogs_and_overrides",
             "unlisted_binaries",
             "test_gap",
+            "crap",
         ]
     );
     let config_keys: BTreeSet<&str> = manifest["configuration_keys"]

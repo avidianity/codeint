@@ -112,6 +112,12 @@ fn maps_every_category_to_expected_check_name_and_severity() {
             "minor",
         ),
         (
+            ResultCategory::Metric(Metric::Crap),
+            "crap",
+            "codeint/crap",
+            "minor",
+        ),
+        (
             ResultCategory::External,
             "custom_check",
             "codeint/custom_check",

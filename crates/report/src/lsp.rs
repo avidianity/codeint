@@ -181,6 +181,7 @@ const METRIC_REFERENCE_ANCHORS: [(Metric, &str); Metric::ALL.len()] = [
         "docs/reference.md#dependencies",
     ),
     (Metric::UnlistedBinaries, "docs/reference.md#dependencies"),
+    (Metric::Crap, "docs/reference.md#crap"),
 ];
 
 fn reference_anchor_for_metric(metric: Metric) -> &'static str {
@@ -205,6 +206,7 @@ fn suppression_for_metric(metric: Metric, message: &str) -> LspSuppressionTarget
         | Metric::Duplication
         | Metric::FunctionSize
         | Metric::TestGap
+        | Metric::Crap
         | Metric::UnusedExports
         | Metric::UnusedMembers
         | Metric::Hazards

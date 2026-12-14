@@ -3,6 +3,7 @@
 mod boundaries;
 mod cognitive_complexity;
 mod coverage;
+mod crap;
 mod dependencies;
 mod duplication;
 mod erosion;
@@ -36,6 +37,7 @@ pub use coverage::{
     parse_cobertura, parse_cobertura_with_limits, parse_coverage_report,
     parse_coverage_report_with_limits, parse_lcov, parse_lcov_with_limits,
 };
+pub use crap::{CRAP_METRIC_KEY, Crap, CrapFinding, CrapMasses, crap_score};
 pub use dependencies::{
     CatalogOverrideFinding, CatalogOverrideIssueKind, DEPENDENCY_CATALOGS_AND_OVERRIDES_METRIC_KEY,
     DEV_IN_PRODUCTION_DEPENDENCIES_METRIC_KEY, DependencyHygiene, DevInProductionDependencyFinding,
@@ -66,7 +68,7 @@ pub use policies::{
 };
 pub use test_gap::{TEST_GAP_METRIC_KEY, TestGap, TestGapFinding, TestGapMasses};
 pub use thresholds::{
-    DEFAULT_MAX_COGNITIVE_COMPLEXITY, DEFAULT_MAX_CYCLOMATIC_COMPLEXITY,
+    DEFAULT_MAX_COGNITIVE_COMPLEXITY, DEFAULT_MAX_CRAP, DEFAULT_MAX_CYCLOMATIC_COMPLEXITY,
     DEFAULT_MAX_FUNCTION_SOURCE_LINES, NoThresholdOverrides, ThresholdPolicy,
 };
 pub use trace::{DEFAULT_MAX_TRACE_PATHS, MultiFileImport, TraceError, TraceResult, trace_imports};

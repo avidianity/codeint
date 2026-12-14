@@ -6,8 +6,8 @@ use codeint_model::{Metric, SourceSet};
 use serde_json::{Value, json};
 
 use super::schema::{
-    Budget, ConfigurationFile, FileSizeConfigFile, FunctionSizeConfigFile, LanguageGlobs,
-    OutputFormat, PluginEntry, SourceSetBudgets, SourceSetGlobs,
+    Budget, ConfigurationFile, CrapConfigFile, FileSizeConfigFile, FunctionSizeConfigFile,
+    LanguageGlobs, OutputFormat, PluginEntry, SourceSetBudgets, SourceSetGlobs,
 };
 use super::shape;
 use super::types::{
@@ -21,7 +21,9 @@ use super::validation::{
 };
 use crate::RegressionLimits;
 use crate::boundaries::{Boundaries, BoundariesFile};
-use crate::config_error::{ConfigFileKind, ConfigurationFileError, compile_glob};
+use crate::config_error::{
+    ConfigFileKind, ConfigurationFileError, KeyPath, KeySegment, compile_glob,
+};
 use crate::dependencies::{DependenciesConfig, DependenciesFile};
 use crate::dialects::{DialectEntryFile, DialectRules, parse_dialects_map};
 use crate::diff_checks::{DiffCheckRule, DiffChecksConfig, DiffChecksConfigFile};
@@ -40,8 +42,8 @@ use crate::resolved::{
 };
 use crate::suppressions::{SuppressionsConfig, SuppressionsConfigFile};
 use crate::thresholds::{
-    DEFAULT_FUNCTION_SIZE_MAX_SOURCE_LINES, FunctionSizeConfig, ThresholdOverrideFile,
-    ThresholdOverrides,
+    CrapConfig, DEFAULT_FUNCTION_SIZE_MAX_SOURCE_LINES, DEFAULT_MAX_CRAP, FunctionSizeConfig,
+    ThresholdOverrideFile, ThresholdOverrides, validate_crap_limit,
 };
 use crate::unused_exports::{UnusedExportsConfig, UnusedExportsFile};
 use crate::unused_members::{UnusedMembersConfig, UnusedMembersFile};
@@ -71,6 +73,7 @@ struct ParsedFeatureSections {
     duplication: DuplicationConfig,
     file_size: FileSizeConfig,
     function_size: FunctionSizeConfig,
+    crap: CrapConfig,
     threshold_overrides: ThresholdOverrides,
     entry_points: EntryPoints,
     coverage_reports: Vec<String>,
@@ -86,6 +89,7 @@ struct FeatureSectionFiles {
     file_size: FileSizeConfigFile,
     function_size: Option<FunctionSizeConfigFile>,
     function_size_gated: bool,
+    crap: CrapConfigFile,
     threshold_overrides: Vec<ThresholdOverrideFile>,
 }
 
@@ -111,6 +115,8 @@ fn parse_feature_sections(
     append_file_size_settings(file_size, settings);
     let function_size = function_size_config(files.function_size, files.function_size_gated);
     append_function_size_settings(raw, function_size, settings);
+    let crap = crap_config(files.crap)?;
+    append_crap_settings(raw, crap, settings);
     let threshold_overrides = ThresholdOverrides::from_files(files.threshold_overrides)?;
     append_threshold_overrides_settings(raw, &threshold_overrides, settings);
     let entry_points = entry_points(entry_points_globs)?;
@@ -126,6 +132,7 @@ fn parse_feature_sections(
         duplication,
         file_size,
         function_size,
+        crap,
         threshold_overrides,
         entry_points,
         coverage_reports,
@@ -177,6 +184,7 @@ pub(super) fn parse_value_with_overrides(
             file_size: sections.file_size,
             function_size: sections.function_size,
             function_size_gated,
+            crap: sections.crap,
             threshold_overrides: sections.threshold_overrides,
         },
         effective.entry_points(),
@@ -218,6 +226,7 @@ pub(super) fn parse_value_with_overrides(
         duplication: features.duplication,
         file_size: features.file_size,
         function_size: features.function_size,
+        crap: features.crap,
         threshold_overrides: features.threshold_overrides,
         entry_points: features.entry_points,
         coverage_reports: features.coverage_reports,
@@ -663,6 +672,34 @@ fn append_function_size_settings(
     }
 }
 
+fn crap_config(file: CrapConfigFile) -> Result<CrapConfig, ConfigurationFileError> {
+    let max_crap = match file.max_crap {
+        Some(value) => {
+            let key = KeyPath::default()
+                .child(KeySegment::Key("crap".to_owned()))
+                .child(KeySegment::Key("max_crap".to_owned()));
+            validate_crap_limit(&key, value)?
+        }
+        None => DEFAULT_MAX_CRAP,
+    };
+    Ok(CrapConfig { max_crap })
+}
+
+fn append_crap_settings(
+    raw: Option<&Value>,
+    crap: CrapConfig,
+    settings: &mut Vec<ResolvedSetting>,
+) {
+    if has_json_path(raw, &["crap", "max_crap"]) {
+        push_setting(
+            settings,
+            "crap.max_crap",
+            json!(crap.max_crap),
+            ConfigProvenance::File,
+        );
+    }
+}
+
 fn append_threshold_overrides_settings(
     raw: Option<&Value>,
     overrides: &ThresholdOverrides,
@@ -693,6 +730,9 @@ fn append_threshold_overrides_settings(
             }
             if let Some(limit) = entry.max_cognitive_complexity() {
                 map.insert("max_cognitive_complexity".to_owned(), json!(limit.get()));
+            }
+            if let Some(limit) = entry.max_crap() {
+                map.insert("max_crap".to_owned(), json!(limit));
             }
             if let Some(reason) = entry.reason() {
                 map.insert("reason".to_owned(), json!(reason));

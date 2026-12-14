@@ -233,6 +233,7 @@ typedef ThresholdOverrideRow = ({
   int? maxSourceLines,
   int? maxCyclomaticComplexity,
   int? maxCognitiveComplexity,
+  double? maxCrap,
   String? reason,
   int matchedFunctions,
 });
@@ -244,6 +245,18 @@ typedef TestGapFinding = ({
   String? name,
   double functionMass,
   double untestedShare,
+  List<String> owners,
+});
+typedef CrapFinding = ({
+  String id,
+  String path,
+  int line,
+  int endLine,
+  String? name,
+  int cyclomaticComplexity,
+  double coverage,
+  double crap,
+  double functionMass,
   List<String> owners,
 });
 typedef ExternalMetricFinding = ({
@@ -573,6 +586,7 @@ ThresholdOverrideRow parseThresholdOverrideRow(Map<String, Object?> j) => (
       maxSourceLines: readOptionalInt(j, 'max_source_lines'),
       maxCyclomaticComplexity: readOptionalInt(j, 'max_cyclomatic_complexity'),
       maxCognitiveComplexity: readOptionalInt(j, 'max_cognitive_complexity'),
+      maxCrap: readOptionalDouble(j, 'max_crap'),
       reason: readOptionalString(j, 'reason'),
       matchedFunctions: readInt(j, 'matched_functions'),
     );
@@ -585,6 +599,19 @@ TestGapFinding parseTestGapFinding(Map<String, Object?> j) => (
       name: readOptionalString(j, 'name'),
       functionMass: readDouble(j, 'function_mass'),
       untestedShare: readDouble(j, 'untested_share'),
+      owners: readOptionalStringList(j, 'owners'),
+    );
+
+CrapFinding parseCrapFinding(Map<String, Object?> j) => (
+      id: readString(j, 'id'),
+      path: readString(j, 'path'),
+      line: readInt(j, 'line'),
+      endLine: readInt(j, 'end_line'),
+      name: readOptionalString(j, 'name'),
+      cyclomaticComplexity: readInt(j, 'cyclomatic_complexity'),
+      coverage: readDouble(j, 'coverage'),
+      crap: readDouble(j, 'crap'),
+      functionMass: readDouble(j, 'function_mass'),
       owners: readOptionalStringList(j, 'owners'),
     );
 

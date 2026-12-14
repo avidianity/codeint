@@ -10,10 +10,40 @@ use crate::config_error::{
 };
 
 pub const DEFAULT_FUNCTION_SIZE_MAX_SOURCE_LINES: u32 = 60;
+pub const DEFAULT_MAX_CRAP: f64 = 30.0;
+const MAX_CRAP_LIMIT: f64 = 1_000_000.0;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct FunctionSizeConfig {
     pub max_source_lines: Option<NonZeroU32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CrapConfig {
+    pub max_crap: f64,
+}
+
+impl Default for CrapConfig {
+    fn default() -> CrapConfig {
+        CrapConfig {
+            max_crap: DEFAULT_MAX_CRAP,
+        }
+    }
+}
+
+pub(crate) fn validate_crap_limit(
+    key: &KeyPath,
+    value: f64,
+) -> Result<f64, ConfigurationFileError> {
+    if value.is_finite() && value > 0.0 && value <= MAX_CRAP_LIMIT {
+        Ok(value)
+    } else {
+        Err(ConfigurationFileError::InvalidCrapLimit {
+            file: ConfigFileKind::Json,
+            key: key.clone(),
+            value,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
@@ -26,6 +56,14 @@ pub(crate) struct ThresholdOverrideFile {
         description = "Optional exact function name; when omitted, applies to every function in matching files."
     )]
     pub(crate) function: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        with = "f64",
+        range(max = 1000000),
+        extend("exclusiveMinimum" = 0),
+        description = "Custom CRAP ceiling for matching functions, in (0, 1000000]."
+    )]
+    pub(crate) max_crap: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(description = "Optional explanation for this override, shown in reports.")]
     pub(crate) reason: Option<String>,
@@ -60,6 +98,7 @@ pub struct ThresholdOverride {
     max_source_lines: Option<NonZeroU32>,
     max_cyclomatic_complexity: Option<NonZeroU32>,
     max_cognitive_complexity: Option<NonZeroU32>,
+    max_crap: Option<f64>,
     reason: Option<String>,
 }
 
@@ -82,6 +121,10 @@ impl ThresholdOverride {
 
     pub fn max_cognitive_complexity(&self) -> Option<NonZeroU32> {
         self.max_cognitive_complexity
+    }
+
+    pub fn max_crap(&self) -> Option<f64> {
+        self.max_crap
     }
 
     pub fn reason(&self) -> Option<&str> {
@@ -156,12 +199,16 @@ impl ThresholdOverrides {
         )
     }
 
-    fn resolve(
+    pub fn max_crap(&self, path: &RepoPath, function_name: Option<&str>) -> Option<f64> {
+        self.resolve(path, function_name, ThresholdOverride::max_crap)
+    }
+
+    fn resolve<T: Copy>(
         &self,
         path: &RepoPath,
         function_name: Option<&str>,
-        pick: impl Fn(&ThresholdOverride) -> Option<NonZeroU32>,
-    ) -> Option<NonZeroU32> {
+        pick: impl Fn(&ThresholdOverride) -> Option<T>,
+    ) -> Option<T> {
         let mut path_only = None;
         let mut function_specific = None;
         for entry in &self.entries {
@@ -215,15 +262,7 @@ fn compile_entry(
             key: entry_key.child(KeySegment::Key("reason".to_owned())),
         });
     }
-    if entry.max_source_lines.is_none()
-        && entry.max_cyclomatic_complexity.is_none()
-        && entry.max_cognitive_complexity.is_none()
-    {
-        return Err(ConfigurationFileError::EmptyThresholdOverrideLimits {
-            file: ConfigFileKind::Json,
-            key: entry_key.clone(),
-        });
-    }
+    let max_crap = validate_override_limits(entry_key, &entry)?;
     Ok(ThresholdOverride {
         path: entry.path,
         matcher,
@@ -231,8 +270,35 @@ fn compile_entry(
         max_source_lines: entry.max_source_lines,
         max_cyclomatic_complexity: entry.max_cyclomatic_complexity,
         max_cognitive_complexity: entry.max_cognitive_complexity,
+        max_crap,
         reason: entry.reason,
     })
+}
+
+fn validate_override_limits(
+    entry_key: &KeyPath,
+    entry: &ThresholdOverrideFile,
+) -> Result<Option<f64>, ConfigurationFileError> {
+    let max_crap = entry
+        .max_crap
+        .map(|value| {
+            validate_crap_limit(
+                &entry_key.child(KeySegment::Key("max_crap".to_owned())),
+                value,
+            )
+        })
+        .transpose()?;
+    if entry.max_source_lines.is_none()
+        && entry.max_cyclomatic_complexity.is_none()
+        && entry.max_cognitive_complexity.is_none()
+        && max_crap.is_none()
+    {
+        return Err(ConfigurationFileError::EmptyThresholdOverrideLimits {
+            file: ConfigFileKind::Json,
+            key: entry_key.clone(),
+        });
+    }
+    Ok(max_crap)
 }
 
 #[cfg(test)]
@@ -257,6 +323,7 @@ mod tests {
                 max_source_lines: nz(100),
                 max_cyclomatic_complexity: nz(18),
                 max_cognitive_complexity: None,
+                max_crap: None,
                 reason: None,
             },
             ThresholdOverrideFile {
@@ -265,6 +332,7 @@ mod tests {
                 max_source_lines: nz(150),
                 max_cyclomatic_complexity: None,
                 max_cognitive_complexity: nz(30),
+                max_crap: None,
                 reason: Some("SQL grammar".to_owned()),
             },
             ThresholdOverrideFile {
@@ -273,6 +341,7 @@ mod tests {
                 max_source_lines: nz(120),
                 max_cyclomatic_complexity: None,
                 max_cognitive_complexity: None,
+                max_crap: None,
                 reason: None,
             },
         ])
@@ -309,6 +378,7 @@ mod tests {
             max_source_lines: None,
             max_cyclomatic_complexity: None,
             max_cognitive_complexity: None,
+            max_crap: None,
             reason: None,
         }]);
         assert!(matches!(
@@ -322,6 +392,7 @@ mod tests {
             max_source_lines: nz(80),
             max_cyclomatic_complexity: None,
             max_cognitive_complexity: None,
+            max_crap: None,
             reason: None,
         }]);
         assert!(matches!(
