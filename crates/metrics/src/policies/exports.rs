@@ -119,36 +119,46 @@ fn extract_jsts_exports(cleaned: &str) -> Vec<ExportedSymbol> {
     let lines: Vec<&str> = cleaned.lines().collect();
     let mut index = 0;
     while index < lines.len() {
-        let line_no = (index + 1) as u32;
-        let mut next_index = index + 1;
-        for statement in split_top_level(lines[index], b';') {
-            let trimmed = statement.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            if let Some(rest) = strip_word(trimmed, "export") {
-                if let Some(multiline_next) =
-                    parse_jsts_export_statement(&lines, index, rest, line_no, &mut exports)
-                {
-                    next_index = multiline_next;
-                    break;
-                }
-                continue;
-            }
-            if let Some(rest) = trimmed.strip_prefix("module.exports") {
-                parse_commonjs_module_exports(rest, line_no, &mut exports);
-            } else if let Some(rest) = trimmed.strip_prefix("exports.")
-                && let Some(ident) = leading_ident(rest)
-            {
-                exports.push(ExportedSymbol {
-                    name: ident.to_owned(),
-                    line: line_no,
-                });
-            }
-        }
-        index = next_index;
+        index = extract_jsts_line_exports(&lines, index, &mut exports);
     }
     exports
+}
+
+fn extract_jsts_line_exports(
+    lines: &[&str],
+    index: usize,
+    exports: &mut Vec<ExportedSymbol>,
+) -> usize {
+    let line_no = (index + 1) as u32;
+    for statement in split_top_level(lines[index], b';') {
+        let trimmed = statement.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some(rest) = strip_word(trimmed, "export") {
+            if let Some(multiline_next) =
+                parse_jsts_export_statement(lines, index, rest, line_no, exports)
+            {
+                return multiline_next;
+            }
+            continue;
+        }
+        extract_commonjs_exports(trimmed, line_no, exports);
+    }
+    index + 1
+}
+
+fn extract_commonjs_exports(trimmed: &str, line_no: u32, exports: &mut Vec<ExportedSymbol>) {
+    if let Some(rest) = trimmed.strip_prefix("module.exports") {
+        parse_commonjs_module_exports(rest, line_no, exports);
+    } else if let Some(rest) = trimmed.strip_prefix("exports.")
+        && let Some(ident) = leading_ident(rest)
+    {
+        exports.push(ExportedSymbol {
+            name: ident.to_owned(),
+            line: line_no,
+        });
+    }
 }
 
 fn parse_jsts_export_statement(
@@ -240,39 +250,34 @@ fn parse_binding_pattern(text: &str, out: &mut Vec<String>) {
     }
 }
 
-fn parse_object_binding(trimmed: &str, out: &mut Vec<String>) {
-    let Some(close) = find_matching_delimiter(trimmed, b'{', b'}') else {
+fn for_each_binding_item(trimmed: &str, open: u8, close: u8, mut visit: impl FnMut(&str)) {
+    let Some(end) = find_matching_delimiter(trimmed, open, close) else {
         return;
     };
-    for element in split_top_level(&trimmed[1..close], b',') {
+    for element in split_top_level(&trimmed[1..end], b',') {
         let item = element.trim();
-        if item.is_empty() {
-            continue;
-        }
-        if let Some(rest) = item.strip_prefix("...") {
-            parse_binding_pattern(rest, out);
-            continue;
-        }
-        if let Some(colon_idx) = find_top_level_colon_before_eq(item) {
-            parse_binding_pattern(&item[colon_idx + 1..], out);
-        } else if let Some(ident) = leading_ident(item) {
-            out.push(ident.to_owned());
+        if !item.is_empty() {
+            visit(item);
         }
     }
 }
 
-fn parse_array_binding(trimmed: &str, out: &mut Vec<String>) {
-    let Some(close) = find_matching_delimiter(trimmed, b'[', b']') else {
-        return;
-    };
-    for element in split_top_level(&trimmed[1..close], b',') {
-        let item = element.trim();
-        if item.is_empty() {
-            continue;
+fn parse_object_binding(trimmed: &str, out: &mut Vec<String>) {
+    for_each_binding_item(trimmed, b'{', b'}', |item| {
+        if let Some(rest) = item.strip_prefix("...") {
+            parse_binding_pattern(rest, out);
+        } else if let Some(colon_idx) = find_top_level_colon_before_eq(item) {
+            parse_binding_pattern(&item[colon_idx + 1..], out);
+        } else if let Some(ident) = leading_ident(item) {
+            out.push(ident.to_owned());
         }
-        let target = item.strip_prefix("...").unwrap_or(item);
-        parse_binding_pattern(target, out);
-    }
+    });
+}
+
+fn parse_array_binding(trimmed: &str, out: &mut Vec<String>) {
+    for_each_binding_item(trimmed, b'[', b']', |item| {
+        parse_binding_pattern(item.strip_prefix("...").unwrap_or(item), out);
+    });
 }
 
 #[derive(Default)]
