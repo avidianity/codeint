@@ -328,7 +328,7 @@ pub fn resolve_relative_file(
 }
 
 pub const CALIBRATION_PROVENANCE: &str =
-    "ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca";
+    "ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651";
 
 pub fn calibrated_source(panel: &str) -> String {
     format!("codeint stratified panel of {panel}, {CALIBRATION_PROVENANCE}")
@@ -367,21 +367,21 @@ impl CoreReferenceRanges {
         let mut ranges = build_reference_ranges(
             source,
             [
-                ("erosion", 3, self.erosion.0, self.erosion.1),
+                ("erosion", 4, self.erosion.0, self.erosion.1),
                 (
                     "cognitive_complexity",
-                    3,
+                    4,
                     self.cognitive_complexity.0,
                     self.cognitive_complexity.1,
                 ),
                 ("verbosity", 5, self.verbosity.0, self.verbosity.1),
-                ("duplication", 3, self.duplication.0, self.duplication.1),
+                ("duplication", 4, self.duplication.0, self.duplication.1),
             ],
         );
         if let Some((low, high)) = self.import_cycles {
             ranges.extend(build_reference_ranges(
                 source,
-                [("import_cycles", 4, low, high)],
+                [("import_cycles", 5, low, high)],
             ));
         }
         ranges

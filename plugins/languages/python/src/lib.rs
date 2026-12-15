@@ -95,7 +95,7 @@ const PYTHON_RANGES: CoreReferenceRanges = CoreReferenceRanges::new(
     (0.239, 0.717),
     (0.249, 0.637),
     (0.000, 0.011),
-    (0.011, 0.220),
+    (0.011, 0.226),
     Some((0.000, 0.492)),
 );
 

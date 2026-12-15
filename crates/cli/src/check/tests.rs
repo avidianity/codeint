@@ -1219,10 +1219,10 @@ fn measure_snapshot_populates_per_language_coverage_and_hazard_rule_statements()
     );
 }
 
-const TS_JS_RANGE: &str = "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca";
-const VUE2_RANGE: &str = "codeint stratified panel of 50 Vue 2 repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca";
-const VUE3_RANGE: &str = "codeint stratified panel of 50 Vue 3 repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca";
-const REACT_RANGE: &str = "codeint stratified panel of 50 React repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca";
+const TS_JS_RANGE: &str = "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651";
+const VUE2_RANGE: &str = "codeint stratified panel of 50 Vue 2 repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651";
+const VUE3_RANGE: &str = "codeint stratified panel of 50 Vue 3 repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651";
+const REACT_RANGE: &str = "codeint stratified panel of 50 React repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651";
 
 fn package_reference_range_source(repo: &std::path::Path, pkg: &str) -> String {
     let report = super::check(
@@ -1240,7 +1240,7 @@ fn package_reference_range_source(repo: &std::path::Path, pkg: &str) -> String {
     .expect("package check succeeds");
     let rendered = report.render(ReportFormat::Json).expect("render json");
     let parsed: Value = serde_json::from_str(&rendered).expect("parse json");
-    parsed["source_sets"]["production"]["verbosity"]["reference_range"]["source"]
+    parsed["source_sets"]["production"]["erosion"]["reference_range"]["source"]
         .as_str()
         .expect("reference range source")
         .to_owned()
@@ -1331,7 +1331,7 @@ fn react_reference_ranges_select_adr_0020_and_preserve_vue_and_hybrid_precedence
     for &(label, files, expected) in cases {
         let report = json_report(files, &ts_plugin);
         assert_eq!(
-            report["source_sets"]["production"]["verbosity"]["reference_range"]["source"], expected,
+            report["source_sets"]["production"]["erosion"]["reference_range"]["source"], expected,
             "{label}"
         );
     }

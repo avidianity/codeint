@@ -51,7 +51,7 @@ const TS_RANGES: CoreReferenceRanges = CoreReferenceRanges::new(
     (0.187, 0.671),
     (0.121, 0.532),
     (0.000, 0.002),
-    (0.018, 0.252),
+    (0.020, 0.329),
     Some((0.000, 0.182)),
 );
 

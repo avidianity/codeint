@@ -175,13 +175,13 @@ impl Sql {
     }
 }
 
-const SQL_CALIBRATION_SOURCE: &str = "codeint stratified panel of 77 SQL repositories, ADR 0035, eval/panels.json, 2026-12-12, commit c40e7759ba6c";
+const SQL_CALIBRATION_SOURCE: &str = "codeint stratified panel of 77 SQL repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651";
 
 const SQL_RANGES: CoreReferenceRanges = CoreReferenceRanges::new(
     (0.000, 0.918),
     (0.000, 0.902),
     (0.000, 0.000),
-    (0.000, 0.909),
+    (0.000, 0.955),
     None,
 );
 

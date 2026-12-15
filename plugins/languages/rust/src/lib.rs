@@ -34,7 +34,7 @@ const RUST_RANGES: CoreReferenceRanges = CoreReferenceRanges::new(
     (0.245, 0.704),
     (0.176, 0.585),
     (0.000, 0.005),
-    (0.047, 0.377),
+    (0.049, 0.419),
     Some((0.000, 0.611)),
 );
 

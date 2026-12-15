@@ -45,7 +45,7 @@ fn reference_ranges(ctx: &PackageContext<'_>) -> Option<Vec<ReferenceRange>> {
         (0.025, 0.479),
         (0.033, 0.406),
         (0.000, 0.003),
-        (0.023, 0.267),
+        (0.023, 0.280),
         (0.000, 0.128),
     )
 }

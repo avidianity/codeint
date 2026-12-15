@@ -245,13 +245,13 @@ fn lower_csharp_with_spans(
     })
 }
 
-const CSHARP_CALIBRATION_SOURCE: &str = "codeint stratified panel of 100 C# repositories, ADR 0048, eval/panels.json, 2026-12-12, commit c40e7759ba6c";
+const CSHARP_CALIBRATION_SOURCE: &str = "codeint stratified panel of 100 C# repositories, ADR 0048, eval/panels.json, 2026-12-16, commit fa0fa001c651";
 
 const CSHARP_RANGES: CoreReferenceRanges = CoreReferenceRanges::new(
     (0.122, 0.704),
     (0.116, 0.578),
     (0.001, 0.012),
-    (0.033, 0.276),
+    (0.035, 0.272),
     Some((0.000, 0.384)),
 );
 

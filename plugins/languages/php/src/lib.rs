@@ -28,7 +28,7 @@ const PHP_RANGES: CoreReferenceRanges = CoreReferenceRanges::new(
     (0.064, 0.591),
     (0.044, 0.542),
     (0.000, 0.004),
-    (0.025, 0.209),
+    (0.025, 0.214),
     Some((0.000, 0.133)),
 );
 

@@ -111,7 +111,7 @@ const GO_RANGES: CoreReferenceRanges = CoreReferenceRanges::new(
     (0.304, 0.746),
     (0.306, 0.671),
     (0.000, 0.004),
-    (0.034, 0.243),
+    (0.034, 0.286),
     Some((0.000, 0.000)),
 );
 

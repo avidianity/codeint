@@ -261,7 +261,10 @@ source_sets:
     erosion:
       ratio: 0.7986
       metric_version: 4
-      reference_range: "not shown, because the Reference range targets Metric version 3, which does not match Metric version 4"
+      reference_range:
+        low: 0.187
+        high: 0.671
+        source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
       eroded_function_mass: 67.8823
       total_function_mass: 85.0032
       findings[1]:
@@ -279,14 +282,20 @@ source_sets:
     cognitive_complexity:
       ratio: 0
       metric_version: 4
-      reference_range: "not shown, because the Reference range targets Metric version 3, which does not match Metric version 4"
+      reference_range:
+        low: 0.121
+        high: 0.532
+        source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
       complex_cognitive_complexity: 0
       total_cognitive_complexity: 20
       findings: []
     duplication:
       ratio: 0
       metric_version: 4
-      reference_range: "not shown, because the Reference range targets Metric version 3, which does not match Metric version 4"
+      reference_range:
+        low: 0.02
+        high: 0.329
+        source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
       clone_lines: 0
       clone_groups: []
     verbosity:
@@ -295,7 +304,7 @@ source_sets:
       reference_range:
         low: 0
         high: 0.002
-        source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca"
+        source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
       verbose_lines: 1
       flagged_lines: 1
       findings[1]:
@@ -308,7 +317,10 @@ source_sets:
     import_cycles:
       ratio: 0
       metric_version: 5
-      reference_range: "not shown, because the Reference range targets Metric version 4, which does not match Metric version 5"
+      reference_range:
+        low: 0
+        high: 0.182
+        source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
       modules_in_import_cycles: 0
       modules: 4
       findings: []
@@ -1737,14 +1749,14 @@ codeint check
 codeint check: PASS (4 files, 39 source lines)
 
 Production (4 files, 39 lines)
-  Metric                 Ratio  Reference  Status
-  Erosion               0.7986  -          ok
-  Cognitive complexity       0  -          ok
-  Duplication                0  -          ok
-  Verbosity             0.0256  0-0.002    ok
-  Import cycles              0  -          ok
-  Unresolved imports         0  -          ok
-  Hazards                    0  -          ok
+  Metric                 Ratio  Reference    Status
+  Erosion               0.7986  0.187-0.671  ok
+  Cognitive complexity       0  0.121-0.532  ok
+  Duplication                0  0.02-0.329   ok
+  Verbosity             0.0256  0-0.002      ok
+  Import cycles              0  0-0.182      ok
+  Unresolved imports         0  -            ok
+  Hazards                    0  -            ok
 
 Production Erosion findings (1):
   src/route.ts:1  route  cc=16  lines=18  mass=67.8823
@@ -3280,14 +3292,14 @@ codeint check --format text
 codeint check: PASS (4 files, 39 source lines)
 
 Production (4 files, 39 lines)
-  Metric                 Ratio  Reference  Status
-  Erosion               0.7986  -          ok
-  Cognitive complexity       0  -          ok
-  Duplication                0  -          ok
-  Verbosity             0.0256  0-0.002    ok
-  Import cycles              0  -          ok
-  Unresolved imports         0  -          ok
-  Hazards                    0  -          ok
+  Metric                 Ratio  Reference    Status
+  Erosion               0.7986  0.187-0.671  ok
+  Cognitive complexity       0  0.121-0.532  ok
+  Duplication                0  0.02-0.329   ok
+  Verbosity             0.0256  0-0.002      ok
+  Import cycles              0  0-0.182      ok
+  Unresolved imports         0  -            ok
+  Hazards                    0  -            ok
 
 Production Erosion findings (1):
   src/route.ts:1  route  cc=16  lines=18  mass=67.8823
@@ -3337,7 +3349,11 @@ codeint check --format json
       "erosion": {
         "ratio": 0.7986,
         "metric_version": 4,
-        "reference_range": "not shown, because the Reference range targets Metric version 3, which does not match Metric version 4",
+        "reference_range": {
+          "low": 0.187,
+          "high": 0.671,
+          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
+        },
         "eroded_function_mass": 67.8823,
         "total_function_mass": 85.0032,
         "findings": [
@@ -3362,7 +3378,11 @@ codeint check --format json
       "cognitive_complexity": {
         "ratio": 0.0,
         "metric_version": 4,
-        "reference_range": "not shown, because the Reference range targets Metric version 3, which does not match Metric version 4",
+        "reference_range": {
+          "low": 0.121,
+          "high": 0.532,
+          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
+        },
         "complex_cognitive_complexity": 0,
         "total_cognitive_complexity": 20,
         "findings": []
@@ -3370,7 +3390,11 @@ codeint check --format json
       "duplication": {
         "ratio": 0.0,
         "metric_version": 4,
-        "reference_range": "not shown, because the Reference range targets Metric version 3, which does not match Metric version 4",
+        "reference_range": {
+          "low": 0.02,
+          "high": 0.329,
+          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
+        },
         "clone_lines": 0,
         "clone_groups": []
       },
@@ -3380,7 +3404,7 @@ codeint check --format json
         "reference_range": {
           "low": 0.0,
           "high": 0.002,
-          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca"
+          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
         },
         "verbose_lines": 1,
         "flagged_lines": 1,
@@ -3402,7 +3426,11 @@ codeint check --format json
       "import_cycles": {
         "ratio": 0.0,
         "metric_version": 5,
-        "reference_range": "not shown, because the Reference range targets Metric version 4, which does not match Metric version 5",
+        "reference_range": {
+          "low": 0.0,
+          "high": 0.182,
+          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
+        },
         "modules_in_import_cycles": 0,
         "modules": 4,
         "findings": [],
@@ -3765,11 +3793,11 @@ CRAP is not measured because no Coverage report was named.
 
 | Source set | Metric | Value | Behind the value | Reference range |
 | ---------- | ------ | ----- | ---------------- | --------------- |
-| Production | Erosion | 0.7986 | 67.8823 of 85.0032 Function mass in eroded functions | not shown, because the Reference range targets Metric version 3, which does not match Metric version 4 |
-| Production | Cognitive complexity | 0 | 0 of 20 cognitive complexity in functions over 15 | not shown, because the Reference range targets Metric version 3, which does not match Metric version 4 |
-| Production | Duplication | 0 | 0 clone lines of 39 source lines | not shown, because the Reference range targets Metric version 3, which does not match Metric version 4 |
-| Production | Verbosity | 0.0256 | 1 Flagged line of 39 source lines | 0 to 0.002, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |
-| Production | Import cycles | 0 | 0 of 4 modules in an Import cycle | not shown, because the Reference range targets Metric version 4, which does not match Metric version 5 |
+| Production | Erosion | 0.7986 | 67.8823 of 85.0032 Function mass in eroded functions | 0.187 to 0.671, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651 |
+| Production | Cognitive complexity | 0 | 0 of 20 cognitive complexity in functions over 15 | 0.121 to 0.532, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651 |
+| Production | Duplication | 0 | 0 clone lines of 39 source lines | 0.02 to 0.329, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651 |
+| Production | Verbosity | 0.0256 | 1 Flagged line of 39 source lines | 0 to 0.002, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651 |
+| Production | Import cycles | 0 | 0 of 4 modules in an Import cycle | 0 to 0.182, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651 |
 | Production | Unresolved imports | 0 | 0 of 0 runtime imports unresolved | not applicable |
 | Production | Hazards | 0 | 0 of 39 Hazard lines | not applicable |
 
