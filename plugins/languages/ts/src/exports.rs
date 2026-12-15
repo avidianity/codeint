@@ -1207,12 +1207,13 @@ fn record_ns_chain(
 fn read_member_access(expr: &str, start: usize) -> Option<(MemberAccess<'_>, usize)> {
     let bytes = expr.as_bytes();
     let mut pos = skip_ascii_ws(bytes, start);
+    if bytes.get(pos) == Some(&b'[') {
+        return Some(read_bracket_member(expr, pos + 1));
+    }
     if bytes.get(pos) == Some(&b'?') && bytes.get(pos + 1) == Some(&b'.') {
         pos += 2;
     } else if bytes.get(pos) == Some(&b'.') {
         pos += 1;
-    } else if bytes.get(pos) == Some(&b'[') {
-        return Some(read_bracket_member(expr, pos + 1));
     } else {
         return None;
     }

@@ -180,6 +180,7 @@ fn vue_and_svelte_style_blocks_are_measured_by_css_without_extension_conflict() 
 #[test]
 fn reachable_ts_stylesheet_imports_prevent_css_orphan_false_positives() {
     let repo = init_git_repo(&[
+        ("package.json", r#"{"name":"app","main":"src/index.ts"}"#),
         (
             "src/index.ts",
             "import { button } from \"./button\";\n\
