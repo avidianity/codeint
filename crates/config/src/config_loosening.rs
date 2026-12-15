@@ -1,11 +1,15 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU32;
 
-use codeint_model::{Metric, MetricScope, SourceSet};
+use codeint_model::{Metric, MetricScope, RepoPath, SourceSet};
 
 use crate::config_file::{Budget, Budgets, Configuration};
 use crate::diff_checks::DiffCheckRule;
 use crate::regression_limits::{NewFindingsRule, RegressionLimit};
-use crate::thresholds::ThresholdOverride;
+use crate::thresholds::{DEFAULT_FUNCTION_SIZE_MAX_SOURCE_LINES, ThresholdOverride};
+
+const DEFAULT_MAX_CYCLOMATIC_COMPLEXITY: u32 = 10;
+const DEFAULT_MAX_COGNITIVE_COMPLEXITY: u32 = 15;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigLoosening {
@@ -95,6 +99,91 @@ fn compare_budgets(
             found,
         );
     }
+    compare_language_budgets(config_path, base, head, &labels, found);
+}
+
+fn compare_language_budgets(
+    config_path: &str,
+    base: &Budgets,
+    head: &Budgets,
+    labels: &BudgetLabels,
+    found: &mut Vec<ConfigLoosening>,
+) {
+    let languages: BTreeSet<&str> = base.language_names().chain(head.language_names()).collect();
+    for language in languages {
+        let base_lang = base.language_budgets(language);
+        let head_lang = head.language_budgets(language);
+        if let Some(base_entries) = base_lang {
+            for &(source_set, ref metric, base_budget) in base_entries.source_set_entries() {
+                let scope = format!("languages.{language}.{}.{metric}", source_set.key());
+                let head_effective = head_lang
+                    .and_then(|lang| lang.budget_for_key(source_set, metric))
+                    .or_else(|| head.budget_for_key(source_set, metric));
+                check_budget_change(
+                    config_path,
+                    &scope,
+                    base_budget,
+                    head_effective,
+                    labels,
+                    found,
+                );
+            }
+            for &(ref metric, base_budget) in base_entries.dependency_entries() {
+                let scope = format!("languages.{language}.{metric}");
+                let head_effective = head_lang
+                    .and_then(|lang| lang.dependency_budget(metric))
+                    .or_else(|| head.dependency_budget(metric));
+                check_budget_change(
+                    config_path,
+                    &scope,
+                    base_budget,
+                    head_effective,
+                    labels,
+                    found,
+                );
+            }
+        }
+        if let Some(head_entries) = head_lang {
+            for &(source_set, ref metric, head_budget) in head_entries.source_set_entries() {
+                if base_lang
+                    .and_then(|lang| lang.budget_for_key(source_set, metric))
+                    .is_some()
+                {
+                    continue;
+                }
+                if let Some(base_unscoped) = base.budget_for_key(source_set, metric) {
+                    let scope = format!("languages.{language}.{}.{metric}", source_set.key());
+                    check_budget_change(
+                        config_path,
+                        &scope,
+                        base_unscoped,
+                        Some(head_budget),
+                        labels,
+                        found,
+                    );
+                }
+            }
+            for &(ref metric, head_budget) in head_entries.dependency_entries() {
+                if base_lang
+                    .and_then(|lang| lang.dependency_budget(metric))
+                    .is_some()
+                {
+                    continue;
+                }
+                if let Some(base_unscoped) = base.dependency_budget(metric) {
+                    let scope = format!("languages.{language}.{metric}");
+                    check_budget_change(
+                        config_path,
+                        &scope,
+                        base_unscoped,
+                        Some(head_budget),
+                        labels,
+                        found,
+                    );
+                }
+            }
+        }
+    }
 }
 
 fn check_budget_change(
@@ -148,6 +237,81 @@ fn compare_regression_limits(
     compare_source_set_regression_limits(config_path, base, head, found);
     compare_repository_wide_regression_limits(config_path, base, head, found);
     compare_diff_check_regression_limits(config_path, base, head, found);
+    compare_language_regression_limits(config_path, base, head, found);
+}
+
+fn compare_language_regression_limits(
+    config_path: &str,
+    base: &Configuration,
+    head: &Configuration,
+    found: &mut Vec<ConfigLoosening>,
+) {
+    let languages: BTreeSet<&str> = base
+        .regression_limits
+        .language_names()
+        .chain(head.regression_limits.language_names())
+        .collect();
+    for language in languages {
+        let base_lang = base.regression_limits.language_limits(language);
+        let head_lang = head.regression_limits.language_limits(language);
+        for source_set in SourceSet::ALL {
+            for metric in Metric::ALL {
+                if !is_source_set_diff_metric(metric, source_set) {
+                    continue;
+                }
+                let base_scoped =
+                    base_lang.and_then(|lang| lang.limit_for_key(source_set, metric.key()));
+                let head_scoped =
+                    head_lang.and_then(|lang| lang.limit_for_key(source_set, metric.key()));
+                if base_scoped.is_none() && head_scoped.is_none() {
+                    continue;
+                }
+                let scope = format!("languages.{language}.{}.{}", source_set.key(), metric.key());
+                compare_single_regression_limit(
+                    config_path,
+                    &scope,
+                    base_scoped.unwrap_or_else(|| base.regression_limits.limit(source_set, metric)),
+                    head_scoped.unwrap_or_else(|| head.regression_limits.limit(source_set, metric)),
+                    found,
+                );
+            }
+        }
+        for metric in Metric::ALL {
+            if metric.scope() != MetricScope::RepositoryWide || !metric.supports_diff_regression() {
+                continue;
+            }
+            let key = metric.key();
+            let base_scoped = base_lang.and_then(|lang| lang.limit_for_dependency(key));
+            let head_scoped = head_lang.and_then(|lang| lang.limit_for_dependency(key));
+            if base_scoped.is_none() && head_scoped.is_none() {
+                continue;
+            }
+            let scope = format!("languages.{language}.{key}");
+            compare_single_regression_limit(
+                config_path,
+                &scope,
+                base_scoped.unwrap_or_else(|| base.regression_limits.limit_for_dependency(key)),
+                head_scoped.unwrap_or_else(|| head.regression_limits.limit_for_dependency(key)),
+                found,
+            );
+        }
+        for rule in DiffCheckRule::ALL {
+            let key = rule.key();
+            let base_scoped = base_lang.and_then(|lang| lang.limit_for_dependency(key));
+            let head_scoped = head_lang.and_then(|lang| lang.limit_for_dependency(key));
+            if base_scoped.is_none() && head_scoped.is_none() {
+                continue;
+            }
+            let scope = format!("languages.{language}.{key}");
+            compare_single_regression_limit(
+                config_path,
+                &scope,
+                base_scoped.unwrap_or_else(|| base.regression_limits.limit_for_diff_check(rule)),
+                head_scoped.unwrap_or_else(|| head.regression_limits.limit_for_diff_check(rule)),
+                found,
+            );
+        }
+    }
 }
 
 fn compare_source_set_regression_limits(
@@ -390,6 +554,47 @@ fn compare_check_toggles(
     }
 }
 
+struct OverrideBaselineContext<'a> {
+    base: &'a Configuration,
+    previous: Option<&'a ThresholdOverride>,
+    path_parent: Option<&'a ThresholdOverride>,
+    literal_path: Option<RepoPath>,
+}
+
+impl OverrideBaselineContext<'_> {
+    fn u32_limit(
+        &self,
+        entry: &ThresholdOverride,
+        pick: fn(&ThresholdOverride) -> Option<NonZeroU32>,
+        resolve_in_base: impl FnOnce(&RepoPath, Option<&str>) -> Option<NonZeroU32>,
+        default_limit: u32,
+    ) -> u32 {
+        self.previous
+            .and_then(pick)
+            .or_else(|| self.path_parent.and_then(pick))
+            .or_else(|| {
+                self.literal_path
+                    .as_ref()
+                    .and_then(|path| resolve_in_base(path, entry.function()))
+            })
+            .map_or(default_limit, NonZeroU32::get)
+    }
+
+    fn crap_limit(&self, entry: &ThresholdOverride) -> f64 {
+        self.previous
+            .and_then(ThresholdOverride::max_crap)
+            .or_else(|| self.path_parent.and_then(ThresholdOverride::max_crap))
+            .or_else(|| {
+                self.literal_path.as_ref().and_then(|path| {
+                    self.base
+                        .threshold_overrides
+                        .max_crap(path, entry.function())
+                })
+            })
+            .unwrap_or(self.base.crap.max_crap)
+    }
+}
+
 fn compare_threshold_overrides(
     config_path: &str,
     base: &Configuration,
@@ -408,53 +613,101 @@ fn compare_threshold_overrides(
             Some(function) => format!("{} ({function})", entry.path()),
             None => entry.path().to_owned(),
         };
-        match base_map.get(&key) {
-            None => push_loosening(
-                found,
-                config_path,
-                "threshold_override_loosened",
-                format!("Added threshold_overrides entry for {label}"),
-            ),
-            Some(previous) => {
-                compare_override_limits(config_path, &label, previous, entry, found);
-            }
-        }
+        let baseline = OverrideBaselineContext {
+            base,
+            previous: base_map.get(&key).copied(),
+            path_parent: entry
+                .function()
+                .and_then(|_| base_map.get(&(entry.path(), None)).copied()),
+            literal_path: RepoPath::new(entry.path()).ok(),
+        };
+        compare_override_limits(config_path, &label, &baseline, entry, found);
     }
 }
 
 fn compare_override_limits(
     config_path: &str,
     label: &str,
-    previous: &ThresholdOverride,
+    baseline: &OverrideBaselineContext<'_>,
     entry: &ThresholdOverride,
     found: &mut Vec<ConfigLoosening>,
 ) {
-    let pairs = [
+    let default_source_lines = baseline
+        .base
+        .function_size
+        .max_source_lines
+        .map_or(DEFAULT_FUNCTION_SIZE_MAX_SOURCE_LINES, NonZeroU32::get);
+    let checks = [
         (
             "max_source_lines",
-            previous.max_source_lines().map(|v| v.get()),
-            entry.max_source_lines().map(|v| v.get()),
+            baseline.u32_limit(
+                entry,
+                ThresholdOverride::max_source_lines,
+                |path, function| {
+                    baseline
+                        .base
+                        .threshold_overrides
+                        .max_source_lines(path, function)
+                },
+                default_source_lines,
+            ),
+            entry.max_source_lines().map(NonZeroU32::get),
         ),
         (
             "max_cyclomatic_complexity",
-            previous.max_cyclomatic_complexity().map(|v| v.get()),
-            entry.max_cyclomatic_complexity().map(|v| v.get()),
+            baseline.u32_limit(
+                entry,
+                ThresholdOverride::max_cyclomatic_complexity,
+                |path, function| {
+                    baseline
+                        .base
+                        .threshold_overrides
+                        .max_cyclomatic_complexity(path, function)
+                },
+                DEFAULT_MAX_CYCLOMATIC_COMPLEXITY,
+            ),
+            entry.max_cyclomatic_complexity().map(NonZeroU32::get),
         ),
         (
             "max_cognitive_complexity",
-            previous.max_cognitive_complexity().map(|v| v.get()),
-            entry.max_cognitive_complexity().map(|v| v.get()),
+            baseline.u32_limit(
+                entry,
+                ThresholdOverride::max_cognitive_complexity,
+                |path, function| {
+                    baseline
+                        .base
+                        .threshold_overrides
+                        .max_cognitive_complexity(path, function)
+                },
+                DEFAULT_MAX_COGNITIVE_COMPLEXITY,
+            ),
+            entry.max_cognitive_complexity().map(NonZeroU32::get),
         ),
     ];
-    for (name, old_val, new_val) in pairs {
+    for (name, base_limit, new_val) in checks {
         if let Some(new_limit) = new_val
-            && old_val.is_none_or(|old_limit| new_limit > old_limit)
+            && new_limit > base_limit
         {
             push_loosening(
                 found,
                 config_path,
                 "threshold_override_loosened",
-                format!("Threshold override {name} for {label} was raised to {new_limit}"),
+                format!(
+                    "Threshold override {name} for {label} was raised from {base_limit} to {new_limit}"
+                ),
+            );
+        }
+    }
+    if let Some(new_crap) = entry.max_crap() {
+        let base_crap = baseline.crap_limit(entry);
+        if new_crap > base_crap {
+            push_loosening(
+                found,
+                config_path,
+                "threshold_override_loosened",
+                format!(
+                    "Threshold override max_crap for {label} was raised from {base_crap} to {new_crap}"
+                ),
             );
         }
     }

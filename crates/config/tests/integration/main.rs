@@ -1,4 +1,5 @@
 mod config_formats;
+mod config_loosening;
 mod entry_points;
 mod framework_profiles;
 mod new_file_budgets;
