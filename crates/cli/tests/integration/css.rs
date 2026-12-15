@@ -176,3 +176,65 @@ fn vue_and_svelte_style_blocks_are_measured_by_css_without_extension_conflict() 
         "expected _shared.scss imported from App.vue <style> not to be orphan: {orphans:?}"
     );
 }
+
+#[test]
+fn reachable_ts_stylesheet_imports_prevent_css_orphan_false_positives() {
+    let repo = init_git_repo(&[
+        (
+            "src/index.ts",
+            "import { button } from \"./button\";\n\
+             import \"./theme.scss\";\n\
+             import \"./inline.css?inline\";\n\
+             import \"./vars.less\";\n\
+             export const run = () => button();\n",
+        ),
+        (
+            "src/button.ts",
+            "import \"./button.css\";\nexport function button() { return \"ok\"; }\n",
+        ),
+        (
+            "src/button.css",
+            "@import \"./tokens.css\";\n.button { color: var(--fg); }\n",
+        ),
+        ("src/tokens.css", ":root { --fg: #111; }\n"),
+        (
+            "src/theme.scss",
+            "$bg: #fff;\n.theme { background: $bg; }\n",
+        ),
+        ("src/inline.css", ".inline { display: inline; }\n"),
+        (
+            "src/vars.less",
+            "@accent: #09f;\n.vars { color: @accent; }\n",
+        ),
+        (
+            "src/orphan.ts",
+            "import \"./from_orphan.css\";\nexport const dead = 1;\n",
+        ),
+        ("src/from_orphan.css", ".orphan-style { display: none; }\n"),
+        ("src/dead.css", ".dead { opacity: 0; }\n"),
+    ]);
+
+    let (stdout, _) = run_codeint_text(repo.path(), &["check", "--format", "json", "--all"], 0);
+    let report: Value = serde_json::from_str(&stdout).expect("valid json");
+    let prod = &report["source_sets"]["production"];
+
+    assert_eq!(prod["unresolved_imports"]["unresolved_imports"], 0);
+
+    let css_orphans: Vec<&str> =
+        report["languages"]["css"]["source_sets"]["production"]["orphan_files"]["findings"]
+            .as_array()
+            .expect("css orphan_files findings")
+            .iter()
+            .filter_map(|item| item["path"].as_str())
+            .collect();
+    assert_eq!(css_orphans, vec!["src/dead.css", "src/from_orphan.css"]);
+
+    let ts_orphans: Vec<&str> = report["languages"]["typescript-javascript"]["source_sets"]
+        ["production"]["orphan_files"]["findings"]
+        .as_array()
+        .expect("ts orphan_files findings")
+        .iter()
+        .filter_map(|item| item["path"].as_str())
+        .collect();
+    assert_eq!(ts_orphans, vec!["src/orphan.ts"]);
+}
