@@ -142,20 +142,33 @@ fn attribute_mutant_to_innermost(
     outcome: MutantOutcome,
     results: &mut [FunctionMutation],
 ) {
-    for &span in active {
-        if has_strictly_nested_child(active, span) {
-            continue;
+    let Some(target) = select_innermost_span(active) else {
+        return;
+    };
+    match outcome {
+        MutantOutcome::Killed => {
+            results[target.index].killed_mutants =
+                results[target.index].killed_mutants.saturating_add(1);
         }
-        match outcome {
-            MutantOutcome::Killed => {
-                results[span.index].killed_mutants =
-                    results[span.index].killed_mutants.saturating_add(1);
-            }
-            MutantOutcome::Survived => {
-                results[span.index].surviving_mutants =
-                    results[span.index].surviving_mutants.saturating_add(1);
-            }
-            MutantOutcome::Excluded => {}
+        MutantOutcome::Survived => {
+            results[target.index].surviving_mutants =
+                results[target.index].surviving_mutants.saturating_add(1);
         }
+        MutantOutcome::Excluded => {}
     }
+}
+
+fn select_innermost_span(active: &[FunctionSpan]) -> Option<FunctionSpan> {
+    active
+        .iter()
+        .copied()
+        .filter(|&span| !has_strictly_nested_child(active, span))
+        .min_by(|left, right| {
+            let left_len = left.end.saturating_sub(left.start);
+            let right_len = right.end.saturating_sub(right.start);
+            left_len
+                .cmp(&right_len)
+                .then_with(|| right.start.cmp(&left.start))
+                .then_with(|| left.index.cmp(&right.index))
+        })
 }

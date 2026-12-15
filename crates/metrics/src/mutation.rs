@@ -35,6 +35,7 @@ pub enum MutantOutcome {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MutantRecord {
     pub line: u32,
+    pub column: Option<u32>,
     pub outcome: MutantOutcome,
 }
 
@@ -87,6 +88,8 @@ struct RawLocation {
 #[derive(Deserialize)]
 struct RawPosition {
     line: u32,
+    #[serde(default)]
+    column: Option<u32>,
 }
 
 pub fn parse_mutation_report(bytes: &[u8]) -> Result<ParsedMutationReport, MutationParseError> {
@@ -118,7 +121,11 @@ pub fn parse_mutation_report_with_limits(
                 return Err(MutationParseError::InvalidMutantLine { file: path, line });
             }
             let outcome = parse_mutant_status(&path, &raw_mutant.status)?;
-            mutants.push(MutantRecord { line, outcome });
+            mutants.push(MutantRecord {
+                line,
+                column: raw_mutant.location.start.column,
+                outcome,
+            });
         }
         files.push(MutationFileRecord { path, mutants });
     }

@@ -169,3 +169,138 @@ fn attributes_mutants_to_innermost_function_and_reports_unmatched_and_out_of_ran
     .expect_err("line out of range rejected");
     assert!(matches!(err, MutationApplyError::LineOutOfRange { .. }));
 }
+
+#[test]
+fn parses_optional_column_on_mutant_positions() {
+    let report = parse_mutation_report(
+        br#"{
+            "files": {
+                "src/app.ts": {
+                    "mutants": [
+                        { "status": "Killed", "location": { "start": { "line": 2, "column": 7 } } },
+                        { "status": "Survived", "location": { "start": { "line": 4 } } }
+                    ]
+                }
+            }
+        }"#,
+    )
+    .expect("valid report");
+    let mutants = &report.files[0].mutants;
+    assert_eq!(mutants[0].column, Some(7));
+    assert_eq!(mutants[1].column, None);
+}
+
+fn apply_single_file_report(
+    functions: Vec<Function>,
+    source_lines: u32,
+    json: &[u8],
+) -> Vec<FunctionMutation> {
+    let mut models = vec![model_with_file("src/app.ts", source_lines, functions)];
+    let report = parse_mutation_report(json).expect("valid report");
+    let line_counts = BTreeMap::from([(repo_path("src/app.ts"), source_lines as usize)]);
+    apply_mutation_reports(
+        &[NamedMutationReport {
+            path: "mutation.json".to_owned(),
+            report,
+        }],
+        &mut models,
+        &line_counts,
+    )
+    .expect("apply succeeds");
+    models[0]
+        .function_mutations
+        .get(&repo_path("src/app.ts"))
+        .cloned()
+        .unwrap_or_default()
+}
+
+#[test]
+fn sibling_functions_on_same_line_never_double_count_mutants() {
+    let functions = vec![
+        named_function("first", 1, 1),
+        named_function("second", 1, 1),
+        named_function("other", 3, 5),
+    ];
+    let killed_on_shared = apply_single_file_report(
+        functions.clone(),
+        10,
+        br#"{
+            "files": {
+                "src/app.ts": {
+                    "mutants": [
+                        { "status": "Killed", "location": { "start": { "line": 1, "column": 10 } } },
+                        { "status": "Survived", "location": { "start": { "line": 4, "column": 5 } } }
+                    ]
+                }
+            }
+        }"#,
+    );
+    let total_killed: u32 = killed_on_shared.iter().map(|m| m.killed_mutants).sum();
+    let total_surviving: u32 = killed_on_shared.iter().map(|m| m.surviving_mutants).sum();
+    assert_eq!(total_killed, 1);
+    assert_eq!(total_surviving, 1);
+    assert_eq!(killed_on_shared[0].killed_mutants, 1);
+    assert_eq!(killed_on_shared[1].total_mutants(), 0);
+    assert_eq!(killed_on_shared[2].surviving_mutants, 1);
+
+    let survived_on_shared = apply_single_file_report(
+        functions,
+        10,
+        br#"{
+            "files": {
+                "src/app.ts": {
+                    "mutants": [
+                        { "status": "Survived", "location": { "start": { "line": 1, "column": 10 } } },
+                        { "status": "Killed", "location": { "start": { "line": 4, "column": 5 } } }
+                    ]
+                }
+            }
+        }"#,
+    );
+    let total_killed: u32 = survived_on_shared.iter().map(|m| m.killed_mutants).sum();
+    let total_surviving: u32 = survived_on_shared.iter().map(|m| m.surviving_mutants).sum();
+    assert_eq!(total_killed, 1);
+    assert_eq!(total_surviving, 1);
+}
+
+#[test]
+fn conserves_mutant_totals_across_nested_overlapping_and_sibling_layouts() {
+    let functions = vec![
+        named_function("outer", 1, 20),
+        named_function("nested_a", 5, 10),
+        named_function("nested_b", 5, 10),
+        named_function("overlap_left", 12, 15),
+        named_function("overlap_right", 15, 18),
+        named_function("single_a", 19, 19),
+        named_function("single_b", 19, 19),
+    ];
+    let applied = apply_single_file_report(
+        functions,
+        25,
+        br#"{
+            "files": {
+                "src/app.ts": {
+                    "mutants": [
+                        { "status": "Killed", "location": { "start": { "line": 2 } } },
+                        { "status": "Survived", "location": { "start": { "line": 5 } } },
+                        { "status": "Killed", "location": { "start": { "line": 7 } } },
+                        { "status": "Survived", "location": { "start": { "line": 13 } } },
+                        { "status": "Killed", "location": { "start": { "line": 15 } } },
+                        { "status": "Survived", "location": { "start": { "line": 17 } } },
+                        { "status": "Killed", "location": { "start": { "line": 19 } } },
+                        { "status": "Survived", "location": { "start": { "line": 20 } } },
+                        { "status": "Ignored", "location": { "start": { "line": 19 } } },
+                        { "status": "Killed", "location": { "start": { "line": 24 } } }
+                    ]
+                }
+            }
+        }"#,
+    );
+    let attributed_total: u32 = applied.iter().map(FunctionMutation::total_mutants).sum();
+    let attributed_killed: u32 = applied.iter().map(|m| m.killed_mutants).sum();
+    let attributed_surviving: u32 = applied.iter().map(|m| m.surviving_mutants).sum();
+    assert!(attributed_total <= 9);
+    assert_eq!(attributed_total, 8);
+    assert_eq!(attributed_killed, 4);
+    assert_eq!(attributed_surviving, 4);
+}
