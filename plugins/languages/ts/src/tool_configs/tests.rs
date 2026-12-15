@@ -243,3 +243,13 @@ fn minified_css_and_scss_urls_do_not_swallow_following_imports() {
         &["pkg-after-scss-url", "pkg-after-url"],
     );
 }
+
+#[test]
+fn css_import_with_multibyte_utf8_at_url_prefix_boundary_does_not_panic() {
+    let css = "@import ab\u{2014}c;\n@import \"real-pkg/base.css\";\n";
+    assert_root_credits(
+        &[("src/styles/utf8-import.css", css)],
+        &["real-pkg", "unused"],
+        &["real-pkg"],
+    );
+}

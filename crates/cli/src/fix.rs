@@ -230,7 +230,7 @@ fn classify_manifest(path: &str) -> Option<ManifestKind> {
         "pyproject.toml" => Some(ManifestKind::PyprojectToml),
         "go.mod" => Some(ManifestKind::GoMod),
         _ if file_name.len() > 7
-            && file_name[file_name.len() - 7..].eq_ignore_ascii_case(".csproj") =>
+            && file_name.as_bytes()[file_name.len() - 7..].eq_ignore_ascii_case(b".csproj") =>
         {
             Some(ManifestKind::Csproj)
         }

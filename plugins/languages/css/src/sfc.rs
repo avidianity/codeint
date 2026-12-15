@@ -185,7 +185,9 @@ fn matches_tag(slice: &str, prefix: &str, name: &str, allow_slash: bool) -> bool
     let Some(after) = slice.strip_prefix(prefix) else {
         return false;
     };
-    if after.len() <= name.len() || !after[..name.len()].eq_ignore_ascii_case(name) {
+    if after.len() <= name.len()
+        || !after.as_bytes()[..name.len()].eq_ignore_ascii_case(name.as_bytes())
+    {
         return false;
     }
     let next = after.as_bytes()[name.len()];
