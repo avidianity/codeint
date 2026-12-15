@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.2
+
+- Release 0.13.2.
+
 ## 0.13.1
 
 - Release 0.13.1.
