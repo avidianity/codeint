@@ -6,6 +6,8 @@ use codeint_metrics::{FindingContext, FindingId};
 use codeint_model::SourceSet;
 use serde::{Deserialize, Serialize};
 
+const MAX_LEGACY_ANCHOR_KEYS: usize = 16_384;
+
 static LEGACY_ANCHORS: OnceLock<RwLock<HashMap<String, Vec<FindingAnchor>>>> = OnceLock::new();
 
 fn legacy_anchors_map() -> &'static RwLock<HashMap<String, Vec<FindingAnchor>>> {
@@ -14,6 +16,9 @@ fn legacy_anchors_map() -> &'static RwLock<HashMap<String, Vec<FindingAnchor>>> 
 
 fn register_legacy_anchor(current_id: &str, legacy_anchor: FindingAnchor) {
     if let Ok(mut map) = legacy_anchors_map().write() {
+        if map.len() >= MAX_LEGACY_ANCHOR_KEYS && !map.contains_key(current_id) {
+            map.clear();
+        }
         let entries = map.entry(current_id.to_owned()).or_default();
         if !entries.contains(&legacy_anchor) {
             entries.push(legacy_anchor);
@@ -31,7 +36,6 @@ pub(crate) fn legacy_anchor_for(anchor: &FindingAnchor) -> Option<FindingAnchor>
                 && candidate.after == anchor.after
                 && candidate.line == anchor.line
         })
-        .or_else(|| candidates.last())
         .cloned()
 }
 

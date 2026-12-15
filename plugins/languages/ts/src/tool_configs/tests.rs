@@ -216,3 +216,30 @@ fn embedded_sfc_style_blocks_credit_style_dependencies() {
         &["pkg-astro-style", "pkg-svelte-style", "pkg-vue-style"],
     );
 }
+
+#[test]
+fn stylesheets_handle_non_ascii_at_rules_and_quoted_directives_without_panic() {
+    let scss = concat!(
+        "/* user@abé.com */\n",
+        "@mixin 日本語 {}\n",
+        ".icon::before { content: \"@abé\"; }\n",
+        ".note::before { content: \"@use fake-pkg\"; }\n",
+        "@use \"real-pkg/base\";\n",
+    );
+    assert_root_credits(
+        &[("src/styles/unicode.scss", scss)],
+        &["fake-pkg", "real-pkg", "unused"],
+        &["real-pkg"],
+    );
+}
+
+#[test]
+fn minified_css_and_scss_urls_do_not_swallow_following_imports() {
+    let css = "body{background:url(https://example.com/a.png)}@import \"pkg-after-url/base.css\";";
+    let scss = "body{background:url(https://example.com/a.png)}@use \"pkg-after-scss-url/base\";";
+    assert_root_credits(
+        &[("src/styles/min.css", css), ("src/styles/min.scss", scss)],
+        &["pkg-after-url", "pkg-after-scss-url", "unused"],
+        &["pkg-after-scss-url", "pkg-after-url"],
+    );
+}
