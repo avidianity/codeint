@@ -296,6 +296,9 @@ fn new_file_suppressions_apply_to_test_gap_crap_and_mutation_gap() {
     let config = json!({
         "coverage_reports": ["coverage/lcov.info"],
         "mutation_reports": ["reports/mutation.json"],
+        "diff_checks": {
+            "added_suppressions": false
+        },
         "budgets": {
             "production": {
                 "test_gap": 0,
@@ -336,10 +339,10 @@ fn new_file_suppressions_apply_to_test_gap_crap_and_mutation_gap() {
         "// codeint-ignore-file crap -- generated adapter\n",
         "// codeint-ignore-file mutation_gap -- generated adapter\n",
         "export function risky(a: number, b: number, c: number, d: number, e: number): number {\n",
-        "  if (a > 0 && b > 0 && c > 0 && d > 0 && e > 0) {\n",
-        "    return a + b + c + d + e;\n",
+        "  if (a > 0 && b > 0 && c > 0) {\n",
+        "    return a + b + c;\n",
         "  }\n",
-        "  if (a < 0 || b < 0 || c < 0 || d < 0 || e < 0) {\n",
+        "  if (d < 0 || e < 0) {\n",
         "    return -1;\n",
         "  }\n",
         "  return 0;\n",

@@ -224,6 +224,24 @@ fn extract_exports_handles_multiple_statements_per_line_and_destructuring() {
             ("legacyTail", 4),
         ],
     );
+    assert_eq!(
+        export_names(
+            "src/a.ts",
+            "export const first = 1; export const second = 2;\n"
+        ),
+        vec!["first", "second"]
+    );
+    assert_eq!(
+        export_names(
+            "src/a.ts",
+            "export const { alpha, beta: gamma } = source;\n"
+        ),
+        vec!["alpha", "gamma"]
+    );
+    assert_eq!(
+        export_names("src/a.ts", "export const [head, ...tail] = list;\n"),
+        vec!["head", "tail"]
+    );
 }
 
 #[test]

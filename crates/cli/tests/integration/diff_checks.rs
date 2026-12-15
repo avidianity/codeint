@@ -507,6 +507,7 @@ fn ignores_block_comments_and_strings_and_detects_multiline_test_only_branches()
         9,
         "node_env_test",
     );
+    assert!(report["diff_checks"].get("added_suppressions").is_none());
 }
 
 #[test]
