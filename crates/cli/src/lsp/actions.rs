@@ -93,7 +93,11 @@ pub(super) fn build_code_actions(
         };
         let reason_suffix = if require_reason { " -- reason" } else { "" };
         let directive = format!("{directive_prefix} {}{reason_suffix}", suppression.target);
-        let comment = format_comment_for_file(path, source_text, insert_line as usize, &directive);
+        let Some(comment) =
+            format_comment_for_file(path, source_text, insert_line as usize, &directive)
+        else {
+            continue;
+        };
         let new_text = format!("{indent}{comment}\n");
         let title = match suppression.kind {
             SuppressionKind::NextLine => {
@@ -158,23 +162,27 @@ fn format_comment_for_file(
     source_text: Option<&str>,
     target_line: usize,
     directive: &str,
-) -> String {
+) -> Option<String> {
     let ext = path
         .extension()
         .and_then(|ext| ext.to_str())
         .map(|ext| ext.to_ascii_lowercase());
     match ext.as_deref() {
-        Some("py" | "pyi" | "sh" | "bash" | "zsh") => format!("# {directive}"),
-        Some("sql") => format!("-- {directive}"),
-        Some("css" | "scss") => format!("/* {directive} */"),
+        Some(
+            "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" | "rs" | "go" | "dart"
+            | "php" | "cs",
+        ) => Some(format!("// {directive}")),
+        Some("py" | "pyi" | "sh" | "bash" | "zsh") => Some(format!("# {directive}")),
+        Some("sql") => Some(format!("-- {directive}")),
+        Some("css" | "scss" | "less") => Some(format!("/* {directive} */")),
         Some("vue" | "svelte" | "astro") => {
             if is_inside_script_block(source_text, target_line) {
-                format!("// {directive}")
+                Some(format!("// {directive}"))
             } else {
-                format!("<!-- {directive} -->")
+                Some(format!("<!-- {directive} -->"))
             }
         }
-        _ => format!("// {directive}"),
+        _ => None,
     }
 }
 
@@ -199,7 +207,28 @@ fn is_inside_script_block(source_text: Option<&str>, target_line: usize) -> bool
 
 #[cfg(test)]
 mod tests {
+    use codeint_report::LspSuppressionTarget;
+
     use super::*;
+
+    fn sample_file_finding(path: &str, target: &str) -> LspFinding {
+        LspFinding {
+            path: path.to_owned(),
+            start_line: 1,
+            end_line: 1,
+            severity: LspSeverity::Warning,
+            code: target.to_owned(),
+            metric_name: target.to_owned(),
+            metric_description: String::new(),
+            metric_help: String::new(),
+            reference_anchor: "docs/reference.md".to_owned(),
+            message: format!("finding in {path}"),
+            suppression: Some(LspSuppressionTarget {
+                kind: SuppressionKind::File,
+                target: target.to_owned(),
+            }),
+        }
+    }
 
     #[test]
     fn formats_comments_for_each_language_family() {
@@ -209,8 +238,9 @@ mod tests {
                 None,
                 0,
                 "codeint-ignore-next-line erosion"
-            ),
-            "// codeint-ignore-next-line erosion"
+            )
+            .as_deref(),
+            Some("// codeint-ignore-next-line erosion")
         );
         assert_eq!(
             format_comment_for_file(
@@ -218,8 +248,9 @@ mod tests {
                 None,
                 0,
                 "codeint-ignore-next-line erosion"
-            ),
-            "// codeint-ignore-next-line erosion"
+            )
+            .as_deref(),
+            Some("// codeint-ignore-next-line erosion")
         );
         assert_eq!(
             format_comment_for_file(
@@ -227,8 +258,9 @@ mod tests {
                 None,
                 0,
                 "codeint-ignore-next-line erosion"
-            ),
-            "# codeint-ignore-next-line erosion"
+            )
+            .as_deref(),
+            Some("# codeint-ignore-next-line erosion")
         );
         assert_eq!(
             format_comment_for_file(
@@ -236,8 +268,9 @@ mod tests {
                 None,
                 0,
                 "codeint-ignore-next-line erosion"
-            ),
-            "# codeint-ignore-next-line erosion"
+            )
+            .as_deref(),
+            Some("# codeint-ignore-next-line erosion")
         );
         assert_eq!(
             format_comment_for_file(
@@ -245,8 +278,24 @@ mod tests {
                 None,
                 0,
                 "codeint-ignore-next-line select-star"
-            ),
-            "-- codeint-ignore-next-line select-star"
+            )
+            .as_deref(),
+            Some("-- codeint-ignore-next-line select-star")
+        );
+        assert_eq!(
+            format_comment_for_file(Path::new("a.css"), None, 0, "codeint-ignore-file important")
+                .as_deref(),
+            Some("/* codeint-ignore-file important */")
+        );
+        assert_eq!(
+            format_comment_for_file(
+                Path::new("a.less"),
+                None,
+                0,
+                "codeint-ignore-file important"
+            )
+            .as_deref(),
+            Some("/* codeint-ignore-file important */")
         );
         let vue = "<template><div /></template>\n<script setup>\nconst x = 1;\n</script>\n";
         assert_eq!(
@@ -255,8 +304,9 @@ mod tests {
                 Some(vue),
                 0,
                 "codeint-ignore-file erosion"
-            ),
-            "<!-- codeint-ignore-file erosion -->"
+            )
+            .as_deref(),
+            Some("<!-- codeint-ignore-file erosion -->")
         );
         assert_eq!(
             format_comment_for_file(
@@ -264,8 +314,71 @@ mod tests {
                 Some(vue),
                 2,
                 "codeint-ignore-next-line erosion"
-            ),
-            "// codeint-ignore-next-line erosion"
+            )
+            .as_deref(),
+            Some("// codeint-ignore-next-line erosion")
         );
+        for unsupported in [
+            "package.json",
+            "composer.json",
+            "tsconfig.jsonc",
+            "pubspec.yaml",
+            "pubspec.yml",
+            "Cargo.toml",
+            "pyproject.toml",
+            "go.mod",
+            "App.csproj",
+            "Makefile",
+        ] {
+            assert_eq!(
+                format_comment_for_file(
+                    Path::new(unsupported),
+                    None,
+                    0,
+                    "codeint-ignore-file unused_dependencies"
+                ),
+                None,
+                "expected no comment syntax for {unsupported}"
+            );
+        }
+    }
+
+    #[test]
+    fn build_code_actions_skips_manifests_and_emits_for_source_languages() {
+        for manifest in [
+            "package.json",
+            "pubspec.yaml",
+            "Cargo.toml",
+            "App.csproj",
+            "go.mod",
+            "pyproject.toml",
+        ] {
+            let finding = sample_file_finding(manifest, "unused_dependencies");
+            let uri = format!("file:///{manifest}");
+            let actions = build_code_actions(&uri, Path::new(manifest), None, &[&finding], false);
+            assert!(
+                actions.is_empty(),
+                "expected no suppression quickfix for {manifest}"
+            );
+        }
+
+        let cases = [
+            ("src/app.ts", "// codeint-ignore-file erosion\n"),
+            ("src/lib.rs", "// codeint-ignore-file erosion\n"),
+            ("src/app.py", "# codeint-ignore-file erosion\n"),
+            ("db/query.sql", "-- codeint-ignore-file erosion\n"),
+            ("styles/app.css", "/* codeint-ignore-file erosion */\n"),
+            ("src/App.vue", "<!-- codeint-ignore-file erosion -->\n"),
+        ];
+        for (file, expected_text) in cases {
+            let finding = sample_file_finding(file, "erosion");
+            let uri = format!("file:///{file}");
+            let actions = build_code_actions(&uri, Path::new(file), None, &[&finding], false);
+            assert_eq!(actions.len(), 1, "expected 1 quickfix for {file}");
+            let new_text = actions[0]["edit"]["changes"][&uri][0]["newText"]
+                .as_str()
+                .expect("newText string");
+            assert_eq!(new_text, expected_text);
+        }
     }
 }

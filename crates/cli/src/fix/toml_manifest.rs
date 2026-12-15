@@ -25,7 +25,7 @@ pub(crate) fn remove_cargo_dependency(
         {
             let remove_end = trim_trailing_blank_lines(&lines, table.header_line, table.end_line);
             let updated = remove_line_range(&lines, table.header_line, remove_end);
-            return validate_toml(text, &updated).then_some(updated);
+            return validate_toml(text, &updated, &[table.header[0].as_str()]).then_some(updated);
         }
         if is_cargo_dep_table(&table.header, is_dev) {
             let entries = parse_table_entries(&lines, table.header_line + 1, table.end_line);
@@ -34,7 +34,8 @@ pub(crate) fn remove_cargo_dependency(
                 .find(|entry| normalize_crate_name(&entry.key) == target)
             {
                 let updated = remove_line_range(&lines, entry.start_line, entry.end_line);
-                return validate_toml(text, &updated).then_some(updated);
+                return validate_toml(text, &updated, &[table.header[0].as_str()])
+                    .then_some(updated);
             }
         }
     }
@@ -88,7 +89,12 @@ fn rename_cargo_dev_subtable(
             updated.push_str(line);
         }
     }
-    validate_toml(text, &updated).then_some(updated)
+    validate_toml(
+        text,
+        &updated,
+        &["dependencies", "dev-dependencies", "target"],
+    )
+    .then_some(updated)
 }
 
 fn move_table_entry(
@@ -111,7 +117,8 @@ fn move_table_entry(
     let without_source = remove_line_range(lines, entry.start_line, entry.end_line);
     let updated =
         insert_entry_into_toml_table(&without_source, target_header, &table.header, &extracted);
-    validate_toml(text, &updated).then_some(updated)
+    let allowed = [table.header[0].as_str(), target_header[0].as_str()];
+    validate_toml(text, &updated, &allowed).then_some(updated)
 }
 
 pub(crate) fn remove_pyproject_dependency(
@@ -172,7 +179,7 @@ fn remove_pyproject_from_arrays(
             continue;
         };
         if let Some(updated) = remove_from_array_key(text, lines, table, key_filter, target)
-            && validate_toml(text, &updated)
+            && validate_toml(text, &updated, &[header[0]])
         {
             return Some(updated);
         }
@@ -192,7 +199,7 @@ fn remove_pyproject_from_tables(
             continue;
         };
         if let Some(updated) = remove_from_pep503_table(lines, table, target)
-            && validate_toml(text, &updated)
+            && validate_toml(text, &updated, &[header[0]])
         {
             return Some(updated);
         }
@@ -209,7 +216,7 @@ fn remove_from_poetry_group_tables(
     for table in tables {
         if is_poetry_group_deps(&table.header)
             && let Some(updated) = remove_from_pep503_table(lines, table, target)
-            && validate_toml(text, &updated)
+            && validate_toml(text, &updated, &["tool"])
         {
             return Some(updated);
         }
@@ -232,7 +239,7 @@ pub(crate) fn move_pyproject_dev_to_runtime(text: &str, dependency: &str) -> Opt
                 extract_from_array_key(text, &lines, table, key_filter, &target)
         {
             let updated = insert_into_project_dependencies(&without_source, &raw_literal)?;
-            return validate_toml(text, &updated).then_some(updated);
+            return validate_toml(text, &updated, &[header_match[0], "project"]).then_some(updated);
         }
     }
 
@@ -635,7 +642,15 @@ fn format_toml_header(parts: &[String]) -> String {
 fn parse_toml_tables(lines: &[&str]) -> Vec<TomlTable> {
     let mut tables: Vec<TomlTable> = Vec::new();
     let mut multiline_depth = 0isize;
+    let mut multiline_string: Option<u8> = None;
     for (idx, line) in lines.iter().enumerate() {
+        if multiline_string.is_some() {
+            multiline_depth += scan_toml_line(line, &mut multiline_string);
+            if multiline_depth < 0 {
+                multiline_depth = 0;
+            }
+            continue;
+        }
         let code = strip_toml_comment(line).trim();
         if multiline_depth == 0
             && code.starts_with('[')
@@ -653,7 +668,7 @@ fn parse_toml_tables(lines: &[&str]) -> Vec<TomlTable> {
             });
             continue;
         }
-        multiline_depth += bracket_balance_delta(code);
+        multiline_depth += scan_toml_line(line, &mut multiline_string);
         if multiline_depth < 0 {
             multiline_depth = 0;
         }
@@ -664,23 +679,29 @@ fn parse_toml_tables(lines: &[&str]) -> Vec<TomlTable> {
 fn parse_table_entries(lines: &[&str], start_line: usize, end_line: usize) -> Vec<TomlEntry> {
     let mut entries = Vec::new();
     let mut idx = start_line;
+    let mut multiline_string: Option<u8> = None;
     while idx < end_line {
+        if multiline_string.is_some() {
+            scan_toml_line(lines[idx], &mut multiline_string);
+            idx += 1;
+            continue;
+        }
         let code = strip_toml_comment(lines[idx]).trim();
         if code.is_empty() {
             idx += 1;
             continue;
         }
         let Some((raw_key, rhs)) = split_toml_key_value(code) else {
+            scan_toml_line(lines[idx], &mut multiline_string);
             idx += 1;
             continue;
         };
         let key = unquote_toml_key(raw_key.trim());
         let entry_start = idx;
-        let mut depth = bracket_balance_delta(rhs);
+        let mut depth = scan_toml_line(rhs, &mut multiline_string);
         idx += 1;
-        while depth > 0 && idx < end_line {
-            let next_code = strip_toml_comment(lines[idx]);
-            depth += bracket_balance_delta(next_code);
+        while (depth > 0 || multiline_string.is_some()) && idx < end_line {
+            depth += scan_toml_line(lines[idx], &mut multiline_string);
             idx += 1;
         }
         entries.push(TomlEntry {
@@ -798,20 +819,67 @@ fn unquote_toml_key(raw: &str) -> String {
 
 fn strip_toml_comment(line: &str) -> &str {
     let trimmed = line.trim_end_matches(['\r', '\n']);
-    let mut state = TomlQuoteState::default();
-    for (idx, &byte) in trimmed.as_bytes().iter().enumerate() {
-        if state.step(byte) && byte == b'#' {
-            return &trimmed[..idx];
-        }
-    }
-    trimmed
+    let mut multiline = None;
+    let (end_idx, _) = scan_toml_line_details(trimmed, &mut multiline);
+    &trimmed[..end_idx]
 }
 
-fn bracket_balance_delta(code: &str) -> isize {
+fn scan_toml_line(line: &str, multiline: &mut Option<u8>) -> isize {
+    let trimmed = line.trim_end_matches(['\r', '\n']);
+    scan_toml_line_details(trimmed, multiline).1
+}
+
+fn scan_toml_line_details(trimmed: &str, multiline: &mut Option<u8>) -> (usize, isize) {
+    let bytes = trimmed.as_bytes();
     let mut delta = 0isize;
-    let mut state = TomlQuoteState::default();
-    for &byte in code.as_bytes() {
-        if !state.step(byte) {
+    let mut single_quote: Option<u8> = None;
+    let mut escaped = false;
+    let mut idx = 0;
+
+    while idx < bytes.len() {
+        let byte = bytes[idx];
+        if let Some(mq) = *multiline {
+            if escaped {
+                escaped = false;
+                idx += 1;
+            } else if byte == b'\\' && mq == b'"' {
+                escaped = true;
+                idx += 1;
+            } else if byte == mq {
+                let run = count_consecutive_bytes(bytes, idx, mq);
+                if run >= 3 {
+                    *multiline = None;
+                    idx += run.min(5);
+                } else {
+                    idx += run;
+                }
+            } else {
+                idx += 1;
+            }
+            continue;
+        }
+        if let Some(sq) = single_quote {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' && sq == b'"' {
+                escaped = true;
+            } else if byte == sq {
+                single_quote = None;
+            }
+            idx += 1;
+            continue;
+        }
+        if byte == b'#' {
+            return (idx, delta);
+        }
+        if byte == b'"' || byte == b'\'' {
+            if bytes.get(idx..idx + 3) == Some(&[byte, byte, byte]) {
+                *multiline = Some(byte);
+                idx += 3;
+            } else {
+                single_quote = Some(byte);
+                idx += 1;
+            }
             continue;
         }
         match byte {
@@ -819,8 +887,14 @@ fn bracket_balance_delta(code: &str) -> isize {
             b']' | b'}' => delta -= 1,
             _ => {}
         }
+        idx += 1;
     }
-    delta
+
+    (bytes.len(), delta)
+}
+
+fn count_consecutive_bytes(bytes: &[u8], start: usize, target: u8) -> usize {
+    bytes[start..].iter().take_while(|&&b| b == target).count()
 }
 
 fn skip_toml_ws_and_comments(text: &str, mut cursor: usize) -> usize {
@@ -997,10 +1071,28 @@ fn split_lines_with_endings(text: &str) -> Vec<&str> {
     text.split_inclusive('\n').collect()
 }
 
-fn validate_toml(original: &str, updated: &str) -> bool {
-    if toml::from_str::<toml::Value>(original).is_ok() {
-        toml::from_str::<toml::Value>(updated).is_ok()
-    } else {
-        true
+fn validate_toml(original: &str, updated: &str, allowed_roots: &[&str]) -> bool {
+    let Ok(orig_val) = toml::from_str::<toml::Value>(original) else {
+        return true;
+    };
+    let Ok(upd_val) = toml::from_str::<toml::Value>(updated) else {
+        return false;
+    };
+    let (Some(orig_table), Some(upd_table)) = (orig_val.as_table(), upd_val.as_table()) else {
+        return true;
+    };
+    for (key, orig_entry) in orig_table {
+        if allowed_roots.contains(&key.as_str()) {
+            continue;
+        }
+        if upd_table.get(key) != Some(orig_entry) {
+            return false;
+        }
     }
+    for key in upd_table.keys() {
+        if !allowed_roots.contains(&key.as_str()) && !orig_table.contains_key(key) {
+            return false;
+        }
+    }
+    true
 }

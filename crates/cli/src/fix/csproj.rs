@@ -27,11 +27,15 @@ fn find_package_reference_span(text: &str, dependency: &str) -> Option<(usize, u
     let bytes = text.as_bytes();
     let mut cursor = 0;
     while cursor < bytes.len() {
+        if bytes[cursor] != b'<' {
+            cursor += 1;
+            continue;
+        }
         if let Some(after_comment) = skip_xml_comment(text, cursor) {
             cursor = after_comment;
             continue;
         }
-        if bytes[cursor] == b'<' && starts_with_tag_name(&text[cursor + 1..], "PackageReference") {
+        if starts_with_tag_name(&text[cursor + 1..], "PackageReference") {
             let (elem_end, matched) = inspect_package_reference(text, cursor, dependency)?;
             if matched {
                 return Some((cursor, elem_end));

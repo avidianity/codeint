@@ -260,7 +260,8 @@ fn find_entry_end(lines: &[&str], mut cursor: usize, end_line: usize, expected: 
     let mut last_content = cursor;
     while cursor < end_line {
         let sub = lines[cursor];
-        if sub.trim().is_empty() {
+        let trimmed = sub.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
             cursor += 1;
             continue;
         }
