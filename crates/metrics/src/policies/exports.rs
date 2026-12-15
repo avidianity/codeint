@@ -120,22 +120,33 @@ fn extract_jsts_exports(cleaned: &str) -> Vec<ExportedSymbol> {
     let mut index = 0;
     while index < lines.len() {
         let line_no = (index + 1) as u32;
-        let trimmed = lines[index].trim();
-        if let Some(rest) = strip_word(trimmed, "export") {
-            index = parse_jsts_export_statement(&lines, index, rest, line_no, &mut exports);
-            continue;
+        let mut next_index = index + 1;
+        for statement in split_top_level(lines[index], b';') {
+            let trimmed = statement.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Some(rest) = strip_word(trimmed, "export") {
+                if let Some(multiline_next) =
+                    parse_jsts_export_statement(&lines, index, rest, line_no, &mut exports)
+                {
+                    next_index = multiline_next;
+                    break;
+                }
+                continue;
+            }
+            if let Some(rest) = trimmed.strip_prefix("module.exports") {
+                parse_commonjs_module_exports(rest, line_no, &mut exports);
+            } else if let Some(rest) = trimmed.strip_prefix("exports.")
+                && let Some(ident) = leading_ident(rest)
+            {
+                exports.push(ExportedSymbol {
+                    name: ident.to_owned(),
+                    line: line_no,
+                });
+            }
         }
-        if let Some(rest) = trimmed.strip_prefix("module.exports") {
-            parse_commonjs_module_exports(rest, line_no, &mut exports);
-        } else if let Some(rest) = trimmed.strip_prefix("exports.")
-            && let Some(ident) = leading_ident(rest)
-        {
-            exports.push(ExportedSymbol {
-                name: ident.to_owned(),
-                line: line_no,
-            });
-        }
-        index += 1;
+        index = next_index;
     }
     exports
 }
@@ -146,43 +157,175 @@ fn parse_jsts_export_statement(
     rest: &str,
     line_no: u32,
     exports: &mut Vec<ExportedSymbol>,
-) -> usize {
-    if rest.starts_with("default") && rest[7..].starts_with(|c: char| !is_ident_char(c)) {
+) -> Option<usize> {
+    if strip_word(rest, "default").is_some() {
         exports.push(ExportedSymbol {
             name: "default".to_owned(),
             line: line_no,
         });
-        return start + 1;
+        return None;
     }
     if rest.starts_with('{') || rest.starts_with("type {") {
-        return parse_jsts_export_braces(lines, start, exports);
+        if let Some(open) = rest.find('{')
+            && let Some(close) = find_matching_delimiter(&rest[open..], b'{', b'}')
+        {
+            for item in rest[open + 1..open + close].split(',') {
+                if let Some(name) = parse_export_specifier(item) {
+                    exports.push(ExportedSymbol {
+                        name,
+                        line: line_no,
+                    });
+                }
+            }
+            return None;
+        }
+        return Some(parse_jsts_export_braces(lines, start, exports));
     }
-    if let Some(name) = parse_jsts_decl_export(rest) {
+    for name in parse_jsts_decl_export(rest) {
         exports.push(ExportedSymbol {
             name,
             line: line_no,
         });
     }
-    start + 1
+    None
 }
 
-fn parse_jsts_decl_export(mut rest: &str) -> Option<String> {
+fn parse_jsts_decl_export(mut rest: &str) -> Vec<String> {
     while let Some(next) = strip_word(rest, "declare")
         .or_else(|| strip_word(rest, "async"))
         .or_else(|| strip_word(rest, "abstract"))
     {
         rest = next;
     }
-    let after_kw = strip_word(rest, "function")
-        .or_else(|| strip_word(rest, "class"))
-        .or_else(|| strip_word(rest, "const"))
+    if let Some(after_var) = strip_word(rest, "const")
         .or_else(|| strip_word(rest, "let"))
         .or_else(|| strip_word(rest, "var"))
+    {
+        return parse_jsts_var_declarators(after_var);
+    }
+    let Some(after_kw) = strip_word(rest, "function")
+        .or_else(|| strip_word(rest, "class"))
         .or_else(|| strip_word(rest, "type"))
         .or_else(|| strip_word(rest, "interface"))
-        .or_else(|| strip_word(rest, "enum"))?;
+        .or_else(|| strip_word(rest, "enum"))
+    else {
+        return Vec::new();
+    };
     let after_star = after_kw.trim_start_matches('*').trim_start();
-    leading_ident(after_star).map(str::to_owned)
+    leading_ident(after_star)
+        .map(|name| vec![name.to_owned()])
+        .unwrap_or_default()
+}
+
+fn parse_jsts_var_declarators(text: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    for declarator in split_top_level(text, b',') {
+        parse_binding_pattern(declarator, &mut names);
+    }
+    names
+}
+
+fn parse_binding_pattern(text: &str, out: &mut Vec<String>) {
+    let trimmed = text.trim_start();
+    if trimmed.starts_with('{') {
+        let Some(close) = find_matching_delimiter(trimmed, b'{', b'}') else {
+            return;
+        };
+        for element in split_top_level(&trimmed[1..close], b',') {
+            let item = element.trim();
+            if item.is_empty() {
+                continue;
+            }
+            if let Some(rest) = item.strip_prefix("...") {
+                parse_binding_pattern(rest, out);
+                continue;
+            }
+            if let Some(colon_idx) = find_top_level_colon_before_eq(item) {
+                parse_binding_pattern(&item[colon_idx + 1..], out);
+            } else if let Some(ident) = leading_ident(item) {
+                out.push(ident.to_owned());
+            }
+        }
+        return;
+    }
+    if trimmed.starts_with('[') {
+        let Some(close) = find_matching_delimiter(trimmed, b'[', b']') else {
+            return;
+        };
+        for element in split_top_level(&trimmed[1..close], b',') {
+            let item = element.trim();
+            if item.is_empty() {
+                continue;
+            }
+            let target = item.strip_prefix("...").unwrap_or(item);
+            parse_binding_pattern(target, out);
+        }
+        return;
+    }
+    if let Some(ident) = leading_ident(trimmed) {
+        out.push(ident.to_owned());
+    }
+}
+
+fn split_top_level(text: &str, separator: u8) -> Vec<&str> {
+    let bytes = text.as_bytes();
+    let mut parts = Vec::new();
+    let mut start = 0usize;
+    let mut braces = 0usize;
+    let mut parens = 0usize;
+    let mut brackets = 0usize;
+    for (idx, &byte) in bytes.iter().enumerate() {
+        match byte {
+            b'{' => braces += 1,
+            b'}' => braces = braces.saturating_sub(1),
+            b'(' => parens += 1,
+            b')' => parens = parens.saturating_sub(1),
+            b'[' => brackets += 1,
+            b']' => brackets = brackets.saturating_sub(1),
+            b if b == separator && braces == 0 && parens == 0 && brackets == 0 => {
+                parts.push(&text[start..idx]);
+                start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&text[start..]);
+    parts
+}
+
+fn find_matching_delimiter(text: &str, open: u8, close: u8) -> Option<usize> {
+    let mut depth = 0usize;
+    for (idx, &byte) in text.as_bytes().iter().enumerate() {
+        if byte == open {
+            depth += 1;
+        } else if byte == close {
+            depth = depth.saturating_sub(1);
+            if depth == 0 {
+                return Some(idx);
+            }
+        }
+    }
+    None
+}
+
+fn find_top_level_colon_before_eq(text: &str) -> Option<usize> {
+    let mut braces = 0usize;
+    let mut parens = 0usize;
+    let mut brackets = 0usize;
+    for (idx, &byte) in text.as_bytes().iter().enumerate() {
+        match byte {
+            b'{' => braces += 1,
+            b'}' => braces = braces.saturating_sub(1),
+            b'(' => parens += 1,
+            b')' => parens = parens.saturating_sub(1),
+            b'[' => brackets += 1,
+            b']' => brackets = brackets.saturating_sub(1),
+            b':' if braces == 0 && parens == 0 && brackets == 0 => return Some(idx),
+            b'=' if braces == 0 && parens == 0 && brackets == 0 => return None,
+            _ => {}
+        }
+    }
+    None
 }
 
 fn parse_jsts_export_braces(

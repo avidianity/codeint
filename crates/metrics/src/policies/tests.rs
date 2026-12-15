@@ -131,6 +131,52 @@ fn banned_calls_match_bare_member_and_generic_calls_and_skip_declarations() {
 }
 
 #[test]
+fn banned_calls_match_optional_chaining_and_skip_class_method_declarations() {
+    let tokens = vec![
+        token(TokenKind::Identifier, "console", 1),
+        token(TokenKind::Other, ".", 1),
+        token(TokenKind::Identifier, "log", 1),
+        token(TokenKind::Other, "?.", 1),
+        token(TokenKind::Other, "(", 1),
+        token(TokenKind::Literal, "\"message\"", 1),
+        token(TokenKind::Other, ")", 1),
+        token(TokenKind::Other, ";", 1),
+        token(TokenKind::Other, "class", 2),
+        token(TokenKind::Identifier, "C", 2),
+        token(TokenKind::Other, "{", 2),
+        token(TokenKind::Identifier, "eval", 3),
+        token(TokenKind::Other, "(", 3),
+        token(TokenKind::Other, ")", 3),
+        token(TokenKind::Other, "{", 3),
+        token(TokenKind::Other, "}", 3),
+        token(TokenKind::Other, "public", 4),
+        token(TokenKind::Other, "async", 4),
+        token(TokenKind::Identifier, "eval", 4),
+        token(TokenKind::Other, "(", 4),
+        token(TokenKind::Other, ")", 4),
+        token(TokenKind::Other, ":", 4),
+        token(TokenKind::Identifier, "Promise", 4),
+        token(TokenKind::Other, "<", 4),
+        token(TokenKind::Other, "void", 4),
+        token(TokenKind::Other, ">", 4),
+        token(TokenKind::Other, "{", 4),
+        token(TokenKind::Other, "}", 4),
+        token(TokenKind::Other, "}", 5),
+        token(TokenKind::Other, "if", 6),
+        token(TokenKind::Other, "(", 6),
+        token(TokenKind::Identifier, "eval", 6),
+        token(TokenKind::Other, "(", 6),
+        token(TokenKind::Literal, "\"x\"", 6),
+        token(TokenKind::Other, ")", 6),
+        token(TokenKind::Other, ")", 6),
+        token(TokenKind::Other, "{", 6),
+        token(TokenKind::Other, "}", 6),
+    ];
+    assert_eq!(find_banned_call_lines(&tokens, "console.log"), vec![1]);
+    assert_eq!(find_banned_call_lines(&tokens, "eval"), vec![6]);
+}
+
+#[test]
 fn extract_exports_handles_ts_rust_python_and_go_and_ignores_comments_and_strings() {
     let ts_src = "const s = 'export default x';\nexport default function a() {}\nexport const legacyFoo = 1;\nexport { bar as legacyBar };\n";
     let ts_names: Vec<(String, u32)> = extract_exports(&repo_path("src/a.ts"), ts_src)
@@ -166,6 +212,34 @@ fn extract_exports_handles_ts_rust_python_and_go_and_ignores_comments_and_string
         .map(|item| item.name)
         .collect();
     assert_eq!(go_names, vec!["LegacyHandler"]);
+}
+
+#[test]
+fn extract_exports_handles_multiple_statements_per_line_and_destructuring() {
+    let ts_src = concat!(
+        "export const current = 1; export const legacyThing = 2;\n",
+        "export const { legacyObj } = obj;\n",
+        "export const { orig: legacyRenamed, nested: { inner: legacyInner }, ...legacyRest } = obj;\n",
+        "export const [legacyArr, , legacyDefault = 1, ...legacyTail] = arr;\n",
+    );
+    let ts_names: Vec<(String, u32)> = extract_exports(&repo_path("src/a.ts"), ts_src)
+        .into_iter()
+        .map(|item| (item.name, item.line))
+        .collect();
+    assert_eq!(
+        ts_names,
+        vec![
+            ("current".to_owned(), 1),
+            ("legacyThing".to_owned(), 1),
+            ("legacyObj".to_owned(), 2),
+            ("legacyRenamed".to_owned(), 3),
+            ("legacyInner".to_owned(), 3),
+            ("legacyRest".to_owned(), 3),
+            ("legacyArr".to_owned(), 4),
+            ("legacyDefault".to_owned(), 4),
+            ("legacyTail".to_owned(), 4),
+        ]
+    );
 }
 
 #[test]
