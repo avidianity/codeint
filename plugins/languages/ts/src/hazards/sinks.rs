@@ -243,12 +243,12 @@ fn is_fs_or_send_file_sink(
             method,
             "copyFile" | "copyFileSync" | "rename" | "renameSync"
         );
-        return arg_is_unguarded_tainted_path(call, 0, state)
-            || (check_second && arg_is_unguarded_tainted_path(call, 1, state));
+        return arg_matches(call, 0, state, is_unguarded_tainted_path)
+            || (check_second && arg_matches(call, 1, state, is_unguarded_tainted_path));
     }
     matches!(method, "sendFile" | "download")
         && matches!(receiver, Some("res" | "response" | "reply"))
-        && arg_is_unguarded_tainted_path(call, 0, state)
+        && arg_matches(call, 0, state, is_unguarded_tainted_path)
 }
 
 fn is_path_join_sink(
@@ -269,15 +269,16 @@ fn is_path_join_sink(
             .any(|arg| is_unguarded_tainted_path(arg, state))
 }
 
-fn arg_is_unguarded_tainted_path(
+fn arg_matches(
     call: &CallExpression<'_>,
     index: usize,
     state: &ScopeState,
+    predicate: fn(&Expression<'_>, &ScopeState) -> bool,
 ) -> bool {
     call.arguments
         .get(index)
         .and_then(arg_expr)
-        .is_some_and(|arg| is_unguarded_tainted_path(arg, state))
+        .is_some_and(|arg| predicate(arg, state))
 }
 
 fn is_unguarded_tainted_path(expr: &Expression<'_>, state: &ScopeState) -> bool {
@@ -310,7 +311,12 @@ fn is_redirect_method_call(
             .first()
             .and_then(arg_expr)
             .is_some_and(is_numeric_literal);
-    redirect_arg_is_unvalidated(call, usize::from(has_status), state)
+    arg_matches(
+        call,
+        usize::from(has_status),
+        state,
+        is_unvalidated_redirect_target,
+    )
 }
 
 fn is_location_redirect_call(
@@ -328,22 +334,11 @@ fn is_location_redirect_call(
             .and_then(string_literal_value)
             .is_some_and(|name| name.eq_ignore_ascii_case("location"))
     {
-        return redirect_arg_is_unvalidated(call, 1, state);
+        return arg_matches(call, 1, state, is_unvalidated_redirect_target);
     }
     let is_direct_location = (method == "location" && matches!(receiver, Some("res" | "response")))
         || (matches!(method, "assign" | "replace") && receiver == Some("location"));
-    is_direct_location && redirect_arg_is_unvalidated(call, 0, state)
-}
-
-fn redirect_arg_is_unvalidated(
-    call: &CallExpression<'_>,
-    index: usize,
-    state: &ScopeState,
-) -> bool {
-    call.arguments
-        .get(index)
-        .and_then(arg_expr)
-        .is_some_and(|arg| is_unvalidated_redirect_target(arg, state))
+    is_direct_location && arg_matches(call, 0, state, is_unvalidated_redirect_target)
 }
 
 fn is_unvalidated_redirect_target(expr: &Expression<'_>, state: &ScopeState) -> bool {

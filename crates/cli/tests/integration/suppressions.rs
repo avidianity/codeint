@@ -2,10 +2,43 @@ use serde_json::{Value, json};
 
 use crate::common::{init_git_repo, run_codeint_text, write_repo_files};
 
-fn check_json(root: &std::path::Path, expected_exit: i32) -> Value {
-    let (stdout, _) =
-        run_codeint_text(root, &["check", "--format", "json", "--all"], expected_exit);
+fn run_json(root: &std::path::Path, args: &[&str], expected_exit: i32) -> Value {
+    let (stdout, _) = run_codeint_text(root, args, expected_exit);
     serde_json::from_str(&stdout).expect("valid json report")
+}
+
+fn check_json(root: &std::path::Path, expected_exit: i32) -> Value {
+    run_json(root, &["check", "--format", "json", "--all"], expected_exit)
+}
+
+fn diff_head_json(root: &std::path::Path, expected_exit: i32) -> Value {
+    run_json(
+        root,
+        &["diff", "HEAD", "--format", "json", "--all"],
+        expected_exit,
+    )
+}
+
+fn mutation_report(entries: &[(&str, &str, &str, &str, u32, u32, u32)]) -> String {
+    let mut files = serde_json::Map::new();
+    for &(path, id, mutator, status, line, start_col, end_col) in entries {
+        files.insert(
+            path.to_owned(),
+            json!({
+                "language": "typescript",
+                "mutants": [{
+                    "id": id,
+                    "mutatorName": mutator,
+                    "status": status,
+                    "location": {
+                        "start": { "line": line, "column": start_col },
+                        "end": { "line": line, "column": end_col }
+                    }
+                }]
+            }),
+        );
+    }
+    json!({ "schemaVersion": "1", "files": files }).to_string()
 }
 
 #[test]
@@ -281,26 +314,15 @@ fn new_file_suppressions_apply_to_test_gap_crap_and_mutation_gap() {
     .to_string();
     let base_ts = "export function base(x: number): number {\n  return x + 1;\n}\n";
     let base_lcov = "SF:src/base.ts\nDA:1,1\nDA:2,1\nend_of_record\n";
-    let base_mutation = json!({
-        "schemaVersion": "1",
-        "files": {
-            "src/base.ts": {
-                "language": "typescript",
-                "mutants": [
-                    {
-                        "id": "1",
-                        "mutatorName": "ArithmeticOperator",
-                        "status": "Killed",
-                        "location": {
-                            "start": { "line": 2, "column": 10 },
-                            "end": { "line": 2, "column": 15 }
-                        }
-                    }
-                ]
-            }
-        }
-    })
-    .to_string();
+    let base_mutation = mutation_report(&[(
+        "src/base.ts",
+        "1",
+        "ArithmeticOperator",
+        "Killed",
+        2,
+        10,
+        15,
+    )]);
 
     let repo = init_git_repo(&[
         ("codeint.json", &config),
@@ -327,40 +349,26 @@ fn new_file_suppressions_apply_to_test_gap_crap_and_mutation_gap() {
         "SF:src/base.ts\nDA:1,1\nDA:2,1\nend_of_record\n",
         "SF:src/new_file.ts\nDA:4,0\nDA:5,0\nDA:6,0\nDA:8,0\nDA:9,0\nDA:11,0\nend_of_record\n",
     );
-    let updated_mutation = json!({
-        "schemaVersion": "1",
-        "files": {
-            "src/base.ts": {
-                "language": "typescript",
-                "mutants": [
-                    {
-                        "id": "1",
-                        "mutatorName": "ArithmeticOperator",
-                        "status": "Killed",
-                        "location": {
-                            "start": { "line": 2, "column": 10 },
-                            "end": { "line": 2, "column": 15 }
-                        }
-                    }
-                ]
-            },
-            "src/new_file.ts": {
-                "language": "typescript",
-                "mutants": [
-                    {
-                        "id": "2",
-                        "mutatorName": "ConditionalExpression",
-                        "status": "Survived",
-                        "location": {
-                            "start": { "line": 5, "column": 7 },
-                            "end": { "line": 5, "column": 20 }
-                        }
-                    }
-                ]
-            }
-        }
-    })
-    .to_string();
+    let updated_mutation = mutation_report(&[
+        (
+            "src/base.ts",
+            "1",
+            "ArithmeticOperator",
+            "Killed",
+            2,
+            10,
+            15,
+        ),
+        (
+            "src/new_file.ts",
+            "2",
+            "ConditionalExpression",
+            "Survived",
+            5,
+            7,
+            20,
+        ),
+    ]);
     write_repo_files(
         repo.path(),
         &[
@@ -376,12 +384,7 @@ fn new_file_suppressions_apply_to_test_gap_crap_and_mutation_gap() {
     assert_eq!(prod["crap"]["ratio"].as_f64(), Some(0.0));
     assert_eq!(prod["mutation_gap"]["ratio"].as_f64(), Some(0.0));
 
-    let (diff_stdout, _) = run_codeint_text(
-        repo.path(),
-        &["diff", "HEAD", "--format", "json", "--all"],
-        0,
-    );
-    let diff_report: Value = serde_json::from_str(&diff_stdout).expect("valid diff json");
+    let diff_report = diff_head_json(repo.path(), 0);
     assert!(diff_report.get("over_new_file_budget").is_none());
 }
 
@@ -426,12 +429,7 @@ fn per_file_diff_ignores_growth_of_suppressed_function() {
     let repo = init_git_repo(&[("codeint.json", &config), ("src/legacy.ts", initial)]);
     write_repo_files(repo.path(), &[("src/legacy.ts", grown)]);
 
-    let (diff_stdout, _) = run_codeint_text(
-        repo.path(),
-        &["diff", "HEAD", "--format", "json", "--all"],
-        0,
-    );
-    let diff_report: Value = serde_json::from_str(&diff_stdout).expect("valid diff json");
+    let diff_report = diff_head_json(repo.path(), 0);
     assert!(diff_report.get("regressions").is_none());
 }
 

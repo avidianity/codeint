@@ -373,30 +373,11 @@ fn suppressed_crap_and_mutation_gap_check_report_matches_check_schema() {
         "}\n",
     );
     let lcov = "SF:src/risky.ts\nDA:4,0\nDA:5,0\nDA:6,0\nDA:8,0\nDA:9,0\nDA:11,0\nend_of_record\n";
-    let mutation = json!({
-        "schemaVersion": "1",
-        "files": {
-            "src/risky.ts": {
-                "language": "typescript",
-                "mutants": [
-                    {
-                        "id": "1",
-                        "mutatorName": "ConditionalExpression",
-                        "status": "Survived",
-                        "location": {
-                            "start": { "line": 5, "column": 7 },
-                            "end": { "line": 5, "column": 20 }
-                        }
-                    }
-                ]
-            }
-        }
-    })
-    .to_string();
+    let mutation = r#"{"schemaVersion":"1","files":{"src/risky.ts":{"language":"typescript","mutants":[{"id":"1","mutatorName":"ConditionalExpression","status":"Survived","location":{"start":{"line":5,"column":7},"end":{"line":5,"column":20}}}]}}}"#;
     let repo = crate::common::init_git_repo(&[
         ("src/risky.ts", source),
         ("coverage/lcov.info", lcov),
-        ("reports/mutation.json", &mutation),
+        ("reports/mutation.json", mutation),
     ]);
     let (stdout, _) = crate::common::run_codeint_text(
         repo.path(),
@@ -445,6 +426,21 @@ fn parse_semver_tag(tag: &str) -> (u64, u64, u64) {
     (major, minor, patch)
 }
 
+fn assert_codeint_version_pins(source: &str, content: &str) -> usize {
+    let mut found = 0usize;
+    for line in content.lines() {
+        if let Some(rest) = line.trim().strip_prefix("CODEINT_VERSION:") {
+            let tag = rest.trim().trim_matches('"');
+            assert!(
+                parse_semver_tag(tag) >= (0, 13, 0),
+                "{source} pins {tag} < v0.13.0"
+            );
+            found += 1;
+        }
+    }
+    found
+}
+
 #[test]
 fn gitlab_ci_template_and_guide_pin_at_least_v0130() {
     let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -456,32 +452,15 @@ fn gitlab_ci_template_and_guide_pin_at_least_v0130() {
     let guide = std::fs::read_to_string(repo_root.join("docs/guide/ci-and-github-actions.md"))
         .expect("read docs/guide/ci-and-github-actions.md");
 
-    let mut found_ci_pins = 0usize;
-    for line in gitlab_ci.lines() {
-        if let Some(rest) = line.trim().strip_prefix("CODEINT_VERSION:") {
-            let tag = rest.trim().trim_matches('"');
-            assert!(
-                parse_semver_tag(tag) >= (0, 13, 0),
-                "ci/gitlab-ci.yml pins {tag} < v0.13.0"
-            );
-            found_ci_pins += 1;
-        }
-    }
+    let found_ci_pins = assert_codeint_version_pins("ci/gitlab-ci.yml", &gitlab_ci);
     assert!(
         found_ci_pins >= 1,
         "expected CODEINT_VERSION pin in ci/gitlab-ci.yml"
     );
 
-    let mut found_guide_pins = 0usize;
+    let mut found_guide_pins =
+        assert_codeint_version_pins("docs/guide/ci-and-github-actions.md", &guide);
     for line in guide.lines() {
-        if let Some(rest) = line.trim().strip_prefix("CODEINT_VERSION:") {
-            let tag = rest.trim().trim_matches('"');
-            assert!(
-                parse_semver_tag(tag) >= (0, 13, 0),
-                "docs/guide/ci-and-github-actions.md pins {tag} < v0.13.0"
-            );
-            found_guide_pins += 1;
-        }
         if let Some(after) = line.split("avidianity/codeint/").nth(1)
             && let Some(tag) = after.split("/ci/gitlab-ci.yml").next()
             && after.contains("/ci/gitlab-ci.yml")

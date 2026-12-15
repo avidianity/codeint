@@ -88,41 +88,40 @@ pub(super) fn is_path_expr_guarded(expr: &Expression<'_>, state: &ScopeState) ->
         return true;
     }
     match expr {
-        Expression::CallExpression(call) => {
-            if state
-                .has_path_guard
-                .guarded_call_spans
-                .contains(&call.span())
-            {
-                return true;
-            }
-            let (receiver, method) = callee_parts(&call.callee);
-            if matches!(method, Some("join" | "resolve" | "normalize"))
-                && matches!(receiver, None | Some("path"))
-            {
-                return call
-                    .arguments
-                    .iter()
-                    .filter_map(arg_expr)
-                    .filter(|arg| is_request_derived(arg, &state.request_tainted))
-                    .all(|arg| is_path_expr_guarded(arg, state));
-            }
-            false
-        }
+        Expression::CallExpression(call) => is_path_call_guarded(call, state),
         Expression::TemplateLiteral(template) => template
             .expressions
             .iter()
-            .filter(|item| is_request_derived(item, &state.request_tainted))
-            .all(|item| is_path_expr_guarded(item, state)),
+            .all(|item| is_tainted_expr_guarded(item, state)),
         Expression::BinaryExpression(bin) if bin.operator == BinaryOperator::Addition => {
-            let left_ok = !is_request_derived(&bin.left, &state.request_tainted)
-                || is_path_expr_guarded(&bin.left, state);
-            let right_ok = !is_request_derived(&bin.right, &state.request_tainted)
-                || is_path_expr_guarded(&bin.right, state);
-            left_ok && right_ok
+            is_tainted_expr_guarded(&bin.left, state) && is_tainted_expr_guarded(&bin.right, state)
         }
         _ => false,
     }
+}
+
+fn is_path_call_guarded(call: &CallExpression<'_>, state: &ScopeState) -> bool {
+    if state
+        .has_path_guard
+        .guarded_call_spans
+        .contains(&call.span())
+    {
+        return true;
+    }
+    let (receiver, method) = callee_parts(&call.callee);
+    if !matches!(method, Some("join" | "resolve" | "normalize"))
+        || !matches!(receiver, None | Some("path"))
+    {
+        return false;
+    }
+    call.arguments
+        .iter()
+        .filter_map(arg_expr)
+        .all(|arg| is_tainted_expr_guarded(arg, state))
+}
+
+fn is_tainted_expr_guarded(expr: &Expression<'_>, state: &ScopeState) -> bool {
+    !is_request_derived(expr, &state.request_tainted) || is_path_expr_guarded(expr, state)
 }
 
 #[derive(Default)]
