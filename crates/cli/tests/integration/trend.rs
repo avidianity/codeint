@@ -284,7 +284,7 @@ fn trend_prints_toon_by_default_with_one_table_per_source_set() {
     assert_eq!(output.status.code(), Some(0), "{}", stderr_of(&output));
     let columns = "{commit,committed_on,files,erosion,cognitive_complexity,duplication,verbosity,import_cycles,unresolved_imports,hazards}";
     let expected = format!(
-        "commits: 3\nmetric_versions:\n  cognitive_complexity: 3\n  duplication: 3\n  erosion: 3\n  hazards: 4\n  import_cycles: 4\n  unresolved_imports: 1\n  verbosity: 5\nsource_sets:\n  production[3]{columns}:\n    {first},2026-03-01,1,0,0,0,0,0,0,0\n    {second},2026-03-01,2,0,0,0,0,0,0,0\n    {third},2026-03-02,2,0,0,0,0,0,0,0\n  test[3]:\n    - commit: {first}\n      committed_on: 2026-03-01\n      files: 0\n      erosion: 0\n      cognitive_complexity: 0\n      duplication: 0\n      verbosity: 0\n      import_cycles: 0\n      unresolved_imports: 0\n    - commit: {second}\n      committed_on: 2026-03-01\n      files: 0\n      erosion: 0\n      cognitive_complexity: 0\n      duplication: 0\n      verbosity: 0\n      import_cycles: 0\n      unresolved_imports: 0\n    - commit: {third}\n      committed_on: 2026-03-02\n      files: 1\n      erosion: 0\n      cognitive_complexity: 0\n      duplication: 0\n      verbosity: 0\n      import_cycles: 0\n      unresolved_imports: 0\n      hazards: 0\n"
+        "commits: 3\nmetric_versions:\n  cognitive_complexity: 4\n  duplication: 4\n  erosion: 4\n  hazards: 4\n  import_cycles: 5\n  unresolved_imports: 1\n  verbosity: 5\nsource_sets:\n  production[3]{columns}:\n    {first},2026-03-01,1,0,0,0,0,0,0,0\n    {second},2026-03-01,2,0,0,0,0,0,0,0\n    {third},2026-03-02,2,0,0,0,0,0,0,0\n  test[3]:\n    - commit: {first}\n      committed_on: 2026-03-01\n      files: 0\n      erosion: 0\n      cognitive_complexity: 0\n      duplication: 0\n      verbosity: 0\n      import_cycles: 0\n      unresolved_imports: 0\n    - commit: {second}\n      committed_on: 2026-03-01\n      files: 0\n      erosion: 0\n      cognitive_complexity: 0\n      duplication: 0\n      verbosity: 0\n      import_cycles: 0\n      unresolved_imports: 0\n    - commit: {third}\n      committed_on: 2026-03-02\n      files: 1\n      erosion: 0\n      cognitive_complexity: 0\n      duplication: 0\n      verbosity: 0\n      import_cycles: 0\n      unresolved_imports: 0\n      hazards: 0\n"
     );
     assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
 }
@@ -390,7 +390,7 @@ fn trend_leaves_the_working_tree_the_index_and_head_untouched() {
 fn a_metric_version_change_invalidates_the_trend_commit_cache_and_recomputes() {
     let history = History::with_commits(1);
     let initial = history.trend_json(&[]);
-    assert_eq!(initial["metric_versions"]["erosion"], 3);
+    assert_eq!(initial["metric_versions"]["erosion"], 4);
     assert_eq!(initial["metric_versions"]["verbosity"], 5);
 
     let cache_file = fs::read_dir(history.cache.path())

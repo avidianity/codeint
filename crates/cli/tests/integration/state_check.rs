@@ -1059,3 +1059,104 @@ fn state_check_accepts_first_time_adoption_of_newly_enabled_metric() {
     );
     assert_eq!(unratcheted["violations"][0]["metric"], "function_size");
 }
+
+fn update_production_duplication_state(
+    repo: &std::path::Path,
+    command: &[&str],
+    state_path: &str,
+) -> Value {
+    let output = run_codeint(repo, command);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{command:?} failed:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let parsed: Value =
+        serde_json::from_str(&fs::read_to_string(repo.join(state_path)).expect("read state file"))
+            .expect("parse state file");
+    parsed["source_sets"]["production"]["duplication"].clone()
+}
+
+#[test]
+fn duplication_v3_to_v4_upgrade_accepts_periodic_interior_clones_in_baseline_ratchet_and_state_check()
+ {
+    let mut source =
+        String::from("export function compute(seed: number): number {\n  let total = seed + 1;\n");
+    for step in 0..15 {
+        source.push_str(&format!("  total = total + {step};\n"));
+    }
+    source.push_str("  return (total * 2) / 3;\n}\n");
+
+    let repo = crate::common::init_git_repo(&[
+        ("src/alpha.ts", source.as_str()),
+        ("src/beta.ts", source.as_str()),
+        (
+            ".codeint/baseline.json",
+            &serde_json::to_string_pretty(&json!({
+                "schema_version": 2,
+                "source_sets": {
+                    "production": {
+                        "duplication": {
+                            "metric_version": 3,
+                            "findings": []
+                        }
+                    }
+                }
+            }))
+            .expect("serialize v3 duplication baseline"),
+        ),
+        (
+            ".codeint/ratchet.json",
+            &serde_json::to_string_pretty(&json!({
+                "schema_version": 1,
+                "source_sets": {
+                    "production": {
+                        "duplication": {
+                            "ceiling": 0.0,
+                            "metric_version": 3
+                        }
+                    }
+                }
+            }))
+            .expect("serialize v3 duplication ratchet"),
+        ),
+    ]);
+    git(repo.path(), &["checkout", "-b", "upgrade-duplication"]);
+
+    let dup_baseline = update_production_duplication_state(
+        repo.path(),
+        &["baseline", "update"],
+        ".codeint/baseline.json",
+    );
+    assert_eq!(dup_baseline["metric_version"], 4);
+    assert!(
+        !dup_baseline["findings"]
+            .as_array()
+            .expect("duplication findings array")
+            .is_empty(),
+        "upgraded baseline must absorb periodic-interior duplication findings"
+    );
+
+    let dup_ratchet = update_production_duplication_state(
+        repo.path(),
+        &["ratchet", "update"],
+        ".codeint/ratchet.json",
+    );
+    assert_eq!(dup_ratchet["metric_version"], 4);
+    assert!(
+        dup_ratchet["ceiling"].as_f64().unwrap_or(0.0) > 0.0,
+        "upgraded ratchet ceiling must reflect periodic-interior duplication"
+    );
+
+    let check = run_codeint(repo.path(), &["check"]);
+    assert_eq!(
+        check.status.code(),
+        Some(0),
+        "codeint check failed:\n{}",
+        String::from_utf8_lossy(&check.stderr)
+    );
+
+    let state = run_state_check_json(repo.path(), 0);
+    assert_eq!(state["passed"], true);
+}

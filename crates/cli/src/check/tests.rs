@@ -129,7 +129,7 @@ macro_rules! every_import_is_external {
 fn erosion_range(low: f64, high: f64, source: &str) -> Vec<ReferenceRange> {
     vec![ReferenceRange {
         metric: "erosion".to_owned(),
-        metric_version: 3,
+        metric_version: 4,
         low,
         high,
         source: source.to_owned(),
@@ -324,7 +324,7 @@ fn a_reference_range_that_the_only_measured_language_supplies_is_shown_with_its_
             "    source_lines: 2\n",
             "    erosion:\n",
             "      ratio: 0\n",
-            "      metric_version: 3\n",
+            "      metric_version: 4\n",
             "      reference_range:\n",
             "        low: 0.12\n",
             "        high: 0.56\n",
@@ -1240,7 +1240,7 @@ fn package_reference_range_source(repo: &std::path::Path, pkg: &str) -> String {
     .expect("package check succeeds");
     let rendered = report.render(ReportFormat::Json).expect("render json");
     let parsed: Value = serde_json::from_str(&rendered).expect("parse json");
-    parsed["source_sets"]["production"]["erosion"]["reference_range"]["source"]
+    parsed["source_sets"]["production"]["verbosity"]["reference_range"]["source"]
         .as_str()
         .expect("reference range source")
         .to_owned()
@@ -1331,7 +1331,7 @@ fn react_reference_ranges_select_adr_0020_and_preserve_vue_and_hybrid_precedence
     for &(label, files, expected) in cases {
         let report = json_report(files, &ts_plugin);
         assert_eq!(
-            report["source_sets"]["production"]["erosion"]["reference_range"]["source"], expected,
+            report["source_sets"]["production"]["verbosity"]["reference_range"]["source"], expected,
             "{label}"
         );
     }

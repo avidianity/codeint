@@ -2104,7 +2104,7 @@ fn csharp_package_filter_and_trace_follow_file_dependency_owners_for_nested_excl
     assert_eq!(shared_pkg["files"], json!(1));
     assert_eq!(shared_pkg["source_sets"]["production"]["files"], json!(1));
     assert!(
-        shared_pkg["source_sets"]["production"]["erosion"]["reference_range"]["source"]
+        shared_pkg["source_sets"]["production"]["verbosity"]["reference_range"]["source"]
             .as_str()
             .is_some_and(|source| source.contains("C#")),
         "expected C# language reference range for src/Shared: {shared_pkg}"
@@ -2119,7 +2119,7 @@ fn csharp_package_filter_and_trace_follow_file_dependency_owners_for_nested_excl
     assert_eq!(sub_pkg["files"], json!(1));
     assert_eq!(sub_pkg["source_sets"]["production"]["files"], json!(1));
     assert!(
-        sub_pkg["source_sets"]["production"]["erosion"]["reference_range"]["source"]
+        sub_pkg["source_sets"]["production"]["verbosity"]["reference_range"]["source"]
             .as_str()
             .is_some_and(|source| source.contains("C#")),
         "expected C# language reference range for src/Shared/Sub: {sub_pkg}"
