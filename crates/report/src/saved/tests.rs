@@ -123,6 +123,7 @@ fn saved_check_and_diff_reports_preserve_metric_versions_across_json_and_toon_ro
         .expect("render saved check toon");
     assert!(rerendered_check_toon.contains("metric_version: 5"));
     assert!(rerendered_check_toon.contains("metric_version: 4"));
+    assert!(rerendered_check_toon.contains("metric_version: 1"));
 
     let mut legacy_check: serde_json::Value =
         serde_json::from_str(&check_json).expect("parse check json");
