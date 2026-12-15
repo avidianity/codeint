@@ -1,9 +1,11 @@
 use std::collections::HashSet;
 
 use oxc_ast::ast::{
-    BinaryOperator, CallExpression, Expression, FunctionBody, ObjectPropertyKind, TemplateLiteral,
+    AssignmentExpression, AssignmentTarget, BinaryOperator, BindingPattern, CallExpression,
+    Expression, FunctionBody, ObjectPropertyKind, TemplateLiteral, VariableDeclarator,
 };
 use oxc_ast_visit::{Visit, walk};
+use oxc_span::{GetSpan, Span};
 
 use super::expr::{
     arg_expr, callee_parts, identifier_name, is_string_literal_like, member_property_name,
@@ -30,26 +32,104 @@ const REQUEST_METHODS: &[&str] = &[
 ];
 
 #[derive(Default, Clone)]
+pub(super) struct PathGuard {
+    pub(super) has_body_wide_guard: bool,
+    pub(super) starts_with_receivers: HashSet<String>,
+    pub(super) guarded_call_spans: HashSet<Span>,
+}
+
+#[derive(Default, Clone)]
 pub(super) struct ScopeState {
     pub(super) request_tainted: HashSet<String>,
     pub(super) sql_dynamic: HashSet<String>,
-    pub(super) has_path_guard: bool,
+    pub(super) has_path_guard: PathGuard,
     pub(super) has_redirect_guard: bool,
 }
 
-pub(super) fn scan_body_guards(body: &FunctionBody<'_>) -> (bool, bool) {
+pub(super) fn scan_body_guards(body: &FunctionBody<'_>) -> (PathGuard, bool) {
     let mut scanner = GuardScanner::default();
     scanner.visit_function_body(body);
-    let path_guard =
-        scanner.has_starts_with || scanner.has_path_relative || scanner.has_dotdot_check;
+    let mut guarded_call_spans = scanner.guarded_call_spans;
+    for (var_name, span) in scanner.var_path_calls {
+        if scanner.starts_with_receivers.contains(&var_name) {
+            guarded_call_spans.insert(span);
+        }
+    }
+    let path_guard = PathGuard {
+        has_body_wide_guard: scanner.has_path_relative || scanner.has_dotdot_check,
+        starts_with_receivers: scanner.starts_with_receivers,
+        guarded_call_spans,
+    };
     let redirect_guard =
         scanner.has_double_slash_check || scanner.has_origin_check || scanner.has_allowlist_check;
     (path_guard, redirect_guard)
 }
 
+pub(super) fn expr_guard_key(expr: &Expression<'_>) -> Option<String> {
+    let expr = unwrap_expr(expr);
+    if let Some(ident) = identifier_name(expr) {
+        return Some(ident.to_owned());
+    }
+    if let Some((obj, prop)) = member_property_name(expr) {
+        let prefix = expr_guard_key(obj)?;
+        return Some(format!("{prefix}.{prop}"));
+    }
+    None
+}
+
+pub(super) fn is_path_expr_guarded(expr: &Expression<'_>, state: &ScopeState) -> bool {
+    if state.has_path_guard.has_body_wide_guard {
+        return true;
+    }
+    let expr = unwrap_expr(expr);
+    if expr_guard_key(expr)
+        .is_some_and(|key| state.has_path_guard.starts_with_receivers.contains(&key))
+    {
+        return true;
+    }
+    match expr {
+        Expression::CallExpression(call) => {
+            if state
+                .has_path_guard
+                .guarded_call_spans
+                .contains(&call.span())
+            {
+                return true;
+            }
+            let (receiver, method) = callee_parts(&call.callee);
+            if matches!(method, Some("join" | "resolve" | "normalize"))
+                && matches!(receiver, None | Some("path"))
+            {
+                return call
+                    .arguments
+                    .iter()
+                    .filter_map(arg_expr)
+                    .filter(|arg| is_request_derived(arg, &state.request_tainted))
+                    .all(|arg| is_path_expr_guarded(arg, state));
+            }
+            false
+        }
+        Expression::TemplateLiteral(template) => template
+            .expressions
+            .iter()
+            .filter(|item| is_request_derived(item, &state.request_tainted))
+            .all(|item| is_path_expr_guarded(item, state)),
+        Expression::BinaryExpression(bin) if bin.operator == BinaryOperator::Addition => {
+            let left_ok = !is_request_derived(&bin.left, &state.request_tainted)
+                || is_path_expr_guarded(&bin.left, state);
+            let right_ok = !is_request_derived(&bin.right, &state.request_tainted)
+                || is_path_expr_guarded(&bin.right, state);
+            left_ok && right_ok
+        }
+        _ => false,
+    }
+}
+
 #[derive(Default)]
 struct GuardScanner {
-    has_starts_with: bool,
+    starts_with_receivers: HashSet<String>,
+    guarded_call_spans: HashSet<Span>,
+    var_path_calls: Vec<(String, Span)>,
     has_path_relative: bool,
     has_dotdot_check: bool,
     has_double_slash_check: bool,
@@ -63,6 +143,36 @@ impl GuardScanner {
             .first()
             .and_then(arg_expr)
             .and_then(string_literal_value)
+    }
+
+    fn record_starts_with(&mut self, call: &CallExpression<'_>) {
+        if let Some((obj, _)) = member_property_name(&call.callee) {
+            if let Some(key) = expr_guard_key(obj) {
+                self.starts_with_receivers.insert(key);
+            }
+            if let Expression::CallExpression(inner_call) = unwrap_expr(obj) {
+                self.guarded_call_spans.insert(inner_call.span());
+                for arg in &inner_call.arguments {
+                    if let Some(arg_e) = arg_expr(arg)
+                        && let Some(key) = expr_guard_key(arg_e)
+                    {
+                        self.starts_with_receivers.insert(key);
+                    }
+                }
+            }
+        }
+        if Self::first_string_arg(call) == Some("//") {
+            self.has_double_slash_check = true;
+        }
+    }
+
+    fn record_var_path_call(&mut self, var_name: &str, rhs: &Expression<'_>) {
+        if let Expression::CallExpression(call) = unwrap_expr(rhs) {
+            let (_, method) = callee_parts(&call.callee);
+            if matches!(method, Some("join" | "resolve" | "normalize")) {
+                self.var_path_calls.push((var_name.to_owned(), call.span()));
+            }
+        }
     }
 
     fn record_includes_or_has(
@@ -86,15 +196,26 @@ fn is_allowlist_name(name: &str) -> bool {
 }
 
 impl<'a> Visit<'a> for GuardScanner {
+    fn visit_variable_declarator(&mut self, decl: &VariableDeclarator<'a>) {
+        if let Some(init) = &decl.init
+            && let BindingPattern::BindingIdentifier(ident) = &decl.id
+        {
+            self.record_var_path_call(ident.name.as_str(), init);
+        }
+        walk::walk_variable_declarator(self, decl);
+    }
+
+    fn visit_assignment_expression(&mut self, assign: &AssignmentExpression<'a>) {
+        if let AssignmentTarget::AssignmentTargetIdentifier(ident) = &assign.left {
+            self.record_var_path_call(ident.name.as_str(), &assign.right);
+        }
+        walk::walk_assignment_expression(self, assign);
+    }
+
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
         let (receiver, method) = callee_parts(&call.callee);
         match method {
-            Some("startsWith") => {
-                self.has_starts_with = true;
-                if Self::first_string_arg(call) == Some("//") {
-                    self.has_double_slash_check = true;
-                }
-            }
+            Some("startsWith") => self.record_starts_with(call),
             Some("relative") if receiver == Some("path") => self.has_path_relative = true,
             Some(m @ ("includes" | "has")) => self.record_includes_or_has(call, receiver, m),
             _ => {}

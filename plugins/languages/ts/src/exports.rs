@@ -12,8 +12,8 @@ use oxc_ast::ast::{
     ExportNamedDeclaration, Expression, IdentifierReference, ImportDeclarationSpecifier,
     ImportExpression, JSXIdentifier, JSXMemberExpression, JSXMemberExpressionObject, ObjectPattern,
     PrivateFieldExpression, Program, PropertyKey, Statement, StaticMemberExpression,
-    TSEnumDeclaration, TSImportEqualsDeclaration, TSModuleReference, TSQualifiedName, TSTypeName,
-    TSTypeReference, VariableDeclarator,
+    TSEnumDeclaration, TSImportEqualsDeclaration, TSImportType, TSImportTypeQualifier,
+    TSModuleReference, TSQualifiedName, TSTypeName, TSTypeReference, VariableDeclarator,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
@@ -79,6 +79,7 @@ fn extract_sfc_exports(path: &str, text: &str) -> Result<Option<FileExports>, Lo
             .duplicate_export_aliases
             .extend(part.duplicate_export_aliases);
         combined.private_type_leaks.extend(part.private_type_leaks);
+        combined.export_aliases.extend(part.export_aliases);
     }
     Ok(Some(combined))
 }
@@ -138,7 +139,11 @@ fn collect_file_exports(program: &Program<'_>, text: &str) -> FileExports {
     let exported_locals: HashSet<String> = collected
         .pending_exports
         .iter()
-        .filter_map(|item| item.local_name.clone())
+        .filter_map(|item| {
+            item.alias_local_name
+                .clone()
+                .or_else(|| item.local_name.clone())
+        })
         .collect();
     let (enums, classes) = collect_member_declarations(program, text, &lines, &exported_locals);
 
@@ -193,20 +198,21 @@ fn collect_file_exports(program: &Program<'_>, text: &str) -> FileExports {
         .collect();
     let duplicate_export_aliases =
         collect_duplicate_export_aliases(&alias_candidates, &collected.re_exports);
-    let exported_local_names: HashSet<String> = collected
-        .pending_exports
-        .iter()
-        .filter_map(|item| {
-            item.alias_local_name
-                .clone()
-                .or_else(|| item.local_name.clone())
-        })
-        .collect();
-    let private_type_leaks = collect_private_type_leaks(
-        program,
-        &|offset| lines.line_of(offset),
-        &exported_local_names,
-    );
+    let mut export_aliases = BTreeMap::new();
+    for item in &collected.pending_exports {
+        if let Some(local) = item
+            .alias_local_name
+            .as_deref()
+            .or(item.local_name.as_deref())
+            && local != item.name
+        {
+            export_aliases
+                .entry(item.name.clone())
+                .or_insert_with(|| local.to_owned());
+        }
+    }
+    let private_type_leaks =
+        collect_private_type_leaks(program, &|offset| lines.line_of(offset), &exported_locals);
 
     FileExports {
         exports: finalize_exports(
@@ -223,6 +229,7 @@ fn collect_file_exports(program: &Program<'_>, text: &str) -> FileExports {
         accessed_members: analyzer.accessed_members,
         duplicate_export_aliases,
         private_type_leaks,
+        export_aliases,
     }
 }
 
@@ -929,6 +936,36 @@ impl<'a> Visit<'a> for ReferenceAnalyzer {
         }
         walk::walk_ts_import_equals_declaration(self, decl);
     }
+
+    fn visit_ts_import_type(&mut self, it: &TSImportType<'a>) {
+        if let Some(specifier) = it.source.value.as_str() {
+            match &it.qualifier {
+                Some(qualifier) => {
+                    let name = ts_import_type_root_name(qualifier).to_owned();
+                    self.dynamic_imports.push(SymbolImport {
+                        specifier: specifier.to_owned(),
+                        kind: ImportKind::Import,
+                        is_type_only: true,
+                        names: ImportedNames::Named(vec![name]),
+                    });
+                }
+                None => {
+                    self.push_all_import(specifier, ImportKind::Import, true);
+                }
+            }
+        }
+        walk::walk_ts_import_type(self, it);
+    }
+}
+
+fn ts_import_type_root_name<'a>(qualifier: &'a TSImportTypeQualifier<'a>) -> &'a str {
+    let mut current = qualifier;
+    loop {
+        match current {
+            TSImportTypeQualifier::Identifier(id) => return id.name.as_str(),
+            TSImportTypeQualifier::QualifiedName(qn) => current = &qn.left,
+        }
+    }
 }
 
 fn record_object_pattern_usage(
@@ -960,5 +997,51 @@ fn static_property_key_name(key: &PropertyKey<'_>, computed: bool) -> Option<Str
     match key {
         PropertyKey::StringLiteral(lit) => lit.value.as_str().map(str::to_owned),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use codeint_model::{ImportedNames, RepoPath};
+
+    use super::extract_exports;
+
+    #[test]
+    fn records_ts_import_type_symbol_imports_and_export_aliases() {
+        let path = RepoPath::new("src/mod.ts").expect("valid path");
+        let source = concat!(
+            r#"export type Remote = import("external-types").User;"#,
+            "\n",
+            r#"export type Local = import("./types").User;"#,
+            "\n",
+            "enum State { Open, Closed }\n",
+            "export { State as Status };\n",
+            "class Foo { bar() {} }\n",
+            "export { Foo as PublicFoo };\n",
+        );
+        let fe = extract_exports(&path, source)
+            .expect("extract")
+            .expect("file exports");
+
+        assert!(fe.symbol_imports.iter().any(|imp| {
+            imp.specifier == "external-types"
+                && imp.is_type_only
+                && imp.names == ImportedNames::Named(vec!["User".to_owned()])
+        }));
+        assert!(fe.symbol_imports.iter().any(|imp| {
+            imp.specifier == "./types"
+                && imp.is_type_only
+                && imp.names == ImportedNames::Named(vec!["User".to_owned()])
+        }));
+        assert_eq!(
+            fe.export_aliases.get("Status").map(String::as_str),
+            Some("State")
+        );
+        assert_eq!(
+            fe.export_aliases.get("PublicFoo").map(String::as_str),
+            Some("Foo")
+        );
+        assert!(fe.enums.iter().any(|e| e.name == "State" && e.exported));
+        assert!(fe.classes.iter().any(|c| c.name == "Foo" && c.exported));
     }
 }

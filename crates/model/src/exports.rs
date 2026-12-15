@@ -255,6 +255,7 @@ pub struct FileExports {
     pub accessed_members: BTreeSet<String>,
     pub duplicate_export_aliases: Vec<DuplicateExportAlias>,
     pub private_type_leaks: Vec<PrivateTypeLeak>,
+    pub export_aliases: BTreeMap<String, String>,
 }
 
 impl FileExports {
