@@ -29,6 +29,9 @@ pub struct FindingContext {
     pub before: Option<u64>,
     pub after: Option<u64>,
     pub line: Option<u32>,
+    pub legacy_id: Option<FindingId>,
+    pub legacy_content_hash: Option<u64>,
+    pub legacy_body_hash: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +48,9 @@ impl FindingContext {
             before: None,
             after: None,
             line: None,
+            legacy_id: None,
+            legacy_content_hash: None,
+            legacy_body_hash: None,
         }
     }
 
@@ -55,6 +61,9 @@ impl FindingContext {
             before: None,
             after: None,
             line: None,
+            legacy_id: None,
+            legacy_content_hash: None,
+            legacy_body_hash: None,
         }
     }
 
@@ -71,6 +80,9 @@ impl FindingContext {
             before,
             after,
             line: (start_line > 0).then_some(start_line),
+            legacy_id: None,
+            legacy_content_hash: None,
+            legacy_body_hash: None,
         }
     }
 
@@ -95,6 +107,9 @@ impl FindingContext {
             before: combine_optional_hashes(&before_hashes),
             after: combine_optional_hashes(&after_hashes),
             line: first_line,
+            legacy_id: None,
+            legacy_content_hash: None,
+            legacy_body_hash: None,
         }
     }
 }
@@ -159,6 +174,7 @@ fn combine_optional_hashes(hashes: &[Option<u64>]) -> Option<u64> {
 pub(crate) struct FindingIds {
     metric_key: &'static str,
     occurrences: HashMap<u64, u64>,
+    legacy_occurrences: HashMap<u64, u64>,
 }
 
 impl FindingIds {
@@ -170,6 +186,7 @@ impl FindingIds {
         FindingIds {
             metric_key,
             occurrences: HashMap::new(),
+            legacy_occurrences: HashMap::new(),
         }
     }
 
@@ -178,33 +195,19 @@ impl FindingIds {
         paths: impl IntoIterator<Item = &'path RepoPath>,
         content: impl IntoIterator<Item = u64>,
     ) -> (FindingId, FindingHashes) {
-        let content_values: Vec<u64> = content.into_iter().collect();
-        let with_metric = length_prefixed(StableHasher::new(), self.metric_key.as_bytes());
-        let mut path_count = 0;
-        let with_paths = paths.into_iter().fold(with_metric, |hasher, path| {
-            path_count += 1;
-            length_prefixed(hasher, path.as_str().as_bytes())
-        });
-        let content_count = content_values.len() as u64;
-        let same_content = content_values
-            .iter()
-            .copied()
-            .fold(with_paths.write_u64(path_count), StableHasher::write_u64)
-            .write_u64(content_count)
-            .finish();
-        let body_hash = hash_body_values(self.metric_key, &content_values);
-        let occurrence = self.occurrences.entry(same_content).or_insert(0);
-        let id = StableHasher::new()
-            .write_u64(same_content)
-            .write_u64(*occurrence)
-            .finish();
-        *occurrence += 1;
-        (
-            FindingId(id),
-            FindingHashes {
-                content_hash: same_content,
-                body_hash,
-            },
+        next_in_occurrences(self.metric_key, &mut self.occurrences, paths, content)
+    }
+
+    fn next_legacy_with_content_hash<'path>(
+        &mut self,
+        paths: impl IntoIterator<Item = &'path RepoPath>,
+        content: impl IntoIterator<Item = u64>,
+    ) -> (FindingId, FindingHashes) {
+        next_in_occurrences(
+            self.metric_key,
+            &mut self.legacy_occurrences,
+            paths,
+            content,
         )
     }
 
@@ -219,6 +222,42 @@ impl FindingIds {
         hashes.body_hash = hash_body_values(self.metric_key, &body_values);
         (id, hashes)
     }
+}
+
+fn next_in_occurrences<'path>(
+    metric_key: &'static str,
+    occurrences: &mut HashMap<u64, u64>,
+    paths: impl IntoIterator<Item = &'path RepoPath>,
+    content: impl IntoIterator<Item = u64>,
+) -> (FindingId, FindingHashes) {
+    let content_values: Vec<u64> = content.into_iter().collect();
+    let with_metric = length_prefixed(StableHasher::new(), metric_key.as_bytes());
+    let mut path_count = 0;
+    let with_paths = paths.into_iter().fold(with_metric, |hasher, path| {
+        path_count += 1;
+        length_prefixed(hasher, path.as_str().as_bytes())
+    });
+    let content_count = content_values.len() as u64;
+    let same_content = content_values
+        .iter()
+        .copied()
+        .fold(with_paths.write_u64(path_count), StableHasher::write_u64)
+        .write_u64(content_count)
+        .finish();
+    let body_hash = hash_body_values(metric_key, &content_values);
+    let occurrence = occurrences.entry(same_content).or_insert(0);
+    let id = StableHasher::new()
+        .write_u64(same_content)
+        .write_u64(*occurrence)
+        .finish();
+    *occurrence += 1;
+    (
+        FindingId(id),
+        FindingHashes {
+            content_hash: same_content,
+            body_hash,
+        },
+    )
 }
 
 fn hash_body_values(metric_key: &str, values: &[u64]) -> u64 {
@@ -271,16 +310,31 @@ pub(crate) fn function_finding_identity(
         } else {
             None
         };
-    let (id, content_hash) = ids.next_with_content_hash(
-        [path],
-        tokens_of(function, tokens, effective_range)
-            .iter()
-            .map(|token| token.text_hash),
-    );
-    (
-        id,
-        FindingContext::for_span(content_hash, tokens, function.line, function.end_line),
-    )
+    let exact_tokens = tokens_of(function, tokens, effective_range);
+    let (id, content_hash) =
+        ids.next_with_content_hash([path], exact_tokens.iter().map(|token| token.text_hash));
+    let mut context =
+        FindingContext::for_span(content_hash, tokens, function.line, function.end_line);
+    if effective_range.is_some() {
+        let line_tokens = tokens_of(function, tokens, None);
+        if line_tokens.len() != exact_tokens.len()
+            || line_tokens
+                .iter()
+                .zip(exact_tokens.iter())
+                .any(|(left, right)| left.text_hash != right.text_hash)
+        {
+            let (legacy_id, legacy_hashes) = ids.next_legacy_with_content_hash(
+                [path],
+                line_tokens.iter().map(|token| token.text_hash),
+            );
+            if legacy_id != id || legacy_hashes.content_hash != content_hash.content_hash {
+                context.legacy_id = Some(legacy_id);
+                context.legacy_content_hash = Some(legacy_hashes.content_hash);
+                context.legacy_body_hash = Some(legacy_hashes.body_hash);
+            }
+        }
+    }
+    (id, context)
 }
 
 fn shares_boundary_line(functions: &[Function], function_index: usize) -> bool {
@@ -509,5 +563,42 @@ mod tests {
             None,
         );
         assert_eq!(solo_with_span, solo_without_span);
+    }
+
+    #[test]
+    fn shared_line_function_records_legacy_line_range_identity() {
+        let path = RepoPath::new("src/shared.js").expect("valid path");
+        let legacy = make_function(1, 2, "legacy");
+        let clean = make_function(2, 2, "clean");
+        let tokens = shared_line_tokens("1");
+        let functions = vec![legacy, clean];
+        let legacy_range = Some(TokenRange { start: 0, end: 5 });
+
+        let (current_id, current_context) = function_finding_identity(
+            &mut FindingIds::new(Metric::Erosion),
+            &path,
+            &functions,
+            0,
+            &tokens,
+            legacy_range,
+        );
+        let (line_range_id, line_range_context) = function_finding_identity(
+            &mut FindingIds::new(Metric::Erosion),
+            &path,
+            &functions,
+            0,
+            &tokens,
+            None,
+        );
+        assert_ne!(current_id, line_range_id);
+        assert_eq!(current_context.legacy_id, Some(line_range_id));
+        assert_eq!(
+            current_context.legacy_content_hash,
+            Some(line_range_context.content_hash)
+        );
+        assert_eq!(
+            current_context.legacy_body_hash,
+            Some(line_range_context.body_hash)
+        );
     }
 }

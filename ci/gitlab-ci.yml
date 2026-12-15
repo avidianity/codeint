@@ -1,5 +1,5 @@
 variables:
-  CODEINT_VERSION: "v0.12.1"
+  CODEINT_VERSION: "v0.13.0"
   CODEINT_REPORT_PATH: "gl-code-quality-report.json"
 
 .codeint_base:

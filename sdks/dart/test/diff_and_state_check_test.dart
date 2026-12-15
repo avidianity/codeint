@@ -143,7 +143,7 @@ void main() {
     tearDown(() => _deleteIfPresent(repo));
 
     test(
-      'diff returns null rendered by default and exact rendered output for all 5 formats',
+      'diff returns null rendered by default and exact rendered output for all 6 formats',
       () async {
         await writeRepoFile(
           repo,
@@ -175,6 +175,11 @@ void main() {
           isTrue,
         );
 
+        expect(ReportRenderFormat.values, hasLength(6));
+        expect(
+          ReportRenderFormat.values.map((format) => format.cliValue),
+          contains('codeclimate'),
+        );
         for (final format in ReportRenderFormat.values) {
           final direct = await Process.run(
             binaryPath,

@@ -33,7 +33,8 @@ enum ReportRenderFormat {
   text('text'),
   json('json'),
   sarif('sarif'),
-  markdown('markdown');
+  markdown('markdown'),
+  codeclimate('codeclimate');
 
   const ReportRenderFormat(this.cliValue);
 

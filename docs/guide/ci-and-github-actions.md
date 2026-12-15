@@ -137,10 +137,10 @@ Include the repository's [ci/gitlab-ci.yml](../../ci/gitlab-ci.yml) template (or
 
 ```yaml
 include:
-  - remote: "https://raw.githubusercontent.com/avidianity/codeint/v0.12.1/ci/gitlab-ci.yml"
+  - remote: "https://raw.githubusercontent.com/avidianity/codeint/v0.13.0/ci/gitlab-ci.yml"
 
 variables:
-  CODEINT_VERSION: "v0.12.1"
+  CODEINT_VERSION: "v0.13.0"
 ```
 
 The template sets `GIT_DEPTH: "0"` so `codeint diff` can compute the merge-base against `origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME`, pins `CODEINT_VERSION` for reproducible installs, and uploads `gl-code-quality-report.json` with `artifacts.when: always` so GitLab renders merge request Code Quality annotations even when a gate fails.
