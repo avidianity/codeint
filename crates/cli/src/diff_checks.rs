@@ -1272,45 +1272,70 @@ fn push_span_preserving_newlines(out: &mut String, span: &str, keep_text: bool) 
 }
 
 fn match_multiline_string_end(bytes: &[u8], start: usize, language: LanguageKind) -> Option<usize> {
-    if language == LanguageKind::Rust
-        && let Some(end) = match_rust_raw_string_end(bytes, start)
-    {
-        return Some(end);
-    }
-    if language == LanguageKind::Python
-        && let Some(end) = match_python_triple_quote_end(bytes, start)
-    {
+    if let Some(end) = match_special_string_end(bytes, start, language) {
         return Some(end);
     }
     let delim = bytes[start];
     if !is_string_quote(delim, language) {
         return None;
     }
-    let allow_newline = delim == b'`'
+    let allow_newline = string_allows_newline(delim, language);
+    let allow_escape = !(language == LanguageKind::Go && delim == b'`');
+    Some(scan_quoted_string_end(
+        bytes,
+        start,
+        delim,
+        allow_newline,
+        allow_escape,
+    ))
+}
+
+fn match_special_string_end(bytes: &[u8], start: usize, language: LanguageKind) -> Option<usize> {
+    match language {
+        LanguageKind::Rust => match_rust_raw_string_end(bytes, start),
+        LanguageKind::Python => match_python_triple_quote_end(bytes, start),
+        _ => None,
+    }
+}
+
+fn string_allows_newline(delim: u8, language: LanguageKind) -> bool {
+    delim == b'`'
         || matches!(
             language,
             LanguageKind::Rust | LanguageKind::Php | LanguageKind::Shell | LanguageKind::Sql
-        );
-    let allow_escape = !(language == LanguageKind::Go && delim == b'`');
+        )
+}
+
+fn escaped_step(bytes: &[u8], pos: usize) -> usize {
+    if pos + 1 < bytes.len() && bytes[pos + 1].is_ascii() {
+        2
+    } else {
+        1
+    }
+}
+
+fn scan_quoted_string_end(
+    bytes: &[u8],
+    start: usize,
+    delim: u8,
+    allow_newline: bool,
+    allow_escape: bool,
+) -> usize {
     let mut pos = start + 1;
     while pos < bytes.len() {
         if allow_escape && bytes[pos] == b'\\' {
-            pos += if pos + 1 < bytes.len() && bytes[pos + 1].is_ascii() {
-                2
-            } else {
-                1
-            };
+            pos += escaped_step(bytes, pos);
             continue;
         }
         if bytes[pos] == delim {
-            return Some(pos + 1);
+            return pos + 1;
         }
         if !allow_newline && bytes[pos] == b'\n' {
-            return Some(pos);
+            return pos;
         }
         pos += 1;
     }
-    Some(bytes.len())
+    bytes.len()
 }
 
 fn match_python_triple_quote_end(bytes: &[u8], start: usize) -> Option<usize> {
@@ -1319,21 +1344,14 @@ fn match_python_triple_quote_end(bytes: &[u8], start: usize) -> Option<usize> {
         return None;
     }
     let quote = bytes[start];
+    let needle = [quote, quote, quote];
     let mut pos = start + 3;
     while pos < bytes.len() {
         if bytes[pos] == b'\\' {
-            pos += if pos + 1 < bytes.len() && bytes[pos + 1].is_ascii() {
-                2
-            } else {
-                1
-            };
+            pos += escaped_step(bytes, pos);
             continue;
         }
-        if pos + 2 < bytes.len()
-            && bytes[pos] == quote
-            && bytes[pos + 1] == quote
-            && bytes[pos + 2] == quote
-        {
+        if bytes[pos..].starts_with(&needle) {
             return Some(pos + 3);
         }
         pos += 1;
@@ -1344,40 +1362,47 @@ fn match_python_triple_quote_end(bytes: &[u8], start: usize) -> Option<usize> {
 fn match_block_comment_end(bytes: &[u8], start: usize, language: LanguageKind) -> Option<usize> {
     let rest = &bytes[start..];
     if (uses_slash_comments(language) || language == LanguageKind::Sql) && rest.starts_with(b"/*") {
-        let mut pos = start + 2;
-        let mut depth = 1usize;
-        while pos < bytes.len() {
-            if language == LanguageKind::Rust
-                && bytes[pos] == b'/'
-                && bytes.get(pos + 1) == Some(&b'*')
-            {
-                depth += 1;
-                pos += 2;
-                continue;
-            }
-            if bytes[pos] == b'*' && bytes.get(pos + 1) == Some(&b'/') {
-                depth -= 1;
-                pos += 2;
-                if depth == 0 {
-                    return Some(pos);
-                }
-                continue;
-            }
-            pos += 1;
-        }
-        return Some(bytes.len());
+        return Some(match_slash_star_comment_end(
+            bytes,
+            start + 2,
+            language == LanguageKind::Rust,
+        ));
     }
     if language == LanguageKind::Ts && rest.starts_with(b"<!--") {
-        let mut pos = start + 4;
-        while pos + 2 < bytes.len() {
-            if bytes[pos] == b'-' && bytes[pos + 1] == b'-' && bytes[pos + 2] == b'>' {
-                return Some(pos + 3);
-            }
-            pos += 1;
-        }
-        return Some(bytes.len());
+        return Some(match_html_comment_end(bytes, start + 4));
     }
     None
+}
+
+fn match_slash_star_comment_end(bytes: &[u8], mut pos: usize, nested: bool) -> usize {
+    let mut depth = 1usize;
+    while pos < bytes.len() {
+        if nested && bytes[pos..].starts_with(b"/*") {
+            depth += 1;
+            pos += 2;
+            continue;
+        }
+        if bytes[pos..].starts_with(b"*/") {
+            depth -= 1;
+            pos += 2;
+            if depth == 0 {
+                return pos;
+            }
+            continue;
+        }
+        pos += 1;
+    }
+    bytes.len()
+}
+
+fn match_html_comment_end(bytes: &[u8], mut pos: usize) -> usize {
+    while pos < bytes.len() {
+        if bytes[pos..].starts_with(b"-->") {
+            return pos + 3;
+        }
+        pos += 1;
+    }
+    bytes.len()
 }
 
 fn is_line_comment_start(bytes: &[u8], index: usize, language: LanguageKind) -> bool {

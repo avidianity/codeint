@@ -228,38 +228,11 @@ fn parse_jsts_var_declarators(text: &str) -> Vec<String> {
 fn parse_binding_pattern(text: &str, out: &mut Vec<String>) {
     let trimmed = text.trim_start();
     if trimmed.starts_with('{') {
-        let Some(close) = find_matching_delimiter(trimmed, b'{', b'}') else {
-            return;
-        };
-        for element in split_top_level(&trimmed[1..close], b',') {
-            let item = element.trim();
-            if item.is_empty() {
-                continue;
-            }
-            if let Some(rest) = item.strip_prefix("...") {
-                parse_binding_pattern(rest, out);
-                continue;
-            }
-            if let Some(colon_idx) = find_top_level_colon_before_eq(item) {
-                parse_binding_pattern(&item[colon_idx + 1..], out);
-            } else if let Some(ident) = leading_ident(item) {
-                out.push(ident.to_owned());
-            }
-        }
+        parse_object_binding(trimmed, out);
         return;
     }
     if trimmed.starts_with('[') {
-        let Some(close) = find_matching_delimiter(trimmed, b'[', b']') else {
-            return;
-        };
-        for element in split_top_level(&trimmed[1..close], b',') {
-            let item = element.trim();
-            if item.is_empty() {
-                continue;
-            }
-            let target = item.strip_prefix("...").unwrap_or(item);
-            parse_binding_pattern(target, out);
-        }
+        parse_array_binding(trimmed, out);
         return;
     }
     if let Some(ident) = leading_ident(trimmed) {
@@ -267,26 +240,75 @@ fn parse_binding_pattern(text: &str, out: &mut Vec<String>) {
     }
 }
 
+fn parse_object_binding(trimmed: &str, out: &mut Vec<String>) {
+    let Some(close) = find_matching_delimiter(trimmed, b'{', b'}') else {
+        return;
+    };
+    for element in split_top_level(&trimmed[1..close], b',') {
+        let item = element.trim();
+        if item.is_empty() {
+            continue;
+        }
+        if let Some(rest) = item.strip_prefix("...") {
+            parse_binding_pattern(rest, out);
+            continue;
+        }
+        if let Some(colon_idx) = find_top_level_colon_before_eq(item) {
+            parse_binding_pattern(&item[colon_idx + 1..], out);
+        } else if let Some(ident) = leading_ident(item) {
+            out.push(ident.to_owned());
+        }
+    }
+}
+
+fn parse_array_binding(trimmed: &str, out: &mut Vec<String>) {
+    let Some(close) = find_matching_delimiter(trimmed, b'[', b']') else {
+        return;
+    };
+    for element in split_top_level(&trimmed[1..close], b',') {
+        let item = element.trim();
+        if item.is_empty() {
+            continue;
+        }
+        let target = item.strip_prefix("...").unwrap_or(item);
+        parse_binding_pattern(target, out);
+    }
+}
+
+#[derive(Default)]
+struct DelimiterDepth {
+    braces: usize,
+    parens: usize,
+    brackets: usize,
+}
+
+impl DelimiterDepth {
+    fn update(&mut self, byte: u8) -> bool {
+        match byte {
+            b'{' => self.braces += 1,
+            b'}' => self.braces = self.braces.saturating_sub(1),
+            b'(' => self.parens += 1,
+            b')' => self.parens = self.parens.saturating_sub(1),
+            b'[' => self.brackets += 1,
+            b']' => self.brackets = self.brackets.saturating_sub(1),
+            _ => return false,
+        }
+        true
+    }
+
+    fn is_top_level(&self) -> bool {
+        self.braces == 0 && self.parens == 0 && self.brackets == 0
+    }
+}
+
 fn split_top_level(text: &str, separator: u8) -> Vec<&str> {
-    let bytes = text.as_bytes();
     let mut parts = Vec::new();
     let mut start = 0usize;
-    let mut braces = 0usize;
-    let mut parens = 0usize;
-    let mut brackets = 0usize;
-    for (idx, &byte) in bytes.iter().enumerate() {
-        match byte {
-            b'{' => braces += 1,
-            b'}' => braces = braces.saturating_sub(1),
-            b'(' => parens += 1,
-            b')' => parens = parens.saturating_sub(1),
-            b'[' => brackets += 1,
-            b']' => brackets = brackets.saturating_sub(1),
-            b if b == separator && braces == 0 && parens == 0 && brackets == 0 => {
-                parts.push(&text[start..idx]);
-                start = idx + 1;
-            }
-            _ => {}
+    let mut depth = DelimiterDepth::default();
+    for (idx, &byte) in text.as_bytes().iter().enumerate() {
+        if !depth.update(byte) && byte == separator && depth.is_top_level() {
+            parts.push(&text[start..idx]);
+            start = idx + 1;
         }
     }
     parts.push(&text[start..]);
@@ -309,20 +331,16 @@ fn find_matching_delimiter(text: &str, open: u8, close: u8) -> Option<usize> {
 }
 
 fn find_top_level_colon_before_eq(text: &str) -> Option<usize> {
-    let mut braces = 0usize;
-    let mut parens = 0usize;
-    let mut brackets = 0usize;
+    let mut depth = DelimiterDepth::default();
     for (idx, &byte) in text.as_bytes().iter().enumerate() {
-        match byte {
-            b'{' => braces += 1,
-            b'}' => braces = braces.saturating_sub(1),
-            b'(' => parens += 1,
-            b')' => parens = parens.saturating_sub(1),
-            b'[' => brackets += 1,
-            b']' => brackets = brackets.saturating_sub(1),
-            b':' if braces == 0 && parens == 0 && brackets == 0 => return Some(idx),
-            b'=' if braces == 0 && parens == 0 && brackets == 0 => return None,
-            _ => {}
+        if depth.update(byte) || !depth.is_top_level() {
+            continue;
+        }
+        if byte == b':' {
+            return Some(idx);
+        }
+        if byte == b'=' {
+            return None;
         }
     }
     None

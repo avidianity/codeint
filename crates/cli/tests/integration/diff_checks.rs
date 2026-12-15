@@ -412,21 +412,48 @@ fn reports_test_only_branches_in_production_files_and_supports_toggles_and_limit
     assert!(disabled.get("diff_checks").is_none(), "{disabled:?}");
 }
 
+fn diff_after_edits(initial: &[(&str, &str)], edits: &[(&str, &str)], expected_exit: i32) -> Value {
+    let repo = init_git_repo(initial);
+    apply_edits(repo.path(), edits);
+    diff_json(repo.path(), expected_exit)
+}
+
+fn assert_single_branch_finding(
+    report: &Value,
+    absent_rules: &[&str],
+    path: &str,
+    line: u64,
+    kind: &str,
+) {
+    let diff_checks = &report["diff_checks"];
+    for &rule in absent_rules {
+        assert!(
+            diff_checks.get(rule).is_none(),
+            "{rule} must not trigger: {diff_checks:?}"
+        );
+    }
+    let branches = diff_checks["test_only_branches"]["findings"]
+        .as_array()
+        .expect("test_only_branches findings");
+    assert_eq!(branches.len(), 1, "{branches:?}");
+    assert_eq!(branches[0]["path"], path);
+    assert_eq!(branches[0]["line"], line);
+    assert_eq!(branches[0]["kind"], kind);
+}
+
 #[test]
 fn ignores_markers_inside_string_literals_and_flags_real_rust_env_test_branches() {
-    let repo = init_git_repo(&[
-        (
-            "src/lib.rs",
-            "pub fn describe() -> &'static str {\n    \"ok\"\n}\n",
-        ),
-        (
-            "tests/sample_test.rs",
-            "#[test]\nfn keeps_working() {\n    assert_eq!(1, 1);\n}\n",
-        ),
-    ]);
-
-    apply_edits(
-        repo.path(),
+    let report = diff_after_edits(
+        &[
+            (
+                "src/lib.rs",
+                "pub fn describe() -> &'static str {\n    \"ok\"\n}\n",
+            ),
+            (
+                "tests/sample_test.rs",
+                "#[test]\nfn keeps_working() {\n    assert_eq!(1, 1);\n}\n",
+            ),
+        ],
         &[
             (
                 "src/lib.rs",
@@ -437,42 +464,30 @@ fn ignores_markers_inside_string_literals_and_flags_real_rust_env_test_branches(
                 "#[test]\nfn keeps_working() {\n    let fixture = \"#[ignore]\";\n    assert_eq!(fixture.len(), 9);\n}\n",
             ),
         ],
+        1,
     );
-
-    let report = diff_json(repo.path(), 1);
-    let diff_checks = &report["diff_checks"];
-    assert!(
-        diff_checks.get("weakened_tests").is_none(),
-        "string literal must not trigger weakened_tests: {diff_checks:?}"
+    assert_single_branch_finding(
+        &report,
+        &["weakened_tests", "added_suppressions"],
+        "src/lib.rs",
+        5,
+        "test_env_branch",
     );
-    assert!(
-        diff_checks.get("added_suppressions").is_none(),
-        "string literal must not trigger added_suppressions: {diff_checks:?}"
-    );
-    let branches = diff_checks["test_only_branches"]["findings"]
-        .as_array()
-        .expect("test_only_branches findings");
-    assert_eq!(branches.len(), 1, "{branches:?}");
-    assert_eq!(branches[0]["path"], "src/lib.rs");
-    assert_eq!(branches[0]["line"], 5);
-    assert_eq!(branches[0]["kind"], "test_env_branch");
 }
 
 #[test]
 fn ignores_block_comments_and_strings_and_detects_multiline_test_only_branches() {
-    let repo = init_git_repo(&[
-        (
-            "src/auth.ts",
-            "export function allow(): boolean {\n  return false;\n}\n",
-        ),
-        (
-            "tests/auth.test.ts",
-            "it('checks', () => {\n  expect(1).toBe(1);\n});\n",
-        ),
-    ]);
-
-    apply_edits(
-        repo.path(),
+    let report = diff_after_edits(
+        &[
+            (
+                "src/auth.ts",
+                "export function allow(): boolean {\n  return false;\n}\n",
+            ),
+            (
+                "tests/auth.test.ts",
+                "it('checks', () => {\n  expect(1).toBe(1);\n});\n",
+            ),
+        ],
         &[
             (
                 "src/auth.ts",
@@ -483,45 +498,36 @@ fn ignores_block_comments_and_strings_and_detects_multiline_test_only_branches()
                 "/*\n * test.skip('ignored in comment', () => {});\n */\nit('checks', () => {\n  expect(1).toBe(1);\n});\n",
             ),
         ],
+        1,
     );
-
-    let report = diff_json(repo.path(), 1);
-    let diff_checks = &report["diff_checks"];
-    assert!(
-        diff_checks.get("weakened_tests").is_none(),
-        "block comment must not trigger weakened_tests: {diff_checks:?}"
+    assert_single_branch_finding(
+        &report,
+        &["weakened_tests"],
+        "src/auth.ts",
+        9,
+        "node_env_test",
     );
-    let branches = diff_checks["test_only_branches"]["findings"]
-        .as_array()
-        .expect("test_only_branches findings");
-    assert_eq!(branches.len(), 1, "{branches:?}");
-    assert_eq!(branches[0]["path"], "src/auth.ts");
-    assert_eq!(branches[0]["line"], 9);
-    assert_eq!(branches[0]["kind"], "node_env_test");
 }
 
 #[test]
 fn detects_weakened_tests_in_csharp_test_project_without_test_filename_heuristics() {
-    let repo = init_git_repo(&[
-        (
-            "Suite/Suite.csproj",
-            "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <IsTestProject>true</IsTestProject>\n  </PropertyGroup>\n  <ItemGroup>\n    <PackageReference Include=\"xunit\" Version=\"2.9.0\" />\n  </ItemGroup>\n</Project>\n",
-        ),
-        (
-            "Suite/Cases.cs",
-            "using Xunit;\npublic class Cases {\n    [Fact]\n    public void Works() {\n        Assert.Equal(1, 1);\n    }\n}\n",
-        ),
-    ]);
-
-    apply_edits(
-        repo.path(),
+    let report = diff_after_edits(
+        &[
+            (
+                "Suite/Suite.csproj",
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <IsTestProject>true</IsTestProject>\n  </PropertyGroup>\n  <ItemGroup>\n    <PackageReference Include=\"xunit\" Version=\"2.9.0\" />\n  </ItemGroup>\n</Project>\n",
+            ),
+            (
+                "Suite/Cases.cs",
+                "using Xunit;\npublic class Cases {\n    [Fact]\n    public void Works() {\n        Assert.Equal(1, 1);\n    }\n}\n",
+            ),
+        ],
         &[(
             "Suite/Cases.cs",
             "using Xunit;\npublic class Cases {\n    [Fact(Skip = \"maintenance\")]\n    public void Works() {\n        Assert.Equal(1, 1);\n    }\n}\n",
         )],
+        1,
     );
-
-    let report = diff_json(repo.path(), 1);
     let findings = report["diff_checks"]["weakened_tests"]["findings"]
         .as_array()
         .expect("weakened_tests findings");

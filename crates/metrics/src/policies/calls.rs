@@ -119,22 +119,32 @@ fn segment_matches_token(segment: CalleeSegment, token: &Token) -> bool {
     }
 }
 
-fn find_call_open_paren(tokens: &[Token], mut cursor: usize) -> Option<usize> {
-    if is_other_hash(tokens.get(cursor), token_text_hash("?.")) {
-        cursor += 1;
-    } else if is_other_hash(tokens.get(cursor), token_text_hash("?"))
-        && is_other_hash(tokens.get(cursor + 1), token_text_hash("."))
-    {
-        cursor += 2;
-    }
+fn find_call_open_paren(tokens: &[Token], cursor: usize) -> Option<usize> {
+    let mut cursor = skip_optional_chain(tokens, cursor);
     let open_paren = token_text_hash("(");
     if is_other_hash(tokens.get(cursor), open_paren) {
         return Some(cursor);
     }
-    let double_colon = token_text_hash("::");
-    if is_other_hash(tokens.get(cursor), double_colon) {
+    if is_other_hash(tokens.get(cursor), token_text_hash("::")) {
         cursor += 1;
     }
+    let after_generics = skip_generic_args(tokens, cursor)?;
+    is_other_hash(tokens.get(after_generics), open_paren).then_some(after_generics)
+}
+
+fn skip_optional_chain(tokens: &[Token], cursor: usize) -> usize {
+    if is_other_hash(tokens.get(cursor), token_text_hash("?.")) {
+        return cursor + 1;
+    }
+    if is_other_hash(tokens.get(cursor), token_text_hash("?"))
+        && is_other_hash(tokens.get(cursor + 1), token_text_hash("."))
+    {
+        return cursor + 2;
+    }
+    cursor
+}
+
+fn skip_generic_args(tokens: &[Token], mut cursor: usize) -> Option<usize> {
     let open_angle = token_text_hash("<");
     if !is_other_hash(tokens.get(cursor), open_angle) {
         return None;
@@ -143,13 +153,13 @@ fn find_call_open_paren(tokens: &[Token], mut cursor: usize) -> Option<usize> {
     let mut depth = 0usize;
     let limit = (cursor + 32).min(tokens.len());
     while cursor < limit {
-        let token = &tokens[cursor];
-        if token.kind == TokenKind::Other && token.text_hash == open_angle {
+        let token = tokens.get(cursor);
+        if is_other_hash(token, open_angle) {
             depth += 1;
-        } else if token.kind == TokenKind::Other && token.text_hash == close_angle {
+        } else if is_other_hash(token, close_angle) {
             depth = depth.saturating_sub(1);
             if depth == 0 {
-                return is_other_hash(tokens.get(cursor + 1), open_paren).then_some(cursor + 1);
+                return Some(cursor + 1);
             }
         }
         cursor += 1;
@@ -221,35 +231,42 @@ fn follows_return_type_then_body_or_semi(tokens: &[Token], start: usize, allow_s
             continue;
         }
         let hash = token.text_hash;
-        if hash == token_text_hash("<")
-            || hash == token_text_hash("(")
-            || hash == token_text_hash("[")
-        {
+        if is_type_open_bracket(hash) {
             depth += 1;
-        } else if hash == token_text_hash(">")
-            || hash == token_text_hash(")")
-            || hash == token_text_hash("]")
-        {
+        } else if is_type_close_bracket(hash) {
             if depth == 0 {
                 return false;
             }
             depth -= 1;
-        } else if depth == 0 {
-            if hash == token_text_hash("{") {
-                return true;
-            }
-            if hash == token_text_hash(";") {
-                return allow_semi;
-            }
-            if hash == token_text_hash("=")
-                || hash == token_text_hash(",")
-                || hash == token_text_hash("}")
-            {
-                return false;
-            }
+        } else if depth == 0
+            && let Some(outcome) = classify_return_type_terminator(hash, allow_semi)
+        {
+            return outcome;
         }
     }
     false
+}
+
+fn is_type_open_bracket(hash: u64) -> bool {
+    hash == token_text_hash("<") || hash == token_text_hash("(") || hash == token_text_hash("[")
+}
+
+fn is_type_close_bracket(hash: u64) -> bool {
+    hash == token_text_hash(">") || hash == token_text_hash(")") || hash == token_text_hash("]")
+}
+
+fn classify_return_type_terminator(hash: u64, allow_semi: bool) -> Option<bool> {
+    if hash == token_text_hash("{") {
+        return Some(true);
+    }
+    if hash == token_text_hash(";") {
+        return Some(allow_semi);
+    }
+    if hash == token_text_hash("=") || hash == token_text_hash(",") || hash == token_text_hash("}")
+    {
+        return Some(false);
+    }
+    None
 }
 
 fn is_other_hash(token: Option<&Token>, expected_hash: u64) -> bool {
