@@ -38,6 +38,7 @@ import type {
   InitResult,
   PluginTestResult,
   RatchetUpdateReport,
+  ReportRenderFormat,
   SchemaReport,
   FileSizeSection,
   OversizedFileFinding,
@@ -167,7 +168,16 @@ async function verifyExtendedTypes(): Promise<void> {
     budgets: ["production.erosion=0.1"],
     sourceSets: ["test=tests/**"],
   });
-  const rendered: string = await report("report.json", { format: "markdown", all: true });
+  const allFormats: ReportRenderFormat[] = [
+    "toon",
+    "text",
+    "json",
+    "sarif",
+    "markdown",
+    "codeclimate",
+  ];
+  const rendered: string = await report("report.json", { format: "codeclimate", all: true });
+  void allFormats;
   const diagnosed: DoctorResult = await doctor({ path: "." });
   const status: AgentStatusReport = await agentStatus({ client: "codex", configRoot: "/tmp" });
   const installed: AgentInstallReport = await agentInstall({

@@ -187,3 +187,234 @@ fn go_mod_and_csproj_remove_entries_preserving_comments() {
     assert!(!cs_updated.contains("PrivateAssets"));
     assert!(cs_updated.contains("Keep.Pkg"));
 }
+
+#[test]
+fn pubspec_remove_handles_same_indent_and_indented_comments_in_nested_entry() {
+    let same_indent = concat!(
+        "name: demo\n",
+        "dependencies:\n",
+        "  http: ^1.2.0\n",
+        "  unused_dep:\n",
+        "  # same-indent comment before nested keys\n",
+        "    hosted: https://pub.dev\n",
+        "    version: ^0.1.0\n",
+        "  # keep sibling comment\n",
+        "  keep_dep: ^2.0.0\n",
+    );
+    let removed = remove_pubspec_dependency(same_indent, "dependencies", "unused_dep")
+        .expect("remove nested unused_dep with same-indent comment");
+    assert_eq!(
+        removed,
+        concat!(
+            "name: demo\n",
+            "dependencies:\n",
+            "  http: ^1.2.0\n",
+            "  # keep sibling comment\n",
+            "  keep_dep: ^2.0.0\n",
+        )
+    );
+
+    let indented_comment = concat!(
+        "name: demo\n",
+        "dependencies:\n",
+        "  http: ^1.2.0\n",
+        "  unused_dep:\n",
+        "    # indented comment inside nested block\n",
+        "    hosted: https://pub.dev\n",
+        "    version: ^0.1.0\n",
+        "  keep_dep: ^2.0.0\n",
+    );
+    let removed_indented =
+        remove_pubspec_dependency(indented_comment, "dependencies", "unused_dep")
+            .expect("remove nested unused_dep with indented comment");
+    assert_eq!(
+        removed_indented,
+        concat!(
+            "name: demo\n",
+            "dependencies:\n",
+            "  http: ^1.2.0\n",
+            "  keep_dep: ^2.0.0\n",
+        )
+    );
+}
+
+fn assert_cargo_toml_preserves_multiline_description(description_value: &str) {
+    let manifest = format!(
+        "[package]\n\
+         name = \"demo\"\n\
+         version = \"0.1.0\"\n\
+         description = {description_value}\n\
+         \n\
+         [dependencies]\n\
+         unused = \"1.0\"\n\
+         keep = \"2.0\"\n"
+    );
+    let original: toml::Value = toml::from_str(&manifest).expect("valid original TOML");
+    let updated =
+        remove_cargo_dependency(&manifest, "unused", false).expect("remove real unused dep");
+    let parsed: toml::Value = toml::from_str(&updated).expect("valid updated TOML");
+    assert_eq!(parsed["package"], original["package"]);
+    assert!(parsed["dependencies"].get("unused").is_none());
+    assert_eq!(
+        parsed["dependencies"]["keep"],
+        toml::Value::String("2.0".to_owned())
+    );
+}
+
+#[test]
+fn cargo_toml_ignores_fake_tables_inside_multiline_basic_and_literal_strings() {
+    assert_cargo_toml_preserves_multiline_description(concat!(
+        "\"\"\"\n",
+        "[dependencies]\n",
+        "unused = \"illustrative\"\n",
+        "\\\"\\\"\\\"\n",
+        "\"\"\"",
+    ));
+    assert_cargo_toml_preserves_multiline_description(concat!(
+        "'''\n",
+        "[dependencies]\n",
+        "unused = \"illustrative\"\n",
+        "'''",
+    ));
+}
+
+#[test]
+fn csproj_remove_handles_multibyte_utf8_without_panicking() {
+    let csproj = concat!(
+        "<Project Sdk=\"Microsoft.NET.Sdk\">\n",
+        "  <PropertyGroup>\n",
+        "    <Description>Café / 日本語 🚀</Description>\n",
+        "  </PropertyGroup>\n",
+        "  <!-- ノート: Café -->\n",
+        "  <ItemGroup>\n",
+        "    <PackageReference Include=\"Unused.Pkg\" Condition=\"Café\" Version=\"1.0.0\" />\n",
+        "    <PackageReference Include=\"Keep.Pkg\" Version=\"2.0.0\" />\n",
+        "  </ItemGroup>\n",
+        "</Project>\n",
+    );
+    let updated = remove_csproj_dependency(csproj, "Unused.Pkg").expect("remove unused csproj dep");
+    assert!(updated.contains("<Description>Café / 日本語 🚀</Description>"));
+    assert!(updated.contains("<!-- ノート: Café -->"));
+    assert!(!updated.contains("Unused.Pkg"));
+    assert!(updated.contains("Keep.Pkg"));
+}
+
+#[test]
+fn json_move_handles_compact_single_line_manifests() {
+    let with_existing = r#"{"dependencies":{"a":"^1.0.0"},"devDependencies":{"b":"^1.0.0"}}"#;
+    let moved_existing =
+        move_json_dependency(with_existing, "devDependencies", "dependencies", "b", false)
+            .expect("move into compact non-empty dependencies");
+    let parsed_existing: serde_json::Value =
+        serde_json::from_str(&moved_existing).expect("valid JSON");
+    assert_eq!(parsed_existing["dependencies"]["a"], "^1.0.0");
+    assert_eq!(parsed_existing["dependencies"]["b"], "^1.0.0");
+    assert!(
+        parsed_existing["devDependencies"]
+            .as_object()
+            .expect("devDependencies obj")
+            .is_empty()
+    );
+
+    let with_empty = r#"{"dependencies":{},"devDependencies":{"b":"^1.0.0"}}"#;
+    let moved_empty =
+        move_json_dependency(with_empty, "devDependencies", "dependencies", "b", false)
+            .expect("move into compact empty dependencies");
+    let parsed_empty: serde_json::Value = serde_json::from_str(&moved_empty).expect("valid JSON");
+    assert_eq!(parsed_empty["dependencies"]["b"], "^1.0.0");
+    assert!(
+        parsed_empty["devDependencies"]
+            .as_object()
+            .expect("devDependencies obj")
+            .is_empty()
+    );
+
+    let without_section = r#"{"name":"app","devDependencies":{"b":"^1.0.0"}}"#;
+    let moved_missing = move_json_dependency(
+        without_section,
+        "devDependencies",
+        "dependencies",
+        "b",
+        false,
+    )
+    .expect("move creating dependencies in compact root");
+    let parsed_missing: serde_json::Value =
+        serde_json::from_str(&moved_missing).expect("valid JSON");
+    assert_eq!(parsed_missing["name"], "app");
+    assert_eq!(parsed_missing["dependencies"]["b"], "^1.0.0");
+    assert!(
+        parsed_missing["devDependencies"]
+            .as_object()
+            .expect("devDependencies obj")
+            .is_empty()
+    );
+}
+
+#[test]
+fn manifest_fixers_preserve_semantics_across_formatting_variants() {
+    let pretty_json = concat!(
+        "{\n",
+        "  \"dependencies\": {\n",
+        "    \"a\": \"^1.0.0\"\n",
+        "  },\n",
+        "  \"devDependencies\": {\n",
+        "    \"b\": \"^1.0.0\"\n",
+        "  }\n",
+        "}\n",
+    );
+    let compact_json = r#"{"dependencies":{"a":"^1.0.0"},"devDependencies":{"b":"^1.0.0"}}"#;
+    let pretty_val: serde_json::Value = serde_json::from_str(
+        &move_json_dependency(pretty_json, "devDependencies", "dependencies", "b", false)
+            .expect("pretty move"),
+    )
+    .expect("valid pretty JSON");
+    let compact_val: serde_json::Value = serde_json::from_str(
+        &move_json_dependency(compact_json, "devDependencies", "dependencies", "b", false)
+            .expect("compact move"),
+    )
+    .expect("valid compact JSON");
+    assert_eq!(pretty_val, compact_val);
+
+    let ascii_csproj = concat!(
+        "<Project>\n",
+        "  <PropertyGroup><Description>Cafe</Description></PropertyGroup>\n",
+        "  <ItemGroup>\n",
+        "    <PackageReference Include=\"Unused.Pkg\" Version=\"1.0.0\" />\n",
+        "    <PackageReference Include=\"Keep.Pkg\" Version=\"2.0.0\" />\n",
+        "  </ItemGroup>\n",
+        "</Project>\n",
+    );
+    let unicode_csproj = ascii_csproj.replace("Cafe", "Café 日本語 🚀");
+    let ascii_after = remove_csproj_dependency(ascii_csproj, "Unused.Pkg").expect("ascii remove");
+    let unicode_after =
+        remove_csproj_dependency(&unicode_csproj, "Unused.Pkg").expect("unicode remove");
+    assert_eq!(ascii_after.replace("Cafe", "Café 日本語 🚀"), unicode_after);
+
+    let single_line_toml = concat!(
+        "[package]\n",
+        "name = \"demo\"\n",
+        "description = \"[dependencies]\\nunused = \\\"illustrative\\\"\"\n",
+        "[dependencies]\n",
+        "unused = \"1.0\"\n",
+        "keep = \"2.0\"\n",
+    );
+    let multiline_toml = concat!(
+        "[package]\n",
+        "name = \"demo\"\n",
+        "description = \"\"\"\n",
+        "[dependencies]\n",
+        "unused = \"illustrative\"\"\"\"\n",
+        "[dependencies]\n",
+        "unused = \"1.0\"\n",
+        "keep = \"2.0\"\n",
+    );
+    let single_val: toml::Value = toml::from_str(
+        &remove_cargo_dependency(single_line_toml, "unused", false).expect("single remove"),
+    )
+    .expect("valid single TOML");
+    let multi_val: toml::Value = toml::from_str(
+        &remove_cargo_dependency(multiline_toml, "unused", false).expect("multi remove"),
+    )
+    .expect("valid multi TOML");
+    assert_eq!(single_val, multi_val);
+}

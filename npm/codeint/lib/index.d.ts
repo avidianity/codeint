@@ -1,6 +1,6 @@
 export type SourceSetName = "production" | "test" | "generated" | "vendored";
 export type InitFormat = "jsonc" | "json" | "toml" | "yaml";
-export type ReportRenderFormat = "toon" | "text" | "json" | "sarif" | "markdown";
+export type ReportRenderFormat = "toon" | "text" | "json" | "sarif" | "markdown" | "codeclimate";
 export type AgentClient = "claude-code" | "cursor" | "codex";
 export type PluginKind = "language" | "metric";
 

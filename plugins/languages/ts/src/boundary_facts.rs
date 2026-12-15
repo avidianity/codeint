@@ -143,6 +143,10 @@ impl<'a> Visit<'a> for BoundaryFactsCollector<'_> {
             self.visit_expression(&member.expression);
             return;
         }
+        if let Some(source) = env_source_of_computed_member(member) {
+            self.push_env_read(source, None, member.span.start);
+            return;
+        }
         walk::walk_computed_member_expression(self, member);
     }
 }
@@ -154,8 +158,10 @@ fn strip_wrappers<'a>(expr: &'a Expression<'a>) -> &'a Expression<'a> {
 fn env_source_of(expr: &Expression<'_>) -> Option<EnvSource> {
     match strip_wrappers(expr) {
         Expression::StaticMemberExpression(member) => env_source_of_static_member(member),
+        Expression::ComputedMemberExpression(member) => env_source_of_computed_member(member),
         Expression::ChainExpression(chain) => match &chain.expression {
             ChainElement::StaticMemberExpression(member) => env_source_of_static_member(member),
+            ChainElement::ComputedMemberExpression(member) => env_source_of_computed_member(member),
             _ => None,
         },
         _ => None,
@@ -166,23 +172,43 @@ fn env_source_of_static_member(member: &StaticMemberExpression<'_>) -> Option<En
     if member.property.name.as_str() != "env" {
         return None;
     }
-    match strip_wrappers(&member.object) {
+    env_source_of_object(&member.object)
+}
+
+fn env_source_of_computed_member(member: &ComputedMemberExpression<'_>) -> Option<EnvSource> {
+    if static_string_expression(&member.expression) != Some("env") {
+        return None;
+    }
+    env_source_of_object(&member.object)
+}
+
+fn env_source_of_object(object: &Expression<'_>) -> Option<EnvSource> {
+    match strip_wrappers(object) {
         Expression::Identifier(ident) if ident.name.as_str() == "process" => {
             Some(EnvSource::ProcessEnv)
         }
         Expression::StaticMemberExpression(inner)
-            if inner.property.name.as_str() == "process"
-                && matches!(
-                    strip_wrappers(&inner.object),
-                    Expression::Identifier(global)
-                        if matches!(global.name.as_str(), "globalThis" | "window")
-                ) =>
+            if inner.property.name.as_str() == "process" && is_global_object(&inner.object) =>
+        {
+            Some(EnvSource::ProcessEnv)
+        }
+        Expression::ComputedMemberExpression(inner)
+            if static_string_expression(&inner.expression) == Some("process")
+                && is_global_object(&inner.object) =>
         {
             Some(EnvSource::ProcessEnv)
         }
         Expression::ImportMeta(_) => Some(EnvSource::ImportMetaEnv),
         _ => None,
     }
+}
+
+fn is_global_object(expr: &Expression<'_>) -> bool {
+    matches!(
+        strip_wrappers(expr),
+        Expression::Identifier(global)
+            if matches!(global.name.as_str(), "globalThis" | "window")
+    )
 }
 
 fn property_key_name<'a>(key: &'a PropertyKey<'a>) -> Option<&'a str> {
@@ -200,4 +226,52 @@ fn property_key_name<'a>(key: &'a PropertyKey<'a>) -> Option<&'a str> {
 
 fn static_string_expression<'a>(expr: &'a Expression<'a>) -> Option<&'a str> {
     crate::functions::static_string_literal(strip_wrappers(expr))
+}
+
+#[cfg(test)]
+mod tests {
+    use codeint_model::EnvSource;
+    use oxc_allocator::Allocator;
+    use oxc_parser::Parser;
+    use oxc_span::SourceType;
+
+    use super::extract_boundary_facts;
+
+    fn env_reads(source: &str) -> Vec<(EnvSource, Option<String>)> {
+        let allocator = Allocator::default();
+        let parsed = Parser::new(&allocator, source, SourceType::ts()).parse();
+        assert!(parsed.diagnostics.is_empty());
+        extract_boundary_facts(&parsed.program, source)
+            .env_reads
+            .into_iter()
+            .map(|read| (read.source, read.variable))
+            .collect()
+    }
+
+    #[test]
+    fn computed_env_accesses_match_dot_notation_controls() {
+        let dot_control = env_reads(
+            r#"
+const a = process.env.DB_PASSWORD;
+const b = globalThis.process.env.DB_PASSWORD;
+const c = import.meta.env.SECRET;
+"#,
+        );
+        let computed = env_reads(
+            r#"
+const a = process["env"].DB_PASSWORD;
+const b = globalThis["process"]["env"].DB_PASSWORD;
+const c = import.meta["env"].SECRET;
+"#,
+        );
+        assert_eq!(computed, dot_control);
+        assert_eq!(
+            env_reads(r#"const x = process["env"]["DB_PASSWORD"];"#),
+            vec![(EnvSource::ProcessEnv, Some("DB_PASSWORD".to_owned()))]
+        );
+        assert_eq!(
+            env_reads(r#"const raw = process["env"];"#),
+            vec![(EnvSource::ProcessEnv, None)]
+        );
+    }
 }

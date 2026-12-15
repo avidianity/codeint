@@ -1,5 +1,8 @@
+use std::collections::BTreeMap;
+
 use codeint_config::{
-    BaselineFormat, BaselineUpdateSummary, FindingAnchor, MeasuredBaselineMetric,
+    Baseline, BaselineFormat, BaselineUpdateSummary, FindingAnchor, MeasuredBaselineMetric,
+    match_anchors, match_anchors_with_aliases,
 };
 use codeint_model::{Metric, SourceSet};
 
@@ -151,6 +154,45 @@ impl MeasuredSection {
             });
         });
         metrics
+    }
+}
+
+impl crate::Report {
+    pub fn migrate_legacy_baseline(&self, existing: &mut Baseline) {
+        let empty_renames = BTreeMap::new();
+        for item in self.measured.baseline_metrics() {
+            let entry = match item.source_set {
+                Some(set) => existing.source_sets.get_mut(set).get_mut(&item.metric),
+                None => existing.dependencies.get_mut(&item.metric),
+            };
+            let Some(entry) = entry else {
+                continue;
+            };
+            if entry.metric_version != item.metric_version || entry.findings.is_empty() {
+                continue;
+            }
+            let aliases: Vec<Option<FindingAnchor>> = item
+                .findings
+                .iter()
+                .map(crate::baseline::legacy_anchor_for)
+                .collect();
+            if aliases.iter().all(Option::is_none) {
+                continue;
+            }
+            let direct = match_anchors(&entry.findings, &item.findings);
+            let direct_refs = direct.matched_references(entry.findings.len());
+            let with_aliases = match_anchors_with_aliases(
+                &entry.findings,
+                &item.findings,
+                &aliases,
+                &empty_renames,
+            );
+            for (stored_index, current_index) in with_aliases.matched_pairs {
+                if !direct_refs[stored_index] {
+                    entry.findings[stored_index] = item.findings[current_index].clone();
+                }
+            }
+        }
     }
 }
 

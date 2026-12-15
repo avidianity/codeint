@@ -136,10 +136,18 @@ fn remove_property_from_object(text: &str, obj: &JsonObjectSpan, idx: usize) -> 
 }
 
 fn insert_property_into_object(text: &str, obj: &JsonObjectSpan, raw_entry: &str) -> String {
+    let is_multiline = text[obj.open_brace..obj.close_brace].contains('\n');
+    if !is_multiline {
+        return insert_property_compact(text, obj, raw_entry);
+    }
     let newline = detect_newline(text);
     if let Some(last) = obj.properties.last() {
         let entry_indent = line_indent_at(text, last.key_start);
-        let insert_line_end = line_end_with_newline(text, last.comma_pos.unwrap_or(last.value_end));
+        let anchor = last.comma_pos.unwrap_or(last.value_end);
+        let insert_line_end = line_end_with_newline(text, anchor);
+        if insert_line_end > obj.close_brace {
+            return insert_property_compact(text, obj, raw_entry);
+        }
         let mut out = String::with_capacity(text.len() + raw_entry.len() + 16);
         if last.comma_pos.is_some() {
             out.push_str(&text[..insert_line_end]);
@@ -180,12 +188,38 @@ fn insert_property_into_object(text: &str, obj: &JsonObjectSpan, raw_entry: &str
     out
 }
 
+fn insert_property_compact(text: &str, obj: &JsonObjectSpan, raw_entry: &str) -> String {
+    let mut out = String::with_capacity(text.len() + raw_entry.len() + 2);
+    if let Some(last) = obj.properties.last() {
+        if let Some(comma_pos) = last.comma_pos {
+            out.push_str(&text[..comma_pos + 1]);
+            out.push_str(raw_entry);
+            out.push_str(&text[comma_pos + 1..]);
+        } else {
+            out.push_str(&text[..last.value_end]);
+            out.push(',');
+            out.push_str(raw_entry);
+            out.push_str(&text[last.value_end..]);
+        }
+    } else {
+        out.push_str(&text[..obj.open_brace + 1]);
+        out.push_str(raw_entry);
+        out.push_str(&text[obj.close_brace..]);
+    }
+    out
+}
+
 fn insert_new_section_into_root(
     text: &str,
     root: &JsonObjectSpan,
     section: &str,
     raw_entry: &str,
 ) -> String {
+    let is_multiline = text[root.open_brace..root.close_brace].contains('\n');
+    if !is_multiline {
+        let section_block = format!("\"{section}\":{{{raw_entry}}}");
+        return insert_property_into_object(text, root, &section_block);
+    }
     let newline = detect_newline(text);
     let unit = detect_indent_unit(text);
     let prop_indent = root

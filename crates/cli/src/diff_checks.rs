@@ -126,7 +126,7 @@ const LANGUAGE_RULES: [LanguageRules; 9] = [
             BranchPattern {
                 any_primary: &["NODE_ENV"],
                 any_secondary: &["'test'", "\"test\"", "`test`"],
-                primary_outside_strings: false,
+                primary_outside_strings: true,
                 kind: "node_env_test",
                 snippet: Some("NODE_ENV === 'test'"),
             },
@@ -140,14 +140,14 @@ const LANGUAGE_RULES: [LanguageRules; 9] = [
                     "__VITEST__",
                 ],
                 any_secondary: &[],
-                primary_outside_strings: false,
+                primary_outside_strings: true,
                 kind: "test_env_branch",
                 snippet: None,
             },
             BranchPattern {
                 any_primary: &["import.meta.env.MODE"],
                 any_secondary: &["'test'", "\"test\""],
-                primary_outside_strings: false,
+                primary_outside_strings: true,
                 kind: "test_env_branch",
                 snippet: Some("import.meta.env.MODE === 'test'"),
             },
@@ -381,6 +381,8 @@ pub(crate) struct DiffChecksContext<'a> {
     pub(crate) head_commit: Option<CommitId>,
     pub(crate) renames: &'a BTreeMap<String, String>,
     pub(crate) selected_package: Option<&'a SelectedPackage>,
+    pub(crate) base_source_sets: &'a BTreeMap<RepoPath, SourceSet>,
+    pub(crate) head_source_sets: &'a BTreeMap<RepoPath, SourceSet>,
 }
 
 pub(crate) fn collect_diff_checks(
@@ -472,7 +474,13 @@ fn load_scannable_head_file(
     let language = LanguageKind::from_path(head_path.as_str())?;
     let head_bytes = ctx.head_snapshot.read(head_path).ok()?;
     let head_text = std::str::from_utf8(&head_bytes).ok()?;
-    let source_set = classify_source_set(head_path, head_text, language, ctx.configuration);
+    let source_set = classify_source_set(
+        head_path,
+        head_text,
+        language,
+        ctx.configuration,
+        ctx.head_source_sets,
+    );
     if matches!(source_set, SourceSet::Generated | SourceSet::Vendored) {
         return None;
     }
@@ -551,7 +559,13 @@ fn scan_deleted_test_files(
         let Ok(base_text) = std::str::from_utf8(&base_bytes) else {
             continue;
         };
-        let source_set = classify_source_set(base_path, base_text, language, ctx.configuration);
+        let source_set = classify_source_set(
+            base_path,
+            base_text,
+            language,
+            ctx.configuration,
+            ctx.base_source_sets,
+        );
         if source_set != SourceSet::Test {
             continue;
         }
@@ -588,7 +602,11 @@ fn classify_source_set(
     text: &str,
     language: LanguageKind,
     configuration: &Configuration,
+    measured_source_sets: &BTreeMap<RepoPath, SourceSet>,
 ) -> SourceSet {
+    if let Some(&source_set) = measured_source_sets.get(path) {
+        return source_set;
+    }
     let default_set = if path_looks_like_test(path.as_str(), language) {
         SourceSet::Test
     } else {
@@ -673,9 +691,9 @@ fn scan_weakened_test_file(
     added_ranges: &[LineRange],
     findings: &mut Vec<DiffCheckFinding>,
 ) {
-    for_each_added_line(head_text, added_ranges, |line_no, raw_line| {
-        let code = strip_string_literals(strip_line_comment(raw_line, language), language);
-        if let Some((kind, marker)) = detect_skip_or_focus_marker(&code, language) {
+    let stripped = strip_file_lexical(head_text, language, true);
+    for_each_added_line(&stripped, added_ranges, |line_no, code| {
+        if let Some((kind, marker)) = detect_skip_or_focus_marker(code, language) {
             let label = if kind == "focus_marker" {
                 "focus"
             } else {
@@ -794,10 +812,11 @@ fn detect_special_marker(
 }
 
 fn sum_code_lines(text: &str, language: LanguageKind, count_line: impl Fn(&str) -> usize) -> usize {
-    text.lines()
-        .map(|raw_line| strip_string_literals(strip_line_comment(raw_line, language), language))
-        .filter(|code| !code.trim().is_empty())
-        .map(|code| count_line(code.trim()))
+    strip_file_lexical(text, language, true)
+        .lines()
+        .map(str::trim)
+        .filter(|code| !code.is_empty())
+        .map(count_line)
         .sum()
 }
 
@@ -858,8 +877,14 @@ fn scan_added_suppressions_in_file(
 ) {
     let codeint_ignore_lines =
         collect_codeint_ignore_suppressions(path, head_text, added_ranges, findings);
+    let code_only = strip_file_lexical(head_text, language, true);
+    let code_lines: Vec<&str> = code_only.lines().collect();
     for_each_added_line(head_text, added_ranges, |line_no, raw_line| {
-        scan_code_suppressions_on_line(path, line_no, raw_line, language, findings);
+        let code_part = code_lines
+            .get((line_no - 1) as usize)
+            .copied()
+            .unwrap_or("");
+        scan_code_suppressions_on_line(path, line_no, code_part, language, findings);
         scan_comment_suppressions_on_line(
             path,
             line_no,
@@ -900,11 +925,10 @@ fn collect_codeint_ignore_suppressions(
 fn scan_code_suppressions_on_line(
     path: &str,
     line_no: u32,
-    raw_line: &str,
+    code_part: &str,
     language: LanguageKind,
     findings: &mut Vec<DiffCheckFinding>,
 ) {
-    let code_part = strip_string_literals(strip_line_comment(raw_line, language), language);
     if language == LanguageKind::Rust
         && (code_part.contains("#[allow(") || code_part.contains("#![allow("))
     {
@@ -1043,12 +1067,25 @@ fn scan_test_only_branches_in_file(
     added_ranges: &[LineRange],
     findings: &mut Vec<DiffCheckFinding>,
 ) {
-    for_each_added_line(head_text, added_ranges, |line_no, raw_line| {
-        let code = strip_line_comment(raw_line, language).trim();
-        if code.is_empty() {
-            return;
+    let comment_stripped = strip_file_lexical(head_text, language, false);
+    let code_only = strip_file_lexical(head_text, language, true);
+    let comment_lines: Vec<&str> = comment_stripped.lines().collect();
+    let code_lines: Vec<&str> = code_only.lines().collect();
+    for (idx, &raw_code) in comment_lines.iter().enumerate() {
+        let Some(line_no) = u32::try_from(idx + 1).ok() else {
+            break;
+        };
+        if !line_in_ranges(line_no, added_ranges) {
+            continue;
         }
-        if let Some((kind, snippet)) = detect_test_only_branch(code, language) {
+        let trimmed = raw_code.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let line_code_only = code_lines.get(idx).copied().unwrap_or("");
+        if let Some((kind, snippet)) =
+            detect_test_only_branch(trimmed, line_code_only, &comment_lines, idx, language)
+        {
             findings.push(make_finding(
                 DiffCheckRule::TestOnlyBranches,
                 path,
@@ -1057,19 +1094,21 @@ fn scan_test_only_branches_in_file(
                 format!("Added test-environment branch `{snippet}` in Production file"),
             ));
         }
-    });
+    }
 }
 
 fn detect_test_only_branch(
-    code: &str,
+    line_comment_stripped: &str,
+    line_code_only: &str,
+    comment_lines: &[&str],
+    idx: usize,
     language: LanguageKind,
 ) -> Option<(&'static str, &'static str)> {
-    let code_only = strip_string_literals(code, language);
     for pattern in rules_for(language).branch_patterns {
         let primary_haystack = if pattern.primary_outside_strings {
-            code_only.as_str()
+            line_code_only
         } else {
-            code
+            line_comment_stripped
         };
         let Some(matched_primary) = pattern
             .any_primary
@@ -1079,12 +1118,52 @@ fn detect_test_only_branch(
         else {
             continue;
         };
-        if !pattern.any_secondary.is_empty() && !contains_any(code, pattern.any_secondary) {
+        if !pattern.any_secondary.is_empty()
+            && !contains_any(line_comment_stripped, pattern.any_secondary)
+            && !secondary_in_adjacent_lines(comment_lines, idx, pattern.any_secondary)
+        {
             continue;
         }
         return Some((pattern.kind, pattern.snippet.unwrap_or(matched_primary)));
     }
     None
+}
+
+fn secondary_in_adjacent_lines(lines: &[&str], idx: usize, needles: &[&str]) -> bool {
+    let mut prev_trimmed = lines[idx].trim();
+    for offset in 1..=2 {
+        if line_ends_statement(prev_trimmed) {
+            break;
+        }
+        let Some(&next_line) = lines.get(idx + offset) else {
+            break;
+        };
+        let next_trimmed = next_line.trim();
+        if contains_any(next_trimmed, needles) {
+            return true;
+        }
+        prev_trimmed = next_trimmed;
+    }
+    for offset in 1..=2 {
+        let Some(pos) = idx.checked_sub(offset) else {
+            break;
+        };
+        let back_trimmed = lines[pos].trim();
+        if back_trimmed.is_empty() || line_ends_statement(back_trimmed) {
+            break;
+        }
+        if contains_any(back_trimmed, needles) {
+            return true;
+        }
+    }
+    false
+}
+
+fn line_ends_statement(trimmed: &str) -> bool {
+    trimmed.contains(';')
+        || trimmed.contains('{')
+        || trimmed.contains('}')
+        || trimmed.ends_with(')')
 }
 
 fn scan_loosened_checks(ctx: &DiffChecksContext<'_>) -> Vec<DiffCheckFinding> {
@@ -1154,11 +1233,191 @@ fn scan_loosened_checks(ctx: &DiffChecksContext<'_>) -> Vec<DiffCheckFinding> {
     findings
 }
 
-fn strip_line_comment(line: &str, language: LanguageKind) -> &str {
-    match find_comment_start(line, language) {
-        Some((start, _)) => &line[..start],
-        None => line,
+fn strip_file_lexical(text: &str, language: LanguageKind, strip_strings: bool) -> String {
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut index = 0usize;
+    while index < bytes.len() {
+        if let Some(end) = match_multiline_string_end(bytes, index, language) {
+            push_span_preserving_newlines(&mut out, &text[index..end], !strip_strings);
+            index = end;
+            continue;
+        }
+        if let Some(end) = match_block_comment_end(bytes, index, language) {
+            push_span_preserving_newlines(&mut out, &text[index..end], false);
+            index = end;
+            continue;
+        }
+        if is_line_comment_start(bytes, index, language) {
+            let end = find_newline_or_end(bytes, index);
+            push_span_preserving_newlines(&mut out, &text[index..end], false);
+            index = end;
+            continue;
+        }
+        let ch = text[index..].chars().next().unwrap_or(' ');
+        out.push(ch);
+        index += ch.len_utf8();
     }
+    out
+}
+
+fn push_span_preserving_newlines(out: &mut String, span: &str, keep_text: bool) {
+    if keep_text {
+        out.push_str(span);
+        return;
+    }
+    for ch in span.chars() {
+        out.push(if ch == '\n' { '\n' } else { ' ' });
+    }
+}
+
+fn match_multiline_string_end(bytes: &[u8], start: usize, language: LanguageKind) -> Option<usize> {
+    if let Some(end) = match_special_string_end(bytes, start, language) {
+        return Some(end);
+    }
+    let delim = bytes[start];
+    if !is_string_quote(delim, language) {
+        return None;
+    }
+    let allow_newline = string_allows_newline(delim, language);
+    let allow_escape = !(language == LanguageKind::Go && delim == b'`');
+    Some(scan_quoted_string_end(
+        bytes,
+        start,
+        delim,
+        allow_newline,
+        allow_escape,
+    ))
+}
+
+fn match_special_string_end(bytes: &[u8], start: usize, language: LanguageKind) -> Option<usize> {
+    match language {
+        LanguageKind::Rust => match_rust_raw_string_end(bytes, start),
+        LanguageKind::Python => match_python_triple_quote_end(bytes, start),
+        _ => None,
+    }
+}
+
+fn string_allows_newline(delim: u8, language: LanguageKind) -> bool {
+    delim == b'`'
+        || matches!(
+            language,
+            LanguageKind::Rust | LanguageKind::Php | LanguageKind::Shell | LanguageKind::Sql
+        )
+}
+
+fn escaped_step(bytes: &[u8], pos: usize) -> usize {
+    if pos + 1 < bytes.len() && bytes[pos + 1].is_ascii() {
+        2
+    } else {
+        1
+    }
+}
+
+fn scan_quoted_string_end(
+    bytes: &[u8],
+    start: usize,
+    delim: u8,
+    allow_newline: bool,
+    allow_escape: bool,
+) -> usize {
+    let mut pos = start + 1;
+    while pos < bytes.len() {
+        if allow_escape && bytes[pos] == b'\\' {
+            pos += escaped_step(bytes, pos);
+            continue;
+        }
+        if bytes[pos] == delim {
+            return pos + 1;
+        }
+        if !allow_newline && bytes[pos] == b'\n' {
+            return pos;
+        }
+        pos += 1;
+    }
+    bytes.len()
+}
+
+fn match_python_triple_quote_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let rest = &bytes[start..];
+    if !rest.starts_with(b"\"\"\"") && !rest.starts_with(b"'''") {
+        return None;
+    }
+    let quote = bytes[start];
+    let needle = [quote, quote, quote];
+    let mut pos = start + 3;
+    while pos < bytes.len() {
+        if bytes[pos] == b'\\' {
+            pos += escaped_step(bytes, pos);
+            continue;
+        }
+        if bytes[pos..].starts_with(&needle) {
+            return Some(pos + 3);
+        }
+        pos += 1;
+    }
+    Some(bytes.len())
+}
+
+fn match_block_comment_end(bytes: &[u8], start: usize, language: LanguageKind) -> Option<usize> {
+    let rest = &bytes[start..];
+    if (uses_slash_comments(language) || language == LanguageKind::Sql) && rest.starts_with(b"/*") {
+        return Some(match_slash_star_comment_end(
+            bytes,
+            start + 2,
+            language == LanguageKind::Rust,
+        ));
+    }
+    if language == LanguageKind::Ts && rest.starts_with(b"<!--") {
+        return Some(match_html_comment_end(bytes, start + 4));
+    }
+    None
+}
+
+fn match_slash_star_comment_end(bytes: &[u8], mut pos: usize, nested: bool) -> usize {
+    let mut depth = 1usize;
+    while pos < bytes.len() {
+        if nested && bytes[pos..].starts_with(b"/*") {
+            depth += 1;
+            pos += 2;
+            continue;
+        }
+        if bytes[pos..].starts_with(b"*/") {
+            depth -= 1;
+            pos += 2;
+            if depth == 0 {
+                return pos;
+            }
+            continue;
+        }
+        pos += 1;
+    }
+    bytes.len()
+}
+
+fn match_html_comment_end(bytes: &[u8], mut pos: usize) -> usize {
+    while pos < bytes.len() {
+        if bytes[pos..].starts_with(b"-->") {
+            return pos + 3;
+        }
+        pos += 1;
+    }
+    bytes.len()
+}
+
+fn is_line_comment_start(bytes: &[u8], index: usize, language: LanguageKind) -> bool {
+    let rest = &bytes[index..];
+    (uses_slash_comments(language) && rest.starts_with(b"//"))
+        || is_hash_comment(rest, language)
+        || (language == LanguageKind::Sql && rest.starts_with(b"--"))
+}
+
+fn find_newline_or_end(bytes: &[u8], start: usize) -> usize {
+    let mut pos = start;
+    while pos < bytes.len() && bytes[pos] != b'\n' {
+        pos += 1;
+    }
+    pos
 }
 
 fn extract_comment_text(line: &str, language: LanguageKind) -> Option<&str> {
@@ -1169,23 +1428,6 @@ fn extract_comment_text(line: &str, language: LanguageKind) -> Option<&str> {
         .or_else(|| rest.strip_suffix("-->"))
         .unwrap_or(rest);
     Some(body.trim())
-}
-
-fn strip_string_literals(code: &str, language: LanguageKind) -> String {
-    let bytes = code.as_bytes();
-    let mut out = String::with_capacity(code.len());
-    let mut index = 0usize;
-    while index < bytes.len() {
-        if let Some(end) = match_string_literal_end(bytes, index, language) {
-            out.push(' ');
-            index = end;
-            continue;
-        }
-        let ch = code[index..].chars().next().unwrap_or(' ');
-        out.push(ch);
-        index += ch.len_utf8();
-    }
-    out
 }
 
 fn find_comment_start(line: &str, language: LanguageKind) -> Option<(usize, usize)> {

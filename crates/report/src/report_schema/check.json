@@ -3144,6 +3144,10 @@
         "baselined_findings": {
           "type": "integer",
           "minimum": 1
+        },
+        "suppressed_findings": {
+          "type": "integer",
+          "minimum": 1
         }
       },
       "additionalProperties": false
@@ -3264,6 +3268,10 @@
           "minimum": 1
         },
         "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "suppressed_findings": {
           "type": "integer",
           "minimum": 1
         }

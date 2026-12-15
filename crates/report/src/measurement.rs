@@ -1131,6 +1131,8 @@ impl<F: Identified> MetricMeasurement<F> {
         if tracker.is_empty() || self.findings_worst_first.is_empty() {
             return self;
         }
+        let total_weights_by_path = (!self.file_numerators.is_empty())
+            .then(|| file_finding_weights(&self.findings_worst_first));
         let outcome = tracker.apply(metric, self.findings_worst_first);
         self.findings_worst_first = outcome.visible;
         if outcome.suppressed_count == 0 {
@@ -1139,6 +1141,13 @@ impl<F: Identified> MetricMeasurement<F> {
         let retained_ids = outcome.suppressed_ids;
         self.ratio = apply_retained_share(self.ratio, outcome.retained_share);
         self.numerator = apply_retained_share(self.numerator, outcome.retained_share);
+        if let Some(total_weights) = total_weights_by_path {
+            recompute_suppressed_file_numerators(
+                &mut self.file_numerators,
+                &total_weights,
+                &self.findings_worst_first,
+            );
+        }
         if self.finding_anchors.len() == self.finding_body_hashes.len() {
             let mut next_anchors = Vec::with_capacity(self.findings_worst_first.len());
             let mut next_hashes = Vec::with_capacity(self.findings_worst_first.len());
@@ -1157,6 +1166,54 @@ impl<F: Identified> MetricMeasurement<F> {
         }
         self
     }
+}
+
+fn file_finding_weights<F: Suppressible + BaselineWeight>(
+    findings: &[F],
+) -> BTreeMap<String, (usize, f64)> {
+    let mut grouped: BTreeMap<String, Vec<&F>> = BTreeMap::new();
+    for finding in findings {
+        for path in finding.suppression_paths() {
+            grouped.entry(path.to_owned()).or_default().push(finding);
+        }
+    }
+    grouped
+        .into_iter()
+        .map(|(path, rows)| (path, (rows.len(), F::weight(&rows))))
+        .collect()
+}
+
+fn recompute_suppressed_file_numerators<F: Suppressible + BaselineWeight>(
+    file_numerators: &mut BTreeMap<String, f64>,
+    total_weights_by_path: &BTreeMap<String, (usize, f64)>,
+    visible_findings: &[F],
+) {
+    if visible_findings.is_empty() {
+        file_numerators.clear();
+        return;
+    }
+    let visible_weights_by_path = file_finding_weights(visible_findings);
+    file_numerators.retain(|path, value| {
+        let Some(&(total_count, total_weight)) = total_weights_by_path.get(path) else {
+            return *value > 0.0;
+        };
+        let Some(&(visible_count, visible_weight)) = visible_weights_by_path.get(path) else {
+            return false;
+        };
+        if visible_count == total_count {
+            return *value > 0.0;
+        }
+        if total_weight <= 0.0 || visible_weight <= 0.0 {
+            return false;
+        }
+        if (*value - total_weight).abs() <= 1e-9 * total_weight.max(1.0) {
+            *value = visible_weight;
+        } else {
+            let share = (visible_weight / total_weight).clamp(0.0, 1.0);
+            *value *= share;
+        }
+        *value > 0.0
+    });
 }
 
 fn map_file_numerators<'a>(

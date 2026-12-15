@@ -1,9 +1,60 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{OnceLock, RwLock};
 
 use codeint_config::{BASELINE_PATH, Baseline, FindingAnchor, match_anchors_with_aliases};
 use codeint_metrics::{FindingContext, FindingId};
 use codeint_model::SourceSet;
 use serde::{Deserialize, Serialize};
+
+static LEGACY_ANCHORS: OnceLock<RwLock<HashMap<String, Vec<FindingAnchor>>>> = OnceLock::new();
+
+fn legacy_anchors_map() -> &'static RwLock<HashMap<String, Vec<FindingAnchor>>> {
+    LEGACY_ANCHORS.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+fn register_legacy_anchor(current_id: &str, legacy_anchor: FindingAnchor) {
+    if let Ok(mut map) = legacy_anchors_map().write() {
+        let entries = map.entry(current_id.to_owned()).or_default();
+        if !entries.contains(&legacy_anchor) {
+            entries.push(legacy_anchor);
+        }
+    }
+}
+
+pub(crate) fn legacy_anchor_for(anchor: &FindingAnchor) -> Option<FindingAnchor> {
+    let map = legacy_anchors_map().read().ok()?;
+    let candidates = map.get(&anchor.id)?;
+    candidates
+        .iter()
+        .find(|candidate| {
+            candidate.before == anchor.before
+                && candidate.after == anchor.after
+                && candidate.line == anchor.line
+        })
+        .or_else(|| candidates.last())
+        .cloned()
+}
+
+fn merge_legacy_aliases(
+    anchors: &[FindingAnchor],
+    aliases: &[Option<FindingAnchor>],
+) -> Option<Vec<Option<FindingAnchor>>> {
+    let mut merged = Vec::with_capacity(anchors.len());
+    let mut added_legacy = false;
+    for (index, anchor) in anchors.iter().enumerate() {
+        let explicit = aliases.get(index).and_then(Clone::clone);
+        if explicit.is_some() {
+            merged.push(explicit);
+        } else {
+            let legacy = legacy_anchor_for(anchor);
+            if legacy.is_some() {
+                added_legacy = true;
+            }
+            merged.push(legacy);
+        }
+    }
+    added_legacy.then_some(merged)
+}
 
 pub(crate) fn id_and_anchor(
     id: FindingId,
@@ -11,6 +62,19 @@ pub(crate) fn id_and_anchor(
     paths: Vec<String>,
 ) -> (String, Option<FindingAnchor>) {
     let rendered = id.to_string();
+    if let (Some(legacy_id), Some(legacy_content)) =
+        (context.legacy_id, context.legacy_content_hash)
+    {
+        let legacy_anchor = FindingAnchor::from_hashes(
+            legacy_id.to_string(),
+            legacy_content,
+            context.before,
+            context.after,
+            context.line,
+        )
+        .with_body_and_paths(context.legacy_body_hash, paths.clone());
+        register_legacy_anchor(&rendered, legacy_anchor);
+    }
     let anchor = FindingAnchor::from_hashes(
         rendered.clone(),
         context.content_hash,
@@ -80,8 +144,10 @@ impl BaselineScope<'_> {
         renames: &BTreeMap<String, String>,
     ) -> Option<(Vec<bool>, f64)> {
         let anchors: Vec<_> = rows.iter().map(Identified::anchor).collect();
+        let merged_aliases = merge_legacy_aliases(&anchors, aliases);
+        let effective_aliases = merged_aliases.as_deref().unwrap_or(aliases);
         if metric == "duplication"
-            && let Some(coverage) = self.clone_coverage(&anchors, aliases, renames)
+            && let Some(coverage) = self.clone_coverage(&anchors, effective_aliases, renames)
         {
             return Some(coverage);
         }
@@ -89,7 +155,7 @@ impl BaselineScope<'_> {
             self.source_set,
             metric,
             &anchors,
-            aliases,
+            effective_aliases,
             renames,
         );
         if matched.matched_pairs.is_empty() {

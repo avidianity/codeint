@@ -355,3 +355,177 @@ fn schema_supports_json_and_toon_formats_output_file_and_deterministic_rendering
     let invalid = run_codeint(dir.path(), &["schema", "--format", "yaml"]);
     assert_eq!(invalid.status.code(), Some(2));
 }
+
+#[test]
+fn suppressed_crap_and_mutation_gap_check_report_matches_check_schema() {
+    let source = concat!(
+        "// codeint-ignore-file test_gap -- legacy\n",
+        "// codeint-ignore-file crap -- legacy\n",
+        "// codeint-ignore-file mutation_gap -- legacy\n",
+        "export function risky(a: number, b: number, c: number, d: number, e: number): number {\n",
+        "  if (a > 0 && b > 0 && c > 0 && d > 0 && e > 0) {\n",
+        "    return a + b + c + d + e;\n",
+        "  }\n",
+        "  if (a < 0 || b < 0 || c < 0 || d < 0 || e < 0) {\n",
+        "    return -1;\n",
+        "  }\n",
+        "  return 0;\n",
+        "}\n",
+    );
+    let lcov = "SF:src/risky.ts\nDA:4,0\nDA:5,0\nDA:6,0\nDA:8,0\nDA:9,0\nDA:11,0\nend_of_record\n";
+    let mutation = r#"{"schemaVersion":"1","files":{"src/risky.ts":{"language":"typescript","mutants":[{"id":"1","mutatorName":"ConditionalExpression","status":"Survived","location":{"start":{"line":5,"column":7},"end":{"line":5,"column":20}}}]}}}"#;
+    let repo = crate::common::init_git_repo(&[
+        ("src/risky.ts", source),
+        ("coverage/lcov.info", lcov),
+        ("reports/mutation.json", mutation),
+    ]);
+    let (stdout, _) = crate::common::run_codeint_text(
+        repo.path(),
+        &[
+            "check",
+            "--format",
+            "json",
+            "--all",
+            "--coverage-report",
+            "coverage/lcov.info",
+            "--mutation-report",
+            "reports/mutation.json",
+        ],
+        0,
+    );
+    let parsed: Value = serde_json::from_str(&stdout).expect("valid check json");
+    let prod = &parsed["source_sets"]["production"];
+    assert_eq!(prod["test_gap"]["suppressed_findings"].as_u64(), Some(1));
+    assert_eq!(prod["crap"]["suppressed_findings"].as_u64(), Some(1));
+    assert_eq!(
+        prod["mutation_gap"]["suppressed_findings"].as_u64(),
+        Some(1)
+    );
+    codeint_report::validate_report_json(codeint_report::ReportSchemaKind::Check, &parsed)
+        .expect("suppression-bearing check report matches check.json");
+}
+
+fn parse_semver_tag(tag: &str) -> (u64, u64, u64) {
+    let trimmed = tag.strip_prefix('v').expect("v-prefixed semver tag");
+    let mut parts = trimmed.split('.');
+    let major = parts
+        .next()
+        .expect("major")
+        .parse::<u64>()
+        .expect("major u64");
+    let minor = parts
+        .next()
+        .expect("minor")
+        .parse::<u64>()
+        .expect("minor u64");
+    let patch = parts
+        .next()
+        .expect("patch")
+        .parse::<u64>()
+        .expect("patch u64");
+    (major, minor, patch)
+}
+
+fn assert_codeint_version_pins(source: &str, content: &str) -> usize {
+    let mut found = 0usize;
+    for line in content.lines() {
+        if let Some(rest) = line.trim().strip_prefix("CODEINT_VERSION:") {
+            let tag = rest.trim().trim_matches('"');
+            assert!(
+                parse_semver_tag(tag) >= (0, 13, 0),
+                "{source} pins {tag} < v0.13.0"
+            );
+            found += 1;
+        }
+    }
+    found
+}
+
+#[test]
+fn gitlab_ci_template_and_guide_pin_at_least_v0130() {
+    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(Path::parent)
+        .expect("workspace root");
+    let gitlab_ci =
+        std::fs::read_to_string(repo_root.join("ci/gitlab-ci.yml")).expect("read ci/gitlab-ci.yml");
+    let guide = std::fs::read_to_string(repo_root.join("docs/guide/ci-and-github-actions.md"))
+        .expect("read docs/guide/ci-and-github-actions.md");
+
+    let found_ci_pins = assert_codeint_version_pins("ci/gitlab-ci.yml", &gitlab_ci);
+    assert!(
+        found_ci_pins >= 1,
+        "expected CODEINT_VERSION pin in ci/gitlab-ci.yml"
+    );
+
+    let mut found_guide_pins =
+        assert_codeint_version_pins("docs/guide/ci-and-github-actions.md", &guide);
+    for line in guide.lines() {
+        if let Some(after) = line.split("avidianity/codeint/").nth(1)
+            && let Some(tag) = after.split("/ci/gitlab-ci.yml").next()
+            && after.contains("/ci/gitlab-ci.yml")
+        {
+            assert!(
+                parse_semver_tag(tag) >= (0, 13, 0),
+                "docs/guide/ci-and-github-actions.md remote include pins {tag} < v0.13.0"
+            );
+            found_guide_pins += 1;
+        }
+    }
+    assert!(
+        found_guide_pins >= 2,
+        "expected remote include and CODEINT_VERSION pins in docs/guide/ci-and-github-actions.md"
+    );
+}
+
+#[test]
+fn sdk_report_render_formats_match_cli_schema_output_formats() {
+    let dir = TempDir::new().expect("tempdir");
+    let manifest = schema_json(dir.path(), &[]);
+    let cli_formats: BTreeSet<String> = manifest["output_formats"]
+        .as_array()
+        .expect("output_formats array")
+        .iter()
+        .map(|entry| entry["name"].as_str().expect("format name").to_owned())
+        .collect();
+
+    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(Path::parent)
+        .expect("workspace root");
+
+    let ts_dts = std::fs::read_to_string(repo_root.join("npm/codeint/lib/index.d.ts"))
+        .expect("read npm/codeint/lib/index.d.ts");
+    let ts_line = ts_dts
+        .lines()
+        .find(|line| {
+            line.trim_start()
+                .starts_with("export type ReportRenderFormat =")
+        })
+        .expect("ReportRenderFormat in index.d.ts");
+    let ts_formats: BTreeSet<String> = ts_line
+        .split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(ts_formats, cli_formats);
+
+    let dart_enums = std::fs::read_to_string(repo_root.join("sdks/dart/lib/src/enums.dart"))
+        .expect("read sdks/dart/lib/src/enums.dart");
+    let after_enum = dart_enums
+        .split("enum ReportRenderFormat {")
+        .nth(1)
+        .expect("enum ReportRenderFormat in enums.dart");
+    let enum_variants = after_enum
+        .split(';')
+        .next()
+        .expect("ReportRenderFormat variants");
+    let dart_formats: BTreeSet<String> = enum_variants
+        .split('\'')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(dart_formats, cli_formats);
+}

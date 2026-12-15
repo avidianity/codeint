@@ -207,3 +207,33 @@ fn matches_dev_dependencies_across_root_and_workspace_members_only() {
         ]
     );
 }
+
+#[test]
+fn propagates_workspace_member_script_tokens_to_root_without_scripts_key() {
+    let manifests = [
+        parsed_manifest(
+            "package.json",
+            r#"{
+              "name": "mono-root",
+              "private": true,
+              "workspaces": ["packages/*"]
+            }"#,
+        ),
+        parsed_manifest(
+            "packages/web/package.json",
+            r#"{
+              "name": "@mono/web",
+              "scripts": {
+                "lint": "eslint ."
+              }
+            }"#,
+        ),
+    ];
+    let members = ["packages/web".to_owned()];
+    let declared = [dep("", "eslint", DepKind::Dev)];
+
+    assert_eq!(
+        extract_manifest_used_dependencies(&manifests, &members, &declared),
+        vec![used("", "eslint")]
+    );
+}

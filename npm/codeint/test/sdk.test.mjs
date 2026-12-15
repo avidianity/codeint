@@ -421,7 +421,7 @@ test("binary resolution failures throw and asynchronously reject with CodeintErr
   });
 });
 
-test("diff format renders all 5 formats with typed report, supports output, and omits rendered when format is absent", async () => {
+test("diff format renders all 6 formats with typed report, supports output, and omits rendered when format is absent", async () => {
   await withRepo(async (repo) => {
     const cleanDiff = await diff("HEAD", { cwd: repo, binaryPath });
     assert.equal(cleanDiff.passed, true);
@@ -442,7 +442,7 @@ test("diff format renders all 5 formats with typed report, supports output, and 
     assert.equal(unformatted.exitCode, 1);
     assert.equal(unformatted.rendered, undefined);
 
-    for (const format of ["toon", "text", "json", "sarif", "markdown"]) {
+    for (const format of ["toon", "text", "json", "sarif", "markdown", "codeclimate"]) {
       const formatted = await diff("HEAD", { cwd: repo, binaryPath, format, all: true });
       assert.equal(formatted.passed, false);
       assert.equal(formatted.exitCode, 1);
@@ -458,6 +458,10 @@ test("diff format renders all 5 formats with typed report, supports output, and 
         assert.equal(sarif.version, "2.1.0");
       } else if (format === "markdown") {
         assert.ok(formatted.rendered.includes("#") || formatted.rendered.includes("|"));
+      } else if (format === "codeclimate") {
+        const issues = JSON.parse(formatted.rendered);
+        assert.ok(Array.isArray(issues));
+        assert.ok(issues.length >= 1);
       }
     }
 

@@ -134,15 +134,16 @@ fn collect_tokens_by_root<'a>(
             extract_commands_from_script(command, entry, 0);
         }
     }
-    if per_package.contains_key("") {
+    let has_root_manifest = parsed_manifests.iter().any(|(root, _, _)| root.is_empty());
+    if has_root_manifest {
         let member_roots: HashSet<&str> = workspace_members.iter().map(String::as_str).collect();
         let member_tokens: Vec<String> = per_package
             .iter()
             .filter(|(root, _)| !root.is_empty() && member_roots.contains(*root))
             .flat_map(|(_, tokens)| tokens.iter().cloned())
             .collect();
-        if let Some(root_tokens) = per_package.get_mut("") {
-            root_tokens.extend(member_tokens);
+        if !member_tokens.is_empty() {
+            per_package.entry("").or_default().extend(member_tokens);
         }
     }
     per_package

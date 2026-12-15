@@ -6,7 +6,9 @@ use codeint_metrics::{
     Crap, DependencyHygiene, Duplication, ImportCycles, MutationGap, TestGap, ThresholdPolicy,
     apply_coverage_reports, apply_mutation_reports,
 };
-use codeint_model::{CodeModel, Metric, RepoPath, SourceSet};
+use codeint_model::{
+    CodeModel, InlineSuppression, Metric, RepoPath, SourceSet, SourceSetModel, SuppressionKind,
+};
 use codeint_plugin_host::{PLUGIN_INTERFACE_VERSION, built_in_language_names};
 use codeint_report::{
     CommitMeasurement, CommitMeasurementOptions, measure_duplication_by_source_set,
@@ -27,7 +29,7 @@ use crate::check::{
 use crate::describe;
 
 const CODEINT_VERSION: &str = env!("CARGO_PKG_VERSION");
-const MEASUREMENT_CACHE_VERSION: u32 = 13;
+const MEASUREMENT_CACHE_VERSION: u32 = 14;
 
 #[derive(Serialize)]
 struct MeasurementSettings<'configuration> {
@@ -467,6 +469,7 @@ fn clone_models_for_report_apply(snapshot: &MeasuredSnapshot) -> Vec<CodeModel> 
         .map(|language| CodeModel {
             files: language.model.files.clone(),
             languages: language.model.languages.clone(),
+            suppressions: language.model.suppressions.clone(),
             ..CodeModel::default()
         })
         .collect()
@@ -543,6 +546,7 @@ fn measure_new_file_coverage_metrics(
     let mut models = clone_models_for_report_apply(snapshot);
     let outcome = apply_coverage_reports(&coverage, &mut models, &snapshot.file_line_counts)?;
     retain_new_production_files(&mut models, &snapshot.languages, new_files, selected);
+    let require_reason = configuration.suppressions.require_reason;
     let test_gap_by_language = measure_language_new_file_coverage_metric(
         &models,
         &snapshot.languages,
@@ -553,7 +557,7 @@ fn measure_new_file_coverage_metrics(
                 .is_some()
         },
         || CheckError::NewFileTestGapBudgetWithoutCoverage,
-        |prod| TestGap::measure(prod).map(|gap| gap.ratio()),
+        |prod| suppressed_test_gap_ratio(prod, require_reason),
     )?;
     let policy = CrapThresholdPolicy(&configuration.threshold_overrides);
     let crap_by_language = measure_language_new_file_coverage_metric(
@@ -566,10 +570,7 @@ fn measure_new_file_coverage_metrics(
                 .is_some()
         },
         || CheckError::NewFileCrapBudgetWithoutCoverage,
-        |prod| {
-            Crap::measure_with_thresholds(prod, configuration.crap.max_crap, &policy)
-                .map(|measured| measured.ratio())
-        },
+        |prod| suppressed_crap_ratio(prod, configuration.crap.max_crap, &policy, require_reason),
     )?;
     let (test_gap, crap) = measure_total_new_file_coverage(models, configuration)?;
     Ok(NewFileCoverageRatios {
@@ -609,9 +610,10 @@ fn measure_language_new_file_mutation_gap(
             return Err(CheckError::NewFileMutationGapBudgetWithoutReport);
         }
         let sets = model.clone().into_source_sets();
-        if let Some(ratio) =
-            MutationGap::measure(sets.get(SourceSet::Production)).map(|g| g.ratio())
-        {
+        if let Some(ratio) = suppressed_mutation_gap_ratio(
+            sets.get(SourceSet::Production),
+            configuration.suppressions.require_reason,
+        ) {
             by_language.insert(measured.plugin.clone(), ratio);
         }
     }
@@ -637,9 +639,12 @@ fn measure_total_new_file_mutation_gap(
             && !model.function_mutations.is_empty()
     }))
     .into_source_sets();
-    MutationGap::measure(merged.get(SourceSet::Production))
-        .map(|gap| Some(gap.ratio()))
-        .ok_or(CheckError::NewFileMutationGapBudgetWithoutReport)
+    suppressed_mutation_gap_ratio(
+        merged.get(SourceSet::Production),
+        configuration.suppressions.require_reason,
+    )
+    .map(Some)
+    .ok_or(CheckError::NewFileMutationGapBudgetWithoutReport)
 }
 
 fn retain_new_production_files(
@@ -660,6 +665,7 @@ fn retain_new_production_files(
         model
             .function_mutations
             .retain(|path, _| retained.contains(path));
+        model.suppressions.retain(|path, _| retained.contains(path));
     }
 }
 
@@ -712,22 +718,136 @@ fn measure_total_new_file_coverage(
     }))
     .into_source_sets();
     let prod = covered.get(SourceSet::Production);
+    let require_reason = configuration.suppressions.require_reason;
     let test_gap = need_test_gap
         .then(|| {
-            TestGap::measure(prod)
-                .map(|gap| gap.ratio())
+            suppressed_test_gap_ratio(prod, require_reason)
                 .ok_or(CheckError::NewFileTestGapBudgetWithoutCoverage)
         })
         .transpose()?;
     let crap = need_crap
         .then(|| {
             let policy = CrapThresholdPolicy(&configuration.threshold_overrides);
-            Crap::measure_with_thresholds(prod, configuration.crap.max_crap, &policy)
-                .map(|measured| measured.ratio())
+            suppressed_crap_ratio(prod, configuration.crap.max_crap, &policy, require_reason)
                 .ok_or(CheckError::NewFileCrapBudgetWithoutCoverage)
         })
         .transpose()?;
     Ok((test_gap, crap))
+}
+
+fn suppressed_test_gap_ratio(prod: &SourceSetModel, require_reason: bool) -> Option<f64> {
+    TestGap::measure(prod).map(|gap| {
+        suppressed_new_file_ratio(
+            prod,
+            Metric::TestGap,
+            require_reason,
+            gap.ratio(),
+            gap.findings(),
+            |finding| {
+                (
+                    &finding.path,
+                    finding.line,
+                    finding.function_mass * finding.untested_share,
+                )
+            },
+        )
+    })
+}
+
+fn suppressed_crap_ratio(
+    prod: &SourceSetModel,
+    max_crap: f64,
+    policy: &CrapThresholdPolicy<'_>,
+    require_reason: bool,
+) -> Option<f64> {
+    Crap::measure_with_thresholds(prod, max_crap, policy).map(|measured| {
+        suppressed_new_file_ratio(
+            prod,
+            Metric::Crap,
+            require_reason,
+            measured.ratio(),
+            measured.findings(),
+            |finding| (&finding.path, finding.line, finding.function_mass),
+        )
+    })
+}
+
+fn suppressed_mutation_gap_ratio(prod: &SourceSetModel, require_reason: bool) -> Option<f64> {
+    MutationGap::measure(prod).map(|gap| {
+        suppressed_new_file_ratio(
+            prod,
+            Metric::MutationGap,
+            require_reason,
+            gap.ratio(),
+            gap.findings(),
+            |finding| {
+                (
+                    &finding.path,
+                    finding.line,
+                    f64::from(finding.surviving_mutants),
+                )
+            },
+        )
+    })
+}
+
+fn suppressed_new_file_ratio<F>(
+    prod: &SourceSetModel,
+    metric: Metric,
+    require_reason: bool,
+    raw_ratio: f64,
+    findings: &[F],
+    locate_and_weight: impl Fn(&F) -> (&RepoPath, u32, f64),
+) -> f64 {
+    if prod.suppressions.is_empty() || findings.is_empty() {
+        return raw_ratio;
+    }
+    let metric_key = metric.key();
+    let mut total_weight = 0.0;
+    let mut visible_weight = 0.0;
+    let mut any_suppressed = false;
+    for finding in findings {
+        let (path, line, weight) = locate_and_weight(finding);
+        total_weight += weight;
+        if is_line_finding_suppressed(&prod.suppressions, metric_key, require_reason, path, line) {
+            any_suppressed = true;
+        } else {
+            visible_weight += weight;
+        }
+    }
+    if !any_suppressed {
+        return raw_ratio;
+    }
+    let retained_share = if total_weight <= 0.0 {
+        0.0
+    } else {
+        (visible_weight / total_weight).clamp(0.0, 1.0)
+    };
+    raw_ratio * retained_share
+}
+
+fn is_line_finding_suppressed(
+    suppressions: &BTreeMap<RepoPath, Vec<InlineSuppression>>,
+    metric_key: &str,
+    require_reason: bool,
+    path: &RepoPath,
+    line: u32,
+) -> bool {
+    let Some(entries) = suppressions.get(path) else {
+        return false;
+    };
+    entries.iter().any(|entry| {
+        if require_reason && entry.reason.is_none() {
+            return false;
+        }
+        if entry.target != metric_key {
+            return false;
+        }
+        match entry.kind {
+            SuppressionKind::File => true,
+            SuppressionKind::NextLine => entry.target_line == Some(line),
+        }
+    })
 }
 
 fn filter_model_to_new_files(

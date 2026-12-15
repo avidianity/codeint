@@ -1,11 +1,44 @@
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use crate::common::{init_git_repo, run_codeint_text};
+use crate::common::{init_git_repo, run_codeint_text, write_repo_files};
+
+fn run_json(root: &std::path::Path, args: &[&str], expected_exit: i32) -> Value {
+    let (stdout, _) = run_codeint_text(root, args, expected_exit);
+    serde_json::from_str(&stdout).expect("valid json report")
+}
 
 fn check_json(root: &std::path::Path, expected_exit: i32) -> Value {
-    let (stdout, _) =
-        run_codeint_text(root, &["check", "--format", "json", "--all"], expected_exit);
-    serde_json::from_str(&stdout).expect("valid json report")
+    run_json(root, &["check", "--format", "json", "--all"], expected_exit)
+}
+
+fn diff_head_json(root: &std::path::Path, expected_exit: i32) -> Value {
+    run_json(
+        root,
+        &["diff", "HEAD", "--format", "json", "--all"],
+        expected_exit,
+    )
+}
+
+fn mutation_report(entries: &[(&str, &str, &str, &str, u32, u32, u32)]) -> String {
+    let mut files = serde_json::Map::new();
+    for &(path, id, mutator, status, line, start_col, end_col) in entries {
+        files.insert(
+            path.to_owned(),
+            json!({
+                "language": "typescript",
+                "mutants": [{
+                    "id": id,
+                    "mutatorName": mutator,
+                    "status": status,
+                    "location": {
+                        "start": { "line": line, "column": start_col },
+                        "end": { "line": line, "column": end_col }
+                    }
+                }]
+            }),
+        );
+    }
+    json!({ "schemaVersion": "1", "files": files }).to_string()
 }
 
 #[test]
@@ -255,5 +288,248 @@ fn stale_suppression_emits_sarif_warning_result() {
         stale["partialFingerprints"]["codeintFindingId"]
             .as_str()
             .is_some_and(|id| id.len() == 16)
+    );
+}
+
+#[test]
+fn new_file_suppressions_apply_to_test_gap_crap_and_mutation_gap() {
+    let config = json!({
+        "coverage_reports": ["coverage/lcov.info"],
+        "mutation_reports": ["reports/mutation.json"],
+        "diff_checks": {
+            "added_suppressions": false
+        },
+        "budgets": {
+            "production": {
+                "test_gap": 0,
+                "crap": 0,
+                "mutation_gap": 0
+            }
+        },
+        "new_file_budgets": {
+            "production": {
+                "test_gap": 0,
+                "crap": 0,
+                "mutation_gap": 0
+            }
+        }
+    })
+    .to_string();
+    let base_ts = "export function base(x: number): number {\n  return x + 1;\n}\n";
+    let base_lcov = "SF:src/base.ts\nDA:1,1\nDA:2,1\nend_of_record\n";
+    let base_mutation = mutation_report(&[(
+        "src/base.ts",
+        "1",
+        "ArithmeticOperator",
+        "Killed",
+        2,
+        10,
+        15,
+    )]);
+
+    let repo = init_git_repo(&[
+        ("codeint.json", &config),
+        ("src/base.ts", base_ts),
+        ("coverage/lcov.info", base_lcov),
+        ("reports/mutation.json", &base_mutation),
+    ]);
+
+    let new_ts = concat!(
+        "// codeint-ignore-file test_gap -- generated adapter\n",
+        "// codeint-ignore-file crap -- generated adapter\n",
+        "// codeint-ignore-file mutation_gap -- generated adapter\n",
+        "export function risky(a: number, b: number, c: number, d: number, e: number): number {\n",
+        "  if (a > 0 && b > 0 && c > 0) {\n",
+        "    return a + b + c;\n",
+        "  }\n",
+        "  if (d < 0 || e < 0) {\n",
+        "    return -1;\n",
+        "  }\n",
+        "  return 0;\n",
+        "}\n",
+    );
+    let updated_lcov = concat!(
+        "SF:src/base.ts\nDA:1,1\nDA:2,1\nend_of_record\n",
+        "SF:src/new_file.ts\nDA:4,0\nDA:5,0\nDA:6,0\nDA:8,0\nDA:9,0\nDA:11,0\nend_of_record\n",
+    );
+    let updated_mutation = mutation_report(&[
+        (
+            "src/base.ts",
+            "1",
+            "ArithmeticOperator",
+            "Killed",
+            2,
+            10,
+            15,
+        ),
+        (
+            "src/new_file.ts",
+            "2",
+            "ConditionalExpression",
+            "Survived",
+            5,
+            7,
+            20,
+        ),
+    ]);
+    write_repo_files(
+        repo.path(),
+        &[
+            ("src/new_file.ts", new_ts),
+            ("coverage/lcov.info", updated_lcov),
+            ("reports/mutation.json", &updated_mutation),
+        ],
+    );
+
+    let checked = check_json(repo.path(), 0);
+    let prod = &checked["source_sets"]["production"];
+    assert_eq!(prod["test_gap"]["ratio"].as_f64(), Some(0.0));
+    assert_eq!(prod["crap"]["ratio"].as_f64(), Some(0.0));
+    assert_eq!(prod["mutation_gap"]["ratio"].as_f64(), Some(0.0));
+
+    let diff_report = diff_head_json(repo.path(), 0);
+    assert!(diff_report.get("over_new_file_budget").is_none());
+}
+
+#[test]
+fn per_file_diff_ignores_growth_of_suppressed_function() {
+    let config = json!({
+        "function_size": {
+            "max_source_lines": 5
+        },
+        "regression_limits": {
+            "per_file": true,
+            "function_size": {
+                "ratio_rise": 0
+            }
+        }
+    })
+    .to_string();
+    let initial = concat!(
+        "// codeint-ignore-next-line function_size -- legacy parser\n",
+        "export function parse(x: number): number {\n",
+        "  const a = x + 1;\n",
+        "  const b = a + 1;\n",
+        "  const c = b + 1;\n",
+        "  const d = c + 1;\n",
+        "  return d;\n",
+        "}\n",
+    );
+    let grown = concat!(
+        "// codeint-ignore-next-line function_size -- legacy parser\n",
+        "export function parse(x: number): number {\n",
+        "  const a = x + 1;\n",
+        "  const b = a + 1;\n",
+        "  const c = b + 1;\n",
+        "  const d = c + 1;\n",
+        "  const e = d + 1;\n",
+        "  const f = e + 1;\n",
+        "  const g = f + 1;\n",
+        "  const h = g + 1;\n",
+        "  return h;\n",
+        "}\n",
+    );
+    let repo = init_git_repo(&[("codeint.json", &config), ("src/legacy.ts", initial)]);
+    write_repo_files(repo.path(), &[("src/legacy.ts", grown)]);
+
+    let diff_report = diff_head_json(repo.path(), 0);
+    assert!(diff_report.get("regressions").is_none());
+}
+
+#[test]
+fn shared_line_v011_baseline_survives_check_and_migrates_on_baseline_update() {
+    let shared_js = concat!(
+        "export function legacy(n) {\n",
+        "  if (n === 1) return 1;\n",
+        "  if (n === 2) return 2;\n",
+        "  if (n === 3) return 3;\n",
+        "  if (n === 4) return 4;\n",
+        "  if (n === 5) return 5;\n",
+        "  if (n === 6) return 6;\n",
+        "  if (n === 7) return 7;\n",
+        "  if (n === 8) return 8;\n",
+        "  if (n === 9) return 9;\n",
+        "  if (n === 10) return 10;\n",
+        "  if (n === 11) return 11;\n",
+        "  return 0;\n",
+        "} export function clean() { return 1; }\n",
+    );
+    let ts = codeint_plugin_host::built_in_language_plugin("typescript-javascript")
+        .expect("typescript-javascript plugin");
+    let path = codeint_model::RepoPath::new("src/shared.js").expect("valid path");
+    let file_model = ts.plugin.lower(&path, shared_js, None).expect("lower");
+    let mut legacy_model = codeint_model::CodeModel::default();
+    legacy_model.files.push(codeint_model::SourceFile {
+        path,
+        model: file_model,
+    });
+    let sets = legacy_model.into_source_sets();
+    let legacy_erosion =
+        codeint_metrics::Erosion::measure(sets.get(codeint_model::SourceSet::Production));
+    let legacy_finding = &legacy_erosion.eroded_functions()[0];
+    let legacy_id = legacy_finding.id.to_string();
+    let legacy_anchor = codeint_config::FindingAnchor::from_hashes(
+        legacy_id.clone(),
+        legacy_finding.context.content_hash,
+        legacy_finding.context.before,
+        legacy_finding.context.after,
+        legacy_finding.context.line,
+    )
+    .with_body_and_paths(
+        Some(legacy_finding.context.body_hash),
+        vec!["src/shared.js".to_owned()],
+    );
+    let baseline_json = json!({
+        "schema_version": 2,
+        "source_sets": {
+            "production": {
+                "erosion": {
+                    "metric_version": codeint_model::Metric::Erosion.version(),
+                    "findings": [legacy_anchor]
+                }
+            }
+        }
+    })
+    .to_string();
+    let config = json!({
+        "budgets": {
+            "production": {
+                "erosion": 0
+            }
+        }
+    })
+    .to_string();
+
+    let repo = init_git_repo(&[
+        ("codeint.json", &config),
+        ("src/shared.js", shared_js),
+        (".codeint/baseline.json", &baseline_json),
+    ]);
+
+    let checked = check_json(repo.path(), 0);
+    let erosion = &checked["source_sets"]["production"]["erosion"];
+    assert_eq!(erosion["findings"].as_array().map(Vec::len), Some(0));
+    assert_eq!(erosion["baselined_findings"].as_u64(), Some(1));
+
+    let (update_stdout, _) =
+        run_codeint_text(repo.path(), &["baseline", "update", "--format", "json"], 0);
+    let update: Value = serde_json::from_str(&update_stdout).expect("valid update json");
+    assert_eq!(update["removed"].as_u64(), Some(0));
+    assert_eq!(update["skipped_new"].as_u64(), Some(0));
+
+    let migrated_text =
+        std::fs::read_to_string(repo.path().join(".codeint/baseline.json")).expect("read baseline");
+    let migrated: Value = serde_json::from_str(&migrated_text).expect("valid migrated baseline");
+    let migrated_findings = migrated["source_sets"]["production"]["erosion"]["findings"]
+        .as_array()
+        .expect("erosion findings");
+    assert_eq!(migrated_findings.len(), 1);
+    let migrated_id = migrated_findings[0]["id"].as_str().expect("migrated id");
+    assert_ne!(migrated_id, legacy_id);
+
+    let rechecked = check_json(repo.path(), 0);
+    assert_eq!(
+        rechecked["source_sets"]["production"]["erosion"]["baselined_findings"].as_u64(),
+        Some(1)
     );
 }
