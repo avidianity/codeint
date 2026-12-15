@@ -121,6 +121,10 @@ pub(super) fn extract_css_specifiers(text: &str) -> Vec<String> {
     let bytes = cleaned.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
+        if bytes[i] == b'"' || bytes[i] == b'\'' {
+            i = advance_quoted(bytes, i, bytes[i]);
+            continue;
+        }
         if bytes[i] == b'@'
             && let Some(after) = match_css_at_rule(&cleaned[i..])
         {
@@ -159,10 +163,11 @@ fn strip_css_comments(text: &str) -> String {
 }
 
 fn match_css_at_rule(slice: &str) -> Option<usize> {
+    let bytes = slice.as_bytes();
     for keyword in ["@import", "@plugin", "@config"] {
-        if slice.len() > keyword.len()
-            && slice[..keyword.len()].eq_ignore_ascii_case(keyword)
-            && slice.as_bytes()[keyword.len()].is_ascii_whitespace()
+        if bytes.len() > keyword.len()
+            && bytes[..keyword.len()].eq_ignore_ascii_case(keyword.as_bytes())
+            && bytes[keyword.len()].is_ascii_whitespace()
         {
             return Some(keyword.len());
         }
