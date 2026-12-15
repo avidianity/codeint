@@ -229,7 +229,7 @@ Calibrated C# Reference ranges come from a stratified panel of 100 public C# rep
 | ------ | --------------- |
 | Erosion | 12.2% to 70.4% |
 | Cognitive complexity | 11.6% to 57.8% |
-| Duplication | 3.3% to 27.6% |
+| Duplication | 3.5% to 27.2% |
 | Verbosity | 0.1% to 1.2% |
 | Import cycles | 0.0% to 38.4% |
 

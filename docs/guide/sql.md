@@ -163,13 +163,13 @@ See [Hazards](./hazards.md) for how Hazards works and [docs/reference.md#sql](..
 
 ## Reference ranges
 
-Calibrated SQL Reference ranges come from a stratified panel of 77 current public SQL repositories ([ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md), source `codeint stratified panel of 77 SQL repositories, ADR 0035, eval/panels.json, 2026-12-12, commit c40e7759ba6c`):
+Calibrated SQL Reference ranges come from a stratified panel of 77 current public SQL repositories ([ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md), source `codeint stratified panel of 77 SQL repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651`):
 
 | Metric | Reference range |
 | ------ | --------------- |
 | Erosion | 0.0% to 91.8% |
 | Cognitive complexity | 0.0% to 90.2% |
-| Duplication | 0.0% to 90.9% |
+| Duplication | 0.0% to 95.5% |
 | Verbosity | 0.0% to 0.0% |
 | Import cycles | N/A |
 

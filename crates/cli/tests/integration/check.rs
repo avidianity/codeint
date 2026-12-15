@@ -191,21 +191,30 @@ fn report_without_findings(files: usize, source_lines: u64) -> String {
          erosion:\n      \
          ratio: 0\n      \
          metric_version: 4\n      \
-         reference_range: \"not shown, because the Reference range targets Metric version 3, which does not match Metric version 4\"\n      \
+         reference_range:\n        \
+         low: 0.187\n        \
+         high: 0.671\n        \
+         source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651\"\n      \
          eroded_function_mass: 0\n      \
          total_function_mass: 0\n      \
          findings: []\n    \
          cognitive_complexity:\n      \
          ratio: 0\n      \
          metric_version: 4\n      \
-         reference_range: \"not shown, because the Reference range targets Metric version 3, which does not match Metric version 4\"\n      \
+         reference_range:\n        \
+         low: 0.121\n        \
+         high: 0.532\n        \
+         source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651\"\n      \
          complex_cognitive_complexity: 0\n      \
          total_cognitive_complexity: 0\n      \
          findings: []\n    \
          duplication:\n      \
          ratio: 0\n      \
          metric_version: 4\n      \
-         reference_range: \"not shown, because the Reference range targets Metric version 3, which does not match Metric version 4\"\n      \
+         reference_range:\n        \
+         low: 0.02\n        \
+         high: 0.329\n        \
+         source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651\"\n      \
          clone_lines: 0\n      \
          clone_groups: []\n    \
          verbosity:\n      \
@@ -214,14 +223,17 @@ fn report_without_findings(files: usize, source_lines: u64) -> String {
          reference_range:\n        \
          low: 0\n        \
          high: 0.002\n        \
-         source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n      \
+         source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651\"\n      \
          verbose_lines: 0\n      \
          flagged_lines: 0\n      \
          findings: []\n    \
          import_cycles:\n      \
          ratio: 0\n      \
          metric_version: 5\n      \
-         reference_range: \"not shown, because the Reference range targets Metric version 4, which does not match Metric version 5\"\n      \
+         reference_range:\n        \
+         low: 0\n        \
+         high: 0.182\n        \
+         source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651\"\n      \
          modules_in_import_cycles: 0\n      \
          modules: {files}\n      \
          findings: []\n      \
@@ -268,7 +280,7 @@ fn verbosity_report(
     let output = repository.codeint(&["check"]);
     assert_success(&output);
     let mut section = format!(
-        "verbosity:\n  ratio: {ratio}\n  metric_version: 5\n  reference_range:\n    low: 0\n    high: 0.002\n    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca\"\n  verbose_lines: {count}\n  flagged_lines: {count}\n  findings[{count}]:\n",
+        "verbosity:\n  ratio: {ratio}\n  metric_version: 5\n  reference_range:\n    low: 0\n    high: 0.002\n    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651\"\n  verbose_lines: {count}\n  flagged_lines: {count}\n  findings[{count}]:\n",
         count = findings.len()
     );
     for (path, line, rule) in findings {
@@ -658,7 +670,7 @@ fn expected_erosion_section(
     findings: &[ErosionFindingRow<'_>],
 ) -> String {
     let mut section = format!(
-        "erosion:\n  ratio: {ratio}\n  metric_version: 4\n  reference_range: \"not shown, because the Reference range targets Metric version 3, which does not match Metric version 4\"\n  eroded_function_mass: {eroded_mass}\n  total_function_mass: {total_mass}\n  findings[{}]:\n",
+        "erosion:\n  ratio: {ratio}\n  metric_version: 4\n  reference_range:\n    low: 0.187\n    high: 0.671\n    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651\"\n  eroded_function_mass: {eroded_mass}\n  total_function_mass: {total_mass}\n  findings[{}]:\n",
         findings.len()
     );
     for &(path, line, end_line, name, cyclomatic, cognitive, source_lines, mass) in findings {
@@ -737,7 +749,10 @@ fn a_repository_without_functions_reports_erosion_0() {
             "erosion:\n",
             "  ratio: 0\n",
             "  metric_version: 4\n",
-            "  reference_range: \"not shown, because the Reference range targets Metric version 3, which does not match Metric version 4\"\n",
+            "  reference_range:\n",
+            "    low: 0.187\n",
+            "    high: 0.671\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651\"\n",
             "  eroded_function_mass: 0\n",
             "  total_function_mass: 0\n",
             "  findings: []\n",
@@ -757,27 +772,25 @@ fn the_typescript_and_javascript_report_shows_the_approved_reference_ranges_with
     let output = repository.codeint(&["check"]);
 
     assert_success(&output);
-    let source = "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca";
-    let expected =
-        format!("  reference_range:\n    low: 0\n    high: 0.002\n    source: \"{source}\"\n");
-    let section = production_section(&output, "verbosity");
-    assert!(
-        section.contains(&expected),
-        "missing Reference range for verbosity in:\n{section}"
-    );
-    for (metric, target, current) in [
-        ("erosion", 3, 4),
-        ("cognitive_complexity", 3, 4),
-        ("duplication", 3, 4),
-        ("import_cycles", 4, 5),
+    let source = "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651";
+    for (metric, low, high) in [
+        ("erosion", "0.187", "0.671"),
+        ("cognitive_complexity", "0.121", "0.532"),
+        ("duplication", "0.02", "0.329"),
+        ("verbosity", "0", "0.002"),
+        ("import_cycles", "0", "0.182"),
     ] {
-        let note = format!(
-            "  reference_range: \"not shown, because the Reference range targets Metric version {target}, which does not match Metric version {current}\"\n"
+        let expected = format!(
+            "  reference_range:\n    low: {low}\n    high: {high}\n    source: \"{source}\"\n"
         );
         let section = production_section(&output, metric);
         assert!(
-            section.contains(&note),
-            "missing stale Reference range note for {metric} in:\n{section}"
+            section.contains(&expected),
+            "missing Reference range for {metric} in:\n{section}"
+        );
+        assert!(
+            !section.contains("not shown, because the Reference range targets"),
+            "unexpected stale Reference range note for {metric} in:\n{section}"
         );
     }
 }
@@ -1117,7 +1130,10 @@ fn a_source_set_without_files_is_left_out_of_the_report() {
             "erosion:\n",
             "  ratio: 0\n",
             "  metric_version: 4\n",
-            "  reference_range: \"not shown, because the Reference range targets Metric version 3, which does not match Metric version 4\"\n",
+            "  reference_range:\n",
+            "    low: 0.187\n",
+            "    high: 0.671\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651\"\n",
             "  eroded_function_mass: 0\n",
             "  total_function_mass: 1.7321\n",
             "  findings: []\n",
@@ -1422,7 +1438,7 @@ fn assert_unwritable_output(output: &Output, path: &str) {
     );
 }
 
-const NO_DUPLICATION: &str = "duplication:\n  ratio: 0\n  metric_version: 4\n  reference_range: \"not shown, because the Reference range targets Metric version 3, which does not match Metric version 4\"\n  clone_lines: 0\n  clone_groups: []\n";
+const NO_DUPLICATION: &str = "duplication:\n  ratio: 0\n  metric_version: 4\n  reference_range:\n    low: 0.02\n    high: 0.329\n    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651\"\n  clone_lines: 0\n  clone_groups: []\n";
 
 const CART_TOTAL: &str = concat!(
     "export function total(items: { price: number; discount: number; quantity: number }[]): number {\n",
@@ -1458,7 +1474,7 @@ fn two_copies_of_one_function_across_files_form_one_clone_group_with_both_locati
 
 fn expected_single_cart_clone(ratio: &str, second_location: &str) -> String {
     format!(
-        "duplication:\n  ratio: {ratio}\n  metric_version: 4\n  reference_range: \"not shown, because the Reference range targets Metric version 3, which does not match Metric version 4\"\n  clone_lines: 18\n  clone_groups[1]:\n    - id: <id>\n      tokens: 83\n      locations[2]{{path,start_line,end_line}}:\n        src/cart.ts,1,9\n        {second_location}\n      actions[2]: extract-shared-function,deduplicate-code\n      auto_fixable: false\n"
+        "duplication:\n  ratio: {ratio}\n  metric_version: 4\n  reference_range:\n    low: 0.02\n    high: 0.329\n    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651\"\n  clone_lines: 18\n  clone_groups[1]:\n    - id: <id>\n      tokens: 83\n      locations[2]{{path,start_line,end_line}}:\n        src/cart.ts,1,9\n        {second_location}\n      actions[2]: extract-shared-function,deduplicate-code\n      auto_fixable: false\n"
     )
 }
 
@@ -1567,7 +1583,10 @@ fn a_copy_of_74_tokens_is_not_a_clone_group_and_a_copy_of_75_tokens_is() {
             "duplication:\n",
             "  ratio: 1\n",
             "  metric_version: 4\n",
-            "  reference_range: \"not shown, because the Reference range targets Metric version 3, which does not match Metric version 4\"\n",
+            "  reference_range:\n",
+            "    low: 0.02\n",
+            "    high: 0.329\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651\"\n",
             "  clone_lines: 20\n",
             "  clone_groups[1]:\n",
             "    - id: <id>\n",
@@ -1719,7 +1738,10 @@ fn a_copied_function_after_a_shared_import_list_forms_a_clone_group_of_the_funct
             "duplication:\n",
             "  ratio: 0.4737\n",
             "  metric_version: 4\n",
-            "  reference_range: \"not shown, because the Reference range targets Metric version 3, which does not match Metric version 4\"\n",
+            "  reference_range:\n",
+            "    low: 0.02\n",
+            "    high: 0.329\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651\"\n",
             "  clone_lines: 18\n",
             "  clone_groups[1]:\n",
             "    - id: <id>\n",
@@ -1759,7 +1781,10 @@ fn no_import_cycles(modules: usize) -> String {
         "import_cycles:\n\
          \x20 ratio: 0\n\
          \x20 metric_version: 5\n\
-         \x20 reference_range: \"not shown, because the Reference range targets Metric version 4, which does not match Metric version 5\"\n\
+         \x20 reference_range:\n\
+         \x20   low: 0\n\
+         \x20   high: 0.182\n\
+         \x20   source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651\"\n\
          \x20 modules_in_import_cycles: 0\n\
          \x20 modules: {modules}\n\
          \x20 findings: []\n\
@@ -1786,7 +1811,7 @@ fn expected_import_cycles_section(
     unresolved: &str,
 ) -> String {
     let mut section = format!(
-        "import_cycles:\n  ratio: {ratio}\n  metric_version: 5\n  reference_range: \"not shown, because the Reference range targets Metric version 4, which does not match Metric version 5\"\n  modules_in_import_cycles: {in_cycles}\n  modules: {modules}\n  findings[{}]:\n",
+        "import_cycles:\n  ratio: {ratio}\n  metric_version: 5\n  reference_range:\n    low: 0\n    high: 0.182\n    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651\"\n  modules_in_import_cycles: {in_cycles}\n  modules: {modules}\n  findings[{}]:\n",
         cycles.len()
     );
     for cycle in cycles {
@@ -2318,7 +2343,10 @@ fn an_unresolved_import_of_a_test_file_is_reported_in_the_test_source_set_only()
             "import_cycles:\n",
             "  ratio: 0\n",
             "  metric_version: 5\n",
-            "  reference_range: \"not shown, because the Reference range targets Metric version 4, which does not match Metric version 5\"\n",
+            "  reference_range:\n",
+            "    low: 0\n",
+            "    high: 0.182\n",
+            "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651\"\n",
             "  modules_in_import_cycles: 0\n",
             "  modules: 1\n",
             "  findings: []\n",
@@ -3322,7 +3350,11 @@ fn format_json_prints_the_report_as_json_with_the_documented_shape() {
       "erosion": {
         "ratio": 0.0,
         "metric_version": 4,
-        "reference_range": "not shown, because the Reference range targets Metric version 3, which does not match Metric version 4",
+        "reference_range": {
+          "low": 0.187,
+          "high": 0.671,
+          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
+        },
         "eroded_function_mass": 0.0,
         "total_function_mass": 5.2915,
         "findings": []
@@ -3330,7 +3362,11 @@ fn format_json_prints_the_report_as_json_with_the_documented_shape() {
       "cognitive_complexity": {
         "ratio": 0.0,
         "metric_version": 4,
-        "reference_range": "not shown, because the Reference range targets Metric version 3, which does not match Metric version 4",
+        "reference_range": {
+          "low": 0.121,
+          "high": 0.532,
+          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
+        },
         "complex_cognitive_complexity": 0,
         "total_cognitive_complexity": 2,
         "findings": []
@@ -3338,7 +3374,11 @@ fn format_json_prints_the_report_as_json_with_the_documented_shape() {
       "duplication": {
         "ratio": 0.0,
         "metric_version": 4,
-        "reference_range": "not shown, because the Reference range targets Metric version 3, which does not match Metric version 4",
+        "reference_range": {
+          "low": 0.02,
+          "high": 0.329,
+          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
+        },
         "clone_lines": 0,
         "clone_groups": []
       },
@@ -3348,7 +3388,7 @@ fn format_json_prints_the_report_as_json_with_the_documented_shape() {
         "reference_range": {
           "low": 0.0,
           "high": 0.002,
-          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca"
+          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
         },
         "verbose_lines": 1,
         "flagged_lines": 1,
@@ -3370,7 +3410,11 @@ fn format_json_prints_the_report_as_json_with_the_documented_shape() {
       "import_cycles": {
         "ratio": 0.0,
         "metric_version": 5,
-        "reference_range": "not shown, because the Reference range targets Metric version 4, which does not match Metric version 5",
+        "reference_range": {
+          "low": 0.0,
+          "high": 0.182,
+          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
+        },
         "modules_in_import_cycles": 0,
         "modules": 1,
         "findings": [],
@@ -3672,7 +3716,10 @@ const TWO_PACKAGE_EROSION: &str = concat!(
     "erosion:\n",
     "  ratio: 0.8209\n",
     "  metric_version: 4\n",
-    "  reference_range: \"not shown, because the Reference range targets Metric version 3, which does not match Metric version 4\"\n",
+    "  reference_range:\n",
+    "    low: 0.187\n",
+    "    high: 0.671\n",
+    "    source: \"codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651\"\n",
     "  eroded_function_mass: 44.8999\n",
     "  total_function_mass: 54.6978\n",
     "  findings[1]:\n",
@@ -4318,7 +4365,7 @@ fn format_markdown_lists_each_metric_over_its_budget_after_the_metric_table_and_
     assert_eq!(output.status.code(), Some(1));
     assert!(
         stdout(&output).contains(
-            "| not shown, because the Reference range targets Metric version 4, which does not match Metric version 5 |\n\
+            "| 0 to 0.182, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651 |\n\
              | Production | Unresolved imports | 0 | 0 of 0 runtime imports unresolved | not applicable |\n\
              | Production | Hazards | 0 | 0 of 14 Hazard lines | not applicable |\n\
              \n\
@@ -4344,7 +4391,7 @@ fn format_markdown_lists_the_ratios_of_each_workspace_package_after_the_metric_t
     assert_success(&output);
     assert!(
         stdout(&output).contains(
-            "| not shown, because the Reference range targets Metric version 4, which does not match Metric version 5 |\n\
+            "| 0 to 0.182, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651 |\n\
              | Production | Unresolved imports | 0 | 0 of 0 runtime imports unresolved | not applicable |\n\
              | Production | Package cycles | 0 | 0 of 3 Workspace packages in a Package cycle | not applicable |\n\
              | Production | Hazards | 0 | 0 of 21 Hazard lines | not applicable |\n\
@@ -5254,7 +5301,14 @@ fn cognitive_complexity_reports_independently_with_budgets_and_no_uncalibrated_r
     let cog = &prod["cognitive_complexity"];
     assert_eq!(cog["complex_cognitive_complexity"], 21);
     assert_eq!(cog["total_cognitive_complexity"], 22);
-    assert_eq!(cog["reference_range"], STALE_V3_TO_V4_REFERENCE_RANGE);
+    assert_eq!(
+        cog["reference_range"],
+        serde_json::json!({
+            "low": 0.121,
+            "high": 0.532,
+            "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
+        })
+    );
     let cog_findings = cog["findings"].as_array().expect("cog findings");
     assert_eq!(cog_findings.len(), 1);
     assert_eq!(cog_findings[0]["name"], "deepCheck");
@@ -5493,10 +5547,8 @@ fn three_plus_copies_cluster_into_worst_first_clone_families_across_formats_with
     assert!(verbosity.get("clone_lines").is_none());
     assert_eq!(verbosity["verbose_lines"], 0);
     assert_eq!(verbosity["ratio"], 0.0);
-    assert_eq!(
-        duplication["reference_range"],
-        STALE_V3_TO_V4_REFERENCE_RANGE
-    );
+    assert_eq!(duplication["reference_range"]["low"], 0.02);
+    assert_eq!(duplication["reference_range"]["high"], 0.329);
 
     assert_eq!(families.len(), 2);
     assert_eq!(families[0]["duplicated_lines"], 30);
@@ -6211,28 +6263,6 @@ fn check_calibrated_reference_ranges(
     report
 }
 
-const STALE_V3_TO_V4_REFERENCE_RANGE: &str = "not shown, because the Reference range targets Metric version 3, which does not match Metric version 4";
-
-fn assert_stale_reference_ranges(prod: &serde_json::Value, include_import_cycles: bool) {
-    let mut metrics = vec![
-        ("erosion", 3, 4),
-        ("cognitive_complexity", 3, 4),
-        ("duplication", 3, 4),
-    ];
-    if include_import_cycles {
-        metrics.push(("import_cycles", 4, 5));
-    }
-    for (metric, target, current) in metrics {
-        assert_eq!(
-            prod[metric]["reference_range"],
-            format!(
-                "not shown, because the Reference range targets Metric version {target}, which does not match Metric version {current}"
-            ),
-            "{metric}"
-        );
-    }
-}
-
 #[test]
 fn go_check_displays_calibrated_reference_ranges_next_to_go_values() {
     let report = check_calibrated_reference_ranges(
@@ -6244,9 +6274,21 @@ fn go_check_displays_calibrated_reference_ranges_next_to_go_values() {
             ),
         ],
         &codeint_model::scan::calibrated_source("100 Go repositories"),
-        &[("verbosity", 0.000, 0.004)],
+        &[
+            ("erosion", 0.304, 0.746),
+            ("cognitive_complexity", 0.306, 0.671),
+            ("verbosity", 0.000, 0.004),
+            ("duplication", 0.034, 0.286),
+        ],
     );
-    assert_stale_reference_ranges(&report["source_sets"]["production"], true);
+    assert_eq!(
+        report["source_sets"]["production"]["import_cycles"]["reference_range"],
+        serde_json::json!({
+            "low": 0.0,
+            "high": 0.0,
+            "source": "codeint stratified panel of 100 Go repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
+        })
+    );
 }
 
 #[test]
@@ -6256,12 +6298,18 @@ fn sql_check_displays_calibrated_reference_ranges_next_to_sql_values() {
             "queries/orders.sql",
             "CREATE VIEW active_orders AS\nSELECT id, total\nFROM orders\nWHERE status = 'open' AND total > 0;\n",
         )],
-        "codeint stratified panel of 77 SQL repositories, ADR 0035, eval/panels.json, 2026-12-12, commit c40e7759ba6c",
-        &[("verbosity", 0.000, 0.000)],
+        "codeint stratified panel of 77 SQL repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651",
+        &[
+            ("erosion", 0.000, 0.918),
+            ("cognitive_complexity", 0.000, 0.902),
+            ("verbosity", 0.000, 0.000),
+            ("duplication", 0.000, 0.955),
+        ],
     );
-    let prod = &report["source_sets"]["production"];
-    assert_stale_reference_ranges(prod, false);
-    assert_eq!(prod.get("import_cycles"), None);
+    assert_eq!(
+        report["source_sets"]["production"].get("import_cycles"),
+        None
+    );
 }
 
 #[test]

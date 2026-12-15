@@ -261,7 +261,10 @@ source_sets:
     erosion:
       ratio: 0.7986
       metric_version: 4
-      reference_range: "not shown, because the Reference range targets Metric version 3, which does not match Metric version 4"
+      reference_range:
+        low: 0.187
+        high: 0.671
+        source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
       eroded_function_mass: 67.8823
       total_function_mass: 85.0032
       findings[1]:
@@ -279,14 +282,20 @@ source_sets:
     cognitive_complexity:
       ratio: 0
       metric_version: 4
-      reference_range: "not shown, because the Reference range targets Metric version 3, which does not match Metric version 4"
+      reference_range:
+        low: 0.121
+        high: 0.532
+        source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
       complex_cognitive_complexity: 0
       total_cognitive_complexity: 20
       findings: []
     duplication:
       ratio: 0
       metric_version: 4
-      reference_range: "not shown, because the Reference range targets Metric version 3, which does not match Metric version 4"
+      reference_range:
+        low: 0.02
+        high: 0.329
+        source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
       clone_lines: 0
       clone_groups: []
     verbosity:
@@ -295,7 +304,7 @@ source_sets:
       reference_range:
         low: 0
         high: 0.002
-        source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca"
+        source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
       verbose_lines: 1
       flagged_lines: 1
       findings[1]:
@@ -308,7 +317,10 @@ source_sets:
     import_cycles:
       ratio: 0
       metric_version: 5
-      reference_range: "not shown, because the Reference range targets Metric version 4, which does not match Metric version 5"
+      reference_range:
+        low: 0
+        high: 0.182
+        source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
       modules_in_import_cycles: 0
       modules: 4
       findings: []
@@ -1737,14 +1749,14 @@ codeint check
 codeint check: PASS (4 files, 39 source lines)
 
 Production (4 files, 39 lines)
-  Metric                 Ratio  Reference  Status
-  Erosion               0.7986  -          ok
-  Cognitive complexity       0  -          ok
-  Duplication                0  -          ok
-  Verbosity             0.0256  0-0.002    ok
-  Import cycles              0  -          ok
-  Unresolved imports         0  -          ok
-  Hazards                    0  -          ok
+  Metric                 Ratio  Reference    Status
+  Erosion               0.7986  0.187-0.671  ok
+  Cognitive complexity       0  0.121-0.532  ok
+  Duplication                0  0.02-0.329   ok
+  Verbosity             0.0256  0-0.002      ok
+  Import cycles              0  0-0.182      ok
+  Unresolved imports         0  -            ok
+  Hazards                    0  -            ok
 
 Production Erosion findings (1):
   src/route.ts:1  route  cc=16  lines=18  mass=67.8823
@@ -2029,15 +2041,15 @@ For SQL (`sql`), codeint reads `.sql` files in two layers with `sqlparser` ([ADR
 It supports generic SQL plus `postgresql`, `mysql` (covering MariaDB), `sqlite`, `duckdb`, and `mssql` (Microsoft SQL Server / T-SQL).
 It defines 2 Flagged line rules and 32 Hazard line rules (27 statement rules and 5 schema-backed rules).
 It builds schemas automatically from repository SQL files and leaves import Metrics absent because SQL has no imports.
-Calibrated SQL Reference ranges come from a stratified panel of 77 current public SQL repositories ([ADR 0035](./adr/0035-stratified-100-repository-reference-panels.md), source `codeint stratified panel of 77 SQL repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618`): Erosion `0.0% to 91.8%`, Cognitive complexity `0.0% to 90.2%`, Duplication `0.0% to 90.9%`, and Verbosity `0.0% to 0.0%` (Import cycles is absent because SQL has no imports).
+Calibrated SQL Reference ranges come from a stratified panel of 77 current public SQL repositories ([ADR 0035](./adr/0035-stratified-100-repository-reference-panels.md), source `codeint stratified panel of 77 SQL repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651`): Erosion `0.0% to 91.8%`, Cognitive complexity `0.0% to 90.2%`, Duplication `0.0% to 95.5%`, and Verbosity `0.0% to 0.0%` (Import cycles is absent because SQL has no imports).
 See [SQL](#sql) below and [docs/guide/sql.md](./guide/sql.md) for details.
 
 For Shell (`shell`), codeint reads every `.sh`, `.bash`, and `.zsh` file with a hand-written lexer, detects POSIX `sh`, Bash, or Zsh from the first-line shebang and then from the extension, measures each named function plus one `<script>` function for top-level commands, defines 4 Flagged line rules and 10 Hazard line rules, and leaves import Metrics absent because shell scripts have no imports.
-Calibrated Shell Reference ranges come from a stratified panel of 100 current public Shell repositories ([ADR 0035](./adr/0035-stratified-100-repository-reference-panels.md), source `codeint stratified panel of 100 Shell repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618`): Erosion `36.4% to 93.0%`, Cognitive complexity `21.8% to 82.8%`, Duplication `0.3% to 71.3%`, and Verbosity `0.0% to 3.1%` (Import cycles is absent because shell scripts have no imports).
+Calibrated Shell Reference ranges come from a stratified panel of 100 current public Shell repositories ([ADR 0035](./adr/0035-stratified-100-repository-reference-panels.md), source `codeint stratified panel of 100 Shell repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651`): Erosion `36.4% to 93.0%`, Cognitive complexity `21.8% to 82.8%`, Duplication `0.3% to 71.3%`, and Verbosity `0.0% to 3.1%` (Import cycles is absent because shell scripts have no imports).
 See [Shell](#shell) below and [docs/guide/shell.md](./guide/shell.md) for details.
 
 For C# (`csharp`), codeint reads every `.cs` file with a hand-written zero-`unsafe` lexer ([ADR 0047](./adr/0047-csharp-lexer-namespaces-and-nuget.md)), reads `.csproj`, `.sln`, `.slnx`, `Directory.Build.props`, and `Directory.Packages.props` manifests, treats each `.csproj` folder below the repository root as one Workspace package, resolves local `using` and `global using` namespaces by declaration across `<ProjectReference>` links, tries a `using` inside a namespace relative to its enclosing namespaces first, resolves `using static` against declared type names rather than file names, treats each file with a `global using` as an Orphan files entry point, credits eligible inherited NuGet packages to the declaring project for Dependency hygiene, classifies `bin/`, `obj/`, `*.g.cs`, `*.g.i.cs`, `*.generated.cs`, `*.Designer.cs`, `*ModelSnapshot.cs`, and `<auto-generated` headers as Generated, marks `GlobalUsings.cs` and `AssemblyInfo.cs` as Tooling files, ships `aspnet-core` and `ef-core` Framework profiles, defines 6 Flagged line rules (`else-after-return`, `if-else-returns-boolean`, `ternary-yields-boolean`, `catch-only-rethrows`, `trailing-bare-return`, and `constructor-only-forwards`), and leaves Hazards absent in v1.
-Calibrated C# Reference ranges come from a stratified panel of 100 current public C# repositories ([ADR 0048](./adr/0048-csharp-reference-ranges.md), source `codeint stratified panel of 100 C# repositories, ADR 0048, eval/panels.json, 2026-12-10, commit 81ed601f1889`): Erosion `12.2% to 70.4%`, Cognitive complexity `11.6% to 57.8%`, Duplication `3.3% to 27.6%`, Verbosity `0.1% to 1.2%`, and Import cycles `0.0% to 28.5%`.
+Calibrated C# Reference ranges come from a stratified panel of 100 current public C# repositories ([ADR 0048](./adr/0048-csharp-reference-ranges.md), source `codeint stratified panel of 100 C# repositories, ADR 0048, eval/panels.json, 2026-12-16, commit fa0fa001c651`): Erosion `12.2% to 70.4%`, Cognitive complexity `11.6% to 57.8%`, Duplication `3.5% to 27.2%`, Verbosity `0.1% to 1.2%`, and Import cycles `0.0% to 38.4%`.
 See [docs/guide/csharp.md](./guide/csharp.md) for the full C# guide, including Coverlet Cobertura XML Test gap setup (`dotnet test --collect:"XPlat Code Coverage"`).
 
 For CSS, SCSS, and Less (`css`), codeint reads every `.css`, `.scss`, and `.less` file with a hand-written zero-`unsafe` lexer and also measures `<style>` blocks inside `.vue` and `.svelte` files without claiming `.vue` or `.svelte` in `extensions()`.
@@ -2989,7 +3001,7 @@ See [docs/guide/sql.md](./guide/sql.md) for a walkthrough and monorepo examples.
 - **Flagged line rules (Verbosity)**:
   - `or-chain-collapses-to-in`: three or more `OR` equality comparisons of the same column against constant literals.
   - `having-without-aggregate`: a `HAVING` condition that contains no aggregate function (excluding implicit aggregate groups without `GROUP BY`).
-- **Reference ranges**: calibrated across a stratified panel of 77 current public SQL repositories ([ADR 0035](./adr/0035-stratified-100-repository-reference-panels.md), source `codeint stratified panel of 77 SQL repositories, ADR 0035, eval/panels.json, 2026-12-02, commit 9e3f53053618`): Erosion `0.0% to 91.8%`, Cognitive complexity `0.0% to 90.2%`, Duplication `0.0% to 90.9%`, and Verbosity `0.0% to 0.0%` (Import cycles is absent).
+- **Reference ranges**: calibrated across a stratified panel of 77 current public SQL repositories ([ADR 0035](./adr/0035-stratified-100-repository-reference-panels.md), source `codeint stratified panel of 77 SQL repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651`): Erosion `0.0% to 91.8%`, Cognitive complexity `0.0% to 90.2%`, Duplication `0.0% to 95.5%`, and Verbosity `0.0% to 0.0%` (Import cycles is absent).
 
 All 32 built-in SQL Hazard line rules (27 statement rules and 5 schema-backed rules):
 
@@ -3280,14 +3292,14 @@ codeint check --format text
 codeint check: PASS (4 files, 39 source lines)
 
 Production (4 files, 39 lines)
-  Metric                 Ratio  Reference  Status
-  Erosion               0.7986  -          ok
-  Cognitive complexity       0  -          ok
-  Duplication                0  -          ok
-  Verbosity             0.0256  0-0.002    ok
-  Import cycles              0  -          ok
-  Unresolved imports         0  -          ok
-  Hazards                    0  -          ok
+  Metric                 Ratio  Reference    Status
+  Erosion               0.7986  0.187-0.671  ok
+  Cognitive complexity       0  0.121-0.532  ok
+  Duplication                0  0.02-0.329   ok
+  Verbosity             0.0256  0-0.002      ok
+  Import cycles              0  0-0.182      ok
+  Unresolved imports         0  -            ok
+  Hazards                    0  -            ok
 
 Production Erosion findings (1):
   src/route.ts:1  route  cc=16  lines=18  mass=67.8823
@@ -3337,7 +3349,11 @@ codeint check --format json
       "erosion": {
         "ratio": 0.7986,
         "metric_version": 4,
-        "reference_range": "not shown, because the Reference range targets Metric version 3, which does not match Metric version 4",
+        "reference_range": {
+          "low": 0.187,
+          "high": 0.671,
+          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
+        },
         "eroded_function_mass": 67.8823,
         "total_function_mass": 85.0032,
         "findings": [
@@ -3362,7 +3378,11 @@ codeint check --format json
       "cognitive_complexity": {
         "ratio": 0.0,
         "metric_version": 4,
-        "reference_range": "not shown, because the Reference range targets Metric version 3, which does not match Metric version 4",
+        "reference_range": {
+          "low": 0.121,
+          "high": 0.532,
+          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
+        },
         "complex_cognitive_complexity": 0,
         "total_cognitive_complexity": 20,
         "findings": []
@@ -3370,7 +3390,11 @@ codeint check --format json
       "duplication": {
         "ratio": 0.0,
         "metric_version": 4,
-        "reference_range": "not shown, because the Reference range targets Metric version 3, which does not match Metric version 4",
+        "reference_range": {
+          "low": 0.02,
+          "high": 0.329,
+          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
+        },
         "clone_lines": 0,
         "clone_groups": []
       },
@@ -3380,7 +3404,7 @@ codeint check --format json
         "reference_range": {
           "low": 0.0,
           "high": 0.002,
-          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca"
+          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
         },
         "verbose_lines": 1,
         "flagged_lines": 1,
@@ -3402,7 +3426,11 @@ codeint check --format json
       "import_cycles": {
         "ratio": 0.0,
         "metric_version": 5,
-        "reference_range": "not shown, because the Reference range targets Metric version 4, which does not match Metric version 5",
+        "reference_range": {
+          "low": 0.0,
+          "high": 0.182,
+          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
+        },
         "modules_in_import_cycles": 0,
         "modules": 4,
         "findings": [],
@@ -3765,11 +3793,11 @@ CRAP is not measured because no Coverage report was named.
 
 | Source set | Metric | Value | Behind the value | Reference range |
 | ---------- | ------ | ----- | ---------------- | --------------- |
-| Production | Erosion | 0.7986 | 67.8823 of 85.0032 Function mass in eroded functions | not shown, because the Reference range targets Metric version 3, which does not match Metric version 4 |
-| Production | Cognitive complexity | 0 | 0 of 20 cognitive complexity in functions over 15 | not shown, because the Reference range targets Metric version 3, which does not match Metric version 4 |
-| Production | Duplication | 0 | 0 clone lines of 39 source lines | not shown, because the Reference range targets Metric version 3, which does not match Metric version 4 |
-| Production | Verbosity | 0.0256 | 1 Flagged line of 39 source lines | 0 to 0.002, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |
-| Production | Import cycles | 0 | 0 of 4 modules in an Import cycle | not shown, because the Reference range targets Metric version 4, which does not match Metric version 5 |
+| Production | Erosion | 0.7986 | 67.8823 of 85.0032 Function mass in eroded functions | 0.187 to 0.671, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651 |
+| Production | Cognitive complexity | 0 | 0 of 20 cognitive complexity in functions over 15 | 0.121 to 0.532, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651 |
+| Production | Duplication | 0 | 0 clone lines of 39 source lines | 0.02 to 0.329, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651 |
+| Production | Verbosity | 0.0256 | 1 Flagged line of 39 source lines | 0 to 0.002, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651 |
+| Production | Import cycles | 0 | 0 of 4 modules in an Import cycle | 0 to 0.182, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651 |
 | Production | Unresolved imports | 0 | 0 of 0 runtime imports unresolved | not applicable |
 | Production | Hazards | 0 | 0 of 39 Hazard lines | not applicable |
 

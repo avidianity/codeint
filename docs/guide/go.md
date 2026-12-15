@@ -126,7 +126,7 @@ Calibrated Go Reference ranges come from a stratified panel of 100 current publi
 | ------ | --------------- |
 | Erosion | 30.4% to 74.6% |
 | Cognitive complexity | 30.6% to 67.1% |
-| Duplication | 3.4% to 24.3% |
+| Duplication | 3.4% to 28.6% |
 | Verbosity | 0.0% to 0.4% |
 | Import cycles | 0.0% to 0.0% |
 

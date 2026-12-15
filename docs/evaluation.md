@@ -18,27 +18,25 @@ CI corpus workflow `.github/workflows/corpus-eval.yml` validates the separate 45
 
 Each Reference range is the 10th to 90th percentile (linear interpolation) of the Production Source set ratios across the panel.
 The standard deviation is the population standard deviation.
-Erosion v3 calibration: measured on 2026-12-12 with `codeint 0.10.7` (commit `9a169b2b12ca`) on `eval/panels.json`.
-The SQL and C# panels use the later builds listed below.
+Erosion v4 calibration: measured on 2026-12-16 with `codeint 0.13.2` (commit `fa0fa001c651`) on `eval/panels.json`.
 The Vue 2 panel uses the same pinned eladmin-web commit from the maintainer’s eladmin repository.
 Performance, audit and oracle results come from the original evaluation.
-Cognitive complexity v3 calibration: measured on 2026-12-12 with `codeint 0.10.7` (commit `9a169b2b12ca`) on `eval/panels.json`.
-Verbosity v5 calibration: measured on 2026-12-12 with `codeint 0.10.7` (commit `9a169b2b12ca`) on `eval/panels.json`.
-Duplication v3 calibration: measured on 2026-12-12 with `codeint 0.10.7` (commit `9a169b2b12ca`) on `eval/panels.json`.
-Import cycles v4 calibration: measured on 2026-12-12 with `codeint 0.10.7` (commit `9a169b2b12ca`) on `eval/panels.json`.
+Cognitive complexity v4 calibration: measured on 2026-12-16 with `codeint 0.13.2` (commit `fa0fa001c651`) on `eval/panels.json`.
+Verbosity v5 calibration: measured on 2026-12-16 with `codeint 0.13.2` (commit `fa0fa001c651`) on `eval/panels.json`.
+Duplication v4 calibration: measured on 2026-12-16 with `codeint 0.13.2` (commit `fa0fa001c651`) on `eval/panels.json`.
+Import cycles v5 calibration: measured on 2026-12-16 with `codeint 0.13.2` (commit `fa0fa001c651`) on `eval/panels.json`.
 
 ### csharp
 
 100 repositories: 30 Small, 40 Medium, 30 Large.
-csharp calibration: measured on 2026-12-12 with `codeint 0.10.7` (commit `c40e7759ba6c`) on `eval/panels.json`.
 
 | Metric | Version | Mean | Median | Standard deviation | 10th percentile | 90th percentile | Lowest | Highest |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Erosion | 3 | 0.388 | 0.366 | 0.222 | 0.122 | 0.704 | 0.000 | 0.933 |
-| Cognitive complexity | 3 | 0.316 | 0.291 | 0.191 | 0.116 | 0.578 | 0.000 | 0.848 |
+| Erosion | 4 | 0.388 | 0.366 | 0.222 | 0.122 | 0.704 | 0.000 | 0.933 |
+| Cognitive complexity | 4 | 0.316 | 0.291 | 0.191 | 0.116 | 0.578 | 0.000 | 0.848 |
 | Verbosity | 5 | 0.005 | 0.004 | 0.005 | 0.001 | 0.012 | 0.000 | 0.023 |
-| Duplication | 3 | 0.129 | 0.102 | 0.091 | 0.033 | 0.276 | 0.000 | 0.434 |
-| Import cycles | 4 | 0.121 | 0.045 | 0.157 | 0.000 | 0.384 | 0.000 | 0.654 |
+| Duplication | 4 | 0.134 | 0.105 | 0.096 | 0.035 | 0.272 | 0.000 | 0.449 |
+| Import cycles | 5 | 0.122 | 0.054 | 0.157 | 0.000 | 0.384 | 0.000 | 0.654 |
 
 ### dart
 
@@ -46,11 +44,11 @@ csharp calibration: measured on 2026-12-12 with `codeint 0.10.7` (commit `c40e77
 
 | Metric | Version | Mean | Median | Standard deviation | 10th percentile | 90th percentile | Lowest | Highest |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Erosion | 3 | 0.263 | 0.255 | 0.189 | 0.039 | 0.495 | 0.000 | 0.824 |
-| Cognitive complexity | 3 | 0.195 | 0.180 | 0.154 | 0.000 | 0.378 | 0.000 | 0.823 |
+| Erosion | 4 | 0.263 | 0.255 | 0.189 | 0.039 | 0.495 | 0.000 | 0.824 |
+| Cognitive complexity | 4 | 0.195 | 0.180 | 0.154 | 0.000 | 0.378 | 0.000 | 0.823 |
 | Verbosity | 5 | 0.004 | 0.002 | 0.006 | 0.000 | 0.011 | 0.000 | 0.033 |
-| Duplication | 3 | 0.130 | 0.102 | 0.107 | 0.027 | 0.257 | 0.000 | 0.570 |
-| Import cycles | 4 | 0.291 | 0.264 | 0.207 | 0.061 | 0.600 | 0.000 | 0.964 |
+| Duplication | 4 | 0.152 | 0.118 | 0.128 | 0.027 | 0.307 | 0.000 | 0.676 |
+| Import cycles | 5 | 0.291 | 0.264 | 0.207 | 0.061 | 0.600 | 0.000 | 0.964 |
 
 ### go
 
@@ -58,11 +56,11 @@ csharp calibration: measured on 2026-12-12 with `codeint 0.10.7` (commit `c40e77
 
 | Metric | Version | Mean | Median | Standard deviation | 10th percentile | 90th percentile | Lowest | Highest |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Erosion | 3 | 0.518 | 0.520 | 0.170 | 0.304 | 0.746 | 0.149 | 0.924 |
-| Cognitive complexity | 3 | 0.473 | 0.462 | 0.136 | 0.306 | 0.671 | 0.142 | 0.826 |
+| Erosion | 4 | 0.518 | 0.520 | 0.170 | 0.304 | 0.746 | 0.149 | 0.924 |
+| Cognitive complexity | 4 | 0.473 | 0.462 | 0.136 | 0.306 | 0.671 | 0.142 | 0.826 |
 | Verbosity | 5 | 0.002 | 0.001 | 0.005 | 0.000 | 0.004 | 0.000 | 0.030 |
-| Duplication | 3 | 0.117 | 0.093 | 0.098 | 0.034 | 0.243 | 0.000 | 0.581 |
-| Import cycles | 4 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 |
+| Duplication | 4 | 0.127 | 0.096 | 0.120 | 0.034 | 0.286 | 0.000 | 0.787 |
+| Import cycles | 5 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 |
 
 ### php
 
@@ -70,11 +68,11 @@ csharp calibration: measured on 2026-12-12 with `codeint 0.10.7` (commit `c40e77
 
 | Metric | Version | Mean | Median | Standard deviation | 10th percentile | 90th percentile | Lowest | Highest |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Erosion | 3 | 0.337 | 0.359 | 0.204 | 0.064 | 0.591 | 0.000 | 0.769 |
-| Cognitive complexity | 3 | 0.291 | 0.309 | 0.187 | 0.044 | 0.542 | 0.000 | 0.707 |
+| Erosion | 4 | 0.337 | 0.359 | 0.204 | 0.064 | 0.591 | 0.000 | 0.769 |
+| Cognitive complexity | 4 | 0.291 | 0.309 | 0.187 | 0.044 | 0.542 | 0.000 | 0.707 |
 | Verbosity | 5 | 0.002 | 0.000 | 0.003 | 0.000 | 0.004 | 0.000 | 0.024 |
-| Duplication | 3 | 0.116 | 0.079 | 0.099 | 0.025 | 0.209 | 0.000 | 0.676 |
-| Import cycles | 4 | 0.047 | 0.009 | 0.075 | 0.000 | 0.133 | 0.000 | 0.451 |
+| Duplication | 4 | 0.121 | 0.083 | 0.107 | 0.025 | 0.214 | 0.000 | 0.691 |
+| Import cycles | 5 | 0.047 | 0.009 | 0.075 | 0.000 | 0.133 | 0.000 | 0.451 |
 
 ### python
 
@@ -82,11 +80,11 @@ csharp calibration: measured on 2026-12-12 with `codeint 0.10.7` (commit `c40e77
 
 | Metric | Version | Mean | Median | Standard deviation | 10th percentile | 90th percentile | Lowest | Highest |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Erosion | 3 | 0.497 | 0.523 | 0.184 | 0.239 | 0.717 | 0.000 | 0.918 |
-| Cognitive complexity | 3 | 0.461 | 0.480 | 0.154 | 0.249 | 0.637 | 0.000 | 0.812 |
+| Erosion | 4 | 0.497 | 0.523 | 0.184 | 0.239 | 0.717 | 0.000 | 0.918 |
+| Cognitive complexity | 4 | 0.461 | 0.480 | 0.154 | 0.249 | 0.637 | 0.000 | 0.812 |
 | Verbosity | 5 | 0.005 | 0.003 | 0.007 | 0.000 | 0.011 | 0.000 | 0.051 |
-| Duplication | 3 | 0.101 | 0.061 | 0.125 | 0.011 | 0.220 | 0.000 | 0.739 |
-| Import cycles | 4 | 0.149 | 0.057 | 0.198 | 0.000 | 0.492 | 0.000 | 0.739 |
+| Duplication | 4 | 0.105 | 0.062 | 0.130 | 0.011 | 0.226 | 0.000 | 0.779 |
+| Import cycles | 5 | 0.149 | 0.057 | 0.198 | 0.000 | 0.492 | 0.000 | 0.739 |
 
 ### rust
 
@@ -94,11 +92,11 @@ csharp calibration: measured on 2026-12-12 with `codeint 0.10.7` (commit `c40e77
 
 | Metric | Version | Mean | Median | Standard deviation | 10th percentile | 90th percentile | Lowest | Highest |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Erosion | 3 | 0.506 | 0.539 | 0.178 | 0.245 | 0.704 | 0.000 | 0.815 |
-| Cognitive complexity | 3 | 0.378 | 0.379 | 0.163 | 0.176 | 0.585 | 0.000 | 0.766 |
+| Erosion | 4 | 0.506 | 0.539 | 0.178 | 0.245 | 0.704 | 0.000 | 0.815 |
+| Cognitive complexity | 4 | 0.378 | 0.379 | 0.163 | 0.176 | 0.585 | 0.000 | 0.766 |
 | Verbosity | 5 | 0.002 | 0.001 | 0.003 | 0.000 | 0.005 | 0.000 | 0.025 |
-| Duplication | 3 | 0.195 | 0.138 | 0.185 | 0.047 | 0.377 | 0.000 | 0.920 |
-| Import cycles | 4 | 0.260 | 0.221 | 0.234 | 0.000 | 0.611 | 0.000 | 0.943 |
+| Duplication | 4 | 0.211 | 0.149 | 0.202 | 0.049 | 0.419 | 0.000 | 0.987 |
+| Import cycles | 5 | 0.260 | 0.221 | 0.234 | 0.000 | 0.611 | 0.000 | 0.943 |
 
 ### shell
 
@@ -106,22 +104,21 @@ csharp calibration: measured on 2026-12-12 with `codeint 0.10.7` (commit `c40e77
 
 | Metric | Version | Mean | Median | Standard deviation | 10th percentile | 90th percentile | Lowest | Highest |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Erosion | 3 | 0.677 | 0.768 | 0.237 | 0.364 | 0.930 | 0.002 | 0.993 |
-| Cognitive complexity | 3 | 0.544 | 0.615 | 0.237 | 0.218 | 0.828 | 0.002 | 0.903 |
+| Erosion | 4 | 0.677 | 0.768 | 0.237 | 0.364 | 0.930 | 0.002 | 0.993 |
+| Cognitive complexity | 4 | 0.544 | 0.615 | 0.237 | 0.218 | 0.828 | 0.002 | 0.903 |
 | Verbosity | 5 | 0.012 | 0.003 | 0.026 | 0.000 | 0.031 | 0.000 | 0.158 |
-| Duplication | 3 | 0.194 | 0.058 | 0.272 | 0.003 | 0.713 | 0.000 | 0.940 |
+| Duplication | 4 | 0.197 | 0.059 | 0.274 | 0.003 | 0.713 | 0.000 | 0.940 |
 
 ### sql
 
 77 repositories: 30 Small, 26 Medium, 21 Large.
-sql calibration: measured on 2026-12-12 with `codeint 0.10.7` (commit `c40e7759ba6c`) on `eval/panels.json`.
 
 | Metric | Version | Mean | Median | Standard deviation | 10th percentile | 90th percentile | Lowest | Highest |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Erosion | 3 | 0.365 | 0.264 | 0.360 | 0.000 | 0.918 | 0.000 | 0.999 |
-| Cognitive complexity | 3 | 0.427 | 0.437 | 0.359 | 0.000 | 0.902 | 0.000 | 1.000 |
+| Erosion | 4 | 0.365 | 0.264 | 0.360 | 0.000 | 0.918 | 0.000 | 0.999 |
+| Cognitive complexity | 4 | 0.428 | 0.437 | 0.359 | 0.000 | 0.902 | 0.000 | 1.000 |
 | Verbosity | 5 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.002 |
-| Duplication | 3 | 0.353 | 0.224 | 0.344 | 0.000 | 0.909 | 0.000 | 0.969 |
+| Duplication | 4 | 0.419 | 0.350 | 0.354 | 0.000 | 0.955 | 0.000 | 0.986 |
 
 ### typescript-javascript
 
@@ -129,11 +126,11 @@ sql calibration: measured on 2026-12-12 with `codeint 0.10.7` (commit `c40e7759b
 
 | Metric | Version | Mean | Median | Standard deviation | 10th percentile | 90th percentile | Lowest | Highest |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Erosion | 3 | 0.450 | 0.452 | 0.186 | 0.187 | 0.671 | 0.000 | 0.954 |
-| Cognitive complexity | 3 | 0.326 | 0.326 | 0.160 | 0.121 | 0.532 | 0.000 | 0.888 |
+| Erosion | 4 | 0.450 | 0.452 | 0.186 | 0.187 | 0.671 | 0.000 | 0.954 |
+| Cognitive complexity | 4 | 0.326 | 0.326 | 0.160 | 0.121 | 0.532 | 0.000 | 0.888 |
 | Verbosity | 5 | 0.000 | 0.000 | 0.001 | 0.000 | 0.002 | 0.000 | 0.004 |
-| Duplication | 3 | 0.130 | 0.075 | 0.173 | 0.018 | 0.252 | 0.000 | 0.845 |
-| Import cycles | 4 | 0.059 | 0.003 | 0.105 | 0.000 | 0.182 | 0.000 | 0.462 |
+| Duplication | 4 | 0.139 | 0.075 | 0.182 | 0.020 | 0.329 | 0.000 | 0.870 |
+| Import cycles | 5 | 0.059 | 0.003 | 0.104 | 0.000 | 0.182 | 0.000 | 0.441 |
 
 ### typescript-javascript (react Framework profile)
 
@@ -141,11 +138,11 @@ sql calibration: measured on 2026-12-12 with `codeint 0.10.7` (commit `c40e7759b
 
 | Metric | Version | Mean | Median | Standard deviation | 10th percentile | 90th percentile | Lowest | Highest |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Erosion | 3 | 0.313 | 0.291 | 0.191 | 0.054 | 0.566 | 0.000 | 0.806 |
-| Cognitive complexity | 3 | 0.221 | 0.219 | 0.149 | 0.038 | 0.399 | 0.000 | 0.667 |
+| Erosion | 4 | 0.313 | 0.291 | 0.191 | 0.054 | 0.566 | 0.000 | 0.806 |
+| Cognitive complexity | 4 | 0.221 | 0.219 | 0.149 | 0.038 | 0.399 | 0.000 | 0.667 |
 | Verbosity | 5 | 0.000 | 0.000 | 0.001 | 0.000 | 0.001 | 0.000 | 0.004 |
-| Duplication | 3 | 0.142 | 0.092 | 0.172 | 0.026 | 0.315 | 0.007 | 0.826 |
-| Import cycles | 4 | 0.058 | 0.012 | 0.098 | 0.000 | 0.202 | 0.000 | 0.422 |
+| Duplication | 4 | 0.155 | 0.096 | 0.184 | 0.028 | 0.363 | 0.007 | 0.843 |
+| Import cycles | 5 | 0.058 | 0.012 | 0.098 | 0.000 | 0.202 | 0.000 | 0.422 |
 
 ### typescript-javascript (vue2 Framework profile)
 
@@ -153,11 +150,11 @@ sql calibration: measured on 2026-12-12 with `codeint 0.10.7` (commit `c40e7759b
 
 | Metric | Version | Mean | Median | Standard deviation | 10th percentile | 90th percentile | Lowest | Highest |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Erosion | 3 | 0.227 | 0.197 | 0.166 | 0.025 | 0.479 | 0.000 | 0.595 |
-| Cognitive complexity | 3 | 0.199 | 0.192 | 0.140 | 0.033 | 0.406 | 0.000 | 0.511 |
+| Erosion | 4 | 0.227 | 0.197 | 0.166 | 0.025 | 0.479 | 0.000 | 0.595 |
+| Cognitive complexity | 4 | 0.200 | 0.200 | 0.140 | 0.033 | 0.406 | 0.000 | 0.511 |
 | Verbosity | 5 | 0.001 | 0.001 | 0.001 | 0.000 | 0.003 | 0.000 | 0.005 |
-| Duplication | 3 | 0.130 | 0.106 | 0.125 | 0.023 | 0.267 | 0.000 | 0.753 |
-| Import cycles | 4 | 0.042 | 0.001 | 0.074 | 0.000 | 0.128 | 0.000 | 0.306 |
+| Duplication | 4 | 0.143 | 0.109 | 0.147 | 0.023 | 0.280 | 0.000 | 0.920 |
+| Import cycles | 5 | 0.042 | 0.001 | 0.074 | 0.000 | 0.128 | 0.000 | 0.306 |
 
 ### typescript-javascript (vue3 Framework profile)
 
@@ -165,11 +162,11 @@ sql calibration: measured on 2026-12-12 with `codeint 0.10.7` (commit `c40e7759b
 
 | Metric | Version | Mean | Median | Standard deviation | 10th percentile | 90th percentile | Lowest | Highest |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Erosion | 3 | 0.230 | 0.203 | 0.156 | 0.042 | 0.438 | 0.000 | 0.631 |
-| Cognitive complexity | 3 | 0.146 | 0.120 | 0.105 | 0.022 | 0.297 | 0.000 | 0.392 |
+| Erosion | 4 | 0.230 | 0.203 | 0.156 | 0.042 | 0.438 | 0.000 | 0.631 |
+| Cognitive complexity | 4 | 0.146 | 0.120 | 0.105 | 0.022 | 0.297 | 0.000 | 0.392 |
 | Verbosity | 5 | 0.001 | 0.001 | 0.001 | 0.000 | 0.002 | 0.000 | 0.004 |
-| Duplication | 3 | 0.135 | 0.093 | 0.150 | 0.021 | 0.297 | 0.003 | 0.871 |
-| Import cycles | 4 | 0.110 | 0.031 | 0.159 | 0.000 | 0.325 | 0.000 | 0.676 |
+| Duplication | 4 | 0.146 | 0.109 | 0.154 | 0.022 | 0.306 | 0.003 | 0.876 |
+| Import cycles | 5 | 0.110 | 0.031 | 0.159 | 0.000 | 0.325 | 0.000 | 0.676 |
 
 ## Native-parser recall and precision
 

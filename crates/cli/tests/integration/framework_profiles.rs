@@ -129,12 +129,7 @@ fn assert_erosion_source_contains(report: &Value, needle: &str) {
     let source = report
         .pointer("/source_sets/production/erosion/reference_range/source")
         .and_then(Value::as_str)
-        .or_else(|| {
-            report
-                .pointer("/source_sets/production/verbosity/reference_range/source")
-                .and_then(Value::as_str)
-        })
-        .expect("reference range source");
+        .expect("erosion source");
     assert!(source.contains(needle), "expected {needle} in {source}");
 }
 

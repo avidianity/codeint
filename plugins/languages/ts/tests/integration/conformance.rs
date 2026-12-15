@@ -277,13 +277,13 @@ fn a_file_named_like_a_declaration_without_the_d_suffix_is_code() {
 #[test]
 fn the_plugin_supplies_the_approved_reference_ranges_for_every_metric() {
     let ranges = plugin().reference_ranges().expect("valid Reference ranges");
-    let source = "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca";
+    let source = "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651";
 
     for (metric, low, high) in [
         ("erosion", 0.187, 0.671),
         ("cognitive_complexity", 0.121, 0.532),
         ("verbosity", 0.000, 0.002),
-        ("duplication", 0.018, 0.252),
+        ("duplication", 0.020, 0.329),
         ("import_cycles", 0.000, 0.182),
     ] {
         let range = ranges

@@ -33,7 +33,7 @@ fn sql_plugin_shell_dialects_empty_comments_and_unparsable_files() {
         ("erosion", 0.000, 0.918),
         ("cognitive_complexity", 0.000, 0.902),
         ("verbosity", 0.000, 0.000),
-        ("duplication", 0.000, 0.909),
+        ("duplication", 0.000, 0.955),
     ] {
         let range = ranges
             .for_metric(metric)
@@ -42,7 +42,7 @@ fn sql_plugin_shell_dialects_empty_comments_and_unparsable_files() {
         assert_eq!(range.high, high);
         assert_eq!(
             range.source,
-            "codeint stratified panel of 77 SQL repositories, ADR 0035, eval/panels.json, 2026-12-12, commit c40e7759ba6c"
+            "codeint stratified panel of 77 SQL repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
         );
     }
     assert!(ranges.for_metric("import_cycles").is_none());

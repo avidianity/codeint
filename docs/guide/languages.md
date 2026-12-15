@@ -40,18 +40,18 @@ Measured across stratified panels of up to 100 current public repositories per b
 
 | Language | Erosion | Cognitive complexity | Duplication | Verbosity | Import cycles | Record |
 | -------- | ------- | -------------------- | ----------- | --------- | ------------- | ------ |
-| TypeScript / JavaScript | 18.7% to 67.1% | 12.1% to 53.2% | 1.8% to 25.2% | 0.0% to 0.2% | 0.0% to 18.2% | [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) |
-| React (`.jsx` / `.tsx`) | 5.4% to 56.6% | 3.8% to 39.9% | 2.6% to 31.5% | 0.0% to 0.1% | 0.0% to 20.2% | [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) |
-| Vue 2 (`.vue`) | 2.5% to 47.9% | 3.3% to 40.6% | 2.3% to 26.7% | 0.0% to 0.3% | 0.0% to 12.8% | [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) |
-| Vue 3 (`.vue`) | 4.2% to 43.8% | 2.2% to 29.7% | 2.1% to 29.7% | 0.0% to 0.2% | 0.0% to 32.5% | [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) |
-| Rust | 24.5% to 70.4% | 17.6% to 58.5% | 4.7% to 37.7% | 0.0% to 0.5% | 0.0% to 61.1% | [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) |
-| PHP | 6.4% to 59.1% | 4.4% to 54.2% | 2.5% to 20.9% | 0.0% to 0.4% | 0.0% to 13.3% | [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) |
-| Dart | 3.9% to 49.5% | 0.0% to 37.8% | 2.7% to 25.7% | 0.0% to 1.1% | 6.1% to 60.0% | [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) |
-| Python | 23.9% to 71.7% | 24.9% to 63.7% | 1.1% to 22.0% | 0.0% to 1.1% | 0.0% to 49.2% | [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) |
-| Go | 30.4% to 74.6% | 30.6% to 67.1% | 3.4% to 24.3% | 0.0% to 0.4% | 0.0% to 0.0% | [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) |
-| SQL | 0.0% to 91.8% | 0.0% to 90.2% | 0.0% to 90.9% | 0.0% to 0.0% | N/A | [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) |
+| TypeScript / JavaScript | 18.7% to 67.1% | 12.1% to 53.2% | 2.0% to 32.9% | 0.0% to 0.2% | 0.0% to 18.2% | [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) |
+| React (`.jsx` / `.tsx`) | 5.4% to 56.6% | 3.8% to 39.9% | 2.8% to 36.3% | 0.0% to 0.1% | 0.0% to 20.2% | [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) |
+| Vue 2 (`.vue`) | 2.5% to 47.9% | 3.3% to 40.6% | 2.3% to 28.0% | 0.0% to 0.3% | 0.0% to 12.8% | [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) |
+| Vue 3 (`.vue`) | 4.2% to 43.8% | 2.2% to 29.7% | 2.2% to 30.6% | 0.0% to 0.2% | 0.0% to 32.5% | [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) |
+| Rust | 24.5% to 70.4% | 17.6% to 58.5% | 4.9% to 41.9% | 0.0% to 0.5% | 0.0% to 61.1% | [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) |
+| PHP | 6.4% to 59.1% | 4.4% to 54.2% | 2.5% to 21.4% | 0.0% to 0.4% | 0.0% to 13.3% | [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) |
+| Dart | 3.9% to 49.5% | 0.0% to 37.8% | 2.7% to 30.7% | 0.0% to 1.1% | 6.1% to 60.0% | [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) |
+| Python | 23.9% to 71.7% | 24.9% to 63.7% | 1.1% to 22.6% | 0.0% to 1.1% | 0.0% to 49.2% | [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) |
+| Go | 30.4% to 74.6% | 30.6% to 67.1% | 3.4% to 28.6% | 0.0% to 0.4% | 0.0% to 0.0% | [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) |
+| SQL | 0.0% to 91.8% | 0.0% to 90.2% | 0.0% to 95.5% | 0.0% to 0.0% | N/A | [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) |
 | Shell | 36.4% to 93.0% | 21.8% to 82.8% | 0.3% to 71.3% | 0.0% to 3.1% | N/A | [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) |
-| C# | 12.2% to 70.4% | 11.6% to 57.8% | 3.3% to 27.6% | 0.1% to 1.2% | 0.0% to 38.4% | [ADR 0048](../adr/0048-csharp-reference-ranges.md) |
+| C# | 12.2% to 70.4% | 11.6% to 57.8% | 3.5% to 27.2% | 0.1% to 1.2% | 0.0% to 38.4% | [ADR 0048](../adr/0048-csharp-reference-ranges.md) |
 
 See the [calibration provenance](../evaluation.md#reference-range-panels) for the dataset and measured binary for each Metric.
 

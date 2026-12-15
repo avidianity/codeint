@@ -56,9 +56,9 @@ fn assert_framework_check(report: &Value, expected: &ExpectedCheck<'_>) {
     assert!(report.get("reference_range_note").is_none());
     if let Some(adr) = expected.adr {
         let source = report
-            .pointer("/source_sets/production/verbosity/reference_range/source")
+            .pointer("/source_sets/production/erosion/reference_range/source")
             .and_then(Value::as_str)
-            .expect("verbosity source");
+            .expect("erosion source");
         assert!(source.contains(adr), "expected {adr} in {source}");
     }
     assert_eq!(

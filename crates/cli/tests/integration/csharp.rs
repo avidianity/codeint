@@ -346,33 +346,34 @@ fn csharp_check_displays_calibrated_reference_ranges_in_json_toon_markdown_and_t
 
     let json = run_codeint_json(repo.path(), &["check"], 0);
     let prod = &json["source_sets"]["production"];
-    let range = &prod["verbosity"]["reference_range"];
-    assert_eq!(range["low"].as_f64(), Some(0.001), "verbosity: {range}");
-    assert_eq!(range["high"].as_f64(), Some(0.012), "verbosity: {range}");
-    let source = range["source"].as_str().expect("reference range source");
-    assert!(
-        source.contains("100 C# repositories") && source.contains("ADR 0048"),
-        "verbosity: {source}"
-    );
-    for (metric, target, current) in [
-        ("erosion", 3, 4),
-        ("cognitive_complexity", 3, 4),
-        ("duplication", 3, 4),
-        ("import_cycles", 4, 5),
+    for (metric, low, high) in [
+        ("erosion", 0.122, 0.704),
+        ("cognitive_complexity", 0.116, 0.578),
+        ("verbosity", 0.001, 0.012),
+        ("duplication", 0.035, 0.272),
+        ("import_cycles", 0.000, 0.384),
     ] {
-        assert_eq!(
-            prod[metric]["reference_range"],
-            format!(
-                "not shown, because the Reference range targets Metric version {target}, which does not match Metric version {current}"
-            ),
-            "{metric}"
+        let range = &prod[metric]["reference_range"];
+        assert_eq!(range["low"].as_f64(), Some(low), "{metric}: {range}");
+        assert_eq!(range["high"].as_f64(), Some(high), "{metric}: {range}");
+        let source = range["source"].as_str().expect("reference range source");
+        assert!(
+            source.contains("100 C# repositories") && source.contains("ADR 0048"),
+            "{metric}: {source}"
+        );
+        assert!(
+            source.contains("2026-12-16") && source.contains("fa0fa001c651"),
+            "{metric}: {source}"
         );
     }
 
     for (format, expected_snippets) in [
-        ("toon", &["low: 0.001", "high: 0.012", "ADR 0048"][..]),
-        ("markdown", &["0.001 to 0.012", "ADR 0048"][..]),
-        ("text", &["0.001-0.012"][..]),
+        ("toon", &["low: 0.122", "high: 0.704", "ADR 0048"][..]),
+        (
+            "markdown",
+            &["0.122 to 0.704", "0 to 0.384", "ADR 0048"][..],
+        ),
+        ("text", &["0.122-0.704", "0.116-0.578", "0-0.384"][..]),
     ] {
         let (stdout, _) =
             crate::common::run_codeint_text(repo.path(), &["check", "--format", format], 0);
