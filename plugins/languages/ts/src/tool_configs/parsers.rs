@@ -189,7 +189,9 @@ fn extract_css_target(rest: &str) -> Option<String> {
 }
 
 fn strip_ascii_prefix_ci<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
-    (text.len() >= prefix.len() && text[..prefix.len()].eq_ignore_ascii_case(prefix))
+    text.as_bytes()
+        .get(..prefix.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
         .then(|| &text[prefix.len()..])
 }
 

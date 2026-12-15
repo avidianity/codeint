@@ -418,3 +418,12 @@ fn manifest_fixers_preserve_semantics_across_formatting_variants() {
     .expect("valid multi TOML");
     assert_eq!(single_val, multi_val);
 }
+
+#[test]
+fn classify_manifest_handles_multibyte_utf8_filename_at_csproj_suffix_boundary() {
+    assert!(super::classify_manifest("\u{00e4}123456").is_none());
+    assert!(matches!(
+        super::classify_manifest("Caf\u{00e9}.csproj"),
+        Some(super::ManifestKind::Csproj)
+    ));
+}

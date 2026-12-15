@@ -241,3 +241,51 @@ fn edge_cases_empty_unsupported_unparsable_and_source_sets() {
         .unwrap();
     assert_eq!(test_css.source_set, SourceSet::Test);
 }
+
+#[test]
+fn sfc_with_multibyte_utf8_near_angle_brackets_does_not_panic() {
+    let vue = concat!(
+        "<template><p>12345\u{2014}end</p><p>12345\u{00b7}mid</p><p>12345\u{2192}next</p></template>\n",
+        "<script>const x = '<12345\u{2014}y';</script>\n",
+        "<style lang=\"scss\">\n",
+        ".card { color: red; }\n",
+        "</style>\n",
+    );
+    let model = lower_embedded_styles(&RepoPath::new("src/App.vue").unwrap(), vue)
+        .expect("lowering Vue SFC with multi-byte UTF-8 must not panic")
+        .expect("style block extracted");
+    assert!(model.source_lines >= 1);
+}
+
+#[test]
+fn tilde_slash_and_malformed_css_imports_never_emit_empty_external_package() {
+    let repo_paths = vec![
+        RepoPath::new("src/assets/app.scss").unwrap(),
+        RepoPath::new("src/assets/local.scss").unwrap(),
+    ];
+    let requests = vec![
+        ImportRequest::new("src/assets/app.scss", "~/bulma/css/bulma.css"),
+        ImportRequest::new("src/assets/app.scss", "~"),
+        ImportRequest::new("src/assets/app.scss", "~/"),
+        ImportRequest::new("src/assets/app.scss", "~@scope/pkg/style.css"),
+        ImportRequest::new("src/assets/app.scss", "~@scope/"),
+        ImportRequest::new("src/assets/app.scss", "~/src/assets/local.scss"),
+    ];
+    let resolved = Css
+        .resolve_imports(&repo_paths, Vec::new(), requests, &[])
+        .expect("resolve_imports succeeds");
+    assert_eq!(resolved[0], Resolution::External("bulma".to_owned()));
+    assert!(matches!(resolved[1], Resolution::Unresolved(_)));
+    assert!(matches!(resolved[2], Resolution::Unresolved(_)));
+    assert_eq!(resolved[3], Resolution::External("@scope/pkg".to_owned()));
+    assert!(matches!(resolved[4], Resolution::Unresolved(_)));
+    assert_eq!(
+        resolved[5],
+        Resolution::Resolved(vec!["src/assets/local.scss".to_owned()])
+    );
+    for resolution in &resolved {
+        if let Resolution::External(pkg) = resolution {
+            assert!(!pkg.is_empty(), "external package name must never be empty");
+        }
+    }
+}

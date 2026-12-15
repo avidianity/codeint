@@ -100,7 +100,7 @@ pub(crate) fn entry_points(repository_paths: &[RepoPath], manifests: &[Manifest]
 
 fn resolve_single(importer: &str, raw_specifier: &str, repo_set: &HashSet<&str>) -> Resolution {
     let specifier = raw_specifier.trim();
-    if let Some(resolution) = classify_non_local(specifier) {
+    if let Some(resolution) = classify_non_local(specifier, repo_set) {
         return resolution;
     }
     let clean = strip_query_and_fragment(specifier);
@@ -117,13 +117,15 @@ fn resolve_single(importer: &str, raw_specifier: &str, repo_set: &HashSet<&str>)
     if let Some(found) = resolve_local_candidates("", clean, repo_set) {
         return Resolution::Resolved(vec![found]);
     }
-    if looks_like_external_package(clean) {
-        return Resolution::External(extract_package_name(clean));
+    if looks_like_external_package(clean)
+        && let Some(package) = extract_package_name(clean)
+    {
+        return Resolution::External(package);
     }
     unresolved_stylesheet(specifier)
 }
 
-fn classify_non_local(specifier: &str) -> Option<Resolution> {
+fn classify_non_local(specifier: &str, repo_set: &HashSet<&str>) -> Option<Resolution> {
     if specifier.is_empty() {
         return Some(Resolution::Unresolved(
             "empty stylesheet import specifier".to_owned(),
@@ -135,9 +137,20 @@ fn classify_non_local(specifier: &str) -> Option<Resolution> {
     if is_remote_url(specifier) {
         return Some(Resolution::External(specifier.to_owned()));
     }
-    specifier
-        .strip_prefix('~')
-        .map(|rest| Resolution::External(extract_package_name(rest)))
+    let tilde_rest = specifier.strip_prefix('~')?;
+    let clean = strip_query_and_fragment(tilde_rest).trim_start_matches('/');
+    if clean.is_empty() {
+        return Some(unresolved_stylesheet(specifier));
+    }
+    if tilde_rest.starts_with('/')
+        && let Some(found) = resolve_local_candidates("", clean, repo_set)
+    {
+        return Some(Resolution::Resolved(vec![found]));
+    }
+    Some(match extract_package_name(clean) {
+        Some(package) => Resolution::External(package),
+        None => unresolved_stylesheet(specifier),
+    })
 }
 
 fn resolve_rooted(clean: &str, specifier: &str, repo_set: &HashSet<&str>) -> Resolution {
@@ -239,12 +252,15 @@ fn looks_like_external_package(specifier: &str) -> bool {
             .is_some_and(|b| b.is_ascii_alphanumeric())
 }
 
-fn extract_package_name(specifier: &str) -> String {
+fn extract_package_name(specifier: &str) -> Option<String> {
     let mut parts = specifier.split('/');
     match (parts.next(), parts.next()) {
-        (Some(scope), Some(name)) if scope.starts_with('@') => format!("{scope}/{name}"),
-        (Some(name), _) => name.to_owned(),
-        _ => specifier.to_owned(),
+        (Some(scope), Some(name)) if scope.starts_with('@') => {
+            (scope.len() > 1 && !name.is_empty()).then(|| format!("{scope}/{name}"))
+        }
+        (Some(scope), None) if scope.starts_with('@') => None,
+        (Some(name), _) if !name.is_empty() => Some(name.to_owned()),
+        _ => None,
     }
 }
 
