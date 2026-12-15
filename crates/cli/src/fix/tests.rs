@@ -238,58 +238,44 @@ fn pubspec_remove_handles_same_indent_and_indented_comments_in_nested_entry() {
     );
 }
 
+fn assert_cargo_toml_preserves_multiline_description(description_value: &str) {
+    let manifest = format!(
+        "[package]\n\
+         name = \"demo\"\n\
+         version = \"0.1.0\"\n\
+         description = {description_value}\n\
+         \n\
+         [dependencies]\n\
+         unused = \"1.0\"\n\
+         keep = \"2.0\"\n"
+    );
+    let original: toml::Value = toml::from_str(&manifest).expect("valid original TOML");
+    let updated =
+        remove_cargo_dependency(&manifest, "unused", false).expect("remove real unused dep");
+    let parsed: toml::Value = toml::from_str(&updated).expect("valid updated TOML");
+    assert_eq!(parsed["package"], original["package"]);
+    assert!(parsed["dependencies"].get("unused").is_none());
+    assert_eq!(
+        parsed["dependencies"]["keep"],
+        toml::Value::String("2.0".to_owned())
+    );
+}
+
 #[test]
 fn cargo_toml_ignores_fake_tables_inside_multiline_basic_and_literal_strings() {
-    let basic = concat!(
-        "[package]\n",
-        "name = \"demo\"\n",
-        "version = \"0.1.0\"\n",
-        "description = \"\"\"\n",
+    assert_cargo_toml_preserves_multiline_description(concat!(
+        "\"\"\"\n",
         "[dependencies]\n",
         "unused = \"illustrative\"\n",
         "\\\"\\\"\\\"\n",
-        "\"\"\"\n",
-        "\n",
-        "[dependencies]\n",
-        "unused = \"1.0\"\n",
-        "keep = \"2.0\"\n",
-    );
-    let orig_basic: toml::Value = toml::from_str(basic).expect("valid original basic TOML");
-    let updated_basic =
-        remove_cargo_dependency(basic, "unused", false).expect("remove real unused dep");
-    let parsed_basic: toml::Value =
-        toml::from_str(&updated_basic).expect("valid updated basic TOML");
-    assert_eq!(parsed_basic["package"], orig_basic["package"]);
-    assert!(parsed_basic["dependencies"].get("unused").is_none());
-    assert_eq!(
-        parsed_basic["dependencies"]["keep"],
-        toml::Value::String("2.0".to_owned())
-    );
-
-    let literal = concat!(
-        "[package]\n",
-        "name = \"demo\"\n",
-        "version = \"0.1.0\"\n",
-        "description = '''\n",
+        "\"\"\"",
+    ));
+    assert_cargo_toml_preserves_multiline_description(concat!(
+        "'''\n",
         "[dependencies]\n",
         "unused = \"illustrative\"\n",
-        "'''\n",
-        "\n",
-        "[dependencies]\n",
-        "unused = \"1.0\"\n",
-        "keep = \"2.0\"\n",
-    );
-    let orig_literal: toml::Value = toml::from_str(literal).expect("valid original literal TOML");
-    let updated_literal =
-        remove_cargo_dependency(literal, "unused", false).expect("remove real unused dep");
-    let parsed_literal: toml::Value =
-        toml::from_str(&updated_literal).expect("valid updated literal TOML");
-    assert_eq!(parsed_literal["package"], orig_literal["package"]);
-    assert!(parsed_literal["dependencies"].get("unused").is_none());
-    assert_eq!(
-        parsed_literal["dependencies"]["keep"],
-        toml::Value::String("2.0".to_owned())
-    );
+        "'''",
+    ));
 }
 
 #[test]

@@ -645,18 +645,11 @@ fn parse_toml_tables(lines: &[&str]) -> Vec<TomlTable> {
     let mut multiline_string: Option<u8> = None;
     for (idx, line) in lines.iter().enumerate() {
         if multiline_string.is_some() {
-            multiline_depth += scan_toml_line(line, &mut multiline_string);
-            if multiline_depth < 0 {
-                multiline_depth = 0;
-            }
+            multiline_depth = advance_toml_depth(multiline_depth, line, &mut multiline_string);
             continue;
         }
-        let code = strip_toml_comment(line).trim();
         if multiline_depth == 0
-            && code.starts_with('[')
-            && !code.starts_with("[[")
-            && code.ends_with(']')
-            && let Some(header) = parse_header_segments(&code[1..code.len() - 1])
+            && let Some(header) = try_parse_table_header(line)
         {
             if let Some(prev) = tables.last_mut() {
                 prev.end_line = idx;
@@ -668,12 +661,21 @@ fn parse_toml_tables(lines: &[&str]) -> Vec<TomlTable> {
             });
             continue;
         }
-        multiline_depth += scan_toml_line(line, &mut multiline_string);
-        if multiline_depth < 0 {
-            multiline_depth = 0;
-        }
+        multiline_depth = advance_toml_depth(multiline_depth, line, &mut multiline_string);
     }
     tables
+}
+
+fn try_parse_table_header(line: &str) -> Option<Vec<String>> {
+    let code = strip_toml_comment(line).trim();
+    if !code.starts_with('[') || code.starts_with("[[") || !code.ends_with(']') {
+        return None;
+    }
+    parse_header_segments(&code[1..code.len() - 1])
+}
+
+fn advance_toml_depth(depth: isize, line: &str, multiline_string: &mut Option<u8>) -> isize {
+    (depth + scan_toml_line(line, multiline_string)).max(0)
 }
 
 fn parse_table_entries(lines: &[&str], start_line: usize, end_line: usize) -> Vec<TomlEntry> {
@@ -839,58 +841,87 @@ fn scan_toml_line_details(trimmed: &str, multiline: &mut Option<u8>) -> (usize, 
     while idx < bytes.len() {
         let byte = bytes[idx];
         if let Some(mq) = *multiline {
-            if escaped {
-                escaped = false;
-                idx += 1;
-            } else if byte == b'\\' && mq == b'"' {
-                escaped = true;
-                idx += 1;
-            } else if byte == mq {
-                let run = count_consecutive_bytes(bytes, idx, mq);
-                if run >= 3 {
-                    *multiline = None;
-                    idx += run.min(5);
-                } else {
-                    idx += run;
-                }
-            } else {
-                idx += 1;
-            }
+            idx = step_multiline_toml_string(bytes, idx, mq, multiline, &mut escaped);
             continue;
         }
         if let Some(sq) = single_quote {
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' && sq == b'"' {
-                escaped = true;
-            } else if byte == sq {
-                single_quote = None;
-            }
+            step_single_toml_string(byte, sq, &mut single_quote, &mut escaped);
             idx += 1;
             continue;
         }
         if byte == b'#' {
             return (idx, delta);
         }
-        if byte == b'"' || byte == b'\'' {
-            if bytes.get(idx..idx + 3) == Some(&[byte, byte, byte]) {
-                *multiline = Some(byte);
-                idx += 3;
-            } else {
-                single_quote = Some(byte);
-                idx += 1;
-            }
+        if matches!(byte, b'"' | b'\'') {
+            idx = open_toml_string(bytes, idx, byte, multiline, &mut single_quote);
             continue;
         }
-        match byte {
-            b'[' | b'{' => delta += 1,
-            b']' | b'}' => delta -= 1,
-            _ => {}
-        }
+        delta += toml_delimiter_delta(byte);
         idx += 1;
     }
 
     (bytes.len(), delta)
+}
+
+fn step_multiline_toml_string(
+    bytes: &[u8],
+    idx: usize,
+    quote: u8,
+    multiline: &mut Option<u8>,
+    escaped: &mut bool,
+) -> usize {
+    let byte = bytes[idx];
+    if *escaped {
+        *escaped = false;
+        return idx + 1;
+    }
+    if byte == b'\\' && quote == b'"' {
+        *escaped = true;
+        return idx + 1;
+    }
+    if byte == quote {
+        let run = count_consecutive_bytes(bytes, idx, quote);
+        if run >= 3 {
+            *multiline = None;
+            return idx + run.min(5);
+        }
+        return idx + run;
+    }
+    idx + 1
+}
+
+fn step_single_toml_string(byte: u8, quote: u8, single_quote: &mut Option<u8>, escaped: &mut bool) {
+    if *escaped {
+        *escaped = false;
+    } else if byte == b'\\' && quote == b'"' {
+        *escaped = true;
+    } else if byte == quote {
+        *single_quote = None;
+    }
+}
+
+fn open_toml_string(
+    bytes: &[u8],
+    idx: usize,
+    byte: u8,
+    multiline: &mut Option<u8>,
+    single_quote: &mut Option<u8>,
+) -> usize {
+    if bytes.get(idx..idx + 3) == Some(&[byte, byte, byte]) {
+        *multiline = Some(byte);
+        idx + 3
+    } else {
+        *single_quote = Some(byte);
+        idx + 1
+    }
+}
+
+fn toml_delimiter_delta(byte: u8) -> isize {
+    match byte {
+        b'[' | b'{' => 1,
+        b']' | b'}' => -1,
+        _ => 0,
+    }
 }
 
 fn count_consecutive_bytes(bytes: &[u8], start: usize, target: u8) -> usize {

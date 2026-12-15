@@ -296,7 +296,11 @@ fn conserves_mutant_totals_across_nested_overlapping_and_sibling_layouts() {
             }
         }"#,
     );
-    let attributed_total: u32 = applied.iter().map(FunctionMutation::total_mutants).sum();
+    let attributed_total: u32 = applied
+        .iter()
+        .copied()
+        .map(FunctionMutation::total_mutants)
+        .sum();
     let attributed_killed: u32 = applied.iter().map(|m| m.killed_mutants).sum();
     let attributed_surviving: u32 = applied.iter().map(|m| m.surviving_mutants).sum();
     assert!(attributed_total <= 9);

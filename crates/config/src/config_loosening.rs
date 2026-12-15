@@ -3,9 +3,9 @@ use std::num::NonZeroU32;
 
 use codeint_model::{Metric, MetricScope, RepoPath, SourceSet};
 
-use crate::config_file::{Budget, Budgets, Configuration};
+use crate::config_file::{Budget, Budgets, Configuration, LanguageBudgets};
 use crate::diff_checks::DiffCheckRule;
-use crate::regression_limits::{NewFindingsRule, RegressionLimit};
+use crate::regression_limits::{LanguageRegressionLimits, NewFindingsRule, RegressionLimit};
 use crate::thresholds::{DEFAULT_FUNCTION_SIZE_MAX_SOURCE_LINES, ThresholdOverride};
 
 const DEFAULT_MAX_CYCLOMATIC_COMPLEXITY: u32 = 10;
@@ -102,6 +102,13 @@ fn compare_budgets(
     compare_language_budgets(config_path, base, head, &labels, found);
 }
 
+struct BudgetCompareContext<'a> {
+    config_path: &'a str,
+    base: &'a Budgets,
+    head: &'a Budgets,
+    labels: &'a BudgetLabels,
+}
+
 fn compare_language_budgets(
     config_path: &str,
     base: &Budgets,
@@ -109,79 +116,103 @@ fn compare_language_budgets(
     labels: &BudgetLabels,
     found: &mut Vec<ConfigLoosening>,
 ) {
+    let ctx = BudgetCompareContext {
+        config_path,
+        base,
+        head,
+        labels,
+    };
     let languages: BTreeSet<&str> = base.language_names().chain(head.language_names()).collect();
     for language in languages {
-        let base_lang = base.language_budgets(language);
-        let head_lang = head.language_budgets(language);
-        if let Some(base_entries) = base_lang {
-            for &(source_set, ref metric, base_budget) in base_entries.source_set_entries() {
-                let scope = format!("languages.{language}.{}.{metric}", source_set.key());
-                let head_effective = head_lang
-                    .and_then(|lang| lang.budget_for_key(source_set, metric))
-                    .or_else(|| head.budget_for_key(source_set, metric));
-                check_budget_change(
-                    config_path,
-                    &scope,
-                    base_budget,
-                    head_effective,
-                    labels,
-                    found,
-                );
-            }
-            for &(ref metric, base_budget) in base_entries.dependency_entries() {
-                let scope = format!("languages.{language}.{metric}");
-                let head_effective = head_lang
-                    .and_then(|lang| lang.dependency_budget(metric))
-                    .or_else(|| head.dependency_budget(metric));
-                check_budget_change(
-                    config_path,
-                    &scope,
-                    base_budget,
-                    head_effective,
-                    labels,
-                    found,
-                );
-            }
+        if let Some(base_entries) = base.language_budgets(language) {
+            compare_existing_language_budgets(&ctx, language, base_entries, found);
         }
-        if let Some(head_entries) = head_lang {
-            for &(source_set, ref metric, head_budget) in head_entries.source_set_entries() {
-                if base_lang
-                    .and_then(|lang| lang.budget_for_key(source_set, metric))
-                    .is_some()
-                {
-                    continue;
-                }
-                if let Some(base_unscoped) = base.budget_for_key(source_set, metric) {
-                    let scope = format!("languages.{language}.{}.{metric}", source_set.key());
-                    check_budget_change(
-                        config_path,
-                        &scope,
-                        base_unscoped,
-                        Some(head_budget),
-                        labels,
-                        found,
-                    );
-                }
-            }
-            for &(ref metric, head_budget) in head_entries.dependency_entries() {
-                if base_lang
-                    .and_then(|lang| lang.dependency_budget(metric))
-                    .is_some()
-                {
-                    continue;
-                }
-                if let Some(base_unscoped) = base.dependency_budget(metric) {
-                    let scope = format!("languages.{language}.{metric}");
-                    check_budget_change(
-                        config_path,
-                        &scope,
-                        base_unscoped,
-                        Some(head_budget),
-                        labels,
-                        found,
-                    );
-                }
-            }
+        if let Some(head_entries) = head.language_budgets(language) {
+            compare_added_language_budgets(&ctx, language, head_entries, found);
+        }
+    }
+}
+
+fn compare_existing_language_budgets(
+    ctx: &BudgetCompareContext<'_>,
+    language: &str,
+    base_entries: &LanguageBudgets,
+    found: &mut Vec<ConfigLoosening>,
+) {
+    let head_lang = ctx.head.language_budgets(language);
+    for &(source_set, ref metric, base_budget) in base_entries.source_set_entries() {
+        let scope = format!("languages.{language}.{}.{metric}", source_set.key());
+        let head_effective = head_lang
+            .and_then(|lang| lang.budget_for_key(source_set, metric))
+            .or_else(|| ctx.head.budget_for_key(source_set, metric));
+        check_budget_change(
+            ctx.config_path,
+            &scope,
+            base_budget,
+            head_effective,
+            ctx.labels,
+            found,
+        );
+    }
+    for &(ref metric, base_budget) in base_entries.dependency_entries() {
+        let scope = format!("languages.{language}.{metric}");
+        let head_effective = head_lang
+            .and_then(|lang| lang.dependency_budget(metric))
+            .or_else(|| ctx.head.dependency_budget(metric));
+        check_budget_change(
+            ctx.config_path,
+            &scope,
+            base_budget,
+            head_effective,
+            ctx.labels,
+            found,
+        );
+    }
+}
+
+fn compare_added_language_budgets(
+    ctx: &BudgetCompareContext<'_>,
+    language: &str,
+    head_entries: &LanguageBudgets,
+    found: &mut Vec<ConfigLoosening>,
+) {
+    let base_lang = ctx.base.language_budgets(language);
+    for &(source_set, ref metric, head_budget) in head_entries.source_set_entries() {
+        if base_lang
+            .and_then(|lang| lang.budget_for_key(source_set, metric))
+            .is_some()
+        {
+            continue;
+        }
+        if let Some(base_unscoped) = ctx.base.budget_for_key(source_set, metric) {
+            let scope = format!("languages.{language}.{}.{metric}", source_set.key());
+            check_budget_change(
+                ctx.config_path,
+                &scope,
+                base_unscoped,
+                Some(head_budget),
+                ctx.labels,
+                found,
+            );
+        }
+    }
+    for &(ref metric, head_budget) in head_entries.dependency_entries() {
+        if base_lang
+            .and_then(|lang| lang.dependency_budget(metric))
+            .is_some()
+        {
+            continue;
+        }
+        if let Some(base_unscoped) = ctx.base.dependency_budget(metric) {
+            let scope = format!("languages.{language}.{metric}");
+            check_budget_change(
+                ctx.config_path,
+                &scope,
+                base_unscoped,
+                Some(head_budget),
+                ctx.labels,
+                found,
+            );
         }
     }
 }
@@ -252,66 +283,129 @@ fn compare_language_regression_limits(
         .chain(head.regression_limits.language_names())
         .collect();
     for language in languages {
-        let base_lang = base.regression_limits.language_limits(language);
-        let head_lang = head.regression_limits.language_limits(language);
-        for source_set in SourceSet::ALL {
-            for metric in Metric::ALL {
-                if !is_source_set_diff_metric(metric, source_set) {
-                    continue;
-                }
-                let base_scoped =
-                    base_lang.and_then(|lang| lang.limit_for_key(source_set, metric.key()));
-                let head_scoped =
-                    head_lang.and_then(|lang| lang.limit_for_key(source_set, metric.key()));
-                if base_scoped.is_none() && head_scoped.is_none() {
-                    continue;
-                }
-                let scope = format!("languages.{language}.{}.{}", source_set.key(), metric.key());
-                compare_single_regression_limit(
-                    config_path,
-                    &scope,
-                    base_scoped.unwrap_or_else(|| base.regression_limits.limit(source_set, metric)),
-                    head_scoped.unwrap_or_else(|| head.regression_limits.limit(source_set, metric)),
-                    found,
-                );
-            }
-        }
+        compare_language_source_set_regression(config_path, language, base, head, found);
+        compare_language_repo_regression(config_path, language, base, head, found);
+        compare_language_diff_check_regression(config_path, language, base, head, found);
+    }
+}
+
+fn compare_language_source_set_regression(
+    config_path: &str,
+    language: &str,
+    base: &Configuration,
+    head: &Configuration,
+    found: &mut Vec<ConfigLoosening>,
+) {
+    let base_lang = base.regression_limits.language_limits(language);
+    let head_lang = head.regression_limits.language_limits(language);
+    for source_set in SourceSet::ALL {
         for metric in Metric::ALL {
-            if metric.scope() != MetricScope::RepositoryWide || !metric.supports_diff_regression() {
+            if !is_source_set_diff_metric(metric, source_set) {
                 continue;
             }
-            let key = metric.key();
-            let base_scoped = base_lang.and_then(|lang| lang.limit_for_dependency(key));
-            let head_scoped = head_lang.and_then(|lang| lang.limit_for_dependency(key));
+            let base_scoped =
+                base_lang.and_then(|lang| lang.limit_for_key(source_set, metric.key()));
+            let head_scoped =
+                head_lang.and_then(|lang| lang.limit_for_key(source_set, metric.key()));
             if base_scoped.is_none() && head_scoped.is_none() {
                 continue;
             }
-            let scope = format!("languages.{language}.{key}");
+            let scope = format!("languages.{language}.{}.{}", source_set.key(), metric.key());
             compare_single_regression_limit(
                 config_path,
                 &scope,
-                base_scoped.unwrap_or_else(|| base.regression_limits.limit_for_dependency(key)),
-                head_scoped.unwrap_or_else(|| head.regression_limits.limit_for_dependency(key)),
-                found,
-            );
-        }
-        for rule in DiffCheckRule::ALL {
-            let key = rule.key();
-            let base_scoped = base_lang.and_then(|lang| lang.limit_for_dependency(key));
-            let head_scoped = head_lang.and_then(|lang| lang.limit_for_dependency(key));
-            if base_scoped.is_none() && head_scoped.is_none() {
-                continue;
-            }
-            let scope = format!("languages.{language}.{key}");
-            compare_single_regression_limit(
-                config_path,
-                &scope,
-                base_scoped.unwrap_or_else(|| base.regression_limits.limit_for_diff_check(rule)),
-                head_scoped.unwrap_or_else(|| head.regression_limits.limit_for_diff_check(rule)),
+                base_scoped.unwrap_or_else(|| base.regression_limits.limit(source_set, metric)),
+                head_scoped.unwrap_or_else(|| head.regression_limits.limit(source_set, metric)),
                 found,
             );
         }
     }
+}
+
+fn compare_language_repo_regression(
+    config_path: &str,
+    language: &str,
+    base: &Configuration,
+    head: &Configuration,
+    found: &mut Vec<ConfigLoosening>,
+) {
+    let lang_limits = (
+        base.regression_limits.language_limits(language),
+        head.regression_limits.language_limits(language),
+    );
+    for metric in Metric::ALL {
+        if metric.scope() != MetricScope::RepositoryWide || !metric.supports_diff_regression() {
+            continue;
+        }
+        let key = metric.key();
+        compare_language_dependency_regression(
+            config_path,
+            language,
+            key,
+            lang_limits,
+            (
+                base.regression_limits.limit_for_dependency(key),
+                head.regression_limits.limit_for_dependency(key),
+            ),
+            found,
+        );
+    }
+}
+
+fn compare_language_diff_check_regression(
+    config_path: &str,
+    language: &str,
+    base: &Configuration,
+    head: &Configuration,
+    found: &mut Vec<ConfigLoosening>,
+) {
+    let lang_limits = (
+        base.regression_limits.language_limits(language),
+        head.regression_limits.language_limits(language),
+    );
+    for rule in DiffCheckRule::ALL {
+        compare_language_dependency_regression(
+            config_path,
+            language,
+            rule.key(),
+            lang_limits,
+            (
+                base.regression_limits.limit_for_diff_check(rule),
+                head.regression_limits.limit_for_diff_check(rule),
+            ),
+            found,
+        );
+    }
+}
+
+fn compare_language_dependency_regression(
+    config_path: &str,
+    language: &str,
+    key: &str,
+    lang_limits: (
+        Option<&LanguageRegressionLimits>,
+        Option<&LanguageRegressionLimits>,
+    ),
+    fallbacks: (RegressionLimit, RegressionLimit),
+    found: &mut Vec<ConfigLoosening>,
+) {
+    let base_scoped = lang_limits
+        .0
+        .and_then(|lang| lang.limit_for_dependency(key));
+    let head_scoped = lang_limits
+        .1
+        .and_then(|lang| lang.limit_for_dependency(key));
+    if base_scoped.is_none() && head_scoped.is_none() {
+        return;
+    }
+    let scope = format!("languages.{language}.{key}");
+    compare_single_regression_limit(
+        config_path,
+        &scope,
+        base_scoped.unwrap_or(fallbacks.0),
+        head_scoped.unwrap_or(fallbacks.1),
+        found,
+    );
 }
 
 fn compare_source_set_regression_limits(
