@@ -10,18 +10,18 @@ CRAP is not measured because no Coverage report was named.
 
 | Source set | Metric | Value | Behind the value | Reference range |
 | ---------- | ------ | ----- | ---------------- | --------------- |
-| Production | Erosion | 0.9894 | 2177.4789 of 2200.7704 Function mass in eroded functions | 0.187 to 0.671, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |
-| Production | Cognitive complexity | 0.8061 | 345 of 428 cognitive complexity in functions over 15 | 0.121 to 0.532, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |
-| Production | Duplication | 0.035 | 18 clone lines of 514 source lines | 0.018 to 0.252, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |
+| Production | Erosion | 0.9894 | 2177.4789 of 2200.7704 Function mass in eroded functions | not shown, because the Reference range targets Metric version 3, which does not match Metric version 4 |
+| Production | Cognitive complexity | 0.8061 | 345 of 428 cognitive complexity in functions over 15 | not shown, because the Reference range targets Metric version 3, which does not match Metric version 4 |
+| Production | Duplication | 0.035 | 18 clone lines of 514 source lines | not shown, because the Reference range targets Metric version 3, which does not match Metric version 4 |
 | Production | Verbosity | 0.0019 | 1 Flagged line of 514 source lines | 0 to 0.002, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |
-| Production | Import cycles | 0.0741 | 2 of 27 modules in an Import cycle, 1 unresolved import | 0 to 0.182, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |
+| Production | Import cycles | 0.0741 | 2 of 27 modules in an Import cycle, 1 unresolved import | not shown, because the Reference range targets Metric version 4, which does not match Metric version 5 |
 | Production | Unresolved imports | 0.3333 | 1 of 3 runtime imports unresolved | not applicable |
 | Production | Hazards | 0 | 0 of 514 Hazard lines | not applicable |
-| Test | Erosion | 0 | 0 of 0 Function mass in eroded functions | 0.187 to 0.671, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |
-| Test | Cognitive complexity | 0 | 0 of 0 cognitive complexity in functions over 15 | 0.121 to 0.532, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |
-| Test | Duplication | 0 | 0 clone lines of 2 source lines | 0.018 to 0.252, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |
+| Test | Erosion | 0 | 0 of 0 Function mass in eroded functions | not shown, because the Reference range targets Metric version 3, which does not match Metric version 4 |
+| Test | Cognitive complexity | 0 | 0 of 0 cognitive complexity in functions over 15 | not shown, because the Reference range targets Metric version 3, which does not match Metric version 4 |
+| Test | Duplication | 0 | 0 clone lines of 2 source lines | not shown, because the Reference range targets Metric version 3, which does not match Metric version 4 |
 | Test | Verbosity | 0 | 0 Flagged lines of 2 source lines | 0 to 0.002, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |
-| Test | Import cycles | 0 | 0 of 1 module in an Import cycle | 0 to 0.182, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-12, commit 9a169b2b12ca |
+| Test | Import cycles | 0 | 0 of 1 module in an Import cycle | not shown, because the Reference range targets Metric version 4, which does not match Metric version 5 |
 | Test | Unresolved imports | 0 | 0 of 1 runtime imports unresolved | not applicable |
 | Test | Hazards | 0 | 0 of 2 Hazard lines | not applicable |
 

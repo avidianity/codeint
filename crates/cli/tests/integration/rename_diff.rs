@@ -252,7 +252,7 @@ fn diff_keeps_baselined_findings_hidden_across_rename_for_v2_and_v1_baselines() 
         .expect("old finding id")
         .to_owned();
     let v1_json = format!(
-        r#"{{"schema_version": 1, "source_sets": {{"production": {{"erosion": {{"metric_version": 3, "findings": ["{old_id}"]}}}}}}}}"#
+        r#"{{"schema_version": 1, "source_sets": {{"production": {{"erosion": {{"metric_version": 4, "findings": ["{old_id}"]}}}}}}}}"#
     );
     let v1_repo = TestRepo::new();
     v1_repo.write(

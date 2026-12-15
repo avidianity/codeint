@@ -70,7 +70,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::Erosion,
             "erosion",
             "Erosion",
-            3,
+            4,
             MetricKind::SoftwareEntropy,
             MetricScope::AllSourceSets,
             true,
@@ -82,7 +82,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::CognitiveComplexity,
             "cognitive_complexity",
             "Cognitive complexity",
-            3,
+            4,
             MetricKind::SoftwareEntropy,
             MetricScope::AllSourceSets,
             true,
@@ -94,7 +94,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::Duplication,
             "duplication",
             "Duplication",
-            3,
+            4,
             MetricKind::SoftwareEntropy,
             MetricScope::AllSourceSets,
             true,
@@ -118,7 +118,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::ImportCycles,
             "import_cycles",
             "Import cycles",
-            4,
+            5,
             MetricKind::SoftwareEntropy,
             MetricScope::AllSourceSets,
             true,
@@ -214,7 +214,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::UnusedDependencies,
             "unused_dependencies",
             "Unused dependencies",
-            3,
+            4,
             MetricKind::SoftwareEntropy,
             MetricScope::RepositoryWide,
             true,
@@ -226,7 +226,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::UnlistedDependencies,
             "unlisted_dependencies",
             "Unlisted dependencies",
-            3,
+            4,
             MetricKind::SoftwareEntropy,
             MetricScope::RepositoryWide,
             true,
@@ -556,12 +556,14 @@ fn metric_version_helpers_return_sorted_positive_versions_for_built_ins_and_plug
 
 #[test]
 fn bumped_metrics_declare_expected_versions_after_adr_0046() {
-    assert_eq!(Metric::Erosion.version(), 3);
-    assert_eq!(Metric::CognitiveComplexity.version(), 3);
-    assert_eq!(Metric::Duplication.version(), 3);
+    assert_eq!(Metric::Erosion.version(), 4);
+    assert_eq!(Metric::CognitiveComplexity.version(), 4);
+    assert_eq!(Metric::Duplication.version(), 4);
     assert_eq!(Metric::Verbosity.version(), 5);
-    assert_eq!(Metric::ImportCycles.version(), 4);
+    assert_eq!(Metric::ImportCycles.version(), 5);
     assert_eq!(Metric::Boundaries.version(), 6);
     assert_eq!(Metric::TestGap.version(), 2);
     assert_eq!(Metric::Hazards.version(), 4);
+    assert_eq!(Metric::UnusedDependencies.version(), 4);
+    assert_eq!(Metric::UnlistedDependencies.version(), 4);
 }

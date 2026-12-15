@@ -7,16 +7,20 @@
         "metric_version": 6
       },
       "cognitive_complexity": {
-        "ceiling": 0.0262,
-        "metric_version": 3
+        "ceiling": 0.0172,
+        "metric_version": 4
       },
       "duplication": {
-        "ceiling": 0.0076,
-        "metric_version": 3
+        "ceiling": 0.0036,
+        "metric_version": 4
       },
       "erosion": {
-        "ceiling": 0.0291,
-        "metric_version": 3
+        "ceiling": 0.0205,
+        "metric_version": 4
+      },
+      "export_hygiene": {
+        "ceiling": 0.0,
+        "metric_version": 1
       },
       "hazards": {
         "ceiling": 0.0,
@@ -24,11 +28,23 @@
       },
       "import_cycles": {
         "ceiling": 0.0,
-        "metric_version": 4
+        "metric_version": 5
       },
       "orphan_files": {
         "ceiling": 0.0,
         "metric_version": 4
+      },
+      "package_cycles": {
+        "ceiling": 0.0,
+        "metric_version": 1
+      },
+      "unresolved_imports": {
+        "ceiling": 0.0,
+        "metric_version": 1
+      },
+      "unused_exports": {
+        "ceiling": 0.0,
+        "metric_version": 1
       },
       "verbosity": {
         "ceiling": 0.0002,
@@ -37,16 +53,16 @@
     },
     "test": {
       "cognitive_complexity": {
-        "ceiling": 0.0086,
-        "metric_version": 3
+        "ceiling": 0.0081,
+        "metric_version": 4
       },
       "duplication": {
-        "ceiling": 0.0209,
-        "metric_version": 3
+        "ceiling": 0.0117,
+        "metric_version": 4
       },
       "erosion": {
-        "ceiling": 0.0024,
-        "metric_version": 3
+        "ceiling": 0.0022,
+        "metric_version": 4
       },
       "hazards": {
         "ceiling": 0.0,
@@ -54,7 +70,11 @@
       },
       "import_cycles": {
         "ceiling": 0.0,
-        "metric_version": 4
+        "metric_version": 5
+      },
+      "unresolved_imports": {
+        "ceiling": 0.0005,
+        "metric_version": 1
       },
       "verbosity": {
         "ceiling": 0.0,
@@ -64,15 +84,15 @@
     "generated": {
       "cognitive_complexity": {
         "ceiling": 0.0,
-        "metric_version": 3
+        "metric_version": 4
       },
       "duplication": {
         "ceiling": 0.0,
-        "metric_version": 3
+        "metric_version": 4
       },
       "erosion": {
         "ceiling": 0.0,
-        "metric_version": 3
+        "metric_version": 4
       },
       "hazards": {
         "ceiling": 0.0,
@@ -80,7 +100,11 @@
       },
       "import_cycles": {
         "ceiling": 0.0,
-        "metric_version": 4
+        "metric_version": 5
+      },
+      "unresolved_imports": {
+        "ceiling": 0.0,
+        "metric_version": 1
       },
       "verbosity": {
         "ceiling": 0.0,
@@ -89,17 +113,37 @@
     }
   },
   "dependencies": {
+    "dependency_catalogs_and_overrides": {
+      "ceiling": 0.0,
+      "metric_version": 1
+    },
     "dev_in_production_dependencies": {
       "ceiling": 0.0,
       "metric_version": 3
     },
+    "test_only_dependencies": {
+      "ceiling": 0.458,
+      "metric_version": 1
+    },
+    "type_only_dependencies": {
+      "ceiling": 0.0,
+      "metric_version": 1
+    },
+    "unlisted_binaries": {
+      "ceiling": 0.0,
+      "metric_version": 1
+    },
     "unlisted_dependencies": {
       "ceiling": 0.0,
-      "metric_version": 3
+      "metric_version": 4
     },
     "unused_dependencies": {
       "ceiling": 0.0,
-      "metric_version": 3
+      "metric_version": 4
+    },
+    "unused_optional_dependencies": {
+      "ceiling": 0.8571,
+      "metric_version": 1
     }
   }
 }

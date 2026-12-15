@@ -108,7 +108,7 @@ fn saved_check_and_diff_reports_preserve_metric_versions_across_json_and_toon_ro
     let (saved_check, rerendered_check_json) = rerender_saved_json(&check_json);
     assert_eq!(
         rerendered_check_json["source_sets"]["production"]["erosion"]["metric_version"],
-        3
+        4
     );
     assert_eq!(
         rerendered_check_json["source_sets"]["production"]["verbosity"]["metric_version"],
@@ -122,7 +122,6 @@ fn saved_check_and_diff_reports_preserve_metric_versions_across_json_and_toon_ro
         .render(ReportRenderFormat::Toon)
         .expect("render saved check toon");
     assert!(rerendered_check_toon.contains("metric_version: 5"));
-    assert!(rerendered_check_toon.contains("metric_version: 3"));
     assert!(rerendered_check_toon.contains("metric_version: 4"));
 
     let mut legacy_check: serde_json::Value =
@@ -179,7 +178,7 @@ fn saved_check_and_diff_reports_preserve_metric_versions_across_json_and_toon_ro
     let (_, rerendered_diff) = rerender_saved_json(&diff_json);
     assert_eq!(
         rerendered_diff["source_sets"]["production"]["erosion"]["metric_version"],
-        3
+        4
     );
     assert_eq!(
         rerendered_diff["source_sets"]["production"]["custom_v4"]["metric_version"],

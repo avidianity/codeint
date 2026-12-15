@@ -66,7 +66,7 @@ impl Guest for StaleReferenceRangeLanguagePlugin {
         [
             ("erosion", 1, 0.1, 0.4, "stale v1 erosion panel"),
             ("verbosity", 0, 0.05, 0.25, "invalid v0 verbosity panel"),
-            ("duplication", 3, 0.02, 0.22, "fresh v3 duplication panel"),
+            ("duplication", 4, 0.02, 0.22, "fresh v4 duplication panel"),
         ]
         .into_iter()
         .map(|(metric, metric_version, low, high, source)| ReferenceRange {

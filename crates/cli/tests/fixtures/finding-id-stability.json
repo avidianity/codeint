@@ -255,6 +255,13 @@
         "src/b.ts": "export function dup(): number { return 2; }\nexport function alpha(): number { return 4; }\nexport { alpha as beta };\n",
         "src/a.test.ts": "import { onlyTest } from \"./a\";\nexport const tested = onlyTest();\n"
       }
+    },
+    "duplication_periodic_interior": {
+      "coverage_report": null,
+      "files": {
+        "src/alpha.ts": "export function compute(seed: number): number {\n  let total = seed + 1;\n  total = total + 0;\n  total = total + 1;\n  total = total + 2;\n  total = total + 3;\n  total = total + 4;\n  total = total + 5;\n  total = total + 6;\n  total = total + 7;\n  total = total + 8;\n  total = total + 9;\n  total = total + 10;\n  total = total + 11;\n  total = total + 12;\n  total = total + 13;\n  total = total + 14;\n  return (total * 2) / 3;\n}\n",
+        "src/beta.ts": "export function compute(seed: number): number {\n  let total = seed + 1;\n  total = total + 0;\n  total = total + 1;\n  total = total + 2;\n  total = total + 3;\n  total = total + 4;\n  total = total + 5;\n  total = total + 6;\n  total = total + 7;\n  total = total + 8;\n  total = total + 9;\n  total = total + 10;\n  total = total + 11;\n  total = total + 12;\n  total = total + 13;\n  total = total + 14;\n  return (total * 2) / 3;\n}\n"
+      }
     }
   }
 }

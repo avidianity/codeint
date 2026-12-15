@@ -131,7 +131,7 @@ impl Metric {
             MetricDescriptor {
                 key: "erosion",
                 display_name: "Erosion",
-                version: 3,
+                version: 4,
                 kind: MetricKind::SoftwareEntropy,
                 scope: MetricScope::AllSourceSets,
                 supports_diff_regression: true,
@@ -145,7 +145,7 @@ impl Metric {
             MetricDescriptor {
                 key: "cognitive_complexity",
                 display_name: "Cognitive complexity",
-                version: 3,
+                version: 4,
                 kind: MetricKind::SoftwareEntropy,
                 scope: MetricScope::AllSourceSets,
                 supports_diff_regression: true,
@@ -159,7 +159,7 @@ impl Metric {
             MetricDescriptor {
                 key: "duplication",
                 display_name: "Duplication",
-                version: 3,
+                version: 4,
                 kind: MetricKind::SoftwareEntropy,
                 scope: MetricScope::AllSourceSets,
                 supports_diff_regression: true,
@@ -187,7 +187,7 @@ impl Metric {
             MetricDescriptor {
                 key: "import_cycles",
                 display_name: "Import cycles",
-                version: 4,
+                version: 5,
                 kind: MetricKind::SoftwareEntropy,
                 scope: MetricScope::AllSourceSets,
                 supports_diff_regression: true,
@@ -299,7 +299,7 @@ impl Metric {
             MetricDescriptor {
                 key: "unused_dependencies",
                 display_name: "Unused dependencies",
-                version: 3,
+                version: 4,
                 kind: MetricKind::SoftwareEntropy,
                 scope: MetricScope::RepositoryWide,
                 supports_diff_regression: true,
@@ -313,7 +313,7 @@ impl Metric {
             MetricDescriptor {
                 key: "unlisted_dependencies",
                 display_name: "Unlisted dependencies",
-                version: 3,
+                version: 4,
                 kind: MetricKind::SoftwareEntropy,
                 scope: MetricScope::RepositoryWide,
                 supports_diff_regression: true,

@@ -237,7 +237,7 @@ fn reports_loosened_config_ratchet_and_baseline() {
   "schema_version": 1,
   "source_sets": {
     "production": {
-      "erosion": { "ceiling": 0.05, "metric_version": 3 }
+      "erosion": { "ceiling": 0.05, "metric_version": 4 }
     }
   }
 }"#;
@@ -246,7 +246,7 @@ fn reports_loosened_config_ratchet_and_baseline() {
   "source_sets": {
     "production": {
       "erosion": {
-        "metric_version": 3,
+        "metric_version": 4,
         "findings": []
       }
     }
@@ -280,7 +280,7 @@ fn reports_loosened_config_ratchet_and_baseline() {
   "schema_version": 1,
   "source_sets": {
     "production": {
-      "erosion": { "ceiling": 0.2, "metric_version": 3 }
+      "erosion": { "ceiling": 0.2, "metric_version": 4 }
     }
   }
 }"#;
@@ -289,7 +289,7 @@ fn reports_loosened_config_ratchet_and_baseline() {
   "source_sets": {
     "production": {
       "erosion": {
-        "metric_version": 3,
+        "metric_version": 4,
         "findings": [
           { "id": "abcdef0123456789", "paths": ["src/app.ts"] }
         ]
