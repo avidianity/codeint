@@ -1,4 +1,4 @@
-use codeint_model::{ImportedNames, RepoPath};
+use codeint_model::{FileExports, ImportedNames, RepoPath};
 
 use super::extract_exports;
 
