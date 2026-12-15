@@ -10,6 +10,8 @@ pub(crate) struct ScriptBlock<'a> {
 pub(crate) struct SfcExtracted<'a> {
     pub(crate) scripts: Vec<ScriptBlock<'a>>,
     pub(crate) header_comments: Vec<&'a str>,
+    pub(crate) templates: Vec<&'a str>,
+    pub(crate) styles: Vec<&'a str>,
 }
 
 pub(crate) fn is_sfc(path: &str) -> bool {
@@ -24,6 +26,8 @@ pub(crate) fn extract<'a>(path: &str, text: &'a str) -> Result<SfcExtracted<'a>,
     Ok(SfcExtracted {
         scripts: parser.scripts,
         header_comments: parser.header_comments,
+        templates: parser.templates,
+        styles: parser.styles,
     })
 }
 
@@ -36,6 +40,8 @@ struct SfcScanner<'a> {
     is_astro: bool,
     scripts: Vec<ScriptBlock<'a>>,
     header_comments: Vec<&'a str>,
+    templates: Vec<&'a str>,
+    styles: Vec<&'a str>,
 }
 
 impl<'a> SfcScanner<'a> {
@@ -49,6 +55,8 @@ impl<'a> SfcScanner<'a> {
             is_astro,
             scripts: Vec::new(),
             header_comments: Vec::new(),
+            templates: Vec::new(),
+            styles: Vec::new(),
         }
     }
 
@@ -100,11 +108,11 @@ impl<'a> SfcScanner<'a> {
             return Ok(());
         }
         if self.skip_templates && starts_with_tag(rest, "template") {
-            self.skip_nested_template();
+            self.consume_nested_template();
             return Ok(());
         }
         if starts_with_tag(rest, "style") {
-            self.skip_raw_block("style");
+            self.consume_style();
             return Ok(());
         }
         if starts_with_tag(rest, "script") {
@@ -127,55 +135,92 @@ impl<'a> SfcScanner<'a> {
         }
     }
 
-    fn skip_nested_template(&mut self) {
+    fn consume_open_tag(&mut self) -> bool {
         let Some(open_end) = find_tag_end(&self.text[self.pos..]) else {
             self.advance(self.bytes.len() - self.pos);
-            return;
+            return false;
         };
         let self_closing = self.text[self.pos..self.pos + open_end]
             .trim_end()
             .ends_with('/');
         self.advance(open_end + 1);
-        if self_closing {
+        !self_closing
+    }
+
+    fn consume_nested_template(&mut self) {
+        if !self.consume_open_tag() {
             return;
         }
-        let mut depth = 1usize;
-        while depth > 0 && self.pos < self.bytes.len() {
-            let Some(lt_rel) = self.text[self.pos..].find('<') else {
-                self.advance(self.bytes.len() - self.pos);
-                return;
-            };
-            self.advance(lt_rel);
-            let rest = &self.text[self.pos..];
-            if rest.starts_with("<!--") {
-                self.consume_html_comment();
-            } else if starts_with_tag(rest, "template") {
-                if let Some(end) = find_tag_end(rest) {
-                    if !rest[..end].trim_end().ends_with('/') {
-                        depth += 1;
-                    }
-                    self.advance(end + 1);
-                } else {
-                    self.advance(1);
-                }
-            } else if starts_with_close_tag(rest, "template") {
-                depth -= 1;
-                let end = rest.find('>').map_or(1, |i| i + 1);
-                self.advance(end);
-            } else {
-                self.advance(1);
+        let body_start = self.pos;
+        if let Some(body_end) = self.scan_nested_template_body() {
+            let body = &self.text[body_start..body_end];
+            if !body.trim().is_empty() {
+                self.templates.push(body);
             }
         }
     }
 
-    fn skip_raw_block(&mut self, tag: &str) {
-        let Some(open_end) = find_tag_end(&self.text[self.pos..]) else {
-            self.advance(self.bytes.len() - self.pos);
-            return;
+    fn scan_nested_template_body(&mut self) -> Option<usize> {
+        let mut depth = 1usize;
+        while depth > 0 && self.pos < self.bytes.len() {
+            let Some(lt_rel) = self.text[self.pos..].find('<') else {
+                self.advance(self.bytes.len() - self.pos);
+                return None;
+            };
+            self.advance(lt_rel);
+            let close_pos = self.pos;
+            depth = self.step_template_tag(depth);
+            if depth == 0 {
+                return Some(close_pos);
+            }
+        }
+        None
+    }
+
+    fn step_template_tag(&mut self, depth: usize) -> usize {
+        let rest = &self.text[self.pos..];
+        if rest.starts_with("<!--") {
+            self.consume_html_comment();
+            return depth;
+        }
+        if starts_with_tag(rest, "template") {
+            return self.consume_inner_template_open(depth);
+        }
+        if starts_with_close_tag(rest, "template") {
+            let end = rest.find('>').map_or(1, |i| i + 1);
+            self.advance(end);
+            return depth - 1;
+        }
+        self.advance(1);
+        depth
+    }
+
+    fn consume_inner_template_open(&mut self, depth: usize) -> usize {
+        let rest = &self.text[self.pos..];
+        let Some(end) = find_tag_end(rest) else {
+            self.advance(1);
+            return depth;
         };
-        self.advance(open_end + 1);
-        if let Some(close_pos) = find_close_tag(&self.text[self.pos..], tag) {
-            let close_end = self.text[self.pos + close_pos..]
+        let next_depth = if rest[..end].trim_end().ends_with('/') {
+            depth
+        } else {
+            depth + 1
+        };
+        self.advance(end + 1);
+        next_depth
+    }
+
+    fn consume_style(&mut self) {
+        if !self.consume_open_tag() {
+            return;
+        }
+        let body_start = self.pos;
+        if let Some(close_pos) = find_close_tag(&self.text[self.pos..], "style") {
+            let body = &self.text[body_start..body_start + close_pos];
+            if !body.trim().is_empty() {
+                self.styles.push(body);
+            }
+            let close_end = self.text[body_start + close_pos..]
                 .find('>')
                 .map_or(close_pos, |i| close_pos + i + 1);
             self.advance(close_end);
@@ -261,7 +306,7 @@ fn starts_with_close_tag(rest: &str, tag: &str) -> bool {
     matches!(bytes[2 + tag_len], b'>' | b' ' | b'\t' | b'\r' | b'\n')
 }
 
-fn find_tag_end(rest: &str) -> Option<usize> {
+pub(crate) fn find_tag_end(rest: &str) -> Option<usize> {
     let mut quote: Option<u8> = None;
     for (idx, &b) in rest.as_bytes().iter().enumerate() {
         if let Some(q) = quote {
@@ -322,7 +367,7 @@ fn skip_ws(bytes: &[u8], pos: &mut usize) {
     }
 }
 
-fn read_attr_key<'a>(attrs: &'a str, pos: &mut usize) -> &'a str {
+pub(crate) fn read_attr_key<'a>(attrs: &'a str, pos: &mut usize) -> &'a str {
     let bytes = attrs.as_bytes();
     let start = *pos;
     while *pos < bytes.len()
@@ -334,7 +379,7 @@ fn read_attr_key<'a>(attrs: &'a str, pos: &mut usize) -> &'a str {
     &attrs[start..*pos]
 }
 
-fn read_attr_value<'a>(attrs: &'a str, pos: &mut usize) -> &'a str {
+pub(crate) fn read_attr_value<'a>(attrs: &'a str, pos: &mut usize) -> &'a str {
     let bytes = attrs.as_bytes();
     while *pos < bytes.len() && bytes[*pos].is_ascii_whitespace() {
         *pos += 1;

@@ -27,6 +27,8 @@ const IGNORED_CONFIG_DIRS: [&str; 7] = [
 
 const JS_TS_EXTS: [&str; 6] = ["js", "cjs", "mjs", "ts", "cts", "mts"];
 const RC_DATA_EXTS: [&str; 3] = ["json", "yml", "yaml"];
+const STYLESHEET_EXTS: [&str; 4] = [".css", ".scss", ".sass", ".less"];
+const SFC_EXTS: [&str; 3] = [".vue", ".svelte", ".astro"];
 
 #[derive(Clone, Copy)]
 enum ConfigKind {
@@ -34,6 +36,7 @@ enum ConfigKind {
     Postcss,
     Tailwind,
     Css,
+    SfcStyle,
     ComponentsJson,
     Playwright,
     Vitest,
@@ -117,8 +120,11 @@ fn classify_config(name: &str) -> Option<ConfigKind> {
     if name == "components.json" {
         return Some(ConfigKind::ComponentsJson);
     }
-    if name.len() > 4 && name.ends_with(".css") {
+    if has_file_ext(name, &STYLESHEET_EXTS) {
         return Some(ConfigKind::Css);
+    }
+    if has_file_ext(name, &SFC_EXTS) {
+        return Some(ConfigKind::SfcStyle);
     }
     for (prefix, kind) in PREFIX_CONFIGS {
         if has_config_ext(name, prefix, &JS_TS_EXTS) {
@@ -143,6 +149,11 @@ fn classify_rc_config(name: &str) -> Option<ConfigKind> {
 fn has_config_ext(name: &str, prefix: &str, exts: &[&str]) -> bool {
     name.strip_prefix(prefix)
         .is_some_and(|ext| exts.contains(&ext))
+}
+
+fn has_file_ext(name: &str, exts: &[&str]) -> bool {
+    exts.iter()
+        .any(|ext| name.len() > ext.len() && name.ends_with(ext))
 }
 
 fn is_postcss_config(name: &str) -> bool {
@@ -180,7 +191,8 @@ fn collect_config_candidates(kind: ConfigKind, path: &str, text: &str, out: &mut
         ConfigKind::Tsconfig => collect_tsconfig(text, out),
         ConfigKind::Postcss => collect_postcss(path, text, out),
         ConfigKind::Tailwind => collect_tailwind(text, out),
-        ConfigKind::Css => collect_css(text, out),
+        ConfigKind::Css => collect_stylesheet(text, out),
+        ConfigKind::SfcStyle => collect_sfc_styles(path, text, out),
         ConfigKind::ComponentsJson => collect_components_json(text, out),
         ConfigKind::Playwright => collect_playwright(text, out),
         ConfigKind::Vitest => collect_vitest_or_vite("vitest", text, out),
@@ -270,10 +282,126 @@ fn collect_tailwind(text: &str, out: &mut HashSet<String>) {
     }
 }
 
-fn collect_css(text: &str, out: &mut HashSet<String>) {
-    for spec in extract_css_specifiers(text) {
-        push_normalized(&spec, out);
+fn collect_sfc_styles(path: &str, text: &str, out: &mut HashSet<String>) {
+    let Ok(extracted) = crate::sfc::extract(path, text) else {
+        return;
+    };
+    for style in extracted.styles {
+        collect_stylesheet(style, out);
     }
+}
+
+fn collect_stylesheet(text: &str, out: &mut HashSet<String>) {
+    let cleaned = strip_style_comments(text);
+    for spec in extract_css_specifiers(&cleaned) {
+        push_style_specifier(&spec, out);
+    }
+    for spec in extract_preprocessor_specifiers(&cleaned) {
+        push_style_specifier(&spec, out);
+    }
+}
+
+fn push_style_specifier(raw: &str, out: &mut HashSet<String>) {
+    let trimmed = raw.trim();
+    let stripped = trimmed.strip_prefix('~').unwrap_or(trimmed);
+    push_normalized(stripped, out);
+}
+
+fn strip_style_comments(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut chunk_start = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if matches!(bytes[i], b'"' | b'\'') {
+            i = advance_style_quoted(bytes, i, bytes[i]);
+            continue;
+        }
+        if bytes[i..].starts_with(b"//") {
+            out.push_str(&text[chunk_start..i]);
+            i = text[i + 2..]
+                .find('\n')
+                .map_or(bytes.len(), |off| i + 2 + off);
+            chunk_start = i;
+            continue;
+        }
+        if bytes[i..].starts_with(b"/*") {
+            out.push_str(&text[chunk_start..i]);
+            out.push(' ');
+            i = text[i + 2..]
+                .find("*/")
+                .map_or(bytes.len(), |off| i + 2 + off + 2);
+            chunk_start = i;
+            continue;
+        }
+        i += 1;
+    }
+    out.push_str(&text[chunk_start..]);
+    out
+}
+
+fn advance_style_quoted(bytes: &[u8], start: usize, quote: u8) -> usize {
+    let mut i = start + 1;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && i + 1 < bytes.len() {
+            i += 2;
+            continue;
+        }
+        if bytes[i] == quote {
+            return i + 1;
+        }
+        i += 1;
+    }
+    bytes.len()
+}
+
+fn extract_preprocessor_specifiers(cleaned: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let bytes = cleaned.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'@'
+            && let Some((after, allow_less_opts)) = match_preprocessor_at_rule(&cleaned[i..])
+        {
+            if let Some(spec) = extract_style_target(&cleaned[i + after..], allow_less_opts) {
+                out.push(spec);
+            }
+            i += after;
+            continue;
+        }
+        i += 1;
+    }
+    out
+}
+
+fn match_preprocessor_at_rule(slice: &str) -> Option<(usize, bool)> {
+    for (keyword, allow_less_opts) in [("@use", false), ("@forward", false), ("@import", true)] {
+        if slice.len() > keyword.len()
+            && slice[..keyword.len()].eq_ignore_ascii_case(keyword)
+            && slice.as_bytes()[keyword.len()].is_ascii_whitespace()
+        {
+            return Some((keyword.len(), allow_less_opts));
+        }
+    }
+    None
+}
+
+fn extract_style_target(rest: &str, allow_less_opts: bool) -> Option<String> {
+    let mut trimmed = rest.trim_start();
+    if allow_less_opts && trimmed.starts_with('(') {
+        let close = trimmed.find(')')?;
+        trimmed = trimmed[close + 1..].trim_start();
+    }
+    let quote = trimmed.as_bytes().first().copied()?;
+    if matches!(quote, b'"' | b'\'') {
+        let end = advance_style_quoted(trimmed.as_bytes(), 0, quote);
+        return (end >= 2 && trimmed.as_bytes().get(end - 1) == Some(&quote))
+            .then(|| trimmed[1..end - 1].to_owned());
+    }
+    let end = trimmed
+        .find(|c: char| c == ';' || c == ')' || c.is_whitespace())
+        .unwrap_or(trimmed.len());
+    (end > 0).then(|| trimmed[..end].to_owned())
 }
 
 fn collect_components_json(text: &str, out: &mut HashSet<String>) {

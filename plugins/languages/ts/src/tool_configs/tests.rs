@@ -140,3 +140,79 @@ fn workspace_member_config_credits_hoisted_root_dev_dependency() {
     assert_eq!(used[0].package_root, "");
     assert_eq!(used[0].name, "typescript");
 }
+
+#[test]
+fn scss_sass_and_less_credit_use_forward_import_and_tilde_specifiers() {
+    let scss = r#"
+        // @use "commented-scss";
+        @use "pkg-scss/mixins" as *;
+        @forward "pkg-fwd";
+        @import "~pkg-tilde/reset.scss";
+    "#;
+    let less = r#"
+        @import "pkg-less/theme.less";
+        @import (reference) "~@scope/pkg-less-opt/vars.less";
+    "#;
+    let sass = "@import pkg-sass/base";
+    assert_root_credits(
+        &[
+            ("src/styles/main.scss", scss),
+            ("src/styles/theme.less", less),
+            ("src/styles/base.sass", sass),
+        ],
+        &[
+            "commented-scss",
+            "pkg-scss",
+            "pkg-fwd",
+            "pkg-tilde",
+            "pkg-less",
+            "@scope/pkg-less-opt",
+            "pkg-sass",
+            "unused",
+        ],
+        &[
+            "@scope/pkg-less-opt",
+            "pkg-fwd",
+            "pkg-less",
+            "pkg-sass",
+            "pkg-scss",
+            "pkg-tilde",
+        ],
+    );
+}
+
+#[test]
+fn embedded_sfc_style_blocks_credit_style_dependencies() {
+    let vue = concat!(
+        "<template><div /></template>\n",
+        "<style lang=\"scss\">\n",
+        "  @use \"pkg-vue-style/base\";\n",
+        "</style>\n",
+    );
+    let svelte = concat!(
+        "<div>hello</div>\n",
+        "<style>\n",
+        "  @import \"pkg-svelte-style/reset.css\";\n",
+        "</style>\n",
+    );
+    let astro = concat!(
+        "---\nconst x = 1;\n---\n",
+        "<style lang=\"scss\">\n",
+        "  @forward \"pkg-astro-style/tokens\";\n",
+        "</style>\n",
+    );
+    assert_root_credits(
+        &[
+            ("src/App.vue", vue),
+            ("src/Button.svelte", svelte),
+            ("src/Layout.astro", astro),
+        ],
+        &[
+            "pkg-vue-style",
+            "pkg-svelte-style",
+            "pkg-astro-style",
+            "unused",
+        ],
+        &["pkg-astro-style", "pkg-svelte-style", "pkg-vue-style"],
+    );
+}

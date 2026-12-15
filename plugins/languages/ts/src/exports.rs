@@ -41,7 +41,7 @@ pub(crate) fn extract_exports(
     if st.is_typescript_definition() {
         return Ok(None);
     }
-    extract_script_exports(text, st).map(Some)
+    extract_script_exports(text, st, &[]).map(Some)
 }
 
 fn extract_sfc_exports(path: &str, text: &str) -> Result<Option<FileExports>, LowerError> {
@@ -49,7 +49,7 @@ fn extract_sfc_exports(path: &str, text: &str) -> Result<Option<FileExports>, Lo
     let mut combined = FileExports::default();
     for block in extracted.scripts {
         let padded = pad_lines(block.start_line, block.body);
-        let part = extract_script_exports(&padded, block.source_type)?;
+        let part = extract_script_exports(&padded, block.source_type, &extracted.templates)?;
         combined.exports.extend(part.exports);
         combined.symbol_imports.extend(part.symbol_imports);
         combined.re_exports.extend(part.re_exports);
@@ -84,14 +84,18 @@ fn extract_sfc_exports(path: &str, text: &str) -> Result<Option<FileExports>, Lo
     Ok(Some(combined))
 }
 
-fn extract_script_exports(text: &str, source_type: SourceType) -> Result<FileExports, LowerError> {
+fn extract_script_exports(
+    text: &str,
+    source_type: SourceType,
+    templates: &[&str],
+) -> Result<FileExports, LowerError> {
     nesting::check_nesting_depth(text).map_err(LowerError::from)?;
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, text, source_type).parse();
     if !parsed.diagnostics.is_empty() {
         return Ok(FileExports::default());
     }
-    Ok(collect_file_exports(&parsed.program, text))
+    Ok(collect_file_exports(&parsed.program, text, templates))
 }
 
 struct PendingExport {
@@ -120,7 +124,7 @@ struct CollectedStatements {
     imported_locals: HashSet<String>,
 }
 
-fn collect_file_exports(program: &Program<'_>, text: &str) -> FileExports {
+fn collect_file_exports(program: &Program<'_>, text: &str, templates: &[&str]) -> FileExports {
     let lines = LineIndex::new(text);
     let (local_types, local_tags) = collect_local_metadata(program, text);
     let mut collected = CollectedStatements::default();
@@ -169,6 +173,9 @@ fn collect_file_exports(program: &Program<'_>, text: &str) -> FileExports {
         dynamic_imports: Vec::new(),
     };
     analyzer.visit_program(program);
+    if !templates.is_empty() {
+        scan_sfc_templates(templates, &mut analyzer);
+    }
 
     let mut symbol_imports = collected.symbol_imports;
     symbol_imports.extend(analyzer.dynamic_imports);
@@ -1000,6 +1007,284 @@ fn static_property_key_name(key: &PropertyKey<'_>, computed: bool) -> Option<Str
     }
 }
 
+enum MemberAccess<'a> {
+    Static(&'a str),
+    Dynamic,
+}
+
+fn scan_sfc_templates(templates: &[&str], analyzer: &mut ReferenceAnalyzer) {
+    for template in templates {
+        scan_vue_template(template, analyzer);
+    }
+}
+
+fn scan_vue_template(template: &str, analyzer: &mut ReferenceAnalyzer) {
+    let bytes = template.as_bytes();
+    let mut pos = 0usize;
+    while pos < bytes.len() {
+        if bytes[pos] == b'<' {
+            pos = step_vue_lt(template, pos, analyzer);
+            continue;
+        }
+        if bytes[pos] == b'{' && bytes.get(pos + 1) == Some(&b'{') {
+            pos = step_vue_mustache(template, pos, analyzer);
+            continue;
+        }
+        pos += 1;
+    }
+}
+
+fn step_vue_lt(template: &str, pos: usize, analyzer: &mut ReferenceAnalyzer) -> usize {
+    if template[pos..].starts_with("<!--") {
+        return template[pos + 4..]
+            .find("-->")
+            .map_or(template.len(), |rel| pos + 4 + rel + 3);
+    }
+    scan_vue_tag(template, pos, analyzer)
+}
+
+fn step_vue_mustache(template: &str, pos: usize, analyzer: &mut ReferenceAnalyzer) -> usize {
+    let expr_start = pos + 2;
+    let Some(end_rel) = template[expr_start..].find("}}") else {
+        return template.len();
+    };
+    scan_vue_expr(&template[expr_start..expr_start + end_rel], analyzer);
+    expr_start + end_rel + 2
+}
+
+fn scan_vue_tag(template: &str, start: usize, analyzer: &mut ReferenceAnalyzer) -> usize {
+    let rest = &template[start..];
+    let Some(tag_end) = sfc::find_tag_end(rest) else {
+        return template.len();
+    };
+    let inner = rest[1..tag_end].trim();
+    if inner.is_empty() || inner.starts_with('/') || inner.starts_with('!') {
+        return start + tag_end + 1;
+    }
+    let name_end = inner
+        .find(|c: char| c.is_ascii_whitespace() || c == '/')
+        .unwrap_or(inner.len());
+    record_vue_tag_name(&inner[..name_end], analyzer);
+    if name_end < inner.len() {
+        scan_vue_tag_attributes(&inner[name_end..], analyzer);
+    }
+    start + tag_end + 1
+}
+
+fn record_vue_tag_name(tag_name: &str, analyzer: &mut ReferenceAnalyzer) {
+    if tag_name.contains('.') {
+        scan_vue_expr(tag_name, analyzer);
+        return;
+    }
+    if tag_name.contains('-') {
+        let pascal = kebab_to_pascal(tag_name);
+        if !pascal.is_empty() {
+            analyzer.record_escape(&pascal);
+        }
+        return;
+    }
+    if tag_name
+        .as_bytes()
+        .first()
+        .is_some_and(u8::is_ascii_uppercase)
+        || analyzer.tracked_symbols.contains_key(tag_name)
+    {
+        analyzer.record_escape(tag_name);
+    }
+}
+
+fn kebab_to_pascal(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for part in name.split('-').filter(|segment| !segment.is_empty()) {
+        let mut chars = part.chars();
+        if let Some(first) = chars.next() {
+            for upper in first.to_uppercase() {
+                out.push(upper);
+            }
+            out.push_str(chars.as_str());
+        }
+    }
+    out
+}
+
+fn scan_vue_tag_attributes(attrs: &str, analyzer: &mut ReferenceAnalyzer) {
+    let bytes = attrs.as_bytes();
+    let mut pos = 0usize;
+    while pos < bytes.len() {
+        pos = skip_ascii_ws(bytes, pos);
+        let name = sfc::read_attr_key(attrs, &mut pos);
+        pos = skip_ascii_ws(bytes, pos);
+        let value = if bytes.get(pos) == Some(&b'=') {
+            pos += 1;
+            Some(sfc::read_attr_value(attrs, &mut pos))
+        } else {
+            None
+        };
+        if let Some(val) = value
+            && !val.is_empty()
+            && is_vue_directive_attr(name)
+        {
+            scan_vue_expr(val, analyzer);
+        }
+        if name.is_empty() && pos < bytes.len() {
+            pos += 1;
+        }
+    }
+}
+
+fn is_vue_directive_attr(name: &str) -> bool {
+    name.starts_with(':')
+        || name.starts_with('@')
+        || name.starts_with('#')
+        || name.starts_with("v-")
+}
+
+fn scan_vue_expr(expr: &str, analyzer: &mut ReferenceAnalyzer) {
+    let bytes = expr.as_bytes();
+    let mut pos = 0usize;
+    while pos < bytes.len() {
+        let ch = bytes[pos];
+        if matches!(ch, b'"' | b'\'' | b'`') {
+            pos = skip_quoted_literal(bytes, pos);
+            continue;
+        }
+        if is_js_ident_start(ch) {
+            let (ident, after_ident) = read_js_ident(expr, pos);
+            pos = scan_ident_or_member_chain(expr, ident, after_ident, analyzer);
+            continue;
+        }
+        pos += 1;
+    }
+}
+
+fn scan_ident_or_member_chain(
+    expr: &str,
+    root: &str,
+    after_root: usize,
+    analyzer: &mut ReferenceAnalyzer,
+) -> usize {
+    let Some((first_access, after_first)) = read_member_access(expr, after_root) else {
+        analyzer.record_escape(root);
+        return after_root;
+    };
+    let MemberAccess::Static(first_member) = first_access else {
+        analyzer.record_escape(root);
+        return after_first;
+    };
+    analyzer.accessed_members.insert(first_member.to_owned());
+    if analyzer.namespace_usages.contains_key(root) {
+        return record_ns_chain(expr, root, first_member, after_first, analyzer);
+    }
+    if !analyzer.record_tracked_member(root, first_member) {
+        analyzer.referenced_names.insert(root.to_owned());
+    }
+    after_first
+}
+
+fn record_ns_chain(
+    expr: &str,
+    root: &str,
+    first_member: &str,
+    after_first: usize,
+    analyzer: &mut ReferenceAnalyzer,
+) -> usize {
+    analyzer.record_ns_member(root, first_member);
+    if let Some((MemberAccess::Static(second_member), after_second)) =
+        read_member_access(expr, after_first)
+    {
+        analyzer.accessed_members.insert(second_member.to_owned());
+        analyzer
+            .ns_symbol_usages
+            .entry((root.to_owned(), first_member.to_owned()))
+            .or_default()
+            .members
+            .insert(second_member.to_owned());
+        return after_second;
+    }
+    after_first
+}
+
+fn read_member_access(expr: &str, start: usize) -> Option<(MemberAccess<'_>, usize)> {
+    let bytes = expr.as_bytes();
+    let mut pos = skip_ascii_ws(bytes, start);
+    if bytes.get(pos) == Some(&b'?') && bytes.get(pos + 1) == Some(&b'.') {
+        pos += 2;
+    } else if bytes.get(pos) == Some(&b'.') {
+        pos += 1;
+    } else if bytes.get(pos) == Some(&b'[') {
+        return Some(read_bracket_member(expr, pos + 1));
+    } else {
+        return None;
+    }
+    pos = skip_ascii_ws(bytes, pos);
+    if bytes.get(pos) == Some(&b'[') {
+        return Some(read_bracket_member(expr, pos + 1));
+    }
+    if bytes.get(pos).is_some_and(|&b| is_js_ident_start(b)) {
+        let (member, end) = read_js_ident(expr, pos);
+        return Some((MemberAccess::Static(member), end));
+    }
+    None
+}
+
+fn read_bracket_member(expr: &str, inside_start: usize) -> (MemberAccess<'_>, usize) {
+    let bytes = expr.as_bytes();
+    let pos = skip_ascii_ws(bytes, inside_start);
+    let Some(&quote @ (b'"' | b'\'')) = bytes.get(pos) else {
+        return (MemberAccess::Dynamic, inside_start);
+    };
+    let end_quote = skip_quoted_literal(bytes, pos);
+    if end_quote <= pos + 1 || bytes.get(end_quote - 1) != Some(&quote) {
+        return (MemberAccess::Dynamic, inside_start);
+    }
+    let after_ws = skip_ascii_ws(bytes, end_quote);
+    if bytes.get(after_ws) != Some(&b']') {
+        return (MemberAccess::Dynamic, inside_start);
+    }
+    let literal = &expr[pos + 1..end_quote - 1];
+    (MemberAccess::Static(literal), after_ws + 1)
+}
+
+fn skip_quoted_literal(bytes: &[u8], start: usize) -> usize {
+    let quote = bytes[start];
+    let mut pos = start + 1;
+    while pos < bytes.len() {
+        if bytes[pos] == b'\\' && pos + 1 < bytes.len() {
+            pos += 2;
+            continue;
+        }
+        if bytes[pos] == quote {
+            return pos + 1;
+        }
+        pos += 1;
+    }
+    bytes.len()
+}
+
+fn skip_ascii_ws(bytes: &[u8], mut pos: usize) -> usize {
+    while pos < bytes.len() && bytes[pos].is_ascii_whitespace() {
+        pos += 1;
+    }
+    pos
+}
+
+fn is_js_ident_start(byte: u8) -> bool {
+    byte.is_ascii_alphabetic() || byte == b'_' || byte == b'$'
+}
+
+fn is_js_ident_continue(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'$'
+}
+
+fn read_js_ident(text: &str, start: usize) -> (&str, usize) {
+    let bytes = text.as_bytes();
+    let mut end = start + 1;
+    while end < bytes.len() && is_js_ident_continue(bytes[end]) {
+        end += 1;
+    }
+    (&text[start..end], end)
+}
+
 #[cfg(test)]
 mod tests {
     use codeint_model::{ImportedNames, RepoPath};
@@ -1043,5 +1328,79 @@ mod tests {
         );
         assert!(fe.enums.iter().any(|e| e.name == "State" && e.exported));
         assert!(fe.classes.iter().any(|c| c.name == "Foo" && c.exported));
+    }
+
+    fn assert_ns_members(fe: &codeint_model::FileExports, specifier: &str, expected: &[&str]) {
+        let ns = fe
+            .symbol_imports
+            .iter()
+            .find(|imp| imp.specifier == specifier)
+            .expect("namespace import");
+        assert_eq!(
+            ns.names,
+            ImportedNames::Namespace {
+                members: expected.iter().map(|s| (*s).to_owned()).collect(),
+                escapes: false,
+            }
+        );
+    }
+
+    #[test]
+    fn vue_template_credits_namespace_members_and_named_imports() {
+        let path = RepoPath::new("src/App.vue").expect("valid path");
+        let source = concat!(
+            "<script setup lang=\"ts\">\n",
+            "import * as helpers from './helpers';\n",
+            "import { formatTitle } from './title';\n",
+            "import MyButton from './MyButton.vue';\n",
+            "</script>\n",
+            "<template>\n",
+            "  <div class=\"helpers-box\">\n",
+            "    {{ helpers.formatDate(now) }}\n",
+            "    {{ helpers?.formatTime(now) }}\n",
+            "    {{ helpers['formatIso'](now) }}\n",
+            "    {{ formatTitle() }}\n",
+            "    <my-button />\n",
+            "  </div>\n",
+            "</template>\n",
+        );
+        let fe = extract_exports(&path, source)
+            .expect("extract")
+            .expect("file exports");
+
+        assert_ns_members(&fe, "./helpers", &["formatDate", "formatIso", "formatTime"]);
+        assert!(fe.imported_symbol_usages.iter().any(|usage| {
+            usage.specifier == "./title" && usage.imported_name == "formatTitle" && usage.escapes
+        }));
+        assert!(fe.imported_symbol_usages.iter().any(|usage| {
+            usage.specifier == "./MyButton.vue" && usage.imported_name == "default" && usage.escapes
+        }));
+    }
+
+    #[test]
+    fn vue_template_directive_and_chained_namespace_member_credit() {
+        let path = RepoPath::new("src/Panel.vue").expect("valid path");
+        let source = concat!(
+            "<script setup lang=\"ts\">\n",
+            "import * as helpers from './helpers';\n",
+            "import MyCard from './MyCard.vue';\n",
+            "</script>\n",
+            "<template>\n",
+            "  <MyCard :title='helpers[\"formatShort\"]()' @click=\"helpers.Status.Active\" />\n",
+            "</template>\n",
+        );
+        let fe = extract_exports(&path, source)
+            .expect("extract")
+            .expect("file exports");
+
+        assert_ns_members(&fe, "./helpers", &["Status", "formatShort"]);
+        assert!(fe.imported_symbol_usages.iter().any(|usage| {
+            usage.specifier == "./helpers"
+                && usage.imported_name == "Status"
+                && usage.members == vec!["Active".to_owned()]
+        }));
+        assert!(fe.imported_symbol_usages.iter().any(|usage| {
+            usage.specifier == "./MyCard.vue" && usage.imported_name == "default" && usage.escapes
+        }));
     }
 }
