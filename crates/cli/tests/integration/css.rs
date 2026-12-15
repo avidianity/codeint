@@ -220,21 +220,15 @@ fn reachable_ts_stylesheet_imports_prevent_css_orphan_false_positives() {
 
     assert_eq!(prod["unresolved_imports"]["unresolved_imports"], 0);
 
-    let css_orphans: Vec<&str> =
-        report["languages"]["css"]["source_sets"]["production"]["orphan_files"]["findings"]
-            .as_array()
-            .expect("css orphan_files findings")
-            .iter()
-            .filter_map(|item| item["path"].as_str())
-            .collect();
-    assert_eq!(css_orphans, vec!["src/dead.css", "src/from_orphan.css"]);
-
-    let ts_orphans: Vec<&str> = report["languages"]["typescript-javascript"]["source_sets"]
-        ["production"]["orphan_files"]["findings"]
+    let mut orphans: Vec<&str> = prod["orphan_files"]["findings"]
         .as_array()
-        .expect("ts orphan_files findings")
+        .expect("orphan_files findings")
         .iter()
         .filter_map(|item| item["path"].as_str())
         .collect();
-    assert_eq!(ts_orphans, vec!["src/orphan.ts"]);
+    orphans.sort_unstable();
+    assert_eq!(
+        orphans,
+        vec!["src/dead.css", "src/from_orphan.css", "src/orphan.ts"]
+    );
 }

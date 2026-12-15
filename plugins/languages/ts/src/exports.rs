@@ -1246,19 +1246,7 @@ fn read_bracket_member(expr: &str, inside_start: usize) -> (MemberAccess<'_>, us
 }
 
 fn skip_quoted_literal(bytes: &[u8], start: usize) -> usize {
-    let quote = bytes[start];
-    let mut pos = start + 1;
-    while pos < bytes.len() {
-        if bytes[pos] == b'\\' && pos + 1 < bytes.len() {
-            pos += 2;
-            continue;
-        }
-        if bytes[pos] == quote {
-            return pos + 1;
-        }
-        pos += 1;
-    }
-    bytes.len()
+    crate::tool_configs::parsers::advance_quoted(bytes, start, bytes[start])
 }
 
 fn skip_ascii_ws(bytes: &[u8], mut pos: usize) -> usize {

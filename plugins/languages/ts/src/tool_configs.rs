@@ -1,4 +1,4 @@
-mod parsers;
+pub(crate) mod parsers;
 #[cfg(test)]
 mod tests;
 
@@ -11,8 +11,8 @@ use codeint_model::scan::{
 use serde_json::Value;
 
 use parsers::{
-    extract_css_specifiers, extract_js_strings_and_plugin_keys, normalize_package_specifier,
-    parse_jsonc, parse_yaml_or_jsonc,
+    advance_quoted, extract_css_specifiers, extract_js_strings_and_plugin_keys,
+    normalize_package_specifier, parse_jsonc, parse_yaml_or_jsonc,
 };
 
 const IGNORED_CONFIG_DIRS: [&str; 7] = [
@@ -194,11 +194,18 @@ fn collect_config_candidates(kind: ConfigKind, path: &str, text: &str, out: &mut
         ConfigKind::Css => collect_stylesheet(text, out),
         ConfigKind::SfcStyle => collect_sfc_styles(path, text, out),
         ConfigKind::ComponentsJson => collect_components_json(text, out),
+        other => collect_tooling_candidates(other, path, text, out),
+    }
+}
+
+fn collect_tooling_candidates(kind: ConfigKind, path: &str, text: &str, out: &mut HashSet<String>) {
+    match kind {
         ConfigKind::Playwright => collect_playwright(text, out),
         ConfigKind::Vitest => collect_vitest_or_vite("vitest", text, out),
         ConfigKind::Vite => collect_vitest_or_vite("vite", text, out),
         ConfigKind::Commitlint => collect_commitlint(path, text, out),
         ConfigKind::Eslint => collect_eslint(path, text, out),
+        _ => {}
     }
 }
 
@@ -314,7 +321,7 @@ fn strip_style_comments(text: &str) -> String {
     let mut i = 0usize;
     while i < bytes.len() {
         if matches!(bytes[i], b'"' | b'\'') {
-            i = advance_style_quoted(bytes, i, bytes[i]);
+            i = advance_quoted(bytes, i, bytes[i]);
             continue;
         }
         if bytes[i..].starts_with(b"//") {
@@ -338,21 +345,6 @@ fn strip_style_comments(text: &str) -> String {
     }
     out.push_str(&text[chunk_start..]);
     out
-}
-
-fn advance_style_quoted(bytes: &[u8], start: usize, quote: u8) -> usize {
-    let mut i = start + 1;
-    while i < bytes.len() {
-        if bytes[i] == b'\\' && i + 1 < bytes.len() {
-            i += 2;
-            continue;
-        }
-        if bytes[i] == quote {
-            return i + 1;
-        }
-        i += 1;
-    }
-    bytes.len()
 }
 
 fn extract_preprocessor_specifiers(cleaned: &str) -> Vec<String> {
@@ -394,7 +386,7 @@ fn extract_style_target(rest: &str, allow_less_opts: bool) -> Option<String> {
     }
     let quote = trimmed.as_bytes().first().copied()?;
     if matches!(quote, b'"' | b'\'') {
-        let end = advance_style_quoted(trimmed.as_bytes(), 0, quote);
+        let end = advance_quoted(trimmed.as_bytes(), 0, quote);
         return (end >= 2 && trimmed.as_bytes().get(end - 1) == Some(&quote))
             .then(|| trimmed[1..end - 1].to_owned());
     }
