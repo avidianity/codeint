@@ -32,22 +32,60 @@ fn source_file(name: &str) -> SourceFile {
     }
 }
 
+fn aliased_export(
+    exported: &str,
+    local: &str,
+    line: u32,
+) -> (Vec<ExportSymbol>, BTreeMap<String, String>) {
+    let mut aliases = BTreeMap::new();
+    aliases.insert(exported.to_owned(), local.to_owned());
+    let exports = vec![ExportSymbol {
+        name: exported.to_owned(),
+        kind: ExportKind::Value,
+        line,
+        tags: Vec::new(),
+        used_in_file: false,
+        is_local_definition: true,
+    }];
+    (exports, aliases)
+}
+
+fn measure_two_file_members(
+    target_name: &str,
+    target_exports: FileExports,
+    consumer_name: &str,
+    consumer_exports: FileExports,
+    specifier: &str,
+) -> UnusedMembers {
+    let target_path = repo_path(target_name);
+    let consumer_path = repo_path(consumer_name);
+    let mut file_exports = BTreeMap::new();
+    file_exports.insert(target_path.clone(), target_exports);
+    file_exports.insert(consumer_path.clone(), consumer_exports);
+    let model = CodeModel {
+        files: vec![source_file(target_name), source_file(consumer_name)],
+        runtime_imports: vec![RuntimeImport {
+            importer: consumer_path.clone(),
+            specifier: specifier.to_owned(),
+            resolution: ImportResolution::Resolved(vec![target_path]),
+        }],
+        file_exports,
+        ..CodeModel::default()
+    };
+    UnusedMembers::measure(
+        &model,
+        std::slice::from_ref(&consumer_path),
+        std::slice::from_ref(&consumer_path),
+        &DefaultUnusedMembersPolicy,
+    )
+    .expect("evaluated members")
+}
+
 #[test]
 fn aliased_enum_export_credits_used_member_and_flags_only_unused() {
-    let state_path = repo_path("src/state.ts");
-    let consumer_path = repo_path("src/consumer.ts");
-
-    let mut state_aliases = BTreeMap::new();
-    state_aliases.insert("Status".to_owned(), "State".to_owned());
+    let (exports, export_aliases) = aliased_export("Status", "State", 2);
     let state_exports = FileExports {
-        exports: vec![ExportSymbol {
-            name: "Status".to_owned(),
-            kind: ExportKind::Value,
-            line: 2,
-            tags: Vec::new(),
-            used_in_file: false,
-            is_local_definition: true,
-        }],
+        exports,
         enums: vec![EnumDecl {
             name: "State".to_owned(),
             line: 1,
@@ -66,7 +104,7 @@ fn aliased_enum_export_credits_used_member_and_flags_only_unused() {
                 },
             ],
         }],
-        export_aliases: state_aliases,
+        export_aliases,
         ..FileExports::default()
     };
 
@@ -86,28 +124,13 @@ fn aliased_enum_export_credits_used_member_and_flags_only_unused() {
         ..FileExports::default()
     };
 
-    let mut file_exports = BTreeMap::new();
-    file_exports.insert(state_path.clone(), state_exports);
-    file_exports.insert(consumer_path.clone(), consumer_exports);
-
-    let model = CodeModel {
-        files: vec![source_file("src/state.ts"), source_file("src/consumer.ts")],
-        runtime_imports: vec![RuntimeImport {
-            importer: consumer_path.clone(),
-            specifier: "./state".to_owned(),
-            resolution: ImportResolution::Resolved(vec![state_path]),
-        }],
-        file_exports,
-        ..CodeModel::default()
-    };
-
-    let measured = UnusedMembers::measure(
-        &model,
-        std::slice::from_ref(&consumer_path),
-        std::slice::from_ref(&consumer_path),
-        &DefaultUnusedMembersPolicy,
-    )
-    .expect("evaluated enum members");
+    let measured = measure_two_file_members(
+        "src/state.ts",
+        state_exports,
+        "src/consumer.ts",
+        consumer_exports,
+        "./state",
+    );
     let members: Vec<(&str, &str)> = measured
         .findings()
         .iter()
@@ -118,20 +141,9 @@ fn aliased_enum_export_credits_used_member_and_flags_only_unused() {
 
 #[test]
 fn aliased_public_class_export_exposes_public_members() {
-    let foo_path = repo_path("src/foo.ts");
-    let index_path = repo_path("src/index.ts");
-
-    let mut foo_aliases = BTreeMap::new();
-    foo_aliases.insert("PublicFoo".to_owned(), "Foo".to_owned());
+    let (exports, export_aliases) = aliased_export("PublicFoo", "Foo", 4);
     let foo_exports = FileExports {
-        exports: vec![ExportSymbol {
-            name: "PublicFoo".to_owned(),
-            kind: ExportKind::Value,
-            line: 4,
-            tags: Vec::new(),
-            used_in_file: false,
-            is_local_definition: true,
-        }],
+        exports,
         classes: vec![ClassDecl {
             name: "Foo".to_owned(),
             line: 1,
@@ -150,7 +162,7 @@ fn aliased_public_class_export_exposes_public_members() {
                 tags: Vec::new(),
             }],
         }],
-        export_aliases: foo_aliases,
+        export_aliases,
         ..FileExports::default()
     };
 
@@ -168,27 +180,12 @@ fn aliased_public_class_export_exposes_public_members() {
         ..FileExports::default()
     };
 
-    let mut file_exports = BTreeMap::new();
-    file_exports.insert(foo_path.clone(), foo_exports);
-    file_exports.insert(index_path.clone(), index_exports);
-
-    let model = CodeModel {
-        files: vec![source_file("src/foo.ts"), source_file("src/index.ts")],
-        runtime_imports: vec![RuntimeImport {
-            importer: index_path.clone(),
-            specifier: "./foo".to_owned(),
-            resolution: ImportResolution::Resolved(vec![foo_path]),
-        }],
-        file_exports,
-        ..CodeModel::default()
-    };
-
-    let measured = UnusedMembers::measure(
-        &model,
-        std::slice::from_ref(&index_path),
-        std::slice::from_ref(&index_path),
-        &DefaultUnusedMembersPolicy,
-    )
-    .expect("evaluated class members");
+    let measured = measure_two_file_members(
+        "src/foo.ts",
+        foo_exports,
+        "src/index.ts",
+        index_exports,
+        "./foo",
+    );
     assert!(measured.findings().is_empty());
 }

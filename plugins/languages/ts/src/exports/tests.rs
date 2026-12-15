@@ -80,11 +80,13 @@ fn vue_template_credits_namespace_members_and_named_imports() {
         .expect("file exports");
 
     assert_ns_members(&fe, "./helpers", &["formatDate", "formatIso", "formatTime"]);
+    assert_escaped_usage(&fe, "./title", "formatTitle");
+    assert_escaped_usage(&fe, "./MyButton.vue", "default");
+}
+
+fn assert_escaped_usage(fe: &FileExports, specifier: &str, imported_name: &str) {
     assert!(fe.imported_symbol_usages.iter().any(|usage| {
-        usage.specifier == "./title" && usage.imported_name == "formatTitle" && usage.escapes
-    }));
-    assert!(fe.imported_symbol_usages.iter().any(|usage| {
-        usage.specifier == "./MyButton.vue" && usage.imported_name == "default" && usage.escapes
+        usage.specifier == specifier && usage.imported_name == imported_name && usage.escapes
     }));
 }
 
@@ -110,9 +112,7 @@ fn vue_template_directive_and_chained_namespace_member_credit() {
             && usage.imported_name == "Status"
             && usage.members == vec!["Active".to_owned()]
     }));
-    assert!(fe.imported_symbol_usages.iter().any(|usage| {
-        usage.specifier == "./MyCard.vue" && usage.imported_name == "default" && usage.escapes
-    }));
+    assert_escaped_usage(&fe, "./MyCard.vue", "default");
 }
 
 #[test]
@@ -137,8 +137,6 @@ fn vue_mustache_ignores_closing_braces_inside_quoted_strings() {
 
     assert_ns_members(&fe, "./helpers", &["format", "tpl", "wrap"]);
     for name in ["afterDouble", "afterSingle", "afterBacktick"] {
-        assert!(fe.imported_symbol_usages.iter().any(|usage| {
-            usage.specifier == "./tokens" && usage.imported_name == name && usage.escapes
-        }));
+        assert_escaped_usage(&fe, "./tokens", name);
     }
 }
