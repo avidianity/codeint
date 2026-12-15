@@ -1596,7 +1596,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `duplication.normalization` | string | Token normalization mode for Clone detection: `structural` (default, normalizes identifiers and literals), `preserve_literals` (normalizes identifiers only so boilerplate classes differing only in literal values do not match), or `strict` (compares identifiers and literals verbatim) |
 | `duplication.ignore` | list of strings | Globs of repository-relative file paths excluded from Duplication only while remaining measured by all other Metrics; empty by default |
 | `duplication.accepted_clones` | list of objects | Reviewed Clone groups accepted at a recorded instance count; when a new instance appears, the group reports again; empty by default |
-| `duplication.accepted_clones[].id` | string | The 16-character hexadecimal Finding id of the accepted Clone group |
+| `duplication.accepted_clones[].id` | string | The 16-character hexadecimal Finding id of the accepted Clone group (keyed on its member paths, so deleting a copy produces a new Clone group id for re-review or removal) |
 | `duplication.accepted_clones[].instances` | integer from 2 to 1000000 | Reviewed instance count of the Clone group; when the group grows past this count, codeint reports it again |
 | `duplication.accepted_clones[].reason` | string | Optional explanation for why this Clone group is accepted |
 | `file_size` | object | Settings for the File size Metric; File size is measured only when `max_source_lines` is set; see [File size](#file-size) |
@@ -1653,7 +1653,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `diff_checks` | object | Per-rule toggles for `codeint diff` integrity checks; see [Diff checks](#diff-checks) |
 | `diff_checks.weakened_tests` | boolean | When `true`, `codeint diff` reports added skip or focus markers and removed test cases or assertions in Test files; `true` by default |
 | `diff_checks.added_suppressions` | boolean | When `true`, `codeint diff` reports newly added lint, type-check, compiler, and codeint inline suppression comments; `true` by default |
-| `diff_checks.loosened_checks` | boolean | When `true`, `codeint diff` reports loosened Budgets, Regression limits, ignore lists, Ratchet ceilings, and Baseline growth; `true` by default |
+| `diff_checks.loosened_checks` | boolean | When `true`, `codeint diff` reports loosened Budgets, Regression limits, ignore lists, global thresholds, Duplication settings, Ratchet ceilings, and Baseline growth; `true` by default |
 | `diff_checks.test_only_branches` | boolean | When `true`, `codeint diff` reports added test-environment branches in Production files; `true` by default |
 
 A key that the schema does not have, or a value of the wrong type, stops the run with exit code 2 and names the key.
@@ -1680,7 +1680,7 @@ Remove the key, or correct its spelling to one of the allowed keys.
 
 - `weakened_tests`: added skip or focus markers (`.skip`, `.only`, `xit`, `fit`, `#[ignore]`, `@pytest.mark.skip`, `t.Skip`, `[Fact(Skip=...)]`, `skip:`) and removed test cases or assertions in Test files.
 - `added_suppressions`: newly added suppression comments (`eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `# noqa`, `// ignore:` in Dart, `#[allow(...)]`, `// nolint`, `#pragma warning disable`, and `codeint-ignore`).
-- `loosened_checks`: loosened codeint Budgets, Regression limits, ignore lists, Ratchet ceilings, or Baseline growth (reusing `codeint state check`).
+- `loosened_checks`: loosened codeint Budgets (including language-scoped `budgets` and `new_file_budgets`), Regression limits (including language-scoped `regression_limits`), ignore lists, global thresholds (`function_size.max_source_lines`, `file_size.max_source_lines`, `crap.max_crap`, and `threshold_overrides`), Duplication settings (`duplication.min_tokens`, `duplication.min_lines`, `duplication.min_occurrences`, `duplication.ignore`, and `duplication.accepted_clones`), Ratchet ceilings, or Baseline growth (reusing `codeint state check`).
 - `test_only_branches`: added test-environment runtime branches (such as `process.env.NODE_ENV === 'test'` or `cfg!(test)`) in Production files.
 
 Each rule defaults to `true` under `diff_checks` and `new_findings: "any_new_finding"` under `regression_limits`.
@@ -2054,6 +2054,8 @@ See [docs/guide/csharp.md](./guide/csharp.md) for the full C# guide, including C
 
 For CSS, SCSS, and Less (`css`), codeint reads every `.css`, `.scss`, and `.less` file with a hand-written zero-`unsafe` lexer and also measures `<style>` blocks inside `.vue` and `.svelte` files without claiming `.vue` or `.svelte` in `extensions()`.
 It models rule blocks, `@mixin`, `@function`, and `@keyframes` blocks as functions with selector and nesting complexity, emits declaration-block tokens for Duplication, resolves `@import`, `@use`, and `@forward` imports (including SCSS `_partial` files and `sass:*` built-in modules) for Import cycles and Orphan files, defines 2 Flagged line rules (`empty-ruleset` and `important-override`), leaves Hazards absent, and omits Reference ranges until panel calibration is published.
+Package specifiers in CSS, SCSS, Less, and embedded `<style>` `@import`, `@use`, and `@forward` directives credit `package.json` dependencies for JS/TS Dependency hygiene.
+Stylesheets imported by reachable TypeScript, JavaScript, Vue, Svelte, or Astro files are treated as reachable by CSS Orphan files.
 See [docs/guide/css.md](./guide/css.md) for the full CSS, SCSS, and Less guide.
 
 ```json codeint.json
@@ -2365,6 +2367,7 @@ TypeScript, JavaScript, Vue, Svelte, and Astro share one Language plugin, so clo
 Set `duplication.min_tokens` (`75` by default), `duplication.min_lines` (`1` by default), and `duplication.min_occurrences` (`2` by default) to tune the minimum size and repetition of Clone groups.
 Set `duplication.ignore` to repository-relative globs that leave matching files out of Duplication only while keeping them in every other Metric.
 Set `duplication.accepted_clones` to a list of `{ "id", "instances", "reason" }` entries to accept reviewed Clone groups at a recorded instance count; when a new instance appears and the group grows past `instances`, codeint reports it again.
+Each `accepted_clones[].id` keys on the Clone group's Finding id, which includes its member paths, so deleting a copy produces a new Clone group id for re-review or removal from `accepted_clones`.
 Set `duplication.normalization` to `preserve_literals` to keep identifier normalization while comparing literals by their written text, which drops structural boilerplate such as error classes that differ only in names and string or status literals without ignoring renamed logic clones; set `strict` to compare both identifiers and literals verbatim.
 Set `duplication.near_clones` to `true` to also detect near-duplicate blocks that differ by small insertions, deletions, or edits using shingle Jaccard similarity at or above `duplication.min_similarity` (`0.85` by default, in `(0, 1]`), with anchor-checked clustering and similarity-ordered LSH bucket capping.
 Near-clone mode honors the same `import-or-export`, `min_tokens`, `min_lines`, `min_occurrences`, `normalization`, `ignore`, `accepted_clones`, and minimum distinct token rules as exact Clone groups, clusters overlapping exact and near-clone fragments across three or more locations into Clone families, and leaves Verbosity unaffected because Verbosity counts Flagged lines only ([ADR 0024](./adr/0024-verbosity-decoupling.md)).
@@ -2713,6 +2716,7 @@ codeint check
 
 **Unused exports** (`unused_exports`, a reserved built-in Production-only Metric key) reports each Production exported value or exported type (`kind`: `"value"` or `"type"`) in a reachable file that no other reachable Production file imports.
 It currently runs for the `typescript-javascript` Language plugin, following barrel re-exports (`export { x } from`, `export * from`, `export * as ns from`), namespace imports (`import * as ns from`, tracking member access and escaping namespaces), type-only imports, and dynamic `import('./mod')` with literal specifiers.
+In Vue single-file components, `<template>` namespace and identifier usages credit the corresponding imported exports.
 Entry-point files' exports (`package.json` `main`/`exports`/`bin`, Framework profile entry points, `entry_points`), exports of packages matching `unused_exports.public_packages`, exports carrying a JSDoc tag in `unused_exports.keep_export_tags` (`@public`, `@internal`, `@alpha`, `@beta` by default), exports matching `unused_exports.ignore`, and same-file-used exports when `unused_exports.ignore_exports_used_in_file` is `true` are kept.
 Use `codeint trace path/to/file.ts:exportName` or `codeint trace path/to/file.ts --export exportName` to inspect why a specific export is used, kept, or unused.
 The same language-neutral `FileExports` model can be implemented by other Language plugins with import resolution (Dart, Python, Go, PHP, C#, and Rust) in follow-up work.

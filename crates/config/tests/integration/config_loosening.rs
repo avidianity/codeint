@@ -177,3 +177,122 @@ fn threshold_overrides_report_loosening_only_when_above_effective_baseline() {
         &["threshold_override_loosened"],
     );
 }
+
+#[test]
+fn detects_global_threshold_loosening_and_allows_tightening() {
+    assert_single_loosening(
+        r#"{ "function_size": { "max_source_lines": 60 } }"#,
+        r#"{ "function_size": { "max_source_lines": 80 } }"#,
+        "threshold_loosened",
+        "function_size.max_source_lines",
+    );
+    assert_single_loosening(
+        r#"{ "function_size": {} }"#,
+        r#"{}"#,
+        "threshold_loosened",
+        "function_size.max_source_lines",
+    );
+    assert_loosening_kinds(
+        r#"{ "function_size": { "max_source_lines": 80 } }"#,
+        r#"{ "function_size": { "max_source_lines": 60 } }"#,
+        &[],
+    );
+    assert_loosening_kinds(
+        r#"{}"#,
+        r#"{ "function_size": { "max_source_lines": 80 } }"#,
+        &[],
+    );
+    assert_single_loosening(
+        r#"{ "file_size": { "max_source_lines": 300 } }"#,
+        r#"{ "file_size": { "max_source_lines": 500 } }"#,
+        "threshold_loosened",
+        "file_size.max_source_lines",
+    );
+    assert_single_loosening(
+        r#"{ "file_size": { "max_source_lines": 300 } }"#,
+        r#"{}"#,
+        "threshold_loosened",
+        "file_size.max_source_lines",
+    );
+    assert_loosening_kinds(
+        r#"{ "file_size": { "max_source_lines": 500 } }"#,
+        r#"{ "file_size": { "max_source_lines": 300 } }"#,
+        &[],
+    );
+    assert_loosening_kinds(
+        r#"{}"#,
+        r#"{ "file_size": { "max_source_lines": 300 } }"#,
+        &[],
+    );
+    assert_single_loosening(
+        r#"{}"#,
+        r#"{ "crap": { "max_crap": 50 } }"#,
+        "threshold_loosened",
+        "crap.max_crap",
+    );
+    assert_loosening_kinds(
+        r#"{ "crap": { "max_crap": 50 } }"#,
+        r#"{ "crap": { "max_crap": 30 } }"#,
+        &[],
+    );
+}
+
+#[test]
+fn detects_duplication_loosening_and_allows_tightening() {
+    assert_single_loosening(
+        r#"{}"#,
+        r#"{ "duplication": { "min_tokens": 100 } }"#,
+        "threshold_loosened",
+        "duplication.min_tokens",
+    );
+    assert_single_loosening(
+        r#"{}"#,
+        r#"{ "duplication": { "min_lines": 5 } }"#,
+        "threshold_loosened",
+        "duplication.min_lines",
+    );
+    assert_single_loosening(
+        r#"{}"#,
+        r#"{ "duplication": { "min_occurrences": 3 } }"#,
+        "threshold_loosened",
+        "duplication.min_occurrences",
+    );
+    assert_loosening_kinds(
+        r#"{ "duplication": { "min_tokens": 100, "min_lines": 5, "min_occurrences": 3 } }"#,
+        r#"{ "duplication": { "min_tokens": 75, "min_lines": 1, "min_occurrences": 2 } }"#,
+        &[],
+    );
+    assert_single_loosening(
+        r#"{}"#,
+        r#"{ "duplication": { "ignore": ["src/generated/**"] } }"#,
+        "ignore_list_broadened",
+        "duplication.ignore",
+    );
+    assert_loosening_kinds(
+        r#"{ "duplication": { "ignore": ["src/generated/**"] } }"#,
+        r#"{}"#,
+        &[],
+    );
+    let two_clones = accepted_clone_json(2);
+    let three_clones = accepted_clone_json(3);
+    assert_single_loosening(
+        r#"{}"#,
+        &two_clones,
+        "ignore_list_broadened",
+        "duplication.accepted_clones",
+    );
+    assert_single_loosening(
+        &two_clones,
+        &three_clones,
+        "threshold_loosened",
+        "duplication.accepted_clones",
+    );
+    assert_loosening_kinds(&three_clones, &two_clones, &[]);
+    assert_loosening_kinds(&two_clones, r#"{}"#, &[]);
+}
+
+fn accepted_clone_json(instances: u32) -> String {
+    format!(
+        r#"{{ "duplication": {{ "accepted_clones": [{{ "id": "0123456789abcdef", "instances": {instances} }}] }} }}"#
+    )
+}
