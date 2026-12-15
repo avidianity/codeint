@@ -77,7 +77,7 @@ fn next_non_ws_or_comment_is_closer(bytes: &[u8], mut i: usize) -> bool {
     false
 }
 
-fn advance_quoted(bytes: &[u8], start: usize, quote: u8) -> usize {
+pub(crate) fn advance_quoted(bytes: &[u8], start: usize, quote: u8) -> usize {
     let mut i = start + 1;
     while i < bytes.len() {
         if bytes[i] == b'\\' && i + 1 < bytes.len() {

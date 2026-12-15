@@ -12,12 +12,13 @@ use codeint_metrics::{
     DependencyHygiene, ExportHygiene, OrphanFiles, UnusedExports, UnusedMembers,
 };
 use codeint_model::{
-    CodeModel, LanguagePlugin, Manifest, MetricPlugin, RepoPath, SourceFile, SourceSet, Workspace,
+    CodeModel, ImportResolution, LanguagePlugin, Manifest, MetricPlugin, RepoPath, SourceFile,
+    SourceSet, Workspace,
 };
 use codeint_plugin_host::{
-    NamedLanguagePlugin, TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME, WasmLanguagePlugin, WasmMetricPlugin,
-    built_in_language_descriptors, built_in_language_names, built_in_language_plugins,
-    load_language_plugins_with_limits, load_metric_plugins_with_limits,
+    CSS_PLUGIN_NAME, NamedLanguagePlugin, TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME, WasmLanguagePlugin,
+    WasmMetricPlugin, built_in_language_descriptors, built_in_language_names,
+    built_in_language_plugins, load_language_plugins_with_limits, load_metric_plugins_with_limits,
 };
 use codeint_report::{
     ConfigUnusedExportsPolicy, ConfigUnusedMembersPolicy, FileDiagnosticEntry, LanguageSchema,
@@ -1110,6 +1111,11 @@ fn resolve_measured_snapshot(inputs: SnapshotInputs<'_>) -> Result<MeasuredSnaps
         framework_profiles_by_language.insert(named.name.to_owned(), profiles);
         languages.push(measured);
     }
+    bridge_cross_language_stylesheet_entry_points(
+        &languages,
+        &mut entry_points_by_language,
+        &explicit_entry_points_by_language,
+    );
     Ok(MeasuredSnapshot {
         languages,
         entry_points_by_language,
@@ -1121,6 +1127,99 @@ fn resolve_measured_snapshot(inputs: SnapshotInputs<'_>) -> Result<MeasuredSnaps
         scope_summaries: Vec::new(),
         manifest_warnings: Vec::new(),
     })
+}
+
+fn bridge_cross_language_stylesheet_entry_points(
+    languages: &[MeasuredLanguage],
+    entry_points_by_language: &mut BTreeMap<String, Vec<RepoPath>>,
+    explicit_entry_points_by_language: &BTreeMap<String, Vec<RepoPath>>,
+) {
+    let Some(css_language) = languages
+        .iter()
+        .find(|language| language.plugin == CSS_PLUGIN_NAME && !language.model.files.is_empty())
+    else {
+        return;
+    };
+    let css_files: HashSet<&RepoPath> = css_language
+        .model
+        .files
+        .iter()
+        .map(|file| &file.path)
+        .collect();
+    let mut bridged = BTreeSet::new();
+    for language in languages {
+        if language.plugin == CSS_PLUGIN_NAME || !language.has_imports {
+            continue;
+        }
+        collect_reachable_stylesheet_imports(
+            language,
+            entry_points_by_language
+                .get(&language.plugin)
+                .map_or(&[], Vec::as_slice),
+            explicit_entry_points_by_language
+                .get(&language.plugin)
+                .map_or(&[], Vec::as_slice),
+            &css_files,
+            &mut bridged,
+        );
+    }
+    if bridged.is_empty() {
+        return;
+    }
+    let css_entries = entry_points_by_language
+        .entry(CSS_PLUGIN_NAME.to_owned())
+        .or_default();
+    css_entries.extend(bridged);
+    css_entries.sort();
+    css_entries.dedup();
+}
+
+fn collect_reachable_stylesheet_imports(
+    language: &MeasuredLanguage,
+    entry_points: &[RepoPath],
+    explicit_entry_points: &[RepoPath],
+    css_files: &HashSet<&RepoPath>,
+    bridged: &mut BTreeSet<RepoPath>,
+) {
+    let Some(orphan_report) = OrphanFiles::measure_with_explicit_entry_points(
+        &language.model,
+        entry_points,
+        explicit_entry_points,
+    ) else {
+        return;
+    };
+    let orphan_paths: HashSet<&RepoPath> = orphan_report
+        .findings()
+        .iter()
+        .map(|finding| &finding.path)
+        .collect();
+    let reachable_production: HashSet<&RepoPath> = language
+        .model
+        .files
+        .iter()
+        .filter(|file| {
+            file.model.source_set == SourceSet::Production && !orphan_paths.contains(&file.path)
+        })
+        .map(|file| &file.path)
+        .collect();
+    for import in language
+        .model
+        .runtime_imports
+        .iter()
+        .chain(language.model.type_only_imports.iter())
+    {
+        if !reachable_production.contains(&import.importer) {
+            continue;
+        }
+        let ImportResolution::Resolved(targets) = &import.resolution else {
+            continue;
+        };
+        for target in targets {
+            if css_files.contains(target) {
+                bridged.insert(target.clone());
+            }
+        }
+    }
 }
 
 fn import_resolution_paths(tree: &Snapshot) -> Cow<'_, [RepoPath]> {

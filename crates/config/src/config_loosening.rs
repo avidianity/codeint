@@ -41,6 +41,8 @@ pub fn compare_configuration_loosening(
     compare_regression_limits(config_path, base, head, &mut found);
     compare_ignore_lists(config_path, base, head, &mut found);
     compare_check_toggles(config_path, base, head, &mut found);
+    compare_global_thresholds(config_path, base, head, &mut found);
+    compare_duplication_loosening(config_path, base, head, &mut found);
     compare_threshold_overrides(config_path, base, head, &mut found);
     found
 }
@@ -644,6 +646,168 @@ fn compare_check_toggles(
                 "check_disabled",
                 format!("diff_checks.{} was turned off", rule.key()),
             );
+        }
+    }
+}
+
+fn compare_global_thresholds(
+    config_path: &str,
+    base: &Configuration,
+    head: &Configuration,
+    found: &mut Vec<ConfigLoosening>,
+) {
+    compare_optional_u32_limit(
+        config_path,
+        "function_size.max_source_lines",
+        base.function_size.max_source_lines,
+        head.function_size.max_source_lines,
+        found,
+    );
+    compare_optional_u32_limit(
+        config_path,
+        "file_size.max_source_lines",
+        base.file_size.max_source_lines,
+        head.file_size.max_source_lines,
+        found,
+    );
+    if head.crap.max_crap > base.crap.max_crap {
+        push_loosening(
+            found,
+            config_path,
+            "threshold_loosened",
+            format!(
+                "crap.max_crap was raised from {} to {}",
+                base.crap.max_crap, head.crap.max_crap
+            ),
+        );
+    }
+}
+
+fn compare_optional_u32_limit(
+    config_path: &str,
+    key: &str,
+    base_limit: Option<NonZeroU32>,
+    head_limit: Option<NonZeroU32>,
+    found: &mut Vec<ConfigLoosening>,
+) {
+    let Some(base_value) = base_limit else {
+        return;
+    };
+    match head_limit {
+        None => push_loosening(
+            found,
+            config_path,
+            "threshold_loosened",
+            format!("{key} ({}) was removed", base_value.get()),
+        ),
+        Some(head_value) if head_value > base_value => push_loosening(
+            found,
+            config_path,
+            "threshold_loosened",
+            format!(
+                "{key} was raised from {} to {}",
+                base_value.get(),
+                head_value.get()
+            ),
+        ),
+        Some(_) => {}
+    }
+}
+
+fn compare_duplication_loosening(
+    config_path: &str,
+    base: &Configuration,
+    head: &Configuration,
+    found: &mut Vec<ConfigLoosening>,
+) {
+    let thresholds = [
+        (
+            "duplication.min_tokens",
+            base.duplication.min_tokens.get(),
+            head.duplication.min_tokens.get(),
+        ),
+        (
+            "duplication.min_lines",
+            base.duplication.min_lines.get(),
+            head.duplication.min_lines.get(),
+        ),
+        (
+            "duplication.min_occurrences",
+            base.duplication.min_occurrences,
+            head.duplication.min_occurrences,
+        ),
+    ];
+    for (key, base_value, head_value) in thresholds {
+        if head_value > base_value {
+            push_loosening(
+                found,
+                config_path,
+                "threshold_loosened",
+                format!("{key} was raised from {base_value} to {head_value}"),
+            );
+        }
+    }
+    compare_duplication_ignores(config_path, base, head, found);
+    compare_accepted_clones(config_path, base, head, found);
+}
+
+fn compare_duplication_ignores(
+    config_path: &str,
+    base: &Configuration,
+    head: &Configuration,
+    found: &mut Vec<ConfigLoosening>,
+) {
+    let base_set: BTreeSet<&str> = base
+        .duplication
+        .ignore_globs()
+        .iter()
+        .map(String::as_str)
+        .collect();
+    for glob in head.duplication.ignore_globs() {
+        if !base_set.contains(glob.as_str()) {
+            push_loosening(
+                found,
+                config_path,
+                "ignore_list_broadened",
+                format!("duplication.ignore added glob {glob:?}"),
+            );
+        }
+    }
+}
+
+fn compare_accepted_clones(
+    config_path: &str,
+    base: &Configuration,
+    head: &Configuration,
+    found: &mut Vec<ConfigLoosening>,
+) {
+    let base_map: BTreeMap<&str, u32> = base
+        .duplication
+        .accepted_clones()
+        .iter()
+        .map(|entry| (entry.id.as_str(), entry.instances))
+        .collect();
+    for entry in head.duplication.accepted_clones() {
+        match base_map.get(entry.id.as_str()).copied() {
+            None => push_loosening(
+                found,
+                config_path,
+                "ignore_list_broadened",
+                format!(
+                    "duplication.accepted_clones added {} (instances: {})",
+                    entry.id, entry.instances
+                ),
+            ),
+            Some(base_instances) if entry.instances > base_instances => push_loosening(
+                found,
+                config_path,
+                "threshold_loosened",
+                format!(
+                    "duplication.accepted_clones for {} raised instances from {base_instances} to {}",
+                    entry.id, entry.instances
+                ),
+            ),
+            Some(_) => {}
         }
     }
 }
