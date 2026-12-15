@@ -191,7 +191,7 @@ fn collect_config_candidates(kind: ConfigKind, path: &str, text: &str, out: &mut
         ConfigKind::Tsconfig => collect_tsconfig(text, out),
         ConfigKind::Postcss => collect_postcss(path, text, out),
         ConfigKind::Tailwind => collect_tailwind(text, out),
-        ConfigKind::Css => collect_stylesheet(text, out),
+        ConfigKind::Css => collect_stylesheet(text, !path.ends_with(".css"), out),
         ConfigKind::SfcStyle => collect_sfc_styles(path, text, out),
         ConfigKind::ComponentsJson => collect_components_json(text, out),
         other => collect_tooling_candidates(other, path, text, out),
@@ -294,12 +294,12 @@ fn collect_sfc_styles(path: &str, text: &str, out: &mut HashSet<String>) {
         return;
     };
     for style in extracted.styles {
-        collect_stylesheet(style, out);
+        collect_stylesheet(style, true, out);
     }
 }
 
-fn collect_stylesheet(text: &str, out: &mut HashSet<String>) {
-    let cleaned = strip_style_comments(text);
+fn collect_stylesheet(text: &str, allow_line_comments: bool, out: &mut HashSet<String>) {
+    let cleaned = strip_style_comments(text, allow_line_comments);
     for spec in extract_css_specifiers(&cleaned) {
         push_style_specifier(&spec, out);
     }
@@ -314,7 +314,13 @@ fn push_style_specifier(raw: &str, out: &mut HashSet<String>) {
     push_normalized(stripped, out);
 }
 
-fn strip_style_comments(text: &str) -> String {
+fn is_line_comment_start(bytes: &[u8], index: usize, allow_line_comments: bool) -> bool {
+    allow_line_comments
+        && bytes[index..].starts_with(b"//")
+        && (index == 0 || bytes[index - 1] != b':')
+}
+
+fn strip_style_comments(text: &str, allow_line_comments: bool) -> String {
     let bytes = text.as_bytes();
     let mut out = String::with_capacity(text.len());
     let mut chunk_start = 0usize;
@@ -324,7 +330,7 @@ fn strip_style_comments(text: &str) -> String {
             i = advance_quoted(bytes, i, bytes[i]);
             continue;
         }
-        if bytes[i..].starts_with(b"//") {
+        if is_line_comment_start(bytes, i, allow_line_comments) {
             out.push_str(&text[chunk_start..i]);
             i = text[i + 2..]
                 .find('\n')
@@ -352,6 +358,10 @@ fn extract_preprocessor_specifiers(cleaned: &str) -> Vec<String> {
     let bytes = cleaned.as_bytes();
     let mut i = 0usize;
     while i < bytes.len() {
+        if matches!(bytes[i], b'"' | b'\'') {
+            i = advance_quoted(bytes, i, bytes[i]);
+            continue;
+        }
         if bytes[i] == b'@'
             && let Some((after, allow_less_opts)) = match_preprocessor_at_rule(&cleaned[i..])
         {
@@ -367,10 +377,11 @@ fn extract_preprocessor_specifiers(cleaned: &str) -> Vec<String> {
 }
 
 fn match_preprocessor_at_rule(slice: &str) -> Option<(usize, bool)> {
+    let bytes = slice.as_bytes();
     for (keyword, allow_less_opts) in [("@use", false), ("@forward", false), ("@import", true)] {
-        if slice.len() > keyword.len()
-            && slice[..keyword.len()].eq_ignore_ascii_case(keyword)
-            && slice.as_bytes()[keyword.len()].is_ascii_whitespace()
+        if bytes.len() > keyword.len()
+            && bytes[..keyword.len()].eq_ignore_ascii_case(keyword.as_bytes())
+            && bytes[keyword.len()].is_ascii_whitespace()
         {
             return Some((keyword.len(), allow_less_opts));
         }
