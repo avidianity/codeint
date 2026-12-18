@@ -67,7 +67,7 @@ codeint --version
 ```
 
 ```text stdout
-codeint 0.13.3
+codeint 0.13.4
 ```
 
 ```sh exit=0
@@ -101,7 +101,7 @@ It sets every key to its default, and lists under `languages` each top-level fol
 
 ```json file=codeint.jsonc
 {
-  "$schema": "https://raw.githubusercontent.com/avidianity/codeint/v0.13.3/schema/codeint.schema.json",
+  "$schema": "https://raw.githubusercontent.com/avidianity/codeint/v0.13.4/schema/codeint.schema.json",
   "source_sets": {
     "production": [],
     "test": [],
@@ -201,7 +201,7 @@ jobs:
           fetch-depth: 0
       - uses: avidianity/codeint@main
         with:
-          version: v0.13.3
+          version: v0.13.4
 
 4. After you fix legacy code, run codeint ratchet update and codeint baseline update, and commit the result.
 5. To hold every new file to a strict bar, uncomment new_file_budgets in codeint.jsonc.
@@ -867,7 +867,7 @@ codeint update --check --version v0.11.0
 ```
 
 ```text stdout
-Update available: v0.13.3 -> v0.11.0
+Update available: v0.13.4 -> v0.11.0
 ```
 
 ### `codeint mcp`
@@ -3585,7 +3585,7 @@ codeint check --format sarif
       "tool": {
         "driver": {
           "name": "codeint",
-          "version": "0.13.3",
+          "version": "0.13.4",
           "informationUri": "https://github.com/avidianity/codeint",
           "rules": [
             {
