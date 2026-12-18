@@ -373,6 +373,12 @@ fn rules_for(language: LanguageKind) -> &'static LanguageRules {
     &LANGUAGE_RULES[language as usize]
 }
 
+#[derive(Default)]
+pub(crate) struct BaseFileImports {
+    pub(crate) resolved: Vec<(String, Vec<RepoPath>)>,
+    pub(crate) unresolved: Vec<String>,
+}
+
 pub(crate) struct DiffChecksContext<'a> {
     pub(crate) repository: &'a Repository,
     pub(crate) configuration: &'a Configuration,
@@ -383,6 +389,7 @@ pub(crate) struct DiffChecksContext<'a> {
     pub(crate) selected_package: Option<&'a SelectedPackage>,
     pub(crate) base_source_sets: &'a BTreeMap<RepoPath, SourceSet>,
     pub(crate) head_source_sets: &'a BTreeMap<RepoPath, SourceSet>,
+    pub(crate) base_imports: &'a BTreeMap<RepoPath, BaseFileImports>,
 }
 
 pub(crate) fn collect_diff_checks(
@@ -543,6 +550,7 @@ fn scan_deleted_test_files(
     renamed_sources: &BTreeSet<&str>,
     findings: &mut Vec<DiffCheckFinding>,
 ) {
+    let base_production_files = collect_base_production_files(ctx);
     for base_path in ctx.base_snapshot.files() {
         if ctx.head_snapshot.contains_file(base_path)
             || renamed_sources.contains(base_path.as_str())
@@ -570,19 +578,337 @@ fn scan_deleted_test_files(
             continue;
         }
         let removed_tests = count_test_cases(base_text, language);
-        if removed_tests > 0 {
-            let detail = format!(
-                "Removed {removed_tests} {} by deleting Test file",
-                plural(removed_tests, "test case", "test cases")
-            );
-            findings.push(make_finding(
-                DiffCheckRule::WeakenedTests,
-                base_path.as_str(),
-                1,
-                "removed_test_cases",
-                detail,
-            ));
+        if removed_tests == 0
+            || tested_production_modules_deleted(
+                ctx,
+                base_path,
+                language,
+                renamed_sources,
+                &base_production_files,
+            )
+        {
+            continue;
         }
+        let detail = format!(
+            "Removed {removed_tests} {} by deleting Test file",
+            plural(removed_tests, "test case", "test cases")
+        );
+        findings.push(make_finding(
+            DiffCheckRule::WeakenedTests,
+            base_path.as_str(),
+            1,
+            "removed_test_cases",
+            detail,
+        ));
+    }
+}
+
+fn collect_base_production_files<'a>(ctx: &'a DiffChecksContext<'a>) -> BTreeSet<&'a str> {
+    let mut production = BTreeSet::new();
+    for path in ctx.base_snapshot.files() {
+        if let Some(&source_set) = ctx.base_source_sets.get(path) {
+            if source_set == SourceSet::Production {
+                production.insert(path.as_str());
+            }
+            continue;
+        }
+        let Some(language) = LanguageKind::from_path(path.as_str()) else {
+            continue;
+        };
+        let default_set = if path_looks_like_test(path.as_str(), language) {
+            SourceSet::Test
+        } else {
+            SourceSet::Production
+        };
+        let resolved = ctx
+            .configuration
+            .source_set_overrides
+            .source_set(path, default_set);
+        if resolved == SourceSet::Production {
+            production.insert(path.as_str());
+        }
+    }
+    production
+}
+
+fn tested_production_modules_deleted(
+    ctx: &DiffChecksContext<'_>,
+    test_path: &RepoPath,
+    language: LanguageKind,
+    renamed_sources: &BTreeSet<&str>,
+    base_production_files: &BTreeSet<&str>,
+) -> bool {
+    let imported = collect_imported_production_modules(
+        test_path,
+        language,
+        ctx.base_imports,
+        base_production_files,
+    );
+    if !imported.is_empty() {
+        return imported
+            .iter()
+            .all(|path| is_deleted_path(ctx, path, renamed_sources));
+    }
+    let companions =
+        find_companion_production_files(test_path.as_str(), language, base_production_files);
+    !companions.is_empty()
+        && companions
+            .iter()
+            .all(|path| is_deleted_path(ctx, path, renamed_sources))
+}
+
+fn is_deleted_path(
+    ctx: &DiffChecksContext<'_>,
+    path: &str,
+    renamed_sources: &BTreeSet<&str>,
+) -> bool {
+    if renamed_sources.contains(path) {
+        return false;
+    }
+    RepoPath::new(path).is_ok_and(|repo_path| !ctx.head_snapshot.contains_file(&repo_path))
+}
+
+fn collect_imported_production_modules<'a>(
+    test_path: &RepoPath,
+    language: LanguageKind,
+    base_imports: &'a BTreeMap<RepoPath, BaseFileImports>,
+    base_production_files: &BTreeSet<&'a str>,
+) -> BTreeSet<String> {
+    let mut targets = BTreeSet::new();
+    let Some(file_imports) = base_imports.get(test_path) else {
+        return targets;
+    };
+    for (specifier, resolved_paths) in &file_imports.resolved {
+        if language == LanguageKind::Rust
+            && let Some(refined) =
+                refine_rust_crate_root_target(specifier, resolved_paths, base_production_files)
+        {
+            targets.insert(refined);
+            continue;
+        }
+        for resolved in resolved_paths {
+            if base_production_files.contains(resolved.as_str()) {
+                targets.insert(resolved.as_str().to_owned());
+            }
+        }
+    }
+    if language == LanguageKind::Python {
+        let candidate_dirs = companion_candidate_dirs(test_path.as_str());
+        for specifier in &file_imports.unresolved {
+            resolve_python_local_specifier(
+                specifier,
+                &candidate_dirs,
+                base_production_files,
+                &mut targets,
+            );
+        }
+    }
+    targets
+}
+
+fn refine_rust_crate_root_target(
+    specifier: &str,
+    resolved_paths: &[RepoPath],
+    base_production_files: &BTreeSet<&str>,
+) -> Option<String> {
+    let [single] = resolved_paths else {
+        return None;
+    };
+    let (lib_dir, file_name) = single
+        .as_str()
+        .rsplit_once('/')
+        .unwrap_or(("", single.as_str()));
+    if file_name != "lib.rs" {
+        return None;
+    }
+    let use_path = specifier
+        .strip_prefix("use:")
+        .or_else(|| specifier.strip_prefix("use_local:"))?;
+    let segments: Vec<&str> = use_path.split("::").filter(|seg| !seg.is_empty()).collect();
+    if segments.len() < 2 {
+        return None;
+    }
+    let tail = &segments[1..];
+    for depth in (1..=tail.len()).rev() {
+        let rel = tail[..depth].join("/");
+        let file_candidate = join_repo_path(lib_dir, &format!("{rel}.rs"));
+        if base_production_files.contains(file_candidate.as_str()) {
+            return Some(file_candidate);
+        }
+        let mod_candidate = join_repo_path(lib_dir, &format!("{rel}/mod.rs"));
+        if base_production_files.contains(mod_candidate.as_str()) {
+            return Some(mod_candidate);
+        }
+    }
+    None
+}
+
+fn resolve_python_local_specifier(
+    specifier: &str,
+    candidate_dirs: &[String],
+    base_production_files: &BTreeSet<&str>,
+    targets: &mut BTreeSet<String>,
+) {
+    let (module, names) = specifier
+        .strip_prefix("from ")
+        .and_then(|rest| rest.split_once(" import "))
+        .map_or((specifier, None), |(module, names)| (module, Some(names)));
+    if module.is_empty() || module.starts_with('.') {
+        return;
+    }
+    let module_rel = module.replace('.', "/");
+    for dir in candidate_dirs {
+        insert_python_module_if_present(dir, &module_rel, base_production_files, targets);
+        if let Some(names) = names {
+            for name in names.split(',').map(str::trim) {
+                if !name.is_empty() && name != "*" {
+                    let child_rel = format!("{module_rel}/{name}");
+                    insert_python_module_if_present(
+                        dir,
+                        &child_rel,
+                        base_production_files,
+                        targets,
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn insert_python_module_if_present(
+    dir: &str,
+    module_rel: &str,
+    base_production_files: &BTreeSet<&str>,
+    targets: &mut BTreeSet<String>,
+) {
+    let file_candidate = join_repo_path(dir, &format!("{module_rel}.py"));
+    if base_production_files.contains(file_candidate.as_str()) {
+        targets.insert(file_candidate);
+    }
+    let init_candidate = join_repo_path(dir, &format!("{module_rel}/__init__.py"));
+    if base_production_files.contains(init_candidate.as_str()) {
+        targets.insert(init_candidate);
+    }
+}
+
+fn find_companion_production_files<'a>(
+    test_path: &str,
+    language: LanguageKind,
+    base_production_files: &BTreeSet<&'a str>,
+) -> BTreeSet<&'a str> {
+    let mut companions = BTreeSet::new();
+    let (_, file_name) = test_path.rsplit_once('/').unwrap_or(("", test_path));
+    let stem = file_name
+        .rsplit_once('.')
+        .map_or(file_name, |(stem, _)| stem);
+    let companion_stem = strip_test_affix(stem, language);
+    if companion_stem.is_empty() {
+        return companions;
+    }
+    let candidate_dirs = companion_candidate_dirs(test_path);
+    for &prod_path in base_production_files {
+        if LanguageKind::from_path(prod_path) != Some(language) {
+            continue;
+        }
+        if is_companion_production_match(prod_path, language, &companion_stem, &candidate_dirs) {
+            companions.insert(prod_path);
+        }
+    }
+    companions
+}
+
+fn is_companion_production_match(
+    prod_path: &str,
+    language: LanguageKind,
+    companion_stem: &str,
+    candidate_dirs: &[String],
+) -> bool {
+    let (prod_dir, prod_file_name) = prod_path.rsplit_once('/').unwrap_or(("", prod_path));
+    let prod_stem = prod_file_name
+        .rsplit_once('.')
+        .map_or(prod_file_name, |(stem, _)| stem);
+    if prod_stem.eq_ignore_ascii_case(companion_stem)
+        && candidate_dirs.iter().any(|dir| dir == prod_dir)
+    {
+        return true;
+    }
+    if is_package_index_file(prod_file_name, language) {
+        let (parent_dir, pkg_name) = prod_dir.rsplit_once('/').unwrap_or(("", prod_dir));
+        return !pkg_name.is_empty()
+            && pkg_name.eq_ignore_ascii_case(companion_stem)
+            && candidate_dirs.iter().any(|dir| dir == parent_dir);
+    }
+    false
+}
+
+fn is_package_index_file(file_name: &str, language: LanguageKind) -> bool {
+    match language {
+        LanguageKind::Python => file_name == "__init__.py",
+        LanguageKind::Rust => file_name == "mod.rs",
+        LanguageKind::Ts => file_name
+            .rsplit_once('.')
+            .is_some_and(|(stem, _)| stem.eq_ignore_ascii_case("index")),
+        _ => false,
+    }
+}
+
+fn strip_test_affix(stem: &str, language: LanguageKind) -> String {
+    let rules = rules_for(language);
+    let lower = stem.to_ascii_lowercase();
+    for &prefix in rules.test_stem_prefixes {
+        if lower.starts_with(prefix) && stem.len() > prefix.len() {
+            return lower[prefix.len()..].to_owned();
+        }
+    }
+    let mut best_suffix: Option<&str> = None;
+    for &suffix in rules.test_stem_suffixes {
+        if lower.ends_with(suffix)
+            && stem.len() > suffix.len()
+            && best_suffix.is_none_or(|current| suffix.len() > current.len())
+        {
+            best_suffix = Some(suffix);
+        }
+    }
+    if let Some(suffix) = best_suffix {
+        return lower[..lower.len() - suffix.len()].to_owned();
+    }
+    lower
+}
+
+fn companion_candidate_dirs(test_path: &str) -> Vec<String> {
+    let (dir, _) = test_path.rsplit_once('/').unwrap_or(("", test_path));
+    let mut dirs = vec![dir.to_owned()];
+    if dir.is_empty() {
+        return dirs;
+    }
+    let segments: Vec<&str> = dir.split('/').collect();
+    for (idx, segment) in segments.iter().enumerate() {
+        if !TEST_DIR_SEGMENTS.contains(&segment.to_ascii_lowercase().as_str()) {
+            continue;
+        }
+        let prefix = segments[..idx].join("/");
+        let suffix = segments[idx + 1..].join("/");
+        let stripped = join_repo_path(&prefix, &suffix);
+        if !dirs.contains(&stripped) {
+            dirs.push(stripped);
+        }
+        for source_root in ["src", "lib"] {
+            let replaced = join_repo_path(&join_repo_path(&prefix, source_root), &suffix);
+            if !dirs.contains(&replaced) {
+                dirs.push(replaced);
+            }
+        }
+    }
+    dirs
+}
+
+fn join_repo_path(dir: &str, rel: &str) -> String {
+    if dir.is_empty() {
+        rel.to_owned()
+    } else if rel.is_empty() {
+        dir.to_owned()
+    } else {
+        format!("{dir}/{rel}")
     }
 }
 

@@ -534,3 +534,157 @@ fn detects_weakened_tests_in_csharp_test_project_without_test_filename_heuristic
         .expect("weakened_tests findings");
     assert_has_findings(findings, &[("Suite/Cases.cs", "skip_marker")]);
 }
+
+fn remove_files(root: &Path, paths: &[&str]) {
+    for &path in paths {
+        std::fs::remove_file(root.join(path)).expect("remove repo file");
+    }
+}
+
+#[test]
+fn ignores_deleted_test_files_when_tested_production_modules_are_deleted() {
+    let repo = init_git_repo(&[
+        (
+            "infra/ddcrds01-log-cap/proof.py",
+            "def cap_size(limit):\n    return max(limit, 1)\n",
+        ),
+        (
+            "infra/ddcrds01-log-cap/test_proof.py",
+            "import proof\n\ndef test_min():\n    assert proof.cap_size(0) == 1\n\ndef test_normal():\n    assert proof.cap_size(5) == 5\n\ndef test_large():\n    assert proof.cap_size(99) == 99\n",
+        ),
+        (
+            "src/billing.ts",
+            "export function total(a: number, b: number): number {\n  return a + b;\n}\n",
+        ),
+        (
+            "tests/billing.test.ts",
+            "import { total } from '../src/billing';\n\nit('adds', () => {\n  expect(total(1, 2)).toBe(3);\n});\n",
+        ),
+        (
+            "Cargo.toml",
+            "[package]\nname = \"sample\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        ),
+        ("src/lib.rs", "pub mod kept;\npub mod parser;\n"),
+        ("src/kept.rs", "pub fn ok() -> i32 {\n    1\n}\n"),
+        ("src/parser.rs", "pub fn parse() -> i32 {\n    2\n}\n"),
+        (
+            "tests/parser_test.rs",
+            "use sample::parser::parse;\n\n#[test]\nfn parses() {\n    assert_eq!(parse(), 2);\n}\n",
+        ),
+        (
+            "pkg/calc.go",
+            "package pkg\n\nfunc Add(a, b int) int {\n\treturn a + b\n}\n",
+        ),
+        (
+            "pkg/calc_test.go",
+            "package pkg\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {\n\tif Add(1, 2) != 3 {\n\t\tt.Fatal(\"bad\")\n\t}\n}\n",
+        ),
+    ]);
+
+    remove_files(
+        repo.path(),
+        &[
+            "infra/ddcrds01-log-cap/proof.py",
+            "infra/ddcrds01-log-cap/test_proof.py",
+            "src/billing.ts",
+            "tests/billing.test.ts",
+            "src/parser.rs",
+            "tests/parser_test.rs",
+            "pkg/calc.go",
+            "pkg/calc_test.go",
+        ],
+    );
+    apply_edits(repo.path(), &[("src/lib.rs", "pub mod kept;\n")]);
+
+    let report = diff_json(repo.path(), 0);
+    assert!(
+        report["diff_checks"].get("weakened_tests").is_none(),
+        "deleted test files whose production modules were also deleted must not be flagged: {}",
+        report["diff_checks"]
+    );
+}
+
+#[test]
+fn flags_deleted_test_files_when_tested_production_module_survives_or_is_mixed() {
+    let repo = init_git_repo(&[
+        (
+            "infra/ddcrds01-log-cap/proof.py",
+            "def cap_size(limit):\n    return max(limit, 1)\n",
+        ),
+        (
+            "infra/ddcrds01-log-cap/test_proof.py",
+            "import proof\n\ndef test_min():\n    assert proof.cap_size(0) == 1\n",
+        ),
+        ("infra/mix/deleted_mod.py", "def old_fn():\n    return 1\n"),
+        (
+            "infra/mix/surviving_mod.py",
+            "def live_fn():\n    return 2\n",
+        ),
+        (
+            "infra/mix/test_mix.py",
+            "import deleted_mod\nimport surviving_mod\n\ndef test_both():\n    assert deleted_mod.old_fn() + surviving_mod.live_fn() == 3\n",
+        ),
+        (
+            "src/billing.ts",
+            "export function total(a: number, b: number): number {\n  return a + b;\n}\n",
+        ),
+        (
+            "tests/billing.test.ts",
+            "import { total } from '../src/billing';\n\nit('adds', () => {\n  expect(total(1, 2)).toBe(3);\n});\n",
+        ),
+        (
+            "src/old.ts",
+            "export function oldValue(): number {\n  return 1;\n}\n",
+        ),
+        (
+            "src/live.ts",
+            "export function liveValue(): number {\n  return 2;\n}\n",
+        ),
+        (
+            "tests/mix.test.ts",
+            "import { oldValue } from '../src/old';\nimport { liveValue } from '../src/live';\n\nit('combines', () => {\n  expect(oldValue() + liveValue()).toBe(3);\n});\n",
+        ),
+        (
+            "pkg/calc.go",
+            "package pkg\n\nfunc Add(a, b int) int {\n\treturn a + b\n}\n",
+        ),
+        (
+            "pkg/calc_test.go",
+            "package pkg\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {\n\tif Add(1, 2) != 3 {\n\t\tt.Fatal(\"bad\")\n\t}\n}\n",
+        ),
+        (
+            "tests/orphan_test.py",
+            "def test_orphan():\n    assert 1 == 1\n",
+        ),
+    ]);
+
+    remove_files(
+        repo.path(),
+        &[
+            "infra/ddcrds01-log-cap/test_proof.py",
+            "infra/mix/deleted_mod.py",
+            "infra/mix/test_mix.py",
+            "tests/billing.test.ts",
+            "src/old.ts",
+            "tests/mix.test.ts",
+            "pkg/calc_test.go",
+            "tests/orphan_test.py",
+        ],
+    );
+
+    let report = diff_json(repo.path(), 1);
+    let findings = report["diff_checks"]["weakened_tests"]["findings"]
+        .as_array()
+        .expect("weakened_tests findings");
+    assert_has_findings(
+        findings,
+        &[
+            ("infra/ddcrds01-log-cap/test_proof.py", "removed_test_cases"),
+            ("infra/mix/test_mix.py", "removed_test_cases"),
+            ("tests/billing.test.ts", "removed_test_cases"),
+            ("tests/mix.test.ts", "removed_test_cases"),
+            ("pkg/calc_test.go", "removed_test_cases"),
+            ("tests/orphan_test.py", "removed_test_cases"),
+        ],
+    );
+}
