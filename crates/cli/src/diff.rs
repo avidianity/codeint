@@ -18,7 +18,7 @@ use crate::commit_measurement::{
     CommitMeasurer, SnapshotRef, measure_all_languages_for_package,
     measure_all_languages_with_new_files,
 };
-use crate::diff_checks::{DiffChecksContext, collect_diff_checks};
+use crate::diff_checks::{BaseFileImports, DiffChecksContext, collect_diff_checks};
 pub(crate) use crate::diff_refs::Refs;
 use crate::diff_refs::{Sides, sides};
 
@@ -164,14 +164,14 @@ fn collect_diff_checks_if_enabled(
         || diff_checks.added_suppressions
         || diff_checks.test_only_branches;
     let head_source_sets = if needs_head_source_sets {
-        collect_snapshot_source_sets(workspace, head_snapshot, lowering_cache)
+        collect_snapshot_index(workspace, head_snapshot, lowering_cache, false).0
     } else {
         BTreeMap::new()
     };
-    let base_source_sets = if diff_checks.weakened_tests {
-        collect_snapshot_source_sets(workspace, base_snapshot, lowering_cache)
+    let (base_source_sets, base_imports) = if diff_checks.weakened_tests {
+        collect_snapshot_index(workspace, base_snapshot, lowering_cache, true)
     } else {
-        BTreeMap::new()
+        (BTreeMap::new(), BTreeMap::new())
     };
     collect_diff_checks(&DiffChecksContext {
         repository: workspace.repository,
@@ -183,14 +183,19 @@ fn collect_diff_checks_if_enabled(
         selected_package: head.selected.as_ref(),
         base_source_sets: &base_source_sets,
         head_source_sets: &head_source_sets,
+        base_imports: &base_imports,
     })
 }
 
-fn collect_snapshot_source_sets(
+fn collect_snapshot_index(
     workspace: WorkspaceRef<'_>,
     snapshot: &Snapshot,
     lowering_cache: &LoweringCache,
-) -> BTreeMap<RepoPath, SourceSet> {
+    include_imports: bool,
+) -> (
+    BTreeMap<RepoPath, SourceSet>,
+    BTreeMap<RepoPath, BaseFileImports>,
+) {
     let named = workspace.plugins.as_named();
     let Ok(measured) = measure_snapshot_with_cache(
         snapshot,
@@ -198,14 +203,42 @@ fn collect_snapshot_source_sets(
         workspace.configuration,
         Some(lowering_cache),
     ) else {
-        return BTreeMap::new();
+        return (BTreeMap::new(), BTreeMap::new());
     };
-    measured
+    let source_sets = measured
         .languages
         .iter()
         .flat_map(|language| language.model.files.iter())
         .map(|file| (file.path.clone(), file.model.source_set))
-        .collect()
+        .collect();
+    if !include_imports {
+        return (source_sets, BTreeMap::new());
+    }
+    let mut imports: BTreeMap<RepoPath, BaseFileImports> = BTreeMap::new();
+    for language in &measured.languages {
+        let all_imports = language
+            .model
+            .runtime_imports
+            .iter()
+            .chain(&language.model.type_only_imports)
+            .chain(&language.model.type_imports);
+        for item in all_imports {
+            let entry = imports.entry(item.importer.clone()).or_default();
+            match &item.resolution {
+                codeint_model::ImportResolution::Resolved(targets) => {
+                    entry
+                        .resolved
+                        .push((item.specifier.clone(), targets.clone()));
+                }
+                codeint_model::ImportResolution::External(_)
+                | codeint_model::ImportResolution::Unresolved { .. } => {
+                    entry.unresolved.push(item.specifier.clone());
+                }
+                codeint_model::ImportResolution::Builtin => {}
+            }
+        }
+    }
+    (source_sets, imports)
 }
 
 fn remeasure_head_if_missing_body_hashes(
