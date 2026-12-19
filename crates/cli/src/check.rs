@@ -341,6 +341,7 @@ pub(crate) struct MeasuredSnapshot {
     pub(crate) framework_profiles_by_language:
         BTreeMap<String, frameworks::ResolvedLanguageProfiles>,
     pub(crate) file_line_counts: BTreeMap<RepoPath, usize>,
+    pub(crate) structural: policies::StructuralFindings,
     pub(crate) policy_source_texts: BTreeMap<RepoPath, String>,
     pub(crate) file_diagnostics: Vec<FileDiagnosticEntry>,
     pub(crate) scope_summaries: Vec<ScopeSummaryEntry>,
@@ -1025,6 +1026,7 @@ fn measure(
         type_only_imports_by_plugin: collected.type_only_imports,
         manifest_facts_by_plugin,
         profiles_by_plugin,
+        structural_rules: &configuration.policies.structural,
         configured_entry_points: &configuration.entry_points,
         config_file,
     })?;
@@ -1045,6 +1047,7 @@ struct SnapshotInputs<'a> {
     type_only_imports_by_plugin: Vec<Vec<(RepoPath, codeint_model::language::ImportEdge)>>,
     manifest_facts_by_plugin: Vec<manifests::PluginManifestFacts>,
     profiles_by_plugin: Vec<frameworks::ResolvedLanguageProfiles>,
+    structural_rules: &'a [codeint_model::StructuralRule],
     configured_entry_points: &'a EntryPoints,
     config_file: ConfigFileKind,
 }
@@ -1057,9 +1060,11 @@ fn resolve_measured_snapshot(inputs: SnapshotInputs<'_>) -> Result<MeasuredSnaps
         type_only_imports_by_plugin,
         manifest_facts_by_plugin,
         profiles_by_plugin,
+        structural_rules,
         configured_entry_points,
         config_file,
     } = inputs;
+    let mut structural = BTreeMap::new();
     forward_non_import_script_binaries(plugins, &mut models);
     let resolution_paths = import_resolution_paths(tree);
     let mut languages = Vec::with_capacity(plugins.len());
@@ -1103,6 +1108,8 @@ fn resolve_measured_snapshot(inputs: SnapshotInputs<'_>) -> Result<MeasuredSnaps
             manifest_facts,
             profiles: &profiles,
             repository_paths: &resolution_paths,
+            structural_rules,
+            structural: &mut structural,
             symlinks: tree.symlinks(),
             config_file,
         })?;
@@ -1122,6 +1129,7 @@ fn resolve_measured_snapshot(inputs: SnapshotInputs<'_>) -> Result<MeasuredSnaps
         explicit_entry_points_by_language,
         framework_profiles_by_language,
         file_line_counts: BTreeMap::new(),
+        structural,
         policy_source_texts: BTreeMap::new(),
         file_diagnostics: Vec::new(),
         scope_summaries: Vec::new(),

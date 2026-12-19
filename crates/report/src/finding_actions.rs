@@ -332,6 +332,11 @@ pub(crate) const fn orphan_file_remediation(kind: OrphanFileKind) -> FindingReme
 
 pub(crate) const fn policy_remediation(kind: PolicyKind) -> FindingRemediation {
     let actions: &[&str] = match kind {
+        PolicyKind::Structural(rule) => match rule {
+            codeint_model::StructuralRule::MultipleTopLevelTypes => &["split-top-level-types"],
+            codeint_model::StructuralRule::TypeFilenameMismatch => &["rename-file"],
+            codeint_model::StructuralRule::NamespaceFolderMismatch => &["align-namespace"],
+        },
         PolicyKind::BannedCall => &["replace-banned-call", "remove-banned-call"],
         PolicyKind::BannedDependency => &["remove-banned-dependency", "replace-banned-dependency"],
         PolicyKind::BannedExport => &["remove-banned-export", "rename-banned-export"],

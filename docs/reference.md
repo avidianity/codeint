@@ -1621,7 +1621,8 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `dialects` | object | Per-language Dialect mappings keyed by Language plugin name (such as `dialects.sql`), where each entry lists a `dialect` accepted by that plugin's `known-dialects` export (for `sql`: `postgresql`, `mysql`, `sqlite`, `duckdb`, or `mssql`; unconfigured SQL files use generic SQL) and `include` globs of repository-relative folders or files; empty by default; see [SQL](#sql) |
 | `hazards` | object | Hazards Metric settings; see [Hazards](#hazards) |
 | `hazards.disabled_rules` | list of strings | Names of Hazard line rules turned off across the repository; empty by default |
-| `policies` | object | Declarative policy rules forbidding specific calls, dependencies, and export patterns; see [Policies](#policies) |
+| `policies` | object | Rules for C# file structure, banned calls, dependencies, and export patterns; see [Policies](#policies) |
+| `policies.structural` | list of strings | Opt-in C# rules for Production and Test files, empty by default. See [Policies](#policies) |
 | `policies.banned_calls` | list of objects | Banned function or method call rules checked across measured files |
 | `policies.banned_calls[].callee` | string | Callee identifier or member path to forbid, such as `eval`, `console.log`, or `child_process.exec` |
 | `policies.banned_calls[].files` | list of strings | Optional repository-relative file globs limiting where this rule applies; applies to all files when omitted |
@@ -2223,7 +2224,22 @@ codeint check
 
 `policies` enforces declarative rules across measured files and manifests for banned calls (`banned_calls`), banned dependencies (`banned_dependencies`), and banned exports (`banned_exports`).
 When `policies` is omitted or empty, policy evaluation is completely inactive.
-Each rule requires a non-empty `reason`, accepts an optional `replacement`, optional repository-relative `files` and `exclude` globs, and optional `source_sets` (defaulting to `["production"]`).
+Select any combination of these C# rules in `policies.structural` for Production and Test files.
+Generated and Vendored files are exempt.
+
+- `multiple-top-level-types` reports each non-partial top-level type after the first non-partial type in a file.
+- `type-filename-mismatch` requires the exact type name followed by `.cs`, including case.
+  Both type rules cover classes, interfaces, records, structs, enums, and delegates of any visibility.
+  They ignore nested types, partial declarations, and generic type parameters.
+- `namespace-folder-mismatch` compares the declared namespace with the owning project's `RootNamespace` and relative folders, including case.
+  The project name supplies the default root.
+  Linked files use their logical `Compile` link folders.
+  The rule checks partial types too and skips files without a known compiling project or top-level type.
+
+Set the Policies Budget to zero to fail on any Finding, including other configured Policies.
+See the [C# guide](./guide/csharp.md#file-structure) for a complete example.
+
+For `banned_calls`, `banned_dependencies`, and `banned_exports`, each rule requires a non-empty `reason`, accepts an optional `replacement`, optional repository-relative `files` and `exclude` globs, and optional `source_sets` (defaulting to `["production"]`).
 `banned_calls` matches callee identifiers or member paths (such as `eval`, `console.log`, or `child_process.exec`) against normalized tokens while ignoring comments, strings, and declarations.
 `banned_dependencies` matches external package names or globs (such as `moment` or `lodash*`) against both manifest declarations and source imports, with optional `ignore_type_only: true` to allow type-only imports.
 `banned_exports` matches exported symbol names or globs (such as `default`, `legacy*`, or `*_internal`) across supported languages.
@@ -2254,6 +2270,7 @@ Findings carry stable content-based identifiers and integrate with Budgets, new-
     }
   },
   "policies": {
+    "structural": ["multiple-top-level-types", "type-filename-mismatch", "namespace-folder-mismatch"],
     "banned_calls": [
       {
         "callee": "eval",

@@ -39,6 +39,8 @@ Then run `npx codeint diff main` in CI to catch regressions on pull requests.
 
 ## Languages and tools
 
+[C# structural Policies](docs/guide/csharp.md#file-structure) can enforce one type per file, matching filenames, and namespaces that follow project folders.
+
 codeint supports TypeScript, JavaScript, Vue, Svelte, Astro, Rust, PHP, Dart, Python, Go, SQL, Shell, C#, and CSS/SCSS/Less.
 It can also read LCOV and Cobertura reports to identify untested production code and high-CRAP functions, and `mutation-testing-report-schema` JSON reports to identify weak tests with surviving mutants.
 

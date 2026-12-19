@@ -201,6 +201,8 @@ fn find_valid_plugin_workspace(
 }
 
 pub(super) struct FinalizeLanguageInputs<'a> {
+    pub(super) structural_rules: &'a [codeint_model::StructuralRule],
+    pub(super) structural: &'a mut super::policies::StructuralFindings,
     pub(super) named: &'a NamedLanguagePlugin<'a>,
     pub(super) model: CodeModel,
     pub(super) type_only_imports: Vec<(RepoPath, language::ImportEdge)>,
@@ -215,6 +217,8 @@ pub(super) fn finalize_language_model(
     inputs: FinalizeLanguageInputs<'_>,
 ) -> Result<MeasuredLanguage, CheckError> {
     let FinalizeLanguageInputs {
+        structural_rules,
+        structural,
         named,
         mut model,
         type_only_imports,
@@ -260,6 +264,20 @@ pub(super) fn finalize_language_model(
             manifest_used.extend(policy.extra_used_dependencies(&model, &package_profiles));
             if let Some(ownership) = policy.project_ownership(&manifest_facts.valid_manifests) {
                 set_dependency_owners(&mut model, ownership.as_ref());
+                if !structural_rules.is_empty() && ownership.supports_structural_rules() {
+                    let findings = structural.entry(named.name.to_owned()).or_default();
+                    for file in &model.files {
+                        if matches!(
+                            file.model.source_set,
+                            SourceSet::Production | SourceSet::Test
+                        ) {
+                            let hits = ownership.structural_violations(file, structural_rules);
+                            if !hits.is_empty() {
+                                findings.insert(file.path.clone(), hits);
+                            }
+                        }
+                    }
+                }
             }
         }
         manifest_used.sort();

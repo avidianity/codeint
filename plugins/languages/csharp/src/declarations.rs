@@ -10,13 +10,25 @@ const DECLARATION_BOUNDARIES: [&str; 4] = [";", "{", "}", "]"];
 pub(crate) struct DeclaredNames {
     pub(crate) namespaces: BTreeSet<String>,
     pub(crate) types: BTreeSet<String>,
+    pub(crate) top_level: Vec<TopLevelType>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct TopLevelType {
+    pub(crate) name: String,
+    pub(crate) line: u32,
+    pub(crate) namespace: String,
+    pub(crate) namespace_line: u32,
+    pub(crate) partial: bool,
 }
 
 #[derive(Default)]
 struct DeclarationScanner {
     names: DeclaredNames,
     prefix: String,
-    outer_prefix_lens: Vec<usize>,
+    outer_scopes: Vec<(usize, u32, bool)>,
+    namespace_line: u32,
+    in_body: bool,
     namespace_start: Option<usize>,
     pending_type: Option<String>,
     bracket_depth: usize,
@@ -35,6 +47,7 @@ impl DeclarationScanner {
         let start = self.namespace_start.take()?;
         let name = parse_dotted_name(&tokens[start..end], false)?;
         let qualified = self.qualify(&name);
+        self.namespace_line = tokens[start - 1].line;
         self.names.namespaces.insert(qualified.clone());
         Some(qualified)
     }
@@ -46,6 +59,15 @@ impl DeclarationScanner {
             return;
         }
         if let Some(declared) = declared_type(tokens, pos) {
+            if !self.in_body && self.bracket_depth == 0 {
+                self.names.top_level.push(TopLevelType {
+                    name: declared.name.to_owned(),
+                    line: token.line,
+                    namespace: self.prefix.clone(),
+                    namespace_line: self.namespace_line,
+                    partial: pos > 0 && tokens[pos - 1].is_contextual_kw("partial"),
+                });
+            }
             let qualified = self.qualify(declared.name);
             self.names.types.insert(qualified.clone());
             if declared.has_body {
@@ -64,13 +86,14 @@ impl DeclarationScanner {
     }
 
     fn open_brace(&mut self, tokens: &[CSharpToken], pos: usize) {
-        self.outer_prefix_lens.push(self.prefix.len());
+        self.outer_scopes
+            .push((self.prefix.len(), self.namespace_line, self.in_body));
         if self.bracket_depth > 0 {
             return;
         }
-        let opened = self
-            .take_namespace(tokens, pos)
-            .or_else(|| self.pending_type.take());
+        let namespace = self.take_namespace(tokens, pos);
+        self.in_body = namespace.is_none();
+        let opened = namespace.or_else(|| self.pending_type.take());
         if let Some(qualified) = opened {
             self.prefix = qualified;
         }
@@ -84,7 +107,9 @@ impl DeclarationScanner {
     }
 
     fn close_brace(&mut self) {
-        let outer_len = self.outer_prefix_lens.pop().unwrap_or_default();
+        let (outer_len, line, in_body) = self.outer_scopes.pop().unwrap_or_default();
+        self.namespace_line = line;
+        self.in_body = in_body;
         self.prefix.truncate(outer_len);
     }
 }
@@ -103,6 +128,12 @@ struct DeclaredType<'a> {
 }
 
 fn declared_type(tokens: &[CSharpToken], pos: usize) -> Option<DeclaredType<'_>> {
+    if pos > 0
+        && tokens[pos - 1].is_contextual_kw("record")
+        && tokens[pos].is_any_kw(&["class", "struct"])
+    {
+        return None;
+    }
     if !starts_declaration(tokens, pos) {
         return None;
     }
@@ -135,7 +166,8 @@ fn starts_declaration(tokens: &[CSharpToken], pos: usize) -> bool {
     };
     match previous.kind {
         CSharpKind::Keyword => {
-            !previous.is_any_kw(&["return", "new", "is", "as", "in", "out", "ref"])
+            (previous.is_kw("ref") && tokens[pos].is_kw("struct"))
+                || !previous.is_any_kw(&["return", "new", "is", "as", "in", "out", "ref"])
         }
         CSharpKind::Ident => true,
         CSharpKind::Punct => DECLARATION_BOUNDARIES.contains(&previous.text.as_str()),
@@ -160,7 +192,11 @@ fn type_name_at(tokens: &[CSharpToken], name_pos: usize) -> Option<&str> {
 fn delegate_name(tokens: &[CSharpToken], pos: usize) -> Option<&str> {
     let mut angle_depth = 0usize;
     let mut name = None;
-    for token in tokens.iter().skip(pos + 1) {
+    let mut start = pos + 1;
+    if tokens.get(start)?.text == "(" {
+        start = crate::lexer::find_matching_delim_cs(tokens, start)? + 1;
+    }
+    for token in tokens.iter().skip(start) {
         match token.text.as_str() {
             "<" => angle_depth += 1,
             ">" => angle_depth = angle_depth.saturating_sub(1),

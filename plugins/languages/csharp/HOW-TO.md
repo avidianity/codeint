@@ -110,3 +110,9 @@ let rules: Vec<&str> = flagged_line_rules().collect();
 - Verbosity: `0.001` to `0.012` (v5).
 - Duplication: `0.035` to `0.272` (v4).
 - Import cycles: `0.000` to `0.384` (v5).
+
+## Structural Policies
+
+The declaration scanner records top-level type names, lines, partial modifiers, and enclosing namespaces in the scope artifact.
+`CSharpProjectOwnership::structural_violations` reads these facts after Source set selection.
+`CsprojProject::compile_path` resolves Compile includes and Link metadata for namespace checks and project ownership.

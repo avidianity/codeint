@@ -69,6 +69,36 @@ It skips `bin/`, `obj/`, `vendor/`, `third_party/`, and `node_modules/`:
 - `Directory.Packages.props` registers `<PackageVersion>` names for Central Package Management.
 - Malformed manifests are skipped with a `manifest_warnings` entry and do not stop the run; see [Invalid manifests](../reference.md#invalid-manifests).
 
+## File structure
+
+Add this to `codeint.yaml` to fail on any [Policies](../reference.md#policies) Finding in Production or Test files.
+
+```yaml
+policies:
+  structural:
+    - multiple-top-level-types
+    - type-filename-mismatch
+    - namespace-folder-mismatch
+budgets:
+  production:
+    policies: 0
+  test:
+    policies: 0
+```
+
+For a project with `RootNamespace` set to `Store`, put `internal record Order(int Id);` in `Domain/Order.cs` under `namespace Store.Domain;`.
+A private nested helper can stay in that file.
+A partial class named `Application` can span `Application.cs` and `Application.Services.cs`.
+
+A project can compile files outside its directory.
+
+```xml
+<Compile Include="../routes/**/*.cs" Link="Routes/%(RecursiveDir)%(Filename)%(Extension)" />
+```
+
+With that link, `../routes/Admin/List.cs` belongs to `Store.Routes.Admin`.
+The import resolver uses the linked file's declared namespace even when structural rules are off.
+
 ## Imports, `<RootNamespace>`, and Import boundaries
 
 codeint extracts `using`, `global using`, `using static`, alias-qualified `Alias::Ns`, and aliased `using` directives.

@@ -11,6 +11,11 @@ use crate::config_error::{ConfigFileKind, ConfigurationFileError, KeyPath, KeySe
 #[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PoliciesConfigFile {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(
+        description = "Structural rules for C# production and test files. No rules run by default."
+    )]
+    pub(crate) structural: Vec<codeint_model::StructuralRule>,
     #[schemars(
         description = "Banned function or method calls (such as eval, console.log, or child_process.exec) checked across measured files."
     )]
@@ -30,7 +35,8 @@ pub(crate) struct PoliciesConfigFile {
 
 impl PoliciesConfigFile {
     pub(crate) fn is_unset(&self) -> bool {
-        self.banned_calls.is_empty()
+        self.structural.is_empty()
+            && self.banned_calls.is_empty()
             && self.banned_dependencies.is_empty()
             && self.banned_exports.is_empty()
     }
@@ -278,6 +284,7 @@ impl BannedExportRule {
 
 #[derive(Debug, Clone, Default)]
 pub struct PoliciesConfig {
+    pub structural: Vec<codeint_model::StructuralRule>,
     banned_calls: Vec<BannedCallRule>,
     banned_dependencies: Vec<BannedDependencyRule>,
     banned_exports: Vec<BannedExportRule>,
@@ -325,6 +332,7 @@ impl PoliciesConfig {
             },
         )?;
         Ok(PoliciesConfig {
+            structural: file.structural,
             banned_calls,
             banned_dependencies,
             banned_exports,
@@ -332,7 +340,8 @@ impl PoliciesConfig {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.banned_calls.is_empty()
+        self.structural.is_empty()
+            && self.banned_calls.is_empty()
             && self.banned_dependencies.is_empty()
             && self.banned_exports.is_empty()
     }

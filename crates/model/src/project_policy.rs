@@ -8,7 +8,58 @@ use crate::{
 #[cfg(test)]
 mod tests;
 
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum StructuralRule {
+    MultipleTopLevelTypes,
+    TypeFilenameMismatch,
+    NamespaceFolderMismatch,
+}
+
+impl StructuralRule {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::MultipleTopLevelTypes => "multiple-top-level-types",
+            Self::TypeFilenameMismatch => "type-filename-mismatch",
+            Self::NamespaceFolderMismatch => "namespace-folder-mismatch",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct StructuralViolation {
+    pub rule: StructuralRule,
+    pub line: u32,
+    pub target: String,
+    pub reason: String,
+    pub replacement: Option<String>,
+}
+
 pub trait ProjectOwnership: Sync {
+    fn supports_structural_rules(&self) -> bool {
+        false
+    }
+
+    fn structural_violations(
+        &self,
+        _file: &SourceFile,
+        _rules: &[StructuralRule],
+    ) -> Vec<StructuralViolation> {
+        Vec::new()
+    }
+
     fn owning_package_root(&self, path: &str, prefer_test: bool) -> Option<&str>;
 
     fn is_test_project_file(&self, _path: &str) -> bool {

@@ -1,3 +1,4 @@
+use crate::declarations::TopLevelType;
 use std::collections::{BTreeMap, BTreeSet};
 
 const RELATIVE_USING_PREFIX: &str = "using ";
@@ -18,6 +19,7 @@ impl RelativeUsings {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct NamespaceFacts {
     pub(crate) declared_namespaces: BTreeSet<String>,
+    pub(crate) top_level: Vec<TopLevelType>,
     pub(crate) declared_types: BTreeSet<String>,
     pub(crate) relative_usings: RelativeUsings,
 }
@@ -38,8 +40,15 @@ impl NamespaceFacts {
                     .iter()
                     .map(move |namespace| format!("{RELATIVE_USING_PREFIX}{namespace} {specifier}"))
             });
+        let declarations = self.top_level.iter().map(|item| {
+            format!(
+                "decl {} {} {} {} {}",
+                item.line, item.namespace_line, item.partial, item.name, item.namespace
+            )
+        });
         declared
             .chain(types)
+            .chain(declarations)
             .chain(relative)
             .collect::<Vec<_>>()
             .join("\n")
@@ -49,6 +58,12 @@ impl NamespaceFacts {
     pub(crate) fn decode(text: &str) -> Self {
         let mut facts = Self::default();
         for line in text.lines() {
+            if let Some(value) = line.strip_prefix("decl ") {
+                if let Some(item) = TopLevelType::decode(value) {
+                    facts.top_level.push(item);
+                }
+                continue;
+            }
             if let Some(name) = line.strip_prefix(DECLARED_TYPE_PREFIX) {
                 facts.declared_types.insert(name.to_owned());
                 continue;
@@ -82,5 +97,18 @@ impl NamespaceFacts {
                 chain
             })
             .collect()
+    }
+}
+
+impl TopLevelType {
+    fn decode(value: &str) -> Option<Self> {
+        let mut fields = value.splitn(5, ' ');
+        Some(Self {
+            line: fields.next()?.parse().ok()?,
+            namespace_line: fields.next()?.parse().ok()?,
+            partial: fields.next()?.parse().ok()?,
+            name: fields.next()?.to_owned(),
+            namespace: fields.next()?.to_owned(),
+        })
     }
 }

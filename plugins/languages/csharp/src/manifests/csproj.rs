@@ -90,6 +90,7 @@ pub(crate) enum CompileOp {
     Include {
         include: Vec<Vec<String>>,
         exclude: Vec<Vec<String>>,
+        link: Option<String>,
     },
     Remove(Vec<Vec<String>>),
 }
@@ -129,30 +130,84 @@ pub(crate) struct CsprojProject {
 
 impl CsprojProject {
     pub(crate) fn compiles_file(&self, path: &str) -> bool {
-        let Some(relative) = strip_dir_prefix(path, &self.package_root) else {
-            return false;
-        };
-        let target_segments: Vec<&str> = relative
-            .split('/')
-            .filter(|segment| !segment.is_empty())
-            .collect();
-        let mut included = self.enable_default_compile_items;
+        if self.compile_ops.is_empty() {
+            return self.enable_default_compile_items
+                && super::path_in_dir(path, &self.package_root);
+        }
+        self.compile_path(path).is_some()
+    }
+
+    pub(crate) fn compile_path(&self, path: &str) -> Option<String> {
+        let relative = strip_dir_prefix(path, &self.package_root);
+        if self.compile_ops.is_empty() {
+            return relative
+                .filter(|_| self.enable_default_compile_items)
+                .map(str::to_owned);
+        }
+        let target = relative.map_or_else(
+            || relative_segments(&self.package_root, path),
+            |value| value.split('/').collect(),
+        );
+        let mut result = relative
+            .filter(|_| self.enable_default_compile_items)
+            .map(str::to_owned);
         for op in &self.compile_ops {
             match op {
-                CompileOp::Include { include, exclude }
-                    if matches_any_glob(include, &target_segments)
-                        && !matches_any_glob(exclude, &target_segments) =>
-                {
-                    included = true;
+                CompileOp::Include {
+                    include,
+                    exclude,
+                    link,
+                } if !matches_any_glob(exclude, &target) => {
+                    if let Some(pattern) = include
+                        .iter()
+                        .find(|pattern| msbuild_glob_matches(pattern, &target))
+                    {
+                        let file = path_file_name(path);
+                        result = Some(match link {
+                            Some(template) => linked_path(template, pattern, &target, file),
+                            None => relative.unwrap_or(file).to_owned(),
+                        });
+                    }
                 }
-                CompileOp::Remove(patterns) if matches_any_glob(patterns, &target_segments) => {
-                    included = false;
-                }
+                CompileOp::Remove(patterns) if matches_any_glob(patterns, &target) => result = None,
                 _ => {}
             }
         }
-        included
+        result
     }
+}
+
+fn relative_segments<'a>(root: &str, path: &'a str) -> Vec<&'a str> {
+    let common = root
+        .split('/')
+        .zip(path.split('/'))
+        .take_while(|(a, b)| a.eq_ignore_ascii_case(b))
+        .count();
+    root.split('/')
+        .skip(common)
+        .map(|_| "..")
+        .chain(path.split('/').skip(common))
+        .collect()
+}
+
+fn linked_path(template: &str, pattern: &[String], target: &[&str], file: &str) -> String {
+    let mut recursive = String::new();
+    if let Some(start) = pattern.iter().position(|part| part == "**") {
+        let end = target.len().saturating_sub(pattern.len() - start - 1);
+        if let Some(parts) = target.get(start..end)
+            && !parts.is_empty()
+        {
+            recursive = format!("{}/", parts.join("/"));
+        }
+    }
+    let (name, extension) = file
+        .rfind('.')
+        .map_or((file, ""), |index| file.split_at(index));
+    template
+        .replace('\\', "/")
+        .replace("%(RecursiveDir)", &recursive)
+        .replace("%(Filename)", name)
+        .replace("%(Extension)", extension)
 }
 
 pub(crate) fn parse_project_xml(
@@ -711,7 +766,11 @@ fn collect_compile_item(
                 .attr("Exclude")
                 .map(|raw_exclude| parse_compile_patterns(raw_exclude, dir))
                 .unwrap_or_default();
-            out.push(CompileOp::Include { include, exclude });
+            out.push(CompileOp::Include {
+                include,
+                exclude,
+                link: metadata_value(item, "Link"),
+            });
         }
     }
     if !conditional && let Some(raw) = item.attr("Remove") {
@@ -747,9 +806,8 @@ fn normalize_compile_pattern(dir: &str, raw: &str) -> Option<Vec<String>> {
         return Some(raw_segments.into_iter().map(str::to_owned).collect());
     }
     let resolved = normalize_relative_path(dir, &posix)?;
-    let relative = strip_dir_prefix(&resolved, dir)?;
-    let segments: Vec<String> = relative
-        .split('/')
+    let segments: Vec<String> = relative_segments(dir, &resolved)
+        .into_iter()
         .filter(|segment| !segment.is_empty())
         .map(str::to_owned)
         .collect();
@@ -771,6 +829,11 @@ fn strip_dir_prefix<'a>(path: &'a str, dir: &str) -> Option<&'a str> {
 }
 
 fn msbuild_glob_matches(pattern_segments: &[String], target_segments: &[&str]) -> bool {
+    if target_segments.first() == Some(&"..")
+        && pattern_segments.first().map(String::as_str) != Some("..")
+    {
+        return false;
+    }
     let target_len = target_segments.len();
     let mut dp = vec![false; target_len + 1];
     dp[0] = true;

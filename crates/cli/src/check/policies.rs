@@ -9,7 +9,10 @@ use codeint_report::MeasuredLanguage;
 use super::package_filter::SelectedPackage;
 use super::{CheckError, MeasuredSnapshot};
 
-struct ConfigPolicyRules<'a>(&'a PoliciesConfig);
+type FileFindings = BTreeMap<RepoPath, Vec<codeint_model::StructuralViolation>>;
+pub(super) type StructuralFindings = BTreeMap<String, FileFindings>;
+
+struct ConfigPolicyRules<'a>(&'a PoliciesConfig, Option<&'a FileFindings>);
 
 fn policy_rule_match(target: &str, reason: &str, replacement: Option<&str>) -> PolicyRuleMatch {
     PolicyRuleMatch {
@@ -26,6 +29,13 @@ impl PolicyRules for ConfigPolicyRules<'_> {
 
     fn evaluates_source_set(&self, source_set: SourceSet) -> bool {
         self.0.evaluates_source_set(source_set)
+            || (self.1.is_some() && matches!(source_set, SourceSet::Production | SourceSet::Test))
+    }
+
+    fn structural_violations(&self, path: &RepoPath) -> &[codeint_model::StructuralViolation] {
+        self.1
+            .and_then(|files| files.get(path))
+            .map_or(&[], Vec::as_slice)
     }
 
     fn banned_calls_for(&self, path: &RepoPath, source_set: SourceSet) -> Vec<BannedCallSpec> {
@@ -151,9 +161,9 @@ fn compute_policies_matching(
     if policies.is_empty() {
         return (None, BTreeMap::new());
     }
-    let rules = ConfigPolicyRules(policies);
     let mut by_language = BTreeMap::new();
     for language in &snapshot.languages {
+        let rules = ConfigPolicyRules(policies, snapshot.structural.get(&language.plugin));
         let measured = Policies::measure_filtered(
             &language.model,
             &snapshot.policy_source_texts,
