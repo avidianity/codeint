@@ -16,11 +16,13 @@ pub enum PolicyKind {
     BannedCall,
     BannedDependency,
     BannedExport,
+    Structural(codeint_model::StructuralRule),
 }
 
 impl PolicyKind {
     pub fn key(self) -> &'static str {
         match self {
+            Self::Structural(rule) => rule.key(),
             PolicyKind::BannedCall => "banned-call",
             PolicyKind::BannedDependency => "banned-dependency",
             PolicyKind::BannedExport => "banned-export",
@@ -43,6 +45,10 @@ pub struct BannedCallSpec {
 }
 
 pub trait PolicyRules {
+    fn structural_violations(&self, _path: &RepoPath) -> &[codeint_model::StructuralViolation] {
+        &[]
+    }
+
     fn is_empty(&self) -> bool;
 
     fn evaluates_source_set(&self, source_set: SourceSet) -> bool;
@@ -137,6 +143,16 @@ impl Policies {
                 continue;
             };
             evaluated.insert(file.path.clone());
+            pending.extend(rules.structural_violations(&file.path).iter().map(|hit| {
+                PendingPolicyFinding {
+                    path: file.path.clone(),
+                    line: Some(hit.line),
+                    kind: PolicyKind::Structural(hit.rule),
+                    target: hit.target.clone(),
+                    reason: hit.reason.clone(),
+                    replacement: hit.replacement.clone(),
+                }
+            }));
             collect_file_call_findings(file, rules, pending);
             collect_file_export_findings(file, source_texts, rules, pending);
         }

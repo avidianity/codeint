@@ -166,6 +166,18 @@ impl CSharpProjectOwnership {
 }
 
 impl codeint_model::ProjectOwnership for CSharpProjectOwnership {
+    fn supports_structural_rules(&self) -> bool {
+        true
+    }
+
+    fn structural_violations(
+        &self,
+        file: &codeint_model::SourceFile,
+        rules: &[codeint_model::StructuralRule],
+    ) -> Vec<codeint_model::StructuralViolation> {
+        crate::structural::evaluate(file, rules, &self.projects)
+    }
+
     fn owning_package_root(&self, path: &str, prefer_test: bool) -> Option<&str> {
         CSharpProjectOwnership::owning_package_root(self, path, prefer_test)
     }
@@ -356,9 +368,9 @@ pub(crate) fn owning_project_index(
     projects
         .iter()
         .enumerate()
-        .filter(|(_, project)| path_in_dir(path, &project.package_root))
-        .max_by_key(|(_, project)| ownership_key(path, project, prefer_test))
-        .map(|(index, _)| index)
+        .filter_map(|(index, project)| Some((ownership_key(path, project, prefer_test)?, index)))
+        .max()
+        .map(|(_, index)| index)
 }
 
 pub(crate) fn owning_project_indices(
@@ -372,10 +384,7 @@ pub(crate) fn owning_project_indices(
     projects
         .iter()
         .enumerate()
-        .filter(|(_, project)| {
-            path_in_dir(path, &project.package_root)
-                && ownership_key(path, project, prefer_test) == best_key
-        })
+        .filter(|(_, project)| ownership_key(path, project, prefer_test) == Some(best_key))
         .map(|(index, _)| index)
         .collect()
 }
@@ -386,12 +395,13 @@ pub(crate) fn project_owns_file(
     project_idx: usize,
     prefer_test: bool,
 ) -> bool {
-    let Some(target) = projects.get(project_idx) else {
+    let Some(key) = projects
+        .get(project_idx)
+        .and_then(|project| ownership_key(path, project, prefer_test))
+    else {
         return false;
     };
-    path_in_dir(path, &target.package_root)
-        && best_ownership_key(path, projects, prefer_test)
-            == Some(ownership_key(path, target, prefer_test))
+    best_ownership_key(path, projects, prefer_test) == Some(key)
 }
 
 fn best_ownership_key(
@@ -401,17 +411,21 @@ fn best_ownership_key(
 ) -> Option<(bool, usize, bool)> {
     projects
         .iter()
-        .filter(|project| path_in_dir(path, &project.package_root))
-        .map(|project| ownership_key(path, project, prefer_test))
+        .filter_map(|project| ownership_key(path, project, prefer_test))
         .max()
 }
 
-fn ownership_key(path: &str, project: &CsprojProject, prefer_test: bool) -> (bool, usize, bool) {
-    (
-        project.compiles_file(path),
+fn ownership_key(
+    path: &str,
+    project: &CsprojProject,
+    prefer_test: bool,
+) -> Option<(bool, usize, bool)> {
+    let compiles = project.compiles_file(path);
+    (compiles || path_in_dir(path, &project.package_root)).then_some((
+        compiles,
         project.package_root.len(),
         project.is_test_project == prefer_test,
-    )
+    ))
 }
 
 pub(crate) fn path_in_dir(path: &str, dir: &str) -> bool {

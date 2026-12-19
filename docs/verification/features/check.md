@@ -55,3 +55,9 @@ Clean up the isolated run workspace while keeping evidence:
 ```sh
 docs/verification/verify.sh cleanup "$RUN_DIR"
 ```
+
+## C# structural Policies
+
+Run `cargo test --locked -p codeint --test integration policies::`.
+The CLI accepts matching filenames and linked namespaces, then exits 1 for violations under a zero Policies Budget.
+The tests assert each Finding's rule, path, and line and verify that linked imports resolve with Policies disabled.

@@ -152,7 +152,7 @@
     },
     "policies": {
       "$ref": "#/$defs/PoliciesConfigFile",
-      "description": "Declarative policy rules forbidding specific calls, dependencies, and export patterns."
+      "description": "Rules for C# file structure, banned calls, dependencies, and export patterns."
     },
     "framework_profiles": {
       "$ref": "#/$defs/FrameworkProfileRuleFile",
@@ -1769,6 +1769,13 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "structural": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StructuralRule"
+          },
+          "description": "Structural rules for C# production and test files. No rules run by default."
+        },
         "banned_calls": {
           "type": "array",
           "items": {
@@ -1791,6 +1798,14 @@
           "description": "Banned export names or glob patterns (such as default, legacy*, or *_internal) checked across measured files."
         }
       }
+    },
+    "StructuralRule": {
+      "type": "string",
+      "enum": [
+        "multiple-top-level-types",
+        "type-filename-mismatch",
+        "namespace-folder-mismatch"
+      ]
     },
     "BannedCallRuleFile": {
       "type": "object",

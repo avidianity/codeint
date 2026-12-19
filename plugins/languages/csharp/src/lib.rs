@@ -12,6 +12,7 @@ mod preprocessor;
 mod resolution;
 mod rules;
 mod source_set;
+mod structural;
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -209,6 +210,7 @@ fn lower_csharp_with_spans(
         NamespaceFacts {
             declared_namespaces: declared.namespaces,
             declared_types: declared.types,
+            top_level: declared.top_level,
             relative_usings: using_scan.relative_usings,
         }
         .encode(),

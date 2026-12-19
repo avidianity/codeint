@@ -3756,7 +3756,10 @@
           "enum": [
             "banned-call",
             "banned-dependency",
-            "banned-export"
+            "banned-export",
+            "multiple-top-level-types",
+            "type-filename-mismatch",
+            "namespace-folder-mismatch"
           ]
         },
         "target": {

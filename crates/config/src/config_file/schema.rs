@@ -236,7 +236,7 @@ pub(super) struct ConfigurationFile {
     hazards: HazardsConfigFile,
     #[serde(default, skip_serializing_if = "PoliciesConfigFile::is_unset")]
     #[schemars(
-        description = "Declarative policy rules forbidding specific calls, dependencies, and export patterns."
+        description = "Rules for C# file structure, banned calls, dependencies, and export patterns."
     )]
     policies: PoliciesConfigFile,
     #[serde(default, skip_serializing_if = "Option::is_none")]

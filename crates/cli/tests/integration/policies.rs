@@ -278,3 +278,127 @@ new_file_budgets:
             .any(|issue| issue["check_name"] == "codeint/policies")
     );
 }
+
+const STRUCTURAL: &str = "
+policies:
+  structural: [multiple-top-level-types, type-filename-mismatch, namespace-folder-mismatch]
+budgets:
+  production:
+    policies: 0
+  test:
+    policies: 0
+";
+
+#[test]
+fn structural_policies_use_project_namespaces_and_linked_folders() {
+    let project = r#"<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup><RootNamespace>Store</RootNamespace></PropertyGroup>
+<ItemGroup>
+<Compile Include="../routes/**/*.cs" Link="Routes/%(RecursiveDir)%(Filename)%(Extension)" />
+<Compile Include="../config/**/*.cs"><Link>Config/%(RecursiveDir)%(Filename)%(Extension)</Link></Compile>
+</ItemGroup></Project>"#;
+    let files = [
+        ("codeint.yaml", STRUCTURAL),
+        ("App/Web.csproj", project),
+        (
+            "App/Domain/Order.cs",
+            "namespace Store.Domain { internal class Order { private class Detail {} } }",
+        ),
+        (
+            "App/Application.Services.cs",
+            "namespace Store; partial class Application {}",
+        ),
+        ("App/Auto.g.cs", "namespace Bad; class A {} class B {}"),
+        ("App/Program.cs", "System.Console.WriteLine(1);"),
+        (
+            "routes/Admin/List.cs",
+            "namespace Store.Routes.Admin; record List<T>(T Data);",
+        ),
+        ("config/Cache.cs", "namespace Store.Config; struct Cache {}"),
+        ("Lib/Core.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />"),
+        ("Lib/IFile.cs", "namespace Core; interface IFile {}"),
+    ];
+    assert!(production_policy_findings(&files, 0).is_empty());
+    let mut broken = files.to_vec();
+    broken.extend([
+        (
+            "App/Domain/item.cs",
+            "namespace Store.domain;\nfile class Item {}\ninternal enum Status { Open }",
+        ),
+        (
+            "routes/ListAll.cs",
+            "namespace Store.routes; delegate void ListAll();",
+        ),
+        ("config/Setup.cs", "namespace Store; record struct Setup;"),
+    ]);
+    let findings = production_policy_findings(&broken, 1);
+    let hits: Vec<_> = findings
+        .iter()
+        .map(|f| {
+            (
+                f["path"].as_str().unwrap(),
+                f["line"].as_u64().unwrap(),
+                f["kind"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(hits.len(), 6, "{findings:?}");
+    for hit in [
+        ("App/Domain/item.cs", 1, "namespace-folder-mismatch"),
+        ("App/Domain/item.cs", 2, "type-filename-mismatch"),
+        ("App/Domain/item.cs", 3, "multiple-top-level-types"),
+        ("App/Domain/item.cs", 3, "type-filename-mismatch"),
+        ("routes/ListAll.cs", 1, "namespace-folder-mismatch"),
+        ("config/Setup.cs", 1, "namespace-folder-mismatch"),
+    ] {
+        assert!(hits.contains(&hit), "{hits:?}");
+    }
+}
+
+#[test]
+fn structural_policies_are_independent_and_cover_test_files_without_a_project() {
+    let source = "class First { private class Nested {} }\npartial record class Shared;\ninterface Second {}\nrecord struct Third;\nreadonly ref struct Fourth {}\nenum Fifth {}\ndelegate (int, int) Sixth<T>(T value);";
+    let repo = init_git_repo(&[("tests/Many.cs", source)]);
+    let report = run_codeint_json(repo.path(), &["check", "--all"], 0);
+    assert!(report["source_sets"]["test"]["policies"].is_null());
+    for (rule, expected) in [
+        ("multiple-top-level-types", 5),
+        ("type-filename-mismatch", 6),
+    ] {
+        fs::write(
+            repo.path().join("codeint.yaml"),
+            format!("policies:\n  structural: [{rule}]\nbudgets:\n  test:\n    policies: 0\n"),
+        )
+        .unwrap();
+        let report = run_codeint_json(repo.path(), &["check", "--all"], 1);
+        let test = &report["source_sets"]["test"];
+        let findings = test["policies"]["findings"].as_array().unwrap();
+        assert_eq!(findings.len(), expected, "{findings:?}");
+        assert!(
+            findings
+                .iter()
+                .all(|hit| hit["kind"] == rule && hit["line"] != 2)
+        );
+        assert!(test.get("hazards").is_none());
+    }
+}
+
+#[test]
+fn linked_csharp_files_resolve_imports_without_enabling_structural_policies() {
+    let repo = init_git_repo(&[
+        (
+            "app/X.csproj",
+            r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup><ItemGroup><Compile Include="../routes/**/*.cs" Link="Routes/%(RecursiveDir)%(Filename)%(Extension)" /></ItemGroup></Project>"#,
+        ),
+        ("app/Program.cs", "using X.Routes;\nApiRoutes.Map();"),
+        (
+            "routes/ApiRoutes.cs",
+            "namespace X.Routes;\npublic static class ApiRoutes { public static void Map() {} }",
+        ),
+    ]);
+    let report = run_codeint_json(repo.path(), &["check", "--all"], 0);
+    let production = &report["source_sets"]["production"];
+    assert_eq!(production["unresolved_imports"]["unresolved_imports"], 0);
+    assert_eq!(production["orphan_files"]["orphan_files"], 0);
+    assert!(production["policies"].is_null());
+}

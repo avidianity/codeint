@@ -96,7 +96,7 @@ A directional rule or public-file constraint governing which architectural zones
 _Avoid_: layer rule, module fence
 
 **Policies**:
-Declarative rules in configuration that forbid named function or method calls (`banned_calls`), external packages in manifests and imports (`banned_dependencies`), or export name patterns (`banned_exports`), reporting each match with its configured reason and optional replacement.
+Declarative rules that enforce file structure or forbid named function or method calls (`banned_calls`), external packages in manifests and imports (`banned_dependencies`), or export name patterns (`banned_exports`), reporting each match with its configured reason and optional replacement.
 _Avoid_: custom lint rules, rule packs
 
 **Orphan file**:

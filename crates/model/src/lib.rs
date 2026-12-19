@@ -77,7 +77,7 @@ pub use metric::{
     MetricKind, MetricPlugin, MetricPluginError, MetricScope, NewFindingsRule,
     STRUCTURAL_REPORT_KEYS, is_reserved_report_key,
 };
-pub use project_policy::{ProjectOwnership, ProjectPolicy};
+pub use project_policy::{ProjectOwnership, ProjectPolicy, StructuralRule, StructuralViolation};
 pub use runtime_imports::{
     ImportResolution, ResolveError, RuntimeImport, choose_manifests,
     is_valid_external_package_name, resolve_import_edges, resolve_runtime_imports,
