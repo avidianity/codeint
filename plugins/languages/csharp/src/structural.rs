@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use codeint_model::{SourceFile, SourceSet, StructuralRule, StructuralViolation, path_file_name};
 
 use crate::manifests::{CsprojProject, owning_project_index, parent_dir};
-use crate::namespace_facts::NamespaceFacts;
+use crate::namespace_facts::{NamespaceFacts, TopLevelType};
 
 pub(crate) fn evaluate(
     file: &SourceFile,
@@ -25,34 +25,18 @@ pub(crate) fn evaluate(
         .then(|| expected_namespace(path, projects, file.model.source_set == SourceSet::Test))
         .flatten();
     let mut hits = Vec::new();
-    let mut namespaces = BTreeSet::new();
-    let mut seen = false;
-    for item in NamespaceFacts::decode(text).top_level {
-        if let Some(namespace) = &expected
-            && item.namespace != *namespace
-            && namespaces.insert(item.namespace_line)
-        {
-            hits.push(StructuralViolation {
-                rule: StructuralRule::NamespaceFolderMismatch,
-                line: if item.namespace_line == 0 {
-                    item.line
-                } else {
-                    item.namespace_line
-                },
-                target: if item.namespace.is_empty() {
-                    "<global>".to_owned()
-                } else {
-                    item.namespace
-                },
-                reason: format!("The project and folder require namespace {namespace}."),
-                replacement: Some(namespace.clone()),
-            });
-        }
-        if item.partial {
-            continue;
-        }
+    let facts = NamespaceFacts::decode(text);
+    if let Some(namespace) = expected {
+        check_namespaces(&facts.top_level, &namespace, &mut hits);
+    }
+    for (index, item) in facts
+        .top_level
+        .into_iter()
+        .filter(|item| !item.partial)
+        .enumerate()
+    {
         let expected_file = format!("{}.cs", item.name);
-        if seen && rules.contains(&StructuralRule::MultipleTopLevelTypes) {
+        if index > 0 && rules.contains(&StructuralRule::MultipleTopLevelTypes) {
             hits.push(StructuralViolation {
                 rule: StructuralRule::MultipleTopLevelTypes,
                 line: item.line,
@@ -61,7 +45,6 @@ pub(crate) fn evaluate(
                 replacement: Some(expected_file.clone()),
             });
         }
-        seen = true;
         if rules.contains(&StructuralRule::TypeFilenameMismatch) && filename != expected_file {
             hits.push(StructuralViolation {
                 rule: StructuralRule::TypeFilenameMismatch,
@@ -91,4 +74,27 @@ fn expected_namespace(path: &str, projects: &[CsprojProject], prefer_test: bool)
             .collect::<Vec<_>>()
             .join("."),
     )
+}
+
+fn check_namespaces(items: &[TopLevelType], namespace: &str, hits: &mut Vec<StructuralViolation>) {
+    let mut namespaces = BTreeSet::new();
+    for item in items {
+        if item.namespace != namespace && namespaces.insert(item.namespace_line) {
+            hits.push(StructuralViolation {
+                rule: StructuralRule::NamespaceFolderMismatch,
+                line: if item.namespace_line == 0 {
+                    item.line
+                } else {
+                    item.namespace_line
+                },
+                target: if item.namespace.is_empty() {
+                    "<global>".to_owned()
+                } else {
+                    item.namespace.to_owned()
+                },
+                reason: format!("The project and folder require namespace {namespace}."),
+                replacement: Some(namespace.to_owned()),
+            });
+        }
+    }
 }

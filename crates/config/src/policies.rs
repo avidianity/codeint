@@ -9,9 +9,9 @@ use crate::boundaries::BoundarySourceSet;
 use crate::config_error::{ConfigFileKind, ConfigurationFileError, KeyPath, KeySegment, glob_set};
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub(crate) struct PoliciesConfigFile {
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     #[schemars(
         description = "Structural rules for C# production and test files. No rules run by default."
     )]
@@ -19,17 +19,17 @@ pub(crate) struct PoliciesConfigFile {
     #[schemars(
         description = "Banned function or method calls (such as eval, console.log, or child_process.exec) checked across measured files."
     )]
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) banned_calls: Vec<BannedCallRuleFile>,
     #[schemars(
         description = "Banned external package names or globs checked against both manifest declarations and source imports."
     )]
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) banned_dependencies: Vec<BannedDependencyRuleFile>,
     #[schemars(
         description = "Banned export names or glob patterns (such as default, legacy*, or *_internal) checked across measured files."
     )]
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) banned_exports: Vec<BannedExportRuleFile>,
 }
 

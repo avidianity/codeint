@@ -264,20 +264,13 @@ pub(super) fn finalize_language_model(
             manifest_used.extend(policy.extra_used_dependencies(&model, &package_profiles));
             if let Some(ownership) = policy.project_ownership(&manifest_facts.valid_manifests) {
                 set_dependency_owners(&mut model, ownership.as_ref());
-                if !structural_rules.is_empty() && ownership.supports_structural_rules() {
-                    let findings = structural.entry(named.name.to_owned()).or_default();
-                    for file in &model.files {
-                        if matches!(
-                            file.model.source_set,
-                            SourceSet::Production | SourceSet::Test
-                        ) {
-                            let hits = ownership.structural_violations(file, structural_rules);
-                            if !hits.is_empty() {
-                                findings.insert(file.path.clone(), hits);
-                            }
-                        }
-                    }
-                }
+                collect_structural_findings(
+                    structural,
+                    named.name,
+                    &model.files,
+                    ownership.as_ref(),
+                    structural_rules,
+                );
             }
         }
         manifest_used.sort();
@@ -541,4 +534,29 @@ pub(super) fn refresh_profiles_for_package(
         }
     }
     Ok(())
+}
+
+fn collect_structural_findings(
+    structural: &mut super::policies::StructuralFindings,
+    language: &str,
+    files: &[SourceFile],
+    ownership: &dyn ProjectOwnership,
+    rules: &[codeint_model::StructuralRule],
+) {
+    if rules.is_empty() || !ownership.supports_structural_rules() {
+        return;
+    }
+    let findings = structural.entry(language.to_owned()).or_default();
+    for file in files {
+        if !matches!(
+            file.model.source_set,
+            SourceSet::Production | SourceSet::Test
+        ) {
+            continue;
+        }
+        let hits = ownership.structural_violations(file, rules);
+        if !hits.is_empty() {
+            findings.insert(file.path.clone(), hits);
+        }
+    }
 }

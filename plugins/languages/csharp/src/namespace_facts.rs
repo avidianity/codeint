@@ -1,4 +1,3 @@
-use crate::declarations::TopLevelType;
 use std::collections::{BTreeMap, BTreeSet};
 
 const RELATIVE_USING_PREFIX: &str = "using ";
@@ -98,6 +97,15 @@ impl NamespaceFacts {
             })
             .collect()
     }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct TopLevelType {
+    pub(crate) name: String,
+    pub(crate) line: u32,
+    pub(crate) namespace: String,
+    pub(crate) namespace_line: u32,
+    pub(crate) partial: bool,
 }
 
 impl TopLevelType {

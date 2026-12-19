@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use crate::imports::parse_dotted_name;
 use crate::lexer::{CSharpKind, CSharpToken};
+use crate::namespace_facts::TopLevelType;
 
 const TYPE_KEYWORDS: [&str; 4] = ["class", "struct", "interface", "enum"];
 const DECLARATION_BOUNDARIES: [&str; 4] = [";", "{", "}", "]"];
@@ -11,15 +12,6 @@ pub(crate) struct DeclaredNames {
     pub(crate) namespaces: BTreeSet<String>,
     pub(crate) types: BTreeSet<String>,
     pub(crate) top_level: Vec<TopLevelType>,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct TopLevelType {
-    pub(crate) name: String,
-    pub(crate) line: u32,
-    pub(crate) namespace: String,
-    pub(crate) namespace_line: u32,
-    pub(crate) partial: bool,
 }
 
 #[derive(Default)]
@@ -59,15 +51,7 @@ impl DeclarationScanner {
             return;
         }
         if let Some(declared) = declared_type(tokens, pos) {
-            if !self.in_body && self.bracket_depth == 0 {
-                self.names.top_level.push(TopLevelType {
-                    name: declared.name.to_owned(),
-                    line: token.line,
-                    namespace: self.prefix.clone(),
-                    namespace_line: self.namespace_line,
-                    partial: pos > 0 && tokens[pos - 1].is_contextual_kw("partial"),
-                });
-            }
+            self.record_top_level(tokens, pos, declared.name);
             let qualified = self.qualify(declared.name);
             self.names.types.insert(qualified.clone());
             if declared.has_body {
@@ -82,6 +66,18 @@ impl DeclarationScanner {
             ";" => self.end_statement(tokens, pos),
             "}" => self.close_brace(),
             _ => {}
+        }
+    }
+
+    fn record_top_level(&mut self, tokens: &[CSharpToken], pos: usize, name: &str) {
+        if !self.in_body && self.bracket_depth == 0 {
+            self.names.top_level.push(TopLevelType {
+                name: name.to_owned(),
+                line: tokens[pos].line,
+                namespace: self.prefix.clone(),
+                namespace_line: self.namespace_line,
+                partial: pos > 0 && tokens[pos - 1].is_contextual_kw("partial"),
+            });
         }
     }
 
@@ -190,13 +186,14 @@ fn type_name_at(tokens: &[CSharpToken], name_pos: usize) -> Option<&str> {
 }
 
 fn delegate_name(tokens: &[CSharpToken], pos: usize) -> Option<&str> {
+    let start = after_tuple_return(tokens, pos + 1)?;
+    delegate_signature_name(&tokens[start..])
+}
+
+fn delegate_signature_name(tokens: &[CSharpToken]) -> Option<&str> {
     let mut angle_depth = 0usize;
     let mut name = None;
-    let mut start = pos + 1;
-    if tokens.get(start)?.text == "(" {
-        start = crate::lexer::find_matching_delim_cs(tokens, start)? + 1;
-    }
-    for token in tokens.iter().skip(start) {
+    for token in tokens {
         match token.text.as_str() {
             "<" => angle_depth += 1,
             ">" => angle_depth = angle_depth.saturating_sub(1),
@@ -207,4 +204,11 @@ fn delegate_name(tokens: &[CSharpToken], pos: usize) -> Option<&str> {
         }
     }
     name.map(|name| name.text.trim_start_matches('@'))
+}
+
+fn after_tuple_return(tokens: &[CSharpToken], start: usize) -> Option<usize> {
+    if tokens.get(start)?.text == "(" {
+        return Some(crate::lexer::find_matching_delim_cs(tokens, start)? + 1);
+    }
+    Some(start)
 }
