@@ -2,6 +2,7 @@
 
 mod boundary_facts;
 mod catalogs_overrides;
+mod declarations;
 mod dependencies;
 mod entry_points;
 mod export_hygiene;
@@ -17,6 +18,8 @@ mod resolution;
 mod rules;
 mod runtime_imports;
 mod sfc;
+mod signature_collector;
+mod signatures;
 mod source_set;
 mod tokens;
 mod tool_configs;

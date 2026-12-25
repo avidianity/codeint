@@ -19,6 +19,7 @@ use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType};
 
+use crate::declarations::{collect_binding_names, declaration_names_and_is_type};
 use crate::export_hygiene::{
     AliasCandidate, collect_duplicate_export_aliases, collect_private_type_leaks,
 };
@@ -27,6 +28,8 @@ use crate::members::{
     collect_member_declarations, enum_member_name_set, leading_jsdoc_tags, merge_tags,
 };
 use crate::runtime_imports::literal_text;
+use crate::signature_collector::collect_signatures;
+use crate::signatures::Signatures;
 use crate::{nesting, pad_lines, sfc, source_type};
 
 pub(crate) fn extract_exports(
@@ -41,15 +44,20 @@ pub(crate) fn extract_exports(
     if st.is_typescript_definition() {
         return Ok(None);
     }
-    extract_script_exports(text, st, &[]).map(Some)
+    let (mut exports, signatures) = extract_script_exports(text, st, &[])?;
+    exports.signature_types = signatures.exported_types(&exports);
+    Ok(Some(exports))
 }
 
 fn extract_sfc_exports(path: &str, text: &str) -> Result<Option<FileExports>, LowerError> {
     let extracted = sfc::extract(path, text).map_err(LowerError::from)?;
     let mut combined = FileExports::default();
+    let mut signatures = Signatures::of_component(path);
     for block in extracted.scripts {
         let padded = pad_lines(block.start_line, block.body);
-        let part = extract_script_exports(&padded, block.source_type, &extracted.templates)?;
+        let (part, part_signatures) =
+            extract_script_exports(&padded, block.source_type, &extracted.templates)?;
+        signatures.merge(part_signatures);
         combined.exports.extend(part.exports);
         combined.symbol_imports.extend(part.symbol_imports);
         combined.re_exports.extend(part.re_exports);
@@ -81,6 +89,7 @@ fn extract_sfc_exports(path: &str, text: &str) -> Result<Option<FileExports>, Lo
         combined.private_type_leaks.extend(part.private_type_leaks);
         combined.export_aliases.extend(part.export_aliases);
     }
+    combined.signature_types = signatures.exported_types(&combined);
     Ok(Some(combined))
 }
 
@@ -88,14 +97,16 @@ fn extract_script_exports(
     text: &str,
     source_type: SourceType,
     templates: &[&str],
-) -> Result<FileExports, LowerError> {
+) -> Result<(FileExports, Signatures), LowerError> {
     nesting::check_nesting_depth(text).map_err(LowerError::from)?;
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, text, source_type).parse();
     if !parsed.diagnostics.is_empty() {
-        return Ok(FileExports::default());
+        return Ok((FileExports::default(), Signatures::default()));
     }
-    Ok(collect_file_exports(&parsed.program, text, templates))
+    let signatures = collect_signatures(&parsed.program);
+    let exports = collect_file_exports(&parsed.program, &signatures, text, templates);
+    Ok((exports, signatures))
 }
 
 struct PendingExport {
@@ -124,7 +135,12 @@ struct CollectedStatements {
     imported_locals: HashSet<String>,
 }
 
-fn collect_file_exports(program: &Program<'_>, text: &str, templates: &[&str]) -> FileExports {
+fn collect_file_exports(
+    program: &Program<'_>,
+    signatures: &Signatures,
+    text: &str,
+    templates: &[&str],
+) -> FileExports {
     let lines = LineIndex::new(text);
     let (local_types, local_tags) = collect_local_metadata(program, text);
     let mut collected = CollectedStatements::default();
@@ -218,8 +234,12 @@ fn collect_file_exports(program: &Program<'_>, text: &str, templates: &[&str]) -
                 .or_insert_with(|| local.to_owned());
         }
     }
-    let private_type_leaks =
-        collect_private_type_leaks(program, &|offset| lines.line_of(offset), &exported_locals);
+    let private_type_leaks = collect_private_type_leaks(
+        program,
+        signatures,
+        &|offset| lines.line_of(offset),
+        &exported_locals,
+    );
 
     FileExports {
         exports: finalize_exports(
@@ -237,6 +257,7 @@ fn collect_file_exports(program: &Program<'_>, text: &str, templates: &[&str]) -
         duplicate_export_aliases,
         private_type_leaks,
         export_aliases,
+        signature_types: BTreeMap::new(),
     }
 }
 
@@ -547,38 +568,6 @@ fn record_local_declaration(
     }
 }
 
-fn declaration_names_and_is_type(decl: &Declaration<'_>) -> (Vec<String>, bool) {
-    match decl {
-        Declaration::TSTypeAliasDeclaration(d) => (vec![d.id.name.as_str().to_owned()], true),
-        Declaration::TSInterfaceDeclaration(d) => (vec![d.id.name.as_str().to_owned()], true),
-        Declaration::FunctionDeclaration(d) => (
-            d.id.iter().map(|id| id.name.as_str().to_owned()).collect(),
-            false,
-        ),
-        Declaration::ClassDeclaration(d) => (
-            d.id.iter().map(|id| id.name.as_str().to_owned()).collect(),
-            false,
-        ),
-        Declaration::TSEnumDeclaration(d) => (vec![d.id.name.as_str().to_owned()], false),
-        Declaration::TSNamespaceDeclaration(d) => (
-            (!d.id.name.is_empty())
-                .then(|| d.id.name.as_str().to_owned())
-                .into_iter()
-                .collect(),
-            false,
-        ),
-        Declaration::TSImportEqualsDeclaration(d) => (vec![d.id.name.as_str().to_owned()], false),
-        Declaration::VariableDeclaration(var_decl) => {
-            let mut names = Vec::new();
-            for declarator in &var_decl.declarations {
-                collect_binding_names(&declarator.id, &mut names);
-            }
-            (names, false)
-        }
-        _ => (Vec::new(), false),
-    }
-}
-
 fn collect_declaration_exports(
     declaration: &Declaration<'_>,
     lines: &LineIndex,
@@ -626,31 +615,6 @@ fn push_named_exports(
             tags: tags.to_vec(),
             is_local_definition: true,
         });
-    }
-}
-
-pub(crate) fn collect_binding_names(pattern: &BindingPattern<'_>, out: &mut Vec<String>) {
-    match pattern {
-        BindingPattern::BindingIdentifier(id) => out.push(id.name.as_str().to_owned()),
-        BindingPattern::ObjectPattern(obj) => {
-            for prop in &obj.properties {
-                collect_binding_names(&prop.value, out);
-            }
-            if let Some(rest) = &obj.rest {
-                collect_binding_names(&rest.argument, out);
-            }
-        }
-        BindingPattern::ArrayPattern(arr) => {
-            for elem in arr.elements.iter().flatten() {
-                collect_binding_names(elem, out);
-            }
-            if let Some(rest) = &arr.rest {
-                collect_binding_names(&rest.argument, out);
-            }
-        }
-        BindingPattern::AssignmentPattern(assign) => {
-            collect_binding_names(&assign.left, out);
-        }
     }
 }
 

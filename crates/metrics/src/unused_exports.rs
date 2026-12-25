@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use codeint_model::{
-    CodeModel, ExportKind, FileExports, ImportedNames, Metric, Package, ReExportEdge, ReExportKind,
-    RepoPath, SourceSet, merge_export_resolutions, token_text_hash,
+    CodeModel, ExportKind, ExportSymbol, FileExports, ImportedNames, Metric, Package, ReExportEdge,
+    ReExportKind, RepoPath, SourceSet, merge_export_resolutions, token_text_hash,
 };
 
 use crate::finding_id::{FindingContext, FindingId, FindingIds};
@@ -10,7 +10,9 @@ use crate::orphan_files::{
     ReachabilityInputs, active_packages_of, collect_reachability_inputs, collect_roots,
     is_evaluated_production_file, traverse_live,
 };
+use crate::signature_keepers::signature_keepers;
 
+const DEFAULT_EXPORT: &str = "default";
 const DEFAULT_KEEP_TAGS: [&str; 4] = ["public", "internal", "alpha", "beta"];
 
 pub trait UnusedExportsPolicy {
@@ -519,17 +521,58 @@ fn collect_file_unused_exports(
 ) -> usize {
     let file_kept = graph.roots.contains(&index)
         || policy.is_public_package(package_root_str(model.package_of_file(path)));
-    for export in &file_exports.exports {
-        let kept = file_kept
-            || policy.keep_tag(&export.tags).is_some()
-            || (policy.ignore_exports_used_in_file() && export.used_in_file)
-            || policy.is_ignored(path, &export.name)
-            || graph.usage.is_used(index, &export.name);
-        if !kept {
-            pending.push((path.clone(), export.line, export.name.clone(), export.kind));
-        }
+    if !file_kept {
+        let unused = exports_without_a_use(index, path, file_exports, graph, policy);
+        let keepers = keepers_of_unused(index, file_exports, graph, &unused);
+        pending.extend(
+            unused
+                .values()
+                .filter(|export| !keepers.contains_key(export.name.as_str()))
+                .map(|export| (path.clone(), export.line, export.name.clone(), export.kind)),
+        );
     }
     file_exports.exports.len()
+}
+
+fn exports_without_a_use<'a>(
+    index: usize,
+    path: &RepoPath,
+    file_exports: &'a FileExports,
+    graph: &AnalyzedGraph<'_>,
+    policy: &dyn UnusedExportsPolicy,
+) -> BTreeMap<&'a str, &'a ExportSymbol> {
+    file_exports
+        .exports
+        .iter()
+        .filter(|export| {
+            !graph.usage.is_used(index, &export.name)
+                && policy.keep_tag(&export.tags).is_none()
+                && !(policy.ignore_exports_used_in_file() && export.used_in_file)
+                && !policy.is_ignored(path, &export.name)
+        })
+        .map(|export| (export.name.as_str(), export))
+        .collect()
+}
+
+fn keepers_of_unused<'a>(
+    index: usize,
+    file_exports: &'a FileExports,
+    graph: &AnalyzedGraph<'_>,
+    unused: &BTreeMap<&str, &ExportSymbol>,
+) -> BTreeMap<&'a str, &'a str> {
+    let kept: HashSet<&str> = file_exports
+        .exports
+        .iter()
+        .map(|export| export.name.as_str())
+        .filter(|name| !unused.contains_key(name))
+        .chain(
+            graph
+                .usage
+                .is_used(index, DEFAULT_EXPORT)
+                .then_some(DEFAULT_EXPORT),
+        )
+        .collect();
+    signature_keepers(file_exports, &kept)
 }
 
 pub fn trace_export(
@@ -576,10 +619,17 @@ pub fn trace_export(
     } else if !keep_reasons.is_empty() {
         (ExportTraceStatus::Kept, keep_reasons)
     } else {
-        (
-            ExportTraceStatus::Unused,
-            vec!["no reachable Production file imports this export".to_owned()],
-        )
+        let unused = exports_without_a_use(index, path, file_exports, &graph, policy);
+        match keepers_of_unused(index, file_exports, &graph, &unused).get(export_name) {
+            Some(keeper) => (
+                ExportTraceStatus::Kept,
+                vec![format!("named in the signature of export {keeper:?}")],
+            ),
+            None => (
+                ExportTraceStatus::Unused,
+                vec!["no reachable Production file imports this export".to_owned()],
+            ),
+        }
     };
     let mut importers: Vec<RepoPath> = importer_indices
         .into_iter()
@@ -604,7 +654,7 @@ fn collect_keep_reasons(
     policy: &dyn UnusedExportsPolicy,
     index: usize,
     path: &RepoPath,
-    export: &codeint_model::ExportSymbol,
+    export: &ExportSymbol,
 ) -> Vec<String> {
     let mut reasons = Vec::new();
     if graph.roots.contains(&index) {

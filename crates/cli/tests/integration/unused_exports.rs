@@ -251,3 +251,226 @@ fn supports_budgets_baseline_diff_regressions_and_all_output_formats() {
     assert_eq!(added.as_array().map(Vec::len), Some(1));
     assert_eq!(added[0]["name"], "newlyUnused");
 }
+
+fn check_signature_modules(modules: &[(&str, &str)]) -> Vec<String> {
+    let imports: String = modules
+        .iter()
+        .map(|(name, _)| {
+            format!("import {{ used as {name} }} from './{name}';\nconsole.log({name});\n")
+        })
+        .collect();
+    let paths: Vec<String> = modules
+        .iter()
+        .map(|(name, _)| format!("src/{name}.tsx"))
+        .collect();
+    let files: Vec<(&str, &str)> = paths
+        .iter()
+        .zip(modules)
+        .map(|(path, (_, source))| (path.as_str(), *source))
+        .collect();
+    unused_in_project(&imports, &files)
+}
+
+fn unused_in_project(main: &str, sources: &[(&str, &str)]) -> Vec<String> {
+    let mut files = vec![
+        (
+            "package.json",
+            r#"{"name": "demo", "private": true, "main": "src/main.ts"}"#,
+        ),
+        ("src/main.ts", main),
+    ];
+    files.extend_from_slice(sources);
+    let repo = init_git_repo(&files);
+    check_unused_exports(repo.path())
+        .into_iter()
+        .map(|(path, name, kind)| format!("{path}:{name} {kind}"))
+        .collect()
+}
+
+#[test]
+fn types_in_the_signature_of_a_used_export_are_not_unused() {
+    let modules = [
+        (
+            "parameters",
+            "export type Input = { id: string };\nexport function used(input: Input) { return input.id; }\n",
+        ),
+        (
+            "returns",
+            "export interface Output { id: string }\nexport const used = async (): Promise<Output> => ({ id: 'a' });\n",
+        ),
+        (
+            "component_props",
+            "export interface ButtonProps { label: string }\nexport function used({ label }: ButtonProps) { return <b>{label}</b>; }\n",
+        ),
+        (
+            "wrapped_component_props",
+            "import { memo } from 'react';\nexport interface CardProps { label: string }\nfunction Card(props: CardProps) { return <b>{props.label}</b>; }\nexport const used = memo(Card);\n",
+        ),
+        (
+            "annotated_component_props",
+            "import type { FC } from 'react';\nexport interface ChipProps { label: string }\nexport const used: FC<ChipProps> = (props) => <b>{props.label}</b>;\n",
+        ),
+        (
+            "class_members",
+            "export type Options = { id: string };\nexport type State = string;\nexport type Result = string;\nexport class used { constructor(options: Options) { void options; }\n  state: State = 'a';\n  protected load(): Result { return this.state; }\n}\n",
+        ),
+        (
+            "type_arguments",
+            "import { createContext } from 'react';\nexport interface Session { id: string }\nexport const used = createContext<Session | null>(null);\n",
+        ),
+        (
+            "extends_clauses",
+            "export interface Base { id: string }\nexport interface Shape { id: string }\nexport interface Child extends Base { name: string }\nexport class used implements Shape { id = 'a'; child(): Child | null { return null; } }\n",
+        ),
+        (
+            "alias_bodies",
+            "export type Left = { id: string };\nexport type Right = { name: string };\nexport type Both = Left & Partial<Right>;\nexport const used: Both = { id: 'a' };\n",
+        ),
+        (
+            "chains_through_private_types",
+            "export interface Leaf { id: string }\ninterface Branch { leaf: Leaf }\nexport interface Tree { branch: Branch }\nexport function used(tree: Tree) { return tree.branch.leaf.id; }\n",
+        ),
+        (
+            "cycles",
+            "export interface Parent { children: Child[] }\nexport interface Child { parent: Parent }\nexport function used(parent: Parent) { return parent.children.length; }\n",
+        ),
+        (
+            "renamed_exports",
+            "interface Local { id: string }\nfunction local(value: Local) { return value.id; }\nexport { local as used };\nexport type { Local as Public };\n",
+        ),
+        (
+            "namespaced_types",
+            "export type Inner = string;\nnamespace Api { export interface Body { inner: Inner } }\nexport function used(body: Api.Body) { return body.inner; }\n",
+        ),
+    ];
+    assert_eq!(check_signature_modules(&modules), Vec::<String>::new());
+}
+
+#[test]
+fn types_outside_the_signature_of_a_used_export_stay_unused() {
+    let modules = [
+        (
+            "body_only",
+            "export interface Scratch { id: string }\nexport function used() { const scratch: Scratch = { id: 'a' }; return scratch.id; }\n",
+        ),
+        (
+            "arrow_body_only",
+            "export interface Scratch { id: string }\nexport const used = () => ({ id: 'a' }) as Scratch;\n",
+        ),
+        (
+            "private_members_only",
+            "export type Secret = string;\nexport type Hidden = string;\nexport class used { private secret: Secret = 'a';\n  #hidden: Hidden = 'b';\n  read() { return this.secret + this.#hidden; }\n}\n",
+        ),
+        (
+            "shadowed_by_a_type_parameter",
+            "export type Item = string;\nexport function used<Item>(item: Item) { return item; }\n",
+        ),
+        (
+            "unused_cycle",
+            "export interface Ping { pong: Pong }\nexport interface Pong { ping: Ping }\nexport const used = 1;\n",
+        ),
+        (
+            "unused_owner",
+            "export interface Draft { id: string }\nexport function save(draft: Draft) { return draft.id; }\nexport const used = 1;\n",
+        ),
+        (
+            "unused_value_in_between",
+            "export interface Reply { id: string }\nexport class Client { reply(): Reply { return { id: 'a' }; } }\nexport function used(client: Client) { return client.reply().id; }\n",
+        ),
+    ];
+    assert_eq!(
+        check_signature_modules(&modules),
+        [
+            "src/arrow_body_only.tsx:Scratch type",
+            "src/body_only.tsx:Scratch type",
+            "src/private_members_only.tsx:Hidden type",
+            "src/private_members_only.tsx:Secret type",
+            "src/shadowed_by_a_type_parameter.tsx:Item type",
+            "src/unused_cycle.tsx:Ping type",
+            "src/unused_cycle.tsx:Pong type",
+            "src/unused_owner.tsx:Draft type",
+            "src/unused_owner.tsx:save value",
+            "src/unused_value_in_between.tsx:Client value",
+            "src/unused_value_in_between.tsx:Reply type",
+        ]
+    );
+}
+
+#[test]
+fn props_types_of_used_single_file_components_are_not_unused() {
+    let unused = unused_in_project(
+        "import Card from './Card.vue';\nimport Chip from './Chip.svelte';\nimport Tile from './Tile.svelte';\nimport Row from './Row.astro';\nconsole.log(Card, Chip, Tile, Row);\n",
+        &[
+            (
+                "src/Card.vue",
+                "<script lang=\"ts\">\nexport interface CardProps { title: string }\nexport interface CardStray { id: string }\n</script>\n<script setup lang=\"ts\">\nwithDefaults(defineProps<CardProps>(), { title: 'a' });\n</script>\n<template><p>{{ title }}</p></template>\n",
+            ),
+            (
+                "src/Chip.svelte",
+                "<script module lang=\"ts\">\nexport interface ChipProps { label: string }\nexport interface ChipStray { id: string }\n</script>\n<script lang=\"ts\">\nlet { label }: ChipProps = $props();\n</script>\n<p>{label}</p>\n",
+            ),
+            (
+                "src/Tile.svelte",
+                "<script context=\"module\" lang=\"ts\">\nexport interface TileItem { label: string }\nexport interface TileStray { id: string }\n</script>\n<script lang=\"ts\">\nexport let item: TileItem;\n</script>\n<p>{item.label}</p>\n",
+            ),
+            (
+                "src/Row.astro",
+                "---\nexport interface Props { label: string }\nexport interface RowStray { id: string }\nconst { label } = Astro.props;\n---\n<p>{label}</p>\n",
+            ),
+        ],
+    );
+    let types: Vec<&String> = unused
+        .iter()
+        .filter(|finding| finding.ends_with(" type"))
+        .collect();
+    assert_eq!(
+        types,
+        [
+            "src/Card.vue:CardStray type",
+            "src/Chip.svelte:ChipStray type",
+            "src/Row.astro:RowStray type",
+            "src/Tile.svelte:TileStray type",
+        ]
+    );
+}
+
+#[test]
+fn types_imported_only_for_a_used_signature_follow_type_imports() {
+    let unused = unused_in_project(
+        "import { load } from './load';\nconsole.log(load());\n",
+        &[
+            (
+                "src/load.ts",
+                "import type { Page } from './page';\nexport function load(): Page | null { return null; }\n",
+            ),
+            (
+                "src/page.ts",
+                "export interface Page { block: Block }\nexport interface Block { id: string }\nexport interface Stray { id: string }\n",
+            ),
+        ],
+    );
+    assert_eq!(unused, ["src/page.ts:Stray type"]);
+}
+
+#[test]
+fn trace_names_the_export_whose_signature_keeps_a_type() {
+    let repo = demo_utils_repo(
+        &[],
+        "export interface Leaf { id: string }\nexport interface Tree { leaf: Leaf }\nexport interface Stray { id: string }\nexport function usedFn(): Tree { return { leaf: { id: 'a' } }; }\n",
+    );
+    let trace = |name: &str| {
+        let target = format!("src/utils.ts:{name}");
+        let (stdout, _) = run_codeint_text(repo.path(), &["trace", &target, "--format", "json"], 0);
+        let json: Value = serde_json::from_str(&stdout).expect("valid trace json");
+        (json["status"].clone(), json["reasons"][0].clone())
+    };
+    let kept_by = |keeper: &str| {
+        (
+            Value::from("kept"),
+            Value::from(format!("named in the signature of export \"{keeper}\"")),
+        )
+    };
+    assert_eq!(trace("Tree"), kept_by("usedFn"));
+    assert_eq!(trace("Leaf"), kept_by("Tree"));
+    assert_eq!(trace("Stray").0, "unused");
+}

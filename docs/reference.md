@@ -2735,7 +2735,11 @@ codeint check
 It currently runs for the `typescript-javascript` Language plugin, following barrel re-exports (`export { x } from`, `export * from`, `export * as ns from`), namespace imports (`import * as ns from`, tracking member access and escaping namespaces), type-only imports, and dynamic `import('./mod')` with literal specifiers.
 In Vue single-file components, `<template>` namespace and identifier usages credit the corresponding imported exports.
 Entry-point files' exports (`package.json` `main`/`exports`/`bin`, Framework profile entry points, `entry_points`), exports of packages matching `unused_exports.public_packages`, exports carrying a JSDoc tag in `unused_exports.keep_export_tags` (`@public`, `@internal`, `@alpha`, `@beta` by default), exports matching `unused_exports.ignore`, and same-file-used exports when `unused_exports.ignore_exports_used_in_file` is `true` are kept.
+An exported type is also kept when the signature or public shape of a used or kept export in the same file names it: parameters, return types, component props, public and protected class members, type arguments, `extends` and `implements` clauses, and alias bodies.
+The rule follows chains, so a type that only another kept type names is kept too.
+A type that only an unused export, a private class member, or a function body names is still a Finding, and exported values must still have an importer of their own.
 Use `codeint trace path/to/file.ts:exportName` or `codeint trace path/to/file.ts --export exportName` to inspect why a specific export is used, kept, or unused.
+For a type that a signature keeps, the trace names the export: `named in the signature of export "openSetup"`.
 The same language-neutral `FileExports` model can be implemented by other Language plugins with import resolution (Dart, Python, Go, PHP, C#, and Rust) in follow-up work.
 
 ```json codeint.json

@@ -341,7 +341,7 @@ impl Metric {
             MetricDescriptor {
                 key: "unused_exports",
                 display_name: "Unused exports",
-                version: 1,
+                version: 2,
                 kind: MetricKind::SoftwareEntropy,
                 scope: MetricScope::ProductionOnly,
                 supports_diff_regression: true,

@@ -14,7 +14,7 @@ use oxc_ast::ast::{
 use oxc_ast_visit::{Visit, walk};
 use oxc_span::Span;
 
-use crate::exports::collect_binding_names;
+use crate::declarations::collect_binding_names;
 use crate::functions::CodeLines;
 
 use self::expr::unwrap_expr;
