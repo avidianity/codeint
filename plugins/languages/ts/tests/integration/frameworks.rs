@@ -3,7 +3,10 @@ use std::path::Path;
 
 use codeint_lang_ts::TypeScriptAndJavaScript;
 use codeint_model::language::{FrameworkProfileResult, ImportRequest, Manifest, Resolution};
-use codeint_model::{FrameworkProfileSelection, LanguagePlugin, RepoPath};
+use codeint_model::{
+    CodeModel, FrameworkProfileSelection, LanguagePlugin, PackageFrameworkProfiles, ProjectPolicy,
+    RepoPath,
+};
 
 fn paths(raw: &[&str]) -> Vec<RepoPath> {
     raw.iter()
@@ -706,4 +709,141 @@ fn astro_profile_detects_conventions_virtual_modules_and_guards_peer_only_librar
         &["package.json", "src/pages/index.astro", "src/index.ts"],
         r#"{"peerDependencies":{"astro":"^5.0.0"}}"#,
     );
+}
+
+fn names_read_by_framework(path: &str, profile: &str) -> String {
+    let path = RepoPath::new(path).expect("valid repo path");
+    let model = CodeModel {
+        files: vec![codeint_model::SourceFile {
+            path: path.clone(),
+            model: TypeScriptAndJavaScript
+                .lower(&path, "", None)
+                .expect("lower empty file"),
+        }],
+        ..CodeModel::default()
+    };
+    let profiles = [PackageFrameworkProfiles {
+        package_root: String::new(),
+        active_profiles: vec![profile.to_owned()],
+    }];
+    TypeScriptAndJavaScript
+        .framework_read_exports(&model, &profiles)
+        .remove(&path)
+        .map(|names| names.into_iter().collect::<Vec<_>>().join(" "))
+        .unwrap_or_default()
+}
+
+fn assert_names_read(profile: &str, expected: &[(&str, &str)]) {
+    for (path, names) in expected {
+        assert_eq!(
+            names_read_by_framework(path, profile),
+            *names,
+            "{profile}: {path}"
+        );
+    }
+}
+
+#[test]
+fn nextjs_profile_lists_the_export_names_next_reads_from_each_file_kind() {
+    let page = "dynamic dynamicParams ensureStatic fetchCache generateMetadata generateStaticParams generateViewport instant maxDuration metadata preferredRegion prefetch revalidate runtime viewport";
+    let route = "DELETE GET HEAD OPTIONS PATCH POST PUT dynamic dynamicParams fetchCache generateStaticParams maxDuration preferredRegion revalidate runtime";
+    let error = "generateMetadata generateViewport metadata viewport";
+    let image = "alt contentType dynamic dynamicParams fetchCache generateImageMetadata maxDuration preferredRegion revalidate runtime size";
+    let pages = "config getServerSideProps getStaticPaths getStaticProps maxDuration runtime";
+    assert_names_read(
+        "nextjs",
+        &[
+            ("app/page.tsx", page),
+            ("src/app/(shop)/cart/page.jsx", page),
+            ("app/layout.tsx", page),
+            ("app/@modal/default.tsx", page),
+            ("app/not-found.tsx", error),
+            ("app/global-not-found.tsx", error),
+            ("app/shop/forbidden.tsx", error),
+            ("app/shop/unauthorized.tsx", error),
+            ("app/api/orders/route.ts", route),
+            ("app/icon.tsx", image),
+            ("app/shop/opengraph-image.tsx", image),
+            (
+                "app/sitemap.ts",
+                "dynamic dynamicParams fetchCache generateSitemaps maxDuration preferredRegion revalidate runtime",
+            ),
+            (
+                "app/robots.ts",
+                "dynamic dynamicParams fetchCache maxDuration preferredRegion revalidate runtime",
+            ),
+            ("proxy.ts", "config proxy"),
+            ("src/middleware.ts", "config middleware"),
+            ("instrumentation.ts", "onRequestError register"),
+            ("instrumentation-client.ts", "onRouterTransitionStart"),
+            ("mdx-components.tsx", "useMDXComponents"),
+            ("pages/index.tsx", pages),
+            ("pages/_app.tsx", "reportWebVitals"),
+            ("pages/_document.tsx", ""),
+            ("src/pages/api/orders.ts", "config maxDuration runtime"),
+            ("app/loading.tsx", ""),
+            ("app/shop/metadata.ts", ""),
+            ("lib/page.tsx", ""),
+            ("lib/proxy.ts", ""),
+            ("node_modules/pkg/app/page.tsx", ""),
+        ],
+    );
+}
+
+#[test]
+fn sveltekit_and_astro_profiles_list_the_export_names_they_read_from_each_file_kind() {
+    let server = "DELETE GET HEAD OPTIONS PATCH POST PUT QUERY config entries fallback prerender trailingSlash";
+    let layout = "config csr load prerender ssr trailingSlash";
+    let page = "config csr entries load prerender ssr trailingSlash";
+    let page_server = "actions config csr entries load prerender ssr trailingSlash";
+    assert_names_read(
+        "sveltekit",
+        &[
+            ("src/routes/+page.svelte", "data form params snapshot"),
+            ("src/routes/+layout.svelte", "data params snapshot"),
+            ("src/routes/+page@shop.svelte", "data form params snapshot"),
+            ("src/routes/+page.ts", page),
+            ("src/routes/+page.server.ts", page_server),
+            ("src/routes/+layout.server.js", layout),
+            ("src/routes/api/+server.ts", server),
+            ("src/hooks.ts", "reroute transport"),
+            (
+                "src/hooks.server.ts",
+                "handle handleError handleFetch handleValidationError init",
+            ),
+            ("src/hooks.client.ts", "handleError init"),
+            ("src/params/slug.ts", "match"),
+            ("src/params.ts", "params"),
+            ("src/lib/load.ts", ""),
+        ],
+    );
+    let endpoint =
+        "ALL CONNECT DELETE GET HEAD OPTIONS PATCH POST PUT TRACE getStaticPaths partial prerender";
+    assert_names_read(
+        "astro",
+        &[
+            ("src/pages/index.astro", "getStaticPaths partial prerender"),
+            ("src/pages/feed.xml.ts", endpoint),
+            ("src/middleware.ts", "onRequest"),
+            ("src/actions/index.ts", "server"),
+            ("src/content.config.ts", "collections"),
+            ("src/components/Card.astro", ""),
+            ("astro.config.mjs", ""),
+        ],
+    );
+}
+
+#[test]
+fn profiles_without_named_route_exports_read_no_names() {
+    for profile in [
+        "react", "vue2", "vue3", "svelte", "nuxt", "angular", "nestjs",
+    ] {
+        for path in ["app/page.tsx", "src/main.ts", "server/api/orders.ts"] {
+            assert_eq!(
+                names_read_by_framework(path, profile),
+                "",
+                "{profile}: {path}"
+            );
+        }
+    }
 }

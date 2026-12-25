@@ -115,3 +115,104 @@ fn generated_paths(ctx: &PackageContext<'_>) -> Vec<String> {
 fn fallback_import(specifier: &str) -> Vec<String> {
     multi_prefix_alias_fallback(specifier, &["@/", "~/"], &["./src/", "./"])
 }
+
+const METADATA_EXPORTS: [&str; 4] = [
+    "metadata",
+    "generateMetadata",
+    "viewport",
+    "generateViewport",
+];
+const SEGMENT_CONFIG_EXPORTS: [&str; 7] = [
+    "dynamic",
+    "dynamicParams",
+    "revalidate",
+    "fetchCache",
+    "runtime",
+    "preferredRegion",
+    "maxDuration",
+];
+const PAGE_SEGMENT_EXPORTS: [&str; 4] = [
+    "generateStaticParams",
+    "instant",
+    "prefetch",
+    "ensureStatic",
+];
+const ROUTE_HANDLER_EXPORTS: [&str; 8] = [
+    "GET",
+    "HEAD",
+    "POST",
+    "PUT",
+    "DELETE",
+    "PATCH",
+    "OPTIONS",
+    "generateStaticParams",
+];
+const IMAGE_EXPORTS: [&str; 4] = ["alt", "size", "contentType", "generateImageMetadata"];
+const PAGES_CONFIG_EXPORTS: [&str; 3] = ["config", "runtime", "maxDuration"];
+const PAGES_DATA_EXPORTS: [&str; 3] = ["getStaticProps", "getStaticPaths", "getServerSideProps"];
+
+pub(super) fn read_exports(rel: &str) -> Vec<&'static str> {
+    let trimmed = strip_src_prefix(rel);
+    let Some((stem, _)) = split_file_name(trimmed) else {
+        return Vec::new();
+    };
+    if is_app_router_entry(trimmed) || is_global_not_found(trimmed) {
+        return app_router_exports(stem);
+    }
+    if is_pages_router_entry(trimmed) {
+        return pages_router_exports(trimmed, stem);
+    }
+    if is_root_convention(trimmed) {
+        return root_convention_exports(stem);
+    }
+    Vec::new()
+}
+
+fn is_global_not_found(trimmed: &str) -> bool {
+    trimmed
+        .strip_prefix("app/global-not-found.")
+        .is_some_and(|ext| JSX_EXTS.contains(&ext))
+}
+
+fn app_router_exports(stem: &str) -> Vec<&'static str> {
+    match stem {
+        "page" | "layout" | "default" => [
+            METADATA_EXPORTS.as_slice(),
+            &SEGMENT_CONFIG_EXPORTS,
+            &PAGE_SEGMENT_EXPORTS,
+        ]
+        .concat(),
+        "not-found" | "global-not-found" | "forbidden" | "unauthorized" => {
+            METADATA_EXPORTS.to_vec()
+        }
+        "route" => [ROUTE_HANDLER_EXPORTS.as_slice(), &SEGMENT_CONFIG_EXPORTS].concat(),
+        "icon" | "apple-icon" | "opengraph-image" | "twitter-image" => {
+            [IMAGE_EXPORTS.as_slice(), &SEGMENT_CONFIG_EXPORTS].concat()
+        }
+        "sitemap" => [&["generateSitemaps"], SEGMENT_CONFIG_EXPORTS.as_slice()].concat(),
+        "robots" | "manifest" => SEGMENT_CONFIG_EXPORTS.to_vec(),
+        _ => Vec::new(),
+    }
+}
+
+fn pages_router_exports(trimmed: &str, stem: &str) -> Vec<&'static str> {
+    if trimmed.starts_with("pages/api/") {
+        return PAGES_CONFIG_EXPORTS.to_vec();
+    }
+    match stem {
+        "_app" => vec!["reportWebVitals"],
+        "_document" => Vec::new(),
+        _ => [PAGES_DATA_EXPORTS, PAGES_CONFIG_EXPORTS].concat(),
+    }
+}
+
+fn root_convention_exports(stem: &str) -> Vec<&'static str> {
+    match stem {
+        "proxy" => vec!["proxy", "config"],
+        "middleware" => vec!["middleware", "config"],
+        "instrumentation" => vec!["register", "onRequestError"],
+        "instrumentation-client" => vec!["onRouterTransitionStart"],
+        "mdx-components" => vec!["useMDXComponents"],
+        _ => Vec::new(),
+    }
+}

@@ -274,7 +274,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::ExportHygiene,
             "export_hygiene",
             "Export hygiene",
-            1,
+            2,
             MetricKind::SoftwareEntropy,
             MetricScope::ProductionOnly,
             true,
@@ -566,4 +566,5 @@ fn bumped_metrics_declare_expected_versions_after_adr_0046() {
     assert_eq!(Metric::Hazards.version(), 4);
     assert_eq!(Metric::UnusedDependencies.version(), 4);
     assert_eq!(Metric::UnlistedDependencies.version(), 4);
+    assert_eq!(Metric::ExportHygiene.version(), 2);
 }

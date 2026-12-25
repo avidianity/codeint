@@ -61,6 +61,8 @@ pub(crate) struct ProfileDefinition {
     pub(crate) is_virtual_module: fn(&str) -> bool,
 }
 
+type ReadExports = fn(&str) -> Vec<&'static str>;
+
 pub(crate) struct PackageContext<'a> {
     package_root: &'a str,
     files: &'a [RepoPath],
@@ -334,6 +336,28 @@ pub(crate) fn detect_vue_major(
 
 pub(crate) fn known_profiles() -> Vec<String> {
     KNOWN_PROFILES.iter().map(ToString::to_string).collect()
+}
+
+const READ_EXPORTS_BY_PROFILE: [(&str, ReadExports); 3] = [
+    ("astro", astro::read_exports),
+    ("nextjs", nextjs::read_exports),
+    ("sveltekit", sveltekit::read_exports),
+];
+
+pub(crate) fn framework_read_exports(
+    package_root: &str,
+    path: &str,
+    active_profiles: &[String],
+) -> BTreeSet<String> {
+    let Some(rel) = package_rel_path(package_root, path, &IGNORED_DIRS) else {
+        return BTreeSet::new();
+    };
+    READ_EXPORTS_BY_PROFILE
+        .iter()
+        .filter(|(profile, _)| active_profiles.iter().any(|name| name == profile))
+        .flat_map(|(_, read_exports)| read_exports(rel))
+        .map(str::to_owned)
+        .collect()
 }
 
 pub(crate) fn resolve_framework_profiles(

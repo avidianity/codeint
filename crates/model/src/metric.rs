@@ -369,7 +369,7 @@ impl Metric {
             MetricDescriptor {
                 key: "export_hygiene",
                 display_name: "Export hygiene",
-                version: 1,
+                version: 2,
                 kind: MetricKind::SoftwareEntropy,
                 scope: MetricScope::ProductionOnly,
                 supports_diff_regression: true,
