@@ -3,6 +3,11 @@ use super::{
     no_reference_ranges,
 };
 
+const ROUTE_EXPORTS: [&str; 3] = ["prerender", "getStaticPaths", "partial"];
+const ENDPOINT_METHOD_EXPORTS: [&str; 10] = [
+    "GET", "HEAD", "POST", "PUT", "DELETE", "CONNECT", "OPTIONS", "TRACE", "PATCH", "ALL",
+];
+
 pub(super) const PROFILE: ProfileDefinition = ProfileDefinition {
     name: "astro",
     parents: &[],
@@ -82,4 +87,24 @@ fn is_virtual_module(clean: &str) -> bool {
     clean
         .strip_prefix("astro:")
         .is_some_and(|rest| !rest.is_empty())
+}
+
+pub(super) fn read_exports(rel: &str) -> Vec<&'static str> {
+    if is_page_entry(rel) {
+        return if has_code_extension(rel, &["astro"]) {
+            ROUTE_EXPORTS.to_vec()
+        } else {
+            [ROUTE_EXPORTS.as_slice(), &ENDPOINT_METHOD_EXPORTS].concat()
+        };
+    }
+    if !is_app_convention_file(rel) {
+        return Vec::new();
+    }
+    if rel.starts_with("src/middleware") {
+        vec!["onRequest"]
+    } else if rel.starts_with("src/actions/") {
+        vec!["server"]
+    } else {
+        vec!["collections"]
+    }
 }

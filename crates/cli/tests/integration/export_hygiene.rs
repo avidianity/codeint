@@ -253,3 +253,296 @@ fn export_hygiene_works_with_budgets_baseline_diff_sarif_codeclimate_and_markdow
     run_codeint_text(repo.path(), &["baseline", "update"], 0);
     run_codeint_text(repo.path(), &["check", "--format", "json"], 0);
 }
+
+fn framework_repo(package_json: &str, sources: &[(&str, &str)]) -> TempDir {
+    let mut files = vec![("package.json", package_json)];
+    files.extend_from_slice(sources);
+    init_git_repo(&files)
+}
+
+const NEXT_PACKAGE_JSON: &str = r#"{"name":"shop","private":true,"dependencies":{"next":"16.0.0","react":"19.0.0","react-dom":"19.0.0"}}"#;
+
+const NEXT_ROUTE_FILES: [(&str, &str); 15] = [
+    ("next.config.mjs", "export default {};\n"),
+    (
+        "app/layout.tsx",
+        "export const metadata = { title: 'Shop' };\nexport const viewport = {};\nexport default function Layout() { return null; }\n",
+    ),
+    (
+        "app/a/page.tsx",
+        "export const metadata = { title: 'A' };\nexport const viewport = {};\nexport const dynamic = 'auto';\nexport default function Page() { return null; }\n",
+    ),
+    (
+        "app/b/page.tsx",
+        "export const metadata = { title: 'B' };\nexport const dynamic = 'error';\nexport default function Page() { return null; }\n",
+    ),
+    (
+        "app/c/page.tsx",
+        "export async function generateMetadata() { return { title: 'C' }; }\nexport default function Page() { return null; }\n",
+    ),
+    (
+        "app/d/page.tsx",
+        "export async function generateMetadata() { return { title: 'D' }; }\nexport default function Page() { return null; }\n",
+    ),
+    (
+        "app/not-found.tsx",
+        "export const metadata = { title: 'Missing' };\nexport default function NotFound() { return null; }\n",
+    ),
+    (
+        "app/api/orders/route.ts",
+        "export const dynamic = 'force-dynamic';\nexport function GET() { return Response.json([]); }\nexport function POST() { return Response.json({}); }\n",
+    ),
+    (
+        "app/api/carts/route.ts",
+        "export function GET() { return Response.json([1]); }\nexport function POST() { return Response.json({ id: 1 }); }\n",
+    ),
+    (
+        "proxy.ts",
+        "export function proxy() { return null; }\nexport const config = { matcher: '/a' };\n",
+    ),
+    (
+        "pages/api/upload.ts",
+        "export const config = { api: { bodyParser: false } };\nexport default function handler() {}\n",
+    ),
+    (
+        "pages/api/webhook.ts",
+        "export const config = { api: { bodyParser: true } };\nexport default function handler() {}\n",
+    ),
+    (
+        "pages/x.tsx",
+        "export async function getStaticProps() { return { props: { x: 1 } }; }\nexport default function X() { return null; }\n",
+    ),
+    (
+        "pages/y.tsx",
+        "export async function getStaticProps() { return { props: { y: 1 } }; }\nexport default function Y() { return null; }\n",
+    ),
+    ("app/a/helper.ts", "export const label = 'a';\n"),
+];
+
+#[test]
+fn duplicate_exports_skips_names_next_reads_from_route_files() {
+    let repo = framework_repo(NEXT_PACKAGE_JSON, &NEXT_ROUTE_FILES);
+    assert_eq!(
+        finding_summaries(&hygiene_findings(repo.path(), 0)),
+        Vec::<String>::new()
+    );
+
+    write_hygiene_config(
+        repo.path(),
+        r#"{"framework_profiles":false,"entry_points":["app/**","pages/**","proxy.ts"]}"#,
+    );
+    let without_profile = finding_summaries(&hygiene_findings(repo.path(), 0));
+    for expected in [
+        "app/a/page.tsx:metadata:duplicate_exports",
+        "app/not-found.tsx:metadata:duplicate_exports",
+        "app/c/page.tsx:generateMetadata:duplicate_exports",
+        "app/b/page.tsx:dynamic:duplicate_exports",
+        "app/api/orders/route.ts:POST:duplicate_exports",
+        "proxy.ts:config:duplicate_exports",
+        "pages/api/upload.ts:config:duplicate_exports",
+        "pages/x.tsx:getStaticProps:duplicate_exports",
+    ] {
+        assert!(
+            without_profile.iter().any(|row| row == expected),
+            "{expected} missing from {without_profile:?}"
+        );
+    }
+}
+
+#[test]
+fn duplicate_exports_reports_framework_names_in_modules_next_does_not_read_them_from() {
+    let repo = framework_repo(
+        NEXT_PACKAGE_JSON,
+        &[
+            (
+                "app/a/page.tsx",
+                "export const metadata = { title: 'A' };\nexport const GET = 1;\nexport default function Page() { return null; }\n",
+            ),
+            (
+                "app/api/orders/route.ts",
+                "export const metadata = { title: 'route' };\nexport function GET() { return Response.json([]); }\n",
+            ),
+            ("lib/one.ts", "export const POST = 1;\n"),
+            ("lib/two.ts", "export const POST = 2;\n"),
+            ("lib/page.ts", "export const metadata = { title: 'lib' };\n"),
+        ],
+    );
+    let findings = hygiene_findings(repo.path(), 0);
+    assert_eq!(
+        finding_summaries(&findings),
+        vec![
+            "app/a/page.tsx:GET:duplicate_exports",
+            "app/api/orders/route.ts:metadata:duplicate_exports",
+            "lib/one.ts:POST:duplicate_exports",
+            "lib/page.ts:metadata:duplicate_exports",
+            "lib/two.ts:POST:duplicate_exports",
+        ]
+    );
+    assert_eq!(
+        findings[3]["related_paths"],
+        json!(["app/a/page.tsx", "app/api/orders/route.ts"])
+    );
+}
+
+#[test]
+fn duplicate_exports_reads_next_file_kinds_relative_to_each_workspace_package() {
+    let repo = init_git_repo(&[
+        (
+            "package.json",
+            r#"{"name":"root","private":true,"workspaces":["apps/*"]}"#,
+        ),
+        ("apps/web/package.json", NEXT_PACKAGE_JSON),
+        (
+            "apps/web/src/app/a/page.tsx",
+            "export const metadata = { title: 'A' };\nexport default function Page() { return null; }\n",
+        ),
+        (
+            "apps/web/src/app/b/page.tsx",
+            "export const metadata = { title: 'B' };\nexport default function Page() { return null; }\n",
+        ),
+        (
+            "apps/tool/package.json",
+            r#"{"name":"tool","main":"app/a/page.ts"}"#,
+        ),
+        (
+            "apps/tool/app/a/page.ts",
+            "export const metadata = { title: 'A' };\n",
+        ),
+        (
+            "apps/tool/app/b/page.ts",
+            "export const metadata = { title: 'B' };\n",
+        ),
+    ]);
+    assert_eq!(
+        finding_summaries(&hygiene_findings(repo.path(), 0)),
+        vec![
+            "apps/tool/app/a/page.ts:metadata:duplicate_exports",
+            "apps/tool/app/b/page.ts:metadata:duplicate_exports",
+        ]
+    );
+}
+
+const NEXT_PAGE: &str = "export default function Page() { return null; }\n";
+
+#[test]
+fn duplicate_exports_reports_src_routes_that_next_ignores_for_a_root_router_directory() {
+    let model_a = "export const config = { theme: 'a' };\n";
+    let model_b = "export const config = { theme: 'b' };\n";
+    let sources = [
+        ("src/pages/cart/model/settings.ts", model_a),
+        ("src/pages/home/model/settings.ts", model_b),
+        ("src/proxy.ts", model_a),
+    ];
+    let reported = [
+        "src/pages/cart/model/settings.ts:config:duplicate_exports",
+        "src/pages/home/model/settings.ts:config:duplicate_exports",
+        "src/proxy.ts:config:duplicate_exports",
+    ];
+    for root_file in [
+        ("app/page.tsx", NEXT_PAGE),
+        ("pages/index.tsx", NEXT_PAGE),
+        ("app/globals.css", "body { margin: 0; }\n"),
+    ] {
+        let mut files = vec![root_file];
+        files.extend(sources);
+        let repo = framework_repo(NEXT_PACKAGE_JSON, &files);
+        assert_eq!(
+            finding_summaries(&hygiene_findings(repo.path(), 0)),
+            reported,
+            "{}",
+            root_file.0
+        );
+    }
+    let src_only = framework_repo(NEXT_PACKAGE_JSON, &sources);
+    assert_eq!(
+        finding_summaries(&hygiene_findings(src_only.path(), 0)),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn duplicate_exports_reports_names_in_private_app_folders() {
+    let first =
+        "export const metadata = { title: 'A' };\nexport default function A() { return null; }\n";
+    let second =
+        "export const metadata = { title: 'B' };\nexport default function B() { return null; }\n";
+    let repo = framework_repo(
+        NEXT_PACKAGE_JSON,
+        &[
+            ("app/page.tsx", first),
+            ("app/_lib/page.tsx", second),
+            ("app/shop/_x/deep/layout.tsx", second),
+            ("app/%5Fpublic/page.tsx", second),
+        ],
+    );
+    assert_eq!(
+        finding_summaries(&hygiene_findings(repo.path(), 0)),
+        [
+            "app/_lib/page.tsx:metadata:duplicate_exports",
+            "app/shop/_x/deep/layout.tsx:metadata:duplicate_exports",
+        ]
+    );
+}
+
+#[test]
+fn duplicate_exports_skips_names_sveltekit_and_astro_read_from_route_files() {
+    let kit = framework_repo(
+        r#"{"name":"kit","private":true,"devDependencies":{"@sveltejs/kit":"2.0.0","svelte":"5.0.0"}}"#,
+        &[
+            ("svelte.config.js", "export default {};\n"),
+            (
+                "src/routes/a/+page.svelte",
+                "<script>\nexport let data;\n</script>\n<p>{data}</p>\n",
+            ),
+            (
+                "src/routes/b/+page.svelte",
+                "<script>\nexport let data;\n</script>\n<h1>{data}</h1>\n",
+            ),
+            (
+                "src/routes/a/+page.ts",
+                "export const prerender = true;\nexport function load() { return { a: 1 }; }\n",
+            ),
+            (
+                "src/routes/b/+page.ts",
+                "export const prerender = false;\nexport function load() { return { b: 1 }; }\n",
+            ),
+            (
+                "src/routes/api/a/+server.ts",
+                "export function GET() { return new Response('a'); }\n",
+            ),
+            (
+                "src/routes/api/b/+server.ts",
+                "export function GET() { return new Response('b'); }\n",
+            ),
+            ("src/lib/one.ts", "export const load = 1;\n"),
+        ],
+    );
+    assert_eq!(
+        finding_summaries(&hygiene_findings(kit.path(), 0)),
+        vec!["src/lib/one.ts:load:duplicate_exports"]
+    );
+
+    let astro = framework_repo(
+        r#"{"name":"site","private":true,"dependencies":{"astro":"5.0.0"}}"#,
+        &[
+            ("astro.config.mjs", "export default {};\n"),
+            (
+                "src/pages/a.astro",
+                "---\nexport const prerender = false;\n---\n<p>a</p>\n",
+            ),
+            (
+                "src/pages/b.astro",
+                "---\nexport const prerender = false;\n---\n<p>b</p>\n",
+            ),
+            (
+                "src/pages/a.json.ts",
+                "export const GET = () => new Response('a');\n",
+            ),
+            (
+                "src/pages/b.json.ts",
+                "export const GET = () => new Response('b');\n",
+            ),
+        ],
+    );
+    assert!(hygiene_findings(astro.path(), 0).is_empty());
+}

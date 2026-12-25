@@ -3,7 +3,7 @@
 use std::borrow::Borrow;
 use std::cell::RefCell;
 use std::collections::btree_map::Entry;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 
 pub mod client_server_boundary;
@@ -370,6 +370,7 @@ pub struct CodeModel {
     pub languages: Vec<LanguageFacts>,
     pub function_mutations: BTreeMap<RepoPath, Vec<FunctionMutation>>,
     pub file_exports: BTreeMap<RepoPath, FileExports>,
+    pub framework_read_exports: BTreeMap<RepoPath, BTreeSet<String>>,
     pub type_imports: Vec<RuntimeImport>,
     pub suppressions: BTreeMap<RepoPath, Vec<InlineSuppression>>,
 }

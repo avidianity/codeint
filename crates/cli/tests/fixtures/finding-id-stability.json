@@ -262,6 +262,17 @@
         "src/alpha.ts": "export function compute(seed: number): number {\n  let total = seed + 1;\n  total = total + 0;\n  total = total + 1;\n  total = total + 2;\n  total = total + 3;\n  total = total + 4;\n  total = total + 5;\n  total = total + 6;\n  total = total + 7;\n  total = total + 8;\n  total = total + 9;\n  total = total + 10;\n  total = total + 11;\n  total = total + 12;\n  total = total + 13;\n  total = total + 14;\n  return (total * 2) / 3;\n}\n",
         "src/beta.ts": "export function compute(seed: number): number {\n  let total = seed + 1;\n  total = total + 0;\n  total = total + 1;\n  total = total + 2;\n  total = total + 3;\n  total = total + 4;\n  total = total + 5;\n  total = total + 6;\n  total = total + 7;\n  total = total + 8;\n  total = total + 9;\n  total = total + 10;\n  total = total + 11;\n  total = total + 12;\n  total = total + 13;\n  total = total + 14;\n  return (total * 2) / 3;\n}\n"
       }
+    },
+    "nextjs_route_exports": {
+      "coverage_report": null,
+      "files": {
+        "package.json": "{\"name\": \"shop\", \"private\": true, \"dependencies\": {\"next\": \"16.0.0\", \"react\": \"19.0.0\", \"react-dom\": \"19.0.0\"}}",
+        "next.config.mjs": "export default {};\n",
+        "app/a/page.tsx": "import { limit } from \"../../lib/one\";\nexport const metadata = { title: \"A\" };\nexport default function Page() { return limit; }\n",
+        "app/b/page.tsx": "import { limit } from \"../../lib/two\";\nexport const metadata = { title: \"B\" };\nexport default function Page() { return limit; }\n",
+        "lib/one.ts": "export const limit = 1;\n",
+        "lib/two.ts": "export const limit = 2;\n"
+      }
     }
   }
 }

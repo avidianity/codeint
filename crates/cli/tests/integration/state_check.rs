@@ -1060,8 +1060,9 @@ fn state_check_accepts_first_time_adoption_of_newly_enabled_metric() {
     assert_eq!(unratcheted["violations"][0]["metric"], "function_size");
 }
 
-fn update_production_duplication_state(
+fn update_production_metric_state(
     repo: &std::path::Path,
+    metric: &str,
     command: &[&str],
     state_path: &str,
 ) -> Value {
@@ -1075,7 +1076,7 @@ fn update_production_duplication_state(
     let parsed: Value =
         serde_json::from_str(&fs::read_to_string(repo.join(state_path)).expect("read state file"))
             .expect("parse state file");
-    parsed["source_sets"]["production"]["duplication"].clone()
+    parsed["source_sets"]["production"][metric].clone()
 }
 
 #[test]
@@ -1124,8 +1125,9 @@ fn duplication_v3_to_v4_upgrade_accepts_periodic_interior_clones_in_baseline_rat
     ]);
     git(repo.path(), &["checkout", "-b", "upgrade-duplication"]);
 
-    let dup_baseline = update_production_duplication_state(
+    let dup_baseline = update_production_metric_state(
         repo.path(),
+        "duplication",
         &["baseline", "update"],
         ".codeint/baseline.json",
     );
@@ -1138,8 +1140,9 @@ fn duplication_v3_to_v4_upgrade_accepts_periodic_interior_clones_in_baseline_rat
         "upgraded baseline must absorb periodic-interior duplication findings"
     );
 
-    let dup_ratchet = update_production_duplication_state(
+    let dup_ratchet = update_production_metric_state(
         repo.path(),
+        "duplication",
         &["ratchet", "update"],
         ".codeint/ratchet.json",
     );
@@ -1159,4 +1162,101 @@ fn duplication_v3_to_v4_upgrade_accepts_periodic_interior_clones_in_baseline_rat
 
     let state = run_state_check_json(repo.path(), 0);
     assert_eq!(state["passed"], true);
+}
+
+struct StaleMetricState<'a> {
+    metric: &'a str,
+    stale_version: u32,
+    stale_findings: Value,
+    stale_ceiling: f64,
+}
+
+fn assert_removed_findings_upgrade(sources: &[(&str, &str)], stale: &StaleMetricState<'_>) {
+    let current_version = stale.stale_version + 1;
+    let baseline = json!({
+        "schema_version": 2,
+        "source_sets": { "production": { stale.metric: {
+            "metric_version": stale.stale_version,
+            "findings": stale.stale_findings,
+        }}}
+    })
+    .to_string();
+    let ratchet = json!({
+        "schema_version": 1,
+        "source_sets": { "production": { stale.metric: {
+            "ceiling": stale.stale_ceiling,
+            "metric_version": stale.stale_version,
+        }}}
+    })
+    .to_string();
+    let mut files = sources.to_vec();
+    files.push((".codeint/baseline.json", baseline.as_str()));
+    files.push((".codeint/ratchet.json", ratchet.as_str()));
+    let repo = crate::common::init_git_repo(&files);
+    git(repo.path(), &["checkout", "-b", "upgrade"]);
+
+    let stale_check = run_codeint(repo.path(), &["check"]);
+    assert_eq!(stale_check.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&stale_check.stderr).into_owned();
+    assert!(
+        stderr.contains(stale.metric)
+            && (stderr.contains("codeint baseline update")
+                || stderr.contains("codeint ratchet update")),
+        "stale state must name the update command: {stderr}"
+    );
+
+    let upgraded = update_production_metric_state(
+        repo.path(),
+        stale.metric,
+        &["baseline", "update"],
+        ".codeint/baseline.json",
+    );
+    assert_ne!(upgraded["findings"], stale.stale_findings);
+    let ceiling = update_production_metric_state(
+        repo.path(),
+        stale.metric,
+        &["ratchet", "update"],
+        ".codeint/ratchet.json",
+    );
+    assert_eq!(ceiling["metric_version"], current_version);
+    assert_eq!(ceiling["ceiling"], 0.0);
+
+    let check = run_codeint(repo.path(), &["check"]);
+    assert_eq!(
+        check.status.code(),
+        Some(0),
+        "codeint check failed:\n{}",
+        String::from_utf8_lossy(&check.stderr)
+    );
+    run_state_check_json(repo.path(), 0);
+}
+
+#[test]
+fn export_hygiene_v1_to_v2_upgrade_drops_next_route_exports_without_weakening() {
+    assert_removed_findings_upgrade(
+        &[
+            (
+                "package.json",
+                r#"{"name":"shop","private":true,"dependencies":{"next":"16.0.0","react":"19.0.0","react-dom":"19.0.0"}}"#,
+            ),
+            ("next.config.mjs", "export default {};\n"),
+            (
+                "app/a/page.tsx",
+                "export const metadata = { title: 'A' };\nexport default function Page() { return null; }\n",
+            ),
+            (
+                "app/b/page.tsx",
+                "export const metadata = { title: 'B' };\nexport default function Page() { return null; }\n",
+            ),
+        ],
+        &StaleMetricState {
+            metric: "export_hygiene",
+            stale_version: 1,
+            stale_findings: json!([
+                {"id":"0994a9e180599870","content":"a80cbe60f45daefc","body":"8f891ff3ab4a1089","paths":["6d7413c7193e347c"]},
+                {"id":"a495009ef533cdd4","content":"fd0687cf69ffd3a3","body":"8f891ff3ab4a1089","paths":["452a9c484773e633"]}
+            ]),
+            stale_ceiling: 0.5,
+        },
+    );
 }

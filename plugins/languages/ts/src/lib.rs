@@ -23,7 +23,7 @@ mod tokens;
 mod tool_configs;
 mod workspaces;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use codeint_model::language::{FileModel, ImportEdge, LowerError};
 use codeint_model::scan::CoreReferenceRanges;
@@ -117,6 +117,45 @@ impl codeint_model::ProjectPolicy for TypeScriptAndJavaScript {
         }
         used.into_iter()
             .map(|(package_root, name)| codeint_model::ManifestUsedDep { package_root, name })
+            .collect()
+    }
+
+    fn framework_read_exports(
+        &self,
+        model: &codeint_model::CodeModel,
+        repository_paths: &[codeint_model::RepoPath],
+        package_profiles: &[codeint_model::PackageFrameworkProfiles],
+    ) -> BTreeMap<codeint_model::RepoPath, BTreeSet<String>> {
+        let read_exports_by_root: BTreeMap<&str, Vec<frameworks::ReadExports>> = package_profiles
+            .iter()
+            .filter(|entry| !entry.active_profiles.is_empty())
+            .map(|entry| {
+                let read_exports = frameworks::package_read_exports(
+                    &entry.package_root,
+                    repository_paths,
+                    &entry.active_profiles,
+                );
+                (entry.package_root.as_str(), read_exports)
+            })
+            .collect();
+        if read_exports_by_root.is_empty() {
+            return BTreeMap::new();
+        }
+        model
+            .files
+            .iter()
+            .filter_map(|file| {
+                let package_root = match model.package_of_file(&file.path) {
+                    codeint_model::Package::Root => "",
+                    codeint_model::Package::Member(root) => root.as_str(),
+                };
+                let names = frameworks::framework_read_exports(
+                    package_root,
+                    file.path.as_str(),
+                    read_exports_by_root.get(package_root)?,
+                );
+                (!names.is_empty()).then(|| (file.path.clone(), names))
+            })
             .collect()
     }
 
