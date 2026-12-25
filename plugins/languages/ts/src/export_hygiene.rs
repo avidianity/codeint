@@ -86,7 +86,7 @@ pub(crate) fn collect_private_type_leaks(
 ) -> Vec<PrivateTypeLeak> {
     let private_types = collect_private_type_names(program, exported_local_names);
     let mut leaks: Vec<PrivateTypeLeak> = signatures
-        .declared_names()
+        .written_names()
         .filter(|(owner, name, _)| {
             (*owner == "default" || exported_local_names.contains(*owner))
                 && private_types.contains(*name)

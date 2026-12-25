@@ -19,11 +19,23 @@ TypeScript needs the type exported when another module must name it, for example
 
 - The signature covers parameters, return types, component props, public and protected class members, type arguments, `extends` and `implements` clauses, and alias bodies.
   Function bodies and private class members do not count.
-- When an export has no type annotation, its initializer gives the shape: the type arguments and assertions in it, and the signatures of the local functions and components it wraps, as in `memo(Card)`.
+- When an export has a type annotation, only the annotation counts.
+- When an export has no type annotation, the initializer gives the shape, and only the types in the type of the initializer count:
+  - The type of an assertion, a type argument, and the whole signature of a function or class that the initializer holds.
+  - For a direct call of a local function, only its return type; for `new` with a local class, the class.
+  - For a library call, the local functions, classes, and components passed to it, as in `memo(Card)`, and only the return type of an inline callback.
+    `memo`, `forwardRef`, and `defineComponent` return the component they get, so the props of an inline component also count.
+  - For a method call such as `rows.map(toId)`, only the return type of the callback.
+  - For a property read, neither the type of the object nor an assertion inside the object.
+  - `satisfies` checks a value but does not give the value its type, so its type does not count.
+- A type and a value with the same exported name are separate parts.
+  A signature keeps the type part, `typeof` names the value part, and an unused value stays a Finding in either declaration order.
+- A name from `infer`, a type parameter, or a type declared in a namespace hides an outer export with the same name.
 - The props of a Vue, Svelte, or Astro component belong to the signature of its implicit default export.
 - The rule follows chains, also through types that the file does not export, and it stops at an unused exported value.
 - Only types are kept; exported values still need an importer.
-- The Language plugin puts the links between exports in `FileExports::signature_types`, and the core follows them from the used exports.
+- The Language plugin puts one graph for each file in `FileExports::signatures`, and it includes the names that the file does not export.
+  The core walks that graph once from all used exports, so the cost grows with the size of the file and not with the number of exports times the number of types.
   The core stays blind to TypeScript syntax, and the WIT Plugin contract does not change.
 - `unused_exports` goes from Metric version 1 to 2, because [ADR 0023](./0023-metric-versioning.md) requires a new version when unchanged code gives a different ratio.
 
@@ -41,4 +53,7 @@ TypeScript needs the type exported when another module must name it, for example
 - A repository that upgrades runs `codeint baseline update` and `codeint ratchet update` once when its state files hold `unused_exports` at version 1.
   `codeint state check` accepts that refresh and does not report the removed Findings as weakening.
 - A return type that TypeScript infers from a function body is not seen, so a type that only such a body names is still a Finding.
+- The call rules read names and import statements, not types.
+  A type that reaches an export only through the generic result of a library call, or through a local wrapper function without a return type annotation, is still a Finding.
+- `export_hygiene.private_type_leaks` reads the same signatures, so it no longer reports a type that only the initializer of an annotated export or parameter names.
 - `export_hygiene.test_only_exports` is unchanged.

@@ -2,8 +2,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use codeint_model::language::ImportKind;
 use codeint_model::{
-    ExportKind, ExportSymbol, FileExports, ImportedNames, ImportedSymbolUsage, LowerError,
-    ReExportEdge, ReExportKind, RepoPath, SymbolImport, SymbolMemberUsage,
+    ExportKind, ExportSignatures, ExportSymbol, FileExports, ImportedNames, ImportedSymbolUsage,
+    LowerError, ReExportEdge, ReExportKind, RepoPath, SignatureNode, SignaturePart, SymbolImport,
+    SymbolMemberUsage,
 };
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
@@ -29,7 +30,7 @@ use crate::members::{
 };
 use crate::runtime_imports::literal_text;
 use crate::signature_collector::collect_signatures;
-use crate::signatures::Signatures;
+use crate::signatures::{DEFAULT_EXPORT, Signatures};
 use crate::{nesting, pad_lines, sfc, source_type};
 
 pub(crate) fn extract_exports(
@@ -45,7 +46,7 @@ pub(crate) fn extract_exports(
         return Ok(None);
     }
     let (mut exports, signatures) = extract_script_exports(text, st, &[])?;
-    exports.signature_types = signatures.exported_types(&exports);
+    exports.signatures.names = signatures.names_between(&exports.signatures.exports);
     Ok(Some(exports))
 }
 
@@ -87,9 +88,19 @@ fn extract_sfc_exports(path: &str, text: &str) -> Result<Option<FileExports>, Lo
             .duplicate_export_aliases
             .extend(part.duplicate_export_aliases);
         combined.private_type_leaks.extend(part.private_type_leaks);
+        combined.signatures.exports.extend(part.signatures.exports);
+        combined
+            .signatures
+            .value_lines_beside_types
+            .extend(part.signatures.value_lines_beside_types);
         combined.export_aliases.extend(part.export_aliases);
     }
-    combined.signature_types = signatures.exported_types(&combined);
+    let signature_exports = &mut combined.signatures.exports;
+    signature_exports
+        .entry(DEFAULT_EXPORT.to_owned())
+        .or_default()
+        .insert(SignatureNode::new(SignaturePart::Value, DEFAULT_EXPORT));
+    combined.signatures.names = signatures.names_between(signature_exports);
     Ok(Some(combined))
 }
 
@@ -142,18 +153,10 @@ fn collect_file_exports(
     templates: &[&str],
 ) -> FileExports {
     let lines = LineIndex::new(text);
-    let (local_types, local_tags) = collect_local_metadata(program, text);
+    let locals = collect_local_metadata(program, text);
     let mut collected = CollectedStatements::default();
     for stmt in &program.body {
-        collect_statement(
-            stmt,
-            program,
-            text,
-            &lines,
-            &local_types,
-            &local_tags,
-            &mut collected,
-        );
+        collect_statement(stmt, program, text, &lines, &locals, &mut collected);
     }
 
     let exported_locals: HashSet<String> = collected
@@ -234,6 +237,7 @@ fn collect_file_exports(
                 .or_insert_with(|| local.to_owned());
         }
     }
+    let export_signatures = signatures_of_exports(&collected.pending_exports, &locals);
     let private_type_leaks = collect_private_type_leaks(
         program,
         signatures,
@@ -257,7 +261,7 @@ fn collect_file_exports(
         duplicate_export_aliases,
         private_type_leaks,
         export_aliases,
-        signature_types: BTreeMap::new(),
+        signatures: export_signatures,
     }
 }
 
@@ -336,16 +340,81 @@ fn build_local_symbol_usages(
         .collect()
 }
 
-fn collect_local_metadata(
-    program: &Program<'_>,
-    text: &str,
-) -> (HashSet<String>, HashMap<String, Vec<String>>) {
-    let mut local_types = HashSet::new();
-    let mut local_tags = HashMap::new();
-    for stmt in &program.body {
-        record_local_declaration(stmt, program, text, &mut local_types, &mut local_tags);
+#[derive(Default)]
+struct LocalMetadata {
+    types: HashSet<String>,
+    values: HashSet<String>,
+    tags: HashMap<String, Vec<String>>,
+}
+
+impl LocalMetadata {
+    fn exported_kinds(&self, local: &str, is_type_only: bool) -> &'static [ExportKind] {
+        let is_type = is_type_only || self.types.contains(local);
+        if !is_type {
+            return &[ExportKind::Value];
+        }
+        if is_type_only || !self.values.contains(local) {
+            return &[ExportKind::Type];
+        }
+        &[ExportKind::Type, ExportKind::Value]
     }
-    (local_types, local_tags)
+}
+
+fn collect_local_metadata(program: &Program<'_>, text: &str) -> LocalMetadata {
+    let mut locals = LocalMetadata::default();
+    for stmt in &program.body {
+        record_local_declaration(stmt, program, text, &mut locals);
+    }
+    locals
+}
+
+fn signatures_of_exports(
+    pending_exports: &[PendingExport],
+    locals: &LocalMetadata,
+) -> ExportSignatures {
+    let mut exports: BTreeMap<String, BTreeSet<SignatureNode>> = BTreeMap::new();
+    let mut value_lines: BTreeMap<String, u32> = BTreeMap::new();
+    for item in pending_exports {
+        let nodes = signature_nodes(item, locals);
+        if nodes.iter().any(|node| node.part == SignaturePart::Value) {
+            value_lines.entry(item.name.clone()).or_insert(item.line);
+        }
+        exports.entry(item.name.clone()).or_default().extend(nodes);
+    }
+    value_lines.retain(|name, _| {
+        exports[name]
+            .iter()
+            .any(|node| node.part == SignaturePart::Type)
+    });
+    ExportSignatures {
+        exports,
+        value_lines_beside_types: value_lines,
+        ..ExportSignatures::default()
+    }
+}
+
+fn signature_nodes(item: &PendingExport, locals: &LocalMetadata) -> Vec<SignatureNode> {
+    if let Some(local) = &item.alias_local_name {
+        return locals
+            .exported_kinds(local, false)
+            .iter()
+            .map(|kind| SignatureNode::new(signature_part(*kind), local))
+            .collect();
+    }
+    let part = signature_part(item.kind);
+    let default = (item.name == DEFAULT_EXPORT).then_some(DEFAULT_EXPORT);
+    default
+        .into_iter()
+        .chain(item.local_name.as_deref())
+        .map(|local| SignatureNode::new(part, local))
+        .collect()
+}
+
+fn signature_part(kind: ExportKind) -> SignaturePart {
+    match kind {
+        ExportKind::Type => SignaturePart::Type,
+        ExportKind::Value => SignaturePart::Value,
+    }
 }
 
 fn finalize_exports(
@@ -385,8 +454,7 @@ fn collect_statement(
     program: &Program<'_>,
     text: &str,
     lines: &LineIndex,
-    local_types: &HashSet<String>,
-    local_tags: &HashMap<String, Vec<String>>,
+    locals: &LocalMetadata,
     out: &mut CollectedStatements,
 ) {
     match stmt {
@@ -409,14 +477,7 @@ fn collect_statement(
         }
         Statement::ExportNamedDeclaration(decl) => {
             let tags = leading_jsdoc_tags(program, text, decl.span.start);
-            collect_named_exports(
-                decl,
-                lines,
-                &tags,
-                local_types,
-                local_tags,
-                &mut out.pending_exports,
-            );
+            collect_named_exports(decl, lines, &tags, locals, &mut out.pending_exports);
         }
         Statement::ExportDefaultDeclaration(decl) => {
             let tags = leading_jsdoc_tags(program, text, decl.span.start);
@@ -458,29 +519,23 @@ fn collect_named_exports(
     decl: &ExportNamedDeclaration<'_>,
     lines: &LineIndex,
     tags: &[String],
-    local_types: &HashSet<String>,
-    local_tags: &HashMap<String, Vec<String>>,
+    locals: &LocalMetadata,
     out: &mut Vec<PendingExport>,
 ) {
     for spec in &decl.specifiers {
         let local = spec.local.name().as_str();
-        let kind = if decl.export_kind.is_type()
-            || spec.export_kind.is_type()
-            || local_types.contains(local)
-        {
-            ExportKind::Type
-        } else {
-            ExportKind::Value
-        };
-        out.push(PendingExport {
-            name: spec.exported.name().as_str().to_owned(),
-            local_name: Some(local.to_owned()),
-            alias_local_name: None,
-            kind,
-            line: lines.line_of(spec.span.start),
-            tags: merge_tags(tags, local_tags.get(local)),
-            is_local_definition: true,
-        });
+        let is_type_only = decl.export_kind.is_type() || spec.export_kind.is_type();
+        for kind in locals.exported_kinds(local, is_type_only) {
+            out.push(PendingExport {
+                name: spec.exported.name().as_str().to_owned(),
+                local_name: Some(local.to_owned()),
+                alias_local_name: None,
+                kind: *kind,
+                line: lines.line_of(spec.span.start),
+                tags: merge_tags(tags, locals.tags.get(local)),
+                is_local_definition: true,
+            });
+        }
     }
 }
 
@@ -550,8 +605,7 @@ fn record_local_declaration(
     stmt: &Statement<'_>,
     program: &Program<'_>,
     text: &str,
-    local_types: &mut HashSet<String>,
-    local_tags: &mut HashMap<String, Vec<String>>,
+    locals: &mut LocalMetadata,
 ) {
     let Some(decl) = stmt.as_declaration() else {
         return;
@@ -560,10 +614,12 @@ fn record_local_declaration(
     let (names, is_type) = declaration_names_and_is_type(decl);
     for name in names {
         if is_type {
-            local_types.insert(name.clone());
+            locals.types.insert(name.clone());
+        } else {
+            locals.values.insert(name.clone());
         }
         if !tags.is_empty() {
-            local_tags.insert(name, tags.clone());
+            locals.tags.insert(name, tags.clone());
         }
     }
 }

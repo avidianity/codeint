@@ -243,6 +243,35 @@ impl ImportedSymbolUsage {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SignaturePart {
+    Type,
+    Value,
+    CallResult,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SignatureNode {
+    pub name: String,
+    pub part: SignaturePart,
+}
+
+impl SignatureNode {
+    pub fn new(part: SignaturePart, name: &str) -> SignatureNode {
+        SignatureNode {
+            name: name.to_owned(),
+            part,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ExportSignatures {
+    pub exports: BTreeMap<String, BTreeSet<SignatureNode>>,
+    pub names: BTreeMap<SignatureNode, BTreeSet<SignatureNode>>,
+    pub value_lines_beside_types: BTreeMap<String, u32>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FileExports {
     pub exports: Vec<ExportSymbol>,
@@ -256,7 +285,7 @@ pub struct FileExports {
     pub duplicate_export_aliases: Vec<DuplicateExportAlias>,
     pub private_type_leaks: Vec<PrivateTypeLeak>,
     pub export_aliases: BTreeMap<String, String>,
-    pub signature_types: BTreeMap<String, BTreeSet<String>>,
+    pub signatures: ExportSignatures,
 }
 
 impl FileExports {

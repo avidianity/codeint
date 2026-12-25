@@ -1,16 +1,22 @@
-use std::collections::BTreeSet;
-
+use codeint_model::{SignatureNode, SignaturePart};
 use oxc_ast::AstKind;
 use oxc_ast::ast::{
-    ArrowFunctionBody, BindingPattern, CallExpression, ClassElement, ClassHeritage, Declaration,
-    Decorator, ExportDefaultDeclarationKind, Expression, FunctionBody, IdentifierReference,
-    Program, PropertyKey, Statement, TSAccessibility, TSClassImplements, TSInterfaceHeritage,
-    TSMappedType, TSNamespaceDeclaration, TSNamespaceDeclarationBody, TSTypeAnnotation, TSTypeName,
+    ArrowFunctionBody, BindingPattern, ClassElement, ClassHeritage, Declaration, Decorator,
+    ExportDefaultDeclarationKind, Expression, FormalParameter, FormalParameters, FunctionBody,
+    Program, PropertyKey, Statement, TSAccessibility, TSClassImplements, TSConditionalType,
+    TSInterfaceHeritage, TSMappedType, TSNamespaceDeclaration, TSNamespaceDeclarationBody, TSType,
+    TSTypeAnnotation, TSTypeName, TSTypeParameterDeclaration, TSTypeParameterInstantiation,
     TSTypeReference, VariableDeclaration, VariableDeclarationKind, VariableDeclarator,
 };
 use oxc_ast_visit::{Visit, walk};
 
-use crate::declarations::{collect_binding_names, declaration_names_and_is_type};
+use crate::declarations::declaration_names_and_is_type;
+use crate::expressions::{
+    CallShape, argument_expression, call_shape, is_const_assertion, is_function, member_object,
+    parts_with_the_same_type,
+};
+use crate::inner_type_names::{inferred_type_names, namespace_type_names};
+use crate::local_bindings::{LocalBindings, binding_names, declaration_of};
 use crate::signatures::{COMPONENT, DEFAULT_EXPORT, Signatures};
 
 const COMPONENT_MACROS: [&str; 7] = [
@@ -23,10 +29,12 @@ const COMPONENT_MACROS: [&str; 7] = [
     "$props",
 ];
 
+const COMPONENT_WRAPPERS: [&str; 3] = ["memo", "forwardRef", "defineComponent"];
+
 pub(crate) fn collect_signatures(program: &Program<'_>) -> Signatures {
     let mut collector = SignatureCollector {
-        callables: collect_callables(program),
-        owner: String::new(),
+        locals: LocalBindings::of(program),
+        owner: SignatureNode::new(SignaturePart::Value, DEFAULT_EXPORT),
         inferred: false,
         shadowed: Vec::new(),
         scope_starts: Vec::new(),
@@ -38,54 +46,24 @@ pub(crate) fn collect_signatures(program: &Program<'_>) -> Signatures {
     collector.signatures
 }
 
-fn collect_callables(program: &Program<'_>) -> BTreeSet<String> {
-    let mut callables = BTreeSet::new();
-    for stmt in &program.body {
-        let Some(decl) = declaration_of(stmt) else {
-            continue;
-        };
-        match decl {
-            Declaration::FunctionDeclaration(_) | Declaration::ClassDeclaration(_) => {
-                callables.extend(declaration_names_and_is_type(decl).0);
-            }
-            Declaration::VariableDeclaration(variables) => {
-                for declarator in &variables.declarations {
-                    if declarator.init.as_ref().is_some_and(is_callable) {
-                        callables.extend(binding_names(&declarator.id));
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    callables
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Usage {
+    Value,
+    LibraryArgument,
+    MethodArgument,
 }
 
-fn declaration_of<'b, 'a>(stmt: &'b Statement<'a>) -> Option<&'b Declaration<'a>> {
-    match stmt {
-        Statement::ExportDeclaration(export) => Some(&export.declaration),
-        _ => stmt.as_declaration(),
-    }
+fn is_component_macro(call: &CallShape<'_, '_>) -> bool {
+    matches!(call.callee, Expression::Identifier(id) if COMPONENT_MACROS.contains(&id.name.as_str()))
 }
 
-fn is_callable(init: &Expression<'_>) -> bool {
-    matches!(
-        init,
-        Expression::ArrowFunctionExpression(_)
-            | Expression::FunctionExpression(_)
-            | Expression::ClassExpression(_)
-            | Expression::CallExpression(_)
-    )
-}
-
-fn binding_names(pattern: &BindingPattern<'_>) -> Vec<String> {
-    let mut names = Vec::new();
-    collect_binding_names(pattern, &mut names);
-    names
-}
-
-fn is_component_macro(call: &CallExpression<'_>) -> bool {
-    matches!(&call.callee, Expression::Identifier(id) if COMPONENT_MACROS.contains(&id.name.as_str()))
+fn is_component_wrapper(callee: &Expression<'_>) -> bool {
+    let name = match callee {
+        Expression::Identifier(id) => id.name.as_str(),
+        Expression::StaticMemberExpression(member) => member.property.name.as_str(),
+        _ => return false,
+    };
+    COMPONENT_WRAPPERS.contains(&name)
 }
 
 fn is_private_member(accessibility: Option<TSAccessibility>, key: &PropertyKey<'_>) -> bool {
@@ -93,9 +71,19 @@ fn is_private_member(accessibility: Option<TSAccessibility>, key: &PropertyKey<'
         || matches!(key, PropertyKey::PrivateIdentifier(_))
 }
 
+fn is_private_element(element: &ClassElement<'_>) -> bool {
+    match element {
+        ClassElement::PropertyDefinition(item) => is_private_member(item.accessibility, &item.key),
+        ClassElement::AccessorProperty(item) => is_private_member(item.accessibility, &item.key),
+        ClassElement::MethodDefinition(item) => is_private_member(item.accessibility, &item.key),
+        ClassElement::TSIndexSignature(_) => false,
+        ClassElement::StaticBlock(_) => true,
+    }
+}
+
 struct SignatureCollector {
-    callables: BTreeSet<String>,
-    owner: String,
+    locals: LocalBindings,
+    owner: SignatureNode,
     inferred: bool,
     shadowed: Vec<String>,
     scope_starts: Vec<usize>,
@@ -103,22 +91,41 @@ struct SignatureCollector {
 }
 
 impl SignatureCollector {
-    fn record(&mut self, name: &str, declared_at: Option<u32>) {
-        if self.shadowed.iter().any(|shadow| shadow == name) {
-            return;
-        }
-        let declared_at = declared_at.filter(|_| !self.inferred);
-        self.signatures.record(&self.owner, name, declared_at);
-    }
-
-    fn record_declared(&mut self, type_name: &TSTypeName<'_>) {
-        if let TSTypeName::IdentifierReference(id) = type_name {
-            self.record(id.name.as_str(), Some(id.span.start));
+    fn record(&mut self, part: SignaturePart, name: &str) {
+        let is_shadowed =
+            part == SignaturePart::Type && self.shadowed.iter().any(|shadow| shadow == name);
+        if !is_shadowed {
+            self.signatures
+                .record(&self.owner, SignatureNode::new(part, name));
         }
     }
 
-    fn with_owner(&mut self, owner: &str, collect: impl FnOnce(&mut Self)) {
-        let previous = std::mem::replace(&mut self.owner, owner.to_owned());
+    fn record_written(&mut self, part: SignaturePart, name: &str, offset: u32) {
+        self.record(part, name);
+        if !self.inferred && !self.shadowed.iter().any(|shadow| shadow == name) {
+            self.signatures
+                .record_written(&self.owner.name, name, offset);
+        }
+    }
+
+    fn record_named_type(
+        &mut self,
+        type_name: &TSTypeName<'_>,
+        type_arguments: Option<&TSTypeParameterInstantiation<'_>>,
+    ) {
+        match type_name {
+            TSTypeName::IdentifierReference(id) => {
+                self.record_written(SignaturePart::Type, id.name.as_str(), id.span.start);
+            }
+            _ => self.visit_ts_type_name(type_name),
+        }
+        if let Some(type_arguments) = type_arguments {
+            self.visit_ts_type_parameter_instantiation(type_arguments);
+        }
+    }
+
+    fn with_owner(&mut self, part: SignaturePart, name: &str, collect: impl FnOnce(&mut Self)) {
+        let previous = std::mem::replace(&mut self.owner, SignatureNode::new(part, name));
         collect(self);
         self.owner = previous;
     }
@@ -129,10 +136,17 @@ impl SignatureCollector {
         self.inferred = previous;
     }
 
+    fn with_inner_types(&mut self, names: Vec<String>, collect: impl FnOnce(&mut Self)) {
+        let start = self.shadowed.len();
+        self.shadowed.extend(names);
+        collect(self);
+        self.shadowed.truncate(start);
+    }
+
     fn collect_statement(&mut self, stmt: &Statement<'_>) {
         match stmt {
             Statement::ExportDefaultDeclaration(export) => {
-                self.collect_default(&export.declaration)
+                self.collect_default(&export.declaration);
             }
             Statement::ExpressionStatement(statement) => {
                 self.collect_component_macro(&statement.expression, None);
@@ -147,26 +161,21 @@ impl SignatureCollector {
             && let Declaration::VariableDeclaration(variables) = &export.declaration
             && variables.kind == VariableDeclarationKind::Let
         {
-            self.with_owner(COMPONENT, |this| {
+            self.with_owner(SignaturePart::Value, COMPONENT, |this| {
                 this.infer(|this| this.visit_variable_declaration(variables));
             });
         }
     }
 
     fn collect_default(&mut self, declaration: &ExportDefaultDeclarationKind<'_>) {
-        let is_declared = matches!(
-            declaration,
-            ExportDefaultDeclarationKind::FunctionDeclaration(_)
-                | ExportDefaultDeclarationKind::ClassDeclaration(_)
-                | ExportDefaultDeclarationKind::TSInterfaceDeclaration(_)
-                | ExportDefaultDeclarationKind::ArrowFunctionExpression(_)
-                | ExportDefaultDeclarationKind::FunctionExpression(_)
-        );
-        self.with_owner(DEFAULT_EXPORT, |this| {
-            if is_declared {
-                this.visit_export_default_declaration_kind(declaration);
-            } else {
-                this.infer(|this| this.visit_export_default_declaration_kind(declaration));
+        let part = match declaration {
+            ExportDefaultDeclarationKind::TSInterfaceDeclaration(_) => SignaturePart::Type,
+            _ => SignaturePart::Value,
+        };
+        self.with_owner(part, DEFAULT_EXPORT, |this| {
+            match declaration.as_expression() {
+                Some(expression) => this.collect_initializer(expression),
+                None => this.visit_export_default_declaration_kind(declaration),
             }
         });
     }
@@ -176,8 +185,93 @@ impl SignatureCollector {
             self.collect_variables(variables);
             return;
         }
-        for name in declaration_names_and_is_type(decl).0 {
-            self.with_owner(&name, |this| this.visit_declaration(decl));
+        let (names, is_type) = declaration_names_and_is_type(decl);
+        for name in names {
+            if is_type {
+                self.with_owner(SignaturePart::Type, &name, |this| {
+                    this.visit_declaration(decl);
+                });
+                continue;
+            }
+            self.with_owner(SignaturePart::Value, &name, |this| {
+                this.visit_declaration(decl);
+            });
+            if let Declaration::FunctionDeclaration(function) = decl {
+                self.collect_result_of(&name, |this| {
+                    this.collect_result(
+                        function.type_parameters.as_deref(),
+                        function.return_type.as_deref(),
+                    );
+                });
+            } else {
+                self.link_type_and_value(&name);
+            }
+        }
+    }
+
+    fn link_type_and_value(&mut self, name: &str) {
+        let type_node = SignatureNode::new(SignaturePart::Type, name);
+        let value_node = SignatureNode::new(SignaturePart::Value, name);
+        self.signatures.record(&type_node, value_node.clone());
+        self.signatures.record(&value_node, type_node);
+    }
+
+    fn collect_result_of(&mut self, name: &str, collect: impl FnOnce(&mut Self)) {
+        self.with_owner(SignaturePart::CallResult, name, |this| this.infer(collect));
+    }
+
+    fn collect_result(
+        &mut self,
+        type_parameters: Option<&TSTypeParameterDeclaration<'_>>,
+        return_type: Option<&TSTypeAnnotation<'_>>,
+    ) {
+        self.with_inner_types(Vec::new(), |this| {
+            if let Some(type_parameters) = type_parameters {
+                this.visit_ts_type_parameter_declaration(type_parameters);
+            }
+            if let Some(return_type) = return_type {
+                this.visit_ts_type_annotation(return_type);
+            }
+        });
+    }
+
+    fn collect_function(
+        &mut self,
+        type_parameters: Option<&TSTypeParameterDeclaration<'_>>,
+        parameters: &FormalParameters<'_>,
+        return_type: Option<&TSTypeAnnotation<'_>>,
+    ) {
+        self.with_inner_types(Vec::new(), |this| {
+            if let Some(type_parameters) = type_parameters {
+                this.visit_ts_type_parameter_declaration(type_parameters);
+            }
+            this.visit_formal_parameters(parameters);
+            if let Some(return_type) = return_type {
+                this.visit_ts_type_annotation(return_type);
+            }
+        });
+    }
+
+    fn collect_function_expression(&mut self, expression: &Expression<'_>, usage: Usage) {
+        let (type_parameters, parameters, return_type) = match expression {
+            Expression::ArrowFunctionExpression(arrow) => {
+                (&arrow.type_parameters, &arrow.params, &arrow.return_type)
+            }
+            Expression::FunctionExpression(function) => (
+                &function.type_parameters,
+                &function.params,
+                &function.return_type,
+            ),
+            _ => return,
+        };
+        if usage == Usage::Value {
+            self.collect_function(
+                type_parameters.as_deref(),
+                parameters,
+                return_type.as_deref(),
+            );
+        } else {
+            self.collect_result(type_parameters.as_deref(), return_type.as_deref());
         }
     }
 
@@ -185,17 +279,33 @@ impl SignatureCollector {
         for declarator in &variables.declarations {
             let is_destructured = !matches!(declarator.id, BindingPattern::BindingIdentifier(_));
             for name in binding_names(&declarator.id) {
-                self.with_owner(&name, |this| {
+                self.with_owner(SignaturePart::Value, &name, |this| {
                     if is_destructured {
                         this.infer(|this| this.visit_variable_declarator(declarator));
                     } else {
                         this.visit_variable_declarator(declarator);
                     }
                 });
+                if self.locals.is_function(&name) {
+                    self.collect_result_of(&name, |this| this.collect_variable_result(declarator));
+                }
             }
             if let Some(init) = &declarator.init {
                 self.collect_component_macro(init, Some(declarator));
             }
+        }
+    }
+
+    fn collect_variable_result(&mut self, declarator: &VariableDeclarator<'_>) {
+        if let Some(annotation) = &declarator.type_annotation {
+            if let TSType::TSFunctionType(function) = &annotation.type_annotation {
+                self.collect_result(
+                    function.type_parameters.as_deref(),
+                    Some(&function.return_type),
+                );
+            }
+        } else if let Some(init) = &declarator.init {
+            self.collect_function_expression(init.without_parentheses(), Usage::MethodArgument);
         }
     }
 
@@ -204,15 +314,12 @@ impl SignatureCollector {
         expression: &Expression<'_>,
         declarator: Option<&VariableDeclarator<'_>>,
     ) {
-        let Expression::CallExpression(call) = expression else {
+        let Some(call) = call_shape(expression).filter(is_component_macro) else {
             return;
         };
-        if !is_component_macro(call) {
-            return;
-        }
-        self.with_owner(COMPONENT, |this| {
+        self.with_owner(SignaturePart::Value, COMPONENT, |this| {
             this.infer(|this| {
-                this.visit_call_expression(call);
+                this.collect_library_call(&call, Usage::Value);
                 if let Some(annotation) = declarator.and_then(|item| item.type_annotation.as_ref())
                 {
                     this.visit_ts_type_annotation(annotation);
@@ -221,7 +328,7 @@ impl SignatureCollector {
         });
     }
 
-    fn collect_property(
+    fn collect_annotation_or(
         &mut self,
         annotation: Option<&TSTypeAnnotation<'_>>,
         value: Option<&Expression<'_>>,
@@ -229,18 +336,138 @@ impl SignatureCollector {
         if let Some(annotation) = annotation {
             self.visit_ts_type_annotation(annotation);
         } else if let Some(value) = value {
-            self.infer(|this| this.visit_expression(value));
+            self.collect_initializer(value);
         }
     }
-}
 
-fn is_private_element(element: &ClassElement<'_>) -> bool {
-    match element {
-        ClassElement::PropertyDefinition(item) => is_private_member(item.accessibility, &item.key),
-        ClassElement::AccessorProperty(item) => is_private_member(item.accessibility, &item.key),
-        ClassElement::MethodDefinition(item) => is_private_member(item.accessibility, &item.key),
-        ClassElement::TSIndexSignature(_) => false,
-        ClassElement::StaticBlock(_) => true,
+    fn collect_initializer(&mut self, init: &Expression<'_>) {
+        let init = init.without_parentheses();
+        if is_function(init) {
+            self.collect_function_expression(init, Usage::Value);
+        } else {
+            self.infer(|this| this.collect_expression(init, Usage::Value));
+        }
+    }
+
+    fn collect_expression(&mut self, expression: &Expression<'_>, usage: Usage) {
+        let expression = expression.without_parentheses();
+        if is_function(expression) {
+            self.collect_function_expression(expression, usage);
+        } else if let Expression::Identifier(id) = expression {
+            self.collect_identifier(id.name.as_str(), usage);
+        } else if usage != Usage::MethodArgument {
+            self.collect_compound(expression, usage);
+        }
+    }
+
+    fn collect_identifier(&mut self, name: &str, usage: Usage) {
+        let is_function = self.locals.is_function(name);
+        if usage == Usage::MethodArgument {
+            if is_function {
+                self.record(SignaturePart::CallResult, name);
+            }
+        } else if usage == Usage::Value
+            || is_function
+            || self.locals.is_class(name)
+            || self.locals.is_library_result(name)
+        {
+            self.record(SignaturePart::Value, name);
+        }
+    }
+
+    fn collect_compound(&mut self, expression: &Expression<'_>, usage: Usage) {
+        for part in parts_with_the_same_type(expression) {
+            self.collect_expression(part, usage);
+        }
+        if let Some(call) = call_shape(expression) {
+            self.collect_call(&call);
+        } else if member_object(expression).is_some() {
+            self.collect_receiver(expression);
+        }
+        match expression {
+            Expression::ClassExpression(class) => self.visit_class(class),
+            Expression::TSAsExpression(item) => {
+                self.collect_assertion(&item.type_annotation, &item.expression, usage);
+            }
+            Expression::TSTypeAssertion(item) => {
+                self.collect_assertion(&item.type_annotation, &item.expression, usage);
+            }
+            Expression::TSInstantiationExpression(item) => {
+                self.visit_ts_type_parameter_instantiation(&item.type_arguments);
+                self.collect_expression(&item.expression, usage);
+            }
+            _ => {}
+        }
+    }
+
+    fn collect_assertion(
+        &mut self,
+        asserted: &TSType<'_>,
+        expression: &Expression<'_>,
+        usage: Usage,
+    ) {
+        if is_const_assertion(asserted) {
+            self.collect_expression(expression, usage);
+        } else {
+            self.visit_ts_type(asserted);
+        }
+    }
+
+    fn collect_call(&mut self, call: &CallShape<'_, '_>) {
+        if !self.locals.is_local_callee(call.callee) {
+            let usage = if is_component_wrapper(call.callee) {
+                Usage::Value
+            } else {
+                Usage::LibraryArgument
+            };
+            self.collect_library_call(call, usage);
+            return;
+        }
+        if let Some(type_arguments) = call.type_arguments {
+            self.visit_ts_type_parameter_instantiation(type_arguments);
+        }
+        match call.callee {
+            Expression::Identifier(id) if self.locals.is_class(id.name.as_str()) => {
+                self.record(SignaturePart::Type, id.name.as_str());
+            }
+            Expression::Identifier(id) => {
+                self.record(SignaturePart::CallResult, id.name.as_str());
+            }
+            _ => self.collect_function_expression(call.callee, Usage::MethodArgument),
+        }
+    }
+
+    fn collect_library_call(&mut self, call: &CallShape<'_, '_>, usage: Usage) {
+        if let Some(type_arguments) = call.type_arguments {
+            self.visit_ts_type_parameter_instantiation(type_arguments);
+        }
+        self.collect_receiver(call.callee);
+        let is_method =
+            member_object(call.callee).is_some_and(|object| !self.locals.is_module(object));
+        let usage = if is_method {
+            Usage::MethodArgument
+        } else {
+            usage
+        };
+        for argument in call.arguments.iter().filter_map(argument_expression) {
+            self.collect_expression(argument, usage);
+        }
+    }
+
+    fn collect_receiver(&mut self, expression: &Expression<'_>) {
+        let mut receiver = expression;
+        while let Some(object) = member_object(receiver) {
+            receiver = object;
+        }
+        if let Some(call) = call_shape(receiver) {
+            if !self.locals.is_local_callee(call.callee) {
+                self.collect_call(&call);
+            }
+        } else if let Expression::Identifier(id) = receiver
+            && self.locals.is_library_result(id.name.as_str())
+        {
+            self.record(SignaturePart::Value, id.name.as_str());
+        }
     }
 }
 
@@ -266,11 +493,28 @@ impl<'a> Visit<'a> for SignatureCollector {
 
     fn visit_decorator(&mut self, _decorator: &Decorator<'a>) {}
 
+    fn visit_property_key(&mut self, _key: &PropertyKey<'a>) {}
+
+    fn visit_expression(&mut self, expression: &Expression<'a>) {
+        self.infer(|this| this.collect_expression(expression, Usage::Value));
+    }
+
+    fn visit_formal_parameter(&mut self, parameter: &FormalParameter<'a>) {
+        if let Some(annotation) = &parameter.type_annotation {
+            self.visit_ts_type_annotation(annotation);
+            return;
+        }
+        self.visit_binding_pattern(&parameter.pattern);
+        if let Some(initializer) = &parameter.initializer {
+            self.collect_expression(initializer, Usage::Value);
+        }
+    }
+
     fn visit_class_heritage(&mut self, heritage: &ClassHeritage<'a>) {
         if let Expression::Identifier(id) = &heritage.expression {
-            self.record(id.name.as_str(), Some(id.span.start));
+            self.record_written(SignaturePart::Value, id.name.as_str(), id.span.start);
         } else {
-            self.infer(|this| this.visit_expression(&heritage.expression));
+            self.visit_expression(&heritage.expression);
         }
         if let Some(arguments) = &heritage.type_arguments {
             self.visit_ts_type_parameter_instantiation(arguments);
@@ -283,10 +527,10 @@ impl<'a> Visit<'a> for SignatureCollector {
         }
         match element {
             ClassElement::PropertyDefinition(item) => {
-                self.collect_property(item.type_annotation.as_deref(), item.value.as_ref());
+                self.collect_annotation_or(item.type_annotation.as_deref(), item.value.as_ref())
             }
             ClassElement::AccessorProperty(item) => {
-                self.collect_property(item.type_annotation.as_deref(), item.value.as_ref());
+                self.collect_annotation_or(item.type_annotation.as_deref(), item.value.as_ref())
             }
             ClassElement::TSIndexSignature(signature) => {
                 self.infer(|this| this.visit_ts_index_signature(signature));
@@ -296,18 +540,10 @@ impl<'a> Visit<'a> for SignatureCollector {
     }
 
     fn visit_variable_declarator(&mut self, declarator: &VariableDeclarator<'a>) {
-        if let Some(annotation) = &declarator.type_annotation {
-            self.visit_ts_type_annotation(annotation);
-        }
-        match &declarator.init {
-            Some(
-                init @ (Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_)),
-            ) => self.visit_expression(init),
-            _ if declarator.type_annotation.is_some() => {}
-            Some(Expression::Identifier(id)) => self.record(id.name.as_str(), None),
-            Some(init) => self.infer(|this| this.visit_expression(init)),
-            None => {}
-        }
+        self.collect_annotation_or(
+            declarator.type_annotation.as_deref(),
+            declarator.init.as_ref(),
+        );
     }
 
     fn visit_ts_namespace_declaration(&mut self, namespace: &TSNamespaceDeclaration<'a>) {
@@ -316,21 +552,27 @@ impl<'a> Visit<'a> for SignatureCollector {
                 this.visit_ts_namespace_declaration(inner);
             }
             TSNamespaceDeclarationBody::TSModuleBlock(block) => {
-                for stmt in &block.body {
-                    if (namespace.declare || matches!(stmt, Statement::ExportDeclaration(_)))
-                        && let Some(decl) = declaration_of(stmt)
-                    {
-                        this.visit_declaration(decl);
+                this.with_inner_types(namespace_type_names(block), |this| {
+                    for stmt in &block.body {
+                        if (namespace.declare || matches!(stmt, Statement::ExportDeclaration(_)))
+                            && let Some(decl) = declaration_of(stmt)
+                        {
+                            this.visit_declaration(decl);
+                        }
                     }
-                }
+                });
             }
         });
     }
 
-    fn visit_identifier_reference(&mut self, id: &IdentifierReference<'a>) {
-        if self.callables.contains(id.name.as_str()) {
-            self.record(id.name.as_str(), None);
-        }
+    fn visit_ts_conditional_type(&mut self, conditional: &TSConditionalType<'a>) {
+        self.visit_ts_type(&conditional.check_type);
+        let inferred = inferred_type_names(&conditional.extends_type);
+        self.with_inner_types(inferred, |this| {
+            this.visit_ts_type(&conditional.extends_type);
+            this.visit_ts_type(&conditional.true_type);
+        });
+        self.visit_ts_type(&conditional.false_type);
     }
 
     fn visit_ts_type_name(&mut self, type_name: &TSTypeName<'a>) {
@@ -339,34 +581,34 @@ impl<'a> Visit<'a> for SignatureCollector {
             root = &qualified.left;
         }
         if let TSTypeName::IdentifierReference(id) = root {
-            self.record(id.name.as_str(), None);
+            self.record(SignaturePart::Value, id.name.as_str());
         }
     }
 
     fn visit_ts_type_reference(&mut self, reference: &TSTypeReference<'a>) {
-        self.record_declared(&reference.type_name);
-        walk::walk_ts_type_reference(self, reference);
+        self.record_named_type(&reference.type_name, reference.type_arguments.as_deref());
     }
 
     fn visit_ts_interface_heritage(&mut self, heritage: &TSInterfaceHeritage<'a>) {
-        self.record_declared(&heritage.type_name);
-        walk::walk_ts_interface_heritage(self, heritage);
+        self.record_named_type(&heritage.type_name, heritage.type_arguments.as_deref());
     }
 
     fn visit_ts_class_implements(&mut self, implemented: &TSClassImplements<'a>) {
-        self.record_declared(&implemented.expression);
-        walk::walk_ts_class_implements(self, implemented);
+        self.record_named_type(
+            &implemented.expression,
+            implemented.type_arguments.as_deref(),
+        );
     }
 
     fn visit_ts_mapped_type(&mut self, mapped: &TSMappedType<'a>) {
         self.visit_ts_type(&mapped.constraint);
-        self.shadowed.push(mapped.key.name.as_str().to_owned());
-        if let Some(name_type) = &mapped.name_type {
-            self.visit_ts_type(name_type);
-        }
-        if let Some(annotation) = &mapped.type_annotation {
-            self.visit_ts_type(annotation);
-        }
-        self.shadowed.pop();
+        self.with_inner_types(vec![mapped.key.name.as_str().to_owned()], |this| {
+            if let Some(name_type) = &mapped.name_type {
+                this.visit_ts_type(name_type);
+            }
+            if let Some(annotation) = &mapped.type_annotation {
+                this.visit_ts_type(annotation);
+            }
+        });
     }
 }

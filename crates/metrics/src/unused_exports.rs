@@ -1,8 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use codeint_model::{
-    CodeModel, ExportKind, ExportSymbol, FileExports, ImportedNames, Metric, Package, ReExportEdge,
-    ReExportKind, RepoPath, SourceSet, merge_export_resolutions, token_text_hash,
+    CodeModel, ExportKind, ExportSignatures, ExportSymbol, FileExports, ImportedNames, Metric,
+    Package, ReExportEdge, ReExportKind, RepoPath, SourceSet, merge_export_resolutions,
+    token_text_hash,
 };
 
 use crate::finding_id::{FindingContext, FindingId, FindingIds};
@@ -527,11 +528,23 @@ fn collect_file_unused_exports(
         pending.extend(
             unused
                 .values()
-                .filter(|export| !keepers.contains_key(export.name.as_str()))
-                .map(|export| (path.clone(), export.line, export.name.clone(), export.kind)),
+                .filter_map(|export| unused_part(export, &file_exports.signatures, &keepers))
+                .map(|(export, line, kind)| (path.clone(), line, export.name.clone(), kind)),
         );
     }
     file_exports.exports.len()
+}
+
+fn unused_part<'a>(
+    export: &'a ExportSymbol,
+    signatures: &ExportSignatures,
+    keepers: &BTreeMap<&str, &str>,
+) -> Option<(&'a ExportSymbol, u32, ExportKind)> {
+    if !keepers.contains_key(export.name.as_str()) {
+        return Some((export, export.line, export.kind));
+    }
+    let value_line = signatures.value_lines_beside_types.get(&export.name)?;
+    Some((export, *value_line, ExportKind::Value))
 }
 
 fn exports_without_a_use<'a>(
@@ -572,7 +585,7 @@ fn keepers_of_unused<'a>(
                 .then_some(DEFAULT_EXPORT),
         )
         .collect();
-    signature_keepers(file_exports, &kept)
+    signature_keepers(&file_exports.signatures, &kept)
 }
 
 pub fn trace_export(
@@ -620,16 +633,8 @@ pub fn trace_export(
         (ExportTraceStatus::Kept, keep_reasons)
     } else {
         let unused = exports_without_a_use(index, path, file_exports, &graph, policy);
-        match keepers_of_unused(index, file_exports, &graph, &unused).get(export_name) {
-            Some(keeper) => (
-                ExportTraceStatus::Kept,
-                vec![format!("named in the signature of export {keeper:?}")],
-            ),
-            None => (
-                ExportTraceStatus::Unused,
-                vec!["no reachable Production file imports this export".to_owned()],
-            ),
-        }
+        let keepers = keepers_of_unused(index, file_exports, &graph, &unused);
+        trace_without_a_use(export, &file_exports.signatures, &keepers)
     };
     let mut importers: Vec<RepoPath> = importer_indices
         .into_iter()
@@ -646,6 +651,26 @@ pub fn trace_export(
         reasons,
         importers,
     })
+}
+
+fn trace_without_a_use(
+    export: &ExportSymbol,
+    signatures: &ExportSignatures,
+    keepers: &BTreeMap<&str, &str>,
+) -> (ExportTraceStatus, Vec<String>) {
+    let no_import = "no reachable Production file imports this export".to_owned();
+    let Some(keeper) = keepers.get(export.name.as_str()) else {
+        return (ExportTraceStatus::Unused, vec![no_import]);
+    };
+    let kept_type = format!("named in the signature of export {keeper:?}");
+    if signatures
+        .value_lines_beside_types
+        .contains_key(&export.name)
+    {
+        let kept_type = format!("only its type is {kept_type}");
+        return (ExportTraceStatus::Unused, vec![no_import, kept_type]);
+    }
+    (ExportTraceStatus::Kept, vec![kept_type])
 }
 
 fn collect_keep_reasons(

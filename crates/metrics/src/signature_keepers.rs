@@ -1,30 +1,44 @@
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
-use codeint_model::FileExports;
+use codeint_model::{ExportSignatures, SignatureNode, SignaturePart};
 
 pub(crate) fn signature_keepers<'a>(
-    file_exports: &'a FileExports,
+    signatures: &'a ExportSignatures,
     kept: &HashSet<&str>,
 ) -> BTreeMap<&'a str, &'a str> {
+    let exported_names = exported_names_by_node(signatures);
     let mut keepers = BTreeMap::new();
-    let mut pending: VecDeque<&str> = file_exports
-        .signature_types
-        .keys()
-        .map(String::as_str)
-        .filter(|owner| kept.contains(owner))
+    let mut pending: VecDeque<(&SignatureNode, &str)> = signatures
+        .exports
+        .iter()
+        .filter(|(name, _)| kept.contains(name.as_str()))
+        .flat_map(|(name, nodes)| nodes.iter().map(move |node| (node, name.as_str())))
         .collect();
-    while let Some(owner) = pending.pop_front() {
-        for name in file_exports
-            .signature_types
-            .get(owner)
-            .into_iter()
-            .flatten()
-        {
-            if !kept.contains(name.as_str()) && !keepers.contains_key(name.as_str()) {
-                keepers.insert(name.as_str(), owner);
-                pending.push_back(name);
+    let mut visited: HashSet<&SignatureNode> = pending.iter().map(|(node, _)| *node).collect();
+    while let Some((node, keeper)) = pending.pop_front() {
+        for named in signatures.names.get(node).into_iter().flatten() {
+            let exported = exported_names.get(named).map_or(&[][..], Vec::as_slice);
+            let is_unused_value = !exported.is_empty() && named.part != SignaturePart::Type;
+            if is_unused_value {
+                continue;
+            }
+            for name in exported.iter().filter(|name| !kept.contains(**name)) {
+                keepers.entry(*name).or_insert(keeper);
+            }
+            if visited.insert(named) {
+                pending.push_back((named, exported.first().copied().unwrap_or(keeper)));
             }
         }
     }
     keepers
+}
+
+fn exported_names_by_node(signatures: &ExportSignatures) -> HashMap<&SignatureNode, Vec<&str>> {
+    let mut names: HashMap<&SignatureNode, Vec<&str>> = HashMap::new();
+    for (name, nodes) in &signatures.exports {
+        for node in nodes {
+            names.entry(node).or_default().push(name);
+        }
+    }
+    names
 }
