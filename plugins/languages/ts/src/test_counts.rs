@@ -14,18 +14,64 @@ use oxc_span::GetSpan;
 use crate::members::LineIndex;
 use crate::{nesting, sfc, source_type};
 
-const CASES: [&str; 3] = ["it", "test", "specify"];
-const TEST_FUNCTIONS: [&str; 7] = [
-    "it", "test", "specify", "describe", "suite", "context", "bench",
+const FUNCTIONS: [(&str, Role); 7] = [
+    ("it", Role::Case),
+    ("test", Role::Case),
+    ("specify", Role::Case),
+    ("describe", Role::Group),
+    ("suite", Role::Group),
+    ("context", Role::Group),
+    ("bench", Role::Benchmark),
 ];
-const GROUPS: [&str; 3] = ["describe", "suite", "context"];
-const RUNNING_MODIFIERS: [&str; 3] = ["concurrent", "sequential", FOCUS];
-const TABLE_MODIFIERS: [&str; 2] = ["each", "for"];
-const CONDITION_MODIFIERS: [&str; 2] = ["skipIf", "runIf"];
-const STOPPING_MODIFIERS: [&str; 4] = ["skip", "todo", "fails", "fixme"];
+const MODIFIERS: [(&str, Modifier); 11] = [
+    ("concurrent", Modifier::Fixed(Outcome::Runs)),
+    ("sequential", Modifier::Fixed(Outcome::Runs)),
+    (FOCUS, Modifier::Fixed(Outcome::Runs)),
+    ("each", Modifier::Table),
+    ("for", Modifier::Table),
+    ("skipIf", Modifier::Condition),
+    ("runIf", Modifier::Condition),
+    ("skip", Modifier::Fixed(Outcome::Stopped)),
+    ("todo", Modifier::Fixed(Outcome::Stopped)),
+    ("fails", Modifier::Fixed(Outcome::Stopped)),
+    ("fixme", Modifier::Fixed(Outcome::Stopped)),
+];
 const STOPPING_OPTIONS: [&str; 3] = ["skip", "todo", "fails"];
 const FOCUS: &str = "only";
 const ASSERTION_STARTERS: [&str; 3] = ["soft", "poll", "element"];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Case,
+    Group,
+    Benchmark,
+}
+
+#[derive(Clone, Copy)]
+enum Modifier {
+    Fixed(Outcome),
+    Table,
+    Condition,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Outcome {
+    Runs,
+    Unknown,
+    Stopped,
+}
+
+fn role_of(function: &str) -> Option<Role> {
+    FUNCTIONS
+        .iter()
+        .find_map(|(name, role)| (*name == function).then_some(*role))
+}
+
+fn modifier_of(member: &str) -> Option<Modifier> {
+    MODIFIERS
+        .iter()
+        .find_map(|(name, modifier)| (*name == member).then_some(*modifier))
+}
 
 pub(crate) fn count(path: &str, text: &str) -> Option<TestCounts> {
     if sfc::is_sfc(path) {
@@ -64,32 +110,42 @@ impl Counter {
     ) {
         let chain = Chain::of(callee);
         self.record_focus_modifiers(&chain);
-        if chain.starts_assertion() {
-            self.counts.assertions += 1;
-        }
-        let holds_function = input.may_hold_function();
-        if holds_function && chain.continues_a_case() {
+        self.counts.assertions += usize::from(chain.starts_assertion());
+        if chain.continues_a_case() && input.may_hold_function() {
             self.cases_with_later_function.insert(chain.start);
         }
-        let mut is_stopped_group = false;
-        if let Some(registration) = chain.registration() {
-            if let Some(focus) = input.enabled_option(FOCUS) {
-                self.record_focus(focus.span.start);
+        match self.registered(&chain, input) {
+            Some((Role::Case, Outcome::Runs)) => self.counts.test_cases += 1,
+            Some((Role::Group, Outcome::Stopped)) => {
+                self.stopped_groups += 1;
+                walk_children(self);
+                self.stopped_groups -= 1;
+                return;
             }
-            if GROUPS.contains(&registration.function) {
-                is_stopped_group = registration.is_stopped(input);
-            } else if CASES.contains(&registration.function)
-                && self.stopped_groups == 0
-                && registration.has_only_running_modifiers()
-                && !registration.is_stopped(input)
-                && (holds_function || self.cases_with_later_function.contains(&chain.start))
-            {
-                self.counts.test_cases += 1;
-            }
+            _ => {}
         }
-        self.stopped_groups += usize::from(is_stopped_group);
         walk_children(self);
-        self.stopped_groups -= usize::from(is_stopped_group);
+    }
+
+    fn registered(
+        &mut self,
+        chain: &Chain<'_, '_>,
+        input: Input<'_, '_>,
+    ) -> Option<(Role, Outcome)> {
+        let (role, outcome) = chain.registration()?;
+        if let Some(focus) = input.enabled_option(FOCUS) {
+            self.record_focus(focus.span.start);
+        }
+        let holds_function =
+            input.may_hold_function() || self.cases_with_later_function.contains(&chain.start);
+        let is_stopped_case = role == Role::Case && (self.stopped_groups > 0 || !holds_function);
+        let is_stopped_by_option = STOPPING_OPTIONS
+            .iter()
+            .any(|name| input.enabled_option(name).is_some());
+        if is_stopped_case || is_stopped_by_option {
+            return Some((role, Outcome::Stopped));
+        }
+        Some((role, outcome))
     }
 
     fn record_focus_modifiers(&mut self, chain: &Chain<'_, '_>) {
@@ -97,7 +153,7 @@ impl Counter {
             .root
             .into_iter()
             .chain(chain.links.iter().filter_map(Link::member_name));
-        if !names.any(|name| TEST_FUNCTIONS.contains(&name)) {
+        if !names.any(|name| role_of(name).is_some()) {
             return;
         }
         let since_last_call = chain
@@ -183,12 +239,17 @@ impl<'a, 'b> Input<'a, 'b> {
             || self.arguments().iter().any(argument_may_hold_function)
     }
 
-    fn may_hold_rows(self) -> bool {
-        match self {
+    fn outcome_as_table(self) -> Outcome {
+        let may_hold_rows = match self {
             Self::Arguments(arguments) | Self::Decorator(arguments) => arguments
                 .first()
                 .is_some_and(|table| table.as_expression().is_none_or(expression_may_hold_rows)),
             Self::Template(table) => !table.expressions.is_empty(),
+        };
+        if may_hold_rows {
+            Outcome::Runs
+        } else {
+            Outcome::Stopped
         }
     }
 
@@ -324,53 +385,21 @@ impl<'a, 'b> Link<'a, 'b> {
     }
 }
 
-struct Registration<'a, 'b> {
-    function: &'a str,
-    modifiers: Vec<&'a str>,
-    tables: Vec<Input<'a, 'b>>,
-}
-
-impl<'a, 'b> Registration<'a, 'b> {
-    fn of(function: &'a str, mut links: &[Link<'a, 'b>]) -> Option<Self> {
-        let mut registration = Self {
-            function,
-            modifiers: Vec::new(),
-            tables: Vec::new(),
+fn outcome_of(mut links: &[Link<'_, '_>]) -> Option<Outcome> {
+    let mut outcome = Outcome::Runs;
+    while let [Link::Member(name, _), rest @ ..] = links {
+        let (link_outcome, rest) = match (modifier_of(name), rest) {
+            (Some(Modifier::Fixed(outcome)), rest) => (outcome, rest),
+            (Some(Modifier::Table), [Link::Applied(table), rest @ ..]) => {
+                (table.outcome_as_table(), rest)
+            }
+            (Some(Modifier::Condition), [Link::Applied(_), rest @ ..]) => (Outcome::Unknown, rest),
+            _ => (Outcome::Unknown, rest),
         };
-        while let [Link::Member(name, _), rest @ ..] = links {
-            links = match rest {
-                [Link::Applied(table), rest @ ..] if TABLE_MODIFIERS.contains(name) => {
-                    registration.tables.push(*table);
-                    rest
-                }
-                [Link::Applied(_), rest @ ..] if CONDITION_MODIFIERS.contains(name) => {
-                    registration.modifiers.push(name);
-                    rest
-                }
-                _ => {
-                    registration.modifiers.push(name);
-                    rest
-                }
-            };
-        }
-        links.is_empty().then_some(registration)
+        outcome = outcome.max(link_outcome);
+        links = rest;
     }
-
-    fn has_only_running_modifiers(&self) -> bool {
-        self.modifiers
-            .iter()
-            .all(|modifier| RUNNING_MODIFIERS.contains(modifier))
-    }
-
-    fn is_stopped(&self, input: Input<'_, '_>) -> bool {
-        self.tables.iter().any(|table| !table.may_hold_rows())
-            || STOPPING_MODIFIERS
-                .iter()
-                .any(|name| self.modifiers.contains(name))
-            || STOPPING_OPTIONS
-                .iter()
-                .any(|name| input.enabled_option(name).is_some())
-    }
+    links.is_empty().then_some(outcome)
 }
 
 struct Chain<'a, 'b> {
@@ -399,18 +428,19 @@ impl<'a, 'b> Chain<'a, 'b> {
         }
     }
 
-    fn registration(&self) -> Option<Registration<'a, 'b>> {
-        let root = self.root.filter(|root| TEST_FUNCTIONS.contains(root))?;
-        match self.links.as_slice() {
-            [Link::Member(group, _), links @ ..] if GROUPS.contains(group) => {
-                Registration::of(group, links)
+    fn registration(&self) -> Option<(Role, Outcome)> {
+        let role = role_of(self.root?)?;
+        let (role, links) = match self.links.as_slice() {
+            [Link::Member(name, _), links @ ..] if role_of(name) == Some(Role::Group) => {
+                (Role::Group, links)
             }
-            links => Registration::of(root, links),
-        }
+            links => (role, links),
+        };
+        Some((role, outcome_of(links)?))
     }
 
     fn continues_a_case(&self) -> bool {
-        self.root.is_some_and(|root| CASES.contains(&root))
+        self.root.and_then(role_of) == Some(Role::Case)
             && self
                 .links
                 .iter()
