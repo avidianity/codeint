@@ -92,7 +92,7 @@ fn batches_annotations_at_50_per_request_and_caps_total_with_overflow_summarized
             .summary
             .contains("above the 110-annotation limit")
     );
-    assert!(plan.create.output.summary.contains("src/app.ts:115"));
+    assert!(plan.create.output.summary.contains("`src/app.ts`:115"));
 
     assert_eq!(plan.updates[0].status, None);
     assert_eq!(plan.updates[0].conclusion, None);

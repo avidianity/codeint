@@ -1,12 +1,13 @@
 use std::collections::BTreeMap;
 
 use codeint_config::{
-    CHECK_RUN_ANNOTATION_MESSAGE_MAX_BYTES, CHECK_RUN_ANNOTATIONS_PER_REQUEST,
+    AcceptedTestRemoval, CHECK_RUN_ANNOTATION_MESSAGE_MAX_BYTES, CHECK_RUN_ANNOTATIONS_PER_REQUEST,
     CHECK_RUN_SUMMARY_MAX_BYTES, CheckRunConclusionMode,
 };
 use serde::Serialize;
 
 use crate::diff::{ReviewedTestRemovals, with_short_reason};
+use crate::markdown::{code, prose};
 use crate::sarif::{FindingLocation, LocatedFinding, SarifLevel};
 
 #[cfg(test)]
@@ -317,7 +318,7 @@ fn format_summary(input: &SummaryInput<'_>) -> String {
     let gate_entries: Vec<String> = input
         .gate_failures
         .iter()
-        .map(|failure| format!("- {failure}"))
+        .map(|failure| format!("- {}", prose(failure)))
         .collect();
     let capped_heading = format!(
         "Additional Findings on changed lines (above the {}-annotation limit):",
@@ -335,10 +336,7 @@ fn format_summary(input: &SummaryInput<'_>) -> String {
         .test_removals
         .sections()
         .map(|(heading, _, removals)| {
-            let entries: Vec<String> = removals
-                .iter()
-                .map(|entry| format!("- {}", with_short_reason(entry)))
-                .collect();
+            let entries: Vec<String> = removals.iter().map(format_test_removal).collect();
             (format!("{heading}:"), entries)
         });
 
@@ -403,10 +401,23 @@ fn append_section(summary: &mut String, heading: &str, entries: &[String]) -> bo
     true
 }
 
+fn format_test_removal(entry: &AcceptedTestRemoval) -> String {
+    let shortened = with_short_reason(entry);
+    let escaped = AcceptedTestRemoval {
+        path: code(&shortened.path),
+        reason: prose(&shortened.reason),
+        ..shortened
+    };
+    format!("- {escaped}")
+}
+
 fn format_bullet(finding: &LocatedFinding) -> String {
     format!(
-        "- `{}` {}:{}: {}",
-        finding.rule_id, finding.primary.path, finding.primary.start_line, finding.message
+        "- {} {}:{}: {}",
+        code(&finding.rule_id),
+        code(&finding.primary.path),
+        finding.primary.start_line,
+        prose(&finding.message)
     )
 }
 

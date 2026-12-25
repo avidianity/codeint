@@ -364,8 +364,8 @@ fn assert_lists(output: &str, lines: &[String]) {
     }
 }
 
-fn saved_check_run(root: &Path) -> (String, String) {
-    write_repo_file(root, "report.json", &diff(root, 0).to_string());
+fn saved_check_run(root: &Path, expected_exit: i32) -> (String, String) {
+    write_repo_file(root, "report.json", &diff(root, expected_exit).to_string());
     let (stdout, _) = run_codeint_text(root, &["report", "report.json", "--check-run"], 0);
     let requests: Value = serde_json::from_str(&stdout).expect("valid check-run JSON");
     let output = &requests[0]["body"]["output"];
@@ -384,13 +384,15 @@ fn a_check_run_lists_accepted_and_unmatched_entries() {
             entry("tests/other.test.ts", 1, 0, REASON),
         ],
     );
-    let (title, summary) = saved_check_run(repo.path());
+    let (title, summary) = saved_check_run(repo.path(), 0);
     assert_eq!(title, "No Findings, 1 accepted test removal");
     assert_lists(
         &summary,
         &[
-            format!("Accepted test removals:\n\n- {TEST_FILE}  1 test case, 1 assertion: {REASON}"),
-            format!("- tests/other.test.ts  1 test case, 0 assertions: {REASON}"),
+            format!(
+                "Accepted test removals:\n\n- `{TEST_FILE}`  1 test case, 1 assertion: {REASON}"
+            ),
+            format!("- `tests/other.test.ts`  1 test case, 0 assertions: {REASON}"),
         ],
     );
 }
@@ -414,14 +416,14 @@ fn assert_reviewers_see_both_removals(files: &[(&str, &str)], reason: &str, conf
         entry("tests/other.test.ts", 1, 0, reason),
     ]);
     write_repo_file(repo.path(), "codeint.json", &config.to_string());
-    let (title, summary) = saved_check_run(repo.path());
+    let (title, summary) = saved_check_run(repo.path(), 0);
     assert!(title.contains(", 2 accepted test removals"), "{title}");
     assert_lists(
         &summary,
         &[
-            format!("- {TEST_FILE}  1 test case, 1 assertion: "),
-            format!("- {DELETED_FILE}  5 test cases, 5 assertions: {REASON}"),
-            "- tests/other.test.ts  1 test case, 0 assertions: ".to_owned(),
+            format!("- `{TEST_FILE}`  1 test case, 1 assertion: "),
+            format!("- `{DELETED_FILE}`  5 test cases, 5 assertions: {REASON}"),
+            "- `tests/other.test.ts`  1 test case, 0 assertions: ".to_owned(),
         ],
     );
 
@@ -452,6 +454,58 @@ fn many_findings_hide_no_entry_from_reviewers() {
         json!({ "regression_limits": { "added_suppressions": { "new_findings": "never" } } });
     let path = "src/a_folder_with_a_long_name/another_folder_with_a_long_name/many.ts";
     assert_reviewers_see_both_removals(&[(path, &suppressions)], REASON, &config);
+}
+
+const HTML_REASON: &str = "ok </li></ul><details><summary>more";
+const SHOWN_HTML_REASON: &str = "ok \\</li\\>\\</ul\\>\\<details\\>\\<summary\\>more";
+
+fn assert_starts_no_element(summary: &str) {
+    let outside_code: String = summary.split('`').step_by(2).collect();
+    assert!(!outside_code.replace("\\<", "").contains('<'), "{summary}");
+}
+
+#[test]
+fn html_in_a_reason_or_path_stays_text_in_the_check_run_summary() {
+    let two_cases = format!("{IMPORTS}{KEPT_CASE}{REMOVED_CASE}");
+    let one_case = format!("{IMPORTS}{KEPT_CASE}");
+    let html_test = "tests/<details>.test.ts";
+    let repo = init_git_repo(&[
+        MODULE,
+        (TEST_FILE, &two_cases),
+        (DELETED_FILE, &one_case),
+        (html_test, &one_case),
+    ]);
+    let root = repo.path();
+    remove_second_case(root);
+    std::fs::remove_file(root.join(DELETED_FILE)).expect("delete Test file");
+    write_entries(
+        root,
+        &[
+            entry(TEST_FILE, 1, 1, HTML_REASON),
+            entry(DELETED_FILE, 1, 1, REASON),
+            entry("# <details>.test.ts", 1, 0, HTML_REASON),
+        ],
+    );
+    let accepted = format!(
+        "- `{TEST_FILE}`  1 test case, 1 assertion: {SHOWN_HTML_REASON}\n- `{DELETED_FILE}`  1 test case, 1 assertion: {REASON}"
+    );
+    let unmatched =
+        format!("- `# <details>.test.ts`  1 test case, 0 assertions: {SHOWN_HTML_REASON}");
+    let (_, passing) = saved_check_run(root, 0);
+    assert_starts_no_element(&passing);
+    assert_lists(&passing, &[accepted.clone(), unmatched.clone()]);
+
+    std::fs::remove_file(root.join(html_test)).expect("delete Test file");
+    let (_, failing) = saved_check_run(root, 1);
+    assert_starts_no_element(&failing);
+    let finding = format!("- `weakened_tests` `{html_test}`:1: ");
+    let lines = [
+        accepted,
+        "Gate failures:\n\n- ".to_owned(),
+        unmatched,
+        finding,
+    ];
+    assert_lists(&failing, &lines);
 }
 
 #[test]
