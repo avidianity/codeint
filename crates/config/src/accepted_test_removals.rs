@@ -57,7 +57,7 @@ fn can_disguise_text(character: char) -> bool {
         )
 }
 
-fn escape_disguises(text: &str) -> String {
+pub fn escape_disguises(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
     for character in text.chars() {
         if can_disguise_text(character) {

@@ -36,7 +36,7 @@ mod unresolved_imports;
 mod unused_exports;
 mod unused_members;
 
-pub use accepted_test_removals::AcceptedTestRemoval;
+pub use accepted_test_removals::{AcceptedTestRemoval, escape_disguises};
 pub use baseline::{
     BASELINE_PATH, BASELINE_SCHEMA_VERSION, Baseline, BaselineEntry, BaselineFileError,
     BaselineUpdateSummary, MeasuredBaselineMetric, covered_clone_lines_for,

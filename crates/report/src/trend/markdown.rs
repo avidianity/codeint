@@ -1,5 +1,5 @@
 use super::TrendReport;
-use crate::markdown::{code, prose, table};
+use crate::markdown::{code, manifest_warning, prose, table};
 
 const TITLE: &str = "# codeint trend";
 const BASE_COLUMNS: [&str; 7] = [
@@ -22,7 +22,10 @@ pub(super) fn render(report: &TrendReport) -> String {
     }
     for entry in &report.manifest_warnings {
         for warning in &entry.warnings {
-            blocks.push(prose(&format!("Commit {}: {warning}", entry.commit)));
+            blocks.push(manifest_warning(&format!(
+                "Commit {}: {warning}",
+                entry.commit
+            )));
         }
     }
     for (name, rows) in report.source_sets.named() {

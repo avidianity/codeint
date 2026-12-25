@@ -2,12 +2,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use codeint_config::{
     AcceptedTestRemoval, Baseline, Budgets, DiffCheckRule, FindingsShown, RegressionLimits,
+    escape_disguises,
 };
 use codeint_model::Metric;
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::baseline::BudgetedRatio;
+use crate::markdown::{code, prose};
 use crate::measurement::CommitMeasurement;
 use crate::ownership::OwnershipOptions;
 use crate::{
@@ -100,7 +102,7 @@ pub struct ReviewedTestRemovals {
 
 const SHORT_TEXT_MAX_CHARS: usize = 200;
 
-pub(crate) fn with_short_texts(removal: &AcceptedTestRemoval) -> AcceptedTestRemoval {
+pub(crate) fn with_markdown_texts(removal: &AcceptedTestRemoval) -> AcceptedTestRemoval {
     let mut shortened = removal.clone();
     if let Some((start, _)) = removal
         .path
@@ -115,7 +117,11 @@ pub(crate) fn with_short_texts(removal: &AcceptedTestRemoval) -> AcceptedTestRem
         shortened.reason.truncate(end);
         shortened.reason.push_str("...");
     }
-    shortened
+    AcceptedTestRemoval {
+        path: escape_disguises(&code(&shortened.path)),
+        reason: escape_disguises(&prose(&shortened.reason)),
+        ..shortened
+    }
 }
 
 impl ReviewedTestRemovals {

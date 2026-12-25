@@ -1755,7 +1755,7 @@ codeint check --format json
 - codeint compares only the path and the counts to tell an old entry from a new one, so a new reason does not make an old entry new.
 - `codeint diff` lists each used entry with its path, counts, and reason under `accepted_test_removals`, in every format and also when the run passes.
   `codeint report --check-run` lists the used and unmatched entries in the check run summary.
-- Markdown output and the check run summary list the entries before the Findings and shorten a reason to its first 200 characters and a path to its last 200 characters; the other formats hold the full texts.
+- Markdown output and the check run summary list the used and the unmatched entries before notes, manifest warnings, gate failures, and Findings, and shorten a reason to its first 200 characters and a path to its last 200 characters; the other formats hold the full texts.
   GitHub limits a check run summary to 65,535 bytes, and the Action cuts its pull request comment after 60,000 characters.
   About 100 entries can be enough to pass one of these limits, for example with long reasons in a non-Latin script, and fewer when many characters need an escape.
   The last entries are then missing, and gate failures and Findings can be missing too.
@@ -1766,8 +1766,8 @@ codeint check --format json
 - SARIF holds both lists under `runs[0].properties.acceptedTestRemovals` and `runs[0].properties.unmatchedTestRemovals`, and Code Climate shows each entry as an `info` issue.
 - An entry does not accept an added skip or focus marker.
 - When `diff_checks.weakened_tests` is `false`, codeint does not use the entries, so no report lists them as used or unmatched.
-- Text output, Code Climate, and the check run summary write control characters and invisible direction characters in a path or a reason as escapes, such as `\u{1b}`.
-  The check run summary shows a line break in a path as a space.
+- Text output, Markdown output, Code Climate, and the check run summary write control characters and invisible direction characters in a path or a reason as escapes, such as `\u{1b}`.
+  Markdown output and the check run summary show a line break in a path as a space.
 - An entry with a reason that has no letter or digit, no count, a count below 0 or above 1,000,000, or a path that is not in the form of the Finding stops the run with exit code 2.
   That form is relative to the repository root and uses `/`, so `./tests/a.test.ts` and `tests\a.test.ts` are errors.
   With `--head`, codeint reads the entries from the head commit.
@@ -3369,7 +3369,8 @@ Each skipped manifest adds one entry to `manifest_warnings` in JSON and TOON rep
 `codeint diff` keeps the two sides apart: `manifest_warnings.base` lists the manifests skipped in the base commit, and `manifest_warnings.head` lists those skipped in the head, so a manifest that you fixed in the head still shows as a base warning.
 The Markdown report of `codeint diff` prefixes each line with `Base commit:` or `Head commit:`.
 `codeint trend` lists the warnings of each commit that skipped a manifest under `manifest_warnings`, as entries with the `commit` and its `warnings`, and prefixes each Markdown line with `Commit {id}:`.
-codeint writes each warning on one line and escapes control characters in it, such as ESC, as `\u{1b}`:
+codeint writes each warning on one line and escapes control characters in it, such as ESC, as `\u{1b}`.
+Markdown output shortens a warning of more than 500 characters to its first 300 and its last 200 characters, because a parser can repeat a long line of the manifest in its message; the other formats hold the full text:
 
 ```text illustration
 Skipped the invalid go manifest internal/warpc/genwebp/go.mod: missing module directive. Files under it count toward the surrounding Workspace package.

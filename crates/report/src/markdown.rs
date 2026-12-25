@@ -249,7 +249,7 @@ fn push_header_notes(blocks: &mut Vec<String>, report: &Report) {
         blocks.push(prose(note));
     }
     for warning in &report.manifest_warnings {
-        blocks.push(prose(warning));
+        blocks.push(manifest_warning(warning));
     }
     if let Some(baseline) = &report.baseline {
         blocks.push(prose(&baseline.sentence()));
@@ -1645,6 +1645,22 @@ pub(crate) fn prose(text: &str) -> String {
             escaped.push(character);
             escaped
         })
+}
+
+const WARNING_START_MAX_CHARS: usize = 300;
+const WARNING_END_MAX_CHARS: usize = 200;
+
+pub(crate) fn manifest_warning(warning: &str) -> String {
+    let start_end = warning.char_indices().nth(WARNING_START_MAX_CHARS);
+    let end_start = warning.char_indices().nth_back(WARNING_END_MAX_CHARS - 1);
+    match (start_end, end_start) {
+        (Some((start_end, _)), Some((end_start, _))) if start_end < end_start => prose(&format!(
+            "{} ... {}",
+            &warning[..start_end],
+            &warning[end_start..]
+        )),
+        _ => prose(warning),
+    }
 }
 
 fn on_one_line(text: &str) -> String {

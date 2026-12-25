@@ -140,6 +140,7 @@ for declaration in &configuration.plugins {
 - A count outside 0 to 1,000,000 fails with `ConfigurationFileError::OutOfRange`.
 - Parsing turns each run of white space in a reason into one space.
 - `Display` writes one entry as one line of plain text for text output, Code Climate, and the check run summary, and escapes control and direction characters.
+- `escape_disguises` applies the same escapes to one text, for output that formats the path and the reason itself, such as Markdown.
 - The configuration text that keys the result cache leaves the list out, so an entry never causes a new measurement.
 
 ## Read Coverage report paths

@@ -2,7 +2,7 @@ use codeint_config::AcceptedTestRemoval;
 
 use super::types::{
     DependenciesChanges, DiffCheckFinding, DiffChecksSection, DiffReport, HeadEntry, MetricChanges,
-    Regression, SourceSetChanges, with_short_texts,
+    Regression, SourceSetChanges, with_markdown_texts,
 };
 use crate::markdown::{
     BOUNDARY_FINDING_COLUMNS, CATALOG_OVERRIDE_COLUMNS, CLIENT_SERVER_BOUNDARY_COLUMNS,
@@ -17,10 +17,10 @@ use crate::markdown::{
     catalog_override_row, client_server_boundary_row, clone_family_item, clone_group_item, code,
     complex_function_row, diverged_clone_sibling_item, eroded_function_row, export_hygiene_row,
     external_finding_row, findings_table, flagged_line_row, hazard_line_row, import_cycle_item,
-    imported_dependency_row, list, orphan_file_row, oversized_file_row, oversized_function_row,
-    package_cycle_item, policy_finding_row, prose, push_findings, sentence_item, table,
-    unlisted_binary_row, unresolved_import_finding_row, unused_dependency_row, unused_export_row,
-    unused_member_row, unused_optional_dependency_row,
+    imported_dependency_row, list, manifest_warning, orphan_file_row, oversized_file_row,
+    oversized_function_row, package_cycle_item, policy_finding_row, prose, push_findings,
+    sentence_item, table, unlisted_binary_row, unresolved_import_finding_row,
+    unused_dependency_row, unused_export_row, unused_member_row, unused_optional_dependency_row,
 };
 
 const TITLE: &str = "# codeint diff";
@@ -45,7 +45,7 @@ fn push_manifest_warnings(blocks: &mut Vec<String>, report: &DiffReport) {
         blocks.extend(
             side_warnings
                 .iter()
-                .map(|warning| prose(&format!("{side}: {warning}"))),
+                .map(|warning| manifest_warning(&format!("{side}: {warning}"))),
         );
     }
 }
@@ -53,13 +53,13 @@ fn push_manifest_warnings(blocks: &mut Vec<String>, report: &DiffReport) {
 pub(super) fn render(report: &DiffReport) -> String {
     let sections = report.source_sets.named();
     let mut blocks = vec![TITLE.to_string(), comparison_sentence(report)];
+    for removals in report.test_removals.sections() {
+        push_test_removals(&mut blocks, removals);
+    }
     push_notes(&mut blocks, report);
     push_manifest_warnings(&mut blocks, report);
     push_summary_tables(&mut blocks, &sections, report);
-    let [accepted, unmatched] = report.test_removals.sections();
-    push_test_removals(&mut blocks, accepted);
     push_failure_blocks(&mut blocks, report);
-    push_test_removals(&mut blocks, unmatched);
     push_change_sections(&mut blocks, &sections, report);
     blocks.join("\n\n")
 }
@@ -469,12 +469,12 @@ fn diff_check_finding_row(finding: &DiffCheckFinding) -> Vec<String> {
 }
 
 fn test_removal_row(removal: &AcceptedTestRemoval) -> Vec<String> {
-    let removal = with_short_texts(removal);
+    let removal = with_markdown_texts(removal);
     vec![
-        code(&removal.path),
+        removal.path,
         removal.test_cases.to_string(),
         removal.assertions.to_string(),
-        prose(&removal.reason),
+        removal.reason,
     ]
 }
 

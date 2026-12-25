@@ -35,7 +35,8 @@ It also needed more than 3,000 lines, and every rule that would have let it excu
 - An entry works only in the change that adds it: codeint compares the list at the merge base with the list at the head.
   An old entry can never accept a later removal, and only the path and the counts identify it, so a new reason does not renew it.
 - Every report format lists the used entries, also when the run passes, so a reviewer sees each removal.
-  Output with a size limit lists them before the Findings and shortens long reasons and paths, so that neither can hide an entry.
+  Output with a size limit lists the used and the unmatched entries before everything that has no limit, such as manifest warnings, gate failures, and Findings.
+  It also shortens long reasons and paths, so that none of these can hide an entry.
 - Adding an entry is not a `loosened_checks` Finding, because the report already shows it, and removing one is not a Finding, so the list can stay short.
 - The TypeScript Language plugin counts test cases from the parsed file through `ProjectPolicy::count_tests`, because the text count missed `it.each` and `it.concurrent`.
   It counts assertions from the parsed file too, so `expect.soft` counts and the type `assert.AssertionError` does not.

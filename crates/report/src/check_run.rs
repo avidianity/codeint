@@ -6,7 +6,7 @@ use codeint_config::{
 };
 use serde::Serialize;
 
-use crate::diff::{ReviewedTestRemovals, with_short_texts};
+use crate::diff::{ReviewedTestRemovals, with_markdown_texts};
 use crate::markdown::{code, prose};
 use crate::sarif::{FindingLocation, LocatedFinding, SarifLevel};
 
@@ -342,8 +342,8 @@ fn format_summary(input: &SummaryInput<'_>) -> String {
 
     let sections: [(&str, &[String]); 5] = [
         (&accepted.0, &accepted.1),
-        ("Gate failures:", &gate_entries),
         (&unmatched.0, &unmatched.1),
+        ("Gate failures:", &gate_entries),
         (&capped_heading, &capped_entries),
         (
             "Not annotated (outside changed lines or file shifted between head SHA and merge commit):",
@@ -402,13 +402,7 @@ fn append_section(summary: &mut String, heading: &str, entries: &[String]) -> bo
 }
 
 fn format_test_removal(entry: &AcceptedTestRemoval) -> String {
-    let shortened = with_short_texts(entry);
-    let escaped = AcceptedTestRemoval {
-        path: code(&shortened.path),
-        reason: prose(&shortened.reason),
-        ..shortened
-    };
-    format!("- {escaped}")
+    format!("- {}", with_markdown_texts(entry))
 }
 
 fn format_bullet(finding: &LocatedFinding) -> String {

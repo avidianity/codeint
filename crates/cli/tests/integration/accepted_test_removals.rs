@@ -3,7 +3,7 @@ use std::path::Path;
 use codeint_report::{ReportSchemaKind, validate_report_json};
 use serde_json::{Value, json};
 
-use crate::common::{init_git_repo, run_codeint_text, run_git, write_repo_file};
+use crate::common::{MockGitHubServer, init_git_repo, run_codeint_text, run_git, write_repo_file};
 
 const MODULE: (&str, &str) = (
     "src/m.ts",
@@ -446,15 +446,42 @@ fn a_check_run_lists_accepted_and_unmatched_entries() {
 }
 
 const DELETED_FILE: &str = "tests/k.test.ts";
-const COMMENT_MAX_CHARS: usize = 60_000;
 
 fn pull_request_comment(root: &Path) -> String {
     let args = ["report", "report.json", "--format", "markdown"];
     let (markdown, _) = run_codeint_text(root, &args, 0);
-    markdown.chars().take(COMMENT_MAX_CHARS).collect()
+    write_repo_file(root, "report.md", &markdown);
+    let server = MockGitHubServer::spawn(vec![(200, json!([])), (201, json!({}))]);
+    let script = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../scripts/action-comment.mjs"
+    );
+    let output = std::process::Command::new("node")
+        .arg(script)
+        .env("GITHUB_TOKEN", "comment-test")
+        .env("GITHUB_REPOSITORY", "acme/demo")
+        .env("GITHUB_API_URL", server.url())
+        .env("PR_NUMBER", "1")
+        .env("REPORT_FILE", root.join("report.md"))
+        .env("DIFF_EXIT_CODE", "0")
+        .output()
+        .expect("run the comment script");
+    assert!(output.status.success(), "{output:?}");
+    let requests = server.finish();
+    let body = &requests[1].body["body"];
+    body.as_str().expect("comment body").to_owned()
 }
 
 fn assert_reviewers_see_both_removals(files: &[(&str, &str)], reason: &str, config: &Value) {
+    assert_reviewers_see_every_entry(files, reason, config, 0);
+}
+
+fn assert_reviewers_see_every_entry(
+    files: &[(&str, &str)],
+    reason: &str,
+    config: &Value,
+    expected_exit: i32,
+) {
     let five_cases = format!("{IMPORTS}{}", KEPT_CASE.repeat(5));
     let two_cases = format!("{IMPORTS}{KEPT_CASE}{REMOVED_CASE}");
     let repo = init_git_repo(&[MODULE, (TEST_FILE, &two_cases), (DELETED_FILE, &five_cases)]);
@@ -470,7 +497,7 @@ fn assert_reviewers_see_both_removals(files: &[(&str, &str)], reason: &str, conf
         entry("tests/other.test.ts", 1, 0, reason),
     ]);
     write_repo_file(repo.path(), "codeint.json", &config.to_string());
-    let (title, summary) = saved_check_run(repo.path(), 0);
+    let (title, summary) = saved_check_run(repo.path(), expected_exit);
     assert!(title.contains(", 2 accepted test removals"), "{title}");
     assert_lists(
         &summary,
@@ -527,6 +554,33 @@ fn many_findings_hide_no_entry_from_reviewers() {
         json!({ "regression_limits": { "added_suppressions": { "new_findings": "never" } } });
     let path = "src/a_folder_with_a_long_name/another_folder_with_a_long_name/many.ts";
     assert_reviewers_see_both_removals(&[(path, &suppressions)], REASON, &config);
+}
+
+#[test]
+fn a_manifest_warning_hides_no_entry_from_reviewers() {
+    let long_line = "x".repeat(70_000);
+    for path in ["fixtures/Cargo.toml", "fixtures/pyproject.toml"] {
+        assert_reviewers_see_both_removals(&[(path, &long_line)], REASON, &json!({}));
+    }
+    let paths: Vec<String> = (0..400)
+        .map(|n| format!("fixtures/broken_package_number_{n}/package.json"))
+        .collect();
+    let broken: Vec<(&str, &str)> = paths.iter().map(|path| (path.as_str(), "{")).collect();
+    assert_reviewers_see_both_removals(&broken, REASON, &json!({}));
+}
+
+#[test]
+fn many_gate_failures_hide_no_entry_from_reviewers() {
+    let folder = "a_folder_with_a_long_name/".repeat(6);
+    let paths: Vec<String> = (0..400)
+        .map(|n| format!("db/{folder}query_{n}.sql"))
+        .collect();
+    let queries: Vec<(&str, &str)> = paths
+        .iter()
+        .map(|path| (path.as_str(), "SELECT * FROM orders;\n"))
+        .collect();
+    let config = json!({ "regression_limits": { "per_file": true } });
+    assert_reviewers_see_every_entry(&queries, REASON, &config, 1);
 }
 
 const HTML_REASON: &str = "ok </li></ul><details><summary>more";
@@ -627,7 +681,7 @@ fn removing_an_assertion_that_is_passed_as_a_value_is_reported() {
 }
 
 #[test]
-fn text_output_escapes_control_and_direction_characters() {
+fn text_and_markdown_output_escape_control_and_direction_characters() {
     let repo = repo_with_two_cases();
     let hostile = entry(
         "tests/\u{1b}[2J.test.ts",
@@ -642,5 +696,12 @@ fn text_output_escapes_control_and_direction_characters() {
             "tests/\\u{1b}[2J.test.ts  1 test case, 0 assertions: gone \\u{1b}[31mred \\u{202e}txet \\u{200b}\\u{7f}end"
         ),
         "{text:?}"
+    );
+    let (markdown, _) = run_codeint_text(repo.path(), &["diff", "HEAD", "--format", "markdown"], 0);
+    assert!(
+        markdown.contains(
+            "| `tests/\\u{1b}[2J.test.ts` | 1 | 0 | gone \\u{1b}\\[31mred \\u{202e}txet \\u{200b}\\u{7f}end |"
+        ),
+        "{markdown:?}"
     );
 }
