@@ -23,14 +23,12 @@ const FUNCTIONS: [(&str, Role); 7] = [
     ("context", Role::Group),
     ("bench", Role::Benchmark),
 ];
-const MODIFIERS: [(&str, Modifier); 20] = [
+const MODIFIERS: [(&str, Modifier); 13] = [
     ("concurrent", Modifier::Fixed(Outcome::Runs)),
     ("sequential", Modifier::Fixed(Outcome::Runs)),
     (FOCUS, Modifier::Fixed(Outcome::Runs)),
     ("each", Modifier::Table),
     ("for", Modifier::Table),
-    ("skipIf", Modifier::Condition),
-    ("runIf", Modifier::Condition),
     ("skip", Modifier::Fixed(Outcome::Stopped)),
     ("todo", Modifier::Fixed(Outcome::Stopped)),
     ("fails", Modifier::Fixed(Outcome::Stopped)),
@@ -39,11 +37,6 @@ const MODIFIERS: [(&str, Modifier); 20] = [
     ("shuffle", Modifier::Fixed(Outcome::Unknown)),
     ("serial", Modifier::Fixed(Outcome::Unknown)),
     ("parallel", Modifier::Fixed(Outcome::Unknown)),
-    ("if", Modifier::Condition),
-    ("todoIf", Modifier::Condition),
-    ("failingIf", Modifier::Condition),
-    ("serialIf", Modifier::Condition),
-    ("concurrentIf", Modifier::Condition),
 ];
 const STOPPING_OPTIONS: [&str; 3] = ["skip", "todo", "fails"];
 const FOCUS: &str = "only";
@@ -60,7 +53,6 @@ enum Role {
 enum Modifier {
     Fixed(Outcome),
     Table,
-    Condition,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -80,6 +72,10 @@ fn modifier_of(member: &str) -> Option<Modifier> {
     MODIFIERS
         .iter()
         .find_map(|(name, modifier)| (*name == member).then_some(*modifier))
+}
+
+fn is_fixed_modifier(member: &str) -> bool {
+    matches!(modifier_of(member), Some(Modifier::Fixed(_)))
 }
 
 pub(crate) fn count(path: &str, text: &str) -> Option<TestCounts> {
@@ -162,10 +158,9 @@ impl Counter {
 
     fn count_case(&mut self, chain: &Chain<'_, '_>, input: Input<'_, '_>) {
         if input.may_hold_function() || self.cases_with_later_function.contains(&chain.start) {
-            self.counts.test_cases += 1;
-        } else if let Some(name) = chain.root {
-            let calls = &mut self.counts.calls_without_function;
-            *calls.entry(name.to_owned()).or_default() += 1;
+            self.counts.cases += 1;
+        } else {
+            self.counts.calls_without_function += 1;
         }
     }
 
@@ -177,13 +172,17 @@ impl Counter {
         if !names.any(|name| role_of(name).is_some()) {
             return;
         }
-        let last_modifiers = chain.links.iter().rev().map_while(|link| match link {
-            Link::Member(name, start) if modifier_of(name).is_some() => Some((*name, *start)),
-            _ => None,
-        });
-        for (name, start) in last_modifiers {
-            if name == FOCUS {
-                self.record_focus(start);
+        let mut links = chain.links.as_slice();
+        loop {
+            links = match links {
+                [before @ .., Link::Member(name, start)] if is_fixed_modifier(name) => {
+                    if *name == FOCUS {
+                        self.record_focus(*start);
+                    }
+                    before
+                }
+                [before @ .., Link::Member(..), Link::Applied(_)] => before,
+                _ => return,
             }
         }
     }
@@ -219,9 +218,7 @@ impl<'a> Visit<'a> for Counter {
     }
 
     fn visit_binding_identifier(&mut self, binding: &BindingIdentifier<'a>) {
-        if role_of(binding.name.as_str()) == Some(Role::Case) {
-            self.counts.local_names.insert(binding.name.to_string());
-        }
+        self.counts.binds_a_test_function |= role_of(binding.name.as_str()) == Some(Role::Case);
     }
 
     fn visit_decorator(&mut self, decorator: &Decorator<'a>) {
@@ -431,8 +428,8 @@ fn outcome_of(mut links: &[Link<'_, '_>]) -> Option<Outcome> {
             (Some(Modifier::Table), [Link::Applied(table), rest @ ..]) => {
                 (table.outcome_as_table(), rest)
             }
-            (Some(Modifier::Condition), [Link::Applied(_), rest @ ..]) => (Outcome::Unknown, rest),
-            _ => (Outcome::Unknown, rest),
+            (None, [Link::Applied(_), rest @ ..]) => (Outcome::Unknown, rest),
+            _ => return None,
         };
         outcome = outcome.max(link_outcome);
         links = rest;
@@ -468,13 +465,15 @@ impl<'a, 'b> Chain<'a, 'b> {
 
     fn registration(&self) -> Option<(Role, Outcome)> {
         let role = role_of(self.root?)?;
-        let (role, links) = match self.links.as_slice() {
-            [Link::Member(name, _), links @ ..] if role_of(name) == Some(Role::Group) => {
-                (Role::Group, links)
-            }
-            links => (role, links),
+        let member = match self.links.as_slice() {
+            [Link::Member(name, _), links @ ..] => role_of(name).map(|role| (role, links)),
+            _ => None,
         };
-        Some((role, outcome_of(links)?))
+        match member {
+            Some((Role::Group, links)) => Some((Role::Group, outcome_of(links)?)),
+            Some((role, links)) => Some((role, outcome_of(links)?.max(Outcome::Unknown))),
+            None => Some((role, outcome_of(&self.links)?)),
+        }
     }
 
     fn continues_a_case(&self) -> bool {

@@ -38,10 +38,12 @@ It also needed more than 3,000 lines, and every rule that would have let it excu
   Output with a size limit lists them before the Findings and shortens long reasons and paths, so that neither can hide an entry.
 - Adding an entry is not a `loosened_checks` Finding, because the report already shows it, and removing one is not a Finding, so the list can stay short.
 - The TypeScript Language plugin counts test cases from the parsed file through `ProjectPolicy::count_tests`, because the text count missed `it.each` and `it.concurrent`.
+  It counts assertions from the parsed file too, so `expect.soft` counts and the type `assert.AssertionError` does not.
   It also returns the lines with a focus modifier or option, because the parsed count includes `only`, and of the `only` forms the text search finds just `.only(`.
 - One rule decides what a test case is: a call that starts at `it`, `test`, or `specify` counts unless something visible in the code stops it.
   The modifiers, the options, the table, the missing function, and the enclosing group can stop it.
   All of them come from one parsed form of the call, so every way to write the call gets the same answer.
+  A call with an unknown member, such as `context.run({ skip: 10 }, fn)`, is not a test or a group, so its object is data.
   An option or table that is not a literal does not stop a case, because codeint does not evaluate code.
   An argument that can be a function, an object that can be data for the test, and an option that a later spread can change do not stop a case either.
   A call without a function counts when the name can be a local helper, because such a helper can register the case.

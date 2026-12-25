@@ -633,6 +633,7 @@ fn workspace_remedy(error: &WorkspaceError) -> &'static str {
 pub(crate) fn configuration_file_remedy(error: &ConfigurationFileError) -> Cow<'static, str> {
     plugin_config_remedy(error)
         .or_else(|| duplication_config_remedy(error))
+        .or_else(|| accepted_test_removal_remedy(error))
         .or_else(|| test_gap_config_remedy(error))
         .or_else(|| mutation_gap_config_remedy(error))
         .or_else(|| dialects_hazards_and_ratchet_config_remedy(error))
@@ -799,6 +800,15 @@ fn duplication_config_remedy(error: &ConfigurationFileError) -> Option<Cow<'stat
         _ => return None,
     };
     Some(Cow::Owned(message))
+}
+
+fn accepted_test_removal_remedy(error: &ConfigurationFileError) -> Option<Cow<'static, str>> {
+    let ConfigurationFileError::InvalidAcceptedTestRemoval { file, .. } = error else {
+        return None;
+    };
+    Some(Cow::Owned(format!(
+        "Copy the path and the counts from the weakened_tests Finding of codeint diff to the entry in {file}, and state a reason."
+    )))
 }
 
 fn test_gap_config_remedy(error: &ConfigurationFileError) -> Option<Cow<'static, str>> {

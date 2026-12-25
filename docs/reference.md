@@ -1791,9 +1791,9 @@ codeint counts TypeScript and JavaScript test cases from the parsed file:
   It also holds options when no argument before it can be a function, and either one after it can, as in `it('name', { skip: true }, fn)`, or the call is a decorator.
   Any other object is data for the test, so `test('name', macro, { fails: true })` counts.
 - A call has no function when each argument is visibly something else: a literal, a template, a calculation such as `'adds ' + kind`, or an object or array that holds only such values.
-  A call without a function counts too when the file itself binds the name to anything, or imports it from a path that starts with `.`.
+  Calls without a function count too when the file itself binds the name `it`, `test`, or `specify` to anything, or imports it from a path that starts with `.`.
   The name can then be a helper that registers the case, such as `function test(input) { it(input, () => { ... }); }`.
-  When only one side of a change binds the name, such a call counts on both sides, so a new or removed binding is not a removed test case and cannot hide one.
+  When only one side of a change binds such a name, these calls count on both sides, so a new or removed binding is not a removed test case and cannot hide one.
   A name that an `import` takes from a package or a path alias, such as `@/helper`, is a test function, so `test('1 + 1', 2)` does not count there.
   A name from `const { test } = require('node:test')` is bound in the file, so a call without a function counts there.
   An object of functions, such as `test('name', { 'returns one': () => { ... } })`, holds the function, and so does a later call, such as `test('name').with(rows).run(fn)`.
@@ -1806,7 +1806,9 @@ codeint counts TypeScript and JavaScript test cases from the parsed file:
   This covers helpers, and also object-style and class-style tests that a runner calls by name, such as `export default { test() { ... } }`.
   codeint cannot tell them from helpers, so deleting a file that holds only such tests is not a Finding.
 - A focus marker is a call such as `fit(` or `fdescribe(`, the text `.only(`, or `only` in a call of `it`, `test`, `specify`, `describe`, `suite`, `context`, or `bench`, such as `it.only.each([1])('name', ...)`, `it.only<Context>('name', ...)`, `describe['only']('name', ...)`, or `it('name', { only: true }, fn)`.
-  Only a table or a modifier that a test runner knows, such as `failing`, `shuffle`, `serial`, or `if`, can stand between `only` and the call, so `test.only.includes(name)` is not a focus marker.
+  Only a modifier, such as `failing` or `shuffle`, or a call, such as `each([1])` or `prop([text])`, can stand between `only` and the call.
+  So `test.only.includes(name)` is not a focus marker.
+  An option counts only in a call that can register a test or a group, so the objects in `context.run({ only: true }, fn)` and `test.step('name', { only: true }, fn)` are data.
   An option `only` that a later spread or computed key can change, such as `{ only: true, ...shared }`, is not one either.
 
 Other languages, Vue, Svelte, and Astro files, and files that do not parse use counts from the text of the file.
@@ -1827,7 +1829,8 @@ The check has these limits:
   - an option that a later spread or computed key can change, such as `{ skip: true, ...overrides }`;
   - an option after a function that the call only names, such as `it('name', fn, { skip: true })`;
   - an option in the object that holds the function, such as `test({ skip: true, fn })`.
-- A case in code that never runs counts, such as a case inside `if (false)`, inside a stopped test case, or in a group with `describe.skipIf` or `describe.runIf`.
+- A case in code that never runs counts, such as a case after a top-level `return`, inside `if (false)`, inside a stopped test case, or in a group with `describe.skipIf` or `describe.runIf`.
+- A short name with a table is not a skip or focus marker, such as `xdescribe.each([1])`, `fdescribe.each([1])`, or `fit.each([1])`.
 - A call that gets its function in a later statement does not count, such as `const t = test('name'); t.run(fn);`.
 - codeint cannot tell whether a person or a coding agent wrote an entry.
   To require a person, name the codeint configuration file in `CODEOWNERS` and require code-owner review on the protected branch.

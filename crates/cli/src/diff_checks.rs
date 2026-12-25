@@ -599,7 +599,7 @@ fn scan_deleted_test_files(
         let removed = ctx
             .parsed_test_counts(base_path.as_str(), base_text)
             .unwrap_or_else(|| count_tests_by_text(base_text, language));
-        let removed_cases = removed.test_cases_compared_with(&removed);
+        let removed_cases = removed.test_cases(None);
         if removed_cases == 0
             || tested_production_modules_deleted(
                 ctx,
@@ -1099,8 +1099,8 @@ fn scan_weakened_test_file(
     for (kind, base_count, head_count, nouns) in [
         (
             REMOVED_TEST_CASES,
-            base.test_cases_compared_with(&head),
-            head.test_cases_compared_with(&base),
+            base.test_cases(Some(&head)),
+            head.test_cases(Some(&base)),
             ("test case", "test cases"),
         ),
         (
@@ -1212,7 +1212,7 @@ fn count_line_patterns(
 
 fn count_tests_by_text(text: &str, language: LanguageKind) -> TestCounts {
     TestCounts {
-        test_cases: count_test_cases(text, language),
+        cases: count_test_cases(text, language),
         assertions: count_assertions(text, language),
         ..TestCounts::default()
     }

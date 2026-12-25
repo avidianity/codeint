@@ -329,9 +329,27 @@ fn a_binding_that_only_one_side_has_changes_no_verdict() {
             ]
         })
         .collect();
-    let changed_bindings = bindings
+    let other_name = |text: String| {
+        let imported = text.replace(packaged, "import { it } from 'vitest';");
+        imported.replace("test('", "it('")
+    };
+    let renamed_removals: Vec<(String, String)> = bindings
         .iter()
-        .map(|binding| (with_case(binding), with_case(packaged)));
+        .flat_map(|binding| {
+            [
+                (other_name(with_case(packaged)), without_case(binding)),
+                (with_case(binding), other_name(without_case(packaged))),
+            ]
+        })
+        .collect();
+    let removals = [removals, renamed_removals].concat();
+    let changed_bindings = bindings.iter().flat_map(|binding| {
+        let kept = with_case(packaged);
+        [
+            (with_case(binding), kept.clone()),
+            (with_case(binding), other_name(kept)),
+        ]
+    });
     let changes: Vec<(String, String)> = removals.iter().cloned().chain(changed_bindings).collect();
     let rows: Vec<(&str, Option<&str>)> = changes
         .iter()

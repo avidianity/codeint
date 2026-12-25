@@ -73,24 +73,22 @@ pub trait ProjectOwnership: Sync {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TestCounts {
-    pub test_cases: usize,
-    pub calls_without_function: BTreeMap<String, usize>,
-    pub local_names: BTreeSet<String>,
+    pub cases: usize,
+    pub calls_without_function: usize,
+    pub binds_a_test_function: bool,
     pub assertions: usize,
     pub focus_lines: Vec<u32>,
 }
 
 impl TestCounts {
-    pub fn test_cases_compared_with(&self, other: &TestCounts) -> usize {
-        let calls_of_helpers: usize = self
-            .calls_without_function
-            .iter()
-            .filter(|(name, _)| {
-                self.local_names.contains(*name) || other.local_names.contains(*name)
-            })
-            .map(|(_, calls)| calls)
-            .sum();
-        self.test_cases + calls_of_helpers
+    pub fn test_cases(&self, other_side: Option<&TestCounts>) -> usize {
+        let calls_can_reach_a_helper = self.binds_a_test_function
+            || other_side.is_some_and(|other| other.binds_a_test_function);
+        if calls_can_reach_a_helper {
+            self.cases + self.calls_without_function
+        } else {
+            self.cases
+        }
     }
 }
 

@@ -302,6 +302,8 @@ fn an_entry_without_a_reason_is_a_configuration_error() {
     write_entries(repo.path(), &[entry(TEST_FILE, 1, 1, "  ")]);
     let (_, stderr) = run_codeint_text(repo.path(), &["diff", "HEAD"], 2);
     assert_names_the_empty_reason(&stderr);
+    let remedy = "Copy the path and the counts from the weakened_tests Finding";
+    assert!(stderr.contains(remedy), "{stderr}");
 }
 
 #[test]

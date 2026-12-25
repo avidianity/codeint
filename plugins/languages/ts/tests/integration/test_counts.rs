@@ -10,7 +10,7 @@ fn assert_counts(sources: &[&str], test_cases: usize, assertions: usize) {
     for source in sources {
         let found = counts("a.test.ts", source).expect("the source parses");
         assert_eq!(
-            (found.test_cases, found.assertions),
+            (found.test_cases(None), found.assertions),
             (test_cases, assertions),
             "{source}"
         );
@@ -43,6 +43,8 @@ fn counts_each_running_case_once() {
             "test('a').with([1]).run(() => {});",
             "class A { @(test('a')) method() {} }",
             "describe.skipIf(slow)('group', () => { it('a', () => {}); });",
+            "context.run({ skip: 10 }, () => { it('a', () => {}); });",
+            "suite.addBatch({ todo: 1 }, () => { it('a', () => {}); });",
         ],
         1,
         0,
@@ -68,6 +70,7 @@ fn does_not_count_stopped_cases_or_other_calls() {
             "it.each([...[]])('a', () => {});",
             "describe('group', { skip: true }, () => { it('a', () => {}); });",
             "test.describe.skip('group', () => { test('a', () => {}); });",
+            "describe.if(slow)('group', { skip: true }, () => { it('a', () => {}); });",
             "const run = test.extend({});",
             "/a/.test('a');",
             "// it('a', () => {});",
@@ -127,6 +130,10 @@ fn finds_the_line_of_each_focus_modifier() {
         ("it('a', { only: slow }, () => {});", vec![]),
         ("test('a', macro, { only: true });", vec![]),
         ("test.only.failing('a', () => {});", vec![1]),
+        ("test.only.prop([text])('a', () => {});", vec![1]),
+        ("test.extend({}).only.each([1])('a', () => {});", vec![1]),
+        ("describe.if(slow)('g', { only: true }, () => {});", vec![1]),
+        ("context.test('a', { only: true }, () => {});", vec![1]),
         ("describe.only.shuffle('g', () => {});", vec![1]),
         ("describe.only.parallel('g', () => {});", vec![1]),
         ("test.only.serial('a', () => {});", vec![1]),
@@ -139,6 +146,11 @@ fn finds_the_line_of_each_focus_modifier() {
         ("if (test.only && test.only.includes(name)) run();", vec![]),
         ("log(options.context.only.join(', '));", vec![]),
         ("suite.only.map((file) => file.name);", vec![]),
+        ("report.context.only.each((key) => read(key));", vec![]),
+        ("context.run({ only: true }, () => {});", vec![]),
+        ("suite.add('x', { only: true }, () => {});", vec![]),
+        ("test.step('x', { only: true }, () => {});", vec![]),
+        ("test.extend({ only: true }, () => {});", vec![]),
         ("it('only', () => { read(options.only); });", vec![]),
         ("// it.only('a')\nconst text = \"it.only('a')\";", vec![]),
     ] {
