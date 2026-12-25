@@ -21,6 +21,7 @@ mod mutation_gap;
 mod orphan_files;
 mod package_cycles;
 mod policies;
+mod signature_keepers;
 mod test_gap;
 mod thresholds;
 mod trace;

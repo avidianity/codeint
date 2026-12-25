@@ -1260,3 +1260,31 @@ fn export_hygiene_v1_to_v2_upgrade_drops_next_route_exports_without_weakening() 
         },
     );
 }
+
+#[test]
+fn unused_exports_v1_to_v2_upgrade_drops_signature_types_without_weakening() {
+    assert_removed_findings_upgrade(
+        &[
+            (
+                "package.json",
+                r#"{"name":"demo","private":true,"main":"src/main.ts"}"#,
+            ),
+            (
+                "src/setup.ts",
+                "export interface Enrollment { id: string }\nexport function openSetup(): Enrollment { return { id: 'a' }; }\n",
+            ),
+            (
+                "src/main.ts",
+                "import { openSetup } from './setup';\nconsole.log(openSetup().id);\n",
+            ),
+        ],
+        &StaleMetricState {
+            metric: "unused_exports",
+            stale_version: 1,
+            stale_findings: json!([
+                {"id":"8444b4624c335211","content":"c110c46667fd42f7","body":"1f37398e4979a391","paths":["a43c2e5aa4dae34b"]}
+            ]),
+            stale_ceiling: 0.5,
+        },
+    );
+}

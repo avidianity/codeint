@@ -5,3 +5,4 @@ mod frameworks;
 mod hazards;
 mod rules;
 mod sfc;
+mod signatures;

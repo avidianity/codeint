@@ -2,8 +2,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use codeint_model::language::ImportKind;
 use codeint_model::{
-    ExportKind, ExportSymbol, FileExports, ImportedNames, ImportedSymbolUsage, LowerError,
-    ReExportEdge, ReExportKind, RepoPath, SymbolImport, SymbolMemberUsage,
+    ExportKind, ExportSignatures, ExportSymbol, FileExports, ImportedNames, ImportedSymbolUsage,
+    LowerError, ReExportEdge, ReExportKind, RepoPath, SignatureNode, SignaturePart, SymbolImport,
+    SymbolMemberUsage,
 };
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
@@ -19,6 +20,7 @@ use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType};
 
+use crate::declarations::{collect_binding_names, declaration_names_and_is_type};
 use crate::export_hygiene::{
     AliasCandidate, collect_duplicate_export_aliases, collect_private_type_leaks,
 };
@@ -27,6 +29,8 @@ use crate::members::{
     collect_member_declarations, enum_member_name_set, leading_jsdoc_tags, merge_tags,
 };
 use crate::runtime_imports::literal_text;
+use crate::signature_collector::collect_signatures;
+use crate::signatures::{DEFAULT_EXPORT, Signatures};
 use crate::{nesting, pad_lines, sfc, source_type};
 
 pub(crate) fn extract_exports(
@@ -41,15 +45,20 @@ pub(crate) fn extract_exports(
     if st.is_typescript_definition() {
         return Ok(None);
     }
-    extract_script_exports(text, st, &[]).map(Some)
+    let (mut exports, signatures) = extract_script_exports(text, st, &[])?;
+    exports.signatures.names = signatures.names_between(&exports.signatures.exports);
+    Ok(Some(exports))
 }
 
 fn extract_sfc_exports(path: &str, text: &str) -> Result<Option<FileExports>, LowerError> {
     let extracted = sfc::extract(path, text).map_err(LowerError::from)?;
     let mut combined = FileExports::default();
+    let mut signatures = Signatures::of_component(path);
     for block in extracted.scripts {
         let padded = pad_lines(block.start_line, block.body);
-        let part = extract_script_exports(&padded, block.source_type, &extracted.templates)?;
+        let (part, part_signatures) =
+            extract_script_exports(&padded, block.source_type, &extracted.templates)?;
+        signatures.merge(part_signatures);
         combined.exports.extend(part.exports);
         combined.symbol_imports.extend(part.symbol_imports);
         combined.re_exports.extend(part.re_exports);
@@ -79,8 +88,19 @@ fn extract_sfc_exports(path: &str, text: &str) -> Result<Option<FileExports>, Lo
             .duplicate_export_aliases
             .extend(part.duplicate_export_aliases);
         combined.private_type_leaks.extend(part.private_type_leaks);
+        combined.signatures.exports.extend(part.signatures.exports);
+        combined
+            .signatures
+            .value_lines_beside_types
+            .extend(part.signatures.value_lines_beside_types);
         combined.export_aliases.extend(part.export_aliases);
     }
+    let signature_exports = &mut combined.signatures.exports;
+    signature_exports
+        .entry(DEFAULT_EXPORT.to_owned())
+        .or_default()
+        .insert(SignatureNode::new(SignaturePart::Value, DEFAULT_EXPORT));
+    combined.signatures.names = signatures.names_between(signature_exports);
     Ok(Some(combined))
 }
 
@@ -88,14 +108,16 @@ fn extract_script_exports(
     text: &str,
     source_type: SourceType,
     templates: &[&str],
-) -> Result<FileExports, LowerError> {
+) -> Result<(FileExports, Signatures), LowerError> {
     nesting::check_nesting_depth(text).map_err(LowerError::from)?;
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, text, source_type).parse();
     if !parsed.diagnostics.is_empty() {
-        return Ok(FileExports::default());
+        return Ok((FileExports::default(), Signatures::default()));
     }
-    Ok(collect_file_exports(&parsed.program, text, templates))
+    let signatures = collect_signatures(&parsed.program);
+    let exports = collect_file_exports(&parsed.program, &signatures, text, templates);
+    Ok((exports, signatures))
 }
 
 struct PendingExport {
@@ -124,20 +146,17 @@ struct CollectedStatements {
     imported_locals: HashSet<String>,
 }
 
-fn collect_file_exports(program: &Program<'_>, text: &str, templates: &[&str]) -> FileExports {
+fn collect_file_exports(
+    program: &Program<'_>,
+    signatures: &Signatures,
+    text: &str,
+    templates: &[&str],
+) -> FileExports {
     let lines = LineIndex::new(text);
-    let (local_types, local_tags) = collect_local_metadata(program, text);
+    let locals = collect_local_metadata(program, text);
     let mut collected = CollectedStatements::default();
     for stmt in &program.body {
-        collect_statement(
-            stmt,
-            program,
-            text,
-            &lines,
-            &local_types,
-            &local_tags,
-            &mut collected,
-        );
+        collect_statement(stmt, program, text, &lines, &locals, &mut collected);
     }
 
     let exported_locals: HashSet<String> = collected
@@ -218,8 +237,13 @@ fn collect_file_exports(program: &Program<'_>, text: &str, templates: &[&str]) -
                 .or_insert_with(|| local.to_owned());
         }
     }
-    let private_type_leaks =
-        collect_private_type_leaks(program, &|offset| lines.line_of(offset), &exported_locals);
+    let export_signatures = signatures_of_exports(&collected.pending_exports, &locals);
+    let private_type_leaks = collect_private_type_leaks(
+        program,
+        signatures,
+        &|offset| lines.line_of(offset),
+        &exported_locals,
+    );
 
     FileExports {
         exports: finalize_exports(
@@ -237,6 +261,7 @@ fn collect_file_exports(program: &Program<'_>, text: &str, templates: &[&str]) -
         duplicate_export_aliases,
         private_type_leaks,
         export_aliases,
+        signatures: export_signatures,
     }
 }
 
@@ -315,16 +340,81 @@ fn build_local_symbol_usages(
         .collect()
 }
 
-fn collect_local_metadata(
-    program: &Program<'_>,
-    text: &str,
-) -> (HashSet<String>, HashMap<String, Vec<String>>) {
-    let mut local_types = HashSet::new();
-    let mut local_tags = HashMap::new();
-    for stmt in &program.body {
-        record_local_declaration(stmt, program, text, &mut local_types, &mut local_tags);
+#[derive(Default)]
+struct LocalMetadata {
+    types: HashSet<String>,
+    values: HashSet<String>,
+    tags: HashMap<String, Vec<String>>,
+}
+
+impl LocalMetadata {
+    fn exported_kinds(&self, local: &str, is_type_only: bool) -> &'static [ExportKind] {
+        let is_type = is_type_only || self.types.contains(local);
+        if !is_type {
+            return &[ExportKind::Value];
+        }
+        if is_type_only || !self.values.contains(local) {
+            return &[ExportKind::Type];
+        }
+        &[ExportKind::Type, ExportKind::Value]
     }
-    (local_types, local_tags)
+}
+
+fn collect_local_metadata(program: &Program<'_>, text: &str) -> LocalMetadata {
+    let mut locals = LocalMetadata::default();
+    for stmt in &program.body {
+        record_local_declaration(stmt, program, text, &mut locals);
+    }
+    locals
+}
+
+fn signatures_of_exports(
+    pending_exports: &[PendingExport],
+    locals: &LocalMetadata,
+) -> ExportSignatures {
+    let mut exports: BTreeMap<String, BTreeSet<SignatureNode>> = BTreeMap::new();
+    let mut value_lines: BTreeMap<String, u32> = BTreeMap::new();
+    for item in pending_exports {
+        let nodes = signature_nodes(item, locals);
+        if nodes.iter().any(|node| node.part == SignaturePart::Value) {
+            value_lines.entry(item.name.clone()).or_insert(item.line);
+        }
+        exports.entry(item.name.clone()).or_default().extend(nodes);
+    }
+    value_lines.retain(|name, _| {
+        exports[name]
+            .iter()
+            .any(|node| node.part == SignaturePart::Type)
+    });
+    ExportSignatures {
+        exports,
+        value_lines_beside_types: value_lines,
+        ..ExportSignatures::default()
+    }
+}
+
+fn signature_nodes(item: &PendingExport, locals: &LocalMetadata) -> Vec<SignatureNode> {
+    if let Some(local) = &item.alias_local_name {
+        return locals
+            .exported_kinds(local, false)
+            .iter()
+            .map(|kind| SignatureNode::new(signature_part(*kind), local))
+            .collect();
+    }
+    let part = signature_part(item.kind);
+    let default = (item.name == DEFAULT_EXPORT).then_some(DEFAULT_EXPORT);
+    default
+        .into_iter()
+        .chain(item.local_name.as_deref())
+        .map(|local| SignatureNode::new(part, local))
+        .collect()
+}
+
+fn signature_part(kind: ExportKind) -> SignaturePart {
+    match kind {
+        ExportKind::Type => SignaturePart::Type,
+        ExportKind::Value => SignaturePart::Value,
+    }
 }
 
 fn finalize_exports(
@@ -364,8 +454,7 @@ fn collect_statement(
     program: &Program<'_>,
     text: &str,
     lines: &LineIndex,
-    local_types: &HashSet<String>,
-    local_tags: &HashMap<String, Vec<String>>,
+    locals: &LocalMetadata,
     out: &mut CollectedStatements,
 ) {
     match stmt {
@@ -388,14 +477,7 @@ fn collect_statement(
         }
         Statement::ExportNamedDeclaration(decl) => {
             let tags = leading_jsdoc_tags(program, text, decl.span.start);
-            collect_named_exports(
-                decl,
-                lines,
-                &tags,
-                local_types,
-                local_tags,
-                &mut out.pending_exports,
-            );
+            collect_named_exports(decl, lines, &tags, locals, &mut out.pending_exports);
         }
         Statement::ExportDefaultDeclaration(decl) => {
             let tags = leading_jsdoc_tags(program, text, decl.span.start);
@@ -437,29 +519,23 @@ fn collect_named_exports(
     decl: &ExportNamedDeclaration<'_>,
     lines: &LineIndex,
     tags: &[String],
-    local_types: &HashSet<String>,
-    local_tags: &HashMap<String, Vec<String>>,
+    locals: &LocalMetadata,
     out: &mut Vec<PendingExport>,
 ) {
     for spec in &decl.specifiers {
         let local = spec.local.name().as_str();
-        let kind = if decl.export_kind.is_type()
-            || spec.export_kind.is_type()
-            || local_types.contains(local)
-        {
-            ExportKind::Type
-        } else {
-            ExportKind::Value
-        };
-        out.push(PendingExport {
-            name: spec.exported.name().as_str().to_owned(),
-            local_name: Some(local.to_owned()),
-            alias_local_name: None,
-            kind,
-            line: lines.line_of(spec.span.start),
-            tags: merge_tags(tags, local_tags.get(local)),
-            is_local_definition: true,
-        });
+        let is_type_only = decl.export_kind.is_type() || spec.export_kind.is_type();
+        for kind in locals.exported_kinds(local, is_type_only) {
+            out.push(PendingExport {
+                name: spec.exported.name().as_str().to_owned(),
+                local_name: Some(local.to_owned()),
+                alias_local_name: None,
+                kind: *kind,
+                line: lines.line_of(spec.span.start),
+                tags: merge_tags(tags, locals.tags.get(local)),
+                is_local_definition: true,
+            });
+        }
     }
 }
 
@@ -529,8 +605,7 @@ fn record_local_declaration(
     stmt: &Statement<'_>,
     program: &Program<'_>,
     text: &str,
-    local_types: &mut HashSet<String>,
-    local_tags: &mut HashMap<String, Vec<String>>,
+    locals: &mut LocalMetadata,
 ) {
     let Some(decl) = stmt.as_declaration() else {
         return;
@@ -539,43 +614,13 @@ fn record_local_declaration(
     let (names, is_type) = declaration_names_and_is_type(decl);
     for name in names {
         if is_type {
-            local_types.insert(name.clone());
+            locals.types.insert(name.clone());
+        } else {
+            locals.values.insert(name.clone());
         }
         if !tags.is_empty() {
-            local_tags.insert(name, tags.clone());
+            locals.tags.insert(name, tags.clone());
         }
-    }
-}
-
-fn declaration_names_and_is_type(decl: &Declaration<'_>) -> (Vec<String>, bool) {
-    match decl {
-        Declaration::TSTypeAliasDeclaration(d) => (vec![d.id.name.as_str().to_owned()], true),
-        Declaration::TSInterfaceDeclaration(d) => (vec![d.id.name.as_str().to_owned()], true),
-        Declaration::FunctionDeclaration(d) => (
-            d.id.iter().map(|id| id.name.as_str().to_owned()).collect(),
-            false,
-        ),
-        Declaration::ClassDeclaration(d) => (
-            d.id.iter().map(|id| id.name.as_str().to_owned()).collect(),
-            false,
-        ),
-        Declaration::TSEnumDeclaration(d) => (vec![d.id.name.as_str().to_owned()], false),
-        Declaration::TSNamespaceDeclaration(d) => (
-            (!d.id.name.is_empty())
-                .then(|| d.id.name.as_str().to_owned())
-                .into_iter()
-                .collect(),
-            false,
-        ),
-        Declaration::TSImportEqualsDeclaration(d) => (vec![d.id.name.as_str().to_owned()], false),
-        Declaration::VariableDeclaration(var_decl) => {
-            let mut names = Vec::new();
-            for declarator in &var_decl.declarations {
-                collect_binding_names(&declarator.id, &mut names);
-            }
-            (names, false)
-        }
-        _ => (Vec::new(), false),
     }
 }
 
@@ -626,31 +671,6 @@ fn push_named_exports(
             tags: tags.to_vec(),
             is_local_definition: true,
         });
-    }
-}
-
-pub(crate) fn collect_binding_names(pattern: &BindingPattern<'_>, out: &mut Vec<String>) {
-    match pattern {
-        BindingPattern::BindingIdentifier(id) => out.push(id.name.as_str().to_owned()),
-        BindingPattern::ObjectPattern(obj) => {
-            for prop in &obj.properties {
-                collect_binding_names(&prop.value, out);
-            }
-            if let Some(rest) = &obj.rest {
-                collect_binding_names(&rest.argument, out);
-            }
-        }
-        BindingPattern::ArrayPattern(arr) => {
-            for elem in arr.elements.iter().flatten() {
-                collect_binding_names(elem, out);
-            }
-            if let Some(rest) = &arr.rest {
-                collect_binding_names(&rest.argument, out);
-            }
-        }
-        BindingPattern::AssignmentPattern(assign) => {
-            collect_binding_names(&assign.left, out);
-        }
     }
 }
 
